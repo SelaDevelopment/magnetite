@@ -8,7 +8,7 @@ dependencies {
     // Plugins compile against paper-api exactly as on Paper. We re-export it.
     api("io.papermc.paper:paper-api:${property("paperApiVersion")}")
     // JSpecify nullness annotations.
-    compileOnlyApi("org.jspecify:jspecify:1.0.0")
+    compileOnlyApi("org.jspecify:jspecify:1.0.1")
 }
 
 extensions.configure<JavaPluginExtension> {
