@@ -1,13 +1,13 @@
 # Getting started
 
-## Download a release
+## Download
 
-Each supported Minecraft version has a branch such as ver/26.3, and every push to it publishes a GitHub release at [github.com/SelaDevelopment/magnetite/releases](https://github.com/SelaDevelopment/magnetite/releases). Download the zip for your platform:
+Each supported Minecraft version has a branch such as ver/26.3, and every push to it publishes the next numbered build of that version. The [download page](download/index.html) lists every build of every version. Download the zip for your platform:
 
 | Platform | File | Start |
 |---|---|---|
-| Windows x86_64 | magnetite-windows-x86_64.zip | start.bat |
-| Linux x86_64 | magnetite-linux-x86_64.zip | bash start.sh |
+| Windows x86_64 | magnetite-26.3-build.N-windows-x86_64.zip | start.bat |
+| Linux x86_64 | magnetite-26.3-build.N-linux-x86_64.zip | bash start.sh |
 
 1. Unzip it into an empty folder. It holds only the binary (magnetite.exe or magnetite) and the start script.
 2. Run the start script. The server creates plugins and adapters, and unpacks the plugin bridge into libraries.

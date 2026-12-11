@@ -4,6 +4,8 @@ Magnetite is a Minecraft Java Edition server written from scratch in Rust.
 
 Magnetite is in active development, so make sure to back up your worlds and server files before running it, just in case.
 
+Builds for every supported Minecraft version are on the [download page](download/index.html).
+
 ## Goals
 
 1. **Run unmodified Spigot and Paper plugins.** This comes first.

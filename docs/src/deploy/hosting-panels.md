@@ -6,7 +6,7 @@ Magnetite runs on a game server panel or container host that starts a Paper serv
 
 1. Create a server from the panel's Paper server template with the Java 25 image.
 2. In the admin area, open the server, then Startup, and set the startup command to bash start.sh.
-3. Upload magnetite-linux-x86_64.zip in the file manager and unarchive it in the server root.
+3. Download the Linux zip from the [download page](../download/index.html), upload it in the file manager and unarchive it in the server root.
 4. Start the server. The first start stops at the Minecraft EULA. Accept it in the prompt the panel shows, which writes eula=true and restarts the server, or set eula=true in eula.txt yourself.
 
 ## What the stock template still does
@@ -34,4 +34,4 @@ cargo xtask java
 cargo xtask dist
 ```
 
-On a Linux host this writes release/magnetite-linux-x86_64.zip. Releases built by CI are on the GitHub releases page. See [Build from source](../getting-started.md#build-from-source) for the other options.
+On a Linux host this writes release/magnetite-linux-x86_64.zip. Builds made by CI are on the [download page](../download/index.html). See [Build from source](../getting-started.md#build-from-source) for the other options.

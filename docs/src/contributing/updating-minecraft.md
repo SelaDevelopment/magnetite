@@ -2,7 +2,7 @@
 
 Every Minecraft release Magnetite supports has its own branch, named `ver/<version>` such as `ver/26.3`. Fixes for that release land there. Work on the next release happens on `master`, and its version branch is cut from `master` once the update is complete.
 
-Pushing to a version branch runs CI and the release workflow. The workflow checks that the branch name matches the version in the root `Cargo.toml`, builds Windows and Linux on GitHub's runners and publishes a release named after the version. Each release has `magnetite-windows-x86_64.zip` and `magnetite-linux-x86_64.zip`, and each zip holds only the server binary and its start script.
+Pushing to a version branch runs CI and the release workflow. The workflow checks that the branch name matches the version in the root `Cargo.toml`, builds Windows and Linux on GitHub's runners and publishes the next build of that version as a release tagged `<version>-build.<n>`, such as `26.3-build.4`. Its notes list the commits since the previous build. Each build has a Windows and a Linux zip, and each zip holds only the server binary and its start script. Pushes that only change docs or markdown publish no build. The [download page](../download/index.html) lists every build.
 
 ## The version
 
@@ -39,4 +39,4 @@ CI and the release workflow read the version from it to download the right serve
 
 ## Fixes for an older release
 
-Fix the bug on the oldest version branch that has it, then cherry-pick the commit onto newer branches and `master`. Each push to a version branch replaces the zips of that release, and its tag follows the branch.
+Fix the bug on the oldest version branch that has it, then cherry-pick the commit onto newer branches and `master`. Each push to a version branch publishes the next build of that release, and earlier builds stay available.

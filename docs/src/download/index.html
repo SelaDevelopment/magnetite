@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Download Magnetite</title>
+  <meta name="description" content="Download Magnetite server builds for each Minecraft Java Edition version.">
+  <link rel="stylesheet" href="download.css">
+  <script src="download.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="../">Magnetite</a>
+    <nav class="links" aria-label="Site">
+      <a href="../">Docs</a>
+      <a href="https://github.com/SelaDevelopment/magnetite">GitHub</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="intro">
+      <h1>Download Magnetite</h1>
+      <p>Pick a Minecraft version, then the build for your platform. Unzip it into an empty folder and run <code>start.bat</code> on Windows or <code>start.sh</code> on Linux.</p>
+      <p class="note">Back up your worlds and server files before you install or update, just in case. Java plugins need Java 25. <a href="../getting-started.html">Getting started</a> walks through the first start.</p>
+    </section>
+
+    <nav class="versions" id="versions" aria-label="Minecraft versions"></nav>
+
+    <p class="status" id="status" role="status">Loading builds…</p>
+
+    <section id="latest" class="latest" hidden></section>
+
+    <section id="previous" class="previous" hidden>
+      <h2>Previous builds</h2>
+      <ol class="builds" id="builds"></ol>
+    </section>
+  </main>
+
+  <footer class="bottom">
+    <p>Every build is also on <a href="https://github.com/SelaDevelopment/magnetite/releases">GitHub Releases</a>. Magnetite is licensed under GPL-3.0 and is not affiliated with Mojang or Microsoft.</p>
+  </footer>
+</body>
+</html>

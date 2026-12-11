@@ -1,15 +1,16 @@
 name: Release
 
-# Every push to a ver/<minecraft version> branch rebuilds that version's release, except pushes that only touch docs.
+# Every push to a ver/<minecraft version> branch publishes the next numbered build of that version, except pushes that only touch docs.
 on:
   push:
     branches: ["ver/**"]
     paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
+# A running build always finishes so no release is left half uploaded, and only the newest waiting push builds next.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -91,21 +92,36 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
-      - name: Create or update the release
+      - name: Publish the build
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           version="${GITHUB_REF_NAME#ver/}"
-          notes="Magnetite for Minecraft Java Edition $version, built from $GITHUB_SHA. Unzip it and run start.bat on Windows or start.sh on Linux."
-          if gh release view "$version" >/dev/null 2>&1; then
-            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$version" -f sha="$GITHUB_SHA" -F force=true
-            gh release edit "$version" --notes "$notes"
-            gh release upload "$version" dist/*.zip --clobber
+          last=$(git tag -l "$version-build.*" | sed 's/.*-build\.//' | sort -n | tail -1)
+          build=$(( ${last:-0} + 1 ))
+          if [ -n "$last" ]; then
+            changes=$(git log --no-merges --format='- %s' "$version-build.$last..$GITHUB_SHA")
           else
-            gh release create "$version" dist/*.zip --target "$GITHUB_SHA" --title "Magnetite $version" --notes "$notes"
+            changes=$(git log --no-merges --format='- %s' -1 "$GITHUB_SHA")
           fi
+          if [ -z "$changes" ]; then
+            changes="- No changes since build $last"
+          fi
+          for zip in dist/magnetite-*.zip; do
+            mv "$zip" "dist/magnetite-$version-build.$build-${zip#dist/magnetite-}"
+          done
+          notes=$(printf 'Magnetite build %s for Minecraft Java Edition %s, built from %s. Unzip it and run start.bat on Windows or start.sh on Linux.\n\n## Changes\n\n%s\n' "$build" "$version" "$GITHUB_SHA" "$changes")
+          latest=false
+          if [ "$GITHUB_REF_NAME" = "$DEFAULT_BRANCH" ]; then
+            latest=true
+          fi
+          gh release create "$version-build.$build" dist/*.zip --target "$GITHUB_SHA" \
+            --title "Magnetite $version build $build" --notes "$notes" --latest="$latest"
