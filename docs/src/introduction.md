@@ -2,7 +2,7 @@
 
 Magnetite is a Minecraft Java Edition server written from scratch in Rust.
 
-Magnetite is in active development and is not ready for production. See the [roadmap](contributing/roadmap.md) for what works and what remains.
+Magnetite is in active development, so make sure to back up your worlds and server files before running it, just in case.
 
 ## Goals
 

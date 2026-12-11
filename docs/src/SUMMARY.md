@@ -56,7 +56,6 @@
 - [Legal rules](contributing/legal.md)
 - [Testing](contributing/testing.md)
 - [Updating Minecraft](contributing/updating-minecraft.md)
-- [Roadmap](contributing/roadmap.md)
 
 ---
 

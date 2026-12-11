@@ -32,7 +32,7 @@ Magnetite is in active development, so make sure to back up your worlds and serv
 | Plugins | Permission, economy, chat, world management and packet level plugins work. World editors need a community adapter for edits |
 | Proxies | Velocity, BungeeCord and the PROXY protocol |
 
-The [compatibility page](https://seladevelopment.github.io/magnetite/plugins/compatibility.html) explains how plugins are supported, and the [roadmap](https://seladevelopment.github.io/magnetite/contributing/roadmap.html) lists what is left.
+The [compatibility page](https://seladevelopment.github.io/magnetite/plugins/compatibility.html) explains how plugins are supported.
 
 ## Running a server
 
