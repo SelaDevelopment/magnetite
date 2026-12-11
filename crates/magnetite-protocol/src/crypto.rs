@@ -1,6 +1,5 @@
 use aes::Aes128;
-use aes::cipher::generic_array::GenericArray;
-use aes::cipher::{BlockEncrypt, KeyInit};
+use aes::cipher::{BlockCipherEncrypt, KeyInit};
 
 /// One direction of a CFB8 stream. Key and IV are the shared secret.
 pub struct Cfb8 {
@@ -12,15 +11,15 @@ impl Cfb8 {
     /// New stream from the 16 byte shared secret.
     pub fn new(secret: &[u8; 16]) -> Self {
         Self {
-            aes: Aes128::new(GenericArray::from_slice(secret)),
+            aes: Aes128::new(secret.into()),
             iv: *secret,
         }
     }
 
     #[inline]
     fn keystream_byte(&self) -> u8 {
-        let mut block = GenericArray::clone_from_slice(&self.iv);
-        self.aes.encrypt_block(&mut block);
+        let mut block = self.iv;
+        self.aes.encrypt_block((&mut block).into());
         block[0]
     }
 

@@ -51,7 +51,7 @@ fn read_zip(path: &Path) -> Option<Pack> {
     let mut pack = Pack::default();
     for i in 0..zip.len() {
         let mut file = zip.by_index(i).ok()?;
-        let name = file.name().to_owned();
+        let name = file.name().ok()?.into_owned();
         if name == "pack.mcmeta" {
             let mut b = Vec::new();
             file.read_to_end(&mut b).ok()?;

@@ -565,7 +565,7 @@ pub struct Net {
     /// Settings the game may change while running.
     pub live: Live,
     status: Arc<dyn StatusSource>,
-    service_keys: std::sync::OnceLock<Vec<rsa::RsaPublicKey>>,
+    service_keys: std::sync::OnceLock<Vec<rsa::PublicKey>>,
     hooks: std::sync::OnceLock<Arc<dyn ChatHooks>>,
     keys: Option<Keys>,
     http: reqwest::Client,
@@ -659,7 +659,7 @@ impl Net {
     }
 
     /// Trusts these keys for checking player chat keys, which turns signed chat on.
-    pub fn set_service_keys(&self, keys: Vec<rsa::RsaPublicKey>) {
+    pub fn set_service_keys(&self, keys: Vec<rsa::PublicKey>) {
         let _ = self.service_keys.set(keys);
     }
 
@@ -668,14 +668,14 @@ impl Net {
         use rsa::pkcs8::DecodePublicKey;
         let keys = ders
             .iter()
-            .map(|d| rsa::RsaPublicKey::from_public_key_der(d))
+            .map(|d| rsa::PublicKey::from_public_key_der(d))
             .collect::<Result<Vec<_>, _>>()?;
         self.set_service_keys(keys);
         Ok(())
     }
 
     /// Keys that sign player chat keys, once loaded.
-    pub fn service_keys(&self) -> Option<&[rsa::RsaPublicKey]> {
+    pub fn service_keys(&self) -> Option<&[rsa::PublicKey]> {
         self.service_keys.get().map(Vec::as_slice)
     }
 

@@ -187,7 +187,7 @@ fn names_minecraft(jar: &Path) -> Result<bool> {
     let mut buf = Vec::new();
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        if !entry.name().ends_with(".class") {
+        if !entry.name()?.ends_with(".class") {
             continue;
         }
         buf.clear();
@@ -334,7 +334,11 @@ fn strip_signature(jar: &[u8]) -> Result<Vec<u8>> {
     let mut zip = zip::ZipArchive::new(Cursor::new(jar))?;
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(jar.len())));
     for i in 0..zip.len() {
-        let name = zip.name_for_index(i).unwrap_or_default().to_owned();
+        let name = zip
+            .name_for_index(i)
+            .and_then(Result::ok)
+            .unwrap_or_default()
+            .into_owned();
         if signature_file(&name) {
             continue;
         }
@@ -457,7 +461,11 @@ mod tests {
 
         let server = fs::read(&jars[0]).unwrap();
         let mut zip = zip::ZipArchive::new(Cursor::new(server.as_slice())).unwrap();
-        let names: Vec<String> = zip.file_names().map(str::to_owned).collect();
+        let names: Vec<String> = zip
+            .file_names()
+            .filter_map(Result::ok)
+            .map(std::borrow::Cow::into_owned)
+            .collect();
         assert!(!names.iter().any(|n| signature_file(n)));
         assert!(names.contains(&"net/minecraft/server/Bootstrap.class".to_owned()));
         let mut manifest = String::new();

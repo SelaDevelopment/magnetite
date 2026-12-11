@@ -3,7 +3,7 @@
 use magnetite::Config;
 use magnetite_testbot::Bot;
 use magnetite_testbot::signed::{SignedClient, public_der};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -87,7 +87,7 @@ fn paper_plugin_bootstraps_and_registers_brigadier_commands() {
     for jar in [&bukkit, &paper] {
         std::fs::copy(jar, dir.join("plugins").join(jar.file_name().unwrap())).unwrap();
     }
-    let services = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+    let services = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
     let handle = magnetite::start(Config {
         bind: "127.0.0.1:0".into(),
         online_mode: false,

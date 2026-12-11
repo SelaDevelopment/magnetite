@@ -4,7 +4,7 @@ use magnetite::Config;
 use magnetite_protocol::packets::play::ChatAck;
 use magnetite_testbot::Bot;
 use magnetite_testbot::signed::{SignedClient, public_der};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use std::time::Duration;
 
 fn rt() -> tokio::runtime::Runtime {
@@ -78,7 +78,7 @@ fn two_bots_chat_unsigned() {
 
 #[test]
 fn signed_chat_chain_and_refusals() {
-    let services = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+    let services = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
     let handle = server(vec![public_der(&services)]);
     let addr = handle.addr;
     rt().block_on(async move {
@@ -164,7 +164,7 @@ fn signed_chat_chain_and_refusals() {
 
 #[test]
 fn signed_commands_and_hidden_chat() {
-    let services = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+    let services = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
     let handle = server(vec![public_der(&services)]);
     let addr = handle.addr;
     rt().block_on(async move {
