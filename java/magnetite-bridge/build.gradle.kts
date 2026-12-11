@@ -86,8 +86,8 @@ dependencies {
     runtimeOnly("org.apache.commons:commons-lang3:3.22.0")
 
     // The Maven resolver pieces that paper-api brings at run time, used to fetch plugin.yml libraries.
-    implementation("org.apache.maven.resolver:maven-resolver-connector-basic:2.0.26")
-    implementation("org.apache.maven.resolver:maven-resolver-transport-http:1.9.27")
+    implementation("org.apache.maven.resolver:maven-resolver-connector-basic:1.9.18")
+    implementation("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
     // Apache 2.0 Netty for the per player channel facade. Paper ships it on its class path too.
     implementation("io.netty:netty-transport:4.2.22.Final")
     implementation("io.netty:netty-codec-base:4.2.22.Final")

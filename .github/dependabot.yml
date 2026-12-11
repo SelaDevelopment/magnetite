@@ -12,6 +12,9 @@ updates:
     directory: /java
     schedule:
       interval: weekly
+    # The Maven resolver follows the version paper-api brings at run time.
+    ignore:
+      - dependency-name: "org.apache.maven.resolver:*"
     groups:
       gradle:
         patterns: ["*"]
