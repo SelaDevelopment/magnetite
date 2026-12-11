@@ -33,15 +33,15 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-java@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: "25"
-      - uses: gradle/actions/setup-gradle@v5
+      - uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: "9.5.1"
-      - uses: actions-rust-lang/setup-rust-toolchain@v1
+      - uses: actions-rust-lang/setup-rust-toolchain@v2
         with:
           cache-key: release
       - name: Install zig for an old glibc baseline
@@ -62,7 +62,7 @@ jobs:
           echo "MINECRAFT_VERSION=$version" >> "$GITHUB_ENV"
       - name: Cache vanilla data
         id: vanilla
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: generated
           key: vanilla-${{ runner.os }}-${{ env.MINECRAFT_VERSION }}-${{ hashFiles('xtask/src/**', 'java/magnetite-extractor/**', 'java/magnetite-oracle/**') }}
@@ -77,7 +77,7 @@ jobs:
         run: cargo xtask extract --jar "$RUNNER_TEMP/server.jar"
       - name: Build and pack
         run: cargo xtask dist
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: magnetite-${{ matrix.platform }}
           path: release/magnetite-${{ matrix.platform }}.zip
@@ -90,7 +90,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           path: dist
           merge-multiple: true
