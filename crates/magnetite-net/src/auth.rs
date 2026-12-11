@@ -3,14 +3,14 @@ use magnetite_protocol::types::{GameProfile, Property};
 use md5::{Digest as _, Md5};
 use num_bigint::BigInt;
 use rsa::pkcs8::EncodePublicKey;
-use rsa::{Pkcs1v15Encrypt, RsaPrivateKey, RsaPublicKey};
+use rsa::{Pkcs1v15Encrypt, PrivateKey, PublicKey};
 use serde::Deserialize;
 use sha1::Sha1;
 use uuid::Uuid;
 
 /// Server RSA key pair used for the login handshake.
 pub struct Keys {
-    private: RsaPrivateKey,
+    private: PrivateKey,
     /// Public key in DER form.
     pub public_der: Vec<u8>,
 }
@@ -18,8 +18,8 @@ pub struct Keys {
 impl Keys {
     /// Generates a 1024 bit key pair like vanilla.
     pub fn generate() -> Result<Self> {
-        let private = RsaPrivateKey::new(&mut rand::thread_rng(), 1024)?;
-        let public_der = RsaPublicKey::from(&private)
+        let private = PrivateKey::new(&mut rand::rng(), 1024)?;
+        let public_der = PublicKey::from(&private)
             .to_public_key_der()?
             .as_bytes()
             .to_vec();

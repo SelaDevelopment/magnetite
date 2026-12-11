@@ -17,7 +17,7 @@ use magnetite_protocol::{
 use magnetite_testbot::edge::{self, Opts, Outcome, Velocity};
 use magnetite_text::Component;
 use rsa::pkcs8::EncodePublicKey;
-use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
+use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
 use sha1::{Digest, Sha1};
 use std::net::SocketAddr;
 use std::sync::atomic::Ordering;
@@ -306,7 +306,7 @@ const SHA1_PREFIX: [u8; 15] = [
     0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14,
 ];
 
-fn sign_sha1(key: &RsaPrivateKey, data: &[u8]) -> Vec<u8> {
+fn sign_sha1(key: &PrivateKey, data: &[u8]) -> Vec<u8> {
     let scheme = Pkcs1v15Sign {
         hash_len: Some(20),
         prefix: SHA1_PREFIX.to_vec().into_boxed_slice(),
@@ -886,15 +886,15 @@ async fn cookies_transfers_and_task_order() {
 
 #[tokio::test]
 async fn velocity_chat_key_is_kept_and_checked() {
-    let mut rng = rand::thread_rng();
-    let services = RsaPrivateKey::new(&mut rng, 1024).unwrap();
-    let player_key = RsaPrivateKey::new(&mut rng, 1024).unwrap();
-    let der = RsaPublicKey::from(&player_key)
+    let mut rng = rand::rng();
+    let services = PrivateKey::new(&mut rng, 1024).unwrap();
+    let player_key = PrivateKey::new(&mut rng, 1024).unwrap();
+    let der = PublicKey::from(&player_key)
         .to_public_key_der()
         .unwrap()
         .as_bytes()
         .to_vec();
-    let services_der = RsaPublicKey::from(&services)
+    let services_der = PublicKey::from(&services)
         .to_public_key_der()
         .unwrap()
         .as_bytes()

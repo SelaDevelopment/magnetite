@@ -237,7 +237,7 @@ mod tests {
     use magnetite_protocol::{Decode, read_string, read_varint};
     use magnetite_text::Component;
     use rsa::pkcs8::EncodePublicKey;
-    use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
+    use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
     use sha1::{Digest, Sha1};
     use std::collections::HashMap;
     use std::sync::Arc;
@@ -248,12 +248,12 @@ mod tests {
         0x30, 0x21, 0x30, 0x09, 0x06, 0x05, 0x2b, 0x0e, 0x03, 0x02, 0x1a, 0x05, 0x00, 0x04, 0x14,
     ];
 
-    fn rsa_key() -> RsaPrivateKey {
-        RsaPrivateKey::new(&mut rand::thread_rng(), 1024).expect("key")
+    fn rsa_key() -> PrivateKey {
+        PrivateKey::new(&mut rand::rng(), 1024).expect("key")
     }
 
-    fn der(key: &RsaPrivateKey) -> Vec<u8> {
-        RsaPublicKey::from(key)
+    fn der(key: &PrivateKey) -> Vec<u8> {
+        PublicKey::from(key)
             .to_public_key_der()
             .expect("der")
             .as_bytes()
@@ -261,7 +261,7 @@ mod tests {
     }
 
     // A chat key of this player signed by the services key, as Mojang signs one.
-    fn signed_session(services: &RsaPrivateKey, holder: Uuid) -> SessionData {
+    fn signed_session(services: &PrivateKey, holder: Uuid) -> SessionData {
         let key = der(&rsa_key());
         let expires_at = 4_000_000_000_000i64;
         let mut payload = holder.as_bytes().to_vec();
@@ -283,7 +283,7 @@ mod tests {
     }
 
     // The client sends its chat key, as it does after every login packet.
-    fn send_chat_key(s: &mut TestServer, services: &RsaPrivateKey, name: &str) {
+    fn send_chat_key(s: &mut TestServer, services: &PrivateKey, name: &str) {
         let uuid = offline_uuid(name);
         let link = s
             .game

@@ -6,7 +6,7 @@ use magnetite_protocol::packets::play::{
     LastSeenUpdate, MessageSignature, PlayerChat,
 };
 use rsa::pkcs8::EncodePublicKey;
-use rsa::{Pkcs1v15Sign, RsaPrivateKey, RsaPublicKey};
+use rsa::{Pkcs1v15Sign, PrivateKey, PublicKey};
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
@@ -20,15 +20,15 @@ const SHA256_PREFIX: [u8; 19] = [
 ];
 
 /// DER public key of a private key.
-pub fn public_der(key: &RsaPrivateKey) -> Vec<u8> {
-    RsaPublicKey::from(key)
+pub fn public_der(key: &PrivateKey) -> Vec<u8> {
+    PublicKey::from(key)
         .to_public_key_der()
         .expect("encodes")
         .as_bytes()
         .to_vec()
 }
 
-fn sign_sha1(key: &RsaPrivateKey, data: &[u8]) -> Vec<u8> {
+fn sign_sha1(key: &PrivateKey, data: &[u8]) -> Vec<u8> {
     let scheme = Pkcs1v15Sign {
         hash_len: Some(20),
         prefix: SHA1_PREFIX.to_vec().into_boxed_slice(),
@@ -36,7 +36,7 @@ fn sign_sha1(key: &RsaPrivateKey, data: &[u8]) -> Vec<u8> {
     key.sign(scheme, &Sha1::digest(data)).expect("signs")
 }
 
-fn sign_sha256(key: &RsaPrivateKey, data: &[u8]) -> Vec<u8> {
+fn sign_sha256(key: &PrivateKey, data: &[u8]) -> Vec<u8> {
     let scheme = Pkcs1v15Sign {
         hash_len: Some(32),
         prefix: SHA256_PREFIX.to_vec().into_boxed_slice(),
@@ -88,7 +88,7 @@ impl Tracker {
 
 /// A player with a chat key signed by a services key.
 pub struct SignedClient {
-    key: RsaPrivateKey,
+    key: PrivateKey,
     profile: Uuid,
     session: Uuid,
     expires_at: i64,
@@ -100,8 +100,8 @@ pub struct SignedClient {
 
 impl SignedClient {
     /// Makes a fresh 2048 bit key and has the services key sign it.
-    pub fn new(services: &RsaPrivateKey, profile: Uuid) -> Self {
-        let key = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).expect("key");
+    pub fn new(services: &PrivateKey, profile: Uuid) -> Self {
+        let key = PrivateKey::new(&mut rand::rng(), 2048).expect("key");
         let der = public_der(&key);
         let expires_at = 4_000_000_000_000i64;
         let mut payload = profile.as_bytes().to_vec();

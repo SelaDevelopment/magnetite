@@ -22,7 +22,7 @@ use magnetite_protocol::packets::{
 use magnetite_protocol::types::{ByteArray, GameProfile, KnownPack, Raw, VarInt};
 use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
 use magnetite_text::Component;
-use rand::RngCore;
+use rand::Rng;
 use std::net::SocketAddr;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, OnceLock};
@@ -436,7 +436,7 @@ async fn velocity_login(
     w: &mut Writer,
     rate: &mut RateTracker,
 ) -> Result<Forwarded> {
-    let tx = rand::thread_rng().next_u32() as i32 & i32::MAX;
+    let tx = rand::rng().next_u32() as i32 & i32::MAX;
     w.send(&CustomQuery {
         transaction_id: tx,
         channel: proxy::VELOCITY_CHANNEL.into(),
@@ -523,7 +523,7 @@ async fn login_phase(
         }
         (None, Some(keys)) => {
             let mut challenge = [0u8; 4];
-            rand::thread_rng().fill_bytes(&mut challenge);
+            rand::rng().fill_bytes(&mut challenge);
             w.send(&EncryptionRequest {
                 server_id: String::new(),
                 public_key: ByteArray(keys.public_der.clone()),
@@ -1561,10 +1561,10 @@ async fn legacy_ping(net: &Net, mut stream: TcpStream, addr: SocketAddr) -> Resu
 }
 
 fn status_sample(net: &Net) -> Vec<(String, Uuid)> {
-    use rand::Rng;
+    use rand::RngExt;
     let links = net.listing.lock();
     let take = links.len().min(12);
-    let offset = rand::thread_rng().gen_range(0..=links.len() - take);
+    let offset = rand::rng().random_range(0..=links.len() - take);
     let mut out: Vec<(String, Uuid)> = links[offset..offset + take]
         .iter()
         .map(|l| {
@@ -1576,7 +1576,7 @@ fn status_sample(net: &Net) -> Vec<(String, Uuid)> {
         })
         .collect();
     use rand::seq::SliceRandom;
-    out.shuffle(&mut rand::thread_rng());
+    out.shuffle(&mut rand::rng());
     out
 }
 

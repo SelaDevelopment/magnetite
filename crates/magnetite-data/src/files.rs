@@ -70,6 +70,7 @@ pub fn list(prefix: &str) -> Vec<String> {
     let full = format!("data/{prefix}");
     let mut out: Vec<String> = zip
         .file_names()
+        .filter_map(Result::ok)
         .filter(|n| n.starts_with(&full))
         .map(|n| n["data/".len()..].to_owned())
         .collect();

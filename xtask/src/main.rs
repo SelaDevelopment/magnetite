@@ -366,7 +366,7 @@ fn unpack_structures(server_jar: &Path, out: &Path) -> Result<()> {
     let mut count = 0;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i)?;
-        let name = entry.name().to_owned();
+        let name = entry.name()?.into_owned();
         let dest = if name.starts_with("data/minecraft/structure/") && name.ends_with(".nbt") {
             out.join(&name)
         } else if name == "assets/minecraft/lang/en_us.json" {

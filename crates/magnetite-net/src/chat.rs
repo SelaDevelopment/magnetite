@@ -5,7 +5,7 @@ use magnetite_protocol::packets::play::{
 };
 use magnetite_text::Component;
 use rsa::pkcs8::DecodePublicKey;
-use rsa::{Pkcs1v15Sign, RsaPublicKey};
+use rsa::{Pkcs1v15Sign, PublicKey};
 use serde::Deserialize;
 use sha1::Sha1;
 use sha2::{Digest, Sha256};
@@ -23,7 +23,7 @@ const SHA256_PREFIX: [u8; 19] = [
     0x00, 0x04, 0x20,
 ];
 
-fn verify_sha1(key: &RsaPublicKey, data: &[u8], sig: &[u8]) -> bool {
+fn verify_sha1(key: &PublicKey, data: &[u8], sig: &[u8]) -> bool {
     let scheme = Pkcs1v15Sign {
         hash_len: Some(20),
         prefix: SHA1_PREFIX.to_vec().into_boxed_slice(),
@@ -31,7 +31,7 @@ fn verify_sha1(key: &RsaPublicKey, data: &[u8], sig: &[u8]) -> bool {
     key.verify(scheme, &Sha1::digest(data), sig).is_ok()
 }
 
-fn verify_sha256(key: &RsaPublicKey, data: &[u8], sig: &[u8]) -> bool {
+fn verify_sha256(key: &PublicKey, data: &[u8], sig: &[u8]) -> bool {
     let scheme = Pkcs1v15Sign {
         hash_len: Some(32),
         prefix: SHA256_PREFIX.to_vec().into_boxed_slice(),
@@ -52,21 +52,21 @@ struct ServiceKey {
 }
 
 /// Parses the Mojang services key list into the keys that sign player certificates.
-pub fn parse_service_keys(json: &str) -> Result<Vec<RsaPublicKey>> {
+pub fn parse_service_keys(json: &str) -> Result<Vec<PublicKey>> {
     use base64::Engine;
     let keys: ServiceKeys = serde_json::from_str(json)?;
     keys.player_certificate_keys
         .iter()
         .map(|k| {
             let der = base64::engine::general_purpose::STANDARD.decode(&k.public_key)?;
-            RsaPublicKey::from_public_key_der(&der).context("bad services key")
+            PublicKey::from_public_key_der(&der).context("bad services key")
         })
         .collect()
 }
 
 /// True when Mojang signed this chat key for the given account.
 pub fn key_signed_for(
-    services: &[RsaPublicKey],
+    services: &[PublicKey],
     holder: Uuid,
     expires_at: i64,
     key: &[u8],
@@ -80,7 +80,7 @@ pub fn key_signed_for(
 }
 
 /// Fetches the keys Mojang uses to sign profile public keys.
-pub async fn fetch_service_keys(http: &reqwest::Client) -> Result<Vec<RsaPublicKey>> {
+pub async fn fetch_service_keys(http: &reqwest::Client) -> Result<Vec<PublicKey>> {
     let text = http
         .get("https://api.minecraftservices.com/publickeys")
         .send()
@@ -313,7 +313,7 @@ impl SigCache {
 
 struct Session {
     data: SessionData,
-    key: RsaPublicKey,
+    key: PublicKey,
 }
 
 /// All chat state of one connection.
@@ -390,11 +390,7 @@ impl ChatState {
     }
 
     /// Handles a session update after checking the key against the services keys.
-    pub fn update_session(
-        &mut self,
-        data: SessionData,
-        services: &[RsaPublicKey],
-    ) -> SessionChange {
+    pub fn update_session(&mut self, data: SessionData, services: &[PublicKey]) -> SessionChange {
         if let Some(old) = &self.session {
             if old.data == data {
                 return SessionChange::Unchanged;
@@ -424,7 +420,7 @@ impl ChatState {
         ) {
             return SessionChange::Kick("multiplayer.disconnect.invalid_public_key_signature");
         }
-        let Ok(key) = RsaPublicKey::from_public_key_der(&data.key) else {
+        let Ok(key) = PublicKey::from_public_key_der(&data.key) else {
             return SessionChange::Kick("multiplayer.disconnect.invalid_public_key_signature");
         };
         self.session = Some(Session { data, key });
@@ -663,10 +659,10 @@ impl ChatState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use rsa::RsaPrivateKey;
+    use rsa::PrivateKey;
     use rsa::pkcs8::EncodePublicKey;
 
-    fn sign(key: &RsaPrivateKey, data: &[u8], sha1: bool) -> Vec<u8> {
+    fn sign(key: &PrivateKey, data: &[u8], sha1: bool) -> Vec<u8> {
         let scheme = Pkcs1v15Sign {
             hash_len: Some(if sha1 { 20 } else { 32 }),
             prefix: if sha1 {
@@ -684,10 +680,10 @@ mod tests {
         key.sign(scheme, &digest).unwrap()
     }
 
-    fn player_session(services: &RsaPrivateKey, profile: Uuid) -> (RsaPrivateKey, SessionData) {
-        let mut rng = rand::thread_rng();
-        let key = RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let der = RsaPublicKey::from(&key)
+    fn player_session(services: &PrivateKey, profile: Uuid) -> (PrivateKey, SessionData) {
+        let mut rng = rand::rng();
+        let key = PrivateKey::new(&mut rng, 2048).unwrap();
+        let der = PublicKey::from(&key)
             .to_public_key_der()
             .unwrap()
             .as_bytes()
@@ -732,9 +728,9 @@ mod tests {
 
     #[test]
     fn session_and_chain() {
-        let mut rng = rand::thread_rng();
-        let services = RsaPrivateKey::new(&mut rng, 1024).unwrap();
-        let services_pub = vec![RsaPublicKey::from(&services)];
+        let mut rng = rand::rng();
+        let services = PrivateKey::new(&mut rng, 1024).unwrap();
+        let services_pub = vec![PublicKey::from(&services)];
         let profile = Uuid::new_v4();
         let (key, data) = player_session(&services, profile);
         let mut st = ChatState::new(profile);
@@ -748,7 +744,7 @@ mod tests {
         ));
 
         // A session signed by another key is refused.
-        let other = RsaPrivateKey::new(&mut rng, 1024).unwrap();
+        let other = PrivateKey::new(&mut rng, 1024).unwrap();
         let mut bad = ChatState::new(profile);
         let (_, d2) = player_session(&other, profile);
         assert!(matches!(
@@ -782,9 +778,9 @@ mod tests {
 
     #[test]
     fn forwarded_key_names_its_account() {
-        let mut rng = rand::thread_rng();
-        let services = RsaPrivateKey::new(&mut rng, 1024).unwrap();
-        let services_pub = vec![RsaPublicKey::from(&services)];
+        let mut rng = rand::rng();
+        let services = PrivateKey::new(&mut rng, 1024).unwrap();
+        let services_pub = vec![PublicKey::from(&services)];
         let (player, holder) = (Uuid::new_v4(), Uuid::new_v4());
         let (_, data) = player_session(&services, holder);
         let mut plain = ChatState::new(player);
@@ -826,9 +822,9 @@ mod tests {
 
     #[test]
     fn signed_command_arguments() {
-        let mut rng = rand::thread_rng();
-        let services = RsaPrivateKey::new(&mut rng, 1024).unwrap();
-        let services_pub = vec![RsaPublicKey::from(&services)];
+        let mut rng = rand::rng();
+        let services = PrivateKey::new(&mut rng, 1024).unwrap();
+        let services_pub = vec![PublicKey::from(&services)];
         let profile = Uuid::new_v4();
         let (key, data) = player_session(&services, profile);
         let mut st = ChatState::new(profile);
@@ -1001,9 +997,9 @@ mod tests {
 
     #[test]
     fn service_key_json() {
-        let mut rng = rand::thread_rng();
-        let key = RsaPrivateKey::new(&mut rng, 2048).unwrap();
-        let der = RsaPublicKey::from(&key).to_public_key_der().unwrap();
+        let mut rng = rand::rng();
+        let key = PrivateKey::new(&mut rng, 2048).unwrap();
+        let der = PublicKey::from(&key).to_public_key_der().unwrap();
         use base64::Engine;
         let b64 = base64::engine::general_purpose::STANDARD.encode(der.as_bytes());
         let json = format!(

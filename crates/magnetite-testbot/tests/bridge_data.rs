@@ -5,7 +5,7 @@ use magnetite_protocol::packets::play::Commands;
 use magnetite_protocol::types::command::{ArgumentParser, CommandNodeKind, PlainParser};
 use magnetite_testbot::Bot;
 use magnetite_testbot::signed::{SignedClient, public_der};
-use rsa::RsaPrivateKey;
+use rsa::PrivateKey;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -96,7 +96,7 @@ fn bridge_entity_player_data_recipes_and_signed_arguments() {
     for jar in [&bukkit, &paper] {
         std::fs::copy(jar, dir.join("plugins").join(jar.file_name().unwrap())).unwrap();
     }
-    let services = RsaPrivateKey::new(&mut rand::thread_rng(), 2048).unwrap();
+    let services = PrivateKey::new(&mut rand::rng(), 2048).unwrap();
     let handle = magnetite::start(Config {
         bind: "127.0.0.1:0".into(),
         online_mode: false,

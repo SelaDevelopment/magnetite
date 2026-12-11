@@ -79,7 +79,7 @@ crossbeam = "0.8"
 rayon = "1"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 aes = "0.9"
-rsa = "0.10"
+rsa = { version = "0.10", features = ["pkcs1v15"] }
 rand = "0.10"
 sha1 = "0.11"
 sha2 = "0.11"

@@ -45,7 +45,7 @@ fn stored(jar: &[u8]) -> Option<Vec<u8>> {
         if let Some(m) = e.unix_mode() {
             opts = opts.unix_permissions(m);
         }
-        let name = e.name().to_owned();
+        let name = e.name().ok()?.into_owned();
         if e.is_dir() {
             out.add_directory(name, opts).ok()?;
         } else {
