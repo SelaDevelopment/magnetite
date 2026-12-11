@@ -1,0 +1,437 @@
+// Plugin event hooks the host installs, so block and entity code can ask plugins directly.
+
+use magnetite_protocol::Encode;
+use magnetite_protocol::types::ItemStack;
+use std::sync::OnceLock;
+
+/// Event ids, the same numbers as the game events of the bridge.
+pub mod ids {
+    /// A block spreads to another block.
+    pub const BLOCK_SPREAD: u8 = 100;
+    /// A block forms by itself or through an entity.
+    pub const BLOCK_FORM: u8 = 101;
+    /// A block grows.
+    pub const BLOCK_GROW: u8 = 102;
+    /// A block fades, melts or dies.
+    pub const BLOCK_FADE: u8 = 103;
+    /// A block catches fire.
+    pub const BLOCK_IGNITE: u8 = 104;
+    /// A block gets a neighbour update.
+    pub const BLOCK_PHYSICS: u8 = 105;
+    /// A dispenser or dropper dispenses an item.
+    pub const BLOCK_DISPENSE: u8 = 106;
+    /// Bone meal grows a block.
+    pub const BLOCK_FERTILIZE: u8 = 107;
+    /// A player may place a block here.
+    pub const BLOCK_CAN_BUILD: u8 = 108;
+    /// A fluid changes its level.
+    pub const FLUID_LEVEL: u8 = 109;
+    /// A sponge soaks up water.
+    pub const SPONGE_ABSORB: u8 = 110;
+    /// Farmland changes its moisture.
+    pub const MOISTURE_CHANGE: u8 = 111;
+    /// A note block plays.
+    pub const NOTE_PLAY: u8 = 112;
+    /// A mob picks or drops its target.
+    pub const ENTITY_TARGET: u8 = 113;
+    /// An entity changes a block.
+    pub const ENTITY_CHANGE_BLOCK: u8 = 114;
+    /// An entity regains health.
+    pub const REGAIN_HEALTH: u8 = 115;
+    /// An entity shoots a bow or crossbow.
+    pub const SHOOT_BOW: u8 = 116;
+    /// A projectile is launched.
+    pub const PROJECTILE_LAUNCH: u8 = 117;
+    /// A projectile hits a block or an entity.
+    pub const PROJECTILE_HIT: u8 = 118;
+    /// A non player entity teleports.
+    pub const ENTITY_TELEPORT: u8 = 119;
+    /// An entity catches fire.
+    pub const COMBUST: u8 = 120;
+    /// A potion effect is added, changed or removed.
+    pub const POTION_EFFECT: u8 = 121;
+    /// A splash or lingering potion breaks, or a cloud applies its effects.
+    pub const POTION_SPLASH: u8 = 122;
+    /// Two animals breed or an animal is tamed.
+    pub const BREED_TAME: u8 = 123;
+    /// An item entity spawns.
+    pub const ITEM_SPAWN: u8 = 124;
+    /// An item entity despawns of age.
+    pub const ITEM_DESPAWN: u8 = 125;
+    /// Two item entities merge.
+    pub const ITEM_MERGE: u8 = 126;
+    /// An explosive is about to explode.
+    pub const EXPLOSION_PRIME: u8 = 127;
+    /// A mob picks up or drops an item.
+    pub const MOB_ITEM: u8 = 128;
+    /// An entity air supply changes.
+    pub const AIR_CHANGE: u8 = 129;
+    /// A villager gets or restocks a trade.
+    pub const VILLAGER_TRADE: u8 = 130;
+    /// An entity transforms or a slime splits.
+    pub const TRANSFORM: u8 = 131;
+    /// A vehicle is created, destroyed, damaged, entered, left or collides.
+    pub const VEHICLE: u8 = 132;
+    /// Vehicles moved, a batch per tick.
+    pub const VEHICLE_MOVE: u8 = 133;
+    /// A hanging entity is placed or breaks.
+    pub const HANGING: u8 = 134;
+    /// Weather, thunder or a lightning strike.
+    pub const WEATHER: u8 = 135;
+    /// A structure grows, a portal forms, the spawn moves or time skips.
+    pub const WORLD_CHANGE: u8 = 136;
+    /// A client pings the server list.
+    pub const SERVER_PING: u8 = 137;
+    /// A raid starts, spawns a wave, ends or stops.
+    pub const RAID: u8 = 138;
+    /// Queued records of batched events.
+    pub const BATCH: u8 = 139;
+    /// First id after these events, past the client options event of the bridge.
+    pub const END: u8 = 141;
+}
+
+/// Result flag, a listener cancelled the event.
+pub const CANCELLED: u8 = 1;
+
+/// The host side of the hooks.
+pub struct PluginHooks {
+    /// True when a plugin listens to the event and this thread may fire it.
+    pub listening: fn(u8) -> bool,
+    /// True when some listener may change the result, so the event must wait for Java.
+    pub needs_result: fn(u8) -> bool,
+    /// Fires one event and returns the result bytes, flags first.
+    pub fire: fn(u8, Vec<u8>) -> Option<Vec<u8>>,
+    /// Queues one record of a batched event, sent once per tick.
+    pub queue: fn(u8, Vec<u8>),
+    /// World index of the code running on this thread.
+    pub dim: fn() -> u8,
+}
+
+static HOOKS: OnceLock<PluginHooks> = OnceLock::new();
+
+/// Installs the hooks. The first call wins.
+pub fn set_plugin_hooks(hooks: PluginHooks) {
+    let _ = HOOKS.set(hooks);
+}
+
+/// True when a plugin listens to the event here. Costs one load when no plugin runs.
+pub fn listening(kind: u8) -> bool {
+    HOOKS.get().is_some_and(|h| (h.listening)(kind))
+}
+
+/// True when a listener of the event may cancel or change it.
+pub fn needs_result(kind: u8) -> bool {
+    HOOKS.get().is_some_and(|h| (h.needs_result)(kind))
+}
+
+/// Fires an event, the payload starts with the world index. None when nobody listens.
+pub fn fire(kind: u8, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
+    let hooks = HOOKS.get()?;
+    if !(hooks.listening)(kind) {
+        return None;
+    }
+    let mut p = Payload::default();
+    p.int(i32::from((hooks.dim)()));
+    build(&mut p);
+    (hooks.fire)(kind, p.buf).map(Answer::parse)
+}
+
+/// True when a listener cancelled the event.
+pub fn cancelled(kind: u8, build: impl FnOnce(&mut Payload)) -> bool {
+    fire(kind, build).is_some_and(|a| a.cancelled())
+}
+
+/// Queues one record of a batched event. Records start with the world index.
+pub fn queue(kind: u8, build: impl FnOnce(&mut Payload)) {
+    let Some(hooks) = HOOKS.get() else {
+        return;
+    };
+    if !(hooks.listening)(kind) {
+        return;
+    }
+    let mut p = Payload::default();
+    p.int(i32::from((hooks.dim)()));
+    build(&mut p);
+    (hooks.queue)(kind, p.buf);
+}
+
+/// A little endian event payload.
+#[derive(Debug, Default, Clone)]
+pub struct Payload {
+    buf: Vec<u8>,
+}
+
+impl Payload {
+    /// Appends a 32 bit int.
+    pub fn int(&mut self, v: i32) -> &mut Self {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+
+    /// Appends a 64 bit long.
+    pub fn long(&mut self, v: i64) -> &mut Self {
+        self.buf.extend_from_slice(&v.to_le_bytes());
+        self
+    }
+
+    /// Appends a double as its bits.
+    pub fn double(&mut self, v: f64) -> &mut Self {
+        self.long(v.to_bits() as i64)
+    }
+
+    /// Appends a block position.
+    pub fn pos(&mut self, p: [i32; 3]) -> &mut Self {
+        self.int(p[0]).int(p[1]).int(p[2])
+    }
+
+    /// Appends three doubles.
+    pub fn vec(&mut self, v: [f64; 3]) -> &mut Self {
+        self.double(v[0]).double(v[1]).double(v[2])
+    }
+
+    /// Appends bytes with an int length in front.
+    pub fn bytes(&mut self, v: &[u8]) -> &mut Self {
+        self.int(v.len() as i32);
+        self.buf.extend_from_slice(v);
+        self
+    }
+
+    /// Appends UTF-8 text with an int length in front.
+    pub fn str(&mut self, v: &str) -> &mut Self {
+        self.bytes(v.as_bytes())
+    }
+
+    /// Appends an item as network codec bytes, empty as length zero.
+    pub fn item(&mut self, s: &ItemStack) -> &mut Self {
+        if s.is_empty() {
+            return self.int(0);
+        }
+        let mut bytes = Vec::new();
+        s.encode(&mut bytes);
+        self.bytes(&bytes)
+    }
+
+    /// Appends an entity reference, the id, the type and the position.
+    pub fn entity(&mut self, id: i32, kind: &str, pos: [f64; 3]) -> &mut Self {
+        self.int(id).str(kind).vec(pos)
+    }
+}
+
+/// What plugins answered, the flag byte and a reader over the fields after it.
+#[derive(Debug, Clone, Default)]
+pub struct Answer {
+    /// Flag bits, bit 1 is cancelled and the others depend on the event.
+    pub flags: u8,
+    rest: Vec<u8>,
+    at: usize,
+}
+
+impl Answer {
+    /// Splits result bytes.
+    pub fn parse(bytes: Vec<u8>) -> Self {
+        let Some((&flags, _)) = bytes.split_first() else {
+            return Self::default();
+        };
+        Self {
+            flags,
+            rest: bytes,
+            at: 1,
+        }
+    }
+
+    /// True when a listener cancelled the event.
+    pub fn cancelled(&self) -> bool {
+        self.flags & CANCELLED != 0
+    }
+
+    /// True when Java answered no bytes at all, not even the flags.
+    pub fn is_empty(&self) -> bool {
+        self.rest.is_empty()
+    }
+
+    /// True when a flag bit is set.
+    pub fn has(&self, bit: u8) -> bool {
+        self.flags & bit != 0
+    }
+
+    fn take(&mut self, n: usize) -> Option<&[u8]> {
+        let end = self.at.checked_add(n)?;
+        let s = self.rest.get(self.at..end)?;
+        self.at = end;
+        Some(s)
+    }
+
+    /// The next int.
+    pub fn int(&mut self) -> Option<i32> {
+        self.take(4)
+            .map(|b| i32::from_le_bytes(b.try_into().unwrap_or_default()))
+    }
+
+    /// The next long.
+    pub fn long(&mut self) -> Option<i64> {
+        self.take(8)
+            .map(|b| i64::from_le_bytes(b.try_into().unwrap_or_default()))
+    }
+
+    /// The next double from its bits.
+    pub fn double(&mut self) -> Option<f64> {
+        self.long().map(|b| f64::from_bits(b as u64))
+    }
+
+    /// The next bytes with their length in front.
+    pub fn bytes(&mut self) -> Option<Vec<u8>> {
+        let n = usize::try_from(self.int()?).ok()?;
+        self.take(n).map(<[u8]>::to_vec)
+    }
+
+    /// The next text.
+    pub fn str(&mut self) -> Option<String> {
+        String::from_utf8(self.bytes()?).ok()
+    }
+
+    /// The next item, empty for length zero.
+    pub fn item(&mut self) -> Option<ItemStack> {
+        use magnetite_protocol::Decode;
+        let b = self.bytes()?;
+        if b.is_empty() {
+            return Some(ItemStack::empty());
+        }
+        let mut s = b.as_slice();
+        ItemStack::decode(&mut s).ok()
+    }
+}
+
+/// Hooks for tests that record what block and entity code fires, kept per thread.
+pub mod fake {
+    use super::{Answer, PluginHooks, set_plugin_hooks};
+    use std::cell::{Cell, RefCell};
+
+    type Records = RefCell<Vec<(u8, Vec<u8>)>>;
+
+    thread_local! {
+        static ON: Cell<bool> = const { Cell::new(false) };
+        static WAIT: Cell<bool> = const { Cell::new(true) };
+        static FIRED: Records = const { RefCell::new(Vec::new()) };
+        static QUEUED: Records = const { RefCell::new(Vec::new()) };
+        static ANSWERS: Records = const { RefCell::new(Vec::new()) };
+    }
+
+    fn fire(kind: u8, payload: Vec<u8>) -> Option<Vec<u8>> {
+        FIRED.with(|f| f.borrow_mut().push((kind, payload)));
+        let answer = ANSWERS.with(|a| {
+            a.borrow()
+                .iter()
+                .rev()
+                .find(|(k, _)| *k == kind)
+                .map(|(_, b)| b.clone())
+        });
+        Some(answer.unwrap_or_default())
+    }
+
+    fn queue(kind: u8, record: Vec<u8>) {
+        QUEUED.with(|q| q.borrow_mut().push((kind, record)));
+    }
+
+    /// Installs the fake hooks and makes this thread listen to every event.
+    pub fn listen() {
+        set_plugin_hooks(PluginHooks {
+            listening: |_| ON.with(Cell::get),
+            needs_result: |_| WAIT.with(Cell::get),
+            fire,
+            queue,
+            dim: || 0,
+        });
+        ON.with(|o| o.set(true));
+    }
+
+    /// Sets whether listeners may change results on this thread, false lets batched events queue.
+    pub fn set_needs_result(wait: bool) {
+        WAIT.with(|w| w.set(wait));
+    }
+
+    /// Answers later events of a kind with these result bytes, the flag byte first.
+    pub fn answer(kind: u8, bytes: Vec<u8>) {
+        ANSWERS.with(|a| a.borrow_mut().push((kind, bytes)));
+    }
+
+    /// Answers later events of a kind with a flag byte and the fields a builder writes.
+    pub fn answer_with(kind: u8, flags: u8, build: impl FnOnce(&mut super::Payload)) {
+        let mut p = super::Payload::default();
+        build(&mut p);
+        let mut bytes = vec![flags];
+        bytes.extend_from_slice(&p.buf);
+        answer(kind, bytes);
+    }
+
+    /// Forgets the answers set on this thread.
+    pub fn clear_answers() {
+        ANSWERS.with(|a| a.borrow_mut().clear());
+    }
+
+    /// Takes the payloads fired on this thread, each with the world index first.
+    pub fn fired() -> Vec<(u8, Vec<u8>)> {
+        FIRED.with(|f| std::mem::take(&mut *f.borrow_mut()))
+    }
+
+    /// Takes the records queued on this thread.
+    pub fn queued() -> Vec<(u8, Vec<u8>)> {
+        QUEUED.with(|q| std::mem::take(&mut *q.borrow_mut()))
+    }
+
+    /// A reader over a fired payload, past the world index.
+    pub fn read(payload: &[u8]) -> Answer {
+        let mut bytes = vec![0];
+        bytes.extend_from_slice(payload);
+        let mut a = Answer::parse(bytes);
+        a.int();
+        a
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fake_hooks_record_and_answer() {
+        fake::listen();
+        fake::answer(ids::BLOCK_GROW, vec![CANCELLED]);
+        assert!(cancelled(ids::BLOCK_GROW, |p| {
+            p.pos([1, 2, 3]);
+        }));
+        let fired = fake::fired();
+        assert_eq!(fired.len(), 1);
+        let mut r = fake::read(&fired[0].1);
+        assert_eq!((r.int(), r.int(), r.int()), (Some(1), Some(2), Some(3)));
+        fake::set_needs_result(false);
+        assert!(!needs_result(ids::BLOCK_PHYSICS));
+        fake::clear_answers();
+    }
+
+    #[test]
+    fn answers_read_their_fields() {
+        let mut p = Payload::default();
+        p.int(7).double(1.5).str("ab");
+        let mut bytes = vec![CANCELLED | 4];
+        bytes.extend_from_slice(&p.buf);
+        let mut a = Answer::parse(bytes);
+        assert!(a.cancelled());
+        assert!(a.has(4));
+        assert_eq!(a.int(), Some(7));
+        assert_eq!(a.double(), Some(1.5));
+        assert_eq!(a.str().as_deref(), Some("ab"));
+        assert_eq!(a.int(), None);
+        assert!(!Answer::parse(Vec::new()).cancelled());
+    }
+
+    #[test]
+    fn nothing_fires_without_hooks() {
+        assert!(!listening(ids::BLOCK_GROW));
+        assert!(
+            fire(ids::BLOCK_GROW, |p| {
+                p.int(1);
+            })
+            .is_none()
+        );
+    }
+}

@@ -1,0 +1,472 @@
+package dev.magnetite.bridge.net;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.AbstractChannel;
+import io.netty.channel.ChannelConfig;
+import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelMetadata;
+import io.netty.channel.ChannelOutboundBuffer;
+import io.netty.channel.ChannelPipeline;
+import io.netty.channel.ChannelPromise;
+import io.netty.channel.DefaultChannelConfig;
+import io.netty.channel.EventLoop;
+import io.netty.util.ReferenceCountUtil;
+import io.papermc.paper.network.ConnectionEvent;
+import java.net.InetSocketAddress;
+import java.net.SocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import net.minecraft.network.Connection;
+import org.jspecify.annotations.Nullable;
+
+/** The Netty channel of one player connection. */
+public final class PlayerChannel extends AbstractChannel {
+
+    /** Handler names of a new vanilla server connection, head first. */
+    public static final List<String> INITIAL_NAMES = List.of(
+            "timeout", "legacy_query", "splitter", "decoder", "prepender", "outbound_config", "hackfix",
+            "packet_handler");
+
+    /** Every handler name a vanilla connection uses at some point. */
+    public static final Set<String> VANILLA_NAMES = Set.of(
+            "timeout", "legacy_query", "splitter", "decoder", "inbound_config", "bundler", "prepender", "encoder",
+            "outbound_config", "unbundler", "hackfix", "packet_handler", "decompress", "compress", "decrypt",
+            "encrypt");
+
+    private static final Logger LOGGER = Logger.getLogger("Magnetite");
+    private static final ChannelMetadata METADATA = new ChannelMetadata(false, 16);
+    // Closes a faulted channel even when the disconnect never comes.
+    private static final long FAULT_GRACE_SECONDS = 10;
+
+    private final long connection;
+    private final InetSocketAddress remote;
+    private final InetSocketAddress local;
+    private final FrameSink sink;
+    private final ChannelConfig config;
+    private final int player;
+    private final AtomicBoolean passive;
+    private final PacketLayer.@Nullable Session session;
+    private final @Nullable WatchedPipeline watched;
+    private volatile boolean open = true;
+    private volatile boolean quiet;
+    private volatile boolean faulted;
+    private volatile @Nullable ConnectionHandler packetHandler;
+
+    /** Creates the channel. It still has to be registered with an event loop. */
+    public PlayerChannel(long connection, InetSocketAddress remote, InetSocketAddress local, FrameSink sink) {
+        this(connection, remote, local, sink, -1);
+    }
+
+    /** Creates the passive channel of a player in the play phase. */
+    public PlayerChannel(long connection, InetSocketAddress remote, InetSocketAddress local, FrameSink sink, int player) {
+        super(null);
+        this.connection = connection;
+        this.remote = remote;
+        this.local = local;
+        this.sink = sink;
+        this.config = new DefaultChannelConfig(this);
+        this.player = player;
+        this.passive = new AtomicBoolean(player >= 0);
+        PacketLayer layer = PlayerChannels.layer();
+        this.session = layer != null ? layer.session(player >= 0) : null;
+        this.watched = new WatchedPipeline(super.pipeline(), this::handlerAdded);
+    }
+
+    /** Returns the pipeline. */
+    @Override
+    public ChannelPipeline pipeline() {
+        WatchedPipeline w = watched;
+        return w != null ? w : super.pipeline();
+    }
+
+    // The Netty pipeline itself, for the vanilla handler changes Magnetite makes.
+    private ChannelPipeline real() {
+        return super.pipeline();
+    }
+
+    /** Tells whether the frames of this channel still bypass Java. */
+    public boolean isPassive() {
+        return passive.get();
+    }
+
+    /** Returns the entity id of the player of a passive channel. */
+    public int player() {
+        return player;
+    }
+
+    // A plugin added a handler, which may switch a passive channel to pass through Java.
+    private void handlerAdded(@Nullable String name) {
+        if ((name == null || !VANILLA_NAMES.contains(name)) && open && passive.compareAndSet(true, false)) {
+            PlayerChannels.hookLate(this);
+        }
+    }
+
+    /** Returns the Rust connection id. */
+    public long connection() {
+        return connection;
+    }
+
+    /** Returns the connection object at the end of the pipeline. */
+    public @Nullable ConnectionHandler packetHandler() {
+        return packetHandler;
+    }
+
+    /** Returns the codec state. */
+    public PacketLayer.@Nullable Session session() {
+        return session;
+    }
+
+    /** Returns where frames and signals of this channel go. */
+    FrameSink sink() {
+        return sink;
+    }
+
+    /** Adds the vanilla handlers of a new server connection. */
+    ConnectionHandler addVanillaHandlers() {
+        return addHandlers(INITIAL_NAMES);
+    }
+
+    /** Adds the vanilla handlers of a connection in the play phase. */
+    ConnectionHandler addPlayHandlers(boolean compressed, boolean encrypted) {
+        List<String> names = new ArrayList<>();
+        names.add("timeout");
+        if (encrypted) {
+            names.add("decrypt");
+        }
+        names.add("splitter");
+        if (compressed) {
+            names.add("decompress");
+        }
+        names.add("decoder");
+        if (encrypted) {
+            names.add("encrypt");
+        }
+        names.add("prepender");
+        if (compressed) {
+            names.add("compress");
+        }
+        names.add("encoder");
+        names.add("packet_handler");
+        return addHandlers(names);
+    }
+
+    private ConnectionHandler addHandlers(List<String> names) {
+        ChannelPipeline pipeline = real();
+        PacketLayer layer = PlayerChannels.layer();
+        // Without Mojang's server jar the connection is a Minecraft-free stand in of the same name.
+        ConnectionHandler handler = layer != null ? layer.packetHandler(this) : new Connection(this);
+        for (String name : names) {
+            pipeline.addLast(name, switch (name) {
+                case "packet_handler" -> handler;
+                case "decoder" -> new PacketCodec.Decoder();
+                case "outbound_config", "encoder" -> new PacketCodec.Encoder();
+                default -> new VanillaHandler();
+            });
+        }
+        // Plugins read this right after join, before the active event that also sets it.
+        packetHandler = handler;
+        return handler;
+    }
+
+    /** Marks that play packets follow in both directions. */
+    void enterPlay() {
+        if (session != null) {
+            session.enterPlay();
+        }
+    }
+
+    /** Tells whether a plugin added a handler to the pipeline. */
+    public boolean isHooked() {
+        for (String name : real().toMap().keySet()) {
+            if (!VANILLA_NAMES.contains(name)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Runs frames from the client through the pipeline. Call it on the event loop. */
+    void fromClient(List<ByteBuf> frames) {
+        if (!open || faulted) {
+            frames.forEach(ReferenceCountUtil::release);
+            return;
+        }
+        ChannelPipeline pipeline = real();
+        for (ByteBuf frame : frames) {
+            // A fault stops reading, even within one batch.
+            if (faulted || !open) {
+                frame.release();
+            } else {
+                pipeline.fireChannelRead(frame);
+            }
+        }
+        pipeline.fireChannelReadComplete();
+    }
+
+    /** Runs frames for the client through the pipeline from the packet handler on, then flushes. */
+    void toClient(List<ByteBuf> frames) {
+        if (!open) {
+            frames.forEach(ReferenceCountUtil::release);
+            return;
+        }
+        ChannelPipeline pipeline = real();
+        // Vanilla swaps the unconfigured handler for the encoder once a protocol is set.
+        if (pipeline.get("encoder") == null && pipeline.get("outbound_config") != null) {
+            pipeline.replace("outbound_config", "encoder", new PacketCodec.Encoder());
+        }
+        ChannelHandlerContext start = pipeline.context("packet_handler");
+        if (start == null) {
+            start = pipeline.context("encoder");
+        }
+        boolean objects = start != null && objectsBefore(pipeline.names());
+        List<?> messages = session != null ? session.forClient(frames, objects) : frames;
+        for (Object msg : messages) {
+            // Like vanilla, a failed write reaches the handlers as an exception.
+            ChannelFuture sent = start != null ? start.write(msg) : pipeline.write(msg);
+            sent.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
+        }
+        if (start != null) {
+            start.flush();
+        } else {
+            pipeline.flush();
+        }
+    }
+
+    // True when a plugin handler sits before the encoder, so client packets pass as objects.
+    private static boolean objectsBefore(List<String> names) {
+        int handler = names.indexOf("packet_handler");
+        int encoder = Math.max(names.indexOf("encoder"), names.indexOf("outbound_config"));
+        if (handler < 0 || encoder < 0) {
+            return false;
+        }
+        for (int i = encoder + 1; i < handler; i++) {
+            if (!VANILLA_NAMES.contains(names.get(i))) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Adds or removes the vanilla compression handlers and tells plugins, like Paper does. */
+    void compression(int threshold) {
+        ChannelPipeline pipeline = real();
+        if (threshold >= 0) {
+            if (pipeline.get("decompress") == null && pipeline.get("splitter") != null) {
+                pipeline.addAfter("splitter", "decompress", new VanillaHandler());
+            }
+            if (pipeline.get("compress") == null && pipeline.get("prepender") != null) {
+                pipeline.addAfter("prepender", "compress", new VanillaHandler());
+            }
+            pipeline.fireUserEventTriggered(ConnectionEvent.COMPRESSION_THRESHOLD_SET);
+        } else {
+            if (pipeline.get("decompress") != null) {
+                pipeline.remove("decompress");
+            }
+            if (pipeline.get("compress") != null) {
+                pipeline.remove("compress");
+            }
+            pipeline.fireUserEventTriggered(ConnectionEvent.COMPRESSION_DISABLED);
+        }
+        sink.emit(connection, FrameSink.COMPRESSION, threshold, List.of());
+    }
+
+    /** Adds the vanilla cipher handlers. Call it on the event loop after the key packet. */
+    void encryption() {
+        ChannelPipeline pipeline = real();
+        if (pipeline.get("decrypt") == null && pipeline.get("splitter") != null) {
+            pipeline.addBefore("splitter", "decrypt", new VanillaHandler());
+        }
+        if (pipeline.get("encrypt") == null && pipeline.get("prepender") != null) {
+            pipeline.addBefore("prepender", "encrypt", new VanillaHandler());
+        }
+        sink.emit(connection, FrameSink.ENCRYPTION, 0, List.of());
+    }
+
+    /** Hands a frame that passed the pipeline to Rust and releases it. */
+    void toServer(Object msg) {
+        try {
+            if (!open || faulted) {
+                return;
+            }
+            if (session == null && msg instanceof ByteBuf frame) {
+                sink.emit(connection, FrameSink.TO_SERVER, 0, List.of(frame));
+            } else if (session != null) {
+                ByteBuf frame = session.serverFrame(msg);
+                if (frame != null) {
+                    try {
+                        sink.emit(connection, FrameSink.TO_SERVER, 0, List.of(frame));
+                    } finally {
+                        frame.release();
+                    }
+                }
+            }
+        } finally {
+            ReferenceCountUtil.release(msg);
+        }
+    }
+
+    /** Handles an error that reached the packet handler, like the vanilla connection does. */
+    void fault(ChannelHandlerContext ctx, Throwable cause) {
+        // Writes that fail after the close are expected.
+        if (!open) {
+            return;
+        }
+        LOGGER.log(Level.FINE, "Pipeline error of " + remote, cause);
+        if (faulted) {
+            // Like vanilla, a second fault closes at once.
+            ctx.close();
+            return;
+        }
+        faulted = true;
+        LOGGER.warning("Disconnecting " + remote + " after a pipeline error, " + cause);
+        // Like vanilla, reading stops and Rust sends the disconnect packet, then closes.
+        ByteBuf text = Unpooled.copiedBuffer(cause.toString(), StandardCharsets.UTF_8);
+        try {
+            sink.emit(connection, FrameSink.FAULT, 0, List.of(text));
+        } finally {
+            text.release();
+        }
+        ctx.channel().eventLoop().schedule(() -> ctx.close(), FAULT_GRACE_SECONDS, TimeUnit.SECONDS);
+    }
+
+    /** Closes the channel without telling Rust, for a connection no plugin hooked. */
+    void closeQuietly() {
+        quiet = true;
+        close();
+    }
+
+    @Override
+    public ChannelConfig config() {
+        return config;
+    }
+
+    @Override
+    public boolean isOpen() {
+        return open;
+    }
+
+    @Override
+    public boolean isActive() {
+        return open;
+    }
+
+    @Override
+    public ChannelMetadata metadata() {
+        return METADATA;
+    }
+
+    @Override
+    public InetSocketAddress localAddress() {
+        return local;
+    }
+
+    @Override
+    public InetSocketAddress remoteAddress() {
+        return remote;
+    }
+
+    @Override
+    protected AbstractUnsafe newUnsafe() {
+        return new PlayerUnsafe();
+    }
+
+    @Override
+    protected boolean isCompatible(EventLoop loop) {
+        return true;
+    }
+
+    @Override
+    protected SocketAddress localAddress0() {
+        return local;
+    }
+
+    @Override
+    protected SocketAddress remoteAddress0() {
+        return remote;
+    }
+
+    @Override
+    protected void doBind(SocketAddress localAddress) {
+        // Rust owns the listener.
+    }
+
+    @Override
+    protected void doDisconnect() {
+        doClose();
+    }
+
+    @Override
+    protected void doClose() {
+        if (!open) {
+            return;
+        }
+        open = false;
+        if (!quiet) {
+            sink.emit(connection, FrameSink.CLOSED, 0, List.of());
+        }
+    }
+
+    @Override
+    protected void doBeginRead() {
+        // Rust pushes frames, there is nothing to read.
+    }
+
+    @Override
+    protected Object filterOutboundMessage(Object msg) {
+        if (msg instanceof ByteBuf) {
+            return msg;
+        }
+        // A packet object written past the encoder still goes out in its network form.
+        List<ByteBuf> frames = PacketCodec.toFrames(msg, session);
+        return frames.size() == 1 ? frames.get(0) : frames;
+    }
+
+    @Override
+    protected void doWrite(ChannelOutboundBuffer in) {
+        List<ByteBuf> frames = new ArrayList<>();
+        try {
+            for (Object msg = in.current(); msg != null; msg = in.current()) {
+                if (msg instanceof List<?> many) {
+                    for (Object f : many) {
+                        frames.add(((ByteBuf) f).retain());
+                    }
+                } else {
+                    frames.add(((ByteBuf) msg).retain());
+                }
+                in.remove();
+            }
+            if (!frames.isEmpty() && open) {
+                sink.emit(connection, FrameSink.TO_CLIENT, 0, frames);
+            }
+        } finally {
+            frames.forEach(ReferenceCountUtil::release);
+        }
+    }
+
+    @Override
+    public String toString() {
+        return "PlayerChannel[" + connection + ", " + remote + "]";
+    }
+
+    /** Rust owns the socket, so a connect request fails. */
+    private final class PlayerUnsafe extends AbstractUnsafe {
+        @Override
+        public void connect(SocketAddress remoteAddress, @Nullable SocketAddress localAddress, ChannelPromise promise) {
+            safeSetFailure(promise, new UnsupportedOperationException("Player channels are already connected"));
+        }
+    }
+
+    /** A vanilla handler name with nothing behind it, since Rust does the real work. */
+    static final class VanillaHandler extends ChannelDuplexHandler {
+    }
+}

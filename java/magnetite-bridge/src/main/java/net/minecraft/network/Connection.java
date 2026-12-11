@@ -1,0 +1,98 @@
+// Magnetite's own connection class under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+package net.minecraft.network;
+
+import dev.magnetite.bridge.net.ConnectionHandler;
+import dev.magnetite.bridge.vanilla.PacketSender;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandlerContext;
+import java.net.SocketAddress;
+import net.minecraft.network.chat.Component;
+import net.minecraft.network.protocol.Packet;
+import net.minecraft.network.protocol.PacketFlow;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import org.jspecify.annotations.Nullable;
+
+/** One client connection, the packet_handler of its Netty pipeline. */
+public class Connection extends ConnectionHandler {
+
+    /** The Netty channel, null only before the player joined. Plugins may swap it. */
+    public volatile @Nullable Channel channel;
+    /** The client address. */
+    public volatile @Nullable SocketAddress address;
+    private volatile @Nullable PacketListener packetListener;
+
+    /** Creates a connection. */
+    public Connection(@Nullable Channel channel) {
+        this.channel = channel;
+        this.address = channel == null ? null : channel.remoteAddress();
+    }
+
+    @Override
+    public void channelActive(ChannelHandlerContext ctx) throws Exception {
+        Channel active = ctx.channel();
+        channel = active;
+        address = active.remoteAddress();
+        super.channelActive(ctx);
+    }
+
+    /** Sends a packet to the client. */
+    public void send(Packet<?> packet) {
+        if (packetListener instanceof ServerGamePacketListenerImpl game) {
+            PacketSender.send(game.player.getId(), packet);
+        }
+    }
+
+    /** Sends a packet to the client. The listener is not called, since Rust owns the socket. */
+    public void send(Packet<?> packet, @Nullable ChannelFutureListener listener) {
+        send(packet);
+    }
+
+    /** Sends a packet to the client. */
+    public void send(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush) {
+        send(packet);
+    }
+
+    /** Returns the client address. */
+    public @Nullable SocketAddress getRemoteAddress() {
+        SocketAddress known = address;
+        if (known == null && packetListener instanceof ServerGamePacketListenerImpl game) {
+            known = game.player.getBukkitEntity().getAddress();
+        }
+        return known;
+    }
+
+    /** Tells whether the connection is open. */
+    public boolean isConnected() {
+        Channel c = channel;
+        return c == null ? packetListener instanceof ServerGamePacketListenerImpl game
+                && game.player.getBukkitEntity().isOnline() : c.isOpen();
+    }
+
+    /** Disconnects the client with a reason. */
+    public void disconnect(Component reason) {
+        if (packetListener instanceof ServerGamePacketListenerImpl game) {
+            game.disconnect(reason);
+        }
+    }
+
+    /** Returns the direction packets arrive from. */
+    public PacketFlow getReceiving() {
+        return PacketFlow.SERVERBOUND;
+    }
+
+    /** Returns the direction packets leave in. */
+    public PacketFlow getSending() {
+        return PacketFlow.CLIENTBOUND;
+    }
+
+    /** Returns what handles the packets of this connection. */
+    public @Nullable PacketListener getPacketListener() {
+        return packetListener;
+    }
+
+    /** Sets what handles the packets of this connection once the player joined. */
+    public void setListener(PacketListener listener) {
+        packetListener = listener;
+    }
+}

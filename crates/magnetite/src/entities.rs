@@ -1,0 +1,1011 @@
+use crate::game::{GameEntity, Shared};
+use crate::tick_detail::{Clock, Part};
+use magnetite_data::blocks::default_state;
+use magnetite_data::entities::{self, EntityTypeInfo};
+use magnetite_entity::{
+    Aabb, BlockView, Body, Effect, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PubState,
+    Store, Vec3, mth, pickup_area, player_type, try_merge,
+};
+use magnetite_lattice::{TileLease, TilePos};
+use magnetite_protocol::Packet;
+use magnetite_protocol::packets::play::{SetPlayerInventory, TakeItemEntity};
+use magnetite_world::ChunkPos;
+use std::sync::{Arc, OnceLock};
+
+/// Work one tile produced in a parallel stage, applied in the commit phase.
+pub(crate) struct TileOut {
+    /// Stage number and tile, the order of application.
+    pub order: (u8, TilePos),
+    /// Spawns, removals, packets and sounds.
+    pub effects: Vec<Effect>,
+    /// Entities that left the lease and need a new chunk.
+    pub rehome: Vec<i32>,
+    /// Block changes and their side effects.
+    pub blocks: crate::blocks::BlockOut,
+}
+
+impl TileOut {
+    pub fn new(stage: u8, tile: TilePos) -> Self {
+        Self {
+            order: (stage, tile),
+            effects: Vec::new(),
+            rehome: Vec::new(),
+            blocks: crate::blocks::BlockOut::default(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.effects.is_empty() && self.rehome.is_empty() && self.blocks.is_empty()
+    }
+}
+
+// Unloaded or foreign chunks read as an invisible wall so nothing walks into them.
+fn wall() -> u32 {
+    static S: OnceLock<u32> = OnceLock::new();
+    *S.get_or_init(|| default_state("barrier").expect("barrier block"))
+}
+
+fn item_type() -> &'static EntityTypeInfo {
+    static T: OnceLock<&'static EntityTypeInfo> = OnceLock::new();
+    T.get_or_init(|| entities::by_name("minecraft:item").expect("item type"))
+}
+
+fn state_pos(s: &PubState) -> Vec3 {
+    Vec3::new(s.x, s.y, s.z)
+}
+
+fn state_box(s: &PubState) -> Option<Aabb> {
+    let kind = entities::by_id(s.kind)?;
+    Some(Aabb::of_entity(state_pos(s), kind.width, kind.height))
+}
+
+/// The world as an entity sees it during a stage, limited to one lease.
+pub(crate) struct LeaseView<'a, 'l> {
+    pub lease: &'a TileLease<'l>,
+    pub entities: &'a Store<GameEntity>,
+    pub tick: u64,
+    pub world: crate::blocks::WorldInfo,
+    pub pois: &'a crate::poi::PoiIndex,
+    /// Level random of the tile in the entity stage.
+    pub rng: Option<&'a std::cell::RefCell<magnetite_entity::Rng>>,
+    /// Teams of the scoreboard, for the players an arrow may harm.
+    pub teams: &'a magnetite_command::score::Scoreboard,
+}
+
+impl<'a, 'l> LeaseView<'a, 'l> {
+    pub fn new(lease: &'a TileLease<'l>, shared: &'a Shared<'_>) -> Self {
+        Self {
+            lease,
+            entities: shared.entities,
+            tick: shared.tick,
+            world: shared.world,
+            pois: shared.pois,
+            rng: None,
+            teams: shared.scoreboard,
+        }
+    }
+
+    /// The view with a level random, like the random of GameLevel in the block stage.
+    pub fn with_rng(mut self, rng: &'a std::cell::RefCell<magnetite_entity::Rng>) -> Self {
+        self.rng = Some(rng);
+        self
+    }
+
+    /// Ids listed in loaded lease chunks near an area, with a margin for wide entities.
+    pub fn ids_near(&self, area: &Aabb, out: &mut Vec<i32>) {
+        out.clear();
+        let x0 = mth::floor(area.min.x - 2.0) >> 4;
+        let x1 = mth::floor(area.max.x + 2.0) >> 4;
+        let z0 = mth::floor(area.min.z - 2.0) >> 4;
+        let z1 = mth::floor(area.max.z + 2.0) >> 4;
+        for cx in x0..=x1 {
+            for cz in z0..=z1 {
+                if let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) {
+                    out.extend_from_slice(&c.entities);
+                }
+            }
+        }
+    }
+
+    fn state(&self, id: i32) -> Option<PubState> {
+        self.entities.published(id).map(|p| p.read())
+    }
+
+    fn near_player(&self, id: i32, s: &PubState) -> NearPlayer {
+        NearPlayer {
+            id,
+            pos: state_pos(s),
+            eye_height: player_type().eye_height as f64,
+            attackable: self.attackable(id, s),
+        }
+    }
+
+    // Creative and spectator players are not valid targets for hostile mobs.
+    fn attackable(&self, id: i32, s: &PubState) -> bool {
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return true;
+        }
+        // Safe because players in covered chunks are not changed during the entity stage.
+        unsafe { self.entities.get_shared(id) }
+            .and_then(|e| e.player())
+            .is_none_or(|p| {
+                matches!(
+                    p.game_mode,
+                    magnetite_command::GameMode::Survival | magnetite_command::GameMode::Adventure
+                )
+            })
+    }
+
+    // An entity in a chunk this lease covers, read only.
+    pub(crate) fn covered_entity(&self, id: i32) -> Option<&GameEntity> {
+        let s = self.state(id)?;
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        unsafe { self.entities.get_shared(id) }
+    }
+
+    /// Raw sky light at a block.
+    pub fn sky_light(&self, x: i32, y: i32, z: i32) -> i32 {
+        self.chunk_light(x, y, z).map_or(0, |l| l.0)
+    }
+
+    /// Block light at a block.
+    pub fn block_light(&self, x: i32, y: i32, z: i32) -> i32 {
+        self.chunk_light(x, y, z).map_or(0, |l| l.1)
+    }
+
+    fn chunk_light(&self, x: i32, y: i32, z: i32) -> Option<(i32, i32)> {
+        let c = self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)).ok()??;
+        let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
+        Some((
+            c.light.sky_at(lx, y, lz) as i32,
+            c.light.block_at(lx, y, lz) as i32,
+        ))
+    }
+}
+
+impl BlockView for LeaseView<'_, '_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        match self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)) {
+            Ok(Some(c)) => c.block((x & 15) as usize, y, (z & 15) as usize),
+            _ => wall(),
+        }
+    }
+}
+
+impl Level for LeaseView<'_, '_> {
+    fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    fn pois_in_range(&self, tag: &str, center: [i32; 3], radius: i32) -> Option<Vec<[i32; 3]>> {
+        let wanted = |t: &magnetite_data::poi::PoiType| {
+            magnetite_command::cond::in_tag("point_of_interest_type", tag, &t.name)
+        };
+        Some(
+            self.pois
+                .in_range(wanted, center, radius)
+                .into_iter()
+                .map(|r| r.pos)
+                .collect(),
+        )
+    }
+
+    fn pois_near(&self, center: [i32; 3], radius: i32, out: &mut Vec<magnetite_entity::PoiHit>) {
+        out.extend(
+            self.pois
+                .in_range(|_| true, center, radius)
+                .into_iter()
+                .map(|r| magnetite_entity::PoiHit {
+                    pos: r.pos,
+                    kind: r.kind,
+                    free: r.free_tickets,
+                }),
+        );
+    }
+
+    fn poi_at(&self, pos: [i32; 3]) -> Option<magnetite_entity::PoiHit> {
+        self.pois.at(pos).map(|r| magnetite_entity::PoiHit {
+            pos: r.pos,
+            kind: r.kind,
+            free: r.free_tickets,
+        })
+    }
+
+    fn village_sections(&self, center: [i32; 3], radius: i32, out: &mut Vec<[i32; 3]>) {
+        self.pois.village_sections(center, radius, out);
+    }
+
+    fn day_time(&self) -> i64 {
+        self.world.day_time
+    }
+
+    fn raid_at(&self, pos: [i32; 3]) -> Option<magnetite_entity::RaidFacts> {
+        let d2 = |c: [i32; 3]| (0..3).map(|i| i64::from(c[i] - pos[i]).pow(2)).sum::<i64>();
+        self.world
+            .raids
+            .iter()
+            .flatten()
+            .filter(|(c, _)| d2(*c) < 9216)
+            .min_by_key(|(c, _)| d2(*c))
+            .map(|(_, f)| *f)
+    }
+
+    fn mob_griefing(&self) -> bool {
+        self.world.rules.is_none_or(|r| r.mob_griefing)
+    }
+
+    fn mob_drops(&self) -> bool {
+        self.world.rules.is_none_or(|r| r.mob_drops)
+    }
+
+    fn villager(&self, id: i32) -> Option<magnetite_entity::mob::brain::VillagerFacts> {
+        let s = self.state(id)?;
+        if !s.alive || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        // Safe because covered chunks are only read in this stage and brains ask about others.
+        unsafe { self.entities.get_shared(id) }?.villager_facts()
+    }
+
+    fn can_harm_player(&self, attacker: i32, victim: i32) -> bool {
+        crate::combat::can_harm_ids(Some(self.teams), attacker, victim)
+    }
+
+    fn spectator(&self, id: i32) -> bool {
+        self.covered_entity(id)
+            .and_then(|e| e.player())
+            .is_some_and(|p| p.game_mode == magnetite_command::GameMode::Spectator)
+    }
+
+    fn merchant_of(&self, player: i32) -> Option<i32> {
+        self.covered_entity(player)?.player()?.menus.merchant()
+    }
+
+    fn containers_near(
+        &self,
+        center: [i32; 3],
+        h: i32,
+        v: i32,
+        out: &mut Vec<magnetite_entity::ContainerFacts>,
+    ) {
+        crate::mob_gear::containers_near(self.lease, self.world.dim, center, h, v, out);
+    }
+
+    fn container_at(&self, pos: [i32; 3]) -> Option<magnetite_entity::ContainerFacts> {
+        crate::mob_gear::container_at(self.lease, self.world.dim, pos)
+    }
+
+    fn hive_bees(&self, pos: [i32; 3]) -> Option<usize> {
+        let c = self
+            .lease
+            .chunk(ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
+            .ok()
+            .flatten()?;
+        let be = c
+            .block_entities
+            .get(&magnetite_world::local_key(pos[0], pos[1], pos[2]))?;
+        Some(match be.data.get("bees") {
+            Some(magnetite_nbt::Tag::List(l)) => l.len(),
+            _ => 0,
+        })
+    }
+
+    fn game_time(&self) -> i64 {
+        self.world.game_time
+    }
+
+    fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
+        let mut ids = Vec::new();
+        self.ids_near(&Aabb::new(pos, pos).inflate(range, range, range), &mut ids);
+        let player = player_type().id;
+        let mut best: Option<(NearPlayer, f64)> = None;
+        for id in ids {
+            let Some(s) = self.state(id) else {
+                continue;
+            };
+            if s.kind != player || !s.alive {
+                continue;
+            }
+            let d = state_pos(&s).distance_sqr(pos);
+            if d <= range * range && best.as_ref().is_none_or(|(_, bd)| d < *bd) {
+                best = Some((self.near_player(id, &s), d));
+            }
+        }
+        best.map(|(p, _)| p)
+    }
+
+    fn player(&self, id: i32) -> Option<NearPlayer> {
+        let s = self.state(id)?;
+        let covered = self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z));
+        (s.kind == player_type().id && s.alive && covered).then(|| self.near_player(id, &s))
+    }
+
+    fn items_near(&self, area: &Aabb, out: &mut Vec<(i32, Vec3, i32)>) {
+        let mut ids = Vec::new();
+        self.ids_near(area, &mut ids);
+        let item = item_type().id;
+        for id in ids {
+            let Some(s) = self.state(id) else {
+                continue;
+            };
+            if s.kind != item || !s.alive || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z))
+            {
+                continue;
+            }
+            // Safe because entities in covered chunks are only read in this stage.
+            if let Some(d) = unsafe { self.entities.get_shared(id) }.and_then(|e| e.item()) {
+                out.push((id, state_pos(&s), d.stack.item));
+            }
+        }
+    }
+
+    fn item_stack(&self, id: i32) -> Option<magnetite_protocol::types::ItemStack> {
+        let s = self.state(id)?;
+        if s.kind != item_type().id || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        let e = unsafe { self.entities.get_shared(id) }?;
+        e.item().map(|d| d.stack.clone())
+    }
+
+    fn wears_gold(&self, id: i32) -> bool {
+        // Safe because players in covered chunks are not changed during the entity stage.
+        unsafe { self.entities.get_shared(id) }
+            .and_then(|e| e.player())
+            .is_some_and(|p| {
+                (36..40).any(|i| {
+                    let s = &p.inventory.slots[i];
+                    !s.is_empty()
+                        && magnetite_entity::item_info::item_name(s.item).starts_with("golden_")
+                })
+            })
+    }
+
+    fn quiet(&self, id: i32) -> bool {
+        // Safe because players in covered chunks are not changed during the entity stage.
+        unsafe { self.entities.get_shared(id) }
+            .and_then(|e| e.player())
+            .is_some_and(|p| {
+                p.host.flags.load(std::sync::atomic::Ordering::Relaxed)
+                    & crate::host::flag::SNEAKING
+                    != 0
+            })
+    }
+
+    fn living(&self, id: i32) -> Option<NearPlayer> {
+        let s = self.state(id)?;
+        if !s.alive || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        let kind = entities::by_id(s.kind)?;
+        Some(NearPlayer {
+            id,
+            pos: state_pos(&s),
+            eye_height: kind.eye_height as f64,
+            attackable: true,
+        })
+    }
+
+    fn nearest_attackable(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
+        let mut ids = Vec::new();
+        self.ids_near(&Aabb::new(pos, pos).inflate(range, range, range), &mut ids);
+        let player = player_type().id;
+        let mut best: Option<(NearPlayer, f64)> = None;
+        for id in ids {
+            let Some(s) = self.state(id) else {
+                continue;
+            };
+            if s.kind != player || !s.alive {
+                continue;
+            }
+            let d = state_pos(&s).distance_sqr(pos);
+            if d <= range * range
+                && best.as_ref().is_none_or(|(_, bd)| d < *bd)
+                && self.attackable(id, &s)
+            {
+                best = Some((self.near_player(id, &s), d));
+            }
+        }
+        best.map(|(p, _)| p)
+    }
+
+    fn hanging_conflict(
+        &self,
+        area: &Aabb,
+        dir: u8,
+        painting: bool,
+        any_dir: bool,
+        me: i32,
+    ) -> bool {
+        let mut ids = Vec::new();
+        self.ids_near(area, &mut ids);
+        ids.into_iter().any(|id| {
+            if id == me {
+                return false;
+            }
+            let s = self.state(id);
+            if s.is_none_or(|s| !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z))) {
+                return false;
+            }
+            // Safe because entities in covered chunks are only read in this stage.
+            let Some(o) = (unsafe { self.entities.get_shared(id) }) else {
+                return false;
+            };
+            let Some((_, odir, obox)) = o.hanging() else {
+                return false;
+            };
+            if !obox.intersects(area) {
+                return false;
+            }
+            let same_type = matches!(o.ext(), Some(magnetite_entity::Ext::Painting(_))) == painting;
+            (!any_dir && same_type) || odir == dir
+        })
+    }
+
+    fn entities_near(&self, area: &Aabb, out: &mut Vec<NearEntity>) {
+        let mut ids = Vec::new();
+        self.ids_near(area, &mut ids);
+        let player = player_type().id;
+        for id in ids {
+            let Some(s) = self.state(id) else {
+                continue;
+            };
+            let is_player = s.kind == player;
+            let covered = self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z));
+            let (mut love, mut adult) = (false, true);
+            if covered
+                // Safe because entities in covered chunks are only read in this stage.
+                && let Some(m) = unsafe { self.entities.get_shared(id) }.and_then(|e| e.mob())
+            {
+                love = m.x.love > 0;
+                adult = m.x.age >= 0;
+            }
+            out.push(NearEntity {
+                id,
+                kind: s.kind,
+                pos: state_pos(&s),
+                alive: s.alive,
+                attackable: !is_player || self.attackable(id, &s),
+                is_player,
+                love,
+                adult,
+            });
+        }
+    }
+
+    fn light_at(&self, x: i32, y: i32, z: i32) -> i32 {
+        self.chunk_light(x, y, z)
+            .map_or(15, |(sky, block)| (sky - self.world.sky_darken).max(block))
+    }
+
+    fn sees_sky(&self, x: i32, y: i32, z: i32) -> bool {
+        self.chunk_light(x, y, z).is_some_and(|(sky, _)| sky == 15)
+    }
+
+    fn rain_at(&self, x: i32, y: i32, z: i32) -> bool {
+        // Sea level sixty three, the one block code uses for the snow line.
+        crate::blocks::rain_falls(self.lease, self.world.raining, [x, y, z], 63)
+    }
+
+    fn fluid_flow(&self, x: i32, y: i32, z: i32) -> Vec3 {
+        let block = |p: [i32; 3]| self.block(p[0], p[1], p[2]);
+        let f = magnetite_block::ticking::fluid::flow_at(&block, [x, y, z]);
+        Vec3::new(f[0], f[1], f[2])
+    }
+
+    fn fast_lava(&self) -> bool {
+        magnetite_data::dims::type_of(self.world.dim)
+            .attribute_flag("minecraft:gameplay/fast_lava", false)
+    }
+
+    fn sprints_or_rides(&self, id: i32) -> bool {
+        let Some(s) = self.state(id) else {
+            return false;
+        };
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return false;
+        }
+        // Safe because players in covered chunks are not changed during the entity stage.
+        let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
+            return false;
+        };
+        e.player().is_some_and(|p| {
+            p.game_mode != magnetite_command::GameMode::Spectator
+                && (p.sprinting || e.vehicle.is_some())
+        })
+    }
+
+    fn is_day(&self) -> bool {
+        self.world.sky_darken < 4
+    }
+
+    fn uuid_of(&self, id: i32) -> Option<uuid::Uuid> {
+        let s = self.state(id)?;
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        unsafe { self.entities.get_shared(id) }.map(|e| e.uuid)
+    }
+
+    fn kind_of(&self, id: i32) -> Option<u32> {
+        self.state(id).map(|s| s.kind)
+    }
+
+    fn find_uuid(&self, near: Vec3, uuid: uuid::Uuid) -> Option<i32> {
+        let mut ids = Vec::new();
+        self.ids_near(&Aabb::new(near, near).inflate(32.0, 0.0, 32.0), &mut ids);
+        ids.into_iter().find(|&id| {
+            self.state(id)
+                .is_some_and(|s| self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)))
+                // Safe because entities in covered chunks are only read in this stage.
+                && unsafe { self.entities.get_shared(id) }.is_some_and(|e| e.uuid == uuid)
+        })
+    }
+
+    fn knockback_resistance(&self, id: i32) -> f64 {
+        let Some(s) = self.state(id) else {
+            return 0.0;
+        };
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return 0.0;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
+            return 0.0;
+        };
+        match e.player() {
+            Some(p) => p.survival.attrs.value("knockback_resistance"),
+            None => e.knockback_resistance(),
+        }
+    }
+
+    fn difficulty(&self) -> u8 {
+        // Each game carries its own difficulty in the world facts of the tick.
+        self.world
+            .rules
+            .as_ref()
+            .map_or_else(crate::survival::rules::difficulty, |r| r.difficulty as u8)
+    }
+
+    fn holds(&self, id: i32, test: &dyn Fn(i32) -> bool) -> bool {
+        let covered = self
+            .state(id)
+            .is_some_and(|s| self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)));
+        // Safe because players in covered chunks are not changed during the entity stage.
+        covered
+            && unsafe { self.entities.get_shared(id) }
+                .and_then(|e| e.player())
+                .is_some_and(|p| {
+                    !matches!(p.game_mode, magnetite_command::GameMode::Spectator)
+                        && [p.inventory.selected, 40].iter().any(|&i| {
+                            p.inventory
+                                .slots
+                                .get(i)
+                                .is_some_and(|s| !s.is_empty() && test(s.item))
+                        })
+                })
+    }
+
+    fn health_of(&self, id: i32) -> Option<f32> {
+        let e = self.covered_entity(id)?;
+        match e.player() {
+            Some(p) => Some(p.survival.health),
+            None => e.mob().map(|m| m.health),
+        }
+    }
+
+    fn has_effect(&self, id: i32, effect: &str) -> bool {
+        self.covered_entity(id).is_some_and(|e| {
+            if e.is_player() {
+                crate::survival::effects::has_effect(e, effect)
+            } else {
+                e.has_mob_effect(effect)
+            }
+        })
+    }
+
+    fn look_of(&self, id: i32) -> Option<(f32, f32)> {
+        self.state(id).map(|s| (s.head_yaw, s.pitch))
+    }
+
+    fn heart_protector(&self, pos: [i32; 3]) -> Option<uuid::Uuid> {
+        let c = self
+            .lease
+            .chunk(ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
+            .ok()
+            .flatten()?;
+        let state = c.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize);
+        if !magnetite_block::state::is(state, "minecraft:creaking_heart") {
+            return None;
+        }
+        let be = c
+            .block_entities
+            .get(&magnetite_world::local_key(pos[0], pos[1], pos[2]))?;
+        match be.data.get("creaking") {
+            Some(magnetite_nbt::Tag::IntArray(a)) if a.len() == 4 => {
+                let u = (a[0] as u32 as u128) << 96
+                    | (a[1] as u32 as u128) << 64
+                    | (a[2] as u32 as u128) << 32
+                    | a[3] as u32 as u128;
+                Some(uuid::Uuid::from_u128(u))
+            }
+            _ => None,
+        }
+    }
+
+    fn disguised(&self, id: i32) -> bool {
+        self.covered_entity(id)
+            .and_then(|e| e.player())
+            .is_some_and(|p| {
+                let head = &p.inventory.slots[39];
+                !head.is_empty()
+                    && magnetite_block::items::stack::in_tag(
+                        "minecraft:item",
+                        "minecraft:gaze_disguise_equipment",
+                        head.item,
+                    )
+            })
+    }
+
+    fn tamed(&self, id: i32) -> bool {
+        self.covered_entity(id).is_some_and(|e| {
+            e.mob().is_some_and(|m| m.x.owner.is_some()) || e.owner_uuid().is_some()
+        })
+    }
+
+    fn sheep_color(&self, id: i32) -> Option<u8> {
+        let e = self.covered_entity(id)?;
+        let m = e.mob()?;
+        (m.x.name == "sheep").then_some(m.sheep_color)
+    }
+
+    fn velocity_of(&self, id: i32) -> Option<Vec3> {
+        self.covered_entity(id).map(|e| e.vel)
+    }
+
+    fn main_hand(&self, id: i32) -> Option<i32> {
+        let e = self.covered_entity(id)?;
+        let held = match e.player() {
+            Some(p) => p.inventory.slots[p.inventory.selected].clone(),
+            None => e.equipment(magnetite_entity::mob::equip::MAINHAND),
+        };
+        (!held.is_empty()).then_some(held.item)
+    }
+
+    fn visibility(&self, id: i32, looker: u32) -> f64 {
+        let Some(e) = self.covered_entity(id) else {
+            return 1.0;
+        };
+        let Some(p) = e.player() else {
+            return e.mob_visibility(looker);
+        };
+        let flags = p.host.flags.load(std::sync::atomic::Ordering::Relaxed);
+        let sneaking = flags & crate::host::flag::SNEAKING != 0;
+        let invisible = crate::survival::effects::has_effect(e, "invisibility");
+        let s = &p.inventory.slots;
+        let gear = [
+            ("feet", &s[36]),
+            ("legs", &s[37]),
+            ("chest", &s[38]),
+            ("head", &s[39]),
+            ("mainhand", &s[p.inventory.selected]),
+            ("offhand", &s[40]),
+        ];
+        magnetite_entity::visibility_percent(sneaking, invisible, &gear, looker)
+    }
+
+    fn level_rng(&self) -> Option<&std::cell::RefCell<magnetite_entity::Rng>> {
+        self.rng
+    }
+
+    fn has_chunk_at(&self, x: i32, z: i32) -> bool {
+        // Only a chunk the lease knows to be missing counts as gone.
+        !matches!(self.lease.chunk(ChunkPos::new(x >> 4, z >> 4)), Ok(None))
+    }
+
+    fn player_motion(&self, id: i32) -> Option<(f64, bool)> {
+        let s = self.state(id)?;
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return None;
+        }
+        // Safe because players in covered chunks are not changed during the entity stage.
+        let e = unsafe { self.entities.get_shared(id) }?;
+        let p = e.player()?;
+        let (dx, dz) = p.survival.moved;
+        Some(((dx * dx + dz * dz).sqrt(), e.vehicle.is_some()))
+    }
+}
+
+/// P4 work for one tile, ticking items and mobs in the chunks it owns.
+pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
+    let mut out = TileOut::new(4, lease.tile());
+    let tick = shared.tick;
+    // The level random as this tile sees it this tick, like the block stage random.
+    let tile = lease.tile();
+    let seed = ((tile.x as u64) << 32 ^ (tile.z as u32 as u64)).wrapping_mul(0x2545_f491_4f6c_dd1d);
+    let rng = std::cell::RefCell::new(magnetite_entity::Rng::new(
+        seed ^ tick.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ 0xe47,
+    ));
+    let mut c = Clock::start();
+    {
+        let view = LeaseView::new(lease, shared);
+        crate::spawning::spawn_tile(&view, lease, shared.spawn, tick, &mut out.effects);
+    }
+    c.lap(Part::NaturalSpawn);
+    for cpos in lease.own_chunks() {
+        if !shared.sim.contains(&cpos) {
+            continue;
+        }
+        // Like tickSpawningChunk, a chunk near a player for spawning was inhabited one more tick.
+        if shared.spawn.chunk_active(cpos)
+            && let Ok(Some(c)) = lease.chunk_mut(cpos)
+        {
+            c.meta.inhabited_time += 1;
+        }
+        let ids = match lease.chunk(cpos) {
+            Ok(Some(c)) => c.entities.clone(),
+            _ => continue,
+        };
+        for id in ids {
+            // Safe because the entity is listed in a chunk this lease owns.
+            let Some(e) = (unsafe { shared.entities.get_unchecked(id) }) else {
+                continue;
+            };
+            if e.is_player() || e.removed || e.last_tick == tick {
+                continue;
+            }
+            e.last_tick = tick;
+            let mut fall = None;
+            c.lap(Part::EntityOther);
+            let part = match &e.body {
+                Body::Mob(_) => Part::EntityMob,
+                Body::Item(_) => Part::EntityItem,
+                _ => Part::EntityThing,
+            };
+            {
+                let view = LeaseView::new(lease, shared).with_rng(&rng);
+                match &e.body {
+                    Body::Falling(_) => fall = Some(e.tick_falling(&view, &mut out.effects)),
+                    Body::Item(_) => {
+                        let merge = e.tick_item(&view, &mut out.effects);
+                        if merge && !e.removed {
+                            merge_neighbours(&view, id, e, &mut out.effects);
+                        }
+                        if !e.removed {
+                            pickup(&view, id, e, &mut out.effects);
+                        }
+                        if !e.removed && tick.is_multiple_of(4) {
+                            crate::mobs::mob_pickup(&view, e, &mut out.effects);
+                        }
+                    }
+                    Body::Mob(_) => {
+                        e.tick_mob(&view, &mut out.effects);
+                        e.tick_mob_effects(tick, &mut out.effects);
+                        crate::combat::mob_tick(e, &view, &mut out.effects);
+                        crate::vehicles::tick_leashed(&view, e, &mut out.effects);
+                    }
+                    Body::Thing(_) => {
+                        e.tick_thing(&view, &mut out.effects);
+                        crate::vehicles::tick_leashed(&view, e, &mut out.effects);
+                        if !e.removed {
+                            crate::mobs::arrow_pickup(&view, id, e, &mut out.effects);
+                        }
+                    }
+                    Body::Orb(_) => {
+                        crate::survival::orb::tick(&view, id, e, tick, &mut out.effects)
+                    }
+                    Body::Player(_) => {}
+                }
+            }
+            c.lap(part);
+            if let Some(step) = fall {
+                crate::world_tick::finish_falling(lease, shared, e, step, &mut out);
+            }
+            rehome(lease, id, e, &mut out.rehome);
+            if let Some(p) = shared.entities.published(id) {
+                p.publish(&e.pub_state());
+            }
+        }
+    }
+    c.lap(Part::EntityOther);
+    if !out.is_empty() {
+        shared.out.lock().push(out);
+    }
+}
+
+/// Moves an entity to the chunk list of its position, or defers it to the commit phase.
+pub(crate) fn rehome(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, later: &mut Vec<i32>) {
+    let target = e.chunk_of_pos();
+    if target == e.chunk {
+        return;
+    }
+    match lease.chunk_pair_mut(e.chunk, target) {
+        Ok(Some((from, into))) => {
+            from.entities.retain(|&x| x != id);
+            into.entities.push(id);
+            e.chunk = target;
+        }
+        _ => later.push(id),
+    }
+}
+
+// Vanilla mergeWithNeighbours, items inside the grown box join the larger stack.
+fn merge_neighbours(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    let area = e.merge_area();
+    let mut ids = Vec::new();
+    view.ids_near(&area, &mut ids);
+    for other in ids {
+        if other == id {
+            continue;
+        }
+        let Some(s) = view.state(other) else {
+            continue;
+        };
+        if s.kind != item_type().id
+            || !s.alive
+            || !state_box(&s).is_some_and(|b| b.intersects(&area))
+        {
+            continue;
+        }
+        if !view.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            continue;
+        }
+        // Safe because the other item is in this lease and is not the item being ticked.
+        let Some(o) = (unsafe { view.entities.get_unchecked(other) }) else {
+            continue;
+        };
+        if try_merge(e, o, fx)
+            && let Some(p) = view.entities.published(other)
+        {
+            p.publish(&o.pub_state());
+        }
+        if e.removed {
+            break;
+        }
+    }
+}
+
+// Players collect items inside their grown box, like vanilla ItemEntity playerTouch.
+fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    let Some(item) = e.item() else {
+        return;
+    };
+    if item.pickup_delay != 0 {
+        return;
+    }
+    let owner = item.owner;
+    let item_box = e.bbox();
+    let mut ids = Vec::new();
+    view.ids_near(&item_box.inflate(1.0, 0.5, 1.0), &mut ids);
+    let player = player_type();
+    for pid in ids {
+        let Some(s) = view.state(pid) else {
+            continue;
+        };
+        if s.kind != player.id
+            || !s.alive
+            || !view.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z))
+        {
+            continue;
+        }
+        let pbox = Aabb::of_entity(state_pos(&s), player.width, player.height);
+        if !pickup_area(pbox).intersects(&item_box) {
+            continue;
+        }
+        // Safe because the player is in this lease and is not the item being ticked.
+        let Some(p) = (unsafe { view.entities.get_unchecked(pid) }) else {
+            continue;
+        };
+        if owner.is_some_and(|o| o != p.uuid) || !crate::plugin_player::can_pickup(p) {
+            continue;
+        }
+        let Some(sim) = p.player_mut() else {
+            continue;
+        };
+        if sim.game_mode == magnetite_command::GameMode::Spectator {
+            continue;
+        }
+        let Some(mut stack) = e.item().map(|i| i.stack.clone()) else {
+            return;
+        };
+        let original = stack.count;
+        if crate::plugin_events::pickup(pid, &stack) {
+            continue;
+        }
+        let thrower = e.item().and_then(|i| i.thrower);
+        let changed = sim.inventory.add(&mut stack, sim.creative);
+        if stack.count >= original {
+            continue;
+        }
+        if let Some(t) = thrower {
+            use crate::advancements::{Arg, ItemF};
+            let mut picked = e.item().map(|i| i.stack.clone()).unwrap_or_default();
+            picked.count = original - stack.count;
+            crate::advancements::fire_sim(sim, "minecraft:thrown_item_picked_up_by_player", || {
+                vec![
+                    ("item", Arg::Item(ItemF::of(&picked))),
+                    ("entity", Arg::Player(t)),
+                ]
+            });
+        }
+        crate::stats::add_for(
+            pid,
+            &mut sim.stats,
+            crate::stats::Kind::PickedUp,
+            stack.item,
+            original - stack.count,
+        );
+        fx.push(Effect::Tracking {
+            id,
+            packet: Arc::new(
+                TakeItemEntity {
+                    item_id: id,
+                    collector_id: pid,
+                    amount: original,
+                }
+                .to_bytes(),
+            ),
+        });
+        let mut mirror = sim.host.inventory.lock();
+        for slot in changed {
+            mirror[slot] = sim.inventory.slots[slot].clone();
+            sim.link.send(&SetPlayerInventory {
+                slot: slot as i32,
+                item: sim.inventory.slots[slot].clone(),
+            });
+        }
+        drop(mirror);
+        if stack.count <= 0 {
+            e.remove(fx);
+            return;
+        }
+        e.set_item_stack(stack);
+    }
+}
+
+/// Melee attack on a known target with the vanilla server reach check, like handleAttack.
+pub(crate) fn attack_target(
+    lease: &TileLease<'_>,
+    shared: &Shared<'_>,
+    id: i32,
+    p: &mut GameEntity,
+    target: i32,
+    fx: &mut Vec<Effect>,
+) {
+    if target == id || crate::survival::is_spectator(p) || crate::survival::is_dead(p) {
+        return;
+    }
+    let Some(s) = shared.entities.published(target).map(|p| p.read()) else {
+        return;
+    };
+    let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
+    let in_reach = state_box(&s)
+        .is_some_and(|b| b.distance_sqr(eye) < PLAYER_ATTACK_RANGE * PLAYER_ATTACK_RANGE);
+    if !in_reach || !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+        return;
+    }
+    // Spears stab with their own action and a swing short of the needed charge does nothing.
+    let held = crate::combat::main_hand(p);
+    if crate::combat::pierces(&held) || crate::combat::too_weak(p, &held, 5) {
+        return;
+    }
+    if s.kind != player_type().id {
+        // Safe because the target is in this lease and differs from the attacker.
+        let Some(victim) = (unsafe { shared.entities.get_unchecked(target) }) else {
+            return;
+        };
+        if victim.kind.name == "minecraft:interaction" {
+            // An interaction remembers who hit it and takes no damage.
+            crate::relations::note_interaction(victim, "attack", p.uuid, shared.world.game_time);
+            return;
+        }
+    }
+    crate::combat::in_lease(lease, shared, |arena| {
+        crate::combat::player_attack(arena, p, target, None, fx)
+    });
+}

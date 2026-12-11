@@ -1,0 +1,12 @@
+[package]
+name = "magnetite-nbt"
+description = "NBT (Named Binary Tag) and SNBT encoding/decoding for Magnetite."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+indexmap.workspace = true
+thiserror.workspace = true

@@ -1,0 +1,18 @@
+[package]
+name = "magnetite-anvil"
+description = "Vanilla compatible region files, chunk data and background world IO for Magnetite."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-data.workspace = true
+magnetite-light.workspace = true
+magnetite-nbt.workspace = true
+magnetite-world.workspace = true
+flate2.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+

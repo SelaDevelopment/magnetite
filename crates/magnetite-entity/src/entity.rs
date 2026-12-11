@@ -1,0 +1,1527 @@
+use crate::item::ItemData;
+use crate::math::{Aabb, Rng, Vec3, mth};
+use crate::meta::Meta;
+use crate::mob::Mob;
+use crate::orb::OrbData;
+use crate::physics::{self, BlockView, MoveResult};
+use crate::seqlock::PubState;
+use crate::thing::Thing;
+use magnetite_data::blocks::{self, Fluid};
+use magnetite_data::entities::{self, EntityTypeInfo};
+use magnetite_protocol::types::ItemStack;
+use magnetite_world::ChunkPos;
+use std::convert::Infallible;
+use std::sync::Arc;
+use std::sync::OnceLock;
+use std::sync::atomic::{AtomicU64, Ordering};
+use uuid::Uuid;
+
+/// True for hostile mob types that golems fight, optionally sparing creepers.
+pub fn is_enemy(kind: u32, skip_creeper: bool) -> bool {
+    entities::by_id(kind).is_some_and(|k| {
+        k.category == "monster" && !(skip_creeper && k.name == "minecraft:creeper")
+    })
+}
+
+/// Registry name of an entity type id.
+pub fn kind_name(kind: u32) -> &'static str {
+    entities::by_id(kind).map_or("", |k| k.name)
+}
+
+/// True for the prey of a hunter, the listed names or else hostile mobs.
+pub fn is_prey(kind: u32, skip_creeper: bool, prey: &[&str]) -> bool {
+    if prey.is_empty() {
+        is_enemy(kind, skip_creeper)
+    } else {
+        prey.contains(&kind_name(kind))
+    }
+}
+
+/// True for living entity types, players and mobs included.
+pub fn is_living_kind(kind: u32) -> bool {
+    entities::by_id(kind).is_some_and(|k| k.is_living())
+}
+
+/// Reach of a creative player attack, interaction range plus creative bonus plus buffer.
+pub const PLAYER_ATTACK_RANGE: f64 = 3.0 + 2.0 + 3.0;
+
+/// The world as seen by an entity during its tick.
+pub trait Level: BlockView {
+    /// Current server tick.
+    fn tick(&self) -> u64;
+    /// World game time that clients count with, the tick when the world cannot say.
+    fn game_time(&self) -> i64 {
+        self.tick() as i64
+    }
+    /// Nearest living player within a range of a point.
+    fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer>;
+    /// A player by id, if loaded nearby.
+    fn player(&self, id: i32) -> Option<NearPlayer>;
+    /// Nearest living player a hostile mob may attack within a range of a point.
+    fn nearest_attackable(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
+        self.nearest_player(pos, range).filter(|p| p.attackable)
+    }
+    /// Dropped items in an area as id, position and item registry id.
+    fn items_near(&self, _area: &Aabb, _out: &mut Vec<(i32, Vec3, i32)>) {}
+    /// The stack of a dropped item nearby, for the pickup events of mobs.
+    fn item_stack(&self, _id: i32) -> Option<ItemStack> {
+        None
+    }
+    /// True if a player wears any golden armor.
+    fn wears_gold(&self, _id: i32) -> bool {
+        false
+    }
+    /// True if a player is sneaking and makes no vibrations.
+    fn quiet(&self, _id: i32) -> bool {
+        false
+    }
+    /// Any living entity by id in loaded chunks the caller owns, a mob target.
+    fn living(&self, _id: i32) -> Option<NearPlayer> {
+        None
+    }
+    /// Entities whose box may touch an area, in loaded chunks the caller owns.
+    fn entities_near(&self, _area: &Aabb, _out: &mut Vec<NearEntity>) {}
+    /// True when a player may harm another player, like canHarmPlayer with pvp and friendly fire.
+    fn can_harm_player(&self, _attacker: i32, _victim: i32) -> bool {
+        true
+    }
+    /// Light level at a block including sky light, fifteen when unknown.
+    fn light_at(&self, _x: i32, _y: i32, _z: i32) -> i32 {
+        15
+    }
+    /// True if the block position sees the open sky.
+    fn sees_sky(&self, _x: i32, _y: i32, _z: i32) -> bool {
+        false
+    }
+    /// True when rain falls on a block, like vanilla isRainingAt.
+    fn rain_at(&self, _x: i32, _y: i32, _z: i32) -> bool {
+        false
+    }
+    /// The flow of the fluid in a block, like FluidState getFlow, zero without a current.
+    fn fluid_flow(&self, _x: i32, _y: i32, _z: i32) -> Vec3 {
+        Vec3::ZERO
+    }
+    /// True in worlds where lava flows fast, like the fast lava world attribute.
+    fn fast_lava(&self) -> bool {
+        false
+    }
+    /// True when a player sprints or rides something, never for spectators.
+    fn sprints_or_rides(&self, _id: i32) -> bool {
+        false
+    }
+    /// True when another hanging entity blocks one in an area, like vanilla canCoexist.
+    fn hanging_conflict(
+        &self,
+        _area: &Aabb,
+        _dir: u8,
+        _painting: bool,
+        _any_dir: bool,
+        _me: i32,
+    ) -> bool {
+        false
+    }
+    /// True during daylight, mobs that burn in the sun check it.
+    fn is_day(&self) -> bool {
+        false
+    }
+    /// UUID of an entity in loaded chunks the caller owns.
+    fn uuid_of(&self, _id: i32) -> Option<Uuid> {
+        None
+    }
+    /// Entity type registry id of an entity by id.
+    fn kind_of(&self, _id: i32) -> Option<u32> {
+        None
+    }
+    /// Id of an entity with a UUID near a point, in loaded chunks the caller owns.
+    fn find_uuid(&self, _near: Vec3, _uuid: Uuid) -> Option<i32> {
+        None
+    }
+    /// Knockback resistance of a living entity, zero to one.
+    fn knockback_resistance(&self, _id: i32) -> f64 {
+        0.0
+    }
+    /// World difficulty, zero peaceful to three hard.
+    fn difficulty(&self) -> u8 {
+        2
+    }
+    /// True when a player holds an item in either hand that passes a test on its item id.
+    fn holds(&self, _id: i32, _test: &dyn Fn(i32) -> bool) -> bool {
+        false
+    }
+    /// Speed of the last move of a player and whether it rides something.
+    fn player_motion(&self, _id: i32) -> Option<(f64, bool)> {
+        None
+    }
+    /// Health of a living entity in loaded chunks the caller owns.
+    fn health_of(&self, _id: i32) -> Option<f32> {
+        None
+    }
+    /// True when a living entity has a mob effect, by effect name without namespace.
+    fn has_effect(&self, _id: i32, _effect: &str) -> bool {
+        false
+    }
+    /// Wool color id of a sheep.
+    fn sheep_color(&self, _id: i32) -> Option<u8> {
+        None
+    }
+    /// True when a tamable animal has an owner.
+    fn tamed(&self, _id: i32) -> bool {
+        false
+    }
+    /// Head yaw and pitch of an entity in degrees.
+    fn look_of(&self, _id: i32) -> Option<(f32, f32)> {
+        None
+    }
+    /// Uuid of the creaking a creaking heart at a block guards, none without one.
+    fn heart_protector(&self, _pos: [i32; 3]) -> Option<Uuid> {
+        None
+    }
+    /// True when a player wears a carved pumpkin or another gaze disguise.
+    fn disguised(&self, _id: i32) -> bool {
+        false
+    }
+    /// Points of interest of a type tag within a radius, none when the level keeps no index.
+    fn pois_in_range(&self, _tag: &str, _center: [i32; 3], _radius: i32) -> Option<Vec<[i32; 3]>> {
+        None
+    }
+    /// Bees inside the hive at a position, none when it is not known.
+    fn hive_bees(&self, _pos: [i32; 3]) -> Option<usize> {
+        None
+    }
+    /// Points of interest within a radius in the vanilla search order, none without an index.
+    fn pois_near(&self, _center: [i32; 3], _radius: i32, _out: &mut Vec<PoiHit>) {}
+    /// The point of interest at a block.
+    fn poi_at(&self, _pos: [i32; 3]) -> Option<PoiHit> {
+        None
+    }
+    /// Sections holding an occupied village point within a section radius.
+    fn village_sections(&self, _center: [i32; 3], _radius: i32, _out: &mut Vec<[i32; 3]>) {}
+    /// Day time of the overworld clock, which villager schedules follow.
+    fn day_time(&self) -> i64 {
+        self.game_time()
+    }
+    /// The raid within ninety six blocks of a position.
+    fn raid_at(&self, _pos: [i32; 3]) -> Option<RaidFacts> {
+        None
+    }
+    /// True when the mob griefing rule lets mobs change blocks and take items.
+    fn mob_griefing(&self) -> bool {
+        true
+    }
+    /// True when the mob drops rule lets mobs drop loot and experience.
+    fn mob_drops(&self) -> bool {
+        true
+    }
+    /// Brain facts of another villager in loaded chunks the caller owns.
+    fn villager(&self, _id: i32) -> Option<crate::mob::brain::VillagerFacts> {
+        None
+    }
+    /// True for a player in spectator mode, whom mobs neither see nor follow.
+    fn spectator(&self, _id: i32) -> bool {
+        false
+    }
+    /// The merchant whose trading screen a player has open.
+    fn merchant_of(&self, _player: i32) -> Option<i32> {
+        None
+    }
+    /// Velocity of an entity in loaded chunks the caller owns, like getDeltaMovement.
+    fn velocity_of(&self, _id: i32) -> Option<Vec3> {
+        None
+    }
+    /// Item registry id of what a living entity holds in its main hand, none when empty.
+    fn main_hand(&self, _id: i32) -> Option<i32> {
+        None
+    }
+    /// How far an entity is seen by a looker type like getVisibilityPercent. One when unknown.
+    fn visibility(&self, _id: i32, _looker: u32) -> f64 {
+        1.0
+    }
+    /// The random of the level for this stage. None means use the entity random.
+    fn level_rng(&self) -> Option<&std::cell::RefCell<Rng>> {
+        None
+    }
+    /// True when the chunk column holding a block is loaded, like hasChunkAt.
+    fn has_chunk_at(&self, _x: i32, _z: i32) -> bool {
+        true
+    }
+    /// Chests within a box around a block, for copper golems looking for work.
+    fn containers_near(&self, _center: [i32; 3], _h: i32, _v: i32, _out: &mut Vec<ContainerFacts>) {
+    }
+    /// The chest at a block with both halves of a double chest.
+    fn container_at(&self, _pos: [i32; 3]) -> Option<ContainerFacts> {
+        None
+    }
+}
+
+/// A chest as a copper golem sees it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ContainerFacts {
+    /// Block position.
+    pub pos: [i32; 3],
+    /// Block state.
+    pub state: u32,
+    /// Items of the whole container, both halves of a double chest.
+    pub items: Vec<ItemStack>,
+    /// Players and mobs that have it open.
+    pub viewers: i32,
+    /// Locked with a key item.
+    pub locked: bool,
+    /// The other half of a double chest.
+    pub other: Option<[i32; 3]>,
+    /// The lid cannot open under a solid block.
+    pub blocked: bool,
+}
+
+/// A point of interest found by a query.
+#[derive(Debug, Clone, Copy)]
+pub struct PoiHit {
+    /// Block position.
+    pub pos: [i32; 3],
+    /// Point of interest type.
+    pub kind: &'static magnetite_data::poi::PoiType,
+    /// Tickets villagers may still claim.
+    pub free: i32,
+}
+
+/// What villagers know about a nearby raid.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct RaidFacts {
+    /// Still running.
+    pub active: bool,
+    /// The first wave came.
+    pub started: bool,
+    /// Waiting for the next wave.
+    pub between_waves: bool,
+    /// The village won.
+    pub victory: bool,
+    /// The raiders won.
+    pub loss: bool,
+    /// Stopped early.
+    pub stopped: bool,
+}
+
+/// An entity found by an area query.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NearEntity {
+    /// Network id.
+    pub id: i32,
+    /// Entity type registry id.
+    pub kind: u32,
+    /// Feet position.
+    pub pos: Vec3,
+    /// Not dead or dying.
+    pub alive: bool,
+    /// False for creative and spectator players.
+    pub attackable: bool,
+    /// True for players.
+    pub is_player: bool,
+    /// In love and ready to breed.
+    pub love: bool,
+    /// Fully grown.
+    pub adult: bool,
+}
+
+/// A player found by a proximity query.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct NearPlayer {
+    /// Network id.
+    pub id: i32,
+    /// Feet position.
+    pub pos: Vec3,
+    /// Eye height above the feet.
+    pub eye_height: f64,
+    /// False for creative and spectator players, hostile mobs ignore them.
+    pub attackable: bool,
+}
+
+/// Work an entity tick asks the game to do.
+pub enum Effect {
+    /// Packet for players tracking an entity.
+    Tracking {
+        /// Entity id.
+        id: i32,
+        /// Encoded packet.
+        packet: Arc<Vec<u8>>,
+    },
+    /// Sound heard within sixteen blocks of a point.
+    Sound {
+        /// Source position.
+        pos: Vec3,
+        /// Encoded packet.
+        packet: Arc<Vec<u8>>,
+    },
+    /// New entity added in the commit phase.
+    Spawn(Box<Entity<Infallible>>),
+    /// Entity removed in the commit phase.
+    Remove(i32),
+    /// Damage dealt to a player, applied in the commit phase by the game.
+    HurtPlayer {
+        /// Player entity id.
+        id: i32,
+        /// Cause.
+        src: DamageSource,
+        /// Damage before armor.
+        amount: f32,
+    },
+    /// Packet sent to every player.
+    Broadcast(Arc<Vec<u8>>),
+    /// Respawns a dead player in the commit phase.
+    Respawn(i32),
+    /// Damage dealt to an entity by id in the commit phase, players included.
+    Hurt {
+        /// Victim id.
+        target: i32,
+        /// Cause.
+        src: DamageSource,
+        /// Damage before armor.
+        amount: f32,
+    },
+    /// Explosion carried out by the world in the commit phase.
+    Explode(Explosion),
+    /// Two animals in love breed in the commit phase.
+    Breed {
+        /// First parent.
+        a: i32,
+        /// Second parent.
+        b: i32,
+    },
+    /// Adds velocity to another entity in the commit phase.
+    Push {
+        /// Entity id.
+        target: i32,
+        /// Added velocity.
+        vel: Vec3,
+    },
+    /// A projectile hit a block, for targets, buttons and bells.
+    BlockHit {
+        /// Hit point.
+        hit: Vec3,
+        /// Direction the projectile travelled.
+        dir: Vec3,
+        /// Projectile entity type name.
+        kind: &'static str,
+        /// Entity that fired the projectile.
+        owner: Option<i32>,
+        /// Projectile entity id.
+        projectile: i32,
+    },
+    /// Mob effect to put on an entity in the commit phase.
+    MobEffect(crate::potion::EffectApply),
+    /// A potion broke in the commit phase.
+    Splash(Box<crate::potion::SplashHit>),
+    /// Sets an entity on fire in the commit phase.
+    Ignite {
+        /// Entity id.
+        target: i32,
+        /// Seconds of fire.
+        seconds: f32,
+    },
+    /// Riding change applied in the commit phase.
+    Vehicle(crate::ride::VehicleOp),
+    /// A bee flies into a hive, the game stores it in the hive block entity.
+    HiveEnter {
+        /// Hive block.
+        pos: [i32; 3],
+        /// The bee carries nectar.
+        nectar: bool,
+        /// Saved bee.
+        data: Box<magnetite_nbt::Compound>,
+    },
+    /// Work only the game can do, such as breaking blocks for a boss.
+    Game(GameOp),
+    /// Moves another entity such as a player hit by an ender pearl.
+    Teleport {
+        /// Entity id.
+        target: i32,
+        /// Destination.
+        pos: Vec3,
+    },
+    /// An arrow of a player hit an entity, checked for a kill after the damage.
+    ArrowHit {
+        /// Arrow entity id.
+        arrow: i32,
+        /// Player that fired it.
+        owner: i32,
+        /// Entity hit.
+        victim: i32,
+    },
+    /// An advancement trigger of a player, queued in the commit phase.
+    Trigger {
+        /// Player entity id.
+        player: i32,
+        /// Trigger name.
+        trigger: &'static str,
+        /// Facts of the event.
+        args: Vec<(&'static str, TArg)>,
+    },
+    /// A game event that vibration listeners hear in the commit phase.
+    GameEvent(Box<crate::gameevent::Emission>),
+    /// An enchantment effect that fired, carried out in the commit phase.
+    Enchanted(Box<crate::enchant_fx::Fired>),
+}
+
+/// A fact of an advancement trigger from an entity tick.
+#[derive(Debug, Clone)]
+pub enum TArg {
+    /// A number.
+    Num(f64),
+    /// An id such as a block or a potion.
+    Str(String),
+    /// A position.
+    Pos([f64; 3]),
+    /// An entity looked up when the event is judged.
+    Ent(i32),
+    /// Several entities looked up when the event is judged.
+    Ents(Vec<i32>),
+    /// An item stack.
+    Item(ItemStack),
+    /// Several item stacks.
+    Items(Vec<ItemStack>),
+    /// A block position and state.
+    Loc([i32; 3], u32),
+}
+
+/// World changes a mob asks the game for in the commit phase.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum GameOp {
+    /// The ender dragon died at a position.
+    DragonKilled(Vec3),
+    /// Lays a snow layer at a block when the ground allows it.
+    PlaceSnow([i32; 3]),
+    /// A channeling trident hit, strikes lightning in a thunderstorm.
+    Channel {
+        /// Hit position.
+        pos: Vec3,
+        /// Player that threw the trident.
+        owner: i32,
+    },
+    /// A lightning bolt ended its strike.
+    LightningEnd {
+        /// Bolt entity id.
+        bolt: i32,
+        /// Strike position.
+        pos: Vec3,
+    },
+    /// A player threw an eye of ender, the game looks for a stronghold first.
+    EyeOfEnder {
+        /// Player entity id.
+        player: i32,
+        /// Hand, zero main and one off.
+        hand: u8,
+    },
+    /// A villager reached another one and hears its gossip.
+    VillagerGossip {
+        /// Villager that listens.
+        villager: i32,
+        /// Villager that talks.
+        target: i32,
+    },
+    /// A player tamed a horse by riding it.
+    HorseTamed {
+        /// Horse id.
+        horse: i32,
+        /// Rider id.
+        player: i32,
+    },
+    /// A zombie villager finished its cure and turns into a villager.
+    CureZombieVillager {
+        /// Zombie villager id.
+        zombie: i32,
+    },
+    /// A level event such as particles, heard within sixty four blocks.
+    LevelEvent {
+        /// Event type.
+        event: i32,
+        /// Block position.
+        pos: [i32; 3],
+        /// Event data.
+        data: i32,
+    },
+    /// A sheep eats the grass it stands in or on, like vanilla EatBlockGoal with mob griefing.
+    Graze {
+        /// Block the sheep stands in.
+        pos: [i32; 3],
+    },
+    /// A creaking was hurt by a player, its heart grows resin.
+    CreakingHurt {
+        /// Heart block.
+        heart: [i32; 3],
+    },
+    /// An evoker turns a blue sheep red.
+    Wololo {
+        /// Sheep id.
+        sheep: i32,
+    },
+    /// A sulfur cube with an explosive block lights its fuse.
+    PrimeSulfur {
+        /// Sulfur cube id.
+        cube: i32,
+        /// A short random fuse, like a cube caught in an explosion.
+        imminent: bool,
+        /// Only when the block it sits in gets redstone power.
+        powered_only: bool,
+    },
+    /// A wind charge burst, a knockback explosion that only triggers blocks.
+    WindBurst {
+        /// Center.
+        pos: Vec3,
+        /// Wind charge entity id.
+        source: i32,
+        /// Entity that fired the charge.
+        owner: Option<i32>,
+        /// True when a player fired it.
+        by_player: bool,
+        /// Fired by a breeze, with the larger radius.
+        breeze: bool,
+    },
+    /// Breaks the blocks of an area that a block tag does not protect.
+    BreakBlocks {
+        /// Area to clear.
+        area: Aabb,
+        /// Block tag of blocks that survive.
+        immune: &'static str,
+        /// Drops items.
+        drops: bool,
+        /// Entity that breaks them, which plugins are asked about for each block.
+        by: Option<i32>,
+    },
+    /// A mob breaks a block that still holds the expected state, with drops, like destroyBlock.
+    DestroyBlock {
+        /// Block position.
+        pos: [i32; 3],
+        /// State it must hold.
+        from: u32,
+        /// Entity that breaks it, the source of the block destroy game event.
+        by: Option<i32>,
+    },
+    /// A villager claims a ticket of a point of interest for one of its memories.
+    PoiTake {
+        /// Villager id.
+        villager: i32,
+        /// Point of interest.
+        pos: [i32; 3],
+        /// Memory slot the claim fills.
+        memory: u8,
+        /// Shows happy particles on success.
+        event: bool,
+    },
+    /// A villager gives back the ticket of a point of interest.
+    PoiRelease {
+        /// Point of interest.
+        pos: [i32; 3],
+    },
+    /// A brain change one villager asks of another.
+    VillagerNote {
+        /// Villager that changes.
+        villager: i32,
+        /// The change.
+        note: crate::mob::brain::Note,
+    },
+    /// Sets a block that still holds the expected state, with neighbour updates.
+    SetBlock {
+        /// Block position.
+        pos: [i32; 3],
+        /// State it must hold.
+        from: u32,
+        /// New state.
+        to: u32,
+    },
+    /// Marks a bed taken or free, the other half follows like vanilla setBlockAndUpdate.
+    BedOccupied {
+        /// Bed head position.
+        pos: [i32; 3],
+        /// Someone sleeps in it.
+        occupied: bool,
+    },
+    /// A mob opens or closes a door it walks through.
+    DoorOpen {
+        /// Lower door half.
+        pos: [i32; 3],
+        /// Open it.
+        open: bool,
+    },
+    /// A farmer breaks a grown crop with its drops.
+    Harvest {
+        /// Crop position.
+        pos: [i32; 3],
+    },
+    /// A villager rings a bell.
+    RingBell {
+        /// Bell position.
+        pos: [i32; 3],
+    },
+    /// Two villagers try for a baby, the bed is the one it would get.
+    VillagerBreed {
+        /// Villager whose behaviour ended.
+        a: i32,
+        /// Its partner.
+        b: i32,
+        /// Free bed the first one can reach.
+        bed: Option<[i32; 3]>,
+    },
+    /// A villager asks the villagers around it to summon an iron golem.
+    SummonGolem {
+        /// Villager id.
+        villager: i32,
+        /// Villagers that must agree.
+        needed: u8,
+    },
+    /// A projectile hit a ghast fireball or wind charge, which turns to the shooter.
+    Redirect {
+        /// Projectile that was hit.
+        target: i32,
+        /// Owner of the projectile that hit it.
+        owner: Option<i32>,
+        /// Uuid of that owner, kept while it is away.
+        owner_uuid: Option<Uuid>,
+        /// True when that owner is a player.
+        by_player: bool,
+    },
+    /// A wither skull hit an entity, the game hurts it, then withers it or heals the owner.
+    SkullHit {
+        /// Entity hit.
+        target: i32,
+        /// Skull entity id.
+        skull: i32,
+        /// Owner of the skull.
+        owner: Option<i32>,
+        /// True when a player owns the skull.
+        by_player: bool,
+        /// Skull position.
+        pos: Vec3,
+    },
+    /// A small fireball sets fire in an empty block next to the face it hit.
+    Kindle {
+        /// Block position.
+        pos: [i32; 3],
+        /// The fireball, which plugins see as the igniting entity.
+        by: i32,
+    },
+    /// Chest work and statues of copper golems and the skeleton horse trap.
+    MobWork(crate::mob::copper_golem::MobWork),
+    /// Blocks endermen, silverfish, rabbits and foxes change, and end crystal fire.
+    Grief(crate::mob::grief::Grief),
+    /// A mob turns into another type, or lightning struck a mob that reacts to it.
+    Convert {
+        mob: i32,
+        /// Why, which decides what it becomes.
+        how: crate::mob::convert::Conversion,
+    },
+    /// A mob swings at its target, the game deals the hit like Mob doHurtTarget.
+    Melee {
+        /// Attacking mob.
+        attacker: i32,
+        /// Its target.
+        target: i32,
+        /// Damage of its attack attribute and any special attack.
+        damage: f32,
+    },
+}
+
+/// Request for a vanilla explosion.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Explosion {
+    /// Center.
+    pub pos: Vec3,
+    /// Radius power.
+    pub power: f32,
+    /// Sets fires.
+    pub fire: bool,
+    pub breaks_blocks: bool,
+    /// Entity that caused it.
+    pub source: Option<i32>,
+    /// True when a player started it, for kill credit.
+    pub by_player: bool,
+    /// Damage type registry id.
+    pub damage_kind: i32,
+    /// What the explosion may do to blocks.
+    pub interaction: ExplosionInteraction,
+}
+
+/// What an explosion does to blocks, like vanilla ExplosionInteraction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExplosionInteraction {
+    /// Keeps blocks.
+    None,
+    /// Blocks like beds and anchors, block explosion drop decay applies.
+    Block,
+    /// Mobs, needs mob griefing.
+    Mob,
+    /// Tnt, needs the tnt explodes rule.
+    Tnt,
+    /// Only triggers blocks like buttons.
+    Trigger,
+    /// Breaks blocks and keeps every drop, the plugin explosion without a source of Paper.
+    Standard,
+}
+
+/// Cause of damage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DamageSource {
+    /// Damage type registry id.
+    pub kind: i32,
+    /// Entity responsible.
+    pub attacker: Option<i32>,
+    /// Position the hit came from, for knockback.
+    pub source_pos: Option<Vec3>,
+    /// True when a player caused it.
+    pub by_player: bool,
+    /// Bypasses the hurt cooldown.
+    pub bypasses_cooldown: bool,
+    /// A creative player caused it, which reaches through invulnerability like isCreativePlayer.
+    pub creative: bool,
+}
+
+/// Facts about an entity that takes damage, for the damage hooks.
+#[derive(Debug, Clone, Copy)]
+pub struct HurtFacts {
+    /// Network id.
+    pub id: i32,
+    /// Persistent UUID.
+    pub uuid: Uuid,
+    /// Entity type name.
+    pub kind: &'static str,
+    /// Feet position.
+    pub pos: Vec3,
+    /// Health before the hit, zero without health.
+    pub health: f32,
+}
+
+/// Hooks the host installs so plugins see damage and deaths of mobs and things.
+pub struct HurtHooks {
+    /// Runs before damage. Returns the amount to use, or none to cancel the hit.
+    pub damage: fn(&HurtFacts, &DamageSource, f32) -> Option<f32>,
+    /// Runs once when the hit killed the entity.
+    pub death: fn(&HurtFacts, &DamageSource),
+    /// Runs when a mob dies, before its drops and experience spawn. Listeners may change both.
+    pub loot:
+        fn(&HurtFacts, &DamageSource, &mut Vec<magnetite_protocol::types::ItemStack>, &mut i32),
+}
+
+static HURT_HOOKS: std::sync::OnceLock<HurtHooks> = std::sync::OnceLock::new();
+
+/// Installs the hurt hooks. The first call wins.
+pub fn set_hurt_hooks(hooks: HurtHooks) {
+    let _ = HURT_HOOKS.set(hooks);
+}
+
+pub(crate) fn hurt_hooks() -> Option<&'static HurtHooks> {
+    HURT_HOOKS.get()
+}
+
+fn damage_type(name: &str) -> i32 {
+    magnetite_data::network::registry("minecraft:damage_type")
+        .and_then(|r| r.id_of(name))
+        .map_or(0, |i| i as i32)
+}
+
+fn damage_tag(tag: &str) -> &'static [i32] {
+    magnetite_data::network::tags()
+        .get("minecraft:damage_type")
+        .and_then(|t| t.get(tag))
+        .map_or(&[], |v| v.as_slice())
+}
+
+impl DamageSource {
+    /// A melee hit by a player.
+    pub fn player_attack(attacker: i32, pos: Vec3) -> Self {
+        static T: OnceLock<i32> = OnceLock::new();
+        Self {
+            kind: *T.get_or_init(|| damage_type("minecraft:player_attack")),
+            attacker: Some(attacker),
+            source_pos: Some(pos),
+            by_player: true,
+            bypasses_cooldown: false,
+            creative: false,
+        }
+    }
+
+    /// The kill command.
+    pub fn generic_kill() -> Self {
+        static T: OnceLock<i32> = OnceLock::new();
+        Self {
+            kind: *T.get_or_init(|| damage_type("minecraft:generic_kill")),
+            attacker: None,
+            source_pos: None,
+            by_player: false,
+            bypasses_cooldown: true,
+            creative: false,
+        }
+    }
+
+    /// Landing after a fall.
+    pub fn fall() -> Self {
+        static T: OnceLock<i32> = OnceLock::new();
+        Self {
+            kind: *T.get_or_init(|| damage_type("minecraft:fall")),
+            attacker: None,
+            source_pos: None,
+            by_player: false,
+            bypasses_cooldown: false,
+            creative: false,
+        }
+    }
+
+    /// Falling out of the world.
+    pub fn out_of_world() -> Self {
+        static T: OnceLock<i32> = OnceLock::new();
+        Self {
+            kind: *T.get_or_init(|| damage_type("minecraft:out_of_world")),
+            attacker: None,
+            source_pos: None,
+            by_player: false,
+            bypasses_cooldown: true,
+            creative: false,
+        }
+    }
+
+    /// A hit from a mob.
+    pub fn mob_attack(attacker: i32, pos: Vec3) -> Self {
+        static T: OnceLock<i32> = OnceLock::new();
+        Self {
+            kind: *T.get_or_init(|| damage_type("minecraft:mob_attack")),
+            attacker: Some(attacker),
+            source_pos: Some(pos),
+            by_player: false,
+            bypasses_cooldown: false,
+            creative: false,
+        }
+    }
+
+    /// A projectile hit. A player shooter counts as a player kill.
+    pub fn projectile(name: &str, attacker: Option<i32>, by_player: bool, pos: Vec3) -> Self {
+        Self {
+            kind: damage_type(name),
+            attacker,
+            source_pos: Some(pos),
+            by_player,
+            bypasses_cooldown: false,
+            creative: false,
+        }
+    }
+
+    /// Explosion damage of a damage type such as minecraft:explosion.
+    pub fn explosion(kind: i32, attacker: Option<i32>, by_player: bool, pos: Vec3) -> Self {
+        Self {
+            kind,
+            attacker,
+            source_pos: Some(pos),
+            by_player,
+            bypasses_cooldown: false,
+            creative: false,
+        }
+    }
+
+    /// Damage type registry id by name.
+    pub fn kind_of(name: &str) -> i32 {
+        damage_type(name)
+    }
+
+    /// True if the damage type is in a damage type tag.
+    pub fn is(&self, tag: &str) -> bool {
+        damage_tag(tag).contains(&self.kind)
+    }
+}
+
+/// Kind specific state.
+pub enum Body<P> {
+    /// A connected player, with the game's own player data.
+    Player(P),
+    /// A dropped item.
+    Item(ItemData),
+    /// A mob with AI.
+    Mob(Box<Mob>),
+    /// An experience orb.
+    Orb(OrbData),
+    /// A projectile, vehicle or other simple entity.
+    Thing(Box<Thing>),
+    /// A block that is falling.
+    Falling(Box<crate::falling::FallingData>),
+}
+
+/// One entity of any kind.
+pub struct Entity<P> {
+    /// Network id.
+    pub id: i32,
+    /// Entity type.
+    pub kind: &'static EntityTypeInfo,
+    pub uuid: Uuid,
+    /// Feet position.
+    pub pos: Vec3,
+    /// Position at the start of the tick.
+    pub old_pos: Vec3,
+    /// Velocity in blocks per tick.
+    pub vel: Vec3,
+    /// Yaw in degrees.
+    pub yaw: f32,
+    /// Pitch in degrees.
+    pub pitch: f32,
+    /// Head yaw in degrees.
+    pub head_yaw: f32,
+    /// Body yaw in degrees.
+    pub body_yaw: f32,
+    /// On the ground.
+    pub on_ground: bool,
+    /// Hit a wall during the last move.
+    pub horizontal_collision: bool,
+    /// Hit a floor or ceiling during the last move.
+    pub vertical_collision: bool,
+    /// Block the entity stands on.
+    pub support: Option<[i32; 3]>,
+    on_ground_no_blocks: bool,
+    /// Distance fallen since last on the ground.
+    pub fall_distance: f64,
+    /// Touching water.
+    pub in_water: bool,
+    /// Touching lava.
+    pub in_lava: bool,
+    /// Water depth above the feet.
+    pub water_height: f64,
+    /// Lava depth above the feet.
+    pub lava_height: f64,
+    /// Chunk listing this entity.
+    pub chunk: ChunkPos,
+    /// Tick of the last simulation step, against double ticks after re homing.
+    pub last_tick: u64,
+    /// Ticks lived.
+    pub age: u32,
+    /// Server tick when the entity entered the world.
+    pub spawn_tick: u64,
+    /// Removed and waiting for the commit phase.
+    pub removed: bool,
+    /// Dead and waiting to respawn, for players.
+    pub dead: bool,
+    /// Forces a position update to trackers.
+    pub needs_sync: bool,
+    /// Sends velocity to trackers this tick.
+    pub sync_velocity: bool,
+    /// Ignores gravity.
+    pub no_gravity: bool,
+    /// Synched data.
+    pub meta: Meta,
+    /// Random source.
+    pub rng: Rng,
+    /// Type specific data of the add entity packet.
+    pub spawn_data: i32,
+    /// Slowdown for the next move from blocks like cobwebs, zero when none.
+    pub stuck: Vec3,
+    /// Vehicle this entity rides.
+    pub vehicle: Option<i32>,
+    /// Entities riding this one, the first drives it.
+    pub passengers: Vec<i32>,
+    /// True when the first passenger is a player.
+    pub player_rider: bool,
+    /// Ticks before this entity may board again.
+    pub boarding_cooldown: u8,
+    /// Running mob effects of a mob.
+    pub mob_effects: Vec<crate::potion::EffectSpec>,
+    /// Entity holding the lead this entity is tied to.
+    pub leash: Option<i32>,
+    /// Spin from the lead in degrees per tick.
+    pub leash_spin: f32,
+    /// Saved holder of the lead, resolved after a load.
+    pub leash_save: Option<LeashSave>,
+    /// Ticks spent looking for the saved holder.
+    pub leash_wait: u16,
+    /// Movement speed factor from speed and slowness effects.
+    pub speed_factor: f64,
+    /// Dimension index, zero overworld, one nether, two end.
+    pub dim: u8,
+    /// Saved fields this server does not model, written back unchanged.
+    pub nbt_rest: Option<Box<magnetite_nbt::Compound>>,
+    /// Paper and Bukkit state a plugin set, none until one does.
+    pub plugin: Option<Box<crate::mob::PluginState>>,
+    /// Walked and flown distances for step and flap events.
+    pub walk: crate::gameevent::Walk,
+    /// Kind specific state.
+    pub body: Body<P>,
+}
+
+/// Who holds a saved lead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeashSave {
+    /// A player or other entity by uuid.
+    Uuid(Uuid),
+    /// A leash knot on the fence at a block.
+    Knot([i32; 3]),
+}
+
+/// Seed for a fresh entity random source.
+pub fn entity_rng() -> Rng {
+    static SEED: AtomicU64 = AtomicU64::new(0);
+    let n = SEED.fetch_add(1, Ordering::Relaxed);
+    let t = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos() as u64);
+    Rng::new(t ^ n.wrapping_mul(0x9e37_79b9_7f4a_7c15))
+}
+
+/// The player entity type.
+pub fn player_type() -> &'static EntityTypeInfo {
+    static T: OnceLock<&'static EntityTypeInfo> = OnceLock::new();
+    T.get_or_init(|| entities::by_name("minecraft:player").expect("player type"))
+}
+
+/// Moves a spawned entity into the game's entity type.
+pub fn spawned<P>(e: Entity<Infallible>) -> Entity<P> {
+    let body = match e.body {
+        Body::Player(never) => match never {},
+        Body::Item(i) => Body::Item(i),
+        Body::Mob(m) => Body::Mob(m),
+        Body::Orb(o) => Body::Orb(o),
+        Body::Thing(t) => Body::Thing(t),
+        Body::Falling(f) => Body::Falling(f),
+    };
+    Entity {
+        id: e.id,
+        kind: e.kind,
+        uuid: e.uuid,
+        pos: e.pos,
+        old_pos: e.old_pos,
+        vel: e.vel,
+        yaw: e.yaw,
+        pitch: e.pitch,
+        head_yaw: e.head_yaw,
+        body_yaw: e.body_yaw,
+        on_ground: e.on_ground,
+        horizontal_collision: e.horizontal_collision,
+        vertical_collision: e.vertical_collision,
+        support: e.support,
+        on_ground_no_blocks: e.on_ground_no_blocks,
+        fall_distance: e.fall_distance,
+        in_water: e.in_water,
+        in_lava: e.in_lava,
+        water_height: e.water_height,
+        lava_height: e.lava_height,
+        chunk: e.chunk,
+        last_tick: e.last_tick,
+        age: e.age,
+        spawn_tick: e.spawn_tick,
+        removed: e.removed,
+        dead: e.dead,
+        needs_sync: e.needs_sync,
+        sync_velocity: e.sync_velocity,
+        no_gravity: e.no_gravity,
+        meta: e.meta,
+        rng: e.rng,
+        spawn_data: e.spawn_data,
+        stuck: e.stuck,
+        vehicle: e.vehicle,
+        passengers: e.passengers,
+        player_rider: e.player_rider,
+        boarding_cooldown: e.boarding_cooldown,
+        mob_effects: e.mob_effects,
+        leash: e.leash,
+        leash_spin: e.leash_spin,
+        leash_save: e.leash_save,
+        leash_wait: e.leash_wait,
+        speed_factor: e.speed_factor,
+        dim: e.dim,
+        nbt_rest: e.nbt_rest,
+        plugin: e.plugin,
+        walk: e.walk,
+        body,
+    }
+}
+
+impl<P> Entity<P> {
+    /// New entity of a type at a position, with an id reserved by the store.
+    pub fn new(kind: &'static EntityTypeInfo, id: i32, pos: Vec3, rng: Rng, body: Body<P>) -> Self {
+        Self {
+            id,
+            kind,
+            uuid: Uuid::new_v4(),
+            pos,
+            old_pos: pos,
+            vel: Vec3::ZERO,
+            yaw: 0.0,
+            pitch: 0.0,
+            head_yaw: 0.0,
+            body_yaw: 0.0,
+            on_ground: false,
+            horizontal_collision: false,
+            vertical_collision: false,
+            support: None,
+            on_ground_no_blocks: false,
+            fall_distance: 0.0,
+            in_water: false,
+            in_lava: false,
+            water_height: 0.0,
+            lava_height: 0.0,
+            chunk: ChunkPos::of_block(pos.x, pos.z),
+            last_tick: 0,
+            age: 0,
+            spawn_tick: 0,
+            removed: false,
+            dead: false,
+            needs_sync: false,
+            sync_velocity: false,
+            no_gravity: false,
+            meta: Meta::default(),
+            rng,
+            spawn_data: 0,
+            stuck: Vec3::ZERO,
+            vehicle: None,
+            passengers: Vec::new(),
+            player_rider: false,
+            boarding_cooldown: 0,
+            mob_effects: Vec::new(),
+            leash: None,
+            leash_spin: 0.0,
+            leash_save: None,
+            leash_wait: 0,
+            speed_factor: 1.0,
+            dim: 0,
+            nbt_rest: None,
+            plugin: None,
+            walk: Default::default(),
+            body,
+        }
+    }
+
+    /// True for players.
+    pub fn is_player(&self) -> bool {
+        matches!(self.body, Body::Player(_))
+    }
+
+    /// Player data, if this is a player.
+    pub fn player(&self) -> Option<&P> {
+        match &self.body {
+            Body::Player(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// Mutable player data, if this is a player.
+    pub fn player_mut(&mut self) -> Option<&mut P> {
+        match &mut self.body {
+            Body::Player(p) => Some(p),
+            _ => None,
+        }
+    }
+
+    /// True unless dead, dying or removed.
+    pub fn is_alive(&self) -> bool {
+        !self.removed
+            && !self.dead
+            && match &self.body {
+                Body::Mob(m) => !m.is_dead_or_dying(),
+                _ => true,
+            }
+    }
+
+    /// Bounding box, cube mobs grow with their size.
+    pub fn bbox(&self) -> Aabb {
+        match &self.body {
+            Body::Mob(m) if m.x.size > 1 => {
+                let s = m.x.size as f32;
+                Aabb::of_entity(self.pos, self.kind.width * s, self.kind.height * s)
+            }
+            // A ghastling is a small happy ghast, like its vanilla baby dimensions.
+            Body::Mob(m) if m.x.age < 0 && m.x.name == "happy_ghast" => {
+                let s = crate::mob::happy_ghast::BABY_SCALE;
+                Aabb::of_entity(self.pos, self.kind.width * s, self.kind.height * s)
+            }
+            // A digging sniffer lowers its box, like its vanilla digging dimensions.
+            Body::Mob(m) if m.x.name == "sniffer" => {
+                let (w, h, _) = self.sniffer_dims();
+                Aabb::of_entity(self.pos, w, h)
+            }
+            _ => Aabb::of_entity(self.pos, self.kind.width, self.kind.height),
+        }
+    }
+
+    /// Eye height above the feet.
+    pub fn eye_height(&self) -> f64 {
+        match &self.body {
+            Body::Mob(m) if m.x.age < 0 && m.x.name == "happy_ghast" => {
+                crate::mob::happy_ghast::BABY_EYE
+            }
+            Body::Mob(m) if m.x.name == "sniffer" => f64::from(self.sniffer_dims().2),
+            _ => self.kind.eye_height as f64,
+        }
+    }
+
+    /// Chunk of the current position.
+    pub fn chunk_of_pos(&self) -> ChunkPos {
+        ChunkPos::of_block(self.pos.x, self.pos.z)
+    }
+
+    /// Ticks since the entity entered the world, for tracker intervals.
+    pub fn tracked_ticks(&self, now: u64) -> u64 {
+        now.saturating_sub(self.spawn_tick)
+    }
+
+    /// State other threads may read.
+    pub fn pub_state(&self) -> PubState {
+        PubState {
+            x: self.pos.x,
+            y: self.pos.y,
+            z: self.pos.z,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            head_yaw: self.head_yaw,
+            on_ground: self.on_ground,
+            chunk_x: self.chunk.x,
+            chunk_z: self.chunk.z,
+            vx: self.vel.x,
+            vy: self.vel.y,
+            vz: self.vel.z,
+            kind: self.kind.id,
+            alive: self.is_alive(),
+        }
+    }
+
+    /// Block position below that sets friction and speed, like vanilla getOnPos.
+    pub fn on_pos(&self, offset: f32) -> [i32; 3] {
+        let y = mth::floor(self.pos.y - offset as f64);
+        match self.support {
+            Some(s) if offset > 1.0e-5 => [s[0], y, s[2]],
+            Some(s) => s,
+            None => [mth::floor(self.pos.x), y, mth::floor(self.pos.z)],
+        }
+    }
+
+    fn block_pos(&self) -> [i32; 3] {
+        [
+            mth::floor(self.pos.x),
+            mth::floor(self.pos.y),
+            mth::floor(self.pos.z),
+        ]
+    }
+
+    /// Speed factor of the block inside or below, like vanilla.
+    pub fn block_speed_factor(&self, view: &impl BlockView) -> f32 {
+        let p = self.block_pos();
+        let here = view.block(p[0], p[1], p[2]);
+        let f = blocks::movement(here).speed_factor;
+        let water = blocks::block_of_state(here)
+            .is_some_and(|b| matches!(b.name, "minecraft:water" | "minecraft:bubble_column"));
+        if water || f != 1.0 {
+            return f;
+        }
+        let b = self.on_pos(0.500001);
+        blocks::movement(view.block(b[0], b[1], b[2])).speed_factor
+    }
+
+    /// Jump factor of the block inside or below, like vanilla.
+    pub fn block_jump_factor(&self, view: &impl BlockView) -> f32 {
+        let p = self.block_pos();
+        let here = blocks::movement(view.block(p[0], p[1], p[2])).jump_factor;
+        if here != 1.0 {
+            return here;
+        }
+        let b = self.on_pos(0.500001);
+        blocks::movement(view.block(b[0], b[1], b[2])).jump_factor
+    }
+
+    fn check_supporting_block(
+        &mut self,
+        view: &impl BlockView,
+        on_ground: bool,
+        movement: Option<Vec3>,
+    ) {
+        if !on_ground {
+            self.on_ground_no_blocks = false;
+            self.support = None;
+            return;
+        }
+        let b = self.bbox();
+        let area = Aabb::new(
+            Vec3::new(b.min.x, b.min.y - 1.0e-6, b.min.z),
+            Vec3::new(b.max.x, b.min.y, b.max.z),
+        );
+        let mut found = physics::supporting_block(view, &area, self.pos);
+        if found.is_some() || self.on_ground_no_blocks {
+            self.support = found;
+        } else if let Some(m) = movement {
+            found = physics::supporting_block(
+                view,
+                &area.move_by(Vec3::new(-m.x, 0.0, -m.z)),
+                self.pos,
+            );
+            self.support = found;
+        }
+        self.on_ground_no_blocks = found.is_none();
+    }
+
+    /// Moves with collision like vanilla Entity move and returns the fall distance on landing.
+    pub fn move_self(
+        &mut self,
+        view: &impl BlockView,
+        delta: Vec3,
+        step_height: f32,
+        living: bool,
+    ) -> (MoveResult, f64) {
+        let mut delta = delta;
+        if self.stuck.length_sqr() > 1.0e-7 {
+            delta = delta.multiply(self.stuck.x, self.stuck.y, self.stuck.z);
+            self.stuck = Vec3::ZERO;
+            self.vel = Vec3::ZERO;
+        }
+        let movement = physics::move_box(view, self.bbox(), delta, self.on_ground, step_height);
+        let len = movement.length_sqr();
+        if len > 1.0e-7 || delta.length_sqr() - len < 1.0e-7 {
+            self.pos = self.pos + movement;
+        }
+        let x_col = !mth::equal(delta.x, movement.x);
+        let z_col = !mth::equal(delta.z, movement.z);
+        self.horizontal_collision = x_col || z_col;
+        let moved_vertically = delta.y.abs() > 0.0;
+        // The server owns non player entities, so vertical state updates even without vertical motion.
+        self.vertical_collision = delta.y != movement.y;
+        let below = self.vertical_collision && delta.y < 0.0;
+        self.on_ground = below;
+        self.check_supporting_block(view, below, Some(movement));
+        let effect_pos = self.on_pos(0.2);
+        let effect_state = view.block(effect_pos[0], effect_pos[1], effect_pos[2]);
+        // Fall distance, like vanilla checkFallDamage.
+        let mut landed = 0.0;
+        if !self.in_water && movement.y < 0.0 {
+            self.fall_distance -= movement.y as f32 as f64;
+        }
+        if self.on_ground {
+            landed = self.fall_distance;
+            self.fall_distance = 0.0;
+        }
+        if moved_vertically && self.vertical_collision || self.horizontal_collision {
+            self.restitute(effect_state, x_col, z_col, movement, living, below);
+        }
+        let f = self.block_speed_factor(view) as f64;
+        self.vel = self.vel.multiply(f, 1.0, f);
+        (
+            MoveResult {
+                movement,
+                x_collision: x_col,
+                z_collision: z_col,
+            },
+            landed,
+        )
+    }
+
+    /// Gravity per tick, zero without gravity, like vanilla getGravity.
+    pub fn gravity(&self) -> f64 {
+        if self.no_gravity {
+            return 0.0;
+        }
+        match &self.body {
+            Body::Item(_) => 0.04,
+            Body::Orb(_) => 0.03,
+            Body::Mob(m) => m.gravity,
+            Body::Thing(t) => t.gravity(),
+            Body::Falling(_) => 0.04,
+            Body::Player(_) => 0.08,
+        }
+    }
+
+    // Bounce or stop after hitting blocks, like vanilla restituteMovementAfterCollisions.
+    fn restitute(
+        &mut self,
+        state: u32,
+        x_col: bool,
+        z_col: bool,
+        movement: Vec3,
+        living: bool,
+        below: bool,
+    ) {
+        let mut restitution = self.entity_bounciness();
+        let cur = self.vel;
+        let mut after = cur;
+        if x_col {
+            after.x = -cur.x * restitution;
+        }
+        if z_col {
+            after.z = -cur.z * restitution;
+        }
+        if self.vertical_collision {
+            if below {
+                let gravity = self.gravity();
+                let mut bounce = blocks::movement(state).bounce as f64;
+                if !living {
+                    bounce *= 0.8f32 as f64;
+                }
+                restitution = if -cur.y <= gravity {
+                    0.0
+                } else {
+                    restitution.max(bounce)
+                };
+            }
+            let (comp, drag) = if restitution > 0.0 {
+                let portion = movement.y / cur.y;
+                let drag = self.mob_air_drag() as f64;
+                (portion * self.gravity(), 1.0 + portion * (drag - 1.0))
+            } else {
+                (0.0, 1.0)
+            };
+            after.y = (comp - cur.y) * drag * restitution;
+        }
+        self.vel = after;
+    }
+
+    /// Refreshes water and lava contact, like vanilla updateFluidInteraction.
+    pub fn update_fluids(&mut self, view: &impl BlockView) {
+        let b = self.bbox();
+        match physics::fluid_height(view, &b, Fluid::Water) {
+            Some(h) => {
+                self.in_water = true;
+                self.water_height = h;
+                self.fall_distance = 0.0;
+            }
+            None => {
+                self.in_water = false;
+                self.water_height = 0.0;
+            }
+        }
+        match physics::fluid_height(view, &b, Fluid::Lava) {
+            Some(h) => {
+                self.in_lava = true;
+                self.lava_height = h;
+            }
+            None => {
+                self.in_lava = false;
+                self.lava_height = 0.0;
+            }
+        }
+    }
+
+    /// Adds gravity to the velocity.
+    pub fn apply_gravity(&mut self) {
+        let g = self.gravity();
+        if g != 0.0 {
+            self.vel.y -= g;
+        }
+    }
+
+    /// True if the box overlaps no block collision.
+    pub fn no_collision(&self, view: &impl BlockView, area: &Aabb) -> bool {
+        physics::collect_boxes(view, area).is_empty()
+    }
+
+    /// Pushes out of a block the entity is stuck in, like vanilla moveTowardsClosestSpace.
+    pub fn move_towards_closest_space(&mut self, view: &impl BlockView, x: f64, y: f64, z: f64) {
+        let p = [mth::floor(x), mth::floor(y), mth::floor(z)];
+        let d = Vec3::new(x - p[0] as f64, y - p[1] as f64, z - p[2] as f64);
+        let mut best = (crate::math::Axis::Y, 1.0f64, f64::MAX);
+        let dirs = [
+            ([0, 0, -1], crate::math::Axis::Z, -1.0),
+            ([0, 0, 1], crate::math::Axis::Z, 1.0),
+            ([-1, 0, 0], crate::math::Axis::X, -1.0),
+            ([1, 0, 0], crate::math::Axis::X, 1.0),
+            ([0, 1, 0], crate::math::Axis::Y, 1.0),
+        ];
+        for (o, axis, step) in dirs {
+            let s = view.block(p[0] + o[0], p[1] + o[1], p[2] + o[2]);
+            let full = blocks::collision_boxes(s) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+            if !full {
+                let v = d.axis(axis);
+                let oriented = if step > 0.0 { 1.0 - v } else { v };
+                if oriented < best.2 {
+                    best = (axis, step, oriented);
+                }
+            }
+        }
+        let speed = (self.rng.next_float() * 0.2 + 0.1) as f64;
+        let m = self.vel * 0.75;
+        self.vel = m.with_axis(best.0, best.1 * speed);
+    }
+}

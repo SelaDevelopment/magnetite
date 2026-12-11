@@ -1,0 +1,672 @@
+// The multiplexed ABI 4 host call. Reads answer from mirrors or readable chunks, writes queue.
+
+use crate::game::Game;
+use crate::host::GameHost;
+use crate::plugin_events::{item, parse_item};
+use crate::world_access;
+use magnetite_block::redstone::container::{Cont, container_size, read_items};
+use magnetite_command::rules::{self, GameRules, Kind, RULES, Value};
+use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_protocol::types::ItemStack;
+
+/// Operation numbers of the host call.
+pub(crate) mod op {
+    pub const RULE_GET: i32 = 1;
+    pub const RULE_SET: i32 = 2;
+    pub const RULE_LIST: i32 = 3;
+    pub const BORDER_GET: i32 = 4;
+    pub const BORDER_SET: i32 = 5;
+    pub const BLOCK_ITEMS: i32 = 6;
+    pub const BLOCK_SLOT_SET: i32 = 7;
+    pub const BLOCK_DROPS: i32 = 8;
+    pub const BLOCK_BREAK: i32 = 9;
+    pub const WORLD_LIST: i32 = 10;
+    pub const WORLD_CREATE: i32 = 31;
+    pub const WORLD_UNLOAD: i32 = 32;
+    pub const SPAWNER: i32 = 35;
+    pub const PLAYER_WORLD: i32 = 11;
+    pub const PLAYER_TRAVEL: i32 = 12;
+    pub const ITEM_META_GET: i32 = 13;
+    pub const ITEM_META_SET: i32 = 14;
+    pub const MOB_LIST: i32 = 15;
+    pub const MOB_GET: i32 = 16;
+    pub const MOB_WRITE: i32 = 17;
+    pub const BLOCK_SOUND: i32 = 18;
+    pub const BLOCK_SHAPE: i32 = 19;
+    pub const BLOCK_ENTITY_GET: i32 = 20;
+    pub const BLOCK_ENTITY_SET: i32 = 21;
+    pub const MOB_SPAWN: i32 = 22;
+    pub const BLOCK_ENTITY_LIST: i32 = 23;
+    pub const BIOME_GET: i32 = 24;
+    pub const BIOME_SET: i32 = 25;
+    pub const TABLE: i32 = 26;
+    pub const MOB_DATA: i32 = 27;
+    pub const LIGHT_GET: i32 = 28;
+    pub const PLAYER_CHANNEL: i32 = 30;
+    pub const CHAT_DELIVER: i32 = 40;
+    pub const QUIT_REASON: i32 = 41;
+    pub const VANILLA_COMMAND: i32 = 42;
+    pub const SOUND: i32 = 43;
+    pub const PARTICLE: i32 = 44;
+    pub const BLOCK_CHANGE: i32 = 45;
+    pub const CONNECTION: i32 = 46;
+    pub const ENTITY: i32 = 47;
+    pub const PLAYER_DATA: i32 = 48;
+    pub const RECIPE: i32 = 49;
+    pub const COMMAND_TREE: i32 = 50;
+    pub const SIGNED: i32 = 51;
+    pub const VANILLA_COMMANDS: i32 = 53;
+    pub const GENERATOR: i32 = 60;
+    pub const RAIDS: i32 = 61;
+    pub const REMOTE_CONSOLE: i32 = 70;
+    pub const PLAYER_ENTITY: i32 = 71;
+    pub const PLAYER_CLIENT: i32 = 72;
+    pub const STATISTIC: i32 = 73;
+    pub const OFFLINE_PLAYER: i32 = 74;
+    pub const ITEM: i32 = 75;
+    pub const SERVER: i32 = 76;
+    pub const PLAYER_LINK: i32 = 143;
+    /// Reads the name cache of usercache.json without a lookup.
+    pub const PROFILE_CACHE: i32 = 145;
+    /// Resolves a name like the vanilla cache get, waiting for the profile service on a miss.
+    pub const PROFILE_LOOKUP: i32 = 146;
+    /// Fetches the signed profile of a UUID from the session server, for the Paper complete.
+    pub const PROFILE_FETCH: i32 = 147;
+    pub const PAPER_INFO: i32 = 100;
+    pub const MOB_STATE: i32 = 105;
+    pub const MOB_ACTION: i32 = 125;
+    pub const MOB_OFFERS: i32 = 126;
+    pub const MOB_ITEMS: i32 = 127;
+    pub const THING_STATE: i32 = 129;
+    pub const THING_ITEMS: i32 = 130;
+    pub const MOB_GOALS: i32 = 140;
+    pub const DATAPACK: i32 = 141;
+    pub const BREWING: i32 = 142;
+}
+
+/// The status of a call that needs the main window while the game is not bound to this thread.
+pub(crate) const NOT_NOW: i32 = -2;
+
+/// Work queued for the main window.
+pub(crate) enum Pending {
+    Rule(usize, Value),
+    Border(u8, i32, f64, f64),
+    Slot {
+        dim: u8,
+        pos: [i32; 3],
+        slot: usize,
+        item: ItemStack,
+    },
+    Break {
+        dim: u8,
+        pos: [i32; 3],
+        drop: bool,
+    },
+    Mob(i32, crate::host_mobs::MobWrite),
+    Spawn(u8, Box<crate::game::GameEntity>),
+    /// Saved passengers to load onto an entity spawned just before.
+    Riders {
+        dim: u8,
+        vehicle: i32,
+        tags: Vec<magnetite_nbt::Compound>,
+    },
+    BlockEntity {
+        dim: u8,
+        pos: [i32; 3],
+        be: magnetite_world::BlockEntity,
+    },
+    Travel {
+        id: i32,
+        dim: u8,
+        pos: [f64; 3],
+        rot: [f32; 2],
+    },
+    /// A plugin restarted a spawner timer, so clients restart theirs.
+    SpawnerDelay {
+        dim: u8,
+        pos: [i32; 3],
+    },
+    /// A species or riding property a plugin set outside the main window.
+    MobState(i32, String, crate::host_species::Val),
+    /// A property of a non living entity a plugin set outside the main window.
+    Thing(i32, String, crate::plugin_things::Prop),
+}
+
+/// Mirrors plugins read and the writes they queue.
+#[derive(Default)]
+pub(crate) struct Ops {
+    /// Rule values as text, by rule index.
+    pub rules: Vec<String>,
+    /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks, per world.
+    pub border: std::collections::HashMap<u8, [f64; 9]>,
+    pub pending: Vec<Pending>,
+    /// Non player entities as of the last refresh, by id.
+    pub mobs: std::collections::HashMap<i32, crate::host_mobs::MobRec>,
+    /// Tick plus one when the mirror was last built.
+    pub mobs_tick: u64,
+    /// A plugin asked for entities, so the commit phase keeps the mirror fresh.
+    pub mobs_queried: bool,
+    /// Biome and relight writes.
+    pub world: crate::host_world::WorldOps,
+    /// Queued changes and mirrors of the general World, Block and Chunk API.
+    pub level: crate::host_level::LevelOps,
+    /// Queued changes and mirrors of ops 136 to 139.
+    pub world_queries: crate::host_world_queries::WorldQueries,
+}
+
+// Border record of a world that never had one, the vanilla defaults.
+fn default_border() -> [f64; 9] {
+    let b = magnetite_command::border::WorldBorder::default();
+    [
+        b.center_x,
+        b.center_z,
+        b.size(),
+        b.lerp_target(),
+        b.lerp_time() as f64,
+        b.damage_per_block,
+        b.safe_zone,
+        f64::from(b.warning_blocks),
+        f64::from(b.warning_time),
+    ]
+}
+
+fn pos3(r: &mut WireReader<'_>) -> Option<[i32; 3]> {
+    Some([r.int()?, r.int()?, r.int()?])
+}
+
+impl GameHost {
+    /// Handles one host call from Java.
+    pub(crate) fn host_call(&self, op: i32, world: i32, input: &[u8]) -> Result<Vec<u8>, i32> {
+        let mut r = WireReader::new(input);
+        let mut w = WireWriter::new();
+        match op {
+            op::RULE_GET => {
+                let name = r.str().ok_or(-1)?;
+                let i = rules::index_of(name).ok_or(-1)?;
+                let ops = self.ops.lock();
+                w.str(ops.rules.get(i).map_or("", String::as_str));
+            }
+            op::RULE_SET => {
+                let (name, value) = (r.str().ok_or(-1)?, r.str().ok_or(-1)?);
+                let i = rules::index_of(name).ok_or(-1)?;
+                let v = GameRules::parse(i, value).ok_or(-2)?;
+                let mut ops = self.ops.lock();
+                if let Some(slot) = ops.rules.get_mut(i) {
+                    *slot = v.text();
+                }
+                ops.pending.push(Pending::Rule(i, v));
+            }
+            op::RULE_LIST => {
+                for rule in RULES.iter() {
+                    w.str(rule.id)
+                        .int(i32::from(matches!(rule.kind, Kind::Int { .. })));
+                }
+            }
+            op::BORDER_GET => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let rec = self.ops.lock().border.get(&dim).copied();
+                for v in rec.unwrap_or_else(default_border) {
+                    w.double(v);
+                }
+            }
+            op::BORDER_SET => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let field = r.int().ok_or(-1)?;
+                let (a, b) = (r.double().ok_or(-1)?, r.double().ok_or(-1)?);
+                let mut ops = self.ops.lock();
+                let rec = ops.border.entry(dim).or_insert_with(default_border);
+                match field {
+                    0 => {
+                        rec[0] = a;
+                        rec[1] = b;
+                    }
+                    1 => {
+                        rec[2] = a;
+                        rec[3] = a;
+                        rec[4] = 0.0;
+                    }
+                    2 => rec[3] = a,
+                    3 => rec[5] = a,
+                    4 => rec[6] = a,
+                    5 => rec[7] = a,
+                    6 => rec[8] = a,
+                    _ => {}
+                }
+                ops.pending.push(Pending::Border(dim, field, a, b));
+            }
+            op::BLOCK_ITEMS => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let pos = pos3(&mut r).ok_or(-1)?;
+                block_items(dim, pos, &self.ops.lock().pending, &mut w)?;
+            }
+            op::BLOCK_SLOT_SET => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let pos = pos3(&mut r).ok_or(-1)?;
+                let slot = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+                let stack = parse_item(r.bytes().ok_or(-1)?);
+                self.ops.lock().pending.push(Pending::Slot {
+                    dim,
+                    pos,
+                    slot,
+                    item: stack,
+                });
+            }
+            op::BLOCK_DROPS => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let pos = pos3(&mut r).ok_or(-1)?;
+                let tool = parse_item(r.bytes().ok_or(-1)?);
+                let drops = world_access::drops(dim, pos, &tool).ok_or(NOT_NOW)?;
+                w.int(drops.len() as i32);
+                for d in &drops {
+                    item(&mut w, d);
+                }
+            }
+            op::BLOCK_BREAK => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let pos = pos3(&mut r).ok_or(-1)?;
+                let _tool = r.bytes().ok_or(-1)?;
+                let drop = r.int().ok_or(-1)? != 0;
+                self.ops
+                    .lock()
+                    .pending
+                    .push(Pending::Break { dim, pos, drop });
+            }
+            op::WORLD_LIST => {
+                for rec in self.world_list.read().iter() {
+                    rec.write(&mut w, self.worlds_loaded.contains(rec.id));
+                }
+            }
+            op::WORLD_CREATE => {
+                let c = crate::worlds::read_creator(&mut r).ok_or(-1)?;
+                let rec =
+                    world_access::game_mut(|g| g.plugin_create_world(&c)).ok_or(NOT_NOW)??;
+                rec.write(&mut w, self.worlds_loaded.contains(rec.id));
+                // A plugin generator world waits for Java to set its spawn.
+                w.int(i32::from(rec.spawn.is_none()));
+            }
+            op::GENERATOR => crate::plugin_gen::host_op(self, world, &mut r, &mut w)?,
+            op::SPAWNER => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let queued = crate::spawning::mob_spawner::host_op(self, dim, &mut r, &mut w)?;
+                if let Some(p) = queued {
+                    self.ops.lock().pending.push(p);
+                }
+            }
+            op::RAIDS => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                crate::world_access::game_mut(|g| g.raids.host_op(dim, &mut r, &mut w))
+                    .ok_or(-2)??;
+            }
+            op::WORLD_UNLOAD => {
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let save = r.int().unwrap_or(1) != 0;
+                world_access::game_mut(|g| g.plugin_unload_world(dim, save)).ok_or(NOT_NOW)??;
+            }
+            op::PLAYER_WORLD => {
+                let id = r.int().ok_or(-1)?;
+                let dim = self.player_dims.read().get(&id).copied().ok_or(-1)?;
+                w.int(i32::from(dim));
+            }
+            op::PLAYER_TRAVEL => {
+                let id = r.int().ok_or(-1)?;
+                let dim = self.world_dim(world).ok_or(-1)?;
+                let pos = [
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                ];
+                let rot = [r.double().ok_or(-1)? as f32, r.double().ok_or(-1)? as f32];
+                if self.player(id).is_none() {
+                    return Err(-1);
+                }
+                self.ops
+                    .lock()
+                    .pending
+                    .push(Pending::Travel { id, dim, pos, rot });
+            }
+            op::ITEM_META_GET => {
+                let stack = parse_item(r.bytes().ok_or(-1)?);
+                crate::item_meta::get(&stack, &mut w);
+            }
+            op::ITEM_META_SET => {
+                let stack = parse_item(r.bytes().ok_or(-1)?);
+                let stack = crate::item_meta::set(&stack, &mut r).ok_or(-1)?;
+                item(&mut w, &stack);
+            }
+            op::MOB_LIST => self.mob_list(self.world_dim(world).ok_or(-1)?, &mut w),
+            op::MOB_GET => {
+                let id = r.int().ok_or(-1)?;
+                self.mob_get(id, &mut w)?;
+            }
+            op::MOB_WRITE => self.mob_write(self.world_dim(world).ok_or(-1)?, &mut r)?,
+            op::MOB_SPAWN => self.mob_spawn(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?,
+            op::BLOCK_SOUND => crate::host_blocks::sound(&mut r, &mut w)?,
+            op::BLOCK_SHAPE => crate::host_blocks::shape(&mut r, &mut w)?,
+            op::BLOCK_ENTITY_GET => {
+                crate::host_blocks::entity_get(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?
+            }
+            op::BLOCK_ENTITY_SET => {
+                let p = crate::host_blocks::entity_set(self.world_dim(world).ok_or(-1)?, &mut r)?;
+                self.ops.lock().pending.push(p);
+            }
+            op::BLOCK_ENTITY_LIST => crate::host_world::block_entity_list(
+                self.world_dim(world).ok_or(-1)?,
+                &mut r,
+                &mut w,
+            )?,
+            op::BIOME_GET => {
+                crate::host_world::biome_get(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?
+            }
+            op::BIOME_SET => self.biome_set(self.world_dim(world).ok_or(-1)?, &mut r)?,
+            op::TABLE => crate::host_world::table(&mut r, &mut w)?,
+            op::MOB_DATA => crate::host_world::mob_data(&mut r, &mut w)?,
+            op::LIGHT_GET => self.light_get(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?,
+            op::CHAT_DELIVER => self.queue_plugin_chat(&mut r)?,
+            op::VANILLA_COMMAND => self.queue_vanilla_command(&mut r)?,
+            op::SOUND => self.plugin_sound(self.world_dim(world).ok_or(-1)?, &mut r)?,
+            op::PARTICLE => self.plugin_particle(self.world_dim(world).ok_or(-1)?, &mut r)?,
+            op::BLOCK_CHANGE => self.plugin_block_change(&mut r)?,
+            op::CONNECTION => self.plugin_connection(&mut r, &mut w)?,
+            op::ENTITY => self.plugin_entity(&mut r, &mut w)?,
+            op::PLAYER_DATA => self.plugin_player_data(&mut r, &mut w)?,
+            op::RECIPE => self.plugin_recipe(&mut r, &mut w)?,
+            op::COMMAND_TREE => self.plugin_command_tree(&mut r)?,
+            op::SIGNED => self.plugin_signed(&mut r, &mut w)?,
+            op::VANILLA_COMMANDS => self.vanilla_commands(&mut w),
+            op::PLAYER_CHANNEL => {
+                let id = r.int().ok_or(-1)?;
+                let player = self.player(id).ok_or(-1)?;
+                w.long(player.link.pipe_id() as i64);
+            }
+            op::REMOTE_CONSOLE => crate::admin::remote_console_op(&mut r, &mut w)?,
+            op::MOB_STATE => self.mob_state(&mut r, &mut w)?,
+            op::MOB_ACTION => self.mob_action(&mut r, &mut w)?,
+            op::MOB_OFFERS => self.mob_offers(&mut r, &mut w)?,
+            op::MOB_ITEMS => self.mob_items(&mut r, &mut w)?,
+            op::THING_STATE => self.thing_state(&mut r, &mut w)?,
+            op::THING_ITEMS => self.thing_items(&mut r, &mut w)?,
+            crate::plugin_entity_api::READ..=crate::plugin_entity_api::QUERY => {
+                self.entity_api(op, &mut r, &mut w)?
+            }
+            op if crate::host_level::OPS.contains(&op) => {
+                self.level_call(op, world, &mut r, &mut w)?
+            }
+            op if crate::host_world_queries::OPS.contains(&op) => {
+                self.world_entity_call(op, world, &mut r, &mut w)?
+            }
+            op::PLAYER_ENTITY => self.plugin_player(&mut r, &mut w)?,
+            op::PLAYER_CLIENT => self.plugin_client(&mut r)?,
+            op::STATISTIC => self.plugin_stat(&mut r, &mut w)?,
+            op::OFFLINE_PLAYER => self.plugin_offline(&mut r, &mut w)?,
+            op::ITEM => self.plugin_item(&mut r, &mut w)?,
+            op::SERVER => self.plugin_server(&mut r, &mut w)?,
+            op::PLAYER_LINK => self.plugin_link(&mut r, &mut w)?,
+            op::PROFILE_CACHE => self.profile_cache(&mut r, &mut w)?,
+            op::PROFILE_LOOKUP => self.profile_lookup(&mut r, &mut w)?,
+            op::PROFILE_FETCH => self.profile_fetch(&mut r, &mut w)?,
+            crate::plugin_packets::PACKET_SEND => self.plugin_packet_send(&mut r)?,
+            crate::plugin_packets::REGISTRY_DATA => self.plugin_registry_data(&mut r, &mut w)?,
+            crate::memory::JAVA_MEMORY => self.java_memory_report(&mut r)?,
+            crate::pipelines::PLAYER_PIPELINE => self.player_pipeline(&mut r, &mut w)?,
+            op::BREWING => self.plugin_brewing(&mut r, &mut w)?,
+            op::DATAPACK => self.plugin_datapacks(&mut r, &mut w)?,
+            op::MOB_GOALS => self.plugin_goals(&mut r, &mut w)?,
+            op::PAPER_INFO => self.paper_info(world, &mut r, &mut w)?,
+            op::QUIT_REASON => {
+                let id = r.int().ok_or(-1)?;
+                w.int(
+                    self.player(id)
+                        .map_or(0, |p| i32::from(p.link.quit_reason())),
+                );
+            }
+            _ => return Err(-1),
+        }
+        Ok(w.finish())
+    }
+}
+
+// Block id of the partner half of a double chest.
+fn chest_partner(state: u32, pos: [i32; 3]) -> Option<[i32; 3]> {
+    use magnetite_block::{Dir, offset, state::prop};
+    let facing = prop(state, "facing").and_then(Dir::from_name)?;
+    match prop(state, "type")? {
+        "left" => Some(offset(pos, facing.clockwise())),
+        "right" => Some(offset(pos, facing.counter_clockwise())),
+        _ => None,
+    }
+}
+
+// Reads one container block, the kind then the slots, double chests joined.
+fn block_items(dim: u8, pos: [i32; 3], overlay: &[Pending], w: &mut WireWriter) -> Result<(), i32> {
+    let key = magnetite_world::local_key;
+    let part = |p: [i32; 3]| {
+        world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
+            let state = c.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize);
+            let be = c.block_entities.get(&key(p[0], p[1], p[2]))?;
+            let size = container_size(&be.kind)?;
+            Some((be.kind.clone(), state, read_items(be, size)))
+        })
+    };
+    let (kind, state, mut items) = part(pos)?.ok_or(-1)?;
+    // Reads see slots plugins queued earlier in this tick.
+    let queued: Vec<(usize, ItemStack)> = overlay
+        .iter()
+        .filter_map(|p| match p {
+            Pending::Slot {
+                dim: d,
+                pos: at,
+                slot,
+                item,
+            } if *d == dim && *at == pos => Some((*slot, item.clone())),
+            _ => None,
+        })
+        .collect();
+    for (slot, stack) in queued {
+        if let Some(s) = items.get_mut(slot) {
+            *s = stack;
+        }
+    }
+    if matches!(
+        kind.as_str(),
+        "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:copper_chest"
+    ) && let Some(other) = chest_partner(state, pos)
+        && let Ok(Some((_, ostate, oitems))) = part(other)
+        && magnetite_block::state::block_id(ostate) == magnetite_block::state::block_id(state)
+    {
+        if magnetite_block::state::prop(state, "type") == Some("right") {
+            items.extend(oitems);
+        } else {
+            let mut all = oitems;
+            all.extend(items);
+            items = all;
+        }
+    }
+    w.str(&kind).int(items.len() as i32);
+    for s in &items {
+        item(w, s);
+    }
+    Ok(())
+}
+
+impl Game {
+    /// Publishes the mirrors plugins read.
+    pub(crate) fn publish_ops(&self) {
+        self.publish_mobs();
+        self.publish_level();
+        let mut ops = self.host.ops.lock();
+        if self.tick.is_multiple_of(20) || ops.rules.is_empty() {
+            ops.rules = self
+                .world
+                .cmd
+                .rules
+                .all_text()
+                .into_iter()
+                .map(|(_, v)| v)
+                .collect();
+        }
+        let fallback = magnetite_command::border::WorldBorder::default();
+        ops.border.retain(|d, _| self.worlds.contains(*d));
+        for &d in self.worlds.defs.keys() {
+            let b = self
+                .world
+                .cmd
+                .border_of(crate::dimension::name(d))
+                .unwrap_or(&fallback);
+            ops.border.insert(
+                d,
+                [
+                    b.center_x,
+                    b.center_z,
+                    b.size(),
+                    b.lerp_target(),
+                    b.lerp_time() as f64,
+                    b.damage_per_block,
+                    b.safe_zone,
+                    f64::from(b.warning_blocks),
+                    f64::from(b.warning_time),
+                ],
+            );
+        }
+    }
+
+    /// Applies the work plugins queued through the host call.
+    pub(crate) fn apply_host_ops(&mut self) {
+        let pending = std::mem::take(&mut self.host.ops.lock().pending);
+        for p in pending {
+            match p {
+                Pending::Rule(i, v) => {
+                    self.world.cmd.rules.set(i, v);
+                    crate::survival::rules::set_rule(RULES[i].id, &v.text());
+                }
+                Pending::Border(dim, field, a, b) => self.apply_border(dim, field, a, b),
+                Pending::Slot {
+                    dim,
+                    pos,
+                    slot,
+                    item,
+                } => {
+                    self.with_dim(dim, |g| {
+                        g.ensure_chunk(crate::dimension::chunk_of(pos));
+                        g.with_level(|level| {
+                            if let Some(mut cont) = Cont::at(level, pos)
+                                && slot < cont.size()
+                            {
+                                cont.items[slot] = item;
+                                cont.touch();
+                                cont.store(level);
+                            }
+                        });
+                    });
+                }
+                Pending::Break { dim, pos, drop } => {
+                    self.with_dim(dim, |g| {
+                        g.with_level(|level| {
+                            magnetite_block::destroy_block(level, pos, drop, 512);
+                        });
+                    });
+                }
+                Pending::Mob(id, w) => self.apply_mob_write(id, w),
+                Pending::Spawn(dim, e) => self.spawn_pending(dim, e),
+                Pending::Riders { dim, vehicle, tags } => {
+                    self.with_dim(dim, |g| {
+                        // A cancelled spawn leaves nothing to ride.
+                        if g.entities.get(vehicle).is_none() {
+                            return;
+                        }
+                        let mut knots = Vec::new();
+                        for t in &tags {
+                            g.spawn_saved_entity(t, Some(vehicle), &mut knots);
+                        }
+                    });
+                }
+                Pending::BlockEntity { dim, pos, be } => {
+                    self.with_dim(dim, |g| {
+                        g.ensure_chunk(crate::dimension::chunk_of(pos));
+                        g.with_level(|level| {
+                            // Like vanilla, data lands only on a block of the matching type.
+                            let state = magnetite_block::Level::block(level, pos);
+                            if magnetite_data::block_data::block_entity(state)
+                                == Some(be.kind.as_str())
+                            {
+                                magnetite_block::Level::set_block_entity(level, pos, be)
+                            }
+                        });
+                    });
+                }
+                Pending::Travel { id, dim, pos, rot } => {
+                    self.teleport_dimension(id, crate::dimension::name(dim), pos, Some(rot));
+                }
+                Pending::SpawnerDelay { dim, pos } => {
+                    self.with_dim(dim, |g| {
+                        g.with_level(|level| crate::spawning::mob_spawner::delay_event(level, pos));
+                    });
+                }
+                Pending::MobState(id, key, v) => {
+                    crate::host_species::apply(self, id, &key, &v);
+                }
+                Pending::Thing(id, key, v) => {
+                    crate::plugin_things::apply_pending(self, id, &key, &v);
+                }
+            }
+        }
+        self.apply_world_ops();
+        self.apply_level_ops();
+        self.apply_world_query_ops();
+        self.apply_entity_api_ops();
+    }
+
+    // Puts an entity a plugin spawned into the world, after its spawn event.
+    fn spawn_pending(&mut self, dim: u8, e: Box<crate::game::GameEntity>) {
+        let pos = e.pos.to_array();
+        let kind = e.kind.name;
+        // Items and projectiles fire their own event when they join the world.
+        if crate::spawn_hooks::own_event(kind)
+            || !crate::plugin_events::spawn(
+                kind,
+                pos,
+                crate::plugin_events::reason::CUSTOM,
+                Some(dim),
+            )
+        {
+            self.with_dim(dim, |g| g.add_entity(*e));
+        }
+    }
+
+    /// Puts entities plugins spawned earlier in this window into the world at once, like Paper.
+    pub(crate) fn land_spawns(&mut self, ids: &[i32]) {
+        let taken: Vec<Pending> = {
+            let mut ops = self.host.ops.lock();
+            let (mine, rest): (Vec<Pending>, Vec<Pending>) = std::mem::take(&mut ops.pending)
+                .into_iter()
+                .partition(|p| matches!(p, Pending::Spawn(_, e) if ids.contains(&e.id)));
+            ops.pending = rest;
+            mine
+        };
+        for p in taken {
+            if let Pending::Spawn(dim, e) = p {
+                self.spawn_pending(dim, e);
+            }
+        }
+    }
+
+    fn apply_border(&mut self, dim: u8, field: i32, a: f64, b: f64) {
+        use magnetite_command::border::{MAX_CENTER, MAX_SIZE};
+        let border = self.world.cmd.border_of_mut(crate::dimension::name(dim));
+        match field {
+            0 => border.set_center(
+                a.clamp(-MAX_CENTER, MAX_CENTER),
+                b.clamp(-MAX_CENTER, MAX_CENTER),
+            ),
+            1 => border.set_size(a.clamp(1.0, MAX_SIZE)),
+            2 => {
+                let from = border.size();
+                border.lerp_size(from, a.clamp(1.0, MAX_SIZE), b as i64);
+            }
+            3 => border.set_damage_per_block(a),
+            4 => border.set_safe_zone(a),
+            5 => border.set_warning_blocks(a as i32),
+            6 => border.set_warning_time(a as i32),
+            _ => {}
+        }
+    }
+}

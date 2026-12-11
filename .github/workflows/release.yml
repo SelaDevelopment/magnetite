@@ -1,0 +1,110 @@
+name: Release
+
+# Every push to a ver/<minecraft version> branch rebuilds that version's release.
+on:
+  push:
+    branches: ["ver/**"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }}
+    if: startsWith(github.ref, 'refs/heads/ver/')
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - os: windows-latest
+            platform: windows-x86_64
+          - os: ubuntu-latest
+            platform: linux-x86_64
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          gradle-version: "9.5.1"
+      - uses: actions-rust-lang/setup-rust-toolchain@v1
+        with:
+          cache-key: release
+      - name: Install zig for an old glibc baseline
+        if: runner.os == 'Linux'
+        run: pip install ziglang
+      - name: Install cargo-zigbuild
+        if: runner.os == 'Linux'
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-zigbuild
+      - name: Check the branch matches the Minecraft version
+        run: |
+          version=$(cargo metadata --no-deps --format-version 1 | jq -r '.metadata.minecraft.version')
+          if [ "ver/$version" != "$GITHUB_REF_NAME" ]; then
+            echo "::error::branch $GITHUB_REF_NAME builds Minecraft $version, expected ver/$version"
+            exit 1
+          fi
+          echo "MINECRAFT_VERSION=$version" >> "$GITHUB_ENV"
+      - name: Cache vanilla data
+        id: vanilla
+        uses: actions/cache@v4
+        with:
+          path: generated
+          key: vanilla-${{ runner.os }}-${{ env.MINECRAFT_VERSION }}-${{ hashFiles('xtask/src/**', 'java/magnetite-extractor/**', 'java/magnetite-oracle/**') }}
+      - name: Download the vanilla server
+        if: steps.vanilla.outputs.cache-hit != 'true'
+        run: |
+          meta=$(curl -fsSL https://piston-meta.mojang.com/mc/game/version_manifest_v2.json \
+            | jq -r --arg v "$MINECRAFT_VERSION" '.versions[] | select(.id == $v) | .url')
+          curl -fsSL "$(curl -fsSL "$meta" | jq -r '.downloads.server.url')" -o "$RUNNER_TEMP/server.jar"
+      - name: Extract vanilla data
+        if: steps.vanilla.outputs.cache-hit != 'true'
+        run: cargo xtask extract --jar "$RUNNER_TEMP/server.jar"
+      - name: Build and pack
+        run: cargo xtask dist
+      - uses: actions/upload-artifact@v4
+        with:
+          name: magnetite-${{ matrix.platform }}
+          path: release/magnetite-${{ matrix.platform }}.zip
+          if-no-files-found: error
+
+  publish:
+    name: Publish
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          version="${GITHUB_REF_NAME#ver/}"
+          notes="Magnetite for Minecraft Java Edition $version, built from $GITHUB_SHA. Unzip it and run start.bat on Windows or start.sh on Linux."
+          if gh release view "$version" >/dev/null 2>&1; then
+            gh api -X PATCH "repos/$GH_REPO/git/refs/tags/$version" -f sha="$GITHUB_SHA" -F force=true
+            gh release edit "$version" --notes "$notes"
+            gh release upload "$version" dist/*.zip --clobber
+          else
+            gh release create "$version" dist/*.zip --target "$GITHUB_SHA" --title "Magnetite $version" --notes "$notes"
+          fi

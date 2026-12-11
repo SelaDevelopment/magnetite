@@ -1,0 +1,373 @@
+package dev.magnetite.bridge.net;
+
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.ChannelFuture;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelInitializer;
+import io.netty.channel.EventLoopGroup;
+import io.netty.channel.MultiThreadIoEventLoopGroup;
+import io.netty.channel.local.LocalIoHandler;
+import io.netty.util.ReferenceCountUtil;
+import io.netty.util.concurrent.FastThreadLocalThread;
+import io.papermc.paper.network.ChannelInitializeListenerHolder;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
+import java.nio.ByteOrder;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.bukkit.Bukkit;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.jspecify.annotations.Nullable;
+
+/** The player channels, by Rust connection id. */
+public final class PlayerChannels {
+
+    /** Direction of frames from the client. */
+    public static final int FROM_CLIENT = 0;
+    /** Direction of frames for the client. */
+    public static final int FOR_CLIENT = 1;
+    /** Event kind, the server closes the connection. */
+    public static final int EVENT_CLOSE = 0;
+    /** Event kind, compression starts with the threshold as value, or stops when negative. */
+    public static final int EVENT_COMPRESSION = 1;
+    /** Event kind, encryption starts. */
+    public static final int EVENT_ENCRYPTION = 2;
+    /** Event kind, the play phase starts after the frames sent before. */
+    public static final int EVENT_PLAY = 3;
+    /** The host call for the pipeline of a player connection. */
+    public static final int PLAYER_PIPELINE = 161;
+
+    /** Switches the connection of a player to pass through its channel. */
+    @FunctionalInterface
+    public interface Hooker {
+        /** Asks Rust to route the frames of a player through its channel from the next packet. */
+        boolean hook(int player);
+    }
+
+    private static final Logger LOGGER = Logger.getLogger("Magnetite");
+    private static final ValueLayout.OfInt LENGTH = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+    private static final Map<Long, PlayerChannel> CHANNELS = new ConcurrentHashMap<>();
+    private static final Map<UUID, PlayerChannel> BY_PLAYER = new ConcurrentHashMap<>();
+    private static final List<ConnectionHandler> CONNECTIONS = Collections.synchronizedList(new ArrayList<>());
+    private static final Object GROUP_LOCK = new Object();
+    private static volatile @Nullable EventLoopGroup group;
+    private static volatile @Nullable ListenerChannel listener;
+    private static volatile @Nullable ChannelFuture listening;
+    private static volatile FrameSink sink = NativeSink::emitFrames;
+    private static volatile Hooker hooker = PlayerChannels::hookNative;
+    private static volatile @Nullable PacketLayer layer;
+
+    private PlayerChannels() {
+    }
+
+    /** Replaces where frames go, for tests that run without Rust. */
+    public static void useSink(FrameSink target) {
+        sink = target;
+    }
+
+    /** Replaces how passive channels switch, for tests that run without Rust. */
+    public static void useHooker(Hooker target) {
+        hooker = target;
+    }
+
+    /** Turns on Minecraft packet objects for channels made from now on. */
+    public static void useLayer(@Nullable PacketLayer target) {
+        layer = target;
+    }
+
+    /** Returns the installed packet layer, null before one is set. */
+    public static @Nullable PacketLayer layer() {
+        return layer;
+    }
+
+    private static boolean hookNative(int player) {
+        Wire.Writer in = new Wire.Writer().i32(player).i32(1);
+        HostCall.Result r = HostCall.call(PLAYER_PIPELINE, 0, in.toBytes());
+        return r.ok();
+    }
+
+    /** Returns the listening channel, creating and registering it on first use. */
+    public static ChannelFuture listen(InetSocketAddress local) {
+        ChannelFuture done = listening;
+        if (done != null) {
+            return done;
+        }
+        synchronized (GROUP_LOCK) {
+            done = listening;
+            if (done == null) {
+                ListenerChannel server = new ListenerChannel(local);
+                server.pipeline().addLast(ListenerChannel.ACCEPTOR, new Acceptor());
+                done = group().next().register(server).syncUninterruptibly();
+                listener = server;
+                listening = done;
+            }
+            return done;
+        }
+    }
+
+    /** Returns the open connections, the list the Minecraft connection listener hands out. */
+    public static List<ConnectionHandler> connections() {
+        return CONNECTIONS;
+    }
+
+    /** Offers a new connection to plugins. */
+    public static boolean open(long connection, InetSocketAddress remote, InetSocketAddress local) {
+        ListenerChannel server = listener;
+        boolean serverHooked = server != null && server.isOpen() && server.isHooked();
+        if (!serverHooked && !ChannelInitializeListenerHolder.hasListeners()) {
+            return false;
+        }
+        PlayerChannel channel = new PlayerChannel(connection, remote, local, sink);
+        if (server == null || !server.isOpen()) {
+            accept(channel);
+            return true;
+        }
+        try {
+            // Like an accepted socket, the child channel passes the server pipeline unregistered.
+            server.eventLoop().execute(() -> server.pipeline().fireChannelRead(channel));
+        } catch (RejectedExecutionException e) {
+            return false;
+        }
+        return true;
+    }
+
+    // Registers a new channel with the vanilla handlers, then tells Rust whether a plugin hooked it.
+    private static void accept(PlayerChannel channel) {
+        FrameSink target = channel.sink();
+        channel.pipeline().addLast(new ChannelInitializer<PlayerChannel>() {
+            @Override
+            protected void initChannel(PlayerChannel ch) {
+                ConnectionHandler handler = ch.addVanillaHandlers();
+                CONNECTIONS.add(handler);
+                ch.closeFuture().addListener(closed -> CONNECTIONS.remove(handler));
+                ChannelInitializeListenerHolder.callListeners(ch);
+            }
+        });
+        group().next().register(channel).addListener(done -> {
+            if (!done.isSuccess()) {
+                verdict(channel, target, false);
+                return;
+            }
+            // Plugins may hook the pipeline in the later events, so the verdict waits for the next task.
+            channel.eventLoop().execute(() -> verdict(channel, target, channel.isOpen() && channel.isHooked()));
+        });
+    }
+
+    private static void verdict(PlayerChannel channel, FrameSink target, boolean hooked) {
+        long connection = channel.connection();
+        if (hooked) {
+            CHANNELS.put(connection, channel);
+            channel.closeFuture().addListener(closed -> CHANNELS.remove(connection, channel));
+        } else {
+            channel.closeQuietly();
+        }
+        target.emit(connection, FrameSink.OPENED, hooked ? 1 : 0, List.of());
+    }
+
+    /** Returns a hooked channel. */
+    public static @Nullable PlayerChannel get(long connection) {
+        return CHANNELS.get(connection);
+    }
+
+    /** Returns the hooked channel of an online player. */
+    public static @Nullable PlayerChannel of(UUID player) {
+        return BY_PLAYER.get(player);
+    }
+
+    /** Ties a joining player to the channel of its connection. */
+    public static void bind(CraftPlayer player, int entityId, UUID uuid) {
+        if (!HostCall.available()) {
+            return;
+        }
+        HostCall.Result r = HostCall.call(PLAYER_PIPELINE, 0, new Wire.Writer().i32(entityId).i32(0).toBytes());
+        if (!r.ok()) {
+            return;
+        }
+        Wire.Reader in = r.reader();
+        long id = in.i64();
+        boolean hooked = in.i32() != 0;
+        boolean compressed = in.i32() >= 0;
+        boolean encrypted = in.i32() != 0;
+        PlayerChannel channel = hooked ? CHANNELS.get(id) : null;
+        if (channel == null && !hooked) {
+            InetSocketAddress remote = player.getAddress();
+            channel = passive(id, remote != null ? remote : new InetSocketAddress(InetAddress.getLoopbackAddress(), 0),
+                    entityId, compressed, encrypted);
+        }
+        ConnectionHandler handler = channel == null ? null : channel.packetHandler();
+        if (channel == null || handler == null) {
+            return;
+        }
+        PacketLayer packets = layer;
+        if (packets != null) {
+            packets.bind(player, handler);
+        }
+        PlayerChannel bound = channel;
+        BY_PLAYER.put(uuid, bound);
+        bound.closeFuture().addListener(closed -> BY_PLAYER.remove(uuid, bound));
+    }
+
+    /** Creates and registers the passive channel of a player in the play phase. */
+    public static PlayerChannel passive(long id, InetSocketAddress remote, int player, boolean compressed, boolean encrypted) {
+        InetSocketAddress local = new InetSocketAddress(Bukkit.getServer() == null ? 0 : Bukkit.getPort());
+        PlayerChannel channel = new PlayerChannel(id, remote, local, sink, player);
+        ConnectionHandler handler = channel.addPlayHandlers(compressed, encrypted);
+        group().next().register(channel).syncUninterruptibly();
+        CONNECTIONS.add(handler);
+        channel.closeFuture().addListener(closed -> {
+            CONNECTIONS.remove(handler);
+            CHANNELS.remove(id, channel);
+        });
+        return channel;
+    }
+
+    /** Switches a passive channel to pass through after a plugin added a handler. */
+    static void hookLate(PlayerChannel channel) {
+        long id = channel.connection();
+        CHANNELS.put(id, channel);
+        boolean switched;
+        try {
+            switched = hooker.hook(channel.player());
+        } catch (RuntimeException e) {
+            switched = false;
+        }
+        if (!switched) {
+            CHANNELS.remove(id, channel);
+            LOGGER.fine("The connection of " + channel.remoteAddress() + " cannot pass through its channel");
+        }
+    }
+
+    /** Closes the passive channel of a player who left. */
+    public static void unbind(UUID uuid) {
+        PlayerChannel channel = BY_PLAYER.remove(uuid);
+        if (channel != null && channel.isPassive()) {
+            channel.closeQuietly();
+        }
+    }
+
+    /** Queues frames from Rust on the channel event loop. */
+    public static void frames(long connection, int direction, MemorySegment batch) {
+        PlayerChannel channel = CHANNELS.get(connection);
+        if (channel == null) {
+            return;
+        }
+        List<ByteBuf> frames = unpack(batch);
+        Runnable task = direction == FROM_CLIENT ? () -> channel.fromClient(frames) : () -> channel.toClient(frames);
+        try {
+            channel.eventLoop().execute(task);
+        } catch (RejectedExecutionException e) {
+            frames.forEach(ReferenceCountUtil::release);
+        }
+    }
+
+    /** Queues a connection event on the channel event loop, after the frames queued before it. */
+    public static void event(long connection, int kind, long value) {
+        PlayerChannel channel = CHANNELS.get(connection);
+        if (channel == null) {
+            return;
+        }
+        Runnable task = switch (kind) {
+            case EVENT_CLOSE -> channel::close;
+            case EVENT_COMPRESSION -> () -> channel.compression((int) Math.max(-1, Math.min(Integer.MAX_VALUE, value)));
+            case EVENT_ENCRYPTION -> channel::encryption;
+            case EVENT_PLAY -> channel::enterPlay;
+            default -> null;
+        };
+        if (task == null) {
+            return;
+        }
+        try {
+            channel.eventLoop().execute(task);
+        } catch (RejectedExecutionException e) {
+            // The event loops stopped with the server.
+        }
+    }
+
+    /** Reads an address written as the raw IP bytes then the port in two big endian bytes. */
+    public static InetSocketAddress address(byte[] bytes) {
+        int ip = bytes.length - 2;
+        if (ip != 4 && ip != 16) {
+            return new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
+        }
+        int port = ((bytes[ip] & 0xff) << 8) | (bytes[ip + 1] & 0xff);
+        try {
+            byte[] raw = new byte[ip];
+            System.arraycopy(bytes, 0, raw, 0, ip);
+            return new InetSocketAddress(InetAddress.getByAddress(raw), port);
+        } catch (UnknownHostException e) {
+            return new InetSocketAddress(InetAddress.getLoopbackAddress(), port);
+        }
+    }
+
+    // Splits a packed batch into heap buffers, so the native memory may go away after the call.
+    private static List<ByteBuf> unpack(MemorySegment batch) {
+        List<ByteBuf> frames = new ArrayList<>();
+        long size = batch.byteSize();
+        long off = 0;
+        while (off + 4 <= size) {
+            int n = batch.get(LENGTH, off);
+            off += 4;
+            if (n < 0 || off + n > size) {
+                break;
+            }
+            frames.add(Unpooled.wrappedBuffer(batch.asSlice(off, n).toArray(JAVA_BYTE)));
+            off += n;
+        }
+        return frames;
+    }
+
+    private static EventLoopGroup group() {
+        EventLoopGroup g = group;
+        if (g != null) {
+            return g;
+        }
+        synchronized (GROUP_LOCK) {
+            g = group;
+            if (g == null) {
+                int threads = Math.max(2, Math.min(8, Runtime.getRuntime().availableProcessors()));
+                AtomicInteger count = new AtomicInteger();
+                g = new MultiThreadIoEventLoopGroup(threads, run -> {
+                    Thread t = new FastThreadLocalThread(run, "Netty Server IO #" + count.getAndIncrement());
+                    t.setDaemon(true);
+                    return t;
+                }, LocalIoHandler.newFactory());
+                group = g;
+            }
+            return g;
+        }
+    }
+
+    /** The end of the listening pipeline, it registers each child channel that reaches it. */
+    private static final class Acceptor extends ChannelInboundHandlerAdapter {
+        @Override
+        public void channelRead(ChannelHandlerContext ctx, Object msg) {
+            if (msg instanceof PlayerChannel child) {
+                accept(child);
+            } else {
+                ReferenceCountUtil.release(msg);
+            }
+        }
+
+        @Override
+        public void exceptionCaught(ChannelHandlerContext ctx, Throwable cause) {
+            LOGGER.log(Level.WARNING, "A listening channel handler failed", cause);
+        }
+    }
+}

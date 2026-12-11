@@ -1,0 +1,16 @@
+[package]
+name = "magnetite-worldgen"
+description = "Vanilla world generation for Magnetite."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-data.workspace = true
+magnetite-world.workspace = true
+magnetite-nbt.workspace = true
+serde_json.workspace = true
+md-5.workspace = true
+flate2.workspace = true

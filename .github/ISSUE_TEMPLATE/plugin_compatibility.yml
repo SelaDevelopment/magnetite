@@ -1,0 +1,38 @@
+name: Plugin compatibility
+description: A Spigot or Paper plugin does not work on Magnetite.
+labels: [plugin-compat]
+body:
+  - type: markdown
+    attributes:
+      value: Check the [compatibility page](https://seladevelopment.github.io/magnetite/plugins/compatibility.html) first. Plugins that need net.minecraft internals are tier E and may not be supported.
+  - type: input
+    id: plugin
+    attributes:
+      label: Plugin and version
+      placeholder: MyPlugin 1.2.x
+    validations:
+      required: true
+  - type: input
+    id: link
+    attributes:
+      label: Download link
+      placeholder: https://modrinth.com/plugin/...
+  - type: textarea
+    id: what
+    attributes:
+      label: What fails
+      description: What the plugin should do, and what happens on Magnetite.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Magnetite version or commit
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs
+      description: Startup and error output that mentions the plugin.
+      render: text

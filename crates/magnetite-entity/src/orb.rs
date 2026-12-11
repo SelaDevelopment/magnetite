@@ -1,0 +1,182 @@
+// Experience orbs, like vanilla ExperienceOrb.
+
+use crate::entity::{Body, Effect, Entity, Level};
+use crate::math::{Rng, Vec3, mth};
+use magnetite_data::entities::{self, EntityTypeInfo};
+use magnetite_data::entity_data::experience_orb::DATA_VALUE;
+use magnetite_protocol::types::MetaValue;
+use std::convert::Infallible;
+use std::sync::OnceLock;
+
+/// Ticks before an orb vanishes.
+pub const ORB_LIFETIME: i32 = 6000;
+
+/// State of an experience orb.
+#[derive(Debug, Clone)]
+pub struct OrbData {
+    /// Experience points of one orb.
+    pub value: i32,
+    /// Merged orbs, each worth the value.
+    pub count: i32,
+    /// Ticks lived.
+    pub age: i32,
+    /// Hit points.
+    pub health: i32,
+}
+
+fn orb_type() -> &'static EntityTypeInfo {
+    static T: OnceLock<&'static EntityTypeInfo> = OnceLock::new();
+    T.get_or_init(|| entities::by_name("minecraft:experience_orb").expect("orb type"))
+}
+
+/// Orb size for an amount, like vanilla getExperienceValue.
+pub fn orb_value(max: i32) -> i32 {
+    for v in [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3] {
+        if max >= v {
+            return v;
+        }
+    }
+    1
+}
+
+/// New orb at a position with the vanilla random toss.
+pub fn new_orb(id: i32, pos: Vec3, roughly: Vec3, value: i32, mut rng: Rng) -> Entity<Infallible> {
+    let yaw = rng.next_float() * 360.0;
+    let mut vel = Vec3::new(
+        (rng.next_double() * 0.2 - 0.1) * 2.0,
+        rng.next_double() * 0.2 * 2.0,
+        (rng.next_double() * 0.2 - 0.1) * 2.0,
+    );
+    let dot = roughly.x * vel.x + roughly.y * vel.y + roughly.z * vel.z;
+    let start = if roughly.length_sqr() > 0.0 {
+        if dot < 0.0 {
+            vel = vel * -1.0;
+        }
+        pos + roughly.normalize() * 0.25
+    } else {
+        pos
+    };
+    let mut e = Entity::new(
+        orb_type(),
+        id,
+        start,
+        rng,
+        Body::Orb(OrbData {
+            value,
+            count: 1,
+            age: 0,
+            health: 5,
+        }),
+    );
+    e.yaw = yaw;
+    e.vel = vel;
+    e.meta.init(DATA_VALUE.index, MetaValue::Int(value));
+    e
+}
+
+impl<P> Entity<P> {
+    /// Orb data, if this is an experience orb.
+    pub fn orb(&self) -> Option<&OrbData> {
+        match &self.body {
+            Body::Orb(o) => Some(o),
+            _ => None,
+        }
+    }
+
+    /// Mutable orb data, if this is an experience orb.
+    pub fn orb_mut(&mut self) -> Option<&mut OrbData> {
+        match &mut self.body {
+            Body::Orb(o) => Some(o),
+            _ => None,
+        }
+    }
+
+    /// One orb tick, movement and aging. Merging and pickup are done by the game.
+    pub fn tick_orb(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.update_fluids(level);
+        self.old_pos = self.pos;
+        let b = self.bbox();
+        let colliding = !self.no_collision(level, &b);
+        if self.in_water {
+            let v = self.vel;
+            self.vel = Vec3::new(
+                v.x * 0.99f32 as f64,
+                (v.y + 5.0e-4f32 as f64).min(0.06f32 as f64),
+                v.z * 0.99f32 as f64,
+            );
+        } else if !colliding {
+            self.apply_gravity();
+        }
+        if self.in_lava {
+            let (a, b) = (self.rng.next_float(), self.rng.next_float());
+            let (c, d) = (self.rng.next_float(), self.rng.next_float());
+            self.vel = Vec3::new(
+                ((a - b) * 0.2f32) as f64,
+                0.2f32 as f64,
+                ((c - d) * 0.2f32) as f64,
+            );
+        }
+        let mut following = false;
+        if let Some(p) = level.nearest_player(self.pos, 8.0) {
+            following = true;
+            let delta = Vec3::new(
+                p.pos.x - self.pos.x,
+                p.pos.y + p.eye_height / 2.0 - self.pos.y,
+                p.pos.z - self.pos.z,
+            );
+            let power = 1.0 - delta.length() / 8.0;
+            self.vel = self.vel + delta.normalize() * (power * power * 0.1);
+        }
+        if !following && colliding {
+            let next = self.bbox().move_by(self.vel);
+            if !self.no_collision(level, &next) {
+                let mid = (b.min.y + b.max.y) / 2.0;
+                self.move_towards_closest_space(level, self.pos.x, mid, self.pos.z);
+                self.needs_sync = true;
+            }
+        }
+        let fall_speed = self.vel.y;
+        self.move_self(level, self.vel, 0.0, false);
+        let mut friction = 0.98f32;
+        if self.on_ground {
+            let p = self.on_pos(0.999999);
+            friction *= magnetite_data::blocks::movement(level.block(p[0], p[1], p[2])).friction;
+        }
+        self.vel = self.vel * friction as f64;
+        if self.vertical_collision && self.on_ground && fall_speed < -0.03 {
+            self.vel.y = -fall_speed * 0.4;
+        }
+        if self.moved_block() {
+            self.needs_sync = true;
+        }
+        let expired = match self.orb_mut() {
+            Some(o) => {
+                o.age += 1;
+                o.age >= ORB_LIFETIME
+            }
+            None => false,
+        };
+        if expired || crate::void_damage::below_world(self.dim, self.pos.y) {
+            self.remove(fx);
+        }
+    }
+
+    fn moved_block(&self) -> bool {
+        mth::floor(self.old_pos.x) != mth::floor(self.pos.x)
+            || mth::floor(self.old_pos.y) != mth::floor(self.pos.y)
+            || mth::floor(self.old_pos.z) != mth::floor(self.pos.z)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn orb_sizes() {
+        assert_eq!(orb_value(1), 1);
+        assert_eq!(orb_value(5), 3);
+        assert_eq!(orb_value(100), 73);
+        assert_eq!(orb_value(100000), 2477);
+    }
+}

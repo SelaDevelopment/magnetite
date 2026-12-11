@@ -1,0 +1,31 @@
+[package]
+name = "magnetite-net"
+description = "Connection handling for Magnetite: listener, handshake/status/login/configuration state machines, Mojang auth."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-protocol.workspace = true
+magnetite-text.workspace = true
+magnetite-data.workspace = true
+magnetite-nbt.workspace = true
+tokio.workspace = true
+bytes.workspace = true
+crossbeam.workspace = true
+rsa.workspace = true
+rand.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+base64.workspace = true
+md-5.workspace = true
+num-bigint.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+uuid.workspace = true
+tracing.workspace = true
+parking_lot.workspace = true
+anyhow.workspace = true

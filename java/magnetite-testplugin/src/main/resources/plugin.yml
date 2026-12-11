@@ -1,0 +1,15 @@
+name: MagnetiteTest
+version: '${version}'
+main: dev.magnetite.testplugin.MagnetiteTestPlugin
+api-version: '26.3'
+description: Exercises the Magnetite plugin bridge.
+commands:
+  mt:
+    description: Magnetite bridge checks.
+    usage: /<command> ping|tp|count|timer|async|bench|announce|op|title|block
+  mtadmin:
+    description: Operator only check for the command list.
+    permission: magnetite.admin
+permissions:
+  magnetite.admin:
+    default: op

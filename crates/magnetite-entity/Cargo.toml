@@ -1,0 +1,23 @@
+[package]
+name = "magnetite-entity"
+description = "Generational entity storage, the published EntityPub slab, physics, items and mob AI."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+uuid.workspace = true
+serde_json.workspace = true
+magnetite-data.workspace = true
+magnetite-nbt.workspace = true
+magnetite-protocol.workspace = true
+magnetite-text.workspace = true
+magnetite-world.workspace = true
+
+[target.'cfg(loom)'.dependencies]
+loom.workspace = true
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(loom)"] }

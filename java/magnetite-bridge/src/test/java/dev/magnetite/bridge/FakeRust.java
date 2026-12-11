@@ -1,0 +1,545 @@
+package dev.magnetite.bridge;
+
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static java.lang.foreign.ValueLayout.JAVA_DOUBLE;
+import static java.lang.foreign.ValueLayout.JAVA_INT;
+import static java.lang.foreign.ValueLayout.JAVA_LONG;
+
+import java.lang.foreign.MemorySegment;
+import java.nio.charset.StandardCharsets;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
+
+/** Stand in for the Rust host. */
+@SuppressWarnings("restricted")
+final class FakeRust {
+
+    /** A player the fake host knows about. */
+    static final class FakePlayer {
+        final int id;
+        final String name;
+        final UUID uuid;
+        final double[] location;
+
+        FakePlayer(int id, String name, UUID uuid, double x, double y, double z) {
+            this.id = id;
+            this.name = name;
+            this.uuid = uuid;
+            this.location = new double[] {x, y, z, 0, 0};
+        }
+
+        synchronized double[] location() {
+            return location.clone();
+        }
+
+        synchronized void move(double[] to) {
+            System.arraycopy(to, 0, location, 0, 5);
+        }
+    }
+
+    static final AtomicLong TICK = new AtomicLong(100);
+    static final Map<Integer, FakePlayer> PLAYERS = new ConcurrentHashMap<>();
+    static final List<String> LOGS = new CopyOnWriteArrayList<>();
+    static final Map<Integer, List<String>> MESSAGES = new ConcurrentHashMap<>();
+    static final List<String> BROADCASTS = new CopyOnWriteArrayList<>();
+    static final Map<Integer, String> KICKS = new ConcurrentHashMap<>();
+    static final AtomicLong TICK_CALLS = new AtomicLong();
+
+    private FakeRust() {
+    }
+
+    static List<String> messages(int id) {
+        return MESSAGES.computeIfAbsent(id, k -> new CopyOnWriteArrayList<>());
+    }
+
+    private static String utf8(MemorySegment text, int length) {
+        if (length <= 0) {
+            return "";
+        }
+        return new String(text.reinterpret(length).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
+    }
+
+    static void log(int level, MemorySegment text, int length) {
+        String line = utf8(text, length);
+        LOGS.add(level + " " + line);
+        System.out.println("[rust log " + level + "] " + line);
+    }
+
+    static long currentTick() {
+        TICK_CALLS.incrementAndGet();
+        return TICK.get();
+    }
+
+    static int onlinePlayers(MemorySegment out, int capacity) {
+        Integer[] ids = PLAYERS.keySet().stream().sorted().toArray(Integer[]::new);
+        MemorySegment view = out.reinterpret(4L * Math.max(capacity, 0));
+        for (int i = 0; i < ids.length && i < capacity; i++) {
+            view.setAtIndex(JAVA_INT, i, ids[i]);
+        }
+        return ids.length;
+    }
+
+    static int playerName(int id, MemorySegment out, int capacity) {
+        FakePlayer player = PLAYERS.get(id);
+        if (player == null) {
+            return -1;
+        }
+        byte[] bytes = player.name.getBytes(StandardCharsets.UTF_8);
+        MemorySegment view = out.reinterpret(Math.max(capacity, 0));
+        MemorySegment.copy(bytes, 0, view, JAVA_BYTE, 0, Math.min(bytes.length, capacity));
+        return bytes.length;
+    }
+
+    static int playerUuid(int id, MemorySegment out) {
+        FakePlayer player = PLAYERS.get(id);
+        if (player == null) {
+            return -1;
+        }
+        MemorySegment view = out.reinterpret(16);
+        view.setAtIndex(JAVA_LONG, 0, player.uuid.getMostSignificantBits());
+        view.setAtIndex(JAVA_LONG, 1, player.uuid.getLeastSignificantBits());
+        return 0;
+    }
+
+    static int playerLocation(int id, MemorySegment out) {
+        FakePlayer player = PLAYERS.get(id);
+        if (player == null) {
+            return -1;
+        }
+        MemorySegment.copy(player.location(), 0, out.reinterpret(40), JAVA_DOUBLE, 0, 5);
+        return 0;
+    }
+
+    static int playerSendMessage(int id, MemorySegment json, int length) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        messages(id).add(utf8(json, length));
+        return 0;
+    }
+
+    static int playerKick(int id, MemorySegment json, int length) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        KICKS.put(id, utf8(json, length));
+        return 0;
+    }
+
+    static int playerTeleport(int id, MemorySegment pos) {
+        FakePlayer player = PLAYERS.get(id);
+        if (player == null) {
+            return -1;
+        }
+        player.move(pos.reinterpret(40).toArray(JAVA_DOUBLE));
+        return 1;
+    }
+
+    static void broadcast(MemorySegment json, int length) {
+        BROADCASTS.add(utf8(json, length));
+    }
+
+    static int playerTile(int id, MemorySegment out) {
+        FakePlayer player = PLAYERS.get(id);
+        if (player == null) {
+            return -1;
+        }
+        double[] loc = player.location();
+        MemorySegment view = out.reinterpret(8);
+        view.setAtIndex(JAVA_INT, 0, (int) Math.floor(loc[0] / 64));
+        view.setAtIndex(JAVA_INT, 1, (int) Math.floor(loc[2] / 64));
+        return 0;
+    }
+
+    // Version 2
+
+    /** One UI downcall. */
+    record Ui(int id, int kind, byte[] data) {
+        String text() {
+            return new String(data, StandardCharsets.UTF_8);
+        }
+    }
+
+    /** One custom payload sent to a player. */
+    record Payload(int id, String channel, byte[] data) {
+    }
+
+    /** One scoreboard operation batch and the player it went to. */
+    record Ops(int id, byte[] data) {
+    }
+
+    static final Map<UUID, Integer> OPS = new ConcurrentHashMap<>();
+    static final Map<Integer, long[]> STATES = new ConcurrentHashMap<>();
+    static final AtomicLong COMMAND_REFRESHES = new AtomicLong();
+    static final List<Ui> UI = new CopyOnWriteArrayList<>();
+    static final List<Payload> PAYLOADS = new CopyOnWriteArrayList<>();
+    static final List<byte[]> SCOREBOARD_OPS = new CopyOnWriteArrayList<>();
+    static final List<Ops> SCOREBOARD_SENT = new CopyOnWriteArrayList<>();
+    static final Map<String, byte[][]> CONTAINERS = new ConcurrentHashMap<>();
+    static final Map<Long, Integer> BLOCKS = new ConcurrentHashMap<>();
+    static final long[] WORLD = new long[16];
+    static final AtomicInteger NEXT_ENTITY = new AtomicInteger(1_000_000);
+    static final List<String> SHUTDOWNS = new CopyOnWriteArrayList<>();
+    static final Map<Integer, List<String[]>> LISTS = new ConcurrentHashMap<>();
+    static final AtomicLong BLOCK_READS_OFF_THREAD = new AtomicLong();
+
+    /** Fake block state ids, also listed by the block registry snapshot. */
+    static final int AIR = 0;
+    static final int STONE = 1;
+    static final int GRASS_BLOCK = 3;
+    static final int DIRT = 4;
+    static final int GOLD_BLOCK = 5;
+
+    static {
+        WORLD[0] = 24_000;
+        WORLD[1] = 6_000;
+        WORLD[4] = 2;
+        WORLD[5] = 0;
+        WORLD[6] = 64;
+        WORLD[7] = 0;
+        WORLD[8] = 12345;
+        WORLD[11] = Double.doubleToLongBits(5.9999968E7);
+    }
+
+    private static long[] state(int id) {
+        return STATES.computeIfAbsent(id, k -> new long[] {
+            0, -1, Double.doubleToLongBits(20), Double.doubleToLongBits(20), 20, Double.doubleToLongBits(5), 0,
+            0, 0, 0, 16, Double.doubleToLongBits(0.1), Double.doubleToLongBits(0.05), 0, 0, 10,
+        });
+    }
+
+    private static int fill(MemorySegment out, int capacity, byte[] bytes) {
+        int n = Math.min(bytes.length, Math.max(capacity, 0));
+        if (n > 0) {
+            MemorySegment.copy(bytes, 0, out.reinterpret(capacity), JAVA_BYTE, 0, n);
+        }
+        return bytes.length;
+    }
+
+    private static byte[] bytes(MemorySegment data, int length) {
+        return length <= 0 ? new byte[0] : data.reinterpret(length).toArray(JAVA_BYTE);
+    }
+
+    static int playerOpLevel(int id) {
+        FakePlayer player = PLAYERS.get(id);
+        return player == null ? -1 : OPS.getOrDefault(player.uuid, 0);
+    }
+
+    static int playerSetOpLevel(int id, int level) {
+        FakePlayer player = PLAYERS.get(id);
+        if (player == null) {
+            return -1;
+        }
+        if (level <= 0) {
+            OPS.remove(player.uuid);
+        } else {
+            OPS.put(player.uuid, level);
+        }
+        return 0;
+    }
+
+    static int playerState(int id, MemorySegment out) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        MemorySegment.copy(state(id), 0, out.reinterpret(8L * 16), JAVA_LONG, 0, 16);
+        return 0;
+    }
+
+    static int playerSetState(int id, int field, long value) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        if (field == Abi.STATE_REFRESH_COMMANDS) {
+            COMMAND_REFRESHES.incrementAndGet();
+            return 0;
+        }
+        if (field < 0 || field >= 16 || field == Abi.STATE_MAX_HEALTH || field == Abi.STATE_PING
+                || field == Abi.STATE_VIEW_DISTANCE || field == Abi.STATE_PREVIOUS_GAME_MODE) {
+            return -2;
+        }
+        long[] s = state(id);
+        synchronized (s) {
+            if (field == Abi.STATE_GAME_MODE && s[0] != value) {
+                s[1] = s[0];
+            }
+            s[field] = value;
+        }
+        return 0;
+    }
+
+    static int playerAddress(int id, MemorySegment out, int capacity) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        return fill(out, capacity, new byte[] {127, 0, 0, 1, 0x63, (byte) 0xdd});
+    }
+
+    static int playerClientInfo(int id, int kind, MemorySegment out, int capacity) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        String value = switch (kind) {
+            case 0 -> "en_gb";
+            case 1 -> "vanilla";
+            case 2 -> "play.example.net:25565";
+            default -> null;
+        };
+        return value == null ? -1 : fill(out, capacity, value.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static int playerSendUi(int id, int kind, MemorySegment data, int length) {
+        // Links without a player are the server links, like Rust.
+        if (!PLAYERS.containsKey(id) && !(id < 0 && kind == Abi.UI_LINKS)) {
+            return -1;
+        }
+        UI.add(new Ui(id, kind, bytes(data, length)));
+        return 0;
+    }
+
+    static int playerPluginMessage(int id, MemorySegment channel, int channelLength, MemorySegment data, int length) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        PAYLOADS.add(new Payload(id, utf8(channel, channelLength), bytes(data, length)));
+        return 0;
+    }
+
+    static int playerScoreboardOps(int id, MemorySegment ops, int length) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        byte[] data = bytes(ops, length);
+        SCOREBOARD_OPS.add(data);
+        SCOREBOARD_SENT.add(new Ops(id, data));
+        return 0;
+    }
+
+    private static byte[][] container(int id, int container) {
+        int size = switch (container) {
+            case 0 -> 41;
+            case 1 -> 27;
+            case 3 -> 1;
+            default -> 0;
+        };
+        return CONTAINERS.computeIfAbsent(id + ":" + container, k -> {
+            byte[][] slots = new byte[size][];
+            for (int i = 0; i < size; i++) {
+                slots[i] = new byte[0];
+            }
+            return slots;
+        });
+    }
+
+    static int playerInventoryRead(int id, int container, MemorySegment out, int capacity) {
+        if (!PLAYERS.containsKey(id) || container < 0 || container > 3) {
+            return -1;
+        }
+        byte[][] slots = container(id, container);
+        Wire.Writer writer = new Wire.Writer().i32(slots.length);
+        for (byte[] slot : slots) {
+            writer.bytes(slot);
+        }
+        return fill(out, capacity, writer.toBytes());
+    }
+
+    static int playerInventoryWrite(int id, int container, int slot, MemorySegment item, int length) {
+        if (!PLAYERS.containsKey(id)) {
+            return -1;
+        }
+        byte[][] slots = container(id, container);
+        if (slot < 0 || slot >= slots.length) {
+            return -2;
+        }
+        slots[slot] = bytes(item, length);
+        return 0;
+    }
+
+    private static long blockKey(int x, int y, int z) {
+        return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF);
+    }
+
+    static int worldBlockStates(int world, MemorySegment positions, int count, MemorySegment out) {
+        if (world != 0) {
+            return -1;
+        }
+        // Like Rust, block reads only answer on the Server thread.
+        if (!ServerThread.isCurrent()) {
+            BLOCK_READS_OFF_THREAD.incrementAndGet();
+            return -2;
+        }
+        MemorySegment pos = positions.reinterpret(12L * count);
+        MemorySegment states = out.reinterpret(4L * count);
+        for (int i = 0; i < count; i++) {
+            int x = pos.getAtIndex(JAVA_INT, 3L * i);
+            int y = pos.getAtIndex(JAVA_INT, 3L * i + 1);
+            int z = pos.getAtIndex(JAVA_INT, 3L * i + 2);
+            Integer set = BLOCKS.get(blockKey(x, y, z));
+            int state = set != null ? set : y < 63 ? STONE : y == 63 ? GRASS_BLOCK : AIR;
+            states.setAtIndex(JAVA_INT, i, state);
+        }
+        return 0;
+    }
+
+    static int worldSetBlocks(int world, MemorySegment records, int count, int flags) {
+        if (world != 0) {
+            return -1;
+        }
+        MemorySegment recs = records.reinterpret(16L * count);
+        for (int i = 0; i < count; i++) {
+            BLOCKS.put(blockKey(recs.getAtIndex(JAVA_INT, 4L * i), recs.getAtIndex(JAVA_INT, 4L * i + 1),
+                    recs.getAtIndex(JAVA_INT, 4L * i + 2)), recs.getAtIndex(JAVA_INT, 4L * i + 3));
+        }
+        return 0;
+    }
+
+    static int worldInfo(int world, MemorySegment out) {
+        if (world != 0) {
+            return -1;
+        }
+        synchronized (WORLD) {
+            MemorySegment.copy(WORLD, 0, out.reinterpret(8L * 16), JAVA_LONG, 0, 16);
+        }
+        return 0;
+    }
+
+    static int worldSetInfo(int world, int field, long value) {
+        if (world != 0) {
+            return -1;
+        }
+        if (field < 0 || field > 12 || field == Abi.WORLD_SEED || (field >= 9 && field <= 11)) {
+            return -2;
+        }
+        synchronized (WORLD) {
+            WORLD[field] = value;
+        }
+        return 0;
+    }
+
+    static int worldLoadedChunks(int world, MemorySegment out, int capacity) {
+        if (world != 0) {
+            return -1;
+        }
+        List<Long> keys = new java.util.ArrayList<>();
+        for (int x = -2; x <= 2; x++) {
+            for (int z = -2; z <= 2; z++) {
+                keys.add(((long) x & 0xFFFFFFFFL) | ((long) z << 32));
+            }
+        }
+        MemorySegment view = out.reinterpret(8L * Math.max(capacity, 0));
+        for (int i = 0; i < keys.size() && i < capacity; i++) {
+            view.setAtIndex(JAVA_LONG, i, keys.get(i));
+        }
+        return keys.size();
+    }
+
+    static int registrySnapshot(MemorySegment name, int length, MemorySegment out, int capacity) {
+        Wire.Writer w = new Wire.Writer();
+        switch (utf8(name, length)) {
+            case "minecraft:block" -> {
+                block(w, "minecraft:air", 0, 1, 0, 2);
+                block(w, "minecraft:stone", 1, 1, 1, 1);
+                block(w, "minecraft:grass_block", 2, 2, 3, 1);
+                block(w, "minecraft:dirt", 4, 1, 4, 1);
+                block(w, "minecraft:gold_block", 5, 1, 5, 1);
+            }
+            case "minecraft:item" -> {
+                item(w, "minecraft:air", 64, 0, 0);
+                item(w, "minecraft:stone", 64, 0, 1);
+                item(w, "minecraft:diamond_sword", 1, 1561, -1);
+                item(w, "minecraft:ender_pearl", 16, 0, -1);
+                item(w, "minecraft:gold_block", 64, 0, 4);
+            }
+            default -> {
+                return -1;
+            }
+        }
+        return fill(out, capacity, w.toBytes());
+    }
+
+    private static void block(Wire.Writer w, String key, int first, int count, int defaultState, int flags) {
+        w.text(key).i32(5).i32(first).i32(count).i32(defaultState).i32(flags).i32(0);
+    }
+
+    private static void item(Wire.Writer w, String key, int stack, int damage, int block) {
+        w.text(key).i32(3).i32(stack).i32(damage).i32(block);
+    }
+
+    static int tagSnapshot(MemorySegment name, int length, MemorySegment out, int capacity) {
+        Wire.Writer w = new Wire.Writer();
+        switch (utf8(name, length)) {
+            case "minecraft:block" -> {
+                w.text("minecraft:mineable/pickaxe").i32(1).i32(1);
+                w.text("minecraft:dirt").i32(2).i32(2).i32(3);
+            }
+            case "minecraft:item" -> w.text("minecraft:swords").i32(1).i32(2);
+            default -> {
+                return -1;
+            }
+        }
+        return fill(out, capacity, w.toBytes());
+    }
+
+    static int nextEntityId() {
+        return NEXT_ENTITY.getAndIncrement();
+    }
+
+    static int tickTimes(MemorySegment out, int capacity) {
+        long[] times = {2_000_000, 3_000_000, 1_000_000};
+        MemorySegment view = out.reinterpret(8L * Math.max(capacity, 0));
+        for (int i = 0; i < times.length && i < capacity; i++) {
+            view.setAtIndex(JAVA_LONG, i, times[i]);
+        }
+        return times.length;
+    }
+
+    static void requestShutdown(MemorySegment json, int length) {
+        SHUTDOWNS.add(utf8(json, length));
+    }
+
+    static int accountLists(int list, MemorySegment out, int capacity) {
+        if (list < 0 || list > 3) {
+            return -1;
+        }
+        Wire.Writer w = new Wire.Writer();
+        for (String[] record : LISTS.computeIfAbsent(list, k -> new CopyOnWriteArrayList<>())) {
+            for (String field : record) {
+                w.text(field);
+            }
+        }
+        return fill(out, capacity, w.toBytes());
+    }
+
+    static int playerMenu(int id, int op, MemorySegment data, int length) {
+        return 0;
+    }
+
+    static int accountListEdit(int list, int op, MemorySegment record, int length) {
+        if (list < 0 || list > 3) {
+            return -1;
+        }
+        Wire.Reader r = new Wire.Reader(bytes(record, length));
+        String[] fields = new String[7];
+        for (int i = 0; i < 7; i++) {
+            fields[i] = r.hasMore() ? r.text() : "";
+        }
+        List<String[]> entries = LISTS.computeIfAbsent(list, k -> new CopyOnWriteArrayList<>());
+        boolean present = entries.removeIf(e -> e[0].equalsIgnoreCase(fields[0]));
+        if (op == 0) {
+            entries.add(fields);
+            if (list == 0) {
+                OPS.put(UUID.fromString(fields[0]), fields[2].isEmpty() ? 4 : Integer.parseInt(fields[2]));
+            }
+            return 0;
+        }
+        if (list == 0 && present) {
+            OPS.remove(UUID.fromString(fields[0]));
+        }
+        return present ? 0 : 1;
+    }
+}

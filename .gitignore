@@ -1,0 +1,34 @@
+# Build output
+target/
+**/build/
+.gradle/
+/docs/book/
+
+# Mojang derived material is never committed
+/generated/
+/reference/
+
+# Release builds
+/release/
+
+# Logs and local files
+*.log
+.env
+
+# Files a server writes when run from the repository or while tests run
+/world/
+/plugins/
+/logs/
+/magnetite.toml
+/server.properties
+usercache.json
+/crates/*/world/
+/crates/*/plugins/
+
+# Editors and operating systems
+.idea/
+.vscode/
+*.iml
+*.swp
+.DS_Store
+Thumbs.db

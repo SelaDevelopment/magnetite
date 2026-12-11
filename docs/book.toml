@@ -1,0 +1,19 @@
+[book]
+title = "The Magnetite Book"
+authors = ["Magnetite contributors"]
+description = "Architecture, plugin compatibility and plugin APIs of the Magnetite Minecraft server."
+language = "en"
+src = "src"
+
+[build]
+build-dir = "book"
+
+[output.html]
+git-repository-url = "https://github.com/SelaDevelopment/magnetite"
+edit-url-template = "https://github.com/SelaDevelopment/magnetite/edit/master/docs/{path}"
+site-url = "/magnetite/"
+default-theme = "light"
+preferred-dark-theme = "navy"
+
+[output.html.playground]
+runnable = false

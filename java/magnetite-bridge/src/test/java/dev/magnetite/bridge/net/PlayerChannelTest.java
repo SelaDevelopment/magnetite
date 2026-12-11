@@ -1,0 +1,317 @@
+package dev.magnetite.bridge.net;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import io.netty.buffer.ByteBuf;
+import io.netty.buffer.Unpooled;
+import io.netty.channel.Channel;
+import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelPromise;
+import io.netty.handler.codec.MessageToMessageDecoder;
+import io.netty.handler.codec.MessageToMessageEncoder;
+import io.netty.util.ReferenceCountUtil;
+import io.papermc.paper.network.ChannelInitializeListenerHolder;
+import io.papermc.paper.network.ConnectionEvent;
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.lang.foreign.ValueLayout;
+import java.net.InetSocketAddress;
+import java.nio.ByteOrder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.AtomicReference;
+import net.kyori.adventure.key.Key;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+
+/** Routes frames through real channels the way Rust does, with a recording sink. */
+class PlayerChannelTest {
+
+    private static final Key KEY = Key.key("test", "injector");
+    private static final AtomicLong IDS = new AtomicLong(1000);
+    private static final ValueLayout.OfInt LENGTH = ValueLayout.JAVA_INT_UNALIGNED.withOrder(ByteOrder.LITTLE_ENDIAN);
+    private static final InetSocketAddress REMOTE = new InetSocketAddress("127.0.0.1", 50000);
+    private static final InetSocketAddress LOCAL = new InetSocketAddress("127.0.0.1", 25565);
+
+    /** One emit seen by the sink. */
+    private record Emit(long connection, int kind, long value, List<byte[]> frames) {
+    }
+
+    private final BlockingQueue<Emit> emits = new LinkedBlockingQueue<>();
+
+    @BeforeEach
+    void recordSink() {
+        PlayerChannels.useSink((connection, kind, value, frames) -> {
+            List<byte[]> copies = new ArrayList<>();
+            for (ByteBuf f : frames) {
+                byte[] b = new byte[f.readableBytes()];
+                f.getBytes(f.readerIndex(), b);
+                copies.add(b);
+            }
+            emits.add(new Emit(connection, kind, value, copies));
+        });
+    }
+
+    @AfterEach
+    void removeListener() {
+        ChannelInitializeListenerHolder.removeListener(KEY);
+    }
+
+    private Emit next(long connection) throws InterruptedException {
+        for (;;) {
+            Emit e = emits.poll(5, TimeUnit.SECONDS);
+            if (e == null) {
+                throw new AssertionError("no emit for " + connection);
+            }
+            if (e.connection() == connection) {
+                return e;
+            }
+        }
+    }
+
+    private static MemorySegment pack(Arena arena, byte[]... frames) {
+        long size = 0;
+        for (byte[] f : frames) {
+            size += 4 + f.length;
+        }
+        MemorySegment out = arena.allocate(size);
+        long off = 0;
+        for (byte[] f : frames) {
+            out.set(LENGTH, off, f.length);
+            MemorySegment.copy(f, 0, out, ValueLayout.JAVA_BYTE, off + 4, f.length);
+            off += 4 + f.length;
+        }
+        return out;
+    }
+
+    private long open(boolean expectHooked) throws InterruptedException {
+        long id = IDS.incrementAndGet();
+        assertTrue(PlayerChannels.open(id, REMOTE, LOCAL));
+        Emit opened = next(id);
+        assertEquals(FrameSink.OPENED, opened.kind());
+        assertEquals(expectHooked ? 1 : 0, opened.value());
+        return id;
+    }
+
+    @Test
+    void noListenerMeansNoChannel() {
+        assertFalse(PlayerChannels.open(IDS.incrementAndGet(), REMOTE, LOCAL));
+    }
+
+    @Test
+    void listenerWithoutHandlersLeavesTheConnectionUnhooked() throws InterruptedException {
+        AtomicReference<List<String>> names = new AtomicReference<>();
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> names.set(ch.pipeline().names()));
+        long id = open(false);
+        // The initializer and the Netty tail also show up in the names, like on Paper.
+        assertEquals(PlayerChannel.INITIAL_NAMES,
+                names.get().stream().filter(PlayerChannel.VANILLA_NAMES::contains).toList());
+        assertEquals(null, PlayerChannels.get(id));
+    }
+
+    @Test
+    void viaStyleCodecsTransformBothDirections() throws InterruptedException {
+        // Like packet libraries, the codecs sit before decoder and before outbound_config at init time.
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> {
+            ch.pipeline().addBefore("outbound_config", "via-encoder", new MessageToMessageEncoder<ByteBuf>() {
+                @Override
+                protected void encode(ChannelHandlerContext ctx, ByteBuf msg, List<Object> out) {
+                    ByteBuf copy = ctx.alloc().buffer().writeBytes(msg);
+                    copy.setByte(0, copy.getByte(0) + 1);
+                    out.add(copy);
+                }
+            });
+            ch.pipeline().addBefore("decoder", "via-decoder", new MessageToMessageDecoder<ByteBuf>() {
+                @Override
+                protected void decode(ChannelHandlerContext ctx, ByteBuf msg, List<Object> out) {
+                    if (msg.getByte(0) == 9) {
+                        return;
+                    }
+                    ByteBuf copy = ctx.alloc().buffer().writeBytes(msg);
+                    copy.setByte(0, copy.getByte(0) - 1);
+                    out.add(copy);
+                }
+            });
+        });
+        long id = open(true);
+        PlayerChannel channel = PlayerChannels.get(id);
+        assertTrue(channel != null && channel.isHooked());
+        assertEquals(REMOTE, channel.remoteAddress());
+        try (Arena arena = Arena.ofConfined()) {
+            PlayerChannels.frames(id, PlayerChannels.FROM_CLIENT, pack(arena, new byte[] {9, 1}, new byte[] {5, 2}));
+            Emit in = next(id);
+            assertEquals(FrameSink.TO_SERVER, in.kind());
+            assertArrayEquals(new byte[] {4, 2}, in.frames().get(0), "the dropped frame never arrives");
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {1, 7}, new byte[] {2}));
+            Emit out = next(id);
+            assertEquals(FrameSink.TO_CLIENT, out.kind());
+            assertEquals(2, out.frames().size(), "one flush carries the whole batch");
+            assertArrayEquals(new byte[] {2, 7}, out.frames().get(0));
+            assertArrayEquals(new byte[] {3}, out.frames().get(1));
+        }
+        assertTrue(channel.pipeline().names().contains("encoder"), "outbound_config became the encoder");
+        assertTrue(channel.pipeline().names().indexOf("via-encoder") < channel.pipeline().names().indexOf("encoder"));
+    }
+
+    @Test
+    void compressionMovesHandlersLikePaper() throws InterruptedException {
+        List<Object> events = new ArrayList<>();
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> ch.pipeline().addBefore("decoder", "plugin",
+                new ChannelDuplexHandler() {
+                    @Override
+                    public void userEventTriggered(ChannelHandlerContext ctx, Object evt) {
+                        events.add(evt);
+                        ctx.pipeline().addAfter("decompress", "plugin-after", new ChannelDuplexHandler());
+                        ctx.fireUserEventTriggered(evt);
+                    }
+                }));
+        long id = open(true);
+        PlayerChannels.event(id, PlayerChannels.EVENT_ENCRYPTION, 0);
+        assertEquals(FrameSink.ENCRYPTION, next(id).kind());
+        PlayerChannels.event(id, PlayerChannels.EVENT_COMPRESSION, 256);
+        Emit marker = next(id);
+        assertEquals(FrameSink.COMPRESSION, marker.kind());
+        assertEquals(256, marker.value());
+        assertEquals(List.of(ConnectionEvent.COMPRESSION_THRESHOLD_SET), events);
+        List<String> names = PlayerChannels.get(id).pipeline().names();
+        assertTrue(names.indexOf("decrypt") < names.indexOf("splitter"));
+        assertTrue(names.indexOf("splitter") < names.indexOf("decompress"));
+        assertTrue(names.indexOf("prepender") < names.indexOf("compress"));
+        assertTrue(names.indexOf("encrypt") < names.indexOf("prepender"));
+    }
+
+    @Test
+    void closeFromEitherSide() throws InterruptedException {
+        AtomicReference<Channel> seen = new AtomicReference<>();
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> {
+            seen.set(ch);
+            ch.pipeline().addAfter("splitter", "plugin_out", new ChannelDuplexHandler() {
+                @Override
+                public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+                    ctx.write(msg, promise);
+                }
+            });
+        });
+        long rustSide = open(true);
+        PlayerChannels.event(rustSide, PlayerChannels.EVENT_CLOSE, 0);
+        assertEquals(FrameSink.CLOSED, next(rustSide).kind());
+        assertTrue(seen.get().closeFuture().awaitUninterruptibly(5000));
+        for (int i = 0; i < 100 && PlayerChannels.get(rustSide) != null; i++) {
+            Thread.sleep(10);
+        }
+        assertEquals(null, PlayerChannels.get(rustSide));
+
+        long pluginSide = open(true);
+        seen.get().close();
+        assertEquals(FrameSink.CLOSED, next(pluginSide).kind());
+    }
+
+    @Test
+    void aHandlerFaultLetsRustDisconnectFirst() throws InterruptedException {
+        AtomicReference<Channel> seen = new AtomicReference<>();
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> {
+            seen.set(ch);
+            ch.pipeline().addBefore("decoder", "plugin", new ChannelDuplexHandler() {
+                @Override
+                public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                    ReferenceCountUtil.release(msg);
+                    throw new IllegalStateException("boom");
+                }
+            });
+        });
+        long id = open(true);
+        try (Arena arena = Arena.ofConfined()) {
+            PlayerChannels.frames(id, PlayerChannels.FROM_CLIENT, pack(arena, new byte[] {1}, new byte[] {2}));
+            Emit fault = next(id);
+            assertEquals(FrameSink.FAULT, fault.kind());
+            assertEquals("java.lang.IllegalStateException: boom", new String(fault.frames().get(0), StandardCharsets.UTF_8));
+            // The disconnect packet Rust sends next still passes, then Rust closes.
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {29}));
+            Emit out = next(id);
+            assertEquals(FrameSink.TO_CLIENT, out.kind(), "the second frame of the batch was not read");
+            assertArrayEquals(new byte[] {29}, out.frames().get(0));
+        }
+        // A second fault closes at once, like vanilla.
+        seen.get().pipeline().fireExceptionCaught(new IllegalStateException("again"));
+        assertEquals(FrameSink.CLOSED, next(id).kind());
+    }
+
+    @Test
+    void noBindingWithoutAHookedConnection() {
+        assertEquals(null, PlayerChannels.of(java.util.UUID.randomUUID()));
+    }
+
+    @Test
+    void pluginWritesFromTheTailReachRust() throws InterruptedException {
+        AtomicReference<Channel> seen = new AtomicReference<>();
+        ChannelInitializeListenerHolder.addListener(KEY, ch -> {
+            seen.set(ch);
+            ch.pipeline().addBefore("outbound_config", "plugin", new ChannelDuplexHandler());
+        });
+        long id = open(true);
+        seen.get().writeAndFlush(Unpooled.wrappedBuffer(new byte[] {42, 1}));
+        Emit out = next(id);
+        assertEquals(FrameSink.TO_CLIENT, out.kind());
+        assertArrayEquals(new byte[] {42, 1}, out.frames().get(0));
+    }
+
+    @Test
+    void listeningPipelineHandlersSeeEveryConnection() throws InterruptedException {
+        // Like packet libraries, a handler on the listening channel hooks each child.
+        Channel server = PlayerChannels.listen(LOCAL).channel();
+        server.pipeline().addFirst("plugin_server", new ChannelInboundHandlerAdapter() {
+            @Override
+            public void channelRead(ChannelHandlerContext ctx, Object msg) {
+                ((Channel) msg).pipeline().addLast("plugin_init", new ChannelInboundHandlerAdapter() {
+                    @Override
+                    public void channelRegistered(ChannelHandlerContext child) {
+                        child.pipeline().addBefore("decoder", "plugin_decoder", new ChannelDuplexHandler());
+                        child.pipeline().remove(this);
+                        child.fireChannelRegistered();
+                    }
+                });
+                ctx.fireChannelRead(msg);
+            }
+        });
+        try {
+            long id = open(true);
+            PlayerChannel channel = PlayerChannels.get(id);
+            assertTrue(channel != null);
+            List<String> names = channel.pipeline().names();
+            assertTrue(names.contains("plugin_decoder"), names.toString());
+            assertFalse(names.contains("plugin_init"), names.toString());
+            ConnectionHandler connection = channel.packetHandler();
+            assertTrue(connection != null && channel.pipeline().get("packet_handler") == connection,
+                "the packet handler is the connection");
+            assertTrue(connection instanceof net.minecraft.network.Connection c && c.channel == channel,
+                "the connection holds the channel");
+            assertTrue(PlayerChannels.connections().contains(connection));
+            try (Arena arena = Arena.ofConfined()) {
+                PlayerChannels.frames(id, PlayerChannels.FROM_CLIENT, pack(arena, new byte[] {7, 3}));
+                Emit in = next(id);
+                assertEquals(FrameSink.TO_SERVER, in.kind());
+                assertArrayEquals(new byte[] {7, 3}, in.frames().get(0));
+            }
+            channel.close();
+            assertEquals(FrameSink.CLOSED, next(id).kind());
+            for (int i = 0; i < 100 && PlayerChannels.connections().contains(connection); i++) {
+                Thread.sleep(10);
+            }
+            assertFalse(PlayerChannels.connections().contains(connection), "closed connections leave the list");
+        } finally {
+            server.pipeline().remove("plugin_server");
+        }
+        assertFalse(PlayerChannels.open(IDS.incrementAndGet(), REMOTE, LOCAL), "no hook left");
+    }
+}

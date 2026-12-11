@@ -1,0 +1,189 @@
+use serde_json::Value;
+
+type Res<T> = Result<T, String>;
+
+/// Density function definitions of a noise router, as data pack JSON.
+#[derive(Debug, Clone)]
+pub struct RouterJson {
+    pub temperature: Value,
+    pub vegetation: Value,
+    /// Continentalness.
+    pub continents: Value,
+    pub erosion: Value,
+    pub depth: Value,
+    pub ridges: Value,
+    pub chunk_surface_level: Value,
+    pub final_density: Value,
+}
+
+/// Aquifer density function definitions as data pack JSON.
+#[derive(Debug, Clone)]
+pub struct AquiferJson {
+    /// Barrier noise.
+    pub barrier: Value,
+    pub fluid_level_floodedness: Value,
+    pub fluid_level_spread: Value,
+    /// Lava noise.
+    pub lava: Value,
+    /// Exclusion function.
+    pub exclusion: Value,
+    /// Preliminary surface level.
+    pub surface_level: Value,
+}
+
+/// Noise generator settings from the data pack.
+#[derive(Debug, Clone)]
+pub struct NoiseGeneratorSettings {
+    /// Registry name with the namespace.
+    pub name: String,
+    /// Lowest generated block y.
+    pub min_y: i32,
+    /// Generated height in blocks.
+    pub height: i32,
+    /// Default solid block state.
+    pub default_block: u32,
+    /// Default fluid block state.
+    pub default_fluid: u32,
+    pub sea_level: i32,
+    /// Name of the surface material rule.
+    pub material_rule: String,
+    /// Use the legacy random source.
+    pub legacy_random_source: bool,
+    /// Router definitions.
+    pub router: RouterJson,
+    /// Aquifer definitions when enabled.
+    pub aquifers: Option<AquiferJson>,
+}
+
+pub(crate) fn block_state(v: &Value) -> Res<u32> {
+    match v {
+        Value::String(s) => {
+            magnetite_data::blocks::default_state(s).ok_or_else(|| format!("unknown block {s}"))
+        }
+        Value::Object(o) => {
+            let name = o
+                .get("Name")
+                .and_then(Value::as_str)
+                .ok_or("block state without Name")?;
+            let info = magnetite_data::blocks::by_name(name)
+                .ok_or_else(|| format!("unknown block {name}"))?;
+            match o.get("Properties").and_then(Value::as_object) {
+                None => Ok(info.default_state),
+                Some(p) => {
+                    let props: Vec<(&str, &str)> = p
+                        .iter()
+                        .filter_map(|(k, v)| v.as_str().map(|v| (k.as_str(), v)))
+                        .collect();
+                    info.state_with(&props)
+                        .ok_or_else(|| format!("bad properties for {name}"))
+                }
+            }
+        }
+        _ => Err("bad block state".into()),
+    }
+}
+
+fn get(o: &serde_json::Map<String, Value>, k: &str) -> Res<Value> {
+    o.get(k).cloned().ok_or_else(|| format!("missing {k}"))
+}
+
+impl NoiseGeneratorSettings {
+    /// Loads settings by short name such as overworld.
+    pub fn load(name: &str) -> Res<Self> {
+        let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        let v = magnetite_data::files::data_json(&format!("worldgen/noise_settings/{short}.json"))
+            .ok_or_else(|| format!("unknown noise settings {name}"))?;
+        Self::from_json(name, &v)
+    }
+
+    /// Settings from data pack JSON, named for the registry.
+    pub fn from_json(name: &str, v: &Value) -> Res<Self> {
+        let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        let o = v.as_object().ok_or("settings must be an object")?;
+        let noise = o
+            .get("noise")
+            .and_then(Value::as_object)
+            .ok_or("missing noise")?;
+        let r = o
+            .get("noise_router")
+            .and_then(Value::as_object)
+            .ok_or("missing noise_router")?;
+        let aquifers = o
+            .get("aquifers")
+            .and_then(Value::as_object)
+            .map(|a| {
+                Ok::<_, String>(AquiferJson {
+                    barrier: get(a, "barrier")?,
+                    fluid_level_floodedness: get(a, "fluid_level_floodedness")?,
+                    fluid_level_spread: get(a, "fluid_level_spread")?,
+                    lava: get(a, "lava")?,
+                    exclusion: get(a, "exclusion")?,
+                    surface_level: get(a, "surface_level")?,
+                })
+            })
+            .transpose()?;
+        let min_y = noise
+            .get("min_y")
+            .and_then(Value::as_i64)
+            .ok_or("missing min_y")?;
+        let height = noise
+            .get("height")
+            .and_then(Value::as_i64)
+            .ok_or("missing height")?;
+        check_noise_height(min_y, height)?;
+        Ok(Self {
+            name: if short.contains(':') {
+                short.to_owned()
+            } else {
+                format!("minecraft:{short}")
+            },
+            min_y: min_y as i32,
+            height: height as i32,
+            default_block: block_state(o.get("default_block").ok_or("missing default_block")?)?,
+            default_fluid: block_state(o.get("default_fluid").ok_or("missing default_fluid")?)?,
+            sea_level: o
+                .get("sea_level")
+                .and_then(Value::as_i64)
+                .ok_or("missing sea_level")? as i32,
+            material_rule: o
+                .get("material_rule")
+                .and_then(Value::as_str)
+                .ok_or("missing material_rule")?
+                .to_owned(),
+            legacy_random_source: o
+                .get("legacy_random_source")
+                .and_then(Value::as_bool)
+                .ok_or("missing legacy_random_source")?,
+            router: RouterJson {
+                temperature: get(r, "temperature")?,
+                vegetation: get(r, "vegetation")?,
+                continents: get(r, "continents")?,
+                erosion: get(r, "erosion")?,
+                depth: get(r, "depth")?,
+                ridges: get(r, "ridges")?,
+                chunk_surface_level: get(r, "chunk_surface_level")?,
+                final_density: get(r, "final_density")?,
+            },
+            aquifers,
+        })
+    }
+}
+
+// The vanilla limits of the noise min_y and height.
+fn check_noise_height(min_y: i64, height: i64) -> Result<(), String> {
+    use magnetite_data::dims::{LOWEST_Y, MAX_HEIGHT, TOP_Y};
+    if !(i64::from(LOWEST_Y)..i64::from(TOP_Y)).contains(&min_y)
+        || !(0..=i64::from(MAX_HEIGHT)).contains(&height)
+    {
+        return Err(format!(
+            "noise min_y {min_y} or height {height} out of range"
+        ));
+    }
+    if min_y + height > i64::from(TOP_Y) {
+        return Err(format!("min_y + height cannot be higher than: {TOP_Y}"));
+    }
+    if height % 16 != 0 || min_y % 16 != 0 {
+        return Err("noise min_y and height have to be multiples of 16".into());
+    }
+    Ok(())
+}

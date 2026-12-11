@@ -1,0 +1,171 @@
+# Getting started
+
+## Download a release
+
+Each supported Minecraft version has a branch such as ver/26.3, and every push to it publishes a GitHub release at [github.com/SelaDevelopment/magnetite/releases](https://github.com/SelaDevelopment/magnetite/releases). Download the zip for your platform:
+
+| Platform | File | Start |
+|---|---|---|
+| Windows x86_64 | magnetite-windows-x86_64.zip | start.bat |
+| Linux x86_64 | magnetite-linux-x86_64.zip | bash start.sh |
+
+1. Unzip it into an empty folder. It holds only the binary (magnetite.exe or magnetite) and the start script.
+2. Run the start script. The server creates plugins and adapters, and unpacks the plugin bridge into libraries.
+3. Like vanilla, the first start writes eula.txt and stops. Set eula=true in it to agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), then start again.
+4. In a 26.3 client, add localhost to the server list.
+5. Type stop in the console to shut down.
+
+Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on the path. Hosting panels use the Linux build. See [Hosting panels](deploy/hosting-panels.md).
+
+## Build from source
+
+| Tool | Version | Used for |
+|---|---|---|
+| Rust | 1.95, pinned by rust-toolchain.toml | The server |
+| JDK | 25 | Extractor, codec oracle, Java API, plugin host |
+| Gradle | 9 | The java directory |
+| Vanilla server jar | 26.3 | Extracted data. Stays on your machine. |
+
+1. Extract vanilla data from your own jar. Output goes to the git ignored generated directory.
+
+   ```sh
+   cargo xtask extract --jar <path-to-26.3-jar>
+   ```
+
+2. Build the plugin bridge and a zip for your platform.
+
+   ```sh
+   cargo xtask java
+   cargo xtask dist
+   ```
+
+3. Unzip the zip from the release folder into an empty server folder and start it as described above.
+
+- The build stops with a message naming the missing generated file and telling you to run the extract step, or, when generated holds another Minecraft version than the workspace targets, to extract again. Run the extract step again after switching jars.
+- `cargo xtask release` builds both zips. On Windows the Linux binary is built in WSL, which needs Rust 1.95 there. With cargo-zigbuild and zig in WSL it runs on glibc 2.28 and newer, otherwise it needs the glibc of the WSL distro or newer.
+- On Linux pass a Windows binary with --windows. Either platform also takes a prebuilt binary, --linux or --windows.
+- Each release file must stay below 100 MB, and the task fails when one does not.
+- Each binary carries the plugin bridge, compressed. A newer binary replaces the files of the older bundle in libraries and leaves other files alone.
+- Release builds use mimalloc as the global allocator. A plain cargo build keeps the system allocator.
+
+## server.properties
+
+Vanilla settings, written with vanilla defaults on first start. Every key keeps its vanilla meaning.
+
+| Key | Default |
+|---|---|
+| server-ip | empty, all addresses |
+| server-port | 25565 |
+| motd | A Minecraft Server |
+| max-players | 20 |
+| online-mode | true |
+| level-name | world |
+| level-seed | empty, random |
+| level-type | minecraft:normal, or minecraft:flat |
+| gamemode | survival |
+| difficulty | easy |
+| hardcore | false |
+| view-distance | 12 |
+| simulation-distance | 4 |
+| spawn-protection | 16 |
+| white-list | true, like vanilla 26.3 |
+| op-permission-level | 4 |
+| player-idle-timeout | 0, off |
+| network-compression-threshold | 256 |
+| region-file-compression | deflate, or lz4 or none |
+| rate-limit | 0, off |
+| enforce-secure-profile | true |
+| prevent-proxy-connections | false |
+| enable-status | true |
+| hide-online-players | false |
+| accept-transfers | false |
+| chat-spam-threshold-seconds | 10 |
+| command-spam-threshold-seconds | 10 |
+| enable-rcon | false |
+| rcon.port | 25575 |
+| enable-query | false |
+| query.port | 25565 |
+| management-server-enabled | false |
+
+The other vanilla keys are read too, such as allow-flight, force-gamemode, enforce-whitelist, the resource pack keys and the management server host, port, secret and TLS keys.
+
+A 64 by 64 `server-icon.png` next to server.properties is shown in the server list.
+
+## Remote access and logs
+
+- RCON needs enable-rcon and an rcon.password. Plugin commands work over RCON, and their output comes back in the reply.
+- Query answers the vanilla GameSpy4 protocol on query.port.
+- The management server speaks the vanilla JSON-RPC protocol over WebSocket, with TLS on by default.
+- Logs go to the console and to logs/latest.log. Older logs are kept gzipped by date, and crash reports go to crash-reports.
+
+## magnetite.toml
+
+Magnetite settings.
+
+```toml
+workers = 0
+worldgen_threads = 0
+code_of_conduct = ""
+plugins = true
+plugins_dir = "plugins"
+adapters_dir = "adapters"
+native_plugins = true
+java_home = ""
+libraries_dir = "libraries"
+jvm_args = ["-Xmx2G", "-XX:+UseZGC"]
+
+[commands]
+ping = true
+
+[proxy]
+mode = "none"
+secret = ""
+secret_file = ""
+bungeeguard_tokens = []
+haproxy = false
+haproxy_trusted = ["127.0.0.1/8", "::1"]
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| workers | 0 | Lattice worker threads, 0 means one per core |
+| worldgen_threads | 0 | Generation threads, 0 means half the cores |
+| code_of_conduct | empty | Rules shown before joining, empty disables them |
+| plugins | true | Run Bukkit and Paper plugins |
+| plugins_dir | plugins | Plugin jars and native plugins |
+| adapters_dir | adapters | Community adapter jars, loaded with the plugins. A relative path sits next to the plugins folder |
+| native_plugins | true | Load Rust plugins from the plugins folder |
+| java_home | empty | JDK 25 home, empty uses JAVA_HOME or java on the path |
+| libraries_dir | libraries | Bridge jars |
+| jvm_args | Xmx2G, ZGC | JVM options |
+| commands.ping | true | Offer /ping to every player |
+| proxy.mode | none | none, velocity or bungeecord |
+| proxy.secret | empty | Velocity forwarding secret |
+| proxy.secret_file | empty | File holding the secret, used when secret is empty |
+| proxy.bungeeguard_tokens | empty | Accepted BungeeGuard tokens, empty accepts any BungeeCord |
+| proxy.haproxy | false | Expect a PROXY protocol v1 or v2 header on every connection |
+| proxy.haproxy_trusted | loopback | Addresses or CIDR ranges allowed to connect while haproxy is on |
+
+## Plugins
+
+1. Put Bukkit or Paper plugin jars in plugins.
+2. Put Rust plugins, the dll or so files, in plugins too. They must be built with the same Rust version as the server.
+3. Put community adapter jars, which extend another plugin, in adapters. The server creates the folder.
+4. With plugins on, the first start downloads Mojang's authlib from Mojang's library server into libraries, for plugins that use player profiles. The server starts without it if the download fails.
+5. When a plugin uses Minecraft classes, the first start also downloads Mojang's server jar into libraries/minecraft. It is never shipped with Magnetite.
+6. Plugins load before the Done line.
+
+See the [compatibility page](plugins/compatibility.md) for what works.
+
+## Proxies
+
+- Velocity: set `proxy.mode = "velocity"` and the forwarding secret. Magnetite asks for forwarding version 4.
+- BungeeCord: set `proxy.mode = "bungeecord"` and enable ip forwarding on the proxy. BungeeGuard tokens are checked when listed.
+- With a proxy mode on, Mojang login is skipped, so only let the proxy reach the server port.
+- Keep `online-mode=true` behind Velocity to keep signed chat working.
+- With `haproxy` on, connections from addresses outside `haproxy_trusted` are refused.
+
+## Next
+
+- [Architecture overview](architecture/overview.md)
+- [Compatibility](plugins/compatibility.md)

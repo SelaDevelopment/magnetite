@@ -1,0 +1,41 @@
+package org.bukkit.craftbukkit;
+
+import dev.magnetite.bridge.EventFlags;
+import dev.magnetite.bridge.server.MagnetiteServer;
+import java.io.File;
+import net.minecraft.server.dedicated.DedicatedServer;
+import org.jspecify.annotations.Nullable;
+
+/** The concrete server class. */
+public final class CraftServer extends MagnetiteServer {
+
+    /** The Minecraft server object. Packet plugins find it by its type through reflection. */
+    private volatile @Nullable DedicatedServer console;
+
+    /** Creates the server. Use MagnetiteServer start instead. */
+    public CraftServer(EventFlags flags, File pluginsFolder) {
+        super(flags, pluginsFolder);
+    }
+
+    /** Returns the Minecraft server object, like Paper. */
+    public DedicatedServer getServer() {
+        DedicatedServer known = console;
+        if (known == null) {
+            throw new IllegalStateException("The server has not started");
+        }
+        return known;
+    }
+
+    /** Makes the Minecraft server object, or a Minecraft-free stand in when classes are missing. */
+    public void startConsole() {
+        if (console == null) {
+            console = new DedicatedServer(this);
+        }
+    }
+
+    /** Returns the command map. Command frameworks look it up on this exact class. */
+    @Override
+    public org.bukkit.command.SimpleCommandMap getCommandMap() {
+        return super.getCommandMap();
+    }
+}

@@ -1,0 +1,345 @@
+// Plugin events of projectiles and potions, costing one load when no plugin listens.
+
+use crate::entity::Entity;
+use crate::math::Vec3;
+use crate::physics::BlockView;
+use crate::plugin_hooks::{self as hooks, ids};
+use magnetite_protocol::types::ItemStack;
+
+/// Sub kind of the splash event for a splash potion.
+const SPLASH: i32 = 0;
+/// Sub kind of the splash event for a lingering potion.
+const LINGERING: i32 = 1;
+/// Sub kind of the splash event for an area effect cloud.
+const CLOUD: i32 = 2;
+
+/// An entity an event names, its id, type and position.
+#[derive(Debug, Clone, Copy)]
+pub struct Named<'a> {
+    /// Network id, minus one before the entity has one.
+    pub id: i32,
+    /// Entity type name.
+    pub kind: &'a str,
+    /// Feet position.
+    pub pos: Vec3,
+}
+
+impl<'a> Named<'a> {
+    /// The facts of an entity.
+    pub fn of<P>(e: &'a Entity<P>) -> Self {
+        Self {
+            id: if e.id > 0 { e.id } else { -1 },
+            kind: e.kind.name,
+            pos: e.pos,
+        }
+    }
+
+    fn write(self, p: &mut hooks::Payload) {
+        p.entity(self.id, self.kind, self.pos.to_array());
+    }
+}
+
+/// True for the entity types Bukkit counts as projectiles.
+pub fn is_projectile(name: &str) -> bool {
+    matches!(
+        name,
+        "minecraft:arrow"
+            | "minecraft:spectral_arrow"
+            | "minecraft:trident"
+            | "minecraft:snowball"
+            | "minecraft:egg"
+            | "minecraft:ender_pearl"
+            | "minecraft:experience_bottle"
+            | "minecraft:splash_potion"
+            | "minecraft:lingering_potion"
+            | "minecraft:fireball"
+            | "minecraft:small_fireball"
+            | "minecraft:dragon_fireball"
+            | "minecraft:wither_skull"
+            | "minecraft:wind_charge"
+            | "minecraft:breeze_wind_charge"
+            | "minecraft:shulker_bullet"
+            | "minecraft:llama_spit"
+            | "minecraft:firework_rocket"
+            | "minecraft:fishing_bobber"
+    )
+}
+
+/// True when a plugin listens to the shoot bow event here.
+pub fn shoot_bow_listening() -> bool {
+    hooks::listening(ids::SHOOT_BOW)
+}
+
+/// A shooter about to fire from a bow or crossbow. None when cancelled, else the ammo flag.
+pub fn shoot_bow(
+    shooter: Named<'_>,
+    bow: &ItemStack,
+    ammo: &ItemStack,
+    projectile: Named<'_>,
+    hand: u8,
+    force: f32,
+    consume: bool,
+) -> Option<bool> {
+    let Some(mut a) = hooks::fire(ids::SHOOT_BOW, |p| {
+        shooter.write(p);
+        p.item(bow).item(ammo);
+        projectile.write(p);
+        p.int(i32::from(hand))
+            .double(f64::from(force))
+            .int(i32::from(consume));
+    }) else {
+        return Some(consume);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    Some(a.int().map_or(consume, |c| c != 0))
+}
+
+/// True when a plugin listens to the launch event here.
+pub fn launch_listening() -> bool {
+    hooks::listening(ids::PROJECTILE_LAUNCH)
+}
+
+/// A projectile about to be added to the world. True when a listener cancelled it.
+pub fn launch(projectile: Named<'_>, shooter: Option<i32>) -> bool {
+    hooks::cancelled(ids::PROJECTILE_LAUNCH, |p| {
+        projectile.write(p);
+        p.int(shooter.unwrap_or(-1));
+    })
+}
+
+/// Bukkit face index of a hit face normal, down, up, north, south, west and east.
+pub fn face_id(normal: Vec3) -> i32 {
+    if normal.y < -0.5 {
+        0
+    } else if normal.y > 0.5 {
+        1
+    } else if normal.z < -0.5 {
+        2
+    } else if normal.z > 0.5 {
+        3
+    } else if normal.x < -0.5 {
+        4
+    } else {
+        5
+    }
+}
+
+/// The block and face a move enters first.
+pub fn block_hit(view: &impl BlockView, from: Vec3, to: Vec3) -> Option<([i32; 3], i32)> {
+    crate::missile::clip_face(view, from, to).map(|(_, normal, cell)| (cell, face_id(normal)))
+}
+
+fn write_hit(p: &mut hooks::Payload, victim: Option<i32>, block: Option<([i32; 3], i32)>) {
+    p.int(victim.unwrap_or(-1));
+    match block {
+        Some((cell, face)) => p.int(1).pos(cell).int(face),
+        None => p.int(0),
+    };
+}
+
+/// True when a plugin listens to the projectile hit event here.
+pub fn hit_listening() -> bool {
+    hooks::listening(ids::PROJECTILE_HIT)
+}
+
+/// A projectile hit an entity or a block. True when cancelled, which it ignores like Paper.
+pub fn hit<P>(
+    e: &Entity<P>,
+    victim: Option<i32>,
+    block: impl FnOnce() -> Option<([i32; 3], i32)>,
+) -> bool {
+    hooks::cancelled(ids::PROJECTILE_HIT, |p| {
+        Named::of(e).write(p);
+        let block = if victim.is_some() { None } else { block() };
+        write_hit(p, victim, block);
+    })
+}
+
+/// True when a plugin listens to splash, lingering or cloud events here.
+pub fn splash_listening() -> bool {
+    hooks::listening(ids::POTION_SPLASH)
+}
+
+/// A splash potion broke with the entities it reaches. None when cancelled, else those kept.
+pub fn splash(
+    potion: Named<'_>,
+    item: &ItemStack,
+    victim: Option<i32>,
+    block: Option<([i32; 3], i32)>,
+    affected: &[(Named<'_>, f64)],
+) -> Option<Vec<(i32, f64)>> {
+    let keep = || affected.iter().map(|(n, d)| (n.id, *d)).collect();
+    let Some(mut a) = hooks::fire(ids::POTION_SPLASH, |p| {
+        p.int(SPLASH);
+        potion.write(p);
+        p.item(item);
+        write_hit(p, victim, block);
+        p.int(affected.len() as i32);
+        for (n, d) in affected {
+            n.write(p);
+            p.double(*d);
+        }
+    }) else {
+        return Some(keep());
+    };
+    if a.cancelled() {
+        return None;
+    }
+    let Some(n) = a.int() else {
+        return Some(keep());
+    };
+    let mut out = Vec::new();
+    for _ in 0..n.clamp(0, 1 << 16) {
+        let (Some(id), Some(d)) = (a.int(), a.double()) else {
+            break;
+        };
+        out.push((id, d));
+    }
+    Some(out)
+}
+
+/// A lingering potion broke and is about to leave its cloud. True when cancelled.
+pub fn lingering(
+    potion: Named<'_>,
+    item: &ItemStack,
+    victim: Option<i32>,
+    block: Option<([i32; 3], i32)>,
+    cloud: Named<'_>,
+) -> bool {
+    hooks::cancelled(ids::POTION_SPLASH, |p| {
+        p.int(LINGERING);
+        potion.write(p);
+        p.item(item);
+        write_hit(p, victim, block);
+        cloud.write(p);
+    })
+}
+
+/// An area effect cloud about to apply its effects. None when cancelled, else the kept entities.
+pub fn cloud_apply(cloud: Named<'_>, affected: &[Named<'_>]) -> Option<Vec<i32>> {
+    let keep = || affected.iter().map(|n| n.id).collect();
+    let Some(mut a) = hooks::fire(ids::POTION_SPLASH, |p| {
+        p.int(CLOUD);
+        cloud.write(p);
+        p.int(affected.len() as i32);
+        for n in affected {
+            n.write(p);
+        }
+    }) else {
+        return Some(keep());
+    };
+    if a.cancelled() {
+        return None;
+    }
+    let Some(n) = a.int() else {
+        return Some(keep());
+    };
+    Some(
+        (0..n.clamp(0, 1 << 16))
+            .map_while(|_| a.int())
+            .collect::<Vec<_>>(),
+    )
+}
+
+/// True when a plugin listens to mob pickups and drops here.
+pub fn mob_item_listening() -> bool {
+    hooks::listening(ids::MOB_ITEM)
+}
+
+/// An item entity about to be added to the world. None when cancelled, else a replacement stack.
+pub fn item_spawn(item: Named<'_>, stack: &ItemStack) -> Option<Option<ItemStack>> {
+    let Some(mut a) = hooks::fire(ids::ITEM_SPAWN, |p| {
+        item.write(p);
+        p.item(stack);
+    }) else {
+        return Some(None);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    Some(a.item().filter(|s| s != stack))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::plugin_hooks::{CANCELLED, fake};
+
+    fn named(id: i32) -> Named<'static> {
+        Named {
+            id,
+            kind: "minecraft:zombie",
+            pos: Vec3::new(1.0, 2.0, 3.0),
+        }
+    }
+
+    #[test]
+    fn faces_follow_the_bukkit_order() {
+        assert_eq!(face_id(Vec3::new(0.0, -1.0, 0.0)), 0);
+        assert_eq!(face_id(Vec3::new(0.0, 1.0, 0.0)), 1);
+        assert_eq!(face_id(Vec3::new(0.0, 0.0, -1.0)), 2);
+        assert_eq!(face_id(Vec3::new(0.0, 0.0, 1.0)), 3);
+        assert_eq!(face_id(Vec3::new(-1.0, 0.0, 0.0)), 4);
+        assert_eq!(face_id(Vec3::new(1.0, 0.0, 0.0)), 5);
+    }
+
+    #[test]
+    fn a_splash_keeps_the_trimmed_list_with_new_intensities() {
+        fake::listen();
+        fake::answer_with(ids::POTION_SPLASH, 0, |p| {
+            p.int(1).int(7).double(0.25);
+        });
+        let item = ItemStack::empty();
+        let kept = splash(
+            named(5),
+            &item,
+            None,
+            Some(([1, 2, 3], 1)),
+            &[(named(7), 0.9), (named(8), 0.5)],
+        );
+        assert_eq!(kept, Some(vec![(7, 0.25)]));
+        let fired = fake::fired();
+        let mut r = fake::read(&fired[0].1);
+        assert_eq!(r.int(), Some(SPLASH));
+        assert_eq!(r.int(), Some(5));
+        assert_eq!(r.str().as_deref(), Some("minecraft:zombie"));
+        fake::answer(ids::POTION_SPLASH, vec![CANCELLED]);
+        assert_eq!(splash(named(5), &item, None, None, &[]), None);
+        fake::answer(ids::POTION_SPLASH, vec![CANCELLED]);
+        assert_eq!(cloud_apply(named(5), &[named(7)]), None);
+        fake::answer_with(ids::POTION_SPLASH, 0, |p| {
+            p.int(1).int(9);
+        });
+        assert_eq!(cloud_apply(named(5), &[named(7), named(9)]), Some(vec![9]));
+        fake::clear_answers();
+        fake::fired();
+    }
+
+    #[test]
+    fn shoot_bow_answers_cancel_and_the_consume_flag() {
+        fake::listen();
+        let bow = ItemStack::empty();
+        fake::answer_with(ids::SHOOT_BOW, 0, |p| {
+            p.int(0);
+        });
+        assert_eq!(
+            shoot_bow(named(1), &bow, &bow, named(-1), 0, 1.0, true),
+            Some(false)
+        );
+        fake::answer(ids::SHOOT_BOW, vec![CANCELLED]);
+        assert_eq!(
+            shoot_bow(named(1), &bow, &bow, named(-1), 0, 1.0, true),
+            None
+        );
+        fake::answer(ids::PROJECTILE_LAUNCH, vec![CANCELLED]);
+        assert!(launch(named(3), Some(1)));
+        let fired = fake::fired();
+        let (kind, payload) = fired.last().unwrap();
+        assert_eq!(*kind, ids::PROJECTILE_LAUNCH);
+        let mut r = fake::read(payload);
+        assert_eq!(r.int(), Some(3));
+        fake::clear_answers();
+    }
+}

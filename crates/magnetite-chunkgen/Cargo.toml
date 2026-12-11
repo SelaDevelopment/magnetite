@@ -1,0 +1,19 @@
+[package]
+name = "magnetite-chunkgen"
+description = "Background chunk generation pipeline for Magnetite."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-anvil.workspace = true
+magnetite-data.workspace = true
+magnetite-light.workspace = true
+magnetite-nbt.workspace = true
+magnetite-world.workspace = true
+magnetite-worldgen.workspace = true
+parking_lot.workspace = true
+rayon.workspace = true
+tracing.workspace = true

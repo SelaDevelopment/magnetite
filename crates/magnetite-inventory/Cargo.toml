@@ -1,0 +1,17 @@
+[package]
+name = "magnetite-inventory"
+description = "Menus, slots, click logic and recipes, independent of the game."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+serde_json.workspace = true
+magnetite-data.workspace = true
+magnetite-entity.workspace = true
+magnetite-nbt.workspace = true
+magnetite-protocol.workspace = true
+magnetite-text.workspace = true
+uuid.workspace = true

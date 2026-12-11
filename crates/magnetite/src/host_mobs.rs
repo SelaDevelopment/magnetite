@@ -1,0 +1,405 @@
+// Live mobs for the ABI 4 host call. Reads answer from a mirror, writes queue for the main window.
+
+use crate::game::{Game, GameEntity};
+use crate::host_ops::Pending;
+use crate::plugin_events::{item, parse_item};
+use magnetite_entity::{Effect, Vec3};
+use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_protocol::types::{ItemStack, MetaValue};
+use magnetite_text::Component;
+use uuid::Uuid;
+
+const DATA_CUSTOM_NAME: u8 = 2;
+const DATA_CUSTOM_NAME_VISIBLE: u8 = 3;
+
+/// Write kinds of the entity write operation.
+pub(crate) mod write {
+    pub const HEALTH: i32 = 0;
+    pub const TARGET: i32 = 1;
+    pub const EQUIP: i32 = 2;
+    pub const REMOVE: i32 = 3;
+    pub const TELEPORT: i32 = 4;
+    pub const NAME: i32 = 5;
+    pub const AI: i32 = 6;
+    pub const VELOCITY: i32 = 7;
+    pub const AGE: i32 = 8;
+}
+
+/// What plugins know about one non player entity.
+#[derive(Clone)]
+pub(crate) struct MobRec {
+    pub id: i32,
+    pub kind: String,
+    pub uuid: Uuid,
+    pub dim: u8,
+    pub pos: [f64; 3],
+    pub vel: [f64; 3],
+    pub rot: [f32; 2],
+    pub health: f32,
+    pub max_health: f32,
+    pub alive: bool,
+    pub living: bool,
+    pub no_ai: bool,
+    pub name: String,
+    pub name_visible: bool,
+    pub baby: bool,
+    pub on_ground: bool,
+    pub target: i32,
+    pub age: i32,
+    pub fire: i32,
+    pub equip: Vec<ItemStack>,
+}
+
+impl MobRec {
+    pub(crate) fn of(e: &GameEntity) -> Self {
+        let mob = e.mob();
+        let name = match e.meta.get(DATA_CUSTOM_NAME) {
+            Some(MetaValue::OptionalComponent(Some(c))) => c.to_json().to_string(),
+            _ => String::new(),
+        };
+        Self {
+            id: e.id,
+            kind: e.kind.name.to_owned(),
+            uuid: e.uuid,
+            dim: e.dim,
+            pos: e.pos.to_array(),
+            vel: e.vel.to_array(),
+            rot: [e.yaw, e.pitch],
+            health: mob.map_or(0.0, |m| m.health),
+            max_health: mob.map_or(0.0, |m| m.max_health),
+            alive: e.is_alive(),
+            living: mob.is_some(),
+            no_ai: mob.is_some_and(|m| m.x.no_ai),
+            name,
+            name_visible: matches!(
+                e.meta.get(DATA_CUSTOM_NAME_VISIBLE),
+                Some(MetaValue::Boolean(true))
+            ),
+            baby: e.is_young(),
+            on_ground: e.on_ground,
+            target: mob.and_then(|m| m.x.target).unwrap_or(-1),
+            age: e.age as i32,
+            // Armor stands keep their own fire ticks.
+            fire: mob.map_or_else(|| e.stand_fire().unwrap_or(0), |m| m.x.fire_ticks),
+            equip: mob.map_or_else(Vec::new, |m| m.x.equip.slots.to_vec()),
+        }
+    }
+
+    /// Writes the record, see jvm-abi.md op 15.
+    pub(crate) fn write(&self, w: &mut WireWriter) {
+        let (hi, lo) = self.uuid.as_u64_pair();
+        w.int(self.id)
+            .str(&self.kind)
+            .long(hi as i64)
+            .long(lo as i64);
+        w.int(i32::from(self.dim));
+        for c in self.pos.iter().chain(&self.vel) {
+            w.double(*c);
+        }
+        w.double(f64::from(self.rot[0]));
+        w.double(f64::from(self.rot[1]));
+        w.double(f64::from(self.health));
+        w.double(f64::from(self.max_health));
+        let flags = i32::from(self.alive)
+            | i32::from(self.no_ai) << 1
+            | i32::from(self.name_visible) << 2
+            | i32::from(self.baby) << 3
+            | i32::from(self.on_ground) << 4
+            | i32::from(self.living) << 5;
+        w.int(flags).int(self.target).int(self.age).int(self.fire);
+        w.str(&self.name);
+        w.int(self.equip.len() as i32);
+        for s in &self.equip {
+            item(w, s);
+        }
+    }
+}
+
+/// A change to a non player entity, applied in the main window.
+pub(crate) enum MobWrite {
+    Health(f32),
+    Target(i32),
+    Equip(usize, ItemStack),
+    Remove,
+    Teleport(u8, [f64; 3], [f32; 2]),
+    Name(String, bool),
+    Ai(bool),
+    Velocity([f64; 3]),
+    Age(i32),
+}
+
+impl crate::host::GameHost {
+    // Rebuilds the mirror when the main window may read the game and it is older than this tick.
+    fn refresh_mobs(&self) {
+        let stale = {
+            let mut ops = self.ops.lock();
+            ops.mobs_queried = true;
+            ops.mobs_tick
+        };
+        let fresh = crate::world_access::game(|g| {
+            (stale != g.tick + 1).then(|| (g.tick + 1, g.mob_records()))
+        });
+        if let Some(Some((tick, mut mobs))) = fresh {
+            let mut ops = self.ops.lock();
+            // Entities spawned this tick are still queued, so they keep their records.
+            for p in &ops.pending {
+                if let Pending::Spawn(_, e) = p {
+                    mobs.insert(e.id, MobRec::of(e));
+                }
+            }
+            ops.mobs = mobs;
+            ops.mobs_tick = tick;
+        }
+    }
+
+    /// Op 15, lists the non player entities of a world.
+    pub(crate) fn mob_list(&self, dim: u8, w: &mut WireWriter) {
+        self.refresh_mobs();
+        let ops = self.ops.lock();
+        let mut recs: Vec<&MobRec> = ops.mobs.values().filter(|m| m.dim == dim).collect();
+        recs.sort_by_key(|m| m.id);
+        w.int(recs.len() as i32);
+        for m in recs {
+            m.write(w);
+        }
+    }
+
+    /// Op 16, one entity by id.
+    pub(crate) fn mob_get(&self, id: i32, w: &mut WireWriter) -> Result<(), i32> {
+        self.refresh_mobs();
+        let ops = self.ops.lock();
+        ops.mobs.get(&id).ok_or(-1)?.write(w);
+        Ok(())
+    }
+
+    /// Op 22, spawns an entity of a type from optional saved data and returns its record at once.
+    pub(crate) fn mob_spawn(
+        &self,
+        dim: u8,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let kind = r.str().ok_or(-1)?.to_owned();
+        let pos = [
+            r.double().ok_or(-1)?,
+            r.double().ok_or(-1)?,
+            r.double().ok_or(-1)?,
+        ];
+        // Saved data may follow, as network NBT in the vanilla entity format.
+        let tag = match r.bytes() {
+            Some(mut b) => match magnetite_nbt::read_network(&mut b) {
+                Ok(Some(magnetite_nbt::Tag::Compound(c))) => c,
+                _ => return Err(-1),
+            },
+            None => Default::default(),
+        };
+        let id = self
+            .entity_ids
+            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let mut e: GameEntity = magnetite_entity::spawned(
+            magnetite_entity::nbt::entity_from_nbt(&kind, Vec3::from_array(pos), &tag, id)
+                .ok_or(-1)?,
+        );
+        e.dim = dim;
+        // Like a Paper spawn, a fresh mob rolls its gear before the plugin can change it.
+        e.finalize_equipment(crate::survival::rules::difficulty());
+        let rec = MobRec::of(&e);
+        rec.write(w);
+        // Like vanilla, passengers load after their vehicle and ride it at once.
+        let tags: Vec<magnetite_nbt::Compound> = match tag.get("Passengers") {
+            Some(magnetite_nbt::Tag::List(l)) => {
+                l.iter().filter_map(|t| t.as_compound().cloned()).collect()
+            }
+            _ => Vec::new(),
+        };
+        let mut ops = self.ops.lock();
+        ops.mobs.insert(id, rec);
+        ops.pending.push(Pending::Spawn(dim, Box::new(e)));
+        if !tags.is_empty() {
+            ops.pending.push(Pending::Riders {
+                dim,
+                vehicle: id,
+                tags,
+            });
+        }
+        Ok(())
+    }
+
+    /// Op 17, queues one write.
+    pub(crate) fn mob_write(&self, world: u8, r: &mut WireReader<'_>) -> Result<(), i32> {
+        let id = r.int().ok_or(-1)?;
+        let kind = r.int().ok_or(-1)?;
+        let mut ops = self.ops.lock();
+        let rec = ops.mobs.get_mut(&id).ok_or(-1)?;
+        let w = match kind {
+            write::HEALTH => {
+                let h = r.double().ok_or(-1)? as f32;
+                rec.health = h.clamp(0.0, rec.max_health);
+                rec.alive = rec.health > 0.0;
+                MobWrite::Health(h)
+            }
+            write::TARGET => {
+                rec.target = r.int().ok_or(-1)?;
+                MobWrite::Target(rec.target)
+            }
+            write::EQUIP => {
+                let slot = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+                let stack = parse_item(r.bytes().ok_or(-1)?);
+                if let Some(s) = rec.equip.get_mut(slot) {
+                    *s = stack.clone();
+                }
+                MobWrite::Equip(slot, stack)
+            }
+            write::REMOVE => {
+                rec.alive = false;
+                MobWrite::Remove
+            }
+            write::TELEPORT => {
+                let pos = [
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                ];
+                let rot = [r.double().ok_or(-1)? as f32, r.double().ok_or(-1)? as f32];
+                rec.pos = pos;
+                rec.rot = rot;
+                rec.dim = world;
+                MobWrite::Teleport(world, pos, rot)
+            }
+            write::NAME => {
+                let json = r.str().ok_or(-1)?.to_owned();
+                rec.name.clone_from(&json);
+                rec.name_visible = r.int().ok_or(-1)? != 0;
+                MobWrite::Name(json, rec.name_visible)
+            }
+            write::AI => {
+                rec.no_ai = r.int().ok_or(-1)? == 0;
+                MobWrite::Ai(rec.no_ai)
+            }
+            write::VELOCITY => {
+                let v = [
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                ];
+                rec.vel = v;
+                MobWrite::Velocity(v)
+            }
+            write::AGE => {
+                rec.age = r.int().ok_or(-1)?;
+                rec.baby = rec.age < 0;
+                MobWrite::Age(rec.age)
+            }
+            _ => return Err(-1),
+        };
+        ops.pending.push(Pending::Mob(id, w));
+        Ok(())
+    }
+}
+
+impl Game {
+    /// Records of every non player entity.
+    pub(crate) fn mob_records(&self) -> std::collections::HashMap<i32, MobRec> {
+        let mut out = std::collections::HashMap::new();
+        for id in self.entities.ids() {
+            // Safe because the callers run in the commit and main phases with no stage running.
+            let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
+                continue;
+            };
+            if e.is_player() || e.removed {
+                continue;
+            }
+            out.insert(id, MobRec::of(e));
+        }
+        out
+    }
+
+    /// Keeps the mirror fresh once plugins asked for entities.
+    pub(crate) fn publish_mobs(&self) {
+        if !self.host.ops.lock().mobs_queried {
+            return;
+        }
+        let mobs = self.mob_records();
+        let mut ops = self.host.ops.lock();
+        ops.mobs = mobs;
+        ops.mobs_tick = self.tick + 1;
+    }
+
+    /// Applies one queued entity write.
+    pub(crate) fn apply_mob_write(&mut self, id: i32, w: MobWrite) {
+        match w {
+            MobWrite::Health(h) => {
+                if h <= 0.0 {
+                    self.kill(id);
+                } else if let Some(e) = self.entities.get_mut(id) {
+                    e.set_health(h);
+                }
+            }
+            MobWrite::Target(t) => {
+                if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut()) {
+                    m.x.target = (t >= 0).then_some(t);
+                    m.x.aggressive = t >= 0;
+                }
+            }
+            MobWrite::Equip(slot, stack) => {
+                if let Some(e) = self.entities.get_mut(id) {
+                    e.set_equipment(slot, stack);
+                }
+            }
+            MobWrite::Remove => self.apply_effects(vec![Effect::Remove(id)]),
+            MobWrite::Teleport(dim, pos, rot) => self.teleport_mob(id, dim, pos, rot),
+            MobWrite::Name(json, visible) => {
+                if let Some(e) = self.entities.get_mut(id) {
+                    let name = (!json.is_empty()).then(|| Component::from_json_str(&json));
+                    e.meta
+                        .set(DATA_CUSTOM_NAME, MetaValue::OptionalComponent(name));
+                    e.meta
+                        .set(DATA_CUSTOM_NAME_VISIBLE, MetaValue::Boolean(visible));
+                }
+            }
+            MobWrite::Ai(no_ai) => {
+                if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut()) {
+                    m.x.no_ai = no_ai;
+                }
+            }
+            MobWrite::Velocity(v) => {
+                if let Some(e) = self.entities.get_mut(id) {
+                    e.vel = Vec3::from_array(v);
+                    e.needs_sync = true;
+                    e.sync_velocity = true;
+                }
+            }
+            MobWrite::Age(age) => {
+                let drops = self
+                    .world
+                    .cmd
+                    .rules
+                    .bool(magnetite_command::rules::id::MOB_DROPS);
+                let mut fx = Vec::new();
+                if let Some(e) = self.entities.get_mut(id) {
+                    e.apply_age(age);
+                    // A turtle grown up this way sheds its scute at once, like ageBoundaryReached.
+                    e.turtle_scute_now(drops, &mut fx);
+                }
+                self.apply_effects(fx);
+            }
+        }
+    }
+
+    fn teleport_mob(&mut self, id: i32, dim: u8, pos: [f64; 3], rot: [f32; 2]) {
+        let from = self.dim_of(id);
+        if from == dim {
+            self.with_dim(dim, |g| g.move_entity(id, pos, Some(rot)));
+            return;
+        }
+        let yaw = self.ent(id).map_or(0.0, |e| rot[0] - e.yaw);
+        let arrival = crate::dimension::Arrival {
+            dim,
+            pos,
+            yaw,
+            pitch: rot[1],
+            keep: 0,
+        };
+        self.move_to(id, &arrival);
+    }
+}

@@ -1,0 +1,587 @@
+// Digging, like vanilla ServerPlayerGameMode, break progress, timing, drops and tool wear.
+
+use super::player::{self, Me, bpos, me, set_hand, tracking};
+use crate::game::GameEntity;
+use crate::packets::PlayerCtx;
+use magnetite_block::items::stack;
+use magnetite_block::loot::{LootParams, drops_with};
+use magnetite_block::state::{block_id, is_air, name};
+use magnetite_block::{Dir, Level, Pos, behaviour, flags, set_block};
+use magnetite_command::GameMode;
+use magnetite_data::block_data;
+use magnetite_data::blocks::{Fluid, fluid, fluid_own_height};
+use magnetite_entity::{Effect, Vec3, sound_packet};
+use magnetite_protocol::packets::play::{BlockDestruction, EntityEvent};
+use magnetite_protocol::types::{ComponentValue, HolderIdSet, ItemStack};
+
+/// Break progress of one player, like the fields of ServerPlayerGameMode.
+#[derive(Debug)]
+pub(crate) struct Dig {
+    destroying: bool,
+    start: i32,
+    pos: Pos,
+    dir: Dir,
+    ticks: i32,
+    delayed: bool,
+    delayed_pos: Pos,
+    delayed_start: i32,
+    last_sent: i32,
+}
+
+impl Default for Dig {
+    fn default() -> Self {
+        Self {
+            destroying: false,
+            start: 0,
+            pos: [0; 3],
+            dir: Dir::Down,
+            ticks: 0,
+            delayed: false,
+            delayed_pos: [0; 3],
+            delayed_start: 0,
+            last_sent: -1,
+        }
+    }
+}
+
+fn dig(e: &mut GameEntity) -> Option<&mut Dig> {
+    e.player_mut().map(|p| &mut p.actions.dig)
+}
+
+// True when an adventure predicate component of the stack lists the block.
+pub(super) fn listed(held: &ItemStack, component: &str, state: u32) -> bool {
+    let Some(ComponentValue::AdventurePredicate(list)) = stack::patched(held, component) else {
+        return false;
+    };
+    let id = block_id(state);
+    list.iter().any(|p| match &p.blocks {
+        None => true,
+        Some(HolderIdSet::Ids(ids)) => ids.contains(&(id as i32)),
+        Some(HolderIdSet::Tag(t)) => stack::block_in_tag(t, id),
+    })
+}
+
+/// True when the game mode forbids changing the block, like blockActionRestricted.
+pub(super) fn restricted(me: &Me, held: &ItemStack, state: u32) -> bool {
+    match me.mode {
+        GameMode::Spectator => true,
+        GameMode::Adventure => !listed(held, "minecraft:can_break", state),
+        _ => false,
+    }
+}
+
+// Mining speed of the held item on a block with every player modifier.
+fn destroy_speed(level: &dyn Level, p: &GameEntity, me: &Me, held: &ItemStack, state: u32) -> f32 {
+    let mut speed = stack::tool(held).map_or(1.0, |t| t.speed(block_id(state)));
+    if speed > 1.0 {
+        let eff = stack::enchant_level(held, "minecraft:efficiency");
+        if eff > 0 {
+            speed += (eff * eff + 1) as f32;
+        }
+    }
+    speed *= crate::survival::dig_speed_factor(p);
+    let eye = [
+        me.eye[0].floor() as i32,
+        me.eye[1].floor() as i32,
+        me.eye[2].floor() as i32,
+    ];
+    let at = level.block(eye);
+    if fluid(at) == Fluid::Water && me.eye[1] < eye[1] as f64 + fluid_own_height(at) as f64 {
+        let head = p
+            .player()
+            .map(|s| s.inventory.slots[39].clone())
+            .unwrap_or_default();
+        let affinity = stack::enchant_level(&head, "minecraft:aqua_affinity") > 0;
+        speed *= if affinity { 1.0 } else { 0.2 };
+    }
+    if !me.on_ground {
+        speed /= 5.0;
+    }
+    speed
+}
+
+/// True when the tool gets drops from the block, like hasCorrectToolForDrops.
+pub(super) fn correct_tool(held: &ItemStack, state: u32) -> bool {
+    !block_data::requires_tool(state)
+        || stack::tool(held).is_some_and(|t| t.correct_for_drops(block_id(state)))
+}
+
+/// Break progress per tick of a block for a player, zero for unbreakable blocks.
+pub(super) fn destroy_progress(
+    level: &dyn Level,
+    p: &GameEntity,
+    me: &Me,
+    held: &ItemStack,
+    state: u32,
+) -> f32 {
+    let hardness = block_data::destroy_time(state);
+    if hardness < 0.0 {
+        return 0.0;
+    }
+    let modifier = if correct_tool(held, state) {
+        30.0
+    } else {
+        100.0
+    };
+    destroy_speed(level, p, me, held, state) / hardness / modifier
+}
+
+fn progress_packet(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, progress: i32) {
+    let packet = BlockDestruction {
+        id: ctx.id,
+        pos: bpos(pos),
+        progress: progress as i8 as u8,
+    };
+    ctx.out.effects.push(tracking(ctx.id, &packet));
+}
+
+// Updates the crack stage seen by others, returns the total progress.
+fn increment(ctx: &mut PlayerCtx<'_, '_, '_>, state: u32, pos: Pos, spent: i32) -> f32 {
+    let Some(m) = me(ctx.player) else {
+        return 0.0;
+    };
+    let held = player::held(ctx.player, 0);
+    let progress = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        destroy_progress(&level, ctx.player, &m, &held, state) * (spent + 1) as f32
+    };
+    let stage = (progress * 10.0) as i32;
+    if dig(ctx.player).is_some_and(|d| d.last_sent != stage) {
+        progress_packet(ctx, pos, stage);
+        if let Some(d) = dig(ctx.player) {
+            d.last_sent = stage;
+        }
+    }
+    progress
+}
+
+/// Handles one player action packet about digging.
+pub(super) fn action(ctx: &mut PlayerCtx<'_, '_, '_>, action: i32, pos: Pos, face: Dir) {
+    let Some(m) = me(ctx.player) else {
+        return;
+    };
+    let destroying = dig(ctx.player).is_some_and(|d| d.destroying);
+    if !m.in_reach(pos, 1.0) {
+        if destroying && action == 2 {
+            abort(ctx, pos);
+        }
+        return;
+    }
+    if !crate::dimension::in_build_height(ctx.player.dim, pos[1]) {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        player::send_block(ctx.player, &level, pos);
+        return;
+    }
+    match action {
+        0 => start(ctx, &m, pos, face),
+        1 => {
+            if let Some(d) = dig(ctx.player) {
+                d.dir = face;
+            }
+        }
+        3 => stop(ctx, pos),
+        2 => abort(ctx, pos),
+        _ => {}
+    }
+}
+
+fn refuse(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
+    let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    player::send_block(ctx.player, &level, pos);
+}
+
+fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
+    if !player::may_interact(ctx, pos) {
+        refuse(ctx, pos);
+        return;
+    }
+    // Native plugin interact event first, the Java PlayerInteractEvent call goes after it.
+    if let Some(n) = crate::native_plugins::current()
+        && n.interact(
+            ctx.id,
+            magnetite_api::event::InteractAction::LeftClickBlock,
+            Some(pos),
+            0,
+        )
+        .cancelled
+    {
+        refuse(ctx, pos);
+        return;
+    }
+    let held = player::held(ctx.player, 0);
+    let (state, restricted_now) = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let s = level.block(pos);
+        (s, restricted(m, &held, s))
+    };
+    if crate::plugin_events::left_click(ctx.id, &held, pos, face, state, m.creative()) {
+        refuse(ctx, pos);
+        return;
+    }
+    if magnetite_block::state::name(state) == "minecraft:note_block" && !restricted_now {
+        crate::stats::custom(ctx.player, "minecraft:play_noteblock", 1);
+    }
+    if m.creative() {
+        destroy_and_ack(ctx, pos);
+        return;
+    }
+    if restricted_now {
+        refuse(ctx, pos);
+        return;
+    }
+    let ticks = dig(ctx.player).map_or(0, |d| d.ticks);
+    if let Some(d) = dig(ctx.player) {
+        d.start = ticks;
+    }
+    let mut progress = 1.0;
+    if !is_air(state) {
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        behaviour(state).attack(&mut level, state, pos, m.id);
+        let state = level.block(pos);
+        progress = destroy_progress(&level, ctx.player, m, &held, state);
+    }
+    if !is_air(state) && progress >= 1.0 {
+        destroy_and_ack(ctx, pos);
+        return;
+    }
+    let old = dig(ctx.player).filter(|d| d.destroying).map(|d| d.pos);
+    if let Some(old) = old {
+        refuse(ctx, old);
+    }
+    let stage = (progress * 10.0) as i32;
+    if let Some(d) = dig(ctx.player) {
+        d.destroying = true;
+        d.pos = pos;
+        d.dir = face;
+        d.last_sent = stage;
+    }
+    progress_packet(ctx, pos, stage);
+}
+
+fn stop(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
+    let Some(d) = dig(ctx.player) else {
+        return;
+    };
+    if d.pos != pos {
+        return;
+    }
+    let spent = d.ticks - d.start;
+    let start = d.start;
+    let state = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        level.block(pos)
+    };
+    if is_air(state) {
+        return;
+    }
+    let Some(m) = me(ctx.player) else {
+        return;
+    };
+    let held = player::held(ctx.player, 0);
+    let progress = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        destroy_progress(&level, ctx.player, &m, &held, state) * (spent + 1) as f32
+    };
+    if progress >= 0.7 {
+        if let Some(d) = dig(ctx.player) {
+            d.destroying = false;
+        }
+        progress_packet(ctx, pos, -1);
+        destroy_and_ack(ctx, pos);
+        return;
+    }
+    if let Some(d) = dig(ctx.player)
+        && !d.delayed
+    {
+        d.destroying = false;
+        d.delayed = true;
+        d.delayed_pos = pos;
+        d.delayed_start = start;
+    }
+}
+
+fn abort(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
+    let Some(d) = dig(ctx.player) else {
+        return;
+    };
+    d.destroying = false;
+    let old = d.pos;
+    if old != pos {
+        progress_packet(ctx, old, -1);
+    }
+    progress_packet(ctx, pos, -1);
+}
+
+fn destroy_and_ack(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
+    if !destroy(ctx, pos) {
+        refuse(ctx, pos);
+    }
+}
+
+// Block left behind when a block is removed, the fluid it held.
+fn remainder(state: u32) -> u32 {
+    match fluid(state) {
+        Fluid::Water => magnetite_block::state::default_of("minecraft:water"),
+        Fluid::Lava => magnetite_block::state::default_of("minecraft:lava"),
+        Fluid::None => 0,
+    }
+}
+
+// Experience a mined block drops, none with silk touch except spawners.
+fn xp_amount(level: &mut dyn Level, state: u32, tool: &ItemStack) -> i32 {
+    let n = name(state);
+    if n == "minecraft:spawner" {
+        return 15 + level.next_int(15) + level.next_int(15);
+    }
+    let Some((min, max)) = magnetite_data::item_components::block_xp(n) else {
+        return 0;
+    };
+    if stack::enchant_level(tool, "minecraft:silk_touch") > 0 {
+        return 0;
+    }
+    min + level.next_int(max - min + 1)
+}
+
+// Break particles and sound for everyone but the breaker.
+fn push_break_event(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, state: Option<u32>) {
+    if let Some(s) = state {
+        ctx.out
+            .blocks
+            .events_except
+            .push((2001, pos, s as i32, ctx.id));
+    }
+}
+
+/// Breaks a block like ServerPlayerGameMode destroyBlock, true when the player may.
+pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
+    let Some(m) = me(ctx.player) else {
+        return false;
+    };
+    let held = player::held(ctx.player, 0);
+    let mut tool_after = held.clone();
+    let mut broke = false;
+    let mut exhaustion = false;
+    let first_sound = ctx.out.blocks.sounds.len();
+    let mut break_event: Option<u32> = None;
+    // Java BlockBreakEvent verdict, whether items drop and the experience or minus one for vanilla.
+    let (mut plugin_drops, mut plugin_xp) = (true, -1);
+    if crate::plugin_events::listening(magnetite_jvm::events::BLOCK_BREAK) {
+        let state =
+            player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos);
+        if !is_air(state)
+            && let Some(v) = crate::plugin_events::fire(magnetite_jvm::events::BLOCK_BREAK, |w| {
+                w.int(ctx.id)
+                    .int(pos[0])
+                    .int(pos[1])
+                    .int(pos[2])
+                    .int(state as i32);
+            })
+        {
+            if v.cancelled() {
+                return false;
+            }
+            let mut r = v.reader();
+            plugin_drops = r.int().is_none_or(|d| d != 0);
+            plugin_xp = r.int().unwrap_or(-1);
+        }
+    }
+    let mined_state;
+    {
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let state = level.block(pos);
+        mined_state = state;
+        if is_air(state) {
+            return false;
+        }
+        if let Some(t) = stack::tool(&held)
+            && !t.creative_destroy
+            && m.creative()
+        {
+            return false;
+        }
+        if crate::gm_blocks::denied(ctx.shared, ctx.player, state) {
+            return false;
+        }
+        if restricted(&m, &held, state) {
+            return false;
+        }
+        // Native plugin event first, the Java BlockBreakEvent call goes after it.
+        if let Some(n) = crate::native_plugins::current()
+            && n.block_break(ctx.id, pos, state).cancelled
+        {
+            return false;
+        }
+        let be = level.block_entity(pos).cloned();
+        behaviour(state).player_will_destroy_tool(
+            &mut level,
+            state,
+            pos,
+            m.id,
+            m.creative() || !correct_tool(&held, state),
+        );
+        magnetite_block::game_event(
+            &mut level,
+            magnetite_block::GameEvent::BlockDestroy,
+            pos,
+            Some(m.id),
+            Some(state),
+        );
+        let fire = matches!(name(state), "minecraft:fire" | "minecraft:soul_fire");
+        let changed = set_block(&mut level, pos, remainder(state), flags::ALL);
+        if !fire {
+            break_event = Some(state);
+        }
+        if m.creative() {
+            drop(level);
+            push_break_event(ctx, pos, break_event);
+            return true;
+        }
+        let correct = correct_tool(&held, state);
+        // Mining wears the tool unless the block is instant.
+        if let Some(t) = stack::tool(&held)
+            && block_data::destroy_time(state) != 0.0
+            && t.damage_per_block > 0
+        {
+            broke = magnetite_entity::player_hooks::hurt(
+                m.id,
+                &mut tool_after,
+                t.damage_per_block,
+                &mut |b| level.next_int(b),
+            );
+        }
+        if changed && matches!(name(state), "minecraft:beehive" | "minecraft:bee_nest") {
+            let bees = match be.as_ref().and_then(|b| b.data.get("bees")) {
+                Some(magnetite_nbt::Tag::List(l)) => l.len(),
+                _ => 0,
+            };
+            let at = player::center(pos);
+            level.trigger(
+                m.id,
+                at,
+                0.0,
+                "minecraft:bee_nest_destroyed",
+                vec![
+                    ("block", magnetite_entity::TArg::Str(name(state).to_owned())),
+                    ("item", magnetite_entity::TArg::Item(held.clone())),
+                    ("num_bees_inside", magnetite_entity::TArg::Num(bees as f64)),
+                ],
+            );
+        }
+        if changed && correct {
+            exhaustion = true;
+            let params = LootParams {
+                tool: Some(&held),
+                entity: true,
+                be: be.as_ref(),
+                ..Default::default()
+            };
+            if plugin_drops {
+                for item in drops_with(&mut level, state, pos, &params) {
+                    magnetite_block::pop_resource(&mut level, pos, item);
+                }
+                magnetite_block::blocks::spawn_after_break(&mut level, state, pos, &held);
+            }
+            let mut xp = if plugin_xp >= 0 {
+                plugin_xp
+            } else {
+                xp_amount(&mut level, state, &held)
+            };
+            let at = player::center(pos);
+            while xp > 0 {
+                let v = magnetite_entity::orb_value(xp);
+                xp -= v;
+                let mut data = magnetite_nbt::Compound::new();
+                data.insert("Value".into(), magnetite_nbt::Tag::Short(v as i16));
+                level.spawn_entity("minecraft:experience_orb", at, data);
+            }
+        }
+    }
+    push_break_event(ctx, pos, break_event);
+    player::redirect_sounds(ctx.out, first_sound, ctx.id);
+    if exhaustion {
+        crate::stats::mined(ctx.player, mined_state);
+        crate::survival::add_exhaustion(ctx.player, 0.005);
+    }
+    if broke {
+        crate::stats::item(ctx.player, crate::stats::Kind::Broken, held.item, 1);
+        set_hand(ctx.player, 0, ItemStack::empty());
+        ctx.out.effects.push(tracking(
+            ctx.id,
+            &EntityEvent {
+                entity_id: ctx.id,
+                event: 47,
+            },
+        ));
+        if let Some(packet) = sound_packet(
+            "minecraft:entity.item.break",
+            7,
+            Vec3::new(m.pos[0], m.pos[1], m.pos[2]),
+            0.8,
+            0.8,
+            ctx.shared.tick as i64,
+        ) {
+            ctx.out.effects.push(Effect::Sound {
+                pos: Vec3::new(m.pos[0], m.pos[1], m.pos[2]),
+                packet,
+            });
+        }
+    } else if tool_after != held {
+        set_hand(ctx.player, 0, tool_after);
+    }
+    true
+}
+
+/// Per tick work of the digging state, like ServerPlayerGameMode tick.
+pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    let Some(d) = dig(ctx.player) else {
+        return;
+    };
+    d.ticks += 1;
+    let (delayed, destroying, dpos, dstart, pos, start, dir) = (
+        d.delayed,
+        d.destroying,
+        d.delayed_pos,
+        d.delayed_start,
+        d.pos,
+        d.start,
+        d.dir,
+    );
+    let ticks = d.ticks;
+    if delayed {
+        let state = {
+            let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+            level.block(dpos)
+        };
+        if is_air(state) {
+            if let Some(d) = dig(ctx.player) {
+                d.delayed = false;
+            }
+        } else {
+            let progress = increment(ctx, state, dpos, ticks - dstart);
+            if progress >= 1.0 {
+                if let Some(d) = dig(ctx.player) {
+                    d.delayed = false;
+                }
+                destroy_and_ack(ctx, dpos);
+            }
+        }
+    } else if destroying {
+        let state = {
+            let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+            level.block(pos)
+        };
+        if is_air(state) {
+            progress_packet(ctx, pos, -1);
+            if let Some(d) = dig(ctx.player) {
+                d.last_sent = -1;
+                d.destroying = false;
+            }
+        } else {
+            let spent = ticks - start;
+            let event = if spent % 4 == 0 { 2020 } else { 2019 };
+            increment(ctx, state, pos, spent);
+            let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+            level.level_event(event, pos, dir.id() as i32);
+        }
+    }
+}

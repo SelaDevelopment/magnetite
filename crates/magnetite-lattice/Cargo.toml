@@ -1,0 +1,16 @@
+[package]
+name = "magnetite-lattice"
+description = "Lattice: Magnetite's tile/color/lease parallel tick scheduler."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-world.workspace = true
+rayon.workspace = true
+parking_lot.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true

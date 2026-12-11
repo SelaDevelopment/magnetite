@@ -1,0 +1,507 @@
+// Mob equipment, spawn gear by difficulty, armor, drops and picking up items.
+
+use crate::entity::Entity;
+use crate::item_info;
+use crate::item_nbt::{item_from_nbt, item_to_nbt};
+use magnetite_data::registries::ITEM;
+use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::Packet;
+use magnetite_protocol::packets::play::SetEquipment;
+use magnetite_protocol::types::ItemStack;
+use std::sync::Arc;
+
+/// Main hand slot, numbered like the network.
+pub const MAINHAND: usize = 0;
+/// Offhand slot.
+pub const OFFHAND: usize = 1;
+/// Boots slot.
+pub const FEET: usize = 2;
+/// Leggings slot.
+pub const LEGS: usize = 3;
+/// Chestplate slot.
+pub const CHEST: usize = 4;
+/// Helmet slot.
+pub const HEAD: usize = 5;
+/// Animal armor slot for horse armor, llama carpets and harnesses, numbered like the network.
+pub const BODY: usize = 6;
+/// Saddle slot, numbered like the network.
+pub const SADDLE: usize = 7;
+const NAMES: [&str; 6] = ["mainhand", "offhand", "feet", "legs", "chest", "head"];
+const DEFAULT_DROP: f32 = 0.085;
+
+/// What a mob wears and holds.
+#[derive(Debug, Clone)]
+pub struct Equipment {
+    /// Stacks by slot.
+    pub slots: [ItemStack; 6],
+    /// Chance of each slot to drop when killed by a player.
+    pub drop: [f32; 6],
+    /// Saddle of a rideable animal.
+    pub saddle: ItemStack,
+    /// Animal armor, a llama carpet or a harness.
+    pub body: ItemStack,
+    /// The last packet carried body armor, so taking it off is sent too.
+    sent_body: bool,
+    /// The last packet carried a saddle, so taking it off is sent too.
+    sent_saddle: bool,
+    /// Picks up items it wants.
+    pub pickup: bool,
+    /// Spawn gear was decided.
+    pub done: bool,
+    /// A slot changed since the enchantment effects last looked.
+    pub worn_changed: bool,
+    /// Enchantment effects of the gear, none while nothing is enchanted.
+    pub worn: Option<Box<crate::enchant_fx::MobWorn>>,
+    dirty: bool,
+    packet: Option<Arc<Vec<u8>>>,
+}
+
+impl Default for Equipment {
+    fn default() -> Self {
+        Self {
+            slots: std::array::from_fn(|_| ItemStack::empty()),
+            drop: [DEFAULT_DROP; 6],
+            saddle: ItemStack::empty(),
+            sent_saddle: false,
+            body: ItemStack::empty(),
+            sent_body: false,
+            pickup: false,
+            done: false,
+            worn_changed: false,
+            worn: None,
+            dirty: false,
+            packet: None,
+        }
+    }
+}
+
+/// The ominous banner raid and patrol captains wear, with its pattern layers.
+pub fn ominous_banner() -> ItemStack {
+    use magnetite_protocol::types::{BannerLayer, ComponentValue, Holder, TypedComponent};
+    let mut s = stack("white_banner");
+    let reg = magnetite_data::network::registry("minecraft:banner_pattern");
+    let (Some(reg), Some(kind)) = (
+        reg,
+        magnetite_data::registries::DATA_COMPONENT_TYPE.id("banner_patterns"),
+    ) else {
+        return s;
+    };
+    // Pattern name and dye color id, in the order vanilla adds them.
+    let layers: Vec<BannerLayer> = [
+        ("rhombus", 9),
+        ("stripe_bottom", 8),
+        ("stripe_center", 7),
+        ("border", 8),
+        ("stripe_middle", 15),
+        ("half_horizontal", 8),
+        ("circle", 8),
+        ("border", 15),
+    ]
+    .iter()
+    .filter_map(|(n, c)| {
+        reg.id_of(&format!("minecraft:{n}")).map(|id| BannerLayer {
+            pattern: Holder::Reference(id as i32),
+            color: *c,
+        })
+    })
+    .collect();
+    s.components.added.push(TypedComponent {
+        kind: kind as i32,
+        value: ComponentValue::BannerLayers(layers),
+    });
+    s
+}
+
+fn stack(name: &str) -> ItemStack {
+    ITEM.id(name)
+        .map_or_else(ItemStack::empty, |i| ItemStack::new(i as i32, 1))
+}
+
+// Armor of a population type, like vanilla getEquipmentForSlot.
+fn armor_item(slot: usize, kind: i32) -> Option<ItemStack> {
+    let mat = [
+        "leather",
+        "copper",
+        "golden",
+        "chainmail",
+        "iron",
+        "diamond",
+    ]
+    .get(kind as usize)?;
+    let piece = match slot {
+        HEAD => "helmet",
+        CHEST => "chestplate",
+        LEGS => "leggings",
+        FEET => "boots",
+        _ => return None,
+    };
+    Some(stack(&format!("{mat}_{piece}")))
+}
+
+fn attack_bonus(s: &ItemStack) -> f64 {
+    item_info::attribute_modifiers(s)
+        .iter()
+        .filter(|m| m.attribute == "attack_damage" && m.op == 0)
+        .map(|m| m.amount)
+        .sum()
+}
+
+fn armor_of(s: &ItemStack) -> f64 {
+    item_info::attribute_modifiers(s)
+        .iter()
+        .filter(|m| m.attribute == "armor")
+        .map(|m| m.amount)
+        .sum()
+}
+
+impl<P> Entity<P> {
+    /// Sets an equipment slot and marks it for the trackers.
+    pub fn set_equipment(&mut self, slot: usize, item: ItemStack) {
+        if let Some(m) = self.mob_mut() {
+            if slot < 6 {
+                m.x.equip.slots[slot] = item;
+            } else if slot == SADDLE {
+                m.x.equip.saddle = item;
+            } else if slot == BODY {
+                m.x.equip.body = item;
+            } else {
+                return;
+            }
+            m.x.equip.dirty = true;
+            m.x.equip.worn_changed = true;
+        }
+    }
+
+    /// Stack in an equipment slot.
+    pub fn equipment(&self, slot: usize) -> ItemStack {
+        self.mob()
+            .and_then(|m| {
+                if slot == SADDLE {
+                    Some(m.x.equip.saddle.clone())
+                } else if slot == BODY {
+                    Some(m.x.equip.body.clone())
+                } else {
+                    m.x.equip.slots.get(slot).cloned()
+                }
+            })
+            .unwrap_or_else(ItemStack::empty)
+    }
+
+    /// Equipment packet for trackers and whether it changed since the last call.
+    pub fn equipment_packet(&mut self) -> (Option<Arc<Vec<u8>>>, bool) {
+        let id = self.id;
+        let Some(m) = self.mob_mut() else {
+            return (None, false);
+        };
+        let eq = &mut m.x.equip;
+        if eq.dirty || eq.packet.is_none() {
+            let any = eq.slots.iter().any(|s| !s.is_empty())
+                || !eq.saddle.is_empty()
+                || !eq.body.is_empty();
+            eq.packet = (any || eq.dirty).then(|| {
+                let mut slots: Vec<(u8, ItemStack)> = eq
+                    .slots
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (i as u8, s.clone()))
+                    .collect();
+                if !eq.body.is_empty() || eq.sent_body {
+                    slots.push((BODY as u8, eq.body.clone()));
+                }
+                if !eq.saddle.is_empty() || eq.sent_saddle {
+                    slots.push((SADDLE as u8, eq.saddle.clone()));
+                }
+                Arc::new(
+                    SetEquipment {
+                        entity_id: id,
+                        slots,
+                    }
+                    .to_bytes(),
+                )
+            });
+            eq.sent_saddle = !eq.saddle.is_empty();
+            eq.sent_body = !eq.body.is_empty();
+            let changed = std::mem::take(&mut eq.dirty);
+            return (eq.packet.clone(), changed);
+        }
+        (eq.packet.clone(), false)
+    }
+
+    /// Decides the spawn gear of a mob like vanilla finalizeSpawn, once.
+    pub fn finalize_equipment(&mut self, difficulty: u8) {
+        let Some(m) = self.mob_mut() else {
+            return;
+        };
+        if m.x.equip.done {
+            return;
+        }
+        m.x.equip.done = true;
+        let name = m.x.name;
+        let baby = m.x.age < 0;
+        let special = match difficulty {
+            0 | 1 => 0.0,
+            2 => 0.5,
+            _ => 1.0,
+        };
+        let r = &mut self.rng;
+        let mut put: Vec<(usize, ItemStack)> = Vec::new();
+        let armored = matches!(
+            name,
+            "zombie" | "husk" | "zombie_villager" | "drowned" | "skeleton" | "stray" | "bogged"
+        );
+        if armored && r.next_float() < 0.15 * special {
+            let mut kind = r.next_int(3);
+            for _ in 0..3 {
+                if r.next_float() < 0.1087 {
+                    kind += 1;
+                }
+            }
+            let partial = if difficulty >= 3 { 0.1 } else { 0.25 };
+            let mut first = true;
+            for slot in [HEAD, CHEST, LEGS, FEET] {
+                if !first && r.next_float() < partial {
+                    break;
+                }
+                first = false;
+                if let Some(a) = armor_item(slot, kind) {
+                    put.push((slot, a));
+                }
+            }
+        }
+        match name {
+            "zombie" | "husk" | "zombie_villager"
+                if r.next_float() < if difficulty >= 3 { 0.05 } else { 0.01 } =>
+            {
+                let w = match r.next_int(6) {
+                    0 => "iron_sword",
+                    1 => "iron_spear",
+                    _ => "iron_shovel",
+                };
+                put.push((MAINHAND, stack(w)));
+            }
+            "drowned" if r.next_float() > 0.9 => {
+                let w = if r.next_int(16) < 10 {
+                    "trident"
+                } else {
+                    "fishing_rod"
+                };
+                put.push((MAINHAND, stack(w)));
+            }
+            "skeleton" | "stray" | "bogged" => put.push((MAINHAND, stack("bow"))),
+            "wither_skeleton" => put.push((MAINHAND, stack("stone_sword"))),
+            "zombified_piglin" => {
+                let w = if r.next_int(20) == 0 {
+                    "golden_spear"
+                } else {
+                    "golden_sword"
+                };
+                put.push((MAINHAND, stack(w)));
+            }
+            "piglin" if !baby => {
+                for (slot, n) in [
+                    (HEAD, "golden_helmet"),
+                    (CHEST, "golden_chestplate"),
+                    (LEGS, "golden_leggings"),
+                    (FEET, "golden_boots"),
+                ] {
+                    if r.next_float() < 0.1 {
+                        put.push((slot, stack(n)));
+                    }
+                }
+                let w = if r.next_int(2) == 0 {
+                    "crossbow"
+                } else {
+                    "golden_sword"
+                };
+                put.push((MAINHAND, stack(w)));
+            }
+            "piglin_brute" => put.push((MAINHAND, stack("golden_axe"))),
+            "pillager" => put.push((MAINHAND, stack("crossbow"))),
+            "vindicator" => put.push((MAINHAND, stack("iron_axe"))),
+            _ => {}
+        }
+        let pickup = armored && self.rng.next_float() < 0.55 * special;
+        for (slot, item) in put {
+            self.set_equipment(slot, item);
+        }
+        if let Some(m) = self.mob_mut() {
+            m.x.equip.pickup = pickup;
+        }
+    }
+
+    /// Armor and toughness of the worn gear and the base values.
+    pub fn armor_stats(&self) -> (f32, f32) {
+        let Some(m) = self.mob() else {
+            return (0.0, 0.0);
+        };
+        let mut armor = self.kind.attribute("armor").unwrap_or(0.0) as f32;
+        let mut tough = self.kind.attribute("armor_toughness").unwrap_or(0.0) as f32;
+        for slot in [FEET, LEGS, CHEST, HEAD] {
+            let s = &m.x.equip.slots[slot];
+            if s.is_empty() {
+                continue;
+            }
+            for md in item_info::attribute_modifiers(s) {
+                if !item_info::slot_matches(&md.slot, NAMES[slot]) {
+                    continue;
+                }
+                match md.attribute.as_str() {
+                    "armor" => armor += md.amount as f32,
+                    "armor_toughness" => tough += md.amount as f32,
+                    _ => {}
+                }
+            }
+        }
+        // Animal armor counts in the body slot.
+        for md in item_info::attribute_modifiers(&m.x.equip.body) {
+            if item_info::slot_matches(&md.slot, "body") {
+                match md.attribute.as_str() {
+                    "armor" => armor += md.amount as f32,
+                    "armor_toughness" => tough += md.amount as f32,
+                    _ => {}
+                }
+            }
+        }
+        (armor, tough)
+    }
+
+    /// Melee damage the held weapon adds.
+    pub fn weapon_bonus(&self) -> f32 {
+        let Some(m) = self.mob() else {
+            return 0.0;
+        };
+        let s = &m.x.equip.slots[MAINHAND];
+        if s.is_empty() {
+            return 0.0;
+        }
+        attack_bonus(s) as f32
+    }
+
+    /// Wears or holds an item when it is better than what is there, true when taken.
+    pub fn equip_if_better(&mut self, item: &ItemStack) -> bool {
+        if self.kind.name == "minecraft:sulfur_cube" {
+            return self.sulfur_pickup(item);
+        }
+        if item.is_empty() || !self.mob().is_some_and(|m| m.x.equip.pickup) {
+            return false;
+        }
+        let slot = match item_info::equip_slot(item) {
+            Some("head") => HEAD,
+            Some("chest") => CHEST,
+            Some("legs") => LEGS,
+            Some("feet") => FEET,
+            Some(_) => return false,
+            None => MAINHAND,
+        };
+        let cur = self.equipment(slot);
+        let better = if cur.is_empty() {
+            slot != MAINHAND || attack_bonus(item) > 0.0
+        } else if slot == MAINHAND {
+            false
+        } else {
+            armor_of(item) > armor_of(&cur)
+        };
+        if !better {
+            return false;
+        }
+        let mut one = item.clone();
+        one.count = 1;
+        self.set_equipment(slot, one);
+        if let Some(m) = self.mob_mut() {
+            m.x.equip.drop[slot] = 2.0;
+        }
+        true
+    }
+
+    /// Drops worn gear on death with the vanilla chance when a player killed the mob.
+    pub(crate) fn drop_equipment(&mut self, by_player: bool, out: &mut Vec<ItemStack>) {
+        for slot in 0..6 {
+            let (stack, chance) = {
+                let m = self.m();
+                (m.x.equip.slots[slot].clone(), m.x.equip.drop[slot])
+            };
+            if stack.is_empty() || chance == 0.0 {
+                continue;
+            }
+            let kept = chance > 1.0;
+            if !(by_player || kept) || self.rng.next_float() >= chance {
+                continue;
+            }
+            out.push(stack);
+            self.set_equipment(slot, ItemStack::empty());
+        }
+        // A saddle always drops, like vanilla horses and camels.
+        let saddle = self.equipment(SADDLE);
+        if !saddle.is_empty() {
+            out.push(saddle);
+            self.set_equipment(SADDLE, ItemStack::empty());
+        }
+        // Animal armor given by a player or a dispenser always drops too.
+        let body = self.equipment(BODY);
+        if !body.is_empty() {
+            out.push(body);
+            self.set_equipment(BODY, ItemStack::empty());
+        }
+    }
+}
+
+impl super::Mob {
+    /// Writes the equipment in the vanilla format.
+    pub fn save_equipment(&self, tag: &mut Compound) {
+        let eq = &self.x.equip;
+        let mut items = Compound::new();
+        let mut drops = Compound::new();
+        for (i, s) in eq.slots.iter().enumerate() {
+            if !s.is_empty() {
+                items.insert(NAMES[i].into(), Tag::Compound(item_to_nbt(s)));
+            }
+            drops.insert(NAMES[i].into(), Tag::Float(eq.drop[i]));
+        }
+        if !eq.saddle.is_empty() {
+            items.insert("saddle".into(), Tag::Compound(item_to_nbt(&eq.saddle)));
+        }
+        if !eq.body.is_empty() {
+            items.insert("body".into(), Tag::Compound(item_to_nbt(&eq.body)));
+        }
+        tag.insert("equipment".into(), Tag::Compound(items));
+        tag.insert("drop_chances".into(), Tag::Compound(drops));
+        tag.insert("CanPickUpLoot".into(), Tag::Byte(eq.pickup as i8));
+    }
+
+    /// Reads the equipment saved in the vanilla format.
+    pub fn load_equipment(&mut self, tag: &Compound) {
+        let eq = &mut self.x.equip;
+        if let Some(Tag::Compound(items)) = tag.get("equipment") {
+            for (i, n) in NAMES.iter().enumerate() {
+                if let Some(Tag::Compound(c)) = items.get(*n)
+                    && let Some(s) = item_from_nbt(c)
+                {
+                    eq.slots[i] = s;
+                }
+            }
+            if let Some(Tag::Compound(c)) = items.get("saddle")
+                && let Some(s) = item_from_nbt(c)
+            {
+                eq.saddle = s;
+            }
+            if let Some(Tag::Compound(c)) = items.get("body")
+                && let Some(s) = item_from_nbt(c)
+            {
+                eq.body = s;
+            }
+        }
+        if let Some(Tag::Compound(d)) = tag.get("drop_chances") {
+            for (i, n) in NAMES.iter().enumerate() {
+                if let Some(Tag::Float(f)) = d.get(*n) {
+                    eq.drop[i] = *f;
+                }
+            }
+        }
+        if let Some(p) = tag.get("CanPickUpLoot").and_then(Tag::as_i64) {
+            eq.pickup = p != 0;
+        }
+        eq.dirty = true;
+        eq.worn_changed = true;
+        eq.done = tag.contains_key("Health") || tag.contains_key("equipment");
+    }
+}

@@ -1,0 +1,205 @@
+// Flint and steel, fire charges, shears and honeycomb on blocks.
+
+use super::{consume_held, hurt_held};
+use crate::behaviour::{UseContext, UseResult};
+use crate::level::{Level, Pos, center, flags, offset};
+use crate::state;
+use magnetite_data::block_data;
+
+// Asks plugins whether the player may light a fire here, true when cancelled.
+fn ignite_cancelled(at: Pos, cause: i32, ctx: &UseContext) -> bool {
+    if !crate::plugin::listening(crate::plugin::kinds::BLOCK_IGNITE) {
+        return false;
+    }
+    let feet = [ctx.eye[0], ctx.eye[1] - 1.62, ctx.eye[2]];
+    let by = crate::plugin::Who {
+        id: ctx.player,
+        kind: "minecraft:player",
+        pos: feet,
+    };
+    crate::plugin::ignite(at, cause, None, Some(by))
+}
+
+// Campfires, candles and candle cakes that can be lit.
+fn can_light(s: u32) -> bool {
+    let lit_target = block_data::is_a(s, "CampfireBlock")
+        || block_data::is_a(s, "CandleBlock")
+        || block_data::is_a(s, "CandleCakeBlock");
+    lit_target && state::has(s, "lit") && !state::flag(s, "lit") && !state::flag(s, "waterlogged")
+}
+
+pub(super) fn flint_and_steel(
+    level: &mut dyn Level,
+    s: u32,
+    pos: Pos,
+    ctx: &mut UseContext,
+) -> UseResult {
+    let pitch = level.next_float() * 0.4 + 0.8;
+    if can_light(s) {
+        level.sound(center(pos), "minecraft:item.flintandsteel.use", 1.0, pitch);
+        crate::set_block(
+            level,
+            pos,
+            state::with_flag(s, "lit", true),
+            flags::ALL_IMMEDIATE,
+        );
+        crate::game_event(
+            level,
+            crate::GameEvent::BlockChange,
+            pos,
+            Some(ctx.player),
+            None,
+        );
+        hurt_held(level, ctx, 1);
+        return UseResult::Success;
+    }
+    let at = offset(pos, ctx.face);
+    if !crate::ticking::fire_can_be_placed_at(level, at) {
+        return UseResult::Fail;
+    }
+    // Like Paper, a cancelled ignite still wears the flint and steel.
+    if ignite_cancelled(at, crate::plugin::cause::FLINT_AND_STEEL, ctx) {
+        hurt_held(level, ctx, 1);
+        return UseResult::Pass;
+    }
+    level.sound(center(at), "minecraft:item.flintandsteel.use", 1.0, pitch);
+    let fire = crate::ticking::fire_state(level, at);
+    crate::set_block(level, at, fire, flags::ALL_IMMEDIATE);
+    crate::game_event(
+        level,
+        crate::GameEvent::BlockPlace,
+        at,
+        Some(ctx.player),
+        None,
+    );
+    hurt_held(level, ctx, 1);
+    UseResult::Success
+}
+
+pub(super) fn fire_charge(
+    level: &mut dyn Level,
+    s: u32,
+    pos: Pos,
+    ctx: &mut UseContext,
+) -> UseResult {
+    let pitch = (level.next_float() - level.next_float()) * 0.2 + 1.0;
+    let used = if can_light(s) {
+        level.sound(center(pos), "minecraft:item.firecharge.use", 1.0, pitch);
+        crate::set_block(level, pos, state::with_flag(s, "lit", true), flags::ALL);
+        crate::game_event(
+            level,
+            crate::GameEvent::BlockChange,
+            pos,
+            Some(ctx.player),
+            None,
+        );
+        true
+    } else {
+        let at = offset(pos, ctx.face);
+        if crate::ticking::fire_can_be_placed_at(level, at) {
+            // Like Paper, a cancelled ignite still uses up the charge.
+            if ignite_cancelled(at, crate::plugin::cause::FIREBALL, ctx) {
+                consume_held(ctx, 1);
+                return UseResult::Pass;
+            }
+            level.sound(center(at), "minecraft:item.firecharge.use", 1.0, pitch);
+            let fire = crate::ticking::fire_state(level, at);
+            crate::set_block(level, at, fire, flags::ALL);
+            crate::game_event(
+                level,
+                crate::GameEvent::BlockPlace,
+                at,
+                Some(ctx.player),
+                None,
+            );
+            true
+        } else {
+            false
+        }
+    };
+    if used {
+        consume_held(ctx, 1);
+        UseResult::Success
+    } else {
+        UseResult::Fail
+    }
+}
+
+// Shears finish growing plant heads like cave vines and kelp.
+pub(super) fn shears(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
+    if !block_data::is_a(s, "GrowingPlantHeadBlock") {
+        return UseResult::Pass;
+    }
+    let Some((_, values)) = state::info(s).properties.iter().find(|(k, _)| *k == "age") else {
+        return UseResult::Pass;
+    };
+    let Some(max) = values.last().copied() else {
+        return UseResult::Pass;
+    };
+    if state::prop(s, "age") == Some(max) {
+        return UseResult::Pass;
+    }
+    level.sound(center(pos), "minecraft:block.growing_plant.crop", 1.0, 1.0);
+    let cut = state::with(s, "age", max);
+    crate::set_block(level, pos, cut, flags::ALL);
+    crate::game_event(
+        level,
+        crate::GameEvent::BlockChange,
+        pos,
+        Some(ctx.player),
+        Some(cut),
+    );
+    hurt_held(level, ctx, 1);
+    UseResult::Success
+}
+
+// The waxed block that goes with a copper block.
+fn waxed(s: u32) -> Option<u32> {
+    let name = state::name(s);
+    if name.contains("waxed_") || !name.contains("copper") {
+        return None;
+    }
+    let target = format!("minecraft:waxed_{}", name.trim_start_matches("minecraft:"));
+    let default = magnetite_data::blocks::default_state(&target)?;
+    Some(state::copy_props(s, default))
+}
+
+pub(super) fn honeycomb(
+    level: &mut dyn Level,
+    s: u32,
+    pos: Pos,
+    ctx: &mut UseContext,
+) -> UseResult {
+    let Some(new) = waxed(s) else {
+        return UseResult::Pass;
+    };
+    consume_held(ctx, 1);
+    crate::set_block(level, pos, new, flags::ALL_IMMEDIATE);
+    crate::game_event(
+        level,
+        crate::GameEvent::BlockChange,
+        pos,
+        Some(ctx.player),
+        Some(new),
+    );
+    // Both halves of a double copper chest are waxed together.
+    if state::name(s).ends_with("copper_chest")
+        && matches!(state::prop(s, "type"), Some("left" | "right"))
+        && let Some(facing) = state::prop(s, "facing").and_then(crate::level::Dir::from_name)
+    {
+        let dir = if state::prop(s, "type") == Some("left") {
+            facing.clockwise()
+        } else {
+            facing.counter_clockwise()
+        };
+        let other = offset(pos, dir);
+        let os = level.block(other);
+        if let Some(w) = waxed(os) {
+            crate::set_block(level, other, w, flags::ALL_IMMEDIATE);
+            level.level_event(3003, other, 0);
+        }
+    }
+    level.level_event(3003, pos, 0);
+    level.sound(center(pos), "minecraft:item.honeycomb.wax_on", 1.0, 1.0);
+    UseResult::Success
+}

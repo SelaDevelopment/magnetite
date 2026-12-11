@@ -1,0 +1,66 @@
+# Data extraction
+
+Vanilla data is extracted from your local 26.3 jar at build time. Nothing extracted is committed.
+
+```sh
+cargo xtask extract --jar <path-to-26.3-jar>
+```
+
+## Pipeline
+
+```text
+26.3 bundler jar
+  ├─ vanilla data generator ──► generated/vanilla   reports and the vanilla data pack
+  ├─ unpack inner server jar ─► generated/lib       local only, for compiling the extractor
+  └─ magnetite-extractor ─────► generated/          network registry payloads, block, entity, item data
+                                     │
+                     magnetite-data build.rs ──► Rust tables
+```
+
+## Step 1: data generator
+
+Runs vanilla's own generator from the bundler:
+
+```sh
+java -DbundlerMainClass=net.minecraft.data.Main -jar <jar> --reports --server --output generated/vanilla
+```
+
+Produces blocks.json, registries.json, packets.json with ids per state, commands.json, items.json, datapack.json and the vanilla data pack.
+
+## Step 2: magnetite-extractor
+
+A Java program compiled against the inner jar. It boots vanilla's registries and dumps what the reports lack:
+
+| Output | Contents |
+|---|---|
+| Network registry payloads | Exactly what vanilla sends in ClientboundRegistryDataPacket, plus tags and the core known pack |
+| Blocks | Hardness, resistance, friction, light, collision shapes, flags |
+| Entity types | Size, tracking range, update interval, entity data accessor ids |
+| Items and the rest | Component defaults, sounds, particles, game rules |
+
+The extractor checks that the jar reports protocol 777 and data version 5023.
+
+## Step 3: codegen
+
+- magnetite-data's build script turns generated data into Rust tables.
+- Without generated data the build fails with a message to run the extract step.
+
+## Codec oracle
+
+```sh
+cargo xtask oracle
+```
+
+1. A Java harness builds packets with chosen field values.
+2. It encodes them through vanilla's own StreamCodecs into fixtures of fields and bytes.
+3. Rust tests decode each fixture, compare fields, re-encode and require byte equality.
+
+The fixtures live under generated and are rebuilt locally. See [Testing](../contributing/testing.md).
+
+## Decompiled reference
+
+```sh
+cargo xtask decompile
+```
+
+Writes readable source to the git-ignored reference directory with Vineflower. It is for reading only. See [Legal rules](../contributing/legal.md).

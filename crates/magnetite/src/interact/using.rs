@@ -1,0 +1,1421 @@
+// Using items in the air, eating, drawing bows, blocking and throwing.
+
+use super::player::{self, Me, me, set_hand};
+use crate::game::GameEntity;
+use crate::packets::PlayerCtx;
+use magnetite_block::items::stack;
+use magnetite_block::{Level, UseContext, UseResult};
+use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
+use magnetite_data::item_components;
+use magnetite_entity::{
+    Effect, Pickup, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info, mth, player_hooks,
+    shoot_arrow, sound_packet, throw_item,
+};
+use magnetite_protocol::Decode;
+use magnetite_protocol::packets::play::EntityHand;
+use magnetite_protocol::packets::play::UseItem;
+use magnetite_protocol::types::{ComponentValue, ItemStack, ItemStackTemplate, MetaValue};
+use serde_json::Value;
+
+/// What the held item does while it is in use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    /// Food and drinks.
+    Consume,
+    /// Bow being drawn.
+    Bow,
+    /// Crossbow being loaded.
+    Crossbow,
+    /// Trident being drawn.
+    Trident,
+    /// Shield being raised.
+    Shield,
+    /// Brush working on a block.
+    Brush,
+    /// Anything that only plays an animation, like a spyglass.
+    Other,
+    /// A spear held out in a charge, like a kinetic weapon in use.
+    Kinetic,
+}
+
+/// An item the player is using, like the vanilla using item state.
+#[derive(Debug, Clone)]
+pub(crate) struct Using {
+    /// Hand holding the item, zero main and one off.
+    pub hand: u8,
+    /// Stack when use started.
+    pub item: ItemStack,
+    /// Tick use started.
+    pub start: u64,
+    /// Ticks until it completes.
+    pub duration: i32,
+    /// Kind of use.
+    pub kind: Kind,
+}
+
+/// True when the player has a raised shield past its block delay, for the damage code to call.
+pub(crate) fn is_blocking(e: &GameEntity, tick: u64) -> bool {
+    let Some(u) = e.player().and_then(|p| p.actions.using.as_ref()) else {
+        return false;
+    };
+    u.kind == Kind::Shield && tick.saturating_sub(u.start) >= 5
+}
+
+/// Raises a shield in the main hand as if use started at a tick, for tests.
+#[cfg(test)]
+pub(crate) fn raise_shield(e: &mut GameEntity, tick: u64) {
+    if let Some(p) = e.player_mut() {
+        p.actions.using = Some(Using {
+            hand: 0,
+            item: ItemStack::empty(),
+            start: tick,
+            duration: 72000,
+            kind: Kind::Shield,
+        });
+    }
+}
+
+/// Starts using the item in a hand as if use started at a tick, for tests.
+#[cfg(test)]
+pub(crate) fn hold_use(e: &mut GameEntity, hand: u8, tick: u64) {
+    if let Some(p) = e.player_mut() {
+        p.actions.using = Some(Using {
+            hand,
+            item: ItemStack::empty(),
+            start: tick,
+            duration: 72000,
+            kind: Kind::Other,
+        });
+    }
+}
+
+fn set_flags(e: &mut GameEntity, on: bool, hand: u8) {
+    let cur = match e.meta.get(DATA_LIVING_ENTITY_FLAGS.index) {
+        Some(MetaValue::Byte(b)) => *b,
+        _ => 0,
+    };
+    let bits = 1 | if hand == 1 { 2 } else { 0 };
+    let next = if on { cur | bits } else { cur & !3 };
+    crate::survival::set_meta(e, DATA_LIVING_ENTITY_FLAGS.index, MetaValue::Byte(next));
+}
+
+/// Starts brushing with the item in a hand.
+pub(super) fn start_brush(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: ItemStack) {
+    let tick = ctx.shared.tick;
+    if let Some(p) = ctx.player.player_mut() {
+        p.actions.using = Some(Using {
+            hand,
+            item,
+            start: tick,
+            duration: 200,
+            kind: Kind::Brush,
+        });
+    }
+    set_flags(ctx.player, true, hand);
+}
+
+// One tick of brushing, a stroke lands every ten ticks.
+fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, held: ItemStack) {
+    let uctx = UseContext {
+        player: m.id,
+        hand: u.hand,
+        item: held.clone(),
+        creative: m.creative(),
+        sneaking: m.sneaking,
+        face: magnetite_block::Dir::Up,
+        hit: m.eye,
+        inside: false,
+        yaw: m.yaw,
+        pitch: m.pitch,
+        eye: m.eye,
+        actions: Vec::new(),
+    };
+    let sounds_from = ctx.out.blocks.sounds.len();
+    let now = ctx.shared.tick as i64;
+    let mut finished = None;
+    let aimed = {
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        match magnetite_block::items::bucket::raycast(&level, &uctx, false) {
+            Some((pos, face)) => {
+                if (elapsed + 1) % 10 == 5 {
+                    let s = level.block(pos);
+                    let (sound, _) = magnetite_block::items::brush::sounds(s);
+                    level.sound(player::center(pos), sound, 1.0, 1.0);
+                    finished =
+                        magnetite_block::items::brush::brush(&mut level, pos, face, &held, now);
+                }
+                true
+            }
+            None => false,
+        }
+    };
+    player::redirect_sounds(ctx.out, sounds_from, ctx.id);
+    if !aimed {
+        stop(ctx.player);
+        return;
+    }
+    if finished == Some(true) && !m.creative() {
+        let mut item = held;
+        let rng = &mut ctx.player.rng;
+        let broke = player_hooks::hurt(ctx.id, &mut item, 1, &mut |b| rng.next_int(b));
+        if broke {
+            crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
+        }
+        set_hand(
+            ctx.player,
+            u.hand,
+            if broke { ItemStack::empty() } else { item },
+        );
+    }
+}
+
+/// Starts using the item in a hand for a plugin, like LivingEntity startUsingItem.
+pub(super) fn plugin_start(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
+    let item = player::held(ctx.player, hand);
+    let using = ctx
+        .player
+        .player()
+        .is_some_and(|p| p.actions.using.is_some());
+    if item.is_empty() || using {
+        return;
+    }
+    let (kind, duration) = use_kind(&item).unwrap_or((Kind::Other, 0));
+    let tick = ctx.shared.tick;
+    if let Some(p) = ctx.player.player_mut() {
+        p.actions.using = Some(Using {
+            hand,
+            item,
+            start: tick,
+            duration,
+            kind,
+        });
+    }
+    set_flags(ctx.player, true, hand);
+}
+
+/// Finishes the item in use for a plugin, like LivingEntity completeUsingItem.
+pub(super) fn plugin_complete(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    let Some(u) = ctx.player.player().and_then(|p| p.actions.using.clone()) else {
+        return;
+    };
+    let Some(m) = me(ctx.player) else {
+        return;
+    };
+    let held = player::held(ctx.player, u.hand);
+    stop(ctx.player);
+    // Only food and drinks change when finished, the rest let go of the use.
+    if u.kind == Kind::Consume && held.item == u.item.item && !held.is_empty() {
+        finish(ctx, &m, &u);
+    }
+}
+
+/// Stops using the held item without completing it.
+pub(super) fn stop(e: &mut GameEntity) {
+    let had = e
+        .player_mut()
+        .is_some_and(|p| p.actions.using.take().is_some());
+    if had {
+        set_flags(e, false, 0);
+    }
+}
+
+fn consumable_ticks(item: &ItemStack) -> Option<i32> {
+    if stack::removed(item, "minecraft:consumable") {
+        return None;
+    }
+    if let Some(ComponentValue::Consumable(c)) = stack::patched(item, "minecraft:consumable") {
+        return Some((c.consume_seconds * 20.0) as i32);
+    }
+    let v = stack::default_component(item, "minecraft:consumable")?;
+    Some((v["consume_seconds"].as_f64().unwrap_or(1.6) * 20.0) as i32)
+}
+
+fn use_kind(item: &ItemStack) -> Option<(Kind, i32)> {
+    if let Some(t) = consumable_ticks(item) {
+        return Some((Kind::Consume, t));
+    }
+    let class = item_components::info(item.item)?.class.as_str();
+    match class {
+        "BowItem" => Some((Kind::Bow, 72000)),
+        "CrossbowItem" => Some((Kind::Crossbow, 72000)),
+        "TridentItem" => Some((Kind::Trident, 72000)),
+        "SpyglassItem" => Some((Kind::Other, 1200)),
+        _ if stack::has_component(item, "minecraft:blocks_attacks") => Some((Kind::Shield, 72000)),
+        _ if stack::has_component(item, "minecraft:kinetic_weapon") => Some((Kind::Kinetic, 72000)),
+        _ => None,
+    }
+}
+
+/// Disables the raised shield for some ticks, like BlocksAttacks disable after an axe hit.
+pub(crate) fn disable_shield(e: &mut GameEntity, tick: u64, ticks: i32) {
+    let slots = e.player().map(|p| [p.inventory.selected, 40]);
+    let Some(slots) = slots else { return };
+    stop(e);
+    let Some(p) = e.player_mut() else { return };
+    for s in slots {
+        let item = p.inventory.slots[s].clone();
+        if item.is_empty() || !stack::has_component(&item, "minecraft:blocks_attacks") {
+            continue;
+        }
+        p.actions
+            .cooldowns
+            .retain(|&(i, until)| i != item.item && until > tick);
+        p.actions
+            .cooldowns
+            .push((item.item, tick + ticks.max(0) as u64));
+        let group = format!(
+            "minecraft:{}",
+            magnetite_entity::item_info::item_name(item.item)
+        );
+        p.link.send(&magnetite_protocol::packets::play::Cooldown {
+            group,
+            duration: ticks,
+        });
+        break;
+    }
+}
+
+fn on_cooldown(e: &GameEntity, item: &ItemStack, tick: u64) -> bool {
+    // A use_cooldown group, which plugins may also start, covers every item that names it.
+    let group = stack::default_component(item, "minecraft:use_cooldown")
+        .and_then(|v| v["cooldown_group"].as_str().map(str::to_owned));
+    e.player().is_some_and(|p| {
+        p.actions
+            .cooldowns
+            .iter()
+            .any(|&(i, until)| i == item.item && until > tick)
+            || group
+                .as_deref()
+                .is_some_and(|g| p.actions.cooldown_left(g, tick) > 0)
+    })
+}
+
+fn set_cooldown(e: &mut GameEntity, item: &ItemStack, tick: u64) {
+    let Some(secs) = stack::default_component(item, "minecraft:use_cooldown")
+        .and_then(|v| v["seconds"].as_f64())
+    else {
+        return;
+    };
+    if let Some(p) = e.player_mut() {
+        p.actions.cooldowns.retain(|&(_, until)| until > tick);
+        p.actions
+            .cooldowns
+            .push((item.item, tick + (secs * 20.0) as u64));
+    }
+}
+
+/// Handles the use item packet, a right click in the air or on a fluid.
+pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
+    let Ok(pkt) = UseItem::decode(&mut &body[..]) else {
+        return;
+    };
+    super::ack(ctx.player, pkt.sequence);
+    let Some(mut m) = me(ctx.player) else {
+        return;
+    };
+    let hand = if pkt.hand == EntityHand::Off { 1 } else { 0 };
+    // Native plugin interact event first, the Java PlayerInteractEvent call goes after it.
+    if let Some(n) = crate::native_plugins::current()
+        && n.interact(
+            ctx.id,
+            magnetite_api::event::InteractAction::RightClickAir,
+            None,
+            hand,
+        )
+        .cancelled
+    {
+        return;
+    }
+    let item = player::held(ctx.player, hand);
+    if item.is_empty() || m.spectator() {
+        return;
+    }
+    if pkt.yaw.is_finite() && pkt.pitch.is_finite() {
+        ctx.player.yaw = mth::wrap_degrees(pkt.yaw);
+        ctx.player.pitch = mth::wrap_degrees(pkt.pitch).clamp(-90.0, 90.0);
+        m.yaw = ctx.player.yaw;
+        m.pitch = ctx.player.pitch;
+    }
+    let tick = ctx.shared.tick;
+    if on_cooldown(ctx.player, &item, tick) {
+        return;
+    }
+    if crate::plugin_events::right_click(ctx.id, hand, &item, None).item {
+        return;
+    }
+    let used = item.item;
+    let result = use_item(ctx, &m, hand, item);
+    if result.consumes() {
+        crate::stats::item(ctx.player, crate::stats::Kind::Used, used, 1);
+    }
+    if result == UseResult::Success {
+        super::place::swing(ctx, hand);
+        crate::combat::reset_strength(ctx.player);
+    }
+}
+
+fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) -> UseResult {
+    let class = item_components::info(item.item).map_or("", |i| i.class.as_str());
+    if let Some(r) = equip(ctx, m, hand, &item) {
+        return r;
+    }
+    let tick = ctx.shared.tick;
+    let iname = stack::item_name(item.item);
+    if let Some(ok) = crate::vehicles::use_in_air(ctx, iname, hand, &item, m.eye, m.yaw, m.pitch) {
+        return if ok {
+            UseResult::Success
+        } else {
+            UseResult::Fail
+        };
+    }
+    match class {
+        "BucketItem" | "MobBucketItem" => return bucket(ctx, m, hand, item),
+        "SpawnEggItem" => return super::place::spawn_egg_on_water(ctx, m, hand, item),
+        "InstrumentItem" => return goat_horn(ctx, m, item),
+        "EmptyMapItem" => return empty_map(ctx, m, hand, item),
+        "PlaceOnWaterBlockItem" => return super::place::place_on_water(ctx, m, hand, item),
+        "SnowballItem" | "EggItem" | "EnderpearlItem" | "ExperienceBottleItem" => {
+            return throw(ctx, m, hand, item, class);
+        }
+        "WindChargeItem" => return wind_charge(ctx, m, hand, item),
+        "CrossbowItem" if charged(&item) => return shoot_crossbow(ctx, m, hand, item),
+        "EnderEyeItem" => return ender_eye(ctx, m, hand, item),
+        "FoodOnAStickItem" => return food_on_a_stick(ctx, hand, item, m.creative()),
+        _ => {}
+    }
+    let Some((kind, duration)) = use_kind(&item) else {
+        return UseResult::Pass;
+    };
+    match kind {
+        Kind::Consume => {
+            let can_always = item_info::food(&item).is_none_or(|f| f.can_always_eat);
+            let hungry = crate::survival::state(ctx.player).is_some_and(|s| s.food < 20);
+            let food = item_info::food(&item).is_some();
+            if food && !m.creative() && !can_always && !hungry {
+                return UseResult::Fail;
+            }
+        }
+        Kind::Bow | Kind::Crossbow if !m.creative() && find_ammo(ctx.player).is_none() => {
+            return UseResult::Fail;
+        }
+        Kind::Trident if stack::damage(&item) >= stack::max_damage(&item) - 1 => {
+            return UseResult::Fail;
+        }
+        _ => {}
+    }
+    if use_vibrations(&item) {
+        let at = ctx.player.pos.to_array();
+        crate::gameevents::emit(
+            &mut ctx.out.effects,
+            magnetite_entity::gameevent::GameEvent::ItemInteractStart,
+            at,
+            Some(ctx.id),
+        );
+    }
+    if kind == Kind::Kinetic {
+        crate::combat::start_charge(ctx, &item);
+    }
+    if let Some(p) = ctx.player.player_mut() {
+        p.actions.using = Some(Using {
+            hand,
+            item,
+            start: tick,
+            duration,
+            kind,
+        });
+    }
+    set_flags(ctx.player, true, hand);
+    UseResult::Consume
+}
+
+// Items whose use makes vibrations, like vanilla causeUseVibration with use effects.
+fn use_vibrations(item: &ItemStack) -> bool {
+    stack::default_component(item, "minecraft:use_effects")
+        .is_some_and(|v| v["interact_vibrations"].as_bool().unwrap_or(true))
+}
+
+// Using an empty map makes a filled map around the player, like EmptyMapItem.
+fn empty_map(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemStack) -> UseResult {
+    if m.spectator() {
+        return UseResult::Pass;
+    }
+    let map = match ctx.player.player() {
+        Some(p) => p.maps.lock().create(
+            ctx.player.pos.x.floor(),
+            ctx.player.pos.z.floor(),
+            0,
+            true,
+            false,
+            "minecraft:overworld",
+        ),
+        None => return UseResult::Pass,
+    };
+    if !m.creative() {
+        item.count -= 1;
+    }
+    play(
+        ctx,
+        m,
+        "minecraft:ui.cartography_table.take_result",
+        1.0,
+        1.0,
+    );
+    if item.count <= 0 {
+        set_hand(ctx.player, hand, map);
+    } else {
+        set_hand(ctx.player, hand, item);
+        let rest = crate::containers::give(ctx.player, map);
+        if !rest.is_empty() {
+            super::inv::throw(ctx, rest, false);
+        }
+    }
+    UseResult::Success
+}
+
+// Armor and other equippable items swap with the worn piece on use.
+fn equip(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: &ItemStack) -> Option<UseResult> {
+    let slot = match item_info::equip_slot(item)? {
+        "feet" => 36,
+        "legs" => 37,
+        "chest" => 38,
+        "head" => 39,
+        _ => return None,
+    };
+    if stack::default_component(item, "minecraft:equippable").and_then(|v| v["swappable"].as_bool())
+        == Some(false)
+    {
+        return Some(UseResult::Pass);
+    }
+    let worn = ctx.player.player()?.inventory.slots[slot].clone();
+    if m.spectator() {
+        return Some(UseResult::Pass);
+    }
+    player::set_slot(ctx.player, slot, item.clone());
+    set_hand(ctx.player, hand, worn);
+    if let Some(sound) = stack::default_component(item, "minecraft:equippable")
+        .and_then(|v| v["equip_sound"].as_str())
+    {
+        let at = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
+        if let Some(packet) = sound_packet(sound, 7, at, 1.0, 1.0, ctx.shared.tick as i64) {
+            ctx.out.effects.push(Effect::Sound { pos: at, packet });
+        }
+    }
+    Some(UseResult::Success)
+}
+
+fn bucket(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) -> UseResult {
+    let mut uctx = UseContext {
+        player: m.id,
+        hand,
+        item: item.clone(),
+        creative: m.creative(),
+        sneaking: m.sneaking,
+        face: magnetite_block::Dir::Up,
+        hit: m.eye,
+        inside: false,
+        yaw: m.yaw,
+        pitch: m.pitch,
+        eye: m.eye,
+        actions: Vec::new(),
+    };
+    let sounds_from = ctx.out.blocks.sounds.len();
+    let events_from = ctx.out.blocks.level_events.len();
+    let r = {
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        magnetite_block::items::bucket::use_item(&mut level, &mut uctx)
+    };
+    player::redirect_sounds(ctx.out, sounds_from, ctx.id);
+    player::redirect_events(ctx.out, events_from, ctx.id);
+    // A cancelled bucket event leaves the client with its guess, Paper sends the blocks again.
+    if r == UseResult::Fail
+        && (player_hooks::bucket_listening(true) || player_hooks::bucket_listening(false))
+    {
+        resend_bucket_blocks(ctx, &uctx);
+    }
+    if r.consumes() && uctx.item != item {
+        set_hand(ctx.player, hand, uctx.item.clone());
+        if !uctx.item.is_empty() {
+            let filled = uctx.item.clone();
+            crate::advancements::fire(ctx.player, "minecraft:filled_bucket", || {
+                vec![(
+                    "item",
+                    crate::advancements::Arg::Item(crate::advancements::ItemF::of(&filled)),
+                )]
+            });
+        }
+    }
+    let actions = std::mem::take(&mut uctx.actions);
+    super::actions::run(ctx, actions);
+    r
+}
+
+// The blocks a bucket aims at and the hands, after a bucket event refused the use.
+fn resend_bucket_blocks(ctx: &mut PlayerCtx<'_, '_, '_>, uctx: &UseContext) {
+    let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    for fluids in [true, false] {
+        if let Some((pos, face)) = magnetite_block::items::bucket::raycast(&level, uctx, fluids) {
+            player::send_block(ctx.player, &level, pos);
+            player::send_block(ctx.player, &level, magnetite_block::offset(pos, face));
+        }
+    }
+    drop(level);
+    crate::player_events::resync_hands(ctx.player);
+}
+
+// Snowballs, eggs, pearls and bottles fly off along the view.
+fn throw(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    mut item: ItemStack,
+    class: &str,
+) -> UseResult {
+    let (what, power, offset, sound, pitch_base) = match class {
+        "SnowballItem" => (
+            Throwable::Snowball,
+            1.5,
+            0.0,
+            "minecraft:entity.snowball.throw",
+            0.4,
+        ),
+        "EggItem" => (Throwable::Egg, 1.5, 0.0, "minecraft:entity.egg.throw", 0.4),
+        "EnderpearlItem" => (
+            Throwable::EnderPearl,
+            1.5,
+            0.0,
+            "minecraft:entity.ender_pearl.throw",
+            0.4,
+        ),
+        _ => (
+            Throwable::ExperienceBottle,
+            0.7,
+            -20.0,
+            "minecraft:entity.experience_bottle.throw",
+            0.4,
+        ),
+    };
+    let id = ctx.shared.entities.reserve_id();
+    let pos = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
+    let e = throw_item(
+        id,
+        what,
+        pos,
+        m.yaw,
+        m.pitch + offset,
+        power,
+        Some(m.id),
+        true,
+        entity_rng(),
+    );
+    // A cancelled launch keeps the item and makes no sound, like Paper.
+    if crate::spawn_hooks::launch_now(&e) {
+        crate::player_events::resync_hands(ctx.player);
+        return UseResult::Fail;
+    }
+    ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+    let r = ctx.player.rng.next_float();
+    if let Some(packet) = sound_packet(
+        sound,
+        7,
+        Vec3::new(m.pos[0], m.pos[1], m.pos[2]),
+        0.5,
+        pitch_base / (r * 0.4 + 0.8),
+        ctx.shared.tick as i64,
+    ) {
+        ctx.out.effects.push(Effect::Sound {
+            pos: Vec3::new(m.pos[0], m.pos[1], m.pos[2]),
+            packet,
+        });
+    }
+    let used = item.clone();
+    if !m.creative() {
+        item.count -= 1;
+        set_hand(ctx.player, hand, item);
+    }
+    set_cooldown(ctx.player, &used, ctx.shared.tick);
+    UseResult::Success
+}
+
+// A wind charge flies off along the view, like WindChargeItem use.
+fn wind_charge(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    mut item: ItemStack,
+) -> UseResult {
+    let id = ctx.shared.entities.reserve_id();
+    let feet = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
+    let e =
+        magnetite_entity::throw_wind_charge(id, feet, m.eye[1], m.yaw, m.pitch, m.id, entity_rng());
+    if crate::spawn_hooks::launch_now(&e) {
+        crate::player_events::resync_hands(ctx.player);
+        return UseResult::Fail;
+    }
+    ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+    let r = ctx.player.rng.next_float();
+    if let Some(packet) = sound_packet(
+        "minecraft:entity.wind_charge.throw",
+        magnetite_entity::NEUTRAL,
+        feet,
+        0.5,
+        0.4 / (r * 0.4 + 0.8),
+        ctx.shared.tick as i64,
+    ) {
+        ctx.out.effects.push(Effect::Sound { pos: feet, packet });
+    }
+    let used = item.clone();
+    if !m.creative() {
+        item.count -= 1;
+        set_hand(ctx.player, hand, item);
+    }
+    set_cooldown(ctx.player, &used, ctx.shared.tick);
+    UseResult::Success
+}
+
+// A carrot or warped fungus on a stick boosts the pig or strider it steers, like FoodOnAStickItem.
+fn food_on_a_stick(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    hand: u8,
+    mut item: ItemStack,
+    creative: bool,
+) -> UseResult {
+    let (mount, cost) = if stack::is_item(&item, "minecraft:carrot_on_a_stick") {
+        ("minecraft:pig", 7)
+    } else {
+        ("minecraft:strider", 1)
+    };
+    let held = crate::mounts::held_items(ctx.player);
+    let boosted = ctx.player.vehicle.is_some_and(|vid| {
+        let covered = ctx
+            .shared
+            .entities
+            .published(vid)
+            .map(|p| p.read())
+            .is_some_and(|s| {
+                ctx.lease
+                    .covers(magnetite_world::ChunkPos::new(s.chunk_x, s.chunk_z))
+            });
+        // Safe because the mount sits in a chunk of this lease and is not the player.
+        let v = covered
+            .then(|| unsafe { ctx.shared.entities.get_unchecked(vid) })
+            .flatten();
+        v.is_some_and(|v| {
+            v.kind.name == mount
+                && v.passengers.first() == Some(&ctx.id)
+                && v.steered_by_rider(&held)
+                && v.steer_boost()
+        })
+    });
+    if !boosted {
+        crate::stats::item(ctx.player, crate::stats::Kind::Used, item.item, 1);
+        return UseResult::Pass;
+    }
+    let rng = &mut ctx.player.rng;
+    // Creative players keep their stick undamaged.
+    if !creative && player_hooks::hurt(ctx.id, &mut item, cost, &mut |b| rng.next_int(b)) {
+        crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
+        // A worn out stick leaves its fishing rod, keeping the other components.
+        let rod = magnetite_data::registries::ITEM
+            .id("minecraft:fishing_rod")
+            .unwrap_or(0) as i32;
+        let mut left = ItemStack::new(rod, 1);
+        left.components = item.components.clone();
+        magnetite_inventory::stack::clear_component(&mut left, "damage");
+        item = left;
+    }
+    set_hand(ctx.player, hand, item);
+    super::place::swing(ctx, hand);
+    UseResult::Pass
+}
+
+// An eye of ender flies to a stronghold unless the player aims at an end portal frame.
+fn ender_eye(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) -> UseResult {
+    let uctx = UseContext {
+        player: m.id,
+        hand,
+        item,
+        creative: m.creative(),
+        sneaking: m.sneaking,
+        face: magnetite_block::Dir::Up,
+        hit: m.eye,
+        inside: false,
+        yaw: m.yaw,
+        pitch: m.pitch,
+        eye: m.eye,
+        actions: Vec::new(),
+    };
+    let frame = {
+        let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        magnetite_block::items::bucket::raycast(&level, &uctx, false).is_some_and(|(pos, _)| {
+            magnetite_block::state::name(level.block(pos)) == "minecraft:end_portal_frame"
+        })
+    };
+    if frame {
+        return UseResult::Pass;
+    }
+    // The throw, its stat and its swing happen once the stronghold search answers.
+    ctx.out
+        .effects
+        .push(Effect::Game(magnetite_entity::GameOp::EyeOfEnder {
+            player: m.id,
+            hand,
+        }));
+    UseResult::Pass
+}
+
+// Goat horns play one of eight calls and then rest for seven seconds.
+fn goat_horn(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, item: ItemStack) -> UseResult {
+    let variant = ctx.player.rng.next_int(8);
+    play(
+        ctx,
+        m,
+        &format!("minecraft:item.goat_horn.sound.{variant}"),
+        16.0,
+        1.0,
+    );
+    if let Some(p) = ctx.player.player_mut() {
+        let until = ctx.shared.tick + 140;
+        p.actions.cooldowns.push((item.item, until));
+    }
+    UseResult::Consume
+}
+
+fn charged(item: &ItemStack) -> bool {
+    matches!(
+        stack::patched(item, "minecraft:charged_projectiles"),
+        Some(ComponentValue::TemplateList(l)) if !l.is_empty()
+    )
+}
+
+// Arrow in the inventory, offhand first, with its slot.
+fn find_ammo(e: &GameEntity) -> Option<(usize, ItemStack)> {
+    let p = e.player()?;
+    let is_arrow = |s: &ItemStack| !s.is_empty() && stack::item_in_tag("minecraft:arrows", s.item);
+    let order = std::iter::once(magnetite_inventory::menu::OFFHAND).chain(0..36);
+    order
+        .map(|i| (i, p.inventory.slots[i].clone()))
+        .find(|(_, s)| is_arrow(s))
+}
+
+fn arrow_entity(item: &ItemStack) -> &'static str {
+    if stack::is_item(item, "minecraft:spectral_arrow") {
+        "minecraft:spectral_arrow"
+    } else {
+        "minecraft:arrow"
+    }
+}
+
+// The facts of a bow or crossbow shot for the shoot bow event, including whether ammo is used up.
+struct BowShot<'a> {
+    hand: u8,
+    force: f32,
+    ammo: &'a ItemStack,
+    consume: bool,
+}
+
+// The arrow a weapon fires, its type, speed, critical flag and pickup rule.
+struct ArrowShot<'a> {
+    name: &'a str,
+    power: f32,
+    crit: bool,
+    pickup: Pickup,
+}
+
+// Asks plugins about one shot projectile. None when cancelled, else whether the ammo is used.
+fn shoot_bow_event(
+    m: &Me,
+    weapon: &ItemStack,
+    shot: &BowShot<'_>,
+    e: &magnetite_entity::Entity<std::convert::Infallible>,
+    consume: bool,
+) -> Option<bool> {
+    use magnetite_entity::projectile_hooks::{self as hooks, Named};
+    if !hooks::shoot_bow_listening() {
+        return Some(consume);
+    }
+    let me = Named {
+        id: m.id,
+        kind: "minecraft:player",
+        pos: Vec3::from_array(m.pos),
+    };
+    let ammo = ItemStack {
+        count: 1,
+        ..shot.ammo.clone()
+    };
+    hooks::shoot_bow(
+        me,
+        weapon,
+        &ammo,
+        Named::of(e),
+        shot.hand,
+        shot.force,
+        consume,
+    )
+}
+
+// Fires an arrow or three with Multishot. The shoot bow event runs per arrow like Paper.
+fn spawn_arrow(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    arrow: ArrowShot<'_>,
+    weapon: &ItemStack,
+    shot: Option<&BowShot<'_>>,
+) -> Option<bool> {
+    let ArrowShot {
+        name,
+        power,
+        crit,
+        pickup,
+    } = arrow;
+    let multishot = stack::enchant_level(weapon, "minecraft:multishot") > 0;
+    let offsets: &[f32] = if multishot {
+        &[0.0, -10.0, 10.0]
+    } else {
+        &[0.0]
+    };
+    let mut used = shot.is_some_and(|s| s.consume);
+    for (i, off) in offsets.iter().enumerate() {
+        let id = ctx.shared.entities.reserve_id();
+        let pos = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
+        let dir = mth::view_vector(m.yaw + off, m.pitch);
+        let pick = if i == 0 { pickup } else { Pickup::CreativeOnly };
+        let mut e = shoot_arrow(
+            id,
+            name,
+            pos,
+            dir,
+            power,
+            1.0,
+            Some(m.id),
+            true,
+            pick,
+            crit,
+            entity_rng(),
+        );
+        if let Some(Thing {
+            kind:
+                ThingKind::Arrow {
+                    base_damage,
+                    punch,
+                    pierce,
+                    flame,
+                    loyalty,
+                    weapon: held,
+                    killed,
+                    ..
+                },
+            ..
+        }) = e.thing_mut()
+        {
+            *held = Some(Box::new(weapon.clone()));
+            if stack::enchant_level(weapon, "minecraft:piercing") > 0 {
+                *killed = Some(Vec::new());
+            }
+            *flame = stack::enchant_level(weapon, "minecraft:flame") > 0;
+            *loyalty = stack::enchant_level(weapon, "minecraft:loyalty");
+            let pw = stack::enchant_level(weapon, "minecraft:power");
+            if pw > 0 {
+                *base_damage += pw as f64 * 0.5 + 0.5;
+            }
+            *punch = stack::enchant_level(weapon, "minecraft:punch");
+            *pierce = stack::enchant_level(weapon, "minecraft:piercing");
+        }
+        if let Some(s) = shot {
+            // A cancel stops this arrow and the ones after it, the ammo stays, like Paper.
+            let Some(consume) = shoot_bow_event(m, weapon, s, &e, s.consume && i == 0) else {
+                if i == 0 {
+                    return None;
+                }
+                break;
+            };
+            if i == 0 {
+                used = consume;
+                // Ammo a listener spares leaves an arrow only creative players may take.
+                if !consume
+                    && let Some(Thing {
+                        kind: ThingKind::Arrow { pickup, .. },
+                        ..
+                    }) = e.thing_mut()
+                    && *pickup == Pickup::Yes
+                {
+                    *pickup = Pickup::CreativeOnly;
+                }
+            }
+        }
+        // A cancelled launch acts like a cancelled shot and keeps the ammo, like Paper.
+        if crate::spawn_hooks::launch_now(&e) {
+            if i == 0 {
+                crate::player_events::resync_hands(ctx.player);
+                return None;
+            }
+            break;
+        }
+        ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+    }
+    Some(used)
+}
+
+fn play(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, name: &str, volume: f32, pitch: f32) {
+    let at = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
+    if let Some(packet) = sound_packet(name, 7, at, volume, pitch, ctx.shared.tick as i64) {
+        ctx.out.effects.push(Effect::Sound { pos: at, packet });
+    }
+}
+
+// True when a shot uses up its arrow, not in creative or with infinity on a plain arrow.
+fn takes_ammo(m: &Me, bow: &ItemStack, arrow: &ItemStack) -> bool {
+    let infinite = stack::enchant_level(bow, "minecraft:infinity") > 0
+        && stack::is_item(arrow, "minecraft:arrow");
+    !m.creative() && !infinite
+}
+
+// Takes one arrow from its slot, unless in creative or the bow has infinity.
+fn use_ammo(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    bow: &ItemStack,
+    slot: usize,
+    mut arrow: ItemStack,
+) {
+    if !takes_ammo(m, bow, &arrow) {
+        return;
+    }
+    arrow.count -= 1;
+    player::set_slot(ctx.player, slot, arrow);
+}
+
+fn hurt_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemStack) {
+    if m.creative() {
+        return;
+    }
+    let rng = &mut ctx.player.rng;
+    let broke = player_hooks::hurt(ctx.id, &mut item, 1, &mut |b| rng.next_int(b));
+    if broke {
+        crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
+    }
+    set_hand(
+        ctx.player,
+        hand,
+        if broke { ItemStack::empty() } else { item },
+    );
+}
+
+fn shoot_crossbow(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    mut item: ItemStack,
+) -> UseResult {
+    let firework = matches!(
+        stack::patched(&item, "minecraft:charged_projectiles"),
+        Some(ComponentValue::TemplateList(l))
+            if l.first().is_some_and(|t| stack::item_name(t.item) == "minecraft:firework_rocket")
+    );
+    if firework {
+        let id = ctx.shared.entities.reserve_id();
+        let pos = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
+        let dir = mth::view_vector(m.yaw, m.pitch);
+        let rocket = match stack::patched(&item, "minecraft:charged_projectiles") {
+            Some(ComponentValue::TemplateList(l)) => l.first().map(|t| ItemStack {
+                count: 1,
+                item: t.item,
+                components: t.components.clone(),
+            }),
+            _ => None,
+        }
+        .unwrap_or_else(|| stack::stack_of("minecraft:firework_rocket", 1));
+        let ammo = rocket.clone();
+        let shot = BowShot {
+            hand,
+            force: 1.0,
+            ammo: &ammo,
+            consume: true,
+        };
+        let e = magnetite_entity::new_firework(
+            id,
+            rocket,
+            pos,
+            Some(m.id),
+            true,
+            None,
+            Some((dir, 1.6)),
+            entity_rng(),
+        );
+        // A cancelled shot or launch keeps the crossbow charged, like Paper.
+        if shoot_bow_event(m, &item, &shot, &e, true).is_none()
+            || crate::spawn_hooks::launch_now(&e)
+        {
+            crate::player_events::resync_hands(ctx.player);
+            return UseResult::Consume;
+        }
+        ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+    } else {
+        let ammo = match stack::patched(&item, "minecraft:charged_projectiles") {
+            Some(ComponentValue::TemplateList(l)) => l.first().map(|t| ItemStack {
+                count: 1,
+                item: t.item,
+                components: t.components.clone(),
+            }),
+            _ => None,
+        }
+        .unwrap_or_else(|| stack::stack_of("minecraft:arrow", 1));
+        let shot = BowShot {
+            hand,
+            force: 1.0,
+            ammo: &ammo,
+            consume: true,
+        };
+        let arrow = ArrowShot {
+            name: "minecraft:arrow",
+            power: 3.15,
+            crit: true,
+            pickup: Pickup::Yes,
+        };
+        let fired = spawn_arrow(ctx, m, arrow, &item, Some(&shot));
+        if fired.is_none() {
+            return UseResult::Consume;
+        }
+    }
+    crate::advancements::fire(ctx.player, "minecraft:shot_crossbow", || {
+        vec![(
+            "item",
+            crate::advancements::Arg::Item(crate::advancements::ItemF::of(&item)),
+        )]
+    });
+    let r = ctx.player.rng.next_float();
+    play(
+        ctx,
+        m,
+        "minecraft:item.crossbow.shoot",
+        1.0,
+        1.0 / (r * 0.5 + 1.8) + 0.45,
+    );
+    stack::set_component(
+        &mut item,
+        "minecraft:charged_projectiles",
+        ComponentValue::TemplateList(Vec::new()),
+    );
+    if !m.creative() {
+        let rng = &mut ctx.player.rng;
+        if player_hooks::hurt(ctx.id, &mut item, 1, &mut |b| rng.next_int(b)) {
+            crate::stats::item(ctx.player, crate::stats::Kind::Broken, item.item, 1);
+            item = ItemStack::empty();
+        }
+    }
+    set_hand(ctx.player, hand, item);
+    UseResult::Consume
+}
+
+/// Releases a drawn bow or trident, loads a crossbow, or cancels eating.
+pub(super) fn release(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    let Some(u) = ctx.player.player().and_then(|p| p.actions.using.clone()) else {
+        return;
+    };
+    let Some(m) = me(ctx.player) else {
+        return;
+    };
+    let tick = ctx.shared.tick;
+    let held = player::held(ctx.player, u.hand);
+    let elapsed = tick.saturating_sub(u.start) as i32;
+    stop(ctx.player);
+    if held.item != u.item.item {
+        return;
+    }
+    match u.kind {
+        Kind::Bow => release_bow(ctx, &m, u.hand, held, elapsed),
+        Kind::Crossbow => load_crossbow(ctx, &m, u.hand, held, elapsed),
+        Kind::Trident => release_trident(ctx, &m, u.hand, held, elapsed),
+        _ => {}
+    }
+}
+
+fn release_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, bow: ItemStack, elapsed: i32) {
+    let ammo = find_ammo(ctx.player);
+    if ammo.is_none() && !m.creative() {
+        return;
+    }
+    let f = elapsed as f32 / 20.0;
+    let power = ((f * f + f * 2.0) / 3.0).min(1.0);
+    if power < 0.1 {
+        return;
+    }
+    let real = ammo.is_some();
+    let (slot, mut arrow) = ammo.unwrap_or((0, stack::stack_of("minecraft:arrow", 1)));
+    let held = arrow.clone();
+    let shot = BowShot {
+        hand,
+        force: power,
+        ammo: &held,
+        consume: real && takes_ammo(m, &bow, &arrow),
+    };
+    let fired_arrow = ArrowShot {
+        name: arrow_entity(&arrow),
+        power: power * 3.0,
+        crit: power >= 1.0,
+        pickup: if m.creative() {
+            Pickup::CreativeOnly
+        } else {
+            Pickup::Yes
+        },
+    };
+    let fired = spawn_arrow(ctx, m, fired_arrow, &bow, Some(&shot));
+    // A cancelled shot uses no arrow, makes no sound and spares the bow, like Paper.
+    let Some(used) = fired else {
+        return;
+    };
+    let r = ctx.player.rng.next_float();
+    play(
+        ctx,
+        m,
+        "minecraft:entity.arrow.shoot",
+        1.0,
+        1.0 / (r * 0.4 + 1.2) + power * 0.5,
+    );
+    // The shoot bow listeners decide whether the arrow is used, creative players keep theirs.
+    if real && used && !m.creative() {
+        arrow.count -= 1;
+        player::set_slot(ctx.player, slot, arrow);
+    }
+    hurt_bow(ctx, m, hand, bow);
+}
+
+fn load_crossbow(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    mut item: ItemStack,
+    elapsed: i32,
+) {
+    let quick = stack::enchant_level(&item, "minecraft:quick_charge");
+    let need = (25 - 5 * quick).max(1);
+    if elapsed < need || charged(&item) {
+        return;
+    }
+    let ammo = find_ammo(ctx.player);
+    if ammo.is_none() && !m.creative() {
+        return;
+    }
+    let (slot, arrow) = ammo.unwrap_or((0, stack::stack_of("minecraft:arrow", 1)));
+    stack::set_component(
+        &mut item,
+        "minecraft:charged_projectiles",
+        ComponentValue::TemplateList(vec![ItemStackTemplate {
+            item: arrow.item,
+            count: 1,
+            components: arrow.components.clone(),
+        }]),
+    );
+    use_ammo(ctx, m, &item, slot, arrow);
+    set_hand(ctx.player, hand, item);
+    play(ctx, m, "minecraft:item.crossbow.loading_end", 1.0, 1.0);
+}
+
+fn release_trident(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    hand: u8,
+    mut item: ItemStack,
+    elapsed: i32,
+) {
+    let riptide = stack::enchant_level(&item, "minecraft:riptide");
+    if elapsed < 10 {
+        return;
+    }
+    // Riptide needs water or rain and no vehicle, like isInWaterOrRain.
+    if riptide > 0 && !(in_water_or_rain(ctx) && ctx.player.vehicle.is_none()) {
+        return;
+    }
+    // A trident one use from breaking does nothing, like nextDamageWillBreak.
+    if stack::is_damageable(&item) && stack::damage(&item) >= stack::max_damage(&item) - 1 {
+        return;
+    }
+    if !m.creative() {
+        hurt_without_breaking(ctx, &mut item);
+    }
+    if riptide > 0 {
+        // The client launches itself along the view, vanilla sends the push only to trackers.
+        let spun = item.clone();
+        if !m.creative() {
+            set_hand(ctx.player, hand, item);
+        }
+        crate::vehicles::start_spin(ctx.player, ctx.shared.tick + 20, spun, hand);
+        let sound = match riptide {
+            1 => "minecraft:item.trident.riptide_1",
+            2 => "minecraft:item.trident.riptide_2",
+            _ => "minecraft:item.trident.riptide_3",
+        };
+        play(ctx, m, sound, 1.0, 1.0);
+        return;
+    }
+    let trident = ArrowShot {
+        name: "minecraft:trident",
+        power: 2.5,
+        crit: false,
+        pickup: if m.creative() {
+            Pickup::CreativeOnly
+        } else {
+            Pickup::Yes
+        },
+    };
+    spawn_arrow(ctx, m, trident, &item, None);
+    play(ctx, m, "minecraft:item.trident.throw", 1.0, 1.0);
+    if !m.creative() {
+        set_hand(ctx.player, hand, ItemStack::empty());
+    }
+}
+
+// Durability loss that stops one short of breaking, like hurtWithoutBreaking.
+fn hurt_without_breaking(ctx: &mut PlayerCtx<'_, '_, '_>, item: &mut ItemStack) {
+    let before = stack::damage(item);
+    let max = stack::max_damage(item);
+    let mut copy = item.clone();
+    let rng = &mut ctx.player.rng;
+    let broke = stack::hurt(&mut copy, 1, &mut |b| rng.next_int(b));
+    let after = if broke { max } else { stack::damage(&copy) };
+    if after != before {
+        stack::set_damage(item, after.min(max - 1));
+    }
+}
+
+// Water at the player or rain at the feet or the head block, like isInWaterOrRain.
+fn in_water_or_rain(ctx: &mut PlayerCtx<'_, '_, '_>) -> bool {
+    if ctx.player.in_water {
+        return true;
+    }
+    let p = ctx.player.pos;
+    let top = ctx.player.bbox().max.y;
+    let feet = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
+    let head = [feet[0], top.floor() as i32, feet[2]];
+    let level = player::level(ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+    level.is_raining_at(feet) || level.is_raining_at(head)
+}
+
+// Sound and effects of a finished meal or drink.
+fn finish(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using) {
+    let hand = u.hand;
+    let held = player::held(ctx.player, hand);
+    let Some(verdict) = crate::plugin_events::consume(ctx.id, &held, hand) else {
+        crate::player_events::resync_hands(ctx.player);
+        return;
+    };
+    // Like Paper an item a listener set is eaten instead and its rest stays in the hand.
+    let mut item = verdict.item.unwrap_or(held);
+    let before = item.clone();
+    let at = ctx.player.pos.to_array();
+    if use_vibrations(&before) {
+        crate::gameevents::emit(
+            &mut ctx.out.effects,
+            magnetite_entity::gameevent::GameEvent::ItemInteractFinish,
+            at,
+            Some(ctx.id),
+        );
+    }
+    crate::survival::consume(ctx, &before);
+    let drink = stack::default_component(&before, "minecraft:consumable")
+        .and_then(|v| v["animation"].as_str())
+        == Some("drink");
+    let event = if drink {
+        magnetite_entity::gameevent::GameEvent::Drink
+    } else {
+        magnetite_entity::gameevent::GameEvent::Eat
+    };
+    crate::gameevents::emit(&mut ctx.out.effects, event, at, Some(ctx.id));
+    let sound = match stack::default_component(&before, "minecraft:consumable") {
+        Some(Value::Object(o)) => o
+            .get("sound")
+            .and_then(Value::as_str)
+            .unwrap_or("minecraft:entity.generic.eat"),
+        _ => "minecraft:entity.generic.eat",
+    };
+    play(ctx, m, sound, 0.5, 1.0);
+    if !m.creative() {
+        item.count -= 1;
+    }
+    if stack::is_item(&before, "minecraft:chorus_fruit")
+        && let Some(p) = ctx.player.player_mut()
+    {
+        p.actions
+            .cooldowns
+            .push((before.item, ctx.shared.tick + 20));
+    }
+    let remainder = use_remainder(&before);
+    if item.is_empty() {
+        set_hand(ctx.player, hand, remainder.unwrap_or_default());
+    } else {
+        set_hand(ctx.player, hand, item);
+        if let Some(r) = remainder
+            && !m.creative()
+        {
+            super::actions::give(ctx, r);
+        }
+    }
+    // A replacement a listener set takes the place of what the hand would keep.
+    if let Some(r) = verdict.replacement {
+        set_hand(ctx.player, hand, r);
+    }
+}
+
+fn use_remainder(item: &ItemStack) -> Option<ItemStack> {
+    if let Some(ComponentValue::ItemTemplate(t)) = stack::patched(item, "minecraft:use_remainder") {
+        return Some(ItemStack {
+            count: t.count,
+            item: t.item,
+            components: t.components.clone(),
+        });
+    }
+    let v = stack::default_component(item, "minecraft:use_remainder")?;
+    let id = v["id"].as_str()?;
+    Some(stack::stack_of(id, v["count"].as_i64().unwrap_or(1) as i32))
+}
+
+/// Per tick work of the item in use, finishing meals when the time is up.
+pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    let Some(u) = ctx.player.player().and_then(|p| p.actions.using.clone()) else {
+        return;
+    };
+    let Some(m) = me(ctx.player) else {
+        return;
+    };
+    let held = player::held(ctx.player, u.hand);
+    if held.item != u.item.item || held.is_empty() {
+        stop(ctx.player);
+        return;
+    }
+    crate::advancements::fire(ctx.player, "minecraft:using_item", || {
+        vec![(
+            "item",
+            crate::advancements::Arg::Item(crate::advancements::ItemF::of(&held)),
+        )]
+    });
+    let elapsed = ctx.shared.tick.saturating_sub(u.start) as i32;
+    if u.kind == Kind::Kinetic {
+        crate::combat::charge(ctx, &held, u.hand, elapsed);
+        return;
+    }
+    if u.kind == Kind::Brush {
+        if elapsed >= u.duration {
+            stop(ctx.player);
+        } else {
+            brush_tick(ctx, &m, &u, elapsed, held);
+        }
+        return;
+    }
+    if u.kind != Kind::Consume {
+        return;
+    }
+    if elapsed > 0 && elapsed % 4 == 0 && elapsed < u.duration {
+        let drink = stack::default_component(&held, "minecraft:consumable")
+            .and_then(|v| v["animation"].as_str())
+            == Some("drink");
+        let sound = if drink {
+            "minecraft:entity.generic.drink"
+        } else {
+            "minecraft:entity.generic.eat"
+        };
+        play(ctx, &m, sound, 0.5, 1.0);
+    }
+    if elapsed >= u.duration {
+        stop(ctx.player);
+        finish(ctx, &m, &u);
+    }
+}

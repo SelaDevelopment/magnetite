@@ -1,0 +1,86 @@
+package dev.magnetite.bridge.vanilla;
+
+import java.lang.reflect.Field;
+import java.lang.reflect.Method;
+import net.minecraft.network.Connection;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
+import net.minecraft.world.inventory.ChestMenu;
+import net.minecraft.world.inventory.InventoryMenu;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
+
+/** Makes the server players and menus plugins read, without running a Minecraft constructor. */
+public final class Players {
+
+    private static final Method ALLOCATE;
+    private static final Object UNSAFE;
+    private static final Field INVENTORY_MENU;
+    private static final Field CONTAINER_ID;
+
+    static {
+        try {
+            Class<?> unsafe = Class.forName("sun.misc.Unsafe");
+            Field the = unsafe.getDeclaredField("theUnsafe");
+            the.setAccessible(true);
+            UNSAFE = the.get(null);
+            ALLOCATE = unsafe.getMethod("allocateInstance", Class.class);
+            INVENTORY_MENU = Player.class.getDeclaredField("inventoryMenu");
+            INVENTORY_MENU.setAccessible(true);
+            CONTAINER_ID = AbstractContainerMenu.class.getDeclaredField("containerId");
+            CONTAINER_ID.setAccessible(true);
+        } catch (ReflectiveOperationException e) {
+            throw new ExceptionInInitializerError(e);
+        }
+    }
+
+    private Players() {
+    }
+
+    private static <T> T allocate(Class<T> type) {
+        try {
+            return type.cast(ALLOCATE.invoke(UNSAFE, type));
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Cannot make a " + type.getName(), e);
+        }
+    }
+
+    /** Makes the server player of a Bukkit player, with a connection that has no channel yet. */
+    public static ServerPlayer create(CraftPlayer bukkit) {
+        ServerPlayer player = allocate(ServerPlayer.class);
+        try {
+            INVENTORY_MENU.set(player, allocate(InventoryMenu.class));
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        player.containerMenu = player.inventoryMenu;
+        Connection connection = new Connection(null);
+        ServerGamePacketListenerImpl game = new ServerGamePacketListenerImpl(connection, player);
+        connection.setListener(game);
+        player.attach(bukkit, game);
+        return player;
+    }
+
+    /** Gives a server player its game listener on the connection of its channel. */
+    static void connect(ServerPlayer player, Connection connection) {
+        ServerGamePacketListenerImpl game = new ServerGamePacketListenerImpl(connection, player);
+        connection.setListener(game);
+        player.attach(player.getBukkitEntity(), game);
+    }
+
+    /** Records the menu the client shows, so plugins read its container id. */
+    static void showMenu(ServerPlayer player, int containerId) {
+        if (containerId == 0) {
+            player.containerMenu = player.inventoryMenu;
+            return;
+        }
+        ChestMenu menu = allocate(ChestMenu.class);
+        try {
+            CONTAINER_ID.setInt(menu, containerId);
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        player.containerMenu = menu;
+    }
+}

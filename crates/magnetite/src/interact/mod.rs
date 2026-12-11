@@ -1,0 +1,211 @@
+// Digging, placing, using items and blocks.
+
+mod actions;
+mod dig;
+mod inv;
+mod place;
+mod player;
+mod sign;
+mod using;
+
+use crate::game::GameEntity;
+use crate::packets::PlayerCtx;
+use magnetite_block::{Dir, Pos};
+use magnetite_data::packets::play::serverbound as sb;
+use magnetite_protocol::Decode;
+use magnetite_protocol::packets::play::{BlockChangedAck, PlayerAction};
+
+pub(crate) use using::{disable_shield, is_blocking};
+#[cfg(test)]
+pub(crate) use using::{hold_use, raise_shield};
+
+/// Break progress per tick a player makes on a block state with its main hand, like vanilla.
+pub(crate) fn break_speed(
+    level: &dyn magnetite_block::Level,
+    e: &GameEntity,
+    state: u32,
+) -> Option<f32> {
+    let me = player::me(e)?;
+    let held = player::held(e, 0);
+    Some(dig::destroy_progress(level, e, &me, &held, state))
+}
+
+/// True when a tool gets the drops of a block state, like isPreferredTool.
+pub(crate) fn correct_tool(held: &magnetite_protocol::types::ItemStack, state: u32) -> bool {
+    dig::correct_tool(held, state)
+}
+
+/// Digging and item use progress of one player.
+#[derive(Debug, Default)]
+pub(crate) struct PlayerActions {
+    dig: dig::Dig,
+    using: Option<using::Using>,
+    sign: Option<Pos>,
+    // Highest block change sequence seen this tick and the one to confirm next tick.
+    ack: Option<i32>,
+    ack_due: Option<i32>,
+    // Item ids on cooldown with the tick they are ready again.
+    cooldowns: Vec<(i32, u64)>,
+    // Use cooldown groups that name no item, with the tick they are ready again.
+    groups: Vec<(String, u64)>,
+    /// A riptide spin attack in progress.
+    pub(crate) spin: Option<crate::vehicles::Spin>,
+    /// Ticks spent gliding, like fallFlyTicks.
+    pub(crate) glide: i32,
+}
+
+impl PlayerActions {
+    /// Hand of the item in use, zero main and one off, none when nothing is in use.
+    pub(crate) fn using_hand(&self) -> Option<u8> {
+        self.using.as_ref().map(|u| u.hand)
+    }
+
+    /// Hand, start tick and duration of the item in use.
+    pub(crate) fn using_state(&self) -> Option<(u8, u64, i32)> {
+        self.using.as_ref().map(|u| (u.hand, u.start, u.duration))
+    }
+
+    /// Changes the ticks left on the item in use, like setting useItemRemaining.
+    pub(crate) fn set_use_left(&mut self, tick: u64, left: i32) {
+        if let Some(u) = self.using.as_mut() {
+            u.duration = tick.saturating_sub(u.start) as i32 + left.max(0);
+        }
+    }
+
+    /// Ticks left on a cooldown group, an item id or a use cooldown group, like getCooldown.
+    pub(crate) fn cooldown_left(&self, group: &str, tick: u64) -> i32 {
+        let until = match magnetite_data::registries::ITEM.id(group) {
+            Some(item) => self
+                .cooldowns
+                .iter()
+                .filter(|(i, _)| *i == item as i32)
+                .map(|(_, u)| *u)
+                .max(),
+            None => self
+                .groups
+                .iter()
+                .filter(|(g, _)| g == group)
+                .map(|(_, u)| *u)
+                .max(),
+        };
+        until.map_or(0, |u| u.saturating_sub(tick) as i32)
+    }
+
+    /// Starts a cooldown group for some ticks, zero clears it, like ItemCooldowns addCooldown.
+    pub(crate) fn set_cooldown(&mut self, group: &str, tick: u64, ticks: i32) {
+        let until = tick + ticks.max(0) as u64;
+        match magnetite_data::registries::ITEM.id(group) {
+            Some(item) => {
+                let item = item as i32;
+                self.cooldowns.retain(|&(i, u)| i != item && u > tick);
+                if ticks > 0 {
+                    self.cooldowns.push((item, until));
+                }
+            }
+            None => {
+                self.groups.retain(|(g, u)| g != group && *u > tick);
+                if ticks > 0 {
+                    self.groups.push((group.to_owned(), until));
+                }
+            }
+        }
+    }
+}
+
+/// Drops the held item for a plugin, the whole stack when asked, like Player drop.
+pub(crate) fn plugin_drop(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
+    inv::drop_selected(ctx, all);
+}
+
+/// Breaks a block with the held tool for a plugin, like ServerPlayerGameMode destroyBlock.
+pub(crate) fn plugin_break(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) -> bool {
+    dig::destroy(ctx, pos)
+}
+
+/// Opens the editor of a sign side for a plugin, like ServerPlayer openTextEdit.
+pub(crate) fn plugin_open_sign(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], front: bool) {
+    sign::open_editor(ctx, pos, front);
+}
+
+/// Starts using the item in a hand for a plugin.
+pub(crate) fn plugin_use_start(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
+    using::plugin_start(ctx, hand);
+}
+
+/// Stops using the item without finishing it, like stopUsingItem.
+pub(crate) fn plugin_use_stop(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    using::stop(ctx.player);
+}
+
+/// Finishes the item in use for a plugin.
+pub(crate) fn plugin_use_complete(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    using::plugin_complete(ctx);
+}
+
+// Records a block change sequence to confirm after this tick's block updates went out.
+fn ack(e: &mut GameEntity, sequence: i32) {
+    if let Some(p) = e.player_mut()
+        && sequence >= 0
+    {
+        p.actions.ack = Some(p.actions.ack.map_or(sequence, |a| a.max(sequence)));
+    }
+}
+
+/// Handles dig, place, use, swing, pick block and sign packets.
+pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
+    match id {
+        sb::PLAYER_ACTION => player_action(ctx, body),
+        sb::USE_ITEM_ON => place::handle(ctx, body),
+        sb::USE_ITEM => using::handle(ctx, body),
+        sb::PUNCH => {
+            // Paper asks the arm swing event first, a cancel skips the swing and the reset.
+            if crate::player_events::animation(ctx.id, false) {
+                return;
+            }
+            // A swing resets the attack strength, like handlePunch.
+            place::punch(ctx);
+            crate::combat::reset_strength(ctx.player);
+        }
+        sb::PICK_ITEM_FROM_BLOCK => inv::pick_block(ctx, body),
+        sb::PICK_ITEM_FROM_ENTITY => inv::pick_entity(ctx, body),
+        sb::SIGN_UPDATE => sign::update(ctx, body),
+        _ => {}
+    }
+}
+
+fn player_action(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
+    let Ok(pkt) = PlayerAction::decode(&mut &body[..]) else {
+        return;
+    };
+    match pkt.action {
+        0..=3 => {
+            let face = Dir::from_id(pkt.face as i32).unwrap_or(Dir::Down);
+            dig::action(ctx, pkt.action, player::pos_of(pkt.pos), face);
+            ack(ctx.player, pkt.sequence);
+        }
+        4 => inv::drop_selected(ctx, true),
+        5 => inv::drop_selected(ctx, false),
+        6 => using::release(ctx),
+        7 => inv::swap_hands(ctx),
+        8 => crate::combat::stab_action(ctx),
+        _ => {}
+    }
+}
+
+/// Per tick work of one player, after its packets.
+pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
+    let due = match ctx.player.player_mut() {
+        Some(p) => {
+            let due = p.actions.ack_due.take();
+            p.actions.ack_due = p.actions.ack.take();
+            due
+        }
+        None => return,
+    };
+    if let (Some(sequence), Some(p)) = (due, ctx.player.player()) {
+        p.link.send(&BlockChangedAck { sequence });
+    }
+    dig::tick(ctx);
+    using::tick(ctx);
+    crate::elytra::tick(ctx.player);
+}

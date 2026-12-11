@@ -1,0 +1,17 @@
+name: MagnetitePaperTest
+version: '${version}'
+main: dev.magnetite.papertest.PaperTestPlugin
+bootstrapper: dev.magnetite.papertest.PaperTestBootstrap
+loader: dev.magnetite.papertest.PaperTestLoader
+api-version: '26.3'
+description: Exercises Paper plugin loading in the Magnetite bridge.
+dependencies:
+  server:
+    MagnetiteTest:
+      load: BEFORE
+      required: false
+      join-classpath: true
+permissions:
+  papertest.use:
+    description: Uses the Paper test commands.
+    default: true

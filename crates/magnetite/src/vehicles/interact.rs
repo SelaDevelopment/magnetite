@@ -1,0 +1,1099 @@
+// Player actions on vehicles and fixtures, vehicle packets and placing them from items.
+
+use crate::blocks::GameLevel;
+use crate::entities::{LeaseView, TileOut};
+use crate::game::{GameEntity, Shared};
+use crate::packets::PlayerCtx;
+use magnetite_block::Level;
+use magnetite_entity::{
+    Aabb, DamageSource, Effect, Ext, STEPS, Vec3, VehicleOp, entity_rng, mth, new_boat, new_frame,
+    new_minecart, new_painting, pick_painting,
+};
+use magnetite_inventory::Kind;
+use magnetite_lattice::TileLease;
+use magnetite_protocol::Decode;
+use magnetite_protocol::packets::play::{
+    MoveVehicle, MoveVehicleIn, PaddleBoat, SetPlayerInventory,
+};
+use magnetite_protocol::types::ItemStack;
+use magnetite_text::Component;
+use magnetite_world::ChunkPos;
+
+// Safe because callers check the lease covers the entity chunk first.
+#[allow(clippy::mut_from_ref)]
+fn grab<'a>(shared: &'a Shared<'_>, lease: &TileLease<'_>, id: i32) -> Option<&'a mut GameEntity> {
+    let s = shared.entities.published(id)?.read();
+    if !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+        return None;
+    }
+    // Safe because the lease covers the chunk the entity is listed in.
+    unsafe { shared.entities.get_unchecked(id) }
+}
+
+fn set_slot(e: &mut GameEntity, slot: usize, stack: ItemStack) {
+    let Some(p) = e.player_mut() else { return };
+    let stack = if stack.count <= 0 {
+        ItemStack::empty()
+    } else {
+        stack
+    };
+    p.inventory.slots[slot] = stack.clone();
+    if let Some(m) = p.host.inventory.lock().get_mut(slot) {
+        *m = stack.clone();
+    }
+    p.link.send(&SetPlayerInventory {
+        slot: slot as i32,
+        item: stack,
+    });
+}
+
+// Coal or charcoal fuels a furnace minecart and is used up.
+fn fuel_cart(cart: &mut GameEntity, p: &mut GameEntity, name: &str) {
+    if matches!(name, "coal" | "charcoal") && cart.add_cart_fuel(p.pos) {
+        consume_one(p, 0);
+    }
+}
+
+pub(crate) fn consume_one(e: &mut GameEntity, hand: u8) {
+    let Some(p) = e.player() else { return };
+    if p.creative {
+        return;
+    }
+    let slot = if hand == 0 { p.inventory.selected } else { 40 };
+    let mut s = p.inventory.slots[slot].clone();
+    s.count -= 1;
+    set_slot(e, slot, s);
+}
+
+fn held(e: &GameEntity) -> (ItemStack, bool, bool) {
+    match e.player() {
+        Some(p) => (
+            p.inventory.slots[p.inventory.selected].clone(),
+            p.creative,
+            p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & crate::host::flag::SNEAKING
+                != 0,
+        ),
+        None => (ItemStack::empty(), false, false),
+    }
+}
+
+/// Right click on a vehicle or fixture. Returns true when it was handled.
+pub(crate) fn interact(
+    lease: &mut TileLease<'_>,
+    shared: &Shared<'_>,
+    id: i32,
+    p: &mut GameEntity,
+    target: i32,
+    out: &mut TileOut,
+) -> bool {
+    if target == id {
+        return false;
+    }
+    if grab(shared, lease, target).is_some_and(|e| matches!(e.ext(), Some(Ext::Knot))) {
+        return knot_use(lease, shared, id, p, target, out);
+    }
+    if held(p).2 && transfer_leashes(lease, shared, id, target, out) {
+        return true;
+    }
+    let Some(e) = grab(shared, lease, target) else {
+        return false;
+    };
+    if e.removed || e.is_player() {
+        return false;
+    }
+    if e.mob().is_some() {
+        if lead_interact(p, id, e, out) {
+            return true;
+        }
+        let sneaking = held(p).2;
+        let mut ctx = PlayerCtx {
+            lease,
+            shared,
+            id,
+            player: p,
+            out,
+        };
+        return crate::mount_menu::interact(&mut ctx, e, sneaking);
+    }
+    if e.ext().is_none() {
+        return false;
+    }
+    let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
+    let near = e
+        .hanging()
+        .map_or_else(|| e.bbox().distance_sqr(eye), |h| h.2.distance_sqr(eye));
+    if near > 64.0 {
+        return false;
+    }
+    let (item, creative, sneaking) = held(p);
+    let name = magnetite_entity::item_info::item_name(item.item);
+    let ride_ok = !sneaking && !e.passengers.contains(&id);
+    match e.ext() {
+        Some(Ext::Boat(_)) if e.leash == Some(id) || (name == "lead" && e.leash.is_none()) => {
+            if e.leash == Some(id) {
+                e.unleash(!creative, &mut out.effects);
+                leash_event(
+                    p,
+                    e,
+                    magnetite_entity::gameevent::GameEvent::EntityInteract,
+                    out,
+                );
+            } else {
+                e.leash_to(id, &mut out.effects);
+                e.leash_save = Some(magnetite_entity::LeashSave::Uuid(p.uuid));
+                consume_one(p, 0);
+            }
+            true
+        }
+        Some(Ext::Boat(b)) => {
+            let full = e.passengers.len() >= e.max_passengers();
+            if b.chest && (sneaking || full) {
+                open_chest(lease, shared, id, p, target, out);
+            } else if ride_ok && b.out_of_control < 60.0 {
+                mount(out, id, target);
+            }
+            true
+        }
+        Some(Ext::Cart(c)) => {
+            use magnetite_entity::CartKind::*;
+            let kind = c.kind;
+            match kind {
+                Rideable if ride_ok && !e.is_vehicle() => mount(out, id, target),
+                Furnace => fuel_cart(e, p, name),
+                Chest | Hopper => open_chest(lease, shared, id, p, target, out),
+                _ => {}
+            }
+            true
+        }
+        Some(Ext::Stand(_)) if name != "name_tag" => {
+            let dir = mth::view_vector(p.yaw, p.pitch);
+            let y = magnetite_entity::clip_box(eye, eye + dir * 8.0, &e.bbox())
+                .map_or(1.0, |t| (eye + dir * (8.0 * t)).y - e.pos.y);
+            let gate = &mut |slot: usize, worn: &ItemStack| {
+                crate::player_events::armor_stand(id, target, &item, worn, slot, 0)
+            };
+            match e.stand_use(&item, creative, y, gate, &mut out.effects) {
+                magnetite_entity::StandUse::Done(hand) => {
+                    let slot = p.player().map_or(0, |s| s.inventory.selected);
+                    set_slot(p, slot, hand);
+                    true
+                }
+                magnetite_entity::StandUse::Fail => true,
+                magnetite_entity::StandUse::Pass => false,
+            }
+        }
+        Some(Ext::Missile(m)) if matches!(**m, magnetite_entity::Missile::Cushion(_)) => {
+            // Sitting down on a free cushion, like Cushion interact.
+            if !sneaking && !e.is_vehicle() {
+                mount(out, id, target);
+                let seed = e.rng.next_long();
+                if let Some(packet) = magnetite_entity::sound_packet(
+                    "minecraft:entity.cushion.sit",
+                    magnetite_entity::NEUTRAL,
+                    e.pos,
+                    1.0,
+                    1.0,
+                    seed,
+                ) {
+                    out.effects.push(Effect::Sound { pos: e.pos, packet });
+                }
+            }
+            true
+        }
+        Some(Ext::Frame(_)) => match e.frame_use(&item, &mut out.effects) {
+            Some(consumed) => {
+                if consumed && !creative {
+                    consume_one(p, 0);
+                }
+                true
+            }
+            None => false,
+        },
+        _ => false,
+    }
+}
+
+/// Holder of a lead for the leash physics, from published state.
+pub(crate) fn leash_holder(view: &LeaseView<'_, '_>, id: i32) -> Option<magnetite_entity::Holder> {
+    let s = view.entities.published(id)?.read();
+    if !s.alive {
+        return None;
+    }
+    let k = magnetite_data::entities::by_id(s.kind)?;
+    // A player moves by its client, so its known movement stands in for the velocity.
+    let motion = match view.covered_entity(id) {
+        Some(e) if e.mob().is_some_and(|m| m.x.no_ai) => Vec3::ZERO,
+        Some(e) => e
+            .player()
+            .map_or(e.vel, |p| p.survival.melee.known_movement),
+        None if k.name == "minecraft:player" => Vec3::ZERO,
+        None => Vec3::new(s.vx, s.vy, s.vz),
+    };
+    Some(magnetite_entity::Holder {
+        pos: Vec3::new(s.x, s.y, s.z),
+        yaw: s.yaw,
+        width: k.width,
+        height: k.height,
+        knot: k.name == "minecraft:leash_knot",
+        id,
+        quad: magnetite_entity::quad_leash_holder(k.name),
+        motion,
+    })
+}
+
+/// Ticks a lead, finds a saved holder after a load, and pulls toward the holder.
+pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    if let Some(hid) = e.leash {
+        let h = leash_holder(view, hid);
+        e.tick_leash(h, fx);
+        return;
+    }
+    let Some(save) = e.leash_save else { return };
+    let area = Aabb::new(e.pos, e.pos).inflate(16.0, 16.0, 16.0);
+    let mut ids = Vec::new();
+    view.ids_near(&area, &mut ids);
+    let found = ids.into_iter().find(|&id| {
+        let covered = view.entities.published(id).is_some_and(|s| {
+            view.lease
+                .covers(ChunkPos::new(s.read().chunk_x, s.read().chunk_z))
+        });
+        // Safe because entities in covered chunks are only read in this stage.
+        covered
+            && unsafe { view.entities.get_shared(id) }.is_some_and(|o| match save {
+                magnetite_entity::LeashSave::Uuid(u) => o.uuid == u && o.is_player(),
+                magnetite_entity::LeashSave::Knot(p) => {
+                    matches!(o.ext(), Some(Ext::Knot))
+                        && [
+                            mth::floor(o.pos.x),
+                            mth::floor(o.pos.y),
+                            mth::floor(o.pos.z),
+                        ] == p
+                }
+            })
+    });
+    match found {
+        Some(id) => {
+            e.leash_to(id, fx);
+            e.leash_save = Some(save);
+        }
+        None => {
+            e.leash_wait += 1;
+            if e.leash_wait > 200 {
+                e.unleash(true, fx);
+                e.leash_save = None;
+            }
+        }
+    }
+}
+
+// A lead on a mob, tie it to the player or untie it when the holder clicks.
+fn box_center(b: Aabb) -> Vec3 {
+    (b.min + b.max) * 0.5
+}
+
+// Clicking a leash knot moves leads between it and the player, like LeashFenceKnotEntity.interact.
+fn knot_use(
+    lease: &mut TileLease<'_>,
+    shared: &Shared<'_>,
+    id: i32,
+    p: &mut GameEntity,
+    knot: i32,
+    out: &mut TileOut,
+) -> bool {
+    let (item, creative, sneaking) = held(p);
+    let shears = magnetite_entity::item_info::item_name(item.item) == "shears";
+    let Some(k) = grab(shared, lease, knot) else {
+        return false;
+    };
+    let kc = box_center(k.bbox());
+    let fence = [
+        mth::floor(k.pos.x),
+        mth::floor(k.pos.y),
+        mth::floor(k.pos.z),
+    ];
+    let pc = box_center(p.bbox());
+    let area = Aabb::new(kc, kc).inflate(28.0, 28.0, 28.0);
+    let view = LeaseView::new(lease, shared);
+    let mut ids = Vec::new();
+    view.ids_near(&area, &mut ids);
+    ids.retain(|&m| m != knot && m != id);
+    let mut done = false;
+    if shears {
+        // Shears cut every lead tied to the knot, like shearOffAllLeashConnections.
+        for &m in &ids {
+            if let Some(e) = grab(shared, lease, m)
+                && e.leash == Some(knot)
+            {
+                e.unleash(true, &mut out.effects);
+                done = true;
+            }
+        }
+        if done {
+            if let Some(k) = grab(shared, lease, knot) {
+                lead_sound(k, "minecraft:item.shears.snip", out);
+            }
+            if !creative {
+                let slot = p.player().map_or(0, |s| s.inventory.selected);
+                let mut s = item.clone();
+                let (pid, rng) = (p.id, &mut p.rng);
+                magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+                set_slot(p, slot, s);
+            }
+            return true;
+        }
+    }
+    for &m in &ids {
+        if let Some(e) = grab(shared, lease, m)
+            && e.leash == Some(id)
+            && (box_center(e.bbox()) - kc).length() <= 12.0
+        {
+            e.leash_to(knot, &mut out.effects);
+            e.leash_save = Some(magnetite_entity::LeashSave::Knot(fence));
+            done = true;
+        }
+    }
+    if !done && !sneaking {
+        for &m in &ids {
+            if let Some(e) = grab(shared, lease, m)
+                && e.leash == Some(knot)
+                && (box_center(e.bbox()) - pc).length() <= 12.0
+            {
+                e.leash_to(id, &mut out.effects);
+                e.leash_save = Some(magnetite_entity::LeashSave::Uuid(p.uuid));
+                done = true;
+            }
+        }
+        if done {
+            out.effects
+                .push(Effect::Vehicle(VehicleOp::KnotCheck { knot }));
+        }
+    }
+    if done && let Some(k) = grab(shared, lease, knot) {
+        lead_sound(k, "minecraft:item.lead.tied", out);
+    }
+    done
+}
+
+fn lead_sound(e: &mut GameEntity, name: &str, out: &mut TileOut) {
+    let seed = e.rng.next_long();
+    if let Some(packet) = magnetite_entity::sound_packet(name, 6, e.pos, 1.0, 1.0, seed) {
+        out.effects.push(Effect::Sound { pos: e.pos, packet });
+    }
+}
+
+// A lead change a player made, like vanilla Entity interact and dropAllLeashConnections.
+fn leash_event(
+    p: &GameEntity,
+    e: &GameEntity,
+    event: magnetite_entity::gameevent::GameEvent,
+    out: &mut TileOut,
+) {
+    out.effects.push(Effect::GameEvent(Box::new(
+        magnetite_entity::gameevent::Emission::new(event, e.pos.to_array())
+            .by(Some(crate::gameevents::source_of(p))),
+    )));
+}
+
+fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut TileOut) -> bool {
+    let (item, creative, _) = held(p);
+    let name = magnetite_entity::item_info::item_name(item.item);
+    // Shears cut the lead of a leashed mob.
+    if name == "shears" && e.leash.is_some() {
+        e.unleash(true, &mut out.effects);
+        lead_sound(e, "minecraft:item.shears.snip", out);
+        leash_event(p, e, magnetite_entity::gameevent::GameEvent::Shear, out);
+        if !creative {
+            let slot = p.player().map_or(0, |s| s.inventory.selected);
+            let mut s = item.clone();
+            let (pid, rng) = (p.id, &mut p.rng);
+            magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+            set_slot(p, slot, s);
+        }
+        return true;
+    }
+    if !e.is_alive() {
+        return false;
+    }
+    if e.leash == Some(id) {
+        e.unleash(!creative, &mut out.effects);
+        lead_sound(e, "minecraft:item.lead.untied", out);
+        leash_event(
+            p,
+            e,
+            magnetite_entity::gameevent::GameEvent::EntityInteract,
+            out,
+        );
+        return true;
+    }
+    // A lead takes over from a knot or another holder that is not a player.
+    let held_by_player =
+        e.leash.is_some() && matches!(e.leash_save, Some(magnetite_entity::LeashSave::Uuid(_)));
+    let near = (box_center(e.bbox()) - box_center(p.bbox())).length() <= 12.0;
+    if name == "lead" && !held_by_player && near && e.kind.category != "monster" {
+        if e.leash.is_some() {
+            e.unleash(true, &mut out.effects);
+        }
+        e.leash_to(id, &mut out.effects);
+        e.leash_save = Some(magnetite_entity::LeashSave::Uuid(p.uuid));
+        lead_sound(e, "minecraft:item.lead.tied", out);
+        consume_one(p, 0);
+        return true;
+    }
+    false
+}
+
+/// Ties the mobs leashed to a player near a fence to a knot on it, like bindPlayerMobs.
+pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> bool {
+    let me = ctx.id;
+    let center = Vec3::new(
+        fence[0] as f64 + 0.5,
+        fence[1] as f64 + 0.5,
+        fence[2] as f64 + 0.5,
+    );
+    let area = Aabb::new(center, center).inflate(16.0, 16.0, 16.0);
+    let view = LeaseView::new(ctx.lease, ctx.shared);
+    let mut ids = Vec::new();
+    view.ids_near(&area, &mut ids);
+    let mut knot = None;
+    let mut mobs = Vec::new();
+    for id in ids {
+        let Some(e) = grab(ctx.shared, ctx.lease, id) else {
+            continue;
+        };
+        if matches!(e.ext(), Some(Ext::Knot))
+            && mth::floor(e.pos.x) == fence[0]
+            && mth::floor(e.pos.y) == fence[1]
+            && mth::floor(e.pos.z) == fence[2]
+        {
+            knot = Some(id);
+        }
+        if e.leash == Some(me) && area.intersects(&e.bbox()) {
+            mobs.push(id);
+        }
+    }
+    if mobs.is_empty() {
+        return false;
+    }
+    let knot_center = Vec3::new(center.x, fence[1] as f64 + 0.625, center.z);
+    let fresh = knot.is_none();
+    let knot_id = knot.unwrap_or_else(|| {
+        let id = ctx.shared.entities.reserve_id();
+        let k = magnetite_entity::new_knot(id, fence, entity_rng());
+        ctx.out.effects.push(Effect::Spawn(Box::new(k)));
+        if let Some(packet) = magnetite_entity::sound_packet(
+            "minecraft:item.lead.tied",
+            6,
+            knot_center,
+            1.0,
+            1.0,
+            id as i64,
+        ) {
+            ctx.out.effects.push(Effect::Sound {
+                pos: knot_center,
+                packet,
+            });
+        }
+        id
+    });
+    let mut any = false;
+    for m in mobs {
+        if let Some(e) = grab(ctx.shared, ctx.lease, m)
+            && (box_center(e.bbox()) - knot_center).length() <= 12.0
+        {
+            if fresh {
+                // The knot only exists after the commit, the saved knot finds it next tick.
+                e.leash = None;
+                e.leash_wait = 0;
+            } else {
+                e.leash_to(knot_id, &mut ctx.out.effects);
+            }
+            e.leash_save = Some(magnetite_entity::LeashSave::Knot(fence));
+            any = true;
+        }
+    }
+    any
+}
+
+// A sneaking player ties their leashed mobs to the clicked leashable, like Entity.interact.
+fn transfer_leashes(
+    lease: &mut TileLease<'_>,
+    shared: &Shared<'_>,
+    id: i32,
+    target: i32,
+    out: &mut TileOut,
+) -> bool {
+    let Some(t) = grab(shared, lease, target) else {
+        return false;
+    };
+    let leashable = t.mob().is_some_and(|_| t.kind.category != "monster")
+        || matches!(t.ext(), Some(Ext::Boat(_)));
+    let baby = t.mob().is_some_and(|m| m.x.age < 0);
+    if !leashable || !t.is_alive() || baby {
+        return false;
+    }
+    let tc = box_center(t.bbox());
+    let tuuid = t.uuid;
+    let area = Aabb::new(tc, tc).inflate(16.0, 16.0, 16.0);
+    let view = LeaseView::new(lease, shared);
+    let mut ids = Vec::new();
+    view.ids_near(&area, &mut ids);
+    let mut any = false;
+    for m in ids {
+        if m == target || m == id {
+            continue;
+        }
+        if let Some(e) = grab(shared, lease, m)
+            && e.leash == Some(id)
+            && area.intersects(&e.bbox())
+            && (box_center(e.bbox()) - tc).length() <= 12.0
+        {
+            e.leash_to(target, &mut out.effects);
+            e.leash_save = Some(magnetite_entity::LeashSave::Uuid(tuuid));
+            any = true;
+        }
+    }
+    if any && let Some(t) = grab(shared, lease, target) {
+        lead_sound(t, "minecraft:item.lead.tied", out);
+        // Like vanilla Entity interact, the action sits at the block of the new holder.
+        let at = magnetite_entity::gameevent::center(magnetite_entity::gameevent::containing(
+            t.pos.to_array(),
+        ));
+        crate::gameevents::emit(
+            &mut out.effects,
+            magnetite_entity::gameevent::GameEvent::EntityAction,
+            at,
+            Some(id),
+        );
+    }
+    any
+}
+
+fn mount(out: &mut TileOut, passenger: i32, vehicle: i32) {
+    out.effects.push(Effect::Vehicle(VehicleOp::Mount {
+        passenger,
+        vehicle,
+        force: false,
+    }));
+}
+
+fn open_chest(
+    lease: &mut TileLease<'_>,
+    shared: &Shared<'_>,
+    id: i32,
+    p: &mut GameEntity,
+    target: i32,
+    out: &mut TileOut,
+) {
+    let Some(e) = grab(shared, lease, target) else {
+        return;
+    };
+    let Some(items) = e.chest_items().cloned() else {
+        return;
+    };
+    let (kind, key) = match items.len() {
+        5 => (Kind::Hopper, "container.minecartHopper"),
+        _ => (Kind::Generic(3), "container.chest"),
+    };
+    let title = Component::translate(
+        if e.kind.name.ends_with("chest_boat") || e.kind.name.ends_with("chest_raft") {
+            "container.chest"
+        } else {
+            key
+        },
+        Vec::new(),
+    );
+    let mut ctx = PlayerCtx {
+        lease,
+        shared,
+        id,
+        player: p,
+        out,
+    };
+    crate::containers::open_entity_chest(&mut ctx, target, kind, title, items);
+}
+
+/// Items of a chest vehicle for an open menu.
+pub(crate) fn chest_read(ctx: &mut PlayerCtx<'_, '_, '_>, eid: i32) -> Option<Vec<ItemStack>> {
+    let e = grab(ctx.shared, ctx.lease, eid)?;
+    if e.mob().is_some() {
+        return crate::mount_menu::read(e);
+    }
+    e.chest_items().cloned()
+}
+
+/// Writes the items of an open menu back to a chest vehicle.
+pub(crate) fn chest_write(ctx: &mut PlayerCtx<'_, '_, '_>, eid: i32, items: &[ItemStack]) {
+    if let Some(e) = grab(ctx.shared, ctx.lease, eid)
+        && e.mob().is_some()
+    {
+        crate::mount_menu::write(e, items, &mut ctx.out.effects);
+        return;
+    }
+    if let Some(list) = grab(ctx.shared, ctx.lease, eid).and_then(|e| e.chest_items_mut()) {
+        for (slot, s) in list.iter_mut().zip(items) {
+            *slot = s.clone();
+        }
+    }
+}
+
+// A creative hit removes boats, minecarts, paintings and knots, plugins see it first like vanilla.
+fn creative_break_allowed(victim: &GameEntity, src: &DamageSource, damage: f32) -> bool {
+    use magnetite_entity::vehicle_events::{self as ev, Ref};
+    let me = Ref::of(victim);
+    match victim.ext() {
+        Some(Ext::Boat(_) | Ext::Cart(_)) => {
+            ev::damage(me, src, damage).is_some() && !ev::destroy(me, src)
+        }
+        Some(Ext::Painting(_) | Ext::Knot) => !ev::hanging_hurt(me, src),
+        _ => true,
+    }
+}
+
+/// A player hit a vehicle or fixture with its attack damage. True when the hit counted.
+pub(crate) fn attack(
+    tick: u64,
+    p: &mut GameEntity,
+    victim: &mut GameEntity,
+    damage: f32,
+    fx: &mut Vec<Effect>,
+) -> bool {
+    if victim.mob().is_some() || victim.ext().is_none() || victim.removed {
+        return false;
+    }
+    let creative = p.player().is_some_and(|s| s.creative);
+    let src = DamageSource::player_attack(p.id, p.pos);
+    if creative && !creative_break_allowed(victim, &src, damage) {
+        return false;
+    }
+    if creative && !matches!(victim.ext(), Some(Ext::Frame(_) | Ext::Cart(_))) {
+        victim.discard(fx);
+        fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: victim.id }));
+        return true;
+    }
+    if creative && matches!(victim.ext(), Some(Ext::Cart(_))) {
+        victim.discard(fx);
+        fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: victim.id }));
+        return true;
+    }
+    victim.hurt(&src, damage, tick, fx)
+}
+
+/// MOVE_VEHICLE and PADDLE_BOAT packets of a riding player.
+pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
+    use magnetite_data::packets::play::serverbound as sb;
+    let Some(vid) = ctx.player.vehicle else {
+        return;
+    };
+    match id {
+        sb::PADDLE_BOAT => {
+            let Ok(p) = PaddleBoat::decode(&mut &body[..]) else {
+                return;
+            };
+            if let Some(v) = grab(ctx.shared, ctx.lease, vid)
+                && v.boat_driven()
+                && v.passengers.first() == Some(&ctx.id)
+            {
+                v.set_paddles(p.left, p.right);
+            }
+        }
+        sb::MOVE_VEHICLE => {
+            let Ok(p) = MoveVehicleIn::decode(&mut &body[..]) else {
+                return;
+            };
+            move_vehicle(ctx, vid, p);
+        }
+        _ => {}
+    }
+}
+
+// Server checks of a vehicle move from its driver, like handleMoveVehicle.
+fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
+    let to = p.to.pos;
+    let finite = [to.x, to.y, to.z].iter().all(|v| v.is_finite())
+        && p.to.yaw.is_finite()
+        && p.to.pitch.is_finite();
+    if !finite
+        || ctx
+            .player
+            .player()
+            .is_some_and(|s| s.awaiting_teleport.is_some())
+    {
+        return;
+    }
+    let held = crate::mounts::held_items(ctx.player);
+    let Some(v) = grab(ctx.shared, ctx.lease, vid) else {
+        return;
+    };
+    if v.passengers.first() != Some(&ctx.id) || !(v.boat_driven() || v.steered_by_rider(&held)) {
+        return;
+    }
+    let target = Vec3::new(
+        to.x.clamp(-3.0e7, 3.0e7),
+        to.y.clamp(-2.0e7, 2.0e7),
+        to.z.clamp(-3.0e7, 3.0e7),
+    );
+    let (yaw, pitch) = (mth::wrap_degrees(p.to.yaw), mth::wrap_degrees(p.to.pitch));
+    let old = v.pos;
+    let from = magnetite_entity::vehicle_events::spot(v);
+    let delta = target - old;
+    let expected = v.vel.length_sqr();
+    let resend = |ctx: &mut PlayerCtx<'_, '_, '_>, v: &GameEntity| {
+        if let Some(s) = ctx.player.player() {
+            s.link.send(&MoveVehicle {
+                to: magnetite_protocol::packets::play::EntityPosRot {
+                    pos: magnetite_protocol::packets::play::EntityVec3 {
+                        x: v.pos.x,
+                        y: v.pos.y,
+                        z: v.pos.z,
+                    },
+                    yaw: v.yaw,
+                    pitch: v.pitch,
+                },
+            });
+        }
+    };
+    if delta.length_sqr() - expected > 100.0 {
+        resend(ctx, v);
+        return;
+    }
+    let view = LeaseView::new(ctx.lease, ctx.shared);
+    let old_box = v.bbox();
+    // A ridden animal climbs with its own step height, like vanilla move.
+    let step = if v.mob().is_some() {
+        v.kind.attribute("step_height").unwrap_or(0.6) as f32
+    } else {
+        0.0
+    };
+    v.move_self(&view, delta, step, false);
+    let landed = v.vertical_collision && delta.y < 0.0;
+    let moved = v.pos;
+    let miss = Vec3::new(target.x - moved.x, 0.0, target.z - moved.z);
+    let wrong = miss.length_sqr() > 0.0625;
+    let new_box = Aabb::of_entity(target, v.kind.width, v.kind.height).deflate(1.0e-5);
+    let hits_new = !magnetite_entity::collect_boxes(&view, &new_box).is_empty()
+        && magnetite_entity::collect_boxes(&view, &old_box.deflate(1.0e-5)).is_empty();
+    if (wrong && magnetite_entity::collect_boxes(&view, &old_box).is_empty()) || hits_new {
+        v.pos = old;
+        v.vel = Vec3::ZERO;
+        resend(ctx, v);
+        return;
+    }
+    v.pos = target;
+    v.yaw = yaw;
+    v.head_yaw = yaw;
+    v.pitch = pitch;
+    // A steered mob stops moving itself while its rider drives it.
+    if v.mob().is_some() {
+        v.body_yaw = yaw;
+        v.mark_driven(ctx.shared.tick);
+    }
+    v.on_ground = p.on_ground;
+    v.vel = Vec3::ZERO;
+    v.needs_sync = true;
+    // A driven vehicle moves here, like the vehicle move event of handleMoveVehicle.
+    magnetite_entity::vehicle_events::moved(
+        magnetite_entity::vehicle_events::Ref::of(v),
+        from,
+        magnetite_entity::vehicle_events::spot(v),
+    );
+    crate::entities::rehome(ctx.lease, vid, v, &mut ctx.out.rehome);
+    if let Some(pubs) = ctx.shared.entities.published(vid) {
+        pubs.publish(&v.pub_state());
+    }
+    crate::admin::vehicle_moved(ctx, v, delta.y, landed);
+}
+
+fn level<'a, 'l>(ctx: &'a mut PlayerCtx<'_, 'l, '_>) -> GameLevel<'a, TileLease<'l>> {
+    let seed = ctx
+        .shared
+        .tick
+        .wrapping_mul(0x9e37_79b9)
+        .wrapping_add(ctx.id as u64);
+    GameLevel::new(&mut *ctx.lease, ctx.shared.world, seed, &mut ctx.out.blocks)
+}
+
+fn is_rail(state: u32) -> bool {
+    magnetite_block::state::name(state).ends_with("rail")
+}
+
+// Other hanging entities that block a new one, like vanilla canCoexist.
+fn crowded(
+    ctx: &PlayerCtx<'_, '_, '_>,
+    area: &Aabb,
+    dir: u8,
+    painting: bool,
+    any_dir: bool,
+) -> bool {
+    let view = LeaseView::new(ctx.lease, ctx.shared);
+    let mut ids = Vec::new();
+    view.ids_near(area, &mut ids);
+    ids.into_iter().any(|id| {
+        // Safe because the entity sits in a chunk of this lease and nothing writes it now.
+        let Some(o) = (unsafe { ctx.shared.entities.get_shared(id) }) else {
+            return false;
+        };
+        let Some((_, odir, obox)) = o.hanging() else {
+            return false;
+        };
+        if !obox.intersects(area) {
+            return false;
+        }
+        let same_type = matches!(o.ext(), Some(Ext::Painting(_))) == painting;
+        (!any_dir && same_type) || odir == dir
+    })
+}
+
+/// Places a boat, minecart, item frame or painting from an item. None for other items.
+pub(crate) fn use_on_block(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    item: &str,
+    clicked: [i32; 3],
+    face: u8,
+    hand: u8,
+    stack: &ItemStack,
+) -> Option<bool> {
+    use magnetite_entity::vehicle_events::{Ref, create, hanging_place};
+    let step = STEPS[face as usize];
+    let at = [
+        clicked[0] + step[0],
+        clicked[1] + step[1],
+        clicked[2] + step[2],
+    ];
+    let short = item.strip_prefix("minecraft:").unwrap_or(item);
+    if short.ends_with("minecart") {
+        let state = level(ctx).block(clicked);
+        if !is_rail(state) {
+            return Some(false);
+        }
+        let slope = magnetite_block::state::prop(state, "shape")
+            .is_some_and(|s| s.starts_with("ascending"));
+        let pos = Vec3::new(
+            clicked[0] as f64 + 0.5,
+            clicked[1] as f64 + 0.0625 + if slope { 0.5 } else { 0.0 },
+            clicked[2] as f64 + 0.5,
+        );
+        let id = ctx.shared.entities.reserve_id();
+        let e = new_minecart(id, item, pos, 0.0, entity_rng())?;
+        // A cancelled create event keeps the item, like a failed addFreshEntity.
+        if create(Ref::of(&e)) {
+            return Some(false);
+        }
+        ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+        // Like MinecartItem, the event sits at the rail with the rail state.
+        ctx.out.effects.push(Effect::GameEvent(Box::new(
+            magnetite_entity::gameevent::Emission::at_block(
+                magnetite_entity::gameevent::GameEvent::EntityPlace,
+                clicked,
+            )
+            .by(Some(magnetite_entity::gameevent::Source::by_id(ctx.id)))
+            .with_state(Some(state)),
+        )));
+        return Some(true);
+    }
+    if short == "lead" {
+        let fence = magnetite_block::ticking::in_tag(level(ctx).block(clicked), "minecraft:fences");
+        if fence && bind_to_knot(ctx, clicked) {
+            return Some(true);
+        }
+        return None;
+    }
+    match short {
+        "item_frame" | "glow_item_frame" => {
+            let ok = {
+                let lv = level(ctx);
+                magnetite_entity::Entity::<()>::can_hang(&BlockAdapter(&lv), at, face, None)
+            };
+            let area = magnetite_entity::frame_box(at, face, false);
+            if !ok || crowded(ctx, &area, face, false, true) {
+                return Some(false);
+            }
+            let id = ctx.shared.entities.reserve_id();
+            let e = new_frame(id, short == "glow_item_frame", at, face, entity_rng());
+            if hanging_place(Ref::of(&e), ctx.id, clicked, face, hand, stack) {
+                return Some(false);
+            }
+            ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+            Some(true)
+        }
+        "painting" => {
+            if face < 2 {
+                return Some(false);
+            }
+            let variants = painting_variants();
+            let mut fits = Vec::new();
+            {
+                let lv = level(ctx);
+                let view = BlockAdapter(&lv);
+                for &(vid, size) in &variants {
+                    if magnetite_entity::Entity::<()>::can_hang(&view, at, face, Some(size)) {
+                        fits.push((vid, size));
+                    }
+                }
+            }
+            let fits: Vec<_> = fits
+                .into_iter()
+                .filter(|&(_, size)| {
+                    let b = magnetite_entity::painting_box(at, face, size[0], size[1]);
+                    !crowded(ctx, &b, face, true, false)
+                })
+                .collect();
+            let (vid, size) = pick_painting(&fits, &mut ctx.player.rng)?;
+            let id = ctx.shared.entities.reserve_id();
+            let e = new_painting(id, at, face, vid, size, entity_rng());
+            if hanging_place(Ref::of(&e), ctx.id, clicked, face, hand, stack) {
+                return Some(false);
+            }
+            ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+            Some(true)
+        }
+        "firework_rocket" => {
+            // The rocket starts on the clicked face and flies up.
+            let pos = Vec3::new(
+                clicked[0] as f64 + 0.5 + step[0] as f64 * 0.5,
+                clicked[1] as f64 + 0.5 + step[1] as f64 * 0.5,
+                clicked[2] as f64 + 0.5 + step[2] as f64 * 0.5,
+            );
+            let id = ctx.shared.entities.reserve_id();
+            let mut one = stack.clone();
+            one.count = 1;
+            let e = magnetite_entity::new_firework(
+                id,
+                one,
+                pos,
+                Some(ctx.id),
+                true,
+                None,
+                None,
+                entity_rng(),
+            );
+            ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+            Some(true)
+        }
+        _ => None,
+    }
+}
+
+struct BlockAdapter<'a, L: Level>(&'a L);
+
+impl<L: Level> magnetite_entity::BlockView for BlockAdapter<'_, L> {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        self.0.block([x, y, z])
+    }
+}
+
+// Placeable painting variants with their registry id and size.
+fn painting_variants() -> Vec<(i32, [i32; 2])> {
+    static V: std::sync::OnceLock<Vec<(i32, [i32; 2])>> = std::sync::OnceLock::new();
+    V.get_or_init(|| {
+        let reg = magnetite_data::network::registry("minecraft:painting_variant");
+        let names = magnetite_data::files::data_json("tags/painting_variant/placeable.json")
+            .and_then(|v| v.get("values").cloned())
+            .and_then(|v| v.as_array().cloned())
+            .unwrap_or_default();
+        let mut out = Vec::new();
+        for n in names.iter().filter_map(|v| v.as_str()) {
+            let short = n.strip_prefix("minecraft:").unwrap_or(n);
+            let Some(id) = reg.as_ref().and_then(|r| r.id_of(n)) else {
+                continue;
+            };
+            let Some(d) =
+                magnetite_data::files::data_json(&format!("painting_variant/{short}.json"))
+            else {
+                continue;
+            };
+            let w = d["width"].as_i64().unwrap_or(1) as i32;
+            let h = d["height"].as_i64().unwrap_or(1) as i32;
+            out.push((id as i32, [w, h]));
+        }
+        out
+    })
+    .clone()
+}
+
+// First point along the view ray that is inside a block or water, up to five blocks away.
+fn water_ray(lv: &impl Level, eye: [f64; 3], yaw: f32, pitch: f32) -> Option<[f64; 3]> {
+    let (y, p) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
+    let d = [-y.sin() * p.cos(), -p.sin(), y.cos() * p.cos()];
+    let mut t = 0.0;
+    while t <= 5.0 {
+        let q = [eye[0] + d[0] * t, eye[1] + d[1] * t, eye[2] + d[2] * t];
+        let b = [
+            q[0].floor() as i32,
+            q[1].floor() as i32,
+            q[2].floor() as i32,
+        ];
+        let s = lv.block(b);
+        let local = [q[0] - b[0] as f64, q[1] - b[1] as f64, q[2] - b[2] as f64];
+        let solid = magnetite_data::blocks::collision_boxes(s).iter().any(|c| {
+            local[0] >= c[0]
+                && local[0] <= c[3]
+                && local[1] >= c[1]
+                && local[1] <= c[4]
+                && local[2] >= c[2]
+                && local[2] <= c[5]
+        });
+        let fluid_here = magnetite_data::blocks::fluid(s) != magnetite_data::blocks::Fluid::None;
+        let capped = magnetite_data::blocks::fluid(lv.block([b[0], b[1] + 1, b[2]]))
+            != magnetite_data::blocks::Fluid::None;
+        let top = if capped {
+            1.0
+        } else {
+            f64::from(magnetite_data::blocks::fluid_own_height(s))
+        };
+        let water = fluid_here && local[1] <= top;
+        if solid || water {
+            return Some(q);
+        }
+        t += 0.02;
+    }
+    None
+}
+
+/// Uses a boat item against the water or ground the player looks at.
+pub(crate) fn use_boat(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    item: &str,
+    eye: [f64; 3],
+    yaw: f32,
+    pitch: f32,
+) -> Option<bool> {
+    let short = item.strip_prefix("minecraft:").unwrap_or(item);
+    if !(short.ends_with("_boat")
+        || short.ends_with("_raft")
+        || short.ends_with("chest_boat")
+        || short.ends_with("chest_raft"))
+    {
+        return None;
+    }
+    let hit = {
+        let lv = level(ctx);
+        water_ray(&lv, eye, yaw, pitch)
+    };
+    let Some(at) = hit else {
+        return Some(false);
+    };
+    let id = ctx.shared.entities.reserve_id();
+    let e = new_boat(id, item, Vec3::new(at[0], at[1], at[2]), yaw, entity_rng());
+    // Fails when the new boat would sit inside blocks.
+    let free = {
+        let lv = level(ctx);
+        magnetite_entity::collect_boxes(
+            &BlockAdapter(&lv),
+            &Aabb::of_entity(e.pos, e.kind.width, e.kind.height),
+        )
+        .is_empty()
+    };
+    if !free
+        || magnetite_entity::vehicle_events::create(magnetite_entity::vehicle_events::Ref::of(&e))
+    {
+        return Some(false);
+    }
+    ctx.out.effects.push(Effect::Spawn(Box::new(e)));
+    crate::gameevents::emit(
+        &mut ctx.out.effects,
+        magnetite_entity::gameevent::GameEvent::EntityPlace,
+        at,
+        Some(ctx.id),
+    );
+    Some(true)
+}

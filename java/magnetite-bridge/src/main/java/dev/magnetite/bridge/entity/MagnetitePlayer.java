@@ -1,0 +1,2478 @@
+package dev.magnetite.bridge.entity;
+
+import com.destroystokyo.paper.profile.PlayerProfile;
+import dev.magnetite.bridge.Abi;
+import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.inventory.MagnetiteInventory;
+import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
+import dev.magnetite.bridge.inventory.MagnetitePlayerInventory;
+import dev.magnetite.bridge.scheduler.MagnetiteEntityScheduler;
+import dev.magnetite.bridge.scoreboard.MagnetiteScoreboard;
+import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.world.Effects;
+import io.papermc.paper.entity.TeleportFlag;
+import io.papermc.paper.threadedregions.scheduler.EntityScheduler;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.logging.Logger;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
+import net.kyori.adventure.title.Title;
+import net.kyori.adventure.title.TitlePart;
+import net.md_5.bungee.api.ChatMessageType;
+import net.md_5.bungee.api.chat.BaseComponent;
+import dev.magnetite.bridge.server.BungeeText;
+import org.bukkit.ChatColor;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.Server;
+import org.bukkit.WorldBorder;
+import org.bukkit.World;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Player;
+import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryOpenEvent;
+import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.player.PlayerKickEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
+import org.bukkit.metadata.MetadataValue;
+import org.bukkit.permissions.PermissibleBase;
+import org.bukkit.permissions.Permission;
+import org.bukkit.permissions.PermissionAttachment;
+import org.bukkit.permissions.PermissionAttachmentInfo;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.util.Vector;
+import org.jspecify.annotations.Nullable;
+
+/** One online player backed by a Rust entity id, unique per id and invalid after quit. */
+@SuppressWarnings({"deprecation", "removal"})
+public final class MagnetitePlayer extends CraftPlayer {
+
+    private static final Logger LOGGER = Logger.getLogger("Magnetite");
+    private static volatile boolean warnedPluginMessage;
+
+    private final Server server;
+    private volatile @Nullable Component kickLeaveMessage;
+    private final Map<String, CompletableFuture<byte @Nullable []>> cookieWaits = new ConcurrentHashMap<>();
+    private final World world;
+    private final int id;
+    private final String name;
+    private final UUID uuid;
+    private final OfflinePlayerStore accounts;
+    private final PlayerMetadataStore metadata;
+    private final MagnetiteEntityScheduler scheduler;
+    private final Player.Spigot spigot = new PlayerSpigot();
+    private final Set<UUID> hidden = ConcurrentHashMap.newKeySet();
+    private final Set<String> channels = ConcurrentHashMap.newKeySet();
+    private volatile boolean online = true;
+    private volatile @Nullable Component displayName;
+    private volatile @Nullable Component playerListName;
+    private volatile @Nullable Component listHeader;
+    private volatile @Nullable Component listFooter;
+
+    // Version 1 fallback game state, also kept in step with writes.
+    private volatile GameMode gameMode;
+    private volatile @Nullable GameMode previousGameMode;
+    private volatile double health = 20;
+    private volatile int foodLevel = 20;
+    private volatile float saturation = 5;
+    private volatile float exhaustion;
+    private volatile int level;
+    private volatile float exp;
+    private volatile int totalExperience;
+    private volatile boolean allowFlight;
+    private volatile boolean flying;
+    private volatile float walkSpeed = 0.2f;
+    private volatile float flySpeed = 0.1f;
+    private volatile @Nullable Location compassTarget;
+    private volatile boolean sleepingIgnored;
+    private volatile @Nullable WorldBorder worldBorder;
+    private volatile @Nullable Scoreboard scoreboard;
+    // Set once the player spawned, from then on scoreboard changes reach the client.
+    private volatile boolean joined;
+    // Last operator state Java saw, minus one before the first read.
+    private volatile int seenOp = -1;
+    private volatile @Nullable InetSocketAddress address;
+    private final Map<BossBar, BarView> bossBars = Collections.synchronizedMap(new IdentityHashMap<>());
+    // Built on first use, since inventory types pull in the menu registry.
+    private volatile @Nullable MagnetitePlayerInventory inventory;
+    private volatile @Nullable MagnetiteInventory enderChest;
+    // Built on first use from the saved BukkitValues.
+    private volatile dev.magnetite.bridge.persistence.@Nullable MagnetitePersistentDataContainer persistentData;
+
+    /** Wraps a Rust player. */
+    public MagnetitePlayer(Server server, World world, int id, String name, UUID uuid, long startTick,
+            OfflinePlayerStore accounts, PlayerMetadataStore metadata) {
+        this.server = server;
+        this.world = world;
+        this.id = id;
+        this.name = name;
+        this.uuid = uuid;
+        this.accounts = accounts;
+        this.metadata = metadata;
+        this.scheduler = new MagnetiteEntityScheduler(startTick);
+        this.gameMode = server.getDefaultGameMode();
+        this.allowFlight = gameMode == GameMode.CREATIVE || gameMode == GameMode.SPECTATOR;
+        this.perm = new PermissibleBase(this);
+    }
+
+    /** Returns the Rust entity id. */
+    public int id() {
+        return id;
+    }
+
+    /** Returns the entity scheduler for ticking. */
+    public MagnetiteEntityScheduler entityScheduler() {
+        return scheduler;
+    }
+
+    /** Marks the player offline, retires entity tasks and drops permission subscriptions. */
+    public void invalidate() {
+        // Like CraftPlayer on quit, the conversations end before the player goes.
+        abandonAllConversations();
+        dev.magnetite.bridge.map.MapPusher.quit(this);
+        online = false;
+        scheduler.retire();
+        permissible().clearPermissions();
+        if (getScoreboard() instanceof MagnetiteScoreboard board) {
+            board.hide(id, false);
+        }
+        synchronized (bossBars) {
+            for (Map.Entry<BossBar, BarView> entry : bossBars.entrySet()) {
+                entry.getKey().removeListener(entry.getValue());
+            }
+            bossBars.clear();
+        }
+    }
+
+    /** Marks the player as spawned and sends the scoreboard it views, before the join event. */
+    public synchronized void joined() {
+        joined = true;
+        markOrigin(getLocation());
+        if (online && getScoreboard() instanceof MagnetiteScoreboard board) {
+            board.show(id);
+        }
+    }
+
+    // Reads the Rust state record, null on a version 1 table or once the player left.
+    private long @Nullable [] state() {
+        return online ? Native.playerState(id) : null;
+    }
+
+    private void writeState(int field, long value) {
+        if (online) {
+            Native.setPlayerState(id, field, value);
+        }
+    }
+
+    private boolean flag(long bit, boolean fallback) {
+        long[] s = state();
+        return s != null ? (s[Abi.STATE_FLAGS] & bit) != 0 : fallback;
+    }
+
+    /** Queues a teleport without firing events, false when the player is gone. */
+    public boolean teleportDirect(Location to) {
+        if (online && to.getWorld() instanceof dev.magnetite.bridge.world.MagnetiteWorld target
+                && target.rustId() != dev.magnetite.bridge.world.Worlds.playerWorld(id)
+                && dev.magnetite.bridge.HostCall.available()) {
+            dev.magnetite.bridge.Wire.Writer w = new dev.magnetite.bridge.Wire.Writer().i32(id);
+            for (double v : new double[] {to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch()}) {
+                w.i64(Double.doubleToLongBits(v));
+            }
+            boolean ok = dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.PLAYER_TRAVEL,
+                    target.rustId(), w.toBytes()).ok();
+            dev.magnetite.bridge.world.Worlds.changed(id);
+            return ok;
+        }
+        return online && Native.teleport(id, to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch());
+    }
+
+    // Reads the field every time, since permission plugins replace it.
+    private PermissibleBase permissible() {
+        PermissibleBase current = perm;
+        if (current == null) {
+            throw new IllegalStateException("Permissible of " + name + " is not set");
+        }
+        return current;
+    }
+
+    // Identity
+
+    @Override
+    public String getName() {
+        return name;
+    }
+
+    @Override
+    public UUID getUniqueId() {
+        return uuid;
+    }
+
+    @Override
+    public int getEntityId() {
+        return id;
+    }
+
+    @Override
+    public Server getServer() {
+        return server;
+    }
+
+    @Override
+    public World getWorld() {
+        int dim = dev.magnetite.bridge.world.Worlds.playerWorld(id);
+        if (dim != 0) {
+            for (World w : server.getWorlds()) {
+                if (w instanceof dev.magnetite.bridge.world.MagnetiteWorld mw && mw.rustId() == dim) {
+                    return w;
+                }
+            }
+        }
+        return world;
+    }
+
+    @Override
+    public EntityType getType() {
+        return EntityType.PLAYER;
+    }
+
+    @Override
+    public boolean isOnline() {
+        return online;
+    }
+
+    @Override
+    public boolean isConnected() {
+        return online;
+    }
+
+    @Override
+    public boolean isValid() {
+        return online;
+    }
+
+    @Override
+    public @Nullable Player getPlayer() {
+        return online ? this : null;
+    }
+
+    @Override
+    public Player.Spigot spigot() {
+        return spigot;
+    }
+
+    @Override
+    public EntityScheduler getScheduler() {
+        return scheduler;
+    }
+
+    @Override
+    public PlayerProfile getPlayerProfile() {
+        return liveProfile(uuid, name);
+    }
+
+    @Override
+    public InetSocketAddress getAddress() {
+        InetSocketAddress known = address;
+        if (known != null) {
+            return known;
+        }
+        // IP bytes, then the port as two big endian bytes.
+        byte[] raw = online ? Native.playerAddress(id) : null;
+        if (raw != null && (raw.length == 6 || raw.length == 18)) {
+            try {
+                InetAddress ip = InetAddress.getByAddress(Arrays.copyOf(raw, raw.length - 2));
+                int port = (raw[raw.length - 2] & 0xFF) << 8 | raw[raw.length - 1] & 0xFF;
+                known = new InetSocketAddress(ip, port);
+                address = known;
+                return known;
+            } catch (UnknownHostException e) {
+                // Falls back to loopback below.
+            }
+        }
+        // Version 1 fallback, loopback keeps address readers working.
+        return new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
+    }
+
+    @Override
+    public @Nullable InetSocketAddress getVirtualHost() {
+        String host = online ? Native.clientInfo(id, Abi.INFO_VIRTUAL_HOST) : null;
+        if (host == null || host.isEmpty()) {
+            return null;
+        }
+        int colon = host.lastIndexOf(':');
+        if (colon > 0 && colon > host.lastIndexOf(']')) {
+            try {
+                return InetSocketAddress.createUnresolved(host.substring(0, colon),
+                        Integer.parseInt(host.substring(colon + 1)));
+            } catch (IllegalArgumentException e) {
+                // A bad port keeps the whole text as the host.
+            }
+        }
+        return InetSocketAddress.createUnresolved(host, server.getPort());
+    }
+
+    @Override
+    public Locale locale() {
+        String[] parts = getLocale().split("_", 2);
+        return parts.length == 2 ? Locale.of(parts[0], parts[1].toUpperCase(Locale.ROOT)) : Locale.of(parts[0]);
+    }
+
+    @Override
+    public String getLocale() {
+        String locale = online ? Native.clientInfo(id, Abi.INFO_LOCALE) : null;
+        return locale == null || locale.isEmpty() ? "en_us" : locale.toLowerCase(Locale.ROOT);
+    }
+
+    @Override
+    public int getPing() {
+        long[] s = state();
+        return s != null ? (int) s[Abi.STATE_PING] : 0;
+    }
+
+    @Override
+    public int getProtocolVersion() {
+        return dev.magnetite.bridge.server.MagnetiteUnsafe.PROTOCOL_VERSION;
+    }
+
+    // Transfers and cookies, through the connection host call.
+
+    private dev.magnetite.bridge.HostCall.Result connection(int sub, Wire.Writer rest) {
+        Wire.Writer w = new Wire.Writer().i32(id).i32(sub).raw(rest.toBytes());
+        return dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.CONNECTION, 0, w.toBytes());
+    }
+
+    @Override
+    public boolean isTransferred() {
+        if (!online) {
+            return false;
+        }
+        dev.magnetite.bridge.HostCall.Result r = connection(0, new Wire.Writer());
+        return r.ok() && r.reader().i32() != 0;
+    }
+
+    @Override
+    public void transfer(String host, int port) {
+        if (online) {
+            connection(1, new Wire.Writer().text(host).i32(port));
+        }
+    }
+
+    @Override
+    public void storeCookie(org.bukkit.NamespacedKey key, byte[] value) {
+        if (value.length > 5120) {
+            throw new IllegalArgumentException("Cookie value too large, must be smaller than 5120 bytes");
+        }
+        if (online) {
+            connection(2, new Wire.Writer().text(key.asString()).bytes(value));
+        }
+    }
+
+    // Like Paper, a request waits for the client answer, which Rust collects for the next poll.
+    @Override
+    public CompletableFuture<byte @Nullable []> retrieveCookie(org.bukkit.NamespacedKey key) {
+        String name = key.asString();
+        CompletableFuture<byte @Nullable []> fresh = new CompletableFuture<>();
+        CompletableFuture<byte @Nullable []> waiting = cookieWaits.putIfAbsent(name, fresh);
+        if (waiting != null) {
+            return waiting;
+        }
+        if (!online || !connection(3, new Wire.Writer().text(name)).ok()) {
+            cookieWaits.remove(name);
+            fresh.completeExceptionally(new IllegalStateException("Cannot request a cookie from " + this.name));
+        }
+        return fresh;
+    }
+
+    /** Completes cookie requests the client answered. Server thread, each tick. */
+    public void pollCookies() {
+        if (cookieWaits.isEmpty()) {
+            return;
+        }
+        if (!online) {
+            for (CompletableFuture<byte @Nullable []> f : cookieWaits.values()) {
+                f.completeExceptionally(new IllegalStateException("The player left"));
+            }
+            cookieWaits.clear();
+            return;
+        }
+        dev.magnetite.bridge.HostCall.Result r = connection(4, new Wire.Writer());
+        if (!r.ok()) {
+            return;
+        }
+        Wire.Reader in = r.reader();
+        int n = in.i32();
+        for (int i = 0; i < n; i++) {
+            String key = in.text();
+            byte[] value = in.i32() != 0 ? in.bytes() : null;
+            CompletableFuture<byte @Nullable []> f = cookieWaits.remove(key);
+            if (f != null) {
+                f.complete(value);
+            }
+        }
+    }
+
+    @Override
+    public org.bukkit.inventory.EntityEquipment getEquipment() {
+        return new PlayerEquipment(this, getInventory());
+    }
+
+    @Override
+    public io.papermc.paper.connection.PlayerGameConnection getConnection() {
+        return new GameConnection(this);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T> T getClientOption(com.destroystokyo.paper.ClientOption<T> option) {
+        if (option == com.destroystokyo.paper.ClientOption.LOCALE) {
+            return (T) getLocale();
+        }
+        T value = online ? ClientOptions.read(option, kind -> Native.clientInfo(id, kind)) : null;
+        if (value != null) {
+            return value;
+        }
+        // Before the client sent its options the vanilla defaults apply, like ClientInformation.
+        Object fallback = option == com.destroystokyo.paper.ClientOption.VIEW_DISTANCE
+                ? Integer.valueOf(getClientViewDistance())
+                : ClientOptions.all(getLocale(), 2, 0, true, 0, 1, false, true, 0).get(option);
+        return (T) fallback;
+    }
+
+    @Override
+    public @Nullable String getClientBrandName() {
+        String brand = online ? Native.clientInfo(id, Abi.INFO_BRAND) : null;
+        return brand == null || brand.isEmpty() ? null : brand;
+    }
+
+    @Override
+    public int getViewDistance() {
+        return server.getViewDistance();
+    }
+
+    @Override
+    public int getClientViewDistance() {
+        long[] s = state();
+        return s != null && s[Abi.STATE_VIEW_DISTANCE] > 0 ? (int) s[Abi.STATE_VIEW_DISTANCE] : server.getViewDistance();
+    }
+
+    // Account
+
+    @Override
+    public boolean hasPlayedBefore() {
+        OfflinePlayerStore.Known known = accounts.known(uuid);
+        return known != null && known.returning;
+    }
+
+    @Override
+    public long getFirstPlayed() {
+        OfflinePlayerStore.Known known = accounts.known(uuid);
+        return known == null ? 0 : known.firstPlayed;
+    }
+
+    @Override
+    public long getLastPlayed() {
+        OfflinePlayerStore.Known known = accounts.known(uuid);
+        return known == null ? 0 : known.lastPlayed;
+    }
+
+    @Override
+    public long getLastLogin() {
+        OfflinePlayerStore.Known known = accounts.known(uuid);
+        return known == null ? 0 : known.lastLogin;
+    }
+
+    @Override
+    public long getLastSeen() {
+        return online ? System.currentTimeMillis() : getLastPlayed();
+    }
+
+    @Override
+    public boolean isWhitelisted() {
+        return accounts.isWhitelisted(uuid);
+    }
+
+    @Override
+    public void setWhitelisted(boolean value) {
+        accounts.setWhitelisted(uuid, value);
+    }
+
+    @Override
+    public boolean isBanned() {
+        return accounts.isBanned(uuid);
+    }
+
+    // Location
+
+    @Override
+    public Location getLocation() {
+        double[] pos = new double[5];
+        if (online && Native.playerLocation(id, pos)) {
+            return new Location(getWorld(), pos[0], pos[1], pos[2], (float) pos[3], (float) pos[4]);
+        }
+        return new Location(world, 0, 0, 0);
+    }
+
+    @Override
+    public @Nullable Location getLocation(@Nullable Location loc) {
+        if (loc == null) {
+            return null;
+        }
+        Location now = getLocation();
+        loc.setWorld(now.getWorld());
+        loc.setX(now.getX());
+        loc.setY(now.getY());
+        loc.setZ(now.getZ());
+        loc.setYaw(now.getYaw());
+        loc.setPitch(now.getPitch());
+        return loc;
+    }
+
+    @Override
+    public Location getEyeLocation() {
+        Location loc = getLocation();
+        loc.setY(loc.getY() + getEyeHeight());
+        return loc;
+    }
+
+    @Override
+    public double getX() {
+        return getLocation().getX();
+    }
+
+    @Override
+    public double getY() {
+        return getLocation().getY();
+    }
+
+    @Override
+    public double getZ() {
+        return getLocation().getZ();
+    }
+
+    @Override
+    public float getYaw() {
+        return getLocation().getYaw();
+    }
+
+    @Override
+    public float getPitch() {
+        return getLocation().getPitch();
+    }
+
+    // Vanilla player dimensions per pose.
+    @Override
+    public double getHeight() {
+        if (isSleeping()) {
+            return 0.2;
+        }
+        if (isSwimming() || isGliding()) {
+            return 0.6;
+        }
+        return isSneaking() ? 1.5 : 1.8;
+    }
+
+    @Override
+    public double getWidth() {
+        return isSleeping() ? 0.2 : 0.6;
+    }
+
+    @Override
+    public double getEyeHeight() {
+        if (isSleeping()) {
+            return 0.2;
+        }
+        if (isSwimming() || isGliding()) {
+            return 0.4;
+        }
+        return isSneaking() ? 1.27 : 1.62;
+    }
+
+    @Override
+    public double getEyeHeight(boolean ignorePose) {
+        return ignorePose ? 1.62 : getEyeHeight();
+    }
+
+    @Override
+    public org.bukkit.util.BoundingBox getBoundingBox() {
+        Location at = getLocation();
+        double half = getWidth() / 2;
+        return new org.bukkit.util.BoundingBox(at.getX() - half, at.getY(), at.getZ() - half, at.getX() + half,
+                at.getY() + getHeight(), at.getZ() + half);
+    }
+
+    @Override
+    public org.bukkit.block.BlockFace getFacing() {
+        int i = (int) Math.floor(getLocation().getYaw() / 90.0 + 0.5) & 3;
+        return switch (i) {
+            case 0 -> org.bukkit.block.BlockFace.SOUTH;
+            case 1 -> org.bukkit.block.BlockFace.WEST;
+            case 2 -> org.bukkit.block.BlockFace.NORTH;
+            default -> org.bukkit.block.BlockFace.EAST;
+        };
+    }
+
+    // Like Paper, a rotation change is a teleport without events.
+    @Override
+    public void setRotation(float yaw, float pitch) {
+        Location at = getLocation();
+        at.setYaw(org.bukkit.Location.normalizeYaw(yaw));
+        at.setPitch(org.bukkit.Location.normalizePitch(pitch));
+        teleportDirect(at);
+    }
+
+    @Override
+    public void lookAt(double x, double y, double z, io.papermc.paper.entity.LookAnchor anchor) {
+        Location from = anchor == io.papermc.paper.entity.LookAnchor.EYES ? getEyeLocation() : getLocation();
+        double dx = x - from.getX();
+        double dy = y - from.getY();
+        double dz = z - from.getZ();
+        double flat = Math.sqrt(dx * dx + dz * dz);
+        float pitch = (float) -Math.toDegrees(Math.atan2(dy, flat));
+        float yaw = (float) Math.toDegrees(Math.atan2(dz, dx)) - 90.0F;
+        setRotation(yaw, pitch);
+    }
+
+    @Override
+    public void lookAt(Entity entity, io.papermc.paper.entity.LookAnchor playerAnchor,
+            io.papermc.paper.entity.LookAnchor entityAnchor) {
+        Location target = entityAnchor == io.papermc.paper.entity.LookAnchor.EYES
+                && entity instanceof org.bukkit.entity.LivingEntity living ? living.getEyeLocation() : entity.getLocation();
+        lookAt(target.getX(), target.getY(), target.getZ(), playerAnchor);
+    }
+
+    // Targets, through the world ray traces from the eyes.
+
+    @Override
+    public org.bukkit.util.@Nullable RayTraceResult rayTraceBlocks(double maxDistance,
+            org.bukkit.FluidCollisionMode fluidCollisionMode) {
+        return Sight.rayTraceBlocks(this, maxDistance, fluidCollisionMode);
+    }
+
+    @Override
+    public org.bukkit.block.@Nullable Block getTargetBlockExact(int maxDistance,
+            org.bukkit.FluidCollisionMode fluidCollisionMode) {
+        return Sight.targetBlockExact(this, maxDistance, fluidCollisionMode);
+    }
+
+    @Override
+    public org.bukkit.block.@Nullable BlockFace getTargetBlockFace(int maxDistance,
+            org.bukkit.FluidCollisionMode fluidMode) {
+        return Sight.targetBlockFace(this, maxDistance, fluidMode);
+    }
+
+    @Override
+    public org.bukkit.block.Block getTargetBlock(@Nullable Set<org.bukkit.Material> transparent, int maxDistance) {
+        return Sight.targetBlock(this, transparent, maxDistance);
+    }
+
+    @Override
+    public List<org.bukkit.block.Block> getLineOfSight(@Nullable Set<org.bukkit.Material> transparent,
+            int maxDistance) {
+        return Sight.lineOfSight(this, transparent, maxDistance, 0);
+    }
+
+    @Override
+    public List<org.bukkit.block.Block> getLastTwoTargetBlocks(@Nullable Set<org.bukkit.Material> transparent,
+            int maxDistance) {
+        return Sight.lastTwoTargetBlocks(this, transparent, maxDistance);
+    }
+
+    @Override
+    public @Nullable Entity getTargetEntity(int maxDistance, boolean ignoreBlocks) {
+        Location eye = getEyeLocation();
+        org.bukkit.util.RayTraceResult hit = ignoreBlocks
+                ? getWorld().rayTraceEntities(eye, eye.getDirection(), maxDistance, 0, e -> e != this)
+                : getWorld().rayTrace(eye, eye.getDirection(), maxDistance, org.bukkit.FluidCollisionMode.NEVER, true, 0,
+                        e -> e != this);
+        return hit == null ? null : hit.getHitEntity();
+    }
+
+    @Override
+    public boolean hasLineOfSight(Entity other) {
+        return Sight.hasLineOfSight(this, other);
+    }
+
+    @Override
+    public boolean hasLineOfSight(Location location) {
+        return Sight.hasLineOfSight(this, location);
+    }
+
+    @Override
+    public java.util.List<Entity> getNearbyEntities(double x, double y, double z) {
+        java.util.List<Entity> out = new java.util.ArrayList<>(getWorld().getNearbyEntities(getLocation(), x, y, z));
+        out.remove(this);
+        return out;
+    }
+
+    @Override
+    public boolean isInWorld() {
+        return online;
+    }
+
+    @Override
+    public boolean isTicking() {
+        return online;
+    }
+
+    @Override
+    public java.net.@Nullable SocketAddress getSocketAddress() {
+        return getAddress();
+    }
+
+    // Sounds and particles go to this client only.
+
+    private int worldId() {
+        return getWorld() instanceof dev.magnetite.bridge.world.MagnetiteWorld w ? w.rustId() : 0;
+    }
+
+    private static long seed() {
+        return java.util.concurrent.ThreadLocalRandom.current().nextLong();
+    }
+
+    @Override
+    public void playSound(Location location, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+            float pitch) {
+        playSound(location, Effects.name(sound), category, volume, pitch, seed());
+    }
+
+    @Override
+    public void playSound(Location location, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+        playSound(location, sound, category, volume, pitch, seed());
+    }
+
+    @Override
+    public void playSound(Location location, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+            float pitch, long seed) {
+        playSound(location, Effects.name(sound), category, volume, pitch, seed);
+    }
+
+    @Override
+    public void playSound(Location location, String sound, org.bukkit.SoundCategory category, float volume, float pitch,
+            long seed) {
+        if (online) {
+            Effects.sound(worldId(), id, sound, Effects.source(category), location.getX(), location.getY(),
+                    location.getZ(), volume, pitch, seed);
+        }
+    }
+
+    @Override
+    public void playSound(Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+            float pitch) {
+        playSound(entity, Effects.name(sound), category, volume, pitch, seed());
+    }
+
+    @Override
+    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+        playSound(entity, sound, category, volume, pitch, seed());
+    }
+
+    @Override
+    public void playSound(Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+            float pitch, long seed) {
+        playSound(entity, Effects.name(sound), category, volume, pitch, seed);
+    }
+
+    @Override
+    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch,
+            long seed) {
+        if (online) {
+            Location at = entity.getLocation();
+            Effects.soundAt(worldId(), id, sound, Effects.source(category), entity.getEntityId(), at.getX(), at.getY(),
+                    at.getZ(), volume, pitch, seed);
+        }
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound) {
+        Location at = getLocation();
+        playSound(sound, at.getX(), at.getY(), at.getZ());
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, double x, double y, double z) {
+        if (online) {
+            Effects.sound(worldId(), id, sound.name().asString(), sound.source().ordinal(), x, y, z, sound.volume(),
+                    sound.pitch(), sound.seed().orElse(seed()));
+        }
+    }
+
+    @Override
+    public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
+        Entity source = emitter == net.kyori.adventure.sound.Sound.Emitter.self() ? this
+                : emitter instanceof Entity e ? e : null;
+        if (source == null || !online) {
+            return;
+        }
+        Location at = source.getLocation();
+        Effects.soundAt(worldId(), id, sound.name().asString(), sound.source().ordinal(), source.getEntityId(),
+                at.getX(), at.getY(), at.getZ(), sound.volume(), sound.pitch(), sound.seed().orElse(seed()));
+    }
+
+    @Override
+    public void stopSound(org.bukkit.Sound sound) {
+        Effects.stop(id, Effects.name(sound), Effects.ANY);
+    }
+
+    @Override
+    public void stopSound(String sound) {
+        Effects.stop(id, sound, Effects.ANY);
+    }
+
+    @Override
+    public void stopSound(org.bukkit.Sound sound, org.bukkit.@Nullable SoundCategory category) {
+        Effects.stop(id, Effects.name(sound), category == null ? Effects.ANY : Effects.source(category));
+    }
+
+    @Override
+    public void stopSound(String sound, org.bukkit.@Nullable SoundCategory category) {
+        Effects.stop(id, sound, category == null ? Effects.ANY : Effects.source(category));
+    }
+
+    @Override
+    public void stopSound(org.bukkit.SoundCategory category) {
+        Effects.stop(id, "", Effects.source(category));
+    }
+
+    @Override
+    public void stopAllSounds() {
+        Effects.stop(id, "", Effects.ANY);
+    }
+
+    @Override
+    public void stopSound(net.kyori.adventure.sound.SoundStop stop) {
+        net.kyori.adventure.key.Key sound = stop.sound();
+        net.kyori.adventure.sound.Sound.Source source = stop.source();
+        Effects.stop(id, sound == null ? "" : sound.asString(), source == null ? Effects.ANY : source.ordinal());
+    }
+
+    @Override
+    public <T> void spawnParticle(org.bukkit.Particle particle, double x, double y, double z, int count,
+            double offsetX, double offsetY, double offsetZ, double speedX, double speedY, double speedZ,
+            @Nullable T data, boolean force, org.bukkit.Particle.RandomizationType randomizationType) {
+        if (online) {
+            Effects.particle(worldId(), id, particle, x, y, z, count, new double[] {offsetX, offsetY, offsetZ},
+                    new double[] {speedX, speedY, speedZ}, data, force, randomizationType.ordinal());
+        }
+    }
+
+    // Fake blocks only this client sees.
+
+    @Override
+    public void sendBlockChange(Location loc, org.bukkit.block.data.BlockData block) {
+        Effects.blocks(id, new int[] {loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(),
+            dev.magnetite.bridge.world.StateBlockData.stateOf(block)});
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void sendBlockChange(Location loc, org.bukkit.Material material, byte data) {
+        sendBlockChange(loc, material.createBlockData());
+    }
+
+    @Override
+    public void sendBlockChanges(java.util.Collection<org.bukkit.block.BlockState> blocks) {
+        int[] records = new int[blocks.size() * 4];
+        int i = 0;
+        for (org.bukkit.block.BlockState state : blocks) {
+            records[i++] = state.getX();
+            records[i++] = state.getY();
+            records[i++] = state.getZ();
+            records[i++] = dev.magnetite.bridge.world.StateBlockData.stateOf(state.getBlockData());
+        }
+        Effects.blocks(id, records);
+    }
+
+    @Override
+    public void sendMultiBlockChange(Map<? extends io.papermc.paper.math.Position, org.bukkit.block.data.BlockData> changes) {
+        int[] records = new int[changes.size() * 4];
+        int i = 0;
+        for (Map.Entry<? extends io.papermc.paper.math.Position, org.bukkit.block.data.BlockData> e : changes.entrySet()) {
+            records[i++] = e.getKey().blockX();
+            records[i++] = e.getKey().blockY();
+            records[i++] = e.getKey().blockZ();
+            records[i++] = dev.magnetite.bridge.world.StateBlockData.stateOf(e.getValue());
+        }
+        Effects.blocks(id, records);
+    }
+
+    // Experience math, like vanilla Player.
+
+    private static int pointsFor(int level) {
+        if (level >= 30) {
+            return 112 + (level - 30) * 9;
+        }
+        return level >= 15 ? 37 + (level - 15) * 5 : 7 + level * 2;
+    }
+
+    @Override
+    public int getExperiencePointsNeededForNextLevel() {
+        return pointsFor(getLevel());
+    }
+
+    @Override
+    public int calculateTotalExperiencePoints() {
+        int total = 0;
+        for (int l = 0; l < getLevel(); l++) {
+            total += pointsFor(l);
+        }
+        return total + Math.round(getExp() * pointsFor(getLevel()));
+    }
+
+    @Override
+    public void setExperienceLevelAndProgress(int totalExperience) {
+        int left = Math.max(0, totalExperience);
+        int level = 0;
+        while (left >= pointsFor(level)) {
+            left -= pointsFor(level);
+            level++;
+        }
+        setLevel(level);
+        setExp((float) left / pointsFor(level));
+    }
+
+    @Override
+    public void giveExpLevels(int amount) {
+        int level = getLevel() + amount;
+        if (level < 0) {
+            setLevel(0);
+            setExp(0);
+            return;
+        }
+        setLevel(level);
+    }
+
+    @Override
+    public Vector getVelocity() {
+        return EntityState.velocity(id);
+    }
+
+    @Override
+    public boolean isOnGround() {
+        return flag(Abi.FLAG_ON_GROUND, true);
+    }
+
+    @Override
+    public Location getCompassTarget() {
+        Location target = compassTarget;
+        return target != null ? target.clone() : world.getSpawnLocation();
+    }
+
+    @Override
+    public void setCompassTarget(Location loc) {
+        compassTarget = loc.clone();
+    }
+
+    @Override
+    public boolean teleport(Location location) {
+        return teleport(location, TeleportCause.PLUGIN);
+    }
+
+    @Override
+    public boolean teleport(Location location, TeleportCause cause) {
+        return teleport(location, cause, new TeleportFlag[0]);
+    }
+
+    @Override
+    public boolean teleport(Location location, TeleportCause cause, TeleportFlag... flags) {
+        Objects.requireNonNull(location, "location");
+        // Like Paper, a blocking teleport belongs to the Server thread, teleportAsync is for others.
+        if (!ServerThread.isCurrent()) {
+            throw new IllegalStateException("Asynchronous player teleport!");
+        }
+        if (!online) {
+            return false;
+        }
+        Location to = location;
+        if (PlayerTeleportEvent.getHandlerList().getRegisteredListeners().length > 0) {
+            PlayerTeleportEvent event = new PlayerTeleportEvent(this, getLocation(), location.clone(), cause, Set.of());
+            server.getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return false;
+            }
+            to = event.getTo();
+        }
+        return teleportDirect(to);
+    }
+
+    @Override
+    public boolean teleport(Entity destination) {
+        return teleport(destination.getLocation());
+    }
+
+    @Override
+    public boolean teleport(Entity destination, TeleportCause cause) {
+        return teleport(destination.getLocation(), cause);
+    }
+
+    @Override
+    public CompletableFuture<Boolean> teleportAsync(Location location, TeleportCause cause, TeleportFlag... flags) {
+        if (ServerThread.isCurrent()) {
+            return CompletableFuture.completedFuture(teleport(location, cause, flags));
+        }
+        Location target = location.clone();
+        if (server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite) {
+            return magnetite.onServerThread(() -> teleport(target, cause, flags));
+        }
+        return CompletableFuture.failedFuture(new IllegalStateException("No Server thread to teleport on"));
+    }
+
+    // Messages and commands
+
+    @Override
+    public void sendMessage(Component message) {
+        if (online) {
+            Native.sendMessage(id, Text.toJson(message));
+        }
+    }
+
+    @Override
+    public void sendMessage(String message) {
+        // Like CraftPlayer, a modal conversation keeps other messages away.
+        if (!isConversingModaly()) {
+            sendMessage(Text.fromLegacyMessage(message));
+        }
+    }
+
+    @Override
+    public void sendMessage(String... messages) {
+        for (String message : messages) {
+            sendMessage(message);
+        }
+    }
+
+    @Override
+    public void sendMessage(@Nullable UUID sender, String message) {
+        sendMessage(message);
+    }
+
+    @Override
+    public void sendMessage(@Nullable UUID sender, String... messages) {
+        sendMessage(messages);
+    }
+
+    @Override
+    public void sendRawMessage(String message) {
+        // Like CraftChatMessage fromString, legacy colour codes become styles and links clickable.
+        sendMessage(Text.fromLegacyMessage(message));
+    }
+
+    @Override
+    public void sendRawMessage(@Nullable UUID sender, String message) {
+        sendRawMessage(message);
+    }
+
+    @Override
+    public boolean performCommand(String command) {
+        return server.dispatchCommand(this, command);
+    }
+
+    @Override
+    public void chat(String msg) {
+        if (msg.startsWith("/")) {
+            performCommand(msg.substring(1));
+        } else if (server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite) {
+            magnetite.dispatcher().playerChat(id, msg);
+        }
+    }
+
+    @Override
+    public void kickPlayer(@Nullable String message) {
+        kick(message == null ? null : Text.fromLegacy(message), PlayerKickEvent.Cause.PLUGIN);
+    }
+
+    @Override
+    public void kick(@Nullable Component message, PlayerKickEvent.Cause cause) {
+        if (!online) {
+            return;
+        }
+        Component reason = message != null ? message : Component.translatable("multiplayer.disconnect.kicked");
+        if (!ServerThread.isCurrent()) {
+            // Paper kicks on the main thread, so a kick from elsewhere waits for it.
+            if (server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite) {
+                magnetite.onServerThread(() -> {
+                    kick(reason, cause);
+                    return null;
+                });
+            }
+            return;
+        }
+        Component leave = Component.translatable("multiplayer.player.left",
+                net.kyori.adventure.text.format.NamedTextColor.YELLOW, Component.text(name));
+        PlayerKickEvent event = new PlayerKickEvent(this, reason, leave, cause);
+        server.getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            return;
+        }
+        kickLeaveMessage = event.leaveMessage();
+        Native.kick(id, Text.toJson(event.reason()));
+    }
+
+    /** Takes the leave message a kick chose for the quit event, null when no plugin kicked. */
+    public @Nullable Component takeKickLeaveMessage() {
+        Component out = kickLeaveMessage;
+        kickLeaveMessage = null;
+        return out;
+    }
+
+    @Override
+    public Set<String> getListeningPluginChannels() {
+        return Set.copyOf(channels);
+    }
+
+    /** Records a channel the client registered or unregistered. */
+    public void listenChannel(String channel, boolean listen) {
+        if (listen) {
+            channels.add(channel);
+        } else {
+            channels.remove(channel);
+        }
+    }
+
+    @Override
+    public void sendPluginMessage(Plugin source, String channel, byte[] message) {
+        StandardMessenger.validatePluginMessage(server.getMessenger(), source, channel, message);
+        if (!online) {
+            return;
+        }
+        if (Native.pluginMessage(id, channel, message) == dev.magnetite.bridge.Abi.UNSUPPORTED && !warnedPluginMessage) {
+            warnedPluginMessage = true;
+            LOGGER.warning("Plugin messages need a version 2 table, first from " + source.getName() + " on " + channel);
+        }
+    }
+
+    @Override
+    public void updateCommands() {
+        if (online) {
+            Native.setPlayerState(id, dev.magnetite.bridge.Abi.STATE_REFRESH_COMMANDS, 0);
+        }
+    }
+
+    @Override
+    public void updateInventory() {
+        // Inventories live in Rust.
+    }
+
+    // Names
+
+    @Override
+    public Component name() {
+        return Component.text(name);
+    }
+
+    @Override
+    public Component displayName() {
+        Component custom = displayName;
+        return custom != null ? custom : Component.text(name);
+    }
+
+    @Override
+    public void displayName(@Nullable Component displayName) {
+        this.displayName = displayName;
+    }
+
+    @Override
+    public String getDisplayName() {
+        return Text.toLegacy(displayName());
+    }
+
+    @Override
+    public void setDisplayName(@Nullable String name) {
+        this.displayName = name == null ? null : Text.fromLegacy(name);
+    }
+
+    @Override
+    public Component playerListName() {
+        Component custom = playerListName;
+        return custom != null ? custom : Component.text(name);
+    }
+
+    @Override
+    public void playerListName(@Nullable Component name) {
+        this.playerListName = name;
+        if (online) {
+            // Empty data resets the name to the plain player name.
+            Native.sendUi(id, Abi.UI_LIST_NAME, name == null ? new byte[0] : Text.toJson(name).getBytes(StandardCharsets.UTF_8));
+        }
+    }
+
+    @Override
+    public String getPlayerListName() {
+        return Text.toLegacy(playerListName());
+    }
+
+    @Override
+    public void setPlayerListName(@Nullable String name) {
+        playerListName(name == null ? null : Text.fromLegacy(name));
+    }
+
+    @Override
+    public @Nullable Component playerListHeader() {
+        return listHeader;
+    }
+
+    @Override
+    public @Nullable Component playerListFooter() {
+        return listFooter;
+    }
+
+    @Override
+    public @Nullable String getPlayerListHeader() {
+        Component header = listHeader;
+        return header == null ? null : Text.toLegacy(header);
+    }
+
+    @Override
+    public @Nullable String getPlayerListFooter() {
+        Component footer = listFooter;
+        return footer == null ? null : Text.toLegacy(footer);
+    }
+
+    // Rust keeps the header and footer per player and sends both on each change.
+    private void listHeader(@Nullable Component header) {
+        listHeader = header;
+        ui(Abi.UI_HEADER, header == null ? Component.empty() : header);
+    }
+
+    private void listFooter(@Nullable Component footer) {
+        listFooter = footer;
+        ui(Abi.UI_FOOTER, footer == null ? Component.empty() : footer);
+    }
+
+    @Override
+    public void setPlayerListHeader(@Nullable String header) {
+        listHeader(header == null ? null : Text.fromLegacy(header));
+    }
+
+    @Override
+    public void setPlayerListFooter(@Nullable String footer) {
+        listFooter(footer == null ? null : Text.fromLegacy(footer));
+    }
+
+    @Override
+    public void setPlayerListHeaderFooter(@Nullable String header, @Nullable String footer) {
+        setPlayerListHeader(header);
+        setPlayerListFooter(footer);
+    }
+
+    @Override
+    public void setPlayerListHeaderFooter(BaseComponent @Nullable [] header, BaseComponent @Nullable [] footer) {
+        listHeader(fromBungee(header));
+        listFooter(fromBungee(footer));
+    }
+
+    @Override
+    public void setPlayerListHeaderFooter(@Nullable BaseComponent header, @Nullable BaseComponent footer) {
+        listHeader(header == null ? null : fromBungee(header));
+        listFooter(footer == null ? null : fromBungee(footer));
+    }
+
+    @Override
+    public void sendPlayerListHeader(Component header) {
+        listHeader(header);
+    }
+
+    @Override
+    public void sendPlayerListFooter(Component footer) {
+        listFooter(footer);
+    }
+
+    @Override
+    public void sendPlayerListHeaderAndFooter(Component header, Component footer) {
+        listHeader(header);
+        listFooter(footer);
+    }
+
+    // Resource packs, server links and report details, like CraftPlayer
+
+    private final PlayerPacks packs = new PlayerPacks(this);
+
+    /** Records the client answer to a resource pack and runs its Adventure callback. */
+    public org.bukkit.event.player.PlayerResourcePackStatusEvent.@Nullable Status packAnswer(UUID pack, int action) {
+        return packs.answer(pack, action);
+    }
+
+    @Override
+    public void setResourcePack(String url, byte @Nullable [] hash, @Nullable String prompt, boolean force) {
+        setResourcePack(PlayerPacks.idOf(url), url, hash, prompt, force);
+    }
+
+    @Override
+    public void setResourcePack(UUID id, String url, byte @Nullable [] hash, @Nullable String prompt, boolean force) {
+        setResourcePack(id, url, hash, prompt == null ? null : Text.fromLegacy(prompt), force);
+    }
+
+    @Override
+    public void setResourcePack(UUID id, String url, byte @Nullable [] hash, @Nullable Component prompt, boolean force) {
+        packs.push(id, url, PlayerPacks.hex(hash), force, prompt, true);
+    }
+
+    @Override
+    public void addResourcePack(UUID id, String url, byte @Nullable [] hash, @Nullable String prompt, boolean force) {
+        packs.push(id, url, PlayerPacks.hex(hash), force, prompt == null ? null : Text.fromLegacy(prompt), false);
+    }
+
+    @Override
+    public void removeResourcePack(UUID id) {
+        packs.pop(id);
+    }
+
+    @Override
+    public void removeResourcePacks() {
+        packs.pop(null);
+    }
+
+    @Override
+    public void sendResourcePacks(net.kyori.adventure.resource.ResourcePackRequest request) {
+        packs.send(request);
+    }
+
+    @Override
+    public void removeResourcePacks(UUID id, UUID... others) {
+        packs.pop(id);
+        for (UUID other : others) {
+            packs.pop(other);
+        }
+    }
+
+    @Override
+    public void clearResourcePacks() {
+        packs.pop(null);
+    }
+
+    @Override
+    public org.bukkit.event.player.PlayerResourcePackStatusEvent.@Nullable Status getResourcePackStatus() {
+        return packs.status();
+    }
+
+    @Override
+    public void sendLinks(org.bukkit.ServerLinks links) {
+        packs.links(links);
+    }
+
+    /** Sends details the client adds to its crash reports. */
+    void sendReportDetails(Map<String, String> details) {
+        packs.reportDetails(details);
+    }
+
+    // Titles, action bars and boss bars
+
+    private void ui(int kind, Component text) {
+        if (online) {
+            Native.sendUi(id, kind, Text.toJson(text));
+        }
+    }
+
+    private void uiEmpty(int kind) {
+        if (online) {
+            Native.sendUi(id, kind, new byte[0]);
+        }
+    }
+
+    private static @Nullable Component fromBungee(BaseComponent @Nullable ... components) {
+        if (components == null || components.length == 0) {
+            return null;
+        }
+        return GsonComponentSerializer.gson().deserialize(BungeeText.toJson(components));
+    }
+
+    private void titleTimes(int fadeIn, int stay, int fadeOut) {
+        if (online) {
+            Native.sendUi(id, Abi.UI_TIMES, new Wire.Writer().i32(fadeIn).i32(stay).i32(fadeOut).toBytes());
+        }
+    }
+
+    private static int ticks(Duration duration) {
+        return (int) Math.min(Integer.MAX_VALUE, Math.max(0, duration.toMillis() / 50));
+    }
+
+    // Sends times, then the subtitle, then the title that shows both.
+    private void title(@Nullable Component title, @Nullable Component subtitle, int fadeIn, int stay, int fadeOut) {
+        titleTimes(fadeIn, stay, fadeOut);
+        if (subtitle != null) {
+            ui(Abi.UI_SUBTITLE, subtitle);
+        }
+        if (title != null || subtitle != null) {
+            ui(Abi.UI_TITLE, title != null ? title : Component.empty());
+        }
+    }
+
+    @Override
+    public void sendActionBar(Component message) {
+        ui(Abi.UI_ACTION_BAR, message);
+    }
+
+    @Override
+    public void sendActionBar(String message) {
+        sendActionBar(Text.fromLegacy(message));
+    }
+
+    @Override
+    public void sendActionBar(char alternateChar, String message) {
+        sendActionBar(Text.fromLegacy(ChatColor.translateAlternateColorCodes(alternateChar, message)));
+    }
+
+    @Override
+    public void sendActionBar(BaseComponent... message) {
+        Component text = fromBungee(message);
+        if (text != null) {
+            sendActionBar(text);
+        }
+    }
+
+    @Override
+    public void showTitle(Title title) {
+        Title.Times times = title.times();
+        if (times != null) {
+            titleTimes(ticks(times.fadeIn()), ticks(times.stay()), ticks(times.fadeOut()));
+        }
+        ui(Abi.UI_SUBTITLE, title.subtitle());
+        ui(Abi.UI_TITLE, title.title());
+    }
+
+    @Override
+    public <T> void sendTitlePart(TitlePart<T> part, T value) {
+        Objects.requireNonNull(value, "value");
+        if (part == TitlePart.TITLE) {
+            ui(Abi.UI_TITLE, (Component) value);
+        } else if (part == TitlePart.SUBTITLE) {
+            ui(Abi.UI_SUBTITLE, (Component) value);
+        } else if (part == TitlePart.TIMES && value instanceof Title.Times times) {
+            titleTimes(ticks(times.fadeIn()), ticks(times.stay()), ticks(times.fadeOut()));
+        } else {
+            throw new IllegalArgumentException("Unknown title part " + part);
+        }
+    }
+
+    @Override
+    public void clearTitle() {
+        uiEmpty(Abi.UI_CLEAR);
+    }
+
+    @Override
+    public void resetTitle() {
+        uiEmpty(Abi.UI_RESET);
+    }
+
+    @Override
+    public void hideTitle() {
+        clearTitle();
+    }
+
+    @Override
+    public void sendTitle(@Nullable String title, @Nullable String subtitle) {
+        sendTitle(title, subtitle, 10, 70, 20);
+    }
+
+    @Override
+    public void sendTitle(@Nullable String title, @Nullable String subtitle, int fadeIn, int stay, int fadeOut) {
+        title(title == null ? null : Text.fromLegacy(title), subtitle == null ? null : Text.fromLegacy(subtitle),
+                fadeIn, stay, fadeOut);
+    }
+
+    @Override
+    public void sendTitle(com.destroystokyo.paper.Title title) {
+        title(fromBungee(title.getTitle()), fromBungee(title.getSubtitle()), title.getFadeIn(), title.getStay(),
+                title.getFadeOut());
+    }
+
+    @Override
+    public void updateTitle(com.destroystokyo.paper.Title title) {
+        sendTitle(title);
+    }
+
+    @Override
+    public void setTitleTimes(int fadeInTicks, int stayTicks, int fadeOutTicks) {
+        titleTimes(fadeInTicks, stayTicks, fadeOutTicks);
+    }
+
+    @Override
+    public void setSubtitle(BaseComponent[] subtitle) {
+        Component text = fromBungee(subtitle);
+        ui(Abi.UI_SUBTITLE, text != null ? text : Component.empty());
+    }
+
+    @Override
+    public void setSubtitle(BaseComponent subtitle) {
+        setSubtitle(new BaseComponent[] {subtitle});
+    }
+
+    @Override
+    public void showTitle(BaseComponent[] title) {
+        Component text = fromBungee(title);
+        ui(Abi.UI_TITLE, text != null ? text : Component.empty());
+    }
+
+    @Override
+    public void showTitle(BaseComponent title) {
+        showTitle(new BaseComponent[] {title});
+    }
+
+    @Override
+    public void showTitle(BaseComponent[] title, BaseComponent[] subtitle, int fadeInTicks, int stayTicks,
+            int fadeOutTicks) {
+        title(fromBungee(title), fromBungee(subtitle), fadeInTicks, stayTicks, fadeOutTicks);
+    }
+
+    @Override
+    public void showTitle(BaseComponent title, BaseComponent subtitle, int fadeInTicks, int stayTicks,
+            int fadeOutTicks) {
+        title(fromBungee(title), fromBungee(subtitle), fadeInTicks, stayTicks, fadeOutTicks);
+    }
+
+    @Override
+    public void showBossBar(BossBar bar) {
+        if (!online) {
+            return;
+        }
+        BarView view = new BarView();
+        if (bossBars.putIfAbsent(bar, view) == null) {
+            bar.addListener(view);
+            view.send(Abi.BAR_ADD, ops -> ops.f32(bar.progress()).i32(bar.color().ordinal())
+                    .i32(bar.overlay().ordinal()).i32(BarView.flags(bar)).text(Text.toJson(bar.name())));
+        }
+    }
+
+    @Override
+    public void hideBossBar(BossBar bar) {
+        BarView view = bossBars.remove(bar);
+        if (view != null) {
+            bar.removeListener(view);
+            view.send(Abi.BAR_REMOVE, ops -> { });
+        }
+    }
+
+    @Override
+    public Iterable<? extends BossBar> activeBossBars() {
+        synchronized (bossBars) {
+            return List.copyOf(bossBars.keySet());
+        }
+    }
+
+    /** One boss bar as this player sees it. It sends every change of the bar. */
+    private final class BarView implements BossBar.Listener {
+
+        // Each viewer gets its own id, the client only needs it to be stable.
+        private final UUID barId = UUID.randomUUID();
+
+        // Flag bits 1 darken, 2 music and 4 fog.
+        static int flags(BossBar bar) {
+            int bits = 0;
+            for (BossBar.Flag flag : bar.flags()) {
+                bits |= switch (flag) {
+                    case DARKEN_SCREEN -> 1;
+                    case PLAY_BOSS_MUSIC -> 2;
+                    case CREATE_WORLD_FOG -> 4;
+                };
+            }
+            return bits;
+        }
+
+        void send(int op, java.util.function.Consumer<Wire.Writer> data) {
+            if (!online) {
+                return;
+            }
+            Wire.Writer record = new Wire.Writer().i64(barId.getMostSignificantBits())
+                    .i64(barId.getLeastSignificantBits()).i32(op);
+            data.accept(record);
+            Native.sendUi(id, Abi.UI_BOSS_BAR, record.toBytes());
+        }
+
+        @Override
+        public void bossBarNameChanged(BossBar bar, Component oldName, Component newName) {
+            send(Abi.BAR_NAME, ops -> ops.text(Text.toJson(newName)));
+        }
+
+        @Override
+        public void bossBarProgressChanged(BossBar bar, float oldProgress, float newProgress) {
+            send(Abi.BAR_PROGRESS, ops -> ops.f32(newProgress));
+        }
+
+        @Override
+        public void bossBarColorChanged(BossBar bar, BossBar.Color oldColor, BossBar.Color newColor) {
+            send(Abi.BAR_STYLE, ops -> ops.i32(newColor.ordinal()).i32(bar.overlay().ordinal()));
+        }
+
+        @Override
+        public void bossBarOverlayChanged(BossBar bar, BossBar.Overlay oldOverlay, BossBar.Overlay newOverlay) {
+            send(Abi.BAR_STYLE, ops -> ops.i32(bar.color().ordinal()).i32(newOverlay.ordinal()));
+        }
+
+        @Override
+        public void bossBarFlagsChanged(BossBar bar, Set<BossBar.Flag> flagsAdded, Set<BossBar.Flag> flagsRemoved) {
+            send(Abi.BAR_FLAGS, ops -> ops.i32(flags(bar)));
+        }
+    }
+
+    // Visibility
+
+    @Override
+    public boolean canSee(Player player) {
+        return !hidden.contains(player.getUniqueId());
+    }
+
+    @Override
+    public boolean canSee(Entity entity) {
+        return !hidden.contains(entity.getUniqueId());
+    }
+
+    @Override
+    public void hidePlayer(Player player) {
+        hidden.add(player.getUniqueId());
+    }
+
+    @Override
+    public void hidePlayer(Plugin plugin, Player player) {
+        hidden.add(player.getUniqueId());
+    }
+
+    @Override
+    public void showPlayer(Player player) {
+        hidden.remove(player.getUniqueId());
+    }
+
+    @Override
+    public void showPlayer(Plugin plugin, Player player) {
+        hidden.remove(player.getUniqueId());
+    }
+
+    @Override
+    public void hideEntity(Plugin plugin, Entity entity) {
+        hidden.add(entity.getUniqueId());
+    }
+
+    @Override
+    public void showEntity(Plugin plugin, Entity entity) {
+        hidden.remove(entity.getUniqueId());
+    }
+
+    @Override
+    public boolean isAllowingServerListings() {
+        return true;
+    }
+
+    // Game state from the Rust state record, Java fields on a version 1 table
+
+    @Override
+    public GameMode getGameMode() {
+        long[] s = state();
+        GameMode mode = s != null ? GameMode.getByValue((int) s[Abi.STATE_GAME_MODE]) : null;
+        return mode != null ? mode : gameMode;
+    }
+
+    @Override
+    public @Nullable GameMode getPreviousGameMode() {
+        long[] s = state();
+        if (s == null) {
+            return previousGameMode;
+        }
+        long previous = s[Abi.STATE_PREVIOUS_GAME_MODE];
+        return previous < 0 ? null : GameMode.getByValue((int) previous);
+    }
+
+    @Override
+    public void setGameMode(GameMode mode) {
+        Objects.requireNonNull(mode, "mode");
+        GameMode current = getGameMode();
+        if (mode == current) {
+            return;
+        }
+        if (ServerThread.isCurrent() && PlayerGameModeChangeEvent.getHandlerList().getRegisteredListeners().length > 0) {
+            PlayerGameModeChangeEvent event = new PlayerGameModeChangeEvent(this, mode,
+                    PlayerGameModeChangeEvent.Cause.PLUGIN, null);
+            server.getPluginManager().callEvent(event);
+            if (event.isCancelled()) {
+                return;
+            }
+        }
+        previousGameMode = current;
+        gameMode = mode;
+        allowFlight = mode == GameMode.CREATIVE || mode == GameMode.SPECTATOR;
+        if (!allowFlight) {
+            flying = false;
+        }
+        writeState(Abi.STATE_GAME_MODE, mode.getValue());
+    }
+
+    @Override
+    public double getHealth() {
+        long[] s = state();
+        return s != null ? Double.longBitsToDouble(s[Abi.STATE_HEALTH]) : health;
+    }
+
+    @Override
+    public void setHealth(double health) {
+        double max = getMaxHealth();
+        if (health < 0 || health > max) {
+            throw new IllegalArgumentException("Health value " + health + " must be between 0 and " + max);
+        }
+        this.health = health;
+        writeState(Abi.STATE_HEALTH, Double.doubleToLongBits(health));
+    }
+
+    @Override
+    public double getMaxHealth() {
+        long[] s = state();
+        return s != null ? Double.longBitsToDouble(s[Abi.STATE_MAX_HEALTH]) : 20;
+    }
+
+    @Override
+    public int getFoodLevel() {
+        long[] s = state();
+        return s != null ? (int) s[Abi.STATE_FOOD] : foodLevel;
+    }
+
+    @Override
+    public void setFoodLevel(int value) {
+        foodLevel = value;
+        writeState(Abi.STATE_FOOD, value);
+    }
+
+    @Override
+    public float getSaturation() {
+        long[] s = state();
+        return s != null ? (float) Double.longBitsToDouble(s[Abi.STATE_SATURATION]) : saturation;
+    }
+
+    @Override
+    public void setSaturation(float value) {
+        saturation = value;
+        writeState(Abi.STATE_SATURATION, Double.doubleToLongBits(value));
+    }
+
+    @Override
+    public float getExhaustion() {
+        long[] s = state();
+        return s != null ? (float) Double.longBitsToDouble(s[Abi.STATE_EXHAUSTION]) : exhaustion;
+    }
+
+    @Override
+    public void setExhaustion(float value) {
+        exhaustion = value;
+        writeState(Abi.STATE_EXHAUSTION, Double.doubleToLongBits(value));
+    }
+
+    @Override
+    public int getLevel() {
+        long[] s = state();
+        return s != null ? (int) s[Abi.STATE_LEVEL] : level;
+    }
+
+    @Override
+    public void setLevel(int level) {
+        this.level = level;
+        writeState(Abi.STATE_LEVEL, level);
+    }
+
+    @Override
+    public float getExp() {
+        long[] s = state();
+        return s != null ? (float) Double.longBitsToDouble(s[Abi.STATE_EXP]) : exp;
+    }
+
+    @Override
+    public void setExp(float exp) {
+        this.exp = exp;
+        writeState(Abi.STATE_EXP, Double.doubleToLongBits(exp));
+    }
+
+    @Override
+    public int getTotalExperience() {
+        long[] s = state();
+        return s != null ? (int) s[Abi.STATE_TOTAL_EXP] : totalExperience;
+    }
+
+    @Override
+    public void setTotalExperience(int exp) {
+        totalExperience = exp;
+        writeState(Abi.STATE_TOTAL_EXP, exp);
+    }
+
+    // Points from one level to the next, the vanilla curve.
+    private static int expToLevel(int lvl) {
+        if (lvl >= 30) {
+            return 112 + (lvl - 30) * 9;
+        }
+        return lvl >= 15 ? 37 + (lvl - 15) * 5 : 7 + lvl * 2;
+    }
+
+    @Override
+    public int getExpToLevel() {
+        return expToLevel(getLevel());
+    }
+
+    @Override
+    public void giveExp(int amount, boolean applyMending) {
+        int lvl = getLevel();
+        float progress = getExp() + (float) amount / expToLevel(lvl);
+        while (progress >= 1) {
+            float extra = (progress - 1) * expToLevel(lvl);
+            lvl++;
+            progress = extra / expToLevel(lvl);
+        }
+        while (progress < 0 && lvl > 0) {
+            float missing = progress * expToLevel(lvl);
+            lvl--;
+            progress = 1 + missing / expToLevel(lvl);
+        }
+        setTotalExperience((int) Math.max(0, Math.min(Integer.MAX_VALUE, (long) getTotalExperience() + amount)));
+        setLevel(lvl);
+        setExp(Math.max(0, progress));
+    }
+
+    @Override
+    public boolean getAllowFlight() {
+        return flag(Abi.FLAG_ALLOW_FLIGHT, allowFlight);
+    }
+
+    @Override
+    public void setAllowFlight(boolean flight) {
+        boolean fly = flight && isFlying();
+        allowFlight = flight;
+        flying = fly;
+        writeState(Abi.STATE_FLAGS, (flight ? Abi.FLAG_ALLOW_FLIGHT : 0) | (fly ? Abi.FLAG_FLYING : 0));
+    }
+
+    @Override
+    public boolean isFlying() {
+        return flag(Abi.FLAG_FLYING, flying);
+    }
+
+    @Override
+    public void setFlying(boolean value) {
+        boolean allowed = getAllowFlight();
+        if (value && !allowed) {
+            throw new IllegalArgumentException("Cannot make player fly if getAllowFlight() is false");
+        }
+        flying = value;
+        writeState(Abi.STATE_FLAGS, (allowed ? Abi.FLAG_ALLOW_FLIGHT : 0) | (value ? Abi.FLAG_FLYING : 0));
+    }
+
+    private static void checkSpeed(float value) {
+        if (value < -1 || value > 1) {
+            throw new IllegalArgumentException(value + " is not between -1 and 1");
+        }
+    }
+
+    // Rust holds vanilla speeds, half the Bukkit values.
+    @Override
+    public float getWalkSpeed() {
+        long[] s = state();
+        return s != null ? (float) (Double.longBitsToDouble(s[Abi.STATE_WALK_SPEED]) * 2) : walkSpeed;
+    }
+
+    @Override
+    public void setWalkSpeed(float value) {
+        checkSpeed(value);
+        walkSpeed = value;
+        writeState(Abi.STATE_WALK_SPEED, Double.doubleToLongBits(value / 2.0));
+    }
+
+    @Override
+    public float getFlySpeed() {
+        long[] s = state();
+        return s != null ? (float) (Double.longBitsToDouble(s[Abi.STATE_FLY_SPEED]) * 2) : flySpeed;
+    }
+
+    @Override
+    public void setFlySpeed(float value) {
+        checkSpeed(value);
+        flySpeed = value;
+        writeState(Abi.STATE_FLY_SPEED, Double.doubleToLongBits(value / 2.0));
+    }
+
+    @Override
+    public boolean isInWater() {
+        return flag(Abi.FLAG_IN_WATER, false);
+    }
+
+    @Override
+    public boolean isSneaking() {
+        return flag(Abi.FLAG_SNEAKING, false);
+    }
+
+    @Override
+    public boolean isSprinting() {
+        return flag(Abi.FLAG_SPRINTING, false);
+    }
+
+    @Override
+    public boolean isSleeping() {
+        return flag(Abi.FLAG_SLEEPING, false);
+    }
+
+    @Override
+    public boolean isBlocking() {
+        return flag(Abi.FLAG_BLOCKING, false);
+    }
+
+    // Inventories mirror Rust containers, the scoreboard is a Java model sent to the client
+
+    @Override
+    public synchronized PlayerInventory getInventory() {
+        MagnetitePlayerInventory current = inventory;
+        if (current == null) {
+            current = new MagnetitePlayerInventory(this, id);
+            inventory = current;
+        }
+        return current;
+    }
+
+    @Override
+    public synchronized Inventory getEnderChest() {
+        MagnetiteInventory current = enderChest;
+        if (current == null) {
+            current = MagnetiteInventory.enderChest(this, id);
+            enderChest = current;
+        }
+        return current;
+    }
+
+    @Override
+    public ItemStack getItemInHand() {
+        return getInventory().getItemInMainHand();
+    }
+
+    @Override
+    public void setItemInHand(@Nullable ItemStack item) {
+        getInventory().setItemInMainHand(item);
+    }
+
+    @Override
+    public ItemStack getItemOnCursor() {
+        byte[] buffer = Native.inventoryRead(id, Abi.CONTAINER_CURSOR);
+        if (buffer == null) {
+            return ItemStack.empty();
+        }
+        Wire.Reader reader = new Wire.Reader(buffer);
+        if (reader.i32() < 1) {
+            return ItemStack.empty();
+        }
+        ItemStack stack = dev.magnetite.bridge.inventory.ItemCodec.decode(reader.bytes());
+        return stack == null ? ItemStack.empty() : stack;
+    }
+
+    @Override
+    public void setItemOnCursor(@Nullable ItemStack item) {
+        Native.inventoryWrite(id, Abi.CONTAINER_CURSOR, 0, dev.magnetite.bridge.inventory.ItemCodec.encode(item));
+    }
+
+    private volatile @Nullable InventoryView openView;
+
+    /** Records the menu Rust opened or closed for this player, null when none is open. */
+    public void viewChanged(@Nullable InventoryView view) {
+        InventoryView old = openView;
+        openView = view;
+        if (old != null && old.getTopInventory() instanceof MagnetiteInventory inv && inv.menu() != null) {
+            inv.menu().closed(id);
+        }
+    }
+
+    @Override
+    public InventoryView getOpenInventory() {
+        InventoryView view = openView;
+        if (view != null) {
+            return view;
+        }
+        return new MagnetiteInventoryView(this, getInventory(), getInventory(), Component.empty());
+    }
+
+    @Override
+    public @Nullable InventoryView openInventory(Inventory inventory) {
+        if (!(inventory instanceof MagnetiteInventory plugin) || plugin.menu() == null) {
+            throw new UnsupportedOperationException("Only plugin made inventories can be opened");
+        }
+        MagnetiteInventoryView view = new MagnetiteInventoryView(this, inventory, getInventory(), plugin.title());
+        return open(view, plugin);
+    }
+
+    @Override
+    public void openInventory(InventoryView view) {
+        if (view.getTopInventory() instanceof MagnetiteInventory plugin && plugin.menu() != null) {
+            open(view, plugin);
+            return;
+        }
+        throw new UnsupportedOperationException("Only plugin made inventories can be opened");
+    }
+
+    private @Nullable InventoryView open(InventoryView view, MagnetiteInventory plugin) {
+        InventoryOpenEvent event = new InventoryOpenEvent(view);
+        server.getPluginManager().callEvent(event);
+        if (event.isCancelled()) {
+            return null;
+        }
+        Component title = event.titleOverride() != null ? event.titleOverride() : view.title();
+        InventoryView previous = openView;
+        if (previous != null && previous.getTopInventory() instanceof MagnetiteInventory old && old.menu() != null) {
+            old.menu().closed(id);
+        }
+        openView = view;
+        plugin.openFor(id, Text.toJson(title));
+        return view;
+    }
+
+    @Override
+    public void closeInventory() {
+        closeInventory(InventoryCloseEvent.Reason.PLUGIN);
+    }
+
+    @Override
+    public void closeInventory(InventoryCloseEvent.Reason reason) {
+        Native.playerMenu(id, 1, new byte[0]);
+    }
+
+    @Override
+    public Scoreboard getScoreboard() {
+        Scoreboard current = scoreboard;
+        return current != null ? current : server.getScoreboardManager().getMainScoreboard();
+    }
+
+    @Override
+    public synchronized void setScoreboard(Scoreboard scoreboard) {
+        Objects.requireNonNull(scoreboard, "Scoreboard cannot be null");
+        Scoreboard old = getScoreboard();
+        this.scoreboard = scoreboard;
+        if (!joined || !online || old == scoreboard) {
+            return;
+        }
+        if (old instanceof MagnetiteScoreboard board) {
+            board.hide(id, true);
+        }
+        if (scoreboard instanceof MagnetiteScoreboard board) {
+            board.show(id);
+        }
+    }
+
+    @Override
+    public @Nullable WorldBorder getWorldBorder() {
+        return worldBorder;
+    }
+
+    @Override
+    public void setWorldBorder(@Nullable WorldBorder border) {
+        worldBorder = border;
+    }
+
+    @Override
+    public boolean isSleepingIgnored() {
+        return sleepingIgnored;
+    }
+
+    @Override
+    public void setSleepingIgnored(boolean isSleeping) {
+        sleepingIgnored = isSleeping;
+    }
+
+    // Metadata
+
+    @Override
+    public void setMetadata(String metadataKey, MetadataValue newMetadataValue) {
+        metadata.setMetadata(this, metadataKey, newMetadataValue);
+    }
+
+    @Override
+    public List<MetadataValue> getMetadata(String metadataKey) {
+        return metadata.getMetadata(this, metadataKey);
+    }
+
+    @Override
+    public boolean hasMetadata(String metadataKey) {
+        return metadata.hasMetadata(this, metadataKey);
+    }
+
+    @Override
+    public void removeMetadata(String metadataKey, Plugin owningPlugin) {
+        metadata.removeMetadata(this, metadataKey, owningPlugin);
+    }
+
+    // Permissions
+
+    @Override
+    public boolean isOp() {
+        int level = online ? Native.opLevel(id) : Abi.UNSUPPORTED;
+        if (level < 0) {
+            return accounts.isOp(uuid);
+        }
+        boolean op = level > 0;
+        int now = op ? 1 : 0;
+        int before = seenOp;
+        // Rust may change operators itself, so cached default permissions go stale.
+        if (before != now && ServerThread.isCurrent()) {
+            seenOp = now;
+            if (before >= 0) {
+                PermissibleBase current = perm;
+                if (current != null) {
+                    current.recalculatePermissions();
+                }
+            }
+        }
+        return op;
+    }
+
+    /** Reads the operator level and recalculates permissions when Rust changed it. Server thread only. */
+    public void refreshOp() {
+        isOp();
+    }
+
+    @Override
+    public void setOp(boolean value) {
+        boolean was = isOp();
+        int level = server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite
+                ? magnetite.config().integer("op-permission-level", 4) : 4;
+        if (!online || Native.setOpLevel(id, value ? level : 0) != 0) {
+            accounts.setOp(uuid, value);
+        }
+        if (was != value) {
+            seenOp = value ? 1 : 0;
+            permissible().recalculatePermissions();
+        }
+    }
+
+    @Override
+    public boolean isPermissionSet(String name) {
+        return permissible().isPermissionSet(name);
+    }
+
+    @Override
+    public boolean isPermissionSet(Permission perm) {
+        return permissible().isPermissionSet(perm);
+    }
+
+    @Override
+    public boolean hasPermission(String name) {
+        return permissible().hasPermission(name);
+    }
+
+    @Override
+    public boolean hasPermission(Permission perm) {
+        return permissible().hasPermission(perm);
+    }
+
+    @Override
+    public PermissionAttachment addAttachment(Plugin plugin, String name, boolean value) {
+        return permissible().addAttachment(plugin, name, value);
+    }
+
+    @Override
+    public PermissionAttachment addAttachment(Plugin plugin) {
+        return permissible().addAttachment(plugin);
+    }
+
+    @Override
+    public @Nullable PermissionAttachment addAttachment(Plugin plugin, String name, boolean value, int ticks) {
+        return permissible().addAttachment(plugin, name, value, ticks);
+    }
+
+    @Override
+    public @Nullable PermissionAttachment addAttachment(Plugin plugin, int ticks) {
+        return permissible().addAttachment(plugin, ticks);
+    }
+
+    @Override
+    public void removeAttachment(PermissionAttachment attachment) {
+        permissible().removeAttachment(attachment);
+    }
+
+    /** Recalculates the permissions and asks Rust to send the command tree again, like Paper. */
+    @Override
+    public void recalculatePermissions() {
+        PermissibleBase current = perm;
+        if (current != null) {
+            current.recalculatePermissions();
+            updateCommands();
+        }
+    }
+
+    @Override
+    public Set<PermissionAttachmentInfo> getEffectivePermissions() {
+        return permissible().getEffectivePermissions();
+    }
+
+    @Override
+    public io.papermc.paper.world.damagesource.CombatTracker getCombatTracker() {
+        return new PlayerCombat(this);
+    }
+
+    @Override
+    public io.papermc.paper.entity.PlayerPostEffects postEffects() {
+        return new PlayerEffects(this);
+    }
+
+    /** Bungee chat entry points, sent as the same JSON that Adventure produces. */
+    private final class PlayerSpigot extends Player.Spigot {
+
+        @Override
+        public InetSocketAddress getRawAddress() {
+            return getAddress();
+        }
+
+        @Override
+        public void respawn() {
+            // Rust owns respawning.
+        }
+
+        @Override
+        public Set<Player> getHiddenPlayers() {
+            Set<Player> out = new LinkedHashSet<>();
+            for (UUID hiddenId : hidden) {
+                Player player = server.getPlayer(hiddenId);
+                if (player != null) {
+                    out.add(player);
+                }
+            }
+            return out;
+        }
+
+        @Override
+        public void sendMessage(BaseComponent component) {
+            sendMessage(new BaseComponent[] {component});
+        }
+
+        @Override
+        public void sendMessage(BaseComponent... components) {
+            if (online && components.length > 0) {
+                Native.sendMessage(id, BungeeText.toJson(components));
+            }
+        }
+
+        @Override
+        public void sendMessage(ChatMessageType position, BaseComponent component) {
+            sendMessage(position, new BaseComponent[] {component});
+        }
+
+        @Override
+        public void sendMessage(ChatMessageType position, BaseComponent... components) {
+            if (position != ChatMessageType.ACTION_BAR) {
+                sendMessage(components);
+            } else if (online && components.length > 0) {
+                Native.sendUi(id, Abi.UI_ACTION_BAR, BungeeText.toJson(components));
+            }
+        }
+
+        @Override
+        public void sendMessage(ChatMessageType position, @Nullable UUID sender, BaseComponent component) {
+            sendMessage(position, component);
+        }
+
+        @Override
+        public void sendMessage(ChatMessageType position, @Nullable UUID sender, BaseComponent... components) {
+            sendMessage(position, components);
+        }
+
+        @Override
+        public int getPing() {
+            return MagnetitePlayer.this.getPing();
+        }
+    }
+
+    // Effects, attributes, damage and tags, through the entity host call
+
+    @Override
+    public boolean addPotionEffect(org.bukkit.potion.PotionEffect effect) {
+        return EntityState.addEffect(id, effect);
+    }
+
+    @Override
+    @SuppressWarnings("removal")
+    public boolean addPotionEffect(org.bukkit.potion.PotionEffect effect, boolean force) {
+        return EntityState.addEffect(id, effect);
+    }
+
+    @Override
+    public boolean addPotionEffects(java.util.Collection<org.bukkit.potion.PotionEffect> effects) {
+        return EntityState.addEffects(id, effects);
+    }
+
+    @Override
+    public void removePotionEffect(org.bukkit.potion.PotionEffectType type) {
+        EntityState.removeEffect(id, type);
+    }
+
+    @Override
+    public boolean clearActivePotionEffects() {
+        return EntityState.clearEffects(id);
+    }
+
+    @Override
+    public java.util.Collection<org.bukkit.potion.PotionEffect> getActivePotionEffects() {
+        return EntityState.effects(id);
+    }
+
+    @Override
+    public boolean hasPotionEffect(org.bukkit.potion.PotionEffectType type) {
+        return EntityState.effect(id, type) != null;
+    }
+
+    @Override
+    public org.bukkit.potion.@Nullable PotionEffect getPotionEffect(org.bukkit.potion.PotionEffectType type) {
+        return EntityState.effect(id, type);
+    }
+
+    @Override
+    public org.bukkit.attribute.@Nullable AttributeInstance getAttribute(org.bukkit.attribute.Attribute attribute) {
+        return EntityState.attribute(id, attribute);
+    }
+
+    @Override
+    public void damage(double amount) {
+        EntityState.damage(id, amount, (Entity) null);
+    }
+
+    @Override
+    public void damage(double amount, @Nullable Entity source) {
+        EntityState.damage(id, amount, source);
+    }
+
+    @Override
+    public void damage(double amount, org.bukkit.damage.DamageSource source) {
+        EntityState.damage(id, amount, source);
+    }
+
+    @Override
+    public void setVelocity(Vector velocity) {
+        EntityState.velocity(id, velocity);
+    }
+
+    @Override
+    public Set<String> getScoreboardTags() {
+        return EntityState.tags(id);
+    }
+
+    @Override
+    public boolean addScoreboardTag(String tag) {
+        return EntityState.addTag(id, tag);
+    }
+
+    @Override
+    public boolean removeScoreboardTag(String tag) {
+        return EntityState.removeTag(id, tag);
+    }
+
+    // Persistent data, recipe book and advancements, through the player data host call
+
+    @Override
+    public org.bukkit.persistence.PersistentDataContainer getPersistentDataContainer() {
+        dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer pdc = persistentData;
+        if (pdc == null) {
+            synchronized (this) {
+                pdc = persistentData;
+                if (pdc == null) {
+                    pdc = PlayerData.container(id);
+                    persistentData = pdc;
+                }
+            }
+        }
+        return pdc;
+    }
+
+    @Override
+    public int discoverRecipes(java.util.Collection<org.bukkit.NamespacedKey> recipes) {
+        return Math.max(0, PlayerData.recipes(id, true, recipes));
+    }
+
+    @Override
+    public int undiscoverRecipes(java.util.Collection<org.bukkit.NamespacedKey> recipes) {
+        return Math.max(0, PlayerData.recipes(id, false, recipes));
+    }
+
+    @Override
+    public boolean discoverRecipe(org.bukkit.NamespacedKey recipe) {
+        return PlayerData.recipes(id, true, List.of(recipe)) != 0;
+    }
+
+    @Override
+    public boolean undiscoverRecipe(org.bukkit.NamespacedKey recipe) {
+        return PlayerData.recipes(id, false, List.of(recipe)) != 0;
+    }
+
+    @Override
+    public boolean hasDiscoveredRecipe(org.bukkit.NamespacedKey recipe) {
+        return PlayerData.discovered(id).contains(recipe);
+    }
+
+    @Override
+    public Set<org.bukkit.NamespacedKey> getDiscoveredRecipes() {
+        return PlayerData.discovered(id);
+    }
+
+    @Override
+    public org.bukkit.advancement.AdvancementProgress getAdvancementProgress(
+            org.bukkit.advancement.Advancement advancement) {
+        return new dev.magnetite.bridge.server.MagnetiteAdvancementProgress(id, advancement);
+    }
+
+    /** Sends a signed message, as signed chat when from a signed command argument. */
+    @Override
+    public void sendMessage(net.kyori.adventure.chat.SignedMessage message,
+            net.kyori.adventure.chat.ChatType.Bound boundChatType) {
+        if (dev.magnetite.bridge.command.SignedArguments.send(message, boundChatType, id)) {
+            return;
+        }
+        Component content = message.unsignedContent() != null ? message.unsignedContent()
+                : Component.text(message.message());
+        if (message.isSystem()) {
+            sendMessage(content);
+        } else {
+            sendMessage(content, boundChatType);
+        }
+    }
+
+    // Serialization and identity
+
+    @Override
+    public Map<String, Object> serialize() {
+        return Map.of("name", name);
+    }
+
+    @Override
+    public boolean equals(Object obj) {
+        if (this == obj) {
+            return true;
+        }
+        if (!(obj instanceof OfflinePlayer other)) {
+            return false;
+        }
+        if (obj instanceof MagnetitePlayer player && player.id != id) {
+            return false;
+        }
+        return uuid.equals(other.getUniqueId());
+    }
+
+    @Override
+    public int hashCode() {
+        return uuid.hashCode();
+    }
+
+    @Override
+    public String toString() {
+        return "MagnetitePlayer{name=" + name + "}";
+    }
+}

@@ -1,0 +1,38 @@
+package dev.magnetite.bridge.net;
+
+import io.netty.buffer.ByteBuf;
+import java.util.List;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.jspecify.annotations.Nullable;
+
+/** Turns frames into Minecraft packet objects and back. */
+public interface PacketLayer {
+
+    /** Creates the packet_handler of a new pipeline. */
+    ConnectionHandler packetHandler(io.netty.channel.Channel channel);
+
+    /** Creates the codec state of one channel. */
+    Session session(boolean play);
+
+    /** Gives the server player of a joining player its connection. */
+    void bind(CraftPlayer player, ConnectionHandler handler);
+
+    /** The protocol state of one channel, tracked from the packets that switch it. */
+    interface Session {
+
+        /** Turns a frame from the client into what handlers see. */
+        Object fromClient(ByteBuf frame);
+
+        /** Turns frames for the client into what handlers see, tracking the state either way. */
+        List<Object> forClient(List<ByteBuf> frames, boolean objects);
+
+        /** Adds the frames of a message for the client. */
+        boolean clientFrames(Object msg, List<ByteBuf> out);
+
+        /** Returns the frame of a message for the server. */
+        @Nullable ByteBuf serverFrame(Object msg);
+
+        /** Marks that both directions are in the play phase. */
+        void enterPlay();
+    }
+}

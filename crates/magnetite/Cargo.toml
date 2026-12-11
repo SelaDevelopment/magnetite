@@ -1,0 +1,64 @@
+[package]
+name = "magnetite"
+description = "A multi-threaded Minecraft Java Edition server that runs Spigot and Paper plugins."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-data.workspace = true
+magnetite-protocol.workspace = true
+magnetite-text.workspace = true
+magnetite-net.workspace = true
+magnetite-world.workspace = true
+magnetite-entity.workspace = true
+magnetite-lattice.workspace = true
+magnetite-jvm.workspace = true
+magnetite-api.workspace = true
+magnetite-native.workspace = true
+magnetite-command.workspace = true
+magnetite-block.workspace = true
+magnetite-inventory.workspace = true
+magnetite-anvil.workspace = true
+magnetite-chunkgen.workspace = true
+magnetite-light.workspace = true
+magnetite-nbt.workspace = true
+magnetite-worldgen.workspace = true
+sha2.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+anyhow.workspace = true
+rayon.workspace = true
+parking_lot.workspace = true
+crossbeam.workspace = true
+uuid.workspace = true
+rustyline.workspace = true
+mimalloc = { workspace = true, optional = true }
+zstd.workspace = true
+zip.workspace = true
+
+[dev-dependencies]
+rand.workspace = true
+rsa.workspace = true
+sha1.workspace = true
+
+[build-dependencies]
+zip.workspace = true
+zstd = { workspace = true, features = ["zstdmt"] }
+
+[features]
+# Uses mimalloc as the global allocator of the server binary.
+mimalloc = ["dep:mimalloc"]
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "magnetite"
+path = "src/main.rs"

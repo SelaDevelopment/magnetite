@@ -1,0 +1,737 @@
+package dev.magnetite.bridge.entity;
+
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.registry.Unimplemented;
+import dev.magnetite.bridge.server.Text;
+import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.UUID;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.World;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.Vector;
+import org.jspecify.annotations.Nullable;
+
+/** A non player entity backed by the Rust entity table, unimplemented methods throw. */
+@SuppressWarnings({"deprecation", "removal"})
+public final class MagnetiteMob implements InvocationHandler {
+
+    private static final int FLAG_ALIVE = 1;
+    private static final int FLAG_NO_AI = 2;
+    private static final int FLAG_NAME_VISIBLE = 4;
+    private static final int FLAG_BABY = 8;
+    private static final int FLAG_GROUND = 16;
+    private static final int FLAG_LIVING = 32;
+
+    private static final int W_HEALTH = 0;
+    private static final int W_TARGET = 1;
+    private static final int W_EQUIP = 2;
+    private static final int W_REMOVE = 3;
+    private static final int W_TELEPORT = 4;
+    private static final int W_NAME = 5;
+    private static final int W_AI = 6;
+    private static final int W_VELOCITY = 7;
+    private static final int W_AGE = 8;
+
+    /** One entity record as Rust sends it. */
+    private record Rec(int id, String type, UUID uuid, int dim, double[] pos, double[] vel, float yaw, float pitch,
+            double health, double maxHealth, int flags, int target, int age, int fire, String name,
+            List<ItemStack> equip) {
+
+        static Rec read(Wire.Reader in) {
+            int id = in.i32();
+            String type = in.text();
+            UUID uuid = new UUID(in.i64(), in.i64());
+            int dim = in.i32();
+            double[] pos = {d(in), d(in), d(in)};
+            double[] vel = {d(in), d(in), d(in)};
+            float yaw = (float) d(in);
+            float pitch = (float) d(in);
+            double health = d(in);
+            double max = d(in);
+            int flags = in.i32();
+            int target = in.i32();
+            int age = in.i32();
+            int fire = in.i32();
+            String name = in.text();
+            int n = in.i32();
+            List<ItemStack> equip = new ArrayList<>();
+            for (int i = 0; i < n; i++) {
+                ItemStack s = ItemCodec.decode(in.bytes());
+                equip.add(s == null ? ItemStack.empty() : s);
+            }
+            return new Rec(id, type, uuid, dim, pos, vel, yaw, pitch, health, max, flags, target, age, fire, name,
+                    equip);
+        }
+
+        private static double d(Wire.Reader in) {
+            return Double.longBitsToDouble(in.i64());
+        }
+
+        boolean has(int flag) {
+            return (flags & flag) != 0;
+        }
+    }
+
+    private final int id;
+    private final EntityType type;
+    private @Nullable EntityApi api;
+    private Rec rec;
+    private long readTick;
+    private final boolean snapshot;
+    private boolean gone;
+
+    private MagnetiteMob(int id, EntityType type, Rec rec, boolean snapshot) {
+        this.id = id;
+        this.type = type;
+        this.rec = rec;
+        this.snapshot = snapshot;
+        this.readTick = Native.currentTick();
+    }
+
+    private static @Nullable EntityType typeOf(String typeKey) {
+        NamespacedKey key = NamespacedKey.fromString(typeKey);
+        return key == null ? null : Registry.ENTITY_TYPE.get(key);
+    }
+
+    private static @Nullable Entity make(Rec rec, boolean snapshot) {
+        EntityType type = typeOf(rec.type());
+        Class<? extends Entity> shape = type == null ? null : type.getEntityClass();
+        if (type == null || shape == null) {
+            return null;
+        }
+        MagnetiteMob handler = new MagnetiteMob(rec.id(), type, rec, snapshot);
+        return (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
+    }
+
+    /** Creates the entity of a record Rust sent with an event, such as a death. */
+    public static @Nullable LivingEntity of(int id, String typeKey, UUID uuid, World world, double[] at,
+            double health, boolean dead) {
+        int flags = (dead ? 0 : FLAG_ALIVE) | FLAG_LIVING;
+        Rec rec = new Rec(id, typeKey, uuid, dimOf(world), at, new double[3], 0, 0, health, health, flags, -1, 0, 0,
+                "", new ArrayList<>());
+        HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
+        if (r.ok()) {
+            Rec live = Rec.read(r.reader());
+            rec = new Rec(id, typeKey, uuid, live.dim(), at, live.vel(), live.yaw(), live.pitch(), health,
+                    Math.max(health, live.maxHealth()), (live.flags() & ~FLAG_ALIVE) | (flags & FLAG_ALIVE),
+                    live.target(), live.age(), live.fire(), live.name(), live.equip());
+        }
+        return make(rec, true) instanceof LivingEntity living ? living : null;
+    }
+
+    /** Creates a mob that is about to spawn and has no id yet. */
+    public static @Nullable Entity embryo(String typeKey, World world, double[] at) {
+        Rec rec = new Rec(-1, typeKey, UUID.randomUUID(), dimOf(world), at, new double[3], 0, 0, 20, 20,
+                FLAG_ALIVE | FLAG_LIVING, -1, 0, 0, "", new ArrayList<>());
+        return make(rec, true);
+    }
+
+    private static int dimOf(World world) {
+        List<World> worlds = Bukkit.getWorlds();
+        for (int i = 0; i < worlds.size(); i++) {
+            if (worlds.get(i) == world) {
+                return i;
+            }
+        }
+        return 0;
+    }
+
+    /** Wraps an entity from a record Rust wrote, as the spawn call answers. */
+    public static @Nullable Entity wrap(Wire.Reader in) {
+        return make(Rec.read(in), false);
+    }
+
+    /** Wraps an entity by id, or null when Rust does not know it. */
+    public static @Nullable Entity byId(int id) {
+        HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
+        return r.ok() ? make(Rec.read(r.reader()), false) : null;
+    }
+
+    /** Wraps an entity an event names, live when Rust knows the id else a snapshot. */
+    public static @Nullable Entity ref(int id, String typeKey, World world, double[] at) {
+        if (id >= 0) {
+            Entity live = byId(id);
+            if (live != null) {
+                return live;
+            }
+        }
+        EntityType type = typeOf(typeKey);
+        int flags = FLAG_ALIVE | (type != null && type.isAlive() ? FLAG_LIVING : 0);
+        Rec rec = new Rec(id, typeKey, new UUID(0x4d61676eL, id), dimOf(world), at, new double[3], 0, 0, 20, 20,
+                flags, -1, 0, 0, "", new ArrayList<>());
+        return make(rec, true);
+    }
+
+    /** Wraps the entity record a host call returned, the same way a spawn does. */
+    public static @Nullable Entity fromRecord(Wire.Reader in) {
+        return make(Rec.read(in), false);
+    }
+
+    /** Spawns an entity and returns it at once, or null when the type cannot spawn. */
+    public static @Nullable Entity spawn(Location at, EntityType type) {
+        return spawn(at, type.getKey().toString(), null);
+    }
+
+    /** Spawns an entity from saved network NBT and returns it at once. */
+    public static @Nullable Entity spawn(Location at, String typeKey, byte @Nullable [] data) {
+        World w = at.getWorld();
+        Wire.Writer in = new Wire.Writer().text(typeKey);
+        dbl(dbl(dbl(in, at.getX()), at.getY()), at.getZ());
+        if (data != null) {
+            in.bytes(data);
+        }
+        HostCall.Result r = HostCall.call(HostCall.MOB_SPAWN, w == null ? 0 : dimOf(w), in.toBytes());
+        return r.ok() ? make(Rec.read(r.reader()), false) : null;
+    }
+
+    /** Lists the non player entities of a world by Rust world index. */
+    public static List<Entity> list(int dim) {
+        List<Entity> out = new ArrayList<>();
+        HostCall.Result r = HostCall.call(HostCall.MOB_LIST, dim, new byte[0]);
+        if (!r.ok()) {
+            return out;
+        }
+        Wire.Reader in = r.reader();
+        int n = in.i32();
+        for (int i = 0; i < n; i++) {
+            Entity e = make(Rec.read(in), false);
+            if (e != null) {
+                out.add(e);
+            }
+        }
+        return out;
+    }
+
+    /** The entity id, minus one for an entity that is not in the world yet. */
+    int id() {
+        return id;
+    }
+
+    EntityType type() {
+        return type;
+    }
+
+    UUID uuid() {
+        return rec.uuid();
+    }
+
+    /** Where the entity is now, with its world. */
+    Location location() {
+        Rec r = rec();
+        return new Location(world(), r.pos()[0], r.pos()[1], r.pos()[2], r.yaw(), r.pitch());
+    }
+
+    /** Makes the next read ask Rust again. */
+    void dirty() {
+        readTick = Long.MIN_VALUE;
+    }
+
+    private EntityApi api() {
+        EntityApi a = api;
+        if (a == null) {
+            a = new EntityApi(this);
+            api = a;
+        }
+        return a;
+    }
+
+    // Rereads the record once per tick, a record from an event stays as it was.
+    private Rec rec() {
+        if (snapshot || gone || id < 0) {
+            return rec;
+        }
+        long tick = Native.currentTick();
+        if (tick != readTick) {
+            HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
+            if (r.ok()) {
+                rec = Rec.read(r.reader());
+            } else if (r.code() == -1) {
+                gone = true;
+            }
+            readTick = tick;
+        }
+        return rec;
+    }
+
+    private void write(int kind, int world, Wire.Writer body) {
+        if (id < 0) {
+            return;
+        }
+        Wire.Writer w = new Wire.Writer().i32(id).i32(kind).raw(body.toBytes());
+        HostCall.call(HostCall.MOB_WRITE, world, w.toBytes());
+        readTick = Long.MIN_VALUE;
+    }
+
+    private World world() {
+        List<World> worlds = Bukkit.getWorlds();
+        int dim = rec().dim();
+        return worlds.get(dim >= 0 && dim < worlds.size() ? dim : 0);
+    }
+
+    private static Wire.Writer dbl(Wire.Writer w, double v) {
+        return w.i64(Double.doubleToLongBits(v));
+    }
+
+    private @Nullable LivingEntity target() {
+        int t = rec().target();
+        if (t < 0) {
+            return null;
+        }
+        for (Player p : Bukkit.getOnlinePlayers()) {
+            if (p.getEntityId() == t) {
+                return p;
+            }
+        }
+        Entity e = byId(t);
+        return e instanceof LivingEntity l ? l : null;
+    }
+
+    private static int slotIndex(EquipmentSlot slot) {
+        return switch (slot) {
+            case HAND -> 0;
+            case OFF_HAND -> 1;
+            case FEET -> 2;
+            case LEGS -> 3;
+            case CHEST -> 4;
+            case HEAD -> 5;
+            default -> -1;
+        };
+    }
+
+    private ItemStack equipment(int slot) {
+        List<ItemStack> list = rec().equip();
+        return slot >= 0 && slot < list.size() ? list.get(slot).clone() : ItemStack.empty();
+    }
+
+    private void setEquipment(int slot, @Nullable ItemStack stack) {
+        if (slot < 0) {
+            return;
+        }
+        write(W_EQUIP, rec().dim(), new Wire.Writer().i32(slot).bytes(ItemCodec.encode(stack)));
+        List<ItemStack> list = rec.equip();
+        if (slot < list.size()) {
+            list.set(slot, stack == null ? ItemStack.empty() : stack.clone());
+        }
+    }
+
+    // The drop chance of a slot, like Mob getEquipmentDropChance.
+    private float dropChance(int slot) {
+        if (slot < 0 || id < 0) {
+            return 0F;
+        }
+        HostCall.Result r = EntityHost.ask(EntityHost.query(id, EntityHost.Q_DROP_CHANCES));
+        if (!r.ok()) {
+            return 0.085F;
+        }
+        Wire.Reader in = r.reader();
+        int n = in.i32();
+        float out = 0F;
+        for (int i = 0; i < n; i++) {
+            float v = (float) Double.longBitsToDouble(in.i64());
+            if (i == slot) {
+                out = v;
+            }
+        }
+        return out;
+    }
+
+    private void setDropChance(int slot, float chance) {
+        if (slot >= 0 && id >= 0) {
+            EntityHost.action(id, EntityHost.DROP_CHANCE, new byte[0], slot, Double.doubleToLongBits(chance));
+        }
+    }
+
+    private static int dropSlot(String method) {
+        if (method.contains("MainHand")) {
+            return 0;
+        }
+        if (method.contains("OffHand")) {
+            return 1;
+        }
+        if (method.contains("Boots")) {
+            return 2;
+        }
+        if (method.contains("Leggings")) {
+            return 3;
+        }
+        return method.contains("Chestplate") ? 4 : 5;
+    }
+
+    private EntityEquipment equipmentView(Entity holder) {
+        MagnetiteMob self = this;
+        return (EntityEquipment) Proxy.newProxyInstance(EntityEquipment.class.getClassLoader(),
+                new Class<?>[] {EntityEquipment.class}, (p, method, args) -> {
+                    String n = method.getName();
+                    switch (n) {
+                        case "getItemInMainHand" -> {
+                            return self.equipment(0);
+                        }
+                        case "getItemInOffHand" -> {
+                            return self.equipment(1);
+                        }
+                        case "getBoots" -> {
+                            return self.equipment(2);
+                        }
+                        case "getLeggings" -> {
+                            return self.equipment(3);
+                        }
+                        case "getChestplate" -> {
+                            return self.equipment(4);
+                        }
+                        case "getHelmet" -> {
+                            return self.equipment(5);
+                        }
+                        case "setItemInMainHand" -> self.setEquipment(0, (ItemStack) args[0]);
+                        case "setItemInOffHand" -> self.setEquipment(1, (ItemStack) args[0]);
+                        case "setBoots" -> self.setEquipment(2, (ItemStack) args[0]);
+                        case "setLeggings" -> self.setEquipment(3, (ItemStack) args[0]);
+                        case "setChestplate" -> self.setEquipment(4, (ItemStack) args[0]);
+                        case "setHelmet" -> self.setEquipment(5, (ItemStack) args[0]);
+                        case "getItem" -> {
+                            return self.equipment(slotIndex((EquipmentSlot) args[0]));
+                        }
+                        case "setItem" -> self.setEquipment(slotIndex((EquipmentSlot) args[0]), (ItemStack) args[1]);
+                        case "getItemInHand" -> {
+                            return self.equipment(0);
+                        }
+                        case "setItemInHand" -> self.setEquipment(0, (ItemStack) args[0]);
+                        case "clear" -> {
+                            for (int i = 0; i < 6; i++) {
+                                self.setEquipment(i, null);
+                            }
+                        }
+                        case "setArmorContents" -> {
+                            ItemStack[] items = (ItemStack[]) args[0];
+                            for (int i = 0; i < 4; i++) {
+                                self.setEquipment(i + 2, items != null && i < items.length ? items[i] : null);
+                            }
+                        }
+                        case "getHolder" -> {
+                            return holder;
+                        }
+                        case "getItemInMainHandDropChance", "getItemInOffHandDropChance", "getBootsDropChance",
+                                "getLeggingsDropChance", "getChestplateDropChance", "getHelmetDropChance" -> {
+                            return self.dropChance(dropSlot(n));
+                        }
+                        case "getDropChance" -> {
+                            return self.dropChance(slotIndex((EquipmentSlot) args[0]));
+                        }
+                        case "setItemInMainHandDropChance", "setItemInOffHandDropChance", "setBootsDropChance",
+                                "setLeggingsDropChance", "setChestplateDropChance", "setHelmetDropChance" -> {
+                            self.setDropChance(dropSlot(n), (Float) args[0]);
+                        }
+                        case "setDropChance" -> self.setDropChance(slotIndex((EquipmentSlot) args[0]), (Float) args[1]);
+                        case "getArmorContents" -> {
+                            return new ItemStack[] {self.equipment(2), self.equipment(3), self.equipment(4),
+                                self.equipment(5)};
+                        }
+                        case "hashCode" -> {
+                            return self.id;
+                        }
+                        case "equals" -> {
+                            return p == args[0];
+                        }
+                        case "toString" -> {
+                            return "MagnetiteEquipment{" + self.id + "}";
+                        }
+                        default -> {
+                            if (method.isDefault()) {
+                                return InvocationHandler.invokeDefault(p, method, args);
+                            }
+                            throw Unimplemented.of("EntityEquipment." + n);
+                        }
+                    }
+                    return null;
+                });
+    }
+
+    // A species method of MobState, SKIP when it is not one.
+    private @Nullable Object species(Object proxy, Method method, Object[] a) {
+        Object state = MobState.invoke(id, proxy, method, a);
+        if (state != MobState.SKIP) {
+            readTick = Long.MIN_VALUE;
+        }
+        return state;
+    }
+
+    @Override
+    public @Nullable Object invoke(Object proxy, Method method, Object @Nullable [] args) throws Throwable {
+        Object[] a = args == null ? new Object[0] : args;
+        int count = a.length;
+        // Items, projectiles, vehicles and other non living entities answer their own methods first.
+        if (id >= 0 && !rec.has(FLAG_LIVING)) {
+            Object thing = ThingState.invoke(id, proxy, method, a);
+            if (thing != ThingState.SKIP) {
+                readTick = Long.MIN_VALUE;
+                return thing;
+            }
+        }
+        switch (method.getName()) {
+            case "getType" -> {
+                return type;
+            }
+            case "getEntityId" -> {
+                return id;
+            }
+            case "getUniqueId" -> {
+                return rec.uuid();
+            }
+            case "getWorld" -> {
+                return world();
+            }
+            case "getLocation" -> {
+                Rec r = rec();
+                if (count == 1 && a[0] instanceof Location loc) {
+                    loc.setWorld(world());
+                    loc.setX(r.pos()[0]);
+                    loc.setY(r.pos()[1]);
+                    loc.setZ(r.pos()[2]);
+                    loc.setYaw(r.yaw());
+                    loc.setPitch(r.pitch());
+                    return loc;
+                }
+                return new Location(world(), r.pos()[0], r.pos()[1], r.pos()[2], r.yaw(), r.pitch());
+            }
+            case "getEyeLocation" -> {
+                Location at = location();
+                at.setY(at.getY() + api().eyeHeight());
+                return at;
+            }
+            case "getVelocity" -> {
+                double[] v = rec().vel();
+                return new Vector(v[0], v[1], v[2]);
+            }
+            case "setVelocity" -> {
+                Vector v = (Vector) a[0];
+                write(W_VELOCITY, 0, dbl(dbl(dbl(new Wire.Writer(), v.getX()), v.getY()), v.getZ()));
+                return null;
+            }
+            case "teleport" -> {
+                // Enderman teleport takes no target, it jumps to a random spot.
+                if (count == 0) {
+                    return species(proxy, method, a);
+                }
+                Location to = a[0] instanceof Entity e ? e.getLocation() : (Location) a[0];
+                World w = to.getWorld() == null ? world() : to.getWorld();
+                Wire.Writer body = new Wire.Writer();
+                dbl(dbl(dbl(dbl(dbl(body, to.getX()), to.getY()), to.getZ()), to.getYaw()), to.getPitch());
+                write(W_TELEPORT, dimOf(w), body);
+                return true;
+            }
+            case "getHealth" -> {
+                return rec().health();
+            }
+            case "getMaxHealth" -> {
+                return rec().maxHealth();
+            }
+            case "setHealth" -> {
+                write(W_HEALTH, 0, dbl(new Wire.Writer(), (Double) a[0]));
+                return null;
+            }
+            case "damage" -> {
+                // Paper damages through the hurt path, so events, armor and death all apply.
+                if (id >= 0) {
+                    double amount = (Double) a[0];
+                    if (count == 2 && a[1] instanceof org.bukkit.damage.DamageSource source) {
+                        EntityState.damage(id, amount, source);
+                    } else {
+                        EntityState.damage(id, amount, count == 2 ? (Entity) a[1] : null);
+                    }
+                    readTick = Long.MIN_VALUE;
+                }
+                return null;
+            }
+            case "addPotionEffect" -> {
+                return id >= 0 && EntityState.addEffect(id, (org.bukkit.potion.PotionEffect) a[0]);
+            }
+            case "addPotionEffects" -> {
+                @SuppressWarnings("unchecked")
+                java.util.Collection<org.bukkit.potion.PotionEffect> effects =
+                        (java.util.Collection<org.bukkit.potion.PotionEffect>) a[0];
+                return id >= 0 && EntityState.addEffects(id, effects);
+            }
+            case "removePotionEffect" -> {
+                if (id >= 0) {
+                    EntityState.removeEffect(id, (org.bukkit.potion.PotionEffectType) a[0]);
+                }
+                return null;
+            }
+            case "clearActivePotionEffects" -> {
+                return id >= 0 && EntityState.clearEffects(id);
+            }
+            case "getActivePotionEffects" -> {
+                return id < 0 ? new ArrayList<>() : EntityState.effects(id);
+            }
+            case "hasPotionEffect" -> {
+                return id >= 0 && EntityState.effect(id, (org.bukkit.potion.PotionEffectType) a[0]) != null;
+            }
+            case "getPotionEffect" -> {
+                return id < 0 ? null : EntityState.effect(id, (org.bukkit.potion.PotionEffectType) a[0]);
+            }
+            case "getAttribute" -> {
+                return id < 0 ? null : EntityState.attribute(id, (org.bukkit.attribute.Attribute) a[0]);
+            }
+            case "getScoreboardTags" -> {
+                return id < 0 ? new java.util.HashSet<String>() : EntityState.tags(id);
+            }
+            case "addScoreboardTag" -> {
+                return id >= 0 && EntityState.addTag(id, (String) a[0]);
+            }
+            case "removeScoreboardTag" -> {
+                return id >= 0 && EntityState.removeTag(id, (String) a[0]);
+            }
+            case "isDead" -> {
+                return !rec().has(FLAG_ALIVE);
+            }
+            case "isValid" -> {
+                return rec().has(FLAG_ALIVE) && !gone;
+            }
+            case "remove" -> {
+                write(W_REMOVE, 0, new Wire.Writer());
+                return null;
+            }
+            case "createSnapshot" -> {
+                return MagnetiteEntitySnapshot.of(id, type);
+            }
+            case "copy" -> {
+                // Like Paper, the copy spawns with all the data, at the entity or at a location.
+                org.bukkit.entity.EntitySnapshot copy = MagnetiteEntitySnapshot.of(id, type);
+                if (copy == null) {
+                    throw new IllegalArgumentException("Cannot copy " + type);
+                }
+                return copy.createEntity(count == 1 ? (Location) a[0] : ((Entity) proxy).getLocation());
+            }
+            case "isOnGround" -> {
+                return rec().has(FLAG_GROUND);
+            }
+            case "getFireTicks" -> {
+                // The live fire ticks, so a plugin sees what it just set, like Paper.
+                Object live = id >= 0 ? MobState.get(id, "fire_ticks") : null;
+                return live instanceof Number n ? n.intValue() : rec().fire();
+            }
+            case "getTicksLived" -> {
+                return rec().age();
+            }
+            case "getName" -> {
+                return type.getKey().getKey();
+            }
+            case "customName" -> {
+                if (count == 1) {
+                    write(W_NAME, 0, new Wire.Writer().text(a[0] == null ? "" : Text.toJson((Component) a[0]))
+                            .i32(rec().has(FLAG_NAME_VISIBLE) ? 1 : 0));
+                    return null;
+                }
+                String json = rec().name();
+                return json.isEmpty() ? null : Text.fromJson(json);
+            }
+            case "getCustomName" -> {
+                String json = rec().name();
+                return json.isEmpty() ? null : Text.toLegacy(Text.fromJson(json));
+            }
+            case "setCustomName" -> {
+                Component c = a[0] == null ? null : Text.fromLegacy((String) a[0]);
+                write(W_NAME, 0, new Wire.Writer().text(c == null ? "" : Text.toJson(c))
+                        .i32(rec().has(FLAG_NAME_VISIBLE) ? 1 : 0));
+                return null;
+            }
+            case "isCustomNameVisible" -> {
+                return rec().has(FLAG_NAME_VISIBLE);
+            }
+            case "setCustomNameVisible" -> {
+                write(W_NAME, 0, new Wire.Writer().text(rec().name()).i32((Boolean) a[0] ? 1 : 0));
+                return null;
+            }
+            case "hasAI" -> {
+                return !rec().has(FLAG_NO_AI);
+            }
+            case "setAI" -> {
+                write(W_AI, 0, new Wire.Writer().i32((Boolean) a[0] ? 1 : 0));
+                return null;
+            }
+            case "getTarget" -> {
+                // The wither aims each head on its own.
+                return count == 1 ? species(proxy, method, a) : target();
+            }
+            case "setTarget" -> {
+                if (count == 2) {
+                    return species(proxy, method, a);
+                }
+                int t = a[0] == null ? -1 : ((Entity) a[0]).getEntityId();
+                write(W_TARGET, 0, new Wire.Writer().i32(t));
+                return null;
+            }
+            case "getEquipment" -> {
+                return equipmentView((Entity) proxy);
+            }
+            case "isAdult" -> {
+                return !rec().has(FLAG_BABY);
+            }
+            case "setBaby" -> {
+                // Zombie setBaby takes the wanted state, Ageable setBaby takes none.
+                boolean baby = count == 0 || (Boolean) a[0];
+                write(W_AGE, 0, new Wire.Writer().i32(baby ? -24000 : 0));
+                return null;
+            }
+            case "isBaby" -> {
+                return rec().has(FLAG_BABY);
+            }
+            case "setAdult" -> {
+                write(W_AGE, 0, new Wire.Writer().i32(0));
+                return null;
+            }
+            case "getAge" -> {
+                Object age = id < 0 ? MobState.SKIP : species(proxy, method, a);
+                return age != MobState.SKIP ? age : rec().has(FLAG_BABY) ? -24000 : 0;
+            }
+            case "setAge" -> {
+                if (id >= 0 && species(proxy, method, a) != MobState.SKIP) {
+                    return null;
+                }
+                write(W_AGE, 0, new Wire.Writer().i32((Integer) a[0]));
+                return null;
+            }
+            case "hashCode" -> {
+                return id;
+            }
+            case "equals" -> {
+                return proxy == a[0] || id >= 0 && a[0] != null && Proxy.isProxyClass(a[0].getClass())
+                        && Proxy.getInvocationHandler(a[0]) instanceof MagnetiteMob other && other.id == id;
+            }
+            case "toString" -> {
+                return "MagnetiteMob{" + type.getKey() + " #" + id + "}";
+            }
+            default -> {
+                Object state = MobState.invoke(id, proxy, method, a);
+                if (state != MobState.SKIP) {
+                    readTick = Long.MIN_VALUE;
+                    return state;
+                }
+                Object common = api().invoke(proxy, method, a);
+                if (common != EntityApi.SKIP) {
+                    return common;
+                }
+                if (method.isDefault()) {
+                    return InvocationHandler.invokeDefault(proxy, method, a);
+                }
+                throw Unimplemented.of("Entity." + method.getName() + " on mobs");
+            }
+        }
+    }
+}

@@ -1,0 +1,228 @@
+// Using items on blocks, like tools, fire and sign applicators.
+
+pub mod blockentity;
+pub mod brush;
+pub mod bucket;
+mod fire;
+mod signs;
+pub mod stack;
+#[cfg(test)]
+mod tests;
+mod transform;
+
+use crate::behaviour::{UseContext, UseResult};
+use crate::level::{Level, Pos};
+use magnetite_data::item_components;
+
+/// Block side item uses that vanilla does in the block itself, like dyeing a sign.
+pub fn use_on_pre(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
+    if ctx.item.is_empty() {
+        return UseResult::Pass;
+    }
+    if magnetite_data::block_data::is_a(state, "SignBlock") {
+        return signs::apply(level, state, pos, ctx);
+    }
+    UseResult::Pass
+}
+
+/// Uses the held item on a block after the block itself passed.
+pub fn use_on(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
+    if ctx.item.is_empty() {
+        return UseResult::Pass;
+    }
+    if let Some(name) =
+        stack::default_component(&ctx.item, "minecraft:block_transformer").and_then(|v| v.as_str())
+        && !stack::removed(&ctx.item, "minecraft:block_transformer")
+    {
+        let r = transform::apply(level, state, pos, ctx, name);
+        if r != UseResult::Pass {
+            return r;
+        }
+    }
+    let Some(info) = item_components::info(ctx.item.item) else {
+        return UseResult::Pass;
+    };
+    match info.class.as_str() {
+        "ShearsItem" => fire::shears(level, state, pos, ctx),
+        "FlintAndSteelItem" => fire::flint_and_steel(level, state, pos, ctx),
+        "FireChargeItem" => fire::fire_charge(level, state, pos, ctx),
+        "HoneycombItem" => fire::honeycomb(level, state, pos, ctx),
+        "BrushItem" => UseResult::Consume,
+        "BoneMealItem" => bone_meal(level, state, pos, ctx),
+        "CompassItem" => compass(level, state, pos, ctx),
+        "BucketItem" | "MobBucketItem" | "SolidBucketItem" => {
+            bucket::use_on(level, state, pos, ctx)
+        }
+        _ => UseResult::Pass,
+    }
+}
+
+/// A compass used on a lodestone tracks it, like CompassItem.useOn.
+fn compass(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
+    use magnetite_protocol::types::{BlockPos, ComponentValue, GlobalPos, LodestoneTracker};
+    if !crate::state::is(state, "lodestone") {
+        return UseResult::Pass;
+    }
+    let c = [
+        pos[0] as f64 + 0.5,
+        pos[1] as f64 + 0.5,
+        pos[2] as f64 + 0.5,
+    ];
+    level.sound(c, "minecraft:item.lodestone_compass.lock", 1.0, 1.0);
+    let tracker = ComponentValue::Lodestone(LodestoneTracker {
+        target: Some(GlobalPos {
+            dimension: level.dimension().to_owned(),
+            pos: BlockPos {
+                x: pos[0],
+                y: pos[1],
+                z: pos[2],
+            },
+        }),
+        tracked: true,
+    });
+    if !ctx.creative && ctx.item.count == 1 {
+        stack::set_component(&mut ctx.item, "lodestone_tracker", tracker);
+    } else {
+        // A stack of compasses gives one tracking compass and keeps the rest.
+        let mut one = ctx.item.clone();
+        one.count = 1;
+        stack::set_component(&mut one, "lodestone_tracker", tracker);
+        consume_held(ctx, 1);
+        ctx.actions.push(crate::behaviour::UseAction::Give(one));
+    }
+    UseResult::Success
+}
+
+/// Bone meal grows crops and spreads plants through the ticking module.
+fn bone_meal(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
+    use crate::ticking::Fertilized;
+    let face = ctx.face;
+    let target = crate::level::offset(pos, face);
+    let mut at = pos;
+    let grew = crate::ticking::fertilize(level, pos, ctx.player, |l| {
+        if crate::ticking::bonemeal(l, pos) {
+            return true;
+        }
+        at = target;
+        crate::ticking::face_sturdy(state, face) && grow_water_plant(l, target, face)
+    });
+    match grew {
+        Fertilized::No => return UseResult::Pass,
+        // Like Paper, a cancelled fertilize event gives the bone meal back.
+        Fertilized::Cancelled => {}
+        Fertilized::Grew => consume_held(ctx, 1),
+    }
+    level.level_event(1505, at, 15);
+    UseResult::Success
+}
+
+/// Bone meal applied to a block face with no player. True when it grew and was not cancelled.
+pub fn apply_bone_meal(level: &mut dyn Level, pos: Pos, face: crate::level::Dir) -> bool {
+    use crate::ticking::Fertilized;
+    let state = level.block(pos);
+    let target = crate::level::offset(pos, face);
+    let mut at = pos;
+    let grew = crate::ticking::fertilize(level, pos, -1, |l| {
+        if crate::ticking::bonemeal(l, pos) {
+            return true;
+        }
+        at = target;
+        crate::ticking::face_sturdy(state, face) && grow_water_plant(l, target, face)
+    });
+    if grew != Fertilized::Grew {
+        return false;
+    }
+    level.level_event(1505, at, 15);
+    true
+}
+
+// True for a full water source block.
+fn is_source(s: u32) -> bool {
+    crate::state::is(s, "water") && crate::state::int(s, "level") == 0
+}
+
+// Random block of a block tag in its default state.
+fn tag_block(level: &mut dyn Level, tag: &str) -> Option<u32> {
+    let ids = magnetite_data::network::tags()
+        .get("minecraft:block")?
+        .get(tag)?;
+    if ids.is_empty() {
+        return None;
+    }
+    let id = ids[level.next_int(ids.len() as i32) as usize];
+    let name = magnetite_data::registries::BLOCK.name(id as u32)?;
+    Some(crate::state::default_of(name))
+}
+
+/// Scatters seagrass and, in warm oceans, corals around a water source, like growWaterPlant.
+pub(crate) fn grow_water_plant(level: &mut dyn Level, pos: Pos, face: crate::level::Dir) -> bool {
+    if !is_source(level.block(pos)) {
+        return false;
+    }
+    'tries: for i in 0..128 {
+        let mut at = pos;
+        for _ in 0..i / 16 {
+            at = [
+                at[0] + level.next_int(3) - 1,
+                at[1] + (level.next_int(3) - 1) * level.next_int(3) / 2,
+                at[2] + level.next_int(3) - 1,
+            ];
+            let full = magnetite_data::blocks::collision_boxes(level.block(at))
+                == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]];
+            if full {
+                continue 'tries;
+            }
+        }
+        let mut place = crate::state::default_of("minecraft:seagrass");
+        let warm = level
+            .biome(at)
+            .is_some_and(|b| b.trim_start_matches("minecraft:") == "warm_ocean");
+        if warm {
+            let picked = if i == 0 && face.is_horizontal() {
+                tag_block(level, "minecraft:wall_corals")
+            } else if level.next_int(4) == 0 {
+                tag_block(level, "minecraft:underwater_bonemeals")
+            } else {
+                None
+            };
+            if let Some(p) = picked {
+                place = p;
+            }
+        }
+        if crate::state::has(place, "facing") && crate::state::name(place).contains("wall_fan") {
+            for _ in 0..4 {
+                let dir = crate::level::Dir::HORIZONTAL[level.next_int(4) as usize];
+                place = crate::state::with(place, "facing", dir.name());
+                if crate::behaviour(place).can_survive(level, place, at) {
+                    break;
+                }
+            }
+        }
+        if is_source(level.block(at)) && crate::behaviour(place).can_survive(level, place, at) {
+            let waterlogged = crate::state::has(place, "waterlogged");
+            let place = if waterlogged {
+                crate::state::with_flag(place, "waterlogged", true)
+            } else {
+                place
+            };
+            crate::set_block(level, at, place, crate::level::flags::ALL);
+        }
+    }
+    true
+}
+
+/// Hurts the held item of a use, unless the player is in creative.
+pub(crate) fn hurt_held(level: &mut dyn Level, ctx: &mut UseContext, amount: i32) {
+    if ctx.creative {
+        return;
+    }
+    let player = ctx.player;
+    magnetite_entity::player_hooks::hurt(player, &mut ctx.item, amount, &mut |b| level.next_int(b));
+}
+
+/// Takes items from the held stack, unless the player is in creative.
+pub(crate) fn consume_held(ctx: &mut UseContext, n: i32) {
+    if !ctx.creative {
+        ctx.item.count -= n;
+    }
+}

@@ -1,0 +1,247 @@
+use crate::{Compound, Tag, decode_mutf8, encode_mutf8, id};
+use thiserror::Error;
+
+/// Max nesting depth.
+pub const MAX_DEPTH: usize = 512;
+
+/// NBT decode error.
+#[derive(Debug, Error)]
+pub enum NbtError {
+    /// Input ended early.
+    #[error("unexpected end of NBT data")]
+    Eof,
+    /// Unknown tag type id.
+    #[error("invalid NBT tag id {0}")]
+    BadId(u8),
+    /// Nesting deeper than the max depth.
+    #[error("NBT nested too deeply")]
+    TooDeep,
+    /// Invalid modified UTF-8.
+    #[error("invalid modified UTF-8 string")]
+    BadString,
+    /// Negative array/list length.
+    #[error("negative NBT length")]
+    NegativeLength,
+    /// Named root was not a compound.
+    #[error("root tag is not a compound")]
+    RootNotCompound,
+}
+
+type R<T> = Result<T, NbtError>;
+
+/// Writes network NBT with a type byte and an unnamed payload.
+pub fn write_network(out: &mut Vec<u8>, tag: Option<&Tag>) {
+    match tag {
+        None => out.push(id::END),
+        Some(t) => {
+            out.push(t.id());
+            write_payload(out, t);
+        }
+    }
+}
+
+/// Reads network NBT; None means TAG_End.
+pub fn read_network(input: &mut &[u8]) -> R<Option<Tag>> {
+    let ty = u8(input)?;
+    if ty == id::END {
+        return Ok(None);
+    }
+    read_payload(input, ty, 0).map(Some)
+}
+
+/// Writes file form NBT with a named root compound.
+pub fn write_named(out: &mut Vec<u8>, name: &str, root: &Compound) {
+    out.push(id::COMPOUND);
+    write_str(out, name);
+    write_compound(out, root);
+}
+
+/// Reads file-form NBT and returns the root name and compound.
+pub fn read_named(input: &mut &[u8]) -> R<(String, Compound)> {
+    if u8(input)? != id::COMPOUND {
+        return Err(NbtError::RootNotCompound);
+    }
+    let name = read_str(input)?;
+    match read_payload(input, id::COMPOUND, 0)? {
+        Tag::Compound(c) => Ok((name, c)),
+        _ => unreachable!(),
+    }
+}
+
+fn write_str(out: &mut Vec<u8>, s: &str) {
+    let mut buf = Vec::with_capacity(s.len());
+    encode_mutf8(s, &mut buf);
+    let len = buf.len().min(u16::MAX as usize);
+    out.extend_from_slice(&(len as u16).to_be_bytes());
+    out.extend_from_slice(&buf[..len]);
+}
+
+fn write_compound(out: &mut Vec<u8>, c: &Compound) {
+    for (k, v) in c {
+        out.push(v.id());
+        write_str(out, k);
+        write_payload(out, v);
+    }
+    out.push(id::END);
+}
+
+fn write_payload(out: &mut Vec<u8>, tag: &Tag) {
+    match tag {
+        Tag::Byte(v) => out.push(*v as u8),
+        Tag::Short(v) => out.extend_from_slice(&v.to_be_bytes()),
+        Tag::Int(v) => out.extend_from_slice(&v.to_be_bytes()),
+        Tag::Long(v) => out.extend_from_slice(&v.to_be_bytes()),
+        Tag::Float(v) => out.extend_from_slice(&v.to_be_bytes()),
+        Tag::Double(v) => out.extend_from_slice(&v.to_be_bytes()),
+        Tag::ByteArray(v) => {
+            out.extend_from_slice(&(v.len() as i32).to_be_bytes());
+            out.extend(v.iter().map(|b| *b as u8));
+        }
+        Tag::String(s) => write_str(out, s),
+        Tag::List(items) => write_list(out, items),
+        Tag::Compound(c) => write_compound(out, c),
+        Tag::IntArray(v) => {
+            out.extend_from_slice(&(v.len() as i32).to_be_bytes());
+            v.iter()
+                .for_each(|x| out.extend_from_slice(&x.to_be_bytes()));
+        }
+        Tag::LongArray(v) => {
+            out.extend_from_slice(&(v.len() as i32).to_be_bytes());
+            v.iter()
+                .for_each(|x| out.extend_from_slice(&x.to_be_bytes()));
+        }
+    }
+}
+
+fn write_list(out: &mut Vec<u8>, items: &[Tag]) {
+    let first = items.first().map(Tag::id).unwrap_or(id::END);
+    let uniform = items.iter().all(|t| t.id() == first);
+    if uniform {
+        out.push(first);
+        out.extend_from_slice(&(items.len() as i32).to_be_bytes());
+        items.iter().for_each(|t| write_payload(out, t));
+    } else {
+        // Mixed lists wrap each element in a compound with an empty key, like vanilla.
+        out.push(id::COMPOUND);
+        out.extend_from_slice(&(items.len() as i32).to_be_bytes());
+        for t in items {
+            match t {
+                Tag::Compound(c) if !is_wrapper(c) => write_compound(out, c),
+                other => {
+                    let mut w = Compound::new();
+                    w.insert(String::new(), other.clone());
+                    write_compound(out, &w);
+                }
+            }
+        }
+    }
+}
+
+fn is_wrapper(c: &Compound) -> bool {
+    c.len() == 1 && c.contains_key("")
+}
+
+fn u8(input: &mut &[u8]) -> R<u8> {
+    let (&b, rest) = input.split_first().ok_or(NbtError::Eof)?;
+    *input = rest;
+    Ok(b)
+}
+
+fn take<'a>(input: &mut &'a [u8], n: usize) -> R<&'a [u8]> {
+    if input.len() < n {
+        return Err(NbtError::Eof);
+    }
+    let (a, b) = input.split_at(n);
+    *input = b;
+    Ok(a)
+}
+
+fn arr<const N: usize>(input: &mut &[u8]) -> R<[u8; N]> {
+    Ok(take(input, N)?.try_into().unwrap())
+}
+
+fn len(input: &mut &[u8]) -> R<usize> {
+    let n = i32::from_be_bytes(arr(input)?);
+    if n < 0 {
+        return Err(NbtError::NegativeLength);
+    }
+    // Guard against absurd lengths before allocating.
+    if n as usize > input.len() {
+        return Err(NbtError::Eof);
+    }
+    Ok(n as usize)
+}
+
+fn read_str(input: &mut &[u8]) -> R<String> {
+    let n = u16::from_be_bytes(arr(input)?) as usize;
+    decode_mutf8(take(input, n)?).ok_or(NbtError::BadString)
+}
+
+fn read_payload(input: &mut &[u8], ty: u8, depth: usize) -> R<Tag> {
+    if depth > MAX_DEPTH {
+        return Err(NbtError::TooDeep);
+    }
+    Ok(match ty {
+        id::BYTE => Tag::Byte(u8(input)? as i8),
+        id::SHORT => Tag::Short(i16::from_be_bytes(arr(input)?)),
+        id::INT => Tag::Int(i32::from_be_bytes(arr(input)?)),
+        id::LONG => Tag::Long(i64::from_be_bytes(arr(input)?)),
+        id::FLOAT => Tag::Float(f32::from_be_bytes(arr(input)?)),
+        id::DOUBLE => Tag::Double(f64::from_be_bytes(arr(input)?)),
+        id::BYTE_ARRAY => {
+            let n = len(input)?;
+            Tag::ByteArray(take(input, n)?.iter().map(|b| *b as i8).collect())
+        }
+        id::STRING => Tag::String(read_str(input)?),
+        id::LIST => {
+            let et = u8(input)?;
+            let n = i32::from_be_bytes(arr(input)?);
+            let n = n.max(0) as usize;
+            if n > input.len() {
+                return Err(NbtError::Eof);
+            }
+            let mut items = Vec::with_capacity(n);
+            for _ in 0..n {
+                let t = read_payload(input, et, depth + 1)?;
+                // Unwrap elements of mixed lists.
+                items.push(match t {
+                    Tag::Compound(mut c) if is_wrapper(&c) => c.swap_remove("").unwrap(),
+                    other => other,
+                });
+            }
+            Tag::List(items)
+        }
+        id::COMPOUND => {
+            let mut c = Compound::new();
+            loop {
+                let et = u8(input)?;
+                if et == id::END {
+                    break;
+                }
+                let k = read_str(input)?;
+                let v = read_payload(input, et, depth + 1)?;
+                c.insert(k, v);
+            }
+            Tag::Compound(c)
+        }
+        id::INT_ARRAY => {
+            let n = len(input)?;
+            let b = take(input, n.checked_mul(4).ok_or(NbtError::Eof)?)?;
+            Tag::IntArray(
+                b.chunks_exact(4)
+                    .map(|c| i32::from_be_bytes(c.try_into().unwrap()))
+                    .collect(),
+            )
+        }
+        id::LONG_ARRAY => {
+            let n = len(input)?;
+            let b = take(input, n.checked_mul(8).ok_or(NbtError::Eof)?)?;
+            Tag::LongArray(
+                b.chunks_exact(8)
+                    .map(|c| i64::from_be_bytes(c.try_into().unwrap()))
+                    .collect(),
+            )
+        }
+        other => return Err(NbtError::BadId(other)),
+    })
+}

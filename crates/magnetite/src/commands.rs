@@ -1,0 +1,1333 @@
+use crate::Config;
+use crate::game::{Game, display_name};
+use crate::host::GameHost;
+use magnetite_command::dispatch::CommandError;
+use magnetite_command::lang::{render, tr};
+use magnetite_command::server::{SlotHolder, TitleKind, changed};
+use magnetite_command::{
+    Difficulty, GameMode, Lists, Server, Source, Target, TpsReport, WorldState,
+};
+use magnetite_data::entities as entity_types;
+use magnetite_data::network;
+use magnetite_entity::Vec3;
+use magnetite_jvm::EventKind;
+use magnetite_net::{Link, LoginGate};
+use magnetite_protocol::packets::play::{
+    ChangeDifficulty, ClearTitles, ClockUpdate, CommandSuggestions, EntityEvent, GameEvent,
+    PlayerInfoEntry, PlayerInfoUpdate, SetActionBarText, SetDefaultSpawnPosition, SetSubtitleText,
+    SetTime, SetTitleText, SetTitlesAnimation, SuggestionEntry, SystemChat, TransferPlay,
+    info_action,
+};
+use magnetite_protocol::types::{BlockPos, GameProfile, GlobalPos};
+use magnetite_text::Component;
+use magnetite_world::ChunkPos;
+use parking_lot::Mutex;
+use std::collections::VecDeque;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+use uuid::Uuid;
+
+const OVERWORLD: &str = "minecraft:overworld";
+
+/// Tick timing history for the tps command.
+pub(crate) struct TpsTracker {
+    starts: VecDeque<Instant>,
+    mspt: VecDeque<f64>,
+    pub(crate) started: Instant,
+}
+
+impl TpsTracker {
+    pub(crate) fn new() -> Self {
+        Self {
+            starts: VecDeque::with_capacity(6001),
+            mspt: VecDeque::with_capacity(101),
+            started: Instant::now(),
+        }
+    }
+
+    /// Records one finished tick.
+    pub(crate) fn record(&mut self, start: Instant, ms: f64) {
+        self.starts.push_back(start);
+        if self.starts.len() > 6000 {
+            self.starts.pop_front();
+        }
+        self.mspt.push_back(ms);
+        if self.mspt.len() > 100 {
+            self.mspt.pop_front();
+        }
+    }
+
+    /// Ticks per second over a window in seconds.
+    pub(crate) fn tps(&self, window: f64) -> f64 {
+        let Some(&last) = self.starts.back() else {
+            return 20.0;
+        };
+        let first = self
+            .starts
+            .iter()
+            .position(|t| last.duration_since(*t).as_secs_f64() <= window)
+            .unwrap_or(0);
+        let count = self.starts.len() - first;
+        if count < 2 {
+            return 20.0;
+        }
+        let span = last.duration_since(self.starts[first]).as_secs_f64();
+        ((count - 1) as f64 / span.max(1e-9)).min(20.0)
+    }
+
+    /// Average, lowest and highest tick time.
+    pub(crate) fn mspt(&self) -> [f64; 3] {
+        if self.mspt.is_empty() {
+            return [0.0; 3];
+        }
+        let sum: f64 = self.mspt.iter().sum();
+        let min = self.mspt.iter().copied().fold(f64::MAX, f64::min);
+        let max = self.mspt.iter().copied().fold(0.0, f64::max);
+        [sum / self.mspt.len() as f64, min, max]
+    }
+
+    /// Recent tick durations in nanoseconds, newest first.
+    pub(crate) fn recent_ns(&self) -> Vec<i64> {
+        self.mspt
+            .iter()
+            .rev()
+            .map(|ms| (ms * 1.0e6) as i64)
+            .collect()
+    }
+
+    /// Median, 95th and 99th percentile tick time.
+    pub(crate) fn percentiles(&self) -> [f64; 3] {
+        let mut v: Vec<f64> = self.mspt.iter().copied().collect();
+        if v.is_empty() {
+            return [0.0; 3];
+        }
+        v.sort_by(f64::total_cmp);
+        let at = |p: f64| v[((v.len() - 1) as f64 * p).round() as usize];
+        [at(0.5), at(0.95), at(0.99)]
+    }
+}
+
+/// Vanilla join checks for bans, whitelist and a full server, then plugin pre login.
+pub(crate) struct Gate {
+    pub(crate) lists: Arc<Mutex<Lists>>,
+    pub(crate) online: Arc<AtomicUsize>,
+    pub(crate) max_players: usize,
+    pub(crate) host: Arc<GameHost>,
+    /// World folder, whose player files are read ahead.
+    pub(crate) world_dir: std::path::PathBuf,
+    pub(crate) prefetch: crate::storage::Prefetch,
+}
+
+impl LoginGate for Gate {
+    fn check(&self, profile: &GameProfile, addr: SocketAddr) -> Option<Component> {
+        if let Some(reason) = self.vanilla(profile, addr) {
+            return Some(reason);
+        }
+        self.prefetch.start(&self.world_dir, profile.id);
+        let bridge = self.host.bridge.get()?;
+        if !bridge.has(EventKind::PreLogin) {
+            return None;
+        }
+        let (hi, lo) = profile.id.as_u64_pair();
+        let ip = match addr.ip() {
+            std::net::IpAddr::V4(v) => v.octets().to_vec(),
+            std::net::IpAddr::V6(v) => v.octets().to_vec(),
+        };
+        let json = bridge.pre_login([hi as i64, lo as i64], &profile.name, &ip)?;
+        Some(Component::from_json_str(&json))
+    }
+}
+
+impl Gate {
+    fn vanilla(&self, profile: &GameProfile, addr: SocketAddr) -> Option<Component> {
+        let lists = self.lists.lock();
+        if let Some(b) = lists.banned(profile.id) {
+            return Some(crate::admin::ban_reason(b, false));
+        }
+        let op = lists.level(profile.id) > 0;
+        if lists.whitelist_on && !op && !lists.whitelisted(profile.id) {
+            return Some(tr("multiplayer.disconnect.not_whitelisted", vec![]));
+        }
+        if let Some(b) = lists.ip_banned(&addr.ip().to_string()) {
+            return Some(crate::admin::ban_reason(b, true));
+        }
+        if self.online.load(Ordering::Relaxed) >= self.max_players
+            && !lists.bypasses_limit(profile.id)
+        {
+            return Some(tr("multiplayer.disconnect.server_full", vec![]));
+        }
+        None
+    }
+}
+
+/// World settings from server.properties at startup.
+pub(crate) fn initial_world(config: &Config, spawn: [f64; 3]) -> WorldState {
+    let seed = match config.level_seed.trim() {
+        "" => std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |d| d.as_nanos() as i64),
+        s => s
+            .parse::<i64>()
+            .unwrap_or_else(|_| java_string_hash(s) as i64),
+    };
+    WorldState {
+        seed,
+        difficulty: Difficulty::parse(&config.difficulty).unwrap_or(Difficulty::Easy),
+        default_game_mode: GameMode::parse(&config.game_mode).unwrap_or(GameMode::Survival),
+        spawn: [
+            spawn[0].floor() as i32,
+            spawn[1] as i32,
+            spawn[2].floor() as i32,
+        ],
+        ..WorldState::default()
+    }
+}
+
+// Java String hashCode, which vanilla uses for text seeds.
+fn java_string_hash(s: &str) -> i32 {
+    s.encode_utf16()
+        .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
+}
+
+/// The seed hash the client uses for biome blending.
+pub(crate) fn hashed_seed(seed: i64) -> i64 {
+    use sha2::{Digest, Sha256};
+    let d = Sha256::digest(seed.to_le_bytes());
+    i64::from_le_bytes(d[..8].try_into().unwrap_or_default())
+}
+
+/// Registry id of the overworld clock the time packet updates.
+pub(crate) fn world_clock_id() -> i32 {
+    clock_id()
+}
+
+fn clock_id() -> i32 {
+    network::registry("minecraft:world_clock")
+        .and_then(|r| r.id_of(OVERWORLD))
+        .unwrap_or(0) as i32
+}
+
+impl Game {
+    /// Builds the command source for a player.
+    fn source_for(&self, id: i32) -> Option<Source> {
+        let v = self.views.get(&id)?;
+        let s = self.entities.published(id)?.read();
+        Some(Source {
+            player: Some(id),
+            name: v.link.profile.name.clone(),
+            uuid: Some(v.link.uuid()),
+            level: self.lists.lock().level(v.link.uuid()),
+            pos: [s.x, s.y, s.z],
+            rot: [s.yaw, s.pitch],
+        })
+    }
+
+    /// Runs a command line for a player or the console.
+    pub(crate) fn run_command(&mut self, player: Option<i32>, line: &str) {
+        // A line whose player names need the profile service runs once it answered.
+        if self.defer_for_profiles(player, line) {
+            return;
+        }
+        let source = match player {
+            Some(id) => match self.source_for(id) {
+                Some(s) => s,
+                None => return,
+            },
+            None => self.console_source(),
+        };
+        let dispatcher = self.dispatcher.clone();
+        // With plugins the player permissions pick the vanilla commands, like Paper.
+        let tree = player.and_then(|id| self.exec_tree(id, source.level));
+        let mut host = Host {
+            game: self,
+            perms: Vec::new(),
+        };
+        match &tree {
+            Some(t) => dispatcher.execute_in(&mut host, &source, line, t),
+            None => dispatcher.execute(&mut host, &source, line),
+        };
+        let perms = std::mem::take(&mut host.perms);
+        for uuid in perms {
+            let found = self
+                .views
+                .iter()
+                .find(|(_, v)| v.link.uuid() == uuid)
+                .map(|(id, v)| (*id, v.link.clone()));
+            if let Some((id, link)) = found {
+                self.send_permissions(id, &link);
+            }
+        }
+        self.apply_world_changes();
+        self.flush_command_outbox();
+    }
+
+    /// Runs a command as a player with operator rights and no feedback, for advancement functions.
+    pub(crate) fn run_command_silent(&mut self, id: i32, line: &str) {
+        let Some(mut source) = self.source_for(id) else {
+            return;
+        };
+        source.level = source.level.max(2);
+        let mut exec = magnetite_command::exec::ExecSource::new(source);
+        exec.env.silent = true;
+        let dispatcher = self.dispatcher.clone();
+        let mut host = Host {
+            game: self,
+            perms: Vec::new(),
+        };
+        dispatcher.run_line(&mut host, exec, line);
+        self.apply_world_changes();
+        self.flush_command_outbox();
+    }
+
+    /// Runs a command as an entity from its own position with level two, like a command block minecart.
+    pub(crate) fn run_entity_command(&mut self, id: i32, line: &str) {
+        let Some(e) = self.entities.get(id) else {
+            return;
+        };
+        let key = format!("entity.{}", e.kind.name.replace(':', "."));
+        let source = Source {
+            player: Some(id),
+            name: magnetite_command::lang::english(&key)
+                .unwrap_or(e.kind.name)
+                .to_owned(),
+            uuid: Some(e.uuid),
+            level: 2,
+            pos: [e.pos.x, e.pos.y, e.pos.z],
+            rot: [e.yaw, e.pitch],
+        };
+        let mut exec = magnetite_command::exec::ExecSource::new(source);
+        exec.env.silent = true;
+        let dispatcher = self.dispatcher.clone();
+        let mut host = Host {
+            game: self,
+            perms: Vec::new(),
+        };
+        dispatcher.run_line(&mut host, exec, line);
+        self.apply_world_changes();
+        self.flush_command_outbox();
+    }
+
+    /// Runs a command line for a command block or minecart at level two, output to the block.
+    pub(crate) fn run_block_command(
+        &mut self,
+        source: Source,
+        line: &str,
+        out: std::rc::Rc<std::cell::RefCell<magnetite_command::exec::BlockOutput>>,
+    ) -> i32 {
+        let dim = self.dims.active;
+        let mut exec = magnetite_command::exec::ExecSource::new(source);
+        exec.env.block = Some(out);
+        let count = std::rc::Rc::new(std::cell::Cell::new(0));
+        let counted = count.clone();
+        exec.cb = Some(std::rc::Rc::new(move |_, ok, _| {
+            if ok {
+                counted.set(counted.get() + 1);
+            }
+        }));
+        self.world.cmd.forceloaded = self.dims.cur.forced.clone();
+        let dispatcher = self.dispatcher.clone();
+        let mut host = Host {
+            game: self,
+            perms: Vec::new(),
+        };
+        dispatcher.execute_as(&mut host, exec, line);
+        self.apply_world_changes();
+        self.flush_command_outbox();
+        self.enter(dim);
+        count.get()
+    }
+
+    /// Completions of a console line, the byte where replaced text starts and the candidates.
+    pub(crate) fn console_suggest(&mut self, text: &str) -> (usize, Vec<String>) {
+        // Completion works on chat lines, so the console line gets the slash it lacks.
+        let line = format!("/{text}");
+        // Like Paper the async event goes first, then vanilla and Java plugin commands merged.
+        let found = match self.plugin_async_suggest(-1, &line) {
+            Some(found) => found,
+            None => {
+                let source = self.console_source();
+                let dispatcher = self.dispatcher.clone();
+                let labels = self.console_labels();
+                let tree = dispatcher.player_tree_with(source.level, None, &labels);
+                let bridge = self.bridge;
+                let mut host = Host {
+                    game: self,
+                    perms: Vec::new(),
+                };
+                let mut hook = |line: &str, label: usize| {
+                    crate::plugins::plugin_complete(bridge, -1, line, label)
+                };
+                dispatcher.complete(&mut host, &source, &tree, &line, &mut hook)
+            }
+        };
+        let s = magnetite_command::complete::to_packet(&line, &found);
+        let mut units = 0;
+        let start = line
+            .char_indices()
+            .find(|(_, c)| {
+                let done = units >= s.start;
+                units += c.len_utf16();
+                done
+            })
+            .map_or(line.len(), |(i, _)| i);
+        (start.saturating_sub(1).min(text.len()), s.list)
+    }
+
+    /// Answers a tab completion request like Paper, async event first, then vanilla with plugins.
+    pub(crate) fn suggest(&mut self, id: i32, txn: i32, text: &str) {
+        let found = match self.plugin_async_suggest(id, text) {
+            Some(found) => found,
+            None => {
+                let Some(source) = self.source_for(id) else {
+                    return;
+                };
+                let dispatcher = self.dispatcher.clone();
+                let tree = self.suggestion_tree(id, source.level);
+                let bridge = self.bridge;
+                let mut host = Host {
+                    game: self,
+                    perms: Vec::new(),
+                };
+                let mut hook = |line: &str, label: usize| {
+                    crate::plugins::plugin_complete(bridge, id, line, label)
+                };
+                dispatcher.complete(&mut host, &source, &tree, text, &mut hook)
+            }
+        };
+        let s = magnetite_command::complete::to_packet(text, &found);
+        if let Some(v) = self.views.get(&id) {
+            v.link.send(&CommandSuggestions {
+                id: txn,
+                start: s.start as i32,
+                length: s.length as i32,
+                suggestions: s
+                    .list
+                    .into_iter()
+                    .zip(s.tooltips)
+                    .map(|(text, tip)| SuggestionEntry {
+                        text,
+                        tooltip: tip.map(|t| Component::from_json_str(&t)),
+                    })
+                    .collect(),
+            });
+        }
+    }
+
+    /// Sends the command tree and operator level to a player.
+    pub(crate) fn send_permissions(&self, id: i32, link: &Link) {
+        let level = self.lists.lock().level(link.uuid());
+        link.send_raw(self.command_tree(id, level));
+        link.send(&EntityEvent {
+            entity_id: id,
+            event: 24 + level as i8,
+        });
+    }
+
+    /// Time, weather, difficulty and spawn for a joining player.
+    pub(crate) fn send_level_info(&self, link: &Link) {
+        for bytes in self.world.cmd.join_packets() {
+            link.send_raw(Arc::new(bytes));
+        }
+        link.send(&self.time_packet());
+        link.send(&ChangeDifficulty {
+            difficulty: self.world.difficulty as i32,
+            locked: self.world.difficulty_locked,
+        });
+        self.send_weather_info(link, self.dims.active);
+    }
+
+    fn time_packet(&self) -> SetTime {
+        let w = &self.world;
+        SetTime {
+            game_time: w.game_time,
+            clocks: vec![ClockUpdate {
+                clock: clock_id(),
+                total_ticks: w.day_time,
+                partial_tick: self.day_frac as f32,
+                rate: if w.clock_paused { 0.0 } else { w.clock_rate },
+            }],
+        }
+    }
+
+    /// Advances the clock and weather once per tick.
+    pub(crate) fn tick_world(&mut self) {
+        let mut c = crate::tick_detail::Clock::start();
+        self.command_tick();
+        c.lap(crate::tick_detail::Part::Commands);
+        self.advancements_tick();
+        c.lap(crate::tick_detail::Part::Advancements);
+        self.waypoints_tick();
+        c.lap(crate::tick_detail::Part::Waypoints);
+        if !self.world.cmd.tick.runs {
+            self.apply_world_changes();
+            return;
+        }
+        let advance_time = self
+            .world
+            .cmd
+            .rules
+            .bool(magnetite_command::rules::id::ADVANCE_TIME);
+        let advance_weather = self
+            .world
+            .cmd
+            .rules
+            .bool(magnetite_command::rules::id::ADVANCE_WEATHER);
+        let w = &mut self.world;
+        w.game_time += 1;
+        if !w.clock_paused && advance_time {
+            self.day_frac += w.clock_rate as f64;
+            let whole = self.day_frac.floor();
+            w.day_time += whole as i64;
+            self.day_frac -= whole;
+        }
+        // Commands of this tick reach the events before the cycle moves on.
+        self.world_events_check();
+        self.advance_weather(advance_weather);
+        if self.tick.is_multiple_of(20) {
+            self.world.changed |= changed::TIME;
+        }
+        self.apply_world_changes();
+        c.lap(crate::tick_detail::Part::Clock);
+    }
+
+    /// Sends packets for world settings that changed.
+    pub(crate) fn apply_world_changes(&mut self) {
+        self.world_events_check();
+        // Commands, plugins and the management server all change the difficulty through the world.
+        crate::survival::rules::set_difficulty(self.world.difficulty as u8);
+        let bits = std::mem::take(&mut self.world.changed);
+        // Players with a plugin time keep it, like CraftBukkit player time.
+        let own_time = self.host.player_ops.lock().time.clone();
+        if bits & changed::TIME != 0 {
+            let p = self.time_packet();
+            if own_time.is_empty() {
+                self.broadcast_packet(&p);
+            } else {
+                let bytes = Arc::new(magnetite_protocol::Packet::to_bytes(&p));
+                for (id, v) in &self.views {
+                    match own_time.get(id) {
+                        Some(t) => v.link.send(&crate::plugin_client::own_time(&p, *t)),
+                        None => v.link.send_raw(bytes.clone()),
+                    }
+                }
+            }
+        }
+        if bits & changed::DIFFICULTY != 0 {
+            self.broadcast_packet(&ChangeDifficulty {
+                difficulty: self.world.difficulty as i32,
+                locked: self.world.difficulty_locked,
+            });
+        }
+        if bits & changed::SPAWN != 0 {
+            let [x, y, z] = self.world.spawn;
+            self.spawn = [x as f64 + 0.5, y as f64, z as f64 + 0.5];
+            self.broadcast_packet(&SetDefaultSpawnPosition {
+                pos: GlobalPos {
+                    dimension: OVERWORLD.into(),
+                    pos: BlockPos { x, y, z },
+                },
+                yaw: self.world.spawn_rot[0],
+                pitch: self.world.spawn_rot[1],
+            });
+        }
+    }
+
+    fn broadcast_packet<P: magnetite_protocol::Packet>(&self, p: &P) {
+        let bytes = Arc::new(p.to_bytes());
+        for v in self.views.values() {
+            v.link.send_raw(bytes.clone());
+        }
+    }
+
+    /// Changes a player game mode and tells every client.
+    pub(crate) fn set_game_mode(&mut self, id: i32, mode: GameMode) {
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        let uuid = e.uuid;
+        let Some(p) = e.player_mut() else {
+            return;
+        };
+        p.game_mode = mode;
+        p.creative = mode == GameMode::Creative;
+        let link = p.link.clone();
+        let host = p.host.clone();
+        host.change_mode(mode);
+        link.send(&GameEvent {
+            event: 3,
+            param: mode.id() as f32,
+        });
+        link.send(&host.abilities());
+        self.host.tab_dirty.lock().push(id);
+        self.broadcast_packet(&PlayerInfoUpdate {
+            actions: info_action::UPDATE_GAME_MODE,
+            entries: vec![PlayerInfoEntry {
+                uuid,
+                game_mode: mode.id() as i32,
+                ..Default::default()
+            }],
+        });
+    }
+
+    /// Moves any entity with the world paused.
+    pub(crate) fn move_entity(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
+        if self.views.contains_key(&id) {
+            let r = rot.unwrap_or_else(|| {
+                self.entity_location(id)
+                    .map_or([0.0; 2], |l| [l[3] as f32, l[4] as f32])
+            });
+            self.host
+                .pending
+                .lock()
+                .push((id, [pos[0], pos[1], pos[2], r[0] as f64, r[1] as f64]));
+            self.apply_teleports();
+            return;
+        }
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        e.pos = Vec3::from_array(pos);
+        if let Some([yaw, pitch]) = rot {
+            e.yaw = yaw;
+            e.pitch = pitch;
+            e.head_yaw = yaw;
+        }
+        e.needs_sync = true;
+        self.rehome(id);
+        if let (Some(state), Some(p)) = (
+            self.entities.get(id).map(|e| e.pub_state()),
+            self.entities.published(id),
+        ) {
+            p.publish(&state);
+        }
+    }
+}
+
+/// The game as commands see it.
+struct Host<'a> {
+    game: &'a mut Game,
+    perms: Vec<Uuid>,
+}
+
+impl Host<'_> {
+    fn target(&self, id: i32) -> Option<Target> {
+        self.game.command_target(id)
+    }
+}
+
+impl Game {
+    /// An entity as selectors see it, from its published state. Runs in the main window.
+    pub(crate) fn command_target(&self, id: i32) -> Option<Target> {
+        let g = self;
+        let s = g.entities.published(id)?.read();
+        if !s.alive {
+            return None;
+        }
+        // Safe because commands run in the main window while no stage touches entities.
+        let e = unsafe { g.entities.get_shared(id) }?;
+        let (name, kind, mode) = match (g.views.get(&id), e.player()) {
+            (Some(v), Some(p)) => (
+                v.link.profile.name.clone(),
+                "minecraft:player".to_owned(),
+                Some(p.game_mode),
+            ),
+            _ => {
+                let kind = entity_types::by_id(s.kind).map_or("minecraft:unknown", |t| t.name);
+                (display_name(kind), kind.to_owned(), None)
+            }
+        };
+        Some(Target {
+            id,
+            uuid: e.uuid,
+            name,
+            kind,
+            pos: [s.x, s.y, s.z],
+            rot: [s.yaw, s.pitch],
+            game_mode: mode,
+        })
+    }
+
+    /// Saved data of an entity as selectors and data commands see it.
+    pub(crate) fn command_nbt(&self, id: i32) -> Option<magnetite_nbt::Compound> {
+        // Safe because commands run in the main window while no stage touches entities.
+        let e = unsafe { self.entities.get_shared(id) }?;
+        if e.is_player() {
+            return crate::storage::player_to_nbt(e);
+        }
+        self.entity_save_nbt(id)
+    }
+}
+
+impl Server for Host<'_> {
+    fn players(&self) -> Vec<Target> {
+        let mut ids: Vec<i32> = self.game.views.keys().copied().collect();
+        ids.sort_unstable();
+        ids.into_iter().filter_map(|id| self.target(id)).collect()
+    }
+
+    fn entities(&self) -> Vec<Target> {
+        self.game
+            .entities
+            .ids()
+            .into_iter()
+            .filter_map(|id| self.target(id))
+            .collect()
+    }
+
+    fn tell(&mut self, player: i32, msg: Component) {
+        if let Some(v) = self.game.views.get(&player) {
+            v.link.send(&SystemChat {
+                message: msg,
+                overlay: false,
+            });
+        }
+    }
+
+    fn console(&mut self, line: String) {
+        // RCON gets the replies of its command, joined like vanilla RconConsoleSource.
+        if let Some(out) = &mut self.game.admin.capture {
+            out.push_str(&line);
+            return;
+        }
+        self.log(line);
+    }
+
+    fn log(&mut self, line: String) {
+        for l in line.lines() {
+            tracing::info!("{l}");
+        }
+    }
+
+    fn console_informs_admins(&self) -> bool {
+        if self.game.admin.capture.is_some() {
+            self.game.config.broadcast_rcon_to_ops
+        } else {
+            self.game.config.broadcast_console_to_ops
+        }
+    }
+
+    fn remote_console(&self) -> bool {
+        self.game.admin.capture.is_some()
+    }
+
+    fn kick_unlisted(&mut self) {
+        let lists = self.game.lists.lock();
+        if !self.game.config.enforce_whitelist || !lists.whitelist_on {
+            return;
+        }
+        for v in self.game.views.values() {
+            if !lists.whitelisted(v.link.uuid()) {
+                v.link
+                    .disconnect(tr("multiplayer.disconnect.not_whitelisted", vec![]));
+            }
+        }
+    }
+
+    fn enforce_game_mode(&mut self) -> i32 {
+        let forced = self.game.forced_game_mode();
+        self.game.enforce_game_mode(forced)
+    }
+
+    fn ping(&self, player: i32) -> Option<i32> {
+        let v = self.game.views.get(&player)?;
+        Some(v.link.latency.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    fn kick(&mut self, player: i32, reason: Component) {
+        if let Some(v) = self.game.views.get(&player) {
+            tracing::info!("Kicked {}: {}", v.link.profile.name, render(&reason));
+            v.link.disconnect(reason);
+        }
+    }
+
+    fn set_game_mode(&mut self, player: i32, mode: GameMode) {
+        self.game.set_game_mode(player, mode);
+    }
+
+    fn dimensions(&self) -> Vec<String> {
+        self.game.world_keys()
+    }
+
+    fn dimension_of(&self, id: i32) -> String {
+        crate::dimension::name(self.game.dim_of(id)).to_owned()
+    }
+
+    fn teleport_to_dimension(
+        &mut self,
+        id: i32,
+        dim: &str,
+        pos: [f64; 3],
+        rot: Option<[f32; 2]>,
+    ) -> bool {
+        let cause = crate::plugin_events::cause::COMMAND;
+        let target = crate::dimension::from_name(dim).unwrap_or(0);
+        // A plugin may cancel or redirect the teleport, which still counts as done.
+        match self.game.teleport_event(id, cause, target, pos, rot) {
+            Some((d, p, r)) => {
+                self.game
+                    .teleport_dimension(id, crate::dimension::name(d), p, Some(r))
+            }
+            None => true,
+        }
+    }
+
+    fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
+        let dim = self.game.dim_of(id);
+        let cause = crate::plugin_events::cause::COMMAND;
+        match self.game.teleport_event(id, cause, dim, pos, rot) {
+            Some((d, p, r)) if d == dim => self.game.move_entity(id, p, Some(r)),
+            Some((d, p, r)) => {
+                self.game
+                    .teleport_dimension(id, crate::dimension::name(d), p, Some(r));
+            }
+            None => {}
+        }
+    }
+
+    fn summon(&mut self, kind: &str, pos: [f64; 3]) -> Result<Target, CommandError> {
+        let id = self
+            .game
+            .summon(kind, pos)
+            .ok_or_else(|| tr("commands.summon.failed", vec![]))?;
+        self.target(id)
+            .ok_or_else(|| tr("commands.summon.failed", vec![]).into())
+    }
+
+    fn kill(&mut self, id: i32) {
+        if self.game.entities.get(id).is_some_and(|e| e.is_player()) {
+            crate::survival::command::kill_player(self.game, id);
+            return;
+        }
+        self.game.kill(id);
+    }
+
+    fn set_block(&mut self, pos: [i32; 3], state: u32) -> bool {
+        // Like vanilla setblock, with block entities and neighbour updates.
+        self.game
+            .with_level(|level| magnetite_block::command_set_block(level, pos, state, false))
+    }
+
+    fn block(&self, pos: [i32; 3]) -> Option<u32> {
+        let cpos = ChunkPos::new(pos[0] >> 4, pos[2] >> 4);
+        let cell = self.game.chunks.get(&cpos)?;
+        // Safe because commands run in the main window while no stage holds chunks.
+        let chunk = unsafe { cell.get() };
+        Some(chunk.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize))
+    }
+
+    fn set_spawn(&mut self, player: i32, pos: [i32; 3], rot: [f32; 2]) {
+        self.game.respawns.insert(player, (pos, rot));
+    }
+
+    fn transfer(&mut self, player: i32, host: &str, port: i32) {
+        if let Some(v) = self.game.views.get(&player) {
+            v.link.send(&TransferPlay {
+                host: host.to_owned(),
+                port,
+            });
+        }
+    }
+
+    fn title(&mut self, player: i32, kind: TitleKind) {
+        let Some(v) = self.game.views.get(&player) else {
+            return;
+        };
+        match kind {
+            TitleKind::Title(text) => v.link.send(&SetTitleText { text }),
+            TitleKind::Subtitle(text) => v.link.send(&SetSubtitleText { text }),
+            TitleKind::ActionBar(text) => v.link.send(&SetActionBarText { text }),
+            TitleKind::Times(fade_in, stay, fade_out) => v.link.send(&SetTitlesAnimation {
+                fade_in,
+                stay,
+                fade_out,
+            }),
+            TitleKind::Clear => v.link.send(&ClearTitles { reset_times: false }),
+            TitleKind::Reset => v.link.send(&ClearTitles { reset_times: true }),
+        }
+    }
+
+    fn stop(&mut self) {
+        self.game.stopping = true;
+    }
+
+    fn save(&mut self, flush: bool) -> bool {
+        self.game.save_everything(flush)
+    }
+
+    fn max_players(&self) -> usize {
+        self.game.config.max_players
+    }
+
+    fn online_mode(&self) -> bool {
+        self.game.config.online_mode
+    }
+
+    fn ip(&self, player: i32) -> Option<String> {
+        self.game
+            .views
+            .get(&player)
+            .map(|v| v.link.addr.ip().to_string())
+    }
+
+    fn permissions_changed(&mut self, uuid: Uuid) {
+        self.perms.push(uuid);
+    }
+
+    fn set_property(&mut self, key: &str, value: &str) {
+        let path = self.game.config.server_dir.join("server.properties");
+        if let Err(e) = crate::properties::Properties::update_file(&path, key, value) {
+            tracing::warn!("could not update {}: {e}", path.display());
+        }
+    }
+
+    fn world(&mut self) -> &mut WorldState {
+        &mut self.game.world
+    }
+
+    fn time_skip(&mut self, ticks: i64) -> Option<i64> {
+        crate::world_events::time_skip(crate::world_events::skip_reason::COMMAND, ticks)
+    }
+
+    fn world_ref(&self) -> &WorldState {
+        &self.game.world
+    }
+
+    fn entity_nbt(&self, id: i32) -> Option<magnetite_nbt::Compound> {
+        self.game.command_nbt(id)
+    }
+
+    fn set_entity_nbt(&mut self, id: i32, tag: &magnetite_nbt::Compound) -> bool {
+        self.game.cmd_set_entity_nbt(id, tag)
+    }
+
+    fn height(&self, heightmap: &str, x: i32, z: i32) -> Option<i32> {
+        self.game.cmd_height(heightmap, x, z)
+    }
+
+    fn biome_at(&self, pos: [i32; 3]) -> Option<String> {
+        self.game.cmd_biome_at(pos)
+    }
+
+    fn summon_with(
+        &mut self,
+        kind: &str,
+        pos: [f64; 3],
+        nbt: &magnetite_nbt::Compound,
+    ) -> Result<Target, CommandError> {
+        let id = self
+            .game
+            .cmd_summon_with(kind, pos, nbt)
+            .ok_or_else(|| tr("commands.summon.failed", vec![]))?;
+        self.target(id)
+            .ok_or_else(|| tr("commands.summon.failed", vec![]).into())
+    }
+
+    fn slot_names(&self, holder: &SlotHolder, slots: &str) -> Option<Vec<String>> {
+        self.game.cmd_slot_names(holder, slots)
+    }
+
+    fn get_slot(&self, holder: &SlotHolder, slot: &str) -> Option<magnetite_nbt::Compound> {
+        self.game.cmd_get_slot(holder, slot)
+    }
+
+    fn put_slot(
+        &mut self,
+        holder: &SlotHolder,
+        slot: &str,
+        item: Option<&magnetite_nbt::Compound>,
+    ) -> bool {
+        self.game.cmd_put_slot(holder, slot, item)
+    }
+
+    fn give_stack(&mut self, player: i32, item: &magnetite_nbt::Compound) -> bool {
+        self.game.cmd_give_stack(player, item)
+    }
+
+    fn spawn_item(&mut self, pos: [f64; 3], item: &magnetite_nbt::Compound) -> bool {
+        match magnetite_entity::item_from_nbt(item) {
+            Some(s) => {
+                self.game.drop_stack(pos, s);
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn adv_award(&mut self, player: i32, advancement: &str, criterion: Option<&str>) -> bool {
+        self.game.adv_award(player, advancement, criterion)
+    }
+
+    fn adv_revoke(&mut self, player: i32, advancement: &str, criterion: Option<&str>) -> bool {
+        self.game.adv_revoke(player, advancement, criterion)
+    }
+
+    fn fill_biome(
+        &mut self,
+        min: [i32; 3],
+        max: [i32; 3],
+        biome: &str,
+        filter: Option<&str>,
+    ) -> Result<i32, &'static str> {
+        self.game.cmd_fill_biome(min, max, biome, filter)
+    }
+
+    fn locate(&self, kind: &str, id: &str, origin: [i32; 3]) -> Option<([i32; 3], String)> {
+        self.game.cmd_locate(kind, id, origin)
+    }
+
+    fn roll_loot(
+        &mut self,
+        table: &str,
+        req: &magnetite_command::server::LootReq,
+    ) -> Vec<magnetite_nbt::Compound> {
+        self.game.cmd_loot(table, req)
+    }
+
+    fn place(&mut self, op: &magnetite_command::server::PlaceOp) -> Result<(), &'static str> {
+        self.game.cmd_place(op)
+    }
+
+    fn current_dimension(&self) -> String {
+        crate::dimension::name(self.game.dims.active).to_owned()
+    }
+
+    fn enter_dimension(&mut self, dim: &str) -> bool {
+        crate::dimension::from_name(dim).is_some_and(|d| self.game.enter(d))
+    }
+
+    fn mount(&mut self, passenger: i32, vehicle: i32) -> Result<(), &'static str> {
+        self.game.cmd_mount(passenger, vehicle)
+    }
+
+    fn dismount(&mut self, passenger: i32) -> bool {
+        self.game.cmd_dismount(passenger)
+    }
+
+    fn swing(&mut self, id: i32, offhand: bool) {
+        self.game.cmd_swing(id, offhand);
+    }
+
+    fn spectate(&mut self, player: i32, target: Option<i32>) -> bool {
+        self.game.cmd_spectate(player, target)
+    }
+
+    fn block_entity_nbt(&self, pos: [i32; 3]) -> Option<magnetite_nbt::Compound> {
+        let cell = self
+            .game
+            .chunks
+            .get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))?;
+        // Safe because commands run in the main window while no stage holds chunks.
+        let chunk = unsafe { cell.get() };
+        let be = chunk
+            .block_entities
+            .get(&magnetite_world::local_key(pos[0], pos[1], pos[2]))?;
+        let mut d = be.data.clone();
+        d.insert("id".into(), magnetite_nbt::Tag::String(be.kind.clone()));
+        d.insert("x".into(), magnetite_nbt::Tag::Int(pos[0]));
+        d.insert("y".into(), magnetite_nbt::Tag::Int(pos[1]));
+        d.insert("z".into(), magnetite_nbt::Tag::Int(pos[2]));
+        Some(d)
+    }
+
+    fn set_block_entity_nbt(&mut self, pos: [i32; 3], tag: &magnetite_nbt::Compound) -> bool {
+        let Some(cell) = self
+            .game
+            .chunks
+            .get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
+        else {
+            return false;
+        };
+        // Safe because commands run in the main window while no stage holds chunks.
+        let chunk = unsafe { cell.get_mut() };
+        let key = magnetite_world::local_key(pos[0], pos[1], pos[2]);
+        let Some(be) = chunk.block_entities.get_mut(&key) else {
+            return false;
+        };
+        let mut d = tag.clone();
+        for k in ["id", "x", "y", "z"] {
+            d.shift_remove(k);
+        }
+        let old = std::mem::replace(&mut be.data, d);
+        chunk.unsaved = true;
+        crate::command_blocks::loaded(self.game, pos, &old);
+        true
+    }
+
+    fn relation(&self, id: i32, rel: &str) -> Vec<i32> {
+        self.game.cmd_relation(id, rel)
+    }
+
+    fn entity(&self, id: i32) -> Option<Target> {
+        self.target(id)
+    }
+
+    fn is_loaded(&self, pos: [i32; 3]) -> bool {
+        self.game
+            .chunks
+            .contains_key(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
+    }
+
+    fn rule_changed(&mut self, id: &str, value: &str) {
+        crate::survival::rules::set_rule(id, value);
+    }
+
+    fn world_dir(&self) -> Option<std::path::PathBuf> {
+        Some(self.game.store.root.clone())
+    }
+
+    fn server_dir(&self) -> Option<std::path::PathBuf> {
+        Some(self.game.config.server_dir.clone())
+    }
+
+    fn reload_datapacks(&mut self) {
+        self.game.world.cmd.loaded = false;
+        // The template manager forgets every template on a reload, like onResourceManagerReload.
+        magnetite_worldgen::structure::template::Template::clear_cache();
+    }
+
+    fn forceload_changed(&mut self) {
+        self.game.dims.cur.forced = self.game.world.cmd.forceloaded.clone();
+        self.game.world.cmd.dirty = true;
+    }
+
+    fn lists(&mut self) -> magnetite_command::ListsGuard<'_> {
+        Box::new(self.game.lists.lock())
+    }
+
+    fn profile_by_name(&mut self, name: &str) -> magnetite_command::usercache::NameLookup {
+        self.game.command_profile(name)
+    }
+
+    fn survival(&mut self, op: magnetite_command::SurvivalOp) -> Result<f64, CommandError> {
+        crate::survival::command::run(self.game, op)
+    }
+
+    fn attribute_modifiers(&mut self, id: i32, attribute: &str) -> Vec<String> {
+        let name = attribute.strip_prefix("minecraft:").unwrap_or(attribute);
+        self.game
+            .entities
+            .get(id)
+            .and_then(|e| e.player())
+            .and_then(|p| p.survival.attrs.all().iter().find(|a| a.name == name))
+            .map(|a| a.modifiers.iter().map(|m| m.id.clone()).collect())
+            .unwrap_or_default()
+    }
+
+    fn give_item(&mut self, player: i32, item: &str, count: i32) {
+        let Some(id) = magnetite_data::registries::ITEM.id(item) else {
+            return;
+        };
+        let max = magnetite_data::items::max_stack_size(id as i32).max(1);
+        let mut left = count;
+        while left > 0 {
+            let n = left.min(max);
+            left -= n;
+            let stack = magnetite_protocol::types::ItemStack::new(id as i32, n);
+            let Some(e) = self.game.entities.get_mut(player) else {
+                return;
+            };
+            let pos = e.pos;
+            let rest = crate::containers::give(e, stack);
+            if !rest.is_empty() {
+                let eid = self.game.entities.reserve_id();
+                let it = magnetite_entity::new_item(
+                    eid,
+                    magnetite_entity::Vec3::new(pos.x, pos.y + 1.3, pos.z),
+                    rest,
+                    None,
+                    10,
+                    magnetite_entity::entity_rng(),
+                );
+                self.game.add_entity(magnetite_entity::spawned(it));
+            }
+        }
+    }
+
+    fn clear_items(&mut self, player: i32, item: Option<&str>, max: i32) -> i32 {
+        self.game
+            .entities
+            .get_mut(player)
+            .map_or(0, |e| crate::containers::clear_items(e, item, max))
+    }
+
+    fn set_slot(&mut self, player: i32, slot: &str, item: &str, count: i32) -> bool {
+        let Some(id) = magnetite_data::registries::ITEM.id(item) else {
+            return false;
+        };
+        let stack = magnetite_protocol::types::ItemStack::new(id as i32, count.max(1));
+        self.game
+            .entities
+            .get_mut(player)
+            .is_some_and(|e| crate::containers::set_slot(e, slot, stack))
+    }
+
+    fn recipes(&mut self, player: i32, unlock: bool, names: &[String]) -> i32 {
+        self.game
+            .entities
+            .get_mut(player)
+            .map_or(0, |e| crate::containers::set_recipes(e, unlock, names))
+    }
+
+    fn memory(&self) -> magnetite_command::MemoryReport {
+        let g = &self.game;
+        let (resident, peak) = crate::memory::process();
+        magnetite_command::MemoryReport {
+            resident,
+            peak,
+            java: g.bridge.as_ref().and(*g.host.java_memory.lock()),
+            players: g.views.len(),
+            entities: g.entities.len(),
+            chunks: g.chunks.len(),
+        }
+    }
+
+    fn tps(&self) -> TpsReport {
+        let g = &self.game;
+        let mut hot: Vec<_> = g.lattice.tile_mspt().into_iter().collect();
+        hot.sort_by(|a, b| b.1.total_cmp(&a.1));
+        TpsReport {
+            tps: [g.tps.tps(5.0), g.tps.tps(60.0), g.tps.tps(300.0)],
+            mspt: g.tps.mspt(),
+            percentiles: g.tps.percentiles(),
+            workers: g.lattice.threads(),
+            workers_busy: g.busy_last,
+            tiles: g.timings.active_tiles,
+            hot_tiles: hot
+                .into_iter()
+                .take(3)
+                .map(|(t, ms)| ([t.x, t.z], ms))
+                .collect(),
+            phases: g.timings.phases,
+            players: g.views.len(),
+            entities: g.entities.len(),
+            chunks: g.chunks.len(),
+            plugin_ms: g.server_ms,
+            plugins: g.bridge.is_some(),
+            uptime: g.tps.started.elapsed().as_secs(),
+        }
+    }
+}
+
+impl Game {
+    /// Runs the vanilla command state once per tick, data pack functions, border, boss bars and packets.
+    pub(crate) fn command_tick(&mut self) {
+        let sig = self.views.values().fold((0usize, 0u128, 0u128), |a, v| {
+            let u = v.link.uuid().as_u128();
+            (
+                a.0 + 1,
+                a.1 ^ u,
+                a.2.wrapping_add(u.wrapping_mul(0x9e37_79b9_7f4a_7c15)),
+            )
+        });
+        let views = &self.views;
+        self.world
+            .cmd
+            .bossbars
+            .sync_if_changed(sig, || views.values().map(|v| v.link.uuid()).collect());
+        if !self.world.cmd.loaded {
+            self.world.cmd.loaded = true;
+            let lib = magnetite_command::function::FunctionLibrary::load_with(
+                &self.store.root,
+                self.world.cmd.packs_enabled.as_deref(),
+            );
+            for e in &lib.errors {
+                tracing::warn!("{e}");
+            }
+            let extra = lib.json.get("advancement").cloned().unwrap_or_default();
+            magnetite_command::advancement::set_registry(
+                magnetite_command::advancement::Registry::vanilla_with(&extra),
+            );
+            // Advancements plugins loaded without saving them go with a reload, like Paper.
+            self.host.clear_plugin_advancements();
+            magnetite_entity::set_pack_loot_tables(
+                lib.json
+                    .get("loot_table")
+                    .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                    .unwrap_or_default(),
+            );
+            self.apply_pack_data(&lib);
+            self.install_loot_sequences();
+            self.world.cmd.library = lib;
+            self.plugin_data_reload();
+            self.world.cmd.pending_load = true;
+            for (id, v) in self.world.cmd.rules.all_text() {
+                crate::survival::rules::set_rule(&id, &v);
+            }
+        }
+        let runs = self.world.cmd.tick.runs;
+        if runs {
+            self.world.cmd.tick_borders();
+        }
+        let dispatcher = self.dispatcher.clone();
+        {
+            let mut host = Host {
+                game: self,
+                perms: Vec::new(),
+            };
+            if std::mem::take(&mut host.game.world.cmd.pending_load) {
+                dispatcher.run_load(&mut host);
+            }
+            if runs {
+                dispatcher.run_tick(&mut host);
+            }
+        }
+        if runs {
+            self.border_damage();
+        }
+        let reports = std::mem::take(&mut self.world.cmd.tick.reports);
+        for (tps, ms) in reports {
+            let msg = tr(
+                "commands.tick.sprint.report",
+                vec![Component::text(tps.to_string()), Component::text(ms)],
+            );
+            for v in self.views.values() {
+                v.link.send(&SystemChat {
+                    message: msg.clone(),
+                    overlay: false,
+                });
+            }
+        }
+        self.flush_command_outbox();
+    }
+
+    /// Sends the packets that commands queued.
+    pub(crate) fn flush_command_outbox(&mut self) {
+        self.flush_border_packets();
+        let out = self.world.cmd.drain_outbox();
+        for b in out.all {
+            let bytes = Arc::new(b);
+            for v in self.views.values() {
+                v.link.send_raw(bytes.clone());
+            }
+        }
+        for (u, b) in out.to {
+            if let Some(v) = self.views.values().find(|v| v.link.uuid() == u) {
+                v.link.send_raw(Arc::new(b));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hashed_seed_matches_vanilla() {
+        assert_eq!(java_string_hash("hello"), 99162322);
+        assert_ne!(hashed_seed(0), 0);
+    }
+
+    #[test]
+    fn tps_from_tick_spacing() {
+        let mut t = TpsTracker::new();
+        let base = Instant::now();
+        for i in 0..101 {
+            t.record(base + std::time::Duration::from_millis(i * 100), 2.0);
+        }
+        assert!((t.tps(5.0) - 10.0).abs() < 0.01);
+        assert_eq!(t.mspt(), [2.0, 2.0, 2.0]);
+    }
+}

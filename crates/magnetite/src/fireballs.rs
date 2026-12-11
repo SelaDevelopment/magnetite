@@ -1,0 +1,300 @@
+// Game side of projectile hits on fireballs, wither skulls, small fireballs and block hooks.
+
+use crate::game::{Game, GameEntity};
+use magnetite_block::Shot;
+use magnetite_command::GameMode;
+use magnetite_command::rules::id::MOB_GRIEFING;
+use magnetite_entity::{DamageSource, Effect, EffectApply, EffectSpec, GameOp, Vec3, mth};
+use uuid::Uuid;
+
+/// Seconds of wither a skull hit gives by difficulty, like WitherSkull onHitEntity.
+pub(crate) fn wither_seconds(difficulty: u8) -> i32 {
+    match difficulty {
+        2 => 10,
+        3 => 40,
+        _ => 0,
+    }
+}
+
+/// A wither skull that hit an entity.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct SkullHit {
+    /// Entity hit.
+    pub target: i32,
+    /// Skull entity id.
+    pub skull: i32,
+    /// Owner of the skull.
+    pub owner: Option<i32>,
+    /// True when a player owns the skull.
+    pub by_player: bool,
+    /// Skull position.
+    pub pos: Vec3,
+}
+
+// Alive in the vanilla sense, players by their death state.
+fn alive(e: &GameEntity) -> bool {
+    if e.is_player() {
+        !e.removed && !crate::survival::is_dead(e)
+    } else {
+        e.is_alive()
+    }
+}
+
+impl Game {
+    /// Carries out the fireball work an entity tick asked for.
+    pub(crate) fn fireball_op(&mut self, op: GameOp) {
+        match op {
+            GameOp::Redirect {
+                target,
+                owner,
+                owner_uuid,
+                by_player,
+            } => self.redirect_projectile(target, owner, owner_uuid, by_player),
+            GameOp::SkullHit {
+                target,
+                skull,
+                owner,
+                by_player,
+                pos,
+            } => {
+                let hit = SkullHit {
+                    target,
+                    skull,
+                    owner,
+                    by_player,
+                    pos,
+                };
+                self.skull_hit(hit, crate::survival::rules::difficulty());
+            }
+            GameOp::Kindle { pos, by } => self.kindle(pos, Some(by)),
+            _ => {}
+        }
+    }
+
+    /// Turns a ghast fireball or wind charge hit along its owner's view, like onRedirectProjectile.
+    pub(crate) fn redirect_projectile(
+        &mut self,
+        target: i32,
+        owner: Option<i32>,
+        owner_uuid: Option<Uuid>,
+        by_player: bool,
+    ) {
+        let look = owner
+            .and_then(|o| self.entities.get(o))
+            .filter(|o| !o.removed)
+            .map(|o| mth::view_vector(o.yaw, o.pitch));
+        if let Some(e) = self.entities.get_mut(target) {
+            e.redirect_projectile(owner, owner_uuid, by_player, look);
+        }
+    }
+
+    /// A wither skull hit an entity, like onHitEntity. A living target withers by difficulty.
+    pub(crate) fn skull_hit(&mut self, hit: SkullHit, difficulty: u8) {
+        let owner = hit
+            .owner
+            .filter(|&o| self.entities.get(o).is_some_and(|e| !e.removed));
+        let living_owner =
+            owner.filter(|&o| self.entities.get(o).is_some_and(|e| e.kind.is_living()));
+        let (src, amount) = match living_owner {
+            Some(o) => (
+                DamageSource::projectile("minecraft:wither_skull", Some(o), hit.by_player, hit.pos),
+                8.0,
+            ),
+            None => (DamageSource::named("minecraft:magic"), 5.0),
+        };
+        if !self.hurt_reporting(hit.target, src, amount) {
+            return;
+        }
+        let target = self.entities.get(hit.target);
+        let killed = !target.is_some_and(alive);
+        let living = target.is_some_and(|e| e.kind.is_living());
+        // The wither and its skeletons shrug off the effect, like their canBeAffected.
+        let immune = target.is_some_and(|e| {
+            matches!(
+                e.kind.name,
+                "minecraft:wither" | "minecraft:wither_skeleton"
+            )
+        });
+        if let Some(o) = living_owner
+            && killed
+        {
+            self.heal_entity(o, 5.0);
+        }
+        let seconds = wither_seconds(difficulty);
+        if !living || immune || seconds == 0 {
+            return;
+        }
+        let Some(wither) = magnetite_data::registries::MOB_EFFECT.id("wither") else {
+            return;
+        };
+        self.apply_effects(vec![Effect::MobEffect(EffectApply {
+            target: hit.target,
+            spec: EffectSpec {
+                effect: wither as i32,
+                amplifier: 1,
+                duration: 20 * seconds,
+                ambient: false,
+                visible: true,
+                icon: true,
+            },
+            scale: 1.0,
+            source: owner.or(Some(hit.skull)),
+            origin: Some(hit.skull),
+            cause: magnetite_entity::entity_events::cause::ATTACK,
+        })]);
+    }
+
+    // Hurts an entity and tells whether the hit landed, players included, like hurtServer.
+    fn hurt_reporting(&mut self, target: i32, src: DamageSource, amount: f32) -> bool {
+        if !self.entities.get(target).is_some_and(|e| e.is_player()) {
+            return self.hurt_entity_hit(target, src, amount);
+        }
+        let scoreboard = &self.world.cmd.scoreboard;
+        if !crate::combat::player_hit_allowed(scoreboard, &self.entities, target, &src) {
+            return false;
+        }
+        let tick = self.tick;
+        let (more, hurt) = crate::mobs::level_random(&self.world.cmd, |r| {
+            crate::survival::damage::apply_queued_hit(
+                &mut self.entities,
+                target,
+                src,
+                amount,
+                tick,
+                r,
+            )
+        });
+        self.apply_effects(more);
+        hurt
+    }
+
+    // Heals a living entity that still has health, like LivingEntity heal.
+    fn heal_entity(&mut self, id: i32, amount: f32) {
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        let wither = magnetite_entity::entity_events::regain::WITHER;
+        if e.is_player() {
+            crate::survival::damage::heal(e, amount, wither, false);
+        } else if e.mob().is_some_and(|m| m.health > 0.0) {
+            e.heal_mob(amount, wither);
+        }
+    }
+
+    /// Sets fire in a still empty block, like SmallFireball onHitBlock, unless a plugin cancels.
+    pub(crate) fn kindle(&mut self, pos: [i32; 3], by: Option<i32>) {
+        if !magnetite_data::blocks::is_air_state(self.bs(pos)) {
+            return;
+        }
+        let cause = magnetite_block::plugin::cause::FIREBALL;
+        if crate::plugin_hooks::ignite(&mut self.entities, pos, cause, by) {
+            return;
+        }
+        self.with_level(|lvl| {
+            let fire = magnetite_block::ticking::fire_state(lvl, pos);
+            magnetite_block::set_block(lvl, pos, fire, magnetite_block::flags::ALL);
+        });
+    }
+
+    /// Lights the struck block and up to four around it on normal and hard, each asked of plugins.
+    pub(crate) fn lightning_fire(&mut self, bolt: i32, at: [f64; 3]) {
+        use magnetite_command::Difficulty;
+        if !matches!(self.world.difficulty, Difficulty::Normal | Difficulty::Hard) {
+            return;
+        }
+        let center = at.map(|c| c.floor() as i32);
+        let who = self
+            .entities
+            .get(bolt)
+            .map(|e| (bolt, [e.pos.x, e.pos.y, e.pos.z]));
+        self.with_level(|lvl| {
+            use magnetite_block::Level;
+            if lvl.rule("fire_spread_radius_around_player") == 0 {
+                return;
+            }
+            for i in 0..5 {
+                let p = if i == 0 {
+                    center
+                } else {
+                    let dx = lvl.next_int(3) - 1;
+                    let dy = lvl.next_int(3) - 1;
+                    let dz = lvl.next_int(3) - 1;
+                    [center[0] + dx, center[1] + dy, center[2] + dz]
+                };
+                if !magnetite_block::ticking::fire_can_be_placed_at(lvl, p) {
+                    continue;
+                }
+                let by = who.map(|(id, pos)| magnetite_block::plugin::Who {
+                    id,
+                    kind: "minecraft:lightning_bolt",
+                    pos,
+                });
+                let cause = magnetite_block::plugin::cause::LIGHTNING;
+                if magnetite_block::plugin::ignite(p, cause, None, by) {
+                    continue;
+                }
+                let fire = magnetite_block::ticking::fire_state(lvl, p);
+                magnetite_block::set_block(lvl, p, fire, magnetite_block::flags::ALL);
+            }
+        });
+    }
+
+    /// What a block hook knows of a projectile that hit the block at a position.
+    pub(crate) fn block_shot<'a>(
+        &mut self,
+        kind: &'a str,
+        owner: Option<i32>,
+        projectile: i32,
+        pos: [i32; 3],
+    ) -> Shot<'a> {
+        let burning = self
+            .entities
+            .get(projectile)
+            .is_some_and(|e| e.projectile_burning());
+        // Owner facts, the player mode only for players.
+        let o = owner
+            .and_then(|o| self.entities.get(o))
+            .filter(|o| !o.removed)
+            .map(|o| {
+                let mode = o.player().map(|p| p.game_mode);
+                (o.id, o.uuid, o.kind.is_living(), mode)
+            });
+        let may_interact = match o {
+            Some((_, uuid, _, Some(_))) => self.player_may_interact(uuid, pos),
+            Some(_) => self.world.cmd.rules.bool(MOB_GRIEFING),
+            None => true,
+        };
+        Shot {
+            kind,
+            owner: o
+                .filter(|o| o.2)
+                .map(|(id, uuid, _, _)| (id, uuid.as_u128())),
+            burning,
+            may_interact,
+            adventure: matches!(o, Some((_, _, _, Some(GameMode::Adventure)))),
+        }
+    }
+
+    // A player may change a block outside spawn protection and inside the border, like mayInteract.
+    fn player_may_interact(&self, uuid: Uuid, pos: [i32; 3]) -> bool {
+        let w = self.world_info();
+        if w.outside_border(pos) {
+            return false;
+        }
+        if w.spawn_protection <= 0 {
+            return true;
+        }
+        let lists = self.lists.lock();
+        if lists.ops.is_empty() || lists.level(uuid) > 0 {
+            return true;
+        }
+        let d = (pos[0] - w.spawn_xz[0])
+            .abs()
+            .max((pos[2] - w.spawn_xz[1]).abs());
+        d > w.spawn_protection
+    }
+}
+
+#[cfg(test)]
+#[path = "fireballs_tests.rs"]
+mod tests;

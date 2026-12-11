@@ -1,0 +1,23 @@
+[package]
+name = "magnetite-protocol"
+description = "Minecraft Java Edition wire types, packets, framing, compression and encryption."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-nbt.workspace = true
+magnetite-text.workspace = true
+magnetite-data.workspace = true
+magnetite-protocol-derive.workspace = true
+thiserror.workspace = true
+uuid.workspace = true
+flate2.workspace = true
+aes.workspace = true
+bytes.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+

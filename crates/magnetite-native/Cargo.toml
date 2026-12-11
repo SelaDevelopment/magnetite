@@ -1,0 +1,16 @@
+[package]
+name = "magnetite-native"
+description = "Loader and runtime for native Rust plugins of Magnetite: event bus, schedulers, commands."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-api.workspace = true
+libloading.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+uuid.workspace = true
+thiserror.workspace = true

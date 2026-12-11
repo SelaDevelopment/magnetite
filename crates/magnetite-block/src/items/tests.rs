@@ -1,0 +1,220 @@
+// Tests of block loot, tools and item uses on blocks.
+
+use super::{stack, use_on};
+use crate::behaviour::{UseContext, UseResult};
+use crate::level::{Dir, Level};
+use crate::loot::{LootParams, drops_with};
+use crate::state::{block_id_of, default_of, name, prop};
+use crate::ticking::testlevel::TestLevel;
+use magnetite_protocol::types::{ComponentValue, EnchantmentLevel, ItemStack};
+
+fn enchanted(item: &str, enchantment: &str, level: i32) -> ItemStack {
+    let mut s = stack::stack_of(item, 1);
+    let id = magnetite_data::network::registry("minecraft:enchantment")
+        .unwrap()
+        .id_of(enchantment)
+        .unwrap();
+    stack::set_component(
+        &mut s,
+        "minecraft:enchantments",
+        ComponentValue::Enchantments(vec![EnchantmentLevel {
+            enchantment: id as i32,
+            level,
+        }]),
+    );
+    s
+}
+
+fn names(items: &[ItemStack]) -> Vec<String> {
+    items
+        .iter()
+        .map(|s| format!("{}x{}", s.count, stack::item_name(s.item)))
+        .collect()
+}
+
+fn ctx(item: ItemStack, face: Dir) -> UseContext {
+    UseContext {
+        player: 1,
+        hand: 0,
+        item,
+        creative: false,
+        sneaking: false,
+        face,
+        hit: [0.5, 1.0, 0.5],
+        inside: false,
+        yaw: 0.0,
+        pitch: 0.0,
+        eye: [0.5, 2.6, 0.5],
+        actions: Vec::new(),
+    }
+}
+
+#[test]
+fn stone_drops_cobblestone_or_itself_with_silk_touch() {
+    let mut l = TestLevel::new();
+    let stone = default_of("minecraft:stone");
+    let plain = drops_with(&mut l, stone, [0, 1, 0], &LootParams::default());
+    assert_eq!(names(&plain), ["1xminecraft:cobblestone"]);
+    let silk = enchanted("minecraft:diamond_pickaxe", "minecraft:silk_touch", 1);
+    let params = LootParams {
+        tool: Some(&silk),
+        entity: true,
+        ..Default::default()
+    };
+    let got = drops_with(&mut l, stone, [0, 1, 0], &params);
+    assert_eq!(names(&got), ["1xminecraft:stone"]);
+}
+
+#[test]
+fn diamond_ore_uses_fortune() {
+    let mut l = TestLevel::new();
+    let ore = default_of("minecraft:diamond_ore");
+    let pick = enchanted("minecraft:diamond_pickaxe", "minecraft:fortune", 3);
+    let params = LootParams {
+        tool: Some(&pick),
+        entity: true,
+        ..Default::default()
+    };
+    let mut most = 0;
+    for _ in 0..100 {
+        let got = drops_with(&mut l, ore, [0, 1, 0], &params);
+        assert_eq!(got.len(), 1);
+        assert_eq!(stack::item_name(got[0].item), "minecraft:diamond");
+        most = most.max(got[0].count);
+    }
+    assert!(most >= 3, "fortune three gives bonus diamonds");
+    let plain = drops_with(&mut l, ore, [0, 1, 0], &LootParams::default());
+    assert_eq!(names(&plain), ["1xminecraft:diamond"]);
+}
+
+#[test]
+fn leaves_with_shears_and_wheat_ages() {
+    let mut l = TestLevel::new();
+    let leaves = default_of("minecraft:oak_leaves");
+    let shears = stack::stack_of("minecraft:shears", 1);
+    let params = LootParams {
+        tool: Some(&shears),
+        entity: true,
+        ..Default::default()
+    };
+    assert_eq!(
+        names(&drops_with(&mut l, leaves, [0, 1, 0], &params)),
+        ["1xminecraft:oak_leaves"]
+    );
+    let ripe = crate::state::with(default_of("minecraft:wheat"), "age", "7");
+    let got = drops_with(&mut l, ripe, [0, 1, 0], &LootParams::default());
+    assert!(names(&got).contains(&"1xminecraft:wheat".to_owned()));
+    let young = default_of("minecraft:wheat");
+    let got = drops_with(&mut l, young, [0, 1, 0], &LootParams::default());
+    assert_eq!(names(&got), ["1xminecraft:wheat_seeds"]);
+}
+
+#[test]
+fn flower_beds_drop_by_amount_and_beehives_copy_state() {
+    let mut l = TestLevel::new();
+    let petals = crate::state::with(default_of("minecraft:pink_petals"), "flower_amount", "3");
+    let got = drops_with(&mut l, petals, [0, 1, 0], &LootParams::default());
+    assert_eq!(names(&got), ["3xminecraft:pink_petals"]);
+    let hive = crate::state::with(default_of("minecraft:beehive"), "honey_level", "5");
+    let silk = enchanted("minecraft:diamond_pickaxe", "minecraft:silk_touch", 1);
+    let params = LootParams {
+        tool: Some(&silk),
+        entity: true,
+        ..Default::default()
+    };
+    let got = drops_with(&mut l, hive, [0, 1, 0], &params);
+    assert_eq!(got.len(), 1);
+    assert!(stack::has_component(&got[0], "minecraft:block_state"));
+}
+
+#[test]
+fn tool_speed_and_drops_follow_the_tool_component() {
+    let pick = stack::stack_of("minecraft:iron_pickaxe", 1);
+    let tool = stack::tool(&pick).expect("pickaxe tool");
+    let stone = block_id_of("minecraft:stone");
+    let dirt = block_id_of("minecraft:dirt");
+    assert_eq!(tool.speed(stone), 6.0);
+    assert_eq!(tool.speed(dirt), 1.0);
+    assert!(tool.correct_for_drops(block_id_of("minecraft:iron_ore")));
+    assert!(!tool.correct_for_drops(block_id_of("minecraft:obsidian")));
+    assert!(stack::tool(&stack::stack_of("minecraft:apple", 1)).is_none());
+    assert_eq!(stack::max_damage(&pick), 250);
+}
+
+#[test]
+fn hoe_tills_dirt_and_loses_durability() {
+    let mut l = TestLevel::new();
+    l.put([0, 1, 0], "minecraft:dirt");
+    let s = l.block([0, 1, 0]);
+    let mut c = ctx(stack::stack_of("minecraft:wooden_hoe", 1), Dir::Up);
+    assert_eq!(use_on(&mut l, s, [0, 1, 0], &mut c), UseResult::Success);
+    assert_eq!(name(l.block([0, 1, 0])), "minecraft:farmland");
+    assert_eq!(stack::damage(&c.item), 1);
+    // The side of a block is not tilled.
+    l.put([2, 1, 0], "minecraft:dirt");
+    let s = l.block([2, 1, 0]);
+    let mut c = ctx(stack::stack_of("minecraft:wooden_hoe", 1), Dir::Down);
+    assert_eq!(use_on(&mut l, s, [2, 1, 0], &mut c), UseResult::Pass);
+}
+
+#[test]
+fn axe_strips_logs_keeping_the_axis() {
+    let mut l = TestLevel::new();
+    let log = crate::state::with(default_of("minecraft:oak_log"), "axis", "x");
+    l.put_state([0, 1, 0], log);
+    let mut c = ctx(stack::stack_of("minecraft:iron_axe", 1), Dir::North);
+    assert_eq!(use_on(&mut l, log, [0, 1, 0], &mut c), UseResult::Success);
+    let now = l.block([0, 1, 0]);
+    assert_eq!(name(now), "minecraft:stripped_oak_log");
+    assert_eq!(prop(now, "axis"), Some("x"));
+}
+
+#[test]
+fn shovel_makes_paths_and_flint_makes_fire() {
+    let mut l = TestLevel::new();
+    l.put([0, 1, 0], "minecraft:grass_block");
+    let s = l.block([0, 1, 0]);
+    let mut c = ctx(stack::stack_of("minecraft:iron_shovel", 1), Dir::Up);
+    assert_eq!(use_on(&mut l, s, [0, 1, 0], &mut c), UseResult::Success);
+    assert_eq!(name(l.block([0, 1, 0])), "minecraft:dirt_path");
+    l.put([3, 1, 0], "minecraft:stone");
+    let s = l.block([3, 1, 0]);
+    let mut c = ctx(stack::stack_of("minecraft:flint_and_steel", 1), Dir::Up);
+    assert_eq!(use_on(&mut l, s, [3, 1, 0], &mut c), UseResult::Success);
+    assert!(name(l.block([3, 2, 0])).ends_with("fire"));
+    assert_eq!(stack::damage(&c.item), 1);
+}
+
+#[test]
+fn honeycomb_waxes_copper() {
+    let mut l = TestLevel::new();
+    l.put([0, 1, 0], "minecraft:copper_block");
+    let s = l.block([0, 1, 0]);
+    let mut c = ctx(stack::stack_of("minecraft:honeycomb", 3), Dir::Up);
+    assert_eq!(use_on(&mut l, s, [0, 1, 0], &mut c), UseResult::Success);
+    assert_eq!(name(l.block([0, 1, 0])), "minecraft:waxed_copper_block");
+    assert_eq!(c.item.count, 2);
+}
+
+#[test]
+fn brushing_suspicious_sand_dusts_then_drops_loot() {
+    use magnetite_nbt::Tag;
+    let mut l = TestLevel::new();
+    l.put([0, 1, 0], "minecraft:suspicious_sand");
+    let mut be = magnetite_world::BlockEntity::new("minecraft:brushable_block");
+    be.data.insert(
+        "LootTable".into(),
+        Tag::String("minecraft:archaeology/desert_pyramid".into()),
+    );
+    l.entities.insert([0, 1, 0], be);
+    let brush = stack::stack_of("minecraft:brush", 1);
+    let mut done = false;
+    for i in 0..10 {
+        let r = super::brush::brush(&mut l, [0, 1, 0], Dir::Up, &brush, 100 + i * 10);
+        assert!(r.is_some());
+        done = r == Some(true);
+    }
+    assert!(done, "tenth stroke finishes");
+    assert_eq!(name(l.block([0, 1, 0])), "minecraft:sand");
+    assert_eq!(l.items.len(), 1, "loot dropped");
+}

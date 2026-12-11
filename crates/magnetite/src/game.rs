@@ -1,0 +1,2695 @@
+use crate::commands::TpsTracker;
+use crate::entities::{self, TileOut};
+use crate::host::{GameHost, HostPlayer, flag};
+use crate::tick_detail::{Clock, Part};
+use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View};
+use crate::{Config, Stats};
+use crossbeam::queue::SegQueue;
+use magnetite_chunkgen::ChunkGen;
+use magnetite_command::{Dispatcher, GameMode, Lists, WorldState};
+use magnetite_data::entities as entity_types;
+use magnetite_data::entity_data::{avatar, living_entity};
+use magnetite_entity::{
+    Body, Effect, Entity, Inventory, Store, Vec3, entity_rng, new_item, new_mob, player_type,
+    spawned,
+};
+use magnetite_jvm::{Bridge, EventKind, JvmConfig, Lending};
+use magnetite_lattice::{ChunkMap, Lattice, TickTimings, TileLease, TilePos};
+use magnetite_net::{Burst, Join, Link, Net};
+use magnetite_protocol::Packet;
+use magnetite_protocol::packets::play::{
+    self, GameEvent, Login, PlayerInfoEntry, PlayerInfoRemove, PlayerPosition, SetChunkCacheCenter,
+    SetChunkCacheRadius, SetDefaultSpawnPosition, SetEntityData, SetSimulationDistance, SpawnInfo,
+    SystemChat,
+};
+use magnetite_protocol::types::{BlockPos, DataValue, GlobalPos, ItemStack, MetaValue, PosMoveRot};
+use magnetite_text::{Component, NamedColor};
+use magnetite_world::{ChunkCell, ChunkPos, FlatGenerator, MIN_Y};
+use parking_lot::Mutex;
+use rayon::prelude::*;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::{Duration, Instant};
+
+const OVERWORLD: &str = "minecraft:overworld";
+// Finished chunks promoted per batch, within the time the usual tick work leaves spare.
+const PROMOTE_BATCH: usize = 8;
+const PROMOTE_UNTIL_MS: f32 = 40.0;
+const PROMOTE_MIN_MS: f32 = 4.0;
+// Time a tick spends on joins and on quits before the rest wait for the next tick.
+const JOIN_BUDGET: Duration = Duration::from_millis(8);
+const QUIT_BUDGET: Duration = Duration::from_millis(8);
+
+/// Player specific state, owned by the tile holding the player's chunk.
+pub(crate) struct PlayerSim {
+    pub link: Arc<Link>,
+    pub awaiting_teleport: Option<i32>,
+    pub next_teleport: i32,
+    /// Server side inventory, filled by item pickups.
+    pub inventory: Inventory,
+    /// Creative mode, kept in step with the game mode.
+    pub creative: bool,
+    /// Current game mode.
+    pub game_mode: GameMode,
+    /// Sprinting, from player commands.
+    pub sprinting: bool,
+    /// State shared with plugins.
+    pub host: Arc<HostPlayer>,
+    /// Health, hunger, experience and effects.
+    pub survival: crate::survival::PlayerState,
+    /// Open menu and crafting state.
+    pub menus: crate::containers::PlayerMenus,
+    /// Digging and item use progress.
+    pub actions: crate::interact::PlayerActions,
+    /// Credits and portal memory.
+    pub travel: crate::dimension::PlayerTravel,
+    /// Shared map data of the world.
+    pub maps: crate::maps::Maps,
+    /// Statistics counters.
+    pub stats: crate::stats::PlayerStats,
+    /// Entity a spectator looks through.
+    pub camera: Option<i32>,
+    /// Advancement progress and queued triggers.
+    pub adv: crate::advancements::PlayerAdv,
+    /// Floating ticks for the flying kick.
+    pub flying: crate::admin::FlyCheck,
+    /// Plugin facing state vanilla keeps elsewhere or Paper adds.
+    pub plugin: crate::plugin_player::PluginPlayer,
+    /// Held and worn stacks as other players last saw them.
+    pub equip: crate::player_equip::PlayerEquip,
+}
+
+/// Any entity in the game, players included.
+pub(crate) type GameEntity = Entity<PlayerSim>;
+
+/// Moves a player and tells its client, which must confirm before moving again.
+pub(crate) fn teleport(e: &mut GameEntity, to: [f64; 3]) {
+    e.pos = Vec3::from_array(to);
+    let (yaw, pitch) = (e.yaw, e.pitch);
+    let Some(p) = e.player_mut() else {
+        return;
+    };
+    p.next_teleport += 1;
+    p.awaiting_teleport = Some(p.next_teleport);
+    p.link.send(&PlayerPosition {
+        teleport_id: p.next_teleport,
+        pos: PosMoveRot {
+            x: to[0],
+            y: to[1],
+            z: to[2],
+            yaw,
+            pitch,
+            ..Default::default()
+        },
+        relative: 0,
+    });
+}
+
+/// Shared read only context for parallel phases.
+pub(crate) struct Shared<'a> {
+    pub entities: &'a Store<GameEntity>,
+    pub tick: u64,
+    pub chat_in: &'a SegQueue<(i32, String)>,
+    pub commands: &'a SegQueue<(i32, String)>,
+    pub suggestions: &'a SegQueue<(i32, i32, String)>,
+    pub bridge: Option<&'a Bridge>,
+    pub lending: &'a Lending,
+    /// Work tiles hand to the commit phase.
+    pub out: &'a Mutex<Vec<TileOut>>,
+    /// Time, weather and light facts for block code.
+    pub world: crate::blocks::WorldInfo,
+    /// Natural spawning caps.
+    pub spawn: &'a crate::spawning::SpawnState,
+    /// Operator lists, for spawn protection.
+    pub lists: &'a Mutex<Lists>,
+    /// Chunks within simulation distance of a player, the only ones that tick.
+    pub sim: &'a HashSet<ChunkPos>,
+    /// Points of interest of the ticking world.
+    pub pois: &'a crate::poi::PoiIndex,
+    /// Teams of the scoreboard, for the allies an attack spares.
+    pub scoreboard: &'a magnetite_command::score::Scoreboard,
+}
+
+pub(crate) struct Game {
+    pub(crate) config: Config,
+    pub(crate) net: Arc<Net>,
+    pub(crate) chunks: ChunkMap,
+    pub(crate) generator: FlatGenerator,
+    /// Vanilla terrain, none for a flat world.
+    pub(crate) chunkgen: Option<ChunkGen>,
+    /// Locator bar connections between players.
+    pub(crate) waypoints: crate::waypoints::Waypoints,
+    pub(crate) entities: Store<GameEntity>,
+    pub(crate) views: HashMap<i32, View>,
+    // Profile ids of the views, so a join checks for a duplicate in constant time.
+    view_uuids: HashSet<uuid::Uuid>,
+    pub(crate) lattice: Lattice,
+    pub(crate) online: Arc<AtomicUsize>,
+    pub(crate) stats: Arc<Mutex<Stats>>,
+    pub(crate) chat: SegQueue<Component>,
+    pub(crate) chat_in: SegQueue<(i32, String)>,
+    pub(crate) commands: SegQueue<(i32, String)>,
+    pub(crate) host: Arc<GameHost>,
+    /// Native Rust plugins.
+    pub(crate) native: Arc<crate::native_plugins::NativeHost>,
+    pub(crate) bridge: Option<Bridge>,
+    pub(crate) lending: Lending,
+    pub(crate) tab_adds: Vec<i32>,
+    // Views by area for chunk packets, rebuilt once per tick and world.
+    pub(crate) view_grid: parking_lot::Mutex<Option<crate::area::ViewGrid>>,
+    pub(crate) tab_removes: Vec<uuid::Uuid>,
+    // Encoded tab list entries of the online players.
+    tab: crate::tablist::TabCache,
+    pub(crate) load_requests: Mutex<HashSet<ChunkPos>>,
+    pub(crate) tile_out: Mutex<Vec<TileOut>>,
+    /// Entity packets and sounds waiting for the publish phase.
+    pub(crate) outbox: Vec<Outgoing>,
+    /// Synched data sent to new trackers, per entity.
+    pub(crate) pairing: HashMap<i32, Arc<Vec<DataValue>>, magnetite_entity::IdBuild>,
+    /// Broadcast state per entity, like vanilla ServerEntity.
+    pub(crate) trackers: HashMap<i32, EntityTracker, magnetite_entity::IdBuild>,
+    /// Which entities each chunk held, per dimension, for tracking.
+    pub(crate) members: HashMap<u8, crate::view::Members>,
+    pub(crate) tick: u64,
+    /// Ticks an empty server spent paused, which plugins count and the world does not.
+    pub(crate) paused_ticks: u64,
+    pub(crate) spawn: [f64; 3],
+    pub(crate) timings: TickTimings,
+    pub(crate) mspt: f32,
+    pub(crate) server_ms: f32,
+    pub(crate) dispatcher: Arc<Dispatcher>,
+    pub(crate) lists: Arc<Mutex<Lists>>,
+    pub(crate) world: WorldState,
+    pub(crate) day_frac: f64,
+    pub(crate) mob_spawn: crate::spawning::SpawnState,
+    pub(crate) tps: TpsTracker,
+    pub(crate) busy_last: usize,
+    pub(crate) console: Arc<SegQueue<String>>,
+    pub(crate) suggestions: SegQueue<(i32, i32, String)>,
+    pub(crate) respawns: HashMap<i32, ([i32; 3], [f32; 2])>,
+    pub(crate) stopping: bool,
+    /// World folder, saved data and background IO.
+    pub(crate) store: crate::storage::WorldStore,
+    /// Saved map data.
+    pub(crate) maps: crate::maps::Maps,
+    /// Running raids.
+    pub(crate) raids: crate::raids::Raids,
+    /// Boss bars of dragons and withers.
+    pub(crate) boss_bars: crate::bosses::BossBars,
+    /// Timers of the phantom and patrol spawners.
+    pub(crate) spawners: crate::spawners::Spawners,
+    /// Lit sulfur cubes with the ticks left on their fuse.
+    pub(crate) sulfur_fuses: Vec<(i32, i32)>,
+    /// Vehicles with riders and the passenger list clients last saw.
+    pub(crate) ridden: HashMap<i32, Vec<i32>>,
+    /// Weather and spawn the world events saw last.
+    pub(crate) world_events: crate::world_events::WorldEvents,
+    /// Chunks inside simulation distance and the player chunks they came from.
+    pub(crate) sim_set: HashSet<ChunkPos>,
+    // Simulated areas per world, kept up to date by player moves.
+    sim_areas: HashMap<u8, crate::area::SimArea>,
+    // World whose simulated chunks sim_set holds.
+    sim_dim: u8,
+    /// Every world of the server, loaded or not.
+    pub(crate) worlds: crate::worlds::Worlds,
+    /// Loaded dimensions besides the active one.
+    pub(crate) dims: crate::dimension::Dims,
+    /// Stronghold searches of thrown eyes of ender.
+    pub(crate) eyes: crate::ender_eye::EyeSearch,
+    /// Game events waiting for their listeners.
+    pub(crate) game_events: crate::gameevents::Pending,
+    /// RCON, management server and pause state.
+    pub(crate) admin: crate::admin::Admin,
+}
+
+impl Game {
+    pub fn new(
+        mut config: Config,
+        net: Arc<Net>,
+        online: Arc<AtomicUsize>,
+        stats: Arc<Mutex<Stats>>,
+        console: Arc<SegQueue<String>>,
+    ) -> Self {
+        crate::plugin_things::install();
+        crate::grief::install();
+        let workers = if config.workers == 0 {
+            std::thread::available_parallelism().map_or(4, |n| n.get())
+        } else {
+            config.workers
+        };
+        let flat = FlatGenerator::default();
+        let mut spawn = [0.5, flat.surface_y() as f64, 0.5];
+        let mut world = crate::commands::initial_world(&config, spawn);
+        world.idle_timeout = config.player_idle_timeout;
+        let ping_command = config.commands.ping;
+        // Paper sends the minecraft prefixed aliases of every vanilla command.
+        let namespaced = config.plugins;
+        let mut store = crate::storage::WorldStore::open(&config);
+        if store.saved_hardcore() {
+            config.hardcore = true;
+        }
+        if store.existed {
+            store.apply(&mut world);
+        }
+        // Game rules on worker threads read the difficulty from here.
+        crate::survival::rules::set_difficulty(world.difficulty as u8);
+        if store.existed {
+            spawn = [
+                world.spawn[0] as f64 + 0.5,
+                world.spawn[1] as f64,
+                world.spawn[2] as f64 + 0.5,
+            ];
+        }
+        // The max-world-size key caps every border like vanilla setAbsoluteMaxSize.
+        world.cmd.border.absolute_max = config.max_world_size;
+        magnetite_command::function::set_function_permission_level(
+            config.function_permission_level,
+        );
+        magnetite_anvil::set_sync_writes(config.sync_chunk_writes);
+        store.time.store(world.game_time, Ordering::Relaxed);
+        let mut maps_locator = None;
+        let mut maps_water = None;
+        let mut worlds = crate::worlds::Worlds::default();
+        for d in crate::worlds::vanilla(&config, world.seed, config.hardcore) {
+            worlds.insert(d);
+        }
+        if !store.existed {
+            let available: Vec<String> =
+                magnetite_command::datapack::load_packs(&store.root.join("datapacks"))
+                    .into_iter()
+                    .map(|p| p.id)
+                    .collect();
+            if let Some(list) = crate::admin::initial_packs(
+                &available,
+                &config.initial_enabled_packs,
+                &config.initial_disabled_packs,
+            ) {
+                world.cmd.packs_enabled = Some(list);
+                world.cmd.dirty = true;
+            }
+        }
+        for d in crate::worlds::load_packs(
+            &store.root,
+            world.cmd.packs_enabled.as_deref(),
+            &config.level_name,
+            world.seed,
+            config.generate_structures,
+        ) {
+            tracing::info!("data pack dimension {} is ready", d.key);
+            worlds.insert(d);
+        }
+        let (chunkgen, generator) = match worlds.get(0) {
+            Some(d) => crate::worldgen::start(&config, d),
+            None => (None, flat),
+        };
+        if chunkgen.is_none() && !store.existed {
+            spawn[1] = generator.surface_y() as f64;
+            world.spawn[1] = generator.surface_y();
+        }
+        if let Some(cg) = &chunkgen {
+            cg.set_storage(store.chunks.clone(), store.time.clone());
+            let generator = cg.generator();
+            let sea = cg.sea_level();
+            let wet = crate::maps::watery_biomes();
+            maps_water = Some(std::sync::Arc::new(move |x: i32, z: i32| {
+                let b = generator.biome_at(x >> 2, sea >> 2, z >> 2);
+                wet.contains(&*b.name)
+            }) as crate::maps::WaterAt);
+            maps_locator = Some(std::sync::Arc::new(move |name: &str, near, radius| {
+                magnetite_worldgen::structure::StructureGenerator::new(generator)
+                    .locate(name, near, radius)
+            }) as crate::maps::Locator);
+            if !store.existed {
+                spawn = cg.spawn_point();
+                world.spawn = [
+                    spawn[0].floor() as i32,
+                    spawn[1] as i32,
+                    spawn[2].floor() as i32,
+                ];
+            }
+        }
+        if !store.existed {
+            store.save_level(&world);
+        }
+        let lists = Arc::new(Mutex::new(Lists::load(
+            &config.server_dir,
+            config.white_list,
+            config.op_permission_level,
+        )));
+        let entities = Store::default();
+        let host = Arc::new(GameHost::new(lists.clone(), entities.id_source()));
+        let _ = host.net.set(net.clone());
+        crate::chat::install_hooks(&net, lists.clone(), host.plugin_tree.clone());
+        let native = crate::native_plugins::NativeHost::new(host.clone(), &config);
+        net.set_packet_tap(native.packet_tap());
+        net.set_gate(Arc::new(crate::commands::Gate {
+            lists: lists.clone(),
+            online: online.clone(),
+            max_players: config.max_players,
+            host: host.clone(),
+            world_dir: store.root.clone(),
+            prefetch: store.prefetch.clone(),
+        }));
+        Self {
+            config,
+            net,
+            chunks: ChunkMap::default(),
+            generator,
+            chunkgen,
+            waypoints: Default::default(),
+            entities,
+            views: HashMap::new(),
+            view_uuids: HashSet::new(),
+            lattice: Lattice::new(workers),
+            online,
+            stats,
+            chat: SegQueue::new(),
+            chat_in: SegQueue::new(),
+            commands: SegQueue::new(),
+            host,
+            native,
+            bridge: None,
+            lending: Lending::default(),
+            tab_adds: Vec::new(),
+            view_grid: parking_lot::Mutex::new(None),
+            tab_removes: Vec::new(),
+            tab: Default::default(),
+            load_requests: Mutex::new(HashSet::new()),
+            tile_out: Mutex::new(Vec::new()),
+            outbox: Vec::new(),
+            pairing: HashMap::default(),
+            trackers: HashMap::default(),
+            members: HashMap::new(),
+            tick: 0,
+            paused_ticks: 0,
+            spawn,
+            timings: TickTimings::default(),
+            mspt: 0.0,
+            server_ms: 0.0,
+            dispatcher: Arc::new(Dispatcher::with_options(ping_command, namespaced)),
+            lists,
+            world,
+            day_frac: 0.0,
+            mob_spawn: Default::default(),
+            tps: TpsTracker::new(),
+            busy_last: 0,
+            console,
+            suggestions: SegQueue::new(),
+            respawns: HashMap::new(),
+            stopping: false,
+            maps: Arc::new(Mutex::new({
+                let mut m = crate::maps::MapStore::new(store.root.clone());
+                if let Some(l) = maps_locator {
+                    m.set_locator(l);
+                }
+                if let Some(w) = maps_water {
+                    m.set_water(w);
+                }
+                m
+            })),
+            raids: crate::raids::Raids::load(&store.root),
+            boss_bars: Default::default(),
+            spawners: Default::default(),
+            sulfur_fuses: Vec::new(),
+            ridden: HashMap::new(),
+            world_events: Default::default(),
+            sim_set: HashSet::new(),
+            sim_areas: HashMap::new(),
+            sim_dim: 0,
+            store,
+            worlds,
+            dims: crate::dimension::Dims::new(),
+            eyes: Default::default(),
+            game_events: Default::default(),
+            admin: Default::default(),
+        }
+    }
+
+    /// Forgets the simulated area of a world that unloaded.
+    pub(crate) fn forget_sim_area(&mut self, dim: u8) {
+        if self.sim_dim != dim {
+            self.sim_areas.remove(&dim);
+        }
+    }
+
+    // The tick thread becomes the Server thread when plugins are enabled.
+    pub(crate) fn start_bridge(&mut self) {
+        if !self.config.plugins || self.bridge.is_some() {
+            return;
+        }
+        let libraries = std::path::PathBuf::from(&self.config.libraries_dir);
+        // A release binary carries the bridge and unpacks it on first start.
+        match crate::libraries::install(&libraries) {
+            Ok(true) => tracing::info!("installed bridge libraries into {}", libraries.display()),
+            Ok(false) => {}
+            Err(e) => tracing::warn!(
+                "could not install bridge libraries into {}: {e}",
+                libraries.display()
+            ),
+        }
+        if !libraries.is_dir() {
+            tracing::warn!(
+                "plugins disabled, no bridge libraries at {}",
+                libraries.display()
+            );
+            return;
+        }
+        // Mojang authlib, downloaded at server start, goes on the class path when it is there.
+        let authlib = crate::authlib::locate(&libraries);
+        if authlib.is_some() {
+            tracing::info!(
+                "Mojang authlib {} is on the plugin class path",
+                crate::authlib::VERSION
+            );
+        }
+        // Without authlib a marker of its profile type keeps player classes reflectable.
+        let mut extra_jars: Vec<_> = authlib
+            .or_else(|| crate::authlib::absent_marker(&libraries))
+            .into_iter()
+            .collect();
+        // Mojang's server jar goes last, so the server classes of the bridge win.
+        let tail_jars = crate::vanilla::jars()
+            .map(<[_]>::to_vec)
+            .unwrap_or_default();
+        // Without it a marker of the server types keeps the Bukkit classes reflectable.
+        if tail_jars.is_empty() {
+            extra_jars.extend(crate::vanilla::absent_marker(&libraries));
+        }
+        let mut properties = crate::java_properties(&self.config);
+        if !tail_jars.is_empty() {
+            properties.push(("magnetite.vanilla".into(), "true".into()));
+        }
+        let config = JvmConfig {
+            java_home: (!self.config.java_home.is_empty())
+                .then(|| self.config.java_home.clone().into()),
+            libraries,
+            extra_jars,
+            tail_jars,
+            properties,
+            args: self.config.jvm_args.clone(),
+        };
+        for dir in [
+            std::path::PathBuf::from(&self.config.plugins_dir),
+            self.config.adapters_path(),
+        ] {
+            if let Err(e) = std::fs::create_dir_all(&dir) {
+                tracing::warn!("could not create {}: {e}", dir.display());
+            }
+        }
+        // Plugins may read the world and create worlds while they enable.
+        self.publish_for_plugins();
+        self.publish_worlds();
+        crate::world_access::bind(self);
+        let _ = self
+            .host
+            .command_roots
+            .set(self.dispatcher.roots().to_vec());
+        let started = Bridge::start(&config, self.host.clone());
+        crate::world_access::unbind();
+        match started {
+            Ok(b) => {
+                let _ = self.host.bridge.set(b);
+                crate::plugin_events::init(b);
+                crate::pipelines::install(&self.net, b);
+                self.net
+                    .set_ping_hook(Arc::new(crate::world_events::PingHook(b)));
+                self.bridge = Some(b);
+            }
+            Err(e) => tracing::error!("plugins disabled, bridge failed to start: {e:#}"),
+        }
+    }
+
+    pub fn run(&mut self, stop: &AtomicBool, ready: std::sync::mpsc::Sender<()>) {
+        // Plugin block reads work on this thread outside the tile stages.
+        crate::world_access::open(&self.chunks);
+        crate::plugin_events::mark_main();
+        self.start_native();
+        self.start_bridge();
+        let _ = ready.send(());
+        let mut next = Instant::now();
+        let mut last_log = Instant::now();
+        let mut last_end = Instant::now();
+        // Phase sums, ticks, the slowest tick and its phases since the last stats line.
+        let mut window = ([0f64; 8], 0u64, 0f32, [0f32; 8], 0f64);
+        crate::tick_detail::enable(tracing::enabled!(tracing::Level::DEBUG));
+        while !stop.load(Ordering::Relaxed) {
+            let sprinting = self.world.cmd.tick.begin_tick();
+            let start = Instant::now();
+            crate::tick_detail::tick_begin();
+            if self.paused_for_empty(sprinting) {
+                self.paused_tick();
+            } else {
+                self.tick_once();
+            }
+            self.world.cmd.tick.end_tick();
+            let ms = start.elapsed().as_secs_f32() * 1000.0;
+            crate::tick_detail::tick_end(ms);
+            self.native.note_tick_time(start.elapsed());
+            self.tps.record(start, ms as f64);
+            self.profile_tick((f64::from(ms) * 1.0e6) as u64);
+            if self.stopping {
+                stop.store(true, Ordering::Relaxed);
+            }
+            self.mspt = self.mspt * 0.95 + ms * 0.05;
+            {
+                let mut s = self.stats.lock();
+                s.loops += 1;
+                s.mspt = self.mspt;
+                s.players = self.views.len();
+                s.active_tiles = self.timings.active_tiles;
+                s.ticks = self.tick;
+                s.server_thread_ms = self.server_ms;
+                s.plugin_errors = self.host.errors.load(Ordering::Relaxed);
+                s.plugins = self.bridge.is_some();
+                for (i, ms) in self.timings.phases.iter().enumerate() {
+                    s.phases[i] = s.phases[i] * 0.95 + ms * 0.05;
+                    s.phase_peaks[i] = s.phase_peaks[i].max(*ms);
+                    s.phase_totals[i] += f64::from(*ms);
+                }
+                s.tick_histogram[(ms as usize).min(255)] += 1;
+            }
+            for (sum, ms) in window.0.iter_mut().zip(self.timings.phases) {
+                *sum += f64::from(ms);
+            }
+            window.1 += 1;
+            window.4 += f64::from(ms);
+            if ms > window.2 {
+                window.2 = ms;
+                window.3 = self.timings.phases;
+            }
+            if last_log.elapsed() > Duration::from_secs(30) {
+                last_log = Instant::now();
+                let n = window.1.max(1) as f64;
+                let p = window.0.map(|t| t / n);
+                // Tick stats for profiling, shown only with RUST_LOG at debug.
+                tracing::debug!(
+                    "mspt {:.2} | avg {:.2} | max {:.1} | players {} | entities {} | tiles {} | chunks {} | P0 {:.2} P1 {:.2} P2 {:.2} P3 {:.2} P4 {:.2} P5 {:.2} P6 {:.2} P7 {:.2}",
+                    self.mspt,
+                    window.4 / n,
+                    window.2,
+                    self.views.len(),
+                    self.entities.len(),
+                    self.timings.active_tiles,
+                    self.chunks.len(),
+                    p[0],
+                    p[1],
+                    p[2],
+                    p[3],
+                    p[4],
+                    p[5],
+                    p[6],
+                    p[7]
+                );
+                if let Some(line) = crate::tick_detail::report(window.1) {
+                    let w = window.3.map(|ms| format!("{ms:.1}")).join(" ");
+                    tracing::debug!("{line} | slowest tick phases {w}");
+                }
+                window = ([0f64; 8], 0, 0.0, [0f32; 8], 0.0);
+            }
+            next += Duration::from_nanos(self.world.cmd.tick.nanos_per_tick());
+            let now = Instant::now();
+            let worked = now - start;
+            if sprinting {
+                next = now;
+            } else if next > now {
+                std::thread::sleep(next - now);
+            } else if now - next > Duration::from_secs(2) {
+                // Too far behind; skip ahead instead of catching up.
+                next = now;
+            }
+            let ended = Instant::now();
+            let full = ended - last_end;
+            last_end = ended;
+            self.debug_tick_sample(crate::admin::tick_sample(full, worked, ended - now));
+        }
+        self.management_stopping();
+        self.native.shutdown();
+        if let Some(b) = &self.bridge {
+            b.shutdown();
+        }
+        self.save_on_stop();
+        self.save_profiles();
+        for v in self.views.values() {
+            v.link.disconnect(Component::translate(
+                "multiplayer.disconnect.server_shutdown",
+                vec![],
+            ));
+        }
+    }
+
+    // While paused only connections, console and remote commands run, like vanilla tickConnection.
+    pub(crate) fn paused_tick(&mut self) {
+        while let Some(join) = self.net.joins.pop() {
+            self.join(join);
+        }
+        crate::world_access::bind(self);
+        while let Some(line) = self.console.pop() {
+            self.console_line(&line);
+        }
+        self.console_completions();
+        self.rcon_tick();
+        self.profile_lookups();
+        self.management_tick();
+        // Plugin tasks keep running while paused, so their timers and tick based TPS go on.
+        self.paused_ticks += 1;
+        self.host
+            .tick
+            .store(self.plugin_tick() as i64, Ordering::Relaxed);
+        self.plugin_tasks();
+        crate::world_access::unbind();
+    }
+
+    /// The tick plugins see, the world tick until the server first pauses, then ahead of it.
+    pub(crate) fn plugin_tick(&self) -> u64 {
+        self.tick + self.paused_ticks
+    }
+
+    /// Runs the plugin scheduler for one tick.
+    fn plugin_tasks(&mut self) {
+        if let Some(b) = &self.bridge {
+            crate::plugin_hooks::flush();
+            b.run_tasks(self.plugin_tick() as i64);
+        }
+    }
+
+    fn tick_once(&mut self) {
+        self.tick += 1;
+        self.host
+            .tick
+            .store(self.plugin_tick() as i64, Ordering::Relaxed);
+        self.native.begin_tick(self.plugin_tick());
+        let _native = self
+            .native
+            .enter(magnetite_api::tick::ExecutionContext::ServerThread);
+        let mut t = [0f32; 8];
+        let mut phase = |i: usize, start: Instant| t[i] = start.elapsed().as_secs_f32() * 1000.0;
+
+        let s = Instant::now();
+        let tiles = self.ingest();
+        phase(0, s);
+
+        let s = Instant::now();
+        self.global();
+        self.native_stage(crate::native_plugins::Stage::Global);
+        phase(1, s);
+
+        let s = Instant::now();
+        let world = self.world_info();
+        crate::world_access::close();
+        {
+            let shared = Shared {
+                entities: &self.entities,
+                tick: self.tick,
+                chat_in: &self.chat_in,
+                commands: &self.commands,
+                suggestions: &self.suggestions,
+                bridge: self.bridge.as_ref(),
+                lending: &self.lending,
+                out: &self.tile_out,
+                world,
+                spawn: &self.mob_spawn,
+                lists: &self.lists,
+                sim: &self.sim_set,
+                pois: &self.dims.cur.pois,
+                scoreboard: &self.world.cmd.scoreboard,
+            };
+            let native = self.native.clone();
+            let stage = |lease: &mut TileLease<'_>| {
+                let _n =
+                    native.stage_guard(lease.tile(), magnetite_api::tick::Phase::Players, lease);
+                players_stage(lease, &shared)
+            };
+            if self.bridge.is_some() {
+                let lending = &self.lending;
+                self.lattice.run_stage_serving(
+                    &mut self.chunks,
+                    &tiles,
+                    stage,
+                    |done| lending.serve_until(done),
+                    || lending.notify(),
+                );
+            } else {
+                self.lattice.run_stage(&mut self.chunks, &tiles, stage);
+            }
+        }
+        crate::world_access::open(&self.chunks);
+        let mut c = Clock::start();
+        self.flush_player_events();
+        c.lap(Part::PlayerEvents);
+        phase(2, s);
+
+        let s = Instant::now();
+        {
+            let shared = Shared {
+                entities: &self.entities,
+                tick: self.tick,
+                chat_in: &self.chat_in,
+                commands: &self.commands,
+                suggestions: &self.suggestions,
+                bridge: self.bridge.as_ref(),
+                lending: &self.lending,
+                out: &self.tile_out,
+                world,
+                spawn: &self.mob_spawn,
+                lists: &self.lists,
+                sim: &self.sim_set,
+                pois: &self.dims.cur.pois,
+                scoreboard: &self.world.cmd.scoreboard,
+            };
+            if self.world.cmd.tick.runs {
+                let native = self.native.clone();
+                let stage = |lease: &mut TileLease<'_>| {
+                    let _n =
+                        native.stage_guard(lease.tile(), magnetite_api::tick::Phase::World, lease);
+                    native.lease_tasks(crate::native_plugins::Stage::World, lease, &shared);
+                    let _e = crate::plugin_events::enter(&shared, lease);
+                    crate::world_tick::world_stage(lease, &shared)
+                };
+                if self.bridge.is_some() {
+                    let lending = &self.lending;
+                    self.lattice.run_stage_serving(
+                        &mut self.chunks,
+                        &tiles,
+                        stage,
+                        |done| lending.serve_until(done),
+                        || lending.notify(),
+                    );
+                } else {
+                    self.lattice.run_stage(&mut self.chunks, &tiles, stage);
+                }
+            }
+        }
+        phase(3, s);
+
+        let s = Instant::now();
+        let mut c = Clock::start();
+        self.begin_spawning();
+        c.lap(Part::Spawning);
+        {
+            let shared = Shared {
+                entities: &self.entities,
+                tick: self.tick,
+                chat_in: &self.chat_in,
+                commands: &self.commands,
+                suggestions: &self.suggestions,
+                bridge: self.bridge.as_ref(),
+                lending: &self.lending,
+                out: &self.tile_out,
+                world,
+                spawn: &self.mob_spawn,
+                lists: &self.lists,
+                sim: &self.sim_set,
+                pois: &self.dims.cur.pois,
+                scoreboard: &self.world.cmd.scoreboard,
+            };
+            if self.world.cmd.tick.runs {
+                let native = self.native.clone();
+                let stage = |lease: &mut TileLease<'_>| {
+                    let _n = native.stage_guard(
+                        lease.tile(),
+                        magnetite_api::tick::Phase::Entities,
+                        lease,
+                    );
+                    native.lease_tasks(crate::native_plugins::Stage::Entities, lease, &shared);
+                    let _e = crate::plugin_events::enter(&shared, lease);
+                    entities::entities_stage(lease, &shared)
+                };
+                if self.bridge.is_some() {
+                    let lending = &self.lending;
+                    self.lattice.run_stage_serving(
+                        &mut self.chunks,
+                        &tiles,
+                        stage,
+                        |done| lending.serve_until(done),
+                        || lending.notify(),
+                    );
+                } else {
+                    self.lattice.run_stage(&mut self.chunks, &tiles, stage);
+                }
+            }
+        }
+        phase(4, s);
+
+        let s = Instant::now();
+        let mut c = Clock::start();
+        self.lattice.commit(&mut self.chunks);
+        c.lap(Part::Commit);
+        self.apply_teleports();
+        c.lap(Part::Teleports);
+        self.apply_tile_work();
+        c.lap(Part::TileWork);
+        crate::vehicles::tick(self);
+        c.lap(Part::Vehicles);
+        self.entity_block_hooks();
+        c.lap(Part::BlockHooks);
+        self.block_effects();
+        c.lap(Part::BlockEffects);
+        self.portal_tick();
+        c.lap(Part::Portals);
+        self.save_tick();
+        c.lap(Part::Save);
+        self.tick_dims();
+        c.lap(Part::Dims);
+        crate::survival::global_tick(self);
+        c.lap(Part::Survival);
+        crate::maps::tick(self);
+        c.lap(Part::Maps);
+        crate::raids::tick(self);
+        c.lap(Part::Raids);
+        crate::traders::tick(self);
+        c.lap(Part::Traders);
+        self.compass_tick();
+        c.lap(Part::Compass);
+        crate::ender_eye::tick(self);
+        c.lap(Part::EnderEye);
+        crate::stats::vehicle_tick(self);
+        c.lap(Part::VehicleStats);
+        crate::bosses::tick(self);
+        c.lap(Part::Bosses);
+        crate::spawners::tick(self);
+        c.lap(Part::Spawners);
+        crate::hives::tick(self);
+        c.lap(Part::Hives);
+        self.sync_plugins(true);
+        c.lap(Part::Plugins);
+        phase(5, s);
+
+        let s = Instant::now();
+        self.main_window();
+        phase(6, s);
+
+        let s = Instant::now();
+        self.publish();
+        let mut c = Clock::start();
+        self.native_mirror();
+        c.lap(Part::Mirror);
+        phase(7, s);
+
+        let lent = self.lending.take_busy_ns() as f32 / 1.0e6;
+        if self.bridge.is_some() {
+            self.server_ms = self.server_ms * 0.95 + (t[1] + t[6] + lent) * 0.05;
+        }
+        self.timings.phases = t;
+        self.timings.active_tiles = tiles.iter().map(Vec::len).sum();
+        self.busy_last = self.lattice.take_busy();
+    }
+
+    pub(crate) fn ensure_chunk(&mut self, pos: ChunkPos) {
+        if !self.chunks.contains_key(&pos)
+            && let Some(cg) = &self.chunkgen
+        {
+            // Rare path for teleports and spawns into unknown land, it waits for generation.
+            let chunk = cg.generate_now(pos);
+            let fresh = chunk.unsaved;
+            let entities = cg.take_entities(pos);
+            self.chunks.insert(pos, Box::new(ChunkCell::new(chunk)));
+            self.light_added(&[pos]);
+            self.spawn_saved_entities(vec![(pos, entities)]);
+            if fresh {
+                self.spawn_original_mobs(pos);
+            }
+            self.chunk_loaded_event(pos, fresh);
+        }
+        if !self.chunks.contains_key(&pos) {
+            let time = self.world.game_time;
+            let generator = &self.generator;
+            let fresh = self.populate_fresh(pos);
+            let dim = self.dims.active;
+            let (mut chunk, entities) =
+                crate::storage::load_or_generate(&self.store.chunks, dim, pos, time, || {
+                    generator.generate(pos)
+                });
+            chunk.unsaved |= fresh;
+            self.chunks.insert(pos, Box::new(ChunkCell::new(chunk)));
+            self.light_added(&[pos]);
+            self.spawn_saved_entities(vec![(pos, entities)]);
+            self.chunk_loaded_event(pos, fresh);
+        }
+    }
+
+    // Tells plugins about a chunk that just loaded, new when it was generated just now.
+    fn chunk_loaded_event(&self, pos: ChunkPos, fresh: bool) {
+        crate::plugin_events::chunk_loaded(self.dims.active, pos.x, pos.z, fresh);
+    }
+
+    // True when old block populators wait for a never saved flat chunk, which is then saved.
+    fn populate_fresh(&self, pos: ChunkPos) -> bool {
+        crate::plugin_events::listening(magnetite_jvm::events::CHUNK_POPULATE)
+            && !self.store.chunks.exists(pos)
+    }
+
+    // Player positions and head yaws, so chunk generation starts around players.
+    fn player_focus(&self) -> Vec<(f64, f64, f32)> {
+        self.world_views()
+            .map(|(id, _)| id)
+            .filter_map(|&id| self.entities.published(id))
+            .map(|p| {
+                let s = p.read();
+                (s.x, s.z, s.head_yaw)
+            })
+            .collect()
+    }
+
+    /// Chunk positions of online players.
+    fn player_chunks(&self) -> Vec<ChunkPos> {
+        let mut out: Vec<ChunkPos> = self
+            .world_views()
+            .map(|(id, _)| id)
+            .filter_map(|&id| self.entities.published(id))
+            .map(|p| {
+                let s = p.read();
+                ChunkPos::new(s.chunk_x, s.chunk_z)
+            })
+            .collect();
+        // Players crowd into few chunks, so distinct centers keep distance scans short.
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+
+    // P0 handles joins, quits, chunk loading and the active tile set.
+    fn ingest(&mut self) -> [Vec<TilePos>; 4] {
+        self.net.idle_timeout_secs.store(
+            self.world.idle_timeout.saturating_mul(60),
+            Ordering::Relaxed,
+        );
+        let mut c = Clock::start();
+        // A crowd that logs in or out at once is spread over a few ticks.
+        let started = Instant::now();
+        let mut n = 0;
+        while let Some(join) = self.net.joins.pop() {
+            self.join(join);
+            n += 1;
+            if n >= 4 && started.elapsed() > JOIN_BUDGET {
+                break;
+            }
+        }
+        c.lap(Part::Joins);
+        let closed: Vec<i32> = self
+            .views
+            .iter()
+            .filter(|(_, v)| v.link.is_closed())
+            .map(|(&id, _)| id)
+            .collect();
+        let started = Instant::now();
+        for (n, id) in closed.into_iter().enumerate() {
+            if n >= 16 && started.elapsed() > QUIT_BUDGET {
+                break;
+            }
+            self.quit(id);
+        }
+        c.lap(Part::Quits);
+        self.enter(crate::dimension::OVERWORLD);
+        self.ingest_world()
+    }
+
+    // The chunk loading and tile set of the active world.
+    pub(crate) fn ingest_world(&mut self) -> [Vec<TilePos>; 4] {
+        let mut c = Clock::start();
+        let requests: Vec<ChunkPos> = self
+            .load_requests
+            .lock()
+            .drain()
+            .filter(|p| !self.chunks.contains_key(p))
+            .collect();
+        if let Some(cg) = self.chunkgen.clone() {
+            cg.set_focus(&self.player_focus());
+            cg.request_all(requests);
+            // Finished chunks arrive in bursts, so a tick takes the nearest while time is spare.
+            let started = Instant::now();
+            let spare = (PROMOTE_UNTIL_MS - self.mspt).max(PROMOTE_MIN_MS);
+            let budget = Duration::from_secs_f32(spare / 1000.0);
+            loop {
+                let batch = cg.poll_up_to(PROMOTE_BATCH);
+                let full = batch.len() == PROMOTE_BATCH;
+                let mut added = Vec::new();
+                let mut saved = Vec::new();
+                let mut fresh = Vec::new();
+                for c in batch {
+                    let pos = c.pos;
+                    if let std::collections::hash_map::Entry::Vacant(e) = self.chunks.entry(pos) {
+                        fresh.push(c.unsaved);
+                        e.insert(Box::new(ChunkCell::new(c)));
+                        added.push(pos);
+                        saved.push((pos, cg.take_entities(pos)));
+                    }
+                }
+                self.light_added(&added);
+                self.spawn_saved_entities(saved);
+                for (p, new) in added.into_iter().zip(fresh) {
+                    // A chunk the generator just made gets its first animals, like the spawn step.
+                    if new {
+                        self.spawn_original_mobs(p);
+                    }
+                    self.chunk_loaded_event(p, new);
+                }
+                if !full || started.elapsed() > budget {
+                    break;
+                }
+            }
+        } else if !requests.is_empty() {
+            let generator = &self.generator;
+            let chunks = &self.store.chunks;
+            let time = self.world.game_time;
+            let dim = self.dims.active;
+            let populate = crate::plugin_events::listening(magnetite_jvm::events::CHUNK_POPULATE);
+            let made: Vec<_> = self.lattice.pool().install(|| {
+                requests
+                    .into_par_iter()
+                    .map(|p| {
+                        let fresh = populate && !chunks.exists(p);
+                        let (mut chunk, entities) =
+                            crate::storage::load_or_generate(chunks, dim, p, time, || {
+                                generator.generate(p)
+                            });
+                        chunk.unsaved |= fresh;
+                        (p, Box::new(ChunkCell::new(chunk)), entities, fresh)
+                    })
+                    .collect()
+            });
+            let added: Vec<(ChunkPos, bool)> = made.iter().map(|m| (m.0, m.3)).collect();
+            let mut saved = Vec::new();
+            for (p, cell, entities, _) in made {
+                self.chunks.insert(p, cell);
+                saved.push((p, entities));
+            }
+            let positions: Vec<ChunkPos> = added.iter().map(|a| a.0).collect();
+            self.light_added(&positions);
+            self.spawn_saved_entities(saved);
+            for (p, fresh) in added {
+                self.chunk_loaded_event(p, fresh);
+            }
+        }
+        c.lap(Part::ChunkLoad);
+        if self.tick.is_multiple_of(40) {
+            self.unload_chunks();
+        }
+        c.lap(Part::Unload);
+
+        // Only chunks within simulation distance of a player or a forced chunk tick, like Paper.
+        let players = self.player_sim_centers();
+        let dim = self.dims.active;
+        if self.sim_dim != dim {
+            // Park the set of the last world and take this one's.
+            let last = self.sim_areas.entry(self.sim_dim).or_default();
+            std::mem::swap(&mut last.parked, &mut self.sim_set);
+            let next = self.sim_areas.entry(dim).or_default();
+            std::mem::swap(&mut next.parked, &mut self.sim_set);
+            self.sim_dim = dim;
+        }
+        let tick = self.tick;
+        self.dims.cur.pearl_tickets.retain(|_, until| *until > tick);
+        let area = self.sim_areas.entry(dim).or_default();
+        let forced = self
+            .dims
+            .cur
+            .forced
+            .iter()
+            .map(|f| ChunkPos::new(f[0], f[1]));
+        let pearls = self.dims.cur.pearl_tickets.keys().copied();
+        let plugin = self.dims.cur.plugin_tickets.keys().copied();
+        // Only chunks that entered or left the area are touched.
+        area.update(
+            players
+                .iter()
+                .copied()
+                .chain(forced.map(|f| (f, 0)))
+                .chain(pearls.map(|p| (p, 0)))
+                .chain(plugin.map(|p| (p, 0))),
+            &mut self.sim_set,
+        );
+        let mut tiles: HashSet<TilePos> = area.tiles().collect();
+        for f in &self.dims.cur.forced {
+            let p = ChunkPos::new(f[0], f[1]);
+            if !self.chunks.contains_key(&p) {
+                self.load_requests.lock().insert(p);
+            }
+        }
+        // A pearl or plugin ticket loads its chunk and two rings around it, like vanilla level 31.
+        let tickets = self.dims.cur.pearl_tickets.keys();
+        for c in tickets.chain(self.dims.cur.plugin_tickets.keys()) {
+            for dx in -2..=2 {
+                for dz in -2..=2 {
+                    let p = ChunkPos::new(c.x + dx, c.z + dz);
+                    if !self.chunks.contains_key(&p) {
+                        self.load_requests.lock().insert(p);
+                    }
+                }
+            }
+        }
+        tiles.retain(|t| {
+            t.chunks()
+                .any(|c| self.chunks.contains_key(&c) && self.sim_set.contains(&c))
+        });
+        self.lattice.retain_tiles(|t| tiles.contains(t));
+        let tiles = self.lattice.colorize(tiles);
+        c.lap(Part::SimArea);
+        tiles
+    }
+
+    /// Chunks of a world inside simulation distance of a player or a ticket, none before it ticked.
+    pub(crate) fn simulated_in(&self, dim: u8) -> Option<&HashSet<ChunkPos>> {
+        if dim == self.sim_dim {
+            return Some(&self.sim_set);
+        }
+        self.sim_areas.get(&dim).map(|a| &a.parked)
+    }
+
+    fn unload_chunks(&mut self) {
+        let vd =
+            crate::host_world_queries::view_of(self.dims.active, self.config.view_distance) + 1;
+        let centers = self.player_chunks();
+        let spawn = ChunkPos::of_block(self.spawn[0], self.spawn[2]);
+        // Bucketed centers keep this linear in chunks and players.
+        let near = crate::area::Near::new(centers.iter().copied(), vd);
+        let plugin_held = crate::host_level::ticket_area(&self.dims.cur.plugin_tickets);
+        let gone: Vec<ChunkPos> = self
+            .chunks
+            .iter_mut()
+            .filter_map(|(pos, _)| {
+                let far = pos.distance(spawn) > 2
+                    && !near.near(*pos)
+                    && !self.dims.cur.forced.contains(&[pos.x, pos.z])
+                    && !plugin_held.contains(pos)
+                    && !self
+                        .dims
+                        .cur
+                        .pearl_tickets
+                        .keys()
+                        .any(|c| c.distance(*pos) <= 2);
+                far.then_some(*pos)
+            })
+            .collect();
+        for pos in gone {
+            let dim = self.dims.active;
+            crate::plugin_events::chunk(magnetite_jvm::events::CHUNK_UNLOAD, dim, pos.x, pos.z);
+            self.unload_chunk(pos);
+        }
+        if let Some(cg) = &self.chunkgen {
+            let near = crate::area::Near::new(centers, vd + 2);
+            cg.prune(|p| p.distance(spawn) <= 2 || near.near(p));
+        }
+    }
+
+    /// Adds a new entity to the world at its position and returns its id.
+    pub(crate) fn add_entity(&mut self, mut e: GameEntity) -> i32 {
+        if e.id <= 0 {
+            e.id = self.entities.reserve_id();
+        }
+        let id = e.id;
+        // Plugins may stop a fresh item or projectile, which then never joins the world.
+        if !crate::spawn_hooks::admit(&mut e) {
+            return id;
+        }
+        if e.kind.name == "minecraft:ender_dragon" {
+            // The client numbers the dragon parts after the dragon id.
+            for _ in 0..8 {
+                self.entities.reserve_id();
+            }
+        }
+        self.mob_spawn.added(e.kind);
+        e.finalize_equipment(crate::survival::rules::difficulty());
+        e.spawn_tick = self.tick;
+        e.chunk = e.chunk_of_pos();
+        let chunk = e.chunk;
+        self.ensure_chunk(chunk);
+        crate::villagers::finalize_type(self, &mut e);
+        if e.kind.name == "minecraft:ender_pearl" {
+            self.store.pearls.insert(id);
+        }
+        self.boss_bars.added(id, e.kind.name);
+        let state = e.pub_state();
+        self.track_listener(id, e.kind.name);
+        self.entities.insert_with_id(id, e, state);
+        if let Some(c) = self.chunks.get_mut(&chunk) {
+            c.inner_mut().entities.push(id);
+        }
+        crate::dispense_entity::resume_fuse(self, id);
+        id
+    }
+
+    /// Removes a non player entity from the world.
+    pub(crate) fn remove_entity(&mut self, id: i32) {
+        self.remove_entity_as(id, true);
+    }
+
+    /// Removes a non player entity, destroyed ones also lose scores, tags and team.
+    pub(crate) fn remove_entity_as(&mut self, id: i32, destroyed: bool) {
+        if self.entities.get(id).is_none_or(|e| e.is_player()) {
+            return;
+        }
+        if let Some(e) = self.entities.remove(id) {
+            self.mob_spawn.removed(e.kind);
+            if destroyed {
+                self.world.cmd.entity_removed(&e.uuid, &e.uuid.to_string());
+            }
+            if let Some(c) = self.chunks.get_mut(&e.chunk) {
+                c.inner_mut().entities.retain(|&x| x != id);
+            }
+        }
+        self.pairing.remove(&id);
+        self.trackers.remove(&id);
+    }
+
+    /// Moves an entity into the chunk list of its position.
+    pub(crate) fn rehome(&mut self, id: i32) {
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        let (from, to) = (e.chunk, e.chunk_of_pos());
+        if from == to {
+            return;
+        }
+        e.chunk = to;
+        self.ensure_chunk(to);
+        if let Some(c) = self.chunks.get_mut(&from) {
+            c.inner_mut().entities.retain(|&x| x != id);
+        }
+        if let Some(c) = self.chunks.get_mut(&to) {
+            c.inner_mut().entities.push(id);
+        }
+        if let (Some(e), Some(p)) = (
+            self.entities.get(id).map(|e| e.pub_state()),
+            self.entities.published(id),
+        ) {
+            p.publish(&e);
+        }
+    }
+
+    /// Applies spawns, removals and packets that entity logic produced.
+    pub(crate) fn apply_effects(&mut self, effects: Vec<Effect>) {
+        for fx in effects {
+            match fx {
+                // A player may not harm another without pvp or a teammate without friendly fire.
+                Effect::HurtPlayer { id, src, .. }
+                    if !crate::combat::player_hit_allowed(
+                        &self.world.cmd.scoreboard,
+                        &self.entities,
+                        id,
+                        &src,
+                    ) => {}
+                Effect::HurtPlayer { id, src, amount } => {
+                    let tick = self.tick;
+                    let more = crate::mobs::level_random(&self.world.cmd, |r| {
+                        crate::survival::hurt_queued(&mut self.entities, id, src, amount, tick, r)
+                    });
+                    self.apply_effects(more);
+                }
+                Effect::Broadcast(bytes) => {
+                    for v in self.views.values() {
+                        v.link.send_raw(bytes.clone());
+                    }
+                }
+                Effect::Respawn(id) => crate::survival::respawn_player(self, id),
+                Effect::Spawn(e) => {
+                    self.add_entity(spawned(*e));
+                }
+                Effect::Remove(id) => self.remove_entity(id),
+                Effect::Hurt {
+                    target,
+                    src,
+                    amount,
+                } => self.hurt_entity(target, src, amount),
+                Effect::Explode(ex) => self.explode(ex),
+                Effect::Game(op) => self.game_op(op),
+                Effect::HiveEnter { pos, nectar, data } => self.hive_enter(pos, nectar, *data),
+                Effect::Breed { a, b } => self.breed(a, b),
+                Effect::Push { target, vel } => self.push_entity(target, vel),
+                Effect::BlockHit {
+                    hit,
+                    dir,
+                    kind,
+                    owner,
+                    projectile,
+                } => self.projectile_block_hit(hit, dir, kind, owner, projectile),
+                Effect::Teleport { target, pos } => self.effect_teleport(target, pos),
+                Effect::ArrowHit {
+                    arrow,
+                    owner,
+                    victim,
+                } => self.arrow_hit(arrow, owner, victim),
+                Effect::Trigger {
+                    player,
+                    trigger,
+                    args,
+                } => self.adv_trigger(player, trigger, args),
+                Effect::Ignite { target, seconds } => {
+                    crate::vehicles::potions::ignite(self, target, seconds)
+                }
+                Effect::Vehicle(op) => crate::vehicles::apply(self, op),
+                Effect::MobEffect(e) => crate::vehicles::potions::apply_effect(self, e),
+                Effect::Splash(h) => crate::vehicles::potions::splash(self, *h),
+                Effect::Tracking { id, packet } => self.outbox.push(Outgoing::Tracking(id, packet)),
+                Effect::Sound { pos, packet } => self.outbox.push(Outgoing::Sound(pos, packet)),
+                Effect::GameEvent(e) => self.queue_game_event(*e),
+                Effect::Enchanted(f) => crate::combat::apply_fired(self, *f),
+            }
+        }
+    }
+
+    // Applies work the parallel stages deferred, in stage and tile order.
+    pub(crate) fn apply_tile_work(&mut self) {
+        let mut work = std::mem::take(&mut *self.tile_out.lock());
+        work.sort_by_key(|w| w.order);
+        let mut c = Clock::start();
+        for w in work {
+            for id in w.rehome {
+                self.rehome(id);
+            }
+            c.lap(Part::Rehome);
+            self.apply_block_out(w.blocks);
+            c.lap(Part::BlockOut);
+            self.apply_effects(w.effects);
+            c.lap(Part::Effects);
+        }
+        self.flush_game_events(self.world.game_time);
+        c.lap(Part::GameEvents);
+    }
+
+    fn join(&mut self, join: Join) {
+        let Join { link, info } = join;
+        if self.view_uuids.contains(&link.uuid()) {
+            link.disconnect(Component::text("You are already connected"));
+            return;
+        }
+        let vd = self
+            .config
+            .view_distance
+            .min(info.view_distance.max(2) as i32);
+        let id = self.entities.reserve_id();
+        link.entity_id.store(id, Ordering::Relaxed);
+        // Saved data is read before the spawn packets, which depend on it.
+        let saved = self.store.read_player(link.uuid());
+        self.host.load_pdc(link.uuid(), saved.as_ref());
+        // A forced game mode wins over the saved one, like vanilla calculateGameModeForNewPlayer.
+        let mode = self.forced_game_mode().unwrap_or_else(|| {
+            saved
+                .as_ref()
+                .and_then(crate::storage::saved_game_mode)
+                .unwrap_or(self.world.default_game_mode)
+        });
+        let start = saved
+            .as_ref()
+            .and_then(crate::storage::saved_pos)
+            .unwrap_or(self.spawn);
+        let hp = Arc::new(HostPlayer::new(
+            link.clone(),
+            mode,
+            info.view_distance as i32,
+            &info.language,
+            self.host.inbox.clone(),
+        ));
+        *hp.options.lock() = Some(info.clone());
+        self.host.players.write().insert(id, hp.clone());
+        self.host
+            .positions
+            .write()
+            .insert(id, [start[0], start[1], start[2], 0.0, 0.0]);
+        if !self.plugin_login(id, &link) {
+            self.host.players.write().remove(&id);
+            self.host.positions.write().remove(&id);
+            return;
+        }
+        let dim = saved
+            .as_ref()
+            .and_then(crate::storage::saved_dimension)
+            .filter(|&d| self.enter(d))
+            .unwrap_or(crate::dimension::OVERWORLD);
+        self.enter(dim);
+        let chunk = ChunkPos::of_block(start[0], start[2]);
+        self.ensure_chunk(chunk);
+        let sim = PlayerSim {
+            survival: Default::default(),
+            menus: Default::default(),
+            actions: Default::default(),
+            travel: Default::default(),
+            stats: crate::stats::load(&self.store.root, link.uuid()),
+            camera: None,
+            adv: Default::default(),
+            flying: Default::default(),
+            plugin: Default::default(),
+            equip: Default::default(),
+            maps: self.maps.clone(),
+            link: link.clone(),
+            awaiting_teleport: None,
+            next_teleport: 0,
+            inventory: Inventory::default(),
+            creative: mode == GameMode::Creative,
+            game_mode: mode,
+            sprinting: false,
+            host: hp.clone(),
+        };
+        let mut e = Entity::new(
+            player_type(),
+            id,
+            Vec3::from_array(start),
+            entity_rng(),
+            Body::Player(sim),
+        );
+        e.uuid = link.uuid();
+        e.dim = dim;
+        e.on_ground = true;
+        e.meta.init(
+            avatar::DATA_PLAYER_MODE_CUSTOMISATION.index,
+            MetaValue::Byte(info.skin_parts as i8),
+        );
+        e.meta.init(
+            avatar::DATA_PLAYER_MAIN_HAND.index,
+            MetaValue::HumanoidArm(info.main_hand.rem_euclid(2)),
+        );
+        e.meta
+            .init(living_entity::DATA_HEALTH_ID.index, MetaValue::Float(20.0));
+        if let Some(t) = &saved {
+            crate::storage::apply_player(&mut e, t);
+            self.world
+                .cmd
+                .set_tags(e.uuid, crate::storage::read_tags(t));
+        }
+        // The joining client knows none of its own data, skin layers included.
+        crate::survival::resend_self_meta(&mut e);
+        self.add_entity(e);
+        if let Some(t) = &saved {
+            self.restore_player_links(id, t);
+        }
+
+        let dim_type = crate::dimension::network_type(dim);
+        link.send(&Login {
+            entity_id: id,
+            hardcore: self.config.hardcore,
+            dimensions: self.world_keys(),
+            max_players: self.config.max_players as i32,
+            view_distance: vd.min(crate::host_world_queries::send_of(
+                dim,
+                self.config.view_distance,
+            )),
+            simulation_distance: crate::host_world_queries::sim_of(
+                dim,
+                self.config.simulation_distance,
+            ),
+            reduced_debug_info: false,
+            show_death_screen: true,
+            limited_crafting: false,
+            spawn: SpawnInfo {
+                dimension_type: dim_type,
+                dimension: self.dim_name().into(),
+                hashed_seed: crate::commands::hashed_seed(self.world_seed(dim)),
+                game_mode: mode.id() as i32,
+                previous_game_mode: saved
+                    .as_ref()
+                    .map_or(-1, crate::storage::saved_previous_mode),
+                is_debug: self.generator.is_debug(),
+                is_flat: self.chunkgen.is_none() && !self.generator.is_debug(),
+                // The recovery compass points at the saved death spot, like the vanilla login.
+                last_death: self
+                    .entities
+                    .get(id)
+                    .and_then(|e| e.player())
+                    .and_then(|p| p.survival.last_death)
+                    .map(|(p, d)| magnetite_protocol::types::GlobalPos {
+                        dimension: crate::dimension::name(d).into(),
+                        pos: magnetite_protocol::types::BlockPos {
+                            x: p[0],
+                            y: p[1],
+                            z: p[2],
+                        },
+                    }),
+                portal_cooldown: 0,
+                sea_level: self
+                    .chunkgen
+                    .as_ref()
+                    .map_or(MIN_Y + 4, |cg| cg.sea_level()),
+            },
+            online_mode: self.config.online_mode,
+            enforces_secure_chat: self.net.enforce_secure_chat(),
+        });
+        link.send(&hp.abilities());
+        link.send(&SetDefaultSpawnPosition {
+            pos: GlobalPos {
+                dimension: OVERWORLD.into(),
+                pos: BlockPos {
+                    x: self.world.spawn[0],
+                    y: self.world.spawn[1],
+                    z: self.world.spawn[2],
+                },
+            },
+            yaw: 0.0,
+            pitch: 0.0,
+        });
+        if let Some(e) = self.entities.get_mut(id) {
+            let at = [e.pos.x, e.pos.y, e.pos.z];
+            teleport(e, at);
+        }
+        link.send(&GameEvent {
+            event: GameEvent::LEVEL_CHUNKS_LOAD_START,
+            param: 0.0,
+        });
+        link.send(&SetChunkCacheCenter {
+            x: chunk.x,
+            z: chunk.z,
+        });
+        link.send(&SetChunkCacheRadius {
+            radius: vd.min(crate::host_world_queries::send_of(
+                dim,
+                self.config.view_distance,
+            )),
+        });
+        link.send(&SetSimulationDistance {
+            distance: crate::host_world_queries::sim_of(dim, self.config.simulation_distance),
+        });
+        self.send_level_info(&link);
+        self.send_pack_tags(&link);
+        self.send_permissions(id, &link);
+        let former = self.remember_profile(link.uuid(), &link.profile.name);
+        if let Some(e) = self.entities.get(id) {
+            tracing::info!(
+                "{}[{}] logged in with entity id {id} at ({}, {}, {})",
+                link.profile.name,
+                self.net.live.loggable(link.addr),
+                e.pos.x,
+                e.pos.y,
+                e.pos.z
+            );
+        }
+        let java_owns_message = self.bridge.as_ref().is_some_and(|b| b.has(EventKind::Join));
+        if !java_owns_message {
+            // A player whose cached name differs joins as renamed, like placeNewPlayer.
+            let text = match &former {
+                Some(old) => format!(
+                    "{} (formerly known as {old}) joined the game",
+                    link.profile.name
+                ),
+                None => format!("{} joined the game", link.profile.name),
+            };
+            self.chat
+                .push(Component::text(text).color(NamedColor::Yellow));
+        } else if let Some(old) = former {
+            self.keep_former_name(link.uuid(), old);
+        }
+        self.management_player(&link.profile, true);
+        let mut view = View::new(id, link, vd);
+        view.set_server_view(crate::host_world_queries::send_of(
+            dim,
+            self.config.view_distance,
+        ));
+        view.dim = dim;
+        self.view_uuids.insert(view.link.uuid());
+        self.views.insert(id, view);
+        self.tab_adds.push(id);
+        self.online.store(self.views.len(), Ordering::Relaxed);
+        if self.native.is_active() {
+            self.native.join_pre(id);
+        }
+        if java_owns_message && let Some(b) = &self.bridge {
+            b.player_join(id);
+        }
+        if self.native.is_active() {
+            self.native.join_post(id);
+        }
+    }
+
+    pub(crate) fn quit(&mut self, id: i32) {
+        if let Some(e) = self.entities.get_mut(id) {
+            crate::stats::custom(e, "minecraft:leave_game", 1);
+        }
+        if self.native.is_active() {
+            let reason = self.views.get(&id).map_or(0, |v| v.link.quit_reason());
+            self.native.quit_pre(id, reason);
+        }
+        let java_owns_message = self.bridge.as_ref().is_some_and(|b| b.has(EventKind::Quit));
+        if java_owns_message && let Some(b) = &self.bridge {
+            b.player_quit(id);
+        }
+        self.host.players.write().remove(&id);
+        self.host.positions.write().remove(&id);
+        self.host.player_dims.write().remove(&id);
+        self.host.overlay.lock().remove(&id);
+        self.host.forget_player_ops(id);
+        let Some(view) = self.views.remove(&id) else {
+            return;
+        };
+        self.view_uuids.remove(&view.link.uuid());
+        self.enter(view.dim);
+        let released = self
+            .entities
+            .get_mut(id)
+            .map(crate::containers::release_viewers)
+            .unwrap_or_default();
+        if !released.viewers.is_empty() {
+            self.with_level(|l| crate::containers::viewers_closed(l, &released.viewers));
+        }
+        if let Some(pos) = self.entities.get(id).map(|e| e.pos) {
+            for stack in released.drops {
+                let eid = self.entities.reserve_id();
+                let it = magnetite_entity::new_item(
+                    eid,
+                    magnetite_entity::Vec3::new(pos.x, pos.y + 1.3, pos.z),
+                    stack,
+                    None,
+                    40,
+                    magnetite_entity::entity_rng(),
+                );
+                self.add_entity(magnetite_entity::spawned(it));
+            }
+        }
+        self.save_player(id);
+        // The persistent data went into the save, the next join reads it back.
+        self.host.pdc.lock().remove(&view.link.uuid());
+        self.drop_player_links(id);
+        if let Some(e) = self.entities.remove(id)
+            && let Some(c) = self.chunks.get_mut(&e.chunk)
+        {
+            c.inner_mut().entities.retain(|&x| x != id);
+        }
+        self.pairing.remove(&id);
+        self.trackers.remove(&id);
+        tracing::info!("{} left", view.link.profile.name);
+        self.management_player(&view.link.profile, false);
+        if !java_owns_message {
+            self.chat.push(
+                Component::text(format!("{} left the game", view.link.profile.name))
+                    .color(NamedColor::Yellow),
+            );
+        }
+        self.tab_removes.push(view.link.uuid());
+        self.online.store(self.views.len(), Ordering::Relaxed);
+    }
+
+    pub(crate) fn info_entry(&self, id: i32, link: &Link) -> PlayerInfoEntry {
+        // Safe because the global phase runs alone.
+        let entity = unsafe { self.entities.get_shared(id) };
+        let player = entity.and_then(|e| e.player());
+        let mode = player.map_or(GameMode::Survival, |p| p.game_mode);
+        let display_name = player.and_then(|p| p.host.list_name.lock().clone());
+        PlayerInfoEntry {
+            uuid: link.uuid(),
+            name: link.profile.name.clone(),
+            properties: crate::plugin_profile::properties(&self.host, id, link),
+            game_mode: mode.id() as i32,
+            listed: true,
+            latency: 0,
+            display_name,
+            show_hat: entity.is_none_or(crate::admin::shows_hat),
+            ..Default::default()
+        }
+    }
+
+    fn broadcast<P: Packet>(&self, p: &P) {
+        let bytes = Arc::new(p.to_bytes());
+        for v in self.views.values() {
+            v.link.send_raw(bytes.clone());
+        }
+    }
+
+    // P1 runs the clock and weather and sends tab list and chat broadcasts.
+    fn global(&mut self) {
+        self.tick_world();
+        let mut c = Clock::start();
+        if !self.tab_removes.is_empty() {
+            let uuids = std::mem::take(&mut self.tab_removes);
+            for u in &uuids {
+                self.tab.remove(u);
+            }
+            self.broadcast(&PlayerInfoRemove { uuids });
+        }
+        // Entries whose game mode or list name changed are encoded again.
+        let dirty = std::mem::take(&mut *self.host.tab_dirty.lock());
+        for id in dirty {
+            if let Some(v) = self.views.get(&id)
+                && self.tab.has(&v.link.uuid())
+            {
+                let e = crate::tablist::encode_entry(self.info_entry(id, &v.link));
+                self.tab.set(v.link.uuid(), e);
+            }
+        }
+        if !self.tab_adds.is_empty() {
+            let adds = std::mem::take(&mut self.tab_adds);
+            let (mut body, mut count) = (Vec::new(), 0);
+            for id in &adds {
+                let Some(v) = self.views.get(id) else {
+                    continue;
+                };
+                let e = crate::tablist::encode_entry(self.info_entry(*id, &v.link));
+                body.extend_from_slice(&e);
+                count += 1;
+                self.tab.set(v.link.uuid(), e);
+            }
+            // Each list is encoded once and shared, new players get everyone.
+            let everyone = Arc::new(self.tab.everyone());
+            let joined = Arc::new(crate::tablist::packet(count, &body));
+            let added: HashSet<i32> = adds.iter().copied().collect();
+            for (id, v) in &self.views {
+                if added.contains(id) {
+                    v.link.send_raw(everyone.clone());
+                } else {
+                    v.link.send_raw(joined.clone());
+                }
+            }
+        }
+        // Like vanilla, everyone gets the ping of everyone every 601 ticks.
+        if self.tick > 0 && self.tick.is_multiple_of(601) && !self.views.is_empty() {
+            let entries = self
+                .views
+                .values()
+                .map(|v| PlayerInfoEntry {
+                    uuid: v.link.uuid(),
+                    latency: v.link.latency.load(Ordering::Relaxed),
+                    ..Default::default()
+                })
+                .collect();
+            self.broadcast(&play::PlayerInfoUpdate {
+                actions: play::info_action::UPDATE_LATENCY,
+                entries,
+            });
+        }
+        c.lap(Part::Tab);
+        self.chat_sessions();
+        while let Some((id, msg)) = self.chat_in.pop() {
+            let mut signed = self.take_signed_chat(id, &msg);
+            let mut msg = msg;
+            let mut cancelled = false;
+            if self.native.is_active() {
+                let before = msg.clone();
+                cancelled = self.native.chat_pre(id, &mut msg);
+                // A rewritten line no longer matches its signature.
+                if msg != before {
+                    signed = None;
+                }
+            }
+            // Java plugin chat events run after the native listeners, on the Java chat threads.
+            let ticket = match &self.bridge {
+                _ if cancelled => 1,
+                Some(b) if b.has(EventKind::Chat) => b.player_chat(id, &msg),
+                _ => 0,
+            };
+            let handled = ticket != 0;
+            if ticket > 1 {
+                self.hold_plugin_chat(ticket, id, &msg, signed.take());
+            }
+            if !handled {
+                self.broadcast_player_chat(id, &msg, signed);
+            }
+            if self.native.is_active() {
+                self.native.chat_post(id, &msg, handled);
+            }
+        }
+        // The lines of a tick are encoded once and go to each player as one batch.
+        let mut lines = Vec::new();
+        while let Some(msg) = self.chat.pop() {
+            tracing::info!("[chat] {}", msg.plain_text());
+            let line = SystemChat {
+                message: msg,
+                overlay: false,
+            };
+            lines.push(Arc::new(line.to_bytes()));
+        }
+        if !lines.is_empty() {
+            let batch: Arc<[Arc<Vec<u8>>]> = lines.into();
+            for v in self.views.values() {
+                v.link.send_batch(&batch);
+            }
+        }
+        c.lap(Part::Chat);
+    }
+
+    // P6 is the main window where commands run with the world paused.
+    fn main_window(&mut self) {
+        self.plugin_worlds();
+        crate::world_access::bind(self);
+        self.native
+            .server_tick(self.plugin_tick(), magnetite_api::event::TickStage::Start);
+        self.route_payloads();
+        while let Some((id, cmd)) = self.commands.pop() {
+            let mut cmd = cmd;
+            if let Some(u) = cmd.strip_prefix("\u{1}spectate_tp ") {
+                self.spectate_teleport(id, u);
+                continue;
+            }
+            if let Some(line) = cmd.strip_prefix('\u{1}')
+                && (line == "gamerules" || line.starts_with("setrule "))
+            {
+                self.client_rules(id, line);
+                continue;
+            }
+            if let Some(line) = cmd.strip_prefix('\u{1}')
+                && self.admin_line(id, line)
+            {
+                continue;
+            }
+            if self.native_command(id, &mut cmd) {
+                continue;
+            }
+            self.begin_signed(id, &cmd);
+            if self
+                .bridge
+                .as_ref()
+                .is_some_and(|b| b.player_command(id, &cmd))
+            {
+                continue;
+            }
+            if cmd == "jvmbench" && self.is_owner(id) {
+                self.jvm_bench(id);
+            } else if self.views.contains_key(&id) {
+                let dim = self.dim_of(id);
+                self.enter(dim);
+                self.world.cmd.forceloaded = self.dims.cur.forced.clone();
+                self.run_command(Some(id), &cmd);
+                self.enter(crate::dimension::OVERWORLD);
+            }
+        }
+        while let Some(line) = self.console.pop() {
+            if self.native.is_active()
+                && self
+                    .native
+                    .run_command(None, crate::plugins::console_text(&line))
+                    .is_some()
+            {
+                continue;
+            }
+            if line.trim() == "magnetite:end_dragon_killed" {
+                // Developer hook that runs what the dragon does when it dies.
+                self.end_dragon_killed();
+                continue;
+            }
+            self.console_line(&line);
+        }
+        while let Some((id, txn, text)) = self.suggestions.pop() {
+            self.suggest(id, txn, &text);
+        }
+        self.console_completions();
+        self.rcon_tick();
+        self.profile_lookups();
+        self.management_tick();
+        self.plugin_tasks();
+        self.native_ops();
+        self.native_stage(crate::native_plugins::Stage::MainWindow);
+        self.native
+            .server_tick(self.plugin_tick(), magnetite_api::event::TickStage::End);
+        if self.native.stop_requested() {
+            self.stopping = true;
+        }
+        self.sync_plugins(false);
+        crate::world_access::unbind();
+    }
+
+    fn is_owner(&self, id: i32) -> bool {
+        self.views
+            .get(&id)
+            .is_some_and(|v| self.lists.lock().level(v.link.uuid()) >= 4)
+    }
+
+    // Hidden developer command that times the plugin upcall.
+    fn jvm_bench(&self, id: i32) {
+        let reply = match &self.bridge {
+            Some(b) => {
+                let n = 100_000;
+                let start = Instant::now();
+                for _ in 0..n {
+                    b.bench_upcall();
+                }
+                format!("jvmbench {} ns per upcall", start.elapsed().as_nanos() / n)
+            }
+            None => "Plugins are disabled".into(),
+        };
+        if let Some(v) = self.views.get(&id) {
+            v.link.send(&SystemChat {
+                message: Component::text(reply).color(NamedColor::Gray),
+                overlay: false,
+            });
+        }
+    }
+
+    /// Spawns a cow, pig, sheep, chicken or item at a position with the world paused.
+    pub(crate) fn summon(&mut self, kind: &str, pos: [f64; 3]) -> Option<i32> {
+        let info = entity_types::by_name(kind)?;
+        let p = Vec3::from_array(pos);
+        let in_bounds = pos.iter().all(|v| v.is_finite())
+            && p.x.abs() < 3.0e7
+            && p.z.abs() < 3.0e7
+            && p.y.abs() < 2.0e7;
+        if !info.summonable || !in_bounds {
+            return None;
+        }
+        let id = self.entities.reserve_id();
+        let e = if info.name == "minecraft:item" {
+            // A summoned item without data is empty and vanishes on its first tick, like vanilla.
+            new_item(id, p, ItemStack::empty(), Some(Vec3::ZERO), 0, entity_rng())
+        } else {
+            new_mob(id, info, p, entity_rng()).or_else(|| {
+                magnetite_entity::nbt::entity_from_nbt(info.name, p, &Default::default(), id)
+            })?
+        };
+        // Items and projectiles fire their own event when they join the world.
+        if !self.summon_allowed(&e, pos)
+            || (!crate::spawn_hooks::own_event(info.name)
+                && crate::plugin_events::spawn(
+                    info.name,
+                    pos,
+                    crate::plugin_events::reason::COMMAND,
+                    Some(self.dims.active),
+                ))
+        {
+            return None;
+        }
+        let id = self.add_entity(spawned(e));
+        self.summoned(id, info.name, pos);
+        self.entities.get(id).is_some().then_some(id)
+    }
+
+    /// Kills a non player entity like the kill command, false for players and unknown ids.
+    pub(crate) fn kill(&mut self, id: i32) -> bool {
+        let tick = self.tick;
+        let mut fx = Vec::new();
+        let Some(e) = self.entities.get_mut(id) else {
+            return false;
+        };
+        if e.is_player() || !e.is_alive() {
+            return false;
+        }
+        e.kill(tick, &mut fx);
+        let state = e.pub_state();
+        if let Some(p) = self.entities.published(id) {
+            p.publish(&state);
+        }
+        self.apply_effects(fx);
+        true
+    }
+
+    /// Feet position, yaw and pitch of a player or any other entity.
+    pub(crate) fn entity_location(&self, id: i32) -> Option<[f64; 5]> {
+        let s = self.entities.published(id)?.read();
+        Some([s.x, s.y, s.z, s.yaw as f64, s.pitch as f64])
+    }
+
+    // Applies teleports requested by plugins. Runs in P5 with the world paused.
+    pub(crate) fn apply_teleports(&mut self) {
+        let pending = std::mem::take(&mut *self.host.pending.lock());
+        for (id, pos) in pending {
+            let target = ChunkPos::of_block(pos[0], pos[2]);
+            self.ensure_chunk(target);
+            let Some(e) = self.entities.get_mut(id) else {
+                continue;
+            };
+            let from = e.chunk;
+            e.chunk = target;
+            e.yaw = pos[3] as f32;
+            e.pitch = pos[4] as f32;
+            e.head_yaw = e.yaw;
+            teleport(e, [pos[0], pos[1], pos[2]]);
+            let state = e.pub_state();
+            if let Some(p) = self.entities.published(id) {
+                p.publish(&state);
+            }
+            if from != target {
+                if let Some(c) = self.chunks.get_mut(&from) {
+                    c.inner_mut().entities.retain(|&e| e != id);
+                }
+                if let Some(c) = self.chunks.get_mut(&target) {
+                    c.inner_mut().entities.push(id);
+                }
+            }
+            self.host.overlay.lock().remove(&id);
+        }
+    }
+
+    // Snapshots of every entity for tracking, taking dirty data and sync flags.
+    fn snapshots(&mut self) -> Vec<Snapshot> {
+        let tick = self.tick;
+        let ids = self.entities.ids();
+        // Every live entity gets its broadcast state first, so each worker touches only its own.
+        for &id in &ids {
+            if !self.trackers.contains_key(&id)
+                && self.entities.contains(id)
+                && let Some(p) = self.entities.published(id)
+            {
+                self.trackers.insert(id, EntityTracker::new(&p.read()));
+            }
+        }
+        let entities = &self.entities;
+        let pairing = &self.pairing;
+        let mut work: Vec<(i32, &mut EntityTracker)> = self
+            .trackers
+            .iter_mut()
+            .filter(|(id, _)| entities.contains(**id))
+            .map(|(&id, t)| (id, t))
+            .collect();
+        work.sort_unstable_by_key(|w| w.0);
+        let made: Vec<(Snapshot, Option<Arc<Vec<DataValue>>>)> =
+            self.lattice.pool().install(|| {
+                work.into_par_iter()
+                    .with_min_len(32)
+                    .filter_map(|(id, tracker)| {
+                        let state = entities.published(id)?.read();
+                        // Safe because P7 runs no stage and every id has one task.
+                        let e = unsafe { entities.get_unchecked(id) }?;
+                        let dirty = e.meta.take_dirty();
+                        let mut equip = if e.is_player() {
+                            crate::player_equip::packet(e)
+                        } else {
+                            e.equipment_packet()
+                        };
+                        let stand = e.stand_slots(false);
+                        if !stand.is_empty() {
+                            let packet = magnetite_protocol::packets::play::SetEquipment {
+                                entity_id: id,
+                                slots: stand,
+                            };
+                            equip = (Some(Arc::new(packet.to_bytes())), false);
+                        }
+                        let (meta, fresh) = match pairing.get(&id) {
+                            Some(m) if dirty.is_empty() => (m.clone(), None),
+                            _ => {
+                                let m = Arc::new(e.meta.values().to_vec());
+                                (m.clone(), Some(m))
+                            }
+                        };
+                        let dirty = (!dirty.is_empty())
+                            .then(|| Arc::new(SetEntityData { id, values: dirty }.to_bytes()));
+                        let mut snap = Snapshot {
+                            id,
+                            dim: e.dim,
+                            uuid: e.uuid,
+                            kind: e.kind,
+                            state,
+                            ticks: e.tracked_ticks(tick),
+                            meta,
+                            dirty,
+                            needs_sync: std::mem::take(&mut e.needs_sync),
+                            sync_velocity: std::mem::take(&mut e.sync_velocity),
+                            horizontal_collision: e.horizontal_collision,
+                            vertical_collision: e.vertical_collision,
+                            is_item: e.item().is_some(),
+                            data: e.spawn_data,
+                            passengers: e.passengers.clone(),
+                            leash: e.leash,
+                            vehicle: e.vehicle,
+                            pairing: tracker.pairing(),
+                            updates: Burst::new(),
+                            equip: equip.0,
+                        };
+                        let mut updates = Burst::new();
+                        tracker.send_changes(&snap, &mut updates);
+                        if equip.1
+                            && let Some(b) = &snap.equip
+                        {
+                            updates.push_shared(b);
+                        }
+                        snap.updates = updates;
+                        Some((snap, fresh))
+                    })
+                    .collect()
+            });
+        let mut out = Vec::with_capacity(made.len());
+        for (snap, fresh) in made {
+            if let Some(m) = fresh {
+                self.pairing.insert(snap.id, m);
+            }
+            out.push(snap);
+        }
+        out
+    }
+
+    // P7 streams chunks, tracks entities and sends keep alives, one player per task.
+    pub(crate) fn publish(&mut self) {
+        let mut c = Clock::start();
+        let snapshot = self.snapshots();
+        c.lap(Part::Snapshots);
+        {
+            let mut positions = self.host.positions.write();
+            let mut dims = self.host.player_dims.write();
+            for s in snapshot.iter().filter(|s| self.views.contains_key(&s.id)) {
+                let st = s.state;
+                positions.insert(s.id, [st.x, st.y, st.z, st.yaw as f64, st.pitch as f64]);
+                dims.insert(s.id, self.views[&s.id].dim);
+            }
+        }
+        c.lap(Part::Positions);
+        for dim in self.loaded_dims() {
+            self.enter(dim);
+            let outbox = std::mem::take(&mut self.outbox);
+            let cands = crate::view::Candidates::new(
+                &snapshot,
+                dim,
+                self.config.entity_broadcast_range_percentage,
+                self.members.entry(dim).or_default(),
+            );
+            let index = crate::view::OutIndex::new(&outbox);
+            let frame = Frame {
+                tick: self.tick,
+                chunks: &self.chunks,
+                entities: &self.entities,
+                snapshot: &snapshot,
+                cands: &cands,
+                outbox: &outbox,
+                index: &index,
+                requests: &self.load_requests,
+                range_percent: self.config.entity_broadcast_range_percentage,
+            };
+            self.lattice.pool().install(|| {
+                self.views
+                    .par_iter_mut()
+                    .filter(|(_, v)| v.dim == dim)
+                    .for_each(|(_, v)| v.update(&frame));
+            });
+        }
+        // View centers moved, so the grid is built again on next use.
+        *self.view_grid.get_mut() = None;
+        self.enter(crate::dimension::OVERWORLD);
+        c.lap(Part::Views);
+    }
+}
+
+/// Vanilla style display name of an entity type id.
+pub(crate) fn display_name(id: &str) -> String {
+    let path = id.strip_prefix("minecraft:").unwrap_or(id);
+    path.split('_')
+        .map(|w| {
+            let mut c = w.chars();
+            c.next().map_or(String::new(), |f| {
+                f.to_uppercase().collect::<String>() + c.as_str()
+            })
+        })
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// Packets by id with their raw bodies.
+type RawPackets = Vec<(i32, Vec<u8>)>;
+
+/// One entity use, the target, the hand and the hit position relative to the target.
+type EntityUse = (i32, u8, [f64; 3]);
+
+/// Player packets read in the players stage.
+struct Input {
+    target: Option<[f64; 3]>,
+    attacks: Vec<i32>,
+    /// Entities the player used, with the hand and the hit position relative to the entity.
+    interacts: Vec<EntityUse>,
+    /// Packets for other subsystems, by id with the raw body.
+    packets: RawPackets,
+    /// Equip sounds of stacks put on through the creative inventory.
+    sounds: Vec<Effect>,
+}
+
+// P2 work for one tile applies each player's packets.
+pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
+    let events = shared.bridge.filter(|b| b.has(EventKind::Move));
+    let _events_guard = crate::plugin_events::enter(shared, lease);
+    let mut out = TileOut::new(2, lease.tile());
+    let mut ids = Vec::new();
+    let mut moves: Vec<(i32, [f64; 3])> = Vec::new();
+    let mut attacks: Vec<(i32, i32)> = Vec::new();
+    let mut interacts: Vec<(i32, EntityUse)> = Vec::new();
+    let mut packets: Vec<(i32, RawPackets)> = Vec::new();
+    let mut c = Clock::start();
+    for cpos in lease.own_chunks() {
+        let in_chunk = match lease.chunk(cpos) {
+            Ok(Some(c)) => c.entities.clone(),
+            _ => continue,
+        };
+        for id in in_chunk {
+            // Safe because the entity is listed in a chunk this lease owns.
+            let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
+                continue;
+            };
+            if !p.is_player() || p.last_tick == shared.tick {
+                continue;
+            }
+            p.last_tick = shared.tick;
+            let mut input = handle_packets(shared, id, p);
+            ids.push(id);
+            packets.push((id, std::mem::take(&mut input.packets)));
+            out.effects.append(&mut input.sounds);
+            attacks.extend(input.attacks.iter().map(|&t| (id, t)));
+            interacts.extend(input.interacts.iter().map(|&t| (id, t)));
+            if let Some(mut to) = input.target {
+                // Native plugin move event, the Java move call is below.
+                if let Some(n) = crate::native_plugins::current() {
+                    let from = p.pos.to_array();
+                    if n.move_pre(id, from, &mut to, [p.yaw, p.pitch]) {
+                        teleport(p, from);
+                        n.move_post(id, from, to, [p.yaw, p.pitch], true);
+                        continue;
+                    }
+                }
+                if events.is_some() {
+                    moves.push((id, to));
+                } else {
+                    let from = p.pos.to_array();
+                    move_player(lease, id, p, to);
+                    if let Some(n) = crate::native_plugins::current() {
+                        n.move_post(id, from, to, [p.yaw, p.pitch], false);
+                    }
+                }
+            }
+        }
+    }
+    if let Some(bridge) = events
+        && !moves.is_empty()
+    {
+        let move_ids: Vec<i32> = moves.iter().map(|m| m.0).collect();
+        let data: Vec<[f64; 10]> = moves
+            .iter()
+            .map(|&(id, to)| {
+                // Safe for the same reason as above.
+                let p = unsafe { shared.entities.get_unchecked(id) }.expect("listed entity");
+                let (yaw, pitch) = (p.yaw as f64, p.pitch as f64);
+                [
+                    p.pos.x, p.pos.y, p.pos.z, yaw, pitch, to[0], to[1], to[2], yaw, pitch,
+                ]
+            })
+            .collect();
+        // The Server thread borrows this lease while the worker waits.
+        let view = lease.view();
+        let cancelled = shared
+            .lending
+            .lend(|| {
+                crate::world_access::with_lease(view, || bridge.player_moves(&move_ids, &data))
+            })
+            .unwrap_or_default();
+        for (i, &(id, to)) in moves.iter().enumerate() {
+            let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
+                continue;
+            };
+            if cancelled.get(i).copied().unwrap_or(false) {
+                let back = p.pos.to_array();
+                teleport(p, back);
+                if let Some(n) = crate::native_plugins::current() {
+                    n.move_post(id, back, to, [p.yaw, p.pitch], true);
+                }
+            } else {
+                let from = p.pos.to_array();
+                move_player(lease, id, p, to);
+                if let Some(n) = crate::native_plugins::current() {
+                    n.move_post(id, from, to, [p.yaw, p.pitch], false);
+                }
+            }
+        }
+    }
+    c.lap(Part::PlayerMove);
+    // Attacks resolve after movement so they use the newest position.
+    for (id, target) in attacks {
+        let target = crate::bosses::part_owner(shared, target);
+        if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
+            entities::attack_target(lease, shared, id, p, target, &mut out.effects);
+        }
+    }
+    for (id, (target, hand, at)) in interacts {
+        // Native plugin entity interact event first, the Java call goes after it.
+        if hand == 0
+            && let Some(n) = crate::native_plugins::current()
+            && n.interact_entity(id, target, 0).cancelled
+        {
+            continue;
+        }
+        let stand = crate::player_events::is_armor_stand(shared, target);
+        let mode = if stand {
+            crate::player_events::UseMode::At
+        } else {
+            crate::player_events::UseMode::Both
+        };
+        if crate::player_events::interact_entity(id, target, hand, at, mode) {
+            if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
+                crate::player_events::resync_hands(p);
+            }
+            continue;
+        }
+        if hand != 0 {
+            continue;
+        }
+        if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
+            if crate::survival::is_spectator(p) {
+                continue;
+            }
+            let held = p
+                .player()
+                .map(|s| s.inventory.slots[s.inventory.selected].clone())
+                .unwrap_or_default();
+            let note = |p: &mut GameEntity| {
+                use crate::advancements::{Arg, EntF, ItemF};
+                if crate::advancements::listens(p, "minecraft:player_interacted_with_entity")
+                    && let Some(t) = unsafe { shared.entities.get_unchecked(target) }
+                {
+                    let (item, ent) = (ItemF::of(&held), EntF::of(t));
+                    crate::advancements::fire(p, "minecraft:player_interacted_with_entity", || {
+                        vec![("item", Arg::Item(item)), ("entity", Arg::Entity(ent))]
+                    });
+                }
+            };
+            // Safe because the interaction is in this lease and is not the player.
+            if crate::relations::interaction_in_lease(lease, shared, target)
+                && let Some(t) = unsafe { shared.entities.get_unchecked(target) }
+            {
+                crate::relations::note_interaction(
+                    t,
+                    "interaction",
+                    p.uuid,
+                    shared.world.game_time,
+                );
+                note(p);
+                continue;
+            }
+            if crate::vehicles::interact(lease, shared, id, p, target, &mut out) {
+                note(p);
+                continue;
+            }
+            // A stand that passed gets the plain event before the item use, like the old second packet.
+            if stand
+                && crate::player_events::interact_entity(
+                    id,
+                    target,
+                    0,
+                    at,
+                    crate::player_events::UseMode::Plain,
+                )
+            {
+                crate::player_events::resync_hands(p);
+                continue;
+            }
+            if let Some(m) = crate::mobs::interact(lease, shared, p, target, &mut out.effects) {
+                note(p);
+                let mut ctx = crate::packets::PlayerCtx {
+                    lease,
+                    shared,
+                    id,
+                    player: p,
+                    out: &mut out,
+                };
+                crate::containers::open_merchant(
+                    &mut ctx,
+                    m.id,
+                    Component::text(m.title),
+                    m.offers,
+                    m.level,
+                    m.xp,
+                );
+            }
+        }
+    }
+    // Other subsystems run after movement and combat, then the per tick survival work.
+    for (id, list) in packets {
+        let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
+            continue;
+        };
+        let mut ctx = crate::packets::PlayerCtx {
+            lease,
+            shared,
+            id,
+            player: p,
+            out: &mut out,
+        };
+        let mut c = Clock::start();
+        for (pid, body) in list {
+            crate::packets::route(&mut ctx, pid, &body);
+        }
+        c.lap(Part::PlayerRoute);
+        crate::interact::player_tick(&mut ctx);
+        c.lap(Part::PlayerInteract);
+        crate::admin::fly_tick(&mut ctx);
+        crate::survival::player_tick(&mut ctx);
+        c.lap(Part::PlayerSurvival);
+        crate::plugin_player::player_tick(&mut ctx);
+        crate::mobs::apply_trades(&mut ctx);
+        crate::containers::tick_player(&mut ctx);
+        c.lap(Part::PlayerOther);
+    }
+    let mut c = Clock::start();
+    for id in ids {
+        if let (Some(p), Some(pubs)) = (
+            unsafe { shared.entities.get_unchecked(id) },
+            shared.entities.published(id),
+        ) {
+            pubs.publish(&p.pub_state());
+        }
+    }
+    if !out.is_empty() {
+        shared.out.lock().push(out);
+    }
+    c.lap(Part::PlayerOther);
+}
+
+// Applies queued packets and returns the newest requested position and arm swings.
+fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
+    let mut input = Input {
+        target: None,
+        attacks: Vec::new(),
+        interacts: Vec::new(),
+        packets: Vec::new(),
+        sounds: Vec::new(),
+    };
+    let Some(link) = e.player().map(|p| p.link.clone()) else {
+        return input;
+    };
+    while let Some(packet) = link.inbound.pop() {
+        let awaiting = e.player().and_then(|p| p.awaiting_teleport);
+        match packet {
+            play::Inbound::AcceptTeleportation(t) if awaiting == Some(t.id) => {
+                if let Some(p) = e.player_mut() {
+                    p.awaiting_teleport = None;
+                }
+            }
+            play::Inbound::Move(m) => {
+                if awaiting.is_some() {
+                    continue;
+                }
+                if let Some([yaw, pitch]) = m.rot
+                    && yaw.is_finite()
+                    && pitch.is_finite()
+                {
+                    e.yaw = yaw;
+                    e.pitch = pitch.clamp(-90.0, 90.0);
+                    e.head_yaw = yaw;
+                }
+                e.on_ground = m.on_ground;
+                if m.on_ground {
+                    crate::survival::set_flag_bit(e, 7, false);
+                }
+                if let Some(p) = e.player() {
+                    p.host.set_flag(flag::ON_GROUND, m.on_ground);
+                }
+                if m.pos.is_some() && e.vehicle.is_none() {
+                    input.target = m.pos;
+                }
+            }
+            play::Inbound::Attack(a) => input.attacks.push(a.entity_id),
+            play::Inbound::Punch => input.packets.push((
+                magnetite_data::packets::play::serverbound::PUNCH,
+                Vec::new(),
+            )),
+            play::Inbound::Interact(i) => {
+                // The off hand only gets the plugin events, vanilla uses the main hand.
+                let off = !matches!(i.hand, magnetite_protocol::packets::play::EntityHand::Main);
+                let at = [i.location.x, i.location.y, i.location.z];
+                input.interacts.push((i.entity_id, u8::from(off), at));
+            }
+            play::Inbound::CommandSuggestion(c) => {
+                shared.suggestions.push((id, c.id, c.command));
+            }
+            play::Inbound::ChangeGameMode(c) => {
+                let mode = GameMode::from_id(c.mode as u8).unwrap_or(GameMode::Survival);
+                shared
+                    .commands
+                    .push((id, format!("gamemode {}", mode.name())));
+            }
+            play::Inbound::PlayerCommand { action, data } => {
+                // Riding jumps and the mount inventory go to the vehicle in the players stage.
+                if matches!(action, 3..=5) {
+                    let mut body = Vec::new();
+                    magnetite_protocol::write_varint(&mut body, action);
+                    magnetite_protocol::write_varint(&mut body, data);
+                    input.packets.push((
+                        magnetite_data::packets::play::serverbound::PLAYER_COMMAND,
+                        body,
+                    ));
+                }
+                // Vanilla action ids one and two start and stop sprinting.
+                if let Some(p) = e.player_mut() {
+                    let veto = matches!(action, 1 | 2)
+                        && crate::plugin_events::toggle(
+                            magnetite_jvm::events::TOGGLE_SPRINT,
+                            id,
+                            action == 1,
+                        );
+                    if !veto {
+                        match action {
+                            1 => p.sprinting = true,
+                            2 => p.sprinting = false,
+                            _ => {}
+                        }
+                        p.host.set_flag(flag::SPRINTING, p.sprinting);
+                    }
+                }
+                if action == 6 {
+                    // Start fall flying when a glider allows it, the landing below clears it.
+                    crate::elytra::try_start(e);
+                }
+                if action == 0 {
+                    crate::survival::wake(e);
+                }
+            }
+            play::Inbound::PlayerInput(keys) => {
+                // Plugins read the keys as the current input.
+                if let Some(p) = e.player_mut() {
+                    p.plugin.input = keys;
+                }
+                // Forward while riding may stand a sitting camel up.
+                if keys & 1 != 0 && e.vehicle.is_some() {
+                    input.packets.push((
+                        magnetite_data::packets::play::serverbound::PLAYER_INPUT,
+                        vec![keys],
+                    ));
+                }
+                // The shift key bit means sneaking.
+                if let Some(p) = e.player() {
+                    let on = keys & 0x20 != 0;
+                    let was = p.host.flags.load(Ordering::Relaxed) & flag::SNEAKING != 0;
+                    if on == was
+                        || !crate::plugin_events::toggle(
+                            magnetite_jvm::events::TOGGLE_SNEAK,
+                            id,
+                            on,
+                        )
+                    {
+                        p.host.set_flag(flag::SNEAKING, on);
+                    }
+                }
+            }
+            play::Inbound::ClientInformation(info) => {
+                // Paper fires the options, main hand and locale events before the options apply.
+                crate::player_events::client_info(e, &info);
+                if let Some(p) = e.player() {
+                    p.host.state.lock()[crate::host::field::VIEW_DISTANCE] =
+                        info.view_distance as i64;
+                    *p.host.options.lock() = Some(info.clone());
+                }
+                // Skin parts, main hand and the hat broadcast go through the packet router.
+                let mut body = Vec::new();
+                magnetite_protocol::Encode::encode(&info, &mut body);
+                input.packets.push((
+                    magnetite_data::packets::play::serverbound::CLIENT_INFORMATION,
+                    body,
+                ));
+                if let Some(p) = e.player() {
+                    *p.host.locale.lock() = info.language;
+                }
+            }
+            play::Inbound::PlayerAbilities(a) => {
+                if let Some(p) = e.player()
+                    && p.host.flags.load(Ordering::Relaxed) & flag::ALLOW_FLIGHT != 0
+                {
+                    // A cancelled toggle tells the client its abilities again, like Paper.
+                    let was = p.host.flags.load(Ordering::Relaxed) & flag::FLYING != 0;
+                    if was != a.flying && crate::player_events::toggle_flight(id, a.flying) {
+                        p.link.send(&p.host.abilities());
+                    } else {
+                        p.host.set_flag(flag::FLYING, a.flying);
+                    }
+                }
+            }
+            play::Inbound::SetCarriedItem(c) => {
+                if let Some(p) = e.player_mut()
+                    && (0..9).contains(&c.slot)
+                {
+                    let from = p.inventory.selected as i32;
+                    if from != i32::from(c.slot)
+                        && crate::plugin_events::cancelled(magnetite_jvm::events::ITEM_HELD, |w| {
+                            w.int(id).int(from).int(i32::from(c.slot));
+                        })
+                    {
+                        p.link
+                            .send(&magnetite_protocol::packets::play::SetHeldSlot { slot: from });
+                    } else {
+                        p.inventory.selected = c.slot as usize;
+                        p.host.held.store(c.slot as i32, Ordering::Relaxed);
+                    }
+                }
+            }
+            play::Inbound::SetCreativeModeSlot(c) => {
+                if let Some(p) = e.player_mut()
+                    && p.creative
+                    && let Some(slot) = crate::plugins::menu_to_inventory(c.slot)
+                {
+                    let old = std::mem::replace(&mut p.inventory.slots[slot], c.item.0.clone());
+                    p.host.inventory.lock()[slot] = c.item.0;
+                    let seed = shared.tick as i64;
+                    input
+                        .sounds
+                        .extend(crate::player_equip::equip_sound(e, slot, &old, seed));
+                }
+            }
+            play::Inbound::CustomPayload(c) => {
+                if shared.bridge.is_some()
+                    && let Some(p) = e.player()
+                {
+                    p.host.inbox.push((id, c.channel, c.data));
+                }
+            }
+            play::Inbound::Chat(c) => {
+                let msg = c.message.trim();
+                if !msg.is_empty() {
+                    shared.chat_in.push((id, msg.to_owned()));
+                }
+            }
+            play::Inbound::ChatCommand(cmd) => shared.commands.push((id, cmd)),
+            play::Inbound::Other(pid, body) => input.packets.push((pid, body)),
+            _ => {}
+        }
+    }
+    input
+}
+
+fn move_player(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, to: [f64; 3]) {
+    let valid = to.iter().all(|v| v.is_finite())
+        && to[1] > (magnetite_data::dims::type_of(e.dim).min_y - 64) as f64
+        && to[0].abs() < 3.0e7
+        && to[2].abs() < 3.0e7;
+    let dist2 = Vec3::from_array(to).distance_sqr(e.pos);
+    if !valid || dist2 > 100.0 * 100.0 {
+        let back = e.pos.to_array();
+        teleport(e, back);
+        return;
+    }
+    let target = ChunkPos::of_block(to[0], to[2]);
+    if target != e.chunk {
+        match lease.chunk_pair_mut(e.chunk, target) {
+            Ok(Some((from, into))) => {
+                from.entities.retain(|&x| x != id);
+                into.entities.push(id);
+                e.chunk = target;
+            }
+            // Target chunk not loaded yet or outside this lease, so hold the player back.
+            _ => {
+                let back = e.pos.to_array();
+                teleport(e, back);
+                return;
+            }
+        }
+    }
+    e.pos = Vec3::from_array(to);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Game, display_name};
+
+    #[test]
+    fn display_names() {
+        assert_eq!(display_name("minecraft:cow"), "Cow");
+        assert_eq!(display_name("minecraft:glow_squid"), "Glow Squid");
+    }
+
+    // The game is shared by the read only scans of the commit phase only if it is Sync.
+    #[test]
+    fn game_is_sync() {
+        fn sync<T: Sync>() {}
+        sync::<Game>();
+    }
+}
+
+#[cfg(test)]
+#[path = "test_server.rs"]
+pub(crate) mod test_server;
+
+#[cfg(test)]
+#[path = "mob_behaviour_tests.rs"]
+mod mob_behaviour_tests;

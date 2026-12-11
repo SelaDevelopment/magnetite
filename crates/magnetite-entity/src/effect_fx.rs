@@ -1,0 +1,168 @@
+// Particles shown around living entities with mob effects, like vanilla MobEffect particles.
+
+use crate::entity::Entity;
+use magnetite_data::entity_data::living_entity as le;
+use magnetite_data::registries::{MOB_EFFECT, PARTICLE_TYPE};
+use magnetite_protocol::types::{MetaValue, Particle, ParticleOptions};
+
+/// Alpha of the particles of an ambient effect such as a beacon effect.
+const AMBIENT_ALPHA: u32 = 38;
+
+/// Effect color as vanilla MobEffect defines it, by name without the namespace.
+pub fn effect_color(name: &str) -> i32 {
+    match name {
+        "speed" => 3402751,
+        "slowness" => 9154528,
+        "haste" => 14270531,
+        "mining_fatigue" => 4866583,
+        "strength" => 16762624,
+        "instant_health" => 16262179,
+        "instant_damage" => 11101546,
+        "jump_boost" => 16646020,
+        "nausea" => 5578058,
+        "regeneration" => 13458603,
+        "resistance" => 9520880,
+        "fire_resistance" => 16750848,
+        "water_breathing" => 10017472,
+        "invisibility" => 16185078,
+        "blindness" => 2039587,
+        "night_vision" => 12779366,
+        "hunger" => 5797459,
+        "weakness" => 4738376,
+        "poison" => 8889187,
+        "wither" => 7561558,
+        "health_boost" => 16284963,
+        "absorption" => 2445989,
+        "saturation" => 16262179,
+        "glowing" => 9740385,
+        "levitation" => 13565951,
+        "luck" => 5882118,
+        "unluck" => 12624973,
+        "slow_falling" => 15978425,
+        "conduit_power" => 1950417,
+        "dolphins_grace" => 8954814,
+        "bad_omen" => 745784,
+        "hero_of_the_village" => 4521796,
+        "darkness" => 2696993,
+        "trial_omen" => 1484454,
+        "raid_omen" => 14565464,
+        "wind_charged" => 12438015,
+        "weaving" => 7891290,
+        "oozing" => 10092451,
+        "infested" => 9214860,
+        "breath_of_the_nautilus" => 65518,
+        _ => 0,
+    }
+}
+
+/// Particle of one running effect, like vanilla MobEffectInstance getParticleOptions.
+pub fn effect_particle(effect: i32, ambient: bool) -> Option<Particle> {
+    let name = MOB_EFFECT.name(effect as u32)?;
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    // The omens show their own particle, every other effect a tinted swirl.
+    if matches!(short, "trial_omen" | "raid_omen") {
+        return Some(Particle {
+            kind: PARTICLE_TYPE.id(name)? as i32,
+            options: ParticleOptions::None,
+        });
+    }
+    let alpha = if ambient { AMBIENT_ALPHA } else { 255 };
+    let argb = (alpha << 24 | (effect_color(short) as u32 & 0xff_ffff)) as i32;
+    Some(Particle {
+        kind: PARTICLE_TYPE.id("minecraft:entity_effect")? as i32,
+        options: ParticleOptions::Color(argb),
+    })
+}
+
+/// Particle list and ambience flag of a set of effects given as id, ambient and visible.
+pub fn effect_particles(effects: impl Iterator<Item = (i32, bool, bool)>) -> (Vec<Particle>, bool) {
+    let mut list = Vec::new();
+    let mut all_ambient = true;
+    for (id, ambient, visible) in effects {
+        if !visible {
+            continue;
+        }
+        all_ambient &= ambient;
+        list.extend(effect_particle(id, ambient));
+    }
+    (list, all_ambient)
+}
+
+impl<P> Entity<P> {
+    /// Refreshes the effect particles, ambience and invisibility of a mob after its effects change.
+    pub fn sync_mob_effects(&mut self) {
+        if self.mob().is_none() {
+            return;
+        }
+        let invisible = MOB_EFFECT
+            .id("minecraft:invisibility")
+            .is_some_and(|i| self.mob_effects.iter().any(|f| f.effect == i as i32));
+        // The saved Glowing tag keeps the outline on, like hasGlowingTag in isCurrentlyGlowing.
+        let tagged = matches!(
+            self.nbt_rest.as_ref().and_then(|r| r.get("Glowing")),
+            Some(magnetite_nbt::Tag::Byte(1))
+        );
+        let glowing = tagged
+            || MOB_EFFECT
+                .id("minecraft:glowing")
+                .is_some_and(|i| self.mob_effects.iter().any(|f| f.effect == i as i32));
+        let (list, ambient) = effect_particles(
+            self.mob_effects
+                .iter()
+                .map(|f| (f.effect, f.ambient, f.visible)),
+        );
+        self.meta
+            .set(le::DATA_EFFECT_PARTICLES.index, MetaValue::Particles(list));
+        self.meta.set(
+            le::DATA_EFFECT_AMBIENCE_ID.index,
+            MetaValue::Boolean(ambient),
+        );
+        self.set_shared_flag(5, invisible);
+        self.set_shared_flag(6, glowing);
+    }
+
+    /// True if a mob has a running effect by name such as minecraft:weakness.
+    pub fn has_mob_effect(&self, name: &str) -> bool {
+        MOB_EFFECT
+            .id(name)
+            .is_some_and(|i| self.mob_effects.iter().any(|f| f.effect == i as i32))
+    }
+
+    /// Removes a running mob effect by name, true when it was present.
+    pub fn remove_mob_effect(&mut self, name: &str) -> bool {
+        let Some(id) = MOB_EFFECT.id(name) else {
+            return false;
+        };
+        let before = self.mob_effects.len();
+        self.mob_effects.retain(|f| f.effect != id as i32);
+        let removed = self.mob_effects.len() != before;
+        if removed {
+            self.apply_speed_effects();
+            self.sync_mob_effects();
+        }
+        removed
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ambient_effects_use_faint_particles() {
+        let speed = MOB_EFFECT.id("minecraft:speed").unwrap() as i32;
+        let trial = MOB_EFFECT.id("minecraft:trial_omen").unwrap() as i32;
+        let (list, ambient) = effect_particles([(speed, true, true)].into_iter());
+        assert!(ambient);
+        assert_eq!(
+            list[0].options,
+            ParticleOptions::Color((38u32 << 24 | 3402751) as i32)
+        );
+        let (list, ambient) =
+            effect_particles([(speed, false, true), (trial, false, true)].into_iter());
+        assert!(!ambient && list.len() == 2);
+        assert_eq!(list[1].options, ParticleOptions::None);
+        let (list, ambient) = effect_particles([(speed, false, false)].into_iter());
+        assert!(list.is_empty() && ambient);
+    }
+}

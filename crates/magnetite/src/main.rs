@@ -1,0 +1,27 @@
+use std::time::Instant;
+
+/// The mimalloc allocator for every heap allocation of the server, when the feature is on.
+#[cfg(feature = "mimalloc")]
+#[global_allocator]
+static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+
+fn main() -> anyhow::Result<()> {
+    let since = Instant::now();
+    let args = magnetite::Args::parse(std::env::args().skip(1));
+    magnetite::init_server_logging(&args.server_dir());
+    let config = magnetite::Config::load_all(&args)?;
+    // Like vanilla, the server runs only once the operator agreed to the Minecraft EULA.
+    if !magnetite::eula_agreed(&config.server_dir) {
+        return Ok(());
+    }
+    let (max_tick, dir) = (config.max_tick_time, config.server_dir.clone());
+    let handle = magnetite::start(config)?;
+    magnetite::log_ready(handle.addr, since);
+    magnetite::start_watchdog(&handle, max_tick, &dir);
+    magnetite::console(&handle);
+    handle.wait();
+    if magnetite::crashed() {
+        std::process::exit(1);
+    }
+    Ok(())
+}

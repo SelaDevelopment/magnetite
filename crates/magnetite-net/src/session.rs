@@ -1,0 +1,2173 @@
+use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
+use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
+use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, server_hash, split};
+use anyhow::{Context, Result, bail, ensure};
+use magnetite_data::network;
+use magnetite_data::packets::{handshake, login, status};
+use magnetite_data::version::{CORE_PACK_VERSION, PROTOCOL_VERSION, VERSION_NAME};
+use magnetite_protocol::packets::config::{
+    self, ClientInformation, CodeOfConduct, CustomPayloadOut, FinishConfigurationOut, RegistryData,
+    RegistryEntry, SelectKnownPacksOut, UpdateEnabledFeatures, UpdateTags,
+};
+use magnetite_protocol::packets::login::{
+    EncryptionRequest, EncryptionResponse, LoginCompression, LoginDisconnect, LoginFinished,
+    LoginHello,
+};
+use magnetite_protocol::packets::play;
+use magnetite_protocol::packets::status::{PingRequest, PongResponse, StatusResponse};
+use magnetite_protocol::packets::{
+    CustomClickActionConfig, CustomQuery, CustomQueryAnswer, ResourcePackConfig,
+    ResourcePackPushConfig, ServerLinksConfig,
+};
+use magnetite_protocol::types::{ByteArray, GameProfile, KnownPack, Raw, VarInt};
+use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
+use magnetite_text::Component;
+use rand::RngCore;
+use std::net::SocketAddr;
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU32, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::time::{Duration, Instant};
+use tokio::io::AsyncReadExt;
+use tokio::net::TcpStream;
+use tokio::sync::mpsc;
+use tokio::time::timeout;
+use uuid::Uuid;
+
+pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAddr) -> Result<()> {
+    // The proxy address of a PROXY header, like the haProxyAddress Paper keeps.
+    let mut haproxy = None;
+    if net.config.proxy.haproxy {
+        // Only listed sources may send a PROXY header, so nobody else can choose an address.
+        if !net.config.proxy.trusts(addr.ip()) {
+            tracing::warn!("Refused {addr}, it is not in proxy.haproxy_trusted");
+            return Ok(());
+        }
+        let header = timeout(READ_TIMEOUT, read_proxy_header(&mut stream))
+            .await
+            .context("PROXY header timed out")??;
+        if let Some(real) = header {
+            addr = real.source;
+            haproxy = Some(real.destination);
+        }
+    }
+    if timeout(READ_TIMEOUT, legacy::is_legacy_ping(&stream))
+        .await
+        .context("handshake timed out")??
+    {
+        if !net.live.enable_status.load(Ordering::Relaxed) {
+            return Ok(());
+        }
+        return legacy_ping(&net, stream, addr).await;
+    }
+    let local = stream.local_addr()?;
+    let (r, w) = split(stream);
+    // Plugins that hook the pipeline see the connection from the handshake on.
+    let (mut r, mut w) = match net.pipes.get() {
+        Some(pipes) => crate::pipe::attach(pipes, r, w, addr, local).await,
+        None => (r, w),
+    };
+    let (id, body) = timeout(READ_TIMEOUT, r.next())
+        .await
+        .context("handshake timed out")??;
+    ensure!(
+        id == handshake::serverbound::INTENTION,
+        "expected handshake"
+    );
+    let bungee = net.config.proxy.mode == ProxyMode::Bungeecord;
+    let intent = parse_handshake(&body, bungee)?;
+    let (virtual_host, fields) = bungee_fields(&intent.host);
+    match intent.intent {
+        1 => {
+            if !net.live.enable_status.load(Ordering::Relaxed) {
+                return Ok(());
+            }
+            let client = crate::ping::Client {
+                addr,
+                host: virtual_host,
+                port: intent.port,
+                protocol: intent.protocol,
+            };
+            status_loop(&net, r, w, &client).await
+        }
+        2 | 3 => {
+            let transferred = intent.intent == 3;
+            let refused = if transferred && !net.live.accept_transfers.load(Ordering::Relaxed) {
+                Some(Component::translate(
+                    "multiplayer.disconnect.transfers_disabled",
+                    vec![],
+                ))
+            } else if intent.protocol != PROTOCOL_VERSION {
+                let key = if intent.protocol < 754 {
+                    "multiplayer.disconnect.outdated_client"
+                } else {
+                    "multiplayer.disconnect.incompatible"
+                };
+                Some(Component::translate(
+                    key,
+                    vec![Component::text(VERSION_NAME)],
+                ))
+            } else {
+                None
+            };
+            if let Some(reason) = refused {
+                return end(&mut r, &mut w, Phase::Login, kick_with(reason)).await;
+            }
+            let fields: Vec<String> = fields.into_iter().map(str::to_owned).collect();
+            let mut rate = RateTracker::new();
+            let login = login_phase(
+                &net,
+                &mut r,
+                &mut w,
+                &mut rate,
+                addr,
+                bungee.then_some(fields),
+            );
+            let res = timeout(LOGIN_TIMEOUT, login).await;
+            let (profile, key, addr) = match res {
+                Ok(Ok(joined)) => joined,
+                Ok(Err(e)) => return end(&mut r, &mut w, Phase::Login, e).await,
+                Err(_) => {
+                    let e = kick("multiplayer.disconnect.slow_login");
+                    return end(&mut r, &mut w, Phase::Login, e).await;
+                }
+            };
+            let joined = Joined {
+                profile,
+                key,
+                addr,
+                haproxy,
+                host: format!("{}:{}", virtual_host, intent.port),
+                transferred,
+            };
+            configure(&net, r, w, rate, joined).await
+        }
+        other => bail!("unknown intent {other}"),
+    }
+}
+
+/// Vanilla closes a connection that sends nothing for this long.
+const READ_TIMEOUT: Duration = Duration::from_secs(30);
+/// Vanilla gives up on a login after 600 ticks.
+const LOGIN_TIMEOUT: Duration = Duration::from_secs(30);
+/// Keep alive interval of the configuration phase.
+const KEEPALIVE_INTERVAL: Duration = Duration::from_secs(15);
+/// How long a kicked client gets to read the reason before the socket closes.
+const LINGER: Duration = Duration::from_secs(5);
+/// Largest plugin message payload vanilla takes from a client.
+const MAX_PAYLOAD: usize = 32767;
+const UNEXPECTED_QUERY: &str = "multiplayer.disconnect.unexpected_query_response";
+const TIMED_OUT: &str = "disconnect.timeout";
+
+/// Who logged in, carried into configuration and play.
+struct Joined {
+    profile: GameProfile,
+    key: Option<ForwardedKey>,
+    addr: SocketAddr,
+    haproxy: Option<SocketAddr>,
+    host: String,
+    transferred: bool,
+}
+
+/// What configuration settled, carried into play.
+struct Configured {
+    info: ClientInformation,
+    brand: String,
+    latency: i32,
+}
+
+#[derive(Clone, Copy)]
+enum Phase {
+    Login,
+    Config,
+}
+
+/// A disconnect with a reason, sent in the packet of the current phase.
+#[derive(Debug)]
+struct Kick {
+    reason: Component,
+    // A protocol fault rather than a rule the player broke.
+    fault: bool,
+}
+
+impl std::fmt::Display for Kick {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "kicked, {}", self.reason.plain_text())
+    }
+}
+
+impl std::error::Error for Kick {}
+
+fn kick_with(reason: Component) -> anyhow::Error {
+    Kick {
+        reason,
+        fault: false,
+    }
+    .into()
+}
+
+fn kick(key: &str) -> anyhow::Error {
+    kick_with(Component::translate(key, vec![]))
+}
+
+fn kick_text(text: &str) -> anyhow::Error {
+    kick_with(Component::text(text))
+}
+
+fn fault(cause: &str) -> anyhow::Error {
+    Kick {
+        reason: internal_reason(cause),
+        fault: true,
+    }
+    .into()
+}
+
+fn internal_reason(cause: &str) -> Component {
+    Component::translate(
+        "disconnect.genericReason",
+        vec![Component::text(format!("Internal Exception: {cause}"))],
+    )
+}
+
+// Vanilla reports packets that come at the wrong time as an IllegalStateException.
+fn illegal_state(msg: &str) -> anyhow::Error {
+    fault(&format!("java.lang.IllegalStateException: {msg}"))
+}
+
+fn decoder_text(msg: &dyn std::fmt::Display) -> String {
+    format!("io.netty.handler.codec.DecoderException: {msg}")
+}
+
+fn decoder_error(msg: &str) -> anyhow::Error {
+    fault(&decoder_text(&msg))
+}
+
+// The reason a failed connection is told, none when the client is already gone.
+fn fault_reason(e: &anyhow::Error) -> Option<Component> {
+    if let Some(k) = e.downcast_ref::<Kick>() {
+        return Some(k.reason.clone());
+    }
+    // A failed plugin handler, vanilla shows the exception text.
+    let io = e.downcast_ref::<std::io::Error>();
+    if let Some(p) = io.and_then(|i| i.get_ref()?.downcast_ref::<crate::pipe::PipeFault>()) {
+        return Some(internal_reason(&p.0));
+    }
+    let decoder = |m: &dyn std::fmt::Display| internal_reason(&decoder_text(m));
+    match e.downcast_ref::<std::io::Error>() {
+        Some(io) if io.kind() == std::io::ErrorKind::InvalidData => Some(decoder(io)),
+        Some(_) => None,
+        None if e.is::<magnetite_protocol::DecodeError>() => Some(decoder(e)),
+        None => Some(internal_reason(&format!("{e:#}"))),
+    }
+}
+
+fn timed_out() -> anyhow::Error {
+    std::io::Error::from(std::io::ErrorKind::TimedOut).into()
+}
+
+// Ends login or configuration, telling the client why in the packet of that phase.
+async fn end(r: &mut Reader, w: &mut Writer, phase: Phase, e: anyhow::Error) -> Result<()> {
+    if let Some(reason) = fault_reason(&e) {
+        let packet = match phase {
+            Phase::Login => LoginDisconnect {
+                reason_json: reason.to_json().to_string(),
+            }
+            .to_bytes(),
+            Phase::Config => config::Disconnect { reason }.to_bytes(),
+        };
+        close_with(r, w, &packet).await;
+    }
+    Err(e)
+}
+
+// Sends the last packet and closes our side, then waits for the client to close.
+async fn close_with(r: &mut Reader, w: &mut Writer, packet: &[u8]) {
+    w.push_raw(packet);
+    if w.flush().await.is_ok() {
+        w.shutdown().await;
+        linger(r).await;
+    }
+}
+
+// Reads until the client closes, so unread data cannot turn the close into a reset.
+async fn linger(r: &mut Reader) {
+    let drain = async { while r.discard().await.is_ok_and(|n| n > 0) {} };
+    let _ = timeout(LINGER, drain).await;
+}
+
+// Reads a packet and applies the rate limit, which vanilla counts in every phase.
+async fn read(net: &Net, r: &mut Reader, rate: &mut RateTracker) -> Result<(i32, Vec<u8>)> {
+    let packet = r.next().await?;
+    if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
+        tracing::warn!(
+            "Player exceeded rate-limit, sent {:.0} packets per second",
+            rate.average
+        );
+        return Err(kick("disconnect.exceeded_packet_rate"));
+    }
+    Ok(packet)
+}
+
+// What vanilla says about a login packet that came at the wrong time.
+fn unexpected_login(id: i32) -> anyhow::Error {
+    use login::serverbound as sb;
+    match id {
+        sb::HELLO => illegal_state("Unexpected hello packet"),
+        sb::KEY => illegal_state("Unexpected key packet"),
+        sb::LOGIN_ACKNOWLEDGED => illegal_state("Unexpected login acknowledgement packet"),
+        sb::CUSTOM_QUERY_ANSWER | sb::COOKIE_RESPONSE => kick(UNEXPECTED_QUERY),
+        other => decoder_error(&format!("Received unknown packet id {other}")),
+    }
+}
+
+// Names are at most sixteen printable ASCII characters other than space, like vanilla.
+fn valid_name(name: &str) -> bool {
+    name.len() <= 16 && name.chars().all(|c| c > ' ' && c < '\u{7f}')
+}
+
+struct Handshake {
+    protocol: i32,
+    host: String,
+    port: u16,
+    intent: i32,
+}
+
+// BungeeCord packs extra fields into the host, so its limit is the string maximum.
+fn parse_handshake(body: &[u8], long_host: bool) -> Result<Handshake> {
+    let mut b = body;
+    let protocol = read_varint(&mut b)?;
+    let host = read_string(&mut b, if long_host { 32767 } else { 255 })?;
+    let port = u16::decode(&mut b)?;
+    let intent = read_varint(&mut b)?;
+    Ok(Handshake {
+        protocol,
+        host,
+        port,
+        intent,
+    })
+}
+
+// Reads the PROXY protocol header, version 1 or 2, from the start of a connection.
+async fn read_proxy_header(stream: &mut TcpStream) -> Result<Option<proxy::ProxyHeader>> {
+    let mut head = [0u8; 12];
+    stream.read_exact(&mut head).await?;
+    if head == proxy::V2_SIGNATURE {
+        let mut fixed = [0u8; 4];
+        stream.read_exact(&mut fixed).await?;
+        let len = u16::from_be_bytes([fixed[2], fixed[3]]) as usize;
+        let mut payload = vec![0u8; len];
+        stream.read_exact(&mut payload).await?;
+        return proxy::parse_proxy_v2(fixed[0], fixed[1], &payload);
+    }
+    ensure!(head.starts_with(b"PROXY "), "missing PROXY header");
+    let mut line = head.to_vec();
+    while !line.ends_with(b"\r\n") {
+        ensure!(line.len() < 107, "PROXY header too long");
+        line.push(stream.read_u8().await?);
+    }
+    line.truncate(line.len() - 2);
+    proxy::parse_proxy_v1(std::str::from_utf8(&line)?)
+}
+
+async fn status_loop(
+    net: &Net,
+    mut r: Reader,
+    mut w: Writer,
+    client: &crate::ping::Client<'_>,
+) -> Result<()> {
+    let mut answered = false;
+    loop {
+        let (id, body) = timeout(READ_TIMEOUT, r.next())
+            .await
+            .context("status timed out")??;
+        match id {
+            status::serverbound::STATUS_REQUEST => {
+                // Vanilla answers once and closes on a second request.
+                if std::mem::replace(&mut answered, true) {
+                    return Ok(());
+                }
+                let sample = if net.live.hide_online_players.load(Ordering::Relaxed) {
+                    Vec::new()
+                } else {
+                    status_sample(net)
+                };
+                let mut s = crate::ping::Status {
+                    motd: net.live.motd().0.to_json().to_string(),
+                    online: net.status.online() as i32,
+                    max: net.live.max_players() as i32,
+                    version: format!("Magnetite {VERSION_NAME}"),
+                    protocol: PROTOCOL_VERSION,
+                    favicon: net.config.icon.clone().unwrap_or_default(),
+                    sample,
+                    hide_players: false,
+                };
+                // Plugins see the answer first, like the Paper ping event, and a cancel gives none.
+                if let Some(hook) = net.ping_hook().cloned() {
+                    let payload = crate::ping::payload(client, &s);
+                    let answer = tokio::task::spawn_blocking(move || hook.ping(&payload))
+                        .await
+                        .ok()
+                        .flatten();
+                    if let Some(a) = answer
+                        && !crate::ping::apply(&a, &mut s)
+                    {
+                        return Ok(());
+                    }
+                }
+                let json = crate::ping::json(&s, net.enforce_secure_chat());
+                w.send(&StatusResponse {
+                    json: json.to_string(),
+                })
+                .await?;
+            }
+            status::serverbound::PING_REQUEST => {
+                let p: PingRequest = decode_exact(&body)?;
+                w.send(&PongResponse { time: p.time }).await?;
+                return Ok(());
+            }
+            other => bail!("unexpected status packet {other}"),
+        }
+    }
+}
+
+// Velocity asks for the player data on a login plugin channel and signs the answer.
+async fn velocity_login(
+    net: &Net,
+    r: &mut Reader,
+    w: &mut Writer,
+    rate: &mut RateTracker,
+) -> Result<Forwarded> {
+    let tx = rand::thread_rng().next_u32() as i32 & i32::MAX;
+    w.send(&CustomQuery {
+        transaction_id: tx,
+        channel: proxy::VELOCITY_CHANNEL.into(),
+        data: vec![proxy::VELOCITY_MAX_VERSION as u8],
+    })
+    .await?;
+    let (id, body) = read(net, r, rate).await?;
+    if id != login::serverbound::CUSTOM_QUERY_ANSWER {
+        return Err(unexpected_login(id));
+    }
+    let answer: CustomQueryAnswer = decode_exact(&body)?;
+    // Paper hands answers to other queries to vanilla, which refuses them.
+    if answer.transaction_id != tx {
+        return Err(kick(UNEXPECTED_QUERY));
+    }
+    let Some(payload) = answer.payload else {
+        return Err(kick_text(
+            "This server requires you to connect with Velocity.",
+        ));
+    };
+    let verified = proxy::verify_velocity(&net.config.proxy.secret, &payload)
+        .context("bad Velocity forwarding signature")
+        .and_then(proxy::parse_velocity);
+    let f = match verified {
+        Ok(f) => f,
+        Err(e) => {
+            tracing::debug!("Velocity forwarding refused: {e:#}");
+            return Err(kick_text("Unable to verify player details"));
+        }
+    };
+    // Like Paper, a linked chat key must carry a Mojang signature for the account it names.
+    if let Some(k) = &f.key
+        && !k.legacy
+        && let Some(services) = net.service_keys()
+        && !chat::key_signed_for(services, k.holder, k.expires_at, &k.key, &k.signature)
+    {
+        return Err(kick_text("Unable to validate forwarded player key"));
+    }
+    Ok(f)
+}
+
+async fn login_phase(
+    net: &Net,
+    r: &mut Reader,
+    w: &mut Writer,
+    rate: &mut RateTracker,
+    mut addr: SocketAddr,
+    bungee: Option<Vec<String>>,
+) -> Result<(GameProfile, Option<ForwardedKey>, SocketAddr)> {
+    let (id, body) = read(net, r, rate).await?;
+    if id != login::serverbound::HELLO {
+        return Err(unexpected_login(id));
+    }
+    let hello: LoginHello = decode_exact(&body)?;
+    if !valid_name(&hello.name) {
+        return Err(illegal_state("Invalid characters in username"));
+    }
+    let forwarded = match (net.config.proxy.mode, bungee) {
+        (ProxyMode::Velocity, _) => Some(velocity_login(net, r, w, rate).await?),
+        (ProxyMode::Bungeecord, Some(fields)) => {
+            let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
+            let guard = &net.config.proxy.bungeeguard_tokens;
+            match proxy::parse_bungee(&hello.name, &fields, guard) {
+                Ok(f) => Some(f),
+                Err(e) => {
+                    tracing::debug!("BungeeCord forwarding refused: {e:#}");
+                    let text = if fields.len() < 2 {
+                        "If you wish to use IP forwarding, please enable it in your BungeeCord config as well!"
+                    } else {
+                        "Unable to verify player details"
+                    };
+                    return Err(kick_text(text));
+                }
+            }
+        }
+        _ => None,
+    };
+    let mut key = None;
+    let profile = match (forwarded, &net.keys) {
+        (Some(f), _) => {
+            addr = SocketAddr::new(f.ip, addr.port());
+            key = f.key;
+            f.profile
+        }
+        (None, Some(keys)) => {
+            let mut challenge = [0u8; 4];
+            rand::thread_rng().fill_bytes(&mut challenge);
+            w.send(&EncryptionRequest {
+                server_id: String::new(),
+                public_key: ByteArray(keys.public_der.clone()),
+                challenge: ByteArray(challenge.to_vec()),
+                should_authenticate: true,
+            })
+            .await?;
+            let (id, body) = read(net, r, rate).await?;
+            if id != login::serverbound::KEY {
+                return Err(unexpected_login(id));
+            }
+            let resp: EncryptionResponse = decode_exact(&body)?;
+            // Vanilla calls every failure here a protocol error.
+            if keys.decrypt(&resp.challenge.0).ok().as_deref() != Some(&challenge[..]) {
+                return Err(illegal_state("Protocol error"));
+            }
+            let secret: [u8; 16] = keys
+                .decrypt(&resp.secret.0)
+                .ok()
+                .and_then(|s| s.try_into().ok())
+                .ok_or_else(|| illegal_state("Protocol error"))?;
+            r.enable_encryption(&secret);
+            w.enable_encryption(&secret);
+            let hash = server_hash("", &secret, &keys.public_der);
+            let ip = net.config.prevent_proxy.then(|| addr.ip().to_string());
+            match crate::auth::has_joined(&net.http, &hello.name, &hash, ip.as_deref()).await {
+                Ok(Some(p)) => p,
+                Ok(None) => {
+                    tracing::error!(
+                        "Username '{}' tried to join with an invalid session",
+                        hello.name
+                    );
+                    return Err(kick("multiplayer.disconnect.unverified_username"));
+                }
+                Err(e) => {
+                    tracing::error!(
+                        "Couldn't verify username because servers are unavailable: {e:#}"
+                    );
+                    return Err(kick("multiplayer.disconnect.authservers_down"));
+                }
+            }
+        }
+        (None, None) => GameProfile {
+            id: offline_uuid(&hello.name),
+            name: hello.name,
+            properties: Vec::new(),
+        },
+    };
+    // Plugins may answer slowly, so the gate runs off the async workers.
+    let reason = match net.gate.get().cloned() {
+        Some(gate) => {
+            let p = profile.clone();
+            tokio::task::spawn_blocking(move || gate.check(&p, addr))
+                .await
+                .ok()
+                .flatten()
+        }
+        None => None,
+    };
+    if let Some(reason) = reason {
+        return Err(kick_with(reason));
+    }
+    if let Some(t) = net.config.compression_threshold {
+        w.send(&LoginCompression {
+            threshold: t as i32,
+        })
+        .await?;
+        r.set_threshold(Some(t));
+        w.set_threshold(Some(t));
+    }
+    w.send(&LoginFinished {
+        profile: profile.clone(),
+        session_id: net.session_id,
+    })
+    .await?;
+    let (id, _) = read(net, r, rate).await?;
+    if id != login::serverbound::LOGIN_ACKNOWLEDGED {
+        return Err(unexpected_login(id));
+    }
+    Ok((profile, key, addr))
+}
+
+fn core_pack() -> KnownPack {
+    KnownPack {
+        namespace: "minecraft".into(),
+        id: "core".into(),
+        version: CORE_PACK_VERSION.into(),
+    }
+}
+
+// Network NBT of a vanilla entry a data pack replaced, which clients cannot take from their pack.
+fn replaced(registry: &str, id: &str) -> Option<&'static [u8]> {
+    match registry {
+        "minecraft:worldgen/biome" => magnetite_data::biomes::replaced_nbt(id),
+        _ => None,
+    }
+}
+
+// Paper's raw chat type, sent after the other chat types like on Paper so clients know it.
+const RAW_CHAT_TYPE: &str = "minecraft:raw";
+
+fn raw_chat_type() -> Vec<u8> {
+    use magnetite_nbt::{Compound, Tag};
+    let decoration = |key: &str, params: &[&str]| {
+        let params = params
+            .iter()
+            .map(|p| Tag::String((*p).to_owned()))
+            .collect();
+        Tag::Compound(Compound::from_iter([
+            ("translation_key".to_owned(), Tag::String(key.to_owned())),
+            ("parameters".to_owned(), Tag::List(params)),
+        ]))
+    };
+    let raw = Tag::Compound(Compound::from_iter([
+        ("chat".to_owned(), decoration("%s", &["content"])),
+        (
+            "narration".to_owned(),
+            decoration("chat.type.text.narrate", &["sender", "content"]),
+        ),
+    ]));
+    let mut out = Vec::new();
+    magnetite_nbt::write_network(&mut out, Some(&raw));
+    out
+}
+
+/// The id clients know Paper's raw chat type by.
+pub fn raw_chat_type_id() -> i32 {
+    let reg = network::registry("minecraft:chat_type");
+    match reg.and_then(|r| r.id_of(RAW_CHAT_TYPE)) {
+        Some(id) => id as i32,
+        None => reg.map_or(0, |r| r.entries.len() as i32),
+    }
+}
+
+// Registry packets for clients with and without the core pack, data pack entries going last.
+fn registry_packets(known: bool) -> Arc<Vec<Vec<u8>>> {
+    type Cache = std::sync::Mutex<Option<((u64, u64, u64), Arc<Vec<Vec<u8>>>)>>;
+    static WITH: Cache = std::sync::Mutex::new(None);
+    static WITHOUT: Cache = std::sync::Mutex::new(None);
+    let generation = (
+        magnetite_data::dims::types_generation(),
+        magnetite_data::biomes::generation(),
+        network::registry_generation(),
+    );
+    let cache = if known { &WITH } else { &WITHOUT };
+    let mut slot = cache.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((g, packets)) = slot.as_ref()
+        && *g == generation
+    {
+        return packets.clone();
+    }
+    let custom = magnetite_data::dims::custom_types();
+    let biomes = magnetite_data::biomes::custom_entries();
+    let packets: Vec<Vec<u8>> = network::registries()
+        .iter()
+        .map(|reg| {
+            // Registries with data pack entries, such as enchantments, carry them after vanilla.
+            let reg = network::registry(&reg.registry).unwrap_or(reg);
+            let mut entries: Vec<RegistryEntry> = reg
+                .entries
+                .iter()
+                .map(|e| RegistryEntry {
+                    id: e.id.clone(),
+                    data: if let Some(n) = replaced(&reg.registry, &e.id) {
+                        Some(Raw(n.to_vec()))
+                    } else if known && e.known_pack_core {
+                        None
+                    } else {
+                        e.nbt_bytes().map(Raw)
+                    },
+                })
+                .collect();
+            let extra = match reg.registry.as_str() {
+                "minecraft:dimension_type" => custom.as_slice(),
+                "minecraft:worldgen/biome" => biomes.as_slice(),
+                _ => &[],
+            };
+            entries.extend(extra.iter().map(|(id, nbt)| RegistryEntry {
+                id: (*id).to_owned(),
+                data: Some(Raw(nbt.to_vec())),
+            }));
+            if reg.registry == "minecraft:chat_type" && reg.id_of(RAW_CHAT_TYPE).is_none() {
+                entries.push(RegistryEntry {
+                    id: RAW_CHAT_TYPE.to_owned(),
+                    data: Some(Raw(raw_chat_type())),
+                });
+            }
+            RegistryData {
+                registry: reg.registry.clone(),
+                entries,
+            }
+            .to_bytes()
+        })
+        .collect();
+    let packets = Arc::new(packets);
+    *slot = Some((generation, packets.clone()));
+    packets
+}
+
+/// The registry data and tags packets a client without the core pack gets, with packet ids.
+pub fn registry_payloads() -> (Arc<Vec<Vec<u8>>>, &'static [u8]) {
+    (registry_packets(false), tags_packet())
+}
+
+/// A number that changes whenever the registry data clients get changes.
+pub fn registry_generation() -> u64 {
+    let (types, biomes, registries) = (
+        magnetite_data::dims::types_generation(),
+        magnetite_data::biomes::generation(),
+        network::registry_generation(),
+    );
+    types
+        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        .wrapping_add(biomes)
+        .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        .wrapping_add(registries)
+}
+
+fn tags_packet() -> &'static [u8] {
+    static T: OnceLock<Vec<u8>> = OnceLock::new();
+    T.get_or_init(|| {
+        UpdateTags {
+            registries: network::tags()
+                .iter()
+                .map(|(reg, tags)| {
+                    (
+                        reg.clone(),
+                        tags.iter()
+                            .map(|(t, ids)| (t.clone(), ids.iter().map(|&i| VarInt(i)).collect()))
+                            .collect(),
+                    )
+                })
+                .collect(),
+        }
+        .to_bytes()
+    })
+}
+
+fn default_info() -> ClientInformation {
+    ClientInformation {
+        language: "en_us".into(),
+        view_distance: 10,
+        chat_visibility: 0,
+        chat_colors: true,
+        skin_parts: 0x7f,
+        main_hand: 1,
+        text_filtering: false,
+        allows_listing: true,
+        particle_status: 0,
+    }
+}
+
+async fn configure(
+    net: &Arc<Net>,
+    mut r: Reader,
+    mut w: Writer,
+    rate: RateTracker,
+    joined: Joined,
+) -> Result<()> {
+    match configuration(net, &mut r, &mut w, rate, &joined.profile.name).await {
+        Ok(done) => play_phase(net, r, w, joined, done).await,
+        Err(e) => end(&mut r, &mut w, Phase::Config, e).await,
+    }
+}
+
+/// The configuration task that has to finish next, in vanilla order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Task {
+    Registries,
+    Conduct,
+    Pack,
+    Join,
+}
+
+impl Task {
+    fn id(self) -> &'static str {
+        match self {
+            Self::Registries => "synchronize_registries",
+            Self::Conduct => "server_code_of_conduct",
+            Self::Pack => "server_resource_pack",
+            Self::Join => "join_world",
+        }
+    }
+
+    // A packet that finishes a task out of order is an error in vanilla.
+    fn finish(self, wanted: Task) -> Result<()> {
+        if self == wanted {
+            return Ok(());
+        }
+        Err(illegal_state(&format!(
+            "Unexpected request for task finish, current task: {}, requested: {}",
+            self.id(),
+            wanted.id()
+        )))
+    }
+}
+
+/// Keep alive of the configuration phase, like vanilla ServerCommonPacketListenerImpl.
+struct KeepAlive {
+    sent: Instant,
+    pending: Option<i64>,
+    latency: i32,
+}
+
+impl KeepAlive {
+    // The id to send now, or an error when the last one was never answered.
+    fn due(&mut self, now: Instant) -> Result<Option<i64>> {
+        if now.duration_since(self.sent) < KEEPALIVE_INTERVAL {
+            return Ok(None);
+        }
+        if self.pending.is_some() {
+            return Err(kick(TIMED_OUT));
+        }
+        let id = now_ms();
+        self.sent = now;
+        self.pending = Some(id);
+        Ok(Some(id))
+    }
+
+    // Any answer but the pending one times the client out.
+    fn answer(&mut self, id: i64, now: Instant) -> Result<()> {
+        if self.pending != Some(id) {
+            return Err(kick(TIMED_OUT));
+        }
+        let ms = now.duration_since(self.sent).as_millis().min(60_000) as i32;
+        self.latency = (self.latency * 3 + ms) / 4;
+        self.pending = None;
+        Ok(())
+    }
+}
+
+async fn configuration(
+    net: &Net,
+    r: &mut Reader,
+    w: &mut Writer,
+    mut rate: RateTracker,
+    name: &str,
+) -> Result<Configured> {
+    use magnetite_data::packets::configuration::serverbound as sb;
+    let mut brand = Vec::new();
+    write_string(&mut brand, "Magnetite");
+    w.push(&CustomPayloadOut {
+        channel: "minecraft:brand".into(),
+        data: brand,
+    });
+    let links = net.live.links();
+    if !links.is_empty() {
+        w.push(&ServerLinksConfig { links });
+    }
+    w.push(&UpdateEnabledFeatures {
+        features: vec!["minecraft:vanilla".into()],
+    });
+    w.push(&SelectKnownPacksOut {
+        packs: vec![core_pack()],
+    });
+    w.flush().await?;
+    let mut done = Configured {
+        info: default_info(),
+        brand: String::new(),
+        latency: 0,
+    };
+    let mut task = Task::Registries;
+    let mut keep = KeepAlive {
+        sent: Instant::now(),
+        pending: None,
+        latency: 0,
+    };
+    let mut last_read = Instant::now();
+    let mut second = tokio::time::interval(Duration::from_secs(1));
+    second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+    loop {
+        let (id, body) = tokio::select! {
+            packet = read(net, r, &mut rate) => packet?,
+            _ = second.tick() => {
+                let now = Instant::now();
+                // A silent client is dropped without a reason, like the vanilla read timeout.
+                if now.duration_since(last_read) >= READ_TIMEOUT {
+                    return Err(timed_out());
+                }
+                if let Some(id) = keep.due(now)? {
+                    w.send(&config::KeepAlive { id }).await?;
+                }
+                continue;
+            }
+        };
+        last_read = Instant::now();
+        if id == sb::COOKIE_RESPONSE {
+            return Err(kick(UNEXPECTED_QUERY));
+        }
+        if id == sb::RESOURCE_PACK {
+            let answer: ResourcePackConfig = decode_exact(&body)?;
+            pack_answer(net, name, answer.id, answer.action)?;
+            // Any answer but accepted or downloaded ends the pack task.
+            if !matches!(answer.action, PACK_ACCEPTED | PACK_DOWNLOADED) {
+                task.finish(Task::Pack)?;
+                w.send(&FinishConfigurationOut).await?;
+                task = Task::Join;
+            }
+            continue;
+        }
+        if id == sb::CUSTOM_CLICK_ACTION {
+            let click: CustomClickActionConfig = decode_exact(&body)?;
+            tracing::debug!(
+                "Received custom click action {} with payload {:?}",
+                click.id,
+                click.payload.0
+            );
+            continue;
+        }
+        match config::Inbound::decode(id, &body)? {
+            config::Inbound::ClientInformation(i) => done.info = i,
+            config::Inbound::CustomPayload(p) => {
+                if p.data.len() > MAX_PAYLOAD {
+                    return Err(decoder_error(&format!(
+                        "Payload may not be larger than {MAX_PAYLOAD} bytes"
+                    )));
+                }
+                if p.channel == "minecraft:brand" {
+                    done.brand = read_brand(&p.data);
+                }
+            }
+            config::Inbound::SelectKnownPacks(p) => {
+                task.finish(Task::Registries)?;
+                if p.packs.len() > 64 {
+                    return Err(decoder_error(&format!(
+                        "{} elements exceeded max size of: 64",
+                        p.packs.len()
+                    )));
+                }
+                // Vanilla trusts the core pack only when the reply matches the offer exactly.
+                let known = p.packs == [core_pack()];
+                for packet in registry_packets(known).iter() {
+                    w.push_raw(packet);
+                }
+                w.push_raw(tags_packet());
+                task = match net.live.code_of_conduct(&done.info.language) {
+                    Some(text) => {
+                        w.push(&CodeOfConduct { text });
+                        Task::Conduct
+                    }
+                    None => start_pack(net, w),
+                };
+                w.flush().await?;
+            }
+            config::Inbound::AcceptCodeOfConduct => {
+                task.finish(Task::Conduct)?;
+                task = start_pack(net, w);
+                w.flush().await?;
+            }
+            config::Inbound::Finish => {
+                task.finish(Task::Join)?;
+                done.latency = keep.latency;
+                return Ok(done);
+            }
+            config::Inbound::KeepAlive(id) => keep.answer(id, Instant::now())?,
+            config::Inbound::Other(id) if !(0..=sb::ACCEPT_CODE_OF_CONDUCT).contains(&id) => {
+                return Err(decoder_error(&format!("Received unknown packet id {id}")));
+            }
+            config::Inbound::Other(_) => {}
+        }
+    }
+}
+
+// Offers the server resource pack when there is one, else finishes configuration.
+fn start_pack(net: &Net, w: &mut Writer) -> Task {
+    match net.live.pack() {
+        Some(p) => {
+            w.push(&ResourcePackPushConfig {
+                id: p.id,
+                url: p.url,
+                hash: p.hash,
+                required: p.required,
+                prompt: p.prompt,
+            });
+            Task::Pack
+        }
+        None => {
+            w.push(&FinishConfigurationOut);
+            Task::Join
+        }
+    }
+}
+
+/// Resource pack answer of a client that declined the pack.
+const PACK_DECLINED: i32 = 1;
+/// Resource pack answer of a client that accepted the pack.
+const PACK_ACCEPTED: i32 = 3;
+/// Resource pack answer of a client that downloaded the pack.
+const PACK_DOWNLOADED: i32 = 4;
+
+// A declined pack kicks the player when the server pack is required, like vanilla.
+fn pack_answer(net: &Net, name: &str, id: Uuid, action: i32) -> Result<()> {
+    if action == PACK_DECLINED && net.live.pack_required() {
+        tracing::info!("Disconnecting {name} due to resource pack {id} rejection");
+        return Err(kick("multiplayer.requiredTexturePrompt.disconnect"));
+    }
+    Ok(())
+}
+
+// The brand payload is one protocol string.
+fn read_brand(data: &[u8]) -> String {
+    let mut r = data;
+    magnetite_protocol::read_string(&mut r, 128).unwrap_or_default()
+}
+
+async fn play_phase(
+    net: &Arc<Net>,
+    mut r: Reader,
+    mut w: Writer,
+    joined: Joined,
+    done: Configured,
+) -> Result<()> {
+    let Configured {
+        info,
+        brand,
+        latency,
+    } = done;
+    let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
+    // A pipeline that hooked the handshake learns that play packets follow.
+    w.enter_play();
+    let mut chat = ChatState::new(joined.profile.id);
+    if let Some(key) = joined.key {
+        chat.set_forwarded_key(key);
+    }
+    let link = Arc::new(Link {
+        profile: joined.profile,
+        inbound: Default::default(),
+        out: tx,
+        closed: AtomicBool::new(false),
+        keepalive_ack: AtomicI64::new(0),
+        latency: AtomicI32::new(latency),
+        chunk_rate: AtomicU32::new(9.0f32.to_bits()),
+        addr: joined.addr,
+        haproxy_address: joined.haproxy,
+        virtual_host: joined.host,
+        brand: parking_lot::Mutex::new(brand),
+        chat: parking_lot::Mutex::new(chat),
+        allows_listing: AtomicBool::new(info.allows_listing),
+        chat_visibility: AtomicI32::new(info.chat_visibility),
+        text_filtering: AtomicBool::new(info.text_filtering),
+        client_view: AtomicI32::new(i32::from(info.view_distance)),
+        chat_synced: AtomicBool::new(false),
+        quit_reason: std::sync::atomic::AtomicU8::new(0),
+        entity_id: AtomicI32::new(-1),
+        transferred: joined.transferred,
+        cookie_wait: parking_lot::Mutex::default(),
+        cookies: parking_lot::Mutex::default(),
+        won_game: AtomicBool::new(false),
+        tap: net.tap.get().cloned(),
+        late: crate::late::LateState::new(w.pipe_id(), true),
+    });
+    let (threshold, encrypted) = w.codec();
+    link.late.set_codec(threshold, encrypted);
+    net.joins.push(Join {
+        link: link.clone(),
+        info,
+    });
+
+    let writer_link = link.clone();
+    tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            // A plugin hooked the passive channel, so frames pass the pipeline from this packet on.
+            if let Some((wire, down)) = writer_link.late.take_writer() {
+                let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
+                tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
+            }
+            let mut close = false;
+            let mut handle = |m: Out, w: &mut Writer| match m {
+                Out::Packet(b) => w.push_arc(&b),
+                Out::Batch(b) => w.push_batch(&b),
+                Out::Burst(b) => b.for_each(|frame, shared| match shared {
+                    Some(p) => w.push_arc(p),
+                    None => w.push_raw(frame),
+                }),
+                Out::Close(b) => {
+                    w.push_raw(&b);
+                    close = true;
+                }
+            };
+            handle(msg, &mut w);
+            while let Ok(m) = rx.try_recv() {
+                handle(m, &mut w);
+            }
+            if w.flush().await.is_err() || close {
+                break;
+            }
+        }
+        w.shutdown().await;
+        writer_link.close();
+    });
+
+    let result = async {
+        let mut rate = RateTracker::new();
+        let mut activity = Activity::new();
+        let mut last_read = Instant::now();
+        let mut second = tokio::time::interval(Duration::from_secs(1));
+        second.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        loop {
+            let (id, body) = tokio::select! {
+                packet = r.next() => packet?,
+                _ = link.late.wake().notified() => {
+                    if let Some((wire, up)) = link.late.take_reader() {
+                        r.hook_late(wire, up);
+                    }
+                    continue;
+                }
+                _ = second.tick() => {
+                    // Vanilla leaves players alone while the credits roll.
+                    let secs = net.idle_timeout_secs.load(Ordering::Relaxed);
+                    if secs > 0
+                        && !link.won_game.load(Ordering::Relaxed)
+                        && activity.idle() > Duration::from_secs(secs as u64)
+                    {
+                        link.disconnect(Component::translate("multiplayer.disconnect.idling", vec![]));
+                        return Ok(());
+                    }
+                    // A silent client is dropped without a reason, like the vanilla read timeout.
+                    if last_read.elapsed() >= READ_TIMEOUT {
+                        return Err(timed_out());
+                    }
+                    if link.is_closed() {
+                        return Ok(());
+                    }
+                    continue;
+                }
+            };
+            last_read = Instant::now();
+            let mut body = body;
+            if let Some(tap) = net.tap.get()
+                && tap.active(false)
+                && tap.wants(false, id)
+            {
+                match tap.inbound(&link, id, &body) {
+                    crate::TapVerdict::Pass => {}
+                    crate::TapVerdict::Cancel => continue,
+                    crate::TapVerdict::Replace(b) => {
+                        // A replacement carries its own packet id, which must stay the same.
+                        let mut r = b.as_slice();
+                        if magnetite_protocol::read_varint(&mut r).is_ok_and(|n| n == id) {
+                            body = r.to_vec();
+                        }
+                    }
+                }
+            }
+            if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
+                tracing::warn!("{} exceeded rate-limit", link.profile.name);
+                link.disconnect(Component::translate("disconnect.exceeded_packet_rate", vec![]));
+                return Ok(());
+            }
+            // A cookie the server asked for is an answer, any other is a kick in check_play.
+            if id == magnetite_data::packets::play::serverbound::COOKIE_RESPONSE
+                && answer_cookie(&link, &body)
+            {
+                continue;
+            }
+            check_play(id, &body)?;
+            // Vanilla answers a ping right on the network thread.
+            if id == magnetite_data::packets::play::serverbound::PING_REQUEST {
+                let p: play::PingRequestPlay = decode_exact(&body)?;
+                link.send(&play::PongResponsePlay { time: p.time });
+                continue;
+            }
+            if id == magnetite_data::packets::play::serverbound::RESOURCE_PACK {
+                let answer: play::ResourcePackPlay = decode_exact(&body)?;
+                pack_answer(net, &link.profile.name, answer.id, answer.action)?;
+            }
+            if handle_chat(net, &link, id, &body)? {
+                // Signed chat and commands count as activity, acknowledgements do not.
+                use magnetite_data::packets::play::serverbound as sb;
+                let hidden = link.chat_visibility.load(Ordering::Relaxed) == 2;
+                if id == sb::CHAT_COMMAND_SIGNED || (id == sb::CHAT && !hidden) {
+                    activity.last = Instant::now();
+                }
+                continue;
+            }
+            let packet = play::Inbound::decode(id, &body)?;
+            activity.note(&packet);
+            if activity.respawned {
+                activity.respawned = false;
+                link.won_game.store(false, Ordering::Relaxed);
+            }
+            match &packet {
+                play::Inbound::Chat(c) => {
+                    if illegal_chat(&c.message) {
+                        link.disconnect(illegal_reason());
+                        return Ok(());
+                    }
+                    if chat_hidden(&link) {
+                        continue;
+                    }
+                    activity.last = Instant::now();
+                    if spammed(net, &link, false) {
+                        return Ok(());
+                    }
+                }
+                play::Inbound::ChatCommand(c) => {
+                    if illegal_chat(c) {
+                        link.disconnect(illegal_reason());
+                        return Ok(());
+                    }
+                    if net.enforce_secure_chat() && !net.signable_arguments(c).is_empty() {
+                        send_red(&link, "chat.disabled.invalid_command_signature");
+                        continue;
+                    }
+                    if spammed(net, &link, true) {
+                        return Ok(());
+                    }
+                }
+                play::Inbound::ClientInformation(i) => {
+                    link.allows_listing.store(i.allows_listing, Ordering::Relaxed);
+                    link.chat_visibility
+                        .store(i.chat_visibility, Ordering::Relaxed);
+                    link.text_filtering
+                        .store(i.text_filtering, Ordering::Relaxed);
+                    link.client_view
+                        .store(i32::from(i.view_distance), Ordering::Relaxed);
+                }
+                _ => {}
+            }
+            match packet {
+                play::Inbound::ChunkBatchReceived(rate) => {
+                    let rate = if rate.is_finite() {
+                        rate.clamp(0.01, 64.0)
+                    } else {
+                        9.0
+                    };
+                    link.chunk_rate.store(rate.to_bits(), Ordering::Relaxed);
+                }
+                play::Inbound::KeepAlive(id) => {
+                    link.keepalive_ack.store(id, Ordering::Relaxed);
+                    // The game sends the time in milliseconds as the id.
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| d.as_millis() as i64);
+                    if let Ok(ms) = i32::try_from(now - id)
+                        && (0..60_000).contains(&ms)
+                    {
+                        let old = link.latency.load(Ordering::Relaxed);
+                        link.latency.store((old * 3 + ms) / 4, Ordering::Relaxed);
+                    }
+                }
+                play::Inbound::CustomPayload(p) if p.channel == "minecraft:brand" => {
+                    *link.brand.lock() = read_brand(&p.data);
+                }
+                p => link.inbound.push(p),
+            }
+            if link.is_closed() {
+                return Ok::<_, anyhow::Error>(());
+            }
+        }
+    }
+    .await;
+    link.late.abandon();
+    let mut kicked = link.is_closed();
+    if let Err(e) = &result {
+        use std::io::ErrorKind;
+        let io = e.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
+        // A client that closed the connection simply left.
+        let kind = match io {
+            Some(ErrorKind::TimedOut) => Link::QUIT_TIMED_OUT,
+            Some(k) if k != ErrorKind::InvalidData => Link::QUIT_DISCONNECTED,
+            _ if e.downcast_ref::<Kick>().is_some_and(|k| !k.fault) => Link::QUIT_KICKED,
+            _ => Link::QUIT_ERROR,
+        };
+        let _ = link
+            .quit_reason
+            .compare_exchange(0, kind, Ordering::Relaxed, Ordering::Relaxed);
+        if !kicked && let Some(reason) = fault_reason(e) {
+            let bytes = play::DisconnectPlay { reason }.to_bytes();
+            kicked = link.out.send(Out::Close(Arc::new(bytes))).is_ok();
+        }
+    }
+    link.close();
+    // A kicked client is read until it closes, so it gets the reason instead of a reset.
+    if kicked {
+        linger(&mut r).await;
+    }
+    result
+}
+
+// Stores the answer to a cookie request. False when nobody asked for that key.
+fn answer_cookie(link: &Link, body: &[u8]) -> bool {
+    use magnetite_protocol::Decode;
+    let mut r = body;
+    let Ok(answer) = magnetite_protocol::packets::play::CookieResponsePlay::decode(&mut r) else {
+        return false;
+    };
+    let mut wait = link.cookie_wait.lock();
+    let Some(at) = wait.iter().position(|k| *k == answer.key) else {
+        return false;
+    };
+    wait.remove(at);
+    link.cookies
+        .lock()
+        .push((answer.key, answer.payload.map(|p| p.0)));
+    true
+}
+
+// Play packets vanilla refuses before handling them.
+fn check_play(id: i32, body: &[u8]) -> Result<()> {
+    use magnetite_data::packets::play::serverbound as sb;
+    match id {
+        sb::COOKIE_RESPONSE => Err(kick(UNEXPECTED_QUERY)),
+        sb::CUSTOM_PAYLOAD => {
+            let mut r = body;
+            read_string(&mut r, 32767)?;
+            if r.len() > MAX_PAYLOAD {
+                return Err(decoder_error(&format!(
+                    "Payload may not be larger than {MAX_PAYLOAD} bytes"
+                )));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
+/// Packets per second like vanilla RateKickingConnection, a decaying average.
+struct RateTracker {
+    average: f32,
+    count: u32,
+    window: Instant,
+}
+
+impl RateTracker {
+    fn new() -> Self {
+        Self {
+            average: 0.0,
+            count: 0,
+            window: Instant::now(),
+        }
+    }
+
+    // Counts a packet and tells whether the average passed the limit.
+    fn exceeded(&mut self, now: Instant, limit: u32) -> bool {
+        self.count += 1;
+        let mut steps = 0;
+        while now.duration_since(self.window) >= Duration::from_secs(1) {
+            self.average = self.average * 0.75 + self.count as f32 * 0.25;
+            self.count = 0;
+            self.window += Duration::from_secs(1);
+            steps += 1;
+            if steps == 16 {
+                self.window = now;
+                break;
+            }
+        }
+        self.average > limit as f32
+    }
+}
+
+/// Time of the last player action for the idle timeout, set where vanilla calls resetLastActionTime.
+struct Activity {
+    last: Instant,
+    pos: Option<[f64; 3]>,
+    vehicle: Option<[f64; 3]>,
+    // The client asked to respawn, which also ends the credits.
+    respawned: bool,
+}
+
+impl Activity {
+    fn new() -> Self {
+        Self {
+            last: Instant::now(),
+            pos: None,
+            vehicle: None,
+            respawned: false,
+        }
+    }
+
+    fn idle(&self) -> Duration {
+        self.last.elapsed()
+    }
+
+    // Movement counts past the vanilla threshold, turning on the spot does not.
+    fn moved(last: &mut Option<[f64; 3]>, now: [f64; 3]) -> bool {
+        let far = last.is_some_and(|p| {
+            let d = [now[0] - p[0], now[1] - p[1], now[2] - p[2]];
+            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] > 9.999999747378752e-6
+        });
+        *last = Some(now);
+        far
+    }
+
+    fn note(&mut self, p: &play::Inbound) {
+        use magnetite_data::packets::play::serverbound as sb;
+        use play::Inbound as I;
+        let active = match p {
+            I::Move(m) => m.pos.is_some_and(|pos| Self::moved(&mut self.pos, pos)),
+            // A teleport moves the player without counting, like the vanilla snap.
+            I::AcceptTeleportation(t) => {
+                self.pos = Some([t.x, t.y, t.z]);
+                false
+            }
+            I::SetCarriedItem(s) => (0..9).contains(&s.slot),
+            I::PlayerInput(_)
+            | I::Punch
+            | I::PlayerCommand { .. }
+            | I::Attack(_)
+            | I::Interact(_)
+            | I::ChatCommand(_) => true,
+            I::Other(id, body) => match *id {
+                sb::MOVE_VEHICLE => {
+                    vehicle_pos(body).is_some_and(|pos| Self::moved(&mut self.vehicle, pos))
+                }
+                sb::CLIENT_COMMAND => {
+                    self.respawned |= body.first() == Some(&0);
+                    true
+                }
+                sb::PLAYER_ACTION
+                | sb::USE_ITEM_ON
+                | sb::USE_ITEM
+                | sb::SPECTATOR_ACTION
+                | sb::CONTAINER_CLICK
+                | sb::PLACE_RECIPE
+                | sb::CONTAINER_BUTTON_CLICK
+                | sb::SIGN_UPDATE => true,
+                _ => false,
+            },
+            _ => false,
+        };
+        if active {
+            self.last = Instant::now();
+        }
+    }
+}
+
+// Position at the start of a vehicle move.
+fn vehicle_pos(body: &[u8]) -> Option<[f64; 3]> {
+    let mut r = body;
+    Some([
+        f64::decode(&mut r).ok()?,
+        f64::decode(&mut r).ok()?,
+        f64::decode(&mut r).ok()?,
+    ])
+}
+
+// Vanilla allows every character from space up, except the section sign and delete.
+fn illegal_chat(s: &str) -> bool {
+    s.chars().any(|c| c == '\u{a7}' || c < ' ' || c == '\u{7f}')
+}
+
+fn send_red(link: &Link, key: &str) {
+    link.send(&play::SystemChat {
+        message: Component::translate(key, vec![]).color(magnetite_text::NamedColor::Red),
+        overlay: false,
+    });
+}
+
+// Hidden chat refuses messages with a note, commands still work.
+fn chat_hidden(link: &Link) -> bool {
+    let hidden = link.chat_visibility.load(Ordering::Relaxed) == 2;
+    if hidden {
+        send_red(link, "chat.disabled.options");
+    }
+    hidden
+}
+
+// Counts a message for the spam kick, operators are never kicked.
+fn spammed(net: &Net, link: &Link, command: bool) -> bool {
+    let seconds = if command {
+        net.config.command_spam_seconds
+    } else {
+        net.config.chat_spam_seconds
+    };
+    let over = link.chat.lock().spam(command, Instant::now(), seconds);
+    if over && !net.is_op(&link.profile.id) {
+        link.disconnect(Component::translate("disconnect.spam", vec![]));
+        return true;
+    }
+    false
+}
+
+fn illegal_reason() -> Component {
+    Component::translate("multiplayer.disconnect.illegal_characters", vec![])
+}
+
+fn validation_failed() -> Component {
+    Component::translate("multiplayer.disconnect.chat_validation_failed", vec![])
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_millis() as i64)
+}
+
+// Up to twelve random listed players. Answers an old client ping after the plugin event.
+async fn legacy_ping(net: &Net, mut stream: TcpStream, addr: SocketAddr) -> Result<()> {
+    let asked = legacy::read(&mut stream).await?;
+    let (motd, raw) = net.live.motd();
+    let mut s = crate::ping::Status {
+        motd: motd.to_json().to_string(),
+        online: net.status.online() as i32,
+        max: net.live.max_players() as i32,
+        version: VERSION_NAME.to_owned(),
+        protocol: 127,
+        favicon: String::new(),
+        sample: Vec::new(),
+        hide_players: false,
+    };
+    let before = s.motd.clone();
+    if let Some(hook) = net.ping_hook().cloned() {
+        let client = crate::ping::Client {
+            addr,
+            host: &asked.host,
+            port: asked.port,
+            protocol: asked.protocol,
+        };
+        let payload = crate::ping::payload(&client, &s);
+        let answer = tokio::task::spawn_blocking(move || hook.ping(&payload))
+            .await
+            .ok()
+            .flatten();
+        if let Some(a) = answer
+            && !crate::ping::apply(&a, &mut s)
+        {
+            return Ok(());
+        }
+    }
+    // The configured text keeps its codes unless a listener wrote a new message.
+    let text = if s.motd == before {
+        raw.replace('\0', "")
+    } else {
+        legacy::legacy_text(&s.motd).replace('\0', "")
+    };
+    let a = legacy::Answer {
+        motd: &text,
+        online: s.online,
+        max: s.max,
+        version: &s.version,
+        protocol: s.protocol,
+    };
+    Ok(legacy::answer(stream, &asked, &a).await?)
+}
+
+fn status_sample(net: &Net) -> Vec<(String, Uuid)> {
+    use rand::Rng;
+    let links = net.listing.lock();
+    let take = links.len().min(12);
+    let offset = rand::thread_rng().gen_range(0..=links.len() - take);
+    let mut out: Vec<(String, Uuid)> = links[offset..offset + take]
+        .iter()
+        .map(|l| {
+            if l.allows_listing.load(Ordering::Relaxed) {
+                (l.profile.name.clone(), l.profile.id)
+            } else {
+                ("Anonymous Player".to_owned(), Uuid::nil())
+            }
+        })
+        .collect();
+    use rand::seq::SliceRandom;
+    out.shuffle(&mut rand::thread_rng());
+    out
+}
+
+// Signed chat packets are handled here once Mojang keys are known. True means handled.
+fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool> {
+    use magnetite_data::packets::play::serverbound as sb;
+    use magnetite_protocol::packets::play::{
+        Chat, ChatAck, ChatCommandSigned, ChatIn, ChatSessionUpdate, SystemChat,
+    };
+    let Some(services) = net.service_keys() else {
+        return Ok(false);
+    };
+    let refuse = |r: crate::chat::Refusal| {
+        link.send(&SystemChat {
+            message: r.component().color(magnetite_text::NamedColor::Red),
+            overlay: false,
+        });
+    };
+    match id {
+        sb::CHAT_ACK => {
+            let ack: ChatAck = decode_exact(body)?;
+            if let Err(e) = link.chat.lock().apply_offset(ack.offset) {
+                tracing::error!("{}: bad chat acknowledgement, {e}", link.profile.name);
+                link.disconnect(validation_failed());
+            }
+        }
+        sb::CHAT_SESSION_UPDATE => {
+            let u: ChatSessionUpdate = decode_exact(body)?;
+            let data = SessionData {
+                id: u.session_id,
+                expires_at: u.expires_at,
+                key: u.public_key,
+                key_signature: u.key_signature,
+            };
+            match link.chat.lock().update_session(data, services) {
+                SessionChange::Accepted => {
+                    net.chat_events.push(link.clone());
+                }
+                SessionChange::Unchanged => {}
+                SessionChange::Kick(key) => link.disconnect(Component::translate(key, vec![])),
+            }
+        }
+        sb::CHAT => {
+            let c: ChatIn = decode_exact(body)?;
+            let seen = match link.chat.lock().apply_update(&c.last_seen) {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::error!("{}: bad last seen update, {e}", link.profile.name);
+                    link.disconnect(validation_failed());
+                    return Ok(true);
+                }
+            };
+            if illegal_chat(&c.message) {
+                link.disconnect(illegal_reason());
+                return Ok(true);
+            }
+            if chat_hidden(link) {
+                return Ok(true);
+            }
+            let verified = {
+                let mut st = link.chat.lock();
+                if st.session().is_some() {
+                    let sig = c.signature.as_ref().map(|s| &s.0);
+                    st.unpack(&c.message, c.timestamp, c.salt, sig, &seen, now_ms())
+                } else if net.enforce_secure_chat() {
+                    Err(crate::chat::Refusal::MissingProfileKey)
+                } else {
+                    Ok(Verified::unsigned(&c.message))
+                }
+            };
+            match verified {
+                Ok(v) => {
+                    if spammed(net, link, false) {
+                        return Ok(true);
+                    }
+                    link.chat.lock().push_verified(v);
+                    link.inbound.push(play::Inbound::Chat(Chat {
+                        message: c.message,
+                        timestamp: c.timestamp,
+                    }));
+                }
+                Err(r) => {
+                    tracing::warn!("{}: chat refused, {}", link.profile.name, r.key());
+                    refuse(r);
+                }
+            }
+        }
+        sb::CHAT_COMMAND_SIGNED => {
+            let c: ChatCommandSigned = decode_exact(body)?;
+            let seen = match link.chat.lock().apply_update(&c.last_seen) {
+                Ok(s) => s,
+                Err(e) => {
+                    tracing::error!("{}: bad last seen update, {e}", link.profile.name);
+                    link.disconnect(validation_failed());
+                    return Ok(true);
+                }
+            };
+            if illegal_chat(&c.command) {
+                link.disconnect(illegal_reason());
+                return Ok(true);
+            }
+            let signable = net.signable_arguments(&c.command);
+            let sigs: Vec<(String, crate::chat::Sig)> = c
+                .arguments
+                .0
+                .iter()
+                .map(|a| (a.name.clone(), a.signature.0))
+                .collect();
+            let result = link.chat.lock().unpack_command(
+                &signable,
+                &sigs,
+                crate::chat::SignedStamp {
+                    timestamp: c.timestamp,
+                    salt: c.salt,
+                    last_seen: &seen,
+                },
+                net.enforce_secure_chat(),
+                now_ms(),
+            );
+            match result {
+                Ok(()) => {
+                    link.chat.lock().keep_command(&c.command);
+                    if !spammed(net, link, true) {
+                        link.inbound.push(play::Inbound::ChatCommand(c.command));
+                    }
+                }
+                Err(crate::chat::CommandRefusal::Chat(r)) => refuse(r),
+                Err(crate::chat::CommandRefusal::Signature) => {
+                    send_red(link, "chat.disabled.invalid_command_signature")
+                }
+            }
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn registry_payloads_carry_full_entries() {
+        let (registries, tags) = registry_payloads();
+        assert!(registries.len() > 10);
+        // Paper's raw chat type comes last among the chat types, with its data.
+        let chat = network::registry("minecraft:chat_type").unwrap();
+        assert_eq!(raw_chat_type_id() as usize, chat.entries.len());
+        let packets = registry_packets(true);
+        let raw = packets
+            .iter()
+            .find(|p| p.windows(17).any(|w| w == b"minecraft:chat_ty"))
+            .expect("a chat type packet");
+        assert!(raw.windows(13).any(|w| w == RAW_CHAT_TYPE.as_bytes()));
+        assert!(registries.iter().all(|p| p.first() == Some(&7)));
+        assert!(!tags.is_empty());
+        // Writes the payloads for the vanilla codec checks when asked.
+        if let Ok(path) = std::env::var("MAGNETITE_REGISTRY_PAYLOADS_OUT") {
+            let mut out = Vec::new();
+            for p in registries.iter().map(Vec::as_slice).chain([tags]) {
+                out.extend_from_slice(&(p.len() as u32).to_le_bytes());
+                out.extend_from_slice(p);
+            }
+            std::fs::write(path, out).unwrap();
+        }
+    }
+
+    #[test]
+    fn rate_average_decays_like_vanilla() {
+        let t0 = Instant::now();
+        let mut r = RateTracker::new();
+        for _ in 0..100 {
+            assert!(!r.exceeded(t0, 40));
+        }
+        // The next packet closes the window and the average is 25, under the limit.
+        assert!(!r.exceeded(t0 + Duration::from_millis(1100), 40));
+        let mut over = false;
+        for sec in 2..6u64 {
+            for _ in 0..200 {
+                over |= r.exceeded(t0 + Duration::from_millis(sec * 1000 + 100), 40);
+            }
+        }
+        assert!(over);
+    }
+
+    #[test]
+    fn idle_ignores_housekeeping() {
+        let mut a = Activity::new();
+        a.last -= Duration::from_secs(100);
+        a.note(&play::Inbound::KeepAlive(1));
+        a.note(&play::Inbound::ClientTickEnd);
+        assert!(a.idle() >= Duration::from_secs(100));
+        a.note(&play::Inbound::Punch);
+        assert!(a.idle() < Duration::from_secs(1));
+    }
+
+    #[test]
+    fn idle_counts_movement_like_vanilla() {
+        let mv = |pos: Option<[f64; 3]>, rot: Option<[f32; 2]>| {
+            play::Inbound::Move(play::MovePlayer {
+                pos,
+                rot,
+                on_ground: true,
+                horizontal_collision: false,
+            })
+        };
+        let stale = |a: &mut Activity| a.last -= Duration::from_secs(100);
+        let idle = |a: &Activity| a.idle() >= Duration::from_secs(100);
+        let mut a = Activity::new();
+        a.note(&mv(Some([0.5, 64.0, 0.5]), None));
+        stale(&mut a);
+        // Turning on the spot and tiny steps do not count.
+        a.note(&mv(None, Some([90.0, 10.0])));
+        a.note(&mv(Some([0.501, 64.0, 0.5]), Some([0.0, 0.0])));
+        assert!(idle(&a));
+        // The position after a teleport is a new start.
+        a.note(&play::Inbound::AcceptTeleportation(
+            play::AcceptTeleportation {
+                id: 1,
+                x: 100.0,
+                y: 70.0,
+                z: 100.0,
+                yaw: 0.0,
+                pitch: 0.0,
+            },
+        ));
+        a.note(&mv(Some([100.0, 70.0, 100.0]), None));
+        assert!(idle(&a));
+        a.note(&mv(Some([100.2, 70.0, 100.0]), None));
+        assert!(!idle(&a));
+        stale(&mut a);
+        a.note(&play::Inbound::SetCarriedItem(play::SetCarriedItem {
+            slot: 12,
+        }));
+        a.note(&play::Inbound::CommandSuggestion(play::CommandSuggestion {
+            id: 1,
+            command: "/he".into(),
+        }));
+        assert!(idle(&a));
+        a.note(&play::Inbound::Other(
+            magnetite_data::packets::play::serverbound::CLIENT_COMMAND,
+            vec![0],
+        ));
+        assert!(!idle(&a) && a.respawned);
+    }
+
+    #[test]
+    fn data_pack_biomes_reach_the_registry_sync() {
+        magnetite_data::biomes::add("session_test:glade", Default::default(), vec![10, 0]);
+        let key = b"session_test:glade";
+        for known in [true, false] {
+            let packets = registry_packets(known);
+            assert!(
+                packets
+                    .iter()
+                    .any(|p| p.windows(key.len()).any(|w| w == key))
+            );
+        }
+    }
+
+    #[test]
+    fn data_pack_enchantments_reach_the_registry_sync() {
+        let id = magnetite_data::network::add_pack_entry(
+            "minecraft:enchantment",
+            "session_test:heavy",
+            serde_json::Value::Null,
+            &[10, 0],
+        )
+        .unwrap();
+        let reg = magnetite_data::network::registry("minecraft:enchantment").unwrap();
+        assert_eq!(reg.id_of("session_test:heavy"), Some(id));
+        let key = b"session_test:heavy";
+        for known in [true, false] {
+            let packets = registry_packets(known);
+            assert!(
+                packets
+                    .iter()
+                    .any(|p| p.windows(key.len()).any(|w| w == key))
+            );
+        }
+    }
+
+    struct NoOne;
+
+    impl crate::StatusSource for NoOne {
+        fn online(&self) -> usize {
+            0
+        }
+    }
+
+    async fn listen() -> (Arc<Net>, SocketAddr) {
+        let net = Net::new(
+            crate::NetConfig {
+                bind: "127.0.0.1:0".parse().unwrap(),
+                online_mode: false,
+                compression_threshold: None,
+                motd: Component::text("Hi"),
+                max_players: 20,
+                code_of_conduct: None,
+                motd_raw: "Hi".into(),
+                proxy: Default::default(),
+                rate_limit: 0,
+                prevent_proxy: false,
+                enable_status: true,
+                hide_online_players: false,
+                enforce_secure_profile: false,
+                accept_transfers: false,
+                icon: None,
+                chat_spam_seconds: 0,
+                command_spam_seconds: 0,
+            },
+            Arc::new(NoOne),
+        )
+        .unwrap();
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(net.clone().listen(listener));
+        (net, addr)
+    }
+
+    /// What a raw client saw in configuration, the packet ids and the end.
+    #[derive(Debug, Default)]
+    struct Seen {
+        ids: Vec<i32>,
+        conduct: Option<String>,
+        pack: Option<ResourcePackPushConfig>,
+        kicked: Option<String>,
+        finished: bool,
+    }
+
+    // Logs in offline and walks configuration, answering a resource pack with the given actions.
+    async fn configure(addr: SocketAddr, language: &str, pack_answers: &[i32]) -> Seen {
+        configure_halves(addr, language, pack_answers).await.0
+    }
+
+    // The same walk, keeping the connection halves for the play phase.
+    async fn configure_halves(
+        addr: SocketAddr,
+        language: &str,
+        pack_answers: &[i32],
+    ) -> (Seen, Reader, Writer) {
+        use magnetite_data::packets::configuration::{clientbound as cb, serverbound as csb};
+        use magnetite_data::packets::login::clientbound as lcb;
+        use magnetite_protocol::packets::config::{FinishConfigurationIn, SelectKnownPacksIn};
+        use magnetite_protocol::packets::handshake::Intention;
+        use magnetite_protocol::packets::login::LoginAcknowledged;
+        let (mut r, mut w) = split(TcpStream::connect(addr).await.unwrap());
+        w.push(&Intention {
+            protocol: PROTOCOL_VERSION,
+            host: "localhost".into(),
+            port: addr.port(),
+            intent: 2,
+        });
+        w.send(&LoginHello {
+            name: "Tester".into(),
+            uuid: Uuid::nil(),
+        })
+        .await
+        .unwrap();
+        loop {
+            let (id, _) = r.next().await.unwrap();
+            if id == lcb::LOGIN_FINISHED {
+                w.send(&LoginAcknowledged).await.unwrap();
+                break;
+            }
+        }
+        let mut info = default_info();
+        info.language = language.into();
+        w.send(&info).await.unwrap();
+        let mut seen = Seen::default();
+        loop {
+            let Ok((id, body)) = r.next().await else {
+                return (seen, r, w);
+            };
+            seen.ids.push(id);
+            match id {
+                cb::SELECT_KNOWN_PACKS => {
+                    let packs: Vec<KnownPack> = Vec::decode(&mut body.as_slice()).unwrap();
+                    w.send(&SelectKnownPacksIn { packs }).await.unwrap();
+                }
+                cb::CODE_OF_CONDUCT => {
+                    let c: CodeOfConduct = decode_exact(&body).unwrap();
+                    seen.conduct = Some(c.text);
+                    let mut raw = Vec::new();
+                    magnetite_protocol::write_varint(&mut raw, csb::ACCEPT_CODE_OF_CONDUCT);
+                    w.push_raw(&raw);
+                    w.flush().await.unwrap();
+                }
+                cb::RESOURCE_PACK_PUSH => {
+                    let push: ResourcePackPushConfig = decode_exact(&body).unwrap();
+                    for &action in pack_answers {
+                        w.send(&ResourcePackConfig {
+                            id: push.id,
+                            action,
+                        })
+                        .await
+                        .unwrap();
+                    }
+                    seen.pack = Some(push);
+                }
+                cb::DISCONNECT => {
+                    let d: config::Disconnect = decode_exact(&body).unwrap();
+                    seen.kicked = Some(d.reason.to_json().to_string());
+                    return (seen, r, w);
+                }
+                cb::FINISH_CONFIGURATION => {
+                    w.send(&FinishConfigurationIn).await.unwrap();
+                    seen.finished = true;
+                    return (seen, r, w);
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // A pipeline that bumps the packet id of every frame, answering at once.
+    struct Bump;
+
+    fn bumped(batch: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for f in crate::pipe::frames(batch) {
+            let mut f = f.to_vec();
+            f[0] += 1;
+            crate::pipe::pack(&mut out, &f);
+        }
+        out
+    }
+
+    impl crate::Pipelines for Bump {
+        fn open(&self, _: u64, _: SocketAddr, _: SocketAddr) -> bool {
+            false
+        }
+
+        fn inbound(&self, id: u64, batch: &[u8]) {
+            crate::pipe::emit(id, crate::pipe::EMIT_TO_SERVER, 0, &bumped(batch));
+        }
+
+        fn outbound(&self, id: u64, batch: &[u8]) {
+            crate::pipe::emit(id, crate::pipe::EMIT_TO_CLIENT, 0, &bumped(batch));
+        }
+
+        fn event(&self, id: u64, event: crate::PipeEvent) {
+            if event == crate::PipeEvent::Close {
+                crate::pipe::emit(id, crate::pipe::EMIT_CLOSED, 0, &[]);
+            }
+        }
+    }
+
+    async fn joined(net: &Net) -> Arc<Link> {
+        for _ in 0..500 {
+            if let Some(j) = net.joins.pop() {
+                return j.link;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("nobody joined");
+    }
+
+    async fn ticks_ended(link: &Link, want: usize) {
+        let mut seen = 0;
+        for _ in 0..500 {
+            while let Some(p) = link.inbound.pop() {
+                if matches!(p, play::Inbound::ClientTickEnd) {
+                    seen += 1;
+                }
+            }
+            if seen >= want {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("saw {seen} of {want} tick ends");
+    }
+
+    #[tokio::test]
+    async fn a_player_hooked_in_play_routes_both_directions_from_the_next_packet() {
+        use magnetite_data::packets::play::serverbound as sb;
+        let (net, addr) = listen().await;
+        let pipes: Arc<dyn crate::Pipelines> = Arc::new(Bump);
+        net.set_pipelines(pipes.clone());
+        let (seen, mut r, mut w) = configure_halves(addr, "en_us", &[]).await;
+        assert!(seen.finished);
+        let link = joined(&net).await;
+        assert_eq!(link.pipe_id(), 0, "nothing hooked the handshake");
+
+        // Before the hook frames go straight through.
+        link.send_raw(Arc::new(vec![50, 1]));
+        assert_eq!(r.next().await.unwrap(), (50, vec![1]));
+        w.push_raw(&[sb::CLIENT_TICK_END as u8]);
+        w.flush().await.unwrap();
+        ticks_ended(&link, 1).await;
+
+        let id = link.reserve_pipe();
+        assert_eq!(link.hook(&pipes), Ok(id));
+        link.send_raw(Arc::new(vec![50, 2]));
+        assert_eq!(r.next().await.unwrap(), (51, vec![2]));
+        // The client command id one below arrives as a tick end after the bump.
+        w.push_raw(&[(sb::CLIENT_TICK_END - 1) as u8]);
+        w.flush().await.unwrap();
+        ticks_ended(&link, 1).await;
+        assert_eq!(link.pipe_id(), id);
+    }
+
+    fn pack(required: bool) -> crate::ServerPack {
+        crate::ServerPack {
+            id: Uuid::from_u128(7),
+            url: "https://example.com/pack.zip".into(),
+            hash: "a".repeat(40),
+            required,
+            prompt: Some(Component::text("Please")),
+        }
+    }
+
+    #[tokio::test]
+    async fn links_and_pack_in_configuration_like_vanilla() {
+        use magnetite_data::packets::configuration::clientbound as cb;
+        let (net, addr) = listen().await;
+        net.live
+            .set_links(vec![magnetite_protocol::packets::ServerLinkEntry {
+                kind: magnetite_protocol::packets::ServerLinkKind::Known(0),
+                url: "https://example.com/bugs".into(),
+            }]);
+        net.live.set_pack(Some(pack(true)));
+        // Accepted and loaded finishes the pack task.
+        let seen = configure(addr, "en_us", &[3, 4, 0]).await;
+        assert!(seen.finished, "{seen:?}");
+        let at = |id: i32| seen.ids.iter().position(|&i| i == id).unwrap();
+        assert!(at(cb::CUSTOM_PAYLOAD) < at(cb::SERVER_LINKS));
+        assert!(at(cb::SERVER_LINKS) < at(cb::UPDATE_ENABLED_FEATURES));
+        assert!(at(cb::SELECT_KNOWN_PACKS) < at(cb::RESOURCE_PACK_PUSH));
+        assert!(at(cb::RESOURCE_PACK_PUSH) < at(cb::FINISH_CONFIGURATION));
+        let push = seen.pack.unwrap();
+        assert!(push.required && push.prompt.is_some());
+        // Declining a required pack kicks.
+        let seen = configure(addr, "en_us", &[1]).await;
+        assert!(
+            seen.kicked
+                .as_deref()
+                .is_some_and(|k| k.contains("multiplayer.requiredTexturePrompt.disconnect")),
+            "{seen:?}"
+        );
+        // An optional pack may be declined.
+        net.live.set_pack(Some(pack(false)));
+        let seen = configure(addr, "en_us", &[1]).await;
+        assert!(seen.finished, "{seen:?}");
+        // Without links or a pack neither packet comes.
+        net.live.set_links(Vec::new());
+        net.live.set_pack(None);
+        let seen = configure(addr, "en_us", &[]).await;
+        assert!(seen.finished);
+        assert!(!seen.ids.contains(&cb::SERVER_LINKS));
+        assert!(!seen.ids.contains(&cb::RESOURCE_PACK_PUSH));
+    }
+
+    #[tokio::test]
+    async fn code_of_conduct_follows_the_client_language() {
+        let (net, addr) = listen().await;
+        let texts = [("en_us", "Be nice"), ("de_de", "Sei nett")]
+            .map(|(k, v)| (k.to_owned(), v.to_owned()))
+            .into_iter()
+            .collect();
+        net.live.set_codes_of_conduct(texts);
+        net.live.set_pack(Some(pack(false)));
+        let seen = configure(addr, "de_DE", &[3, 0]).await;
+        assert_eq!(seen.conduct.as_deref(), Some("Sei nett"));
+        assert!(
+            seen.pack.is_some() && seen.finished,
+            "conduct comes before the pack"
+        );
+        let seen = configure(addr, "fr_fr", &[3, 0]).await;
+        assert_eq!(seen.conduct.as_deref(), Some("Be nice"));
+    }
+
+    #[test]
+    fn live_settings_and_loggable_addresses() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let (net, _) = rt.block_on(listen());
+        let addr: SocketAddr = "10.1.2.3:4567".parse().unwrap();
+        assert_eq!(net.live.loggable(addr), "/10.1.2.3:4567");
+        net.live.log_ips.store(false, Ordering::Relaxed);
+        assert_eq!(net.live.loggable(addr), "IP hidden");
+        net.live.set_motd("\u{a7}aNew");
+        assert_eq!(net.live.motd().0.plain_text(), "New");
+        assert!(!net.live.pack_required());
+        net.live.set_pack(Some(pack(true)));
+        assert!(net.live.pack_required());
+        assert!(pack_answer(&net, "x", Uuid::nil(), 3).is_ok());
+        assert!(pack_answer(&net, "x", Uuid::nil(), 1).is_err());
+        assert_eq!(net.live.code_of_conduct("en_us"), None);
+    }
+}

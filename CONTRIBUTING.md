@@ -1,0 +1,46 @@
+# Contributing to Magnetite
+
+Please read this before opening a pull request.
+
+## Ground rules
+
+- **No Mojang code or data.** `generated` and `reference` stay on your machine and are git ignored. See the [legal rules](docs/src/contributing/legal.md).
+- **Write your own code.** Read the decompiled source to understand how vanilla behaves, then write your own structure and names. No line by line translation, and no copied code, comments or data files.
+- **Stay vanilla exact.** If a change knowingly differs from vanilla, say so in the pull request.
+
+## Setup
+
+1. Install Rust 1.95, JDK 25 and Gradle 9.
+2. Download the Minecraft 26.3 server jar from minecraft.net.
+3. Generate the vanilla data with `cargo xtask extract --jar path/to/server.jar`.
+4. Optionally run `cargo xtask decompile` for a local reference source.
+
+To move the project to a new Minecraft version, follow [updating Minecraft](docs/src/contributing/updating-minecraft.md).
+
+## Before you push
+
+```sh
+cargo fmt --all --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo test --workspace --exclude magnetite-testbot --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
+cargo test --release -p magnetite-worldgen -p magnetite-chunkgen -p magnetite-light
+gradle -p java :magnetite-bridge:test
+mdbook build docs
+```
+
+CI runs these commands. The end to end suite in `magnetite-testbot` is not part of CI. It starts real servers and connects bots, so run the test files for the area you changed by hand, one at a time. The [testing guide](docs/src/contributing/testing.md) covers it, the oracle tests and the vanilla comparisons.
+
+## Code style
+
+- Zero warnings, dead code included. Fix lints instead of hiding them with `allow` attributes.
+- Code comments are short plain sentences without markup.
+- Per-tick work stays proportional to what changed. No full world scans each tick.
+- Read the [architecture docs](docs/src/architecture/overview.md) before changing threading or the tick phases.
+
+## Pull requests
+
+- Keep one topic per pull request.
+- Describe what changed and how you tested it.
+- Link the issue it fixes.
+
+By contributing you agree that your work is licensed under GPL-3.0-only.

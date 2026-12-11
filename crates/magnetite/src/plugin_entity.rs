@@ -1,0 +1,1164 @@
+// Entity data the Java bridge reads and writes. Reads are live in the main window only.
+
+use crate::game::{Game, GameEntity};
+use crate::host::GameHost;
+use magnetite_data::registries::MOB_EFFECT;
+use magnetite_entity::{DamageSource, Modifier, Vec3};
+use magnetite_inventory::PluginRecipe;
+use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_nbt::{Compound, Tag};
+use std::collections::HashMap;
+
+/// Sub operations of the entity host call.
+pub(crate) mod sub {
+    pub const EFFECTS: i32 = 0;
+    pub const EFFECT_ADD: i32 = 1;
+    pub const EFFECT_REMOVE: i32 = 2;
+    pub const ATTRIBUTE: i32 = 3;
+    pub const ATTRIBUTE_BASE: i32 = 4;
+    pub const MODIFIER_ADD: i32 = 5;
+    pub const MODIFIER_REMOVE: i32 = 6;
+    pub const DAMAGE: i32 = 7;
+    pub const VELOCITY: i32 = 8;
+    pub const TAGS: i32 = 9;
+    pub const TAG_ADD: i32 = 10;
+    pub const TAG_REMOVE: i32 = 11;
+    pub const VELOCITY_GET: i32 = 12;
+}
+
+/// Sub operations of the player data host call.
+pub(crate) mod data {
+    pub const PDC_GET: i32 = 0;
+    pub const PDC_SET: i32 = 1;
+    pub const RECIPES_ADD: i32 = 2;
+    pub const RECIPES_REMOVE: i32 = 3;
+    pub const RECIPES: i32 = 4;
+    pub const ADVANCEMENT: i32 = 5;
+    pub const AWARD: i32 = 6;
+    pub const REVOKE: i32 = 7;
+    pub const ADVANCEMENTS: i32 = 8;
+    pub const ADVANCEMENT_INFO: i32 = 9;
+}
+
+// Lists every advancement id, or describes one, from the loaded advancement registry.
+fn advancement_info(op: i32, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+    let reg = magnetite_command::advancement::registry();
+    if op == data::ADVANCEMENTS {
+        // The generation changes when a data pack reload replaced the advancements.
+        w.long(magnetite_command::advancement::generation() as i64);
+        w.int(reg.map.len() as i32);
+        for id in reg.map.keys() {
+            w.str(id);
+        }
+        return Ok(());
+    }
+    let id = text(r)?;
+    let a = reg.map.get(&id).ok_or(-1)?;
+    w.str(a.parent.as_deref().unwrap_or(""));
+    w.int(a.criteria.len() as i32);
+    for c in &a.criteria {
+        w.str(&c.name);
+    }
+    w.int(a.requirements.len() as i32);
+    for group in &a.requirements {
+        w.int(group.len() as i32);
+        for c in group {
+            w.str(c);
+        }
+    }
+    match &a.display {
+        Some(d) => {
+            let (x, y) = reg.positions.get(&id).copied().unwrap_or((0.0, 0.0));
+            w.int(1)
+                .str(&d.title.to_json().to_string())
+                .str(&d.description.to_json().to_string())
+                .str(&d.icon)
+                .int(d.frame)
+                .int(
+                    i32::from(d.show_toast)
+                        | i32::from(d.announce_to_chat) << 1
+                        | i32::from(d.hidden) << 2,
+                )
+                .double(f64::from(x))
+                .double(f64::from(y))
+                .str(d.background.as_deref().unwrap_or(""));
+        }
+        None => {
+            w.int(0);
+        }
+    }
+    Ok(())
+}
+
+/// Ticks a mirror stays fresh after the last plugin read.
+const MIRROR_TICKS: u64 = 200;
+
+/// Vanilla caps an entity at this many scoreboard tags.
+const MAX_TAGS: usize = 1024;
+
+/// One running effect as plugins see it.
+#[derive(Clone, Debug, PartialEq)]
+struct EffectRec {
+    id: i32,
+    amplifier: i32,
+    duration: i32,
+    flags: i32,
+}
+
+/// What a plugin may read about an entity, each attribute with its final value.
+#[derive(Clone, Debug, Default)]
+pub(crate) struct EntityMirror {
+    effects: Vec<EffectRec>,
+    attrs: Vec<(magnetite_entity::Attribute, f64)>,
+    tags: Vec<String>,
+    vel: [f64; 3],
+}
+
+/// Mirrors and queued writes of the entity host call.
+#[derive(Default)]
+pub(crate) struct EntityOps {
+    mirrors: HashMap<i32, EntityMirror>,
+    /// Entity id to the tick of the last read that needed a mirror.
+    wanted: HashMap<i32, u64>,
+    writes: Vec<(i32, EntityWrite)>,
+    player: Vec<(i32, PlayerWrite)>,
+}
+
+/// One queued entity change.
+#[derive(Debug)]
+enum EntityWrite {
+    EffectAdd(magnetite_entity::EffectSpec),
+    EffectRemove(String),
+    Base(String, f64),
+    /// Attribute, modifier and whether it is transient, so player data leaves it out.
+    ModifierAdd(String, Modifier, bool),
+    ModifierRemove(String, String),
+    Damage {
+        amount: f32,
+        attacker: i32,
+        kind: String,
+    },
+    Velocity([f64; 3]),
+    TagAdd(String),
+    TagRemove(String),
+}
+
+/// One queued player data change.
+#[derive(Debug)]
+enum PlayerWrite {
+    Recipes(bool, Vec<String>),
+    Advancement(bool, String, String),
+}
+
+fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
+    r.str().map(str::to_owned).ok_or(-1)
+}
+
+fn short(name: &str) -> &str {
+    name.strip_prefix("minecraft:").unwrap_or(name)
+}
+
+fn effect_flags(ambient: bool, visible: bool, icon: bool) -> i32 {
+    i32::from(ambient) | i32::from(visible) << 1 | i32::from(icon) << 2
+}
+
+// Final value of one attribute, like vanilla AttributeInstance getValue.
+fn value_of(a: &magnetite_entity::Attribute) -> f64 {
+    let mut one = magnetite_entity::Attributes::of_defaults(&[(a.name, a.base)]);
+    for m in &a.modifiers {
+        one.add_modifier(a.name, m.clone());
+    }
+    one.value(a.name)
+}
+
+/// The part of an entity a read needs.
+#[derive(Clone, Copy)]
+enum Want<'a> {
+    All,
+    Effects,
+    Attribute(&'a str),
+    Tags,
+    Velocity,
+}
+
+// Builds what a read needs from the live entity, or one still waiting to spawn without a game.
+fn mirror_of(g: Option<&Game>, e: &GameEntity, want: Want<'_>) -> EntityMirror {
+    let mut m = EntityMirror {
+        vel: e.vel.to_array(),
+        ..Default::default()
+    };
+    if let Some(g) = g
+        && matches!(want, Want::All | Want::Tags)
+    {
+        m.tags = g.world.cmd.tags_of(&e.uuid);
+    }
+    if matches!(want, Want::All | Want::Effects) {
+        m.effects = match e.player() {
+            Some(p) => p
+                .survival
+                .effects
+                .iter()
+                .map(|f| EffectRec {
+                    id: f.id,
+                    amplifier: f.amplifier,
+                    duration: f.duration,
+                    flags: effect_flags(f.ambient, f.visible, f.icon),
+                })
+                .collect(),
+            None => e
+                .mob_effects
+                .iter()
+                .map(|f| EffectRec {
+                    id: f.effect,
+                    amplifier: f.amplifier,
+                    duration: f.duration,
+                    flags: effect_flags(f.ambient, f.visible, f.icon),
+                })
+                .collect(),
+        };
+    }
+    let one = match want {
+        Want::All => None,
+        Want::Attribute(n) => Some(short(n)),
+        _ => return m,
+    };
+    if let Some(p) = e.player() {
+        let st = &p.survival.attrs;
+        m.attrs = st
+            .all()
+            .iter()
+            .filter(|a| one.is_none_or(|n| a.name == n))
+            .map(|a| (a.clone(), st.value(a.name)))
+            .collect();
+    } else if e.mob().is_some() {
+        m.attrs = match one {
+            Some(n) => e.mob_attribute(n).into_iter().collect(),
+            None => e
+                .kind
+                .attributes
+                .iter()
+                .filter_map(|(n, _)| e.mob_attribute(n))
+                .collect(),
+        };
+    }
+    m
+}
+
+// Changes one attribute of a mirror and works out its value again.
+fn edit_attr(m: &mut EntityMirror, name: &str, f: impl FnOnce(&mut magnetite_entity::Attribute)) {
+    if let Some((a, v)) = m.attrs.iter_mut().find(|(a, _)| a.name == short(name)) {
+        f(a);
+        *v = value_of(a);
+    }
+}
+
+// Shows the writes plugins queued for this entity, so a read right after a write sees it.
+fn overlay(m: &mut EntityMirror, id: i32, writes: &[(i32, EntityWrite)]) {
+    for (_, w) in writes.iter().filter(|(e, _)| *e == id) {
+        match w {
+            EntityWrite::EffectAdd(spec) => {
+                // Instant effects act once and never run.
+                let instant = MOB_EFFECT.name(spec.effect as u32).is_some_and(|n| {
+                    n == "minecraft:instant_health" || n == "minecraft:instant_damage"
+                });
+                if instant {
+                    continue;
+                }
+                let rec = EffectRec {
+                    id: spec.effect,
+                    amplifier: spec.amplifier,
+                    duration: spec.duration,
+                    flags: effect_flags(spec.ambient, spec.visible, spec.icon),
+                };
+                match m.effects.iter_mut().find(|f| f.id == spec.effect) {
+                    Some(old) => {
+                        let longer = old.duration >= 0
+                            && (spec.duration < 0 || spec.duration > old.duration);
+                        if spec.amplifier > old.amplifier
+                            || spec.amplifier == old.amplifier && longer
+                        {
+                            *old = rec;
+                        }
+                    }
+                    None => m.effects.push(rec),
+                }
+            }
+            EntityWrite::EffectRemove(name) if name.is_empty() => m.effects.clear(),
+            EntityWrite::EffectRemove(name) => {
+                if let Some(eid) = MOB_EFFECT.id(name) {
+                    m.effects.retain(|f| f.id != eid as i32);
+                }
+            }
+            EntityWrite::Base(name, v) => edit_attr(m, name, |a| a.base = *v),
+            EntityWrite::ModifierAdd(name, md, _) => edit_attr(m, name, |a| {
+                a.modifiers.retain(|x| x.id != md.id);
+                a.modifiers.push(md.clone());
+            }),
+            EntityWrite::ModifierRemove(name, mid) => {
+                edit_attr(m, name, |a| a.modifiers.retain(|x| x.id != *mid))
+            }
+            EntityWrite::TagAdd(t) if m.tags.len() < MAX_TAGS && !m.tags.contains(t) => {
+                m.tags.push(t.clone());
+            }
+            EntityWrite::TagRemove(t) => m.tags.retain(|x| x != t),
+            EntityWrite::Velocity(v) => m.vel = *v,
+            _ => {}
+        }
+    }
+}
+
+fn write_read(
+    m: &EntityMirror,
+    op: i32,
+    attr: Option<&str>,
+    w: &mut WireWriter,
+) -> Result<(), i32> {
+    match op {
+        sub::EFFECTS => {
+            w.int(m.effects.len() as i32);
+            for f in &m.effects {
+                w.str(MOB_EFFECT.name(f.id as u32).unwrap_or("minecraft:luck"));
+                w.int(f.amplifier).int(f.duration).int(f.flags);
+            }
+        }
+        sub::ATTRIBUTE => {
+            let name = short(attr.unwrap_or(""));
+            match m.attrs.iter().find(|(a, _)| a.name == name) {
+                Some((a, value)) => {
+                    w.int(1)
+                        .double(a.base)
+                        .double(*value)
+                        .int(a.modifiers.len() as i32);
+                    for md in &a.modifiers {
+                        w.str(&md.id).double(md.amount).int(i32::from(md.op));
+                    }
+                }
+                None => {
+                    w.int(0);
+                }
+            }
+        }
+        sub::TAGS => {
+            w.int(m.tags.len() as i32);
+            for t in &m.tags {
+                w.str(t);
+            }
+        }
+        sub::VELOCITY_GET => {
+            for v in m.vel {
+                w.double(v);
+            }
+        }
+        _ => return Err(-1),
+    }
+    Ok(())
+}
+
+impl GameHost {
+    /// Handles the entity host call, reads at once and writes queued.
+    pub(crate) fn plugin_entity(
+        &self,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let id = r.int().ok_or(-1)?;
+        let op = r.int().ok_or(-1)?;
+        if matches!(
+            op,
+            sub::EFFECTS | sub::ATTRIBUTE | sub::TAGS | sub::VELOCITY_GET
+        ) {
+            let name = if op == sub::ATTRIBUTE {
+                Some(text(r)?)
+            } else {
+                None
+            };
+            let want = match (op, name.as_deref()) {
+                (sub::EFFECTS, _) => Want::Effects,
+                (sub::TAGS, _) => Want::Tags,
+                (sub::VELOCITY_GET, _) => Want::Velocity,
+                (_, n) => Want::Attribute(n.unwrap_or("")),
+            };
+            // The main window reads the live entity, elsewhere the last mirror.
+            let live = crate::world_access::game(|g| {
+                // Safe because the main window runs no stage that writes entities.
+                unsafe { g.entities.get_shared(id) }.map(|e| mirror_of(Some(g), e, want))
+            });
+            // An entity a plugin spawned this tick waits in the host queue.
+            let queued = || self.queued_spawn(id, want);
+            let mut m = match live {
+                Some(Some(m)) => m,
+                Some(None) => queued().ok_or(-1)?,
+                None => {
+                    let tick = self.tick.load(std::sync::atomic::Ordering::Relaxed) as u64;
+                    let mut ops = self.entity_ops.lock();
+                    ops.wanted.insert(id, tick);
+                    match ops.mirrors.get(&id).cloned() {
+                        Some(m) => m,
+                        None => {
+                            drop(ops);
+                            queued().ok_or(-2)?
+                        }
+                    }
+                }
+            };
+            let ops = self.entity_ops.lock();
+            overlay(&mut m, id, &ops.writes);
+            drop(ops);
+            return write_read(&m, op, name.as_deref(), w);
+        }
+        let write = match op {
+            sub::EFFECT_ADD => {
+                let name = text(r)?;
+                let effect = MOB_EFFECT.id(&name).ok_or(-1)? as i32;
+                let amplifier = r.int().ok_or(-1)?;
+                let duration = r.int().ok_or(-1)?;
+                let flags = r.int().ok_or(-1)?;
+                EntityWrite::EffectAdd(magnetite_entity::EffectSpec {
+                    effect,
+                    amplifier: amplifier.clamp(0, 255),
+                    duration,
+                    ambient: flags & 1 != 0,
+                    visible: flags & 2 != 0,
+                    icon: flags & 4 != 0,
+                })
+            }
+            sub::EFFECT_REMOVE => EntityWrite::EffectRemove(text(r)?),
+            sub::ATTRIBUTE_BASE => EntityWrite::Base(text(r)?, r.double().ok_or(-1)?),
+            sub::MODIFIER_ADD => {
+                let name = text(r)?;
+                let id = text(r)?;
+                let amount = r.double().ok_or(-1)?;
+                let op = u8::try_from(r.int().ok_or(-1)?)
+                    .ok()
+                    .filter(|o| *o <= 2)
+                    .ok_or(-1)?;
+                // A trailing one marks a transient modifier, like addTransientModifier.
+                let transient = r.int() == Some(1);
+                EntityWrite::ModifierAdd(name, Modifier { id, amount, op }, transient)
+            }
+            sub::MODIFIER_REMOVE => EntityWrite::ModifierRemove(text(r)?, text(r)?),
+            sub::DAMAGE => EntityWrite::Damage {
+                amount: r.double().ok_or(-1)? as f32,
+                attacker: r.int().ok_or(-1)?,
+                kind: text(r)?,
+            },
+            sub::VELOCITY => EntityWrite::Velocity([
+                r.double().ok_or(-1)?,
+                r.double().ok_or(-1)?,
+                r.double().ok_or(-1)?,
+            ]),
+            sub::TAG_ADD => EntityWrite::TagAdd(text(r)?),
+            sub::TAG_REMOVE => EntityWrite::TagRemove(text(r)?),
+            _ => return Err(-1),
+        };
+        self.entity_ops.lock().writes.push((id, write));
+        Ok(())
+    }
+
+    // Reads an entity a plugin spawned that the main window has not added yet.
+    fn queued_spawn(&self, id: i32, want: Want<'_>) -> Option<EntityMirror> {
+        let ops = self.ops.lock();
+        ops.pending.iter().find_map(|p| match p {
+            crate::host_ops::Pending::Spawn(_, e) if e.id == id => Some(mirror_of(None, e, want)),
+            _ => None,
+        })
+    }
+
+    /// Handles the player data host call, persistent data, recipes and advancements.
+    pub(crate) fn plugin_player_data(
+        &self,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let id = r.int().ok_or(-1)?;
+        let op = r.int().ok_or(-1)?;
+        if matches!(op, data::ADVANCEMENTS | data::ADVANCEMENT_INFO) {
+            return advancement_info(op, r, w);
+        }
+        let player = self.player(id).ok_or(-1)?;
+        let uuid = player.link.uuid();
+        match op {
+            data::PDC_GET => {
+                let pdc = self.pdc.lock();
+                w.bytes(pdc.get(&uuid).map_or(&[][..], Vec::as_slice));
+            }
+            data::PDC_SET => {
+                let bytes = r.bytes().ok_or(-1)?;
+                // Only a compound is valid, like the BukkitValues tag.
+                let mut b = bytes;
+                if !matches!(
+                    magnetite_nbt::read_network(&mut b),
+                    Ok(Some(Tag::Compound(_)))
+                ) {
+                    return Err(-1);
+                }
+                self.pdc.lock().insert(uuid, bytes.to_vec());
+            }
+            data::RECIPES_ADD | data::RECIPES_REMOVE => {
+                let n = r.int().ok_or(-1)?.max(0);
+                let mut keys = Vec::new();
+                for _ in 0..n {
+                    keys.push(text(r)?);
+                }
+                let add = op == data::RECIPES_ADD;
+                // How many would change, known only in the main window, else minus one.
+                let changes = crate::world_access::game(|g| {
+                    // Safe because the main window runs no stage that writes entities.
+                    let e = unsafe { g.entities.get_shared(id) }?;
+                    let known = crate::containers::known_recipe_ids_in(e, self.book_recipes());
+                    let all = magnetite_inventory::recipes();
+                    let mut seen = std::collections::HashSet::new();
+                    let n = keys
+                        .iter()
+                        .filter(|k| all.get(k).is_some() && seen.insert(k.as_str()))
+                        .filter(|k| known.contains(k) != add)
+                        .count();
+                    Some(n as i32)
+                })
+                .flatten()
+                .unwrap_or(-1);
+                w.int(changes);
+                // An empty list would mean every recipe to the recipe command code.
+                if !keys.is_empty() && changes != 0 {
+                    self.entity_ops
+                        .lock()
+                        .player
+                        .push((id, PlayerWrite::Recipes(add, keys)));
+                }
+            }
+            data::RECIPES | data::ADVANCEMENT => {
+                let adv = if op == data::ADVANCEMENT {
+                    text(r)?
+                } else {
+                    String::new()
+                };
+                // Both live in the player entity, so they answer in the main window only.
+                crate::world_access::game(|g| {
+                    // Safe because the main window runs no stage that writes entities.
+                    let e = unsafe { g.entities.get_shared(id) }.ok_or(-1)?;
+                    if op == data::RECIPES {
+                        let ids = crate::containers::known_recipe_ids_in(e, self.book_recipes());
+                        w.int(ids.len() as i32);
+                        for k in &ids {
+                            w.str(k);
+                        }
+                        return Ok(());
+                    }
+                    crate::advancements::progress_of(e, &adv, w)
+                })
+                .ok_or(-2)??;
+            }
+            data::AWARD | data::REVOKE => {
+                let adv = text(r)?;
+                let crit = text(r)?;
+                self.entity_ops
+                    .lock()
+                    .player
+                    .push((id, PlayerWrite::Advancement(op == data::AWARD, adv, crit)));
+            }
+            _ => return Err(-1),
+        }
+        Ok(())
+    }
+
+    // The recipe list the player recipe books point into, older while a change waits.
+    fn book_recipes(&self) -> &'static magnetite_inventory::Recipes {
+        self.recipes_before
+            .lock()
+            .unwrap_or_else(magnetite_inventory::recipes)
+    }
+
+    /// Keeps the persistent data of a joining player from its saved BukkitValues.
+    pub(crate) fn load_pdc(&self, uuid: uuid::Uuid, saved: Option<&Compound>) {
+        let mut pdc = self.pdc.lock();
+        match saved.and_then(|t| t.get("BukkitValues")) {
+            Some(Tag::Compound(c)) => {
+                let mut bytes = Vec::new();
+                magnetite_nbt::write_network(&mut bytes, Some(&Tag::Compound(c.clone())));
+                pdc.insert(uuid, bytes);
+            }
+            _ => {
+                pdc.remove(&uuid);
+            }
+        }
+    }
+
+    /// Writes the persistent data of a player into its save as BukkitValues.
+    pub(crate) fn put_pdc(&self, uuid: &uuid::Uuid, tag: &mut Compound) {
+        let pdc = self.pdc.lock();
+        let Some(bytes) = pdc.get(uuid) else {
+            return;
+        };
+        let mut b = bytes.as_slice();
+        if let Ok(Some(Tag::Compound(c))) = magnetite_nbt::read_network(&mut b)
+            && !c.is_empty()
+        {
+            tag.insert("BukkitValues".into(), Tag::Compound(c));
+        }
+    }
+}
+
+// A lower max health or absorption cuts what the player has, like vanilla.
+fn clamp_health(st: &mut crate::survival::PlayerState) {
+    let (max, maxa) = (st.max_health(), st.max_absorption());
+    st.health = st.health.min(max);
+    st.absorption = st.absorption.min(maxa);
+}
+
+impl Game {
+    /// Rebuilds the mirrors plugins read outside the main window, for recently read entities.
+    pub(crate) fn refresh_entity_mirrors(&self) {
+        let mut ops = self.host.entity_ops.lock();
+        if ops.wanted.is_empty() && ops.mirrors.is_empty() {
+            return;
+        }
+        let tick = self.tick;
+        ops.wanted
+            .retain(|_, t| tick.saturating_sub(*t) < MIRROR_TICKS);
+        let wanted: Vec<i32> = ops.wanted.keys().copied().collect();
+        let mut fresh = HashMap::with_capacity(wanted.len());
+        for id in wanted {
+            // Safe because the commit phase runs no stage that writes entities.
+            if let Some(e) = unsafe { self.entities.get_shared(id) } {
+                fresh.insert(id, mirror_of(Some(self), e, Want::All));
+            }
+        }
+        ops.mirrors = fresh;
+    }
+
+    /// Applies the entity and player data writes plugins queued.
+    pub(crate) fn apply_entity_writes(&mut self) {
+        // Recipe book writes name recipes of the new list, so books move to it first.
+        self.resend_recipes();
+        let (writes, player) = {
+            let mut ops = self.host.entity_ops.lock();
+            if ops.writes.is_empty() && ops.player.is_empty() {
+                return;
+            }
+            (
+                std::mem::take(&mut ops.writes),
+                std::mem::take(&mut ops.player),
+            )
+        };
+        for (id, w) in writes {
+            self.apply_entity_write(id, w);
+        }
+        for (id, w) in player {
+            match w {
+                PlayerWrite::Recipes(add, keys) => {
+                    if let Some(e) = self.entities.get_mut(id) {
+                        crate::containers::set_recipes(e, add, &keys);
+                    }
+                }
+                PlayerWrite::Advancement(award, adv, crit) => {
+                    let crit = (!crit.is_empty()).then_some(crit.as_str());
+                    if award {
+                        self.adv_award(id, &adv, crit);
+                    } else {
+                        self.adv_revoke(id, &adv, crit);
+                    }
+                }
+            }
+        }
+    }
+
+    fn apply_entity_write(&mut self, id: i32, w: EntityWrite) {
+        let tick = self.tick;
+        let mut fx = Vec::new();
+        match w {
+            EntityWrite::EffectAdd(spec) => {
+                crate::vehicles::potions::apply_effect(
+                    self,
+                    magnetite_entity::EffectApply {
+                        target: id,
+                        spec,
+                        scale: 1.0,
+                        source: None,
+                        origin: None,
+                        cause: magnetite_entity::entity_events::cause::PLUGIN,
+                    },
+                );
+            }
+            EntityWrite::EffectRemove(name) => {
+                let Some(e) = self.entities.get_mut(id) else {
+                    return;
+                };
+                let names: Vec<String> = if name.is_empty() {
+                    match e.player() {
+                        Some(p) => p
+                            .survival
+                            .effects
+                            .iter()
+                            .map(|f| f.name().to_owned())
+                            .collect(),
+                        None => e
+                            .mob_effects
+                            .iter()
+                            .filter_map(|f| MOB_EFFECT.name(f.effect as u32).map(str::to_owned))
+                            .collect(),
+                    }
+                } else {
+                    vec![name]
+                };
+                for n in names {
+                    if e.is_player() {
+                        let short = n.strip_prefix("minecraft:").unwrap_or(&n);
+                        let why = magnetite_entity::entity_events::EffectCause::of(
+                            magnetite_entity::entity_events::cause::PLUGIN,
+                        );
+                        crate::survival::effects::remove_effect(e, short, why);
+                    } else {
+                        let why = magnetite_entity::entity_events::EffectCause::of(
+                            magnetite_entity::entity_events::cause::PLUGIN,
+                        );
+                        e.remove_mob_effect_by(&n, why);
+                    }
+                }
+            }
+            EntityWrite::Base(name, value) => {
+                let Some(e) = self.entities.get_mut(id) else {
+                    return;
+                };
+                if e.mob().is_some() {
+                    e.set_mob_attribute_base(&name, value);
+                } else if let Some(st) = crate::survival::state(e) {
+                    st.attrs.set_base(short(&name), value);
+                    clamp_health(st);
+                }
+            }
+            EntityWrite::ModifierAdd(name, m, transient) => {
+                let Some(e) = self.entities.get_mut(id) else {
+                    return;
+                };
+                // Like Paper, addModifier is permanent and the save keeps it.
+                if e.mob().is_some() && transient {
+                    e.add_mob_modifier(&name, m);
+                } else if e.mob().is_some() {
+                    e.add_mob_permanent_modifier(&name, m);
+                } else if let Some(st) = crate::survival::state(e) {
+                    // Like Paper, addModifier is permanent and the player data keeps it.
+                    if transient {
+                        st.attrs.add_modifier(short(&name), m);
+                    } else {
+                        st.attrs.add_permanent_modifier(short(&name), m);
+                    }
+                    clamp_health(st);
+                }
+            }
+            EntityWrite::ModifierRemove(name, mid) => {
+                let Some(e) = self.entities.get_mut(id) else {
+                    return;
+                };
+                if e.mob().is_some() {
+                    e.remove_mob_modifier(&name, &mid);
+                } else if let Some(st) = crate::survival::state(e) {
+                    st.attrs.remove_modifier(short(&name), &mid);
+                    clamp_health(st);
+                }
+            }
+            EntityWrite::Damage {
+                amount,
+                attacker,
+                kind,
+            } => {
+                let by = (attacker >= 0)
+                    .then(|| self.entities.get(attacker).map(|a| (a.pos, a.is_player())))
+                    .flatten();
+                // Death messages name the attacker like a vanilla hit.
+                let name = by
+                    .is_some()
+                    .then(|| crate::survival::damage::name_of(&self.entities, attacker))
+                    .flatten();
+                let mut src = DamageSource::named(&kind);
+                if let Some((pos, player)) = by {
+                    src = src.caused_by(attacker, pos, player);
+                }
+                let scoreboard = &self.world.cmd.scoreboard;
+                if !crate::combat::player_hit_allowed(scoreboard, &self.entities, id, &src) {
+                    return;
+                }
+                let Some(e) = self.entities.get_mut(id) else {
+                    return;
+                };
+                if e.is_player() {
+                    let hit = crate::survival::damage::Hit {
+                        src,
+                        amount,
+                        attacker: name,
+                        tick,
+                    };
+                    crate::survival::damage::hurt(e, hit, &mut fx);
+                } else {
+                    e.hurt(&src, amount, tick, &mut fx);
+                }
+            }
+            EntityWrite::Velocity(v) => {
+                let Some(e) = self.entities.get_mut(id) else {
+                    return;
+                };
+                e.vel = Vec3::new(v[0], v[1], v[2]);
+                e.needs_sync = true;
+                e.sync_velocity = true;
+                // The client moves its own player, so it gets the motion directly like Paper.
+                crate::player_events::send_motion(e);
+            }
+            EntityWrite::TagAdd(t) => self.edit_tag(id, t, true),
+            EntityWrite::TagRemove(t) => self.edit_tag(id, t, false),
+        }
+        self.apply_effects(fx);
+    }
+
+    fn edit_tag(&mut self, id: i32, tag: String, add: bool) {
+        let Some(uuid) = self.entities.get(id).map(|e| e.uuid) else {
+            return;
+        };
+        let mut set: std::collections::BTreeSet<String> =
+            self.world.cmd.tags_of(&uuid).into_iter().collect();
+        let changed = if add {
+            set.len() < MAX_TAGS && set.insert(tag)
+        } else {
+            set.remove(&tag)
+        };
+        if changed {
+            self.world.cmd.set_tags(uuid, set);
+        }
+    }
+}
+
+/// Sub operations of the recipe host call.
+pub(crate) mod recipe {
+    pub const ADD: i32 = 0;
+    pub const REMOVE: i32 = 1;
+    pub const GET: i32 = 2;
+    pub const LIST: i32 = 3;
+    pub const CLEAR: i32 = 4;
+    pub const RESET: i32 = 5;
+}
+
+/// Marks a predicate choice in recipe descriptions, followed by its id and example stack.
+const PREDICATE: i32 = i32::MIN;
+
+/// Tests a stack against a plugin predicate recipe choice, false when no plugin can answer here.
+pub(crate) fn predicate_choice(id: i32, s: &magnetite_protocol::types::ItemStack) -> bool {
+    crate::plugin_events::fire(magnetite_jvm::events::RECIPE_CHOICE, |w| {
+        w.int(id);
+        crate::plugin_events::item(w, s);
+    })
+    .is_some_and(|v| v.has(2))
+}
+
+// Item ids, or for an exact choice the negated count and then each stack.
+pub(crate) fn ingredient(w: &mut WireWriter, i: &magnetite_inventory::Ingredient) {
+    if let Some(id) = i.predicate {
+        w.int(PREDICATE).int(id);
+        match i.exact.first() {
+            Some(s) => crate::plugin_events::item(w, s),
+            None => {
+                w.int(0);
+            }
+        }
+        return;
+    }
+    if !i.exact.is_empty() {
+        w.int(-(i.exact.len() as i32));
+        for s in &i.exact {
+            crate::plugin_events::item(w, s);
+        }
+        return;
+    }
+    w.int(i.ids.len() as i32);
+    for id in &i.ids {
+        w.int(*id);
+    }
+}
+
+// Describes a recipe, its kind, result, group and category, then the kind data.
+fn describe(r: &magnetite_inventory::Recipe, w: &mut WireWriter) {
+    use magnetite_inventory::recipe::Kind;
+    let kind = match &r.kind {
+        Kind::Shaped(_) => 0,
+        Kind::Shapeless(_) => 1,
+        Kind::Cooking { .. } => 2,
+        Kind::Stonecutting(_) => 3,
+        Kind::SmithTransform { .. } => 4,
+        Kind::Transmute { .. } => 5,
+        Kind::SmithTrim { .. } => 6,
+        Kind::Special(..) => 7,
+    };
+    w.int(kind);
+    crate::plugin_events::item(w, &r.result);
+    w.str(&r.group).str(&r.category);
+    match &r.kind {
+        Kind::Shaped(s) => {
+            w.int(s.w as i32).int(s.h as i32);
+            for cell in &s.cells {
+                match cell {
+                    Some(i) => ingredient(w, i),
+                    None => {
+                        w.int(0);
+                    }
+                }
+            }
+        }
+        Kind::Shapeless(list) => {
+            w.int(list.len() as i32);
+            for i in list {
+                ingredient(w, i);
+            }
+        }
+        Kind::Cooking {
+            station,
+            ingredient: i,
+            xp,
+            time,
+        } => {
+            use magnetite_inventory::Cook;
+            let s = match station {
+                Cook::Smelting => 0,
+                Cook::Blasting => 1,
+                Cook::Smoking => 2,
+                Cook::Campfire => 3,
+            };
+            w.int(s);
+            ingredient(w, i);
+            w.double(f64::from(*xp)).int(*time);
+        }
+        Kind::Stonecutting(i) => ingredient(w, i),
+        Kind::SmithTransform {
+            template,
+            base,
+            addition,
+        } => {
+            ingredient(w, template);
+            ingredient(w, base);
+            ingredient(w, addition);
+            w.int(i32::from(r.copy_components));
+        }
+        Kind::SmithTrim {
+            template,
+            base,
+            addition,
+            pattern,
+        } => {
+            ingredient(w, template);
+            ingredient(w, base);
+            ingredient(w, addition);
+            w.str(pattern);
+            w.int(i32::from(r.copy_components));
+        }
+        Kind::Transmute { input, material } => {
+            ingredient(w, input);
+            ingredient(w, material);
+        }
+        Kind::Special(..) => {}
+    }
+}
+
+impl GameHost {
+    /// Handles the recipe host call. The next main window resends the recipe list and book.
+    pub(crate) fn plugin_recipe(
+        &self,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let op = r.int().ok_or(-1)?;
+        let change = match op {
+            recipe::ADD => {
+                let id = text(r)?;
+                let json: serde_json::Value =
+                    serde_json::from_str(r.str().ok_or(-1)?).map_err(|_| -1)?;
+                if !json.is_object() {
+                    return Err(-1);
+                }
+                // Like Paper, a recipe id that exists is refused.
+                if magnetite_inventory::recipes().contains(&id) {
+                    w.int(0);
+                    return Ok(());
+                }
+                w.int(1);
+                PluginRecipe::Set(id, json)
+            }
+            recipe::REMOVE => {
+                let id = text(r)?;
+                let known = magnetite_inventory::recipes().contains(&id);
+                w.int(i32::from(known));
+                if !known {
+                    return Ok(());
+                }
+                PluginRecipe::Remove(id)
+            }
+            recipe::GET => {
+                let id = text(r)?;
+                let all = magnetite_inventory::recipes();
+                match all.get(&id) {
+                    Some(rec) => describe(rec, w),
+                    None => crate::plugin_brewing::describe(all.brew_by_id(&id).ok_or(-1)?, w),
+                }
+                return Ok(());
+            }
+            recipe::LIST => {
+                // A trailing one asks for each recipe described after its id.
+                let full = r.int() == Some(1);
+                let all = magnetite_inventory::recipes();
+                w.int((all.all.len() + all.brewing.len()) as i32);
+                for rec in &all.all {
+                    w.str(&rec.id);
+                    if full {
+                        describe(rec, w);
+                    }
+                }
+                for brew in &all.brewing {
+                    w.str(&brew.id);
+                    if full {
+                        crate::plugin_brewing::describe(brew, w);
+                    }
+                }
+                return Ok(());
+            }
+            recipe::CLEAR => PluginRecipe::Clear,
+            recipe::RESET => PluginRecipe::Reset,
+            _ => return Err(-1),
+        };
+        // Players know recipes by their place in the list they got, so that list is kept.
+        self.recipes_before
+            .lock()
+            .get_or_insert_with(magnetite_inventory::recipes);
+        magnetite_inventory::change_plugin_recipes(change);
+        Ok(())
+    }
+}
+
+impl Game {
+    /// Sends every player the recipe list and book again after plugins changed recipes.
+    pub(crate) fn resend_recipes(&mut self) {
+        let Some(before) = self.host.recipes_before.lock().take() else {
+            return;
+        };
+        let ids: Vec<i32> = self.views.keys().copied().collect();
+        for id in ids {
+            if let Some(e) = self.entities.get_mut(id) {
+                let names = crate::containers::known_recipe_ids_in(e, before);
+                crate::containers::reload_recipe_book(e, &names);
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::sub;
+    use crate::game::test_server::TestServer;
+    use magnetite_jvm::wire::{WireReader, WireWriter};
+    use magnetite_nbt::{Compound, Tag};
+
+    // Sends one entity host call the way the bridge does.
+    fn call(s: &TestServer, w: WireWriter) {
+        let bytes = w.finish();
+        let mut out = WireWriter::new();
+        s.game
+            .host
+            .plugin_entity(&mut WireReader::new(&bytes), &mut out)
+            .expect("host call");
+    }
+
+    fn request(id: i32, op: i32) -> WireWriter {
+        let mut w = WireWriter::new();
+        w.int(id).int(op);
+        w
+    }
+
+    fn modifier(id: i32, attr: &str, key: &str, amount: f64, flag: Option<i32>) -> WireWriter {
+        let mut w = request(id, sub::MODIFIER_ADD);
+        w.str(attr).str(key).double(amount).int(0);
+        if let Some(f) = flag {
+            w.int(f);
+        }
+        w
+    }
+
+    fn saved<'a>(tag: &'a Compound, attr: &str) -> Option<&'a Compound> {
+        let Some(Tag::List(list)) = tag.get("attributes") else {
+            return None;
+        };
+        list.iter()
+            .filter_map(Tag::as_compound)
+            .find(|c| c.get("id").and_then(Tag::as_str) == Some(attr))
+    }
+
+    #[test]
+    fn plugin_modifiers_and_bases_survive_a_rejoin_but_transient_ones_do_not() {
+        let mut s = TestServer::new("attr-save");
+        s.join(0, 1, false);
+        s.ingest();
+        let id = *s.game.views.keys().next().expect("player");
+        // An old bridge sends no flag, which means a permanent modifier like addModifier.
+        call(
+            &s,
+            modifier(id, "minecraft:max_health", "plugin:boost", 4.0, None),
+        );
+        call(
+            &s,
+            modifier(id, "minecraft:armor", "plugin:plate", 2.0, Some(0)),
+        );
+        call(
+            &s,
+            modifier(id, "minecraft:luck", "plugin:charm", 1.0, Some(1)),
+        );
+        let mut base = request(id, sub::ATTRIBUTE_BASE);
+        base.str("minecraft:attack_damage").double(3.0f64);
+        call(&s, base);
+        let mut speed = request(id, sub::EFFECT_ADD);
+        speed.str("minecraft:speed").int(1).int(600).int(6);
+        call(&s, speed);
+        s.game.apply_entity_writes();
+
+        let e = s.game.entities.get(id).expect("player");
+        let attrs = &e.player().expect("player").survival.attrs;
+        assert_eq!(attrs.value("max_health"), 24.0);
+        assert_eq!(attrs.value("luck"), 1.0);
+        assert!(
+            attrs
+                .modifier("movement_speed", "minecraft:effect.speed")
+                .is_some()
+        );
+        let tag = crate::storage::player_to_nbt(e).expect("player data");
+        let health = saved(&tag, "minecraft:max_health").expect("max health saved");
+        assert_eq!(health.get("base"), Some(&Tag::Double(20.0)));
+        let Some(Tag::List(mods)) = health.get("modifiers") else {
+            panic!("modifiers saved");
+        };
+        let m = mods[0].as_compound().expect("modifier");
+        assert_eq!(m.get("id").and_then(Tag::as_str), Some("plugin:boost"));
+        assert_eq!(m.get("amount"), Some(&Tag::Double(4.0)));
+        assert_eq!(m.get("operation").and_then(Tag::as_str), Some("add_value"));
+        assert!(saved(&tag, "minecraft:armor").is_some());
+        let damage = saved(&tag, "minecraft:attack_damage").expect("base saved");
+        assert_eq!(damage.get("base"), Some(&Tag::Double(3.0)));
+        assert!(damage.get("modifiers").is_none());
+        // Transient plugin modifiers and effect modifiers stay out, like vanilla.
+        assert!(saved(&tag, "minecraft:luck").is_none());
+        assert!(saved(&tag, "minecraft:movement_speed").is_none());
+
+        // A rejoin builds a fresh player and reads the saved data.
+        let e = s.game.entities.get_mut(id).expect("player");
+        let st = crate::survival::state(e).expect("state");
+        st.attrs = magnetite_entity::Attributes::player();
+        st.effects.clear();
+        crate::survival::load(e, &tag);
+        let attrs = &e.player().expect("player").survival.attrs;
+        assert_eq!(attrs.value("max_health"), 24.0);
+        assert!(attrs.is_permanent("max_health", "plugin:boost"));
+        assert_eq!(attrs.value("armor"), 2.0);
+        assert_eq!(attrs.base("attack_damage"), 3.0);
+        assert_eq!(attrs.value("luck"), 0.0);
+        assert!(!attrs.is_permanent("movement_speed", "minecraft:effect.speed"));
+        assert!(
+            attrs
+                .modifier("movement_speed", "minecraft:effect.speed")
+                .is_some()
+        );
+        // Saving again gives the same attribute list.
+        let again = crate::storage::player_to_nbt(e).expect("player data");
+        assert_eq!(again.get("attributes"), tag.get("attributes"));
+    }
+}

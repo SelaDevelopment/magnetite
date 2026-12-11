@@ -1,0 +1,509 @@
+// Server wide state plugins read and change, such as the tick manager and advancements.
+
+use crate::game::Game;
+use crate::host::GameHost;
+use magnetite_jvm::wire::{WireReader, WireWriter};
+use std::collections::BTreeMap;
+
+/// Sub operations of the server host call.
+pub(crate) mod sub {
+    pub const TICK_GET: i32 = 0;
+    pub const TICK_SET: i32 = 1;
+    pub const UPDATE_RESOURCES: i32 = 2;
+    pub const ADVANCEMENT_LOAD: i32 = 3;
+    pub const ADVANCEMENT_REMOVE: i32 = 4;
+    pub const MAP_CREATE: i32 = 5;
+    pub const MAP_GET: i32 = 6;
+    pub const MAP_SET: i32 = 7;
+    pub const MAP_RENDER: i32 = 8;
+    pub const MAP_EXPLORER: i32 = 9;
+    pub const MAP_FRAMES: i32 = 10;
+    pub const MERCHANT_TRADES: i32 = 11;
+}
+
+/// Map fields of a map write.
+pub(crate) mod map {
+    pub const CENTER_X: i32 = 0;
+    pub const CENTER_Z: i32 = 1;
+    pub const SCALE: i32 = 2;
+    pub const TRACKING: i32 = 3;
+    pub const UNLIMITED: i32 = 4;
+    pub const LOCKED: i32 = 5;
+}
+
+/// Tick manager fields of a tick write.
+pub(crate) mod tick {
+    pub const RATE: i32 = 0;
+    pub const FROZEN: i32 = 1;
+    pub const STEP: i32 = 2;
+    pub const STOP_STEP: i32 = 3;
+    pub const SPRINT: i32 = 4;
+    pub const STOP_SPRINT: i32 = 5;
+}
+
+/// Server writes plugins queued.
+#[derive(Default)]
+pub(crate) struct ServerOps {
+    ticks: Vec<(i32, i64)>,
+    resources: bool,
+    /// Advancements plugins loaded without a data pack, by id.
+    advancements: BTreeMap<String, serde_json::Value>,
+    /// Last tick state a main window read saw, for reads elsewhere.
+    last_tick: Option<[i64; 5]>,
+    /// The map store, kept from the first main window that asked.
+    maps: Option<crate::maps::Maps>,
+}
+
+fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
+    r.str().map(str::to_owned).ok_or(-1)
+}
+
+// The file of an advancement in the bukkit data pack.
+fn pack_file(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
+    let (ns, path) = id.split_once(':')?;
+    if ns.is_empty()
+        || path.is_empty()
+        || path
+            .split('/')
+            .any(|p| p.is_empty() || p == "." || p == "..")
+    {
+        return None;
+    }
+    Some(
+        root.join("datapacks/bukkit/data")
+            .join(ns)
+            .join("advancement")
+            .join(format!("{path}.json")),
+    )
+}
+
+// Makes an explorer map like Server createExplorerMap and writes it, empty when nothing is near.
+fn explorer(
+    maps: &crate::maps::Maps,
+    destination: &str,
+    decoration: &str,
+    radius: i32,
+    at: [i32; 2],
+    w: &mut WireWriter,
+) {
+    let mut stack = magnetite_inventory::stack::make("minecraft:map", 1);
+    magnetite_entity::explore::mark(
+        &mut stack,
+        &serde_json::json!({
+            "destination": destination,
+            "decoration": decoration,
+            "zoom": 2,
+            "search_radius": radius,
+        }),
+    );
+    crate::maps::resolve_exploration(maps, &mut stack, [f64::from(at[0]), f64::from(at[1])]);
+    crate::plugin_events::item(w, &stack);
+}
+
+// Writes the bukkit data pack description once, like CraftServer does for its pack.
+fn ensure_pack(root: &std::path::Path) -> std::io::Result<()> {
+    let meta = root.join("datapacks/bukkit/pack.mcmeta");
+    if meta.exists() {
+        return Ok(());
+    }
+    if let Some(dir) = meta.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    // The 26.3 data pack format is 121.0.
+    let text = serde_json::json!({
+        "pack": {
+            "description": "Data pack for resources provided by Bukkit plugins",
+            "min_format": [121, 0],
+            "max_format": [121, 0],
+        }
+    });
+    std::fs::write(meta, format!("{text:#}\n"))
+}
+
+impl GameHost {
+    /// Handles the server host call.
+    pub(crate) fn plugin_server(
+        &self,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let op = r.int().ok_or(-1)?;
+        match op {
+            sub::TICK_GET => {
+                // Rate as float bits, frozen, steps left, whether game elements run, sprinting.
+                let live = crate::world_access::game(|g| {
+                    let t = &g.world.cmd.tick;
+                    [
+                        i64::from(t.rate.to_bits()),
+                        i64::from(t.frozen),
+                        i64::from(t.steps),
+                        i64::from(t.runs),
+                        i64::from(t.sprinting()),
+                    ]
+                });
+                let mut ops = self.server_ops.lock();
+                let mut rec = match live {
+                    Some(v) => {
+                        ops.last_tick = Some(v);
+                        v
+                    }
+                    None => ops.last_tick.ok_or(-2)?,
+                };
+                for &(f, v) in &ops.ticks {
+                    match f {
+                        tick::RATE => rec[0] = v,
+                        tick::FROZEN => rec[1] = v,
+                        tick::STEP => rec[2] = v,
+                        tick::STOP_STEP => rec[2] = 0,
+                        tick::SPRINT => rec[4] = 1,
+                        tick::STOP_SPRINT => rec[4] = 0,
+                        _ => {}
+                    }
+                }
+                for v in rec {
+                    w.long(v);
+                }
+            }
+            sub::TICK_SET => {
+                let field = r.int().ok_or(-1)?;
+                let value = r.long().ok_or(-1)?;
+                if !(tick::RATE..=tick::STOP_SPRINT).contains(&field) {
+                    return Err(-1);
+                }
+                self.server_ops.lock().ticks.push((field, value));
+            }
+            sub::UPDATE_RESOURCES => self.server_ops.lock().resources = true,
+            sub::ADVANCEMENT_LOAD => {
+                let persist = r.int().ok_or(-1)? != 0;
+                let n = r.int().ok_or(-1)?.clamp(0, 4096);
+                let mut list = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    list.push((text(r)?, text(r)?));
+                }
+                let loaded =
+                    crate::world_access::game(|g| self.load_advancements(g, list, persist))
+                        .ok_or(-2)?;
+                w.int(loaded.len() as i32);
+                for id in &loaded {
+                    w.str(id);
+                }
+            }
+            sub::ADVANCEMENT_REMOVE => {
+                let id = text(r)?;
+                let removed = crate::world_access::game(|g| {
+                    let file = pack_file(&g.store.root, &id)?;
+                    std::fs::remove_file(file).ok()
+                })
+                .ok_or(-2)?
+                .is_some();
+                w.int(i32::from(removed));
+            }
+            sub::MAP_EXPLORER => {
+                let maps = self.map_store().ok_or(-2)?;
+                let x = r.int().ok_or(-1)?;
+                let z = r.int().ok_or(-1)?;
+                let by_type = r.int().ok_or(-1)? != 0;
+                let key = text(r)?;
+                let decoration = text(r)?;
+                let radius = r.int().ok_or(-1)?;
+                let destination = if by_type {
+                    // Every structure of a structure type, the nearest of them wins.
+                    let list: Vec<String> = magnetite_data::files::list("worldgen/structure/")
+                        .into_iter()
+                        .filter(|p| {
+                            magnetite_data::files::data_json(p)
+                                .is_some_and(|j| j["type"].as_str() == Some(key.as_str()))
+                        })
+                        .filter_map(|p| {
+                            let name = p
+                                .strip_prefix("worldgen/structure/")?
+                                .strip_suffix(".json")?;
+                            Some(format!("minecraft:{name}"))
+                        })
+                        .collect();
+                    if list.is_empty() {
+                        return Err(-1);
+                    }
+                    list.join(",")
+                } else {
+                    let name = key.strip_prefix("minecraft:").unwrap_or(&key);
+                    let tag = format!("tags/worldgen/structure/{name}.json");
+                    if magnetite_data::files::data_json(&tag).is_some() {
+                        format!("#{key}")
+                    } else {
+                        key
+                    }
+                };
+                explorer(&maps, &destination, &decoration, radius, [x, z], w);
+            }
+            sub::MAP_CREATE | sub::MAP_GET | sub::MAP_SET | sub::MAP_RENDER => {
+                let maps = self.map_store().ok_or(-2)?;
+                self.plugin_map(op, &maps, r, w)?;
+            }
+            sub::MAP_FRAMES => {
+                // Item frames holding these maps with their tracking players, for the map update.
+                let n = r.int().ok_or(-1)?.clamp(0, 4096);
+                let mut wanted = std::collections::HashSet::new();
+                for _ in 0..n {
+                    wanted.insert(r.int().ok_or(-1)?);
+                }
+                let frames =
+                    crate::world_access::game_mut(|g| g.frame_viewers(&wanted)).ok_or(-2)?;
+                w.int(frames.len() as i32);
+                for (frame, map, viewers) in frames {
+                    w.int(frame).int(map).int(viewers.len() as i32);
+                    for v in viewers {
+                        w.int(v);
+                    }
+                }
+            }
+            sub::MERCHANT_TRADES => {
+                // Trades in plugin merchant menus since the last call, so Java counts the uses.
+                let n = r.int().ok_or(-1)?.clamp(0, 4096);
+                let mut ids = Vec::with_capacity(n as usize);
+                for _ in 0..n {
+                    ids.push(r.int().ok_or(-1)?);
+                }
+                let list = crate::world_access::game_mut(|g| {
+                    ids.iter()
+                        .map(|&id| {
+                            let p = g.entities.get_mut(id).and_then(|e| e.player_mut());
+                            match p {
+                                Some(p) => (
+                                    id,
+                                    p.menus.plugin_merchant_open(),
+                                    std::mem::take(&mut p.plugin.merchant_trades),
+                                ),
+                                None => (id, false, Vec::new()),
+                            }
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .ok_or(-2)?;
+                w.int(list.len() as i32);
+                for (id, open, trades) in list {
+                    w.int(id).int(i32::from(open)).int(trades.len() as i32);
+                    for (offer, counts, max) in trades {
+                        w.int(offer).int(i32::from(counts)).int(max);
+                    }
+                }
+            }
+            _ => return Err(-1),
+        }
+        Ok(())
+    }
+
+    // The shared map store, which lives as long as the server.
+    fn map_store(&self) -> Option<crate::maps::Maps> {
+        let mut ops = self.server_ops.lock();
+        if ops.maps.is_none() {
+            ops.maps = crate::world_access::game(|g| g.maps.clone());
+        }
+        ops.maps.clone()
+    }
+
+    // Map data for MapView, like MapItemSavedData under CraftMapView.
+    fn plugin_map(
+        &self,
+        op: i32,
+        maps: &crate::maps::Maps,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        if op == sub::MAP_CREATE {
+            // Like CraftServer createMap, a fresh map at the origin with scale three.
+            let dim = text(r)?;
+            let id = maps
+                .lock()
+                .add(crate::maps::MapData::fresh(0.0, 0.0, 3, false, false, &dim));
+            w.int(id);
+            return Ok(());
+        }
+        let id = r.int().ok_or(-1)?;
+        let mut store = maps.lock();
+        let Some(m) = store.get(id) else {
+            w.int(0);
+            return Ok(());
+        };
+        match op {
+            sub::MAP_GET => {
+                w.int(1)
+                    .str(&m.dimension)
+                    .int(m.cx)
+                    .int(m.cz)
+                    .int(i32::from(m.scale))
+                    .int(i32::from(m.tracking))
+                    .int(i32::from(m.unlimited))
+                    .int(i32::from(m.locked));
+            }
+            sub::MAP_SET => {
+                let field = r.int().ok_or(-1)?;
+                match field {
+                    map::CENTER_X => m.cx = r.int().ok_or(-1)?,
+                    map::CENTER_Z => m.cz = r.int().ok_or(-1)?,
+                    map::SCALE => m.scale = r.int().ok_or(-1)?.clamp(0, 4) as u8,
+                    map::TRACKING => m.tracking = r.int().ok_or(-1)? != 0,
+                    map::UNLIMITED => m.unlimited = r.int().ok_or(-1)? != 0,
+                    map::LOCKED => m.locked = r.int().ok_or(-1)? != 0,
+                    _ => m.dimension = text(r)?,
+                }
+                m.mark_dirty();
+                w.int(1);
+            }
+            _ => {
+                // The saved colors and markers, what the vanilla renderer draws.
+                w.int(1).bytes(&m.colors);
+                let decos = m.decorations();
+                w.int(decos.len() as i32);
+                for d in decos {
+                    let kind = magnetite_data::registries::MAP_DECORATION_TYPE
+                        .name(d.kind as u32)
+                        .unwrap_or("minecraft:player");
+                    w.str(kind)
+                        .int(i32::from(d.x))
+                        .int(i32::from(d.y))
+                        .int(i32::from(d.rot))
+                        .str(d.name.as_deref().unwrap_or(""));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // Loads advancements next to the data pack ones, like CraftMagicNumbers loadAdvancement.
+    fn load_advancements(
+        &self,
+        g: &Game,
+        list: Vec<(String, String)>,
+        persist: bool,
+    ) -> Vec<String> {
+        let mut ops = self.server_ops.lock();
+        let mut loaded = Vec::new();
+        for (id, json) in list {
+            let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) else {
+                continue;
+            };
+            if magnetite_command::advancement::Advancement::parse(&id, &v).is_none() {
+                continue;
+            }
+            if persist && let Some(file) = pack_file(&g.store.root, &id) {
+                let wrote = ensure_pack(&g.store.root).and_then(|()| {
+                    if let Some(dir) = file.parent() {
+                        std::fs::create_dir_all(dir)?;
+                    }
+                    std::fs::write(&file, &json)
+                });
+                if let Err(e) = wrote {
+                    tracing::warn!("could not save advancement {id}: {e}");
+                }
+            }
+            ops.advancements.insert(id.clone(), v);
+            loaded.push(id);
+        }
+        if !loaded.is_empty() {
+            let mut extra = g
+                .world
+                .cmd
+                .library
+                .json
+                .get("advancement")
+                .cloned()
+                .unwrap_or_default();
+            extra.extend(ops.advancements.clone());
+            // A new registry generation makes every player load its tree again.
+            magnetite_command::advancement::set_registry(
+                magnetite_command::advancement::Registry::vanilla_with(&extra),
+            );
+        }
+        loaded
+    }
+
+    /// Forgets the advancements plugins loaded, a data pack reload builds the registry anew.
+    pub(crate) fn clear_plugin_advancements(&self) {
+        self.server_ops.lock().advancements.clear();
+    }
+}
+
+impl Game {
+    /// Item frames of loaded worlds holding these maps, with the players tracking each.
+    pub(crate) fn frame_viewers(
+        &mut self,
+        wanted: &std::collections::HashSet<i32>,
+    ) -> Vec<(i32, i32, Vec<i32>)> {
+        let mut dims: Vec<u8> = self.views.values().map(|v| v.dim).collect();
+        dims.sort_unstable();
+        dims.dedup();
+        let mut out = Vec::new();
+        for dim in dims {
+            let scan = |g: &mut Game| {
+                let mut found = Vec::new();
+                for id in g.entities.ids() {
+                    let map = g.entities.get(id).and_then(|e| match e.ext() {
+                        Some(magnetite_entity::Ext::Frame(f)) => crate::maps::map_id(&f.item),
+                        _ => None,
+                    });
+                    let Some(map) = map.filter(|m| wanted.contains(m)) else {
+                        continue;
+                    };
+                    let viewers: Vec<i32> = g
+                        .views
+                        .iter()
+                        .filter(|(_, v)| v.dim == dim && v.tracks(id))
+                        .map(|(&p, _)| p)
+                        .collect();
+                    found.push((id, map, viewers));
+                }
+                found
+            };
+            let found = if dim == self.dims.active {
+                scan(self)
+            } else {
+                self.with_dim(dim, scan).unwrap_or_default()
+            };
+            out.extend(found);
+        }
+        out
+    }
+
+    /// Applies the server writes plugins queued.
+    pub(crate) fn apply_server_ops(&mut self) {
+        let (ticks, resources) = {
+            let mut ops = self.host.server_ops.lock();
+            if ops.ticks.is_empty() && !ops.resources {
+                return;
+            }
+            (
+                std::mem::take(&mut ops.ticks),
+                std::mem::take(&mut ops.resources),
+            )
+        };
+        let t = &mut self.world.cmd.tick;
+        for (f, v) in ticks {
+            match f {
+                tick::RATE => t.set_rate(f32::from_bits(v as u32)),
+                tick::FROZEN => t.set_frozen(v != 0),
+                tick::STEP => {
+                    t.step(v.clamp(0, i64::from(i32::MAX)) as i32);
+                }
+                tick::STOP_STEP => {
+                    t.stop_step();
+                }
+                tick::SPRINT => {
+                    t.start_sprint(v.clamp(0, i64::from(i32::MAX)) as i32);
+                }
+                tick::STOP_SPRINT => {
+                    t.stop_sprint();
+                }
+                _ => {}
+            }
+        }
+        if resources {
+            // Like Server updateResources, tags and recipes go out again to everyone.
+            let links: Vec<_> = self.views.values().map(|v| v.link.clone()).collect();
+            for link in links {
+                self.send_pack_tags(&link);
+                crate::containers::send_recipes(&link);
+            }
+        }
+    }
+}

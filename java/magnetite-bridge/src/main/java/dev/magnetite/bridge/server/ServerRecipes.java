@@ -1,0 +1,586 @@
+package dev.magnetite.bridge.server;
+
+import com.google.gson.JsonArray;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonPrimitive;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.registry.GameData;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.Iterator;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.inventory.BlastingRecipe;
+import org.bukkit.inventory.CampfireRecipe;
+import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.CraftingRecipe;
+import org.bukkit.inventory.FurnaceRecipe;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapedRecipe;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.inventory.SmithingTrimRecipe;
+import org.bukkit.inventory.SmokingRecipe;
+import org.bukkit.inventory.StonecuttingRecipe;
+import org.bukkit.inventory.TransmuteRecipe;
+import org.bukkit.inventory.recipe.CookingBookCategory;
+import org.bukkit.inventory.recipe.CraftingBookCategory;
+import org.jspecify.annotations.Nullable;
+
+/** Server recipes through the recipe host call, sent to Rust as vanilla recipe JSON. */
+@SuppressWarnings({"deprecation", "removal"})
+public final class ServerRecipes {
+
+    static final int ADD = 0;
+    static final int REMOVE = 1;
+    static final int GET = 2;
+    static final int LIST = 3;
+    static final int CLEAR = 4;
+    static final int RESET = 5;
+
+    private static final int SHAPED = 0;
+    private static final int SHAPELESS = 1;
+    private static final int COOKING = 2;
+    private static final int STONECUTTING = 3;
+    private static final int SMITH_TRANSFORM = 4;
+    private static final int TRANSMUTE = 5;
+    private static final int SMITH_TRIM = 6;
+    private static final int BREWING = 8;
+
+    /** Key of the ingredient object that lists exact stacks. */
+    static final String EXACT = "magnetite:exact";
+    /** Key of the ingredient object that names a predicate choice. */
+    static final String PREDICATE = "magnetite:predicate";
+    /** Key of the recipe flag that turns off copying the smithing base components. */
+    static final String COPY = "magnetite:copy_components";
+
+    // Ingredient count that marks a predicate choice in recipe descriptions.
+    private static final int PREDICATE_MARK = Integer.MIN_VALUE;
+
+    // Predicate choices by the id Rust asks about.
+    private static final Map<Integer, RecipeChoice.PredicateChoice> PREDICATES =
+            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<RecipeChoice.PredicateChoice, Integer> PREDICATE_IDS =
+            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
+    private static final java.util.concurrent.atomic.AtomicInteger NEXT_PREDICATE =
+            new java.util.concurrent.atomic.AtomicInteger(1);
+
+    private ServerRecipes() {
+    }
+
+    private static HostCall.Result call(Wire.Writer w) {
+        return HostCall.call(HostCall.RECIPE, 0, w.toBytes());
+    }
+
+    /** Adds a recipe like Bukkit addRecipe, false when its key exists or kind is unsupported. */
+    public static boolean add(@Nullable Recipe recipe) {
+        if (!(recipe instanceof org.bukkit.Keyed keyed)) {
+            return false;
+        }
+        JsonObject json = toJson(recipe);
+        if (json == null) {
+            return false;
+        }
+        HostCall.Result r = call(new Wire.Writer().i32(ADD).text(keyed.getKey().toString()).text(json.toString()));
+        boolean added = r.ok() && r.reader().i32() == 1;
+        // Rust asks Java about predicate choices once the event flag is on.
+        if (added && hasPredicates()
+                && org.bukkit.Bukkit.getPluginManager() instanceof dev.magnetite.bridge.plugin.MagnetitePluginManager m) {
+            m.updateEventFlags();
+        }
+        return added;
+    }
+
+    /** Tells whether a plugin recipe ever used a predicate choice. */
+    public static boolean hasPredicates() {
+        return !PREDICATES.isEmpty();
+    }
+
+    /** Tests a stack against a predicate choice, like the Paper ingredient test. */
+    public static boolean testPredicate(int id, ItemStack stack) {
+        RecipeChoice.PredicateChoice choice = PREDICATES.get(id);
+        if (choice == null || stack.isEmpty()) {
+            return false;
+        }
+        try {
+            return choice.test(stack);
+        } catch (RuntimeException e) {
+            java.util.logging.Logger.getLogger("Magnetite").log(java.util.logging.Level.WARNING,
+                    "A recipe predicate choice failed", e);
+            return false;
+        }
+    }
+
+    static int predicateId(RecipeChoice.PredicateChoice choice) {
+        synchronized (PREDICATE_IDS) {
+            Integer known = PREDICATE_IDS.get(choice);
+            if (known != null) {
+                return known;
+            }
+            int id = NEXT_PREDICATE.getAndIncrement();
+            PREDICATE_IDS.put(choice, id);
+            PREDICATES.put(id, choice);
+            return id;
+        }
+    }
+
+    /** Removes a recipe, vanilla ones included. */
+    public static boolean remove(NamespacedKey key) {
+        HostCall.Result r = call(new Wire.Writer().i32(REMOVE).text(key.toString()));
+        return r.ok() && r.reader().i32() == 1;
+    }
+
+    /** Finds a recipe, or null when unknown or of a kind Bukkit cannot show. */
+    public static @Nullable Recipe get(NamespacedKey key) {
+        HostCall.Result r = call(new Wire.Writer().i32(GET).text(key.toString()));
+        return r.ok() ? safeRead(key, r.reader()) : null;
+    }
+
+    // A recipe Bukkit cannot build, such as one with an item it does not know, is left out.
+    private static @Nullable Recipe safeRead(NamespacedKey key, Wire.Reader in) {
+        try {
+            return read(key, in);
+        } catch (RuntimeException e) {
+            return null;
+        }
+    }
+
+    /** Lists every recipe Bukkit can show in load order. */
+    public static List<Recipe> all() {
+        List<Recipe> out = new ArrayList<>();
+        HostCall.Result r = call(new Wire.Writer().i32(LIST).i32(1));
+        if (!r.ok()) {
+            return out;
+        }
+        Wire.Reader in = r.reader();
+        int n = in.i32();
+        for (int i = 0; i < n; i++) {
+            NamespacedKey key = NamespacedKey.fromString(in.text());
+            Recipe recipe = safeRead(key == null ? NamespacedKey.minecraft("unknown") : key, in);
+            if (key != null && recipe != null) {
+                out.add(recipe);
+            }
+        }
+        return out;
+    }
+
+    /** Iterates every recipe, where removing through the iterator removes the recipe. */
+    public static Iterator<Recipe> iterator() {
+        Iterator<Recipe> it = all().iterator();
+        return new Iterator<>() {
+            private @Nullable Recipe last;
+
+            @Override
+            public boolean hasNext() {
+                return it.hasNext();
+            }
+
+            @Override
+            public Recipe next() {
+                last = it.next();
+                return last;
+            }
+
+            @Override
+            public void remove() {
+                if (last instanceof org.bukkit.Keyed keyed) {
+                    ServerRecipes.remove(keyed.getKey());
+                }
+                it.remove();
+            }
+        };
+    }
+
+    /** Removes every recipe, like Bukkit clearRecipes. */
+    public static void clear() {
+        call(new Wire.Writer().i32(CLEAR));
+    }
+
+    /** Drops every plugin change and brings back the data pack recipes. */
+    public static void reset() {
+        call(new Wire.Writer().i32(RESET));
+    }
+
+    // Writing
+
+    private static JsonElement item(Material material) {
+        return new JsonPrimitive(material.getKey().toString());
+    }
+
+    /** Writes a choice as a vanilla ingredient, or null for an empty or unknown choice. */
+    static @Nullable JsonElement ingredient(@Nullable RecipeChoice choice) {
+        if (choice instanceof RecipeChoice.ExactChoice e) {
+            return exact(e);
+        }
+        if (choice instanceof RecipeChoice.PredicateChoice p) {
+            return predicate(p);
+        }
+        if (choice instanceof RecipeChoice.ItemTypeChoice t
+                && t.itemTypes() instanceof io.papermc.paper.registry.tag.Tag<?> tag) {
+            return new JsonPrimitive("#" + tag.tagKey().key().asString());
+        }
+        Set<Material> items = new LinkedHashSet<>();
+        if (choice instanceof RecipeChoice.MaterialChoice m) {
+            items.addAll(m.getChoices());
+        }
+        items.removeIf(m -> m.isAir() || !m.isItem());
+        if (items.isEmpty()) {
+            return null;
+        }
+        if (items.size() == 1) {
+            return item(items.iterator().next());
+        }
+        JsonArray list = new JsonArray();
+        for (Material m : items) {
+            list.add(item(m));
+        }
+        return list;
+    }
+
+    // Each stack keeps its components, stacks of no item are left out.
+    private static @Nullable JsonElement exact(RecipeChoice.ExactChoice choice) {
+        JsonArray stacks = new JsonArray();
+        for (ItemStack s : choice.getChoices()) {
+            byte[] bytes = ItemCodec.encode(s);
+            if (bytes.length > 0) {
+                stacks.add(HexFormat.of().formatHex(bytes));
+            }
+        }
+        if (stacks.isEmpty()) {
+            return null;
+        }
+        JsonObject o = new JsonObject();
+        o.add(EXACT, stacks);
+        return o;
+    }
+
+    // The id of the choice, with its example stack for the recipe book and slot rules.
+    private static @Nullable JsonElement predicate(RecipeChoice.PredicateChoice choice) {
+        byte[] bytes = ItemCodec.encode(choice.getItemStack());
+        if (bytes.length == 0) {
+            return null;
+        }
+        JsonArray example = new JsonArray();
+        example.add(HexFormat.of().formatHex(bytes));
+        JsonObject o = new JsonObject();
+        o.addProperty(PREDICATE, predicateId(choice));
+        o.add(EXACT, example);
+        return o;
+    }
+
+    // The result keeps its exact stack as hex item codec bytes.
+    private static JsonObject result(ItemStack stack) {
+        JsonObject o = new JsonObject();
+        o.addProperty("id", stack.getType().getKey().toString());
+        o.addProperty("count", stack.getAmount());
+        o.addProperty("magnetite:item", HexFormat.of().formatHex(ItemCodec.encode(stack)));
+        return o;
+    }
+
+    private static boolean put(JsonObject o, String field, @Nullable RecipeChoice choice) {
+        JsonElement e = ingredient(choice);
+        if (e == null) {
+            return false;
+        }
+        o.add(field, e);
+        return true;
+    }
+
+    /** Writes a Bukkit recipe as vanilla recipe JSON, or null when Rust cannot hold it. */
+    public static @Nullable JsonObject toJson(Recipe recipe) {
+        JsonObject o = new JsonObject();
+        switch (recipe) {
+            case ShapedRecipe s -> {
+                o.addProperty("type", "minecraft:crafting_shaped");
+                crafting(o, s);
+                JsonObject keys = new JsonObject();
+                for (Map.Entry<Character, RecipeChoice> e : s.getChoiceMap().entrySet()) {
+                    JsonElement i = ingredient(e.getValue());
+                    if (i != null) {
+                        keys.add(String.valueOf(e.getKey()), i);
+                    }
+                }
+                // Pattern cells whose key has no ingredient stay blank, like Bukkit.
+                JsonArray clean = new JsonArray();
+                for (String row : s.getShape()) {
+                    StringBuilder b = new StringBuilder();
+                    for (char c : row.toCharArray()) {
+                        b.append(keys.has(String.valueOf(c)) ? c : ' ');
+                    }
+                    clean.add(b.toString());
+                }
+                o.add("pattern", clean);
+                o.add("key", keys);
+            }
+            case ShapelessRecipe s -> {
+                o.addProperty("type", "minecraft:crafting_shapeless");
+                crafting(o, s);
+                JsonArray list = new JsonArray();
+                for (RecipeChoice c : s.getChoiceList()) {
+                    JsonElement i = ingredient(c);
+                    if (i == null) {
+                        return null;
+                    }
+                    list.add(i);
+                }
+                o.add("ingredients", list);
+            }
+            case TransmuteRecipe t -> {
+                o.addProperty("type", "minecraft:crafting_transmute");
+                crafting(o, t);
+                if (!put(o, "input", t.getInput()) || !put(o, "material", t.getMaterial())) {
+                    return null;
+                }
+            }
+            case CookingRecipe<?> c -> {
+                o.addProperty("type", switch (c) {
+                    case BlastingRecipe b -> "minecraft:blasting";
+                    case SmokingRecipe s -> "minecraft:smoking";
+                    case CampfireRecipe f -> "minecraft:campfire_cooking";
+                    default -> "minecraft:smelting";
+                });
+                o.addProperty("group", c.getGroup());
+                o.addProperty("category", c.getCategory().name().toLowerCase(Locale.ROOT));
+                if (!put(o, "ingredient", c.getInputChoice())) {
+                    return null;
+                }
+                o.addProperty("experience", c.getExperience());
+                o.addProperty("cookingtime", c.getCookingTime());
+                o.add("result", result(c.getResult()));
+            }
+            case StonecuttingRecipe s -> {
+                o.addProperty("type", "minecraft:stonecutting");
+                o.addProperty("group", s.getGroup());
+                if (!put(o, "ingredient", s.getInputChoice())) {
+                    return null;
+                }
+                o.add("result", result(s.getResult()));
+            }
+            case SmithingTransformRecipe s -> {
+                o.addProperty("type", "minecraft:smithing_transform");
+                if (!put(o, "template", s.getTemplate()) || !put(o, "base", s.getBase())
+                        || !put(o, "addition", s.getAddition())) {
+                    return null;
+                }
+                o.add("result", result(s.getResult()));
+                o.addProperty(COPY, s.willCopyDataComponents());
+            }
+            case SmithingTrimRecipe s -> {
+                o.addProperty("type", "minecraft:smithing_trim");
+                if (!put(o, "template", s.getTemplate()) || !put(o, "base", s.getBase())
+                        || !put(o, "addition", s.getAddition())) {
+                    return null;
+                }
+                if (s.getTrimPattern() != null) {
+                    o.addProperty("pattern", s.getTrimPattern().getKey().toString());
+                }
+                o.add("result", result(s.getResult()));
+                o.addProperty(COPY, s.willCopyDataComponents());
+            }
+            case org.bukkit.inventory.BrewingRecipe b -> {
+                // Like vanilla BrewingRecipe, the choices go in the potion ingredient item field.
+                o.addProperty("type", "minecraft:brewing");
+                JsonObject input = new JsonObject();
+                JsonObject reagent = new JsonObject();
+                if (!put(input, "item", b.getInput()) || !put(reagent, "item", b.getIngredient())) {
+                    return null;
+                }
+                o.add("input", input);
+                o.add("reagent", reagent);
+                o.add("output", result(b.getResult()));
+            }
+            default -> {
+                return null;
+            }
+        }
+        return o;
+    }
+
+    private static void crafting(JsonObject o, CraftingRecipe r) {
+        o.addProperty("group", r.getGroup());
+        o.addProperty("category", r.getCategory().name().toLowerCase(Locale.ROOT));
+        o.add("result", result(r.getResult()));
+    }
+
+    // Reading
+
+    // A negative count announces that many exact stacks, the lowest int a predicate choice id.
+    private static @Nullable RecipeChoice choice(Wire.Reader in) {
+        int n = in.i32();
+        if (n == PREDICATE_MARK) {
+            RecipeChoice.PredicateChoice known = PREDICATES.get(in.i32());
+            ItemStack example = ItemCodec.decode(in.bytes());
+            if (known != null) {
+                return known;
+            }
+            return example == null || example.isEmpty() ? null : RecipeChoice.exactChoice(example);
+        }
+        if (n < 0) {
+            List<ItemStack> stacks = new ArrayList<>(-n);
+            for (int i = 0; i < -n; i++) {
+                ItemStack s = ItemCodec.decode(in.bytes());
+                if (s != null) {
+                    stacks.add(s);
+                }
+            }
+            return stacks.isEmpty() ? null : RecipeChoice.exactChoice(stacks);
+        }
+        List<Material> items = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            Material m = GameData.get().itemMaterial(in.i32());
+            if (m != null && !m.isAir()) {
+                items.add(m);
+            }
+        }
+        if (items.isEmpty()) {
+            return null;
+        }
+        try {
+            return new RecipeChoice.MaterialChoice(items);
+        } catch (IllegalArgumentException e) {
+            return null;
+        }
+    }
+
+    private static RecipeChoice need(@Nullable RecipeChoice c) {
+        return c == null ? RecipeChoice.empty() : c;
+    }
+
+    /** Reads one recipe the way the recipe host call describes it, or null for special kinds. */
+    @SuppressWarnings("deprecation")
+    public static @Nullable Recipe read(NamespacedKey key, Wire.Reader in) {
+        int kind = in.i32();
+        ItemStack decoded = ItemCodec.decode(in.bytes());
+        ItemStack result = decoded == null ? ItemStack.empty() : decoded;
+        String group = in.text();
+        String category = in.text().toUpperCase(Locale.ROOT);
+        switch (kind) {
+            case SHAPED -> {
+                int w = in.i32();
+                int h = in.i32();
+                char next = 'a';
+                String[] rows = new String[h];
+                java.util.Map<Character, RecipeChoice> keys = new java.util.LinkedHashMap<>();
+                for (int y = 0; y < h; y++) {
+                    StringBuilder row = new StringBuilder();
+                    for (int x = 0; x < w; x++) {
+                        RecipeChoice c = choice(in);
+                        if (c == null) {
+                            row.append(' ');
+                        } else {
+                            row.append(next);
+                            keys.put(next, c);
+                            next++;
+                        }
+                    }
+                    rows[y] = row.toString();
+                }
+                // Everything is read before Bukkit checks the recipe, so a bad one keeps the list in step.
+                ShapedRecipe r = new ShapedRecipe(key, result);
+                r.shape(rows);
+                for (Map.Entry<Character, RecipeChoice> e : keys.entrySet()) {
+                    r.setIngredient(e.getKey(), e.getValue());
+                }
+                craftingInfo(r, group, category);
+                return r;
+            }
+            case SHAPELESS -> {
+                int n = in.i32();
+                List<RecipeChoice> inputs = new ArrayList<>(n);
+                for (int i = 0; i < n; i++) {
+                    RecipeChoice c = choice(in);
+                    if (c != null) {
+                        inputs.add(c);
+                    }
+                }
+                ShapelessRecipe r = new ShapelessRecipe(key, result);
+                for (RecipeChoice c : inputs) {
+                    r.addIngredient(c);
+                }
+                craftingInfo(r, group, category);
+                return r;
+            }
+            case COOKING -> {
+                int station = in.i32();
+                RecipeChoice input = need(choice(in));
+                float xp = (float) Double.longBitsToDouble(in.i64());
+                int time = in.i32();
+                CookingRecipe<?> r = switch (station) {
+                    case 1 -> new BlastingRecipe(key, result, input, xp, time);
+                    case 2 -> new SmokingRecipe(key, result, input, xp, time);
+                    case 3 -> new CampfireRecipe(key, result, input, xp, time);
+                    default -> new FurnaceRecipe(key, result, input, xp, time);
+                };
+                r.setGroup(group);
+                try {
+                    r.setCategory(CookingBookCategory.valueOf(category));
+                } catch (IllegalArgumentException e) {
+                    // Unknown categories keep the default.
+                }
+                return r;
+            }
+            case STONECUTTING -> {
+                StonecuttingRecipe r = new StonecuttingRecipe(key, result, need(choice(in)));
+                r.setGroup(group);
+                return r;
+            }
+            case SMITH_TRANSFORM -> {
+                RecipeChoice template = need(choice(in));
+                RecipeChoice base = need(choice(in));
+                RecipeChoice addition = need(choice(in));
+                boolean copy = in.i32() != 0;
+                return new SmithingTransformRecipe(key, result, template, base, addition, copy);
+            }
+            case SMITH_TRIM -> {
+                RecipeChoice template = need(choice(in));
+                RecipeChoice base = need(choice(in));
+                RecipeChoice addition = need(choice(in));
+                NamespacedKey pattern = NamespacedKey.fromString(in.text());
+                boolean copy = in.i32() != 0;
+                org.bukkit.inventory.meta.trim.TrimPattern trim = null;
+                try {
+                    trim = pattern == null ? null : org.bukkit.Registry.TRIM_PATTERN.get(pattern);
+                } catch (RuntimeException e) {
+                    // A pattern registry Magnetite cannot list leaves the recipe without one.
+                }
+                return trim == null ? new SmithingTrimRecipe(key, template, base, addition, copy)
+                        : new SmithingTrimRecipe(key, template, base, addition, trim, copy);
+            }
+            case BREWING -> {
+                RecipeChoice input = need(choice(in));
+                RecipeChoice reagent = need(choice(in));
+                return new org.bukkit.inventory.BrewingRecipe(key, result, input, reagent);
+            }
+            case TRANSMUTE -> {
+                RecipeChoice input = need(choice(in));
+                RecipeChoice material = need(choice(in));
+                Material out = result.getType().isAir() ? Material.STONE : result.getType();
+                TransmuteRecipe r = new TransmuteRecipe(key, out, input, material);
+                craftingInfo(r, group, category);
+                return r;
+            }
+            default -> {
+                return null;
+            }
+        }
+    }
+
+    private static void craftingInfo(CraftingRecipe r, String group, String category) {
+        r.setGroup(group);
+        try {
+            r.setCategory(CraftingBookCategory.valueOf(category));
+        } catch (IllegalArgumentException e) {
+            // Unknown categories keep the default.
+        }
+    }
+}

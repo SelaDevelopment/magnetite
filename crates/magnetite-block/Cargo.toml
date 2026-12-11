@@ -1,0 +1,20 @@
+[package]
+name = "magnetite-block"
+description = "Vanilla block behaviour for Magnetite, placement, shape updates, ticks and interactions."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-data.workspace = true
+magnetite-entity.workspace = true
+magnetite-inventory.workspace = true
+magnetite-nbt.workspace = true
+magnetite-protocol.workspace = true
+magnetite-world.workspace = true
+serde_json.workspace = true
+
+[build-dependencies]
+serde_json.workspace = true

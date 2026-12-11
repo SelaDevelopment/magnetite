@@ -1,0 +1,303 @@
+// Copper that oxidises over time, wrapped around the behaviour of the base block.
+
+use crate::behaviour::{Behaviour, PlaceContext, Plain, UseContext, UseResult};
+use crate::level::{Dir, EntityRef, Level, Pos};
+use crate::state::{self, copy_props, default_of};
+use crate::ticking::util::{set, shift};
+use magnetite_world::BlockEntity;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
+
+// Block families that weather, the first name is the unaffected block.
+const FAMILIES: [&str; 15] = [
+    "copper_block",
+    "cut_copper",
+    "chiseled_copper",
+    "cut_copper_slab",
+    "cut_copper_stairs",
+    "copper_door",
+    "copper_trapdoor",
+    "copper_bars",
+    "copper_grate",
+    "copper_bulb",
+    "copper_lantern",
+    "copper_chest",
+    "copper_golem_statue",
+    "lightning_rod",
+    "copper_chain",
+];
+
+type Stage = (u8, Option<&'static str>);
+
+// Age and next block name of every weathering block by short name.
+fn stages() -> &'static HashMap<&'static str, Stage> {
+    static T: OnceLock<HashMap<&'static str, Stage>> = OnceLock::new();
+    T.get_or_init(|| {
+        let mut m = HashMap::new();
+        let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+        for f in FAMILIES {
+            let base = if f == "copper_block" { "copper" } else { f };
+            let names = [
+                f,
+                leak(format!("exposed_{base}")),
+                leak(format!("weathered_{base}")),
+                leak(format!("oxidized_{base}")),
+            ];
+            for (i, n) in names.into_iter().enumerate() {
+                if magnetite_data::registries::BLOCK
+                    .id(&format!("minecraft:{n}"))
+                    .is_some()
+                {
+                    m.insert(n, (i as u8, names.get(i + 1).copied()));
+                }
+            }
+        }
+        m
+    })
+}
+
+fn stage_of(state: u32) -> Option<Stage> {
+    let n = state::name(state);
+    stages()
+        .get(n.strip_prefix("minecraft:").unwrap_or(n))
+        .copied()
+}
+
+pub(super) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
+    static CACHE: OnceLock<Mutex<HashMap<String, &'static Copper>>> = OnceLock::new();
+    stages().get(short)?;
+    let mut cache = CACHE.get_or_init(Default::default).lock().ok()?;
+    let c = cache.entry(short.to_owned()).or_insert_with(|| {
+        let full = format!("minecraft:{short}");
+        let base = crate::blocks::lookup(&full).unwrap_or(&Plain);
+        let kind = match short {
+            s if s.ends_with("_door") => Kind::Door,
+            s if s.ends_with("_chest") => Kind::Chest,
+            _ => Kind::Other,
+        };
+        Box::leak(Box::new(Copper { base, kind }))
+    });
+    Some(*c)
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Door,
+    Chest,
+    Other,
+}
+
+// A weathering block, everything but the random tick goes to the base behaviour.
+struct Copper {
+    base: &'static dyn Behaviour,
+    kind: Kind,
+}
+
+/// Oxidation step of a weathering copper block with the vanilla neighbour rule.
+fn change_over_time(level: &mut dyn Level, state: u32, pos: Pos) {
+    if level.next_float() >= 0.056_888_89 {
+        return;
+    }
+    let Some((age, Some(next))) = stage_of(state) else {
+        return;
+    };
+    let (mut same, mut older) = (0, 0);
+    for dx in -4i32..=4 {
+        for dy in -4i32..=4 {
+            for dz in -4i32..=4 {
+                if dx.abs() + dy.abs() + dz.abs() > 4 || (dx, dy, dz) == (0, 0, 0) {
+                    continue;
+                }
+                if let Some((a, _)) = stage_of(level.block(shift(pos, [dx, dy, dz]))) {
+                    if a < age {
+                        return;
+                    }
+                    if a > age {
+                        older += 1;
+                    } else {
+                        same += 1;
+                    }
+                }
+            }
+        }
+    }
+    let chance = (older + 1) as f32 / (older + same + 1) as f32;
+    let modifier = if age == 0 { 0.75 } else { 1.0 };
+    if level.next_float() < chance * chance * modifier {
+        let weathered = copy_props(state, default_of(&format!("minecraft:{next}")));
+        set(level, pos, weathered);
+    }
+}
+
+impl Behaviour for Copper {
+    fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
+        match self.kind {
+            Kind::Door if state::prop(state, "half") != Some("lower") => {}
+            Kind::Chest if state::prop(state, "type") == Some("right") => {}
+            _ => change_over_time(level, state, pos),
+        }
+    }
+
+    fn is_randomly_ticking(&self, state: u32) -> bool {
+        matches!(stage_of(state), Some((_, Some(_))))
+    }
+
+    fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
+        self.base.placement_state(level, ctx, default)
+    }
+
+    fn can_be_replaced(&self, state: u32, ctx: &PlaceContext) -> bool {
+        self.base.can_be_replaced(state, ctx)
+    }
+
+    fn pre_remove(&self, level: &mut dyn Level, state: u32, pos: Pos) {
+        self.base.pre_remove(level, state, pos)
+    }
+
+    fn update_shape(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        dir: Dir,
+        neighbor_pos: Pos,
+        neighbor: u32,
+    ) -> u32 {
+        self.base
+            .update_shape(level, state, pos, dir, neighbor_pos, neighbor)
+    }
+
+    fn neighbor_changed(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        source: u32,
+        moved: bool,
+    ) {
+        self.base.neighbor_changed(level, state, pos, source, moved)
+    }
+
+    fn on_place(&self, level: &mut dyn Level, state: u32, pos: Pos, old: u32, moved: bool) {
+        self.base.on_place(level, state, pos, old, moved)
+    }
+
+    fn affect_neighbors_after_removal(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        moved: bool,
+    ) {
+        self.base
+            .affect_neighbors_after_removal(level, state, pos, moved)
+    }
+
+    fn player_will_destroy(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        player: i32,
+        creative: bool,
+    ) {
+        self.base
+            .player_will_destroy(level, state, pos, player, creative)
+    }
+
+    fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
+        self.base.tick(level, state, pos)
+    }
+
+    fn can_survive(&self, level: &dyn Level, state: u32, pos: Pos) -> bool {
+        self.base.can_survive(level, state, pos)
+    }
+
+    fn use_without_item(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        ctx: &mut UseContext,
+    ) -> UseResult {
+        self.base.use_without_item(level, state, pos, ctx)
+    }
+
+    fn use_item_on(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        ctx: &mut UseContext,
+    ) -> UseResult {
+        self.base.use_item_on(level, state, pos, ctx)
+    }
+
+    fn attack(&self, level: &mut dyn Level, state: u32, pos: Pos, player: i32) {
+        self.base.attack(level, state, pos, player)
+    }
+
+    fn triggered_event(&self, level: &mut dyn Level, state: u32, pos: Pos, b0: u8, b1: u8) -> bool {
+        self.base.triggered_event(level, state, pos, b0, b1)
+    }
+
+    fn is_signal_source(&self, state: u32) -> bool {
+        self.base.is_signal_source(state)
+    }
+
+    fn signal(&self, level: &dyn Level, state: u32, pos: Pos, dir: Dir) -> i32 {
+        self.base.signal(level, state, pos, dir)
+    }
+
+    fn direct_signal(&self, level: &dyn Level, state: u32, pos: Pos, dir: Dir) -> i32 {
+        self.base.direct_signal(level, state, pos, dir)
+    }
+
+    fn analog_output(&self, level: &dyn Level, state: u32, pos: Pos) -> Option<i32> {
+        self.base.analog_output(level, state, pos)
+    }
+
+    fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {
+        self.base.new_block_entity(state)
+    }
+
+    fn update_indirect_neighbour_shapes(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        flags: u32,
+        limit: i32,
+    ) {
+        self.base
+            .update_indirect_neighbour_shapes(level, state, pos, flags, limit)
+    }
+
+    fn placed_by(&self, level: &mut dyn Level, state: u32, pos: Pos, player: Option<i32>) {
+        self.base.placed_by(level, state, pos, player)
+    }
+
+    fn is_entity_sensitive(&self, state: u32) -> bool {
+        self.base.is_entity_sensitive(state)
+    }
+
+    fn entity_inside(&self, level: &mut dyn Level, state: u32, pos: Pos, entity: &EntityRef) {
+        self.base.entity_inside(level, state, pos, entity)
+    }
+
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        hit: [f64; 3],
+        face: Dir,
+        shot: &crate::Shot<'_>,
+    ) {
+        self.base.projectile_hit(level, state, pos, hit, face, shot)
+    }
+
+    fn wire_connects(&self, state: u32, dir: Option<Dir>) -> bool {
+        self.base.wire_connects(state, dir)
+    }
+}

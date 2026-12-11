@@ -1,0 +1,604 @@
+// Fires the player action events of ids 37 and 65 to 99 into the Java bridge.
+
+use crate::plugin_events::{fire, item, listening, parse_item};
+use magnetite_jvm::events as ev;
+use magnetite_jvm::wire::WireWriter;
+use magnetite_protocol::types::ItemStack;
+
+/// Which entity use events fire, like the old interact at and interact packets.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum UseMode {
+    /// The at event and then the plain event, for every entity but armor stands.
+    Both = 0,
+    /// The at event only, before an armor stand is manipulated.
+    At = 1,
+    /// The plain event only, after an armor stand passed.
+    Plain = 2,
+}
+
+/// A player used an entity with a hand at a hit position. True when cancelled.
+pub(crate) fn interact_entity(id: i32, target: i32, hand: u8, at: [f64; 3], mode: UseMode) -> bool {
+    fire(ev::INTERACT_ENTITY, |w| {
+        w.int(id).int(target).int(i32::from(hand));
+        for c in at {
+            w.double(c);
+        }
+        w.int(mode as i32);
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// A player about to swap an item with an armor stand slot. True when cancelled.
+pub(crate) fn armor_stand(
+    id: i32,
+    stand: i32,
+    held: &ItemStack,
+    worn: &ItemStack,
+    slot: usize,
+    hand: u8,
+) -> bool {
+    fire(ev::ARMOR_STAND_MANIPULATE, |w| {
+        w.int(id).int(stand);
+        item(w, held);
+        item(w, worn);
+        w.int(slot as i32).int(i32::from(hand));
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// Experience an orb is about to give a player. Returns the amount to give.
+pub(crate) fn exp_change(id: i32, orb: i32, amount: i32) -> i32 {
+    fire(ev::EXP_CHANGE, |w| {
+        w.int(id).int(orb).int(amount);
+    })
+    .and_then(|v| v.reader().int())
+    .unwrap_or(amount)
+}
+
+/// The level of a player changed since the last tick.
+pub(crate) fn level_change(id: i32, old: i32, new: i32) {
+    fire(ev::LEVEL_CHANGE, |w| {
+        w.int(id).int(old).int(new);
+    });
+}
+
+/// A player about to pick up an experience orb with its value. True when cancelled.
+pub(crate) fn pickup_exp(id: i32, orb: i32, at: [f64; 3], value: i32) -> bool {
+    fire(ev::PICKUP_EXP, |w| {
+        w.int(id).int(orb);
+        for c in at {
+            w.double(c);
+        }
+        w.int(value);
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// Reason of an orb pickup cooldown.
+pub(crate) const COOLDOWN_ORB: i32 = 0;
+
+/// The orb pickup cooldown about to be set, by an orb or a plugin. Returns the cooldown to use.
+pub(crate) fn exp_cooldown(id: i32, cooldown: i32, reason: i32) -> i32 {
+    fire(ev::EXP_COOLDOWN, |w| {
+        w.int(id).int(cooldown).int(reason);
+    })
+    .and_then(|v| v.reader().int())
+    .unwrap_or(cooldown)
+}
+
+/// A player about to start or stop flying. True when cancelled.
+pub(crate) fn toggle_flight(id: i32, flying: bool) -> bool {
+    fire(ev::TOGGLE_FLIGHT, |w| {
+        w.int(id).int(i32::from(flying));
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// A player about to swing the main or the off hand arm. True when cancelled.
+pub(crate) fn animation(id: i32, off_hand: bool) -> bool {
+    fire(ev::ANIMATION, |w| {
+        w.int(id).int(i32::from(off_hand));
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// True when a plugin listens to mending.
+pub(crate) fn mend_listening() -> bool {
+    listening(ev::ITEM_MEND)
+}
+
+/// An orb about to mend an item of a player. None when cancelled, else the repair.
+pub(crate) fn item_mend(
+    id: i32,
+    stack: &ItemStack,
+    slot: usize,
+    orb: (i32, [f64; 3]),
+    repair: i32,
+    consumed: i32,
+) -> Option<i32> {
+    let Some(v) = fire(ev::ITEM_MEND, |w| {
+        w.int(id);
+        item(w, stack);
+        w.int(slot as i32).int(orb.0);
+        for c in orb.1 {
+            w.double(c);
+        }
+        w.int(repair).int(consumed);
+    }) else {
+        return Some(repair);
+    };
+    if v.cancelled() {
+        return None;
+    }
+    Some(v.reader().int().unwrap_or(repair))
+}
+
+/// A finished advancement with its announcement. None when nobody listens.
+pub(crate) fn advancement(
+    id: i32,
+    key: &str,
+    message: Option<&magnetite_text::Component>,
+) -> Option<Option<magnetite_text::Component>> {
+    let v = fire(ev::ADVANCEMENT_DONE, |w| {
+        w.int(id).str(key);
+        w.str(&message.map_or_else(String::new, |m| m.to_json().to_string()));
+    })?;
+    let mut r = v.reader();
+    let text = r.str()?;
+    Some((!text.is_empty()).then(|| magnetite_text::Component::from_json_str(text)))
+}
+
+// Distance and time stats Paper leaves out of the increment event as too frequent.
+fn spammy(name: &str) -> bool {
+    let path = name.strip_prefix("minecraft:").unwrap_or(name);
+    path.ends_with("_one_cm")
+        || matches!(
+            path,
+            "play_time"
+                | "time_since_death"
+                | "sneak_time"
+                | "total_world_time"
+                | "time_since_rest"
+        )
+}
+
+/// True when a plugin listens to statistics.
+pub(crate) fn statistic_listening() -> bool {
+    listening(ev::STATISTIC)
+}
+
+/// A statistic about to go up. True when cancelled. Custom stats Paper skips never fire.
+pub(crate) fn statistic(id: i32, kind: i32, key: &str, old: i32, new: i32) -> bool {
+    if kind == 8 && spammy(key) {
+        return false;
+    }
+    fire(ev::STATISTIC, |w| {
+        w.int(id).int(kind).str(key).int(old).int(new);
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// A book as a book edit event sees it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BookVerdict {
+    pub signing: bool,
+    pub title: String,
+    pub author: String,
+    pub pages: Vec<String>,
+}
+
+/// True when a plugin listens to book edits.
+pub(crate) fn edit_book_listening() -> bool {
+    listening(ev::EDIT_BOOK)
+}
+
+/// A player about to edit or sign a book. None when cancelled, else the book to make.
+pub(crate) fn edit_book(
+    id: i32,
+    slot: i32,
+    old: &[String],
+    new: BookVerdict,
+) -> Option<BookVerdict> {
+    let pages = |w: &mut WireWriter, list: &[String]| {
+        w.int(list.len() as i32);
+        for p in list {
+            w.str(p);
+        }
+    };
+    let v = fire(ev::EDIT_BOOK, |w| {
+        w.int(id).int(slot).int(i32::from(new.signing));
+        pages(w, old);
+        pages(w, &new.pages);
+        w.str(&new.title).str(&new.author);
+    });
+    let Some(v) = v else {
+        return Some(new);
+    };
+    if v.cancelled() {
+        return None;
+    }
+    let mut r = v.reader();
+    let (Some(title), Some(author), Some(n)) = (r.str(), r.str(), r.int()) else {
+        return Some(new);
+    };
+    let (title, author) = (title.to_owned(), author.to_owned());
+    let mut out = Vec::new();
+    for _ in 0..n.clamp(0, 100) {
+        match r.str() {
+            Some(p) => out.push(p.to_owned()),
+            None => break,
+        }
+    }
+    Some(BookVerdict {
+        signing: v.has(2),
+        title,
+        author,
+        pages: out,
+    })
+}
+
+/// A velocity about to be sent to a player. None when cancelled, else the velocity.
+pub(crate) fn velocity(id: i32, v: [f64; 3]) -> Option<[f64; 3]> {
+    let Some(verdict) = fire(ev::VELOCITY, |w| {
+        w.int(id);
+        for c in v {
+            w.double(c);
+        }
+    }) else {
+        return Some(v);
+    };
+    if verdict.cancelled() {
+        return None;
+    }
+    if !verdict.has(2) {
+        return Some(v);
+    }
+    let mut r = verdict.reader();
+    let mut out = v;
+    for c in &mut out {
+        *c = f64::from_bits(r.long()? as u64);
+    }
+    Some(out)
+}
+
+/// Sends a player its own velocity after the event. A cancel keeps it on the server only.
+pub(crate) fn send_motion(e: &mut crate::game::GameEntity) {
+    use magnetite_protocol::packets::play::SetEntityMotion;
+    use magnetite_protocol::types::LpVec3;
+    if !e.is_player() {
+        return;
+    }
+    let Some(v) = velocity(e.id, e.vel.to_array()) else {
+        return;
+    };
+    e.vel = magnetite_entity::Vec3::from_array(v);
+    if let Some(p) = e.player() {
+        p.link.send(&SetEntityMotion {
+            id: e.id,
+            movement: LpVec3 {
+                x: v[0],
+                y: v[1],
+                z: v[2],
+            },
+        });
+    }
+}
+
+/// A recipe a player is about to discover. None when cancelled, else whether the toast shows.
+pub(crate) fn recipe_discover(id: i32, key: &str) -> Option<bool> {
+    let Some(v) = fire(ev::RECIPE_DISCOVER, |w| {
+        w.int(id).str(key).int(1);
+    }) else {
+        return Some(true);
+    };
+    if v.cancelled() {
+        return None;
+    }
+    Some(!v.has(2))
+}
+
+/// Client settings about to apply, like updateOptions. Hands are 0 left and 1 right.
+pub(crate) fn client_info(
+    e: &crate::game::GameEntity,
+    info: &magnetite_protocol::packets::config::ClientInformation,
+) {
+    use magnetite_data::entity_data::avatar::DATA_PLAYER_MAIN_HAND;
+    use magnetite_protocol::types::MetaValue;
+    let (hand, locale) = (info.main_hand, info.language.as_str());
+    if e.player().is_some() && listening(ev::CLIENT_OPTIONS) {
+        fire(ev::CLIENT_OPTIONS, |w| {
+            w.int(e.id).str(locale).int(i32::from(info.view_distance));
+            w.int(info.chat_visibility).int(i32::from(info.chat_colors));
+            w.int(i32::from(info.skin_parts)).int(hand.rem_euclid(2));
+            w.int(i32::from(info.text_filtering))
+                .int(i32::from(info.allows_listing));
+            w.int(info.particle_status);
+        });
+    }
+    if !listening(ev::MAIN_HAND) && !listening(ev::LOCALE) {
+        return;
+    }
+    let Some(p) = e.player() else {
+        return;
+    };
+    let old_hand = match e.meta.get(DATA_PLAYER_MAIN_HAND.index) {
+        Some(MetaValue::HumanoidArm(h)) => *h,
+        _ => 1,
+    };
+    let new_hand = hand.rem_euclid(2);
+    if old_hand != new_hand {
+        fire(ev::MAIN_HAND, |w| {
+            w.int(e.id).int(new_hand);
+        });
+    }
+    let changed = *p.host.locale.lock() != locale;
+    if changed {
+        fire(ev::LOCALE, |w| {
+            w.int(e.id).str(locale);
+        });
+    }
+}
+
+/// The enchanting table a menu event happens at, with its item, lapis and seed.
+#[derive(Debug, Clone)]
+pub(crate) struct Table<'a> {
+    pub pos: [i32; 3],
+    pub item: &'a ItemStack,
+    pub lapis: &'a ItemStack,
+    pub seed: i32,
+}
+
+/// An enchantment as its registry key and level.
+pub(crate) type Ench = (String, i32);
+
+/// True when a plugin listens to enchanting.
+pub(crate) fn enchant_listening() -> bool {
+    listening(ev::ENCHANT_ITEM)
+}
+
+/// A player about to enchant with a row. None when cancelled, else cost and enchantments.
+pub(crate) fn enchant_item(
+    id: i32,
+    table: &Table<'_>,
+    cost: i32,
+    hint: Ench,
+    button: i32,
+    list: Vec<Ench>,
+) -> Option<(i32, Vec<Ench>)> {
+    let Some(v) = fire(ev::ENCHANT_ITEM, |w| {
+        w.int(id)
+            .int(table.pos[0])
+            .int(table.pos[1])
+            .int(table.pos[2]);
+        item(w, table.item);
+        item(w, table.lapis);
+        w.int(table.seed).int(cost);
+        w.str(&hint.0).int(hint.1).int(button);
+        w.int(list.len() as i32);
+        for (k, l) in &list {
+            w.str(k).int(*l);
+        }
+    }) else {
+        return Some((cost, list));
+    };
+    if v.cancelled() {
+        return None;
+    }
+    let mut r = v.reader();
+    let (Some(cost), Some(n)) = (r.int(), r.int()) else {
+        return Some((cost, list));
+    };
+    let mut out = Vec::new();
+    for _ in 0..n.clamp(0, 256) {
+        let (Some(k), Some(l)) = (r.str(), r.int()) else {
+            break;
+        };
+        out.push((k.to_owned(), l));
+    }
+    Some((cost, out))
+}
+
+/// One enchanting table offer, the key, level and cost, an empty key for none.
+pub(crate) type Offer = (String, i32, i32);
+
+/// True when a plugin listens to the enchanting offers.
+pub(crate) fn prepare_enchant_listening() -> bool {
+    listening(ev::PREPARE_ENCHANT)
+}
+
+/// Enchanting table offers were computed. None when cancelled, else the offers to show.
+pub(crate) fn prepare_enchant(
+    id: i32,
+    table: &Table<'_>,
+    bonus: i32,
+    preset_cancel: bool,
+    offers: &[Offer; 3],
+) -> Option<[Offer; 3]> {
+    let Some(v) = fire(ev::PREPARE_ENCHANT, |w| {
+        w.int(id)
+            .int(table.pos[0])
+            .int(table.pos[1])
+            .int(table.pos[2]);
+        item(w, table.item);
+        item(w, table.lapis);
+        w.int(table.seed).int(bonus).int(i32::from(preset_cancel));
+        for (k, l, c) in offers {
+            w.str(k).int(*l).int(*c);
+        }
+    }) else {
+        return (!preset_cancel).then(|| offers.clone());
+    };
+    if v.cancelled() {
+        return None;
+    }
+    let mut r = v.reader();
+    let mut out = offers.clone();
+    for o in &mut out {
+        let (Some(k), Some(l), Some(c)) = (r.str(), r.int(), r.int()) else {
+            break;
+        };
+        *o = (k.to_owned(), l, c);
+    }
+    Some(out)
+}
+
+/// Menus with a prepare result event.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ResultMenu {
+    Anvil = 0,
+    Smithing = 1,
+    Grindstone = 2,
+}
+
+/// The anvil values of a prepare event, the level cost, the repair item count and the name.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) struct AnvilFacts {
+    pub cost: i32,
+    pub repair_count: i32,
+    pub rename: String,
+}
+
+/// True when a plugin listens to the anvil, smithing or grindstone result.
+pub(crate) fn prepare_result_listening() -> bool {
+    listening(ev::PREPARE_RESULT)
+}
+
+/// The result of an anvil, smithing table or grindstone. Some when a listener changed it.
+pub(crate) fn prepare_result(
+    id: i32,
+    menu: ResultMenu,
+    slots: &[ItemStack],
+    anvil: &AnvilFacts,
+) -> Option<(ItemStack, AnvilFacts)> {
+    let v = fire(ev::PREPARE_RESULT, |w| {
+        w.int(id).int(menu as i32).int(slots.len() as i32);
+        for s in slots {
+            item(w, s);
+        }
+        if menu == ResultMenu::Anvil {
+            w.int(anvil.cost).int(anvil.repair_count).str(&anvil.rename);
+        }
+    })?;
+    let mut r = v.reader();
+    let result = parse_item(r.bytes()?);
+    let mut facts = anvil.clone();
+    if menu == ResultMenu::Anvil {
+        facts.cost = r.int().unwrap_or(anvil.cost);
+        facts.repair_count = r.int().unwrap_or(anvil.repair_count);
+    }
+    let changed = v.has(2) || facts != *anvil;
+    changed.then_some((result, facts))
+}
+
+/// What trade listeners decided.
+#[derive(Debug, Clone)]
+pub(crate) struct TradeVerdict {
+    pub reward_exp: bool,
+    pub increase_uses: bool,
+    pub result: ItemStack,
+    pub max_uses: i32,
+    pub xp: i32,
+}
+
+/// True when a plugin listens to trades.
+pub(crate) fn trade_listening() -> bool {
+    listening(ev::TRADE)
+}
+
+/// A player about to take a trade of a merchant. None when cancelled, else the trade to make.
+pub(crate) fn trade(
+    id: i32,
+    merchant: i32,
+    offer: &magnetite_protocol::types::MerchantOffer,
+    cost_a: &ItemStack,
+    cost_b: &ItemStack,
+) -> Option<TradeVerdict> {
+    let vanilla = TradeVerdict {
+        reward_exp: true,
+        increase_uses: true,
+        result: offer.result.clone(),
+        max_uses: offer.max_uses,
+        xp: offer.xp,
+    };
+    let Some(v) = fire(ev::TRADE, |w| {
+        w.int(id).int(merchant);
+        item(w, &offer.result);
+        item(w, cost_a);
+        item(w, cost_b);
+        w.int(offer.uses).int(offer.max_uses).int(1).int(offer.xp);
+        w.int(offer.price_multiplier.to_bits() as i32);
+        w.int(offer.demand).int(offer.special_price_diff).int(1);
+    }) else {
+        return Some(vanilla);
+    };
+    if v.cancelled() {
+        return None;
+    }
+    let mut r = v.reader();
+    let (Some(reward), Some(increase), Some(result)) = (r.int(), r.int(), r.bytes()) else {
+        return Some(vanilla);
+    };
+    let result = parse_item(result);
+    Some(TradeVerdict {
+        reward_exp: reward != 0,
+        increase_uses: increase != 0,
+        result,
+        max_uses: r.int().unwrap_or(vanilla.max_uses),
+        xp: r.int().unwrap_or(vanilla.xp),
+    })
+}
+
+/// True when a plugin listens to entity use and the target is an armor stand.
+pub(crate) fn is_armor_stand(shared: &crate::game::Shared<'_>, target: i32) -> bool {
+    if !listening(ev::INTERACT_ENTITY) {
+        return false;
+    }
+    let Some(kind) = magnetite_data::entities::by_name("minecraft:armor_stand") else {
+        return false;
+    };
+    shared
+        .entities
+        .published(target)
+        .is_some_and(|s| s.read().kind == kind.id)
+}
+
+/// Sends both hand slots again after a cancelled use the client may have predicted.
+pub(crate) fn resync_hands(p: &crate::game::GameEntity) {
+    use magnetite_protocol::packets::play::SetPlayerInventory;
+    let Some(s) = p.player() else {
+        return;
+    };
+    for slot in [s.inventory.selected, 40] {
+        s.link.send(&SetPlayerInventory {
+            slot: slot as i32,
+            item: s.inventory.slots[slot].clone(),
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use magnetite_entity::player_hooks::ids;
+    use magnetite_jvm::events as ev;
+
+    #[test]
+    fn hook_ids_match_the_bridge_ids() {
+        assert_eq!(ids::BUCKET_EMPTY, ev::BUCKET_EMPTY);
+        assert_eq!(ids::BUCKET_FILL, ev::BUCKET_FILL);
+        assert_eq!(ids::BUCKET_ENTITY, ev::BUCKET_ENTITY);
+        assert_eq!(ids::FISH, ev::FISH);
+        assert_eq!(ids::ITEM_DAMAGE, ev::ITEM_DAMAGE);
+        assert_eq!(ids::ITEM_BREAK, ev::ITEM_BREAK);
+    }
+
+    #[test]
+    fn frequent_stats_never_fire() {
+        assert!(super::spammy("minecraft:walk_one_cm"));
+        assert!(super::spammy("minecraft:play_time"));
+        assert!(!super::spammy("minecraft:jump"));
+    }
+}
+
+#[cfg(test)]
+#[path = "player_event_tests.rs"]
+mod player_event_tests;

@@ -1,0 +1,406 @@
+mod priority;
+mod tile;
+
+pub use priority::raise_tick_thread;
+pub use tile::{HALO, TILE_CHUNKS, TilePos};
+
+use magnetite_world::{Chunk, ChunkCell, ChunkPos};
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Instant;
+
+/// All loaded chunks of a world.
+pub type ChunkMap = HashMap<ChunkPos, Box<ChunkCell>, ChunkBuild>;
+
+/// Builds the hasher of chunk maps.
+pub type ChunkBuild = std::hash::BuildHasherDefault<ChunkHasher>;
+
+/// A fast hash of chunk positions, which every block read of a tick looks up.
+#[derive(Default, Clone, Copy)]
+pub struct ChunkHasher(u64);
+
+impl ChunkHasher {
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl std::hash::Hasher for ChunkHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.add(u64::from(b));
+        }
+    }
+
+    fn write_i32(&mut self, v: i32) {
+        self.add(u64::from(v as u32));
+    }
+}
+
+/// Returned when a tile touches a chunk outside its lease.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OutOfLease(pub ChunkPos);
+
+/// Work deferred to the commit phase with access to the whole world.
+pub type Escape = Box<dyn FnOnce(&mut ChunkMap) + Send>;
+
+/// Read only view of the chunks a lease covers, kept apart from the lease borrow.
+#[derive(Clone, Copy)]
+pub struct LeaseChunks<'a> {
+    tile: TilePos,
+    chunks: &'a ChunkMap,
+}
+
+impl<'a> LeaseChunks<'a> {
+    /// # Safety
+    pub unsafe fn chunk(&self, pos: ChunkPos) -> Result<Option<&'a Chunk>, OutOfLease> {
+        // Shared chunk inside the lease, sound while the lease owner does not mutate chunks.
+        if !self.tile.lease_covers(pos) {
+            return Err(OutOfLease(pos));
+        }
+        Ok(self.chunks.get(&pos).map(|c| unsafe { c.get() }))
+    }
+}
+
+/// Exclusive access to one tile plus its halo during a color pass.
+pub struct TileLease<'a> {
+    tile: TilePos,
+    chunks: &'a ChunkMap,
+    escapes: Vec<Escape>,
+}
+
+impl<'a> TileLease<'a> {
+    /// The tile this lease belongs to.
+    pub fn tile(&self) -> TilePos {
+        self.tile
+    }
+
+    /// True if the chunk is inside tile or halo.
+    pub fn covers(&self, pos: ChunkPos) -> bool {
+        self.tile.lease_covers(pos)
+    }
+
+    /// A read only view to hand to code that runs while this lease waits.
+    pub fn view(&self) -> LeaseChunks<'a> {
+        LeaseChunks {
+            tile: self.tile,
+            chunks: self.chunks,
+        }
+    }
+
+    /// Shared chunk inside the lease.
+    pub fn chunk(&self, pos: ChunkPos) -> Result<Option<&Chunk>, OutOfLease> {
+        if !self.covers(pos) {
+            return Err(OutOfLease(pos));
+        }
+        // Safe because only this lease may touch the chunk during the pass and this borrow is shared.
+        Ok(self.chunks.get(&pos).map(|c| unsafe { c.get() }))
+    }
+
+    /// Mutable chunk inside the lease.
+    pub fn chunk_mut(&mut self, pos: ChunkPos) -> Result<Option<&mut Chunk>, OutOfLease> {
+        if !self.covers(pos) {
+            return Err(OutOfLease(pos));
+        }
+        // Safe because same color leases never overlap and the map is frozen during the pass.
+        Ok(self.chunks.get(&pos).map(|c| unsafe { c.get_mut() }))
+    }
+
+    /// Two distinct chunks at once, both inside the lease.
+    pub fn chunk_pair_mut(
+        &mut self,
+        a: ChunkPos,
+        b: ChunkPos,
+    ) -> Result<Option<(&mut Chunk, &mut Chunk)>, OutOfLease> {
+        assert_ne!(a, b);
+        for p in [a, b] {
+            if !self.covers(p) {
+                return Err(OutOfLease(p));
+            }
+        }
+        match (self.chunks.get(&a), self.chunks.get(&b)) {
+            // Safe because both cells are distinct and inside this lease.
+            (Some(x), Some(y)) => Ok(Some(unsafe { (x.get_mut(), y.get_mut()) })),
+            _ => Ok(None),
+        }
+    }
+
+    /// Loaded chunks owned by the tile, excluding the halo.
+    pub fn own_chunks(&self) -> Vec<ChunkPos> {
+        self.tile
+            .chunks()
+            .filter(|p| self.chunks.contains_key(p))
+            .collect()
+    }
+
+    /// Defers work to the commit phase.
+    pub fn escape(&mut self, f: impl FnOnce(&mut ChunkMap) + Send + 'static) {
+        self.escapes.push(Box::new(f));
+    }
+}
+
+/// Timing of one tick.
+#[derive(Debug, Clone, Default)]
+pub struct TickTimings {
+    /// Milliseconds per phase, P0 to P7.
+    pub phases: [f32; 8],
+    /// Active tiles this tick.
+    pub active_tiles: usize,
+}
+
+/// The tile scheduler.
+pub struct Lattice {
+    pool: rayon::ThreadPool,
+    tile_ms: Mutex<HashMap<TilePos, f32>>,
+    pass: AtomicU64,
+    escapes: Mutex<Vec<(TilePos, Vec<Escape>)>>,
+    claims: Mutex<HashMap<ChunkPos, (u64, TilePos)>>,
+    busy: AtomicU64,
+}
+
+impl Lattice {
+    /// Scheduler with the given number of worker threads.
+    pub fn new(threads: usize) -> Self {
+        let pool = rayon::ThreadPoolBuilder::new()
+            .num_threads(threads.max(1))
+            .thread_name(|i| format!("lattice-{i}"))
+            // Workers run tick stages, so they get the priority of the tick thread.
+            .start_handler(|_| raise_tick_thread())
+            .build()
+            .expect("thread pool");
+        Self {
+            pool,
+            tile_ms: Mutex::new(HashMap::new()),
+            pass: AtomicU64::new(0),
+            escapes: Mutex::new(Vec::new()),
+            claims: Mutex::new(HashMap::new()),
+            busy: AtomicU64::new(0),
+        }
+    }
+
+    /// Worker threads in the pool.
+    pub fn threads(&self) -> usize {
+        self.pool.current_num_threads()
+    }
+
+    /// Distinct workers that ran tile work since the last call.
+    pub fn take_busy(&self) -> usize {
+        self.busy.swap(0, Ordering::Relaxed).count_ones() as usize
+    }
+
+    /// The worker pool, for parallel work outside color passes.
+    pub fn pool(&self) -> &rayon::ThreadPool {
+        &self.pool
+    }
+
+    /// Groups tiles by color, most expensive first.
+    pub fn colorize(&self, tiles: impl IntoIterator<Item = TilePos>) -> [Vec<TilePos>; 4] {
+        let mut out: [Vec<TilePos>; 4] = Default::default();
+        for t in tiles {
+            out[t.color() as usize].push(t);
+        }
+        let ms = self.tile_ms.lock();
+        for v in &mut out {
+            v.sort_unstable();
+            v.dedup();
+            v.sort_by(|a, b| {
+                ms.get(b)
+                    .unwrap_or(&0.0)
+                    .total_cmp(ms.get(a).unwrap_or(&0.0))
+            });
+        }
+        out
+    }
+
+    /// Runs one parallel stage as four color passes.
+    pub fn run_stage<F>(&self, chunks: &mut ChunkMap, tiles: &[Vec<TilePos>; 4], f: F)
+    where
+        F: Fn(&mut TileLease<'_>) + Sync,
+    {
+        let chunks: &ChunkMap = chunks;
+        for color in tiles {
+            let pass = self.pass.fetch_add(1, Ordering::Relaxed);
+            self.pool.scope(|s| {
+                for &tile in color {
+                    let f = &f;
+                    s.spawn(move |_| {
+                        if let Some(i) = rayon::current_thread_index() {
+                            self.busy.fetch_or(1 << (i % 64), Ordering::Relaxed);
+                        }
+                        if cfg!(debug_assertions) {
+                            self.claim(pass, tile);
+                        }
+                        let start = Instant::now();
+                        let mut lease = TileLease {
+                            tile,
+                            chunks,
+                            escapes: Vec::new(),
+                        };
+                        f(&mut lease);
+                        let ms = start.elapsed().as_secs_f32() * 1000.0;
+                        let mut stats = self.tile_ms.lock();
+                        let e = stats.entry(tile).or_insert(ms);
+                        *e = *e * 0.9 + ms * 0.1;
+                        drop(stats);
+                        if !lease.escapes.is_empty() {
+                            self.escapes.lock().push((tile, lease.escapes));
+                        }
+                    });
+                }
+            });
+        }
+    }
+
+    // Debug check that no chunk is leased twice in one pass.
+    fn claim(&self, pass: u64, tile: TilePos) {
+        let mut claims = self.claims.lock();
+        for pos in tile.lease_chunks() {
+            if let Some((p, other)) = claims.insert(pos, (pass, tile)) {
+                assert!(
+                    p != pass || other == tile,
+                    "lease overlap at {pos:?} between {tile:?} and {other:?}"
+                );
+            }
+        }
+    }
+
+    /// Runs a stage on a worker while the calling thread serves other work until it ends.
+    pub fn run_stage_serving<F, S, W>(
+        &self,
+        chunks: &mut ChunkMap,
+        tiles: &[Vec<TilePos>; 4],
+        f: F,
+        serve: S,
+        wake: W,
+    ) where
+        F: Fn(&mut TileLease<'_>) + Sync,
+        S: FnOnce(&AtomicBool),
+        W: Fn() + Sync,
+    {
+        let done = AtomicBool::new(false);
+        // A pool worker drives the color passes, so no thread is started per stage.
+        self.pool.in_place_scope(|s| {
+            s.spawn(|_| {
+                self.run_stage(chunks, tiles, &f);
+                done.store(true, Ordering::Release);
+                wake();
+            });
+            serve(&done);
+        });
+    }
+
+    /// Runs deferred work in tile order with the whole world.
+    pub fn commit(&self, chunks: &mut ChunkMap) -> usize {
+        let mut list = std::mem::take(&mut *self.escapes.lock());
+        list.sort_by_key(|(t, _)| *t);
+        let mut n = 0;
+        for (_, fs) in list {
+            for f in fs {
+                f(chunks);
+                n += 1;
+            }
+        }
+        n
+    }
+
+    /// Smoothed milliseconds per tile.
+    pub fn tile_mspt(&self) -> HashMap<TilePos, f32> {
+        self.tile_ms.lock().clone()
+    }
+
+    /// Drops stats of tiles no longer active.
+    pub fn retain_tiles(&self, keep: impl Fn(&TilePos) -> bool) {
+        self.tile_ms.lock().retain(|t, _| keep(t));
+        self.claims.lock().clear();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magnetite_world::Chunk;
+    use std::sync::atomic::AtomicUsize;
+
+    fn map(n: i32) -> ChunkMap {
+        let mut m = ChunkMap::default();
+        for x in -n..n {
+            for z in -n..n {
+                m.insert(
+                    ChunkPos::new(x, z),
+                    Box::new(ChunkCell::new(Chunk::new(ChunkPos::new(x, z), 0))),
+                );
+            }
+        }
+        m
+    }
+
+    #[test]
+    fn stage_touches_every_own_chunk_once() {
+        let lattice = Lattice::new(4);
+        let mut chunks = map(16);
+        let tiles = lattice.colorize(chunks.keys().map(|&p| TilePos::of_chunk(p)));
+        let count = AtomicUsize::new(0);
+        lattice.run_stage(&mut chunks, &tiles, |lease| {
+            for p in lease.own_chunks() {
+                lease.chunk_mut(p).unwrap().unwrap().entities.push(1);
+                count.fetch_add(1, Ordering::Relaxed);
+            }
+            let far = ChunkPos::new(lease.tile().x * TILE_CHUNKS + 100, 0);
+            assert_eq!(lease.chunk_mut(far).err(), Some(OutOfLease(far)));
+        });
+        assert_eq!(count.load(Ordering::Relaxed), chunks.len());
+        assert!(chunks.values_mut().all(|c| c.inner_mut().entities == [1]));
+    }
+
+    #[test]
+    fn same_color_tiles_run_in_parallel() {
+        let lattice = Lattice::new(4);
+        let mut chunks = map(16);
+        let tiles = lattice.colorize(chunks.keys().map(|&p| TilePos::of_chunk(p)));
+        let color = tiles.iter().max_by_key(|c| c.len()).unwrap().clone();
+        let one: [Vec<TilePos>; 4] = [color.clone(), Vec::new(), Vec::new(), Vec::new()];
+        let start = Instant::now();
+        lattice.run_stage(&mut chunks, &one, |_| {
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        });
+        let serial = 40 * color.len() as u128;
+        assert!(color.len() >= 4);
+        assert!(
+            start.elapsed().as_millis() < serial / 2,
+            "tiles ran one after another"
+        );
+        assert!(lattice.take_busy() >= 2);
+        assert_eq!(lattice.take_busy(), 0);
+    }
+
+    #[test]
+    fn escapes_run_in_commit() {
+        let lattice = Lattice::new(2);
+        let mut chunks = map(4);
+        let tiles = lattice.colorize([TilePos { x: 0, z: 0 }, TilePos { x: -1, z: 0 }]);
+        lattice.run_stage(&mut chunks, &tiles, |lease| {
+            let t = lease.tile();
+            lease.escape(move |m| {
+                m.get_mut(&ChunkPos::new(0, 0))
+                    .unwrap()
+                    .inner_mut()
+                    .entities
+                    .push(t.x);
+            });
+        });
+        assert_eq!(lattice.commit(&mut chunks), 2);
+        assert_eq!(
+            chunks
+                .get_mut(&ChunkPos::new(0, 0))
+                .unwrap()
+                .inner_mut()
+                .entities,
+            vec![-1, 0]
+        );
+    }
+}

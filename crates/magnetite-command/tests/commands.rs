@@ -1,0 +1,453 @@
+use magnetite_command::lang::render;
+use magnetite_command::server::TitleKind;
+use magnetite_command::walk::walk;
+use magnetite_command::*;
+use magnetite_text::Component;
+use uuid::Uuid;
+
+struct Mock {
+    players: Vec<Target>,
+    others: Vec<Target>,
+    out: Vec<(Option<i32>, String)>,
+    kicked: Vec<i32>,
+    world: WorldState,
+    lists: Lists,
+    stopped: bool,
+    blocks: std::collections::HashMap<[i32; 3], u32>,
+    dir: std::path::PathBuf,
+}
+
+impl Mock {
+    fn new(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("magnetite-cmd-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let p = |id: i32, name: &str, pos: [f64; 3]| Target {
+            id,
+            uuid: magnetite_command::args::offline_uuid(name),
+            name: name.into(),
+            kind: "minecraft:player".into(),
+            pos,
+            rot: [0.0, 0.0],
+            game_mode: Some(GameMode::Survival),
+        };
+        Mock {
+            players: vec![
+                p(1, "Steve", [0.5, 64.0, 0.5]),
+                p(2, "Alex", [10.5, 64.0, 0.5]),
+            ],
+            others: vec![Target {
+                id: 3,
+                uuid: Uuid::nil(),
+                name: "Cow".into(),
+                kind: "minecraft:cow".into(),
+                pos: [3.0, 64.0, 3.0],
+                rot: [0.0; 2],
+                game_mode: None,
+            }],
+            out: Vec::new(),
+            kicked: Vec::new(),
+            world: WorldState::default(),
+            lists: Lists::load(&dir, false, 4),
+            stopped: false,
+            blocks: Default::default(),
+            dir,
+        }
+    }
+
+    fn source(&self, id: i32) -> Source {
+        let p = self.players.iter().find(|p| p.id == id).unwrap();
+        Source {
+            player: Some(id),
+            name: p.name.clone(),
+            uuid: Some(p.uuid),
+            level: self.lists.level(p.uuid),
+            pos: p.pos,
+            rot: p.rot,
+        }
+    }
+
+    fn lines(&self, to: Option<i32>) -> Vec<String> {
+        self.out
+            .iter()
+            .filter(|(t, _)| *t == to)
+            .map(|(_, l)| l.clone())
+            .collect()
+    }
+}
+
+impl Drop for Mock {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.dir);
+    }
+}
+
+impl Server for Mock {
+    fn players(&self) -> Vec<Target> {
+        self.players.clone()
+    }
+    fn entities(&self) -> Vec<Target> {
+        self.players.iter().chain(&self.others).cloned().collect()
+    }
+    fn tell(&mut self, player: i32, msg: Component) {
+        self.out.push((Some(player), render(&msg)));
+    }
+    fn console(&mut self, line: String) {
+        self.out.push((None, line));
+    }
+    fn kick(&mut self, player: i32, _reason: Component) {
+        self.kicked.push(player);
+    }
+    fn ping(&self, player: i32) -> Option<i32> {
+        Some(40 + player)
+    }
+    fn set_game_mode(&mut self, player: i32, mode: GameMode) {
+        self.players
+            .iter_mut()
+            .find(|p| p.id == player)
+            .unwrap()
+            .game_mode = Some(mode);
+    }
+    fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>) {
+        if let Some(p) = self.players.iter_mut().find(|p| p.id == id) {
+            p.pos = pos;
+            if let Some(r) = rot {
+                p.rot = r;
+            }
+        }
+    }
+    fn summon(
+        &mut self,
+        kind: &str,
+        pos: [f64; 3],
+    ) -> Result<Target, magnetite_command::dispatch::CommandError> {
+        let t = Target {
+            id: 100,
+            uuid: Uuid::nil(),
+            name: kind.into(),
+            kind: kind.into(),
+            pos,
+            rot: [0.0; 2],
+            game_mode: None,
+        };
+        self.others.push(t.clone());
+        Ok(t)
+    }
+    fn kill(&mut self, id: i32) {
+        self.others.retain(|o| o.id != id);
+    }
+    fn set_block(&mut self, pos: [i32; 3], state: u32) -> bool {
+        self.blocks.insert(pos, state);
+        true
+    }
+    fn block(&self, pos: [i32; 3]) -> Option<u32> {
+        Some(*self.blocks.get(&pos).unwrap_or(&0))
+    }
+    fn set_spawn(&mut self, _: i32, _: [i32; 3], _: [f32; 2]) {}
+    fn transfer(&mut self, _: i32, _: &str, _: i32) {}
+    fn title(&mut self, _: i32, _: TitleKind) {}
+    fn stop(&mut self) {
+        self.stopped = true;
+    }
+    fn save(&mut self, _: bool) -> bool {
+        true
+    }
+    fn max_players(&self) -> usize {
+        20
+    }
+    fn online_mode(&self) -> bool {
+        false
+    }
+    fn ip(&self, player: i32) -> Option<String> {
+        Some(format!("10.0.0.{player}"))
+    }
+    fn permissions_changed(&mut self, _: Uuid) {}
+    fn set_property(&mut self, _: &str, _: &str) {}
+    fn world_ref(&self) -> &WorldState {
+        &self.world
+    }
+    fn world(&mut self) -> &mut WorldState {
+        &mut self.world
+    }
+    fn lists(&mut self) -> magnetite_command::ListsGuard<'_> {
+        Box::new(&mut self.lists)
+    }
+    fn tps(&self) -> TpsReport {
+        TpsReport {
+            tps: [20.0, 19.98, 19.7],
+            mspt: [3.2, 1.1, 9.8],
+            percentiles: [3.0, 6.0, 9.0],
+            workers: 8,
+            workers_busy: 6,
+            tiles: 12,
+            hot_tiles: vec![([0, 0], 0.8), ([1, -1], 0.4)],
+            phases: [0.1, 0.0, 1.2, 0.3, 0.8, 0.0, 0.2, 0.6],
+            players: 2,
+            entities: 41,
+            chunks: 625,
+            plugin_ms: 0.21,
+            plugins: true,
+            uptime: 3725,
+        }
+    }
+}
+
+#[test]
+fn vanilla_tree_has_all_dedicated_commands() {
+    let names = Tree::vanilla(4).names();
+    assert_eq!(names.len(), 92);
+    for n in [
+        "gamemode",
+        "tp",
+        "whitelist",
+        "stop",
+        "ban-ip",
+        "execute",
+        "time",
+        "version",
+    ] {
+        assert!(names.contains(&n), "{n}");
+    }
+    let player = Tree::vanilla(0).names();
+    assert!(player.contains(&"msg") && player.contains(&"help") && !player.contains(&"gamemode"));
+    let d = Dispatcher::new();
+    assert!(d.tree(2).names().contains(&"tps") && !d.tree(0).names().contains(&"tps"));
+}
+
+#[test]
+fn walk_picks_the_vanilla_branch() {
+    let t = Tree::vanilla(4);
+    let w = walk(t, "tp Steve Alex");
+    assert!(w.consumed && w.executable);
+    assert_eq!(w.command(t), Some("teleport"));
+    assert_eq!(w.arg(t, "tp Steve Alex", "targets"), Some("Steve"));
+    assert_eq!(w.arg(t, "tp Steve Alex", "destination"), Some("Alex"));
+    let line = "tp @a ~ ~10 ~";
+    let w = walk(t, line);
+    assert!(w.executable && w.consumed);
+    assert_eq!(w.arg(t, line, "location"), Some("~ ~10 ~"));
+    let w = walk(t, "gamemode bogus");
+    assert!(!w.consumed);
+    let w = walk(t, "give");
+    assert!(w.consumed && !w.executable);
+    let line = "execute as @a run say hi";
+    assert!(walk(t, line).executable);
+}
+
+#[test]
+fn players_without_op_cannot_use_admin_commands() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("noop");
+    let src = m.source(1);
+    d.execute(&mut m, &src, "gamemode creative");
+    let lines = m.lines(Some(1));
+    assert_eq!(
+        lines[0],
+        "Unknown or incomplete command. See below for error"
+    );
+    assert_eq!(lines[1], "gamemode creative<--[HERE]");
+    assert_eq!(m.players[0].game_mode, Some(GameMode::Survival));
+}
+
+#[test]
+fn console_ops_a_player_who_then_changes_game_mode() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("op");
+    d.execute(&mut m, &Source::console(), "op Steve");
+    assert_eq!(m.lines(None), ["Made Steve a server operator"]);
+    assert!(
+        std::fs::read_to_string(m.dir.join("ops.json"))
+            .unwrap()
+            .contains("Steve")
+    );
+    let src = m.source(1);
+    assert_eq!(src.level, 4);
+    d.execute(&mut m, &src, "gamemode creative");
+    assert_eq!(m.players[0].game_mode, Some(GameMode::Creative));
+    assert_eq!(
+        m.lines(Some(1)),
+        [
+            "[Server: Made Steve a server operator]",
+            "Set own game mode to Creative Mode"
+        ]
+    );
+    assert!(
+        m.lines(None)
+            .contains(&"[Steve: Set own game mode to Creative Mode]".to_string())
+    );
+    d.execute(&mut m, &src, "gamemode adventure Alex");
+    assert_eq!(
+        m.lines(Some(2)),
+        ["Your game mode has been updated to Adventure Mode"]
+    );
+    d.execute(&mut m, &Source::console(), "op Steve");
+    assert_eq!(
+        m.lines(None).last().unwrap(),
+        "Nothing changed. The player is already an operator"
+    );
+}
+
+#[test]
+fn list_teleport_and_kill() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("tp");
+    let console = Source::console();
+    d.execute(&mut m, &console, "list");
+    assert_eq!(
+        m.lines(None)[0],
+        "There are 2 of a max of 20 players online: Steve, Alex"
+    );
+    d.execute(&mut m, &console, "tp Steve 100 70 -20");
+    assert_eq!(m.players[0].pos, [100.5, 70.0, -19.5]);
+    assert_eq!(
+        m.lines(None)[1],
+        "Teleported Steve to 100.500000, 70.000000, -19.500000"
+    );
+    d.execute(&mut m, &console, "tp Alex Steve");
+    assert_eq!(m.players[1].pos, [100.5, 70.0, -19.5]);
+    d.execute(&mut m, &console, "kill @e[type=cow]");
+    assert!(m.others.is_empty());
+    assert_eq!(m.lines(None).last().unwrap(), "Killed Cow");
+    d.execute(&mut m, &console, "summon minecraft:pig 1 2 3");
+    assert_eq!(m.others[0].pos, [1.5, 2.0, 3.5]);
+}
+
+#[test]
+fn bans_whitelist_and_messages() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("ban");
+    let console = Source::console();
+    d.execute(&mut m, &console, "ban Alex griefing");
+    assert_eq!(m.kicked, [2]);
+    assert_eq!(m.lines(None)[0], "Banned Alex: griefing");
+    d.execute(&mut m, &console, "banlist");
+    assert_eq!(m.lines(None)[2], "Alex was banned by Server: griefing");
+    d.execute(&mut m, &console, "pardon Alex");
+    assert_eq!(m.lines(None)[3], "Unbanned Alex");
+    d.execute(&mut m, &console, "whitelist add Steve");
+    d.execute(&mut m, &console, "whitelist list");
+    assert_eq!(m.lines(None)[5], "There are 1 whitelisted player(s): Steve");
+    let src = m.source(1);
+    d.execute(&mut m, &src, "msg Alex hello there");
+    assert_eq!(m.lines(Some(2)), ["Steve whispers to you: hello there"]);
+    assert_eq!(m.lines(Some(1)), ["You whisper to Alex: hello there"]);
+}
+
+#[test]
+fn time_weather_and_difficulty() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("time");
+    let console = Source::console();
+    d.execute(&mut m, &console, "time set 1000");
+    assert_eq!(m.world.day_time, 1000);
+    d.execute(&mut m, &console, "time set minecraft:night");
+    assert_eq!(m.world.day_time, 13000);
+    d.execute(&mut m, &console, "time add 1d");
+    assert_eq!(m.world.day_time, 37000);
+    d.execute(&mut m, &console, "time query minecraft:day");
+    assert_eq!(
+        m.lines(None).last().unwrap(),
+        "Timeline minecraft:day is at 13000 tick(s)"
+    );
+    d.execute(&mut m, &console, "weather thunder 10s");
+    let w = m.world.weather;
+    assert_eq!(
+        (
+            w.clear_time,
+            w.rain_time,
+            w.thunder_time,
+            w.raining,
+            w.thundering
+        ),
+        (0, 200, 200, true, true)
+    );
+    d.execute(&mut m, &console, "weather clear 30s");
+    let w = m.world.weather;
+    assert_eq!(
+        (
+            w.clear_time,
+            w.rain_time,
+            w.thunder_time,
+            w.raining,
+            w.thundering
+        ),
+        (600, 0, 0, false, false)
+    );
+    // The sky only follows the flags over the next ticks.
+    assert_eq!(w.shown(), Weather::Clear);
+    d.execute(&mut m, &console, "difficulty hard");
+    assert_eq!(m.world.difficulty, Difficulty::Hard);
+    assert_eq!(
+        m.lines(None).last().unwrap(),
+        "The difficulty has been set to Hard"
+    );
+}
+
+#[test]
+fn setblock_and_fill() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("fill");
+    let console = Source::console();
+    d.execute(&mut m, &console, "setblock 1 2 3 minecraft:oak_log[axis=x]");
+    let log = magnetite_data::blocks::by_name("oak_log")
+        .unwrap()
+        .state_with(&[("axis", "x")])
+        .unwrap();
+    assert_eq!(m.blocks[&[1, 2, 3]], log);
+    d.execute(&mut m, &console, "fill 0 0 0 2 2 2 stone hollow");
+    let stone = magnetite_data::blocks::default_state("stone").unwrap();
+    assert_eq!(m.blocks[&[0, 0, 0]], stone);
+    assert_eq!(
+        m.lines(None).last().unwrap(),
+        "Successfully filled 26 block(s)"
+    );
+}
+
+#[test]
+fn server_suggestions() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("suggest");
+    let console = Source::console();
+    let s = d.suggest(&mut m, &console, "/op St");
+    assert_eq!(
+        (s.start, s.length, s.list.clone()),
+        (4, 2, vec!["Steve".to_string()])
+    );
+    let s = d.suggest(&mut m, &console, "/time set ");
+    assert!(s.list.contains(&"minecraft:noon".to_string()));
+    let s = d.suggest(&mut m, &console, "/time set no");
+    assert_eq!(s.list, ["minecraft:noon"]);
+}
+
+#[test]
+fn tps_report_renders() {
+    let d = Dispatcher::new();
+    let mut m = Mock::new("tps");
+    d.execute(&mut m, &Source::console(), "tps");
+    let out = m.lines(None).join("\n");
+    assert!(out.contains("Magnetite  ▪  up "));
+    assert!(!out.contains("server health"));
+    assert!(out.contains("8 workers"));
+}
+
+#[test]
+fn ping_shows_own_and_other_latency() {
+    let d = Dispatcher::new();
+    assert!(d.tree(0).names().contains(&"ping"));
+    assert!(
+        !Dispatcher::with_ping(false)
+            .tree(4)
+            .names()
+            .contains(&"ping")
+    );
+    let mut m = Mock::new("ping");
+    let steve = m.source(1);
+    d.execute(&mut m, &steve, "ping");
+    d.execute(&mut m, &steve, "ping Alex");
+    assert_eq!(
+        m.lines(Some(1)),
+        ["Your ping is 41 ms", "Alex's ping is 42 ms"]
+    );
+    d.execute(&mut m, &Source::console(), "ping Steve");
+    assert_eq!(m.lines(None), ["Steve's ping is 41 ms"]);
+}

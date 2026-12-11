@@ -1,0 +1,30 @@
+[package]
+name = "magnetite-testbot"
+description = "Headless Minecraft protocol client used for Magnetite integration tests."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-data.workspace = true
+magnetite-protocol.workspace = true
+magnetite-net.workspace = true
+magnetite-command.workspace = true
+tokio.workspace = true
+anyhow.workspace = true
+uuid.workspace = true
+rsa.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+rand.workspace = true
+
+[dev-dependencies]
+magnetite = { path = "../magnetite" }
+magnetite-anvil.workspace = true
+magnetite-nbt.workspace = true
+magnetite-world.workspace = true
+magnetite-text.workspace = true
+serde_json.workspace = true
+tracing-subscriber.workspace = true

@@ -1,0 +1,694 @@
+use std::collections::HashMap;
+use std::fmt;
+use std::sync::Arc;
+
+use crate::entity::{EntityHandle, PlayerHandle};
+use crate::error::Result;
+use crate::plugin::PluginId;
+use crate::server::Server;
+use crate::text::Component;
+use crate::tick::Affinity;
+use crate::world::{BlockPos, Location, Vec3, WorldId};
+
+/// Return value of a command that succeeded once, as in Brigadier.
+pub const SINGLE_SUCCESS: i32 = 1;
+
+/// Result of running a command. The number is the Brigadier success count.
+pub type CommandResult = std::result::Result<i32, CommandError>;
+
+/// Kind of command failure.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CommandErrorKind {
+    /// The input did not parse.
+    Syntax,
+    /// The source lacks permission.
+    Permission,
+    /// The command ran and failed.
+    Execution,
+}
+
+/// A command failure shown to the source.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CommandError {
+    kind: CommandErrorKind,
+    message: Box<Component>,
+}
+
+impl CommandError {
+    /// An execution failure with a message.
+    pub fn new(message: impl Into<Component>) -> Self {
+        Self {
+            kind: CommandErrorKind::Execution,
+            message: Box::new(message.into()),
+        }
+    }
+
+    /// A syntax failure with a message.
+    pub fn syntax(message: impl Into<Component>) -> Self {
+        Self {
+            kind: CommandErrorKind::Syntax,
+            message: Box::new(message.into()),
+        }
+    }
+
+    /// The standard permission failure.
+    pub fn permission() -> Self {
+        Self {
+            kind: CommandErrorKind::Permission,
+            message: Box::new(Component::text(
+                "You do not have permission to use this command.",
+            )),
+        }
+    }
+
+    /// Failure kind.
+    pub fn kind(&self) -> CommandErrorKind {
+        self.kind
+    }
+
+    /// Message for the source.
+    pub fn message(&self) -> &Component {
+        &self.message
+    }
+}
+
+impl fmt::Display for CommandError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.message.plain_text())
+    }
+}
+
+impl std::error::Error for CommandError {}
+
+/// Type of a command argument. Maps to a vanilla argument parser.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum ArgumentType {
+    /// True or false.
+    Bool,
+    /// 32 bit integer with optional bounds.
+    Integer {
+        /// Lower bound.
+        min: Option<i32>,
+        /// Upper bound.
+        max: Option<i32>,
+    },
+    /// 64 bit integer.
+    Long,
+    /// 32 bit float.
+    Float,
+    /// 64 bit float with optional bounds.
+    Double {
+        /// Lower bound.
+        min: Option<f64>,
+        /// Upper bound.
+        max: Option<f64>,
+    },
+    /// One word without spaces.
+    Word,
+    /// One word, or a quoted phrase.
+    QuotableString,
+    /// The rest of the input.
+    GreedyString,
+    /// One player by name or selector.
+    Player,
+    /// Players by name or selector.
+    Players,
+    /// Exactly one entity, by UUID or selector.
+    Entity,
+    /// Any number of entities, by UUID or selector.
+    Entities,
+    /// Block coordinates, relative or absolute.
+    BlockPos,
+    /// Exact coordinates as three doubles, relative or absolute.
+    Vec3,
+    /// A dimension by key, such as minecraft:overworld.
+    World,
+    /// A chat message that may contain selectors.
+    Message,
+}
+
+impl ArgumentType {
+    /// Unbounded integer.
+    pub const INTEGER: ArgumentType = ArgumentType::Integer {
+        min: None,
+        max: None,
+    };
+    /// Unbounded double.
+    pub const DOUBLE: ArgumentType = ArgumentType::Double {
+        min: None,
+        max: None,
+    };
+
+    /// Key of the vanilla parser in the argument type registry.
+    pub const fn parser_key(&self) -> &'static str {
+        match self {
+            ArgumentType::Bool => "brigadier:bool",
+            ArgumentType::Integer { .. } => "brigadier:integer",
+            ArgumentType::Long => "brigadier:long",
+            ArgumentType::Float => "brigadier:float",
+            ArgumentType::Double { .. } => "brigadier:double",
+            ArgumentType::Word | ArgumentType::QuotableString | ArgumentType::GreedyString => {
+                "brigadier:string"
+            }
+            ArgumentType::Player
+            | ArgumentType::Players
+            | ArgumentType::Entity
+            | ArgumentType::Entities => "minecraft:entity",
+            ArgumentType::BlockPos => "minecraft:block_pos",
+            ArgumentType::Vec3 => "minecraft:vec3",
+            ArgumentType::World => "minecraft:dimension",
+            ArgumentType::Message => "minecraft:message",
+        }
+    }
+}
+
+/// A parsed argument value.
+#[derive(Debug, Clone)]
+pub enum ArgumentValue {
+    /// Value of a Bool argument.
+    Bool(bool),
+    /// Value of an Integer argument.
+    Int(i32),
+    /// Value of a Long argument.
+    Long(i64),
+    /// Value of a Float argument.
+    Float(f32),
+    /// Value of a Double argument.
+    Double(f64),
+    /// Any string type or a message.
+    String(String),
+    /// Resolved players.
+    Players(Vec<PlayerHandle>),
+    /// Resolved entities.
+    Entities(Vec<EntityHandle>),
+    /// Block coordinates.
+    BlockPos(BlockPos),
+    /// Exact coordinates.
+    Vec3(Vec3),
+    /// A world.
+    World(WorldId),
+}
+
+/// Who runs a command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum SourceKind {
+    /// A player.
+    Player,
+    /// The server console.
+    Console,
+    /// A command block or minecart.
+    CommandBlock,
+    /// RCON or the management server.
+    Remote,
+    /// Another plugin.
+    Plugin,
+}
+
+/// The sender of a command. Implemented by the server.
+pub trait CommandSource: Send + Sync {
+    /// Display name.
+    fn name(&self) -> &str;
+
+    /// What kind of sender this is.
+    fn kind(&self) -> SourceKind;
+
+    /// The player, when a player sent it.
+    fn player(&self) -> Option<PlayerHandle>;
+
+    /// Where the command runs, if it has a position.
+    fn location(&self) -> Option<Location>;
+
+    /// Checks a permission.
+    fn has_permission(&self, permission: &str) -> bool;
+
+    /// Sends feedback.
+    fn send_message(&self, message: Component);
+}
+
+/// Command body.
+pub type Executor = Arc<dyn Fn(&CommandContext<'_>) -> CommandResult + Send + Sync>;
+
+/// Extra check on who may use a node.
+pub type Requirement = Arc<dyn Fn(&dyn CommandSource) -> bool + Send + Sync>;
+
+/// Tab completion for an argument. Gets the partial input and returns candidates.
+pub type SuggestionProvider = Arc<dyn Fn(&dyn CommandSource, &str) -> Vec<String> + Send + Sync>;
+
+/// Literal word or typed argument.
+#[derive(Debug, Clone, PartialEq)]
+pub enum NodeKind {
+    /// A fixed word.
+    Literal(String),
+    /// A typed argument.
+    Argument {
+        /// Argument name.
+        name: String,
+        /// Argument type.
+        ty: ArgumentType,
+    },
+}
+
+/// One node of a command tree, built like Brigadier.
+#[derive(Clone)]
+pub struct CommandNode {
+    kind: NodeKind,
+    children: Vec<CommandNode>,
+    executor: Option<Executor>,
+    permission: Option<String>,
+    requirement: Option<Requirement>,
+    suggestions: Option<SuggestionProvider>,
+    description: Option<String>,
+    aliases: Vec<String>,
+    affinity: Affinity,
+}
+
+/// Starts a literal node.
+pub fn literal(name: impl Into<String>) -> CommandNode {
+    CommandNode::new(NodeKind::Literal(name.into()))
+}
+
+/// Starts an argument node.
+pub fn argument(name: impl Into<String>, ty: ArgumentType) -> CommandNode {
+    CommandNode::new(NodeKind::Argument {
+        name: name.into(),
+        ty,
+    })
+}
+
+impl CommandNode {
+    fn new(kind: NodeKind) -> Self {
+        Self {
+            kind,
+            children: Vec::new(),
+            executor: None,
+            permission: None,
+            requirement: None,
+            suggestions: None,
+            description: None,
+            aliases: Vec::new(),
+            affinity: Affinity::Inline,
+        }
+    }
+
+    /// Adds a child node.
+    pub fn then(mut self, child: CommandNode) -> Self {
+        self.children.push(child);
+        self
+    }
+
+    /// Makes this node executable.
+    pub fn executes(
+        mut self,
+        executor: impl Fn(&CommandContext<'_>) -> CommandResult + Send + Sync + 'static,
+    ) -> Self {
+        self.executor = Some(Arc::new(executor));
+        self
+    }
+
+    /// Requires a permission to see and use this node.
+    pub fn requires_permission(mut self, permission: impl Into<String>) -> Self {
+        self.permission = Some(permission.into());
+        self
+    }
+
+    /// Adds a custom check to see and use this node.
+    pub fn requires(
+        mut self,
+        check: impl Fn(&dyn CommandSource) -> bool + Send + Sync + 'static,
+    ) -> Self {
+        self.requirement = Some(Arc::new(check));
+        self
+    }
+
+    /// Sets tab completion. Runs off the tick, so use off tile semantics.
+    pub fn suggests(
+        mut self,
+        provider: impl Fn(&dyn CommandSource, &str) -> Vec<String> + Send + Sync + 'static,
+    ) -> Self {
+        self.suggestions = Some(Arc::new(provider));
+        self
+    }
+
+    /// Sets the help description. Used on root nodes.
+    pub fn description(mut self, description: impl Into<String>) -> Self {
+        self.description = Some(description.into());
+        self
+    }
+
+    /// Adds an alias. Used on root nodes.
+    pub fn alias(mut self, alias: impl Into<String>) -> Self {
+        self.aliases.push(alias.into());
+        self
+    }
+
+    /// Sets where executors in this tree run. Player commands run inline in P2, console ones in P6.
+    pub fn affinity(mut self, affinity: Affinity) -> Self {
+        self.affinity = affinity;
+        self
+    }
+
+    /// Node kind.
+    pub fn kind(&self) -> &NodeKind {
+        &self.kind
+    }
+
+    /// Literal word or argument name.
+    pub fn name(&self) -> &str {
+        match &self.kind {
+            NodeKind::Literal(name) | NodeKind::Argument { name, .. } => name,
+        }
+    }
+
+    /// Child nodes.
+    pub fn children(&self) -> &[CommandNode] {
+        &self.children
+    }
+
+    /// Child with a name.
+    pub fn child(&self, name: &str) -> Option<&CommandNode> {
+        self.children.iter().find(|c| c.name() == name)
+    }
+
+    /// The executor, if any.
+    pub fn executor(&self) -> Option<&Executor> {
+        self.executor.as_ref()
+    }
+
+    /// The suggestion provider, if any.
+    pub fn suggestion_provider(&self) -> Option<&SuggestionProvider> {
+        self.suggestions.as_ref()
+    }
+
+    /// Required permission, if any.
+    pub fn permission(&self) -> Option<&str> {
+        self.permission.as_deref()
+    }
+
+    /// Help description.
+    pub fn help(&self) -> Option<&str> {
+        self.description.as_deref()
+    }
+
+    /// Extra labels that run the same command.
+    pub fn aliases(&self) -> &[String] {
+        &self.aliases
+    }
+
+    /// Thread the executor must run on.
+    pub fn thread_affinity(&self) -> Affinity {
+        self.affinity
+    }
+
+    /// True if this node has an executor.
+    pub fn is_executable(&self) -> bool {
+        self.executor.is_some()
+    }
+
+    /// True if the source passes the permission and the custom check.
+    pub fn can_use(&self, source: &dyn CommandSource) -> bool {
+        self.permission
+            .as_deref()
+            .is_none_or(|p| source.has_permission(p))
+            && self.requirement.as_ref().is_none_or(|check| check(source))
+    }
+
+    fn token(&self) -> String {
+        match &self.kind {
+            NodeKind::Literal(name) => name.clone(),
+            NodeKind::Argument { name, .. } => format!("<{name}>"),
+        }
+    }
+
+    /// Brigadier style usage string for this node and its children.
+    pub fn usage(&self) -> String {
+        let mut out = self.token();
+        match self.children.as_slice() {
+            [] => {}
+            [only] => {
+                let inner = only.usage();
+                if self.is_executable() {
+                    out.push_str(&format!(" [{inner}]"));
+                } else {
+                    out.push(' ');
+                    out.push_str(&inner);
+                }
+            }
+            many => {
+                let tokens: Vec<String> = many.iter().map(CommandNode::token).collect();
+                let (open, close) = if self.is_executable() {
+                    ('[', ']')
+                } else {
+                    ('(', ')')
+                };
+                out.push_str(&format!(" {open}{}{close}", tokens.join("|")));
+            }
+        }
+        out
+    }
+}
+
+impl fmt::Debug for CommandNode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("CommandNode")
+            .field("kind", &self.kind)
+            .field("children", &self.children)
+            .field("executable", &self.is_executable())
+            .field("permission", &self.permission)
+            .finish_non_exhaustive()
+    }
+}
+
+/// Context passed to an executor.
+pub struct CommandContext<'a> {
+    source: &'a dyn CommandSource,
+    server: &'a dyn Server,
+    input: &'a str,
+    args: HashMap<String, ArgumentValue>,
+}
+
+impl<'a> CommandContext<'a> {
+    /// Creates a context. Used by the server.
+    pub fn new(
+        source: &'a dyn CommandSource,
+        server: &'a dyn Server,
+        input: &'a str,
+        args: HashMap<String, ArgumentValue>,
+    ) -> Self {
+        Self {
+            source,
+            server,
+            input,
+            args,
+        }
+    }
+
+    /// The sender.
+    pub fn source(&self) -> &'a dyn CommandSource {
+        self.source
+    }
+
+    /// The server.
+    pub fn server(&self) -> &'a dyn Server {
+        self.server
+    }
+
+    /// Full input line without the leading slash.
+    pub fn input(&self) -> &'a str {
+        self.input
+    }
+
+    /// Raw parsed argument.
+    pub fn argument(&self, name: &str) -> Option<&ArgumentValue> {
+        self.args.get(name)
+    }
+
+    fn missing(name: &str) -> CommandError {
+        CommandError::syntax(format!("missing or mistyped argument {name}"))
+    }
+
+    /// Boolean argument.
+    pub fn get_bool(&self, name: &str) -> std::result::Result<bool, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::Bool(v)) => Ok(*v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// Integer argument.
+    pub fn get_int(&self, name: &str) -> std::result::Result<i32, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::Int(v)) => Ok(*v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// Long argument.
+    pub fn get_long(&self, name: &str) -> std::result::Result<i64, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::Long(v)) => Ok(*v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// Double argument. Accepts float values too.
+    pub fn get_double(&self, name: &str) -> std::result::Result<f64, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::Double(v)) => Ok(*v),
+            Some(ArgumentValue::Float(v)) => Ok(f64::from(*v)),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// String or message argument.
+    pub fn get_string(&self, name: &str) -> std::result::Result<&str, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::String(v)) => Ok(v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// Player or players argument.
+    pub fn get_players(&self, name: &str) -> std::result::Result<&[PlayerHandle], CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::Players(v)) => Ok(v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// Entity or entities argument.
+    pub fn get_entities(&self, name: &str) -> std::result::Result<&[EntityHandle], CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::Entities(v)) => Ok(v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// Block position argument.
+    pub fn get_block_pos(&self, name: &str) -> std::result::Result<BlockPos, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::BlockPos(v)) => Ok(*v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// Exact position argument.
+    pub fn get_vec3(&self, name: &str) -> std::result::Result<Vec3, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::Vec3(v)) => Ok(*v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// World argument.
+    pub fn get_world(&self, name: &str) -> std::result::Result<WorldId, CommandError> {
+        match self.argument(name) {
+            Some(ArgumentValue::World(v)) => Ok(*v),
+            _ => Err(Self::missing(name)),
+        }
+    }
+
+    /// The sending player, or an error for other senders.
+    pub fn player(&self) -> std::result::Result<PlayerHandle, CommandError> {
+        self.source
+            .player()
+            .ok_or_else(|| CommandError::new("Only players can use this command."))
+    }
+}
+
+/// Command registration and dispatch. Implemented by the server.
+pub trait CommandRegistry: Send + Sync {
+    /// Registers a root node under its name and under the plugin prefixed name.
+    fn register(&self, plugin: PluginId, command: CommandNode) -> Result<()>;
+
+    /// Removes a command the plugin registered. Returns false if it was not found.
+    fn unregister(&self, plugin: PluginId, name: &str) -> bool;
+
+    /// Runs a command line as a source.
+    fn dispatch(&self, source: &dyn CommandSource, line: &str) -> CommandResult;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Console;
+
+    impl CommandSource for Console {
+        fn name(&self) -> &str {
+            "CONSOLE"
+        }
+        fn kind(&self) -> SourceKind {
+            SourceKind::Console
+        }
+        fn player(&self) -> Option<PlayerHandle> {
+            None
+        }
+        fn location(&self) -> Option<Location> {
+            None
+        }
+        fn has_permission(&self, permission: &str) -> bool {
+            permission.starts_with("demo.")
+        }
+        fn send_message(&self, _message: Component) {}
+    }
+
+    fn home() -> CommandNode {
+        literal("home")
+            .description("Teleport home")
+            .requires_permission("demo.home")
+            .executes(|_| Ok(SINGLE_SUCCESS))
+            .then(literal("set").executes(|_| Ok(SINGLE_SUCCESS)))
+            .then(argument("name", ArgumentType::Word).executes(|_| Ok(SINGLE_SUCCESS)))
+    }
+
+    #[test]
+    fn usage_matches_brigadier_style() {
+        assert_eq!(home().usage(), "home [set|<name>]");
+        let tp = literal("tp").then(
+            argument("target", ArgumentType::Player).then(argument("to", ArgumentType::Vec3)),
+        );
+        assert_eq!(tp.usage(), "tp <target> <to>");
+        let give = literal("give").then(literal("a")).then(literal("b"));
+        assert_eq!(give.usage(), "give (a|b)");
+    }
+
+    #[test]
+    fn permissions_and_lookup() {
+        let node = home();
+        assert!(node.can_use(&Console));
+        assert!(
+            !literal("op")
+                .requires_permission("minecraft.op")
+                .can_use(&Console)
+        );
+        assert!(
+            !literal("x")
+                .requires(|s| s.kind() == SourceKind::Player)
+                .can_use(&Console)
+        );
+        assert_eq!(
+            node.child("name").map(|c| c.kind().clone()),
+            Some(NodeKind::Argument {
+                name: "name".into(),
+                ty: ArgumentType::Word
+            })
+        );
+        assert_eq!(ArgumentType::INTEGER.parser_key(), "brigadier:integer");
+    }
+
+    #[test]
+    fn context_getters_check_types() {
+        let mut args = HashMap::new();
+        args.insert("n".to_owned(), ArgumentValue::Int(4));
+        args.insert("f".to_owned(), ArgumentValue::Float(1.5));
+        let server = crate::test_support::NullServer;
+        let cx = CommandContext::new(&Console, &server, "demo 4", args);
+        assert_eq!(cx.get_int("n").unwrap(), 4);
+        assert_eq!(cx.get_double("f").unwrap(), 1.5);
+        assert_eq!(
+            cx.get_string("n").unwrap_err().kind(),
+            CommandErrorKind::Syntax
+        );
+        assert!(cx.player().is_err());
+    }
+}

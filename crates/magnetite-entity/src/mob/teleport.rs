@@ -1,0 +1,322 @@
+// Enderman and shulker teleports with their game events, like vanilla randomTeleport.
+
+use crate::entity::{DamageSource, Effect, Entity, Level};
+use crate::gameevent::{GameEvent, containing};
+use crate::math::{Aabb, Vec3};
+use magnetite_data::blocks::{self, Fluid};
+
+fn tag_has(state: u32, tag: &str) -> bool {
+    super::control::in_block_tag(state, tag)
+}
+
+fn box_clear(level: &impl Level, b: &Aabb) -> bool {
+    let (x0, x1) = (b.min.x.floor() as i32, (b.max.x - 1.0e-7).floor() as i32);
+    let (y0, y1) = (b.min.y.floor() as i32, (b.max.y - 1.0e-7).floor() as i32);
+    let (z0, z1) = (b.min.z.floor() as i32, (b.max.z - 1.0e-7).floor() as i32);
+    for x in x0..=x1 {
+        for y in y0..=y1 {
+            for z in z0..=z1 {
+                let s = level.block(x, y, z);
+                if blocks::fluid(s) != Fluid::None {
+                    return false;
+                }
+                for c in blocks::collision_boxes(s) {
+                    let o = [x as f64, y as f64, z as f64];
+                    let hit = Aabb::new(
+                        Vec3::new(o[0] + c[0], o[1] + c[1], o[2] + c[2]),
+                        Vec3::new(o[0] + c[3], o[1] + c[4], o[2] + c[5]),
+                    );
+                    if hit.intersects(b) {
+                        return false;
+                    }
+                }
+            }
+        }
+    }
+    true
+}
+
+// True when any block in a box is in a block tag.
+fn box_has(level: &impl Level, b: &Aabb, tag: &str) -> bool {
+    let (x0, x1) = (b.min.x.floor() as i32, b.max.x.floor() as i32);
+    let (y0, y1) = (b.min.y.floor() as i32, b.max.y.floor() as i32);
+    let (z0, z1) = (b.min.z.floor() as i32, b.max.z.floor() as i32);
+    (x0..=x1).any(|x| (y0..=y1).any(|y| (z0..=z1).any(|z| tag_has(level.block(x, y, z), tag))))
+}
+
+impl<P> Entity<P> {
+    /// Notes damage an enderman answers with a teleport, true when the damage is ignored.
+    pub(crate) fn enderman_hurt_note(&mut self, src: &DamageSource) -> bool {
+        if self.vehicle.is_some() {
+            return false;
+        }
+        if src.is("minecraft:is_projectile") {
+            self.m().x.teleports = 64;
+            return true;
+        }
+        // Harm without an attacker makes it blink away nine times in ten.
+        if src.attacker.is_none() && self.rng.next_int(10) != 0 {
+            self.m().x.teleports = 1;
+        }
+        false
+    }
+
+    /// Notes damage a shulker may answer with a teleport, like vanilla Shulker hurtServer.
+    pub(crate) fn shulker_hurt_note(&mut self) {
+        let m = self.m();
+        if m.health < m.max_health * 0.5 && self.rng.next_int(4) == 0 {
+            self.m().x.teleports = 1;
+        }
+    }
+
+    /// Vanilla Enderman teleport to a random point, the event sits at the old spot.
+    pub fn enderman_teleport(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
+        if self.vehicle.is_some() || !self.is_alive() {
+            return false;
+        }
+        let x = self.pos.x + (self.rng.next_double() - 0.5) * 64.0;
+        let y = self.pos.y + (self.rng.next_int(64) - 32) as f64;
+        let z = self.pos.z + (self.rng.next_double() - 0.5) * 64.0;
+        self.enderman_teleport_to(level, x, y, z, fx)
+    }
+
+    /// Vanilla Enderman teleportTowards, a jump of about sixteen blocks toward a point.
+    pub fn enderman_teleport_towards(
+        &mut self,
+        level: &impl Level,
+        to: Vec3,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
+        if self.vehicle.is_some() || !self.is_alive() {
+            return false;
+        }
+        let mid = self.pos.y + f64::from(self.kind.height) * 0.5;
+        let dir = Vec3::new(self.pos.x - to.x, mid - to.y, self.pos.z - to.z).normalize();
+        let x = self.pos.x + (self.rng.next_double() - 0.5) * 8.0 - dir.x * 16.0;
+        let y = self.pos.y + (self.rng.next_int(16) - 8) as f64 - dir.y * 16.0;
+        let z = self.pos.z + (self.rng.next_double() - 0.5) * 8.0 - dir.z * 16.0;
+        self.enderman_teleport_to(level, x, y, z, fx)
+    }
+
+    // Vanilla Enderman teleport to a point, down to the first block that holds it.
+    fn enderman_teleport_to(
+        &mut self,
+        level: &impl Level,
+        x: f64,
+        y: f64,
+        z: f64,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
+        let old = self.pos;
+        let mut by = y.floor() as i32;
+        let (bx, bz) = (x.floor() as i32, z.floor() as i32);
+        let mut feet = y;
+        let floor = loop {
+            if by <= magnetite_data::dims::type_of(self.dim).min_y {
+                return false;
+            }
+            by -= 1;
+            let s = level.block(bx, by, bz);
+            if !blocks::collision_boxes(s).is_empty() || blocks::fluid(s) != Fluid::None {
+                break s;
+            }
+            feet -= 1.0;
+        };
+        if !tag_has(floor, "minecraft:entities_can_teleport_to")
+            || tag_has(floor, "minecraft:enderman_does_not_teleport_to")
+        {
+            return false;
+        }
+        let at = Vec3::new(x, feet, z);
+        let b = Aabb::of_entity(at, self.kind.width, self.kind.height);
+        // Like vanilla canRandomlyTeleportTo, never onto water, nor into a block it avoids.
+        if !box_clear(level, &b)
+            || box_has(level, &b, "minecraft:enderman_does_not_teleport_to")
+            || blocks::fluid(floor) == Fluid::Water
+        {
+            return false;
+        }
+        // Like Paper randomTeleport, plugins see both places and may move the target.
+        let from = [old.x, old.y, old.z, 0.0, 0.0];
+        let Some(to) = crate::entity_events::teleport(
+            crate::entity_events::Who::of(self),
+            from,
+            [at.x, at.y, at.z, 0.0, 0.0],
+        ) else {
+            return false;
+        };
+        self.pos = Vec3::new(to[0], to[1], to[2]);
+        self.needs_sync = true;
+        self.m().nav.stop();
+        self.broadcast_event(46, fx);
+        self.game_event_at(GameEvent::Teleport, old.to_array(), None, fx);
+        let packet = crate::sound::sound_packet(
+            "minecraft:entity.enderman.teleport",
+            5,
+            old,
+            1.0,
+            1.0,
+            self.rng.next_long(),
+        );
+        if let Some(packet) = packet {
+            fx.push(Effect::Sound { pos: old, packet });
+        }
+        self.play_sound("minecraft:entity.enderman.teleport", 1.0, 1.0, fx);
+        true
+    }
+
+    // Vanilla Shulker teleportSomewhere, a free cell next to a solid face.
+    fn shulker_teleport(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
+        if self.m().x.no_ai || !self.is_alive() {
+            return false;
+        }
+        let old = containing(self.pos.to_array());
+        for _ in 0..5 {
+            let t = [
+                old[0] + self.rng.next_int(17) - 8,
+                old[1] + self.rng.next_int(17) - 8,
+                old[2] + self.rng.next_int(17) - 8,
+            ];
+            if t[1] <= magnetite_data::dims::type_of(self.dim).min_y
+                || !blocks::is_air_state(level.block(t[0], t[1], t[2]))
+            {
+                continue;
+            }
+            let cell = Aabb::new(
+                Vec3::new(t[0] as f64, t[1] as f64, t[2] as f64),
+                Vec3::new(t[0] as f64 + 1.0, t[1] as f64 + 1.0, t[2] as f64 + 1.0),
+            )
+            .deflate(1.0e-6);
+            if !box_clear(level, &cell) {
+                continue;
+            }
+            let steps = [
+                [0, -1, 0],
+                [0, 1, 0],
+                [0, 0, -1],
+                [0, 0, 1],
+                [-1, 0, 0],
+                [1, 0, 0],
+            ];
+            let face = steps.iter().copied().find(|d| {
+                let s = level.block(t[0] + d[0], t[1] + d[1], t[2] + d[2]);
+                blocks::collision_boxes(s) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+            });
+            let Some(d) = face else {
+                continue;
+            };
+            let against = level.block(t[0] + d[0], t[1] + d[1], t[2] + d[2]);
+            if tag_has(against, "minecraft:shulker_does_not_teleport_to") {
+                continue;
+            }
+            // Plugins see the block corner with the old rotation and may pick another block.
+            let (yaw, pitch) = (f64::from(self.yaw), f64::from(self.pitch));
+            let from = [self.pos.x, self.pos.y, self.pos.z, yaw, pitch];
+            let to = [t[0] as f64, t[1] as f64, t[2] as f64, yaw, pitch];
+            let Some(to) =
+                crate::entity_events::teleport(crate::entity_events::Who::of(self), from, to)
+            else {
+                return false;
+            };
+            let t = [to[0].floor(), to[1].floor(), to[2].floor()];
+            self.play_sound("minecraft:entity.shulker.teleport", 1.0, 1.0, fx);
+            self.pos = Vec3::new(t[0] + 0.5, t[1], t[2] + 0.5);
+            self.needs_sync = true;
+            self.game_event_at(GameEvent::Teleport, crate::gameevent::center(old), None, fx);
+            self.set_target(level, None, crate::entity_events::reason::UNKNOWN);
+            return true;
+        }
+        false
+    }
+
+    /// Teleports an enderman or shulker owes from damage, at once.
+    pub(crate) fn owed_teleports(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        let name = self.m().x.name;
+        let tries = std::mem::take(&mut self.m().x.teleports);
+        match name {
+            "enderman" => {
+                for _ in 0..tries {
+                    if self.enderman_teleport(level, fx) {
+                        break;
+                    }
+                }
+            }
+            "shulker" if tries > 0 => {
+                self.shulker_teleport(level, fx);
+            }
+            _ => {}
+        }
+    }
+
+    /// Teleports an enderman or shulker asked for, and the enderman daylight blink.
+    pub(crate) fn teleport_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.owed_teleports(level, fx);
+        if self.m().x.name != "enderman" {
+            return;
+        }
+        let p = containing(self.pos.to_array());
+        let bright = level.light_at(p[0], p[1], p[2]) as f32 / 15.0;
+        if level.is_day()
+            && self.age >= 600
+            && bright > 0.5
+            && level.sees_sky(p[0], p[1], p[2])
+            && self.rng.next_float() * 30.0 < (bright - 0.4) * 2.0
+        {
+            self.set_target(level, None, crate::entity_events::reason::UNKNOWN);
+            self.enderman_teleport(level, fx);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::entity::{DamageSource, Effect, spawned};
+    use crate::gameevent::GameEvent;
+    use crate::math::{Rng, Vec3};
+    use crate::physics::tests::TestWorld;
+
+    fn mob(name: &str) -> crate::entity::Entity<()> {
+        let kind = magnetite_data::entities::by_name(name).unwrap();
+        let mut e =
+            spawned(super::super::new_mob(1, kind, Vec3::new(0.5, 0.0, 0.5), Rng::new(9)).unwrap());
+        e.on_ground = true;
+        e
+    }
+
+    #[test]
+    fn arrows_make_an_enderman_teleport_instead_of_hurting() {
+        let world = TestWorld::default();
+        let mut e = mob("enderman");
+        let mut fx = Vec::new();
+        let arrow = DamageSource::projectile("minecraft:arrow", Some(5), true, Vec3::ZERO);
+        assert!(!e.hurt(&arrow, 6.0, 1, &mut fx));
+        let before = e.pos;
+        e.tick_mob(&world, &mut fx);
+        assert_ne!(e.pos, before, "the enderman moved away");
+        let teleported = fx.iter().any(|f| {
+            matches!(f, Effect::GameEvent(g) if g.event == GameEvent::Teleport && g.pos == before.to_array())
+        });
+        assert!(teleported, "the teleport event sits at the old spot");
+    }
+
+    #[test]
+    fn walking_mobs_step_with_sounds() {
+        let world = TestWorld::default();
+        let mut e = mob("zombie");
+        let mut fx = Vec::new();
+        for _ in 0..12 {
+            e.movement_events(&world, Vec3::new(0.3, 0.0, 0.0), &mut fx);
+            e.pos.x += 0.3;
+        }
+        let steps = fx
+            .iter()
+            .filter(|f| matches!(f, Effect::GameEvent(g) if g.event == GameEvent::Step))
+            .count();
+        let sounds = fx
+            .iter()
+            .filter(|f| matches!(f, Effect::Sound { .. }))
+            .count();
+        assert!(steps >= 1, "a zombie walking two blocks steps");
+        assert_eq!(steps, sounds, "each step plays the zombie step sound");
+    }
+}

@@ -1,0 +1,180 @@
+mod io;
+mod mutf8;
+mod snbt;
+
+pub use io::{MAX_DEPTH, NbtError, read_named, read_network, write_named, write_network};
+pub use mutf8::{decode_mutf8, encode_mutf8};
+
+use indexmap::IndexMap;
+
+/// Compound payload; keeps insertion order for deterministic output.
+pub type Compound = IndexMap<String, Tag>;
+
+/// One NBT value.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Tag {
+    /// TAG_Byte, also used for booleans.
+    Byte(i8),
+    /// TAG_Short.
+    Short(i16),
+    /// TAG_Int.
+    Int(i32),
+    /// TAG_Long.
+    Long(i64),
+    /// TAG_Float.
+    Float(f32),
+    /// TAG_Double.
+    Double(f64),
+    /// TAG_Byte_Array.
+    ByteArray(Vec<i8>),
+    /// TAG_String.
+    String(String),
+    /// TAG_List; mixed element types are wrapped like vanilla does.
+    List(Vec<Tag>),
+    /// TAG_Compound.
+    Compound(Compound),
+    /// TAG_Int_Array.
+    IntArray(Vec<i32>),
+    /// TAG_Long_Array.
+    LongArray(Vec<i64>),
+}
+
+/// Tag type ids.
+pub mod id {
+    pub const END: u8 = 0;
+    pub const BYTE: u8 = 1;
+    pub const SHORT: u8 = 2;
+    pub const INT: u8 = 3;
+    pub const LONG: u8 = 4;
+    pub const FLOAT: u8 = 5;
+    pub const DOUBLE: u8 = 6;
+    pub const BYTE_ARRAY: u8 = 7;
+    pub const STRING: u8 = 8;
+    pub const LIST: u8 = 9;
+    pub const COMPOUND: u8 = 10;
+    pub const INT_ARRAY: u8 = 11;
+    pub const LONG_ARRAY: u8 = 12;
+}
+
+impl Tag {
+    /// Type id of this tag.
+    pub fn id(&self) -> u8 {
+        match self {
+            Tag::Byte(_) => id::BYTE,
+            Tag::Short(_) => id::SHORT,
+            Tag::Int(_) => id::INT,
+            Tag::Long(_) => id::LONG,
+            Tag::Float(_) => id::FLOAT,
+            Tag::Double(_) => id::DOUBLE,
+            Tag::ByteArray(_) => id::BYTE_ARRAY,
+            Tag::String(_) => id::STRING,
+            Tag::List(_) => id::LIST,
+            Tag::Compound(_) => id::COMPOUND,
+            Tag::IntArray(_) => id::INT_ARRAY,
+            Tag::LongArray(_) => id::LONG_ARRAY,
+        }
+    }
+
+    /// Compound view, if this is a compound.
+    pub fn as_compound(&self) -> Option<&Compound> {
+        match self {
+            Tag::Compound(c) => Some(c),
+            _ => None,
+        }
+    }
+
+    /// String view, if this is a string.
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            Tag::String(s) => Some(s),
+            _ => None,
+        }
+    }
+
+    /// Integer value widened to i64.
+    pub fn as_i64(&self) -> Option<i64> {
+        match *self {
+            Tag::Byte(v) => Some(v as i64),
+            Tag::Short(v) => Some(v as i64),
+            Tag::Int(v) => Some(v as i64),
+            Tag::Long(v) => Some(v),
+            _ => None,
+        }
+    }
+}
+
+macro_rules! from_impl {
+    ($($t:ty => $v:ident),* $(,)?) => {$(
+        impl From<$t> for Tag { fn from(v: $t) -> Self { Tag::$v(v) } }
+    )*};
+}
+from_impl!(i8 => Byte, i16 => Short, i32 => Int, i64 => Long, f32 => Float, f64 => Double,
+    String => String, Compound => Compound, Vec<i32> => IntArray, Vec<i64> => LongArray);
+
+impl From<bool> for Tag {
+    fn from(v: bool) -> Self {
+        Tag::Byte(v as i8)
+    }
+}
+
+impl From<&str> for Tag {
+    fn from(v: &str) -> Self {
+        Tag::String(v.to_owned())
+    }
+}
+
+/// Builds a compound from key and value pairs.
+#[macro_export]
+macro_rules! compound {
+    () => { $crate::Compound::new() };
+    ($($k:expr => $v:expr),+ $(,)?) => {{
+        let mut c = $crate::Compound::new();
+        $( c.insert(::std::string::String::from($k), $crate::Tag::from($v)); )+
+        c
+    }};
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn network_roundtrip() {
+        let tag = Tag::Compound(compound! {
+            "name" => "magnetite",
+            "n" => 7i32,
+            "list" => Tag::List(vec![Tag::Int(1), Tag::Int(2)]),
+            "longs" => vec![1i64, -1],
+            "flag" => true,
+        });
+        let mut buf = Vec::new();
+        write_network(&mut buf, Some(&tag));
+        let back = read_network(&mut buf.as_slice()).unwrap();
+        assert_eq!(back, Some(tag));
+    }
+
+    #[test]
+    fn named_roundtrip() {
+        let c = compound! { "DataVersion" => 5023i32 };
+        let mut buf = Vec::new();
+        write_named(&mut buf, "", &c);
+        let (name, back) = read_named(&mut buf.as_slice()).unwrap();
+        assert_eq!(name, "");
+        assert_eq!(back, c);
+    }
+
+    #[test]
+    fn mixed_list_is_wrapped() {
+        let tag = Tag::List(vec![Tag::Int(1), Tag::String("a".into())]);
+        let mut buf = Vec::new();
+        write_network(&mut buf, Some(&tag));
+        let back = read_network(&mut buf.as_slice()).unwrap().unwrap();
+        assert_eq!(back, tag, "wrapped elements unwrap on read");
+    }
+
+    #[test]
+    fn snbt_output() {
+        let c = Tag::Compound(compound! { "a" => 1i8, "b" => "x y" });
+        assert_eq!(c.to_string(), r#"{a:1b,b:"x y"}"#);
+    }
+}

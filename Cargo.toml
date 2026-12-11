@@ -1,0 +1,128 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/magnetite",
+    "crates/magnetite-nbt",
+    "crates/magnetite-text",
+    "crates/magnetite-protocol",
+    "crates/magnetite-protocol-derive",
+    "crates/magnetite-data",
+    "crates/magnetite-net",
+    "crates/magnetite-world",
+    "crates/magnetite-entity",
+    "crates/magnetite-lattice",
+    "crates/magnetite-worldgen",
+    "crates/magnetite-command",
+    "crates/magnetite-chunkgen",
+    "crates/magnetite-light",
+    "crates/magnetite-anvil",
+    "crates/magnetite-block",
+    "crates/magnetite-inventory",
+    "crates/magnetite-api",
+    "crates/magnetite-native",
+    "crates/magnetite-testbot/fixtures/hello-plugin",
+    "crates/magnetite-jvm",
+    "crates/magnetite-testbot",
+    "xtask",
+]
+default-members = ["crates/magnetite"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-only"
+rust-version = "1.95"
+repository = "https://github.com/SelaDevelopment/magnetite"
+homepage = "https://seladevelopment.github.io/magnetite/"
+authors = ["Magnetite contributors"]
+
+# The Minecraft release this branch speaks. The build checks the extracted vanilla data against it.
+[workspace.metadata.minecraft]
+version = "26.3"
+protocol = 777
+data-version = 5023
+
+[workspace.dependencies]
+# internal
+magnetite-nbt = { path = "crates/magnetite-nbt" }
+magnetite-text = { path = "crates/magnetite-text" }
+magnetite-protocol = { path = "crates/magnetite-protocol" }
+magnetite-protocol-derive = { path = "crates/magnetite-protocol-derive" }
+magnetite-data = { path = "crates/magnetite-data" }
+magnetite-net = { path = "crates/magnetite-net" }
+magnetite-world = { path = "crates/magnetite-world" }
+magnetite-entity = { path = "crates/magnetite-entity" }
+magnetite-lattice = { path = "crates/magnetite-lattice" }
+magnetite-worldgen = { path = "crates/magnetite-worldgen" }
+magnetite-command = { path = "crates/magnetite-command" }
+magnetite-chunkgen = { path = "crates/magnetite-chunkgen" }
+magnetite-light = { path = "crates/magnetite-light" }
+magnetite-anvil = { path = "crates/magnetite-anvil" }
+magnetite-block = { path = "crates/magnetite-block" }
+magnetite-inventory = { path = "crates/magnetite-inventory" }
+magnetite-api = { path = "crates/magnetite-api" }
+magnetite-native = { path = "crates/magnetite-native" }
+magnetite-jvm = { path = "crates/magnetite-jvm" }
+
+# external
+anyhow = "1"
+thiserror = "2"
+bytes = "1"
+tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "sync", "time", "macros"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+uuid = { version = "1", features = ["v3", "v4", "serde"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt"] }
+parking_lot = "0.12"
+crossbeam = "0.8"
+rayon = "1"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+aes = "0.8"
+rsa = "0.9"
+rand = "0.8"
+sha1 = "0.10"
+sha2 = "0.10"
+num-bigint = "0.4"
+base64 = "0.22"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
+toml = "0.8"
+clap = { version = "4", features = ["derive"] }
+quote = "1"
+syn = { version = "2", features = ["full"] }
+proptest = "1"
+loom = "0.7"
+bitflags = "2"
+indexmap = "2"
+md-5 = "0.10"
+jni-sys = "0.4"
+zip = { version = "2", default-features = false, features = ["deflate"] }
+libloading = "0.9"
+# Console line editor with tab completion and history.
+rustyline = { version = "19", default-features = false }
+# Optional global allocator of the server binary, pinned exactly.
+mimalloc = { version = "=0.1.52", default-features = false }
+# Packs the plugin bridge libraries inside release binaries.
+zstd = { version = "0.13", default-features = false }
+
+[profile.release]
+debug = 1
+lto = "thin"
+codegen-units = 16
+
+# The build script compresses the release libraries, so the code it runs on is optimized.
+[profile.release.package.zstd-sys]
+opt-level = 3
+
+[profile.release.package.zlib-rs]
+opt-level = 3
+
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+# Generated tables gain nothing from incremental builds and Windows scans can lock its cache.
+[profile.dev.package.magnetite-data]
+incremental = false

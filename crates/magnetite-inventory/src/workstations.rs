@@ -1,0 +1,1039 @@
+// Behaviour of the menus with computed results, like the anvil and the enchanting table.
+
+use crate::enchant::{self, JRandom};
+use crate::menu::{Event, Kind, Menu};
+use crate::recipe::{self, Grid, Kind as RK, recipes};
+use crate::stack::{self, is, make};
+use magnetite_protocol::types::{BannerLayer, ComponentValue, EnchantmentLevel, Holder, ItemStack};
+use magnetite_text::Component;
+
+fn take_one(m: &mut Menu, own: usize) {
+    let mut s = m.own[own].clone();
+    if s.is_empty() {
+        return;
+    }
+    s.count -= 1;
+    m.own[own] = if s.count <= 0 { ItemStack::empty() } else { s };
+}
+
+// Furnace
+
+/// Takes from the furnace result, which awards the stored experience.
+pub fn furnace_take(m: &mut Menu, _taken: &ItemStack, _kind: u8) {
+    let used = std::mem::take(&mut m.x.recipes_used);
+    let mut xp = 0.0f32;
+    for (id, count) in used {
+        if let Some(r) = recipes().get(&id)
+            && let RK::Cooking { xp: x, .. } = &r.kind
+        {
+            xp += *x * count as f32;
+        }
+    }
+    if xp > 0.0 {
+        m.events.push(Event::Xp(xp));
+    }
+}
+
+// Stonecutter
+
+/// Recomputes the stonecutter recipe list and result.
+pub fn stonecutter_changed(m: &mut Menu) {
+    let input = m.own[0].clone();
+    let opts: Vec<usize> = if input.is_empty() {
+        Vec::new()
+    } else {
+        let r = recipes();
+        let ids: Vec<String> = r.stonecut(&input).iter().map(|x| x.id.clone()).collect();
+        ids.iter()
+            .filter_map(|id| r.all.iter().position(|x| &x.id == id))
+            .collect()
+    };
+    if opts != m.x.options {
+        m.x.options = opts;
+        m.x.selected = -1;
+        m.data[0] = -1;
+    }
+    stonecutter_result(m);
+}
+
+fn stonecutter_result(m: &mut Menu) {
+    let sel = m.x.selected;
+    let all = recipes();
+    // The list goes by item type like the client, so exact stacks are checked here.
+    let result = usize::try_from(sel)
+        .ok()
+        .and_then(|i| m.x.options.get(i))
+        .and_then(|&r| all.all.get(r))
+        .filter(|r| matches!(&r.kind, RK::Stonecutting(i) if i.test(&m.own[0])))
+        .map(|r| r.result.clone());
+    m.own[1] = result.unwrap_or_else(ItemStack::empty);
+}
+
+/// Selects a stonecutter recipe.
+pub fn stonecutter_button(m: &mut Menu, id: i32) -> bool {
+    if id >= 0 && (id as usize) < m.x.options.len() {
+        m.x.selected = id;
+        m.data[0] = id;
+        stonecutter_result(m);
+        true
+    } else {
+        false
+    }
+}
+
+/// Takes the stonecutter result, which uses one input.
+pub fn stonecutter_take(m: &mut Menu) {
+    take_one(m, 0);
+    m.events.push(Event::Sound(
+        "minecraft:ui.stonecutter.take_result",
+        1.0,
+        1.0,
+    ));
+    stonecutter_changed(m);
+    let sel = m.x.selected;
+    if !m.own[0].is_empty() && sel >= 0 {
+        stonecutter_result(m);
+    }
+}
+
+// Smithing
+
+fn smith_inputs(m: &Menu) -> (ItemStack, ItemStack, ItemStack) {
+    (m.own[0].clone(), m.own[1].clone(), m.own[2].clone())
+}
+
+/// Recomputes the smithing result.
+pub fn smithing_changed(m: &mut Menu) {
+    let (t, b, a) = smith_inputs(m);
+    let result = recipes().smith(&t, &b, &a).map(|r| match &r.kind {
+        RK::SmithTransform { .. } if r.copy_components => recipe::keep_components(&r.result, &b),
+        RK::SmithTransform { .. } => r.result.clone(),
+        RK::SmithTrim { pattern, .. } => trim_result(&b, &a, pattern, r.copy_components),
+        _ => ItemStack::empty(),
+    });
+    m.own[3] = result.unwrap_or_else(ItemStack::empty);
+}
+
+// Like Paper, a recipe that does not copy components trims a plain item of the base type.
+fn trim_result(base: &ItemStack, material: &ItemStack, pattern: &str, copy: bool) -> ItemStack {
+    use magnetite_data::network::registry;
+    // The trim material comes from the provides trim material component of the addition.
+    let m_id = match stack::component(material, "provides_trim_material") {
+        Some(ComponentValue::TrimMaterial(Holder::Reference(i))) => u32::try_from(*i).ok(),
+        _ => magnetite_data::item_components::by_id(
+            material.item,
+            "minecraft:provides_trim_material",
+        )
+        .and_then(|v| v.as_str())
+        .and_then(|n| registry("minecraft:trim_material")?.id_of(n)),
+    };
+    let p_id = registry("minecraft:trim_pattern").and_then(|r| r.id_of(pattern));
+    let (Some(mid), Some(pid)) = (m_id, p_id) else {
+        return ItemStack::empty();
+    };
+    let proposed = magnetite_protocol::types::ArmorTrim {
+        material: Holder::Reference(mid as i32),
+        pattern: Holder::Reference(pid as i32),
+    };
+    if matches!(stack::component(base, "trim"), Some(ComponentValue::Trim(t)) if **t == proposed) {
+        return ItemStack::empty();
+    }
+    let mut out = if copy {
+        stack::with_count(base, 1)
+    } else {
+        ItemStack::new(base.item, 1)
+    };
+    stack::set_component(&mut out, "trim", ComponentValue::Trim(Box::new(proposed)));
+    out
+}
+
+/// Takes the smithing result and uses the inputs.
+pub fn smithing_take(m: &mut Menu) {
+    for i in 0..3 {
+        take_one(m, i);
+    }
+    m.events
+        .push(Event::Sound("minecraft:block.smithing_table.use", 1.0, 1.0));
+    smithing_changed(m);
+}
+
+// Anvil
+
+fn is_repair_item(input: &ItemStack, addition: &ItemStack) -> bool {
+    let Some(r) = magnetite_data::item_components::by_id(input.item, "minecraft:repairable") else {
+        return false;
+    };
+    let Some(items) = r.get("items") else {
+        return false;
+    };
+    recipe::Ingredient::parse(items).test(addition)
+}
+
+fn can_store(s: &ItemStack) -> bool {
+    stack::has(s, "enchantments") || stack::has(s, "stored_enchantments")
+}
+
+fn for_crafting(s: &ItemStack) -> (Vec<EnchantmentLevel>, bool) {
+    let stored = stack::has(s, "stored_enchantments");
+    (stack::enchantments(s, stored), stored)
+}
+
+fn hover_name(s: &ItemStack) -> String {
+    stack::custom_name(s).map_or_else(
+        || {
+            stack::item_name(s.item)
+                .trim_start_matches("minecraft:")
+                .replace('_', " ")
+        },
+        |c| c.plain_text(),
+    )
+}
+
+/// Recomputes the anvil result and cost.
+pub fn anvil_changed(m: &mut Menu) {
+    let input = m.own[0].clone();
+    m.x.cost = 1;
+    m.x.repair_count = 0;
+    let none = |m: &mut Menu| {
+        m.own[2] = ItemStack::empty();
+        m.x.cost = 0;
+        m.data[0] = 0;
+    };
+    if input.is_empty() || !can_store(&input) {
+        return none(m);
+    }
+    let mut result = input.clone();
+    let addition = m.own[1].clone();
+    let (mut enchants, stored_input) = for_crafting(&result);
+    let mut price: i64 = 0;
+    let tax = i64::from(stack::repair_cost(&input)) + i64::from(stack::repair_cost(&addition));
+    let mut naming = 0;
+    if !addition.is_empty() {
+        let using_book = stack::has(&addition, "stored_enchantments");
+        if stack::is_damageable(&result) && is_repair_item(&input, &addition) {
+            let q = stack::max_damage(&result) / 4;
+            let mut amount = stack::damage(&result).min(q);
+            if amount <= 0 {
+                return none(m);
+            }
+            let mut count = 0;
+            while amount > 0 && count < addition.count {
+                let d = stack::damage(&result) - amount;
+                stack::set_damage(&mut result, d);
+                price += 1;
+                amount = stack::damage(&result).min(q);
+                count += 1;
+            }
+            m.x.repair_count = count;
+        } else {
+            if !using_book && (result.item != addition.item || !stack::is_damageable(&result)) {
+                return none(m);
+            }
+            if stack::is_damageable(&result) && !using_book {
+                let r1 = stack::max_damage(&input) - stack::damage(&input);
+                let r2 = stack::max_damage(&addition) - stack::damage(&addition);
+                let add = r2 + stack::max_damage(&result) * 12 / 100;
+                let dmg = (stack::max_damage(&result) - (r1 + add)).max(0);
+                if dmg < stack::damage(&result) {
+                    stack::set_damage(&mut result, dmg);
+                    price += 2;
+                }
+            }
+            let (extra, _) = for_crafting(&addition);
+            let (mut any_ok, mut any_bad) = (false, false);
+            for e in extra {
+                let cur = enchants
+                    .iter()
+                    .find(|x| x.enchantment == e.enchantment)
+                    .map_or(0, |x| x.level);
+                let mut level = if cur == e.level {
+                    e.level + 1
+                } else {
+                    e.level.max(cur)
+                };
+                let Some(def) = enchant::get(e.enchantment) else {
+                    continue;
+                };
+                let mut ok = def.supports(input.item)
+                    || m.creative
+                    || is(&input, "minecraft:enchanted_book");
+                for other in &enchants {
+                    if other.enchantment != e.enchantment
+                        && !enchant::compatible(e.enchantment, other.enchantment)
+                    {
+                        ok = false;
+                        price += 1;
+                    }
+                }
+                if !ok {
+                    any_bad = true;
+                } else {
+                    any_ok = true;
+                    level = level.min(def.max_level);
+                    match enchants.iter_mut().find(|x| x.enchantment == e.enchantment) {
+                        Some(x) => x.level = level,
+                        None => enchants.push(EnchantmentLevel {
+                            enchantment: e.enchantment,
+                            level,
+                        }),
+                    }
+                    let mut fee = def.anvil_cost;
+                    if using_book {
+                        fee = (fee / 2).max(1);
+                    }
+                    price += i64::from(fee * level);
+                    if input.count > 1 {
+                        price = 40;
+                    }
+                }
+            }
+            if any_bad && !any_ok {
+                return none(m);
+            }
+        }
+    }
+    let name = m.x.text.clone().unwrap_or_default();
+    if !name.trim().is_empty() {
+        if name != hover_name(&input) {
+            naming = 1;
+            price += 1;
+            stack::set_component(
+                &mut result,
+                "custom_name",
+                ComponentValue::Text(Component::text(&name)),
+            );
+        }
+    } else if stack::custom_name(&input).is_some() {
+        naming = 1;
+        price += 1;
+        stack::clear_component(&mut result, "custom_name");
+    }
+    let mut final_price = if price <= 0 {
+        0
+    } else {
+        (tax + price).clamp(0, i32::MAX as i64) as i32
+    };
+    if price <= 0 {
+        result = ItemStack::empty();
+    }
+    if naming as i64 == price && naming > 0 && final_price >= 40 {
+        final_price = 39;
+    }
+    if final_price >= 40 && !m.creative {
+        result = ItemStack::empty();
+    }
+    if !result.is_empty() {
+        let mut base = stack::repair_cost(&result).max(stack::repair_cost(&addition));
+        if naming as i64 != price || naming == 0 {
+            base = (i64::from(base) * 2 + 1).min(i32::MAX as i64) as i32;
+        }
+        stack::set_component(&mut result, "repair_cost", ComponentValue::VarInt(base));
+        stack::set_enchantments(&mut result, enchants, stored_input);
+    }
+    m.own[2] = result;
+    m.x.cost = final_price;
+    m.data[0] = final_price;
+}
+
+/// Sets the anvil rename text.
+pub fn anvil_rename(m: &mut Menu, name: &str) {
+    if m.kind != Kind::Anvil || name.chars().count() > 50 {
+        return;
+    }
+    if m.x.text.as_deref() == Some(name) {
+        return;
+    }
+    m.x.text = Some(name.to_owned());
+    anvil_changed(m);
+}
+
+/// True when the player may take the anvil result.
+pub fn anvil_may_take(m: &Menu) -> bool {
+    (m.creative || m.player_level >= m.x.cost) && m.x.cost > 0
+}
+
+/// Takes the anvil result.
+pub fn anvil_take(m: &mut Menu) {
+    if !m.creative {
+        m.events.push(Event::Levels(-m.x.cost));
+    }
+    let n = m.x.repair_count;
+    if n > 0 {
+        let mut a = m.own[1].clone();
+        if !a.is_empty() && a.count > n {
+            a.count -= n;
+            m.own[1] = a;
+        } else {
+            m.own[1] = ItemStack::empty();
+        }
+    } else if !(m.x.cost > 0 && m.own[1].is_empty()) {
+        // Renaming alone keeps the second slot, which is empty then anyway.
+        m.own[1] = ItemStack::empty();
+    }
+    m.x.cost = 0;
+    m.data[0] = 0;
+    m.own[0] = ItemStack::empty();
+    m.events.push(Event::AnvilUsed);
+    anvil_changed(m);
+}
+
+// Grindstone
+
+fn is_curse(e: &EnchantmentLevel) -> bool {
+    magnetite_data::network::tags()
+        .get("minecraft:enchantment")
+        .and_then(|t| t.get("minecraft:curse"))
+        .is_some_and(|c| c.contains(&e.enchantment))
+}
+
+// Enchanted books keep their enchantments in the stored component.
+fn stores(s: &ItemStack) -> bool {
+    is(s, "minecraft:enchanted_book")
+}
+
+/// True when the stack has enchantments of either kind.
+pub fn has_any_enchantments(s: &ItemStack) -> bool {
+    !stack::enchantments(s, false).is_empty() || !stack::enchantments(s, true).is_empty()
+}
+
+/// Grindstone input rule, damageable or enchanted.
+pub fn grindstone_accepts(s: &ItemStack) -> bool {
+    stack::is_damageable(s) || has_any_enchantments(s)
+}
+
+fn remove_non_curses(mut item: ItemStack) -> ItemStack {
+    let stored = stores(&item);
+    let kept: Vec<EnchantmentLevel> = stack::enchantments(&item, stored)
+        .into_iter()
+        .filter(is_curse)
+        .collect();
+    let left = kept.len();
+    stack::set_enchantments(&mut item, kept, stored);
+    if stored && left == 0 {
+        item.item = stack::item_id("minecraft:book");
+    }
+    let mut cost = 0i32;
+    for _ in 0..left {
+        cost = cost.saturating_mul(2).saturating_add(1);
+    }
+    if cost == 0 {
+        stack::clear_component(&mut item, "repair_cost");
+    } else {
+        stack::set_component(&mut item, "repair_cost", ComponentValue::VarInt(cost));
+    }
+    item
+}
+
+fn merge_enchants_from(target: &mut ItemStack, source: &ItemStack) {
+    let stored = stores(target);
+    let mut list = stack::enchantments(target, stored);
+    for e in stack::enchantments(source, stores(source)) {
+        let cur = list.iter().position(|x| x.enchantment == e.enchantment);
+        if is_curse(&e) && cur.is_some() {
+            continue;
+        }
+        match cur {
+            Some(i) => list[i].level = list[i].level.max(e.level),
+            None => list.push(e),
+        }
+    }
+    stack::set_enchantments(target, list, stored);
+}
+
+fn grind_merge(a: &ItemStack, b: &ItemStack) -> ItemStack {
+    if a.item != b.item {
+        return ItemStack::empty();
+    }
+    let durability = stack::max_damage(a).max(stack::max_damage(b));
+    let left_a = stack::max_damage(a) - stack::damage(a);
+    let left_b = stack::max_damage(b) - stack::damage(b);
+    let remaining = left_a + left_b + durability * 5 / 100;
+    let mut count = 1;
+    if !stack::is_damageable(a) {
+        if stack::max_stack(a) < 2 || !stack::same_stack(a, b) || a.count != b.count {
+            return ItemStack::empty();
+        }
+        count = 2;
+    }
+    let mut out = stack::with_count(a, count);
+    if stack::is_damageable(&out) {
+        if durability == magnetite_data::item_components::max_damage(out.item) {
+            stack::clear_component(&mut out, "max_damage");
+        } else {
+            stack::set_component(&mut out, "max_damage", ComponentValue::VarInt(durability));
+        }
+        stack::set_damage(&mut out, (durability - remaining).max(0));
+    }
+    merge_enchants_from(&mut out, b);
+    remove_non_curses(out)
+}
+
+// Result of the two grindstone inputs, like GrindstoneMenu.computeResult.
+fn grind_result(a: &ItemStack, b: &ItemStack) -> ItemStack {
+    if a.is_empty() && b.is_empty() {
+        return ItemStack::empty();
+    }
+    if a.count > 1 || b.count > 1 {
+        return ItemStack::empty();
+    }
+    if a.is_empty() || b.is_empty() {
+        let item = if a.is_empty() { b } else { a };
+        if !has_any_enchantments(item) {
+            return ItemStack::empty();
+        }
+        return remove_non_curses(item.clone());
+    }
+    grind_merge(a, b)
+}
+
+fn grind_xp(m: &Menu) -> i32 {
+    let mut total = 0;
+    for s in &m.own[..2] {
+        for e in stack::enchantments(s, stores(s)) {
+            if let Some(d) = enchant::get(e.enchantment)
+                && !is_curse(&e)
+            {
+                total += d.min_cost(e.level);
+            }
+        }
+    }
+    if total > 0 {
+        (f64::from(total) / 2.0).ceil() as i32
+    } else {
+        0
+    }
+}
+
+/// Recomputes the grindstone result.
+pub fn grindstone_changed(m: &mut Menu) {
+    let r = grind_result(&m.own[0], &m.own[1]);
+    m.own[2] = r;
+}
+
+/// Takes the grindstone result and awards experience.
+pub fn grindstone_take(m: &mut Menu) {
+    let xp = grind_xp(m);
+    if xp > 0 {
+        m.events.push(Event::XpSpread(xp));
+    }
+    m.own[0] = ItemStack::empty();
+    m.own[1] = ItemStack::empty();
+    m.events
+        .push(Event::Sound("minecraft:block.grindstone.use", 1.0, 1.0));
+    grindstone_changed(m);
+}
+
+// Loom
+
+// Patterns a pattern item allows, or the free ones without an item.
+fn selectable_patterns(pat: &ItemStack) -> Vec<i32> {
+    let tags = magnetite_data::network::tags().get("minecraft:banner_pattern");
+    let tag = |name: &str| {
+        tags.and_then(|t| t.get(name.trim_start_matches('#')))
+            .cloned()
+            .unwrap_or_default()
+    };
+    if pat.is_empty() {
+        return tag("minecraft:no_item_required");
+    }
+    match stack::component(pat, "provides_banner_patterns") {
+        Some(ComponentValue::HolderSet(magnetite_protocol::types::HolderIdSet::Tag(t))) => tag(t),
+        Some(ComponentValue::HolderSet(magnetite_protocol::types::HolderIdSet::Ids(v))) => {
+            v.clone()
+        }
+        _ => magnetite_data::item_components::by_id(pat.item, "minecraft:provides_banner_patterns")
+            .and_then(|v| v.as_str())
+            .map(tag)
+            .unwrap_or_default(),
+    }
+}
+
+fn loom_select(m: &mut Menu, i: i32) {
+    m.x.selected = i;
+    m.data[0] = i;
+}
+
+fn loom_result(m: &mut Menu, pattern: i32) {
+    let (b, d) = (&m.own[0], &m.own[1]);
+    let mut out = ItemStack::empty();
+    if !b.is_empty()
+        && !d.is_empty()
+        && let Some(color) = stack::dye_color(d.item)
+    {
+        out = stack::with_count(b, 1);
+        let mut l = match stack::component(&out, "banner_patterns") {
+            Some(ComponentValue::BannerLayers(l)) => l.clone(),
+            _ => Vec::new(),
+        };
+        l.push(BannerLayer {
+            pattern: Holder::Reference(pattern),
+            color: color as i32,
+        });
+        stack::set_component(&mut out, "banner_patterns", ComponentValue::BannerLayers(l));
+    }
+    m.own[3] = out;
+}
+
+/// Recomputes the loom patterns, choice and result like LoomMenu.slotsChanged.
+pub fn loom_changed(m: &mut Menu) {
+    if m.own[0].is_empty() || m.own[1].is_empty() {
+        m.own[3] = ItemStack::empty();
+        m.x.patterns.clear();
+        loom_select(m, -1);
+        return;
+    }
+    let sel = m.x.selected;
+    let valid = usize::try_from(sel).is_ok_and(|i| i < m.x.patterns.len());
+    let before = std::mem::replace(&mut m.x.patterns, selectable_patterns(&m.own[2]));
+    let pattern = if m.x.patterns.len() == 1 {
+        loom_select(m, 0);
+        Some(m.x.patterns[0])
+    } else if !valid {
+        loom_select(m, -1);
+        None
+    } else {
+        let old = before[sel as usize];
+        match m.x.patterns.iter().position(|&p| p == old) {
+            Some(i) => {
+                loom_select(m, i as i32);
+                Some(old)
+            }
+            None => {
+                loom_select(m, -1);
+                None
+            }
+        }
+    };
+    let layers = match stack::component(&m.own[0], "banner_patterns") {
+        Some(ComponentValue::BannerLayers(l)) => l.len(),
+        _ => 0,
+    };
+    match pattern {
+        Some(_) if layers >= 6 => {
+            loom_select(m, -1);
+            m.own[3] = ItemStack::empty();
+        }
+        Some(p) => loom_result(m, p),
+        None => m.own[3] = ItemStack::empty(),
+    }
+}
+
+/// Selects a loom pattern.
+pub fn loom_button(m: &mut Menu, id: i32) -> bool {
+    match usize::try_from(id).ok().and_then(|i| m.x.patterns.get(i)) {
+        Some(&p) => {
+            loom_select(m, id);
+            loom_result(m, p);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Takes the loom result.
+pub fn loom_take(m: &mut Menu) {
+    take_one(m, 0);
+    take_one(m, 1);
+    if m.own[0].is_empty() || m.own[1].is_empty() {
+        loom_select(m, -1);
+    }
+    m.events
+        .push(Event::Sound("minecraft:ui.loom.take_result", 1.0, 1.0));
+    loom_changed(m);
+}
+
+// Cartography table
+
+fn map_facts(m: &Menu, map: &ItemStack) -> Option<(i32, bool)> {
+    let id = match stack::component(map, "map_id") {
+        Some(ComponentValue::VarInt(i)) => *i,
+        _ => return None,
+    };
+    m.x.maps
+        .iter()
+        .find(|f| f.0 == id)
+        .map(|&(_, scale, locked)| (scale, locked))
+}
+
+/// Recomputes the cartography result like CartographyTableMenu.slotsChanged.
+pub fn cartography_changed(m: &mut Menu) {
+    let (map, extra) = (m.own[0].clone(), m.own[1].clone());
+    if map.is_empty() || extra.is_empty() {
+        m.own[2] = ItemStack::empty();
+        return;
+    }
+    // Without map data the result stays as it was.
+    let Some((scale, locked)) = map_facts(m, &map) else {
+        return;
+    };
+    let mut out = stack::with_count(&map, 1);
+    if is(&extra, "minecraft:paper")
+        && stack::in_tag(map.item, "minecraft:extendable_maps")
+        && !locked
+        && scale < 4
+    {
+        stack::set_component(&mut out, "map_post_processing", ComponentValue::VarInt(1));
+    } else if is(&extra, "minecraft:glass_pane") && !locked {
+        stack::set_component(&mut out, "map_post_processing", ComponentValue::VarInt(0));
+    } else if is(&extra, "minecraft:map") {
+        out.count = 2;
+    } else {
+        out = ItemStack::empty();
+    }
+    m.own[2] = out;
+}
+
+/// Takes the cartography result.
+pub fn cartography_take(m: &mut Menu) {
+    take_one(m, 0);
+    take_one(m, 1);
+    m.events.push(Event::Sound(
+        "minecraft:ui.cartography_table.take_result",
+        1.0,
+        1.0,
+    ));
+    cartography_changed(m);
+}
+
+// Enchanting table
+
+/// Recomputes the enchantment offers for the item.
+pub fn enchant_changed(m: &mut Menu) {
+    let item = m.own[0].clone();
+    if !item.is_empty() && enchant::enchantability(&item) > 0 && !stack::is_enchanted(&item) {
+        let mut rng = JRandom::new(i64::from(m.x.seed));
+        for i in 0..3 {
+            m.x.costs[i] = enchant::row_cost(&mut rng, i as i32, m.x.levels, &item);
+            m.x.clue[i] = -1;
+            m.x.clue_level[i] = -1;
+            if m.x.costs[i] < i as i32 + 1 {
+                m.x.costs[i] = 0;
+            }
+        }
+        for i in 0..3 {
+            if m.x.costs[i] > 0 {
+                let list = pick_list(m.x.seed, &item, i as i32, m.x.costs[i]);
+                if !list.is_empty() {
+                    let k = rng.next_int(list.len() as i32) as usize;
+                    m.x.clue[i] = list[k].enchantment;
+                    m.x.clue_level[i] = list[k].level;
+                }
+            }
+        }
+    } else {
+        m.x.costs = [0; 3];
+        m.x.clue = [-1; 3];
+        m.x.clue_level = [-1; 3];
+    }
+    for i in 0..3 {
+        m.data[i] = m.x.costs[i];
+        m.data[4 + i] = m.x.clue[i];
+        m.data[7 + i] = m.x.clue_level[i];
+    }
+    m.data[3] = m.x.seed & 0xFFFF_FFF0u32 as i32;
+    m.data[3] = m.x.seed;
+}
+
+fn pick_list(seed: i32, item: &ItemStack, row: i32, cost: i32) -> Vec<EnchantmentLevel> {
+    let mut rng = JRandom::new(i64::from(seed) + i64::from(row));
+    let mut list = enchant::select(&mut rng, item, cost);
+    if is(item, "minecraft:book") && list.len() > 1 {
+        let k = rng.next_int(list.len() as i32) as usize;
+        list.remove(k);
+    }
+    list
+}
+
+/// The enchantments a row would add, none when the row cannot be clicked.
+pub fn enchant_list(m: &Menu, id: i32) -> Option<Vec<EnchantmentLevel>> {
+    if !(0..3).contains(&id) {
+        return None;
+    }
+    let item = &m.own[0];
+    let lapis = &m.own[1];
+    let need = id + 1;
+    if (lapis.is_empty() || lapis.count < need) && !m.creative {
+        return None;
+    }
+    let cost = m.x.costs[id as usize];
+    if cost <= 0
+        || item.is_empty()
+        || !(m.creative || (m.player_level >= need && m.player_level >= cost))
+    {
+        return None;
+    }
+    Some(pick_list(m.x.seed, item, id, cost))
+}
+
+/// Clicks an enchantment row.
+pub fn enchant_button(m: &mut Menu, id: i32) -> bool {
+    match enchant_list(m, id) {
+        Some(list) => {
+            enchant_apply(m, id, list);
+            true
+        }
+        None => false,
+    }
+}
+
+/// Enchants the item of a clickable row with a list of enchantments, paying the row.
+pub fn enchant_apply(m: &mut Menu, id: i32, list: Vec<EnchantmentLevel>) {
+    let item = m.own[0].clone();
+    let lapis = m.own[1].clone();
+    let need = id + 1;
+    if list.is_empty() {
+        return;
+    }
+    let mut out = item.clone();
+    if is(&item, "minecraft:book") {
+        out = make("minecraft:enchanted_book", 1);
+    }
+    let stored = is(&out, "minecraft:enchanted_book");
+    let mut have = stack::enchantments(&out, stored);
+    for e in list {
+        have.push(e);
+    }
+    stack::set_enchantments(&mut out, have, stored);
+    m.own[0] = out;
+    if !m.creative {
+        let mut l = lapis;
+        l.count -= need;
+        m.own[1] = if l.count <= 0 { ItemStack::empty() } else { l };
+        m.events.push(Event::Levels(-need));
+    }
+    m.events.push(Event::Enchanted(need));
+    m.events.push(Event::Sound(
+        "minecraft:block.enchantment_table.use",
+        1.0,
+        1.0,
+    ));
+}
+
+/// Shift click in the enchanting table.
+pub fn enchant_quick_move(m: &mut Menu, i: usize, clicked: ItemStack) -> ItemStack {
+    let mut s = clicked.clone();
+    let ok = if i < 2 {
+        m.move_to(&mut s, 2, 38, true)
+    } else if is(&s, "minecraft:lapis_lazuli") {
+        m.move_to(&mut s, 1, 2, true)
+    } else {
+        if !m.get(0).is_empty() || !m.may_place(0, &s) {
+            return ItemStack::empty();
+        }
+        let one = stack::split(&mut s, 1);
+        m.put(0, one);
+        true
+    };
+    if !ok {
+        return ItemStack::empty();
+    }
+    m.put(i, s.clone());
+    if s.count == clicked.count {
+        return ItemStack::empty();
+    }
+    clicked
+}
+
+// Merchant
+
+fn cost_stack(c: &magnetite_protocol::types::ItemCost, count: i32) -> ItemStack {
+    ItemStack::new(c.item, count)
+}
+
+/// Adjusted first cost of an offer like MerchantOffer.getCostA.
+pub fn cost_a(o: &magnetite_protocol::types::MerchantOffer) -> ItemStack {
+    let count = o.cost_a.count;
+    let penalty = ((count * o.demand) as f32 * o.price_multiplier)
+        .floor()
+        .max(0.0) as i32;
+    let max = stack::max_stack(&cost_stack(&o.cost_a, 1));
+    cost_stack(
+        &o.cost_a,
+        (count + penalty + o.special_price_diff).clamp(1, max),
+    )
+}
+
+fn satisfied(o: &magnetite_protocol::types::MerchantOffer, a: &ItemStack, b: &ItemStack) -> bool {
+    let ca = cost_a(o);
+    if a.item != ca.item || a.count < ca.count || a.is_empty() {
+        return false;
+    }
+    match &o.cost_b {
+        None => b.is_empty(),
+        Some(c) => b.item == c.item && b.count >= c.count && !b.is_empty(),
+    }
+}
+
+fn active_offer(m: &Menu) -> Option<(usize, bool)> {
+    let (a, b) = (&m.own[0], &m.own[1]);
+    let sel = usize::try_from(m.x.trade).ok();
+    let find = |a: &ItemStack, b: &ItemStack| {
+        if let Some(s) = sel
+            && let Some(o) = m.x.offers.get(s)
+            && satisfied(o, a, b)
+        {
+            return Some(s);
+        }
+        m.x.offers.iter().position(|o| satisfied(o, a, b))
+    };
+    if let Some(i) = find(a, b) {
+        return Some((i, false));
+    }
+    find(b, a).map(|i| (i, true))
+}
+
+/// The offer the payment slots pay for, like MerchantContainer getActiveOffer.
+pub fn merchant_active(m: &Menu) -> Option<usize> {
+    active_offer(m).map(|(i, _)| i)
+}
+
+/// Recomputes the trade result.
+pub fn merchant_changed(m: &mut Menu) {
+    m.own[2] = ItemStack::empty();
+    if let Some((i, _)) = active_offer(m) {
+        let o = &m.x.offers[i];
+        if !o.out_of_stock {
+            m.own[2] = o.result.clone();
+        }
+    }
+}
+
+/// True when the trade result can be taken.
+pub fn merchant_may_take(m: &Menu) -> bool {
+    !m.own[2].is_empty()
+}
+
+/// Takes the trade result and pays the costs.
+pub fn merchant_take(m: &mut Menu, _taken: &ItemStack) {
+    let Some((i, swapped)) = active_offer(m) else {
+        return;
+    };
+    let o = m.x.offers[i].clone();
+    let (ia, ib) = if swapped { (1, 0) } else { (0, 1) };
+    let ca = cost_a(&o);
+    let mut a = m.own[ia].clone();
+    a.count -= ca.count;
+    m.own[ia] = if a.count <= 0 { ItemStack::empty() } else { a };
+    if let Some(c) = &o.cost_b {
+        let mut b = m.own[ib].clone();
+        b.count -= c.count;
+        m.own[ib] = if b.count <= 0 { ItemStack::empty() } else { b };
+    }
+    m.x.offers[i].uses += 1;
+    if m.x.offers[i].uses >= m.x.offers[i].max_uses {
+        m.x.offers[i].out_of_stock = true;
+    }
+    m.x.merchant_xp += o.xp;
+    m.events.push(Event::Trade(i));
+    m.events
+        .push(Event::Sound("minecraft:entity.villager.yes", 1.0, 1.0));
+    merchant_changed(m);
+}
+
+// Moves matching inventory stacks into a payment slot up to a full stack, like moveFromInventoryToPaymentSlot.
+fn fill_payment(m: &mut Menu, slot: usize, cost: &magnetite_protocol::types::ItemCost) {
+    for i in 3..39 {
+        let inv = m.get(i).clone();
+        if inv.is_empty() || inv.item != cost.item {
+            continue;
+        }
+        let cur = m.own[slot].clone();
+        if !cur.is_empty() && !stack::same_stack(&inv, &cur) {
+            continue;
+        }
+        let max = stack::max_stack(&inv);
+        let n = (max - cur.count).min(inv.count);
+        let pay = stack::with_count(&inv, cur.count + n);
+        m.put_quiet(i, stack::with_count(&inv, inv.count - n));
+        m.own[slot] = pay.clone();
+        if pay.count >= max {
+            break;
+        }
+    }
+}
+
+/// Selects a trade, moving the old payment back and filling the new one like MerchantMenu.tryMoveItems.
+pub fn merchant_select(m: &mut Menu, trade: i32) {
+    if trade < 0 || trade as usize >= m.x.offers.len() {
+        return;
+    }
+    m.x.trade = trade;
+    for i in 0..2 {
+        let mut s = m.own[i].clone();
+        if s.is_empty() {
+            continue;
+        }
+        if !m.move_to(&mut s, 3, 39, true) {
+            merchant_changed(m);
+            return;
+        }
+        m.own[i] = if s.is_empty() { ItemStack::empty() } else { s };
+    }
+    if m.own[0].is_empty() && m.own[1].is_empty() {
+        let o = m.x.offers[trade as usize].clone();
+        fill_payment(m, 0, &o.cost_a);
+        if let Some(b) = &o.cost_b {
+            fill_payment(m, 1, b);
+        }
+    }
+    merchant_changed(m);
+}
+
+// Crafter
+
+/// Recomputes the crafter preview result.
+pub fn crafter_changed(m: &mut Menu) {
+    let cells: Vec<ItemStack> = (0..9)
+        .map(|i| {
+            if m.x.disabled[i] {
+                ItemStack::empty()
+            } else {
+                m.own[i].clone()
+            }
+        })
+        .collect();
+    let g = Grid {
+        w: 3,
+        h: 3,
+        cells: &cells,
+    };
+    m.own[9] = recipes()
+        .craft(&g)
+        .map(|r| r.assemble(&g))
+        .unwrap_or_else(ItemStack::empty);
+}
+
+// Lectern
+
+// Pages of a lectern book, like LecternBlockEntity.getPageCount.
+fn page_count(book: &ItemStack) -> i32 {
+    match (
+        stack::component(book, "written_book_content"),
+        stack::component(book, "writable_book_content"),
+    ) {
+        (Some(ComponentValue::WrittenBook(c)), _) => c.pages.len() as i32,
+        (_, Some(ComponentValue::WritableBook(p))) => p.len() as i32,
+        _ => 0,
+    }
+}
+
+/// Lectern buttons, previous page, next page, take book and page jumps.
+pub fn lectern_button(m: &mut Menu, id: i32) -> bool {
+    let want = match id {
+        n if n >= 100 => n - 100,
+        1 => m.x.page - 1,
+        2 => m.x.page + 1,
+        3 => {
+            let b = std::mem::take(&mut m.own[0]);
+            if !b.is_empty() {
+                m.events.push(Event::Give(b));
+            }
+            return true;
+        }
+        _ => return false,
+    };
+    // Same clamp as vanilla, which gives minus one for a book without pages.
+    m.x.page = want.max(0).min(page_count(&m.own[0]) - 1);
+    m.data[0] = m.x.page;
+    true
+}

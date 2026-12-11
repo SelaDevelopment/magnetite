@@ -1,0 +1,1183 @@
+use crate::game::GameEntity;
+use crate::tick_detail::{Clock, Part};
+use magnetite_data::entities::EntityTypeInfo;
+use magnetite_entity::{IdBuild, PubState, Store, Vec3, player_type};
+use magnetite_lattice::ChunkMap;
+use magnetite_net::{Burst, Link};
+use magnetite_protocol::packets::play::{
+    AddEntity, ChunkBatchFinished, ChunkBatchStart, Delta, EntityPositionSync, ForgetLevelChunk,
+    KeepAlivePlay, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead,
+    SetChunkCacheCenter, SetEntityData, SetEntityLink, SetEntityMotion, SetPassengers,
+};
+use magnetite_protocol::types::{Angle, DataValue, LpVec3, VarInt};
+use magnetite_text::Component;
+use magnetite_world::ChunkPos;
+use parking_lot::Mutex;
+use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+/// Shared packet bytes.
+type Bytes = Arc<Vec<u8>>;
+
+/// What new trackers receive, the state last broadcast like vanilla ServerEntity.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Pairing {
+    pub pos: [f64; 3],
+    pub yaw: u8,
+    pub pitch: u8,
+    pub head: u8,
+    pub vel: [f64; 3],
+}
+
+/// Published entity used for tracking.
+pub(crate) struct Snapshot {
+    pub id: i32,
+    /// Dimension index.
+    pub dim: u8,
+    pub uuid: Uuid,
+    pub kind: &'static EntityTypeInfo,
+    pub state: PubState,
+    /// Ticks since the entity entered the world.
+    pub ticks: u64,
+    /// Synched data for new trackers.
+    pub meta: Arc<Vec<DataValue>>,
+    /// Encoded data update with the values that changed this tick.
+    pub dirty: Option<Bytes>,
+    pub needs_sync: bool,
+    pub sync_velocity: bool,
+    pub horizontal_collision: bool,
+    pub vertical_collision: bool,
+    pub is_item: bool,
+    /// Type specific data of the add entity packet.
+    pub data: i32,
+    /// Entities riding this one.
+    pub passengers: Vec<i32>,
+    /// Vehicle this entity rides.
+    pub vehicle: Option<i32>,
+    /// Holder of the lead this entity is tied to.
+    pub leash: Option<i32>,
+    /// State for new trackers, from before this tick's update.
+    pub pairing: Pairing,
+    /// Packets every tracker receives this tick, encoded once.
+    pub updates: Burst,
+    /// Equipment packet for new trackers.
+    pub equip: Option<Bytes>,
+}
+
+// Outboxes up to this length are walked whole by every view.
+const SMALL_OUTBOX: usize = 32;
+
+/// Outbox entries by tracked entity and by chunk, built once per tick for every view.
+#[derive(Default)]
+pub(crate) struct OutIndex {
+    tracking: HashMap<i32, Vec<u32>, IdBuild>,
+    near: HashMap<ChunkPos, Vec<u32>, IdBuild>,
+}
+
+impl OutIndex {
+    pub fn new(outbox: &[Outgoing]) -> Self {
+        let mut index = Self::default();
+        if outbox.len() <= SMALL_OUTBOX {
+            return index;
+        }
+        for (i, o) in outbox.iter().enumerate() {
+            match o {
+                Outgoing::Tracking(id, _) => index.tracking.entry(*id).or_default().push(i as u32),
+                Outgoing::Sound(at, _)
+                | Outgoing::SoundExcept(at, _, _)
+                | Outgoing::EventExcept(at, _, _) => index
+                    .near
+                    .entry(ChunkPos::of_block(at.x, at.z))
+                    .or_default()
+                    .push(i as u32),
+            }
+        }
+        index
+    }
+
+    // Entries a view may receive, sorted like the outbox. Events reach sixty four blocks, four chunks.
+    fn candidates(&self, tracked: &HashMap<i32, u64, IdBuild>, at: ChunkPos) -> Vec<u32> {
+        let mut out = Vec::new();
+        if self.tracking.len() <= tracked.len() {
+            for (id, l) in &self.tracking {
+                if tracked.contains_key(id) {
+                    out.extend_from_slice(l);
+                }
+            }
+        } else {
+            for id in tracked.keys() {
+                if let Some(l) = self.tracking.get(id) {
+                    out.extend_from_slice(l);
+                }
+            }
+        }
+        for dx in -4..=4 {
+            for dz in -4..=4 {
+                if let Some(l) = self.near.get(&ChunkPos::new(at.x + dx, at.z + dz)) {
+                    out.extend_from_slice(l);
+                }
+            }
+        }
+        out.sort_unstable();
+        out
+    }
+}
+
+/// Entity packet or sound produced during the tick.
+pub(crate) enum Outgoing {
+    /// Sent to players tracking the entity.
+    Tracking(i32, Bytes),
+    /// Sent to players within sixteen blocks.
+    Sound(Vec3, Bytes),
+    /// Sound within sixteen blocks for everyone but one player.
+    SoundExcept(Vec3, Bytes, i32),
+    /// Level event within sixty four blocks for everyone but one player.
+    EventExcept(Vec3, Bytes, i32),
+}
+
+// Vanilla VecDeltaCodec encode, Java rounding with halves toward positive infinity.
+fn enc(v: f64) -> i64 {
+    (v * 4096.0 + 0.5).floor() as i64
+}
+
+fn precision_loss(v: f64) -> f64 {
+    enc(v) as f64 / 4096.0 - v
+}
+
+fn pack(deg: f32) -> u8 {
+    Angle::from_degrees(deg).0
+}
+
+fn delta(base: [f64; 3], pos: [f64; 3]) -> Option<Delta> {
+    let d = |i: usize| i16::try_from(enc(pos[i]) - enc(base[i])).ok();
+    Some(Delta {
+        dx: d(0)?,
+        dy: d(1)?,
+        dz: d(2)?,
+    })
+}
+
+// Items that hit something resync fully when the short form would lose precision.
+fn needs_full_precision(s: &Snapshot, d: Delta, pos: [f64; 3]) -> bool {
+    if !s.is_item {
+        return false;
+    }
+    let (lx, lz) = (precision_loss(pos[0]) != 0.0, precision_loss(pos[2]) != 0.0);
+    (s.vertical_collision && (d.dx != 0 && lx || d.dz != 0 && lz))
+        || (s.horizontal_collision && (d.dx != 0 && lz || d.dz != 0 && lx))
+}
+
+fn lp(v: [f64; 3]) -> LpVec3 {
+    LpVec3 {
+        x: v[0],
+        y: v[1],
+        z: v[2],
+    }
+}
+
+type Spiral = Arc<Vec<(i32, i32)>>;
+
+// Offsets of a view square ordered like a stable sort by squared distance, made once per distance.
+fn spiral(vd: i32) -> Spiral {
+    static CACHE: std::sync::OnceLock<Mutex<HashMap<i32, Spiral>>> = std::sync::OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    cache
+        .lock()
+        .entry(vd)
+        .or_insert_with(|| {
+            let mut v: Vec<(i32, i32)> = (-vd..=vd)
+                .flat_map(|dx| (-vd..=vd).map(move |dz| (dx, dz)))
+                .collect();
+            v.sort_by_key(|(dx, dz)| dx * dx + dz * dz);
+            Arc::new(v)
+        })
+        .clone()
+}
+
+/// Per entity broadcast state shared by all trackers, like vanilla ServerEntity.
+pub(crate) struct EntityTracker {
+    base: [f64; 3],
+    yaw: u8,
+    pitch: u8,
+    head: u8,
+    vel: [f64; 3],
+    on_ground: bool,
+    teleport_delay: u32,
+}
+
+impl EntityTracker {
+    pub fn new(st: &PubState) -> Self {
+        Self {
+            base: [st.x, st.y, st.z],
+            yaw: pack(st.yaw),
+            pitch: pack(st.pitch),
+            head: pack(st.head_yaw),
+            vel: [st.vx, st.vy, st.vz],
+            on_ground: st.on_ground,
+            teleport_delay: 0,
+        }
+    }
+
+    /// State a tracker added now starts from.
+    pub fn pairing(&self) -> Pairing {
+        Pairing {
+            pos: self.base,
+            yaw: self.yaw,
+            pitch: self.pitch,
+            head: self.head,
+            vel: self.vel,
+        }
+    }
+
+    /// Vanilla ServerEntity sendChanges, adding the packets for every tracker to the burst.
+    pub fn send_changes(&mut self, s: &Snapshot, out: &mut Burst) {
+        let st = s.state;
+        let periodic = s.kind.has_update_interval()
+            && s.ticks.is_multiple_of(s.kind.update_interval.max(1) as u64);
+        if s.needs_sync || periodic || s.dirty.is_some() {
+            let (yaw, pitch) = (pack(st.yaw), pack(st.pitch));
+            let rotated = yaw != self.yaw || pitch != self.pitch;
+            let pos = [st.x, st.y, st.z];
+            self.teleport_delay += 1;
+            let moved: f64 = (0..3).map(|i| (pos[i] - self.base[i]).powi(2)).sum();
+            let send_pos = moved >= 7.62939453125e-6 || s.ticks.is_multiple_of(60);
+            // The move packet, which goes out after the motion packet.
+            let movement = if self.teleport_delay > 400 || self.on_ground != st.on_ground {
+                self.on_ground = st.on_ground;
+                self.teleport_delay = 0;
+                Some(Movement::Sync)
+            } else if send_pos {
+                Some(
+                    match delta(self.base, pos).filter(|&d| !needs_full_precision(s, d, pos)) {
+                        Some(d) if rotated => Movement::PosRot(d),
+                        Some(d) => Movement::Pos(d),
+                        None => Movement::Sync,
+                    },
+                )
+            } else if rotated {
+                Some(Movement::Rot)
+            } else {
+                None
+            };
+            if s.needs_sync || s.kind.track_deltas {
+                let v = [st.vx, st.vy, st.vz];
+                let diff: f64 = (0..3).map(|i| (v[i] - self.vel[i]).powi(2)).sum();
+                let len: f64 = v.iter().map(|x| x * x).sum();
+                if diff > 1.0e-7 || diff > 0.0 && len == 0.0 {
+                    self.vel = v;
+                    out.push(&SetEntityMotion {
+                        id: s.id,
+                        movement: lp(v),
+                    });
+                }
+            }
+            if let Some(m) = movement {
+                let (has_pos, has_rot) = match m {
+                    Movement::Sync => {
+                        out.push(&EntityPositionSync {
+                            id: s.id,
+                            x: st.x,
+                            y: st.y,
+                            z: st.z,
+                            yaw: st.yaw,
+                            pitch: st.pitch,
+                            on_ground: st.on_ground,
+                        });
+                        (true, true)
+                    }
+                    Movement::PosRot(d) => {
+                        out.push(&MoveEntityPosRot {
+                            id: s.id,
+                            delta: d,
+                            yaw: Angle(yaw),
+                            pitch: Angle(pitch),
+                            on_ground: st.on_ground,
+                        });
+                        (true, true)
+                    }
+                    Movement::Pos(d) => {
+                        out.push(&MoveEntityPos {
+                            id: s.id,
+                            delta: d,
+                            on_ground: st.on_ground,
+                        });
+                        (true, false)
+                    }
+                    Movement::Rot => {
+                        out.push(&MoveEntityRot {
+                            id: s.id,
+                            on_ground: st.on_ground,
+                            yaw: Angle(yaw),
+                            pitch: Angle(pitch),
+                        });
+                        (false, true)
+                    }
+                };
+                if has_pos {
+                    self.base = pos;
+                }
+                if has_rot {
+                    self.yaw = yaw;
+                    self.pitch = pitch;
+                }
+            }
+            if let Some(d) = &s.dirty {
+                out.push_shared(d);
+            }
+            let head = pack(st.head_yaw);
+            if head != self.head {
+                out.push(&RotateHead {
+                    id: s.id,
+                    head_yaw: Angle(head),
+                });
+                self.head = head;
+            }
+        }
+        if s.sync_velocity {
+            out.push(&SetEntityMotion {
+                id: s.id,
+                movement: lp([st.vx, st.vy, st.vz]),
+            });
+        }
+    }
+}
+
+// The move packet sendChanges picked.
+#[derive(Clone, Copy)]
+enum Movement {
+    Sync,
+    PosRot(Delta),
+    Pos(Delta),
+    Rot,
+}
+
+/// Client tracking range of players in chunks.
+const PLAYER_TRACKING_RANGE: i32 = 32;
+
+/// Entities of one world by chunk in a compact form, built once per tick for every view.
+pub(crate) struct Candidates {
+    chunks: HashMap<ChunkPos, Group, IdBuild>,
+    list: Vec<Cand>,
+    // Packed update packets of the entities in list order, so trackers copy runs of them at once.
+    bytes: Vec<u8>,
+}
+
+// The entities of one chunk in the candidate list.
+#[derive(Clone)]
+struct Group {
+    range: std::ops::Range<u32>,
+    // Smallest scaled type range of the entities that are not players.
+    min_range: i32,
+    players: bool,
+    // The box the entity positions span, smallest and largest x then z.
+    span: [f64; 4],
+}
+
+impl Group {
+    // True when every entity of the chunk is in range of a viewer at x, z, for any type it holds.
+    fn covered(&self, x: f64, z: f64, view_blocks: i32, player_range: Option<i32>) -> bool {
+        let mut r = if self.min_range == i32::MAX {
+            i32::MAX
+        } else {
+            self.min_range.min(view_blocks)
+        };
+        if self.players
+            && let Some(p) = player_range
+        {
+            r = r.min(p);
+        }
+        if r == i32::MAX {
+            return true;
+        }
+        // The farthest corner of the box is at least as far as every entity in it.
+        let dx = (x - self.span[0]).abs().max((x - self.span[1]).abs());
+        let dz = (z - self.span[2]).abs().max((z - self.span[3]).abs());
+        let r = f64::from(r);
+        dx * dx + dz * dz <= r * r
+    }
+}
+
+/// The chunk each entity of a world was in last tick, to tell which entities entered a chunk.
+#[derive(Default)]
+pub(crate) struct Members {
+    chunks: HashMap<i32, ChunkPos, IdBuild>,
+}
+
+// What tracking reads of one entity.
+#[derive(Clone, Copy)]
+struct Cand {
+    x: f64,
+    z: f64,
+    id: i32,
+    // Index in the snapshot.
+    idx: u32,
+    // Type tracking range in blocks scaled by the broadcast percentage, minus one for players.
+    range: i32,
+    // The update packets in the packed bytes and how many, or none when the burst must be read.
+    packed: Option<(u32, u32, u32)>,
+    // The entity has packets for its trackers this tick.
+    updates: bool,
+    // The entity was not in this chunk last tick.
+    entered: bool,
+}
+
+impl Candidates {
+    /// Groups the snapshot entities of a world by chunk and notes the entities that changed chunk.
+    pub fn new(snapshot: &[Snapshot], dim: u8, range_percent: i32, members: &mut Members) -> Self {
+        let player = player_type().id;
+        let mut order: Vec<(ChunkPos, u32)> = snapshot
+            .iter()
+            .enumerate()
+            .filter(|(_, s)| s.dim == dim)
+            .map(|(i, s)| (ChunkPos::new(s.state.chunk_x, s.state.chunk_z), i as u32))
+            .collect();
+        order.sort_unstable_by_key(|&(c, i)| (c.x, c.z, i));
+        let mut out = Self {
+            chunks: HashMap::default(),
+            list: Vec::with_capacity(order.len()),
+            bytes: Vec::new(),
+        };
+        let mut now = HashMap::with_capacity_and_hasher(order.len(), IdBuild::default());
+        for (c, i) in order {
+            let s = &snapshot[i as usize];
+            let at = out.list.len() as u32;
+            let packed = s.updates.packed().map(|b| {
+                let start = out.bytes.len() as u32;
+                out.bytes.extend_from_slice(b);
+                (start, out.bytes.len() as u32, s.updates.len() as u32)
+            });
+            out.list.push(Cand {
+                x: s.state.x,
+                z: s.state.z,
+                id: s.id,
+                idx: i,
+                range: if s.kind.id == player {
+                    -1
+                } else {
+                    // Vanilla getScaledTrackingDistance scales every type range.
+                    s.kind.client_tracking_range * 16 * range_percent / 100
+                },
+                packed,
+                updates: !s.updates.is_empty(),
+                entered: members.chunks.get(&s.id) != Some(&c),
+            });
+            now.insert(s.id, c);
+            let cand = out.list[at as usize];
+            let range = if cand.range < 0 { i32::MAX } else { cand.range };
+            // The list is sorted by chunk, so a chunk's entities sit next to each other.
+            out.chunks
+                .entry(c)
+                .and_modify(|g| {
+                    g.range.end = at + 1;
+                    g.min_range = g.min_range.min(range);
+                    g.players |= cand.range < 0;
+                    g.span = [
+                        g.span[0].min(cand.x),
+                        g.span[1].max(cand.x),
+                        g.span[2].min(cand.z),
+                        g.span[3].max(cand.z),
+                    ];
+                })
+                .or_insert(Group {
+                    range: at..at + 1,
+                    min_range: range,
+                    players: cand.range < 0,
+                    span: [cand.x, cand.x, cand.z, cand.z],
+                });
+        }
+        members.chunks = now;
+        out
+    }
+}
+
+/// Per player network view with loaded chunks, tracked entities and keep alive.
+pub(crate) struct Frame<'a> {
+    pub tick: u64,
+    pub chunks: &'a ChunkMap,
+    pub entities: &'a Store<GameEntity>,
+    pub snapshot: &'a [Snapshot],
+    pub cands: &'a Candidates,
+    pub outbox: &'a [Outgoing],
+    pub index: &'a OutIndex,
+    pub requests: &'a Mutex<HashSet<ChunkPos>>,
+    /// Entity tracking range in percent, the entity-broadcast-range-percentage key.
+    pub range_percent: i32,
+}
+
+/// The parts of a frame entity tracking reads.
+#[derive(Clone, Copy)]
+struct Track<'a> {
+    tick: u64,
+    snapshot: &'a [Snapshot],
+    cands: &'a Candidates,
+    range_percent: i32,
+}
+
+// A stretch of packed update bytes waiting to be copied into a burst.
+#[derive(Default)]
+struct Run {
+    start: u32,
+    end: u32,
+    count: u32,
+}
+
+impl Run {
+    // Extends the run when the bytes follow on, otherwise copies it and starts again.
+    fn add(&mut self, start: u32, end: u32, count: u32, cands: &Candidates, out: &mut Burst) {
+        if self.count > 0 && self.end == start {
+            self.end = end;
+            self.count += count;
+            return;
+        }
+        self.flush(cands, out);
+        *self = Run { start, end, count };
+    }
+
+    fn flush(&mut self, cands: &Candidates, out: &mut Burst) {
+        if self.count > 0 {
+            let bytes = &cands.bytes[self.start as usize..self.end as usize];
+            out.push_packed(bytes, self.count as usize);
+            self.count = 0;
+        }
+    }
+}
+
+pub(crate) struct View {
+    id: i32,
+    /// Dimension index of the player.
+    pub dim: u8,
+    pub link: Arc<Link>,
+    view_distance: i32,
+    // Server view distance, the most the client may ask for.
+    server_view: i32,
+    // Offsets of the view square nearest first, shared by views of the same distance.
+    spiral: Spiral,
+    center: Option<ChunkPos>,
+    sent: HashSet<ChunkPos, IdBuild>,
+    // Bumped whenever the sent chunks change.
+    sent_version: u64,
+    /// Every chunk of the view square was sent, so the scan can be skipped.
+    complete: bool,
+    /// Tracked entity ids with the last tick they were visible.
+    tracked: HashMap<i32, u64, IdBuild>,
+    // Chunks whose entities were all tracked, with the last tick that held.
+    kept: HashMap<ChunkPos, u64, IdBuild>,
+    // The dimension the kept chunks belong to.
+    kept_dim: u8,
+    keepalive_sent: Instant,
+    keepalive_pending: Option<(i64, Instant)>,
+}
+
+impl View {
+    pub fn new(id: i32, link: Arc<Link>, view_distance: i32) -> Self {
+        Self {
+            id,
+            dim: 0,
+            link,
+            view_distance,
+            server_view: view_distance,
+            spiral: spiral(view_distance),
+            center: None,
+            sent: HashSet::default(),
+            sent_version: 0,
+            complete: false,
+            tracked: HashMap::default(),
+            kept: HashMap::default(),
+            kept_dim: 0,
+            keepalive_sent: Instant::now(),
+            keepalive_pending: None,
+        }
+    }
+
+    /// Forgets loaded chunks and tracked entities after a respawn packet reset the client level.
+    pub fn reset(&mut self) {
+        self.center = None;
+        self.sent.clear();
+        self.sent_version += 1;
+        self.complete = false;
+        self.tracked.clear();
+        self.kept.clear();
+    }
+
+    /// Whether the client has this chunk loaded.
+    pub fn has_chunk(&self, pos: ChunkPos) -> bool {
+        self.sent.contains(&pos)
+    }
+
+    /// Chunks the client has loaded, in no order.
+    pub fn sent_chunks(&self) -> impl Iterator<Item = ChunkPos> + '_ {
+        self.sent.iter().copied()
+    }
+
+    /// Entities the client tracks now, by id.
+    pub fn tracked_entities(&self) -> impl Iterator<Item = i32> + '_ {
+        self.tracked.keys().copied()
+    }
+
+    /// True when the client tracks this entity.
+    pub fn tracks(&self, id: i32) -> bool {
+        self.tracked.contains_key(&id)
+    }
+
+    /// Forgets a tracked entity so the next publish spawns it again. True when it was tracked.
+    pub fn untrack(&mut self, id: i32) -> bool {
+        // Whole chunks are no longer known to be tracked.
+        self.kept.clear();
+        self.tracked.remove(&id).is_some()
+    }
+
+    /// Changes whenever the loaded chunks of the client may have changed.
+    pub fn chunks_version(&self) -> u64 {
+        self.sent_version
+    }
+
+    /// Chunk the loaded square is centered on, none before the first update.
+    pub fn center(&self) -> Option<ChunkPos> {
+        self.center
+    }
+
+    /// Radius of the loaded square in chunks.
+    pub fn view_distance(&self) -> i32 {
+        self.view_distance
+    }
+
+    /// Sets the server view distance, the client may ask for less.
+    pub fn set_server_view(&mut self, distance: i32) {
+        self.server_view = distance;
+        let mut out = Burst::new();
+        self.fit_distance(&mut out);
+        self.flush(out);
+    }
+
+    // Sends what one update gathered as one message.
+    fn flush(&self, out: Burst) {
+        crate::tick_detail::count(Part::Packets, out.len() as u64);
+        self.link.send_burst(out);
+    }
+
+    // Follows the client view distance inside the server one, like vanilla getPlayerViewDistance.
+    fn fit_distance(&mut self, out: &mut Burst) {
+        let want = self.link.view_distance().clamp(2, self.server_view.max(2));
+        if want == self.view_distance {
+            return;
+        }
+        self.view_distance = want;
+        self.spiral = spiral(want);
+        self.complete = false;
+        if let Some(center) = self.center {
+            let gone: Vec<ChunkPos> = self
+                .sent
+                .iter()
+                .copied()
+                .filter(|p| p.distance(center) > want)
+                .collect();
+            for p in gone {
+                self.sent_version += 1;
+                self.sent.remove(&p);
+                out.push(&ForgetLevelChunk { x: p.x, z: p.z });
+            }
+        }
+    }
+
+    pub fn update(&mut self, f: &Frame<'_>) {
+        let Some(me) = f.entities.published(self.id).map(|p| p.read()) else {
+            return;
+        };
+        let mut c = Clock::start();
+        // Everything this update sends goes out as one batch, in the order it was made.
+        let mut out = Burst::new();
+        self.fit_distance(&mut out);
+        let center = ChunkPos::new(me.chunk_x, me.chunk_z);
+        self.stream_chunks(center, f.chunks, f.requests, &mut out);
+        c.lap(Part::Stream);
+        self.deliver(&me, f.outbox, f.index, &mut out);
+        c.lap(Part::Deliver);
+        let track = Track {
+            tick: f.tick,
+            snapshot: f.snapshot,
+            cands: f.cands,
+            range_percent: f.range_percent,
+        };
+        self.track(&track, &me, center, &mut out);
+        c.lap(Part::Track);
+        self.flush(out);
+        self.keepalive();
+        c.lap(Part::Keepalive);
+    }
+
+    /// Sends a chunk again on the next update, after its contents changed.
+    pub(crate) fn resend_chunk(&mut self, p: ChunkPos) {
+        if self.sent.remove(&p) {
+            self.sent_version += 1;
+            self.complete = false;
+        }
+    }
+
+    fn stream_chunks(
+        &mut self,
+        center: ChunkPos,
+        chunks: &ChunkMap,
+        requests: &Mutex<HashSet<ChunkPos>>,
+        out: &mut Burst,
+    ) {
+        let vd = self.view_distance;
+        if self.center != Some(center) {
+            self.center = Some(center);
+            out.push(&SetChunkCacheCenter {
+                x: center.x,
+                z: center.z,
+            });
+            let gone: Vec<ChunkPos> = self
+                .sent
+                .iter()
+                .copied()
+                .filter(|p| p.distance(center) > vd)
+                .collect();
+            for p in gone {
+                self.sent_version += 1;
+                self.sent.remove(&p);
+                out.push(&ForgetLevelChunk { x: p.x, z: p.z });
+            }
+            self.complete = false;
+        }
+        if self.complete {
+            return;
+        }
+        let budget = self.link.chunk_rate().ceil().clamp(1.0, 64.0) as usize;
+        let mut batch = Vec::new();
+        let mut unloaded = Vec::new();
+        let mut missing = false;
+        // Nearest first without sorting every tick, and done once both lists are full.
+        for &(dx, dz) in self.spiral.iter() {
+            let p = ChunkPos::new(center.x + dx, center.z + dz);
+            if self.sent.contains(&p) {
+                continue;
+            }
+            missing = true;
+            match chunks.get(&p) {
+                // Safe because P7 only reads chunks and no stage runs concurrently.
+                Some(cell) if batch.len() < budget => {
+                    batch.push((p, unsafe { cell.get() }.packet_bytes()))
+                }
+                Some(_) => {}
+                None if unloaded.len() < 256 => unloaded.push(p),
+                None => {}
+            }
+            if batch.len() >= budget && unloaded.len() >= 256 {
+                break;
+            }
+        }
+        if !missing {
+            self.complete = true;
+            return;
+        }
+        if !unloaded.is_empty() {
+            requests.lock().extend(unloaded);
+        }
+        if batch.is_empty() {
+            return;
+        }
+        out.push(&ChunkBatchStart);
+        let n = batch.len() as i32;
+        self.sent_version += 1;
+        for (p, chunk) in batch {
+            self.sent.insert(p);
+            out.push_shared(&chunk);
+        }
+        out.push(&ChunkBatchFinished { size: n });
+    }
+
+    // Entity events go to current trackers and sounds to players in earshot, before tracking.
+    fn deliver(&self, me: &PubState, outbox: &[Outgoing], index: &OutIndex, out: &mut Burst) {
+        let pos = Vec3::new(me.x, me.y, me.z);
+        // A long outbox is read through the index, in the same order as a full walk.
+        let picked: Vec<u32> = if outbox.len() <= SMALL_OUTBOX {
+            (0..outbox.len() as u32).collect()
+        } else {
+            index.candidates(&self.tracked, ChunkPos::of_block(me.x, me.z))
+        };
+        for o in picked.iter().map(|&i| &outbox[i as usize]) {
+            match o {
+                Outgoing::Tracking(id, bytes) if self.tracked.contains_key(id) => {
+                    out.push_shared(bytes)
+                }
+                Outgoing::Sound(at, bytes) if at.distance_sqr(pos) < 16.0 * 16.0 => {
+                    out.push_shared(bytes)
+                }
+                Outgoing::SoundExcept(at, bytes, skip)
+                    if *skip != self.id && at.distance_sqr(pos) < 16.0 * 16.0 =>
+                {
+                    out.push_shared(bytes)
+                }
+                Outgoing::EventExcept(at, bytes, skip)
+                    if *skip != self.id && at.distance_sqr(pos) < 64.0 * 64.0 =>
+                {
+                    out.push_shared(bytes)
+                }
+                _ => {}
+            }
+        }
+    }
+
+    // Vanilla pairing data, the add packet from the broadcast state and the synched data.
+    fn pair(&self, s: &Snapshot, out: &mut Burst) {
+        let p = s.pairing;
+        out.push(&AddEntity {
+            id: s.id,
+            uuid: s.uuid,
+            kind: s.kind.id as i32,
+            x: p.pos[0],
+            y: p.pos[1],
+            z: p.pos[2],
+            velocity: lp(p.vel),
+            pitch: Angle(p.pitch),
+            yaw: Angle(p.yaw),
+            head_yaw: Angle(p.head),
+            data: s.data,
+        });
+        if !s.meta.is_empty() {
+            out.push(&SetEntityData {
+                id: s.id,
+                values: s.meta.to_vec(),
+            });
+        }
+        if let Some(b) = &s.equip {
+            out.push_shared(b);
+        }
+    }
+
+    fn track(&mut self, t: &Track<'_>, me: &PubState, center: ChunkPos, out: &mut Burst) {
+        let Track {
+            tick,
+            snapshot,
+            cands,
+            range_percent,
+        } = *t;
+        if self.kept_dim != self.dim {
+            self.kept.clear();
+            self.kept_dim = self.dim;
+        }
+        let view_blocks = self.view_distance * 16;
+        let player_range = PLAYER_TRACKING_RANGE * 16 * range_percent / 100;
+        // Players stay visible anywhere in the view square, a smaller broadcast range limits them.
+        let all_players = player_range >= view_blocks;
+        let player_sq = f64::from(player_range * player_range);
+        let player_limit = (!all_players).then_some(player_range);
+        let vd = self.view_distance;
+        // Only chunks in the view square hold trackable entities. Walk the smaller set.
+        let side = (2 * vd + 1) as usize;
+        let lists: Vec<(ChunkPos, &Group)> = if cands.chunks.len() < side * side {
+            cands
+                .chunks
+                .iter()
+                .filter(|(c, _)| c.distance(center) <= vd)
+                .map(|(c, g)| (*c, g))
+                .collect()
+        } else {
+            (-vd..=vd)
+                .flat_map(|dx| {
+                    (-vd..=vd).map(move |dz| ChunkPos::new(center.x + dx, center.z + dz))
+                })
+                .filter_map(|c| cands.chunks.get(&c).map(|g| (c, g)))
+                .collect()
+        };
+        let mut fresh: Vec<usize> = Vec::new();
+        // Update bytes of neighbouring entities lie next to each other, so they go as one run.
+        let mut run = Run::default();
+        // Entities in range that were tracked already, and entities tracked anew.
+        let (mut confirmed, mut added) = (0usize, 0usize);
+        // Chunks taken whole, whose entities that stayed were not marked one by one.
+        let mut whole: Vec<std::ops::Range<u32>> = Vec::new();
+        for (chunk, g) in lists {
+            // Entities in chunks the client does not have are not tracked.
+            if !self.sent.contains(&chunk) {
+                continue;
+            }
+            let players_here = self.center.is_some_and(|c| c.distance(chunk) <= vd);
+            let list = &cands.list[g.range.start as usize..g.range.end as usize];
+            let covered = players_here && g.covered(me.x, me.z, view_blocks, player_limit);
+            // Every entity of a chunk taken whole last tick that is still in it stays tracked.
+            let kept = covered && self.kept.get(&chunk).is_some_and(|&at| at + 1 == tick);
+            for c in list {
+                if c.id == self.id {
+                    continue;
+                }
+                if kept && !c.entered {
+                    confirmed += 1;
+                } else {
+                    let in_range = covered || {
+                        let (dx, dz) = (c.x - me.x, c.z - me.z);
+                        if c.range < 0 {
+                            players_here && (all_players || dx * dx + dz * dz <= player_sq)
+                        } else {
+                            // Vanilla range, the type range capped by the view distance.
+                            let r = c.range.min(view_blocks) as f64;
+                            dx * dx + dz * dz <= r * r
+                        }
+                    };
+                    if !in_range {
+                        continue;
+                    }
+                    if self.tracked.insert(c.id, tick).is_none() {
+                        added += 1;
+                        run.flush(cands, out);
+                        let s = &snapshot[c.idx as usize];
+                        self.pair(s, out);
+                        if !s.passengers.is_empty() || s.vehicle.is_some() {
+                            fresh.push(c.idx as usize);
+                        }
+                        if let Some(h) = s.leash {
+                            out.push(&SetEntityLink {
+                                source_id: s.id,
+                                dest_id: h,
+                            });
+                        }
+                    } else {
+                        confirmed += 1;
+                    }
+                }
+                if !c.updates {
+                    continue;
+                }
+                match c.packed {
+                    Some((start, end, n)) => run.add(start, end, n, cands, out),
+                    None => {
+                        run.flush(cands, out);
+                        out.append(&snapshot[c.idx as usize].updates);
+                    }
+                }
+            }
+            if kept {
+                whole.push(g.range.clone());
+            }
+            // Every entity of a covered chunk is tracked now, so next tick may take it whole.
+            if covered {
+                self.kept.insert(chunk, tick);
+            } else {
+                self.kept.remove(&chunk);
+            }
+        }
+        run.flush(cands, out);
+        // Only when something may have left, or a rider needs its vehicle, are whole chunks marked.
+        let left = confirmed + added != self.tracked.len();
+        let taken: u64 = whole.iter().map(|r| r.len() as u64).sum();
+        crate::tick_detail::count(Part::TrackWhole, taken);
+        crate::tick_detail::count(
+            Part::TrackEach,
+            ((confirmed + added) as u64).saturating_sub(taken),
+        );
+        crate::tick_detail::count(Part::TrackLeft, u64::from(left));
+        if left || !fresh.is_empty() {
+            for r in &whole {
+                for c in &cands.list[r.start as usize..r.end as usize] {
+                    if c.id != self.id {
+                        self.tracked.insert(c.id, tick);
+                    }
+                }
+            }
+        }
+        // Riders and their vehicles are linked once both are known to the client.
+        for i in fresh {
+            let s = &snapshot[i];
+            let mut send = |id: i32, list: &[i32]| {
+                out.push(&SetPassengers {
+                    vehicle: id,
+                    passengers: list.iter().map(|&p| VarInt(p)).collect(),
+                });
+            };
+            if !s.passengers.is_empty() {
+                send(s.id, &s.passengers);
+            }
+            if let Some(v) = s.vehicle
+                && self.tracked.get(&v) == Some(&tick)
+                && let Some(vs) = snapshot.iter().find(|x| x.id == v)
+            {
+                send(v, &vs.passengers);
+            }
+        }
+        if left {
+            let gone: Vec<i32> = self
+                .tracked
+                .iter()
+                .filter(|&(_, &seen)| seen != tick)
+                .map(|(&id, _)| id)
+                .collect();
+            if !gone.is_empty() {
+                for id in &gone {
+                    self.tracked.remove(id);
+                }
+                out.push(&RemoveEntities {
+                    ids: gone.into_iter().map(VarInt).collect(),
+                });
+            }
+        }
+        if self.kept.len() > 2 * side * side {
+            self.kept.retain(|_, &mut at| at == tick);
+        }
+    }
+
+    fn keepalive(&mut self) {
+        if let Some((id, at)) = self.keepalive_pending {
+            if self.link.keepalive_ack.load(Ordering::Relaxed) == id {
+                self.keepalive_pending = None;
+            } else if at.elapsed() > Duration::from_secs(30) {
+                self.link.disconnect(Component::text("Timed out"));
+                return;
+            }
+        }
+        if self.keepalive_pending.is_none()
+            && self.keepalive_sent.elapsed() > Duration::from_secs(15)
+        {
+            let id = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(1, |d| d.as_millis() as i64);
+            self.keepalive_sent = Instant::now();
+            self.keepalive_pending = Some((id, Instant::now()));
+            self.link.send(&KeepAlivePlay { id });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::game::test_server::TestServer;
+
+    #[test]
+    fn delta_codec_matches_java_rounding() {
+        assert_eq!(enc(0.5 / 4096.0), 1);
+        assert_eq!(enc(-0.5 / 4096.0), 0);
+        let d = delta([0.0, 0.0, 0.0], [1.0, -0.25, 0.0]).unwrap();
+        assert_eq!((d.dx, d.dy, d.dz), (4096, -1024, 0));
+        assert!(delta([0.0; 3], [9.0, 0.0, 0.0]).is_none());
+    }
+
+    // Every view tracks exactly the entities the vanilla range rules pick, after many steps.
+    fn tracking_rules(percent: i32) {
+        use magnetite_world::ChunkPos;
+        let mut s = TestServer::with_config(&format!("tracking-rules-{percent}"), |c| {
+            c.entity_broadcast_range_percentage = percent;
+        });
+        s.join(0, 40, false);
+        s.ingest();
+        s.drain();
+        for x in -20..=20 {
+            for z in -20..=20 {
+                s.game.ensure_chunk(ChunkPos::new(x, z));
+            }
+        }
+        let mut seed = 5u64;
+        let mut next = |n: u64| {
+            seed = seed
+                .wrapping_mul(6364136223846793005)
+                .wrapping_add(1442695040888963407);
+            (seed >> 33) % n
+        };
+        let y = s.game.spawn[1];
+        let kinds = ["minecraft:cow", "minecraft:zombie", "minecraft:armor_stand"];
+        let mut mobs = Vec::new();
+        for k in kinds {
+            for _ in 0..30 {
+                let at = [next(500) as f64 - 250.0, y, next(500) as f64 - 250.0];
+                mobs.extend(s.game.summon(k, at));
+            }
+        }
+        let ids: Vec<i32> = s.game.views.keys().copied().collect();
+        let mut checked = 0;
+        for step in 0..120 {
+            // Some mobs wander, sometimes into the next chunk, and now and then one goes and one comes.
+            for &m in &mobs {
+                if next(3) == 0
+                    && let Some(e) = s.game.entities.get_mut(m)
+                {
+                    e.pos.x += next(31) as f64 * 0.1 - 1.5;
+                    e.pos.z += next(31) as f64 * 0.1 - 1.5;
+                    e.chunk = e.chunk_of_pos();
+                    let state = e.pub_state();
+                    if let Some(p) = s.game.entities.published(m) {
+                        p.publish(&state);
+                    }
+                }
+            }
+            if step % 7 == 3 {
+                let gone = mobs.swap_remove(next(mobs.len() as u64) as usize);
+                s.game.remove_entity(gone);
+                let at = [next(500) as f64 - 250.0, y, next(500) as f64 - 250.0];
+                mobs.extend(s.game.summon(kinds[step % 3], at));
+            }
+            for (n, &id) in ids.iter().enumerate() {
+                let Some(e) = s.game.entities.get_mut(id) else {
+                    continue;
+                };
+                if step == 0 {
+                    e.pos.x = next(400) as f64 - 200.0;
+                    e.pos.z = next(400) as f64 - 200.0;
+                } else if n % 3 != 0 {
+                    e.pos.x = (e.pos.x + next(9) as f64 - 4.0).clamp(-300.0, 300.0);
+                    e.pos.z = (e.pos.z + next(9) as f64 - 4.0).clamp(-300.0, 300.0);
+                }
+                e.chunk = e.chunk_of_pos();
+                let state = e.pub_state();
+                if let Some(p) = s.game.entities.published(id) {
+                    p.publish(&state);
+                }
+            }
+            s.game.tick += 1;
+            s.game.publish();
+            s.drain();
+            if step < 60 {
+                continue;
+            }
+            let player = magnetite_entity::player_type().id;
+            let all: Vec<(i32, magnetite_entity::PubState)> = s
+                .game
+                .entities
+                .ids()
+                .into_iter()
+                .filter_map(|i| s.game.entities.published(i).map(|p| (i, p.read())))
+                .collect();
+            for (&vid, v) in &s.game.views {
+                let me = all.iter().find(|a| a.0 == vid).expect("player").1;
+                let (vd, center) = (v.view_distance(), v.center().expect("center"));
+                let mut want: Vec<i32> = all
+                    .iter()
+                    .filter(|(i, st)| {
+                        let chunk = ChunkPos::new(st.chunk_x, st.chunk_z);
+                        let (dx, dz) = (st.x - me.x, st.z - me.z);
+                        let kind = magnetite_data::entities::by_id(st.kind).expect("kind");
+                        let in_range = if st.kind == player {
+                            let pr = 32 * 16 * percent / 100;
+                            center.distance(chunk) <= vd
+                                && (pr >= vd * 16 || dx * dx + dz * dz <= f64::from(pr * pr))
+                        } else {
+                            let r = (kind.client_tracking_range * 16 * percent / 100).min(vd * 16);
+                            let r = r as f64;
+                            center.distance(chunk) <= vd && dx * dx + dz * dz <= r * r
+                        };
+                        *i != vid && in_range && v.has_chunk(chunk)
+                    })
+                    .map(|a| a.0)
+                    .collect();
+                let mut got: Vec<i32> = v.tracked_entities().collect();
+                want.sort_unstable();
+                got.sort_unstable();
+                assert_eq!(got, want, "view {vid} at step {step}");
+                checked += got.len();
+            }
+        }
+        assert!(checked > 5_000, "only {checked} tracked pairs were checked");
+    }
+
+    #[test]
+    fn tracking_matches_the_range_rules() {
+        tracking_rules(100);
+    }
+
+    #[test]
+    fn tracking_matches_the_range_rules_at_a_smaller_range() {
+        tracking_rules(40);
+    }
+}

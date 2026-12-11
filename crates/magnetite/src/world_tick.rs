@@ -1,0 +1,567 @@
+// The world stage, scheduled ticks, random ticks and block entity ticks.
+
+use crate::blocks::{BlockOut, ChunkAccess, GameLevel};
+use crate::entities::TileOut;
+use crate::game::{GameEntity, Shared};
+use magnetite_block::{Level, Pos, behaviour};
+use magnetite_entity::FallStep;
+use magnetite_lattice::{ChunkMap, TileLease};
+use magnetite_nbt::Compound;
+use magnetite_protocol::types::ItemStack;
+use magnetite_world::{ChunkPos, ScheduledTick};
+use magnetite_worldgen::biome::{BiomeInfo, BiomeTable};
+use std::sync::OnceLock;
+
+/// Most scheduled ticks one tile runs in a game tick, like vanilla.
+const MAX_TICKS: usize = 65536;
+
+/// Block entity kinds the container module ticks.
+const TICKING_BLOCK_ENTITIES: [&str; 19] = [
+    "minecraft:mob_spawner",
+    "minecraft:trial_spawner",
+    "minecraft:jukebox",
+    "minecraft:piston",
+    "minecraft:daylight_detector",
+    "minecraft:crafter",
+    "minecraft:furnace",
+    "minecraft:blast_furnace",
+    "minecraft:smoker",
+    "minecraft:brewing_stand",
+    "minecraft:hopper",
+    "minecraft:campfire",
+    "minecraft:beacon",
+    "minecraft:conduit",
+    "minecraft:sculk_sensor",
+    "minecraft:calibrated_sculk_sensor",
+    "minecraft:sculk_shrieker",
+    "minecraft:sculk_catalyst",
+    "minecraft:creaking_heart",
+];
+
+type Due = (i64, i8, i64, Pos, u32);
+
+// True for every state that random ticks.
+fn random_ticking() -> &'static [bool] {
+    static T: OnceLock<Vec<bool>> = OnceLock::new();
+    T.get_or_init(|| {
+        (0..magnetite_data::blocks::STATE_COUNT)
+            .map(|s| behaviour(s).is_randomly_ticking(s))
+            .collect()
+    })
+}
+
+// Vanilla block random position, a small linear congruential generator.
+struct PosRng(u32);
+
+impl PosRng {
+    fn next(&mut self, x: i32, y: i32, z: i32, mask: i32) -> Pos {
+        self.0 = self.0.wrapping_mul(3).wrapping_add(1_013_904_223);
+        let v = (self.0 as i32) >> 2;
+        [x + (v & 15), y + ((v >> 16) & mask), z + ((v >> 8) & 15)]
+    }
+}
+
+fn chunk_of(pos: Pos) -> ChunkPos {
+    ChunkPos::new(pos[0] >> 4, pos[2] >> 4)
+}
+
+/// Configured flower features a biome places, used by bone meal on grass.
+pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
+    use std::collections::HashMap;
+    use std::sync::Mutex;
+    static CACHE: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
+    let cache = CACHE.get_or_init(Default::default);
+    if let Some(v) = cache.lock().ok().and_then(|c| c.get(biome).cloned()) {
+        return v;
+    }
+    let mut out = Vec::new();
+    let data = magnetite_data::biomes::json_named(biome);
+    // Vegetal decoration is the tenth feature step.
+    let step = data
+        .as_ref()
+        .and_then(|d| d["features"].get(9))
+        .and_then(|s| s.as_array());
+    for placed in step.into_iter().flatten().filter_map(|p| p.as_str()) {
+        let p = placed.strip_prefix("minecraft:").unwrap_or(placed);
+        let path = p.rsplit_once(':').map_or(p, |(_, path)| path);
+        if !path.starts_with("flower") {
+            continue;
+        }
+        let pf = magnetite_data::files::data_json(&format!("worldgen/placed_feature/{p}.json"));
+        if let Some(f) = pf.as_ref().and_then(|v| v["feature"].as_str()) {
+            out.push(f.to_owned());
+        }
+    }
+    if let Ok(mut c) = cache.lock() {
+        c.insert(biome.to_owned(), out.clone());
+    }
+    out
+}
+
+/// Biome info at a block position, none where nothing is loaded.
+pub(crate) fn biome_at<A: ChunkAccess>(chunks: &A, pos: Pos) -> Option<&'static BiomeInfo> {
+    let c = chunks.chunk(chunk_of(pos))?;
+    let s = &c.sections[c.section_index(pos[1])?];
+    let idx = (((pos[1] & 15) >> 2) << 4) | (((pos[2] & 15) >> 2) << 2) | ((pos[0] & 15) >> 2);
+    Some(BiomeTable::get().info(s.biomes.get(idx as usize)))
+}
+
+fn collect_due(
+    c: &mut magnetite_world::Chunk,
+    time: i64,
+    block: &mut Vec<Due>,
+    fluid: &mut Vec<Due>,
+) {
+    let take = |list: &mut Vec<ScheduledTick>, out: &mut Vec<Due>| {
+        if !list.iter().any(|t| t.due <= time) {
+            return;
+        }
+        list.retain(|t| {
+            if t.due <= time {
+                out.push((t.due, t.priority, t.sub, t.pos, t.kind));
+                false
+            } else {
+                true
+            }
+        });
+    };
+    take(&mut c.block_ticks, block);
+    take(&mut c.fluid_ticks, fluid);
+}
+
+// Puts ticks beyond the per tick limit back into their chunks.
+fn requeue(lease: &mut TileLease<'_>, rest: Vec<Due>, fluid: bool) {
+    for (due, priority, sub, pos, kind) in rest {
+        if let Ok(Some(c)) = lease.chunk_mut(chunk_of(pos)) {
+            let list = if fluid {
+                &mut c.fluid_ticks
+            } else {
+                &mut c.block_ticks
+            };
+            list.push(ScheduledTick {
+                pos,
+                kind,
+                due,
+                priority,
+                sub,
+            });
+        }
+    }
+}
+
+// Chunks of the tile with all eight neighbours loaded and the sections worth random ticking.
+fn plan_random_ticks(lease: &TileLease<'_>, own: &[ChunkPos]) -> Vec<(ChunkPos, Vec<i32>)> {
+    let table = random_ticking();
+    let mut plan = Vec::new();
+    for &cp in own {
+        let ready = (-1..=1).all(|dz| {
+            (-1..=1).all(|dx| {
+                matches!(
+                    lease.chunk(ChunkPos::new(cp.x + dx, cp.z + dz)),
+                    Ok(Some(_))
+                )
+            })
+        });
+        if !ready {
+            continue;
+        }
+        let Ok(Some(c)) = lease.chunk(cp) else {
+            continue;
+        };
+        let sections: Vec<i32> = (0..c.sections.len())
+            .filter(|&i| {
+                let s = &c.sections[i];
+                !s.is_empty()
+                    && s.blocks
+                        .maybe_has(|st| table.get(st as usize).copied().unwrap_or(false))
+            })
+            .map(|i| c.section_y(i))
+            .collect();
+        plan.push((cp, sections));
+    }
+    plan
+}
+
+/// P3 work for one tile.
+pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
+    let own: Vec<ChunkPos> = lease
+        .own_chunks()
+        .into_iter()
+        .filter(|c| shared.sim.contains(c))
+        .collect();
+    if own.is_empty() {
+        return;
+    }
+    let time = shared.world.game_time;
+    let (mut block_due, mut fluid_due): (Vec<Due>, Vec<Due>) = (Vec::new(), Vec::new());
+    for &cp in &own {
+        if let Ok(Some(c)) = lease.chunk_mut(cp) {
+            collect_due(c, time, &mut block_due, &mut fluid_due);
+        }
+    }
+    block_due.sort_by_key(|t| (t.0, t.1, t.2));
+    fluid_due.sort_by_key(|t| (t.0, t.1, t.2));
+    if block_due.len() > MAX_TICKS {
+        let rest = block_due.split_off(MAX_TICKS);
+        requeue(lease, rest, false);
+    }
+    if fluid_due.len() > MAX_TICKS {
+        let rest = fluid_due.split_off(MAX_TICKS);
+        requeue(lease, rest, true);
+    }
+    let plan = plan_random_ticks(lease, &own);
+    let mut tickers: Vec<(Pos, String)> = Vec::new();
+    for &cp in &own {
+        if let Ok(Some(c)) = lease.chunk(cp) {
+            for (key, be) in &c.block_entities {
+                if TICKING_BLOCK_ENTITIES.contains(&be.kind.as_str()) {
+                    tickers.push((c.key_pos(*key), be.kind.clone()));
+                }
+            }
+        }
+    }
+    let tile = lease.tile();
+    let seed = ((tile.x as u64) << 32 ^ (tile.z as u32 as u64)).wrapping_mul(0x2545_f491_4f6c_dd1d);
+    let mut out = BlockOut::default();
+    let mut fx = Vec::new();
+    {
+        let mut level = GameLevel::new(&mut *lease, shared.world, seed, &mut out)
+            .with_entities(shared.entities)
+            .with_spawn(shared.spawn);
+        level.set_due(block_due.iter().map(|t| (t.3, t.4)));
+        for (_, _, _, pos, kind) in block_due {
+            level.ran(pos, kind);
+            let s = level.block(pos);
+            if magnetite_block::state::block_id(s) == kind {
+                behaviour(s).tick(&mut level, s, pos);
+            }
+        }
+        for (_, _, _, pos, kind) in fluid_due {
+            magnetite_block::ticking::fluid_tick(&mut level, pos, kind);
+        }
+        let speed = shared.world.random_tick_speed;
+        let mut rng = PosRng((seed ^ shared.tick.wrapping_mul(0x9e37_79b9)) as u32);
+        for (cp, sections) in plan {
+            tick_chunk(&mut level, &mut rng, cp, &sections, speed, shared);
+        }
+        for (pos, kind) in tickers {
+            if kind == crate::spawning::mob_spawner::KIND {
+                let info = &shared.world;
+                crate::spawning::mob_spawner::tick_block(
+                    &mut level,
+                    pos,
+                    info,
+                    shared.spawn,
+                    &mut fx,
+                );
+            } else if kind == "minecraft:trial_spawner" {
+                magnetite_block::blocks::tick_trial_spawner(&mut level, pos);
+            } else if kind == "minecraft:jukebox" {
+                magnetite_block::blocks::tick_jukebox(&mut level, pos);
+            } else if kind == "minecraft:creaking_heart" {
+                magnetite_block::blocks::tick_creaking_heart(&mut level, pos);
+            } else if !magnetite_block::redstone::tick_block_entity(&mut level, pos, &kind) {
+                crate::containers::tick_block_entity(&mut level, pos, &kind);
+            }
+        }
+    }
+    if !out.is_empty() || !fx.is_empty() {
+        let mut work = TileOut::new(3, tile);
+        work.blocks = out;
+        work.effects = fx;
+        shared.out.lock().push(work);
+    }
+}
+
+// Precipitation, thunder and random ticks of one chunk, like vanilla tickChunk.
+fn tick_chunk<A: ChunkAccess>(
+    level: &mut GameLevel<'_, A>,
+    rng: &mut PosRng,
+    cp: ChunkPos,
+    sections: &[i32],
+    speed: i32,
+    shared: &Shared<'_>,
+) {
+    let (min_x, min_z) = (cp.x * 16, cp.z * 16);
+    if shared.world.raining && shared.world.thundering && level.next_int(100_000) == 0 {
+        let p = rng.next(min_x, 0, min_z, 15);
+        let y = level.motion_blocking_y(p[0], p[2]);
+        let target = [p[0], y, p[2]];
+        if level.is_raining_at(target) {
+            // The strike may leave a skeleton horse trap, like tickThunder.
+            let d = crate::mob_world::effective_difficulty(
+                shared.world.dim,
+                shared.world.day_time,
+                level.inhabited(target),
+            );
+            let spawn_mobs = shared.world.rules.is_none_or(|r| r.spawn_mobs);
+            let below = level.block([target[0], y - 1, target[2]]);
+            let roll = f64::from(level.next_float());
+            let mut data = Compound::new();
+            if crate::mob_world::trap_roll(spawn_mobs, d, roll, below) {
+                data.insert(
+                    magnetite_entity::mob::horse_trap::TRAP_ROLL_KEY.into(),
+                    magnetite_nbt::Tag::from(true),
+                );
+            }
+            level.spawn_entity(
+                "minecraft:lightning_bolt",
+                [target[0] as f64 + 0.5, y as f64, target[2] as f64 + 0.5],
+                data,
+            );
+        }
+    }
+    for _ in 0..speed {
+        if level.next_int(48) == 0 {
+            let p = rng.next(min_x, 0, min_z, 15);
+            magnetite_block::ticking::tick_precipitation(level, p[0], p[2]);
+        }
+    }
+    if speed <= 0 {
+        return;
+    }
+    let table = random_ticking();
+    for &min_y in sections {
+        for _ in 0..speed {
+            let pos = rng.next(min_x, min_y, min_z, 15);
+            let s = level.block(pos);
+            if table.get(s as usize).copied().unwrap_or(false) {
+                behaviour(s).random_tick(level, s, pos);
+                magnetite_block::ticking::fluid_random_tick(level, pos, s);
+            }
+        }
+    }
+}
+
+/// Lands or expires a falling block after its physics step, writing the block through the level.
+pub(crate) fn finish_falling(
+    lease: &mut TileLease<'_>,
+    shared: &Shared<'_>,
+    e: &mut GameEntity,
+    step: FallStep,
+    out: &mut TileOut,
+) {
+    let Some(f) = e.falling() else {
+        return;
+    };
+    let (mut state, mut cancel, drop_item) = (f.state, f.cancel_drop, f.drop_item);
+    let hurt = f
+        .hurt_entities
+        .then_some((f.damage_per_distance, f.damage_max));
+    let block_data = f.block_data.clone();
+    let at = [e.pos.x, e.pos.y, e.pos.z];
+    match step {
+        FallStep::Falling => {}
+        FallStep::Expired { drop } => {
+            if drop && let Some(item) = block_item(state) {
+                out.blocks.items.push((at, item));
+            }
+            e.remove(&mut out.effects);
+        }
+        FallStep::Landed {
+            pos,
+            stuck_in_water,
+            fall_distance,
+        } => {
+            let seed = shared.tick ^ ((e.id as u64) << 20);
+            let landing = {
+                let mut level = GameLevel::new(lease, shared.world, seed, &mut out.blocks);
+                if let Some((per, max)) = hurt {
+                    let fall_int = (fall_distance - 1.0).ceil() as i32;
+                    if fall_int >= 0 {
+                        let damage = ((fall_int as f32 * per).floor()).min(max as f32);
+                        let anvil = magnetite_block::ticking::in_tag(state, "minecraft:anvil");
+                        let src = if anvil { "anvil" } else { "falling_block" };
+                        let b = e.bbox();
+                        let min = [b.min.x, b.min.y, b.min.z];
+                        let max_p = [b.max.x, b.max.y, b.max.z];
+                        for victim in level.entities_in_box(min, max_p) {
+                            if victim.living && !victim.spectator && damage > 0.0 {
+                                out.effects.push(magnetite_entity::Effect::Hurt {
+                                    target: victim.id,
+                                    src: magnetite_entity::DamageSource::named(src),
+                                    amount: damage,
+                                });
+                            }
+                        }
+                        if anvil
+                            && damage > 0.0
+                            && level.next_float() < 0.05 + fall_int as f32 * 0.05
+                        {
+                            match magnetite_block::ticking::damaged_anvil(state) {
+                                Some(n) => state = n,
+                                None => cancel = true,
+                            }
+                        }
+                    }
+                }
+                let who = magnetite_block::plugin::Who {
+                    id: e.id,
+                    kind: e.kind.name,
+                    pos: at,
+                };
+                let r = magnetite_block::ticking::land(
+                    &mut level,
+                    pos,
+                    who,
+                    state,
+                    stuck_in_water,
+                    cancel,
+                    drop_item,
+                );
+                if r == magnetite_block::ticking::Landing::Placed
+                    && let Some(data) = &block_data
+                    && let Some(be) = level.block_entity_mut(pos)
+                {
+                    for (k, v) in data {
+                        be.data.insert(k.clone(), v.clone());
+                    }
+                }
+                r
+            };
+            if landing != magnetite_block::ticking::Landing::Wait {
+                e.remove(&mut out.effects);
+            }
+        }
+    }
+}
+
+fn block_item(state: u32) -> Option<ItemStack> {
+    let name = magnetite_block::state::name(state);
+    magnetite_data::registries::ITEM
+        .id(name)
+        .map(|id| ItemStack::new(id as i32, 1))
+}
+
+/// Block changes a feature makes around a position, computed on a copy of nine chunks.
+pub(crate) fn feature_changes(
+    chunks: &ChunkMap,
+    feature: &str,
+    pos: Pos,
+    seed: i64,
+    dim: u8,
+) -> Option<Vec<(Pos, u32)>> {
+    use magnetite_worldgen::feature::{Region, block_states, configured};
+    use magnetite_worldgen::generator::{NoiseBlocks, TerrainBlocks};
+    use magnetite_worldgen::random::Random;
+    let center = chunk_of(pos);
+    let mut tiles = Vec::with_capacity(9);
+    let mut originals: Vec<Vec<u32>> = Vec::with_capacity(9);
+    let mut floor = 0;
+    for dz in -1..=1 {
+        for dx in -1..=1 {
+            let cp = ChunkPos::new(center.x + dx, center.z + dz);
+            // Safe because this runs on the tick thread outside the stages.
+            let c = chunks.get(&cp).map(|cell| unsafe { cell.get() })?;
+            let (min_y, height) = (c.min_y(), c.height());
+            floor = min_y;
+            let mut states = vec![0u32; (height * 256) as usize];
+            let mut top = vec![min_y; 256];
+            let mut biomes = vec![0u32; (height as usize / 4) * 16];
+            for (si, s) in c.sections.iter().enumerate() {
+                for y in 0..16usize {
+                    for z in 0..16usize {
+                        for x in 0..16usize {
+                            let st = s.get(x, y, z);
+                            states[((si * 16 + y) * 16 + z) * 16 + x] = st;
+                            if !block_states::is_air(st) {
+                                top[z * 16 + x] = min_y + (si * 16 + y) as i32 + 1;
+                            }
+                        }
+                    }
+                }
+                for q in 0..64usize {
+                    biomes[si * 64 + q] = s.biomes.get(q);
+                }
+            }
+            originals.push(states.clone());
+            tiles.push((
+                TerrainBlocks {
+                    blocks: NoiseBlocks {
+                        min_y,
+                        height,
+                        states,
+                    },
+                    world_surface_wg: top.clone(),
+                    ocean_floor_wg: top,
+                },
+                std::sync::Arc::new(biomes),
+            ));
+        }
+    }
+    let (kind, sea) = match dim {
+        1 => (magnetite_worldgen::generator::Dimension::Nether, 32),
+        2 => (magnetite_worldgen::generator::Dimension::End, 0),
+        _ => (magnetite_worldgen::generator::Dimension::Overworld, 63),
+    };
+    let mut region = Region::new(center.x, center.z, sea, seed, tiles);
+    region.configure(
+        seed,
+        kind,
+        Random::new(false, seed ^ (pos[0] as i64 * 31) ^ pos[2] as i64),
+    );
+    let origin = magnetite_worldgen::feature::Pos {
+        x: pos[0],
+        y: pos[1],
+        z: pos[2],
+    };
+    // Plants that grow into the feature leave their block first, a failed growth keeps it.
+    let here = chunks.get(&center).map(|c| {
+        unsafe { c.get() }.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize)
+    })?;
+    if magnetite_block::ticking::in_tag(here, "minecraft:saplings")
+        || matches!(
+            magnetite_block::state::name(here),
+            "minecraft:brown_mushroom" | "minecraft:red_mushroom"
+        )
+    {
+        region.set(origin, 0);
+    }
+    let mut rng = magnetite_worldgen::random::WorldgenRandom::new(Random::new(
+        false,
+        seed ^ ((pos[1] as i64) << 20) ^ (pos[0] as i64 * 7919) ^ (pos[2] as i64 * 104_729),
+    ));
+    if !configured(feature).place(&mut region, &mut rng, origin) {
+        return None;
+    }
+    let after = region.into_states();
+    let mut changes = Vec::new();
+    for (i, (new, old)) in after.iter().zip(&originals).enumerate() {
+        let cp = ChunkPos::new(center.x + (i % 3) as i32 - 1, center.z + (i / 3) as i32 - 1);
+        for (idx, (n, o)) in new.iter().zip(old).enumerate() {
+            if n != o {
+                let x = (idx % 16) as i32;
+                let z = ((idx / 16) % 16) as i32;
+                let y = (idx / 256) as i32 + floor;
+                changes.push(([cp.x * 16 + x, y, cp.z * 16 + z], *n));
+            }
+        }
+    }
+    Some(changes)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn biome_flower_features_exist() {
+        let reg = magnetite_data::network::registry("minecraft:worldgen/biome").unwrap();
+        let mut total = 0;
+        for e in &reg.entries {
+            for f in biome_flowers(&e.id) {
+                let short = f.strip_prefix("minecraft:").unwrap_or(&f);
+                assert!(
+                    magnetite_data::files::data_json(&format!("worldgen/feature/{short}.json"))
+                        .is_some(),
+                    "{} lists {f}",
+                    e.id
+                );
+                // Parsing must not panic.
+                let _ = magnetite_worldgen::feature::configured(&f);
+                total += 1;
+            }
+        }
+        assert!(total > 10, "flower features found: {total}");
+    }
+}

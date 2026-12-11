@@ -1,0 +1,323 @@
+// Item facts read from the vanilla default components, such as food, armor and enchantments.
+
+use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
+use magnetite_protocol::types::{ComponentValue, ItemStack, TypedComponent};
+use serde_json::Value;
+use std::sync::OnceLock;
+
+/// JSON value type used for component data.
+pub type Json = Value;
+
+fn cache() -> &'static Vec<OnceLock<Option<Value>>> {
+    static C: OnceLock<Vec<OnceLock<Option<Value>>>> = OnceLock::new();
+    C.get_or_init(|| (0..ITEM.len()).map(|_| OnceLock::new()).collect())
+}
+
+/// Registry name of an item without the namespace.
+pub fn item_name(item: i32) -> &'static str {
+    let n = ITEM.name(item.max(0) as u32).unwrap_or("minecraft:air");
+    n.strip_prefix("minecraft:").unwrap_or(n)
+}
+
+/// Default components of an item as JSON, an empty object for unknown items.
+pub fn defaults(item: i32) -> &'static Value {
+    static EMPTY: OnceLock<Value> = OnceLock::new();
+    let empty = EMPTY.get_or_init(|| Value::Object(Default::default()));
+    let Some(slot) = cache().get(item.max(0) as usize) else {
+        return empty;
+    };
+    slot.get_or_init(|| {
+        let path = format!(
+            "minecraft/components/item/{}.json",
+            item_name(item).replace(':', "/")
+        );
+        let bytes = magnetite_data::files::report(&path)?;
+        let v: Value = serde_json::from_slice(&bytes).ok()?;
+        v.get("components").cloned()
+    })
+    .as_ref()
+    .unwrap_or(empty)
+}
+
+fn component_id(name: &str) -> Option<i32> {
+    DATA_COMPONENT_TYPE.id(name).map(|i| i as i32)
+}
+
+/// Patched component value of a stack.
+pub fn patched<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValue> {
+    let id = component_id(name)?;
+    stack
+        .components
+        .added
+        .iter()
+        .find(|c| c.kind == id)
+        .map(|c| &c.value)
+}
+
+fn removed(stack: &ItemStack, name: &str) -> bool {
+    component_id(name).is_some_and(|id| stack.components.removed.contains(&id))
+}
+
+/// Default component JSON of a stack unless removed by the stack.
+pub fn default_component(stack: &ItemStack, name: &str) -> Option<&'static Value> {
+    if removed(stack, name) {
+        return None;
+    }
+    defaults(stack.item).get(format!("minecraft:{name}"))
+}
+
+/// Food values of an item.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Food {
+    /// Food points.
+    pub nutrition: i32,
+    /// Saturation points.
+    pub saturation: f32,
+    /// Can be eaten when full.
+    pub can_always_eat: bool,
+}
+
+/// Food component of a stack.
+pub fn food(stack: &ItemStack) -> Option<Food> {
+    if let Some(ComponentValue::Food(f)) = patched(stack, "food") {
+        return Some(Food {
+            nutrition: f.nutrition,
+            saturation: f.saturation,
+            can_always_eat: f.can_always_eat,
+        });
+    }
+    let v = default_component(stack, "food")?;
+    Some(Food {
+        nutrition: v.get("nutrition")?.as_i64()? as i32,
+        saturation: v.get("saturation")?.as_f64()? as f32,
+        can_always_eat: v
+            .get("can_always_eat")
+            .and_then(Value::as_bool)
+            .unwrap_or(false),
+    })
+}
+
+/// Equipment slot name an item is worn in, from the equippable component.
+pub fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
+    let v = default_component(stack, "equippable")?;
+    match v.get("slot")?.as_str()? {
+        "head" => Some("head"),
+        "chest" => Some("chest"),
+        "legs" => Some("legs"),
+        "feet" => Some("feet"),
+        "body" => Some("body"),
+        "saddle" => Some("saddle"),
+        "offhand" => Some("offhand"),
+        _ => None,
+    }
+}
+
+/// One attribute modifier of an item with the slot group it applies in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemModifier {
+    /// Attribute name without namespace.
+    pub attribute: String,
+    /// Modifier id.
+    pub id: String,
+    pub amount: f64,
+    /// Operation, zero add, one multiply base, two multiply total.
+    pub op: u8,
+    /// Slot group name such as mainhand, head or armor.
+    pub slot: String,
+}
+
+fn group_name(id: i32) -> &'static str {
+    [
+        "any", "mainhand", "offhand", "hand", "feet", "legs", "chest", "head", "armor", "body",
+        "saddle",
+    ]
+    .get(id as usize)
+    .copied()
+    .unwrap_or("any")
+}
+
+/// Attribute modifiers of a stack, from the stack or the item defaults.
+pub fn attribute_modifiers(stack: &ItemStack) -> Vec<ItemModifier> {
+    if let Some(ComponentValue::AttributeModifiers(list)) = patched(stack, "attribute_modifiers") {
+        return list
+            .iter()
+            .map(|e| ItemModifier {
+                attribute: magnetite_data::registries::ATTRIBUTE
+                    .name(e.attribute as u32)
+                    .unwrap_or("")
+                    .trim_start_matches("minecraft:")
+                    .to_owned(),
+                id: e.id.clone(),
+                amount: e.amount,
+                op: e.operation as u8,
+                slot: group_name(e.slot).to_owned(),
+            })
+            .collect();
+    }
+    let Some(Value::Array(list)) = default_component(stack, "attribute_modifiers") else {
+        return Vec::new();
+    };
+    list.iter()
+        .filter_map(|m| {
+            Some(ItemModifier {
+                attribute: m
+                    .get("type")?
+                    .as_str()?
+                    .trim_start_matches("minecraft:")
+                    .to_owned(),
+                id: m.get("id")?.as_str()?.to_owned(),
+                amount: m.get("amount")?.as_f64()?,
+                op: match m.get("operation")?.as_str()? {
+                    "add_value" => 0,
+                    "add_multiplied_base" => 1,
+                    _ => 2,
+                },
+                slot: m
+                    .get("slot")
+                    .and_then(Value::as_str)
+                    .unwrap_or("any")
+                    .to_owned(),
+            })
+        })
+        .collect()
+}
+
+/// True if a modifier slot group applies to a worn or held slot.
+pub fn slot_matches(group: &str, slot: &str) -> bool {
+    match group {
+        "any" => true,
+        "armor" => matches!(slot, "head" | "chest" | "legs" | "feet"),
+        "hand" => matches!(slot, "mainhand" | "offhand"),
+        g => g == slot,
+    }
+}
+
+/// Enchantment names and levels of a stack.
+pub fn enchantments(stack: &ItemStack) -> Vec<(String, i32)> {
+    let Some(ComponentValue::Enchantments(list)) = patched(stack, "enchantments") else {
+        return Vec::new();
+    };
+    let reg = magnetite_data::network::registry("minecraft:enchantment");
+    list.iter()
+        .filter_map(|e| {
+            let id = &reg?.entries.get(e.enchantment as usize)?.id;
+            Some((
+                id.trim_start_matches("minecraft:").to_owned(),
+                e.level.max(0),
+            ))
+        })
+        .collect()
+}
+
+/// Level of one enchantment on a stack.
+pub fn enchantment_level(stack: &ItemStack, name: &str) -> i32 {
+    enchantments(stack)
+        .into_iter()
+        .find(|(n, _)| n == name)
+        .map_or(0, |(_, l)| l)
+}
+
+/// Maximum durability of an item, zero when it does not wear out.
+pub fn max_damage(stack: &ItemStack) -> i32 {
+    if let Some(ComponentValue::VarInt(v)) = patched(stack, "max_damage") {
+        return *v;
+    }
+    default_component(stack, "max_damage")
+        .and_then(Value::as_i64)
+        .unwrap_or(0) as i32
+}
+
+/// Current damage of a stack.
+pub fn damage(stack: &ItemStack) -> i32 {
+    match patched(stack, "damage") {
+        Some(ComponentValue::VarInt(v)) => *v,
+        _ => 0,
+    }
+}
+
+/// Adds wear to a stack and returns true when the item broke. Unbreaking is applied.
+pub fn hurt_and_break(
+    stack: &mut ItemStack,
+    amount: i32,
+    roll: &mut dyn FnMut(i32) -> i32,
+) -> bool {
+    let max = max_damage(stack);
+    if max <= 0 || amount <= 0 || patched(stack, "unbreakable").is_some() {
+        return false;
+    }
+    let unbreaking = enchantment_level(stack, "unbreaking");
+    let mut wear = 0;
+    for _ in 0..amount {
+        // Vanilla keeps wear with a one in level plus one chance for armor and tools.
+        if unbreaking <= 0 || roll(unbreaking + 1) == 0 {
+            wear += 1;
+        }
+    }
+    let total = damage(stack) + wear;
+    if total >= max {
+        stack.count = 0;
+        return true;
+    }
+    if let Some(id) = component_id("damage") {
+        stack.components.added.retain(|c| c.kind != id);
+        stack.components.added.push(TypedComponent {
+            kind: id,
+            value: ComponentValue::VarInt(total),
+        });
+    }
+    false
+}
+
+/// The swing of a hand with the attack or interact animation of a stack, like vanilla.
+pub fn swing_packet(
+    id: i32,
+    hand: u8,
+    stack: &ItemStack,
+    attack: bool,
+) -> magnetite_protocol::packets::play::SwingAnimation {
+    let name = if attack {
+        "attack_animation"
+    } else {
+        "interact_animation"
+    };
+    let (kind, duration) = match patched(stack, name) {
+        Some(ComponentValue::Swing(s)) => (s.kind, s.duration),
+        _ => {
+            let v = default_component(stack, name).filter(|_| !stack.is_empty());
+            let kind = match v.and_then(|v| v.get("type")).and_then(Value::as_str) {
+                Some("none") => 0,
+                Some("stab") => 2,
+                _ => 1,
+            };
+            let duration = v
+                .and_then(|v| v.get("duration"))
+                .and_then(Value::as_i64)
+                .unwrap_or(6) as i32;
+            (kind, duration)
+        }
+    };
+    magnetite_protocol::packets::play::SwingAnimation {
+        id,
+        hand: i32::from(hand.min(1)),
+        kind,
+        duration,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_default_components() {
+        let apple = ITEM.id("golden_apple").unwrap() as i32;
+        let f = food(&ItemStack::new(apple, 1)).unwrap();
+        assert_eq!(f.nutrition, 4);
+        assert!(f.can_always_eat);
+        let plate = ItemStack::new(ITEM.id("diamond_chestplate").unwrap() as i32, 1);
+        assert_eq!(equip_slot(&plate), Some("chest"));
+        let m = attribute_modifiers(&plate);
+        assert!(m.iter().any(|m| m.attribute == "armor" && m.amount == 8.0));
+        assert_eq!(max_damage(&plate), 528);
+    }
+}

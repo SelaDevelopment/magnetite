@@ -1,0 +1,16 @@
+[package]
+name = "magnetite-jvm"
+description = "Embedded JVM host for the Magnetite Bukkit and Paper plugin bridge."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+jni-sys.workspace = true
+libloading.workspace = true
+crossbeam.workspace = true
+parking_lot.workspace = true
+tracing.workspace = true
+anyhow.workspace = true

@@ -1,0 +1,199 @@
+// Blocks reacting to entities that touch, stand on or land on them.
+
+use crate::game::Game;
+use magnetite_block::ticking::effects::{self, Action, Touch};
+use magnetite_block::{EntityRef, Pos};
+use magnetite_entity::{Body, DamageSource, Vec3};
+use parking_lot::Mutex;
+
+// Last horizontal position and the fall distance seen last tick, per entity.
+static MEMORY: Mutex<Vec<(i32, [f64; 2], f64)>> = Mutex::new(Vec::new());
+
+// What one entity touches this tick, with its entry for next tick.
+struct Scan {
+    memory: (i32, [f64; 2], f64),
+    touches: Vec<Contact>,
+    step: Option<Contact>,
+    land: Option<(Pos, u32, f64, EntityRef)>,
+}
+
+struct Contact {
+    pos: Pos,
+    state: u32,
+    entity: EntityRef,
+    vel: [f64; 3],
+    moved: bool,
+    careful: bool,
+}
+
+impl Game {
+    /// Runs block reactions to entities and applies what they ask for.
+    pub(crate) fn block_effects(&mut self) {
+        let mut memory = MEMORY.lock();
+        // Entries are in id order, so a binary search finds last tick's values.
+        let old = std::mem::take(&mut *memory);
+        let active = self.dims.active;
+        let world = crate::scan::World::new(&self.entities, &self.chunks);
+        let ids = self.entities.ids();
+        // Each entity reads only the world, so the workers look and the results keep id order.
+        let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
+            let e = world.entity(id)?;
+            if e.dim != active {
+                return None;
+            }
+            let s = world.entities().published(id)?.read();
+            if !s.alive {
+                return None;
+            }
+            let kind = magnetite_data::entities::by_id(s.kind)?;
+            let careful = e.player().is_some_and(|p| {
+                p.host.flags.load(std::sync::atomic::Ordering::Relaxed)
+                    & crate::host::flag::SNEAKING
+                    != 0
+            });
+            let fall = e.fall_distance;
+            let mut f = Scan {
+                memory: (id, [s.x, s.z], fall),
+                touches: Vec::new(),
+                step: None,
+                land: None,
+            };
+            let (last, last_fall) = old
+                .binary_search_by_key(&id, |m| m.0)
+                .map_or(([s.x, s.z], 0.0), |i| (old[i].1, old[i].2));
+            let moved = (s.x - last[0]).abs() >= 0.003 || (s.z - last[1]).abs() >= 0.003;
+            let me = || EntityRef {
+                id,
+                kind: kind.name.to_owned(),
+                pos: [s.x, s.y, s.z],
+                living: kind.is_living(),
+                spectator: false,
+                ignores_triggers: false,
+            };
+            let hw = kind.width as f64 / 2.0 - 1.0e-5;
+            let (x0, x1) = ((s.x - hw).floor() as i32, (s.x + hw).floor() as i32);
+            let (z0, z1) = ((s.z - hw).floor() as i32, (s.z + hw).floor() as i32);
+            let (y0, y1) = (
+                (s.y + 1.0e-5).floor() as i32,
+                (s.y + kind.height as f64 - 1.0e-5).floor() as i32,
+            );
+            for x in x0..=x1 {
+                for y in y0..=y1 {
+                    for z in z0..=z1 {
+                        let st = world.state([x, y, z]);
+                        if effects::is_touch_block(st) {
+                            f.touches.push(Contact {
+                                pos: [x, y, z],
+                                state: st,
+                                entity: me(),
+                                vel: [s.vx, s.vy, s.vz],
+                                moved,
+                                careful,
+                            });
+                        }
+                    }
+                }
+            }
+            if s.on_ground {
+                let below = [
+                    s.x.floor() as i32,
+                    (s.y - 0.2).floor() as i32,
+                    s.z.floor() as i32,
+                ];
+                let st = world.state(below);
+                if effects::is_step_block(st) {
+                    f.step = Some(Contact {
+                        pos: below,
+                        state: st,
+                        entity: me(),
+                        vel: [s.vx, s.vy, s.vz],
+                        moved,
+                        careful,
+                    });
+                }
+                if last_fall > 0.0 && effects::is_land_block(st) && kind.is_living() {
+                    f.land = Some((below, st, last_fall, me()));
+                }
+            }
+            Some(f)
+        });
+        let mut touches: Vec<Contact> = Vec::new();
+        let mut steps: Vec<Contact> = Vec::new();
+        let mut lands: Vec<(Pos, u32, f64, EntityRef)> = Vec::new();
+        memory.reserve(found.len());
+        for f in found {
+            memory.push(f.memory);
+            touches.extend(f.touches);
+            steps.extend(f.step);
+            lands.extend(f.land);
+        }
+        drop(memory);
+        if touches.is_empty() && steps.is_empty() && lands.is_empty() {
+            return;
+        }
+        let actions = self.with_level(|level| {
+            let mut out = Vec::new();
+            for c in &touches {
+                let t = Touch {
+                    entity: &c.entity,
+                    vel: c.vel,
+                    moved: c.moved,
+                    on_fire: false,
+                    careful: c.careful,
+                };
+                effects::touch(level, c.state, c.pos, &t, &mut out);
+            }
+            for c in &steps {
+                let t = Touch {
+                    entity: &c.entity,
+                    vel: c.vel,
+                    moved: c.moved,
+                    on_fire: false,
+                    careful: c.careful,
+                };
+                effects::step_on(c.state, &t, &mut out);
+            }
+            for (pos, st, dist, by) in &lands {
+                effects::landed(level, *st, *pos, *dist, Some(by));
+            }
+            out
+        });
+        for a in actions {
+            match a {
+                Action::Hurt { id, damage, amount } => {
+                    self.hurt_entity(id, DamageSource::named(damage), amount)
+                }
+                Action::Push { id, vel } => self.push_entity(id, Vec3::new(vel[0], vel[1], vel[2])),
+                Action::Ignite { id, ticks, pos } => {
+                    let lava = magnetite_block::state::is(self.bs(pos), "minecraft:lava");
+                    // An armor stand burns too, like fireIgnite and lavaIgnite.
+                    if let Some(e) = self.entities.get_mut(id)
+                        && let Some(fire) = e.stand_fire()
+                    {
+                        if lava && fire > 0 {
+                            e.stand_ignite(ticks);
+                        } else {
+                            let by = magnetite_entity::entity_events::Burner::Block(pos);
+                            e.combust_stand(ticks, by);
+                        }
+                    } else if let Some(e) = self.entities.get_mut(id)
+                        && matches!(e.body, Body::Mob(_))
+                    {
+                        // Like Paper, fire asks plugins each time and lava only if not burning.
+                        if lava && e.mob().is_some_and(|m| m.x.fire_ticks > 0) {
+                            e.ignite(ticks);
+                        } else {
+                            let by = magnetite_entity::entity_events::Burner::Block(pos);
+                            e.combust_mob(ticks, by);
+                        }
+                    }
+                }
+                Action::Stick { id, mult } => {
+                    if let Some(e) = self.entities.get_mut(id) {
+                        e.stuck = Vec3::new(mult[0], mult[1], mult[2]);
+                    }
+                }
+            }
+        }
+    }
+}

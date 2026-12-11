@@ -1,0 +1,80 @@
+// Work blocks ask of the game, like opening menus, sleeping and giving items.
+
+use super::player;
+use crate::packets::PlayerCtx;
+use magnetite_block::UseAction;
+use magnetite_protocol::types::ItemStack;
+
+/// Runs the actions a block interaction collected.
+pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
+    for a in actions {
+        match a {
+            UseAction::OpenMenu { pos } => crate::containers::open_block(ctx, pos),
+            UseAction::EditSign { pos, front } => super::sign::open_editor(ctx, pos, front),
+            UseAction::Sleep { pos } => crate::survival::sleep(ctx, pos),
+            UseAction::SetSpawn { pos } => crate::survival::set_spawn(ctx, pos),
+            UseAction::Give(item) => give(ctx, item),
+            UseAction::Experience(n) => {
+                let tick = ctx.shared.tick;
+                crate::survival::give_experience_points(ctx.player, n, tick, &mut ctx.out.effects);
+            }
+            UseAction::Eat {
+                nutrition,
+                saturation,
+            } => {
+                if let Some(st) = crate::survival::state(ctx.player) {
+                    st.food = (st.food + nutrition).clamp(0, 20);
+                    st.saturation = (st.saturation + saturation).clamp(0.0, st.food as f32);
+                }
+            }
+            UseAction::ShelfSwap { pos } => shelf_swap(ctx, pos),
+            UseAction::OpenCommandBlock { pos } => crate::command_blocks::open_editor(ctx, pos),
+            UseAction::Overlay(key) => {
+                if let Some(p) = ctx.player.player() {
+                    p.link.send(&magnetite_protocol::packets::play::SystemChat {
+                        message: magnetite_text::Component::translate(key, vec![]),
+                        overlay: true,
+                    });
+                }
+            }
+        }
+    }
+}
+
+// Swaps the hotbar with a powered shelf chain, like ShelfBlock swapHotbar.
+fn shelf_swap(ctx: &mut PlayerCtx<'_, '_, '_>, pos: magnetite_block::Pos) {
+    let Some(p) = ctx.player.player() else {
+        return;
+    };
+    let before: Vec<ItemStack> = p.inventory.slots[..9].to_vec();
+    let mut hotbar = before.clone();
+    {
+        let mut level = player::level(ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        magnetite_block::blocks::shelf_swap_hotbar(&mut level, pos, &mut hotbar);
+    }
+    for (i, (old, new)) in before.iter().zip(hotbar).enumerate() {
+        if *old != new {
+            player::set_slot(ctx.player, i, new);
+        }
+    }
+}
+
+/// Gives an item to the player, what does not fit drops at their feet.
+pub(super) fn give(ctx: &mut PlayerCtx<'_, '_, '_>, mut item: ItemStack) {
+    let creative = ctx.player.player().is_some_and(|p| p.creative);
+    let changed = match ctx.player.player_mut() {
+        Some(p) => p.inventory.add(&mut item, creative),
+        None => return,
+    };
+    for slot in changed {
+        let stack = ctx
+            .player
+            .player()
+            .map(|p| p.inventory.slots[slot].clone())
+            .unwrap_or_default();
+        player::set_slot(ctx.player, slot, stack);
+    }
+    if !item.is_empty() && !creative {
+        super::inv::throw(ctx, item, false);
+    }
+}

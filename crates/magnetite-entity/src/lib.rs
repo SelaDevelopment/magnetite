@@ -1,0 +1,307 @@
+mod attributes;
+mod boat;
+mod bobber;
+mod cart;
+mod damage_source;
+mod display;
+mod effect_fx;
+pub mod enchant_fx;
+mod entity;
+pub mod entity_events;
+mod ext;
+mod eye;
+mod falling;
+mod fireball;
+mod firework;
+pub mod gameevent;
+mod hanging;
+mod item;
+mod item_components;
+pub mod item_fn;
+pub mod item_info;
+mod item_nbt;
+mod item_spawner;
+mod leash;
+pub mod life_events;
+pub mod loot;
+mod loot_entity;
+mod math;
+mod meta;
+mod missile;
+pub mod mob;
+pub mod nbt;
+mod orb;
+mod owner;
+mod physics;
+pub mod player_hooks;
+pub mod plugin_hooks;
+mod potion;
+pub mod projectile_hooks;
+mod ride;
+mod seqlock;
+mod sight;
+mod sound;
+mod stand;
+mod thing;
+pub mod vehicle_events;
+pub mod void_damage;
+
+pub use attributes::{
+    ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Attribute, Attributes, Modifier,
+    attribute_id,
+};
+pub use boat::{BoatApi, BoatData, BoatStatus, new_boat};
+pub use bobber::{BobberData, BobberState, FishingApi, new_bobber};
+pub use cart::{CartApi, CartData, CartKind, new_minecart};
+pub use display::decompose as display_decompose;
+pub use effect_fx::{effect_color, effect_particle, effect_particles};
+pub use entity::ContainerFacts;
+pub use entity::ExplosionInteraction;
+pub use entity::LeashSave;
+pub use entity::{
+    Body, DamageSource, Effect, Entity, Explosion, GameOp, HurtFacts, HurtHooks, Level, NearEntity,
+    NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, TArg, entity_rng, player_type,
+    set_hurt_hooks, spawned,
+};
+pub use ext::Ext;
+pub use eye::{EyeData, new_eye};
+pub use fireball::hittable as fireball_hittable;
+pub mod explore;
+pub use falling::{FallStep, FallingData, new_falling};
+pub use firework::{FireworkData, new_firework};
+pub use hanging::{
+    FrameData, PaintingData, STEPS, frame_box, new_frame, new_knot, new_painting, painting_box,
+    pick_painting,
+};
+pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
+pub use item_info::Json;
+pub use item_nbt::{item_from_nbt, item_to_nbt, text_from_tag};
+pub use leash::{Holder, link_packet, quad_leash_holder};
+pub use loot::{
+    LootContext, SequenceHook, pack_loot_table, roll_loot, roll_loot_seeded, roll_with_sequence,
+    set_pack_loot_tables, set_sequence_hook,
+};
+pub use math::{Aabb, Axis, Rng, Vec3, mth};
+pub use meta::Meta;
+pub use missile::{
+    BulletData, FangsData, Missile, ShotData, WindData, cushion_color, cushion_fits, new_cushion,
+    new_fangs, new_llama_spit, new_shulker_bullet, new_wind_charge, shoot_velocity,
+    throw_wind_charge,
+};
+pub use mob::villager::Trading;
+pub use mob::{Mob, Species, breed_child, finish_breeding, is_breeding_food, new_mob};
+pub use orb::{ORB_LIFETIME, OrbData, new_orb, orb_value};
+pub use physics::{
+    BlockView, MoveResult, clip_blocks, clip_box, collect_boxes, collide_with_shapes, move_box,
+};
+pub use potion::{
+    CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, new_cloud,
+    set_potion_table, throw_potion,
+};
+pub use ride::{VehicleOp, vehicle_attachment};
+pub use seqlock::{EntityPub, PubState};
+pub use sight::{visibility_percent, worn_visibility};
+pub use sound::{AMBIENT, NEUTRAL, PLAYERS, sound_id, sound_packet};
+pub use stand::{StandUse, new_stand, slot_for_item};
+pub use thing::{
+    Pickup, Thing, ThingApi, ThingKind, Throwable, new_fireball, new_static, new_tnt, shoot_arrow,
+    shot_velocity, throw_item,
+};
+
+use std::cell::UnsafeCell;
+use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicI32, Ordering};
+
+/// One entity slot with private data and published state.
+pub struct Slot<T> {
+    data: UnsafeCell<Option<T>>,
+    /// State any thread may read.
+    pub published: EntityPub,
+}
+
+/// Fast hasher for small integer keys such as entity ids and chunk positions.
+#[derive(Default)]
+pub struct IdHasher(u64);
+
+const SEED: u64 = 0x517c_c1b7_2722_0a95;
+
+impl IdHasher {
+    fn add(&mut self, v: u64) {
+        self.0 = (self.0.rotate_left(5) ^ v).wrapping_mul(SEED);
+    }
+}
+
+impl Hasher for IdHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.add(b as u64);
+        }
+    }
+
+    fn write_i32(&mut self, v: i32) {
+        self.add(v as u32 as u64);
+    }
+
+    fn write_u32(&mut self, v: u32) {
+        self.add(v as u64);
+    }
+
+    fn write_u64(&mut self, v: u64) {
+        self.add(v);
+    }
+}
+
+/// Hasher builder for small integer keys.
+pub type IdBuild = BuildHasherDefault<IdHasher>;
+
+type IdMap = HashMap<i32, u32, IdBuild>;
+
+/// Entity storage keyed by network id with reused slots. Changes only between stages.
+pub struct Store<T> {
+    slots: Vec<Slot<T>>,
+    free: Vec<u32>,
+    index: IdMap,
+    next_id: Arc<AtomicI32>,
+}
+
+// Safe because slot data is only touched under the entity chunk lease and state is atomic.
+unsafe impl<T: Send> Sync for Store<T> {}
+
+impl<T> Default for Store<T> {
+    fn default() -> Self {
+        Self {
+            slots: Vec::new(),
+            free: Vec::new(),
+            index: IdMap::default(),
+            next_id: Arc::new(AtomicI32::new(1)),
+        }
+    }
+}
+
+impl<T> Store<T> {
+    /// Reserves a fresh network id, never reused, from any thread.
+    pub fn reserve_id(&self) -> i32 {
+        self.next_id.fetch_add(1, Ordering::Relaxed)
+    }
+
+    /// The id counter, shared with code that reserves ids outside the store.
+    pub fn id_source(&self) -> Arc<AtomicI32> {
+        self.next_id.clone()
+    }
+
+    /// Adds an entity and returns its network id.
+    pub fn insert(&mut self, value: T, state: PubState) -> i32 {
+        let id = self.reserve_id();
+        self.insert_with_id(id, value, state);
+        id
+    }
+
+    /// Adds an entity under a reserved id.
+    pub fn insert_with_id(&mut self, id: i32, value: T, state: PubState) {
+        assert!(!self.index.contains_key(&id), "entity id {id} in use");
+        let slot = match self.free.pop() {
+            Some(s) => s,
+            None => {
+                self.slots.push(Slot {
+                    data: UnsafeCell::new(None),
+                    published: EntityPub::default(),
+                });
+                (self.slots.len() - 1) as u32
+            }
+        };
+        let s = &mut self.slots[slot as usize];
+        *s.data.get_mut() = Some(value);
+        s.published.publish(&state);
+        self.index.insert(id, slot);
+    }
+
+    /// Removes an entity.
+    pub fn remove(&mut self, id: i32) -> Option<T> {
+        let slot = self.index.remove(&id)?;
+        self.free.push(slot);
+        self.slots[slot as usize].data.get_mut().take()
+    }
+
+    fn slot(&self, id: i32) -> Option<&Slot<T>> {
+        self.index.get(&id).map(|&s| &self.slots[s as usize])
+    }
+
+    /// Exclusive access through a unique borrow.
+    pub fn get_mut(&mut self, id: i32) -> Option<&mut T> {
+        let s = *self.index.get(&id)?;
+        self.slots[s as usize].data.get_mut().as_mut()
+    }
+
+    /// # Safety
+    #[allow(clippy::mut_from_ref)]
+    pub unsafe fn get_unchecked(&self, id: i32) -> Option<&mut T> {
+        // Exclusive access through a shared borrow, sound while the caller owns the entity lease.
+        unsafe { (&mut *self.slot(id)?.data.get()).as_mut() }
+    }
+
+    /// # Safety
+    pub unsafe fn get_shared(&self, id: i32) -> Option<&T> {
+        // Shared access through a shared borrow, sound while no thread mutates the entity.
+        unsafe { (&*self.slot(id)?.data.get()).as_ref() }
+    }
+
+    /// Shared access while nothing mutates entities.
+    pub fn get(&mut self, id: i32) -> Option<&T> {
+        self.get_mut(id).map(|v| &*v)
+    }
+
+    /// Published state of an entity.
+    pub fn published(&self, id: i32) -> Option<&EntityPub> {
+        self.slot(id).map(|s| &s.published)
+    }
+
+    /// True if the id names a live entity.
+    pub fn contains(&self, id: i32) -> bool {
+        self.index.contains_key(&id)
+    }
+
+    /// Number of live entities.
+    pub fn len(&self) -> usize {
+        self.index.len()
+    }
+
+    /// True if no entity is stored.
+    pub fn is_empty(&self) -> bool {
+        self.index.is_empty()
+    }
+
+    /// Ids of live entities in ascending order.
+    pub fn ids(&self) -> Vec<i32> {
+        let mut ids: Vec<i32> = self.index.keys().copied().collect();
+        ids.sort_unstable();
+        ids
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ids_are_never_reused_and_slots_are() {
+        let mut s: Store<u32> = Store::default();
+        let a = s.insert(1, PubState::default());
+        let b = s.insert(2, PubState::default());
+        assert_eq!(s.remove(a), Some(1));
+        let c = s.insert(3, PubState::default());
+        assert!(c > b && c != a);
+        assert_eq!(s.slots.len(), 2);
+        assert_eq!(s.get(c), Some(&3));
+        assert!(s.get(a).is_none() && s.published(a).is_none());
+        assert_eq!(s.ids(), vec![b, c]);
+        let r = s.reserve_id();
+        s.insert_with_id(r, 9, PubState::default());
+        assert_eq!(s.len(), 3);
+    }
+}

@@ -1,0 +1,541 @@
+package dev.magnetite.bridge.command;
+
+import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.ParseResults;
+import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+import com.mojang.brigadier.context.ContextChain;
+import com.mojang.brigadier.context.StringRange;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
+import com.mojang.brigadier.suggestion.Suggestion;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import com.mojang.brigadier.tree.CommandNode;
+import com.mojang.brigadier.tree.LiteralCommandNode;
+import com.mojang.brigadier.tree.RootCommandNode;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.lifecycle.Lifecycle;
+import io.papermc.paper.command.brigadier.BasicCommand;
+import io.papermc.paper.command.brigadier.CommandRegistrationFlag;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.plugin.configuration.PluginMeta;
+import io.papermc.paper.plugin.lifecycle.event.LifecycleEventOwner;
+import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import java.lang.reflect.Field;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.HashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.command.Command;
+import org.bukkit.command.CommandSender;
+import org.bukkit.command.SimpleCommandMap;
+import org.jspecify.annotations.Nullable;
+
+/** The Paper Brigadier registrar. */
+public final class MagnetiteCommands implements Commands {
+
+    private static final Field[] CHILD_MAPS = childMaps();
+
+    private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
+    private final SimpleCommandMap map;
+    private final Logger logger;
+    // Root nodes registered through this registrar, the rest count as vanilla like nodes.
+    private final Map<CommandNode<CommandSourceStack>, PluginMeta> owned = new HashMap<>();
+    private final Map<String, String> descriptions = new HashMap<>();
+    private volatile @Nullable PluginMeta current;
+    private volatile boolean valid;
+    // Fingerprint of the commands in the last server wide tree sent to Rust.
+    private int serverTreePrint;
+
+    /** Creates the registrar. */
+    public MagnetiteCommands(SimpleCommandMap map, Logger logger) {
+        this.map = map;
+        this.logger = logger;
+        BuiltInErrors.install();
+    }
+
+    private static Field[] childMaps() {
+        try {
+            Field[] fields = {
+                CommandNode.class.getDeclaredField("children"),
+                CommandNode.class.getDeclaredField("literals"),
+                CommandNode.class.getDeclaredField("arguments"),
+            };
+            for (Field f : fields) {
+                f.setAccessible(true);
+            }
+            return fields;
+        } catch (ReflectiveOperationException | RuntimeException e) {
+            throw new IllegalStateException("Unsupported Brigadier version", e);
+        }
+    }
+
+    // Lifecycle
+
+    /** Fires LifecycleEvents COMMANDS to one owner kind, with the registrar open for the event. */
+    public void fire(Class<?> ownerType, ReloadableRegistrarEvent.Cause cause) {
+        valid = true;
+        try {
+            Lifecycle.fireRegistrar(LifecycleEvents.COMMANDS, this, ownerType, cause, this::context);
+        } finally {
+            valid = false;
+            current = null;
+        }
+        syncRoots();
+    }
+
+    /** Drops every Brigadier command and fires COMMANDS again with the reload cause, like Paper. */
+    public void reload() {
+        clear();
+        fire(io.papermc.paper.plugin.bootstrap.BootstrapContext.class, ReloadableRegistrarEvent.Cause.RELOAD);
+        fire(org.bukkit.plugin.Plugin.class, ReloadableRegistrarEvent.Cause.RELOAD);
+    }
+
+    /** Drops every Brigadier command and its label in the command map, before a reload. */
+    public synchronized void clear() {
+        map.getKnownCommands().values().removeIf(c -> c instanceof BrigadierCommand);
+        for (CommandNode<CommandSourceStack> node : List.copyOf(dispatcher.getRoot().getChildren())) {
+            remove(node.getName());
+        }
+        owned.clear();
+        descriptions.clear();
+    }
+
+    private void context(@Nullable LifecycleEventOwner owner) {
+        if (owner == null) {
+            // Nodes a handler put straight into the dispatcher become commands of its owner.
+            syncRoots();
+        }
+        current = owner == null ? null : owner.getPluginMeta();
+    }
+
+    private void checkValid() {
+        if (!valid) {
+            throw new IllegalStateException("Cannot use the commands registrar outside of LifecycleEvents.COMMANDS");
+        }
+    }
+
+    // Commands
+
+    @Override
+    public CommandDispatcher<CommandSourceStack> getDispatcher() {
+        checkValid();
+        return dispatcher;
+    }
+
+    @Override
+    public Set<String> register(LiteralCommandNode<CommandSourceStack> node, @Nullable String description,
+            Collection<String> aliases) {
+        return register(owner(), node, description, aliases);
+    }
+
+    @Override
+    public Set<String> register(PluginMeta pluginMeta, LiteralCommandNode<CommandSourceStack> node,
+            @Nullable String description, Collection<String> aliases) {
+        return registerWithFlags(pluginMeta, node, description, aliases, Set.of());
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public Set<String> registerWithFlags(PluginMeta pluginMeta, LiteralCommandNode<CommandSourceStack> node,
+            @Nullable String description, Collection<String> aliases, Set<CommandRegistrationFlag> flags) {
+        checkValid();
+        boolean flatten = flags.contains(CommandRegistrationFlag.FLATTEN_ALIASES);
+        String namespace = pluginMeta.namespace();
+        LiteralCommandNode<CommandSourceStack> main = copy(namespace + ":" + node.getLiteral(), node);
+        Set<String> labels = new LinkedHashSet<>();
+        if (add(main, pluginMeta, description, true)) {
+            labels.add(main.getLiteral());
+        }
+        if (add(redirect(node.getLiteral(), main, flatten), pluginMeta, description, true)) {
+            labels.add(node.getLiteral());
+        }
+        for (String alias : aliases) {
+            if (add(redirect(alias, main, flatten), pluginMeta, description, false)) {
+                labels.add(alias);
+            }
+            String namespaced = namespace + ":" + alias;
+            if (add(redirect(namespaced, main, flatten), pluginMeta, description, false)) {
+                labels.add(namespaced);
+            }
+        }
+        return labels.isEmpty() ? Set.of() : Collections.unmodifiableSet(labels);
+    }
+
+    @Override
+    public Set<String> register(String label, @Nullable String description, Collection<String> aliases,
+            BasicCommand basicCommand) {
+        return register(owner(), label, description, aliases, basicCommand);
+    }
+
+    @Override
+    public Set<String> register(PluginMeta pluginMeta, String label, @Nullable String description,
+            Collection<String> aliases, BasicCommand basicCommand) {
+        LiteralArgumentBuilder<CommandSourceStack> builder = Commands.literal(label)
+                .requires(stack -> basicCommand.canUse(stack.getSender()))
+                .then(Commands.argument("args", StringArgumentType.greedyString())
+                        .suggests((context, suggestions) -> {
+                            List<String> args = new ArrayList<>(List.of(split(suggestions.getRemaining())));
+                            if (suggestions.getRemaining().endsWith(" ")) {
+                                args.add("");
+                            }
+                            SuggestionsBuilder offset = suggestions.createOffset(
+                                    suggestions.getInput().lastIndexOf(' ') + 1);
+                            for (String s : basicCommand.suggest(context.getSource(), args.toArray(new String[0]))) {
+                                offset.suggest(s);
+                            }
+                            return offset.buildFuture();
+                        })
+                        .executes(context -> {
+                            basicCommand.execute(context.getSource(), split(context.getArgument("args", String.class)));
+                            return com.mojang.brigadier.Command.SINGLE_SUCCESS;
+                        }))
+                .executes(context -> {
+                    basicCommand.execute(context.getSource(), new String[0]);
+                    return com.mojang.brigadier.Command.SINGLE_SUCCESS;
+                });
+        return register(pluginMeta, builder.build(), description, aliases);
+    }
+
+    private PluginMeta owner() {
+        PluginMeta meta = current;
+        if (meta == null) {
+            throw new IllegalStateException("No plugin is registering commands right now");
+        }
+        return meta;
+    }
+
+    private static String[] split(String text) {
+        List<String> out = new ArrayList<>();
+        for (String part : text.split("\\s+")) {
+            if (!part.isEmpty()) {
+                out.add(part);
+            }
+        }
+        return out.toArray(new String[0]);
+    }
+
+    private static LiteralCommandNode<CommandSourceStack> copy(String literal, LiteralCommandNode<CommandSourceStack> node) {
+        LiteralCommandNode<CommandSourceStack> out = new LiteralCommandNode<>(literal, node.getCommand(),
+                node.getRequirement(), node.getRedirect(), node.getRedirectModifier(), node.isFork());
+        for (CommandNode<CommandSourceStack> child : node.getChildren()) {
+            out.addChild(child);
+        }
+        return out;
+    }
+
+    // Paper flattens childless nodes and redirects the rest to the namespaced node.
+    private static LiteralCommandNode<CommandSourceStack> redirect(String literal,
+            LiteralCommandNode<CommandSourceStack> target, boolean flatten) {
+        if (target.getChildren().isEmpty() || flatten) {
+            return copy(literal, target);
+        }
+        return Commands.literal(literal)
+                .executes(target.getCommand())
+                .requires(target.getRequirement())
+                .redirect(target)
+                .build();
+    }
+
+    private synchronized boolean add(LiteralCommandNode<CommandSourceStack> node, PluginMeta owner,
+            @Nullable String description, boolean override) {
+        String label = node.getLiteral();
+        CommandNode<CommandSourceStack> existing = dispatcher.getRoot().getChild(label);
+        Command bukkit = map.getKnownCommands().get(label);
+        boolean taken = (existing != null && owned.containsKey(existing))
+                || (bukkit != null && !(bukkit instanceof BrigadierCommand));
+        if (taken && !override) {
+            return false;
+        }
+        if (existing != null) {
+            remove(label);
+        }
+        dispatcher.getRoot().addChild(node);
+        owned.put(node, owner);
+        if (description != null) {
+            descriptions.put(label, description);
+        }
+        install(label, owner);
+        return true;
+    }
+
+    private void remove(String label) {
+        CommandNode<CommandSourceStack> old = dispatcher.getRoot().getChild(label);
+        if (old != null) {
+            owned.remove(old);
+        }
+        for (Field field : CHILD_MAPS) {
+            try {
+                ((Map<?, ?>) field.get(dispatcher.getRoot())).remove(label);
+            } catch (IllegalAccessException e) {
+                throw new IllegalStateException(e);
+            }
+        }
+    }
+
+    private void install(String label, @Nullable PluginMeta owner) {
+        BrigadierCommand command = new BrigadierCommand(this, label, owner, descriptions.get(label));
+        map.getKnownCommands().put(label, command);
+        command.register(map);
+    }
+
+    // Wraps root nodes that plugins put straight into the dispatcher.
+    private synchronized void syncRoots() {
+        Map<String, Command> known = map.getKnownCommands();
+        for (CommandNode<CommandSourceStack> node : dispatcher.getRoot().getChildren()) {
+            String label = node.getName();
+            if (!(known.get(label) instanceof BrigadierCommand)) {
+                PluginMeta owner = owned.get(node);
+                if (owner == null && current != null) {
+                    owner = current;
+                    owned.put(node, owner);
+                }
+                install(label, owner);
+            }
+        }
+    }
+
+    // The client tree
+
+    /** Sends Rust the Brigadier nodes a player may use so the client gets real argument nodes. */
+    public void sendTree(int playerId, CommandSender sender, Collection<String> labels) {
+        if (!HostCall.available()) {
+            return;
+        }
+        byte[] nodes;
+        synchronized (this) {
+            nodes = CommandTree.encode(dispatcher.getRoot(), labels, SourceStack.of(sender));
+        }
+        HostCall.call(HostCall.COMMAND_TREE, 0, new Wire.Writer().i32(playerId).i32(0).bytes(nodes).toBytes());
+        sendServerTree();
+    }
+
+    /** Sends Rust the nodes of these root labels from a root that listeners may have changed. */
+    public void sendTree(int playerId, RootCommandNode<CommandSourceStack> root, Collection<String> labels) {
+        if (!HostCall.available()) {
+            return;
+        }
+        byte[] nodes;
+        synchronized (this) {
+            nodes = CommandTree.encode(root, labels, null);
+        }
+        HostCall.call(HostCall.COMMAND_TREE, 0, new Wire.Writer().i32(playerId).i32(0).bytes(nodes).toBytes());
+        sendServerTree();
+    }
+
+    /** Builds the root that the send commands event hands to listeners, like Paper. */
+    public synchronized RootCommandNode<CommandSourceStack> eventRoot(CommandSender sender, Collection<String> labels,
+            Map<String, CommandNode<CommandSourceStack>> placed) {
+        RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
+        CommandSourceStack source = SourceStack.of(sender);
+        Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> copies = new java.util.IdentityHashMap<>();
+        copies.put(dispatcher.getRoot(), root);
+        Map<String, Command> known = map.getKnownCommands();
+        for (String label : labels) {
+            Command command = known.get(label);
+            CommandNode<CommandSourceStack> node;
+            if (command instanceof BrigadierCommand) {
+                CommandNode<CommandSourceStack> real = dispatcher.getRoot().getChild(label);
+                if (!(real instanceof LiteralCommandNode<CommandSourceStack>) || !usable(real, source)) {
+                    continue;
+                }
+                node = copy(real, source, copies);
+            } else if (command != null) {
+                node = Commands.literal(label)
+                        .executes(context -> 1)
+                        .then(Commands.argument("args", StringArgumentType.greedyString())
+                                .suggests((context, builder) -> builder.buildFuture())
+                                .executes(context -> 1))
+                        .build();
+            } else {
+                node = Commands.literal(label).executes(context -> 1).build();
+            }
+            root.addChild(node);
+            placed.put(label, node);
+        }
+        return root;
+    }
+
+    /** Tells whether a node is still the greedy Bukkit form eventRoot made for a label. */
+    public static boolean greedyForm(CommandNode<CommandSourceStack> node) {
+        Collection<CommandNode<CommandSourceStack>> children = node.getChildren();
+        return children.size() == 1 && node.getChild("args") != null && node.getChild("args").getChildren().isEmpty();
+    }
+
+    // Copies a node and the children the source may use, redirects pointing at copies of their targets.
+    private CommandNode<CommandSourceStack> copy(CommandNode<CommandSourceStack> node, CommandSourceStack source,
+            Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> copies) {
+        CommandNode<CommandSourceStack> known = copies.get(node);
+        if (known != null) {
+            return known;
+        }
+        com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack, ?> builder = node.createBuilder();
+        CommandNode<CommandSourceStack> redirect = builder.getRedirect();
+        if (redirect != null && redirect != node) {
+            // The target is copied too, so listeners never reach the real dispatcher nodes.
+            builder.redirect(copies.containsKey(redirect) ? copies.get(redirect) : copy(redirect, source, copies));
+        }
+        CommandNode<CommandSourceStack> out = builder.build();
+        copies.put(node, out);
+        for (CommandNode<CommandSourceStack> child : node.getChildren()) {
+            if (usable(child, source)) {
+                out.addChild(copy(child, source, copies));
+            }
+        }
+        return out;
+    }
+
+    private boolean usable(CommandNode<CommandSourceStack> node, CommandSourceStack source) {
+        try {
+            return node.canUse(source);
+        } catch (RuntimeException e) {
+            logger.log(Level.WARNING, "Requirement of " + node.getName() + " failed", e);
+            return false;
+        }
+    }
+
+    // Every command with no requirement checks, Bukkit labels greedy, sent when anything changed.
+    private void sendServerTree() {
+        List<String> bukkit = new ArrayList<>();
+        List<String> brigadier = new ArrayList<>();
+        for (Map.Entry<String, Command> e : map.getKnownCommands().entrySet()) {
+            (e.getValue() instanceof BrigadierCommand ? brigadier : bukkit).add(e.getKey());
+        }
+        byte[] nodes;
+        synchronized (this) {
+            int print = bukkit.hashCode() * 31 + brigadier.hashCode();
+            for (CommandNode<CommandSourceStack> n : dispatcher.getRoot().getChildren()) {
+                print = print * 31 + System.identityHashCode(n);
+            }
+            if (print == serverTreePrint) {
+                return;
+            }
+            serverTreePrint = print;
+            nodes = CommandTree.encode(dispatcher.getRoot(), brigadier, null);
+        }
+        Wire.Writer w = new Wire.Writer().i32(-1).i32(bukkit.size());
+        for (String label : bukkit) {
+            w.text(label);
+        }
+        HostCall.call(HostCall.COMMAND_TREE, 0, w.bytes(nodes).toBytes());
+    }
+
+    // Running
+
+    /** Tells whether a sender may use a root label. */
+    boolean canUse(String label, CommandSender sender) {
+        CommandNode<CommandSourceStack> node = dispatcher.getRoot().getChild(label);
+        try {
+            return node != null && node.canUse(SourceStack.of(sender));
+        } catch (RuntimeException e) {
+            logger.log(Level.WARNING, "Requirement of /" + label + " failed", e);
+            return false;
+        }
+    }
+
+    /** Runs a command line like vanilla, with parse errors and their context in red. */
+    public int run(CommandSender sender, String line) {
+        SourceStack source = SourceStack.of(sender);
+        ParseResults<CommandSourceStack> parse = dispatcher.parse(line, source);
+        ContextChain<CommandSourceStack> chain;
+        try {
+            CommandSyntaxException error = parseError(parse);
+            if (error != null) {
+                throw error;
+            }
+            chain = ContextChain.tryFlatten(parse.getContext().build(line)).orElseThrow(
+                    () -> CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand()
+                            .createWithContext(parse.getReader()));
+        } catch (CommandSyntaxException e) {
+            report(source, e, line);
+            return 0;
+        }
+        try {
+            return chain.executeAll(source, (context, success, result) -> { });
+        } catch (CommandSyntaxException e) {
+            source.sendFailure(ComponentMessages.component(e.getRawMessage()));
+        } catch (RuntimeException e) {
+            String text = e.getMessage() == null ? e.getClass().getName() : e.getMessage();
+            source.sendFailure(Component.translatable("command.failed")
+                    .hoverEvent(HoverEvent.showText(Component.text(text))));
+            logger.log(Level.SEVERE, "Command exception: /" + line, e);
+        }
+        return 0;
+    }
+
+    private static @Nullable CommandSyntaxException parseError(ParseResults<CommandSourceStack> parse) {
+        if (!parse.getReader().canRead()) {
+            return null;
+        }
+        if (parse.getExceptions().size() == 1) {
+            return parse.getExceptions().values().iterator().next();
+        }
+        return parse.getContext().getRange().isEmpty()
+                ? CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().createWithContext(parse.getReader())
+                : CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownArgument().createWithContext(parse.getReader());
+    }
+
+    private static void report(SourceStack source, CommandSyntaxException e, String line) {
+        source.sendFailure(ComponentMessages.component(e.getRawMessage()));
+        String input = e.getInput();
+        if (input == null || e.getCursor() < 0) {
+            return;
+        }
+        int cursor = Math.min(input.length(), e.getCursor());
+        Component context = Component.empty().color(NamedTextColor.GRAY)
+                .clickEvent(ClickEvent.suggestCommand("/" + line));
+        if (cursor > 10) {
+            context = context.append(Component.text("..."));
+        }
+        context = context.append(Component.text(input.substring(Math.max(0, cursor - 10), cursor)));
+        if (cursor < input.length()) {
+            context = context.append(Component.text(input.substring(cursor), NamedTextColor.RED, TextDecoration.UNDERLINED));
+        }
+        context = context.append(Component.translatable("command.context.here", NamedTextColor.RED, TextDecoration.ITALIC));
+        source.sendFailure(context);
+    }
+
+    /** Suggests for a command line like Brigadier, with every suggestion on one shared range. */
+    public Suggestions suggest(CommandSender sender, String line) {
+        try {
+            return dispatcher.getCompletionSuggestions(dispatcher.parse(line, SourceStack.of(sender)), line.length())
+                    .get(2, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        } catch (Exception e) {
+            logger.log(Level.WARNING, "Suggestions failed for /" + line, e);
+        }
+        return new Suggestions(StringRange.at(line.length()), List.of());
+    }
+
+    /** Completes a command line. */
+    public List<String> complete(CommandSender sender, String line) {
+        Suggestions suggestions = suggest(sender, line);
+        int word = line.lastIndexOf(' ') + 1;
+        String head = line.substring(0, word);
+        List<String> out = new ArrayList<>();
+        for (Suggestion s : suggestions.getList()) {
+            StringRange range = s.getRange();
+            String applied = line.substring(0, Math.min(range.getStart(), line.length())) + s.getText();
+            if (applied.startsWith(head)) {
+                out.add(applied.substring(word));
+            }
+        }
+        return out;
+    }
+}

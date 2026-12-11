@@ -1,0 +1,13 @@
+[package]
+name = "magnetite-light"
+description = "Vanilla sky and block light engine for Magnetite chunks."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+
+[dependencies]
+magnetite-data.workspace = true
+magnetite-world.workspace = true
+rayon.workspace = true

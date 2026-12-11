@@ -1,0 +1,15 @@
+[package]
+name = "hello-plugin"
+description = "Native plugin fixture the native plugin test builds and loads: greets players, filters chat, adds a command and a task."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+magnetite-api.workspace = true

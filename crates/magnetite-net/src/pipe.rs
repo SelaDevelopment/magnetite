@@ -1,0 +1,493 @@
+// Routes frames of hooked connections through plugin pipelines, like Netty handlers on vanilla.
+
+use crate::{Reader, Writer};
+use parking_lot::Mutex;
+use std::collections::HashMap;
+use std::net::SocketAddr;
+use std::sync::Arc;
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::Duration;
+use tokio::sync::mpsc;
+
+/// Plugin packet pipelines. Frames are packet bytes and a batch packs them with a u32 length.
+pub trait Pipelines: Send + Sync {
+    /// Offers a new connection to plugins. True when a verdict follows through emit.
+    fn open(&self, id: u64, remote: SocketAddr, local: SocketAddr) -> bool;
+    /// Frames from the client, after decryption and decompression.
+    fn inbound(&self, id: u64, batch: &[u8]);
+    /// Frames for the client, before compression and encryption.
+    fn outbound(&self, id: u64, batch: &[u8]);
+    /// A connection event, ordered after the frames sent before it.
+    fn event(&self, id: u64, event: PipeEvent);
+}
+
+/// Connection events for a pipeline.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PipeEvent {
+    /// The server ends the connection.
+    Close,
+    /// Compression starts with this threshold, none turns it off.
+    Compression(Option<usize>),
+    /// Encryption starts.
+    Encryption,
+    /// The connection enters the play phase, after the frames sent before.
+    Play,
+}
+
+/// Emit kind, the open verdict with value 1 when hooked.
+pub const EMIT_OPENED: i32 = 0;
+/// Emit kind, frames for the server.
+pub const EMIT_TO_SERVER: i32 = 1;
+/// Emit kind, frames for the client.
+pub const EMIT_TO_CLIENT: i32 = 2;
+/// Emit kind, compression starts here with the threshold as value, negative turns it off.
+pub const EMIT_COMPRESSION: i32 = 3;
+/// Emit kind, encryption starts here.
+pub const EMIT_ENCRYPTION: i32 = 4;
+/// Emit kind, the pipeline closed.
+pub const EMIT_CLOSED: i32 = 5;
+/// Emit kind, a handler failed. The pipeline waits for the disconnect and close, like vanilla.
+pub const EMIT_FAULT: i32 = 6;
+
+/// A plugin handler failed with this cause, the Java exception text.
+#[derive(Debug)]
+pub struct PipeFault(pub String);
+
+impl std::fmt::Display for PipeFault {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for PipeFault {}
+
+// What the pipeline hands the session.
+pub(crate) enum Up {
+    Opened(bool),
+    Frame(Vec<u8>),
+    Fault(String),
+    Closed,
+}
+
+// What the pipeline hands the socket writer.
+pub(crate) enum Down {
+    Frames(Vec<u8>),
+    Compression(Option<usize>),
+    Encryption,
+    // The server side gave up, close soon even without an answer.
+    Deadline,
+    Close,
+}
+
+/// One hooked connection, shared by the session, the socket writer and the plugin pipeline.
+pub(crate) struct Wire {
+    id: u64,
+    pipes: Arc<dyn Pipelines>,
+    up: mpsc::UnboundedSender<Up>,
+    down: mpsc::UnboundedSender<Down>,
+    secret: Mutex<Option<[u8; 16]>>,
+    closing: AtomicBool,
+    closed: AtomicBool,
+}
+
+const SHARDS: usize = 16;
+type Shard = Mutex<HashMap<u64, Arc<Wire>>>;
+static WIRES: LazyLock<[Shard; SHARDS]> =
+    LazyLock::new(|| std::array::from_fn(|_| Mutex::new(HashMap::new())));
+static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+// Batches handed to plugin pipelines, for checks that unhooked connections never come here.
+static ROUTED: AtomicU64 = AtomicU64::new(0);
+const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
+const CLOSE_GRACE: Duration = Duration::from_secs(5);
+
+fn shard(id: u64) -> &'static Shard {
+    &WIRES[id as usize % SHARDS]
+}
+
+fn find(id: u64) -> Option<Arc<Wire>> {
+    shard(id).lock().get(&id).cloned()
+}
+
+fn forget(id: u64) {
+    shard(id).lock().remove(&id);
+}
+
+/// Batches of frames handed to plugin pipelines since the start, in both directions.
+pub fn routed_batches() -> u64 {
+    ROUTED.load(Ordering::Relaxed)
+}
+
+// A fresh pipeline id.
+pub(crate) fn next_id() -> u64 {
+    NEXT_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+// Removes a wire no task owns.
+pub(crate) fn forget_wire(wire: &Wire) {
+    forget(wire.id);
+}
+
+// A wire for a connection that is already open, registered so pipeline output finds it.
+pub(crate) fn late_wire(
+    pipes: &Arc<dyn Pipelines>,
+    id: u64,
+) -> (
+    Arc<Wire>,
+    mpsc::UnboundedReceiver<Up>,
+    mpsc::UnboundedReceiver<Down>,
+) {
+    let (up, up_rx) = mpsc::unbounded_channel();
+    let (down, down_rx) = mpsc::unbounded_channel();
+    let wire = Arc::new(Wire {
+        id,
+        pipes: pipes.clone(),
+        up,
+        down,
+        secret: Mutex::new(None),
+        closing: AtomicBool::new(false),
+        closed: AtomicBool::new(false),
+    });
+    shard(id).lock().insert(id, wire.clone());
+    (wire, up_rx, down_rx)
+}
+
+/// Hands pipeline output to its connection. Returns 0, or minus one when the connection is gone.
+pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
+    let Some(wire) = find(id) else {
+        return -1;
+    };
+    match kind {
+        EMIT_OPENED => {
+            let _ = wire.up.send(Up::Opened(value == 1));
+        }
+        EMIT_TO_SERVER => {
+            for frame in frames(data) {
+                let _ = wire.up.send(Up::Frame(frame.to_vec()));
+            }
+        }
+        EMIT_TO_CLIENT => {
+            let _ = wire.down.send(Down::Frames(data.to_vec()));
+        }
+        EMIT_COMPRESSION => {
+            let t = usize::try_from(value).ok();
+            let _ = wire.down.send(Down::Compression(t));
+        }
+        EMIT_ENCRYPTION => {
+            let _ = wire.down.send(Down::Encryption);
+        }
+        EMIT_FAULT => {
+            let cause = frames(data).next().unwrap_or_default();
+            let _ = wire
+                .up
+                .send(Up::Fault(String::from_utf8_lossy(cause).into_owned()));
+        }
+        EMIT_CLOSED => {
+            wire.closed.store(true, Ordering::Relaxed);
+            let _ = wire.up.send(Up::Closed);
+            let _ = wire.down.send(Down::Close);
+        }
+        _ => return -1,
+    }
+    0
+}
+
+/// Splits a packed batch into frames.
+pub fn frames(batch: &[u8]) -> impl Iterator<Item = &[u8]> {
+    let mut rest = batch;
+    std::iter::from_fn(move || {
+        let (len, tail) = rest.split_first_chunk::<4>()?;
+        let n = u32::from_le_bytes(*len) as usize;
+        if tail.len() < n {
+            rest = &[];
+            return None;
+        }
+        let (frame, tail) = tail.split_at(n);
+        rest = tail;
+        Some(frame)
+    })
+}
+
+/// Appends one frame to a packed batch.
+pub fn pack(batch: &mut Vec<u8>, frame: &[u8]) {
+    batch.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+    batch.extend_from_slice(frame);
+}
+
+impl Wire {
+    pub(crate) fn id(&self) -> u64 {
+        self.id
+    }
+
+    pub(crate) fn inbound(&self, batch: &[u8]) {
+        if !batch.is_empty() && !self.closed.load(Ordering::Relaxed) {
+            ROUTED.fetch_add(1, Ordering::Relaxed);
+            self.pipes.inbound(self.id, batch);
+        }
+    }
+
+    pub(crate) fn outbound(&self, batch: &[u8]) {
+        if !batch.is_empty() && !self.closed.load(Ordering::Relaxed) {
+            ROUTED.fetch_add(1, Ordering::Relaxed);
+            self.pipes.outbound(self.id, batch);
+        }
+    }
+
+    pub(crate) fn event(&self, event: PipeEvent) {
+        if !self.closed.load(Ordering::Relaxed) {
+            self.pipes.event(self.id, event);
+        }
+    }
+
+    pub(crate) fn set_secret(&self, secret: [u8; 16]) {
+        *self.secret.lock() = Some(secret);
+    }
+
+    pub(crate) fn is_closed(&self) -> bool {
+        self.closed.load(Ordering::Relaxed) || self.closing.load(Ordering::Relaxed)
+    }
+
+    // Asks the pipeline to close after what it already has. Safe to call more than once.
+    pub(crate) fn close(&self) {
+        if self.closing.swap(true, Ordering::Relaxed) {
+            return;
+        }
+        self.event(PipeEvent::Close);
+        let _ = self.down.send(Down::Deadline);
+    }
+}
+
+/// Offers the connection to plugins. Returns the halves unchanged when no plugin hooked it.
+pub(crate) async fn attach(
+    pipes: &Arc<dyn Pipelines>,
+    r: Reader,
+    w: Writer,
+    remote: SocketAddr,
+    local: SocketAddr,
+) -> (Reader, Writer) {
+    let id = next_id();
+    let (up, mut up_rx) = mpsc::unbounded_channel();
+    let (down, down_rx) = mpsc::unbounded_channel();
+    let wire = Arc::new(Wire {
+        id,
+        pipes: pipes.clone(),
+        up,
+        down,
+        secret: Mutex::new(None),
+        closing: AtomicBool::new(false),
+        closed: AtomicBool::new(false),
+    });
+    shard(id).lock().insert(id, wire.clone());
+    if !pipes.open(id, remote, local) {
+        forget(id);
+        return (r, w);
+    }
+    let hooked = matches!(
+        tokio::time::timeout(OPEN_TIMEOUT, up_rx.recv()).await,
+        Ok(Some(Up::Opened(true)))
+    );
+    if !hooked {
+        forget(id);
+        pipes.event(id, PipeEvent::Close);
+        return (r, w);
+    }
+    tokio::spawn(socket_writer(w, down_rx, wire.clone()));
+    (r.hooked(wire.clone(), up_rx), Writer::wire(wire))
+}
+
+// Writes what leaves the pipeline to the socket, applying codec changes in the frame order.
+pub(crate) async fn socket_writer(
+    mut w: Writer,
+    mut rx: mpsc::UnboundedReceiver<Down>,
+    wire: Arc<Wire>,
+) {
+    let mut deadline: Option<tokio::time::Instant> = None;
+    'outer: loop {
+        let msg = match deadline {
+            Some(at) => match tokio::time::timeout_at(at, rx.recv()).await {
+                Ok(m) => m,
+                Err(_) => break,
+            },
+            None => rx.recv().await,
+        };
+        let Some(mut msg) = msg else { break };
+        loop {
+            match msg {
+                Down::Frames(batch) => {
+                    for frame in frames(&batch) {
+                        w.push_raw(frame);
+                    }
+                }
+                Down::Compression(t) => w.set_threshold(t),
+                Down::Encryption => {
+                    if let Some(secret) = *wire.secret.lock() {
+                        w.enable_encryption(&secret);
+                    }
+                }
+                Down::Deadline => {
+                    deadline.get_or_insert_with(|| tokio::time::Instant::now() + CLOSE_GRACE);
+                }
+                Down::Close => {
+                    let _ = w.flush().await;
+                    break 'outer;
+                }
+            }
+            match rx.try_recv() {
+                Ok(m) => msg = m,
+                Err(_) => break,
+            }
+        }
+        if w.flush().await.is_err() {
+            break;
+        }
+    }
+    w.shutdown().await;
+    // The pipeline and the session stop once the socket is gone.
+    wire.close();
+    wire.closed.store(true, Ordering::Relaxed);
+    let _ = wire.up.send(Up::Closed);
+    forget(wire.id);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::split;
+    use tokio::net::{TcpListener, TcpStream};
+
+    // A pipeline that answers at once and bumps the packet id of every frame it carries.
+    struct Bump {
+        hook: bool,
+        fault: bool,
+    }
+
+    fn bumped(batch: &[u8]) -> Vec<u8> {
+        let mut out = Vec::new();
+        for f in frames(batch) {
+            let mut f = f.to_vec();
+            f[0] += 1;
+            pack(&mut out, &f);
+        }
+        out
+    }
+
+    impl Pipelines for Bump {
+        fn open(&self, id: u64, _: SocketAddr, _: SocketAddr) -> bool {
+            emit(id, EMIT_OPENED, i64::from(self.hook), &[]);
+            true
+        }
+
+        fn inbound(&self, id: u64, batch: &[u8]) {
+            if self.fault {
+                let mut cause = Vec::new();
+                pack(&mut cause, b"java.lang.IllegalStateException: boom");
+                emit(id, EMIT_FAULT, 0, &cause);
+                return;
+            }
+            emit(id, EMIT_TO_SERVER, 0, &bumped(batch));
+        }
+
+        fn outbound(&self, id: u64, batch: &[u8]) {
+            emit(id, EMIT_TO_CLIENT, 0, &bumped(batch));
+        }
+
+        fn event(&self, id: u64, event: PipeEvent) {
+            let _ = match event {
+                PipeEvent::Close => emit(id, EMIT_CLOSED, 0, &[]),
+                PipeEvent::Compression(t) => {
+                    emit(id, EMIT_COMPRESSION, t.map_or(-1, |t| t as i64), &[])
+                }
+                PipeEvent::Encryption => emit(id, EMIT_ENCRYPTION, 0, &[]),
+                PipeEvent::Play => 0,
+            };
+        }
+    }
+
+    async fn pair(hook: bool, fault: bool) -> ((Reader, Writer), (Reader, Writer)) {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let client = TcpStream::connect(addr).await.unwrap();
+        let (server, remote) = listener.accept().await.unwrap();
+        let (r, w) = split(server);
+        let pipes: Arc<dyn Pipelines> = Arc::new(Bump { hook, fault });
+        let hooked = attach(&pipes, r, w, remote, addr).await;
+        (hooked, split(client))
+    }
+
+    #[tokio::test]
+    async fn hooked_frames_pass_the_pipeline_with_codec_changes_in_order() {
+        let ((mut sr, mut sw), (mut cr, mut cw)) = pair(true, false).await;
+        cw.push_raw(&[5, 1, 2]);
+        cw.flush().await.unwrap();
+        assert_eq!(sr.next().await.unwrap(), (6, vec![1, 2]));
+        sw.push_raw(&[7, 9]);
+        sw.flush().await.unwrap();
+        assert_eq!(cr.next().await.unwrap(), (8, vec![9]));
+        // Both sides switch the cipher between packets, like vanilla login.
+        let secret = [3u8; 16];
+        sw.enable_encryption(&secret);
+        sr.enable_encryption(&secret);
+        cr.enable_encryption(&secret);
+        cw.enable_encryption(&secret);
+        // The compression packet itself goes out before compression starts.
+        sw.push_raw(&[2]);
+        sw.set_threshold(Some(4));
+        sr.set_threshold(Some(4));
+        sw.push_raw(&[3, 0, 0, 0, 0, 0, 0, 0, 0]);
+        sw.flush().await.unwrap();
+        assert_eq!(cr.next().await.unwrap(), (3, vec![]));
+        cr.set_threshold(Some(4));
+        cw.set_threshold(Some(4));
+        assert_eq!(cr.next().await.unwrap(), (4, vec![0; 8]));
+        cw.push_raw(&[10, 0, 0, 0, 0, 0, 0, 0]);
+        cw.flush().await.unwrap();
+        assert_eq!(sr.next().await.unwrap(), (11, vec![0; 7]));
+        // Dropping the server writer closes after the last packet.
+        sw.push_raw(&[20]);
+        drop(sw);
+        assert_eq!(cr.next().await.unwrap(), (21, vec![]));
+        assert!(cr.next().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_handler_fault_ends_the_read_with_its_cause() {
+        let ((mut sr, mut sw), (mut cr, mut cw)) = pair(true, true).await;
+        cw.push_raw(&[5]);
+        cw.flush().await.unwrap();
+        let e = sr.next().await.unwrap_err();
+        assert_eq!(e.kind(), std::io::ErrorKind::InvalidData);
+        let cause = e.get_ref().and_then(|c| c.downcast_ref::<PipeFault>());
+        assert_eq!(
+            cause.map(|c| c.0.as_str()),
+            Some("java.lang.IllegalStateException: boom")
+        );
+        // The disconnect packet still goes out before the close.
+        sw.push_raw(&[29]);
+        sw.shutdown().await;
+        assert_eq!(cr.next().await.unwrap(), (30, vec![]));
+        assert!(cr.next().await.is_err());
+    }
+
+    #[tokio::test]
+    async fn unhooked_connections_stay_direct() {
+        let ((mut sr, mut sw), (mut cr, mut cw)) = pair(false, false).await;
+        cw.push_raw(&[5, 1]);
+        cw.flush().await.unwrap();
+        assert_eq!(sr.next().await.unwrap(), (5, vec![1]));
+        sw.push_raw(&[7]);
+        sw.flush().await.unwrap();
+        assert_eq!(cr.next().await.unwrap(), (7, vec![]));
+    }
+
+    #[test]
+    fn batches_round_trip() {
+        let mut b = Vec::new();
+        pack(&mut b, &[1, 2, 3]);
+        pack(&mut b, &[]);
+        pack(&mut b, &[9]);
+        let got: Vec<&[u8]> = frames(&b).collect();
+        assert_eq!(got, vec![&[1u8, 2, 3][..], &[][..], &[9][..]]);
+        // A cut batch yields the whole frames only.
+        assert_eq!(frames(&b[..b.len() - 1]).count(), 2);
+    }
+}

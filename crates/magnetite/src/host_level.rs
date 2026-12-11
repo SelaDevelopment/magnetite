@@ -1,0 +1,1937 @@
+// The general World, Block and Chunk API of plugins for ABI 4 host call ops 85 to 91.
+
+use crate::game::Game;
+use crate::host::GameHost;
+use crate::host_ops::{NOT_NOW, Pending};
+use crate::world_access;
+use magnetite_block::{Dir, Level, Pos};
+use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_nbt::{Compound, Tag};
+use magnetite_world::ChunkPos;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::sync::atomic::{AtomicI32, AtomicU64, Ordering};
+
+/// Operation numbers of this module.
+pub(crate) mod op {
+    /// Static facts of every block.
+    pub const BLOCK_FACTS: i32 = 85;
+    /// Live facts of a block position or of a state.
+    pub const BLOCK_QUERY: i32 = 86;
+    /// Bone meal and ticks run on a block.
+    pub const BLOCK_ACT: i32 = 87;
+    /// Lightning, explosions, level events and game events.
+    pub const WORLD_ACT: i32 = 88;
+    /// Forced chunks, plugin tickets, loading, unloading and chunk data.
+    pub const CHUNK: i32 = 89;
+    /// Nearest structures and biomes.
+    pub const LOCATE: i32 = 90;
+    /// Spawn limits, saving and hardcore.
+    pub const WORLD_SETTINGS: i32 = 91;
+}
+
+/// The first and the last operation of this module.
+pub(crate) const OPS: std::ops::RangeInclusive<i32> = op::BLOCK_FACTS..=op::WORLD_SETTINGS;
+
+/// Bits of the block facts table.
+mod fact {
+    pub const FLAMMABLE: i32 = 1;
+    pub const BURNABLE: i32 = 2;
+    pub const GRAVITY: i32 = 4;
+    pub const INTERACTABLE: i32 = 8;
+    pub const COLLISION: i32 = 16;
+    pub const OCCLUDING: i32 = 32;
+    pub const REQUIRES_TOOL: i32 = 64;
+}
+
+/// Kinds of the block query.
+mod query {
+    pub const POWER: i32 = 0;
+    pub const BREAK_SPEED: i32 = 1;
+    pub const CAN_PLACE: i32 = 2;
+    pub const TOOL: i32 = 3;
+    pub const SUFFOCATING: i32 = 4;
+    pub const CLIMATE: i32 = 5;
+    pub const FLUID: i32 = 6;
+}
+
+/// Kinds of the block action.
+mod act {
+    pub const BONE_MEAL: i32 = 0;
+    pub const TICK: i32 = 1;
+    pub const RANDOM_TICK: i32 = 2;
+    pub const FLUID_TICK: i32 = 3;
+    pub const TREE: i32 = 4;
+}
+
+/// Kinds of the world action.
+mod world {
+    pub const LIGHTNING: i32 = 0;
+    pub const EXPLODE: i32 = 1;
+    pub const LEVEL_EVENT: i32 = 2;
+    pub const GAME_EVENT: i32 = 3;
+    pub const LIGHTNING_ROD: i32 = 4;
+    pub const LIGHTNING_TARGET: i32 = 5;
+}
+
+/// Kinds of the chunk operation.
+mod chunk {
+    pub const FORCED: i32 = 0;
+    pub const SET_FORCED: i32 = 1;
+    pub const FORCED_LIST: i32 = 2;
+    pub const TICKET_ADD: i32 = 3;
+    pub const TICKET_REMOVE: i32 = 4;
+    pub const TICKETS_CLEAR: i32 = 5;
+    pub const TICKET_LIST: i32 = 6;
+    pub const UNLOAD: i32 = 7;
+    pub const LOAD: i32 = 8;
+    pub const INHABITED: i32 = 9;
+    pub const SET_INHABITED: i32 = 10;
+    pub const LOAD_LEVEL: i32 = 11;
+    pub const VALUES: i32 = 12;
+    pub const SET_VALUES: i32 = 13;
+    pub const GENERATED: i32 = 14;
+}
+
+/// Kinds of the locate operation.
+mod locate {
+    pub const STRUCTURES: i32 = 0;
+    pub const STRUCTURE_TYPE: i32 = 1;
+    pub const BIOME: i32 = 2;
+    pub const POI: i32 = 3;
+}
+
+/// Kinds of the world settings operation.
+mod settings {
+    pub const SPAWN: i32 = 0;
+    pub const SET_SPAWN: i32 = 1;
+    pub const SAVE: i32 = 2;
+    pub const HARDCORE: i32 = 3;
+    pub const CLOCK_RATE: i32 = 4;
+    pub const SET_CLOCK_RATE: i32 = 5;
+    pub const WEATHER: i32 = 6;
+    pub const SET_WEATHER_TIME: i32 = 7;
+}
+
+/// Mob categories with spawn settings, in the order of the spawning module.
+const CATEGORIES: usize = 7;
+
+/// Spawn limits, ticks between spawn tries and spawn flags of one world, like CraftWorld.
+pub(crate) struct PluginSpawn {
+    limits: [AtomicI32; CATEGORIES],
+    ticks: [AtomicU64; CATEGORIES],
+    // Bit zero allows monsters and bit one allows the friendly categories.
+    flags: AtomicI32,
+}
+
+impl Default for PluginSpawn {
+    fn default() -> Self {
+        Self {
+            limits: std::array::from_fn(|_| AtomicI32::new(-1)),
+            ticks: std::array::from_fn(|c| AtomicU64::new(crate::spawning::vanilla_ticks(c))),
+            flags: AtomicI32::new(3),
+        }
+    }
+}
+
+impl PluginSpawn {
+    /// The limit a plugin set for a category, none for the vanilla cap.
+    pub fn limit(&self, cat: usize) -> Option<i32> {
+        let v = self.limits[cat].load(Ordering::Relaxed);
+        (v >= 0).then_some(v)
+    }
+
+    /// Ticks between spawn tries of a category, zero for never.
+    pub fn ticks(&self, cat: usize) -> u64 {
+        self.ticks[cat].load(Ordering::Relaxed)
+    }
+
+    /// True when the spawn flags allow monsters or the friendly categories.
+    pub fn allows(&self, monster: bool) -> bool {
+        let bit = if monster { 1 } else { 2 };
+        self.flags.load(Ordering::Relaxed) & bit != 0
+    }
+
+    fn take(&self, s: &SpawnSettings) {
+        for c in 0..CATEGORIES {
+            self.limits[c].store(s.limits[c], Ordering::Relaxed);
+            self.ticks[c].store(s.ticks[c], Ordering::Relaxed);
+        }
+        self.flags.store(s.flags, Ordering::Relaxed);
+    }
+}
+
+/// The spawn settings of a world as plugins see them.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct SpawnSettings {
+    limits: [i32; CATEGORIES],
+    ticks: [u64; CATEGORIES],
+    flags: i32,
+}
+
+impl Default for SpawnSettings {
+    fn default() -> Self {
+        Self {
+            limits: [-1; CATEGORIES],
+            ticks: std::array::from_fn(crate::spawning::vanilla_ticks),
+            flags: 3,
+        }
+    }
+}
+
+/// A change that waits for the main window.
+enum Work {
+    Block {
+        dim: u8,
+        pos: Pos,
+        kind: i32,
+        face: Dir,
+    },
+    Explode {
+        dim: u8,
+        ex: magnetite_entity::Explosion,
+        spare: bool,
+    },
+    GameEvent {
+        dim: u8,
+        event: magnetite_entity::gameevent::GameEvent,
+        pos: [f64; 3],
+        source: Option<i32>,
+    },
+    Forced {
+        dim: u8,
+        at: [i32; 2],
+        on: bool,
+    },
+    Tickets(u8),
+    Unload {
+        dim: u8,
+        at: ChunkPos,
+        save: bool,
+    },
+    Inhabited {
+        dim: u8,
+        at: ChunkPos,
+        time: i64,
+    },
+    Values {
+        dim: u8,
+        at: ChunkPos,
+        data: Compound,
+    },
+    Save(bool),
+    Hardcore(u8, bool),
+    WeatherTime(i32, i32),
+}
+
+/// Changes queued for the main window and what plugins read without the game.
+#[derive(Default)]
+pub(crate) struct LevelOps {
+    work: Vec<Work>,
+    /// Plugin chunk tickets per world as plugins see them.
+    tickets: HashMap<u8, BTreeMap<ChunkPos, BTreeSet<String>>>,
+    /// Forced chunks per world as of the last commit.
+    forced: HashMap<u8, BTreeSet<[i32; 2]>>,
+    /// Spawn settings per world as plugins see them.
+    spawn: HashMap<u8, SpawnSettings>,
+    /// Clear, rain and thunder timers of the weather as of the last commit.
+    weather: [i32; 3],
+}
+
+/// Chunks plugin tickets keep loaded, each ticket with two rings around it like vanilla.
+pub(crate) fn ticket_area(tickets: &BTreeMap<ChunkPos, BTreeSet<String>>) -> HashSet<ChunkPos> {
+    let mut out = HashSet::new();
+    for c in tickets.keys() {
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                out.insert(ChunkPos::new(c.x + dx, c.z + dz));
+            }
+        }
+    }
+    out
+}
+
+fn pos3(r: &mut WireReader<'_>) -> Result<Pos, i32> {
+    Ok([r.int().ok_or(-1)?, r.int().ok_or(-1)?, r.int().ok_or(-1)?])
+}
+
+fn state_arg(r: &mut WireReader<'_>) -> Result<u32, i32> {
+    let s = u32::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+    if s >= magnetite_data::blocks::STATE_COUNT {
+        return Err(-1);
+    }
+    Ok(s)
+}
+
+// A face of the Bukkit order down, up, north, south, west, east, none for the block itself.
+fn face(i: i32) -> Option<Dir> {
+    usize::try_from(i)
+        .ok()
+        .and_then(|i| Dir::ALL.get(i).copied())
+}
+
+// Runs a change in the main window now, none when the game is not bound to this thread.
+fn now<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
+    world_access::game_mut(f)
+}
+
+impl GameHost {
+    /// Handles one host call of this module.
+    pub(crate) fn level_call(
+        &self,
+        op: i32,
+        world: i32,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        if op == op::BLOCK_FACTS {
+            block_facts(w);
+            return Ok(());
+        }
+        let dim = self.world_dim(world).ok_or(-1)?;
+        match op {
+            op::BLOCK_QUERY => block_query(dim, r, w),
+            op::BLOCK_ACT => self.block_act(dim, r, w),
+            op::WORLD_ACT => self.world_act(dim, r, w),
+            op::CHUNK => self.chunk_op(dim, r, w),
+            op::LOCATE => locate_op(dim, r, w),
+            op::WORLD_SETTINGS => self.settings_op(dim, r, w),
+            _ => Err(-1),
+        }
+    }
+
+    fn queue(&self, work: Work) {
+        self.ops.lock().level.work.push(work);
+    }
+
+    fn block_act(&self, dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+        let kind = r.int().ok_or(-1)?;
+        let pos = pos3(r)?;
+        let face = face(r.int().unwrap_or(1)).unwrap_or(Dir::Up);
+        if kind == act::TREE {
+            return tree(dim, pos, r, w);
+        }
+        if !(act::BONE_MEAL..=act::FLUID_TICK).contains(&kind) {
+            return Err(-1);
+        }
+        let done = now(|g| g.with_dim(dim, |g| g.block_act(pos, kind, face)).flatten());
+        match done {
+            Some(Some(v)) => {
+                w.int(i32::from(v));
+            }
+            Some(None) => return Err(-1),
+            // Like a queued write, the block changes in the next main window.
+            None => {
+                self.queue(Work::Block {
+                    dim,
+                    pos,
+                    kind,
+                    face,
+                });
+                w.int(1);
+            }
+        }
+        Ok(())
+    }
+
+    fn world_act(&self, dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+        let kind = r.int().ok_or(-1)?;
+        match kind {
+            world::LIGHTNING => {
+                let at = [
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                ];
+                let visual = r.int().ok_or(-1)? != 0;
+                self.lightning(dim, at, visual, w)
+            }
+            world::EXPLODE => {
+                let at = [
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                ];
+                let power = r.double().ok_or(-1)? as f32;
+                let fire = r.int().ok_or(-1)? != 0;
+                let breaks = r.int().ok_or(-1)? != 0;
+                let source = Some(r.int().ok_or(-1)?).filter(|&id| id >= 0);
+                let spare = r.int().ok_or(-1)? != 0;
+                let ex = plugin_explosion(at, power, fire, breaks, source);
+                match now(|g| g.with_dim(dim, |g| g.explode_checked(ex, None, spare))) {
+                    Some(Some(done)) => {
+                        w.int(i32::from(done));
+                    }
+                    Some(None) => return Err(-1),
+                    None => {
+                        self.queue(Work::Explode { dim, ex, spare });
+                        w.int(1);
+                    }
+                }
+                Ok(())
+            }
+            world::LEVEL_EVENT => self.level_event(dim, r),
+            world::LIGHTNING_ROD | world::LIGHTNING_TARGET => {
+                let at = pos3(r)?;
+                let found = now(|g| {
+                    g.with_dim(dim, |g| {
+                        if kind == world::LIGHTNING_ROD {
+                            g.lightning_rod(at)
+                        } else {
+                            Some(g.lightning_target(at))
+                        }
+                    })
+                })
+                .ok_or(NOT_NOW)?
+                .flatten();
+                match found {
+                    Some(p) => {
+                        w.int(1).int(p[0]).int(p[1]).int(p[2]);
+                    }
+                    None => {
+                        w.int(0);
+                    }
+                }
+                Ok(())
+            }
+            world::GAME_EVENT => {
+                let name = r.str().ok_or(-1)?;
+                let event = magnetite_entity::gameevent::GameEvent::from_name(name).ok_or(-1)?;
+                let pos = [
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                    r.double().ok_or(-1)?,
+                ];
+                let source = Some(r.int().ok_or(-1)?).filter(|&id| id >= 0);
+                let sent = now(|g| g.with_dim(dim, |g| g.plugin_game_event(event, pos, source)));
+                if sent.flatten().is_none() {
+                    self.queue(Work::GameEvent {
+                        dim,
+                        event,
+                        pos,
+                        source,
+                    });
+                }
+                Ok(())
+            }
+            _ => Err(-1),
+        }
+    }
+
+    // A lightning bolt that joins the world in the next main window, its record right away.
+    fn lightning(
+        &self,
+        dim: u8,
+        at: [f64; 3],
+        visual: bool,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let id = self.entity_ids.fetch_add(1, Ordering::Relaxed);
+        let mut bolt = magnetite_entity::new_static(
+            id,
+            "minecraft:lightning_bolt",
+            magnetite_entity::Vec3::from_array(at),
+            magnetite_entity::entity_rng(),
+        )
+        .ok_or(-1)?;
+        if visual {
+            bolt.nbt_rest.get_or_insert_with(Default::default).insert(
+                magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY.into(),
+                Tag::from(true),
+            );
+        }
+        let mut e: crate::game::GameEntity = magnetite_entity::spawned(bolt);
+        e.dim = dim;
+        let rec = crate::host_mobs::MobRec::of(&e);
+        rec.write(w);
+        let mut ops = self.ops.lock();
+        ops.mobs.insert(id, rec);
+        ops.pending.push(Pending::Spawn(dim, Box::new(e)));
+        Ok(())
+    }
+
+    // A vanilla level event for one player or a world radius, like playEffect.
+    fn level_event(&self, dim: u8, r: &mut WireReader<'_>) -> Result<(), i32> {
+        use magnetite_protocol::packets::play::LevelEvent;
+        let kind = r.int().ok_or(-1)?;
+        let pos = pos3(r)?;
+        let mut data = r.int().ok_or(-1)?;
+        let global = r.int().ok_or(-1)? != 0;
+        let radius = r.double().ok_or(-1)?;
+        let target = r.int().ok_or(-1)?;
+        let song = r.str().unwrap_or("");
+        if !song.is_empty() {
+            data = magnetite_data::network::registries()
+                .iter()
+                .find(|g| g.registry == "minecraft:jukebox_song")
+                .and_then(|g| g.id_of(song))
+                .ok_or(-1)? as i32;
+        }
+        let packet = LevelEvent {
+            kind,
+            pos: magnetite_protocol::types::BlockPos {
+                x: pos[0],
+                y: pos[1],
+                z: pos[2],
+            },
+            data,
+            global,
+        };
+        if target >= 0 {
+            self.player(target).ok_or(-1)?.link.send(&packet);
+            return Ok(());
+        }
+        let at = pos.map(f64::from);
+        let links: Vec<_> = {
+            let dims = self.player_dims.read();
+            let positions = self.positions.read();
+            self.players
+                .read()
+                .iter()
+                .filter(|(id, _)| dims.get(id).copied() == Some(dim))
+                .filter(|(id, _)| {
+                    radius < 0.0
+                        || positions.get(id).is_some_and(|p| {
+                            let d = [p[0] - at[0], p[1] - at[1], p[2] - at[2]];
+                            d[0] * d[0] + d[1] * d[1] + d[2] * d[2] <= radius * radius
+                        })
+                })
+                .map(|(_, p)| p.link.clone())
+                .collect()
+        };
+        for link in links {
+            link.send(&packet);
+        }
+        Ok(())
+    }
+
+    fn chunk_op(&self, dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+        let kind = r.int().ok_or(-1)?;
+        let at = [r.int().ok_or(-1)?, r.int().ok_or(-1)?];
+        let cpos = ChunkPos::new(at[0], at[1]);
+        match kind {
+            chunk::FORCED => {
+                let on = now(|g| g.dims.extra(dim).map(|x| x.forced.contains(&at)))
+                    .flatten()
+                    .unwrap_or_else(|| {
+                        self.ops
+                            .lock()
+                            .level
+                            .forced
+                            .get(&dim)
+                            .is_some_and(|f| f.contains(&at))
+                    });
+                w.int(i32::from(on));
+            }
+            chunk::SET_FORCED => {
+                let on = r.int().ok_or(-1)? != 0;
+                {
+                    let mut ops = self.ops.lock();
+                    let set = ops.level.forced.entry(dim).or_default();
+                    if on {
+                        set.insert(at);
+                    } else {
+                        set.remove(&at);
+                    }
+                }
+                if now(|g| g.set_forced(dim, at, on)).is_none() {
+                    self.queue(Work::Forced { dim, at, on });
+                }
+            }
+            chunk::FORCED_LIST => {
+                let list: Vec<[i32; 2]> = now(|g| {
+                    g.dims
+                        .extra(dim)
+                        .map(|x| x.forced.iter().copied().collect())
+                })
+                .flatten()
+                .unwrap_or_else(|| {
+                    self.ops
+                        .lock()
+                        .level
+                        .forced
+                        .get(&dim)
+                        .map(|f| f.iter().copied().collect())
+                        .unwrap_or_default()
+                });
+                w.int(list.len() as i32);
+                for c in list {
+                    w.int(c[0]).int(c[1]);
+                }
+            }
+            chunk::TICKET_ADD | chunk::TICKET_REMOVE => {
+                let plugin = r.str().ok_or(-1)?.to_owned();
+                let changed = {
+                    let mut ops = self.ops.lock();
+                    let all = ops.level.tickets.entry(dim).or_default();
+                    if kind == chunk::TICKET_ADD {
+                        all.entry(cpos).or_default().insert(plugin)
+                    } else {
+                        let gone = all.get_mut(&cpos).is_some_and(|s| s.remove(&plugin));
+                        if all.get(&cpos).is_some_and(BTreeSet::is_empty) {
+                            all.remove(&cpos);
+                        }
+                        gone
+                    }
+                };
+                if changed {
+                    self.sync_tickets(dim);
+                }
+                w.int(i32::from(changed));
+            }
+            chunk::TICKETS_CLEAR => {
+                let plugin = r.str().ok_or(-1)?.to_owned();
+                let changed = {
+                    let mut ops = self.ops.lock();
+                    let all = ops.level.tickets.entry(dim).or_default();
+                    let before = all.len();
+                    for set in all.values_mut() {
+                        set.remove(&plugin);
+                    }
+                    all.retain(|_, s| !s.is_empty());
+                    before != all.len()
+                };
+                if changed {
+                    self.sync_tickets(dim);
+                }
+            }
+            chunk::TICKET_LIST => {
+                let list: Vec<(ChunkPos, String)> = self
+                    .ops
+                    .lock()
+                    .level
+                    .tickets
+                    .get(&dim)
+                    .map(|all| {
+                        all.iter()
+                            .flat_map(|(c, s)| s.iter().map(|p| (*c, p.clone())))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                w.int(list.len() as i32);
+                for (c, p) in list {
+                    w.int(c.x).int(c.z).str(&p);
+                }
+            }
+            chunk::UNLOAD => {
+                let save = r.int().ok_or(-1)? != 0;
+                match now(|g| g.plugin_unload(dim, cpos, save)) {
+                    Some(gone) => {
+                        w.int(i32::from(gone));
+                    }
+                    None => {
+                        self.queue(Work::Unload {
+                            dim,
+                            at: cpos,
+                            save,
+                        });
+                        w.int(0);
+                    }
+                }
+            }
+            chunk::LOAD => {
+                let generate = r.int().ok_or(-1)? != 0;
+                let loaded = now(|g| g.plugin_load(dim, cpos, generate)).ok_or(NOT_NOW)?;
+                w.int(i32::from(loaded));
+            }
+            chunk::GENERATED => {
+                let loaded = world_access::with_chunk(dim, at, |_| ()).is_ok();
+                let known = loaded
+                    || now(|g| g.with_dim(dim, |g| g.store.chunks.exists(cpos)))
+                        .ok_or(NOT_NOW)?
+                        .unwrap_or(false);
+                w.int(i32::from(known));
+            }
+            chunk::INHABITED => {
+                let time = read_chunk(dim, at, |c| c.meta.inhabited_time)?;
+                w.long(time);
+            }
+            chunk::SET_INHABITED => {
+                let time = r.long().ok_or(-1)?.max(0);
+                if now(|g| g.with_chunk_meta(dim, cpos, |m| m.inhabited_time = time)).is_none() {
+                    self.queue(Work::Inhabited {
+                        dim,
+                        at: cpos,
+                        time,
+                    });
+                }
+            }
+            chunk::VALUES => {
+                let data = read_chunk(dim, at, |c| c.meta.plugin_values.clone())?;
+                let mut bytes = Vec::new();
+                magnetite_nbt::write_network(&mut bytes, Some(&Tag::Compound(data)));
+                w.bytes(&bytes);
+            }
+            chunk::SET_VALUES => {
+                let mut bytes = r.bytes().ok_or(-1)?;
+                let data = match magnetite_nbt::read_network(&mut bytes) {
+                    Ok(Some(Tag::Compound(c))) => c,
+                    Ok(None) => Compound::new(),
+                    _ => return Err(-1),
+                };
+                let copy = data.clone();
+                if now(|g| g.with_chunk_meta(dim, cpos, |m| m.plugin_values = copy)).is_none() {
+                    self.queue(Work::Values {
+                        dim,
+                        at: cpos,
+                        data,
+                    });
+                }
+            }
+            chunk::LOAD_LEVEL => {
+                let level = now(|g| g.load_level(dim, cpos)).unwrap_or_else(|| {
+                    // Without the game a readable chunk is at least a border chunk.
+                    if world_access::with_chunk(dim, at, |_| ()).is_ok() {
+                        1
+                    } else {
+                        0
+                    }
+                });
+                w.int(level);
+            }
+            _ => return Err(-1),
+        }
+        Ok(())
+    }
+
+    // Hands the tickets plugins hold in a world to the main window.
+    fn sync_tickets(&self, dim: u8) {
+        let all = self
+            .ops
+            .lock()
+            .level
+            .tickets
+            .get(&dim)
+            .cloned()
+            .unwrap_or_default();
+        let applied = now(|g| {
+            if let Some(x) = g.dims.extra_mut(dim) {
+                x.plugin_tickets = all;
+            }
+        });
+        if applied.is_none() {
+            self.queue(Work::Tickets(dim));
+        }
+    }
+
+    fn settings_op(&self, dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+        match r.int().ok_or(-1)? {
+            settings::SPAWN => {
+                let s = self
+                    .ops
+                    .lock()
+                    .level
+                    .spawn
+                    .get(&dim)
+                    .copied()
+                    .unwrap_or_default();
+                for c in 0..CATEGORIES {
+                    w.int(s.limits[c])
+                        .int(crate::spawning::vanilla_limit(c))
+                        .long(s.ticks[c].min(i64::MAX as u64) as i64);
+                }
+                w.int(s.flags);
+            }
+            settings::SET_SPAWN => {
+                let field = r.int().ok_or(-1)?;
+                let cat = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+                let value = r.long().ok_or(-1)?;
+                {
+                    let mut ops = self.ops.lock();
+                    let s = ops.level.spawn.entry(dim).or_default();
+                    match field {
+                        0 if cat < CATEGORIES => s.limits[cat] = value.clamp(-1, 1 << 20) as i32,
+                        1 if cat < CATEGORIES => s.ticks[cat] = value.max(0) as u64,
+                        2 => s.flags = (value & 3) as i32,
+                        _ => return Err(-1),
+                    }
+                }
+                // The spawn state reads the settings at its next tick.
+                let _ = now(|g| g.apply_spawn_settings());
+            }
+            settings::SAVE => {
+                let flush = r.int().ok_or(-1)? != 0;
+                if now(|g| g.save_everything(flush)).is_none() {
+                    self.queue(Work::Save(flush));
+                }
+            }
+            settings::HARDCORE => {
+                let on = r.int().ok_or(-1)? != 0;
+                if now(|g| g.set_hardcore(dim, on)).is_none() {
+                    self.queue(Work::Hardcore(dim, on));
+                }
+            }
+            // The day clock of the worlds, its rate like a world clock.
+            settings::CLOCK_RATE => {
+                let rate = now(|g| g.world.clock_rate).ok_or(NOT_NOW)?;
+                w.int(rate.to_bits() as i32);
+            }
+            settings::SET_CLOCK_RATE => {
+                let rate = f32::from_bits(r.int().ok_or(-1)? as u32);
+                if !rate.is_finite() || rate < 0.0 {
+                    return Err(-1);
+                }
+                now(|g| g.world.clock_rate = rate).ok_or(NOT_NOW)?;
+            }
+            // The clear, rain and thunder timers, like the WeatherData durations of Paper.
+            settings::WEATHER => {
+                let times = now(|g| {
+                    let w = g.world.weather;
+                    [w.clear_time, w.rain_time, w.thunder_time]
+                })
+                .unwrap_or_else(|| self.ops.lock().level.weather);
+                for t in times {
+                    w.int(t);
+                }
+            }
+            settings::SET_WEATHER_TIME => {
+                let field = r.int().ok_or(-1)?;
+                let ticks = r.int().ok_or(-1)?.max(0);
+                if !(0..3).contains(&field) {
+                    return Err(-1);
+                }
+                self.ops.lock().level.weather[field as usize] = ticks;
+                if now(|g| g.set_weather_time(field, ticks)).is_none() {
+                    self.queue(Work::WeatherTime(field, ticks));
+                }
+            }
+            _ => return Err(-1),
+        }
+        Ok(())
+    }
+}
+
+// Reads a chunk of a world, loading it first in the main window like a Paper sync load.
+fn read_chunk<R>(
+    dim: u8,
+    at: [i32; 2],
+    f: impl Fn(&magnetite_world::Chunk) -> R,
+) -> Result<R, i32> {
+    match world_access::with_chunk(dim, at, &f) {
+        Err(-3) if world_access::load_chunks(dim, &[ChunkPos::new(at[0], at[1])]) => {
+            world_access::with_chunk(dim, at, f)
+        }
+        other => other,
+    }
+}
+
+// Makes the chunks of a read loaded, true when the thread may read them all.
+fn readable(dim: u8, chunks: &[ChunkPos]) -> Result<(), i32> {
+    let mut missing = Vec::new();
+    for c in chunks {
+        match world_access::with_chunk(dim, [c.x, c.z], |_| ()) {
+            Ok(()) => {}
+            Err(-3) => missing.push(*c),
+            Err(e) => return Err(e),
+        }
+    }
+    if missing.is_empty() {
+        return Ok(());
+    }
+    if !world_access::load_chunks(dim, &missing) {
+        return Err(-3);
+    }
+    Ok(())
+}
+
+// The chunks around a block that neighbour reads may touch.
+fn around(pos: Pos) -> Vec<ChunkPos> {
+    let mut out = Vec::new();
+    for dx in [-1, 0, 1] {
+        for dz in [-1, 0, 1] {
+            let c = ChunkPos::new((pos[0] + dx) >> 4, (pos[2] + dz) >> 4);
+            if !out.contains(&c) {
+                out.push(c);
+            }
+        }
+    }
+    out
+}
+
+fn block_query(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+    match r.int().ok_or(-1)? {
+        query::POWER => {
+            let pos = pos3(r)?;
+            let side = face(r.int().ok_or(-1)?);
+            let mut reach = around(pos);
+            for d in Dir::ALL {
+                for c in around(magnetite_block::offset(pos, d)) {
+                    if !reach.contains(&c) {
+                        reach.push(c);
+                    }
+                }
+            }
+            readable(dim, &reach)?;
+            let power = world_access::read_level(dim, |l| power(l, pos, side));
+            for v in power {
+                w.int(v);
+            }
+        }
+        query::BREAK_SPEED => {
+            let pos = pos3(r)?;
+            let player = r.int().ok_or(-1)?;
+            readable(dim, &around(pos))?;
+            let speed = now(|g| {
+                let state = world_access::read_level(dim, |l| l.block(pos));
+                let e = g.entities.get(player)?;
+                world_access::read_level(e.dim, |l| crate::interact::break_speed(l, e, state))
+            })
+            .ok_or(NOT_NOW)?
+            .ok_or(-1)?;
+            w.int(speed.to_bits() as i32);
+        }
+        query::CAN_PLACE => {
+            let pos = pos3(r)?;
+            let state = state_arg(r)?;
+            readable(dim, &around(pos))?;
+            let ok = world_access::read_level(dim, |l| {
+                magnetite_block::behaviour(state).can_survive(l, state, pos)
+            });
+            w.int(i32::from(ok));
+        }
+        query::TOOL => {
+            let state = state_arg(r)?;
+            let held = crate::plugin_events::parse_item(r.bytes().ok_or(-1)?);
+            w.int(i32::from(crate::interact::correct_tool(&held, state)));
+        }
+        query::SUFFOCATING => {
+            let state = state_arg(r)?;
+            w.int(i32::from(suffocating(state)));
+        }
+        query::CLIMATE => {
+            let pos = pos3(r)?;
+            let seed = r.long().ok_or(-1)?;
+            let computed = r.int().ok_or(-1)? != 0;
+            climate(dim, pos, seed, computed, w)?;
+        }
+        query::FLUID => {
+            let pos = pos3(r)?;
+            let mut reach = around(pos);
+            reach.extend(around([pos[0], pos[1] + 1, pos[2]]));
+            readable(dim, &reach)?;
+            fluid(dim, pos, w);
+        }
+        _ => return Err(-1),
+    }
+    Ok(())
+}
+
+// Power facts of a block like CraftBlock, direct and indirect, per face or for the whole block.
+fn power(l: &dyn Level, pos: Pos, side: Option<Dir>) -> [i32; 5] {
+    use magnetite_block::redstone::{direct_signal_to, has_neighbor_signal, has_signal, signal};
+    let wire = |s: u32| {
+        if magnetite_block::state::is(s, "minecraft:redstone_wire") {
+            magnetite_block::state::int(s, "power")
+        } else {
+            0
+        }
+    };
+    let powered = direct_signal_to(l, pos) > 0;
+    let indirect = has_neighbor_signal(l, pos);
+    let (face_powered, face_indirect) = match side {
+        Some(d) => {
+            let power = signal(l, pos, d);
+            let relative = l.block(magnetite_block::offset(pos, d));
+            (has_signal(l, pos, d), power.max(wire(relative)) > 0)
+        }
+        None => (powered, indirect),
+    };
+    let mut best = 0;
+    for d in Dir::ALL {
+        if side.is_some_and(|s| s != d) {
+            continue;
+        }
+        let n = magnetite_block::offset(pos, d);
+        if has_signal(l, n, d) {
+            best = best.max(wire(l.block(n)));
+        }
+    }
+    let lit = match side {
+        Some(_) => face_indirect,
+        None => indirect,
+    };
+    let total = if best > 0 {
+        best
+    } else if lit {
+        15
+    } else {
+        0
+    };
+    [
+        i32::from(powered),
+        i32::from(indirect),
+        i32::from(face_powered),
+        i32::from(face_indirect),
+        total,
+    ]
+}
+
+// Blocks whose suffocation ignores the tag and collision box, like vanilla isSuffocating.
+const SUFFOCATION: &[(&str, bool)] = &[
+    ("mangrove_roots", false),
+    ("glass", false),
+    ("tinted_glass", false),
+    ("moving_piston", false),
+    ("repeater", false),
+    ("farmland", true),
+    ("soul_sand", true),
+    ("dirt_path", true),
+    ("mud", true),
+];
+
+/// True when a state suffocates entities inside it, like isSuffocating with an empty level.
+pub(crate) fn suffocating(state: u32) -> bool {
+    use magnetite_data::block_data;
+    let name = magnetite_block::state::name(state);
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    if let Some(&(_, v)) = SUFFOCATION.iter().find(|(n, _)| *n == short) {
+        return v;
+    }
+    let data = block_data::of_state(state);
+    // Leaves, copper grates and shulker boxes never suffocate, pistons only while retracted.
+    if data.is_a("LeavesBlock")
+        || data.is_a("WeatheringCopperGrateBlock")
+        || short.ends_with("_grate")
+    {
+        return false;
+    }
+    if data.is_a("ShulkerBoxBlock") {
+        return false;
+    }
+    if data.is_a("PistonBaseBlock") {
+        return !magnetite_block::state::flag(state, "extended");
+    }
+    magnetite_block::ticking::in_tag(state, "minecraft:causes_suffocation")
+        && magnetite_data::blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+}
+
+// The fluid at a block like FluidData, with its type, amount, flags, height and flow.
+fn fluid(dim: u8, pos: Pos, w: &mut WireWriter) {
+    use magnetite_block::ticking::fluid;
+    let (name, amount, source, falling, height, flow) =
+        world_access::read_level(dim, |l| match fluid::fluid_at(l, pos) {
+            Some(f) => (
+                magnetite_data::registries::FLUID
+                    .name(f.type_id())
+                    .unwrap_or("minecraft:empty"),
+                f.amount,
+                f.source,
+                f.falling,
+                f.height(l, pos),
+                fluid::flow_vector(l, pos),
+            ),
+            None => ("minecraft:empty", 0, false, false, 0.0, [0.0; 3]),
+        });
+    w.str(name)
+        .int(amount)
+        .int(i32::from(source))
+        .int(i32::from(falling));
+    w.double(f64::from(height));
+    for c in flow {
+        w.double(c);
+    }
+}
+
+// Temperature and downfall of the biome at a block, the noise cell or the zoomed biome.
+fn climate(dim: u8, pos: Pos, seed: i64, computed: bool, w: &mut WireWriter) -> Result<(), i32> {
+    let cell = if computed {
+        let (qx, qy, qz) = magnetite_worldgen::biome::zoom_quart(
+            magnetite_worldgen::biome::obfuscate_seed(seed),
+            pos[0],
+            pos[1],
+            pos[2],
+        );
+        [qx << 2, qy << 2, qz << 2]
+    } else {
+        pos
+    };
+    let id = read_chunk(dim, [cell[0] >> 4, cell[2] >> 4], |c| {
+        let (min, max) = (c.min_y(), c.min_y() + c.sections.len() as i32 * 16 - 1);
+        let y = cell[1].clamp(min, max);
+        c.section_index(y).map(|s| {
+            let i = (((y & 15) >> 2) << 4) | (((cell[2] & 15) >> 2) << 2) | ((cell[0] & 15) >> 2);
+            c.sections[s].biomes.get(i as usize)
+        })
+    })?
+    .ok_or(-1)?;
+    let info = magnetite_worldgen::biome::BiomeTable::get().info(id);
+    let sea = now(|g| {
+        g.worlds
+            .get(dim)
+            .map(|d| crate::worlds::sea_level(&d.generator))
+    })
+    .flatten()
+    .unwrap_or(63);
+    let downfall = magnetite_data::biomes::json(id)
+        .and_then(|j| j.get("downfall").and_then(serde_json::Value::as_f64))
+        .unwrap_or(0.5);
+    w.int(id as i32);
+    w.double(f64::from(info.temperature_at(pos[0], pos[1], pos[2], sea)));
+    w.double(downfall);
+    Ok(())
+}
+
+// An explosion of the plugin API. Without a source every block drops, else mob griefing decides.
+fn plugin_explosion(
+    at: [f64; 3],
+    power: f32,
+    fire: bool,
+    breaks: bool,
+    source: Option<i32>,
+) -> magnetite_entity::Explosion {
+    use magnetite_entity::ExplosionInteraction as I;
+    let interaction = match (breaks, source) {
+        (false, _) => I::None,
+        (true, None) => I::Standard,
+        (true, Some(_)) => I::Mob,
+    };
+    magnetite_entity::Explosion {
+        pos: magnetite_entity::Vec3::from_array(at),
+        power,
+        fire,
+        breaks_blocks: breaks,
+        source,
+        by_player: false,
+        damage_kind: magnetite_entity::DamageSource::kind_of("minecraft:explosion"),
+        interaction,
+    }
+}
+
+fn locate_op(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+    let kind = r.int().ok_or(-1)?;
+    let origin = pos3(r)?;
+    let radius = r.int().ok_or(-1)?.max(0);
+    if kind == locate::POI {
+        return poi_search(dim, origin, radius, r, w);
+    }
+    let found = match kind {
+        locate::STRUCTURES | locate::STRUCTURE_TYPE => {
+            let unexplored = r.int().ok_or(-1)? != 0;
+            let n = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+            let mut names = Vec::new();
+            for _ in 0..n.min(4096) {
+                names.push(r.str().ok_or(-1)?.to_owned());
+            }
+            let names = if kind == locate::STRUCTURE_TYPE {
+                structures_of_type(&names)
+            } else {
+                expand_structures(&names)
+            };
+            now(|g| {
+                g.with_dim(dim, |g| {
+                    let generator = g.chunkgen.as_ref()?.generator();
+                    // Like createReference, an unexplored search takes the start it finds.
+                    nearest_structure(generator, &names, origin, radius, |n, cx, cz| {
+                        !unexplored
+                            || crate::host_world_queries::take_reference(
+                                g,
+                                ChunkPos::new(cx, cz),
+                                n,
+                            )
+                    })
+                })
+            })
+            .ok_or(NOT_NOW)?
+            .flatten()
+        }
+        locate::BIOME => {
+            let step = [r.int().ok_or(-1)?.max(1), r.int().ok_or(-1)?.max(1)];
+            let n = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+            let mut names = HashSet::new();
+            for _ in 0..n.min(4096) {
+                names.insert(r.str().ok_or(-1)?.to_owned());
+            }
+            let (min_y, max_y) = magnetite_data::dims::y_range(dim);
+            now(|g| {
+                g.with_dim(dim, |g| match g.chunkgen.as_ref() {
+                    Some(cg) => {
+                        let g = cg.generator();
+                        closest_biome(origin, radius, step, (min_y, max_y), |q| {
+                            let b = g.biome_at(q[0], q[1], q[2]);
+                            names.contains(&b.name[..]).then(|| b.name.to_string())
+                        })
+                    }
+                    // A flat world has one biome, found at the first sample like a fixed source.
+                    None => {
+                        let name =
+                            magnetite_data::biomes::names().get(g.generator.biome() as usize)?;
+                        let y = out_from_origin(origin[1], min_y + 1, max_y + 1, step[1]);
+                        names
+                            .contains(*name)
+                            .then(|| ([origin[0], y[0], origin[2]], (*name).to_owned()))
+                    }
+                })
+            })
+            .ok_or(NOT_NOW)?
+            .flatten()
+        }
+        _ => return Err(-1),
+    };
+    match found {
+        Some((p, name)) => {
+            w.int(1).int(p[0]).int(p[1]).int(p[2]).str(&name);
+        }
+        None => {
+            w.int(0);
+        }
+    }
+    Ok(())
+}
+
+// Points of interest of some types around a block. Occupancy zero any, one free, two taken.
+fn poi_search(
+    dim: u8,
+    origin: Pos,
+    radius: i32,
+    r: &mut WireReader<'_>,
+    w: &mut WireWriter,
+) -> Result<(), i32> {
+    let occupancy = r.int().ok_or(-1)?;
+    let nearest = r.int().ok_or(-1)? != 0;
+    let n = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+    let mut names = HashSet::new();
+    for _ in 0..n.min(4096) {
+        names.insert(r.str().ok_or(-1)?.to_owned());
+    }
+    let ok = |p: &crate::poi::PoiRecord| match occupancy {
+        1 => p.free_tickets > 0,
+        2 => p.free_tickets < p.kind.max_tickets,
+        _ => true,
+    };
+    let list = now(|g| {
+        g.dims.extra(dim).map(|x| {
+            let mut all: Vec<crate::poi::PoiRecord> = x
+                .pois
+                .in_range(|t| names.contains(&t.name), origin, radius)
+                .into_iter()
+                .filter(|p| ok(p))
+                .collect();
+            if nearest {
+                let d = |p: &crate::poi::PoiRecord| {
+                    (0..3)
+                        .map(|i| i64::from(p.pos[i] - origin[i]).pow(2))
+                        .sum::<i64>()
+                };
+                all = all.into_iter().min_by_key(d).into_iter().collect();
+            }
+            all
+        })
+    })
+    .ok_or(NOT_NOW)?
+    .unwrap_or_default();
+    w.int(list.len() as i32);
+    for p in list {
+        w.int(p.pos[0])
+            .int(p.pos[1])
+            .int(p.pos[2])
+            .str(&p.kind.name)
+            .int(p.kind.max_tickets - p.free_tickets);
+    }
+    Ok(())
+}
+
+// Grows a configured feature at a block like generateTree. Captured, changes go back to the plugin.
+fn tree(dim: u8, pos: Pos, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+    let feature = r.str().ok_or(-1)?.to_owned();
+    let seed = r.long().ok_or(-1)?;
+    let capture = r.int().ok_or(-1)? != 0;
+    let changes = now(|g| {
+        g.with_dim(dim, |g| {
+            g.ensure_chunk(crate::dimension::chunk_of(pos));
+            let changes = crate::world_tick::feature_changes(&g.chunks, &feature, pos, seed, dim)?;
+            if !capture {
+                g.with_level(|l| {
+                    for &(p, s) in &changes {
+                        l.write(p, s);
+                    }
+                });
+            }
+            Some(changes)
+        })
+    })
+    .ok_or(NOT_NOW)?
+    .flatten();
+    let Some(changes) = changes else {
+        w.int(0);
+        return Ok(());
+    };
+    w.int(1);
+    if capture {
+        w.int(changes.len() as i32);
+        for (p, s) in changes {
+            w.int(p[0]).int(p[1]).int(p[2]).int(s as i32);
+        }
+    } else {
+        w.int(0);
+    }
+    Ok(())
+}
+
+// Every structure name of a list, tags written with a leading hash expanded.
+fn expand_structures(names: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for n in names {
+        match n.strip_prefix('#') {
+            Some(tag) => out.extend(
+                all_structures()
+                    .into_iter()
+                    .filter(|s| magnetite_command::cond::in_tag("worldgen/structure", tag, s)),
+            ),
+            None => out.push(n.clone()),
+        }
+    }
+    out.sort();
+    out.dedup();
+    out
+}
+
+fn all_structures() -> Vec<String> {
+    magnetite_data::files::list("worldgen/structure/")
+        .iter()
+        .filter_map(|p| p.strip_prefix("worldgen/structure/")?.strip_suffix(".json"))
+        .map(|n| format!("minecraft:{n}"))
+        .collect()
+}
+
+// The structures whose structure type is one of the names, like CraftWorld does.
+fn structures_of_type(types: &[String]) -> Vec<String> {
+    all_structures()
+        .into_iter()
+        .filter(|s| {
+            let path = format!(
+                "worldgen/structure/{}.json",
+                s.strip_prefix("minecraft:").unwrap_or(s)
+            );
+            magnetite_data::files::data_json(&path)
+                .and_then(|j| j.get("type").and_then(|t| t.as_str()).map(str::to_owned))
+                .is_some_and(|t| types.contains(&t))
+        })
+        .collect()
+}
+
+// The closest structure start among names within a chunk radius, accepted by the name check.
+fn nearest_structure(
+    generator: &magnetite_worldgen::WorldGenerator,
+    names: &[String],
+    origin: Pos,
+    radius: i32,
+    mut accept: impl FnMut(&str, i32, i32) -> bool,
+) -> Option<([i32; 3], String)> {
+    use magnetite_worldgen::structure::StructureGenerator;
+    let sg = StructureGenerator::new(generator);
+    let mut best: Option<(f64, [i32; 3], String)> = None;
+    for n in names {
+        let found = sg.locate_with(n, (origin[0], origin[2]), radius, &mut |cx, cz| {
+            accept(n, cx, cz)
+        });
+        if let Some((x, z)) = found {
+            let d = f64::from(x - origin[0]).powi(2) + f64::from(z - origin[2]).powi(2);
+            if best.as_ref().is_none_or(|b| d < b.0) {
+                best = Some((d, [x, 0, z], n.clone()));
+            }
+        }
+    }
+    best.map(|(_, p, n)| (p, n))
+}
+
+/// Heights a biome search tries, from the origin outwards in steps, like Mth outFromOrigin.
+fn out_from_origin(origin: i32, lower: i32, upper: i32, step: i32) -> Vec<i32> {
+    let o = origin.clamp(lower, upper);
+    let mut out = Vec::new();
+    let mut cursor = o;
+    loop {
+        let d = (o - cursor).abs();
+        if !(o - d >= lower || o + d <= upper) {
+            break;
+        }
+        out.push(cursor);
+        let negative = cursor <= o;
+        let d = (o - cursor).abs();
+        let up = o + d + step <= upper;
+        cursor = if !negative || !up {
+            let down = o - d - if negative { step } else { 0 };
+            if down >= lower { down } else { o + d + step }
+        } else {
+            o + d + step
+        };
+    }
+    out
+}
+
+/// Columns of a square spiral around the origin, east then south first, like spiralAround.
+fn spiral(radius: i32) -> Vec<[i32; 2]> {
+    // East, south, west, north as x and z steps.
+    const DIRS: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    let legs = 4 * radius;
+    let mut out = Vec::new();
+    let mut last = [0, 1];
+    let (mut leg, mut size, mut index) = (-1i32, 0i32, 0i32);
+    loop {
+        let d = DIRS[((leg + 4) % 4) as usize];
+        let cursor = [last[0] + d[0], last[1] + d[1]];
+        last = cursor;
+        if index >= size {
+            if leg >= legs {
+                break;
+            }
+            leg += 1;
+            index = 0;
+            size = leg / 2 + 1;
+        }
+        index += 1;
+        out.push(cursor);
+    }
+    out
+}
+
+/// The first biome a search finds, spiralling out and trying heights, like findClosestBiome3d.
+fn closest_biome(
+    origin: Pos,
+    radius: i32,
+    step: [i32; 2],
+    (min_y, max_y): (i32, i32),
+    mut wanted: impl FnMut([i32; 3]) -> Option<String>,
+) -> Option<([i32; 3], String)> {
+    let ys = out_from_origin(origin[1], min_y + 1, max_y + 1, step[1]);
+    for c in spiral(radius.div_euclid(step[0])) {
+        let x = origin[0] + c[0] * step[0];
+        let z = origin[2] + c[1] * step[0];
+        for &y in &ys {
+            if let Some(name) = wanted([x >> 2, y >> 2, z >> 2]) {
+                return Some(([x, y, z], name));
+            }
+        }
+    }
+    None
+}
+
+// Block classes that handle a use with or without an item, the check Paper makes on a class.
+const INTERACTABLE: &[&str] = &[
+    "AbstractBedBlock",
+    "AbstractCauldronBlock",
+    "AbstractFurnaceBlock",
+    "AnvilBlock",
+    "BarrelBlock",
+    "BeaconBlock",
+    "BeehiveBlock",
+    "BellBlock",
+    "BrewingStandBlock",
+    "ButtonBlock",
+    "CakeBlock",
+    "CampfireBlock",
+    "CandleBlock",
+    "CandleCakeBlock",
+    "CartographyTableBlock",
+    "CaveVinesBlock",
+    "CaveVinesPlantBlock",
+    "CeilingHangingSignBlock",
+    "ChestBlock",
+    "ChiseledBookShelfBlock",
+    "CommandBlock",
+    "ComparatorBlock",
+    "ComposterBlock",
+    "CopperGolemStatueBlock",
+    "CrafterBlock",
+    "CraftingTableBlock",
+    "DaylightDetectorBlock",
+    "DecoratedPotBlock",
+    "DispenserBlock",
+    "DoorBlock",
+    "DragonEggBlock",
+    "EnchantingTableBlock",
+    "EnderChestBlock",
+    "FenceBlock",
+    "FenceGateBlock",
+    "FlowerPotBlock",
+    "GrindstoneBlock",
+    "HopperBlock",
+    "JigsawBlock",
+    "JukeboxBlock",
+    "LecternBlock",
+    "LeverBlock",
+    "LightBlock",
+    "LoomBlock",
+    "NoteBlock",
+    "PumpkinBlock",
+    "RedStoneOreBlock",
+    "RedstoneWireBlock",
+    "RepeaterBlock",
+    "RespawnAnchorBlock",
+    "ShelfBlock",
+    "ShulkerBoxBlock",
+    "SignBlock",
+    "SmithingTableBlock",
+    "StonecutterBlock",
+    "StructureBlock",
+    "SweetBerryBushBlock",
+    "TestBlock",
+    "TestInstanceBlock",
+    "TntBlock",
+    "TrapDoorBlock",
+    "WallHangingSignBlock",
+    "WeatheringCopperGolemStatueBlock",
+];
+
+// Blocks with collision whose shape is empty without an entity or a block entity to ask.
+const SHAPED_LATER: &[&str] = &[
+    "PowderSnowBlock",
+    "LightBlock",
+    "MovingPistonBlock",
+    "ScaffoldingBlock",
+];
+
+// Push reaction ids in the order of the vanilla PushReaction, which PistonMoveReaction shares.
+fn push_id(state: u32) -> i32 {
+    use magnetite_block::redstone::Push;
+    match magnetite_block::redstone::push_reaction(state) {
+        Push::PushPull => 0,
+        Push::Push => 1,
+        Push::Popped => 2,
+        Push::Immovable => 3,
+        Push::IgnoreEntity => 4,
+    }
+}
+
+/// Op 85, per block in registry order its name, physics values, fact bits and push reaction.
+fn block_facts(w: &mut WireWriter) {
+    use magnetite_data::block_data;
+    {
+        let blocks = magnetite_data::blocks::BLOCKS;
+        w.int(blocks.len() as i32);
+        for b in blocks {
+            let s = b.default_state;
+            let data = block_data::of_state(s);
+            let m = magnetite_data::blocks::movement(s);
+            let chain: Vec<&str> = std::iter::once(data.class()).chain(data.supers()).collect();
+            let interactable = INTERACTABLE.contains(&chain[0])
+                || chain
+                    .get(1)
+                    .is_some_and(|p| *p != "BlockBehaviour" && INTERACTABLE.contains(p));
+            let collision = (b.first_state..b.first_state + b.state_count)
+                .any(|st| !magnetite_data::blocks::collision_boxes(st).is_empty())
+                || SHAPED_LATER.iter().any(|c| data.is_a(c));
+            let gravity = data.is_a("FallingBlock")
+                || data.is_a("BrushableBlock")
+                || data.is_a("SpeleothemBlock");
+            let mut flags = 0;
+            for (on, bit) in [
+                (
+                    magnetite_block::ticking::ignited_by_lava(s),
+                    fact::FLAMMABLE,
+                ),
+                (magnetite_block::ticking::ignite_odds(s) > 0, fact::BURNABLE),
+                (gravity, fact::GRAVITY),
+                (interactable, fact::INTERACTABLE),
+                (collision, fact::COLLISION),
+                (block_data::is_redstone_conductor(s), fact::OCCLUDING),
+                (block_data::requires_tool(s), fact::REQUIRES_TOOL),
+            ] {
+                if on {
+                    flags |= bit;
+                }
+            }
+            w.str(b.name);
+            for v in [
+                data.destroy_time,
+                data.explosion_resistance,
+                m.friction,
+                m.speed_factor,
+                m.jump_factor,
+            ] {
+                w.int(v.to_bits() as i32);
+            }
+            w.int(flags)
+                .int(push_id(s))
+                .str(magnetite_block::redstone::instrument(s));
+        }
+    }
+}
+
+impl Game {
+    // One block action now, the result of bone meal. None for an unknown action.
+    fn block_act(&mut self, pos: Pos, kind: i32, face: Dir) -> Option<bool> {
+        self.ensure_chunk(crate::dimension::chunk_of(pos));
+        self.with_level(|l| {
+            let state = l.block(pos);
+            match kind {
+                act::BONE_MEAL => Some(magnetite_block::items::apply_bone_meal(l, pos, face)),
+                act::TICK => {
+                    magnetite_block::behaviour(state).tick(l, state, pos);
+                    Some(true)
+                }
+                act::RANDOM_TICK => {
+                    magnetite_block::behaviour(state).random_tick(l, state, pos);
+                    Some(true)
+                }
+                act::FLUID_TICK => {
+                    if let Some(f) = magnetite_block::ticking::fluid_of(state) {
+                        magnetite_block::ticking::fluid_tick(l, pos, f.type_id());
+                    }
+                    Some(true)
+                }
+                _ => None,
+            }
+        })
+    }
+
+    // Top non air block of a column plus one, like the world surface heightmap.
+    fn surface_y(&mut self, x: i32, z: i32) -> i32 {
+        self.with_level(|l| {
+            let ty = l.dim_type();
+            let mut y = ty.max_y();
+            while y >= ty.min_y {
+                if !magnetite_world::is_air(l.block([x, y, z])) {
+                    return y + 1;
+                }
+                y -= 1;
+            }
+            ty.min_y
+        })
+    }
+
+    // The block above the nearest lightning rod topping its column within 128 blocks, like vanilla.
+    fn lightning_rod(&mut self, center: Pos) -> Option<Pos> {
+        let rods =
+            self.dims
+                .cur
+                .pois
+                .in_range(|t| t.name == "minecraft:lightning_rod", center, 128);
+        let mut best: Option<(i64, Pos)> = None;
+        for p in rods {
+            if p.pos[1] != self.surface_y(p.pos[0], p.pos[2]) - 1 {
+                continue;
+            }
+            let d = (0..3)
+                .map(|i| i64::from(p.pos[i] - center[i]).pow(2))
+                .sum::<i64>();
+            if best.is_none_or(|(b, _)| d < b) {
+                best = Some((d, p.pos));
+            }
+        }
+        best.map(|(_, p)| [p[0], p[1] + 1, p[2]])
+    }
+
+    // Where a thunderstorm strikes near a block, like ServerLevel findLightningTargetAround.
+    fn lightning_target(&mut self, pos: Pos) -> Pos {
+        self.ensure_chunk(crate::dimension::chunk_of(pos));
+        let top = self.with_level(|l| l.motion_blocking_y(pos[0], pos[2]));
+        let mut center = [pos[0], top, pos[2]];
+        if let Some(rod) = self.lightning_rod(center) {
+            return rod;
+        }
+        let max_y = magnetite_data::dims::y_range(self.dims.active).1;
+        let lo = [
+            center[0] as f64 - 3.0,
+            center[1] as f64 - 3.0,
+            center[2] as f64 - 3.0,
+        ];
+        let hi = [
+            center[0] as f64 + 4.0,
+            max_y as f64 + 5.0,
+            center[2] as f64 + 4.0,
+        ];
+        let mut hits = Vec::new();
+        for id in self.entities.ids() {
+            let Some(e) = self.entities.get(id) else {
+                continue;
+            };
+            if !e.is_alive() || e.mob().is_none() && !e.is_player() {
+                continue;
+            }
+            let b = e.bbox();
+            let inside = b.max.x > lo[0]
+                && b.min.x < hi[0]
+                && b.max.y > lo[1]
+                && b.min.y < hi[1]
+                && b.max.z > lo[2]
+                && b.min.z < hi[2];
+            let at = [
+                e.pos.x.floor() as i32,
+                e.pos.y.floor() as i32,
+                e.pos.z.floor() as i32,
+            ];
+            if inside {
+                hits.push(at);
+            }
+        }
+        hits.retain(|&at| self.with_level(|l| l.sky_light(at)) >= 15);
+        if !hits.is_empty() {
+            let i = magnetite_entity::entity_rng().next_int(hits.len() as i32) as usize;
+            return hits[i];
+        }
+        if center[1] == magnetite_data::dims::y_range(self.dims.active).0 - 1 {
+            center[1] += 2;
+        }
+        center
+    }
+
+    // A game event of a plugin, heard by listeners at the next flush like vanilla gameEvent.
+    fn plugin_game_event(
+        &mut self,
+        event: magnetite_entity::gameevent::GameEvent,
+        pos: [f64; 3],
+        source: Option<i32>,
+    ) {
+        use magnetite_entity::gameevent::{Emission, Source};
+        self.queue_game_event(Emission::new(event, pos).by(source.map(Source::by_id)));
+    }
+
+    // Adds or removes a forced chunk like the forceload command, loading it when added.
+    fn set_forced(&mut self, dim: u8, at: [i32; 2], on: bool) {
+        let active = self.dims.active == dim;
+        let Some(x) = self.dims.extra_mut(dim) else {
+            return;
+        };
+        if on {
+            x.forced.insert(at);
+        } else {
+            x.forced.remove(&at);
+        }
+        if active {
+            self.world.cmd.forceloaded = self.dims.cur.forced.clone();
+            self.world.cmd.dirty = true;
+        }
+    }
+
+    // True when something but a plugin request keeps a chunk loaded, like tickets.
+    fn chunk_held(&self, at: ChunkPos) -> bool {
+        let vd =
+            crate::host_world_queries::view_of(self.dims.active, self.config.view_distance) + 1;
+        let spawn = ChunkPos::of_block(self.spawn[0], self.spawn[2]);
+        let x = &self.dims.cur;
+        at.distance(spawn) <= 2
+            || x.forced.contains(&[at.x, at.z])
+            || x.pearl_tickets.keys().any(|c| c.distance(at) <= 2)
+            || x.plugin_tickets.keys().any(|c| c.distance(at) <= 2)
+            || self.world_views().any(|(id, _)| {
+                self.entities.published(*id).is_some_and(|p| {
+                    let s = p.read();
+                    ChunkPos::new(s.chunk_x, s.chunk_z).distance(at) <= vd
+                })
+            })
+    }
+
+    // Unloads a chunk nothing else holds, saving it unless told not to, like Paper unloadChunk.
+    fn plugin_unload(&mut self, dim: u8, at: ChunkPos, save: bool) -> bool {
+        self.with_dim(dim, |g| {
+            if !g.chunks.contains_key(&at) {
+                return true;
+            }
+            if g.chunk_held(at) {
+                return false;
+            }
+            crate::plugin_events::chunk(magnetite_jvm::events::CHUNK_UNLOAD, dim, at.x, at.z);
+            if !save && let Some(c) = g.chunks.get_mut(&at) {
+                c.inner_mut().unsaved = false;
+            }
+            g.unload_chunk(at);
+            let gone = !g.chunks.contains_key(&at);
+            g.mirror_loaded(dim, at, !gone);
+            gone
+        })
+        .unwrap_or(false)
+    }
+
+    // Plugins read the loaded chunks of the overworld from a mirror, so a change shows at once.
+    fn mirror_loaded(&self, dim: u8, at: ChunkPos, loaded: bool) {
+        if dim != crate::dimension::OVERWORLD {
+            return;
+        }
+        let key = (at.x as u32 as i64) | ((at.z as i64) << 32);
+        let mut mirror = self.host.loaded.write();
+        if mirror.contains(&key) == loaded {
+            return;
+        }
+        let mut keys = mirror.as_ref().clone();
+        if loaded {
+            keys.push(key);
+        } else {
+            keys.retain(|k| *k != key);
+        }
+        *mirror = std::sync::Arc::new(keys);
+    }
+
+    // Loads a chunk now, generating it only when asked, like Paper loadChunk.
+    fn plugin_load(&mut self, dim: u8, at: ChunkPos, generate: bool) -> bool {
+        self.with_dim(dim, |g| {
+            if g.chunks.contains_key(&at) {
+                return true;
+            }
+            if !generate && !g.store.chunks.exists(at) {
+                return false;
+            }
+            g.ensure_chunk(at);
+            let loaded = g.chunks.contains_key(&at);
+            g.mirror_loaded(dim, at, loaded);
+            loaded
+        })
+        .unwrap_or(false)
+    }
+
+    // Changes the saved fields of a chunk, loading it first.
+    fn with_chunk_meta(
+        &mut self,
+        dim: u8,
+        at: ChunkPos,
+        f: impl FnOnce(&mut magnetite_world::ChunkMeta),
+    ) {
+        self.with_dim(dim, |g| {
+            g.ensure_chunk(at);
+            if let Some(c) = g.chunks.get_mut(&at) {
+                let chunk = c.inner_mut();
+                f(&mut chunk.meta);
+                chunk.unsaved = true;
+            }
+        });
+    }
+
+    // Load level of a chunk, zero unloaded, one border, three entity ticking.
+    fn load_level(&mut self, dim: u8, at: ChunkPos) -> i32 {
+        self.with_dim(dim, |g| {
+            if !g.chunks.contains_key(&at) {
+                0
+            } else if g.sim_set.contains(&at) {
+                3
+            } else {
+                1
+            }
+        })
+        .unwrap_or(0)
+    }
+
+    // Hands the spawn settings plugins set to the natural spawning of each loaded world.
+    fn apply_spawn_settings(&mut self) {
+        let all: Vec<(u8, SpawnSettings)> = self
+            .host
+            .ops
+            .lock()
+            .level
+            .spawn
+            .iter()
+            .map(|(d, s)| (*d, *s))
+            .collect();
+        for (dim, s) in all {
+            if dim == self.dims.active {
+                self.mob_spawn.plugin.take(&s);
+            } else if let Some(state) = self.dims.waiting_spawn(dim) {
+                state.plugin.take(&s);
+            }
+        }
+    }
+
+    // One weather timer, zero clear, one rain and two thunder.
+    fn set_weather_time(&mut self, field: i32, ticks: i32) {
+        let w = &mut self.world.weather;
+        match field {
+            0 => w.clear_time = ticks,
+            1 => w.rain_time = ticks,
+            _ => w.thunder_time = ticks,
+        }
+    }
+
+    // Sets hardcore like CraftWorld setHardcore. The vanilla worlds share the level data.
+    fn set_hardcore(&mut self, dim: u8, on: bool) {
+        let vanilla = dim <= 2;
+        if vanilla {
+            self.config.hardcore = on;
+            self.store.set_saved_hardcore(on);
+        }
+        for d in 0..=u8::MAX {
+            if ((vanilla && d <= 2) || d == dim)
+                && let Some(def) = self.worlds.get_mut(d)
+            {
+                def.hardcore = on;
+            }
+        }
+        self.worlds.generation += 1;
+    }
+
+    /// Runs the changes plugins queued outside the main window.
+    pub(crate) fn apply_level_ops(&mut self) {
+        let work = std::mem::take(&mut self.host.ops.lock().level.work);
+        for job in work {
+            match job {
+                Work::Block {
+                    dim,
+                    pos,
+                    kind,
+                    face,
+                } => {
+                    self.with_dim(dim, |g| g.block_act(pos, kind, face));
+                }
+                Work::Explode { dim, ex, spare } => {
+                    self.with_dim(dim, |g| g.explode_checked(ex, None, spare));
+                }
+                Work::GameEvent {
+                    dim,
+                    event,
+                    pos,
+                    source,
+                } => {
+                    self.with_dim(dim, |g| g.plugin_game_event(event, pos, source));
+                }
+                Work::Forced { dim, at, on } => self.set_forced(dim, at, on),
+                Work::Tickets(dim) => {
+                    let all = self
+                        .host
+                        .ops
+                        .lock()
+                        .level
+                        .tickets
+                        .get(&dim)
+                        .cloned()
+                        .unwrap_or_default();
+                    if let Some(x) = self.dims.extra_mut(dim) {
+                        x.plugin_tickets = all;
+                    }
+                }
+                Work::Unload { dim, at, save } => {
+                    self.plugin_unload(dim, at, save);
+                }
+                Work::Inhabited { dim, at, time } => {
+                    self.with_chunk_meta(dim, at, |m| m.inhabited_time = time);
+                }
+                Work::Values { dim, at, data } => {
+                    self.with_chunk_meta(dim, at, |m| m.plugin_values = data);
+                }
+                Work::Save(flush) => {
+                    self.save_everything(flush);
+                }
+                Work::Hardcore(dim, on) => self.set_hardcore(dim, on),
+                Work::WeatherTime(field, ticks) => self.set_weather_time(field, ticks),
+            }
+        }
+        if self.tick.is_multiple_of(100) {
+            self.apply_spawn_settings();
+        }
+    }
+
+    /// Publishes the forced chunks of the loaded worlds for reads without the game.
+    pub(crate) fn publish_level(&self) {
+        let w = self.world.weather;
+        self.host.ops.lock().level.weather = [w.clear_time, w.rain_time, w.thunder_time];
+        if !self.tick.is_multiple_of(20) && !self.world.cmd.dirty {
+            return;
+        }
+        let mut forced = HashMap::new();
+        for d in self.worlds.defs.keys().copied() {
+            if let Some(x) = self.dims.extra(d)
+                && !x.forced.is_empty()
+            {
+                forced.insert(d, x.forced.clone());
+            }
+        }
+        let mut ops = self.host.ops.lock();
+        ops.level.forced = forced;
+        let known: HashSet<u8> = self.worlds.defs.keys().copied().collect();
+        ops.level.tickets.retain(|d, _| known.contains(d));
+        ops.level.spawn.retain(|d, _| known.contains(d));
+    }
+}
+
+#[cfg(test)]
+#[path = "host_level_tests.rs"]
+mod tests;
+
+#[cfg(test)]
+#[path = "host_level_jvm_tests.rs"]
+mod jvm_tests;

@@ -1,0 +1,377 @@
+package dev.magnetite.bridge;
+
+import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.lang.foreign.Arena;
+import java.lang.foreign.MemorySegment;
+import java.util.List;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.function.Consumer;
+import org.bukkit.Bukkit;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.event.Event;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockFadeEvent;
+import org.bukkit.event.block.BlockGrowEvent;
+import org.bukkit.event.block.BlockIgniteEvent;
+import org.bukkit.event.block.BlockPhysicsEvent;
+import org.bukkit.event.block.BlockSpreadEvent;
+import org.bukkit.event.block.SpongeAbsorbEvent;
+import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
+import org.bukkit.Material;
+import org.bukkit.event.entity.EntityAirChangeEvent;
+import org.bukkit.event.entity.EntityBreedEvent;
+import org.bukkit.event.entity.EntityChangeBlockEvent;
+import org.bukkit.event.entity.EntityCombustByBlockEvent;
+import org.bukkit.event.entity.EntityCombustEvent;
+import org.bukkit.event.entity.EntityRegainHealthEvent;
+import org.bukkit.event.entity.EntityTameEvent;
+import org.bukkit.event.entity.EntityTeleportEvent;
+import org.bukkit.event.entity.EntityTransformEvent;
+import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.SlimeSplitEvent;
+import org.bukkit.event.entity.VillagerAcquireTradeEvent;
+import org.bukkit.event.entity.VillagerReplenishTradeEvent;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.event.vehicle.VehicleDamageEvent;
+import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.event.world.TimeSkipEvent;
+import org.bukkit.plugin.Plugin;
+
+/** Payloads of the world hook events as Rust builds them, read by real listeners. */
+final class HookEventHarness {
+
+    /** Runs a task on the harness Server thread. */
+    interface OnServer {
+        Object run(Callable<Object> task) throws Exception;
+    }
+
+    private static final int STONE = 1;
+    private static final int GRASS = 3;
+    private static final int GOLD = 5;
+    private static final int STEVE = 7;
+
+    private final OnServer server;
+    private final Plugin plugin;
+    private final Listener owner = new Listener() { };
+    private final List<String> seen = new CopyOnWriteArrayList<>();
+
+    private HookEventHarness(OnServer server, Plugin plugin) {
+        this.server = server;
+        this.plugin = plugin;
+    }
+
+    static void run(OnServer server) throws Exception {
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        assertNotNull(plugin);
+        HookEventHarness h = new HookEventHarness(server, plugin);
+        try {
+            h.blockChanges();
+            h.igniteAndPhysics();
+            h.spongeList();
+            h.entityAmounts();
+            h.weatherAndBatch();
+            h.movesAndClocks();
+            h.lifeEvents();
+        } finally {
+            server.run(() -> {
+                HandlerList.unregisterAll(h.owner);
+                return null;
+            });
+        }
+    }
+
+    private <E extends Event> void on(Class<E> type, Consumer<E> body) throws Exception {
+        server.run(() -> {
+            Bukkit.getPluginManager().registerEvent(type, owner, EventPriority.NORMAL, (l, event) -> {
+                if (type.isInstance(event)) {
+                    body.accept(type.cast(event));
+                }
+            }, plugin);
+            return null;
+        });
+    }
+
+    // Fires one event through the upcall body and returns the result bytes.
+    private byte[] fire(int kind, Wire.Writer payload) throws Exception {
+        byte[] bytes = payload.toBytes();
+        try (Arena arena = Arena.ofShared()) {
+            MemorySegment out = arena.allocate(256);
+            MemorySegment in = arena.allocateFrom(JAVA_BYTE, bytes);
+            int n = (Integer) server.run(() -> Upcalls.event(kind, in, bytes.length, out, 256));
+            return n <= 0 ? new byte[0] : out.asSlice(0, n).toArray(JAVA_BYTE);
+        }
+    }
+
+    private static Wire.Writer at(Wire.Writer w, int x, int y, int z) {
+        return w.i32(x).i32(y).i32(z);
+    }
+
+    private static Wire.Writer dbl(Wire.Writer w, double v) {
+        return w.i64(Double.doubleToLongBits(v));
+    }
+
+    private static Wire.Writer zombie(Wire.Writer w) {
+        return mob(w, "minecraft:zombie");
+    }
+
+    private static Wire.Writer mob(Wire.Writer w, String type) {
+        return dbl(dbl(dbl(w.i32(-1).text(type), 0.5), 64), 0.5);
+    }
+
+    private static Wire.Writer recipe(Wire.Writer w, int maxUses) {
+        byte[] stone = dev.magnetite.bridge.inventory.ItemCodec.encode(new ItemStack(Material.STONE));
+        w.bytes(stone).i32(1).bytes(stone).i32(0).i32(maxUses).i32(1).i32(2);
+        return dbl(w, 0.05).i32(0).i32(0);
+    }
+
+    private static String spot(Block b) {
+        return b.getX() + " " + b.getY() + " " + b.getZ();
+    }
+
+    private static Wire.Reader result(byte[] bytes) {
+        return new Wire.Reader(java.util.Arrays.copyOfRange(bytes, 1, bytes.length));
+    }
+
+    // Grow and fade carry the new state, which listeners may change, and a spread names its source.
+    private void blockChanges() throws Exception {
+        on(BlockGrowEvent.class, e -> {
+            seen.add("grow " + e.getNewState().getType());
+            if (e.getBlock().getX() == 2) {
+                e.setCancelled(true);
+            } else {
+                e.getNewState().setBlockData(e.getBlock().getRelative(BlockFace.DOWN).getBlockData());
+            }
+        });
+        on(BlockSpreadEvent.class, e -> seen.add("spread " + spot(e.getBlock()) + " from " + spot(e.getSource())
+                + " " + e.getNewState().getType()));
+        on(BlockFadeEvent.class, e -> {
+            seen.add("fade " + e.getNewState().getType());
+            e.getNewState().setBlockData(e.getBlock().getRelative(BlockFace.DOWN).getBlockData());
+        });
+        byte[] grown = fire(102, at(new Wire.Writer().i32(0), 1, 64, 1).i32(GOLD));
+        assertEquals(0, grown[0]);
+        assertEquals(GRASS, result(grown).i32(), "a changed new state comes back");
+        byte[] stopped = fire(102, at(new Wire.Writer().i32(0), 2, 64, 1).i32(GOLD));
+        assertEquals(1, stopped[0] & 1);
+        fire(100, at(at(new Wire.Writer().i32(0), 3, 64, 3).i32(GOLD), 3, 63, 3));
+        byte[] faded = fire(103, at(new Wire.Writer().i32(0), 4, 64, 4).i32(0));
+        assertEquals(GRASS, result(faded).i32());
+        assertEquals(List.of("grow GOLD_BLOCK", "grow GOLD_BLOCK", "spread 3 64 3 from 3 63 3 GOLD_BLOCK",
+                "fade AIR"), seen);
+        seen.clear();
+    }
+
+    // Ignite with a source block and no entity, and a neighbour update naming the changed block.
+    private void igniteAndPhysics() throws Exception {
+        on(BlockIgniteEvent.class, e -> {
+            Block from = e.getIgnitingBlock();
+            seen.add("ignite " + e.getCause() + " " + spot(e.getBlock()) + " from " + (from == null ? "-" : spot(from))
+                    + " by " + e.getIgnitingEntity());
+            e.setCancelled(true);
+        });
+        on(BlockPhysicsEvent.class, e -> {
+            seen.add("physics " + spot(e.getBlock()) + " " + e.getChangedType() + " from " + spot(e.getSourceBlock()));
+            e.setCancelled(e.getBlock().getY() == 70);
+        });
+        byte[] ignite = fire(104, at(at(new Wire.Writer().i32(0), 5, 64, 5).i32(2).i32(1), 5, 64, 6)
+                .i32(-1).text("").i64(0).i64(0).i64(0));
+        assertEquals(1, ignite[0] & 1);
+        byte[] kept = fire(105, at(at(new Wire.Writer().i32(0), 6, 71, 6).i32(STONE), 6, 72, 6));
+        assertEquals(0, kept.length == 0 ? 0 : kept[0] & 1);
+        byte[] cut = fire(105, at(at(new Wire.Writer().i32(0), 6, 70, 6).i32(STONE), 6, 70, 6));
+        assertEquals(1, cut[0] & 1);
+        assertEquals(List.of("ignite SPREAD 5 64 5 from 5 64 6 by null", "physics 6 71 6 STONE from 6 72 6",
+                "physics 6 70 6 STONE from 6 70 6"), seen);
+        seen.clear();
+    }
+
+    // A sponge listener may drop blocks from the list, and only the kept ones come back.
+    private void spongeList() throws Exception {
+        on(SpongeAbsorbEvent.class, e -> {
+            seen.add("sponge " + spot(e.getBlock()) + " " + e.getBlocks().size());
+            e.getBlocks().removeIf(s -> s.getX() == 8);
+        });
+        Wire.Writer w = at(new Wire.Writer().i32(0), 7, 64, 7).i32(2);
+        at(w, 8, 64, 7).i32(0);
+        at(w, 7, 64, 8).i32(0);
+        Wire.Reader r = result(fire(110, w));
+        assertEquals(1, r.i32());
+        assertEquals(List.of(7, 64, 8, 0), List.of(r.i32(), r.i32(), r.i32(), r.i32()));
+        assertEquals(List.of("sponge 7 64 7 2"), seen);
+        seen.clear();
+    }
+
+    // Amounts a listener changes come back as doubles.
+    private void entityAmounts() throws Exception {
+        on(EntityRegainHealthEvent.class, e -> {
+            seen.add("regain " + e.getRegainReason() + " " + e.getAmount() + " " + e.isFastRegen());
+            e.setAmount(e.getAmount() * 2);
+        });
+        on(EntityCombustEvent.class, e -> {
+            String by = e instanceof EntityCombustByBlockEvent b && b.getCombuster() != null ? spot(b.getCombuster())
+                    : "-";
+            seen.add("combust " + e.getEntity().getType() + " by " + by);
+            e.setDuration(3.0f);
+        });
+        byte[] regain = fire(115, dbl(zombie(new Wire.Writer().i32(0)), 2).text("MAGIC_REGEN").i32(0));
+        assertEquals(4.0, Double.longBitsToDouble(result(regain).i64()));
+        byte[] burn = fire(120, at(dbl(zombie(new Wire.Writer().i32(0)), 8).i32(1), 9, 63, 9));
+        assertEquals(3.0, Double.longBitsToDouble(result(burn).i64()));
+        assertEquals(List.of("regain MAGIC_REGEN 2.0 false", "combust ZOMBIE by 9 63 9"), seen);
+        seen.clear();
+    }
+
+    // A redirected teleport, a changed vehicle damage and a shorter time skip come back.
+    private void movesAndClocks() throws Exception {
+        on(EntityTeleportEvent.class, e -> {
+            seen.add("teleport " + e.getTo().getY());
+            e.setTo(e.getTo().clone().add(0, 5, 0));
+        });
+        on(VehicleDamageEvent.class, e -> {
+            seen.add("vehicle " + e.getVehicle().getType() + " " + e.getDamage() + " by " + e.getAttacker());
+            e.setDamage(1.5);
+        });
+        on(TimeSkipEvent.class, e -> {
+            seen.add("skip " + e.getSkipReason() + " " + e.getSkipAmount());
+            e.setSkipAmount(100);
+        });
+        Wire.Writer tp = zombie(new Wire.Writer().i32(0));
+        for (double v : new double[] {0.5, 64, 0.5, 0, 0, 8.5, 70, 8.5, 90, 0}) {
+            dbl(tp, v);
+        }
+        byte[] moved = fire(119, tp);
+        assertEquals(2, moved[0]);
+        Wire.Reader to = result(moved);
+        assertEquals(List.of(8.5, 75.0, 8.5), List.of(Double.longBitsToDouble(to.i64()),
+                Double.longBitsToDouble(to.i64()), Double.longBitsToDouble(to.i64())));
+        Wire.Writer hit = dbl(dbl(dbl(new Wire.Writer().i32(0).i32(4).i32(-1).text("minecraft:oak_boat"), 1.5), 64),
+                1.5);
+        dbl(hit.i32(-1).text("").i64(0).i64(0).i64(0).text("minecraft:generic"), 4);
+        assertEquals(1.5, Double.longBitsToDouble(result(fire(132, hit)).i64()));
+        byte[] skip = fire(136, new Wire.Writer().i32(0).i32(3).text("COMMAND").i64(1000));
+        assertEquals(100, result(skip).i64());
+        assertEquals(List.of("teleport 70.0", "vehicle OAK_BOAT 4.0 by null", "skip COMMAND 1000"), seen);
+        seen.clear();
+    }
+
+    /** Hook answers for breeding, taming, explosives and trades, each reporting what changed. */
+    private void lifeEvents() throws Exception {
+        on(EntityBreedEvent.class, e -> {
+            seen.add("breed " + e.getEntity().getType() + " " + e.getMother().getType() + " " + e.getExperience());
+            e.setExperience(2);
+        });
+        on(EntityTameEvent.class, e -> {
+            seen.add("tame " + e.getEntity().getType() + " " + e.getOwner().getName());
+            e.setCancelled(true);
+        });
+        on(ExplosionPrimeEvent.class, e -> {
+            seen.add("prime " + e.getEntity().getType() + " " + e.getRadius() + " " + e.getFire());
+            e.setRadius(6.5f);
+            e.setFire(true);
+        });
+        on(EntityAirChangeEvent.class, e -> {
+            seen.add("air " + e.getAmount());
+            e.setAmount(100);
+        });
+        on(VillagerAcquireTradeEvent.class, e -> {
+            seen.add("acquire " + e.getRecipe().getResult().getType() + " " + e.getRecipe().getMaxUses());
+            e.getRecipe().setMaxUses(3);
+        });
+        on(VillagerReplenishTradeEvent.class, e -> {
+            seen.add("replenish " + e.getRecipe().getMaxUses());
+            e.setCancelled(true);
+        });
+        on(SlimeSplitEvent.class, e -> {
+            seen.add("split " + e.getEntity().getType() + " " + e.getCount());
+            e.setCount(1);
+        });
+        on(EntityTransformEvent.class, e -> {
+            seen.add("transform " + e.getTransformReason() + " " + e.getTransformedEntity().getType());
+            e.setCancelled(true);
+        });
+        on(EntityChangeBlockEvent.class, e -> {
+            seen.add("change " + e.isCancelled());
+            e.setCancelled(false);
+        });
+        on(PlayerClientOptionsChangeEvent.class, e -> seen.add("options " + e.getLocale() + " " + e.getViewDistance()
+                + " " + e.getMainHand() + " " + e.getChatVisibility() + " " + e.getSkinParts().hasHatsEnabled() + " "
+                + e.getParticleVisibility()));
+
+        Wire.Writer breed = mob(mob(mob(new Wire.Writer().i32(0).i32(0), "minecraft:cow"), "minecraft:cow"),
+                "minecraft:cow");
+        Wire.Reader bred = result(fire(123, breed.i32(-1).i32(0).i32(5)));
+        assertEquals(2, bred.i32(), "the experience a listener set");
+        byte[] tamed = fire(123, mob(new Wire.Writer().i32(0).i32(1), "minecraft:wolf").i32(STEVE));
+        assertEquals(1, tamed[0] & 1, "a cancelled tame");
+
+        byte[] primed = fire(127, dbl(mob(new Wire.Writer().i32(0), "minecraft:creeper"), 3).i32(0));
+        Wire.Reader blast = result(primed);
+        assertEquals(6.5, Double.longBitsToDouble(blast.i64()));
+        assertEquals(1, blast.i32(), "the fire a listener set");
+        assertEquals(100, result(fire(129, zombie(new Wire.Writer().i32(0)).i32(299))).i32());
+
+        Wire.Reader acquired = result(fire(130, recipe(mob(new Wire.Writer().i32(0).i32(0), "minecraft:villager"),
+                12)));
+        acquired.bytes();
+        assertEquals(1, acquired.i32(), "one ingredient");
+        acquired.bytes();
+        assertEquals(0, acquired.i32());
+        assertEquals(3, acquired.i32(), "the max uses a listener set");
+        byte[] kept = fire(130, recipe(mob(new Wire.Writer().i32(0).i32(1), "minecraft:villager"), 12));
+        assertEquals(1, kept[0] & 1, "a cancelled restock");
+
+        assertEquals(1, result(fire(131, mob(new Wire.Writer().i32(0).i32(1), "minecraft:slime").i32(3))).i32());
+        Wire.Writer drowned = zombie(new Wire.Writer().i32(0).i32(0)).text("DROWNED").i32(1);
+        assertEquals(1, fire(131, mob(drowned, "minecraft:drowned"))[0] & 1, "a cancelled transform");
+
+        byte[] grazed = fire(114, at(zombie(new Wire.Writer().i32(0)), 1, 64, 1).i32(STONE).i32(1));
+        assertEquals(0, grazed[0] & 1, "a listener lets a cancelled change happen");
+
+        Wire.Writer tp = zombie(new Wire.Writer().i32(0));
+        for (double v : new double[] {0.5, 64, 0.5, 0, 0, 8.5, 70, 8.5, 90, 0}) {
+            dbl(tp, v);
+        }
+        byte[] across = fire(119, tp.i32(0).i32(1));
+        assertEquals(2, across[0]);
+        Wire.Reader to = result(across);
+        for (int i = 0; i < 5; i++) {
+            to.i64();
+        }
+        assertEquals(1, to.i32(), "the world it goes to");
+
+        byte[] options = fire(140, new Wire.Writer().i32(STEVE).text("en_gb").i32(10).i32(1).i32(1).i32(0x7F).i32(0)
+                .i32(0).i32(1).i32(2));
+        assertEquals(0, options.length, "the options event answers nothing");
+
+        assertEquals(List.of("breed COW COW 5", "tame WOLF Steve", "prime CREEPER 3.0 false", "air 299",
+                "acquire STONE 12", "replenish 12", "split SLIME 3", "transform DROWNED DROWNED", "change true",
+                "teleport 70.0", "options en_gb 10 LEFT SYSTEM true MINIMAL"), seen);
+        seen.clear();
+    }
+
+    // A weather change cancels directly, and records in a batch reach their listeners in order.
+    private void weatherAndBatch() throws Exception {
+        on(WeatherChangeEvent.class, e -> {
+            seen.add("weather " + e.toWeatherState() + " " + e.getCause());
+            e.setCancelled(true);
+        });
+        byte[] weather = fire(135, new Wire.Writer().i32(0).i32(0).i32(1).text("COMMAND"));
+        assertEquals(1, weather[0] & 1);
+        byte[] physics = at(at(new Wire.Writer().i32(0), 6, 73, 6).i32(STONE), 6, 74, 6).toBytes();
+        byte[] rain = new Wire.Writer().i32(0).i32(0).i32(0).text("NATURAL").toBytes();
+        Wire.Writer batch = new Wire.Writer().i32(3).i32(105).bytes(physics).i32(250).bytes(rain).i32(135).bytes(rain);
+        assertEquals(0, fire(139, batch).length, "a batch answers nothing");
+        assertEquals(List.of("weather true COMMAND", "physics 6 73 6 STONE from 6 74 6", "weather false NATURAL"),
+                seen);
+        assertTrue(seen.stream().noneMatch(s -> s.contains("250")), "unknown kinds are skipped");
+        seen.clear();
+    }
+}

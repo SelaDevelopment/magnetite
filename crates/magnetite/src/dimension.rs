@@ -1,0 +1,1806 @@
+// Every loaded world side by side, and the travel between them.
+
+use crate::game::{Game, GameEntity, teleport};
+use crate::native_plugins::Stage;
+use crate::view::Outgoing;
+use magnetite_anvil::ChunkStorage;
+use magnetite_api::tick::Phase;
+use magnetite_block::Level;
+use magnetite_chunkgen::ChunkGen;
+use magnetite_lattice::ChunkMap;
+use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::packets::play::{
+    ChangeDifficulty, EntityEvent, GameEvent, Respawn, SetChunkCacheRadius,
+    SetDefaultSpawnPosition, SetPlayerInventory, SetSimulationDistance, SpawnInfo,
+};
+use magnetite_protocol::types::{BlockPos, GlobalPos};
+use magnetite_world::{Chunk, ChunkPos, FlatGenerator, MIN_Y};
+use parking_lot::Mutex;
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::sync::{Arc, OnceLock};
+
+pub(crate) use magnetite_data::dims::{END, NETHER, OVERWORLD};
+
+/// Namespaced key of a dimension id.
+pub(crate) fn name(dim: u8) -> &'static str {
+    magnetite_data::dims::key_of(dim)
+}
+
+/// Dimension id of a namespaced key, the world may belong to another server in the process.
+pub(crate) fn from_name(name: &str) -> Option<u8> {
+    magnetite_data::dims::id_of(name)
+}
+
+/// True when a world has rain and thunder, open to the sky and not the end.
+pub(crate) fn has_weather(dim: u8) -> bool {
+    let t = magnetite_data::dims::type_of(dim);
+    dim != END && t.has_skylight && !t.has_ceiling
+}
+
+/// Id of a dimension in the dimension type registry clients get.
+pub(crate) fn network_type(dim: u8) -> i32 {
+    magnetite_data::dims::type_of(dim).network_id as i32
+}
+
+/// Vanilla end spawn block, the platform sits one below.
+const END_SPAWN: [i32; 3] = [100, 50, 0];
+
+/// Per world state that is not one of the plain Game fields.
+#[derive(Default)]
+pub(crate) struct Extra {
+    /// Nether portal blocks by chunk, the poi index of the portal forcer.
+    pub portals: HashMap<ChunkPos, Vec<[i32; 3]>>,
+    /// Chunks that stay loaded, from the forceload command.
+    pub forced: BTreeSet<[i32; 2]>,
+    /// Ender pearl tickets by chunk with the tick they run out, like vanilla.
+    pub pearl_tickets: HashMap<ChunkPos, u64>,
+    /// Plugin chunk tickets by chunk with the plugins holding them, like Paper plugin tickets.
+    pub plugin_tickets: BTreeMap<ChunkPos, BTreeSet<String>>,
+    /// Points of interest of the loaded chunks.
+    pub pois: crate::poi::PoiIndex,
+    /// The dragon fight of an end world once it ticked.
+    pub fight: Option<Box<crate::end_fight::Fight>>,
+}
+
+/// A world that is not the active one.
+pub(crate) struct WorldSlot {
+    pub dim: u8,
+    chunks: ChunkMap,
+    generator: FlatGenerator,
+    chunkgen: Option<ChunkGen>,
+    load_requests: Mutex<HashSet<ChunkPos>>,
+    outbox: Vec<Outgoing>,
+    mob_spawn: crate::spawning::SpawnState,
+    spawn: [f64; 3],
+    disk: Arc<ChunkStorage>,
+    entity_chunks: HashSet<ChunkPos>,
+    queue: VecDeque<ChunkPos>,
+    extra: Extra,
+}
+
+/// Which portal block an entity stands in.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum PortalKind {
+    Nether,
+    End,
+    Gateway,
+}
+
+/// Portal progress of one entity, like the vanilla PortalProcessor plus the cooldown.
+pub(crate) struct Proc {
+    kind: PortalKind,
+    time: i32,
+    entry: [i32; 3],
+    inside: bool,
+    cooldown: i32,
+}
+
+/// What a player remembers across dimensions.
+#[derive(Default, Clone)]
+pub(crate) struct PlayerTravel {
+    /// The credits were shown once.
+    pub seen_credits: bool,
+    /// The credits are on screen and the client will ask to respawn.
+    pub won_game: bool,
+}
+
+/// Where an entity goes.
+pub(crate) struct Arrival {
+    pub dim: u8,
+    pub pos: [f64; 3],
+    pub yaw: f32,
+    pub pitch: f32,
+    /// Added to the yaw, for portals turned by a quarter.
+    pub keep: u8,
+}
+
+/// Requests from stage code, handled in the commit phase.
+pub(crate) enum Request {
+    /// The credits are over, the player wants to come back.
+    CreditsDone(i32),
+}
+
+static SWAP_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+static SWAPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Number of world swaps so far and the nanoseconds they took, for measuring the swap cost.
+pub fn swap_stats() -> (u64, u64) {
+    use std::sync::atomic::Ordering::Relaxed;
+    (SWAPS.load(Relaxed), SWAP_NS.load(Relaxed))
+}
+
+static REQUESTS: Mutex<Vec<Request>> = Mutex::new(Vec::new());
+
+/// Queues a request from code that runs inside the parallel stages.
+pub(crate) fn request(r: Request) {
+    REQUESTS.lock().push(r);
+}
+
+/// Everything about the dimensions of a game.
+pub(crate) struct Dims {
+    pub active: u8,
+    others: Vec<WorldSlot>,
+    pub cur: Extra,
+    procs: HashMap<i32, Proc>,
+    /// World list generation plugins last got.
+    pub published: u64,
+}
+
+impl Dims {
+    /// The per world state of a loaded world, the active one or a waiting one.
+    pub fn extra_mut(&mut self, dim: u8) -> Option<&mut Extra> {
+        if dim == self.active {
+            return Some(&mut self.cur);
+        }
+        self.others
+            .iter_mut()
+            .find(|s| s.dim == dim)
+            .map(|s| &mut s.extra)
+    }
+
+    /// The per world state of a loaded world, read only.
+    pub fn extra(&self, dim: u8) -> Option<&Extra> {
+        if dim == self.active {
+            return Some(&self.cur);
+        }
+        self.others.iter().find(|s| s.dim == dim).map(|s| &s.extra)
+    }
+
+    /// The natural spawning state of a waiting world.
+    pub fn waiting_spawn(&self, dim: u8) -> Option<&crate::spawning::SpawnState> {
+        self.others
+            .iter()
+            .find(|s| s.dim == dim)
+            .map(|s| &s.mob_spawn)
+    }
+
+    pub fn new() -> Self {
+        Self {
+            active: OVERWORLD,
+            others: Vec::new(),
+            cur: Extra::default(),
+            procs: HashMap::new(),
+            published: u64::MAX,
+        }
+    }
+}
+
+struct BlockIds {
+    nether_portal: u32,
+    end_portal: u32,
+    end_gateway: u32,
+}
+
+fn ids() -> &'static BlockIds {
+    static IDS: OnceLock<BlockIds> = OnceLock::new();
+    IDS.get_or_init(|| BlockIds {
+        nether_portal: magnetite_block::state::block_id_of("minecraft:nether_portal"),
+        end_portal: magnetite_block::state::block_id_of("minecraft:end_portal"),
+        end_gateway: magnetite_block::state::block_id_of("minecraft:end_gateway"),
+    })
+}
+
+// Finds the portal block an entity touches, the first in scan order.
+fn touching_portal(e: &GameEntity, bs: impl Fn([i32; 3]) -> u32) -> Option<(PortalKind, [i32; 3])> {
+    let k = e.kind;
+    let (hw, h) = (k.width as f64 / 2.0 - 1.0e-5, k.height as f64);
+    let (x0, x1) = ((e.pos.x - hw).floor() as i32, (e.pos.x + hw).floor() as i32);
+    let (z0, z1) = ((e.pos.z - hw).floor() as i32, (e.pos.z + hw).floor() as i32);
+    let (y0, y1) = (
+        (e.pos.y + 1.0e-5).floor() as i32,
+        (e.pos.y + h - 1.0e-5).floor() as i32,
+    );
+    let end = ids().end_portal;
+    for x in x0..=x1 {
+        for y in y0..=y1 {
+            for z in z0..=z1 {
+                let st = bs([x, y, z]);
+                if st == 0 {
+                    continue;
+                }
+                let id = magnetite_block::state::block_id(st);
+                if id == ids().nether_portal {
+                    return Some((PortalKind::Nether, [x, y, z]));
+                }
+                if id == ids().end_gateway {
+                    return Some((PortalKind::Gateway, [x, y, z]));
+                }
+                // The end portal shape is three quarters of a block high.
+                if id == end && e.pos.y < y as f64 + 0.75 {
+                    return Some((PortalKind::End, [x, y, z]));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn is_nether_portal(state: u32) -> bool {
+    magnetite_block::state::block_id(state) == ids().nether_portal
+}
+
+fn axis_of(state: u32) -> usize {
+    usize::from(magnetite_block::state::prop(state, "axis") == Some("z")) * 2
+}
+
+// Floor division of a block coordinate into chunks.
+pub(crate) fn chunk_of(p: [i32; 3]) -> ChunkPos {
+    ChunkPos::new(p[0] >> 4, p[2] >> 4)
+}
+
+/// True when a block y is inside the build height of a dimension.
+pub(crate) fn in_build_height(dim: impl Into<DimRef>, y: i32) -> bool {
+    let (min, max) = y_range(dim.into().0);
+    (min..=max).contains(&y)
+}
+
+/// A dimension by index or by name.
+pub(crate) struct DimRef(u8);
+
+impl From<u8> for DimRef {
+    fn from(d: u8) -> Self {
+        Self(d)
+    }
+}
+
+impl From<&str> for DimRef {
+    fn from(n: &str) -> Self {
+        Self(from_name(n).unwrap_or(OVERWORLD))
+    }
+}
+
+/// Dimension of the min and max build y.
+fn y_range(dim: u8) -> (i32, i32) {
+    magnetite_data::dims::y_range(dim)
+}
+
+fn logical_height(dim: u8) -> i32 {
+    magnetite_data::dims::type_of(dim).logical_height
+}
+
+/// Spiral of column offsets around the origin, like BlockPos.spiralAround east then south.
+fn spiral(radius: i32) -> Vec<[i32; 2]> {
+    let dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
+    let legs = 4 * radius;
+    let (mut leg, mut leg_size, mut leg_index) = (-1i32, 0i32, 0i32);
+    // The cursor starts one south of the center.
+    let mut last = [0, 1];
+    let mut out = Vec::new();
+    loop {
+        let d = dirs[((leg + 4) % 4) as usize];
+        let cur = [last[0] + d[0], last[1] + d[1]];
+        last = cur;
+        if leg_index >= leg_size {
+            if leg >= legs {
+                break;
+            }
+            leg += 1;
+            leg_index = 0;
+            leg_size = leg / 2 + 1;
+        }
+        leg_index += 1;
+        out.push(cur);
+    }
+    out
+}
+
+/// Largest rectangle of matching blocks around a block, like BlockUtil.getLargestRectangleAround.
+fn largest_rectangle(
+    center: [i32; 3],
+    axis: usize,
+    limit: i32,
+    test: &dyn Fn([i32; 3]) -> bool,
+) -> ([i32; 3], i32, i32) {
+    let step = |p: [i32; 3], a: usize, n: i32| {
+        let mut q = p;
+        q[a] += n;
+        q
+    };
+    let limit_of = |from: [i32; 3], a: usize, sign: i32, max: i32| {
+        let mut n = 0;
+        while n < max && test(step(from, a, sign * (n + 1))) {
+            n += 1;
+        }
+        n
+    };
+    let neg1 = limit_of(center, axis, -1, limit);
+    let pos1 = limit_of(center, axis, 1, limit);
+    let center1 = neg1 as usize;
+    let mut bounds = vec![(0i32, 0i32); (neg1 + 1 + pos1) as usize];
+    bounds[center1] = (
+        limit_of(center, 1, -1, limit),
+        limit_of(center, 1, 1, limit),
+    );
+    let center2 = bounds[center1].0;
+    for i in 1..=neg1 {
+        let last = bounds[center1 - (i as usize - 1)];
+        let at = step(center, axis, -i);
+        bounds[center1 - i as usize] = (limit_of(at, 1, -1, last.0), limit_of(at, 1, 1, last.1));
+    }
+    for i in 1..=pos1 {
+        let last = bounds[center1 + i as usize - 1];
+        let at = step(center, axis, i);
+        bounds[center1 + i as usize] = (limit_of(at, 1, -1, last.0), limit_of(at, 1, 1, last.1));
+    }
+    let (mut min1, mut min2, mut size1, mut size2) = (0, 0, 0, 0);
+    let mut columns = vec![0i32; bounds.len()];
+    for i2 in (0..=center2).rev() {
+        for (i1, b) in bounds.iter().enumerate() {
+            let min = center2 - b.0;
+            let max = center2 + b.1;
+            columns[i1] = if i2 >= min && i2 <= max {
+                max + 1 - i2
+            } else {
+                0
+            };
+        }
+        let ((start, end), height) = max_rectangle(&columns);
+        let new1 = 1 + end - start;
+        if new1 * height > size1 * size2 {
+            min1 = start;
+            min2 = i2;
+            size1 = new1;
+            size2 = height;
+        }
+    }
+    let mut corner = step(center, axis, min1 - center1 as i32);
+    corner[1] += min2 - center2;
+    (corner, size1, size2)
+}
+
+// Largest rectangle under a histogram, like BlockUtil.getMaxRectangleLocation.
+fn max_rectangle(columns: &[i32]) -> ((i32, i32), i32) {
+    let (mut max_start, mut max_end, mut max_height) = (0i32, 0i32, 0i32);
+    let mut stack: Vec<usize> = vec![0];
+    for column in 1..=columns.len() {
+        let height = if column == columns.len() {
+            0
+        } else {
+            columns[column]
+        };
+        while let Some(&top) = stack.last() {
+            let stack_height = columns[top];
+            if height >= stack_height {
+                stack.push(column);
+                break;
+            }
+            stack.pop();
+            let start = stack.last().map_or(0, |&t| t as i32 + 1);
+            if stack_height * (column as i32 - start) > max_height * (max_end - max_start) {
+                max_end = column as i32;
+                max_start = start;
+                max_height = stack_height;
+            }
+        }
+        if stack.is_empty() {
+            stack.push(column);
+        }
+    }
+    ((max_start, max_end - 1), max_height)
+}
+
+fn scan_portals(chunk: &Chunk) -> Vec<[i32; 3]> {
+    let id = ids().nether_portal;
+    let mut out = Vec::new();
+    for (si, s) in chunk.sections.iter().enumerate() {
+        if s.is_empty() {
+            continue;
+        }
+        let y0 = chunk.section_y(si);
+        s.blocks.for_each_where(
+            |v| magnetite_block::state::block_id(v) == id,
+            |i, _| {
+                out.push([
+                    chunk.pos.x * 16 + (i & 15) as i32,
+                    y0 + (i >> 8) as i32,
+                    chunk.pos.z * 16 + ((i >> 4) & 15) as i32,
+                ]);
+            },
+        );
+    }
+    out
+}
+
+impl Game {
+    /// Name of the active dimension.
+    pub(crate) fn dim_name(&self) -> &'static str {
+        name(self.dims.active)
+    }
+
+    /// Keys of every world of the server, for the login packet and commands.
+    pub(crate) fn world_keys(&self) -> Vec<String> {
+        self.worlds.keys()
+    }
+
+    /// Dimensions with a loaded world.
+    pub(crate) fn loaded_dims(&self) -> Vec<u8> {
+        let mut v: Vec<u8> = std::iter::once(self.dims.active)
+            .chain(self.dims.others.iter().map(|s| s.dim))
+            .collect();
+        v.sort_unstable();
+        v
+    }
+
+    // Entity read for phases where no stage runs.
+    pub(crate) fn ent(&self, id: i32) -> Option<&GameEntity> {
+        // Safe because dimension code runs in the commit and main phases.
+        unsafe { self.entities.get_shared(id) }
+    }
+
+    /// Dimension an entity is in.
+    pub(crate) fn dim_of(&self, id: i32) -> u8 {
+        self.ent(id).map_or(OVERWORLD, |e| e.dim)
+    }
+
+    /// Players of the active world.
+    pub(crate) fn world_views(&self) -> impl Iterator<Item = (&i32, &crate::view::View)> {
+        let d = self.dims.active;
+        self.views.iter().filter(move |(_, v)| v.dim == d)
+    }
+
+    fn swap_with(&mut self, s: &mut WorldSlot) {
+        use std::mem::swap;
+        swap(&mut self.chunks, &mut s.chunks);
+        swap(&mut self.generator, &mut s.generator);
+        swap(&mut self.chunkgen, &mut s.chunkgen);
+        swap(&mut self.load_requests, &mut s.load_requests);
+        swap(&mut self.outbox, &mut s.outbox);
+        swap(&mut self.mob_spawn, &mut s.mob_spawn);
+        swap(&mut self.spawn, &mut s.spawn);
+        swap(&mut self.dims.cur, &mut s.extra);
+        self.store
+            .swap_world(&mut s.disk, &mut s.entity_chunks, &mut s.queue);
+    }
+
+    fn make_slot(&mut self, dim: u8) -> Option<WorldSlot> {
+        let def = self.worlds.get(dim).filter(|_| dim != OVERWORLD)?.clone();
+        let threads = (crate::worldgen::threads(&self.config) / 2).max(1);
+        let (chunkgen, generator): (Option<ChunkGen>, FlatGenerator) =
+            match crate::worldgen::build(&def, threads) {
+                Ok(g) => g,
+                Err(e) => {
+                    tracing::error!("cannot start {} generation: {e}", name(dim));
+                    return None;
+                }
+            };
+        let disk = self.store.open_dimension(&crate::worlds::folder(dim));
+        if let Some(cg) = &chunkgen {
+            cg.set_storage(disk.clone(), self.store.time.clone());
+        }
+        let extra = Extra {
+            portals: self.read_portal_index(dim),
+            forced: self.store.read_chunk_tickets(dim),
+            ..Extra::default()
+        };
+        tracing::info!("loaded {}", name(dim));
+        Some(WorldSlot {
+            dim,
+            chunks: ChunkMap::default(),
+            generator,
+            chunkgen,
+            load_requests: Mutex::new(HashSet::new()),
+            outbox: Vec::new(),
+            mob_spawn: Default::default(),
+            // Far away, so no spawn chunks stay loaded and no spawn protection applies.
+            spawn: [1.0e9, 64.0, 1.0e9],
+            disk,
+            entity_chunks: HashSet::new(),
+            queue: VecDeque::new(),
+            extra,
+        })
+    }
+
+    /// Makes a dimension the active world, loading it when needed. False when it cannot load.
+    pub(crate) fn enter(&mut self, dim: u8) -> bool {
+        if self.dims.active == dim {
+            return true;
+        }
+        let at = match self.dims.others.iter().position(|s| s.dim == dim) {
+            Some(i) => i,
+            None => {
+                let Some(slot) = self.make_slot(dim) else {
+                    return false;
+                };
+                self.dims.others.push(slot);
+                self.dims.others.len() - 1
+            }
+        };
+        let started = std::time::Instant::now();
+        let mut slot = self.dims.others.swap_remove(at);
+        self.swap_with(&mut slot);
+        slot.dim = self.dims.active;
+        self.dims.active = dim;
+        crate::world_access::set_active(dim);
+        self.world.cmd.switch_border(name(dim));
+        self.world.cmd.border.absolute_max = self.config.max_world_size;
+        self.native.set_dim(dim);
+        self.dims.others.push(slot);
+        SWAP_NS.fetch_add(
+            started.elapsed().as_nanos() as u64,
+            std::sync::atomic::Ordering::Relaxed,
+        );
+        SWAPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        true
+    }
+
+    /// Loaded chunks and spawn state of a loaded world, active or parked, without entering it.
+    pub(crate) fn peek_world(&self, dim: u8) -> Option<(&ChunkMap, &crate::spawning::SpawnState)> {
+        if dim == self.dims.active {
+            return Some((&self.chunks, &self.mob_spawn));
+        }
+        let slot = self.dims.others.iter().find(|s| s.dim == dim)?;
+        Some((&slot.chunks, &slot.mob_spawn))
+    }
+
+    /// Loaded chunks and chunk generator of a loaded world, active or parked, without entering it.
+    pub(crate) fn peek_world_gen(&self, dim: u8) -> Option<(&ChunkMap, Option<&ChunkGen>)> {
+        if dim == self.dims.active {
+            return Some((&self.chunks, self.chunkgen.as_ref()));
+        }
+        let slot = self.dims.others.iter().find(|s| s.dim == dim)?;
+        Some((&slot.chunks, slot.chunkgen.as_ref()))
+    }
+
+    /// Runs code in another world and comes back, none when that world cannot load.
+    pub(crate) fn with_dim<R>(&mut self, dim: u8, f: impl FnOnce(&mut Game) -> R) -> Option<R> {
+        let before = self.dims.active;
+        if !self.enter(dim) {
+            return None;
+        }
+        let r = f(self);
+        self.enter(before);
+        Some(r)
+    }
+
+    fn portal_file(&self, dim: u8) -> std::path::PathBuf {
+        self.store.root.join(format!(
+            "data/magnetite_portals_{}.dat",
+            crate::worlds::file_part(dim)
+        ))
+    }
+
+    fn read_portal_index(&self, dim: u8) -> HashMap<ChunkPos, Vec<[i32; 3]>> {
+        let mut out: HashMap<ChunkPos, Vec<[i32; 3]>> = HashMap::new();
+        let Some(tag) = self.store.files.read(&self.portal_file(dim)) else {
+            return out;
+        };
+        if let Some(Tag::List(list)) = tag.get("portals") {
+            for t in list {
+                if let Tag::IntArray(a) = t
+                    && a.len() == 3
+                {
+                    let p = [a[0], a[1], a[2]];
+                    out.entry(chunk_of(p)).or_default().push(p);
+                }
+            }
+        }
+        out
+    }
+
+    /// Queues the portal index of the active world for saving.
+    pub(crate) fn save_portal_index(&self) {
+        let list: Vec<Tag> = self
+            .dims
+            .cur
+            .portals
+            .values()
+            .flatten()
+            .map(|p| Tag::IntArray(p.to_vec()))
+            .collect();
+        let mut tag = Compound::new();
+        tag.insert("portals".into(), Tag::List(list));
+        self.store
+            .files
+            .write(self.portal_file(self.dims.active), tag, false);
+    }
+
+    /// Rescans new chunks for nether portal blocks and points of interest.
+    pub(crate) fn index_chunks(&mut self, added: &[ChunkPos]) {
+        let dir = self
+            .store
+            .root
+            .join(crate::worlds::folder(self.dims.active));
+        let compression = magnetite_anvil::Compression::from_name(&self.config.region_compression)
+            .unwrap_or(magnetite_anvil::Compression::Zlib);
+        self.dims.cur.pois.open(&dir, compression);
+        for pos in added {
+            let found = match self.chunks.get(pos) {
+                Some(c) => {
+                    // Safe because this runs on the tick thread outside the stages.
+                    let chunk = unsafe { c.get() };
+                    self.dims.cur.pois.scan(chunk);
+                    scan_portals(chunk)
+                }
+                None => continue,
+            };
+            if found.is_empty() {
+                self.dims.cur.portals.remove(pos);
+            } else {
+                self.dims.cur.portals.insert(*pos, found);
+            }
+        }
+    }
+
+    /// Keeps the portal and point of interest indexes current after block writes.
+    pub(crate) fn note_portal_writes(&mut self, changes: &[magnetite_light::BlockChange]) {
+        for c in changes {
+            let now = self.bs(c.pos);
+            self.dims.cur.pois.changed(c.pos, c.old, now);
+            let was = is_nether_portal(c.old);
+            let is = is_nether_portal(now);
+            if was == is {
+                continue;
+            }
+            let list = self.dims.cur.portals.entry(chunk_of(c.pos)).or_default();
+            if is {
+                if !list.contains(&c.pos) {
+                    list.push(c.pos);
+                }
+            } else {
+                list.retain(|p| *p != c.pos);
+            }
+        }
+    }
+
+    /// Block state at a position, air when the chunk is not loaded.
+    pub(crate) fn bs(&self, p: [i32; 3]) -> u32 {
+        match self.chunks.get(&chunk_of(p)) {
+            // Safe because this runs on the tick thread outside the stages.
+            Some(c) => unsafe { c.get() }.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize),
+            None => 0,
+        }
+    }
+
+    // Loads the chunks that cover a square of blocks and waits for them.
+    fn load_square(&mut self, center: [i32; 2], radius: i32) {
+        let (x0, x1) = ((center[0] - radius) >> 4, (center[0] + radius) >> 4);
+        let (z0, z1) = ((center[1] - radius) >> 4, (center[1] + radius) >> 4);
+        let all: Vec<ChunkPos> = (x0..=x1)
+            .flat_map(|x| (z0..=z1).map(move |z| ChunkPos::new(x, z)))
+            .filter(|p| !self.chunks.contains_key(p))
+            .collect();
+        if let Some(cg) = &self.chunkgen {
+            all.iter().for_each(|p| cg.request(*p));
+        }
+        for p in all {
+            self.ensure_chunk(p);
+        }
+    }
+
+    /// Closest portal block to a position inside a square, like PortalForcer.
+    fn find_portal(&mut self, near: [i32; 3], radius: i32) -> Option<[i32; 3]> {
+        loop {
+            let (x0, x1) = ((near[0] - radius) >> 4, (near[0] + radius) >> 4);
+            let (z0, z1) = ((near[2] - radius) >> 4, (near[2] + radius) >> 4);
+            let mut best: Option<([i32; 3], i64)> = None;
+            for cx in x0..=x1 {
+                for cz in z0..=z1 {
+                    let Some(list) = self.dims.cur.portals.get(&ChunkPos::new(cx, cz)) else {
+                        continue;
+                    };
+                    for &p in list {
+                        if (p[0] - near[0]).abs() > radius || (p[2] - near[2]).abs() > radius {
+                            continue;
+                        }
+                        let d: i64 = (0..3).map(|i| ((p[i] - near[i]) as i64).pow(2)).sum();
+                        let better = match best {
+                            None => true,
+                            Some((b, bd)) => d < bd || (d == bd && p[1] < b[1]),
+                        };
+                        if better {
+                            best = Some((p, d));
+                        }
+                    }
+                }
+            }
+            let (p, _) = best?;
+            self.ensure_chunk(chunk_of(p));
+            if is_nether_portal(self.bs(p)) {
+                return Some(p);
+            }
+            // The index was stale.
+            if let Some(l) = self.dims.cur.portals.get_mut(&chunk_of(p)) {
+                l.retain(|q| *q != p);
+            }
+        }
+    }
+
+    // One above the highest block that stops motion or holds fluid.
+    pub(crate) fn motion_blocking_y(&self, x: i32, z: i32) -> i32 {
+        use magnetite_data::blocks::{Fluid, fluid, is_solid};
+        let (min, max) = y_range(self.dims.active);
+        let mut y = max;
+        while y >= min {
+            let s = self.bs([x, y, z]);
+            if is_solid(s) || fluid(s) != Fluid::None {
+                return y + 1;
+            }
+            y -= 1;
+        }
+        min
+    }
+
+    fn can_replace(&self, p: [i32; 3]) -> bool {
+        use magnetite_data::blocks::{Fluid, fluid};
+        let s = self.bs(p);
+        magnetite_block::state::is_replaceable(s) && fluid(s) == Fluid::None
+    }
+
+    fn can_host_frame(&self, origin: [i32; 3], dir: [i32; 2], cw: [i32; 2], offset: i32) -> bool {
+        for width in -1..3 {
+            for height in -1..4 {
+                let p = [
+                    origin[0] + dir[0] * width + cw[0] * offset,
+                    origin[1] + height,
+                    origin[2] + dir[1] * width + cw[1] * offset,
+                ];
+                if height < 0 && !magnetite_data::blocks::is_solid(self.bs(p)) {
+                    return false;
+                }
+                if height >= 0 && !self.can_replace(p) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    /// Builds a portal like PortalForcer.createPortal, returns the min corner.
+    fn create_portal(&mut self, origin: [i32; 3], axis: usize) -> Option<[i32; 3]> {
+        use magnetite_block::{flags, set_block};
+        let dir = if axis == 0 { [1, 0] } else { [0, 1] };
+        // Clockwise seen from above, east turns to south and south to west.
+        let cw = if axis == 0 { [0, 1] } else { [-1, 0] };
+        let (min_y, max_y) = y_range(self.dims.active);
+        let max_placeable = max_y.min(min_y + logical_height(self.dims.active) - 1);
+        self.load_square([origin[0], origin[2]], 17);
+        let mut full: Option<([i32; 3], f64)> = None;
+        let mut partial: Option<([i32; 3], f64)> = None;
+        let dist =
+            |p: [i32; 3]| -> f64 { (0..3).map(|i| ((p[i] - origin[i]) as f64).powi(2)).sum() };
+        for off in spiral(16) {
+            let (x, z) = (origin[0] + off[0], origin[2] + off[1]);
+            let height = max_placeable.min(self.motion_blocking_y(x, z));
+            let mut y = height;
+            while y >= min_y {
+                let mut p = [x, y, z];
+                if self.can_replace(p) {
+                    let first_empty = y;
+                    while y > min_y && self.can_replace([x, y - 1, z]) {
+                        y -= 1;
+                    }
+                    if y + 4 <= max_placeable {
+                        let delta = first_empty - y;
+                        if delta <= 0 || delta >= 3 {
+                            p[1] = y;
+                            if self.can_host_frame(p, dir, cw, 0) {
+                                let d = dist(p);
+                                if self.can_host_frame(p, dir, cw, -1)
+                                    && self.can_host_frame(p, dir, cw, 1)
+                                    && full.is_none_or(|(_, fd)| fd > d)
+                                {
+                                    full = Some((p, d));
+                                }
+                                if full.is_none() && partial.is_none_or(|(_, pd)| pd > d) {
+                                    partial = Some((p, d));
+                                }
+                            }
+                        }
+                    }
+                }
+                y -= 1;
+            }
+        }
+        let corner = match full.or(partial) {
+            Some((p, _)) => p,
+            None => {
+                let min_start = (min_y + 1).max(70);
+                let max_start = max_placeable - 9;
+                if max_start < min_start {
+                    return None;
+                }
+                let p = [
+                    origin[0] - dir[0],
+                    origin[1].clamp(min_start, max_start),
+                    origin[2] - dir[1],
+                ];
+                let obsidian = magnetite_block::state::default_of("minecraft:obsidian");
+                self.with_level(|level| {
+                    for b in -1..2 {
+                        for w in 0..2 {
+                            for h in -1..3 {
+                                let at = [
+                                    p[0] + w * dir[0] + b * cw[0],
+                                    p[1] + h,
+                                    p[2] + w * dir[1] + b * cw[1],
+                                ];
+                                let st = if h < 0 { obsidian } else { 0 };
+                                set_block(level, at, st, flags::ALL);
+                            }
+                        }
+                    }
+                });
+                p
+            }
+        };
+        let obsidian = magnetite_block::state::default_of("minecraft:obsidian");
+        let portal = magnetite_block::state::with(
+            magnetite_block::state::default_of("minecraft:nether_portal"),
+            "axis",
+            if axis == 0 { "x" } else { "z" },
+        );
+        self.with_level(|level| {
+            for w in -1..3 {
+                for h in -1..4 {
+                    if w == -1 || w == 2 || h == -1 || h == 3 {
+                        let at = [
+                            corner[0] + w * dir[0],
+                            corner[1] + h,
+                            corner[2] + w * dir[1],
+                        ];
+                        set_block(level, at, obsidian, flags::ALL);
+                    }
+                }
+            }
+            for w in 0..2 {
+                for h in 0..3 {
+                    let at = [
+                        corner[0] + w * dir[0],
+                        corner[1] + h,
+                        corner[2] + w * dir[1],
+                    ];
+                    set_block(level, at, portal, flags::CLIENTS | flags::KNOWN_SHAPE);
+                }
+            }
+        });
+        Some(corner)
+    }
+
+    /// Where an entity arrives through a nether portal, creating the exit when needed.
+    fn nether_arrival(&mut self, id: i32, entry: [i32; 3]) -> Option<Arrival> {
+        let from = self.dims.active;
+        let to = if from == NETHER { OVERWORLD } else { NETHER };
+        let e = self.ent(id)?;
+        let pos = [e.pos.x, e.pos.y, e.pos.z];
+        let (width, height) = {
+            let k = e.kind;
+            (k.width as f64, k.height as f64)
+        };
+        let entry_state = self.bs(entry);
+        let (entry_axis, source) = if magnetite_block::state::has(entry_state, "axis") {
+            let a = axis_of(entry_state);
+            let rect = largest_rectangle(entry, a, 21, &|p| self.bs(p) == entry_state);
+            (a, Some(rect))
+        } else {
+            (0, None)
+        };
+        // Relative position of the entity inside the entry portal.
+        let rel = match source {
+            Some((corner, w, h)) => {
+                let wd = w as f64 - width;
+                let hd = h as f64 - height;
+                let right = if wd > 0.0 {
+                    let start = corner[entry_axis] as f64 + width / 2.0;
+                    ((pos[entry_axis] - start) / wd).clamp(0.0, 1.0)
+                } else {
+                    0.5
+                };
+                let up = if hd > 0.0 {
+                    ((pos[1] - corner[1] as f64) / hd).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let fwd_axis = if entry_axis == 0 { 2 } else { 0 };
+                [right, up, pos[fwd_axis] - (corner[fwd_axis] as f64 + 0.5)]
+            }
+            None => [0.5, 0.0, 0.0],
+        };
+        // Like DimensionType.getTeleportationScale.
+        let scale = magnetite_data::dims::type_of(from).coordinate_scale
+            / magnetite_data::dims::type_of(to).coordinate_scale;
+        const LIMIT: f64 = 29_999_872.0;
+        let approx = [
+            (pos[0] * scale).clamp(-LIMIT, LIMIT).floor() as i32,
+            pos[1].floor() as i32,
+            (pos[2] * scale).clamp(-LIMIT, LIMIT).floor() as i32,
+        ];
+        let to_nether = to == NETHER;
+        // Everything below happens in the exit world.
+        if !self.enter(to) {
+            return None;
+        }
+        let radius = if to_nether { 16 } else { 128 };
+        let found = self.find_portal(approx, radius);
+        let (corner, w, h) = if let Some(p) = found {
+            let st = self.bs(p);
+            let (c, w, h) = largest_rectangle(p, axis_of(st), 21, &|q| self.bs(q) == st);
+            (c, w, h)
+        } else {
+            (self.create_portal(approx, entry_axis)?, 2, 3)
+        };
+        let bottom_state = self.bs(corner);
+        let axis_here = if magnetite_block::state::has(bottom_state, "axis") {
+            axis_of(bottom_state)
+        } else {
+            0
+        };
+        let right = width / 2.0 + (w as f64 - width) * rel[0];
+        let up = (h as f64 - height) * rel[1];
+        let fwd = 0.5 + rel[2];
+        let aligned = axis_here == 0;
+        let x = corner[0] as f64 + if aligned { right } else { fwd };
+        let z = corner[2] as f64 + if aligned { fwd } else { right };
+        Some(Arrival {
+            dim: to,
+            pos: [x, corner[1] as f64 + up, z],
+            yaw: if entry_axis == axis_here { 0.0 } else { 90.0 },
+            pitch: 0.0,
+            keep: 3,
+        })
+    }
+
+    /// Where an entity arrives through an end portal.
+    fn end_arrival(&mut self, id: i32) -> Option<Arrival> {
+        if self.dims.active != END {
+            if !self.enter(END) {
+                return None;
+            }
+            self.make_end_platform();
+            let player = self.ent(id).is_some_and(|e| e.is_player());
+            return Some(Arrival {
+                dim: END,
+                pos: [
+                    END_SPAWN[0] as f64 + 0.5,
+                    END_SPAWN[1] as f64 - if player { 1.0 } else { 0.0 },
+                    END_SPAWN[2] as f64 + 0.5,
+                ],
+                yaw: 90.0,
+                pitch: 0.0,
+                keep: 3,
+            });
+        }
+        // Leaving the end goes to the respawn point.
+        let (dim, pos, angle, missing) = self.respawn_target(id);
+        if missing && let Some(p) = self.ent(id).and_then(|e| e.player()) {
+            p.link.send(&GameEvent {
+                event: 0,
+                param: 0.0,
+            });
+        }
+        Some(Arrival {
+            dim,
+            pos,
+            yaw: angle,
+            pitch: 0.0,
+            keep: 3,
+        })
+    }
+
+    /// Dimension, position, angle and whether the saved point was invalid, like the respawn point rules.
+    pub(crate) fn respawn_target(&mut self, id: i32) -> (u8, [f64; 3], f32, bool) {
+        let spawn = self
+            .entities
+            .get_mut(id)
+            .and_then(|e| crate::survival::state(e).and_then(|s| s.spawn.clone()));
+        let dim = spawn.as_ref().map_or(OVERWORLD, |s| s.dim);
+        let here = self.dims.active;
+        let r = self.with_dim(dim, |g| {
+            g.load_square_for_respawn(spawn.as_ref());
+            crate::survival::respawn_position(g, id, &spawn)
+        });
+        self.enter(here);
+        match r {
+            Some((pos, angle, invalid)) => (dim, pos, angle, invalid),
+            None => {
+                let (pos, angle, invalid) = self
+                    .with_dim(OVERWORLD, |g| {
+                        crate::survival::respawn_position(g, id, &None)
+                    })
+                    .unwrap_or(([0.5, 80.0, 0.5], 0.0, false));
+                (OVERWORLD, pos, angle, invalid)
+            }
+        }
+    }
+
+    fn load_square_for_respawn(&mut self, sp: Option<&crate::survival::SpawnPoint>) {
+        if let Some(sp) = sp {
+            self.ensure_chunk(chunk_of(sp.pos));
+        }
+    }
+
+    /// Obsidian platform of the end spawn, rebuilt on every arrival.
+    pub(crate) fn make_end_platform(&mut self) {
+        use magnetite_block::{destroy_block, flags, set_block};
+        let origin = [END_SPAWN[0], END_SPAWN[1] - 1, END_SPAWN[2]];
+        for dx in -2..=2 {
+            for dz in -2..=2 {
+                self.ensure_chunk(chunk_of([origin[0] + dx, 0, origin[2] + dz]));
+            }
+        }
+        let obsidian = magnetite_block::state::default_of("minecraft:obsidian");
+        self.with_level(|level| {
+            for dz in -2..=2 {
+                for dx in -2..=2 {
+                    for dy in -1..3 {
+                        let p = [origin[0] + dx, origin[1] + dy, origin[2] + dz];
+                        let want = if dy == -1 { obsidian } else { 0 };
+                        if level.block(p) != want {
+                            destroy_block(level, p, true, flags::LIMIT);
+                            set_block(level, p, want, flags::ALL);
+                        }
+                    }
+                }
+            }
+        });
+    }
+
+    // Seconds an entity must stand in a nether portal, in ticks.
+    fn portal_delay(&self, e: &GameEntity) -> i32 {
+        let Some(p) = e.player() else {
+            return 0;
+        };
+        let rules = &self.world.cmd.rules;
+        let name = if p.game_mode == magnetite_command::GameMode::Survival
+            || p.game_mode == magnetite_command::GameMode::Adventure
+        {
+            "players_nether_portal_default_delay"
+        } else {
+            "players_nether_portal_creative_delay"
+        };
+        match rules.by_name(name) {
+            Some(magnetite_command::rules::Value::Int(v)) => v.max(0),
+            _ => 80,
+        }
+    }
+
+    /// Portal cooldown ticks left for an entity, like getPortalCooldown.
+    pub(crate) fn portal_cooldown(&self, id: i32) -> i32 {
+        self.dims.procs.get(&id).map_or(0, |p| p.cooldown)
+    }
+
+    /// Starts a portal cooldown for an entity, like setPortalCooldown.
+    pub(crate) fn set_portal_cooldown(&mut self, id: i32, ticks: i32) {
+        let p = self.dims.procs.entry(id).or_insert(Proc {
+            kind: PortalKind::Nether,
+            time: 0,
+            entry: [0; 3],
+            inside: false,
+            cooldown: 0,
+        });
+        p.cooldown = ticks;
+    }
+
+    /// Runs portal contact, waiting time and the teleport for the entities of the active world.
+    pub(crate) fn portal_tick(&mut self) {
+        let dim = self.dims.active;
+        let mut go: Vec<(i32, PortalKind, [i32; 3])> = Vec::new();
+        let mut procs = std::mem::take(&mut self.dims.procs);
+        let ids = self.entities.ids();
+        // Portal contact only reads the world, so the workers look first, in id order.
+        let world = crate::scan::World::new(&self.entities, &self.chunks);
+        let touches = crate::scan::each(self.lattice.pool(), &ids, |id| {
+            let e = world.entity(id)?;
+            if e.dim != dim || e.removed {
+                return None;
+            }
+            let touch = if e.is_alive() && e.vehicle.is_none() {
+                touching_portal(e, |p| world.state(p))
+            } else {
+                None
+            };
+            Some((id, touch))
+        });
+        for (id, touch) in touches {
+            let Some(e) = self.ent(id) else {
+                continue;
+            };
+            let player = e.is_player();
+            let waiting = procs.get(&id).is_some_and(|p| p.cooldown > 0 || p.time > 0);
+            if touch.is_none() && !waiting {
+                continue;
+            }
+            let delay = if player { 10 } else { 300 };
+            let won = e.player().is_some_and(|p| p.travel.won_game);
+            let p = procs.entry(id).or_insert(Proc {
+                kind: PortalKind::Nether,
+                time: 0,
+                entry: [0; 3],
+                inside: false,
+                cooldown: 0,
+            });
+            if p.cooldown > 0 {
+                p.cooldown -= 1;
+            }
+            if let Some((kind, at)) = touch
+                && !won
+            {
+                if p.cooldown > 0 {
+                    p.cooldown = delay;
+                } else {
+                    if p.kind != kind {
+                        p.time = 0;
+                    }
+                    if !p.inside {
+                        p.entry = at;
+                    }
+                    p.kind = kind;
+                    p.inside = true;
+                }
+            }
+            if p.inside {
+                p.inside = false;
+                let need = match p.kind {
+                    PortalKind::Nether => self.portal_delay(e),
+                    PortalKind::End | PortalKind::Gateway => 0,
+                };
+                let fire = p.time >= need;
+                p.time += 1;
+                if fire {
+                    p.cooldown = delay;
+                    go.push((id, p.kind, p.entry));
+                }
+            } else {
+                p.time = (p.time - 4).max(0);
+            }
+        }
+        procs.retain(|_, p| p.cooldown > 0 || p.time > 0);
+        self.dims.procs = procs;
+        for (id, kind, entry) in go {
+            self.portal_travel(id, kind, entry);
+        }
+    }
+
+    /// Takes an entity through the portal it stands in.
+    fn portal_travel(&mut self, id: i32, kind: PortalKind, entry: [i32; 3]) {
+        let from = self.dims.active;
+        // The credits come first for a player who never saw them.
+        if kind == PortalKind::End
+            && from == END
+            && let Some(e) = self.entities.get_mut(id)
+            && let Some(p) = e.player_mut()
+            && !p.travel.seen_credits
+        {
+            p.travel.seen_credits = true;
+            p.travel.won_game = true;
+            p.link
+                .won_game
+                .store(true, std::sync::atomic::Ordering::Relaxed);
+            p.link.send(&GameEvent {
+                event: 4,
+                param: 0.0,
+            });
+            return;
+        }
+        let arrival = match kind {
+            PortalKind::Nether => self.nether_arrival(id, entry),
+            PortalKind::End => self.end_arrival(id),
+            PortalKind::Gateway => self.gateway_exit(entry).map(|pos| Arrival {
+                dim: from,
+                pos,
+                yaw: 0.0,
+                pitch: 0.0,
+                keep: 3,
+            }),
+        };
+        self.enter(from);
+        // A non player entity asks the teleport event at a gateway like Paper, keeping rotation.
+        let arrival = match arrival {
+            Some(mut a) if kind == PortalKind::Gateway && !self.views.contains_key(&id) => {
+                let here = [a.pos[0], a.pos[1], a.pos[2], 0.0, 0.0];
+                let from_at = self.entity_location(id).unwrap_or(here);
+                let rot = [from_at[3] as f32, from_at[4] as f32];
+                match self.entity_teleport_event(id, a.dim, from_at, a.pos, rot) {
+                    Some((_, p, _)) => {
+                        a.pos = p;
+                        Some(a)
+                    }
+                    None => None,
+                }
+            }
+            other => other,
+        };
+        if let Some(a) = arrival {
+            let kind_id = match kind {
+                PortalKind::Nether => 0,
+                PortalKind::End => 1,
+                PortalKind::Gateway => 2,
+            };
+            if !crate::plugin_events::portal(id, from, a.dim, kind_id, a.pos) {
+                self.move_to(id, &a);
+            }
+        }
+        self.enter(from);
+    }
+
+    /// Moves an entity and its passengers to another world and tells a player about it.
+    pub(crate) fn move_to(&mut self, id: i32, a: &Arrival) -> bool {
+        let Some(e) = self.ent(id) else {
+            return false;
+        };
+        let from = e.dim;
+        let root = [e.pos.x, e.pos.y, e.pos.z];
+        let mut group = vec![id];
+        let mut i = 0;
+        while i < group.len() {
+            if let Some(p) = self.ent(group[i]) {
+                group.extend(p.passengers.iter().copied());
+            }
+            i += 1;
+        }
+        if !self.enter(from) || !self.enter(a.dim) {
+            return false;
+        }
+        // Detach in the old world.
+        self.enter(from);
+        for &g in &group {
+            self.detach(g);
+        }
+        self.enter(a.dim);
+        let (dx, dy, dz) = (a.pos[0] - root[0], a.pos[1] - root[1], a.pos[2] - root[2]);
+        for &g in &group {
+            let Some(e) = self.entities.get_mut(g) else {
+                continue;
+            };
+            e.dim = a.dim;
+            e.pos.x += dx;
+            e.pos.y += dy;
+            e.pos.z += dz;
+            e.old_pos = e.pos;
+            e.fall_distance = 0.0;
+            if g == id {
+                e.yaw += a.yaw;
+                e.head_yaw = e.yaw;
+                e.pitch = a.pitch;
+            }
+            e.needs_sync = true;
+            self.trackers.remove(&g);
+            self.pairing.remove(&g);
+            self.attach(g);
+            let state = self.ent(g).map(|e| e.pub_state());
+            if let (Some(state), Some(p)) = (state, self.entities.published(g)) {
+                p.publish(&state);
+            }
+        }
+        if let Some(v) = self.views.get_mut(&id) {
+            v.dim = a.dim;
+            self.host.player_dims.write().insert(id, a.dim);
+        }
+        // The cooldown goes along, the waiting time starts over.
+        if let Some(p) = self.dims.procs.get_mut(&id) {
+            p.time = 0;
+            p.inside = false;
+        }
+        if self.views.contains_key(&id) {
+            self.send_dimension_change(id, a.keep, from != a.dim, from, root);
+            if from != a.dim {
+                crate::plugin_events::changed_world(id, from);
+            }
+        }
+        true
+    }
+
+    // Takes an entity out of the chunk list of the active world.
+    fn detach(&mut self, id: i32) {
+        let Some(e) = self.ent(id) else {
+            return;
+        };
+        let (chunk, kind) = (e.chunk, e.kind);
+        if let Some(c) = self.chunks.get_mut(&chunk) {
+            c.inner_mut().entities.retain(|&x| x != id);
+        }
+        self.mob_spawn.removed(kind);
+    }
+
+    // Puts an entity into the chunk list of the active world at its position.
+    fn attach(&mut self, id: i32) {
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        e.chunk = e.chunk_of_pos();
+        let (chunk, kind) = (e.chunk, e.kind);
+        self.ensure_chunk(chunk);
+        if let Some(c) = self.chunks.get_mut(&chunk) {
+            c.inner_mut().entities.push(id);
+        }
+        self.mob_spawn.added(kind);
+    }
+
+    /// Spawn info for the dimension change packet of the active world.
+    pub(crate) fn spawn_info_here(
+        &self,
+        mode: magnetite_command::GameMode,
+        previous: i32,
+        last_death: Option<([i32; 3], u8)>,
+        cooldown: i32,
+    ) -> SpawnInfo {
+        let dim = self.dim_name();
+        SpawnInfo {
+            dimension_type: network_type(self.dims.active),
+            dimension: dim.into(),
+            hashed_seed: crate::commands::hashed_seed(self.world_seed(self.dims.active)),
+            game_mode: mode.id() as i32,
+            previous_game_mode: previous,
+            is_debug: self.generator.is_debug(),
+            is_flat: self.chunkgen.is_none() && !self.generator.is_debug(),
+            last_death: last_death.map(|(p, d)| GlobalPos {
+                dimension: name(d).into(),
+                pos: BlockPos {
+                    x: p[0],
+                    y: p[1],
+                    z: p[2],
+                },
+            }),
+            portal_cooldown: cooldown,
+            sea_level: self
+                .chunkgen
+                .as_ref()
+                .map_or(MIN_Y + 4, |cg| cg.sea_level()),
+        }
+    }
+
+    // Packets of ServerPlayer.teleport for a changed dimension, the active world is the new one.
+    fn send_dimension_change(&mut self, id: i32, keep: u8, changed: bool, old: u8, root: [f64; 3]) {
+        let Some(e) = self.entities.get_mut(id) else {
+            return;
+        };
+        let at = [e.pos.x, e.pos.y, e.pos.z];
+        if changed {
+            let to = name(e.dim);
+            let from = name(old);
+            crate::advancements::nether_travel(e, old, e.dim, root);
+            crate::advancements::fire(e, "minecraft:changed_dimension", || {
+                vec![
+                    ("to", crate::advancements::Arg::Str(to.to_owned())),
+                    ("from", crate::advancements::Arg::Str(from.to_owned())),
+                ]
+            });
+        }
+        let Some(p) = e.player() else {
+            return;
+        };
+        let link = p.link.clone();
+        let host = p.host.clone();
+        let mode = p.game_mode;
+        let inventory = p.inventory.slots.clone();
+        let last_death = p.survival.last_death;
+        if let Some(st) = crate::survival::state(e) {
+            // The client forgot health, food and experience with the old level.
+            st.started = false;
+        }
+        let uuid = e.uuid;
+        let cooldown = self.dims.procs.get(&id).map_or(0, |p| p.cooldown);
+        if changed {
+            let previous = self.entities.get(id).map_or(-1, |_| {
+                host.record()[crate::host::field::PREVIOUS_GAME_MODE] as i32
+            });
+            let info = self.spawn_info_here(mode, previous, last_death, cooldown);
+            link.send(&Respawn {
+                spawn: info,
+                data_to_keep: keep,
+            });
+            link.send(&ChangeDifficulty {
+                difficulty: self.world.difficulty as i32,
+                locked: false,
+            });
+            let level = self.lists.lock().level(uuid);
+            link.send(&EntityEvent {
+                entity_id: id,
+                event: 24 + level as i8,
+            });
+            if let Some(v) = self.views.get_mut(&id) {
+                v.reset();
+            }
+            link.send(&host.abilities());
+            let [x, y, z] = self.world.spawn;
+            link.send(&SetDefaultSpawnPosition {
+                pos: GlobalPos {
+                    dimension: name(OVERWORLD).into(),
+                    pos: BlockPos { x, y, z },
+                },
+                yaw: 0.0,
+                pitch: 0.0,
+            });
+        }
+        if let Some(e) = self.entities.get_mut(id) {
+            teleport(e, at);
+        }
+        if changed {
+            link.send(&GameEvent {
+                event: GameEvent::LEVEL_CHUNKS_LOAD_START,
+                param: 0.0,
+            });
+            let send =
+                crate::host_world_queries::send_of(self.dims.active, self.config.view_distance);
+            if let Some(v) = self.views.get_mut(&id) {
+                v.set_server_view(send);
+            }
+            link.send(&SetChunkCacheRadius {
+                radius: send
+                    .min(host.state.lock()[crate::host::field::VIEW_DISTANCE].max(2) as i32),
+            });
+            link.send(&SetSimulationDistance {
+                distance: self.player_sim_distance(id),
+            });
+            self.send_level_info(&link);
+            for (i, item) in inventory.into_iter().enumerate() {
+                if !item.is_empty() {
+                    link.send(&SetPlayerInventory {
+                        slot: i as i32,
+                        item,
+                    });
+                }
+            }
+        }
+    }
+
+    /// Credits are over, the player goes to the respawn point with everything kept.
+    fn finish_credits(&mut self, id: i32) {
+        let ok = self
+            .entities
+            .get_mut(id)
+            .and_then(|e| e.player_mut())
+            .is_some_and(|p| std::mem::take(&mut p.travel.won_game));
+        if !ok {
+            return;
+        }
+        let (dim, pos, angle, _) = self.respawn_target(id);
+        let a = Arrival {
+            dim,
+            pos,
+            yaw: 0.0,
+            pitch: 0.0,
+            keep: 3,
+        };
+        if let Some(e) = self.entities.get_mut(id) {
+            e.yaw = angle;
+        }
+        let here = self.dims.active;
+        if self.dim_of(id) != self.dims.active {
+            self.enter(self.dim_of(id));
+        }
+        self.move_to(id, &a);
+        self.enter(here);
+    }
+
+    /// Handles requests queued by stage code. Runs in the commit phase.
+    pub(crate) fn dimension_requests(&mut self) {
+        let list = std::mem::take(&mut *REQUESTS.lock());
+        for r in list {
+            match r {
+                Request::CreditsDone(id) => self.finish_credits(id),
+            }
+        }
+    }
+
+    /// Saves and drops the worlds besides the overworld that nobody is in.
+    pub(crate) fn unload_idle_dims(&mut self) {
+        let peopled = self.peopled_dims();
+        let idle: Vec<u8> = self
+            .dims
+            .others
+            .iter()
+            .filter(|s| s.dim != OVERWORLD && !Self::slot_busy(s, &peopled))
+            .map(|s| s.dim)
+            .collect();
+        for dim in idle {
+            let before = self.dims.active;
+            if before == dim {
+                continue;
+            }
+            self.unload_dim(dim);
+            self.enter(before);
+        }
+    }
+
+    /// Saves a waiting world and drops it, leaving the overworld active.
+    pub(crate) fn unload_dim(&mut self, dim: u8) {
+        if dim == OVERWORLD || !self.enter(dim) {
+            return;
+        }
+        self.save_world_chunks();
+        self.save_portal_index();
+        self.store
+            .write_chunk_tickets(self.dims.active, &self.dims.cur.forced);
+        if let Some((path, tag)) = self.raids.unload(dim, true) {
+            self.store.files.write(path, tag, false);
+        }
+        self.store.flush();
+        // The slot goes away, the swap leaves the overworld active again.
+        self.enter(OVERWORLD);
+        self.drop_slot(dim, true);
+    }
+
+    /// Drops the waiting slot of a world, ending its generation. With save off, unsaved state goes.
+    pub(crate) fn drop_slot(&mut self, dim: u8, save: bool) {
+        if let Some(i) = self.dims.others.iter().position(|s| s.dim == dim) {
+            let slot = self.dims.others.swap_remove(i);
+            if let Some(cg) = &slot.chunkgen {
+                if save {
+                    cg.finish();
+                } else {
+                    cg.prune(|_| false);
+                }
+            }
+            self.forget_sim_area(dim);
+            tracing::info!("unloaded {}", name(dim));
+        }
+    }
+
+    /// Saves every chunk of the active world, used before it unloads.
+    fn save_world_chunks(&mut self) {
+        let all: Vec<ChunkPos> = self.chunks.keys().copied().collect();
+        for p in all {
+            self.unload_chunk(p);
+        }
+        if let Some(cg) = &self.chunkgen {
+            cg.save_frontier();
+        }
+    }
+
+    // True when a waiting world has players, forced chunks or pearl tickets to tick.
+    fn slot_busy(s: &WorldSlot, peopled: &[u64; 4]) -> bool {
+        !s.extra.forced.is_empty()
+            || !s.extra.pearl_tickets.is_empty()
+            || !s.extra.plugin_tickets.is_empty()
+            || peopled[s.dim as usize >> 6] & (1 << (s.dim & 63)) != 0
+    }
+
+    // Worlds with players as a bit set, one pass over the views.
+    fn peopled_dims(&self) -> [u64; 4] {
+        let mut set = [0u64; 4];
+        for v in self.views.values() {
+            set[v.dim as usize >> 6] |= 1 << (v.dim & 63);
+        }
+        set
+    }
+
+    /// Ticks the loaded worlds that have players or forced chunks. Idle worlds cost nothing.
+    pub(crate) fn tick_dims(&mut self) {
+        self.dimension_requests();
+        let peopled = self.peopled_dims();
+        let busy: Vec<u8> = self
+            .dims
+            .others
+            .iter()
+            .filter(|s| s.dim != OVERWORLD && Self::slot_busy(s, &peopled))
+            .map(|s| s.dim)
+            .collect();
+        for d in busy {
+            if !self.enter(d) {
+                continue;
+            }
+            let tiles = self.ingest_world();
+            let world = self.world_info();
+            {
+                let shared = crate::game::Shared {
+                    entities: &self.entities,
+                    tick: self.tick,
+                    chat_in: &self.chat_in,
+                    commands: &self.commands,
+                    suggestions: &self.suggestions,
+                    bridge: self.bridge.as_ref(),
+                    lending: &self.lending,
+                    out: &self.tile_out,
+                    world,
+                    spawn: &self.mob_spawn,
+                    lists: &self.lists,
+                    sim: &self.sim_set,
+                    pois: &self.dims.cur.pois,
+                    scoreboard: &self.world.cmd.scoreboard,
+                };
+                // Native plugins see this world in their tile context, events and tasks.
+                let native = self.native.clone();
+                self.lattice.run_stage(&mut self.chunks, &tiles, |lease| {
+                    let _n = native.stage_guard(lease.tile(), Phase::Players, lease);
+                    crate::game::players_stage(lease, &shared)
+                });
+            }
+            // Player events reach listeners before the world stage, like the main world.
+            self.flush_player_events();
+            {
+                let shared = crate::game::Shared {
+                    entities: &self.entities,
+                    tick: self.tick,
+                    chat_in: &self.chat_in,
+                    commands: &self.commands,
+                    suggestions: &self.suggestions,
+                    bridge: self.bridge.as_ref(),
+                    lending: &self.lending,
+                    out: &self.tile_out,
+                    world,
+                    spawn: &self.mob_spawn,
+                    lists: &self.lists,
+                    sim: &self.sim_set,
+                    pois: &self.dims.cur.pois,
+                    scoreboard: &self.world.cmd.scoreboard,
+                };
+                let native = self.native.clone();
+                if self.world.cmd.tick.runs {
+                    self.lattice.run_stage(&mut self.chunks, &tiles, |lease| {
+                        let _n = native.stage_guard(lease.tile(), Phase::World, lease);
+                        native.lease_tasks(Stage::World, lease, &shared);
+                        crate::world_tick::world_stage(lease, &shared)
+                    });
+                    self.begin_spawning();
+                    self.lattice.run_stage(&mut self.chunks, &tiles, |lease| {
+                        let _n = native.stage_guard(lease.tile(), Phase::Entities, lease);
+                        native.lease_tasks(Stage::Entities, lease, &shared);
+                        crate::entities::entities_stage(lease, &shared)
+                    });
+                }
+            }
+            self.lattice.commit(&mut self.chunks);
+            self.apply_tile_work();
+            self.entity_block_hooks();
+            self.block_effects();
+            self.portal_tick();
+            self.end_tick();
+            crate::raids::tick(self);
+            self.save_tick();
+        }
+        self.enter(OVERWORLD);
+        if self.tick.is_multiple_of(100) {
+            self.unload_idle_dims();
+        }
+    }
+
+    /// Moves a dead player into another world without packets, the respawn sends them.
+    fn silent_move(&mut self, id: i32, dim: u8) {
+        let from = self.dim_of(id);
+        self.enter(from);
+        self.detach(id);
+        self.enter(dim);
+        if let Some(e) = self.entities.get_mut(id) {
+            e.dim = dim;
+            e.chunk = ChunkPos::new(i32::MAX, i32::MAX);
+        }
+        if let Some(v) = self.views.get_mut(&id) {
+            v.dim = dim;
+        }
+        let kind = self.ent(id).map(|e| e.kind);
+        if let Some(k) = kind {
+            self.mob_spawn.added(k);
+        }
+    }
+
+    /// Teleports an entity to a position in a named dimension, for commands and plugins.
+    pub(crate) fn teleport_dimension(
+        &mut self,
+        id: i32,
+        dim: &str,
+        pos: [f64; 3],
+        rot: Option<[f32; 2]>,
+    ) -> bool {
+        let Some(d) = from_name(dim).filter(|d| self.worlds.contains(*d)) else {
+            return false;
+        };
+        let here = self.dims.active;
+        let r = rot.unwrap_or_else(|| self.ent(id).map_or([0.0; 2], |e| [e.yaw, e.pitch]));
+        if self.dim_of(id) == d {
+            self.move_entity(id, pos, rot);
+            return true;
+        }
+        if let Some(e) = self.entities.get_mut(id) {
+            e.yaw = 0.0;
+        }
+        let a = Arrival {
+            dim: d,
+            pos,
+            yaw: r[0],
+            pitch: r[1],
+            keep: 3,
+        };
+        let ok = self.move_to(id, &a);
+        self.enter(here);
+        ok
+    }
+}
+
+/// Moves a dead player to the world of the respawn point first. True when it handled the respawn.
+pub(crate) fn respawn_elsewhere(game: &mut Game, id: i32) -> bool {
+    let cur = game.dim_of(id);
+    if cur != game.dims.active {
+        return false;
+    }
+    let spawn = game
+        .entities
+        .get_mut(id)
+        .and_then(|e| crate::survival::state(e).and_then(|s| s.spawn.clone()));
+    let mut target = spawn.as_ref().map_or(OVERWORLD, |s| s.dim);
+    if target != OVERWORLD {
+        let ok = game
+            .with_dim(target, |g| {
+                g.ensure_chunk(chunk_of(spawn.as_ref().map_or([0; 3], |s| s.pos)));
+                !crate::survival::respawn_position(g, id, &spawn).2
+            })
+            .unwrap_or(false);
+        if !ok {
+            target = OVERWORLD;
+        }
+    }
+    if target == cur {
+        return false;
+    }
+    game.silent_move(id, target);
+    crate::survival::respawn_player(game, id);
+    game.enter(cur);
+    true
+}
+
+impl Game {
+    /// Points of interest of a loaded dimension, the active one or a waiting one.
+    pub(crate) fn pois_of(&self, dim: u8) -> Option<&crate::poi::PoiIndex> {
+        if self.dims.active == dim {
+            return Some(&self.dims.cur.pois);
+        }
+        self.dims
+            .others
+            .iter()
+            .find(|s| s.dim == dim)
+            .map(|s| &s.extra.pois)
+    }
+
+    /// Chunks of a loaded dimension, the active one or a waiting one, with its per world state.
+    pub(crate) fn extra_of(&mut self, dim: u8) -> Option<&mut Extra> {
+        self.dims.extra_mut(dim)
+    }
+
+    pub(crate) fn chunk_map_of(&self, dim: u8) -> Option<&ChunkMap> {
+        if self.dims.active == dim {
+            return Some(&self.chunks);
+        }
+        self.dims
+            .others
+            .iter()
+            .find(|s| s.dim == dim)
+            .map(|s| &s.chunks)
+    }
+
+    /// Publishes which worlds are loaded and applies block writes plugins queued for them.
+    pub(crate) fn plugin_worlds(&mut self) {
+        let loaded = self.loaded_dims();
+        self.host.worlds_loaded.set(&loaded);
+        self.publish_worlds();
+        let writes = std::mem::take(&mut *self.host.dim_writes.lock());
+        let mut by_dim: std::collections::BTreeMap<u8, Vec<([i32; 3], u32)>> = Default::default();
+        for (d, pos, state) in writes {
+            by_dim.entry(d).or_default().push((pos, state));
+        }
+        // One batch per world, so light runs once and viewers get section updates.
+        for (d, list) in by_dim {
+            self.with_dim(d, |g| {
+                for (pos, _) in &list {
+                    g.ensure_chunk(chunk_of(*pos));
+                }
+                g.apply_bulk_blocks(&list);
+            });
+            // A newer pending write for the same block keeps its overlay entry.
+            let mut overlay = self.host.block_overlay[d].lock();
+            for (pos, state) in list {
+                if overlay.get(&pos) == Some(&state) {
+                    overlay.remove(&pos);
+                }
+            }
+        }
+    }
+}
