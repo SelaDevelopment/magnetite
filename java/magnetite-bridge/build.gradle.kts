@@ -72,31 +72,31 @@ dependencies {
         include("**/datafixerupper-*.jar", "**/logging-*.jar")
     })
     // Routes SLF4J and the Log4j API, both exposed by paper-api, into java.util.logging.
-    runtimeOnly("org.slf4j:slf4j-jdk14:2.0.17")
-    runtimeOnly("org.apache.logging.log4j:log4j-to-jul:2.26.0")
+    runtimeOnly("org.slf4j:slf4j-jdk14:2.0.20")
+    runtimeOnly("org.apache.logging.log4j:log4j-to-jul:2.26.1")
     // Paper ships the SQLite driver on its class path and plugins open it.
-    runtimeOnly("org.xerial:sqlite-jdbc:3.50.3.0")
+    runtimeOnly("org.xerial:sqlite-jdbc:3.54.1.0")
     // Paper ships the MySQL driver too, so plugins that open a jdbc:mysql URL find it.
-    runtimeOnly("com.mysql:mysql-connector-j:9.2.0")
+    runtimeOnly("com.mysql:mysql-connector-j:26.10.0")
     // Paper ships json-simple on the server class path and older plugins use it.
     runtimeOnly("com.googlecode.json-simple:json-simple:1.1.1") {
         isTransitive = false
     }
     // The version Mojang's 26.3 server needs, above the one paper-api brings.
-    runtimeOnly("org.apache.commons:commons-lang3:3.20.0")
+    runtimeOnly("org.apache.commons:commons-lang3:3.22.0")
 
     // The Maven resolver pieces that paper-api brings at run time, used to fetch plugin.yml libraries.
     implementation("org.apache.maven.resolver:maven-resolver-connector-basic:1.9.18")
     implementation("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
     // Apache 2.0 Netty for the per player channel facade. Paper ships it on its class path too.
-    implementation("io.netty:netty-transport:4.2.16.Final")
-    implementation("io.netty:netty-codec-base:4.2.16.Final")
-    implementation("io.netty:netty-handler:4.2.16.Final")
+    implementation("io.netty:netty-transport:4.2.22.Final")
+    implementation("io.netty:netty-codec-base:4.2.22.Final")
+    implementation("io.netty:netty-handler:4.2.22.Final")
 
     apiGen(project(":magnetite-apigen"))
     testPlugin(project(":magnetite-testplugin"))
 
-    testImplementation(platform("org.junit:junit-bom:6.0.3"))
+    testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
