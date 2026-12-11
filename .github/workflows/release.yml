@@ -1,9 +1,10 @@
 name: Release
 
-# Every push to a ver/<minecraft version> branch rebuilds that version's release.
+# Every push to a ver/<minecraft version> branch rebuilds that version's release, except pushes that only touch docs.
 on:
   push:
     branches: ["ver/**"]
+    paths-ignore: ["**.md", "docs/**"]
   workflow_dispatch:
 
 concurrency:

@@ -10,6 +10,9 @@
 
 </div>
 
+> [!NOTE]
+> Magnetite is written by AI coding agents, directed and reviewed by its maintainers.
+
 ## Features
 
 - World generation, light and redstone are compared with a vanilla server in oracle tests, block by block and tick by tick.
@@ -20,7 +23,7 @@
 
 ## Status
 
-Magnetite is in active development and not yet production ready.
+Magnetite is in active development, so make sure to back up your worlds and server files before running it, just in case.
 
 | | |
 |---|---|

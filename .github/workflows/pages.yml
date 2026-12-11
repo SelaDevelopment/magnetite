@@ -2,8 +2,7 @@ name: Pages
 
 on:
   push:
-    branches: [master]
-    paths: [docs/**]
+    paths: [docs/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -18,6 +17,8 @@ concurrency:
 jobs:
   deploy:
     name: Deploy the book
+    # The site shows the docs of the default branch, so older version branches never replace it.
+    if: github.ref_name == github.event.repository.default_branch
     runs-on: ubuntu-latest
     environment:
       name: github-pages
