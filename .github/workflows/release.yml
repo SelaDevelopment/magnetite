@@ -1,16 +1,8 @@
 name: Release
 
-# Every push to a ver/<minecraft version> branch publishes the next numbered build of that version, except pushes that only touch docs.
+# CI calls this on ver/<minecraft version> branches after all its checks pass, and it publishes the next numbered build of that version.
 on:
-  push:
-    branches: ["ver/**"]
-    paths-ignore: ["**.md", "docs/**"]
-  workflow_dispatch:
-
-# A running build always finishes so no release is left half uploaded, and only the newest waiting push builds next.
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
+  workflow_call:
 
 permissions:
   contents: read
@@ -20,9 +12,30 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
+  changes:
+    name: Look for unpublished code
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.log.outputs.code }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      # Commits that only touch docs publish nothing, and neither does rerunning an older commit.
+      - id: log
+        run: |
+          version="${GITHUB_REF_NAME#ver/}"
+          last=$(git tag -l "$version-build.*" | sed 's/.*-build\.//' | sort -n | tail -1)
+          code=true
+          if [ -n "$last" ] && [ -z "$(git log -1 --format=%h "$version-build.$last..$GITHUB_SHA" -- . ':(exclude,glob)**/*.md' ':(exclude)docs')" ]; then
+            code=false
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   build:
     name: Build ${{ matrix.platform }}
-    if: startsWith(github.ref, 'refs/heads/ver/')
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
