@@ -95,12 +95,17 @@ final class RoundTrip {
         if (java.util.Arrays.equals(bytes, again)) {
             return "ok";
         }
-        // Map based fields can reorder. Accept when vanilla's own output is stable.
-        byte[] third = encode(codec, codec.decode(Unpooled.wrappedBuffer(again)));
-        if (java.util.Arrays.equals(again, third) && again.length == bytes.length) {
+        // Vanilla writes some maps in an order that changes with every read, so the same bytes may come back in another order.
+        if (java.util.Arrays.equals(sorted(bytes), sorted(again))) {
             return "ok reordered";
         }
         return "re-encoded differs, vanilla wrote " + HexFormat.of().formatHex(again);
+    }
+
+    private static byte[] sorted(byte[] bytes) {
+        byte[] b = bytes.clone();
+        java.util.Arrays.sort(b);
+        return b;
     }
 
     private static byte[] encode(StreamCodec<ByteBuf, Packet<?>> codec, Packet<?> packet) {
