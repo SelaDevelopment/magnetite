@@ -1,18 +1,41 @@
 package dev.magnetite.bridge.world;
 
+import dev.magnetite.bridge.Forwarding;
+import dev.magnetite.bridge.entity.Authlib;
+import dev.magnetite.bridge.entity.AuthlibProfiles;
 import dev.magnetite.bridge.generator.TileKinds;
 import dev.magnetite.bridge.inventory.BlockInventories;
 import dev.magnetite.bridge.registry.Unimplemented;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Objects;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.block.Barrel;
+import org.bukkit.block.BlastFurnace;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.BrewingStand;
+import org.bukkit.block.Chest;
+import org.bukkit.block.Crafter;
+import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.Dispenser;
+import org.bukkit.block.Dropper;
+import org.bukkit.block.Furnace;
+import org.bukkit.block.Hopper;
+import org.bukkit.block.ShulkerBox;
+import org.bukkit.block.Sign;
+import org.bukkit.block.Skull;
+import org.bukkit.block.Smoker;
+import org.bukkit.block.TileState;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.material.MaterialData;
 import org.bukkit.metadata.MetadataValue;
 import org.jspecify.annotations.Nullable;
 
@@ -54,8 +77,8 @@ final class MagnetiteBlockState implements InvocationHandler {
         MagnetiteBlockState handler = new MagnetiteBlockState(block, data, placed);
         Class<? extends BlockState> shape = shape(data.getMaterial());
         // With Mojang authlib, heads are the CraftBukkit shaped class plugins reflect on.
-        Object proxy = shape == org.bukkit.block.Skull.class && dev.magnetite.bridge.entity.Authlib.present()
-                ? dev.magnetite.bridge.entity.AuthlibProfiles.skull(handler)
+        Object proxy = shape == Skull.class && Authlib.present()
+                ? AuthlibProfiles.skull(handler)
                 : Proxy.newProxyInstance(BlockState.class.getClassLoader(), new Class<?>[] {shape}, handler);
         handler.proxy = proxy;
         return (BlockState) proxy;
@@ -63,7 +86,7 @@ final class MagnetiteBlockState implements InvocationHandler {
 
     // Fills the reflected fields of a state once its block entity data is in place.
     private static BlockState ready(BlockState state) {
-        if (state instanceof dev.magnetite.bridge.Forwarding forwarding) {
+        if (state instanceof Forwarding forwarding) {
             forwarding.refresh();
         }
         return state;
@@ -101,12 +124,12 @@ final class MagnetiteBlockState implements InvocationHandler {
     }
 
     private static MagnetiteBlockState handler(Object state) {
-        return java.util.Objects.requireNonNull(handlerOf(state), "a Magnetite block state");
+        return Objects.requireNonNull(handlerOf(state), "a Magnetite block state");
     }
 
     // The handler behind a proxy state or a real class that stands in for one.
     private static @Nullable MagnetiteBlockState handlerOf(Object state) {
-        if (state instanceof dev.magnetite.bridge.Forwarding f) {
+        if (state instanceof Forwarding f) {
             return f.backing() instanceof MagnetiteBlockState h ? h : null;
         }
         return Proxy.isProxyClass(state.getClass()) && Proxy.getInvocationHandler(state) instanceof MagnetiteBlockState h
@@ -116,27 +139,27 @@ final class MagnetiteBlockState implements InvocationHandler {
     private static Class<? extends BlockState> shape(Material material) {
         String n = material.getKey().getKey();
         if (n.endsWith("shulker_box")) {
-            return org.bukkit.block.ShulkerBox.class;
+            return ShulkerBox.class;
         }
         if (n.endsWith("_sign")) {
-            return org.bukkit.block.Sign.class;
+            return Sign.class;
         }
         if ("minecraft:skull".equals(TileKinds.of(material))) {
-            return org.bukkit.block.Skull.class;
+            return Skull.class;
         }
         return switch (n) {
-            case "chest", "trapped_chest" -> org.bukkit.block.Chest.class;
-            case "barrel" -> org.bukkit.block.Barrel.class;
-            case "furnace" -> org.bukkit.block.Furnace.class;
-            case "blast_furnace" -> org.bukkit.block.BlastFurnace.class;
-            case "smoker" -> org.bukkit.block.Smoker.class;
-            case "hopper" -> org.bukkit.block.Hopper.class;
-            case "dispenser" -> org.bukkit.block.Dispenser.class;
-            case "dropper" -> org.bukkit.block.Dropper.class;
-            case "crafter" -> org.bukkit.block.Crafter.class;
-            case "brewing_stand" -> org.bukkit.block.BrewingStand.class;
-            case "spawner" -> org.bukkit.block.CreatureSpawner.class;
-            default -> TileKinds.of(material) != null ? org.bukkit.block.TileState.class : BlockState.class;
+            case "chest", "trapped_chest" -> Chest.class;
+            case "barrel" -> Barrel.class;
+            case "furnace" -> Furnace.class;
+            case "blast_furnace" -> BlastFurnace.class;
+            case "smoker" -> Smoker.class;
+            case "hopper" -> Hopper.class;
+            case "dispenser" -> Dispenser.class;
+            case "dropper" -> Dropper.class;
+            case "crafter" -> Crafter.class;
+            case "brewing_stand" -> BrewingStand.class;
+            case "spawner" -> CreatureSpawner.class;
+            default -> TileKinds.of(material) != null ? TileState.class : BlockState.class;
         };
     }
 
@@ -166,22 +189,22 @@ final class MagnetiteBlockState implements InvocationHandler {
                 if (m.getName().startsWith("get")) {
                     return inv.getItem(slot);
                 }
-                inv.setItem(slot, (org.bukkit.inventory.ItemStack) a[0]);
+                inv.setItem(slot, (ItemStack) a[0]);
                 return null;
             }
             try {
                 return m.invoke(inv, a);
-            } catch (java.lang.reflect.InvocationTargetException e) {
+            } catch (InvocationTargetException e) {
                 throw e.getCause();
             }
         });
     }
 
     // Like CraftBlockState setData, the data must be of the class the legacy material uses.
-    private void setLegacy(org.bukkit.material.MaterialData legacy) {
+    private void setLegacy(MaterialData legacy) {
         Material mat = LegacyData.legacyOf(data.getMaterial());
         Class<?> shape = mat.getData();
-        if (shape != null && legacy.getClass() != shape && legacy.getClass() != org.bukkit.material.MaterialData.class) {
+        if (shape != null && legacy.getClass() != shape && legacy.getClass() != MaterialData.class) {
             throw new IllegalArgumentException("Provided data is not of type " + shape.getName() + ", found "
                     + legacy.getClass().getName());
         }
@@ -221,7 +244,7 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return LegacyData.legacyOf(data.getMaterial()).getNewData(LegacyData.rawData(data));
             }
             case "setData" -> {
-                setLegacy((org.bukkit.material.MaterialData) a[0]);
+                setLegacy((MaterialData) a[0]);
                 return null;
             }
             case "getRawData" -> {
@@ -318,8 +341,8 @@ final class MagnetiteBlockState implements InvocationHandler {
             }
             case "getDrops" -> {
                 requirePlaced();
-                org.bukkit.inventory.ItemStack tool = a.length > 0 ? (org.bukkit.inventory.ItemStack) a[0] : null;
-                org.bukkit.entity.Entity by = a.length > 1 ? (org.bukkit.entity.Entity) a[1] : null;
+                ItemStack tool = a.length > 0 ? (ItemStack) a[0] : null;
+                Entity by = a.length > 1 ? (Entity) a[1] : null;
                 return block.getDrops(tool, by);
             }
             case "getLightLevel" -> {
@@ -335,7 +358,7 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return LevelCalls.suffocating(StateBlockData.stateOf(data));
             }
             default -> {
-                if (self instanceof org.bukkit.block.Skull) {
+                if (self instanceof Skull) {
                     Object r = SkullStates.call(tile, data, changed -> data = changed, method.getName(), a);
                     if (r != TileStates.UNHANDLED) {
                         return r;

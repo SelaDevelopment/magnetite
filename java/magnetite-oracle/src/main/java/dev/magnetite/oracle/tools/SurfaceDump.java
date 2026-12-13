@@ -38,6 +38,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
@@ -148,7 +149,7 @@ public final class SurfaceDump {
             BiomeResolver r = biomeSource.createResolverForChunk(climate, cx * 4, baseQy, cz * 4, 4, quartsY, 4);
             ProtoChunk pc = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, LevelHeightAccessor.create(dimMinY, dimHeight), containers, null);
             pc.fillBiomesFromNoise(r);
-            pc.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES);
+            pc.setPersistedStatus(ChunkStatus.BIOMES);
             return pc;
         });
     }

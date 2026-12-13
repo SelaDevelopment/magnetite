@@ -12,6 +12,7 @@ import io.papermc.paper.world.damagesource.FallLocationType;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
@@ -88,7 +89,7 @@ final class PlayerCombat implements CombatTracker {
         }
         Entity by = attacker < 0 ? null : entity(attacker);
         return new MagnetiteDamageSource(type == null ? DamageType.GENERIC : type, by, by, null,
-                net.kyori.adventure.pointer.Pointers.empty());
+                Pointers.empty());
     }
 
     // An online player or a known entity by id.

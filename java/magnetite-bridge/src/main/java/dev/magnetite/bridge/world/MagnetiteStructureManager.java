@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -210,7 +211,7 @@ public final class MagnetiteStructureManager implements StructureManager {
     @Override
     public Structure createStructure() {
         Map<String, Object> empty = Nbt.compound();
-        empty.put("size", new java.util.ArrayList<>(List.of(0, 0, 0)));
+        empty.put("size", new ArrayList<>(List.of(0, 0, 0)));
         return new MagnetiteStructure(StructureTemplates.info(Nbt.encode(empty)));
     }
 

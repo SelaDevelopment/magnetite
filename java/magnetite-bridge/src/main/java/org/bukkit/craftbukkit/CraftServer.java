@@ -4,6 +4,7 @@ import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.server.MagnetiteServer;
 import java.io.File;
 import net.minecraft.server.dedicated.DedicatedServer;
+import org.bukkit.command.SimpleCommandMap;
 import org.jspecify.annotations.Nullable;
 
 /** The concrete server class. */
@@ -35,7 +36,7 @@ public final class CraftServer extends MagnetiteServer {
 
     /** Returns the command map. Command frameworks look it up on this exact class. */
     @Override
-    public org.bukkit.command.SimpleCommandMap getCommandMap() {
+    public SimpleCommandMap getCommandMap() {
         return super.getCommandMap();
     }
 }

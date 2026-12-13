@@ -7,18 +7,31 @@ import com.google.gson.JsonPrimitive;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.registry.GameData;
+import io.papermc.paper.registry.tag.Tag;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.HexFormat;
+import java.util.IdentityHashMap;
 import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Level;
+import java.util.logging.Logger;
+import org.bukkit.Bukkit;
+import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.inventory.BlastingRecipe;
+import org.bukkit.inventory.BrewingRecipe;
 import org.bukkit.inventory.CampfireRecipe;
 import org.bukkit.inventory.CookingRecipe;
 import org.bukkit.inventory.CraftingRecipe;
@@ -33,6 +46,7 @@ import org.bukkit.inventory.SmithingTrimRecipe;
 import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.StonecuttingRecipe;
 import org.bukkit.inventory.TransmuteRecipe;
+import org.bukkit.inventory.meta.trim.TrimPattern;
 import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
 import org.jspecify.annotations.Nullable;
@@ -69,11 +83,11 @@ public final class ServerRecipes {
 
     // Predicate choices by the id Rust asks about.
     private static final Map<Integer, RecipeChoice.PredicateChoice> PREDICATES =
-            new java.util.concurrent.ConcurrentHashMap<>();
+            new ConcurrentHashMap<>();
     private static final Map<RecipeChoice.PredicateChoice, Integer> PREDICATE_IDS =
-            java.util.Collections.synchronizedMap(new java.util.IdentityHashMap<>());
-    private static final java.util.concurrent.atomic.AtomicInteger NEXT_PREDICATE =
-            new java.util.concurrent.atomic.AtomicInteger(1);
+            Collections.synchronizedMap(new IdentityHashMap<>());
+    private static final AtomicInteger NEXT_PREDICATE =
+            new AtomicInteger(1);
 
     private ServerRecipes() {
     }
@@ -84,7 +98,7 @@ public final class ServerRecipes {
 
     /** Adds a recipe like Bukkit addRecipe, false when its key exists or kind is unsupported. */
     public static boolean add(@Nullable Recipe recipe) {
-        if (!(recipe instanceof org.bukkit.Keyed keyed)) {
+        if (!(recipe instanceof Keyed keyed)) {
             return false;
         }
         JsonObject json = toJson(recipe);
@@ -95,7 +109,7 @@ public final class ServerRecipes {
         boolean added = r.ok() && r.reader().i32() == 1;
         // Rust asks Java about predicate choices once the event flag is on.
         if (added && hasPredicates()
-                && org.bukkit.Bukkit.getPluginManager() instanceof dev.magnetite.bridge.plugin.MagnetitePluginManager m) {
+                && Bukkit.getPluginManager() instanceof MagnetitePluginManager m) {
             m.updateEventFlags();
         }
         return added;
@@ -115,7 +129,7 @@ public final class ServerRecipes {
         try {
             return choice.test(stack);
         } catch (RuntimeException e) {
-            java.util.logging.Logger.getLogger("Magnetite").log(java.util.logging.Level.WARNING,
+            Logger.getLogger("Magnetite").log(Level.WARNING,
                     "A recipe predicate choice failed", e);
             return false;
         }
@@ -193,7 +207,7 @@ public final class ServerRecipes {
 
             @Override
             public void remove() {
-                if (last instanceof org.bukkit.Keyed keyed) {
+                if (last instanceof Keyed keyed) {
                     ServerRecipes.remove(keyed.getKey());
                 }
                 it.remove();
@@ -226,7 +240,7 @@ public final class ServerRecipes {
             return predicate(p);
         }
         if (choice instanceof RecipeChoice.ItemTypeChoice t
-                && t.itemTypes() instanceof io.papermc.paper.registry.tag.Tag<?> tag) {
+                && t.itemTypes() instanceof Tag<?> tag) {
             return new JsonPrimitive("#" + tag.tagKey().key().asString());
         }
         Set<Material> items = new LinkedHashSet<>();
@@ -387,7 +401,7 @@ public final class ServerRecipes {
                 o.add("result", result(s.getResult()));
                 o.addProperty(COPY, s.willCopyDataComponents());
             }
-            case org.bukkit.inventory.BrewingRecipe b -> {
+            case BrewingRecipe b -> {
                 // Like vanilla BrewingRecipe, the choices go in the potion ingredient item field.
                 o.addProperty("type", "minecraft:brewing");
                 JsonObject input = new JsonObject();
@@ -470,7 +484,7 @@ public final class ServerRecipes {
                 int h = in.i32();
                 char next = 'a';
                 String[] rows = new String[h];
-                java.util.Map<Character, RecipeChoice> keys = new java.util.LinkedHashMap<>();
+                Map<Character, RecipeChoice> keys = new LinkedHashMap<>();
                 for (int y = 0; y < h; y++) {
                     StringBuilder row = new StringBuilder();
                     for (int x = 0; x < w; x++) {
@@ -547,9 +561,9 @@ public final class ServerRecipes {
                 RecipeChoice addition = need(choice(in));
                 NamespacedKey pattern = NamespacedKey.fromString(in.text());
                 boolean copy = in.i32() != 0;
-                org.bukkit.inventory.meta.trim.TrimPattern trim = null;
+                TrimPattern trim = null;
                 try {
-                    trim = pattern == null ? null : org.bukkit.Registry.TRIM_PATTERN.get(pattern);
+                    trim = pattern == null ? null : Registry.TRIM_PATTERN.get(pattern);
                 } catch (RuntimeException e) {
                     // A pattern registry Magnetite cannot list leaves the recipe without one.
                 }
@@ -559,7 +573,7 @@ public final class ServerRecipes {
             case BREWING -> {
                 RecipeChoice input = need(choice(in));
                 RecipeChoice reagent = need(choice(in));
-                return new org.bukkit.inventory.BrewingRecipe(key, result, input, reagent);
+                return new BrewingRecipe(key, result, input, reagent);
             }
             case TRANSMUTE -> {
                 RecipeChoice input = need(choice(in));

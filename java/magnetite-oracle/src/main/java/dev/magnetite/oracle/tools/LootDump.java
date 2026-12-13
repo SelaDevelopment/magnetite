@@ -1,14 +1,16 @@
 package dev.magnetite.oracle.tools;
 
-import dev.magnetite.extractor.VanillaContext;
 import com.google.gson.JsonParser;
 import com.mojang.serialization.JsonOps;
+import dev.magnetite.extractor.VanillaContext;
 import java.lang.reflect.Constructor;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentMap;
 import net.minecraft.core.component.DataComponentPatch;
 import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
@@ -19,6 +21,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.ReloadableServerRegistries;
 import net.minecraft.server.ReloadableServerResources;
+import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.packs.PackType;
@@ -33,8 +36,11 @@ import net.minecraft.world.damagesource.DamageTypes;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityEquipment;
 import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.EquipmentSlot;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.monster.zombie.Zombie;
+import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.alchemy.PotionContents;
 import net.minecraft.world.item.component.DyedItemColor;
@@ -42,13 +48,16 @@ import net.minecraft.world.item.component.InstrumentComponent;
 import net.minecraft.world.item.component.ItemAttributeModifiers;
 import net.minecraft.world.item.component.OminousBottleAmplifier;
 import net.minecraft.world.item.component.SuspiciousStewEffects;
+import net.minecraft.world.item.enchantment.Enchantment;
 import net.minecraft.world.item.enchantment.ItemEnchantments;
 import net.minecraft.world.level.WorldDataConfiguration;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.Property;
+import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
+import net.minecraft.world.level.storage.WorldData;
 import net.minecraft.world.level.storage.loot.LootContext;
 import net.minecraft.world.level.storage.loot.LootParams;
 import net.minecraft.world.level.storage.loot.LootTable;
@@ -138,18 +147,18 @@ public final class LootDump {
         level = DumpUtil.alloc(ServerLevel.class);
         DumpUtil.set(level, "registryAccess", loaded.layers().compositeAccess());
         DumpUtil.set(level, "dimensionTypeRegistration", loaded.layers().compositeAccess().lookupOrThrow(Registries.DIMENSION_TYPE)
-            .getOrThrow(net.minecraft.world.level.dimension.BuiltinDimensionTypes.OVERWORLD));
-        MinecraftServer server = DumpUtil.alloc(net.minecraft.server.dedicated.DedicatedServer.class);
+            .getOrThrow(BuiltinDimensionTypes.OVERWORLD));
+        MinecraftServer server = DumpUtil.alloc(DedicatedServer.class);
         ReloadableServerResources managers = DumpUtil.alloc(ReloadableServerResources.class);
         DumpUtil.set(managers, "fullRegistryHolder", new ReloadableServerRegistries.Holder(lookup));
         Class<?> rr = Class.forName("net.minecraft.server.MinecraftServer$ReloadableResources");
         Constructor<?> make = rr.getDeclaredConstructors()[0];
         make.setAccessible(true);
         DumpUtil.set(server, "resources", make.newInstance(resources, managers));
-        DumpUtil.set(server, "worldData", java.lang.reflect.Proxy.newProxyInstance(LootDump.class.getClassLoader(),
-            new Class<?>[] {net.minecraft.world.level.storage.WorldData.class}, (px, m, ar) -> {
+        DumpUtil.set(server, "worldData", Proxy.newProxyInstance(LootDump.class.getClassLoader(),
+            new Class<?>[] {WorldData.class}, (px, m, ar) -> {
                 if (m.getName().equals("enabledFeatures")) {
-                    return net.minecraft.world.flag.FeatureFlags.VANILLA_SET;
+                    return FeatureFlags.VANILLA_SET;
                 }
                 throw new UnsupportedOperationException("worldData." + m.getName());
             }));
@@ -183,7 +192,7 @@ public final class LootDump {
         }
     }
 
-    private static Holder<net.minecraft.world.item.enchantment.Enchantment> ench(String name) {
+    private static Holder<Enchantment> ench(String name) {
         return lookup.lookupOrThrow(Registries.ENCHANTMENT)
             .getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.withDefaultNamespace(name)));
     }
@@ -210,8 +219,8 @@ public final class LootDump {
                         if (looting > 0) {
                             sword.enchant(ench("looting"), looting);
                         }
-                        ServerPlayer killer = entity(ServerPlayer.class, net.minecraft.world.entity.EntityTypes.PLAYER, sword);
-                        Entity victim = entity(net.minecraft.world.entity.monster.zombie.Zombie.class, type, ItemStack.EMPTY);
+                        ServerPlayer killer = entity(ServerPlayer.class, EntityTypes.PLAYER, sword);
+                        Entity victim = entity(Zombie.class, type, ItemStack.EMPTY);
                         DamageSource src = new DamageSource(
                             lookup.lookupOrThrow(Registries.DAMAGE_TYPE).getOrThrow(DamageTypes.PLAYER_ATTACK), killer);
                         LootParams.Builder b = new LootParams.Builder(level)
@@ -326,7 +335,7 @@ public final class LootDump {
     }
 
     private static <T> T patched(DataComponentPatch patch, DataComponentType<T> type) {
-        return patch.get(net.minecraft.core.component.DataComponentMap.EMPTY, type);
+        return patch.get(DataComponentMap.EMPTY, type);
     }
 
     private static String enchants(ItemEnchantments e) {

@@ -14,47 +14,154 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent;
+import com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent;
+import com.destroystokyo.paper.event.server.AsyncTabCompleteEvent;
+import com.google.gson.JsonArray;
+import com.google.gson.JsonObject;
+import com.mojang.brigadier.tree.CommandNode;
+import com.mojang.brigadier.tree.RootCommandNode;
 import dev.magnetite.bridge.NativeTable.Kind;
 import dev.magnetite.bridge.NativeTable.Slot;
+import dev.magnetite.bridge.command.MagnetiteCommands;
+import dev.magnetite.bridge.command.VanillaCommands;
+import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.Statistics;
+import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.PluginMenu;
+import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.server.Dispatcher;
 import dev.magnetite.bridge.server.MagnetiteServer;
+import dev.magnetite.bridge.server.ServerRecipes;
 import dev.magnetite.bridge.server.SyncLoadFinder;
+import io.papermc.paper.ban.BanListType;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.tag.TagKey;
+import java.awt.image.BufferedImage;
+import java.io.File;
 import java.io.IOException;
 import java.lang.foreign.Arena;
 import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collection;
 import java.util.Comparator;
+import java.util.Date;
+import java.util.HashMap;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.jar.JarEntry;
+import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
+import javax.tools.ToolProvider;
+import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.resource.ResourcePackInfo;
+import net.kyori.adventure.resource.ResourcePackRequest;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
-import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
+import net.md_5.bungee.api.ChatMessageType;
+import net.md_5.bungee.api.chat.TextComponent;
+import org.apache.logging.log4j.Logger;
+import org.bukkit.BanEntry;
+import org.bukkit.BanList;
 import org.bukkit.Bukkit;
+import org.bukkit.Difficulty;
+import org.bukkit.FeatureFlag;
 import org.bukkit.GameMode;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.Registry;
+import org.bukkit.Server;
+import org.bukkit.ServerLinks;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
+import org.bukkit.Statistic;
+import org.bukkit.Tag;
+import org.bukkit.WeatherType;
+import org.bukkit.World;
+import org.bukkit.ban.ProfileBanList;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockType;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.command.Command;
+import org.bukkit.conversations.Conversation;
+import org.bukkit.conversations.ConversationContext;
+import org.bukkit.conversations.ConversationFactory;
+import org.bukkit.conversations.Prompt;
+import org.bukkit.conversations.StringPrompt;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.SpawnCategory;
+import org.bukkit.event.EventPriority;
+import org.bukkit.event.HandlerList;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.SpawnerSpawnEvent;
+import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
+import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerCommandSendEvent;
+import org.bukkit.event.player.PlayerEditBookEvent;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
+import org.bukkit.event.player.PlayerItemDamageEvent;
+import org.bukkit.event.player.PlayerLoginEvent;
+import org.bukkit.event.player.PlayerRecipeDiscoverEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
+import org.bukkit.event.player.PlayerStatisticIncrementEvent;
+import org.bukkit.event.player.PlayerToggleFlightEvent;
+import org.bukkit.event.player.PlayerVelocityEvent;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Merchant;
+import org.bukkit.inventory.MerchantRecipe;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.PluginManager;
+import org.bukkit.plugin.SimplePluginManager;
+import org.bukkit.scoreboard.Criteria;
+import org.bukkit.scoreboard.DisplaySlot;
+import org.bukkit.scoreboard.Objective;
 import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.CachedServerIcon;
+import org.bukkit.util.Vector;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.MethodOrderer;
@@ -185,10 +292,10 @@ class BridgeHarnessTest {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(plugin);
         List<Boolean> perms = onServer(() -> {
-            boolean user = byName.hasPermission(org.bukkit.Server.BROADCAST_CHANNEL_USERS);
-            boolean adminBefore = byName.hasPermission(org.bukkit.Server.BROADCAST_CHANNEL_ADMINISTRATIVE);
+            boolean user = byName.hasPermission(Server.BROADCAST_CHANNEL_USERS);
+            boolean adminBefore = byName.hasPermission(Server.BROADCAST_CHANNEL_ADMINISTRATIVE);
             byName.setOp(true);
-            boolean adminAfter = byName.hasPermission(org.bukkit.Server.BROADCAST_CHANNEL_ADMINISTRATIVE);
+            boolean adminAfter = byName.hasPermission(Server.BROADCAST_CHANNEL_ADMINISTRATIVE);
             byName.setOp(false);
             byName.addAttachment(plugin, "magnetite.test", true);
             boolean attached = byName.hasPermission("magnetite.test") && byName.isPermissionSet("magnetite.test");
@@ -311,12 +418,12 @@ class BridgeHarnessTest {
                 "no vanilla marks for the console");
 
         // AsyncPlayerSendCommandsEvent gets copies, Bukkit commands greedy and Brigadier ones whole.
-        java.util.Map<String, com.mojang.brigadier.tree.CommandNode<io.papermc.paper.command.brigadier.CommandSourceStack>> placed =
-                new java.util.HashMap<>();
-        com.mojang.brigadier.tree.RootCommandNode<io.papermc.paper.command.brigadier.CommandSourceStack> root = onServer(
+        Map<String, CommandNode<CommandSourceStack>> placed =
+                new HashMap<>();
+        RootCommandNode<CommandSourceStack> root = onServer(
                 () -> ((MagnetiteServer) Bukkit.getServer()).commands().eventRoot(steve, List.of("mt", "mtbrig", "magnetitetest:mtbrig", "give"),
                         placed));
-        assertTrue(dev.magnetite.bridge.command.MagnetiteCommands.greedyForm(root.getChild("mt")));
+        assertTrue(MagnetiteCommands.greedyForm(root.getChild("mt")));
         assertNotNull(root.getChild("magnetitetest:mtbrig").getChild("text"), "the Brigadier copy keeps its argument");
         assertSame(root.getChild("magnetitetest:mtbrig"), root.getChild("mtbrig").getRedirect(),
                 "the label redirects to the copy of the namespaced node, like Paper registers it");
@@ -364,19 +471,19 @@ class BridgeHarnessTest {
 
         // Pre login runs on the calling thread, here the JUnit thread like a Rust login worker.
         onServer(() -> {
-            Bukkit.getPluginManager().registerEvent(org.bukkit.event.player.AsyncPlayerPreLoginEvent.class,
-                    new org.bukkit.event.Listener() { }, org.bukkit.event.EventPriority.NORMAL, (listener, event) -> {
-                        var pre = (org.bukkit.event.player.AsyncPlayerPreLoginEvent) event;
+            Bukkit.getPluginManager().registerEvent(AsyncPlayerPreLoginEvent.class,
+                    new Listener() { }, EventPriority.NORMAL, (listener, event) -> {
+                        var pre = (AsyncPlayerPreLoginEvent) event;
                         if (pre.getName().equals("Mallory")) {
-                            pre.disallow(org.bukkit.event.player.AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
+                            pre.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
                                     Component.text("no Mallory"));
                         }
                     }, plugin);
-            Bukkit.getPluginManager().registerEvent(org.bukkit.event.player.PlayerLoginEvent.class,
-                    new org.bukkit.event.Listener() { }, org.bukkit.event.EventPriority.NORMAL, (listener, event) -> {
-                        var login = (org.bukkit.event.player.PlayerLoginEvent) event;
+            Bukkit.getPluginManager().registerEvent(PlayerLoginEvent.class,
+                    new Listener() { }, EventPriority.NORMAL, (listener, event) -> {
+                        var login = (PlayerLoginEvent) event;
                         if (login.getPlayer().getName().equals("Eve")) {
-                            login.disallow(org.bukkit.event.player.PlayerLoginEvent.Result.KICK_OTHER,
+                            login.disallow(PlayerLoginEvent.Result.KICK_OTHER,
                                     Component.text("no Eve"));
                         }
                     }, plugin);
@@ -400,7 +507,7 @@ class BridgeHarnessTest {
         assertNull(Bukkit.getPlayerExact("Eve"), "a denied login drops the player");
 
         // The client registers channels, then a registered plugin channel receives a payload.
-        List<byte[]> received = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<byte[]> received = new CopyOnWriteArrayList<>();
         onServer(() -> {
             Bukkit.getMessenger().registerIncomingPluginChannel(plugin, "magnetite:test",
                     (channel, player, message) -> received.add(message));
@@ -413,7 +520,7 @@ class BridgeHarnessTest {
         payload(kai, "magnetite:test", new byte[] {1, 2, 3});
         Player kaiPlayer = Bukkit.getPlayerExact("Kai");
         assertNotNull(kaiPlayer);
-        assertEquals(java.util.Set.of("magnetite:test", "other:chan"), kaiPlayer.getListeningPluginChannels());
+        assertEquals(Set.of("magnetite:test", "other:chan"), kaiPlayer.getListeningPluginChannels());
         assertEquals(1, received.size());
         assertArrayEquals(new byte[] {1, 2, 3}, received.getFirst());
         onServer(() -> {
@@ -563,7 +670,7 @@ class BridgeHarnessTest {
     @SuppressWarnings({"deprecation", "removal"})
     void apiShapesPluginsDependOn() throws Exception {
         assertEquals("org.bukkit.craftbukkit.CraftServer", Bukkit.getServer().getClass().getName());
-        assertTrue(Bukkit.getPluginManager() instanceof org.bukkit.plugin.SimplePluginManager);
+        assertTrue(Bukkit.getPluginManager() instanceof SimplePluginManager);
         assertEquals(5023, Bukkit.getUnsafe().getDataVersion());
         assertTrue(Material.DIAMOND_SWORD.isItem());
         assertFalse(Material.WATER.isItem(), "water is a block only");
@@ -595,7 +702,7 @@ class BridgeHarnessTest {
         Dispatcher dispatcher = ((MagnetiteServer) Bukkit.getServer()).dispatcher();
         Player steve = Bukkit.getPlayerExact("Steve");
         assertNotNull(steve);
-        java.util.Map<String, org.bukkit.command.Command> known = Bukkit.getCommandMap().getKnownCommands();
+        Map<String, Command> known = Bukkit.getCommandMap().getKnownCommands();
         for (String label : List.of("version", "ver", "about", "bukkit:version", "plugins", "pl", "bukkit:pl", "help", "?",
                 "bukkit:help", "paper", "paper:paper", "mspt", "paper:mspt", "callback", "paper:callback", "restart",
                 "spigot:restart", "timings", "bukkit:reload", "bukkit:rl", "icanhasbukkit", "mtbrig", "magnetitetest:mtbrig")) {
@@ -676,13 +783,13 @@ class BridgeHarnessTest {
         assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "mt p")));
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(plugin);
-        org.bukkit.event.Listener listener = new org.bukkit.event.Listener() { };
+        Listener listener = new Listener() { };
         onServer(() -> {
-            Bukkit.getPluginManager().registerEvent(com.destroystokyo.paper.event.server.AsyncTabCompleteEvent.class,
-                    listener, org.bukkit.event.EventPriority.NORMAL, (l, event) -> {
-                        var async = (com.destroystokyo.paper.event.server.AsyncTabCompleteEvent) event;
+            Bukkit.getPluginManager().registerEvent(AsyncTabCompleteEvent.class,
+                    listener, EventPriority.NORMAL, (l, event) -> {
+                        var async = (AsyncTabCompleteEvent) event;
                         if (async.getBuffer().startsWith("/asyncdemo ")) {
-                            async.completions(List.of(com.destroystokyo.paper.event.server.AsyncTabCompleteEvent.Completion
+                            async.completions(List.of(AsyncTabCompleteEvent.Completion
                                     .completion("alpha", Component.text("first"))));
                             async.setHandled(true);
                         }
@@ -695,7 +802,7 @@ class BridgeHarnessTest {
             assertTrue(async.get(1).startsWith("alpha\u0001") && async.get(1).contains("first"), async.toString());
             assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "other a")));
         } finally {
-            org.bukkit.event.HandlerList.unregisterAll(listener);
+            HandlerList.unregisterAll(listener);
         }
     }
 
@@ -707,18 +814,18 @@ class BridgeHarnessTest {
         assertNotNull(steve);
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(plugin);
-        int vanilla = dev.magnetite.bridge.command.VanillaCommands.GATE_VANILLA;
-        dev.magnetite.bridge.command.VanillaCommands.set(List.of(
-                new dev.magnetite.bridge.command.VanillaCommands.Root("gamemode", vanilla, 2, "minecraft.command.gamemode"),
-                new dev.magnetite.bridge.command.VanillaCommands.Root("msg", vanilla, 0, "minecraft.command.msg"),
-                new dev.magnetite.bridge.command.VanillaCommands.Root("minecraft:msg", vanilla, 0, "minecraft.command.msg"),
-                new dev.magnetite.bridge.command.VanillaCommands.Root("help", vanilla, 0, "minecraft.command.help"),
-                new dev.magnetite.bridge.command.VanillaCommands.Root("tps",
-                        dev.magnetite.bridge.command.VanillaCommands.GATE_PERMISSION, 0, "bukkit.command.tps")));
-        org.bukkit.event.Listener listener = new org.bukkit.event.Listener() { };
+        int vanilla = VanillaCommands.GATE_VANILLA;
+        VanillaCommands.set(List.of(
+                new VanillaCommands.Root("gamemode", vanilla, 2, "minecraft.command.gamemode"),
+                new VanillaCommands.Root("msg", vanilla, 0, "minecraft.command.msg"),
+                new VanillaCommands.Root("minecraft:msg", vanilla, 0, "minecraft.command.msg"),
+                new VanillaCommands.Root("help", vanilla, 0, "minecraft.command.help"),
+                new VanillaCommands.Root("tps",
+                        VanillaCommands.GATE_PERMISSION, 0, "bukkit.command.tps")));
+        Listener listener = new Listener() { };
         try {
             onServer(() -> {
-                dev.magnetite.bridge.command.VanillaCommands.registerPermissions();
+                VanillaCommands.registerPermissions();
                 return null;
             });
             List<String> lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
@@ -740,9 +847,9 @@ class BridgeHarnessTest {
 
             // PlayerCommandSendEvent hides a command, which stays usable.
             onServer(() -> {
-                Bukkit.getPluginManager().registerEvent(org.bukkit.event.player.PlayerCommandSendEvent.class, listener,
-                        org.bukkit.event.EventPriority.NORMAL,
-                        (l, event) -> ((org.bukkit.event.player.PlayerCommandSendEvent) event).getCommands().remove("msg"),
+                Bukkit.getPluginManager().registerEvent(PlayerCommandSendEvent.class, listener,
+                        EventPriority.NORMAL,
+                        (l, event) -> ((PlayerCommandSendEvent) event).getCommands().remove("msg"),
                         plugin);
                 return null;
             });
@@ -754,8 +861,8 @@ class BridgeHarnessTest {
             lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
             assertFalse(lines.contains("\u0002gamemode"), lines.toString());
         } finally {
-            org.bukkit.event.HandlerList.unregisterAll(listener);
-            dev.magnetite.bridge.command.VanillaCommands.set(List.of());
+            HandlerList.unregisterAll(listener);
+            VanillaCommands.set(List.of());
         }
     }
 
@@ -770,7 +877,7 @@ class BridgeHarnessTest {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(plugin);
         assertTrue(plugin.isEnabled());
-        java.util.Map<String, org.bukkit.command.Command> known = Bukkit.getCommandMap().getKnownCommands();
+        Map<String, Command> known = Bukkit.getCommandMap().getKnownCommands();
         for (String label : List.of("mt", "mtbrig", "version", "pl", "help", "paper", "bukkit:reload")) {
             assertTrue(known.containsKey(label), label);
         }
@@ -801,10 +908,10 @@ class BridgeHarnessTest {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(steve);
         assertNotNull(plugin);
-        List<GameMode> changes = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<GameMode> changes = new CopyOnWriteArrayList<>();
         onServer(() -> {
-            Bukkit.getPluginManager().registerEvent(PlayerGameModeChangeEvent.class, new org.bukkit.event.Listener() { },
-                    org.bukkit.event.EventPriority.NORMAL, (listener, event) -> {
+            Bukkit.getPluginManager().registerEvent(PlayerGameModeChangeEvent.class, new Listener() { },
+                    EventPriority.NORMAL, (listener, event) -> {
                         var change = (PlayerGameModeChangeEvent) event;
                         changes.add(change.getNewGameMode());
                         change.setCancelled(change.getNewGameMode() == GameMode.ADVENTURE);
@@ -856,12 +963,12 @@ class BridgeHarnessTest {
         assertEquals(10, steve.getClientViewDistance());
         assertEquals(0, steve.getPing());
 
-        assertEquals(new java.net.InetSocketAddress(java.net.InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), 25565),
+        assertEquals(new InetSocketAddress(InetAddress.getByAddress(new byte[] {127, 0, 0, 1}), 25565),
                 steve.getAddress());
         assertEquals("en_gb", steve.getLocale());
         assertEquals(Locale.UK, steve.locale());
         assertEquals("vanilla", steve.getClientBrandName());
-        java.net.InetSocketAddress host = steve.getVirtualHost();
+        InetSocketAddress host = steve.getVirtualHost();
         assertNotNull(host);
         assertEquals("play.example.net", host.getHostString());
         assertEquals(25565, host.getPort());
@@ -880,7 +987,7 @@ class BridgeHarnessTest {
         Player steve = Bukkit.getPlayerExact("Steve");
         assertNotNull(steve);
         Dispatcher dispatcher = ((MagnetiteServer) Bukkit.getServer()).dispatcher();
-        String admin = org.bukkit.Server.BROADCAST_CHANNEL_ADMINISTRATIVE;
+        String admin = Server.BROADCAST_CHANNEL_ADMINISTRATIVE;
         assertFalse(steve.isOp());
         assertTrue(onServer(() -> {
             steve.setOp(true);
@@ -902,7 +1009,7 @@ class BridgeHarnessTest {
 
         // Offline accounts use the account lists.
         UUID wendyId = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
-        org.bukkit.OfflinePlayer wendy = Bukkit.getOfflinePlayer(wendyId);
+        OfflinePlayer wendy = Bukkit.getOfflinePlayer(wendyId);
         wendy.setOp(true);
         assertTrue(wendy.isOp());
         assertTrue(Bukkit.getOperators().contains(wendy));
@@ -915,27 +1022,27 @@ class BridgeHarnessTest {
         wendy.setWhitelisted(false);
         assertFalse(wendy.isWhitelisted());
 
-        org.bukkit.ban.ProfileBanList bans = Bukkit.getBanList(org.bukkit.BanList.Type.PROFILE);
-        bans.addBan(Bukkit.createProfile(wendyId, "Wendy"), "griefing", (java.util.Date) null, "test");
+        ProfileBanList bans = Bukkit.getBanList(BanList.Type.PROFILE);
+        bans.addBan(Bukkit.createProfile(wendyId, "Wendy"), "griefing", (Date) null, "test");
         String[] record = FakeRust.LISTS.get(Abi.LIST_BANNED_PLAYERS).getFirst();
         assertEquals(List.of(wendyId.toString(), "Wendy", "griefing", "test", "forever"),
                 List.of(record[0], record[1], record[4], record[3], record[6]));
         assertTrue(wendy.isBanned());
         assertTrue(Bukkit.getBannedPlayers().contains(wendy));
-        org.bukkit.BanEntry<?> entry = bans.getBanEntry(Bukkit.createProfile(wendyId, "Wendy"));
+        BanEntry<?> entry = bans.getBanEntry(Bukkit.createProfile(wendyId, "Wendy"));
         assertNotNull(entry);
         assertEquals("griefing", entry.getReason());
         assertNull(entry.getExpiration());
         bans.pardon(Bukkit.createProfile(wendyId, "Wendy"));
         assertFalse(wendy.isBanned());
-        bans.addBan(Bukkit.createProfile(wendyId, "Wendy"), "old", new java.util.Date(1000), null);
+        bans.addBan(Bukkit.createProfile(wendyId, "Wendy"), "old", new Date(1000), null);
         assertFalse(wendy.isBanned(), "an expired ban is not in force");
         bans.pardon(Bukkit.createProfile(wendyId, "Wendy"));
 
         Bukkit.banIP("10.0.0.9");
-        assertEquals(java.util.Set.of("10.0.0.9"), Bukkit.getIPBans());
-        assertTrue(Bukkit.getBanList(io.papermc.paper.ban.BanListType.IP)
-                .isBanned(java.net.InetAddress.getByAddress(new byte[] {10, 0, 0, 9})));
+        assertEquals(Set.of("10.0.0.9"), Bukkit.getIPBans());
+        assertTrue(Bukkit.getBanList(BanListType.IP)
+                .isBanned(InetAddress.getByAddress(new byte[] {10, 0, 0, 9})));
         Bukkit.unbanIP("10.0.0.9");
         assertTrue(Bukkit.getIPBans().isEmpty());
     }
@@ -948,14 +1055,14 @@ class BridgeHarnessTest {
         assertNotNull(steve);
         int start = FakeRust.UI.size();
         steve.sendActionBar(Component.text("bar"));
-        steve.showTitle(net.kyori.adventure.title.Title.title(Component.text("T"), Component.text("S"),
-                net.kyori.adventure.title.Title.Times.times(java.time.Duration.ofSeconds(1), java.time.Duration.ofSeconds(2),
-                        java.time.Duration.ofSeconds(3))));
+        steve.showTitle(Title.title(Component.text("T"), Component.text("S"),
+                Title.Times.times(Duration.ofSeconds(1), Duration.ofSeconds(2),
+                        Duration.ofSeconds(3))));
         steve.sendTitle("a", "b");
         steve.clearTitle();
         steve.resetTitle();
-        steve.spigot().sendMessage(net.md_5.bungee.api.ChatMessageType.ACTION_BAR,
-                new net.md_5.bungee.api.chat.TextComponent("spigot"));
+        steve.spigot().sendMessage(ChatMessageType.ACTION_BAR,
+                new TextComponent("spigot"));
         steve.setPlayerListHeaderFooter("head", "foot");
         steve.playerListName(Component.text("Stevie"));
         steve.playerListName(null);
@@ -978,14 +1085,14 @@ class BridgeHarnessTest {
         assertEquals(0, sent.get(13).data().length, "a null list name resets it");
         assertEquals("head", steve.getPlayerListHeader());
 
-        net.kyori.adventure.bossbar.BossBar bar = net.kyori.adventure.bossbar.BossBar.bossBar(Component.text("Boss"),
-                0.5f, net.kyori.adventure.bossbar.BossBar.Color.RED, net.kyori.adventure.bossbar.BossBar.Overlay.NOTCHED_10);
+        BossBar bar = BossBar.bossBar(Component.text("Boss"),
+                0.5f, BossBar.Color.RED, BossBar.Overlay.NOTCHED_10);
         start = FakeRust.UI.size();
         steve.showBossBar(bar);
         bar.progress(0.25f);
         bar.name(Component.text("Boss 2"));
-        bar.color(net.kyori.adventure.bossbar.BossBar.Color.BLUE);
-        bar.addFlag(net.kyori.adventure.bossbar.BossBar.Flag.DARKEN_SCREEN);
+        bar.color(BossBar.Color.BLUE);
+        bar.addFlag(BossBar.Flag.DARKEN_SCREEN);
         assertTrue(steve.activeBossBars().iterator().hasNext());
         steve.hideBossBar(bar);
         bar.progress(0.1f);
@@ -998,7 +1105,7 @@ class BridgeHarnessTest {
         assertEquals(0.5f, Float.intBitsToFloat(add.i32()));
         assertEquals(List.of(2, 2, 0), List.of(add.i32(), add.i32(), add.i32()), "red, notched 10, no flags");
         assertEquals("Boss", plain(add.text()));
-        List<Integer> ops = new java.util.ArrayList<>();
+        List<Integer> ops = new ArrayList<>();
         for (FakeRust.Ui update : sent) {
             Wire.Reader r = new Wire.Reader(update.data());
             assertEquals(most, r.i64(), "one bar keeps one id");
@@ -1009,8 +1116,8 @@ class BridgeHarnessTest {
         assertFalse(steve.activeBossBars().iterator().hasNext());
 
         start = FakeRust.UI.size();
-        org.bukkit.boss.BossBar bukkitBar = Bukkit.createBossBar("Old", org.bukkit.boss.BarColor.PINK,
-                org.bukkit.boss.BarStyle.SOLID);
+        org.bukkit.boss.BossBar bukkitBar = Bukkit.createBossBar("Old", BarColor.PINK,
+                BarStyle.SOLID);
         bukkitBar.addPlayer(steve);
         bukkitBar.setProgress(0.5);
         bukkitBar.removeAll();
@@ -1031,54 +1138,54 @@ class BridgeHarnessTest {
         byte[] hash = new byte[20];
         hash[19] = 0x2a;
         steve.setResourcePack("https://example.com/a.zip", hash, "\u00A7aPlease", true);
-        java.util.UUID extra = java.util.UUID.randomUUID();
+        UUID extra = UUID.randomUUID();
         steve.addResourcePack(extra, "https://example.com/b.zip", null, null, false);
         steve.removeResourcePack(extra);
-        java.util.List<org.bukkit.event.player.PlayerResourcePackStatusEvent.Status> heard = new java.util.ArrayList<>();
-        java.util.UUID adventure = java.util.UUID.randomUUID();
-        steve.sendResourcePacks(net.kyori.adventure.resource.ResourcePackRequest.resourcePackRequest()
-                .packs(net.kyori.adventure.resource.ResourcePackInfo.resourcePackInfo(adventure,
-                        java.net.URI.create("https://example.com/c.zip"), "abc"))
+        List<PlayerResourcePackStatusEvent.Status> heard = new ArrayList<>();
+        UUID adventure = UUID.randomUUID();
+        steve.sendResourcePacks(ResourcePackRequest.resourcePackRequest()
+                .packs(ResourcePackInfo.resourcePackInfo(adventure,
+                        URI.create("https://example.com/c.zip"), "abc"))
                 .replace(false)
                 .callback((id, status, audience) -> heard.add(
-                        org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.valueOf(status.name()))));
+                        PlayerResourcePackStatusEvent.Status.valueOf(status.name()))));
         steve.clearResourcePacks();
         List<FakeRust.Ui> sent = ui(start, STEVE);
         assertEquals(List.of(Abi.UI_PACK_POP, Abi.UI_PACK_PUSH, Abi.UI_PACK_PUSH, Abi.UI_PACK_POP, Abi.UI_PACK_PUSH,
                 Abi.UI_PACK_POP), sent.stream().map(FakeRust.Ui::kind).toList());
         assertEquals(0, new Wire.Reader(sent.get(0).data()).i32(), "a set pack replaces the others");
         Wire.Reader push = new Wire.Reader(sent.get(1).data());
-        java.util.UUID first = new java.util.UUID(push.i64(), push.i64());
-        assertEquals(java.util.UUID.nameUUIDFromBytes("https://example.com/a.zip".getBytes(StandardCharsets.UTF_8)), first);
+        UUID first = new UUID(push.i64(), push.i64());
+        assertEquals(UUID.nameUUIDFromBytes("https://example.com/a.zip".getBytes(StandardCharsets.UTF_8)), first);
         assertEquals("https://example.com/a.zip", push.text());
         assertEquals("000000000000000000000000000000000000002a", push.text());
         assertEquals(1, push.i32());
         assertEquals("Please", plain(push.text()));
         Wire.Reader pop = new Wire.Reader(sent.get(3).data());
         assertEquals(1, pop.i32());
-        assertEquals(extra, new java.util.UUID(pop.i64(), pop.i64()));
+        assertEquals(extra, new UUID(pop.i64(), pop.i64()));
         assertThrows(IllegalArgumentException.class, () -> steve.setResourcePack("https://x", new byte[3]));
 
         // The answer of the client runs the callback, which stays until the answer is final.
-        dev.magnetite.bridge.entity.MagnetitePlayer p = (dev.magnetite.bridge.entity.MagnetitePlayer) steve;
+        MagnetitePlayer p = (MagnetitePlayer) steve;
         assertNull(steve.getResourcePackStatus());
         p.packAnswer(adventure, 3);
         p.packAnswer(adventure, 0);
         p.packAnswer(adventure, 0);
-        assertEquals(List.of(org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.ACCEPTED,
-                org.bukkit.event.player.PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED), heard);
+        assertEquals(List.of(PlayerResourcePackStatusEvent.Status.ACCEPTED,
+                PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED), heard);
         assertTrue(steve.hasResourcePack());
 
         // Server links start from server.properties, copies are detached and changes reach Rust.
-        org.bukkit.ServerLinks links = Bukkit.getServerLinks();
-        org.bukkit.ServerLinks copy = links.copy();
+        ServerLinks links = Bukkit.getServerLinks();
+        ServerLinks copy = links.copy();
         start = FakeRust.UI.size();
-        links.addLink(Component.text("Shop"), java.net.URI.create("https://example.com/shop"));
-        links.setLink(org.bukkit.ServerLinks.Type.WEBSITE, java.net.URI.create("https://example.com"));
-        links.setLink(org.bukkit.ServerLinks.Type.WEBSITE, java.net.URI.create("https://example.org"));
+        links.addLink(Component.text("Shop"), URI.create("https://example.com/shop"));
+        links.setLink(ServerLinks.Type.WEBSITE, URI.create("https://example.com"));
+        links.setLink(ServerLinks.Type.WEBSITE, URI.create("https://example.org"));
         assertEquals(copy.getLinks().size() + 2, links.getLinks().size());
         assertEquals("https://example.org",
-                links.getLink(org.bukkit.ServerLinks.Type.WEBSITE).getUrl().toString());
+                links.getLink(ServerLinks.Type.WEBSITE).getUrl().toString());
         List<FakeRust.Ui> global = ui(start, -1);
         assertEquals(4, global.size(), "each change updates the links of joining players");
         Wire.Reader all = new Wire.Reader(global.get(3).data());
@@ -1092,12 +1199,12 @@ class BridgeHarnessTest {
         assertEquals(-1, all.i32());
         assertEquals("Shop", plain(all.text()));
         assertEquals("https://example.com/shop", all.text());
-        assertEquals(org.bukkit.ServerLinks.Type.WEBSITE.ordinal(), all.i32());
-        assertTrue(links.removeLink(links.getLink(org.bukkit.ServerLinks.Type.WEBSITE)));
+        assertEquals(ServerLinks.Type.WEBSITE.ordinal(), all.i32());
+        assertTrue(links.removeLink(links.getLink(ServerLinks.Type.WEBSITE)));
 
         start = FakeRust.UI.size();
         steve.sendLinks(copy);
-        steve.getConnection().sendReportDetails(java.util.Map.of("pack", "v2"));
+        steve.getConnection().sendReportDetails(Map.of("pack", "v2"));
         sent = ui(start, STEVE);
         assertEquals(List.of(Abi.UI_LINKS, Abi.UI_REPORT_DETAILS), sent.stream().map(FakeRust.Ui::kind).toList());
         Wire.Reader details = new Wire.Reader(sent.get(1).data());
@@ -1114,13 +1221,13 @@ class BridgeHarnessTest {
         assertNotNull(steve);
         byte[][] slots = FakeRust.CONTAINERS.computeIfAbsent(STEVE + ":0", k -> {
             byte[][] empty = new byte[41][];
-            java.util.Arrays.fill(empty, new byte[0]);
+            Arrays.fill(empty, new byte[0]);
             return empty;
         });
         // Five stone with one opaque component the bridge never decodes.
         byte[] stone = {5, 1, 1, 0, 9, 9, 9};
         slots[0] = stone;
-        org.bukkit.inventory.PlayerInventory inventory = steve.getInventory();
+        PlayerInventory inventory = steve.getInventory();
         ItemStack first = inventory.getItem(0);
         assertNotNull(first);
         assertEquals(Material.STONE, first.getType());
@@ -1157,7 +1264,7 @@ class BridgeHarnessTest {
         assertEquals(4, FakeRust.STATES.get(STEVE)[Abi.STATE_HELD_SLOT]);
         assertEquals(Material.ENDER_PEARL, inventory.getItemInMainHand().getType());
 
-        org.bukkit.inventory.Inventory ender = steve.getEnderChest();
+        Inventory ender = steve.getEnderChest();
         assertEquals(27, ender.getSize());
         ender.setItem(0, new ItemStack(Material.STONE, 3));
         assertArrayEquals(new byte[] {3, 1, 0, 0}, FakeRust.CONTAINERS.get(STEVE + ":1")[0]);
@@ -1175,20 +1282,20 @@ class BridgeHarnessTest {
     void exactRecipeChoicesTravelWithTheirComponents() throws Exception {
         // One stone with an opaque component, as Rust hands stacks out.
         byte[] named = {1, 1, 1, 0, 9, 9, 9};
-        ItemStack key = dev.magnetite.bridge.inventory.ItemCodec.decode(named);
+        ItemStack key = ItemCodec.decode(named);
         assertNotNull(key);
         NamespacedKey id = new NamespacedKey("magnetite_test", "exact");
-        org.bukkit.inventory.ShapelessRecipe recipe =
-                new org.bukkit.inventory.ShapelessRecipe(id, new ItemStack(Material.GOLD_BLOCK));
-        recipe.addIngredient(org.bukkit.inventory.RecipeChoice.exactChoice(key));
+        ShapelessRecipe recipe =
+                new ShapelessRecipe(id, new ItemStack(Material.GOLD_BLOCK));
+        recipe.addIngredient(RecipeChoice.exactChoice(key));
         recipe.addIngredient(Material.STONE);
-        var swords = Registry.ITEM.getTag(io.papermc.paper.registry.tag.TagKey.create(
-                io.papermc.paper.registry.RegistryKey.ITEM, net.kyori.adventure.key.Key.key("minecraft:swords")));
-        recipe.addIngredient(org.bukkit.inventory.RecipeChoice.itemType(swords));
-        com.google.gson.JsonObject json = dev.magnetite.bridge.server.ServerRecipes.toJson(recipe);
+        var swords = Registry.ITEM.getTag(TagKey.create(
+                RegistryKey.ITEM, Key.key("minecraft:swords")));
+        recipe.addIngredient(RecipeChoice.itemType(swords));
+        JsonObject json = ServerRecipes.toJson(recipe);
         assertNotNull(json);
-        com.google.gson.JsonArray list = json.getAsJsonArray("ingredients");
-        assertEquals(java.util.HexFormat.of().formatHex(named),
+        JsonArray list = json.getAsJsonArray("ingredients");
+        assertEquals(HexFormat.of().formatHex(named),
                 list.get(0).getAsJsonObject().getAsJsonArray("magnetite:exact").get(0).getAsString(),
                 "an exact choice sends the whole stack");
         assertEquals("minecraft:stone", list.get(1).getAsString());
@@ -1197,11 +1304,11 @@ class BridgeHarnessTest {
         // Rust describes an exact ingredient with a negated count and then the stacks.
         Wire.Writer w = new Wire.Writer().i32(1).bytes(new byte[] {1, 4, 0, 0}).text("").text("misc")
                 .i32(2).i32(-1).bytes(named).i32(1).i32(1);
-        org.bukkit.inventory.Recipe back = dev.magnetite.bridge.server.ServerRecipes.read(id, new Wire.Reader(w.toBytes()));
-        assertTrue(back instanceof org.bukkit.inventory.ShapelessRecipe);
-        List<org.bukkit.inventory.RecipeChoice> choices = ((org.bukkit.inventory.ShapelessRecipe) back).getChoiceList();
+        Recipe back = ServerRecipes.read(id, new Wire.Reader(w.toBytes()));
+        assertTrue(back instanceof ShapelessRecipe);
+        List<RecipeChoice> choices = ((ShapelessRecipe) back).getChoiceList();
         assertEquals(2, choices.size());
-        assertTrue(choices.get(0) instanceof org.bukkit.inventory.RecipeChoice.ExactChoice);
+        assertTrue(choices.get(0) instanceof RecipeChoice.ExactChoice);
         assertTrue(choices.get(0).test(key));
         ItemStack more = key.clone();
         more.setAmount(5);
@@ -1214,43 +1321,43 @@ class BridgeHarnessTest {
     @Order(6)
     void predicateChoicesTravelByIdAndSmithingKeepsItsCopyFlag() {
         NamespacedKey id = new NamespacedKey("magnetite_test", "predicate");
-        org.bukkit.inventory.RecipeChoice.PredicateChoice choice = org.bukkit.inventory.RecipeChoice.predicateChoice(
+        RecipeChoice.PredicateChoice choice = RecipeChoice.predicateChoice(
                 s -> s.getAmount() > 2, new ItemStack(Material.STONE));
-        org.bukkit.inventory.ShapelessRecipe recipe =
-                new org.bukkit.inventory.ShapelessRecipe(id, new ItemStack(Material.GOLD_BLOCK));
+        ShapelessRecipe recipe =
+                new ShapelessRecipe(id, new ItemStack(Material.GOLD_BLOCK));
         recipe.addIngredient(choice);
-        com.google.gson.JsonObject json = dev.magnetite.bridge.server.ServerRecipes.toJson(recipe);
+        JsonObject json = ServerRecipes.toJson(recipe);
         assertNotNull(json);
-        com.google.gson.JsonObject ingredient = json.getAsJsonArray("ingredients").get(0).getAsJsonObject();
+        JsonObject ingredient = json.getAsJsonArray("ingredients").get(0).getAsJsonObject();
         int predicate = ingredient.get("magnetite:predicate").getAsInt();
         assertEquals(1, ingredient.getAsJsonArray("magnetite:exact").size(), "the example stack for the book");
-        assertTrue(dev.magnetite.bridge.server.ServerRecipes.hasPredicates());
-        assertTrue(dev.magnetite.bridge.server.ServerRecipes.testPredicate(predicate, new ItemStack(Material.DIRT, 3)));
-        assertFalse(dev.magnetite.bridge.server.ServerRecipes.testPredicate(predicate, new ItemStack(Material.DIRT)));
-        assertFalse(dev.magnetite.bridge.server.ServerRecipes.testPredicate(-5, new ItemStack(Material.DIRT, 3)));
+        assertTrue(ServerRecipes.hasPredicates());
+        assertTrue(ServerRecipes.testPredicate(predicate, new ItemStack(Material.DIRT, 3)));
+        assertFalse(ServerRecipes.testPredicate(predicate, new ItemStack(Material.DIRT)));
+        assertFalse(ServerRecipes.testPredicate(-5, new ItemStack(Material.DIRT, 3)));
 
         // Rust describes a predicate ingredient with the lowest int, the id and the example stack.
         Wire.Writer w = new Wire.Writer().i32(1).bytes(new byte[] {1, 4, 0, 0}).text("").text("misc")
                 .i32(1).i32(Integer.MIN_VALUE).i32(predicate).bytes(new byte[] {1, 1, 0, 0});
-        org.bukkit.inventory.Recipe back = dev.magnetite.bridge.server.ServerRecipes.read(id, new Wire.Reader(w.toBytes()));
-        assertTrue(back instanceof org.bukkit.inventory.ShapelessRecipe);
-        assertTrue(((org.bukkit.inventory.ShapelessRecipe) back).getChoiceList().get(0)
-                instanceof org.bukkit.inventory.RecipeChoice.PredicateChoice);
+        Recipe back = ServerRecipes.read(id, new Wire.Reader(w.toBytes()));
+        assertTrue(back instanceof ShapelessRecipe);
+        assertTrue(((ShapelessRecipe) back).getChoiceList().get(0)
+                instanceof RecipeChoice.PredicateChoice);
 
         NamespacedKey smith = new NamespacedKey("magnetite_test", "plain_smith");
-        org.bukkit.inventory.SmithingTransformRecipe plain = new org.bukkit.inventory.SmithingTransformRecipe(smith,
-                new ItemStack(Material.GOLD_BLOCK), new org.bukkit.inventory.RecipeChoice.MaterialChoice(Material.STONE),
-                new org.bukkit.inventory.RecipeChoice.MaterialChoice(Material.STONE),
-                new org.bukkit.inventory.RecipeChoice.MaterialChoice(Material.STONE), false);
-        com.google.gson.JsonObject smithJson = dev.magnetite.bridge.server.ServerRecipes.toJson(plain);
+        SmithingTransformRecipe plain = new SmithingTransformRecipe(smith,
+                new ItemStack(Material.GOLD_BLOCK), new RecipeChoice.MaterialChoice(Material.STONE),
+                new RecipeChoice.MaterialChoice(Material.STONE),
+                new RecipeChoice.MaterialChoice(Material.STONE), false);
+        JsonObject smithJson = ServerRecipes.toJson(plain);
         assertNotNull(smithJson);
         assertFalse(smithJson.get("magnetite:copy_components").getAsBoolean());
         // A transform description ends with the copy flag.
         Wire.Writer t = new Wire.Writer().i32(4).bytes(new byte[] {1, 4, 0, 0}).text("").text("")
                 .i32(1).i32(1).i32(1).i32(1).i32(1).i32(1).i32(0);
-        org.bukkit.inventory.Recipe readBack = dev.magnetite.bridge.server.ServerRecipes.read(smith,
+        Recipe readBack = ServerRecipes.read(smith,
                 new Wire.Reader(t.toBytes()));
-        assertTrue(readBack instanceof org.bukkit.inventory.SmithingTransformRecipe s
+        assertTrue(readBack instanceof SmithingTransformRecipe s
                 && !s.willCopyDataComponents());
     }
 
@@ -1262,12 +1369,12 @@ class BridgeHarnessTest {
         assertNotNull(steve);
         Scoreboard main = Bukkit.getScoreboardManager().getMainScoreboard();
         int start = FakeRust.SCOREBOARD_SENT.size();
-        org.bukkit.scoreboard.Team team = onServer(() -> {
-            org.bukkit.scoreboard.Objective kills = main.registerNewObjective("kills", org.bukkit.scoreboard.Criteria.DUMMY,
+        Team team = onServer(() -> {
+            Objective kills = main.registerNewObjective("kills", Criteria.DUMMY,
                     Component.text("Kills"));
-            kills.setDisplaySlot(org.bukkit.scoreboard.DisplaySlot.SIDEBAR);
+            kills.setDisplaySlot(DisplaySlot.SIDEBAR);
             kills.getScore("Steve").setScore(5);
-            org.bukkit.scoreboard.Team blue = main.registerNewTeam("blue");
+            Team blue = main.registerNewTeam("blue");
             blue.addEntry("Steve");
             blue.prefix(Component.text("[B] "));
             return blue;
@@ -1289,7 +1396,7 @@ class BridgeHarnessTest {
 
         // A private board replaces the main one for Steve only.
         Scoreboard own = Bukkit.getScoreboardManager().getNewScoreboard();
-        own.registerNewObjective("own", org.bukkit.scoreboard.Criteria.DUMMY, Component.text("Own"));
+        own.registerNewObjective("own", Criteria.DUMMY, Component.text("Own"));
         start = FakeRust.SCOREBOARD_SENT.size();
         onServer(() -> {
             steve.setScoreboard(own);
@@ -1319,11 +1426,11 @@ class BridgeHarnessTest {
     @Order(6)
     @SuppressWarnings({"deprecation", "removal"})
     void worldInfoComesFromRust() throws Exception {
-        org.bukkit.World world = Bukkit.getWorlds().getFirst();
+        World world = Bukkit.getWorlds().getFirst();
         assertEquals(24_000, world.getFullTime());
         assertEquals(6_000, world.getTime());
         assertEquals(12345, world.getSeed());
-        assertEquals(org.bukkit.Difficulty.NORMAL, world.getDifficulty());
+        assertEquals(Difficulty.NORMAL, world.getDifficulty());
         assertEquals(64, world.getSpawnLocation().getBlockY());
         world.setTime(13_000);
         assertEquals(13_000, FakeRust.WORLD[Abi.WORLD_DAY_TIME]);
@@ -1337,9 +1444,9 @@ class BridgeHarnessTest {
         assertTrue(world.isClearWeather());
         world.setWeatherDuration(600);
         assertEquals(600, world.getWeatherDuration());
-        world.setDifficulty(org.bukkit.Difficulty.HARD);
+        world.setDifficulty(Difficulty.HARD);
         assertEquals(3, FakeRust.WORLD[Abi.WORLD_DIFFICULTY]);
-        world.setSpawnLocation(new org.bukkit.Location(world, 10.5, 70, -5.5));
+        world.setSpawnLocation(new Location(world, 10.5, 70, -5.5));
         assertEquals(List.of(10L, 70L, -6L), List.of(FakeRust.WORLD[5], FakeRust.WORLD[6], FakeRust.WORLD[7]));
 
         assertEquals(25, world.getLoadedChunks().length);
@@ -1348,8 +1455,8 @@ class BridgeHarnessTest {
         assertFalse(world.isChunkLoaded(3, 0));
 
         world.setTime(6_000);
-        world.setDifficulty(org.bukkit.Difficulty.NORMAL);
-        world.setSpawnLocation(new org.bukkit.Location(world, 0, 64, 0));
+        world.setDifficulty(Difficulty.NORMAL);
+        world.setSpawnLocation(new Location(world, 0, 64, 0));
         world.setWeatherDuration(0);
     }
 
@@ -1357,18 +1464,18 @@ class BridgeHarnessTest {
     @Order(6)
     @SuppressWarnings({"deprecation", "removal"})
     void registryFactsTagsAndIdsComeFromRust() throws Exception {
-        assertTrue(org.bukkit.Tag.MINEABLE_PICKAXE.isTagged(Material.STONE));
-        assertTrue(org.bukkit.Tag.DIRT.isTagged(Material.GRASS_BLOCK));
-        assertFalse(org.bukkit.Tag.DIRT.isTagged(Material.STONE));
-        assertTrue(org.bukkit.Tag.ITEMS_SWORDS.isTagged(Material.DIAMOND_SWORD));
-        assertTrue(org.bukkit.Tag.LOGS.getValues().isEmpty(), "tags Rust does not send stay empty");
-        assertEquals(2, ((java.util.Collection<?>) Bukkit.getTags(org.bukkit.Tag.REGISTRY_BLOCKS, Material.class)).size());
+        assertTrue(Tag.MINEABLE_PICKAXE.isTagged(Material.STONE));
+        assertTrue(Tag.DIRT.isTagged(Material.GRASS_BLOCK));
+        assertFalse(Tag.DIRT.isTagged(Material.STONE));
+        assertTrue(Tag.ITEMS_SWORDS.isTagged(Material.DIAMOND_SWORD));
+        assertTrue(Tag.LOGS.getValues().isEmpty(), "tags Rust does not send stay empty");
+        assertEquals(2, ((Collection<?>) Bukkit.getTags(Tag.REGISTRY_BLOCKS, Material.class)).size());
 
-        var dirt = io.papermc.paper.registry.tag.TagKey.create(io.papermc.paper.registry.RegistryKey.BLOCK,
-                net.kyori.adventure.key.Key.key("minecraft:dirt"));
+        var dirt = TagKey.create(RegistryKey.BLOCK,
+                Key.key("minecraft:dirt"));
         assertTrue(Registry.BLOCK.hasTag(dirt));
-        assertTrue(Registry.BLOCK.getTag(dirt).contains(io.papermc.paper.registry.TypedKey.create(
-                io.papermc.paper.registry.RegistryKey.BLOCK, net.kyori.adventure.key.Key.key("minecraft:grass_block"))));
+        assertTrue(Registry.BLOCK.getTag(dirt).contains(TypedKey.create(
+                RegistryKey.BLOCK, Key.key("minecraft:grass_block"))));
 
         assertEquals(1561, Material.DIAMOND_SWORD.getMaxDurability());
         assertTrue(Material.STONE.isSolid());
@@ -1386,7 +1493,7 @@ class BridgeHarnessTest {
     @Order(8)
     @SuppressWarnings({"deprecation", "removal"})
     void blocksComeFromRust() throws Exception {
-        org.bukkit.World world = Bukkit.getWorlds().getFirst();
+        World world = Bukkit.getWorlds().getFirst();
         List<Material> types = onServer(() -> List.of(world.getBlockAt(0, 62, 0).getType(),
                 world.getBlockAt(0, 63, 0).getType(), world.getBlockAt(0, 64, 0).getType(),
                 world.getChunkAt(0, 0).getBlock(1, 62, 1).getType()));
@@ -1425,20 +1532,20 @@ class BridgeHarnessTest {
     void spawnersAskTheSpawnerEventBeforeTheCreatureEvent() throws Exception {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(plugin);
-        List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> seen = new CopyOnWriteArrayList<>();
         AtomicBoolean cancelSpawner = new AtomicBoolean(true);
-        org.bukkit.event.Listener listener = new org.bukkit.event.Listener() { };
+        Listener listener = new Listener() { };
         onServer(() -> {
-            Bukkit.getPluginManager().registerEvent(org.bukkit.event.entity.SpawnerSpawnEvent.class, listener,
-                    org.bukkit.event.EventPriority.NORMAL, (l, event) -> {
-                        if (event instanceof org.bukkit.event.entity.SpawnerSpawnEvent spawn) {
+            Bukkit.getPluginManager().registerEvent(SpawnerSpawnEvent.class, listener,
+                    EventPriority.NORMAL, (l, event) -> {
+                        if (event instanceof SpawnerSpawnEvent spawn) {
                             seen.add("spawner " + spawn.getEntityType() + " " + (spawn.getSpawner() == null));
                             spawn.setCancelled(cancelSpawner.get());
                         }
                     }, plugin);
-            Bukkit.getPluginManager().registerEvent(org.bukkit.event.entity.CreatureSpawnEvent.class, listener,
-                    org.bukkit.event.EventPriority.NORMAL, (l, event) -> {
-                        if (event instanceof org.bukkit.event.entity.CreatureSpawnEvent spawn) {
+            Bukkit.getPluginManager().registerEvent(CreatureSpawnEvent.class, listener,
+                    EventPriority.NORMAL, (l, event) -> {
+                        if (event instanceof CreatureSpawnEvent spawn) {
                             seen.add("creature " + spawn.getSpawnReason());
                             spawn.setCancelled(true);
                         }
@@ -1472,7 +1579,7 @@ class BridgeHarnessTest {
             assertEquals(List.of("creature SPAWNER"), seen);
         } finally {
             onServer(() -> {
-                org.bukkit.event.HandlerList.unregisterAll(listener);
+                HandlerList.unregisterAll(listener);
                 return null;
             });
         }
@@ -1497,8 +1604,8 @@ class BridgeHarnessTest {
         Path plugins = Path.of("build", "harness", "plugins").toAbsolutePath();
         assertEquals(plugins.resolve("ExtAdapter"), adapter.getDataFolder().toPath().toAbsolutePath());
         assertEquals(plugins.resolve("AdapterBase"), base.getDataFolder().toPath().toAbsolutePath());
-        dev.magnetite.bridge.plugin.MagnetitePluginManager manager = (dev.magnetite.bridge.plugin.MagnetitePluginManager)
-                ((org.bukkit.plugin.SimplePluginManager) Bukkit.getPluginManager()).paperPluginManager;
+        MagnetitePluginManager manager = (MagnetitePluginManager)
+                ((SimplePluginManager) Bukkit.getPluginManager()).paperPluginManager;
         assertTrue(manager.isAdapter(adapter));
         assertFalse(manager.isAdapter(base));
     }
@@ -1508,14 +1615,14 @@ class BridgeHarnessTest {
     void preSpawnerEventCancelsOrAbortsBeforeTheEntityLoads() throws Exception {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(plugin);
-        List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
+        List<String> seen = new CopyOnWriteArrayList<>();
         AtomicReference<String> mode = new AtomicReference<>("pass");
-        org.bukkit.event.Listener listener = new org.bukkit.event.Listener() { };
+        Listener listener = new Listener() { };
         onServer(() -> {
-            Bukkit.getPluginManager().registerEvent(com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent.class,
-                    listener, org.bukkit.event.EventPriority.NORMAL, (l, event) -> {
-                        if (event instanceof com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent pre) {
-                            org.bukkit.Location spawner = pre.getSpawnerLocation();
+            Bukkit.getPluginManager().registerEvent(PreCreatureSpawnEvent.class,
+                    listener, EventPriority.NORMAL, (l, event) -> {
+                        if (event instanceof PreSpawnerSpawnEvent pre) {
+                            Location spawner = pre.getSpawnerLocation();
                             seen.add(pre.getType() + " " + pre.getReason() + " " + pre.getSpawnLocation().getY() + " "
                                     + spawner.getBlockX() + "," + spawner.getBlockY() + "," + spawner.getBlockZ());
                             pre.setCancelled(!mode.get().equals("pass"));
@@ -1541,7 +1648,7 @@ class BridgeHarnessTest {
             assertEquals(3, out.get(JAVA_BYTE, 0), "an abort also skips the other attempts");
         } finally {
             onServer(() -> {
-                org.bukkit.event.HandlerList.unregisterAll(listener);
+                HandlerList.unregisterAll(listener);
                 return null;
             });
         }
@@ -1559,51 +1666,51 @@ class BridgeHarnessTest {
     void playerActionEventsReadTheirPayloadsAndAnswer() throws Exception {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
         assertNotNull(plugin);
-        List<String> seen = new java.util.concurrent.CopyOnWriteArrayList<>();
-        org.bukkit.event.Listener listener = new org.bukkit.event.Listener() { };
-        org.bukkit.event.EventPriority normal = org.bukkit.event.EventPriority.NORMAL;
+        List<String> seen = new CopyOnWriteArrayList<>();
+        Listener listener = new Listener() { };
+        EventPriority normal = EventPriority.NORMAL;
         onServer(() -> {
-            org.bukkit.plugin.PluginManager pm = Bukkit.getPluginManager();
-            pm.registerEvent(org.bukkit.event.player.PlayerToggleFlightEvent.class, listener, normal, (l, e) -> {
-                if (e instanceof org.bukkit.event.player.PlayerToggleFlightEvent f) {
+            PluginManager pm = Bukkit.getPluginManager();
+            pm.registerEvent(PlayerToggleFlightEvent.class, listener, normal, (l, e) -> {
+                if (e instanceof PlayerToggleFlightEvent f) {
                     seen.add("flight " + f.getPlayer().getName() + " " + f.isFlying());
                     f.setCancelled(true);
                 }
             }, plugin);
-            pm.registerEvent(org.bukkit.event.player.PlayerItemDamageEvent.class, listener, normal, (l, e) -> {
-                if (e instanceof org.bukkit.event.player.PlayerItemDamageEvent d) {
+            pm.registerEvent(PlayerItemDamageEvent.class, listener, normal, (l, e) -> {
+                if (e instanceof PlayerItemDamageEvent d) {
                     seen.add("damage " + d.getItem().getType() + " " + d.getDamage() + " " + d.getOriginalDamage());
                     d.setDamage(5);
                 }
             }, plugin);
-            pm.registerEvent(org.bukkit.event.player.PlayerStatisticIncrementEvent.class, listener, normal, (l, e) -> {
-                if (e instanceof org.bukkit.event.player.PlayerStatisticIncrementEvent s) {
+            pm.registerEvent(PlayerStatisticIncrementEvent.class, listener, normal, (l, e) -> {
+                if (e instanceof PlayerStatisticIncrementEvent s) {
                     seen.add("stat " + s.getStatistic() + " " + s.getMaterial() + " " + s.getPreviousValue() + " "
                             + s.getNewValue());
-                    s.setCancelled(s.getStatistic() == org.bukkit.Statistic.JUMP);
+                    s.setCancelled(s.getStatistic() == Statistic.JUMP);
                 }
             }, plugin);
-            pm.registerEvent(org.bukkit.event.player.PlayerVelocityEvent.class, listener, normal, (l, e) -> {
-                if (e instanceof org.bukkit.event.player.PlayerVelocityEvent v) {
+            pm.registerEvent(PlayerVelocityEvent.class, listener, normal, (l, e) -> {
+                if (e instanceof PlayerVelocityEvent v) {
                     seen.add("velocity " + v.getVelocity().getY());
-                    v.setVelocity(new org.bukkit.util.Vector(0, 1, 0));
+                    v.setVelocity(new Vector(0, 1, 0));
                 }
             }, plugin);
-            pm.registerEvent(org.bukkit.event.player.PlayerRecipeDiscoverEvent.class, listener, normal, (l, e) -> {
-                if (e instanceof org.bukkit.event.player.PlayerRecipeDiscoverEvent r) {
+            pm.registerEvent(PlayerRecipeDiscoverEvent.class, listener, normal, (l, e) -> {
+                if (e instanceof PlayerRecipeDiscoverEvent r) {
                     seen.add("recipe " + r.getRecipe());
                     r.shouldShowNotification(false);
                 }
             }, plugin);
-            pm.registerEvent(org.bukkit.event.player.PlayerBucketFillEvent.class, listener, normal, (l, e) -> {
-                if (e instanceof org.bukkit.event.player.PlayerBucketFillEvent b) {
+            pm.registerEvent(PlayerBucketFillEvent.class, listener, normal, (l, e) -> {
+                if (e instanceof PlayerBucketFillEvent b) {
                     seen.add("fill " + b.getBlock().getX() + "," + b.getBlock().getY() + " " + b.getBlockFace() + " "
                             + b.getBucket() + " " + b.getItemStack().getType() + " " + b.getHand());
                     b.setItemStack(new ItemStack(Material.GOLD_BLOCK));
                 }
             }, plugin);
-            pm.registerEvent(org.bukkit.event.player.PlayerEditBookEvent.class, listener, normal, (l, e) -> {
-                if (e instanceof org.bukkit.event.player.PlayerEditBookEvent b) {
+            pm.registerEvent(PlayerEditBookEvent.class, listener, normal, (l, e) -> {
+                if (e instanceof PlayerEditBookEvent b) {
                     seen.add("book " + b.getSlot() + " " + b.isSigning() + " " + b.getPreviousBookMeta().getPages()
                             + " " + b.getNewBookMeta().getPages());
                     b.setSigning(false);
@@ -1616,7 +1723,7 @@ class BridgeHarnessTest {
             assertArrayEquals(new byte[] {1}, r, "a cancelled flight toggle");
 
             // Item wear, fired through the hooks, starts with the world.
-            byte[] sword = dev.magnetite.bridge.inventory.ItemCodec.encode(new ItemStack(Material.DIAMOND_SWORD));
+            byte[] sword = ItemCodec.encode(new ItemStack(Material.DIAMOND_SWORD));
             r = fire(arena, 75, new Wire.Writer().i32(0).i32(STEVE).bytes(sword).i32(1).i32(2).toBytes());
             assertEquals(0, r[0]);
             assertEquals(5, rest(r).i32(), "the listener damage");
@@ -1639,13 +1746,13 @@ class BridgeHarnessTest {
             r = fire(arena, 82, new Wire.Writer().i32(STEVE).text("minecraft:stick").i32(1).toBytes());
             assertArrayEquals(new byte[] {2}, r, "a hidden recipe toast");
 
-            byte[] bucket = dev.magnetite.bridge.inventory.ItemCodec.encode(new ItemStack(Material.STONE));
-            byte[] water = dev.magnetite.bridge.inventory.ItemCodec.encode(new ItemStack(Material.ENDER_PEARL));
+            byte[] bucket = ItemCodec.encode(new ItemStack(Material.STONE));
+            byte[] water = ItemCodec.encode(new ItemStack(Material.ENDER_PEARL));
             r = fire(arena, 67, new Wire.Writer().i32(0).i32(STEVE).i32(1).i32(64).i32(2).i32(1).i32(64).i32(2)
                     .i32(1).i32(0).bytes(bucket).bytes(water).toBytes());
             assertEquals(0, r[0]);
-            ItemStack filled = dev.magnetite.bridge.inventory.ItemCodec.decode(rest(r).bytes());
-            assertNotNull(filled, java.util.Arrays.toString(r) + " " + seen);
+            ItemStack filled = ItemCodec.decode(rest(r).bytes());
+            assertNotNull(filled, Arrays.toString(r) + " " + seen);
             assertEquals(Material.GOLD_BLOCK, filled.getType(), "the listener item");
 
             Wire.Writer book = new Wire.Writer().i32(STEVE).i32(3).i32(1).i32(1).text("old").i32(1).text("new")
@@ -1663,7 +1770,7 @@ class BridgeHarnessTest {
                     "fill 1,64 UP STONE ENDER_PEARL HAND", "book 3 true [old] [new]"), seen);
         } finally {
             onServer(() -> {
-                org.bukkit.event.HandlerList.unregisterAll(listener);
+                HandlerList.unregisterAll(listener);
                 return null;
             });
         }
@@ -1679,21 +1786,21 @@ class BridgeHarnessTest {
 
     // A reader over the result fields after the flag byte.
     private static Wire.Reader rest(byte[] result) {
-        return new Wire.Reader(java.util.Arrays.copyOfRange(result, 1, result.length));
+        return new Wire.Reader(Arrays.copyOfRange(result, 1, result.length));
     }
 
     @Test
     @Order(14)
     @SuppressWarnings("removal")
     void worldApiOnATableWithoutTheHostCallKeepsVanillaAnswers() throws Exception {
-        org.bukkit.World world = Bukkit.getWorlds().getFirst();
+        World world = Bukkit.getWorlds().getFirst();
         onServer(() -> {
             // Spawn settings fall back to the vanilla caps and spawn ticks.
-            assertEquals(70, world.getSpawnLimit(org.bukkit.entity.SpawnCategory.MONSTER));
-            assertEquals(400, world.getTicksPerSpawns(org.bukkit.entity.SpawnCategory.ANIMAL));
-            assertEquals(1, world.getTicksPerSpawns(org.bukkit.entity.SpawnCategory.MONSTER));
+            assertEquals(70, world.getSpawnLimit(SpawnCategory.MONSTER));
+            assertEquals(400, world.getTicksPerSpawns(SpawnCategory.ANIMAL));
+            assertEquals(1, world.getTicksPerSpawns(SpawnCategory.MONSTER));
             assertThrows(IllegalArgumentException.class,
-                    () -> world.getSpawnLimit(org.bukkit.entity.SpawnCategory.MISC));
+                    () -> world.getSpawnLimit(SpawnCategory.MISC));
             assertTrue(world.getAllowMonsters() && world.getAllowAnimals());
             // The weather timers live in Rust, without it they read zero and writes go nowhere.
             world.setThunderDuration(500);
@@ -1709,18 +1816,18 @@ class BridgeHarnessTest {
             assertTrue(world.isChunkGenerated(40, 40));
             assertTrue(world.unloadChunkRequest(0, 0));
             // The area of a box covers every chunk it touches.
-            assertEquals(4, world.getIntersectingChunks(new org.bukkit.util.BoundingBox(-1, 0, -1, 1, 5, 1)).size());
-            org.bukkit.block.Block block = world.getBlockAt(17, 64, -3);
+            assertEquals(4, world.getIntersectingChunks(new BoundingBox(-1, 0, -1, 1, 5, 1)).size());
+            Block block = world.getBlockAt(17, 64, -3);
             assertEquals(world.getChunkAt(1, -1), world.getChunkAt(block));
-            assertTrue(world.getFeatureFlags().contains(org.bukkit.FeatureFlag.VANILLA));
+            assertTrue(world.getFeatureFlags().contains(FeatureFlag.VANILLA));
             // Without the block facts the plain answers stay.
-            assertFalse(org.bukkit.block.BlockType.STONE.isFlammable());
-            assertEquals(0.6f, org.bukkit.block.BlockType.STONE.getSlipperiness());
+            assertFalse(BlockType.STONE.isFlammable());
+            assertEquals(0.6f, BlockType.STONE.getSlipperiness());
             // Arguments are checked before Rust is asked.
             assertThrows(IllegalArgumentException.class, () -> world.strikeLightning(null));
-            assertThrows(IllegalArgumentException.class, () -> block.applyBoneMeal(org.bukkit.block.BlockFace.NORTH_EAST));
+            assertThrows(IllegalArgumentException.class, () -> block.applyBoneMeal(BlockFace.NORTH_EAST));
             assertThrows(IllegalStateException.class,
-                    () -> world.strikeLightning(new org.bukkit.Location(world, 0, 64, 0)));
+                    () -> world.strikeLightning(new Location(world, 0, 64, 0)));
             return null;
         });
     }
@@ -1763,21 +1870,21 @@ class BridgeHarnessTest {
         Files.writeString(file, source);
         Path out = Files.createDirectories(dir.resolve("classes"));
         String classpath = System.getProperty("magnetite.test.classpath")
-                + (extra == null ? "" : java.io.File.pathSeparator + extra);
-        int code = javax.tools.ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none",
+                + (extra == null ? "" : File.pathSeparator + extra);
+        int code = ToolProvider.getSystemJavaCompiler().run(null, null, null, "-proc:none",
                 "-classpath", classpath, "-d", out.toString(), file.toString());
         assertEquals(0, code, "compiling " + className);
         return out;
     }
 
     private static void jarPlugin(Path classes, Path to, String pluginYml) throws IOException {
-        try (java.util.jar.JarOutputStream out = new java.util.jar.JarOutputStream(Files.newOutputStream(to));
+        try (JarOutputStream out = new JarOutputStream(Files.newOutputStream(to));
                 Stream<Path> files = Files.walk(classes)) {
-            out.putNextEntry(new java.util.jar.JarEntry("plugin.yml"));
+            out.putNextEntry(new JarEntry("plugin.yml"));
             out.write(pluginYml.getBytes(StandardCharsets.UTF_8));
             out.closeEntry();
             for (Path p : (Iterable<Path>) files.filter(Files::isRegularFile)::iterator) {
-                out.putNextEntry(new java.util.jar.JarEntry(classes.relativize(p).toString().replace(java.io.File.separatorChar, '/')));
+                out.putNextEntry(new JarEntry(classes.relativize(p).toString().replace(File.separatorChar, '/')));
                 out.write(Files.readAllBytes(p));
                 out.closeEntry();
             }
@@ -1792,7 +1899,7 @@ class BridgeHarnessTest {
     // Op codes of one scoreboard batch, read with the field layout of each op.
     private static List<Integer> opsOf(byte[] data) {
         Wire.Reader r = new Wire.Reader(data);
-        List<Integer> ops = new java.util.ArrayList<>();
+        List<Integer> ops = new ArrayList<>();
         while (r.hasMore()) {
             int op = r.i32();
             ops.add(op);
@@ -1846,7 +1953,7 @@ class BridgeHarnessTest {
     }
 
     @SuppressWarnings("deprecation")
-    private static org.apache.logging.log4j.Logger log4j(Plugin plugin) {
+    private static Logger log4j(Plugin plugin) {
         return plugin.getLog4JLogger();
     }
 
@@ -1978,45 +2085,45 @@ class BridgeHarnessTest {
         assertEquals(80, steve.getStarvationRate());
         assertFalse(steve.isDead());
         assertTrue(steve.getCanPickupItems());
-        assertEquals(org.bukkit.SoundCategory.PLAYERS, steve.getSoundCategory());
-        assertEquals(org.bukkit.Sound.ENTITY_PLAYER_BIG_FALL, steve.getFallDamageSound(5));
-        assertEquals(org.bukkit.Sound.ENTITY_PLAYER_SMALL_FALL, steve.getFallDamageSound(4));
+        assertEquals(SoundCategory.PLAYERS, steve.getSoundCategory());
+        assertEquals(Sound.ENTITY_PLAYER_BIG_FALL, steve.getFallDamageSound(5));
+        assertEquals(Sound.ENTITY_PLAYER_SMALL_FALL, steve.getFallDamageSound(4));
         assertThrows(UnsupportedOperationException.class, steve::remove);
         assertNull(steve.createSnapshot());
         // Statistics map to the vanilla custom stat ids.
         assertEquals("minecraft:play_time",
-                dev.magnetite.bridge.entity.Statistics.customId(org.bukkit.Statistic.PLAY_ONE_MINUTE));
-        assertEquals("minecraft:jump", dev.magnetite.bridge.entity.Statistics.customId(org.bukkit.Statistic.JUMP));
+                Statistics.customId(Statistic.PLAY_ONE_MINUTE));
+        assertEquals("minecraft:jump", Statistics.customId(Statistic.JUMP));
         assertEquals("minecraft:interact_with_crafting_table",
-                dev.magnetite.bridge.entity.Statistics.customId(org.bukkit.Statistic.CRAFTING_TABLE_INTERACTION));
+                Statistics.customId(Statistic.CRAFTING_TABLE_INTERACTION));
         // Plugin inventories of the workstation types open as their menus.
-        assertEquals(113, dev.magnetite.bridge.inventory.PluginMenu.code(
-                org.bukkit.event.inventory.InventoryType.WORKBENCH, 10));
-        assertEquals(110, dev.magnetite.bridge.inventory.PluginMenu.code(
-                org.bukkit.event.inventory.InventoryType.FURNACE, 3));
-        assertThrows(IllegalArgumentException.class, () -> dev.magnetite.bridge.inventory.PluginMenu.code(
-                org.bukkit.event.inventory.InventoryType.PLAYER, 41));
+        assertEquals(113, PluginMenu.code(
+                InventoryType.WORKBENCH, 10));
+        assertEquals(110, PluginMenu.code(
+                InventoryType.FURNACE, 3));
+        assertThrows(IllegalArgumentException.class, () -> PluginMenu.code(
+                InventoryType.PLAYER, 41));
         // Merchants a plugin makes keep their recipes.
-        org.bukkit.inventory.Merchant shop = Bukkit.createMerchant("Shop");
-        shop.setRecipes(List.of(new org.bukkit.inventory.MerchantRecipe(new ItemStack(Material.EMERALD), 3)));
+        Merchant shop = Bukkit.createMerchant("Shop");
+        shop.setRecipes(List.of(new MerchantRecipe(new ItemStack(Material.EMERALD), 3)));
         assertEquals(1, shop.getRecipeCount());
         assertEquals(Material.EMERALD, shop.getRecipe(0).getResult().getType());
         assertFalse(shop.isTrading());
         // Server icons are 64 pixel PNG data urls.
-        org.bukkit.util.CachedServerIcon icon = Bukkit.loadServerIcon(
-                new java.awt.image.BufferedImage(64, 64, java.awt.image.BufferedImage.TYPE_INT_ARGB));
+        CachedServerIcon icon = Bukkit.loadServerIcon(
+                new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB));
         assertTrue(icon.getData().startsWith("data:image/png;base64,"));
         assertThrows(IllegalArgumentException.class, () -> Bukkit.loadServerIcon(
-                new java.awt.image.BufferedImage(32, 32, java.awt.image.BufferedImage.TYPE_INT_ARGB)));
+                new BufferedImage(32, 32, BufferedImage.TYPE_INT_ARGB)));
         // Plugin time and weather stay with the player.
         onServer(() -> {
             steve.setPlayerTime(1000, true);
-            steve.setPlayerWeather(org.bukkit.WeatherType.DOWNFALL);
+            steve.setPlayerWeather(WeatherType.DOWNFALL);
             return null;
         });
         assertEquals(steve.getWorld().getTime() + 1000, steve.getPlayerTime());
         assertEquals(1000, steve.getPlayerTimeOffset());
-        assertEquals(org.bukkit.WeatherType.DOWNFALL, steve.getPlayerWeather());
+        assertEquals(WeatherType.DOWNFALL, steve.getPlayerWeather());
         onServer(() -> {
             steve.setPlayerTime(500, false);
             return null;
@@ -2036,7 +2143,7 @@ class BridgeHarnessTest {
         assertFalse(steve.isListed(alex));
         assertTrue(steve.listPlayer(alex));
         assertTrue(steve.isListed(alex));
-        net.kyori.adventure.key.Key rule = net.kyori.adventure.key.Key.key("mt", "everyone");
+        Key rule = Key.key("mt", "everyone");
         steve.addAdditionalAlliedRule(rule, e -> true);
         assertTrue(steve.isAlliedTo(alex));
         steve.removeAdditionalAlliedRule(rule);
@@ -2044,19 +2151,19 @@ class BridgeHarnessTest {
         // A conversation takes the next chat line instead of the chat.
         AtomicReference<String> answer = new AtomicReference<>();
         onServer(() -> {
-            org.bukkit.conversations.Conversation c = new org.bukkit.conversations.ConversationFactory(plugin)
+            Conversation c = new ConversationFactory(plugin)
                     .withLocalEcho(false)
-                    .withFirstPrompt(new org.bukkit.conversations.StringPrompt() {
+                    .withFirstPrompt(new StringPrompt() {
                         @Override
-                        public String getPromptText(org.bukkit.conversations.ConversationContext context) {
+                        public String getPromptText(ConversationContext context) {
                             return "your name?";
                         }
 
                         @Override
-                        public org.bukkit.conversations.Prompt acceptInput(
-                                org.bukkit.conversations.ConversationContext context, String input) {
+                        public Prompt acceptInput(
+                                ConversationContext context, String input) {
                             answer.set(input);
-                            return org.bukkit.conversations.Prompt.END_OF_CONVERSATION;
+                            return Prompt.END_OF_CONVERSATION;
                         }
                     }).buildConversation(steve);
             c.begin();

@@ -1,5 +1,8 @@
 package dev.magnetite.testplugin;
 
+import static org.bukkit.generator.structure.Structure.IGLOO;
+import static org.bukkit.generator.structure.Structure.VILLAGE_PLAINS;
+
 import io.papermc.paper.entity.EntitySerializationFlag;
 import io.papermc.paper.entity.PlayerPostEffects;
 import io.papermc.paper.math.Position;
@@ -38,9 +41,9 @@ import org.bukkit.entity.Pig;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Zombie;
 import org.bukkit.generator.structure.GeneratedStructure;
-import org.bukkit.generator.structure.Structure;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.structure.Structure;
 import org.bukkit.structure.StructureManager;
 import org.bukkit.util.BlockTransformer;
 import org.bukkit.util.BlockVector;
@@ -94,12 +97,12 @@ final class WorldQueriesChecks {
             Collection<GeneratedStructure> found = w.getStructures(5, 5);
             GeneratedStructure igloo = found.isEmpty() ? null : found.iterator().next();
             Chunk chunk = w.getChunkAt(5, 5);
-            return "structures " + found.size() + " " + (igloo != null && igloo.getStructure() == Structure.IGLOO) + " "
+            return "structures " + found.size() + " " + (igloo != null && igloo.getStructure() == IGLOO) + " "
                     + (igloo == null ? "none" : (int) igloo.getBoundingBox().getMinX() + " "
                             + (int) igloo.getBoundingBox().getMaxY())
-                    + " " + w.hasStructureAt(Position.block(82, -58, 82), Structure.IGLOO) + " "
-                    + w.hasStructureAt(Position.block(95, -58, 82), Structure.IGLOO) + " "
-                    + chunk.getStructures(Structure.IGLOO).size() + " " + w.getStructures(5, 5, Structure.VILLAGE_PLAINS).size();
+                    + " " + w.hasStructureAt(Position.block(82, -58, 82), IGLOO) + " "
+                    + w.hasStructureAt(Position.block(95, -58, 82), IGLOO) + " "
+                    + chunk.getStructures(IGLOO).size() + " " + w.getStructures(5, 5, VILLAGE_PLAINS).size();
         });
         check(out, "create", () -> {
             Pig pig = w.createEntity(new Location(w, 60.5, -60, 70.5), Pig.class);
@@ -211,9 +214,9 @@ final class WorldQueriesChecks {
         StructureManager sm = Bukkit.getStructureManager();
         NamespacedKey key = new NamespacedKey(plugin, "hut");
         NamespacedKey mark = new NamespacedKey(plugin, "mark");
-        org.bukkit.structure.Structure[] made = new org.bukkit.structure.Structure[1];
+        Structure[] made = new Structure[1];
         check(out, "structure create", () -> {
-            org.bukkit.structure.Structure s = sm.createStructure();
+            Structure s = sm.createStructure();
             String empty = s.getSize().getBlockX() + " " + s.getPaletteCount();
             s.fill(new Location(w, 100, -60, 100), new BlockVector(3, 2, 3), true);
             s.getPersistentDataContainer().set(mark, PersistentDataType.STRING, "hello");
@@ -225,28 +228,28 @@ final class WorldQueriesChecks {
                     + chests + " " + s.getEntities().get(0).getType();
         });
         check(out, "structure register", () -> {
-            org.bukkit.structure.Structure s = made[0];
-            org.bukkit.structure.Structure previous = sm.registerStructure(key, s);
+            Structure s = made[0];
+            Structure previous = sm.registerStructure(key, s);
             return "structure register " + (previous == null) + " " + (sm.getStructure(key) == s) + " "
                     + sm.getStructures().containsKey(key);
         });
         check(out, "structure files", () -> {
-            org.bukkit.structure.Structure s = made[0];
+            Structure s = made[0];
             sm.saveStructure(key);
             File file = sm.getStructureFile(key);
             boolean saved = file.isFile();
-            org.bukkit.structure.Structure back = sm.loadStructure(file);
+            Structure back = sm.loadStructure(file);
             String mark2 = back.getPersistentDataContainer().get(mark, PersistentDataType.STRING);
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
             sm.saveStructure(bytes, s);
-            org.bukkit.structure.Structure streamed = sm.loadStructure(new ByteArrayInputStream(bytes.toByteArray()));
-            org.bukkit.structure.Structure copy = sm.copy(s);
+            Structure streamed = sm.loadStructure(new ByteArrayInputStream(bytes.toByteArray()));
+            Structure copy = sm.copy(s);
             return "structure files " + saved + " " + back.getSize().getBlockZ() + " " + mark2 + " "
                     + streamed.getPalettes().get(0).getBlockCount() + " " + (copy != s) + " "
                     + copy.getEntityCount();
         });
         check(out, "structure place", () -> {
-            org.bukkit.structure.Structure s = made[0];
+            Structure s = made[0];
             s.place(new Location(w, 120, -60, 120), true, StructureRotation.NONE, Mirror.NONE, 0, 1.0f, new Random(1));
             s.place(new Location(w, 130, -60, 130), true, StructureRotation.NONE, Mirror.NONE, 0, 0.0f, new Random(1));
             s.place(new Location(w, 140, -60, 140), false, StructureRotation.CLOCKWISE_90, Mirror.NONE, -1, 1.0f,
@@ -266,12 +269,12 @@ final class WorldQueriesChecks {
                     + w.getBlockAt(151, -60, 150).getType();
         });
         check(out, "structure unregister", () -> {
-            org.bukkit.structure.Structure s = made[0];
-            org.bukkit.structure.Structure gone = sm.unregisterStructure(key);
+            Structure s = made[0];
+            Structure gone = sm.unregisterStructure(key);
             boolean missing = sm.getStructure(key) == null;
             File file = sm.getStructureFile(key);
             sm.deleteStructure(key);
-            org.bukkit.structure.Structure vanilla = sm.loadStructure(NamespacedKey.minecraft("igloo/top"), false);
+            Structure vanilla = sm.loadStructure(NamespacedKey.minecraft("igloo/top"), false);
             return "structure unregister " + (gone == s) + " " + missing + " " + !file.exists() + " "
                     + (vanilla != null && vanilla.getPaletteCount() > 0) + " "
                     + (sm.getStructure(NamespacedKey.minecraft("igloo/top")) == null);

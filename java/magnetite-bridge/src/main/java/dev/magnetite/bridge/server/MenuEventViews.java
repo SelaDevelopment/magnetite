@@ -9,6 +9,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.function.Function;
 import net.kyori.adventure.text.Component;
+import org.bukkit.enchantments.EnchantmentOffer;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.AnvilInventory;
@@ -123,7 +124,7 @@ final class MenuEventViews {
             s[0] = (Integer) a[0];
             return null;
         });
-        v.put("getOffers/0", a -> new org.bukkit.enchantments.EnchantmentOffer[3]);
+        v.put("getOffers/0", a -> new EnchantmentOffer[3]);
         return proxy(EnchantmentView.class, view, v);
     }
 

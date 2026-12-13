@@ -5,19 +5,43 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
+import java.util.EnumSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
+import java.util.function.Predicate;
+import java.util.logging.Level;
+import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.TreeType;
 import org.bukkit.World;
 import org.bukkit.WorldCreator;
+import org.bukkit.WorldType;
 import org.bukkit.block.Biome;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Chest;
 import org.bukkit.command.CommandSender;
+import org.bukkit.entity.Zombie;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.world.ChunkPopulateEvent;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.RecipeChoice;
+import org.bukkit.inventory.ShapelessRecipe;
+import org.bukkit.inventory.SmithingTransformRecipe;
+import org.bukkit.loot.LootTables;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Plugin chunk generators, a biome provider and a populator, behind mt genworlds. */
@@ -73,7 +97,7 @@ final class GeneratorChecks {
     static final int REGION_CHUNK = 40;
 
     // What the region populator did, set on a worldgen thread.
-    static final java.util.Map<String, String> REGION = new java.util.concurrent.ConcurrentHashMap<>();
+    static final Map<String, String> REGION = new ConcurrentHashMap<>();
 
     /** Uses the limited region of one chunk like a structure plugin would. */
     static final class RegionChecks extends BlockPopulator {
@@ -85,11 +109,11 @@ final class GeneratorChecks {
             int bx = region.getCenterBlockX();
             int bz = region.getCenterBlockZ();
             region.setType(bx + 2, 150, bz + 2, Material.CHEST);
-            org.bukkit.block.Chest chest = (org.bukkit.block.Chest) region.getBlockState(bx + 2, 150, bz + 2);
-            chest.setLootTable(org.bukkit.loot.LootTables.SIMPLE_DUNGEON.getLootTable());
+            Chest chest = (Chest) region.getBlockState(bx + 2, 150, bz + 2);
+            chest.setLootTable(LootTables.SIMPLE_DUNGEON.getLootTable());
             chest.update();
-            org.bukkit.entity.Zombie guard = region.spawn(new Location(null, bx + 8.5, 151, bz + 8.5),
-                    org.bukkit.entity.Zombie.class, zombie -> {
+            Zombie guard = region.spawn(new Location(null, bx + 8.5, 151, bz + 8.5),
+                    Zombie.class, zombie -> {
                         zombie.setCustomName("Gen Guard");
                         zombie.setRemoveWhenFarAway(false);
                         zombie.setAI(false);
@@ -106,14 +130,14 @@ final class GeneratorChecks {
             }
             region.setType(bx + 12, 160, bz + 12, Material.GRASS_BLOCK);
             boolean tree = region.generateTree(new Location(null, bx + 12, 161, bz + 12), random,
-                    org.bukkit.TreeType.TREE);
+                    TreeType.TREE);
             REGION.put("tree", String.valueOf(tree));
             /** A consumer sees every tree block and may change it before it lands, like Paper. */
             clear(region, bx + 9, bz + 1);
             region.setType(bx + 12, 160, bz + 4, Material.GRASS_BLOCK);
-            java.util.Set<Material> seen = java.util.EnumSet.noneOf(Material.class);
+            Set<Material> seen = EnumSet.noneOf(Material.class);
             boolean consumed = region.generateTree(new Location(null, bx + 12, 161, bz + 4), random,
-                    org.bukkit.TreeType.TREE, (java.util.function.Consumer<org.bukkit.block.BlockState>) state -> {
+                    TreeType.TREE, (Consumer<BlockState>) state -> {
                         seen.add(state.getType());
                         if (state.getType() == Material.OAK_LOG) {
                             state.setType(Material.GOLD_BLOCK);
@@ -125,7 +149,7 @@ final class GeneratorChecks {
             clear(region, bx + 1, bz + 9);
             region.setType(bx + 4, 160, bz + 12, Material.GRASS_BLOCK);
             boolean kept = region.generateTree(new Location(null, bx + 4, 161, bz + 12), random,
-                    org.bukkit.TreeType.TREE, (java.util.function.Predicate<org.bukkit.block.BlockState>) state ->
+                    TreeType.TREE, (Predicate<BlockState>) state ->
                             state.getType() != Material.OAK_LOG);
             REGION.put("predicate", String.valueOf(kept));
             REGION.put("tiles", String.valueOf(region.getTileEntities().stream()
@@ -147,17 +171,17 @@ final class GeneratorChecks {
     /** The old whole chunk call, a gold block high up in every chunk generated after it was added. */
     static final class OldGold extends BlockPopulator {
         @Override
-        public void populate(World world, Random random, org.bukkit.Chunk chunk) {
+        public void populate(World world, Random random, Chunk chunk) {
             chunk.getBlock(1, 200, 1).setType(Material.GOLD_BLOCK);
         }
     }
 
     /** Counts populate events of the populator world. */
-    static final class PopulateCounter implements org.bukkit.event.Listener {
-        final java.util.concurrent.atomic.AtomicInteger count = new java.util.concurrent.atomic.AtomicInteger();
+    static final class PopulateCounter implements Listener {
+        final AtomicInteger count = new AtomicInteger();
 
-        @org.bukkit.event.EventHandler
-        public void onPopulate(org.bukkit.event.world.ChunkPopulateEvent event) {
+        @EventHandler
+        public void onPopulate(ChunkPopulateEvent event) {
             if (event.getWorld().getName().equals("pgenpop")) {
                 count.incrementAndGet();
             }
@@ -204,7 +228,7 @@ final class GeneratorChecks {
             out.add("pop events " + (counter.count.get() > 0));
             out.add("pop raids " + pop.getRaids().size());
         }
-        World flatBase = new WorldCreator("pgenflatbase").type(org.bukkit.WorldType.FLAT).generator(new FlatNoise())
+        World flatBase = new WorldCreator("pgenflatbase").type(WorldType.FLAT).generator(new FlatNoise())
                 .createWorld();
         if (flatBase != null) {
             int min = flatBase.getMinHeight();
@@ -212,25 +236,25 @@ final class GeneratorChecks {
             out.add("flatbase top " + flatBase.getBlockAt(5, min + 3, 5).getType());
             out.add("flatbase air " + flatBase.getBlockAt(5, 30, 5).getType());
         }
-        org.bukkit.NamespacedKey key = new org.bukkit.NamespacedKey(plugin, "named_stick");
-        org.bukkit.inventory.RecipeChoice named = org.bukkit.inventory.RecipeChoice.predicateChoice(
+        NamespacedKey key = new NamespacedKey(plugin, "named_stick");
+        RecipeChoice named = RecipeChoice.predicateChoice(
                 item -> item.hasItemMeta() && item.getItemMeta().hasDisplayName(),
-                new org.bukkit.inventory.ItemStack(Material.STICK));
-        org.bukkit.inventory.ShapelessRecipe recipe = new org.bukkit.inventory.ShapelessRecipe(key,
-                new org.bukkit.inventory.ItemStack(Material.DIAMOND));
+                new ItemStack(Material.STICK));
+        ShapelessRecipe recipe = new ShapelessRecipe(key,
+                new ItemStack(Material.DIAMOND));
         recipe.addIngredient(named);
-        out.add("predicate added " + org.bukkit.Bukkit.addRecipe(recipe));
-        if (org.bukkit.Bukkit.getRecipe(key) instanceof org.bukkit.inventory.ShapelessRecipe back) {
+        out.add("predicate added " + Bukkit.addRecipe(recipe));
+        if (Bukkit.getRecipe(key) instanceof ShapelessRecipe back) {
             out.add("predicate back " + (back.getChoiceList().get(0)
-                    instanceof org.bukkit.inventory.RecipeChoice.PredicateChoice));
+                    instanceof RecipeChoice.PredicateChoice));
         }
-        org.bukkit.NamespacedKey smith = new org.bukkit.NamespacedKey(plugin, "plain_smith");
-        org.bukkit.Bukkit.addRecipe(new org.bukkit.inventory.SmithingTransformRecipe(smith,
-                new org.bukkit.inventory.ItemStack(Material.NETHERITE_HOE),
-                new org.bukkit.inventory.RecipeChoice.MaterialChoice(Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE),
-                new org.bukkit.inventory.RecipeChoice.MaterialChoice(Material.GOLDEN_HOE),
-                new org.bukkit.inventory.RecipeChoice.MaterialChoice(Material.NETHERITE_INGOT), false));
-        if (org.bukkit.Bukkit.getRecipe(smith) instanceof org.bukkit.inventory.SmithingTransformRecipe back) {
+        NamespacedKey smith = new NamespacedKey(plugin, "plain_smith");
+        Bukkit.addRecipe(new SmithingTransformRecipe(smith,
+                new ItemStack(Material.NETHERITE_HOE),
+                new RecipeChoice.MaterialChoice(Material.NETHERITE_UPGRADE_SMITHING_TEMPLATE),
+                new RecipeChoice.MaterialChoice(Material.GOLDEN_HOE),
+                new RecipeChoice.MaterialChoice(Material.NETHERITE_INGOT), false));
+        if (Bukkit.getRecipe(smith) instanceof SmithingTransformRecipe back) {
             out.add("smith copy " + back.willCopyDataComponents());
         }
     }
@@ -292,7 +316,7 @@ final class GeneratorChecks {
         try {
             more(plugin, out);
         } catch (RuntimeException e) {
-            plugin.getLogger().log(java.util.logging.Level.SEVERE, "genworlds failed", e);
+            plugin.getLogger().log(Level.SEVERE, "genworlds failed", e);
             out.add("failed " + e);
         }
         try {

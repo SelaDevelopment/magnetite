@@ -16,6 +16,7 @@ import static dev.magnetite.bridge.entity.SpeciesCommon.kind;
 import com.destroystokyo.paper.entity.RangedEntity;
 import dev.magnetite.bridge.inventory.MobInventories;
 import dev.magnetite.bridge.world.StateBlockData;
+import java.util.Arrays;
 import java.util.Collections;
 import java.util.EnumSet;
 import java.util.Objects;
@@ -28,11 +29,14 @@ import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.Raid;
 import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.boss.DragonBattle;
 import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.AbstractSkeleton;
 import org.bukkit.entity.ComplexLivingEntity;
@@ -183,7 +187,7 @@ final class SpeciesMonsters {
             if (!converting(id, "cure_time")) {
                 return null;
             }
-            return put(id, "cure_player", a[0] == null ? "" : ((org.bukkit.OfflinePlayer) a[0]).getUniqueId().toString());
+            return put(id, "cure_player", a[0] == null ? "" : ((OfflinePlayer) a[0]).getUniqueId().toString());
         });
         on(zv, "getVillagerProfession", 0, (id, s, a) -> SpeciesVillagers.profession(id));
         on(zv, "setVillagerProfession", 1, (id, s, a) -> put(id, "profession", MobState.key(a[0])));
@@ -351,14 +355,14 @@ final class SpeciesMonsters {
             if (raid < 0) {
                 return null;
             }
-            for (org.bukkit.Raid each : ((Entity) s).getWorld().getRaids()) {
+            for (Raid each : ((Entity) s).getWorld().getRaids()) {
                 if (each.getId() == raid) {
                     return each;
                 }
             }
             return null;
         });
-        on(r, "setRaid", 1, (id, s, a) -> put(id, "raid", a[0] == null ? -1 : ((org.bukkit.Raid) a[0]).getId()));
+        on(r, "setRaid", 1, (id, s, a) -> put(id, "raid", a[0] == null ? -1 : ((Raid) a[0]).getId()));
         on(r, "getCelebrationSound", 0, (id, s, a) -> {
             String k = kind(s);
             String sound = k.equals("illusioner") ? "entity.illusioner.ambient" : "entity." + k + ".celebrate";
@@ -494,7 +498,7 @@ final class SpeciesMonsters {
         });
         on(sh, "getAttachedFace", 0, (id, s, a) -> FACES[(int) Math.max(0, Math.min(5, num(id, "attach_face", 0)))]);
         on(sh, "setAttachedFace", 1, (id, s, a) -> {
-            int face = java.util.Arrays.asList(FACES).indexOf(a[0]);
+            int face = Arrays.asList(FACES).indexOf(a[0]);
             if (face < 0) {
                 throw new IllegalArgumentException("face must be a block face along an axis");
             }
@@ -565,7 +569,7 @@ final class SpeciesMonsters {
         on(d, "getDragonBattle", 0, (id, s, a) -> ((Entity) s).getWorld().getEnderDragonBattle());
         // Like CraftEnderDragon, the bar is the one of the dragon fight.
         on(d, "getBossBar", 0, (id, s, a) -> {
-            org.bukkit.boss.DragonBattle battle = ((Entity) s).getWorld().getEnderDragonBattle();
+            DragonBattle battle = ((Entity) s).getWorld().getEnderDragonBattle();
             return battle == null ? null : battle.getBossBar();
         });
         on(d, "getPodium", 0, (id, s, a) -> {

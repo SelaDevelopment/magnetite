@@ -4,6 +4,7 @@ import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.server.MagnetiteServer;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
@@ -95,7 +96,7 @@ public final class StructureTemplates {
             return r;
         }
         try {
-            CompletableFuture<HostCall.Result> hop = ((dev.magnetite.bridge.server.MagnetiteServer) Bukkit.getServer())
+            CompletableFuture<HostCall.Result> hop = ((MagnetiteServer) Bukkit.getServer())
                     .onServerThread(() -> HostCall.call(op, world, input));
             return hop.get(1, TimeUnit.SECONDS);
         } catch (InterruptedException e) {

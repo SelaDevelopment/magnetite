@@ -1,104 +1,173 @@
 package dev.magnetite.bridge.server;
 
+import com.destroystokyo.paper.entity.ai.MobGoals;
 import com.destroystokyo.paper.profile.PlayerProfile;
-import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
-import dev.magnetite.bridge.entity.OfflinePlayerStore;
-import dev.magnetite.bridge.entity.PlayerMetadataStore;
-import java.nio.charset.StandardCharsets;
-import dev.magnetite.bridge.inventory.MagnetiteItemFactory;
-import io.papermc.paper.registry.RegistryAccess;
-import dev.magnetite.bridge.inventory.MagnetiteInventory;
-import dev.magnetite.bridge.world.MagnetiteWorldBorder;
-import org.bukkit.WorldBorder;
-import dev.magnetite.bridge.scoreboard.MagnetiteCriteria;
-import dev.magnetite.bridge.scoreboard.MagnetiteScoreboardManager;
-import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.event.server.ServerLoadEvent;
-import org.bukkit.event.world.WorldInitEvent;
-import org.bukkit.event.world.WorldLoadEvent;
-import org.bukkit.event.world.WorldUnloadEvent;
-import dev.magnetite.bridge.world.WorldRecord;
-import org.bukkit.help.HelpMap;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.InventoryHolder;
-import org.bukkit.scoreboard.Criteria;
-import org.bukkit.scoreboard.ScoreboardManager;
-import java.nio.file.Path;
-import dev.magnetite.bridge.registry.EmptyTag;
-import dev.magnetite.bridge.registry.MaterialTag;
-import org.bukkit.Keyed;
-import org.bukkit.NamespacedKey;
-import org.bukkit.Tag;
-import org.bukkit.Registry;
-import org.bukkit.inventory.ItemFactory;
-import java.util.Queue;
-import java.util.concurrent.Callable;
-import java.util.concurrent.CompletableFuture;
-import java.util.concurrent.ConcurrentLinkedQueue;
-import java.util.Objects;
-import net.md_5.bungee.api.chat.BaseComponent;
-import org.bukkit.GameMode;
-import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.OfflinePlayer;
-import org.bukkit.UnsafeValues;
-import org.bukkit.craftbukkit.CraftServer;
-import org.bukkit.craftbukkit.util.CraftMagicNumbers;
-import dev.magnetite.bridge.EventFlags;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import dev.magnetite.bridge.Abi;
+import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.VanillaMode;
+import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractServer;
+import dev.magnetite.bridge.command.BrigadierCommand;
+import dev.magnetite.bridge.command.MagnetiteCommands;
+import dev.magnetite.bridge.command.Selector;
+import dev.magnetite.bridge.command.SourceStack;
+import dev.magnetite.bridge.command.VanillaCommands;
+import dev.magnetite.bridge.entity.Authlib;
+import dev.magnetite.bridge.entity.EntityApis;
+import dev.magnetite.bridge.entity.MagnetiteEntityFactory;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
+import dev.magnetite.bridge.entity.NameCache;
+import dev.magnetite.bridge.entity.OfflinePlayerStore;
+import dev.magnetite.bridge.entity.PlayerMetadataStore;
 import dev.magnetite.bridge.entity.PlayerRegistry;
+import dev.magnetite.bridge.entity.PluginMerchant;
+import dev.magnetite.bridge.generator.CreatorInfo;
+import dev.magnetite.bridge.generator.GeneratorHost;
+import dev.magnetite.bridge.generator.LegacyChunkData;
+import dev.magnetite.bridge.generator.WorldGeneration;
+import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.ItemOps;
+import dev.magnetite.bridge.inventory.MagnetiteInventory;
+import dev.magnetite.bridge.inventory.MagnetiteItemFactory;
+import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.logging.NativeLogHandler;
+import dev.magnetite.bridge.map.MagnetiteMapView;
 import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.plugin.PluginHost;
+import dev.magnetite.bridge.registry.EmptyTag;
+import dev.magnetite.bridge.registry.MaterialTag;
 import dev.magnetite.bridge.scheduler.AsyncPool;
-import dev.magnetite.bridge.scheduler.ScheduledTaskQueue;
 import dev.magnetite.bridge.scheduler.MagnetiteAsyncScheduler;
 import dev.magnetite.bridge.scheduler.MagnetiteGlobalScheduler;
 import dev.magnetite.bridge.scheduler.MagnetiteRegionScheduler;
 import dev.magnetite.bridge.scheduler.MagnetiteScheduler;
+import dev.magnetite.bridge.scheduler.ScheduledTaskQueue;
+import dev.magnetite.bridge.scoreboard.MagnetiteCriteria;
+import dev.magnetite.bridge.scoreboard.MagnetiteScoreboardManager;
+import dev.magnetite.bridge.world.KeyLootTable;
+import dev.magnetite.bridge.world.MagnetiteStructureManager;
 import dev.magnetite.bridge.world.MagnetiteWorld;
+import dev.magnetite.bridge.world.MagnetiteWorldBorder;
+import dev.magnetite.bridge.world.StateBlockData;
+import dev.magnetite.bridge.world.WorldRecord;
+import io.papermc.paper.ban.BanListType;
+import io.papermc.paper.configuration.ServerConfiguration;
+import io.papermc.paper.datapack.DatapackManager;
 import io.papermc.paper.math.Position;
+import io.papermc.paper.plugin.bootstrap.BootstrapContext;
+import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
+import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
 import io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler;
 import io.papermc.paper.threadedregions.scheduler.RegionScheduler;
-import io.papermc.paper.ban.BanListType;
+import java.awt.image.BufferedImage;
 import java.io.File;
+import java.io.IOException;
+import java.io.Reader;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Queue;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.ConcurrentSkipListMap;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.BanList;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Keyed;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.OfflinePlayer;
+import org.bukkit.Registry;
+import org.bukkit.ServerLinks;
+import org.bukkit.ServerTickManager;
+import org.bukkit.StructureType;
+import org.bukkit.Tag;
+import org.bukkit.UnsafeValues;
 import org.bukkit.Warning;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
+import org.bukkit.WorldCreator;
+import org.bukkit.advancement.Advancement;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarFlag;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
+import org.bukkit.boss.KeyedBossBar;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandException;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.ConsoleCommandSender;
 import org.bukkit.command.PluginCommand;
+import org.bukkit.command.RemoteConsoleCommandSender;
 import org.bukkit.command.SimpleCommandMap;
+import org.bukkit.command.defaults.ReloadCommand;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.craftbukkit.CraftServer;
+import org.bukkit.craftbukkit.util.CraftMagicNumbers;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityFactory;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.SpawnCategory;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.server.BroadcastMessageEvent;
+import org.bukkit.event.server.ServerLoadEvent;
+import org.bukkit.event.world.WorldInitEvent;
+import org.bukkit.event.world.WorldLoadEvent;
+import org.bukkit.event.world.WorldUnloadEvent;
+import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.structure.Structure;
+import org.bukkit.help.HelpMap;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemCraftResult;
+import org.bukkit.inventory.ItemFactory;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.Merchant;
+import org.bukkit.inventory.Recipe;
+import org.bukkit.loot.LootTable;
+import org.bukkit.map.MapCursor;
+import org.bukkit.map.MapView;
+import org.bukkit.packs.ResourcePack;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.permissions.Permission;
-import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginLoadOrder;
 import org.bukkit.plugin.PluginManager;
@@ -107,8 +176,16 @@ import org.bukkit.plugin.SimplePluginManager;
 import org.bukkit.plugin.SimpleServicesManager;
 import org.bukkit.plugin.messaging.Messenger;
 import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.potion.PotionBrewer;
 import org.bukkit.scheduler.BukkitScheduler;
+import org.bukkit.scheduler.BukkitWorker;
+import org.bukkit.scoreboard.Criteria;
+import org.bukkit.scoreboard.ScoreboardManager;
+import org.bukkit.structure.StructureManager;
+import org.bukkit.util.CachedServerIcon;
+import org.bukkit.util.permissions.DefaultPermissions;
 import org.jspecify.annotations.Nullable;
+import org.yaml.snakeyaml.Yaml;
 
 /** The Bukkit server, a CraftServer subclass because plugins read the CraftBukkit package. */
 @SuppressWarnings({"deprecation", "removal"})
@@ -137,8 +214,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private final EventFlags flags;
     private final MagnetiteWorld world;
     // Every world by Rust id, the overworld first.
-    private final java.util.concurrent.ConcurrentSkipListMap<Integer, MagnetiteWorld> worldMap =
-            new java.util.concurrent.ConcurrentSkipListMap<>();
+    private final ConcurrentSkipListMap<Integer, MagnetiteWorld> worldMap =
+            new ConcurrentSkipListMap<>();
     private final PlayerRegistry players;
     private final AsyncPool pool = new AsyncPool();
     private final MagnetiteScheduler scheduler;
@@ -152,9 +229,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private final SimpleServicesManager servicesManager = new SimpleServicesManager();
     private final StandardMessenger messenger = new StandardMessenger();
     private final SimpleCommandMap commandMap;
-    private final dev.magnetite.bridge.command.MagnetiteCommands commands;
+    private final MagnetiteCommands commands;
     private final ChatProcessor chat;
-    private final Map<NamespacedKey, KeyedBar> keyedBars = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<NamespacedKey, KeyedBar> keyedBars = new ConcurrentHashMap<>();
     private final MagnetiteConsole console;
     private final Dispatcher dispatcher;
     private final Spigot spigot = new Spigot() {
@@ -197,8 +274,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private final MagnetiteScoreboardManager scoreboards = new MagnetiteScoreboardManager();
     private final MagnetiteHelpMap helpMap = new MagnetiteHelpMap(worldContainer);
     // The commands.yml settings, the aliases section feeds the command map.
-    private volatile org.bukkit.configuration.file.YamlConfiguration commandsConfig =
-            new org.bukkit.configuration.file.YamlConfiguration();
+    private volatile YamlConfiguration commandsConfig =
+            new YamlConfiguration();
     private volatile int reloadCount;
     // Like Paper, worlds appear only after STARTUP plugins are enabled.
     private volatile boolean worldsLoaded;
@@ -245,7 +322,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         this.regionScheduler = new MagnetiteRegionScheduler(globalQueue);
         this.asyncScheduler = new MagnetiteAsyncScheduler(pool);
         this.commandMap = new SimpleCommandMap(this, new HashMap<>());
-        this.commands = new dev.magnetite.bridge.command.MagnetiteCommands(commandMap, logger);
+        this.commands = new MagnetiteCommands(commandMap, logger);
         this.chat = new ChatProcessor(this);
         this.front = new SimplePluginManager(this, commandMap);
         this.pluginManager = new MagnetitePluginManager(this, flags, logger, front);
@@ -260,9 +337,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         Bukkit.setServer(server);
         server.loadCommandsConfig();
         // Warns once at start when Mojang authlib is missing.
-        dev.magnetite.bridge.entity.Authlib.present();
+        Authlib.present();
         // Mojang's classes start before plugins load, never while a class is being defined.
-        dev.magnetite.bridge.VanillaMode.start(server.logger);
+        VanillaMode.start(server.logger);
         ((CraftServer) server).startConsole();
         for (int id : Native.onlinePlayers()) {
             MagnetitePlayer player = server.players.getOrCreate(id);
@@ -286,13 +363,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         server.loadWorlds();
         server.pluginManager.enablePlugins(PluginLoadOrder.POSTWORLD);
         // Like Paper, plugin owned COMMANDS handlers run once every plugin is enabled.
-        server.commands.fire(org.bukkit.plugin.Plugin.class,
-                io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL);
+        server.commands.fire(Plugin.class,
+                ReloadableRegistrarEvent.Cause.INITIAL);
         BuiltInCommands.registerAfterPlugins(server);
         server.pluginManager.callEvent(new ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP));
         server.pluginManager.updateEventFlags();
         Plugin[] all = server.pluginManager.getPlugins();
-        long adapterCount = java.util.Arrays.stream(all).filter(server.pluginManager::isAdapter).count();
+        long adapterCount = Arrays.stream(all).filter(server.pluginManager::isAdapter).count();
         server.logger.info("Magnetite bridge ready with " + (all.length - adapterCount) + " plugins and "
                 + adapterCount + " adapters");
         return server;
@@ -309,34 +386,34 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         try {
             Class.forName("org.bukkit.GameRule", true, World.class.getClassLoader());
         } catch (ClassNotFoundException | LinkageError e) {
-            logger.log(java.util.logging.Level.WARNING, "Could not initialize GameRule", e);
+            logger.log(Level.WARNING, "Could not initialize GameRule", e);
         }
         worldsLoaded = true;
         File bukkitYml = new File(worldContainer, "bukkit.yml");
         for (World w : worlds()) {
             // Like Paper, bukkit.yml may name a plugin generator for the worlds that load at startup.
-            dev.magnetite.bridge.generator.WorldGeneration gen = null;
+            WorldGeneration gen = null;
             boolean needsSpawn = false;
             if (HostCall.available() && w instanceof MagnetiteWorld mw) {
                 try {
-                    gen = dev.magnetite.bridge.generator.GeneratorHost.configured(w, bukkitYml);
+                    gen = GeneratorHost.configured(w, bukkitYml);
                     if (gen != null) {
-                        needsSpawn = dev.magnetite.bridge.generator.GeneratorHost.attach(w, mw.rustId(), gen);
-                        org.bukkit.generator.ChunkGenerator g = gen.generator();
+                        needsSpawn = GeneratorHost.attach(w, mw.rustId(), gen);
+                        ChunkGenerator g = gen.generator();
                         if (g != null) {
                             w.getPopulators().addAll(g.getDefaultPopulators(w));
                         }
                     }
                 } catch (RuntimeException e) {
-                    logger.log(java.util.logging.Level.SEVERE, "Could not set the generator of " + w.getName(), e);
+                    logger.log(Level.SEVERE, "Could not set the generator of " + w.getName(), e);
                 }
             }
             pluginManager.callEvent(new WorldInitEvent(w));
             if (gen != null && needsSpawn && w instanceof MagnetiteWorld mw) {
                 try {
-                    dev.magnetite.bridge.generator.GeneratorHost.spawn(w, mw.rustId(), gen.generator());
+                    GeneratorHost.spawn(w, mw.rustId(), gen.generator());
                 } catch (RuntimeException e) {
-                    logger.log(java.util.logging.Level.SEVERE, "Could not set the spawn of " + w.getName(), e);
+                    logger.log(Level.SEVERE, "Could not set the spawn of " + w.getName(), e);
                 }
             }
             pluginManager.callEvent(new WorldLoadEvent(w));
@@ -375,8 +452,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (!r.ok()) {
             return;
         }
-        java.util.Set<Integer> seen = new java.util.HashSet<>();
-        List<MagnetiteWorld> fresh = new java.util.ArrayList<>();
+        Set<Integer> seen = new HashSet<>();
+        List<MagnetiteWorld> fresh = new ArrayList<>();
         for (WorldRecord rec : WorldRecord.readAll(r.data())) {
             seen.add(rec.id());
             MagnetiteWorld before = worldMap.get(rec.id());
@@ -422,9 +499,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     // Reads commands.yml like CraftBukkit, writing the defaults when the file is missing.
     private void loadCommandsConfig() {
         File file = new File(worldContainer, "commands.yml");
-        org.bukkit.configuration.file.YamlConfiguration loaded =
-                org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(file);
-        org.bukkit.configuration.file.YamlConfiguration defaults = new org.bukkit.configuration.file.YamlConfiguration();
+        YamlConfiguration loaded =
+                YamlConfiguration.loadConfiguration(file);
+        YamlConfiguration defaults = new YamlConfiguration();
         defaults.set("command-block-overrides", List.of());
         defaults.set("ignore-vanilla-permissions", false);
         defaults.set("aliases.icanhasbukkit", List.of("version $1-"));
@@ -437,7 +514,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (!file.exists() && ownsServerDir()) {
             try {
                 loaded.save(file);
-            } catch (java.io.IOException e) {
+            } catch (IOException e) {
                 logger.log(Level.SEVERE, "Could not save " + file, e);
             }
         }
@@ -452,15 +529,15 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             if (ownsServerDir()) {
                 try {
                     file.createNewFile();
-                } catch (java.io.IOException e) {
+                } catch (IOException e) {
                     logger.log(Level.FINE, "Could not create " + file, e);
                 }
             }
             return;
         }
         Map<String, Map<String, Object>> perms;
-        try (java.io.Reader reader = java.nio.file.Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
-            Object loaded = new org.yaml.snakeyaml.Yaml().load(reader);
+        try (Reader reader = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+            Object loaded = new Yaml().load(reader);
             perms = (Map<String, Map<String, Object>>) loaded;
         } catch (Exception e) {
             logger.log(Level.WARNING, "Server permissions file " + file + " is not valid YAML.", e);
@@ -499,13 +576,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     /** Tells whether a bootstrapper registered a COMMANDS handler, so Paper refuses reloads. */
     public boolean blocksPluginReloading() {
-        return dev.magnetite.bridge.lifecycle.Lifecycle.hasHandlers(
-                io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS,
-                io.papermc.paper.plugin.bootstrap.BootstrapContext.class);
+        return Lifecycle.hasHandlers(
+                LifecycleEvents.COMMANDS,
+                BootstrapContext.class);
     }
 
     /** Returns the Brigadier registrar behind LifecycleEvents COMMANDS. */
-    public dev.magnetite.bridge.command.MagnetiteCommands commands() {
+    public MagnetiteCommands commands() {
         return commands;
     }
 
@@ -625,13 +702,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         for (MagnetitePlayer player : players.online()) {
             player.entityScheduler().cancel(plugin);
         }
-        dev.magnetite.bridge.entity.EntityApis.cancelSchedulers(plugin);
+        EntityApis.cancelSchedulers(plugin);
         servicesManager.unregisterAll(plugin);
         messenger.unregisterIncomingPluginChannel(plugin);
         messenger.unregisterOutgoingPluginChannel(plugin);
         // Like Paper, the chunk tickets of a plugin go with it.
-        if (dev.magnetite.bridge.HostCall.available()) {
-            for (org.bukkit.World world : getWorlds()) {
+        if (HostCall.available()) {
+            for (World world : getWorlds()) {
                 world.removePluginChunkTickets(plugin);
             }
         }
@@ -639,20 +716,20 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     // Vanilla commands run in Rust at the end of the main window. Sender minus two is RCON.
     private boolean dispatchVanilla(CommandSender sender, String line) {
-        if (!dev.magnetite.bridge.HostCall.available() || line.isBlank()) {
+        if (!HostCall.available() || line.isBlank()) {
             return false;
         }
         int id = sender instanceof MagnetitePlayer player ? player.getEntityId()
-                : sender instanceof org.bukkit.command.RemoteConsoleCommandSender ? -2 : -1;
-        return dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.VANILLA_COMMAND, 0,
-                new dev.magnetite.bridge.Wire.Writer().i32(id).text(line).toBytes()).ok();
+                : sender instanceof RemoteConsoleCommandSender ? -2 : -1;
+        return HostCall.call(HostCall.VANILLA_COMMAND, 0,
+                new Wire.Writer().i32(id).text(line).toBytes()).ok();
     }
 
     @Override
     public void afterBootstrap() {
         // Bootstrap owned COMMANDS handlers run once the bootstrappers are done, like Paper.
-        commands.fire(io.papermc.paper.plugin.bootstrap.BootstrapContext.class,
-                io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL);
+        commands.fire(BootstrapContext.class,
+                ReloadableRegistrarEvent.Cause.INITIAL);
     }
 
     // Identity
@@ -801,7 +878,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (!getServerConfig().isProxyOnlineMode()) {
             return offlineUuid(playerName);
         }
-        dev.magnetite.bridge.entity.NameCache.Account found = accounts.resolve(playerName);
+        NameCache.Account found = accounts.resolve(playerName);
         return found == null ? null : found.id();
     }
 
@@ -866,14 +943,14 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public org.bukkit.block.data.BlockData createBlockData(org.bukkit.Material material) {
-        return dev.magnetite.bridge.world.StateBlockData.ofMaterial(material);
+    public BlockData createBlockData(Material material) {
+        return StateBlockData.ofMaterial(material);
     }
 
     @Override
-    public org.bukkit.block.data.BlockData createBlockData(org.bukkit.Material material,
-            java.util.function.@Nullable Consumer<? super org.bukkit.block.data.BlockData> consumer) {
-        org.bukkit.block.data.BlockData data = createBlockData(material);
+    public BlockData createBlockData(Material material,
+            @Nullable Consumer<? super BlockData> consumer) {
+        BlockData data = createBlockData(material);
         if (consumer != null) {
             consumer.accept(data);
         }
@@ -881,17 +958,17 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public org.bukkit.block.data.BlockData createBlockData(String data) {
-        return dev.magnetite.bridge.world.StateBlockData.parse(data);
+    public BlockData createBlockData(String data) {
+        return StateBlockData.parse(data);
     }
 
     @Override
-    public org.bukkit.block.data.BlockData createBlockData(org.bukkit.@Nullable Material material, @Nullable String data) {
+    public BlockData createBlockData(@Nullable Material material, @Nullable String data) {
         if (material == null) {
             return createBlockData(data == null ? "minecraft:air" : data);
         }
         return data == null ? createBlockData(material)
-                : dev.magnetite.bridge.world.StateBlockData.parse(material, data);
+                : StateBlockData.parse(material, data);
     }
 
     // Worlds
@@ -996,14 +1073,14 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public org.bukkit.boss.BossBar createBossBar(@Nullable String title, org.bukkit.boss.BarColor color,
-            org.bukkit.boss.BarStyle style, org.bukkit.boss.BarFlag... flags) {
+    public BossBar createBossBar(@Nullable String title, BarColor color,
+            BarStyle style, BarFlag... flags) {
         return new MagnetiteBossBar(title, color, style, flags);
     }
 
     @Override
-    public org.bukkit.boss.KeyedBossBar createBossBar(NamespacedKey key, @Nullable String title,
-            org.bukkit.boss.BarColor color, org.bukkit.boss.BarStyle style, org.bukkit.boss.BarFlag... flags) {
+    public KeyedBossBar createBossBar(NamespacedKey key, @Nullable String title,
+            BarColor color, BarStyle style, BarFlag... flags) {
         KeyedBar bar = new KeyedBar(key, title, color, style, flags);
         if (keyedBars.putIfAbsent(key, bar) != null) {
             throw new IllegalArgumentException("A boss bar with the key " + key + " already exists");
@@ -1012,12 +1089,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public java.util.Iterator<org.bukkit.boss.KeyedBossBar> getBossBars() {
-        return java.util.List.<org.bukkit.boss.KeyedBossBar>copyOf(keyedBars.values()).iterator();
+    public Iterator<KeyedBossBar> getBossBars() {
+        return List.<KeyedBossBar>copyOf(keyedBars.values()).iterator();
     }
 
     @Override
-    public org.bukkit.boss.@Nullable KeyedBossBar getBossBar(NamespacedKey key) {
+    public @Nullable KeyedBossBar getBossBar(NamespacedKey key) {
         return keyedBars.get(key);
     }
 
@@ -1032,16 +1109,16 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public java.util.List<Entity> selectEntities(CommandSender sender, String selector) {
-        com.mojang.brigadier.StringReader reader = new com.mojang.brigadier.StringReader(selector);
+    public List<Entity> selectEntities(CommandSender sender, String selector) {
+        StringReader reader = new StringReader(selector);
         try {
-            dev.magnetite.bridge.command.Selector parsed = dev.magnetite.bridge.command.Selector.parse(reader);
+            Selector parsed = Selector.parse(reader);
             if (reader.canRead()) {
                 throw new IllegalArgumentException("Could not parse selector " + selector + ", trailing input");
             }
-            dev.magnetite.bridge.command.SourceStack source = dev.magnetite.bridge.command.SourceStack.of(sender);
-            return new java.util.ArrayList<>(parsed.find(sender, source.location(), source.executor()));
-        } catch (com.mojang.brigadier.exceptions.CommandSyntaxException e) {
+            SourceStack source = SourceStack.of(sender);
+            return new ArrayList<>(parsed.find(sender, source.location(), source.executor()));
+        } catch (CommandSyntaxException e) {
             throw new IllegalArgumentException("Could not parse selector " + selector + ", " + e.getMessage(), e);
         }
     }
@@ -1054,13 +1131,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public CommandSender createCommandSender(java.util.function.Consumer<? super Component> feedback) {
+    public CommandSender createCommandSender(Consumer<? super Component> feedback) {
         return new FeedbackSender(this, feedback);
     }
 
     // Like Paper, a creator for a world that exists returns it, otherwise Rust makes or loads the world.
     @Override
-    public @Nullable World createWorld(org.bukkit.WorldCreator creator) {
+    public @Nullable World createWorld(WorldCreator creator) {
         if (!worldsLoaded) {
             throw new IllegalStateException("Cannot create additional worlds on STARTUP");
         }
@@ -1074,14 +1151,14 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             return byName != null ? byName : byKey;
         }
         // Like Paper, the generator may bring its biome provider and is asked about structures per chunk.
-        org.bukkit.generator.ChunkGenerator generator = creator.generator();
-        org.bukkit.generator.BiomeProvider provider = creator.biomeProvider();
-        dev.magnetite.bridge.generator.CreatorInfo info = dev.magnetite.bridge.generator.CreatorInfo.of(creator);
+        ChunkGenerator generator = creator.generator();
+        BiomeProvider provider = creator.biomeProvider();
+        CreatorInfo info = CreatorInfo.of(creator);
         if (generator != null && provider == null) {
             provider = generator.getDefaultBiomeProvider(info);
         }
-        int flags = dev.magnetite.bridge.generator.GeneratorHost.flags(generator, provider);
-        if (flags != 0 && !dev.magnetite.bridge.generator.GeneratorHost.install()) {
+        int flags = GeneratorHost.flags(generator, provider);
+        if (flags != 0 && !GeneratorHost.install()) {
             logger.warning("World " + creator.name() + " generates with the vanilla generator, the plugin"
                     + " generator could not be installed");
             generator = null;
@@ -1089,7 +1166,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             flags = 0;
         }
         boolean structures = creator.generateStructures();
-        byte[] input = new dev.magnetite.bridge.Wire.Writer()
+        byte[] input = new Wire.Writer()
                 .text(creator.key().toString())
                 .text(creator.name())
                 .i32(WorldRecord.code(creator.environment()))
@@ -1108,19 +1185,19 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             logger.warning("Could not create world " + creator.name() + ", code " + r.code());
             return null;
         }
-        dev.magnetite.bridge.Wire.Reader reader = r.reader();
+        Wire.Reader reader = r.reader();
         MagnetiteWorld created = adopt(WorldRecord.read(reader));
         boolean needsSpawn = reader.hasMore() && reader.i32() != 0;
         if (flags != 0) {
-            dev.magnetite.bridge.generator.GeneratorHost.register(created.rustId(),
-                    new dev.magnetite.bridge.generator.WorldGeneration(created, generator, provider));
+            GeneratorHost.register(created.rustId(),
+                    new WorldGeneration(created, generator, provider));
             if (generator != null) {
                 created.getPopulators().addAll(generator.getDefaultPopulators(created));
             }
         }
         pluginManager.callEvent(new WorldInitEvent(created));
         if (flags != 0 && needsSpawn) {
-            dev.magnetite.bridge.generator.GeneratorHost.spawn(created, created.rustId(), generator);
+            GeneratorHost.spawn(created, created.rustId(), generator);
         }
         pluginManager.callEvent(new WorldLoadEvent(created));
         return created;
@@ -1128,14 +1205,14 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     // Loot tables are known by key, enough for block entities and mobs that save one.
     @Override
-    public org.bukkit.loot.LootTable getLootTable(NamespacedKey key) {
-        return new dev.magnetite.bridge.world.KeyLootTable(key);
+    public LootTable getLootTable(NamespacedKey key) {
+        return new KeyLootTable(key);
     }
 
     @Override
     @SuppressWarnings("deprecation")
-    public org.bukkit.generator.ChunkGenerator.ChunkData createChunkData(World world) {
-        return new dev.magnetite.bridge.generator.LegacyChunkData(world.getMinHeight(), world.getMaxHeight());
+    public ChunkGenerator.ChunkData createChunkData(World world) {
+        return new LegacyChunkData(world.getMinHeight(), world.getMaxHeight());
     }
 
     @Override
@@ -1156,19 +1233,19 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (!new WorldUnloadEvent(w).callEvent()) {
             return false;
         }
-        byte[] input = new dev.magnetite.bridge.Wire.Writer().i32(save ? 1 : 0).toBytes();
+        byte[] input = new Wire.Writer().i32(save ? 1 : 0).toBytes();
         HostCall.Result r = HostCall.call(HostCall.WORLD_UNLOAD, w.rustId(), input);
         if (!r.ok()) {
             return false;
         }
         worldMap.remove(w.rustId(), w);
-        dev.magnetite.bridge.generator.GeneratorHost.forget(w.rustId());
+        GeneratorHost.forget(w.rustId());
         return true;
     }
 
     // Vanilla spawn caps and intervals per category.
     @Override
-    public int getSpawnLimit(org.bukkit.entity.SpawnCategory category) {
+    public int getSpawnLimit(SpawnCategory category) {
         return switch (category) {
             case MONSTER -> 70;
             case ANIMAL -> 10;
@@ -1182,7 +1259,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public int getTicksPerSpawns(org.bukkit.entity.SpawnCategory category) {
+    public int getTicksPerSpawns(SpawnCategory category) {
         return switch (category) {
             case ANIMAL -> 400;
             case MISC -> -1;
@@ -1358,7 +1435,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public org.bukkit.ServerLinks getServerLinks() {
+    public ServerLinks getServerLinks() {
         return MagnetiteServerLinks.live(config.string("bug-report-link", ""));
     }
 
@@ -1548,7 +1625,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         }
         // Like Paper only proxy online mode asks the name cache, which may block on a lookup.
         if (getServerConfig().isProxyOnlineMode()) {
-            dev.magnetite.bridge.entity.NameCache.Account found = accounts.resolve(name);
+            NameCache.Account found = accounts.resolve(name);
             if (found != null) {
                 return accounts.get(found.id(), found.name());
             }
@@ -1653,12 +1730,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void banIP(String address) {
-        accounts.addressBans().addBan(address, null, (java.util.Date) null, null);
+        accounts.addressBans().addBan(address, null, (Date) null, null);
     }
 
     @Override
     public void banIP(InetAddress address) {
-        accounts.addressBans().addBan(address, null, (java.util.Date) null, null);
+        accounts.addressBans().addBan(address, null, (Date) null, null);
     }
 
     @Override
@@ -1722,7 +1799,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     @Override
     public void reload() {
         if (blocksPluginReloading()) {
-            throw new IllegalStateException(org.bukkit.command.defaults.ReloadCommand.RELOADING_DISABLED_MESSAGE);
+            throw new IllegalStateException(ReloadCommand.RELOADING_DISABLED_MESSAGE);
         }
         reloadCount++;
         loadCommandsConfig();
@@ -1744,7 +1821,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             }
             polls++;
         }
-        for (org.bukkit.scheduler.BukkitWorker worker : scheduler.getActiveWorkers()) {
+        for (BukkitWorker worker : scheduler.getActiveWorkers()) {
             Plugin plugin = worker.getOwner();
             logger.severe(String.format("Nag author(s): '%s' of '%s' about the following: %s",
                     plugin.getPluginMeta().getAuthors(), plugin.getPluginMeta().getDisplayName(),
@@ -1752,15 +1829,15 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
                             + "This may cause conflicts with the newly loaded version of the plugin"));
         }
         // Bootstrappers run again with the plugins, so their old handlers go first.
-        dev.magnetite.bridge.lifecycle.Lifecycle.unregisterAll(io.papermc.paper.plugin.bootstrap.BootstrapContext.class);
+        Lifecycle.unregisterAll(BootstrapContext.class);
         pluginManager.loadPluginSet(pluginsFolder, adaptersFolder);
         pluginManager.callOnLoad();
         helpMap.clear();
         helpMap.initializeGeneralTopics();
         pluginManager.enablePlugins(PluginLoadOrder.STARTUP);
         pluginManager.enablePlugins(PluginLoadOrder.POSTWORLD);
-        commands.fire(org.bukkit.plugin.Plugin.class,
-                io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.RELOAD);
+        commands.fire(Plugin.class,
+                ReloadableRegistrarEvent.Cause.RELOAD);
         BuiltInCommands.registerAfterPlugins(this);
         for (MagnetitePlayer player : players.online()) {
             player.updateCommands();
@@ -1796,8 +1873,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             }
         }
         loadCustomPermissions();
-        org.bukkit.util.permissions.DefaultPermissions.registerCorePermissions();
-        dev.magnetite.bridge.command.VanillaCommands.registerPermissions();
+        DefaultPermissions.registerCorePermissions();
+        VanillaCommands.registerPermissions();
     }
 
     @Override
@@ -1807,13 +1884,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             return false;
         }
         for (String alias : getCommandAliases().keySet()) {
-            commandMap.getKnownCommands().remove(alias.toLowerCase(java.util.Locale.ROOT));
+            commandMap.getKnownCommands().remove(alias.toLowerCase(Locale.ROOT));
         }
         try {
-            org.bukkit.configuration.file.YamlConfiguration loaded = new org.bukkit.configuration.file.YamlConfiguration();
+            YamlConfiguration loaded = new YamlConfiguration();
             loaded.load(file);
             commandsConfig = loaded;
-        } catch (java.io.IOException | org.bukkit.configuration.InvalidConfigurationException e) {
+        } catch (IOException | InvalidConfigurationException e) {
             logger.log(Level.SEVERE, "Cannot load " + file, e);
             return false;
         }
@@ -1849,28 +1926,28 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     // Recipes and advancements, through the recipe and player data host calls
 
     @Override
-    public boolean addRecipe(org.bukkit.inventory.@Nullable Recipe recipe) {
+    public boolean addRecipe(@Nullable Recipe recipe) {
         return ServerRecipes.add(recipe);
     }
 
     @Override
-    public boolean addRecipes(Iterable<org.bukkit.inventory.Recipe> recipes) {
+    public boolean addRecipes(Iterable<Recipe> recipes) {
         boolean all = true;
-        for (org.bukkit.inventory.Recipe r : recipes) {
+        for (Recipe r : recipes) {
             all &= ServerRecipes.add(r);
         }
         return all;
     }
 
     @Override
-    public boolean removeRecipe(org.bukkit.NamespacedKey key) {
+    public boolean removeRecipe(NamespacedKey key) {
         return ServerRecipes.remove(key);
     }
 
     @Override
-    public boolean removeRecipes(Iterable<org.bukkit.NamespacedKey> keys) {
+    public boolean removeRecipes(Iterable<NamespacedKey> keys) {
         boolean any = false;
-        for (org.bukkit.NamespacedKey k : keys) {
+        for (NamespacedKey k : keys) {
             any |= ServerRecipes.remove(k);
         }
         return any;
@@ -1881,94 +1958,94 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     @SuppressWarnings({"deprecation", "removal"})
-    public org.bukkit.potion.PotionBrewer getPotionBrewer() {
+    public PotionBrewer getPotionBrewer() {
         return potionBrewer;
     }
 
     @Override
-    public io.papermc.paper.datapack.DatapackManager getDatapackManager() {
+    public DatapackManager getDatapackManager() {
         return datapackManager;
     }
 
     @Override
-    public com.destroystokyo.paper.entity.ai.MobGoals getMobGoals() {
+    public MobGoals getMobGoals() {
         return MagnetiteMobGoals.INSTANCE;
     }
 
     @Override
-    public org.bukkit.structure.StructureManager getStructureManager() {
-        return dev.magnetite.bridge.world.MagnetiteStructureManager.INSTANCE;
+    public StructureManager getStructureManager() {
+        return MagnetiteStructureManager.INSTANCE;
     }
 
     @Override
-    public org.bukkit.entity.EntityFactory getEntityFactory() {
-        return dev.magnetite.bridge.entity.MagnetiteEntityFactory.INSTANCE;
+    public EntityFactory getEntityFactory() {
+        return MagnetiteEntityFactory.INSTANCE;
     }
 
     @Override
-    public org.bukkit.inventory.@Nullable Recipe getRecipe(org.bukkit.NamespacedKey key) {
+    public @Nullable Recipe getRecipe(NamespacedKey key) {
         return ServerRecipes.get(key);
     }
 
     // Crafting a matrix outside a menu, like CraftServer getCraftingRecipe and craftItemResult.
 
-    private static org.bukkit.inventory.ItemStack[] grid(org.bukkit.inventory.ItemStack[] matrix) {
+    private static ItemStack[] grid(ItemStack[] matrix) {
         if (matrix.length > 9) {
             throw new IllegalArgumentException("Crafting matrix must not have more than 9 items");
         }
         int size = matrix.length <= 4 ? 4 : 9;
-        org.bukkit.inventory.ItemStack[] out = new org.bukkit.inventory.ItemStack[size];
+        ItemStack[] out = new ItemStack[size];
         System.arraycopy(matrix, 0, out, 0, matrix.length);
         return out;
     }
 
     @Override
-    public org.bukkit.inventory.@Nullable Recipe getCraftingRecipe(org.bukkit.inventory.ItemStack[] craftingMatrix,
+    public @Nullable Recipe getCraftingRecipe(ItemStack[] craftingMatrix,
             World world) {
-        dev.magnetite.bridge.inventory.ItemOps.Crafted crafted = dev.magnetite.bridge.inventory.ItemOps.craft(
+        ItemOps.Crafted crafted = ItemOps.craft(
                 grid(craftingMatrix));
         if (crafted == null) {
             return null;
         }
-        org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(crafted.recipe());
+        NamespacedKey key = NamespacedKey.fromString(crafted.recipe());
         return key == null ? null : getRecipe(key);
     }
 
     @Override
-    public org.bukkit.inventory.ItemCraftResult craftItemResult(org.bukkit.inventory.ItemStack[] craftingMatrix,
+    public ItemCraftResult craftItemResult(ItemStack[] craftingMatrix,
             World world) {
         return craftResult(craftingMatrix);
     }
 
     @Override
-    public org.bukkit.inventory.ItemCraftResult craftItemResult(org.bukkit.inventory.ItemStack[] craftingMatrix,
+    public ItemCraftResult craftItemResult(ItemStack[] craftingMatrix,
             World world, Player player) {
         return craftResult(craftingMatrix);
     }
 
-    private org.bukkit.inventory.ItemCraftResult craftResult(org.bukkit.inventory.ItemStack[] craftingMatrix) {
-        org.bukkit.inventory.ItemStack[] cells = grid(craftingMatrix);
-        dev.magnetite.bridge.inventory.ItemOps.Crafted crafted = dev.magnetite.bridge.inventory.ItemOps.craft(cells);
-        org.bukkit.inventory.ItemStack[] matrix = new org.bukkit.inventory.ItemStack[craftingMatrix.length];
-        List<org.bukkit.inventory.ItemStack> overflow = new ArrayList<>();
+    private ItemCraftResult craftResult(ItemStack[] craftingMatrix) {
+        ItemStack[] cells = grid(craftingMatrix);
+        ItemOps.Crafted crafted = ItemOps.craft(cells);
+        ItemStack[] matrix = new ItemStack[craftingMatrix.length];
+        List<ItemStack> overflow = new ArrayList<>();
         if (crafted == null) {
             for (int i = 0; i < matrix.length; i++) {
-                matrix[i] = craftingMatrix[i] == null ? org.bukkit.inventory.ItemStack.empty() : craftingMatrix[i].clone();
+                matrix[i] = craftingMatrix[i] == null ? ItemStack.empty() : craftingMatrix[i].clone();
             }
-            return new CraftResult(org.bukkit.inventory.ItemStack.empty(), matrix, overflow);
+            return new CraftResult(ItemStack.empty(), matrix, overflow);
         }
         // Like ResultSlot, each cell loses one item and its remainder takes the spot or overflows.
         for (int i = 0; i < matrix.length; i++) {
-            org.bukkit.inventory.ItemStack in = craftingMatrix[i] == null ? org.bukkit.inventory.ItemStack.empty()
+            ItemStack in = craftingMatrix[i] == null ? ItemStack.empty()
                     : craftingMatrix[i].clone();
             if (!in.isEmpty()) {
                 in.setAmount(in.getAmount() - 1);
                 if (in.getAmount() <= 0) {
-                    in = org.bukkit.inventory.ItemStack.empty();
+                    in = ItemStack.empty();
                 }
             }
-            org.bukkit.inventory.ItemStack rest = i < crafted.remaining().size() ? crafted.remaining().get(i)
-                    : org.bukkit.inventory.ItemStack.empty();
+            ItemStack rest = i < crafted.remaining().size() ? crafted.remaining().get(i)
+                    : ItemStack.empty();
             if (!rest.isEmpty()) {
                 if (in.isEmpty()) {
                     in = rest;
@@ -1983,21 +2060,21 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return new CraftResult(crafted.result(), matrix, overflow);
     }
 
-    private record CraftResult(org.bukkit.inventory.ItemStack result, org.bukkit.inventory.ItemStack[] matrix,
-            List<org.bukkit.inventory.ItemStack> overflow) implements org.bukkit.inventory.ItemCraftResult {
+    private record CraftResult(ItemStack result, ItemStack[] matrix,
+            List<ItemStack> overflow) implements ItemCraftResult {
 
         @Override
-        public org.bukkit.inventory.ItemStack getResult() {
+        public ItemStack getResult() {
             return result;
         }
 
         @Override
-        public org.bukkit.inventory.ItemStack[] getResultingMatrix() {
+        public ItemStack[] getResultingMatrix() {
             return matrix.clone();
         }
 
         @Override
-        public List<org.bukkit.inventory.ItemStack> getOverflowItems() {
+        public List<ItemStack> getOverflowItems() {
             return overflow;
         }
     }
@@ -2005,31 +2082,31 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     // Merchants, the tick manager, the icon and the resource pack
 
     @Override
-    public org.bukkit.inventory.Merchant createMerchant() {
-        return new dev.magnetite.bridge.entity.PluginMerchant(Component.translatable("entity.minecraft.villager"));
+    public Merchant createMerchant() {
+        return new PluginMerchant(Component.translatable("entity.minecraft.villager"));
     }
 
     @Override
-    public org.bukkit.inventory.Merchant createMerchant(@Nullable Component title) {
-        return new dev.magnetite.bridge.entity.PluginMerchant(
+    public Merchant createMerchant(@Nullable Component title) {
+        return new PluginMerchant(
                 title == null ? Component.translatable("entity.minecraft.villager") : title);
     }
 
     @Override
-    public org.bukkit.inventory.Merchant createMerchant(@Nullable String title) {
+    public Merchant createMerchant(@Nullable String title) {
         return createMerchant(title == null ? null : Text.fromLegacy(title));
     }
 
     private final MagnetiteTickManager tickManager = new MagnetiteTickManager();
 
     @Override
-    public org.bukkit.ServerTickManager getServerTickManager() {
+    public ServerTickManager getServerTickManager() {
         return tickManager;
     }
 
     @Override
-    public org.bukkit.map.MapView createMap(World world) {
-        org.bukkit.map.MapView view = dev.magnetite.bridge.map.MagnetiteMapView.create(world);
+    public MapView createMap(World world) {
+        MapView view = MagnetiteMapView.create(world);
         if (view == null) {
             throw new IllegalStateException("Maps cannot be created before the world runs");
         }
@@ -2037,15 +2114,15 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     // Like CraftServer createExplorerMap, a filled map at zoom two pointing at the nearest structure.
-    private org.bukkit.inventory.ItemStack explorer(Location location, boolean byType, String key,
-            org.bukkit.map.MapCursor.Type icon, int radius) {
-        dev.magnetite.bridge.Wire.Writer w = new dev.magnetite.bridge.Wire.Writer().i32(9)
+    private ItemStack explorer(Location location, boolean byType, String key,
+            MapCursor.Type icon, int radius) {
+        Wire.Writer w = new Wire.Writer().i32(9)
                 .i32(location.getBlockX()).i32(location.getBlockZ()).i32(byType ? 1 : 0).text(key)
                 .text(icon.getKey().toString()).i32(radius);
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.SERVER,
+        HostCall.Result r = HostCall.call(HostCall.SERVER,
                 0, w.toBytes());
-        org.bukkit.inventory.ItemStack map = r.ok()
-                ? dev.magnetite.bridge.inventory.ItemCodec.decode(r.reader().bytes()) : null;
+        ItemStack map = r.ok()
+                ? ItemCodec.decode(r.reader().bytes()) : null;
         if (map == null || map.isEmpty()) {
             throw new IllegalStateException("No structure " + key + " near " + location);
         }
@@ -2053,38 +2130,38 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public org.bukkit.inventory.ItemStack createExplorerMap(World world, Location location,
-            org.bukkit.StructureType structureType, int radius, boolean findUnexplored) {
+    public ItemStack createExplorerMap(World world, Location location,
+            StructureType structureType, int radius, boolean findUnexplored) {
         // The old structure types name a structure or a structure tag of the same key.
         return explorer(location, false, structureType.getKey().toString(), structureType.getMapIcon(), radius);
     }
 
     @Override
-    public org.bukkit.inventory.ItemStack createExplorerMap(World world, Location location,
-            org.bukkit.generator.structure.StructureType structureType, org.bukkit.map.MapCursor.Type mapIcon,
+    public ItemStack createExplorerMap(World world, Location location,
+            org.bukkit.generator.structure.StructureType structureType, MapCursor.Type mapIcon,
             int radius, boolean findUnexplored) {
         return explorer(location, true, structureType.getKey().toString(), mapIcon, radius);
     }
 
     @Override
-    public org.bukkit.inventory.ItemStack createExplorerMap(World world, Location location,
-            org.bukkit.generator.structure.Structure structure, org.bukkit.map.MapCursor.Type mapIcon, int radius,
+    public ItemStack createExplorerMap(World world, Location location,
+            Structure structure, MapCursor.Type mapIcon, int radius,
             boolean findUnexplored) {
         return explorer(location, false, structure.getKey().toString(), mapIcon, radius);
     }
 
     @Override
-    public org.bukkit.map.@Nullable MapView getMap(int id) {
-        return dev.magnetite.bridge.map.MagnetiteMapView.get(id);
+    public @Nullable MapView getMap(int id) {
+        return MagnetiteMapView.get(id);
     }
 
     @Override
-    public io.papermc.paper.configuration.ServerConfiguration getServerConfig() {
+    public ServerConfiguration getServerConfig() {
         // The proxy table of magnetite.toml stands for the Paper proxies settings.
         String proxy = System.getProperty("magnetite.proxy", "none");
         boolean enabled = !proxy.equals("none");
         boolean online = getOnlineMode();
-        return new io.papermc.paper.configuration.ServerConfiguration() {
+        return new ServerConfiguration() {
             @Override
             public boolean isProxyOnlineMode() {
                 return online || enabled;
@@ -2099,15 +2176,15 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void updateResources() {
-        dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.SERVER, 0,
-                new dev.magnetite.bridge.Wire.Writer().i32(2).toBytes());
+        HostCall.call(HostCall.SERVER, 0,
+                new Wire.Writer().i32(2).toBytes());
     }
 
     private volatile @Nullable MagnetiteServerIcon icon;
     private volatile boolean iconRead;
 
     @Override
-    public org.bukkit.util.@Nullable CachedServerIcon getServerIcon() {
+    public @Nullable CachedServerIcon getServerIcon() {
         if (!iconRead) {
             File file = new File(worldContainer, "server-icon.png");
             if (file.isFile()) {
@@ -2123,17 +2200,17 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public org.bukkit.util.CachedServerIcon loadServerIcon(File file) throws Exception {
+    public CachedServerIcon loadServerIcon(File file) throws Exception {
         return MagnetiteServerIcon.load(file);
     }
 
     @Override
-    public org.bukkit.util.CachedServerIcon loadServerIcon(java.awt.image.BufferedImage image) throws Exception {
+    public CachedServerIcon loadServerIcon(BufferedImage image) throws Exception {
         return MagnetiteServerIcon.of(image);
     }
 
     @Override
-    public org.bukkit.packs.@Nullable ResourcePack getServerResourcePack() {
+    public @Nullable ResourcePack getServerResourcePack() {
         String url = getResourcePack();
         if (url.isEmpty()) {
             return null;
@@ -2151,7 +2228,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         String prompt = getResourcePackPrompt();
         boolean required = isResourcePackRequired();
         UUID packId = id;
-        return new org.bukkit.packs.ResourcePack() {
+        return new ResourcePack() {
             @Override
             public UUID getId() {
                 return packId;
@@ -2180,21 +2257,21 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public boolean hasRecipe(org.bukkit.NamespacedKey key) {
+    public boolean hasRecipe(NamespacedKey key) {
         return ServerRecipes.get(key) != null;
     }
 
     @Override
-    public java.util.Iterator<org.bukkit.inventory.Recipe> recipeIterator() {
+    public Iterator<Recipe> recipeIterator() {
         return ServerRecipes.iterator();
     }
 
     @Override
     @SuppressWarnings("deprecation")
-    public List<org.bukkit.inventory.Recipe> getRecipesFor(org.bukkit.inventory.ItemStack result) {
-        List<org.bukkit.inventory.Recipe> out = new ArrayList<>();
-        for (org.bukkit.inventory.Recipe r : ServerRecipes.all()) {
-            org.bukkit.inventory.ItemStack made = r.getResult();
+    public List<Recipe> getRecipesFor(ItemStack result) {
+        List<Recipe> out = new ArrayList<>();
+        for (Recipe r : ServerRecipes.all()) {
+            ItemStack made = r.getResult();
             if (made.getType() == result.getType()
                     && (result.getDurability() == -1 || made.getDurability() == result.getDurability())) {
                 out.add(r);
@@ -2219,13 +2296,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     }
 
     @Override
-    public org.bukkit.advancement.@Nullable Advancement getAdvancement(org.bukkit.NamespacedKey key) {
+    public @Nullable Advancement getAdvancement(NamespacedKey key) {
         return MagnetiteAdvancement.get(key);
     }
 
     @Override
-    public java.util.Iterator<org.bukkit.advancement.Advancement> advancementIterator() {
-        return java.util.Collections.unmodifiableList(MagnetiteAdvancement.list()).iterator();
+    public Iterator<Advancement> advancementIterator() {
+        return Collections.unmodifiableList(MagnetiteAdvancement.list()).iterator();
     }
 
     @Override
@@ -2236,9 +2313,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         try {
             String line = commandLine.startsWith("/") ? commandLine.substring(1) : commandLine;
             int space = line.indexOf(' ');
-            String label = (space < 0 ? line : line.substring(0, space)).toLowerCase(java.util.Locale.ROOT);
+            String label = (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
             // Brigadier commands get the raw line, so spacing and case reach the dispatcher intact.
-            if (commandMap.getCommand(label) instanceof dev.magnetite.bridge.command.BrigadierCommand brigadier) {
+            if (commandMap.getCommand(label) instanceof BrigadierCommand brigadier) {
                 String literal = brigadier.getName();
                 brigadier.run(sender, space < 0 ? literal : literal + line.substring(space));
                 return true;

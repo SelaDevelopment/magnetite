@@ -26,10 +26,13 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import net.kyori.adventure.util.TriState;
+import org.bukkit.Bukkit;
 import org.bukkit.DyeColor;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.World;
 import org.bukkit.entity.AbstractHorse;
 import org.bukkit.entity.Allay;
 import org.bukkit.entity.Armadillo;
@@ -573,7 +576,7 @@ final class SpeciesAnimals {
     }
 
     private static String dim(Object self, String fallback) {
-        List<org.bukkit.World> worlds = org.bukkit.Bukkit.getWorlds();
+        List<World> worlds = Bukkit.getWorlds();
         int i = worlds.indexOf(((Entity) self).getWorld());
         return i < 0 ? fallback : Integer.toString(i);
     }
@@ -584,7 +587,7 @@ final class SpeciesAnimals {
         on(c, "startDancing", 0, (id, s, a) -> put(id, "dancing", true));
         on(c, "startDancing", 1, (id, s, a) -> {
             Location at = Objects.requireNonNull((Location) a[0], "location");
-            if (at.getBlock().getType() != org.bukkit.Material.JUKEBOX) {
+            if (at.getBlock().getType() != Material.JUKEBOX) {
                 throw new IllegalArgumentException("The location must be a jukebox");
             }
             put(id, "jukebox", blockText(at));

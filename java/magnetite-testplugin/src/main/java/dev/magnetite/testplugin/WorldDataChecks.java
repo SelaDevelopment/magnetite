@@ -6,11 +6,13 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.World;
 import org.bukkit.block.Biome;
@@ -23,6 +25,7 @@ import org.bukkit.block.spawner.SpawnerEntry;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
+import org.bukkit.entity.Monster;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -77,7 +80,7 @@ final class WorldDataChecks {
                 }
             }
         } catch (RuntimeException e) {
-            plugin.getLogger().log(java.util.logging.Level.SEVERE, "worlddata failed", e);
+            plugin.getLogger().log(Level.SEVERE, "worlddata failed", e);
             out.add("failed " + e);
         }
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
@@ -110,14 +113,14 @@ final class WorldDataChecks {
                     if ("Copyme".equals(entity.getCustomName())) {
                         pigs++;
                     }
-                    if (entity instanceof org.bukkit.entity.Monster) {
+                    if (entity instanceof Monster) {
                         monsters++;
                     }
                 }
                 out.add("pigs " + pigs);
                 out.add("monsters " + monsters);
             } catch (RuntimeException e) {
-                plugin.getLogger().log(java.util.logging.Level.SEVERE, "worlddata failed", e);
+                plugin.getLogger().log(Level.SEVERE, "worlddata failed", e);
                 out.add("failed " + e);
             }
             try {
@@ -151,7 +154,7 @@ final class WorldDataChecks {
         out.add("spawner reset " + (s.getDelay() >= 100 && s.getDelay() < 120));
         out.add("spawner update " + s.update(true, false));
         if (world.getBlockAt(4, -60, 14).getState() instanceof CreatureSpawner plain) {
-            plain.setSpawnedItem(new ItemStack(org.bukkit.Material.DIAMOND, 3));
+            plain.setSpawnedItem(new ItemStack(Material.DIAMOND, 3));
             out.add("spawner item update " + plain.update(true, false));
         }
     }

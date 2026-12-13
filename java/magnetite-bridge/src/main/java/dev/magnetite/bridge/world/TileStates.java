@@ -7,6 +7,8 @@ import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.MagnetiteEntitySnapshot;
+import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.registry.Unimplemented;
@@ -14,13 +16,23 @@ import dev.magnetite.bridge.server.Text;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import net.kyori.adventure.text.Component;
 import org.bukkit.DyeColor;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.block.sign.Side;
 import org.bukkit.block.sign.SignSide;
+import org.bukkit.block.spawner.SpawnRule;
+import org.bukkit.block.spawner.SpawnerEntry;
+import org.bukkit.entity.EntitySnapshot;
+import org.bukkit.entity.EntityType;
+import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.jspecify.annotations.Nullable;
 
@@ -512,18 +524,18 @@ final class TileStates {
             case "getSpawnedType" -> {
                 Object id = data.get("SpawnData") instanceof Map<?, ?> next && next.get("entity") instanceof Map<?, ?> e
                         ? e.get("id") : null;
-                org.bukkit.NamespacedKey key = id instanceof String s ? org.bukkit.NamespacedKey.fromString(s) : null;
-                return key == null ? null : org.bukkit.Registry.ENTITY_TYPE.get(key);
+                NamespacedKey key = id instanceof String s ? NamespacedKey.fromString(s) : null;
+                return key == null ? null : Registry.ENTITY_TYPE.get(key);
             }
             case "setSpawnedType" -> {
-                org.bukkit.entity.EntityType type = (org.bukkit.entity.EntityType) a[0];
+                EntityType type = (EntityType) a[0];
                 if (type == null) {
                     data.put("SpawnPotentials", new ArrayList<>());
                     Map<String, Object> next = Nbt.compound();
                     next.put("entity", Nbt.compound());
                     data.put("SpawnData", next);
                 } else {
-                    if (type == org.bukkit.entity.EntityType.UNKNOWN) {
+                    if (type == EntityType.UNKNOWN) {
                         throw new IllegalArgumentException("Can't spawn EntityType " + type + " from mob spawners!");
                     }
                     spawnEntity().put("id", type.getKey().toString());
@@ -595,11 +607,11 @@ final class TileStates {
             }
             case "getCreatureTypeName" -> {
                 Object type = spawnerCall("getSpawnedType", a);
-                return type instanceof org.bukkit.entity.EntityType t ? t.getName() : null;
+                return type instanceof EntityType t ? t.getName() : null;
             }
             case "setCreatureTypeByName" -> {
-                org.bukkit.entity.EntityType type = a[0] == null ? null
-                        : org.bukkit.entity.EntityType.fromName((String) a[0]);
+                EntityType type = a[0] == null ? null
+                        : EntityType.fromName((String) a[0]);
                 return spawnerCall("setSpawnedType", new Object[] {type});
             }
             default -> {
@@ -609,11 +621,11 @@ final class TileStates {
     }
 
     // Vanilla names of the equipment slots of a spawner equipment table.
-    private static final Map<org.bukkit.inventory.EquipmentSlot, String> SLOT_NAMES = Map.of(
-            org.bukkit.inventory.EquipmentSlot.HAND, "mainhand", org.bukkit.inventory.EquipmentSlot.OFF_HAND,
-            "offhand", org.bukkit.inventory.EquipmentSlot.FEET, "feet", org.bukkit.inventory.EquipmentSlot.LEGS,
-            "legs", org.bukkit.inventory.EquipmentSlot.CHEST, "chest", org.bukkit.inventory.EquipmentSlot.HEAD,
-            "head", org.bukkit.inventory.EquipmentSlot.BODY, "body", org.bukkit.inventory.EquipmentSlot.SADDLE,
+    private static final Map<EquipmentSlot, String> SLOT_NAMES = Map.of(
+            EquipmentSlot.HAND, "mainhand", EquipmentSlot.OFF_HAND,
+            "offhand", EquipmentSlot.FEET, "feet", EquipmentSlot.LEGS,
+            "legs", EquipmentSlot.CHEST, "chest", EquipmentSlot.HEAD,
+            "head", EquipmentSlot.BODY, "body", EquipmentSlot.SADDLE,
             "saddle");
 
     // The spawner calls over entries, the timer and the player check, like CraftCreatureSpawner.
@@ -622,15 +634,15 @@ final class TileStates {
         switch (n) {
             case "getSpawnedEntity" -> {
                 return data.get("SpawnData") instanceof Map<?, ?> next && next.get("entity") instanceof Map<?, ?> e
-                        ? dev.magnetite.bridge.entity.MagnetiteEntitySnapshot.fromTag((Map<String, Object>) e)
+                        ? MagnetiteEntitySnapshot.fromTag((Map<String, Object>) e)
                         : null;
             }
             case "setSpawnedEntity" -> {
                 // Potentials go first so a new delay never replaces the entry, like Paper.
                 data.put("SpawnPotentials", new ArrayList<>());
-                if (a[0] instanceof org.bukkit.block.spawner.SpawnerEntry entry) {
+                if (a[0] instanceof SpawnerEntry entry) {
                     data.put("SpawnData", spawnData(entry.getSnapshot(), entry.getSpawnRule(), entry.getEquipment()));
-                } else if (a[0] instanceof org.bukkit.entity.EntitySnapshot snapshot) {
+                } else if (a[0] instanceof EntitySnapshot snapshot) {
                     data.put("SpawnData", spawnData(snapshot, null, null));
                 } else {
                     Map<String, Object> next = Nbt.compound();
@@ -643,7 +655,7 @@ final class TileStates {
             case "addPotentialSpawn" -> {
                 List<Object> list = new ArrayList<>(potentials());
                 if (a.length == 1) {
-                    org.bukkit.block.spawner.SpawnerEntry entry = (org.bukkit.block.spawner.SpawnerEntry) a[0];
+                    SpawnerEntry entry = (SpawnerEntry) a[0];
                     if (entry == null) {
                         throw new IllegalArgumentException("Entry cannot be null");
                     }
@@ -653,8 +665,8 @@ final class TileStates {
                     if (a[0] == null) {
                         throw new IllegalArgumentException("Snapshot cannot be null");
                     }
-                    list.add(weighted(spawnData((org.bukkit.entity.EntitySnapshot) a[0],
-                            (org.bukkit.block.spawner.SpawnRule) a[2], null), (Integer) a[1]));
+                    list.add(weighted(spawnData((EntitySnapshot) a[0],
+                            (SpawnRule) a[2], null), (Integer) a[1]));
                 }
                 data.put("SpawnPotentials", list);
                 dirty = true;
@@ -665,8 +677,8 @@ final class TileStates {
                     throw new IllegalArgumentException("Entries cannot be null");
                 }
                 List<Object> list = new ArrayList<>();
-                for (Object o : (java.util.Collection<?>) a[0]) {
-                    org.bukkit.block.spawner.SpawnerEntry entry = (org.bukkit.block.spawner.SpawnerEntry) o;
+                for (Object o : (Collection<?>) a[0]) {
+                    SpawnerEntry entry = (SpawnerEntry) o;
                     list.add(weighted(spawnData(entry.getSnapshot(), entry.getSpawnRule(), entry.getEquipment()),
                             entry.getSpawnWeight()));
                 }
@@ -675,15 +687,15 @@ final class TileStates {
                 return null;
             }
             case "getPotentialSpawns" -> {
-                List<org.bukkit.block.spawner.SpawnerEntry> out = new ArrayList<>();
+                List<SpawnerEntry> out = new ArrayList<>();
                 for (Object o : potentials()) {
                     if (o instanceof Map<?, ?> w && w.get("data") instanceof Map<?, ?> d
                             && d.get("entity") instanceof Map<?, ?> e) {
-                        org.bukkit.entity.EntitySnapshot snapshot =
-                                dev.magnetite.bridge.entity.MagnetiteEntitySnapshot.fromTag((Map<String, Object>) e);
+                        EntitySnapshot snapshot =
+                                MagnetiteEntitySnapshot.fromTag((Map<String, Object>) e);
                         if (snapshot != null) {
                             int weight = w.get("weight") instanceof Number num ? num.intValue() : 1;
-                            out.add(new org.bukkit.block.spawner.SpawnerEntry(snapshot, weight,
+                            out.add(new SpawnerEntry(snapshot, weight,
                                     rule(d.get("custom_spawn_rules")), equipment(d.get("equipment"))));
                         }
                     }
@@ -705,12 +717,12 @@ final class TileStates {
                 return null;
             }
             case "setSpawnedItem" -> {
-                org.bukkit.inventory.ItemStack item = (org.bukkit.inventory.ItemStack) a[0];
+                ItemStack item = (ItemStack) a[0];
                 if (item == null || item.getType().isAir()) {
                     throw new IllegalArgumentException("spawners cannot spawn air");
                 }
                 HostCall.Result r = HostCall.call(HostCall.SPAWNER, world, new Wire.Writer().i32(2)
-                        .bytes(dev.magnetite.bridge.inventory.ItemCodec.encode(item)).toBytes());
+                        .bytes(ItemCodec.encode(item)).toBytes());
                 if (!r.ok()) {
                     throw new IllegalArgumentException("Could not save " + item);
                 }
@@ -742,11 +754,11 @@ final class TileStates {
     }
 
     // A spawner entry in its saved form, like the SpawnData Paper builds from a snapshot.
-    private static Map<String, Object> spawnData(org.bukkit.entity.EntitySnapshot snapshot,
-            org.bukkit.block.spawner.@Nullable SpawnRule rule,
-            org.bukkit.block.spawner.SpawnerEntry.@Nullable Equipment equipment) {
+    private static Map<String, Object> spawnData(EntitySnapshot snapshot,
+            @Nullable SpawnRule rule,
+            SpawnerEntry.@Nullable Equipment equipment) {
         Map<String, Object> entity;
-        if (snapshot instanceof dev.magnetite.bridge.entity.MagnetiteEntitySnapshot own) {
+        if (snapshot instanceof MagnetiteEntitySnapshot own) {
             entity = own.toTag();
         } else {
             entity = Nbt.compound();
@@ -802,31 +814,31 @@ final class TileStates {
         return new int[] {0, 15};
     }
 
-    private static org.bukkit.block.spawner.@Nullable SpawnRule rule(@Nullable Object tag) {
+    private static @Nullable SpawnRule rule(@Nullable Object tag) {
         if (!(tag instanceof Map<?, ?> m)) {
             return null;
         }
         int[] block = lightRange(m.get("block_light_limit"));
         int[] sky = lightRange(m.get("sky_light_limit"));
-        return new org.bukkit.block.spawner.SpawnRule(block[0], block[1], sky[0], sky[1]);
+        return new SpawnRule(block[0], block[1], sky[0], sky[1]);
     }
 
-    private static org.bukkit.block.spawner.SpawnerEntry.@Nullable Equipment equipment(@Nullable Object tag) {
+    private static SpawnerEntry.@Nullable Equipment equipment(@Nullable Object tag) {
         if (!(tag instanceof Map<?, ?> m) || !(m.get("loot_table") instanceof String table)) {
             return null;
         }
-        org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(table);
+        NamespacedKey key = NamespacedKey.fromString(table);
         if (key == null) {
             return null;
         }
-        Map<org.bukkit.inventory.EquipmentSlot, Float> chances = new java.util.HashMap<>();
+        Map<EquipmentSlot, Float> chances = new HashMap<>();
         Object saved = m.get("slot_drop_chances");
-        for (Map.Entry<org.bukkit.inventory.EquipmentSlot, String> slot : SLOT_NAMES.entrySet()) {
+        for (Map.Entry<EquipmentSlot, String> slot : SLOT_NAMES.entrySet()) {
             Object chance = saved instanceof Map<?, ?> c ? c.get(slot.getValue()) : saved;
             if (chance instanceof Number num) {
                 chances.put(slot.getKey(), num.floatValue());
             }
         }
-        return new org.bukkit.block.spawner.SpawnerEntry.Equipment(new KeyLootTable(key), chances);
+        return new SpawnerEntry.Equipment(new KeyLootTable(key), chances);
     }
 }

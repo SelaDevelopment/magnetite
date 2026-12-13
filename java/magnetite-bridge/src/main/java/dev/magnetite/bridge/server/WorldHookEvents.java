@@ -5,6 +5,8 @@ import com.destroystokyo.paper.network.StatusClient;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.world.Worlds;
+import io.papermc.paper.world.WorldClock;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -12,13 +14,18 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
+import java.util.logging.Level;
 import net.kyori.adventure.key.Key;
+import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Raid;
 import org.bukkit.Registry;
 import org.bukkit.TreeType;
+import org.bukkit.World;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
@@ -29,6 +36,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Raider;
 import org.bukkit.entity.Vehicle;
+import org.bukkit.event.Event;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
@@ -46,6 +54,7 @@ import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.event.weather.LightningStrikeEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.event.world.ClockTimeSkipEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
 import org.bukkit.event.world.StructureGrowEvent;
@@ -83,7 +92,7 @@ final class WorldHookEvents {
         };
     }
 
-    private static void call(EventIn e, org.bukkit.event.Event event) {
+    private static void call(EventIn e, Event event) {
         e.server.plugins().callEvent(event);
     }
 
@@ -106,7 +115,7 @@ final class WorldHookEvents {
                     default -> EntityHookEvents.handle(server, kind, record);
                 }
             } catch (RuntimeException ex) {
-                server.getLogger().log(java.util.logging.Level.SEVERE, "Batched event " + kind + " failed", ex);
+                server.getLogger().log(Level.SEVERE, "Batched event " + kind + " failed", ex);
             }
         }
         return NONE;
@@ -124,7 +133,7 @@ final class WorldHookEvents {
 
     static DamageSource source(String key, @Nullable Entity attacker, Location at) {
         return new MagnetiteDamageSource(damageType(key), attacker, attacker, at,
-                net.kyori.adventure.pointer.Pointers.empty());
+                Pointers.empty());
     }
 
     // Sub kind, the vehicle, then the fields of each kind as the ABI document lists them.
@@ -205,7 +214,7 @@ final class WorldHookEvents {
         if (sub == 0) {
             MagnetitePlayer player = e.player(e.i32());
             Block block = e.block();
-            org.bukkit.block.BlockFace face = EventIn.face(e.i32());
+            BlockFace face = EventIn.face(e.i32());
             EquipmentSlot hand = e.i32() == 1 ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND;
             ItemStack item = e.item();
             if (!(entity instanceof Hanging hanging)) {
@@ -267,8 +276,8 @@ final class WorldHookEvents {
     }
 
     // A world clock of the dimension, the overworld clock for every world with a day cycle.
-    private static io.papermc.paper.world.WorldClock clock(EventIn e) {
-        Key key = e.world.getEnvironment() == org.bukkit.World.Environment.THE_END ? Key.key("minecraft", "the_end")
+    private static WorldClock clock(EventIn e) {
+        Key key = e.world.getEnvironment() == World.Environment.THE_END ? Key.key("minecraft", "the_end")
                 : Key.key("minecraft", "overworld");
         NamespacedKey nk = new NamespacedKey(key.namespace(), key.value());
         return () -> nk;
@@ -306,9 +315,9 @@ final class WorldHookEvents {
                 return NONE;
             }
             default -> {
-                org.bukkit.event.world.ClockTimeSkipEvent.SkipReason reason = EventIn.named(
-                        org.bukkit.event.world.ClockTimeSkipEvent.SkipReason.class, e.text(),
-                        org.bukkit.event.world.ClockTimeSkipEvent.SkipReason.CUSTOM);
+                ClockTimeSkipEvent.SkipReason reason = EventIn.named(
+                        ClockTimeSkipEvent.SkipReason.class, e.text(),
+                        ClockTimeSkipEvent.SkipReason.CUSTOM);
                 long amount = e.i64();
                 TimeSkipEvent event = new TimeSkipEvent(e.world, clock(e), reason, amount);
                 call(e, event);
@@ -332,7 +341,7 @@ final class WorldHookEvents {
     // Sub kind, raid record, then 0 trigger, 1 wave, 2 finish or 3 stop. Result cancel on trigger.
     private static byte[] raid(EventIn e) {
         int sub = e.i32();
-        org.bukkit.Raid raid = dev.magnetite.bridge.world.Worlds.raid(e.world, e.in);
+        Raid raid = Worlds.raid(e.world, e.in);
         switch (sub) {
             case 0 -> {
                 MagnetitePlayer player = e.player(e.i32());

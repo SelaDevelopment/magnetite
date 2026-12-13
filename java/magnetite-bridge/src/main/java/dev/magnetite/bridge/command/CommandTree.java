@@ -18,6 +18,7 @@ import io.papermc.paper.command.brigadier.argument.CustomArgumentType;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
+import java.lang.reflect.Array;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import java.util.Map;
 import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.command.CommandSender;
 import org.jspecify.annotations.Nullable;
 
@@ -52,7 +54,7 @@ final class CommandTree {
     private CommandTree(CommandNode<CommandSourceStack> root, @Nullable CommandSourceStack source) {
         this.root = root;
         this.source = source;
-        this.nobody = new SourceStack(noPermissions(), new org.bukkit.Location(null, 0, 0, 0), null);
+        this.nobody = new SourceStack(noPermissions(), new Location(null, 0, 0, 0), null);
     }
 
     /** A vanilla parser name with its network properties. */
@@ -286,7 +288,7 @@ final class CommandTree {
                     if (!r.isPrimitive() || r == void.class) {
                         return null;
                     }
-                    return java.lang.reflect.Array.get(java.lang.reflect.Array.newInstance(r, 1), 0);
+                    return Array.get(Array.newInstance(r, 1), 0);
                 }
             }
         };

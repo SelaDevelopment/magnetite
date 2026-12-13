@@ -3,6 +3,10 @@ package dev.magnetite.bridge.inventory;
 import com.google.common.collect.HashMultimap;
 import com.google.common.collect.LinkedHashMultimap;
 import com.google.common.collect.Multimap;
+import dev.magnetite.bridge.Forwarding;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.Authlib;
+import dev.magnetite.bridge.entity.AuthlibProfiles;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.registry.Unimplemented;
@@ -24,13 +28,17 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.enchantments.Enchantment;
+import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemFlag;
 import org.bukkit.inventory.meta.Damageable;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.jspecify.annotations.Nullable;
 
 /** Item meta held in Java as a property bag behind a dynamic proxy. Not thread safe. */
@@ -60,9 +68,9 @@ public final class ItemMetaHandler implements InvocationHandler {
 
     private static ItemMeta proxy(ItemMetaHandler handler) {
         // With Mojang authlib, skull meta is the CraftBukkit shaped class plugins reflect on.
-        if (handler.metaType == org.bukkit.inventory.meta.SkullMeta.class
-                && dev.magnetite.bridge.entity.Authlib.present()) {
-            return dev.magnetite.bridge.entity.AuthlibProfiles.skullMeta(handler);
+        if (handler.metaType == SkullMeta.class
+                && Authlib.present()) {
+            return AuthlibProfiles.skullMeta(handler);
         }
         Set<Class<?>> interfaces = new LinkedHashSet<>();
         // Meta interfaces each narrow clone, so only plain meta can also be Damageable.
@@ -73,7 +81,7 @@ public final class ItemMetaHandler implements InvocationHandler {
 
     /** Returns the handler behind a meta made here. */
     public static @Nullable ItemMetaHandler of(@Nullable ItemMeta meta) {
-        if (meta instanceof dev.magnetite.bridge.Forwarding forwarding
+        if (meta instanceof Forwarding forwarding
                 && forwarding.backing() instanceof ItemMetaHandler handler) {
             return handler;
         }
@@ -134,7 +142,7 @@ public final class ItemMetaHandler implements InvocationHandler {
 
     /** Writes the meta record Rust applies to an item. */
     public byte[] toRecord() {
-        dev.magnetite.bridge.Wire.Writer w = new dev.magnetite.bridge.Wire.Writer();
+        Wire.Writer w = new Wire.Writer();
         w.text(json(props.containsKey("customName") ? props.get("customName") : props.get("displayName"))).text(json(props.get("itemName")));
         List<?> lore = props.get("lore") instanceof List<?> l ? l : List.of();
         w.i32(lore.size());
@@ -179,7 +187,7 @@ public final class ItemMetaHandler implements InvocationHandler {
 
     /** Reads a meta record from Rust. */
     @SuppressWarnings({"deprecation", "removal"})
-    public static ItemMeta fromRecord(Class<? extends ItemMeta> metaType, dev.magnetite.bridge.Wire.Reader in) {
+    public static ItemMeta fromRecord(Class<? extends ItemMeta> metaType, Wire.Reader in) {
         ItemMetaHandler h = new ItemMetaHandler(metaType, new MagnetitePersistentDataContainer());
         String name = in.text();
         if (!name.isEmpty()) {
@@ -199,9 +207,9 @@ public final class ItemMetaHandler implements InvocationHandler {
         }
         int count = in.i32();
         for (int i = 0; i < count; i++) {
-            org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(in.text());
+            NamespacedKey key = NamespacedKey.fromString(in.text());
             int level = in.i32();
-            Enchantment enchantment = key == null ? null : org.bukkit.Registry.ENCHANTMENT.get(key);
+            Enchantment enchantment = key == null ? null : Registry.ENCHANTMENT.get(key);
             if (enchantment != null) {
                 h.enchants.put(enchantment, level);
             }
@@ -282,9 +290,9 @@ public final class ItemMetaHandler implements InvocationHandler {
             if (!(o instanceof Map<?, ?> tag)) {
                 continue;
             }
-            org.bukkit.NamespacedKey type = org.bukkit.NamespacedKey.fromString(String.valueOf(tag.get("type")));
-            org.bukkit.NamespacedKey id = org.bukkit.NamespacedKey.fromString(String.valueOf(tag.get("id")));
-            Attribute attribute = type == null ? null : org.bukkit.Registry.ATTRIBUTE.get(type);
+            NamespacedKey type = NamespacedKey.fromString(String.valueOf(tag.get("type")));
+            NamespacedKey id = NamespacedKey.fromString(String.valueOf(tag.get("id")));
+            Attribute attribute = type == null ? null : Registry.ATTRIBUTE.get(type);
             if (attribute == null || id == null || !(tag.get("amount") instanceof Number amount)) {
                 continue;
             }
@@ -396,7 +404,7 @@ public final class ItemMetaHandler implements InvocationHandler {
                 }
                 Multimap<Attribute, AttributeModifier> slotted = HashMultimap.create();
                 for (Map.Entry<Attribute, AttributeModifier> e : attributes.entries()) {
-                    if (e.getValue().getSlotGroup().test((org.bukkit.inventory.EquipmentSlot) first)) {
+                    if (e.getValue().getSlotGroup().test((EquipmentSlot) first)) {
                         slotted.put(e.getKey(), e.getValue());
                     }
                 }
@@ -422,7 +430,7 @@ public final class ItemMetaHandler implements InvocationHandler {
                     return !attributes.removeAll(a).isEmpty();
                 }
                 return attributes.entries().removeIf(
-                        e -> e.getValue().getSlotGroup().test((org.bukkit.inventory.EquipmentSlot) first));
+                        e -> e.getValue().getSlotGroup().test((EquipmentSlot) first));
             }
             case "hasDamage" -> {
                 return props.get("damage") instanceof Integer damage && damage > 0;

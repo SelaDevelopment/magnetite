@@ -2,8 +2,10 @@ package dev.magnetite.bridge.entity;
 
 import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.SkinParts;
+import dev.magnetite.bridge.Abi;
 import java.util.IdentityHashMap;
 import java.util.Map;
+import java.util.function.IntFunction;
 import org.bukkit.inventory.MainHand;
 import org.jspecify.annotations.Nullable;
 
@@ -59,29 +61,29 @@ public final class ClientOptions {
 
     /** Reads one option from the raw text Rust keeps per info kind, null before any options. */
     @SuppressWarnings("unchecked")
-    public static <T> @Nullable T read(ClientOption<T> option, java.util.function.IntFunction<@Nullable String> raw) {
+    public static <T> @Nullable T read(ClientOption<T> option, IntFunction<@Nullable String> raw) {
         Object value;
         if (option == ClientOption.LOCALE) {
-            value = raw.apply(dev.magnetite.bridge.Abi.INFO_LOCALE);
+            value = raw.apply(Abi.INFO_LOCALE);
         } else if (option == ClientOption.VIEW_DISTANCE) {
-            value = number(raw.apply(dev.magnetite.bridge.Abi.INFO_VIEW_DISTANCE));
+            value = number(raw.apply(Abi.INFO_VIEW_DISTANCE));
         } else if (option == ClientOption.CHAT_VISIBILITY) {
-            Integer n = number(raw.apply(dev.magnetite.bridge.Abi.INFO_CHAT_VISIBILITY));
+            Integer n = number(raw.apply(Abi.INFO_CHAT_VISIBILITY));
             value = n == null ? null : chat(n);
         } else if (option == ClientOption.CHAT_COLORS_ENABLED) {
-            value = flag(raw.apply(dev.magnetite.bridge.Abi.INFO_CHAT_COLORS));
+            value = flag(raw.apply(Abi.INFO_CHAT_COLORS));
         } else if (option == ClientOption.SKIN_PARTS) {
-            Integer n = number(raw.apply(dev.magnetite.bridge.Abi.INFO_SKIN_PARTS));
+            Integer n = number(raw.apply(Abi.INFO_SKIN_PARTS));
             value = n == null ? null : skinParts(n);
         } else if (option == ClientOption.MAIN_HAND) {
-            Integer n = number(raw.apply(dev.magnetite.bridge.Abi.INFO_MAIN_HAND));
+            Integer n = number(raw.apply(Abi.INFO_MAIN_HAND));
             value = n == null ? null : hand(n);
         } else if (option == ClientOption.TEXT_FILTERING_ENABLED) {
-            value = flag(raw.apply(dev.magnetite.bridge.Abi.INFO_TEXT_FILTERING));
+            value = flag(raw.apply(Abi.INFO_TEXT_FILTERING));
         } else if (option == ClientOption.ALLOW_SERVER_LISTINGS) {
-            value = flag(raw.apply(dev.magnetite.bridge.Abi.INFO_ALLOW_LISTINGS));
+            value = flag(raw.apply(Abi.INFO_ALLOW_LISTINGS));
         } else if (option == ClientOption.PARTICLE_VISIBILITY) {
-            Integer n = number(raw.apply(dev.magnetite.bridge.Abi.INFO_PARTICLES));
+            Integer n = number(raw.apply(Abi.INFO_PARTICLES));
             value = n == null ? null : particles(n);
         } else {
             throw new IllegalArgumentException("Unknown client option " + option);

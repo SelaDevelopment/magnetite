@@ -5,12 +5,13 @@ import dev.magnetite.bridge.Wire;
 import java.util.Collection;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.potion.PotionBrewer;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionType;
 
 /** The potion brewer like CraftPotionBrewer, where potion mixes are brewing recipes. */
 @SuppressWarnings({"deprecation", "removal"})
-public final class MagnetitePotionBrewer implements org.bukkit.potion.PotionBrewer {
+public final class MagnetitePotionBrewer implements PotionBrewer {
 
     private static final int RESET = 0;
 

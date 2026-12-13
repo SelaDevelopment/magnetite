@@ -9,6 +9,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.inventory.ItemStack;
@@ -115,7 +116,7 @@ final class ComponentStore {
         for (Change c : changes) {
             w.i32(c.kind()).text(c.name());
             if (c.kind() == SET) {
-                w.bytes(Nbt.encode(java.util.Objects.requireNonNull(c.nbt(), "value")));
+                w.bytes(Nbt.encode(Objects.requireNonNull(c.nbt(), "value")));
             }
         }
         return call(w).bytes();

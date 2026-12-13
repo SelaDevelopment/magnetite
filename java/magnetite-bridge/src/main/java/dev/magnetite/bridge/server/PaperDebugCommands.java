@@ -28,6 +28,7 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.function.ToIntFunction;
 import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.JoinConfiguration;
@@ -196,7 +197,7 @@ final class PaperDebugCommands {
     }
 
     private static Component mobcapsComponent(Map<String, List<String>> types, Map<String, Integer> counts,
-            java.util.function.ToIntFunction<String> limits) {
+            ToIntFunction<String> limits) {
         List<Component> lines = new ArrayList<>();
         for (Map.Entry<String, TextColor> entry : COLORS.entrySet()) {
             String category = entry.getKey();

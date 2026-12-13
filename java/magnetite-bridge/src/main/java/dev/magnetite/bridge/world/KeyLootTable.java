@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.world;
 
+import dev.magnetite.bridge.registry.Unimplemented;
 import java.util.Collection;
 import java.util.Random;
 import org.bukkit.NamespacedKey;
@@ -19,11 +20,11 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
 
     @Override
     public Collection<ItemStack> populateLoot(@Nullable Random random, LootContext context) {
-        throw dev.magnetite.bridge.registry.Unimplemented.of("LootTable.populateLoot");
+        throw Unimplemented.of("LootTable.populateLoot");
     }
 
     @Override
     public void fillInventory(Inventory inventory, @Nullable Random random, LootContext context) {
-        throw dev.magnetite.bridge.registry.Unimplemented.of("LootTable.fillInventory");
+        throw Unimplemented.of("LootTable.fillInventory");
     }
 }

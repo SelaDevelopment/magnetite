@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.generator;
 
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -87,7 +88,7 @@ public final class WorldGeneration {
 
     /** Returns the Rust id of the world populators run in. */
     int rustId() {
-        return world instanceof dev.magnetite.bridge.world.MagnetiteWorld w ? w.rustId() : -1;
+        return world instanceof MagnetiteWorld w ? w.rustId() : -1;
     }
 
     BlockMapper blocks() {

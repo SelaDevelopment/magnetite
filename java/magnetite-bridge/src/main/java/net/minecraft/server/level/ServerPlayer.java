@@ -1,6 +1,8 @@
 // Magnetite's own server player under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
 package net.minecraft.server.level;
 
+import static net.kyori.adventure.text.Component.text;
+
 import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.vanilla.VanillaRuntime;
 import io.papermc.paper.adventure.PaperAdventure;
@@ -90,8 +92,8 @@ public class ServerPlayer extends Player {
 
     /** Returns the name in the player list when a plugin set one. */
     public @Nullable Component getTabListDisplayName() {
-        net.kyori.adventure.text.Component list = bukkit.playerListName();
-        return list.equals(net.kyori.adventure.text.Component.text(bukkit.getName())) ? null : PaperAdventure.asVanilla(list);
+        var list = bukkit.playerListName();
+        return list.equals(text(bukkit.getName())) ? null : PaperAdventure.asVanilla(list);
     }
 
     /** Returns the order in the player list. */

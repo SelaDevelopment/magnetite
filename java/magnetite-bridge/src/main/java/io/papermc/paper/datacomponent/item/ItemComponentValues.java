@@ -5,11 +5,11 @@ import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.base.Preconditions;
 import io.papermc.paper.block.BlockPredicate;
 import io.papermc.paper.datacomponent.DataComponentType;
-import io.papermc.paper.datacomponent.item.consumable.ConsumeEffect;
-import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
+import io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplay;
 import io.papermc.paper.datacomponent.item.blocksattacks.DamageReduction;
 import io.papermc.paper.datacomponent.item.blocksattacks.ItemDamageFunction;
-import io.papermc.paper.datacomponent.item.attribute.AttributeModifierDisplay;
+import io.papermc.paper.datacomponent.item.consumable.ConsumeEffect;
+import io.papermc.paper.datacomponent.item.consumable.ItemUseAnimation;
 import io.papermc.paper.potion.SuspiciousEffectEntry;
 import io.papermc.paper.registry.set.RegistryKeySet;
 import io.papermc.paper.text.Filtered;
@@ -50,6 +50,7 @@ import org.bukkit.damage.DamageType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.meta.trim.ArmorTrim;
@@ -848,7 +849,7 @@ final class ItemComponentValues {
 
         @Override
         public ItemAttributeModifiers.Builder addModifier(Attribute attribute, AttributeModifier modifier,
-                org.bukkit.inventory.EquipmentSlotGroup equipmentSlotGroup, AttributeModifierDisplay display) {
+                EquipmentSlotGroup equipmentSlotGroup, AttributeModifierDisplay display) {
             Objects.requireNonNull(attribute, "attribute");
             Objects.requireNonNull(modifier, "modifier");
             AttributeModifier slotted = new AttributeModifier(modifier.getKey(), modifier.getAmount(),

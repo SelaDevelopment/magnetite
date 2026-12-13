@@ -280,9 +280,7 @@ fn chunk_generation_spawns_reach_plugins_as_chunk_gen() {
         (reason::SPAWNER, "SPAWNER"),
         (reason::CHUNK_GEN, "CHUNK_GEN"),
     ] {
-        let case = format!(
-            "case {code} -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.{name};"
-        );
+        let case = format!("case {code} -> CreatureSpawnEvent.SpawnReason.{name};");
         assert!(java.contains(&case), "{case}");
     }
 }

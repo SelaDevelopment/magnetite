@@ -15,6 +15,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
@@ -175,7 +176,7 @@ final class EventIn {
                             return null;
                         }
                         case "getType" -> {
-                            return org.bukkit.entity.EntityType.ITEM;
+                            return EntityType.ITEM;
                         }
                         case "hashCode" -> {
                             return System.identityHashCode(proxy);

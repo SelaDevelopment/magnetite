@@ -1,8 +1,11 @@
 package dev.magnetite.bridge.command;
 
+import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
+
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.arguments.StringArgumentType;
+import com.mojang.brigadier.builder.ArgumentBuilder;
 import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.context.ContextChain;
 import com.mojang.brigadier.context.StringRange;
@@ -20,6 +23,7 @@ import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandRegistrationFlag;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.lifecycle.event.LifecycleEventOwner;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
@@ -29,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -44,6 +49,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.SimpleCommandMap;
+import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
 /** The Paper Brigadier registrar. */
@@ -102,8 +108,8 @@ public final class MagnetiteCommands implements Commands {
     /** Drops every Brigadier command and fires COMMANDS again with the reload cause, like Paper. */
     public void reload() {
         clear();
-        fire(io.papermc.paper.plugin.bootstrap.BootstrapContext.class, ReloadableRegistrarEvent.Cause.RELOAD);
-        fire(org.bukkit.plugin.Plugin.class, ReloadableRegistrarEvent.Cause.RELOAD);
+        fire(BootstrapContext.class, ReloadableRegistrarEvent.Cause.RELOAD);
+        fire(Plugin.class, ReloadableRegistrarEvent.Cause.RELOAD);
     }
 
     /** Drops every Brigadier command and its label in the command map, before a reload. */
@@ -203,11 +209,11 @@ public final class MagnetiteCommands implements Commands {
                         })
                         .executes(context -> {
                             basicCommand.execute(context.getSource(), split(context.getArgument("args", String.class)));
-                            return com.mojang.brigadier.Command.SINGLE_SUCCESS;
+                            return SINGLE_SUCCESS;
                         }))
                 .executes(context -> {
                     basicCommand.execute(context.getSource(), new String[0]);
-                    return com.mojang.brigadier.Command.SINGLE_SUCCESS;
+                    return SINGLE_SUCCESS;
                 });
         return register(pluginMeta, builder.build(), description, aliases);
     }
@@ -343,7 +349,7 @@ public final class MagnetiteCommands implements Commands {
             Map<String, CommandNode<CommandSourceStack>> placed) {
         RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
         CommandSourceStack source = SourceStack.of(sender);
-        Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> copies = new java.util.IdentityHashMap<>();
+        Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> copies = new IdentityHashMap<>();
         copies.put(dispatcher.getRoot(), root);
         Map<String, Command> known = map.getKnownCommands();
         for (String label : labels) {
@@ -384,7 +390,7 @@ public final class MagnetiteCommands implements Commands {
         if (known != null) {
             return known;
         }
-        com.mojang.brigadier.builder.ArgumentBuilder<CommandSourceStack, ?> builder = node.createBuilder();
+        ArgumentBuilder<CommandSourceStack, ?> builder = node.createBuilder();
         CommandNode<CommandSourceStack> redirect = builder.getRedirect();
         if (redirect != null && redirect != node) {
             // The target is copied too, so listeners never reach the real dispatcher nodes.

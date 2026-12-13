@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.Random;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.RegionAccessor;
 import org.bukkit.World;
 import org.bukkit.block.BlockState;
@@ -231,7 +232,7 @@ public final class MagnetiteStructure implements Structure {
 
     private static BlockData dataOf(int state) {
         BlockData data = StateBlockData.ofState(state);
-        return data != null ? data : StateBlockData.ofMaterial(org.bukkit.Material.AIR);
+        return data != null ? data : StateBlockData.ofMaterial(Material.AIR);
     }
 
     // Runs the block transformers on one block, like CraftStructureTransformer.

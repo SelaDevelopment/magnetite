@@ -2,9 +2,16 @@ package dev.magnetite.bridge.registry;
 
 import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractItemType;
+import dev.magnetite.bridge.inventory.ItemDefaults;
 import dev.magnetite.bridge.inventory.MagnetiteItemStack;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.ItemAttributeModifiers;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.function.Consumer;
 import org.bukkit.Material;
@@ -14,7 +21,9 @@ import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.BlockType;
+import org.bukkit.inventory.CreativeCategory;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.ItemRarity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -165,12 +174,12 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
         if (known != null) {
             return known;
         }
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.ITEM,
-                0, new dev.magnetite.bridge.Wire.Writer().i32(0).text(key.toString()).toBytes());
+        HostCall.Result r = HostCall.call(HostCall.ITEM,
+                0, new Wire.Writer().i32(0).text(key.toString()).toBytes());
         if (!r.ok()) {
             return new Facts(-1, 0, false, 0, "common", -1);
         }
-        dev.magnetite.bridge.Wire.Reader in = r.reader();
+        Wire.Reader in = r.reader();
         known = new Facts(in.i32(), Double.longBitsToDouble(in.i64()), in.i32() != 0, in.i32(), in.text(), in.i32());
         facts = known;
         return known;
@@ -193,8 +202,8 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
     }
 
     @Override
-    public org.bukkit.inventory.ItemRarity getItemRarity() {
-        return org.bukkit.inventory.ItemRarity.valueOf(facts().rarity().toUpperCase(java.util.Locale.ROOT));
+    public ItemRarity getItemRarity() {
+        return ItemRarity.valueOf(facts().rarity().toUpperCase(Locale.ROOT));
     }
 
     @Override
@@ -212,9 +221,9 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
     }
 
     @Override
-    public org.bukkit.inventory.@Nullable CreativeCategory getCreativeCategory() {
+    public @Nullable CreativeCategory getCreativeCategory() {
         // Like CraftItemType, creative tabs are no longer a property of items.
-        return org.bukkit.inventory.CreativeCategory.BUILDING_BLOCKS;
+        return CreativeCategory.BUILDING_BLOCKS;
     }
 
     @Override
@@ -244,13 +253,13 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     // The default attribute modifiers component, for one slot or for all of them.
     private Multimap<Attribute, AttributeModifier> defaultModifiers(@Nullable EquipmentSlot slot) {
-        io.papermc.paper.datacomponent.item.ItemAttributeModifiers modifiers = dev.magnetite.bridge.inventory.ItemDefaults
-                .get(this, io.papermc.paper.datacomponent.DataComponentTypes.ATTRIBUTE_MODIFIERS);
+        ItemAttributeModifiers modifiers = ItemDefaults
+                .get(this, DataComponentTypes.ATTRIBUTE_MODIFIERS);
         if (modifiers == null) {
             return ImmutableMultimap.of();
         }
         ImmutableMultimap.Builder<Attribute, AttributeModifier> out = ImmutableMultimap.builder();
-        for (io.papermc.paper.datacomponent.item.ItemAttributeModifiers.Entry e : modifiers.modifiers()) {
+        for (ItemAttributeModifiers.Entry e : modifiers.modifiers()) {
             if (slot == null || e.getGroup().test(slot)) {
                 out.put(e.attribute(), e.modifier());
             }
@@ -259,18 +268,18 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
     }
 
     @Override
-    public <T> @Nullable T getDefaultData(io.papermc.paper.datacomponent.DataComponentType.Valued<T> type) {
-        return dev.magnetite.bridge.inventory.ItemDefaults.get(this, type);
+    public <T> @Nullable T getDefaultData(DataComponentType.Valued<T> type) {
+        return ItemDefaults.get(this, type);
     }
 
     @Override
-    public boolean hasDefaultData(io.papermc.paper.datacomponent.DataComponentType type) {
-        return dev.magnetite.bridge.inventory.ItemDefaults.has(this, type);
+    public boolean hasDefaultData(DataComponentType type) {
+        return ItemDefaults.has(this, type);
     }
 
     @Override
-    public Set<io.papermc.paper.datacomponent.DataComponentType> getDefaultDataTypes() {
-        return dev.magnetite.bridge.inventory.ItemDefaults.types(this);
+    public Set<DataComponentType> getDefaultDataTypes() {
+        return ItemDefaults.types(this);
     }
 
     @Override

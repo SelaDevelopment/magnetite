@@ -15,6 +15,7 @@ import org.bukkit.inventory.ArmoredSaddledMountInventory;
 import org.bukkit.inventory.HorseInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.LlamaInventory;
 import org.bukkit.inventory.SaddledHorseInventory;
 import org.jspecify.annotations.Nullable;
@@ -80,7 +81,7 @@ public final class MobInventories {
     }
 
     /** Makes a sulfur cube swallow a stack, like the Paper SulfurCube swallow. */
-    public static boolean swallow(int id, org.bukkit.inventory.@Nullable ItemStack item) {
+    public static boolean swallow(int id, @Nullable ItemStack item) {
         HostCall.Result r = HostCall.call(HostCall.MOB_ITEMS, 0,
                 new Wire.Writer().i32(id).i32(2).bytes(ItemCodec.encode(item)).toBytes());
         return r.ok() && r.reader().i32() != 0;
@@ -96,14 +97,14 @@ public final class MobInventories {
                     return plain.getItem(SADDLE);
                 }
                 case "setSaddle" -> {
-                    plain.setItem(SADDLE, (org.bukkit.inventory.ItemStack) args[0]);
+                    plain.setItem(SADDLE, (ItemStack) args[0]);
                     return null;
                 }
                 case "getArmor", "getDecor" -> {
                     return plain.getItem(BODY);
                 }
                 case "setArmor", "setDecor" -> {
-                    plain.setItem(BODY, (org.bukkit.inventory.ItemStack) args[0]);
+                    plain.setItem(BODY, (ItemStack) args[0]);
                     return null;
                 }
                 case "equals" -> {

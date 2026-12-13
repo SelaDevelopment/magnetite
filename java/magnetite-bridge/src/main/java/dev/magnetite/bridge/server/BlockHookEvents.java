@@ -2,7 +2,10 @@ package dev.magnetite.bridge.server;
 
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.world.StateBlockData;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.List;
 import org.bukkit.Instrument;
 import org.bukkit.Note;
@@ -83,7 +86,7 @@ final class BlockHookEvents {
             case BlockGrowEvent grow -> EventIn.stateOf(grow.getNewState());
             case BlockFadeEvent fade -> EventIn.stateOf(fade.getNewState());
             case MoistureChangeEvent moisture -> EventIn.stateOf(moisture.getNewState());
-            case FluidLevelChangeEvent fluid -> dev.magnetite.bridge.world.StateBlockData.stateOf(fluid.getNewData());
+            case FluidLevelChangeEvent fluid -> StateBlockData.stateOf(fluid.getNewData());
             default -> state;
         };
         return EventIn.result(((Cancellable) event).isCancelled()).i32(now).toBytes();
@@ -124,7 +127,7 @@ final class BlockHookEvents {
         call(e, event);
         Vector to = event.getVelocity();
         Wire.Writer out = EventIn.result(event.isCancelled())
-                .bytes(dev.magnetite.bridge.inventory.ItemCodec.encode(event.getItem()));
+                .bytes(ItemCodec.encode(event.getItem()));
         EventIn.dbl(EventIn.dbl(EventIn.dbl(out, to.getX()), to.getY()), to.getZ());
         return out.toBytes();
     }
@@ -182,7 +185,7 @@ final class BlockHookEvents {
         Block block = e.block();
         String name = e.text();
         int note = e.i32();
-        int index = java.util.Arrays.asList(INSTRUMENTS).indexOf(name);
+        int index = Arrays.asList(INSTRUMENTS).indexOf(name);
         Instrument instrument = Instrument.values()[Math.max(index, 0)];
         NotePlayEvent event = new NotePlayEvent(block, instrument, new Note(Math.clamp(note, 0, 24)));
         call(e, event);

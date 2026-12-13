@@ -1,44 +1,104 @@
 package dev.magnetite.bridge.server;
 
+import com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent;
+import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.ClientOptions;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
+import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.generator.GeneratorHost;
+import dev.magnetite.bridge.inventory.BlockInventories;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
 import dev.magnetite.bridge.world.MagnetiteBlock;
+import dev.magnetite.bridge.world.MagnetiteWorld;
+import dev.magnetite.bridge.world.Worlds;
+import io.papermc.paper.block.bed.BedEnterAction;
+import io.papermc.paper.block.bed.BedEnterProblem;
+import io.papermc.paper.block.bed.BedRuleResult;
+import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
+import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Chunk;
+import org.bukkit.ExplosionResult;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.sign.Side;
+import org.bukkit.command.CommandSender;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Item;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockDamageEvent;
+import org.bukkit.event.block.BlockExplodeEvent;
+import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockPistonEvent;
+import org.bukkit.event.block.BlockPistonExtendEvent;
+import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
+import org.bukkit.event.block.BlockRedstoneEvent;
+import org.bukkit.event.block.CrafterCraftEvent;
+import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.block.SignChangeEvent;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.entity.SpawnerSpawnEvent;
 import org.bukkit.event.inventory.ClickType;
+import org.bukkit.event.inventory.CraftItemEvent;
+import org.bukkit.event.inventory.FurnaceBurnEvent;
+import org.bukkit.event.inventory.FurnaceSmeltEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.event.inventory.PrepareItemCraftEvent;
+import org.bukkit.event.player.PlayerBedEnterEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerItemConsumeEvent;
 import org.bukkit.event.player.PlayerItemHeldEvent;
+import org.bukkit.event.player.PlayerPortalEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 import org.bukkit.event.player.PlayerSwapHandItemsEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerToggleSneakEvent;
 import org.bukkit.event.player.PlayerToggleSprintEvent;
+import org.bukkit.event.server.ServerCommandEvent;
+import org.bukkit.event.world.ChunkLoadEvent;
+import org.bukkit.event.world.ChunkPopulateEvent;
+import org.bukkit.event.world.ChunkUnloadEvent;
+import org.bukkit.event.world.WorldSaveEvent;
+import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
@@ -145,7 +205,7 @@ final class GameEvents {
     }
 
     // Commands Paper never runs from a command block.
-    private static final java.util.Set<String> BLOCKED_FROM_BLOCKS = java.util.Set.of(
+    private static final Set<String> BLOCKED_FROM_BLOCKS = Set.of(
             "stop", "kick", "op", "deop", "ban", "ban-ip", "pardon", "pardon-ip", "reload");
 
     // World, block, sender, line and minecart id. The server command event fires first like Paper.
@@ -159,9 +219,9 @@ final class GameEvents {
         int cart = in.hasMore() ? in.i32() : -1;
         eventDim = dim;
         MagnetiteBlockSender said = new MagnetiteBlockSender(server, block(x, y, z), name);
-        org.bukkit.command.CommandSender sender = cart >= 0 ? said.asMinecart(cart) : said;
-        org.bukkit.event.server.ServerCommandEvent event =
-                new org.bukkit.event.server.ServerCommandEvent(sender, line);
+        CommandSender sender = cart >= 0 ? said.asMinecart(cart) : said;
+        ServerCommandEvent event =
+                new ServerCommandEvent(sender, line);
         server.plugins().callEvent(event);
         String command = event.getCommand();
         if (command.startsWith("/")) {
@@ -169,7 +229,7 @@ final class GameEvents {
         }
         String trimmed = command.stripLeading();
         int space = trimmed.indexOf(' ');
-        String label = (space < 0 ? trimmed : trimmed.substring(0, space)).toLowerCase(java.util.Locale.ROOT);
+        String label = (space < 0 ? trimmed : trimmed.substring(0, space)).toLowerCase(Locale.ROOT);
         String bare = label.startsWith("minecraft:") ? label.substring(10)
                 : label.startsWith("bukkit:") ? label.substring(7) : label;
         byte result = 0;
@@ -204,7 +264,7 @@ final class GameEvents {
     private int eventDim;
 
     private MagnetiteBlock block(int x, int y, int z) {
-        int dim = worldOwner >= 0 ? dev.magnetite.bridge.world.Worlds.playerWorld(worldOwner) : eventDim;
+        int dim = worldOwner >= 0 ? Worlds.playerWorld(worldOwner) : eventDim;
         return new MagnetiteBlock(server.world(dim), x, y, z);
     }
 
@@ -433,43 +493,43 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        org.bukkit.event.entity.EntityPickupItemEvent event = new org.bukkit.event.entity.EntityPickupItemEvent(p,
+        EntityPickupItemEvent event = new EntityPickupItemEvent(p,
                 DroppedItem.of(server.world(), p.getLocation(), stack), 0);
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
     }
 
     // The mob snapshot at the start of a mob event, null for types plugins cannot see.
-    private org.bukkit.entity.@Nullable LivingEntity mob(Wire.Reader in, boolean dead) {
+    private @Nullable LivingEntity mob(Wire.Reader in, boolean dead) {
         int id = in.i32();
         String type = in.text();
         UUID uuid = new UUID(in.i64(), in.i64());
         double[] at = {Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()),
                 Double.longBitsToDouble(in.i64())};
         double health = Double.longBitsToDouble(in.i64());
-        return dev.magnetite.bridge.entity.MagnetiteMob.of(id, type, uuid, server.world(), at, health, dead);
+        return MagnetiteMob.of(id, type, uuid, server.world(), at, health, dead);
     }
 
     // The damage source of a hit, so the event and the combat tracker see the real attacker.
-    private static org.bukkit.damage.DamageSource damageSource(String type, @Nullable MagnetitePlayer attacker) {
+    private static DamageSource damageSource(String type, @Nullable MagnetitePlayer attacker) {
         return new MagnetiteDamageSource(WorldHookEvents.damageType(type), attacker, attacker, null,
-                net.kyori.adventure.pointer.Pointers.empty());
+                Pointers.empty());
     }
 
     // Mob, attacker or minus one, damage type, damage. Result cancel then the final damage.
     private byte[] mobDamage(Wire.Reader in) {
-        org.bukkit.entity.LivingEntity victim = mob(in, false);
+        LivingEntity victim = mob(in, false);
         MagnetitePlayer attacker = player(in.i32());
         String type = in.text();
         double amount = Double.longBitsToDouble(in.i64());
         if (victim == null) {
             return NONE;
         }
-        org.bukkit.damage.DamageSource source = damageSource(type, attacker);
-        org.bukkit.event.entity.EntityDamageEvent event = attacker == null
-                ? new org.bukkit.event.entity.EntityDamageEvent(victim, cause(type), source, amount)
-                : new org.bukkit.event.entity.EntityDamageByEntityEvent(attacker, victim,
-                        org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, amount);
+        DamageSource source = damageSource(type, attacker);
+        EntityDamageEvent event = attacker == null
+                ? new EntityDamageEvent(victim, cause(type), source, amount)
+                : new EntityDamageByEntityEvent(attacker, victim,
+                        EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, amount);
         server.plugins().callEvent(event);
         // Like Paper, a hit that goes through becomes the last damage cause.
         if (!event.isCancelled()) {
@@ -481,12 +541,12 @@ final class GameEvents {
 
     // Mob, attacker or minus one, damage type, experience, drops. Result the experience and drops to use.
     private byte[] mobDeath(Wire.Reader in) {
-        org.bukkit.entity.LivingEntity victim = mob(in, true);
+        LivingEntity victim = mob(in, true);
         in.i32();
         in.text();
         int exp = in.i32();
         int n = in.i32();
-        java.util.List<ItemStack> drops = new ArrayList<>();
+        List<ItemStack> drops = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             ItemStack stack = item(in);
             if (!stack.getType().isAir()) {
@@ -496,9 +556,9 @@ final class GameEvents {
         if (victim == null) {
             return NONE;
         }
-        org.bukkit.event.entity.EntityDeathEvent event = new org.bukkit.event.entity.EntityDeathEvent(victim,
+        EntityDeathEvent event = new EntityDeathEvent(victim,
                 new MagnetiteDamageSource(DamageType.GENERIC, null, null, null,
-                        net.kyori.adventure.pointer.Pointers.empty()), drops, exp);
+                        Pointers.empty()), drops, exp);
         server.plugins().callEvent(event);
         Wire.Writer out = new Wire.Writer().raw(NONE_FLAG).i32(event.getDroppedExp()).i32(event.getDrops().size());
         for (ItemStack stack : event.getDrops()) {
@@ -519,30 +579,30 @@ final class GameEvents {
         in.i32();
         int n = in.i32();
         eventDim = dim;
-        java.util.List<Block> blocks = new ArrayList<>();
+        List<Block> blocks = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             blocks.add(block(in.i32(), in.i32(), in.i32()));
         }
-        org.bukkit.World world = server.world(dim);
+        World world = server.world(dim);
         Location at = new Location(world, x, y, z);
-        org.bukkit.entity.Entity source = null;
+        Entity source = null;
         if (sourceId >= 0) {
             source = sourceType.equals("minecraft:player") ? server.players().getOrCreate(sourceId)
-                    : dev.magnetite.bridge.entity.MagnetiteMob.byId(sourceId);
+                    : MagnetiteMob.byId(sourceId);
         }
         float yield = 1.0f / (float) power;
         boolean cancelled;
         if (source != null) {
-            org.bukkit.event.entity.EntityExplodeEvent event = new org.bukkit.event.entity.EntityExplodeEvent(source,
-                    at, blocks, yield, org.bukkit.ExplosionResult.DESTROY);
+            EntityExplodeEvent event = new EntityExplodeEvent(source,
+                    at, blocks, yield, ExplosionResult.DESTROY);
             server.plugins().callEvent(event);
             cancelled = event.isCancelled();
             yield = event.getYield();
             blocks = event.blockList();
         } else {
             Block origin = block((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
-            org.bukkit.event.block.BlockExplodeEvent event = new org.bukkit.event.block.BlockExplodeEvent(origin,
-                    origin.getState(), blocks, yield, org.bukkit.ExplosionResult.DESTROY);
+            BlockExplodeEvent event = new BlockExplodeEvent(origin,
+                    origin.getState(), blocks, yield, ExplosionResult.DESTROY);
             server.plugins().callEvent(event);
             cancelled = event.isCancelled();
             yield = event.getYield();
@@ -556,24 +616,24 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    private static org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason(int id) {
+    private static CreatureSpawnEvent.SpawnReason reason(int id) {
         return switch (id) {
-            case 0 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL;
-            case 1 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SPAWNER_EGG;
-            case 2 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.BREEDING;
-            case 3 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.COMMAND;
-            case 4 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SPAWNER;
-            case 5 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CUSTOM;
-            case 6 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CHUNK_GEN;
-            case 7 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DROWNED;
-            case 8 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.INFECTION;
-            case 9 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.CURED;
-            case 10 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.PIGLIN_ZOMBIFIED;
-            case 11 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SHEARED;
-            case 12 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.METAMORPHOSIS;
-            case 13 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.FROZEN;
-            case 14 -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.LIGHTNING;
-            default -> org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT;
+            case 0 -> CreatureSpawnEvent.SpawnReason.NATURAL;
+            case 1 -> CreatureSpawnEvent.SpawnReason.SPAWNER_EGG;
+            case 2 -> CreatureSpawnEvent.SpawnReason.BREEDING;
+            case 3 -> CreatureSpawnEvent.SpawnReason.COMMAND;
+            case 4 -> CreatureSpawnEvent.SpawnReason.SPAWNER;
+            case 5 -> CreatureSpawnEvent.SpawnReason.CUSTOM;
+            case 6 -> CreatureSpawnEvent.SpawnReason.CHUNK_GEN;
+            case 7 -> CreatureSpawnEvent.SpawnReason.DROWNED;
+            case 8 -> CreatureSpawnEvent.SpawnReason.INFECTION;
+            case 9 -> CreatureSpawnEvent.SpawnReason.CURED;
+            case 10 -> CreatureSpawnEvent.SpawnReason.PIGLIN_ZOMBIFIED;
+            case 11 -> CreatureSpawnEvent.SpawnReason.SHEARED;
+            case 12 -> CreatureSpawnEvent.SpawnReason.METAMORPHOSIS;
+            case 13 -> CreatureSpawnEvent.SpawnReason.FROZEN;
+            case 14 -> CreatureSpawnEvent.SpawnReason.LIGHTNING;
+            default -> CreatureSpawnEvent.SpawnReason.DEFAULT;
         };
     }
 
@@ -587,7 +647,7 @@ final class GameEvents {
         int dim = in.i32();
         double[] at = {Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()),
             Double.longBitsToDouble(in.i64())};
-        org.bukkit.entity.Entity entity = dev.magnetite.bridge.entity.MagnetiteMob.embryo(type, server.world(dim), at);
+        Entity entity = MagnetiteMob.embryo(type, server.world(dim), at);
         if (entity == null) {
             return NONE;
         }
@@ -597,22 +657,22 @@ final class GameEvents {
             int y = in.i32();
             int z = in.i32();
             eventDim = dim;
-            org.bukkit.block.CreatureSpawner spawner =
-                    block(x, y, z).getState() instanceof org.bukkit.block.CreatureSpawner s ? s : null;
-            org.bukkit.event.entity.SpawnerSpawnEvent event =
-                    new org.bukkit.event.entity.SpawnerSpawnEvent(entity, spawner);
+            CreatureSpawner spawner =
+                    block(x, y, z).getState() instanceof CreatureSpawner s ? s : null;
+            SpawnerSpawnEvent event =
+                    new SpawnerSpawnEvent(entity, spawner);
             server.plugins().callEvent(event);
             if (event.isCancelled()) {
                 return new byte[] {SPAWNER_CANCELLED};
             }
         }
-        if (entity instanceof org.bukkit.entity.LivingEntity living) {
-            org.bukkit.event.entity.CreatureSpawnEvent event = new org.bukkit.event.entity.CreatureSpawnEvent(living,
+        if (entity instanceof LivingEntity living) {
+            CreatureSpawnEvent event = new CreatureSpawnEvent(living,
                     reason(reason));
             server.plugins().callEvent(event);
             return flags(event.isCancelled());
         }
-        org.bukkit.event.entity.EntitySpawnEvent event = new org.bukkit.event.entity.EntitySpawnEvent(entity);
+        EntitySpawnEvent event = new EntitySpawnEvent(entity);
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
     }
@@ -627,14 +687,14 @@ final class GameEvents {
         int bx = in.i32();
         int by = in.i32();
         int bz = in.i32();
-        org.bukkit.World world = server.world(dim);
-        org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(type);
-        org.bukkit.entity.EntityType kind = key == null ? null : org.bukkit.Registry.ENTITY_TYPE.get(key);
+        World world = server.world(dim);
+        NamespacedKey key = NamespacedKey.fromString(type);
+        EntityType kind = key == null ? null : Registry.ENTITY_TYPE.get(key);
         if (world == null || kind == null) {
             return NONE;
         }
-        com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent event =
-                new com.destroystokyo.paper.event.entity.PreSpawnerSpawnEvent(new Location(world, x, y, z), kind,
+        PreSpawnerSpawnEvent event =
+                new PreSpawnerSpawnEvent(new Location(world, x, y, z), kind,
                         new Location(world, bx, by, bz));
         server.plugins().callEvent(event);
         if (!event.isCancelled()) {
@@ -663,10 +723,10 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        org.bukkit.inventory.CraftingInventory inv = CraftingView.of(code == 0, result, grid);
+        CraftingInventory inv = CraftingView.of(code == 0, result, grid);
         InventoryView view = new MagnetiteInventoryView(p, inv, p.getInventory(), Component.empty());
         ClickType type = clickType(mode, button);
-        org.bukkit.event.inventory.CraftItemEvent event = new org.bukkit.event.inventory.CraftItemEvent(null, view,
+        CraftItemEvent event = new CraftItemEvent(null, view,
                 InventoryType.SlotType.RESULT, slot, type, action(type, result, ItemStack.empty()));
         server.plugins().callEvent(event);
         return flags(event.isCancelled() || event.getResult() == Event.Result.DENY);
@@ -681,9 +741,9 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        org.bukkit.inventory.CraftingInventory inv = CraftingView.of(code == 0, result, grid);
+        CraftingInventory inv = CraftingView.of(code == 0, result, grid);
         InventoryView view = new MagnetiteInventoryView(p, inv, p.getInventory(), Component.empty());
-        server.plugins().callEvent(new org.bukkit.event.inventory.PrepareItemCraftEvent(inv, view, false));
+        server.plugins().callEvent(new PrepareItemCraftEvent(inv, view, false));
         ItemStack now = inv.getResult();
         if (now == null) {
             now = ItemStack.empty();
@@ -700,7 +760,7 @@ final class GameEvents {
         Block furnace = block(in.i32(), in.i32(), in.i32());
         ItemStack source = item(in);
         ItemStack result = item(in);
-        org.bukkit.event.inventory.FurnaceSmeltEvent event = new org.bukkit.event.inventory.FurnaceSmeltEvent(furnace,
+        FurnaceSmeltEvent event = new FurnaceSmeltEvent(furnace,
                 source, result);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
@@ -713,7 +773,7 @@ final class GameEvents {
         Block furnace = block(in.i32(), in.i32(), in.i32());
         ItemStack fuel = item(in);
         int ticks = in.i32();
-        org.bukkit.event.inventory.FurnaceBurnEvent event = new org.bukkit.event.inventory.FurnaceBurnEvent(furnace,
+        FurnaceBurnEvent event = new FurnaceBurnEvent(furnace,
                 fuel, ticks);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0}).i32(event.getBurnTime())
@@ -725,7 +785,7 @@ final class GameEvents {
         eventDim = in.i32();
         Block crafter = block(in.i32(), in.i32(), in.i32());
         ItemStack result = item(in);
-        org.bukkit.event.block.CrafterCraftEvent event = new org.bukkit.event.block.CrafterCraftEvent(crafter, null,
+        CrafterCraftEvent event = new CrafterCraftEvent(crafter, null,
                 result);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
@@ -739,12 +799,12 @@ final class GameEvents {
         int[] to = {in.i32(), in.i32(), in.i32()};
         boolean bySource = in.i32() != 0;
         ItemStack stack = item(in);
-        Inventory source = dev.magnetite.bridge.inventory.BlockInventories.of(dim, from[0], from[1], from[2], null);
-        Inventory dest = dev.magnetite.bridge.inventory.BlockInventories.of(dim, to[0], to[1], to[2], null);
+        Inventory source = BlockInventories.of(dim, from[0], from[1], from[2], null);
+        Inventory dest = BlockInventories.of(dim, to[0], to[1], to[2], null);
         if (source == null || dest == null) {
             return NONE;
         }
-        org.bukkit.event.inventory.InventoryMoveItemEvent event = new org.bukkit.event.inventory.InventoryMoveItemEvent(
+        InventoryMoveItemEvent event = new InventoryMoveItemEvent(
                 source, stack, dest, bySource);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
@@ -758,19 +818,19 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        io.papermc.paper.block.bed.BedEnterAction action = new io.papermc.paper.block.bed.BedEnterAction() {
+        BedEnterAction action = new BedEnterAction() {
             @Override
-            public io.papermc.paper.block.bed.BedRuleResult canSleep() {
-                return io.papermc.paper.block.bed.BedRuleResult.ALLOWED;
+            public BedRuleResult canSleep() {
+                return BedRuleResult.ALLOWED;
             }
 
             @Override
-            public io.papermc.paper.block.bed.BedRuleResult canSetSpawn() {
-                return io.papermc.paper.block.bed.BedRuleResult.ALLOWED;
+            public BedRuleResult canSetSpawn() {
+                return BedRuleResult.ALLOWED;
             }
 
             @Override
-            public io.papermc.paper.block.bed.@Nullable BedEnterProblem problem() {
+            public @Nullable BedEnterProblem problem() {
                 return null;
             }
 
@@ -779,19 +839,19 @@ final class GameEvents {
                 return null;
             }
         };
-        org.bukkit.event.player.PlayerBedEnterEvent event = new org.bukkit.event.player.PlayerBedEnterEvent(p, bed,
-                org.bukkit.event.player.PlayerBedEnterEvent.BedEnterResult.OK, action);
+        PlayerBedEnterEvent event = new PlayerBedEnterEvent(p, bed,
+                PlayerBedEnterEvent.BedEnterResult.OK, action);
         server.plugins().callEvent(event);
-        return flags(event.useBed() == org.bukkit.event.Event.Result.DENY);
+        return flags(event.useBed() == Event.Result.DENY);
     }
 
     // Player and the world it left.
     private byte[] changedWorld(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
-        org.bukkit.World from = server.world(in.i32());
+        World from = server.world(in.i32());
         if (p != null) {
-            dev.magnetite.bridge.world.Worlds.changed(p.getEntityId());
-            server.plugins().callEvent(new org.bukkit.event.player.PlayerChangedWorldEvent(p, from));
+            Worlds.changed(p.getEntityId());
+            server.plugins().callEvent(new PlayerChangedWorldEvent(p, from));
         }
         return NONE;
     }
@@ -799,8 +859,8 @@ final class GameEvents {
     // Player, from and to world, portal kind then the target position.
     private byte[] portal(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
-        org.bukkit.World from = server.world(in.i32());
-        org.bukkit.World to = server.world(in.i32());
+        World from = server.world(in.i32());
+        World to = server.world(in.i32());
         int kind = in.i32();
         double x = Double.longBitsToDouble(in.i64());
         double y = Double.longBitsToDouble(in.i64());
@@ -808,11 +868,11 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause = kind == 0
-                ? org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.NETHER_PORTAL
-                : kind == 1 ? org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.END_PORTAL
-                        : org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.END_GATEWAY;
-        org.bukkit.event.player.PlayerPortalEvent event = new org.bukkit.event.player.PlayerPortalEvent(p,
+        PlayerTeleportEvent.TeleportCause cause = kind == 0
+                ? PlayerTeleportEvent.TeleportCause.NETHER_PORTAL
+                : kind == 1 ? PlayerTeleportEvent.TeleportCause.END_PORTAL
+                        : PlayerTeleportEvent.TeleportCause.END_GATEWAY;
+        PlayerPortalEvent event = new PlayerPortalEvent(p,
                 p.getLocation().clone(), new Location(to, x, y, z), cause);
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
@@ -827,15 +887,15 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        org.bukkit.event.player.PlayerTeleportEvent.TeleportCause why = switch (cause) {
-            case 0 -> org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.COMMAND;
-            case 1 -> org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.ENDER_PEARL;
-            case 2 -> org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT;
-            case 3 -> org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.SPECTATE;
-            default -> org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN;
+        PlayerTeleportEvent.TeleportCause why = switch (cause) {
+            case 0 -> PlayerTeleportEvent.TeleportCause.COMMAND;
+            case 1 -> PlayerTeleportEvent.TeleportCause.ENDER_PEARL;
+            case 2 -> PlayerTeleportEvent.TeleportCause.CONSUMABLE_EFFECT;
+            case 3 -> PlayerTeleportEvent.TeleportCause.SPECTATE;
+            default -> PlayerTeleportEvent.TeleportCause.UNKNOWN;
         };
-        org.bukkit.event.player.PlayerTeleportEvent event = new org.bukkit.event.player.PlayerTeleportEvent(p, from,
-                to.clone(), why, java.util.Set.of());
+        PlayerTeleportEvent event = new PlayerTeleportEvent(p, from,
+                to.clone(), why, Set.of());
         server.plugins().callEvent(event);
         if (event.isCancelled()) {
             return flags(true);
@@ -844,7 +904,7 @@ final class GameEvents {
         if (result.equals(to)) {
             return NONE;
         }
-        int target = result.getWorld() instanceof dev.magnetite.bridge.world.MagnetiteWorld w ? w.rustId() : 0;
+        int target = result.getWorld() instanceof MagnetiteWorld w ? w.rustId() : 0;
         Wire.Writer out = new Wire.Writer().raw(new byte[] {2}).i32(target);
         for (double v : new double[] {result.getX(), result.getY(), result.getZ(), result.getYaw(), result.getPitch()}) {
             out.i64(Double.doubleToLongBits(v));
@@ -865,14 +925,14 @@ final class GameEvents {
         boolean listings = in.i32() != 0;
         int particles = in.i32();
         if (p != null) {
-            server.plugins().callEvent(new com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent(p,
-                    dev.magnetite.bridge.entity.ClientOptions.all(locale, view, chat, colors, skin, hand, filtering,
+            server.plugins().callEvent(new PlayerClientOptionsChangeEvent(p,
+                    ClientOptions.all(locale, view, chat, colors, skin, hand, filtering,
                             listings, particles)));
         }
         return NONE;
     }
 
-    private static Location location(org.bukkit.World world, Wire.Reader in) {
+    private static Location location(World world, Wire.Reader in) {
         double x = Double.longBitsToDouble(in.i64());
         double y = Double.longBitsToDouble(in.i64());
         double z = Double.longBitsToDouble(in.i64());
@@ -884,15 +944,15 @@ final class GameEvents {
     // Like Paper, a data pack reload runs COMMANDS again with the reload cause.
     private byte[] dataReload() {
         server.commands().reload();
-        server.plugins().callEvent(new io.papermc.paper.event.server.ServerResourcesReloadedEvent(
-                io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause.COMMAND));
+        server.plugins().callEvent(new ServerResourcesReloadedEvent(
+                ServerResourcesReloadedEvent.Cause.COMMAND));
         return NONE;
     }
 
     // Like Paper, each world fires its own save event.
     private byte[] worldSave(Wire.Reader in) {
-        org.bukkit.World world = server.world(in.hasMore() ? in.i32() : 0);
-        server.plugins().callEvent(new org.bukkit.event.world.WorldSaveEvent(world));
+        World world = server.world(in.hasMore() ? in.i32() : 0);
+        server.plugins().callEvent(new WorldSaveEvent(world));
         return NONE;
     }
 
@@ -901,21 +961,21 @@ final class GameEvents {
         int x = in.i32();
         int z = in.i32();
         boolean fresh = in.i32() != 0;
-        org.bukkit.Chunk chunk = server.world(in.hasMore() ? in.i32() : 0).getChunkAt(x, z);
+        Chunk chunk = server.world(in.hasMore() ? in.i32() : 0).getChunkAt(x, z);
         if (load) {
-            server.plugins().callEvent(new org.bukkit.event.world.ChunkLoadEvent(chunk, fresh));
+            server.plugins().callEvent(new ChunkLoadEvent(chunk, fresh));
         } else {
-            server.plugins().callEvent(new org.bukkit.event.world.ChunkUnloadEvent(chunk));
+            server.plugins().callEvent(new ChunkUnloadEvent(chunk));
         }
         return NONE;
     }
 
     // Like Paper, a chunk generated just now runs the old block populators, then the event.
     private byte[] populate(Wire.Reader in) {
-        org.bukkit.World world = server.world(in.i32());
-        org.bukkit.Chunk chunk = world.getChunkAt(in.i32(), in.i32());
-        dev.magnetite.bridge.generator.GeneratorHost.populateLoaded(world, chunk);
-        server.plugins().callEvent(new org.bukkit.event.world.ChunkPopulateEvent(chunk));
+        World world = server.world(in.i32());
+        Chunk chunk = world.getChunkAt(in.i32(), in.i32());
+        GeneratorHost.populateLoaded(world, chunk);
+        server.plugins().callEvent(new ChunkPopulateEvent(chunk));
         return NONE;
     }
 
@@ -932,7 +992,7 @@ final class GameEvents {
         Block block = block(in.i32(), in.i32(), in.i32());
         int old = in.i32();
         int now = in.i32();
-        org.bukkit.event.block.BlockRedstoneEvent event = new org.bukkit.event.block.BlockRedstoneEvent(block, old, now);
+        BlockRedstoneEvent event = new BlockRedstoneEvent(block, old, now);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(NONE_FLAG).i32(event.getNewCurrent()).toBytes();
     }
@@ -941,7 +1001,7 @@ final class GameEvents {
         eventDim = in.i32();
         Block from = block(in.i32(), in.i32(), in.i32());
         Block to = block(in.i32(), in.i32(), in.i32());
-        org.bukkit.event.block.BlockFromToEvent event = new org.bukkit.event.block.BlockFromToEvent(from, to);
+        BlockFromToEvent event = new BlockFromToEvent(from, to);
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
     }
@@ -950,14 +1010,14 @@ final class GameEvents {
         eventDim = in.i32();
         Block block = block(in.i32(), in.i32(), in.i32());
         Block igniter = block(in.i32(), in.i32(), in.i32());
-        org.bukkit.event.block.BlockBurnEvent event = new org.bukkit.event.block.BlockBurnEvent(block, igniter);
+        BlockBurnEvent event = new BlockBurnEvent(block, igniter);
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
     }
 
     private byte[] decay(Wire.Reader in) {
         eventDim = in.i32();
-        org.bukkit.event.block.LeavesDecayEvent event = new org.bukkit.event.block.LeavesDecayEvent(
+        LeavesDecayEvent event = new LeavesDecayEvent(
                 block(in.i32(), in.i32(), in.i32()));
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
@@ -970,33 +1030,33 @@ final class GameEvents {
         BlockFace face = face(in.i32());
         boolean extend = in.i32() != 0;
         int n = in.i32();
-        java.util.List<Block> moved = new ArrayList<>();
+        List<Block> moved = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             moved.add(block(in.i32(), in.i32(), in.i32()));
         }
-        org.bukkit.event.block.BlockPistonEvent event = extend
-                ? new org.bukkit.event.block.BlockPistonExtendEvent(piston, moved, face)
-                : new org.bukkit.event.block.BlockPistonRetractEvent(piston, moved, face);
+        BlockPistonEvent event = extend
+                ? new BlockPistonExtendEvent(piston, moved, face)
+                : new BlockPistonRetractEvent(piston, moved, face);
         server.plugins().callEvent(event);
         return flags(event.isCancelled());
     }
 
-    private static org.bukkit.event.entity.EntityDamageEvent.DamageCause cause(String type) {
+    private static EntityDamageEvent.DamageCause cause(String type) {
         String n = type.replace("minecraft:", "");
         return switch (n) {
-            case "fall" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.FALL;
-            case "in_fire", "on_fire" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.FIRE;
-            case "lava" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.LAVA;
-            case "drown" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.DROWNING;
-            case "starve" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.STARVATION;
-            case "cactus", "sweet_berry_bush", "stalagmite" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.CONTACT;
-            case "out_of_world", "generic_kill" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.VOID;
-            case "player_attack", "mob_attack" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK;
-            case "magic", "indirect_magic" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.MAGIC;
-            case "wither" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.WITHER;
-            case "explosion", "player_explosion" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_EXPLOSION;
-            case "arrow", "trident" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.PROJECTILE;
-            default -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.CUSTOM;
+            case "fall" -> EntityDamageEvent.DamageCause.FALL;
+            case "in_fire", "on_fire" -> EntityDamageEvent.DamageCause.FIRE;
+            case "lava" -> EntityDamageEvent.DamageCause.LAVA;
+            case "drown" -> EntityDamageEvent.DamageCause.DROWNING;
+            case "starve" -> EntityDamageEvent.DamageCause.STARVATION;
+            case "cactus", "sweet_berry_bush", "stalagmite" -> EntityDamageEvent.DamageCause.CONTACT;
+            case "out_of_world", "generic_kill" -> EntityDamageEvent.DamageCause.VOID;
+            case "player_attack", "mob_attack" -> EntityDamageEvent.DamageCause.ENTITY_ATTACK;
+            case "magic", "indirect_magic" -> EntityDamageEvent.DamageCause.MAGIC;
+            case "wither" -> EntityDamageEvent.DamageCause.WITHER;
+            case "explosion", "player_explosion" -> EntityDamageEvent.DamageCause.ENTITY_EXPLOSION;
+            case "arrow", "trident" -> EntityDamageEvent.DamageCause.PROJECTILE;
+            default -> EntityDamageEvent.DamageCause.CUSTOM;
         };
     }
 
@@ -1009,11 +1069,11 @@ final class GameEvents {
         if (victim == null) {
             return NONE;
         }
-        org.bukkit.damage.DamageSource source = damageSource(type, attacker);
-        org.bukkit.event.entity.EntityDamageEvent event = attacker == null
-                ? new org.bukkit.event.entity.EntityDamageEvent(victim, cause(type), source, amount)
-                : new org.bukkit.event.entity.EntityDamageByEntityEvent(attacker, victim,
-                        org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, amount);
+        DamageSource source = damageSource(type, attacker);
+        EntityDamageEvent event = attacker == null
+                ? new EntityDamageEvent(victim, cause(type), source, amount)
+                : new EntityDamageByEntityEvent(attacker, victim,
+                        EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, amount);
         server.plugins().callEvent(event);
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
                 .i64(Double.doubleToLongBits(event.getFinalDamage())).toBytes();
@@ -1026,7 +1086,7 @@ final class GameEvents {
         int exp = in.i32();
         boolean keep = in.i32() != 0;
         int n = in.i32();
-        java.util.List<ItemStack> drops = new ArrayList<>();
+        List<ItemStack> drops = new ArrayList<>();
         for (int i = 0; i < n; i++) {
             ItemStack stack = item(in);
             if (!stack.getType().isAir()) {
@@ -1038,7 +1098,7 @@ final class GameEvents {
         }
         Component msg = message.isEmpty() ? null : Text.fromJson(message);
         PlayerDeathEvent event = new PlayerDeathEvent(p,
-                new MagnetiteDamageSource(DamageType.GENERIC, null, null, null, net.kyori.adventure.pointer.Pointers.empty()), drops, exp, msg,
+                new MagnetiteDamageSource(DamageType.GENERIC, null, null, null, Pointers.empty()), drops, exp, msg,
                 keep);
         server.plugins().callEvent(event);
         int bits = 0;
@@ -1051,7 +1111,7 @@ final class GameEvents {
         Component result = event.deathMessage();
         Wire.Writer out = new Wire.Writer().raw(new byte[] {(byte) bits}).i32(event.getDroppedExp())
                 .text(result == null ? "" : Text.toJson(result));
-        java.util.List<ItemStack> finalDrops = new ArrayList<>();
+        List<ItemStack> finalDrops = new ArrayList<>();
         for (ItemStack stack : event.getDrops()) {
             if (stack != null && !stack.getType().isAir()) {
                 finalDrops.add(stack);
@@ -1211,16 +1271,16 @@ final class GameEvents {
 
     /** A dropped item stack for events, a thin entity view with the item and a position. */
     private static final class DroppedItem {
-        static Item of(org.bukkit.World world, Location at, ItemStack stack) {
+        static Item of(World world, Location at, ItemStack stack) {
             UUID id = UUID.randomUUID();
-            return (Item) java.lang.reflect.Proxy.newProxyInstance(Item.class.getClassLoader(),
+            return (Item) Proxy.newProxyInstance(Item.class.getClassLoader(),
                     new Class<?>[] {Item.class}, (proxy, method, args) -> switch (method.getName()) {
                         case "getItemStack" -> stack;
                         case "getLocation" -> at.clone();
                         case "getWorld" -> world;
                         case "getUniqueId" -> id;
                         case "getEntityId" -> -1;
-                        case "getType" -> org.bukkit.entity.EntityType.ITEM;
+                        case "getType" -> EntityType.ITEM;
                         case "isValid" -> true;
                         case "isDead" -> false;
                         case "hashCode" -> id.hashCode();

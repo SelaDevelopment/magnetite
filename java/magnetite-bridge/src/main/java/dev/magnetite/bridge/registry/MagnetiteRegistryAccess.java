@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.registry;
 
+import dev.magnetite.bridge.inventory.ComponentRegistry;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import java.lang.reflect.Field;
@@ -102,7 +103,7 @@ public final class MagnetiteRegistryAccess implements RegistryAccess {
             return new KeyedRegistry<>(key, (Collection<T>) (Collection) MemoryKey.values());
         }
         if (key == RegistryKey.DATA_COMPONENT_TYPE) {
-            return (Registry<T>) (Registry) dev.magnetite.bridge.inventory.ComponentRegistry.get();
+            return (Registry<T>) (Registry) ComponentRegistry.get();
         }
         List<String> holders = new ArrayList<>();
         holders.add(type.getName());

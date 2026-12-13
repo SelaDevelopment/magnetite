@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.logging.TestExceptionFormat
+
 description = "Magnetite's implementation of the Bukkit/Paper API, backed by the Rust server via FFM."
 
 // Interfaces that get a generated abstract base.
@@ -268,7 +270,7 @@ tasks.named<Test>("test") {
     testLogging {
         events("passed", "failed", "skipped")
         showStandardStreams = true
-        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        exceptionFormat = TestExceptionFormat.FULL
     }
 }
 
@@ -295,6 +297,6 @@ val testVanilla by tasks.registering(Test::class) {
     testLogging {
         events("passed", "failed", "skipped")
         showStandardStreams = true
-        exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL
+        exceptionFormat = TestExceptionFormat.FULL
     }
 }

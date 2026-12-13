@@ -5,22 +5,30 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import dev.magnetite.bridge.entity.MagnetiteMob;
+import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.server.Text;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Zombie;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -41,7 +49,7 @@ public final class GenEntity implements InvocationHandler {
     /** Where an entity that is not in a world yet belongs. */
     interface Home {
         /** Returns the world the entity belongs to. */
-        org.bukkit.World getWorld();
+        World getWorld();
 
         /** Tells whether the entity may move to a location. */
         boolean isInRegion(Location to);
@@ -57,7 +65,7 @@ public final class GenEntity implements InvocationHandler {
     static @Nullable Entity of(GenLimitedRegion region, RegionStore.Saved saved) {
         return of(new Home() {
             @Override
-            public org.bukkit.World getWorld() {
+            public World getWorld() {
                 return region.getWorld();
             }
 
@@ -91,7 +99,7 @@ public final class GenEntity implements InvocationHandler {
 
     /** Makes the saved data of a fresh entity. */
     static RegionStore.Saved fresh(EntityType type, Location at) {
-        Map<String, Object> data = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> data = Nbt.compound();
         data.put("id", type.getKey().toString());
         data.put("Pos", new ArrayList<>(List.of(at.getX(), at.getY(), at.getZ())));
         data.put("Rotation", new ArrayList<>(List.of(at.getYaw(), at.getPitch())));
@@ -174,7 +182,7 @@ public final class GenEntity implements InvocationHandler {
 
     private static Object fromJson(JsonElement e) {
         if (e instanceof JsonObject o) {
-            Map<String, Object> out = dev.magnetite.bridge.nbt.Nbt.compound();
+            Map<String, Object> out = Nbt.compound();
             o.entrySet().forEach(en -> out.put(en.getKey(), fromJson(en.getValue())));
             return out;
         }
@@ -231,7 +239,7 @@ public final class GenEntity implements InvocationHandler {
     }
 
     private boolean zombieLike() {
-        return saved.data.containsKey("IsBaby") || org.bukkit.entity.Zombie.class.isAssignableFrom(
+        return saved.data.containsKey("IsBaby") || Zombie.class.isAssignableFrom(
                 type.getEntityClass() == null ? Entity.class : type.getEntityClass());
     }
 
@@ -350,7 +358,7 @@ public final class GenEntity implements InvocationHandler {
         if (now != null && !n.equals("hashCode") && !n.equals("equals")) {
             try {
                 return method.invoke(now, args);
-            } catch (java.lang.reflect.InvocationTargetException e) {
+            } catch (InvocationTargetException e) {
                 throw e.getCause();
             }
         }
@@ -417,7 +425,7 @@ public final class GenEntity implements InvocationHandler {
             case "teleport", "teleportAsync" -> {
                 Location to = a[0] instanceof Location l ? l : ((Entity) a[0]).getLocation();
                 moveTo(to);
-                return n.equals("teleport") ? true : java.util.concurrent.CompletableFuture.completedFuture(true);
+                return n.equals("teleport") ? true : CompletableFuture.completedFuture(true);
             }
             case "setRotation" -> {
                 saved.data.put("Rotation", new ArrayList<>(List.of((Float) a[0], (Float) a[1])));
@@ -606,14 +614,14 @@ public final class GenEntity implements InvocationHandler {
 
     /** The home of an entity a plugin made without adding it, like an unspawned Paper entity. */
     private static final class Unspawned implements Home {
-        private final org.bukkit.World world;
+        private final World world;
 
-        private Unspawned(org.bukkit.World world) {
+        private Unspawned(World world) {
             this.world = world;
         }
 
         @Override
-        public org.bukkit.World getWorld() {
+        public World getWorld() {
             return world;
         }
 
@@ -625,7 +633,7 @@ public final class GenEntity implements InvocationHandler {
     }
 
     /** Makes an entity in no world yet like Paper createEntity, adding it spawns it there. */
-    public static Entity unspawned(org.bukkit.World world, EntityType type, Location at) {
+    public static Entity unspawned(World world, EntityType type, Location at) {
         Entity e = of(new Unspawned(world), fresh(type, at));
         if (e == null) {
             throw new IllegalArgumentException("Cannot create an entity of type " + type);
@@ -634,7 +642,7 @@ public final class GenEntity implements InvocationHandler {
     }
 
     /** Wraps saved entity data with its id as an entity in no world yet. */
-    public static @Nullable Entity unspawned(org.bukkit.World world, Map<String, Object> data) {
+    public static @Nullable Entity unspawned(World world, Map<String, Object> data) {
         return of(new Unspawned(world), new RegionStore.Saved(data));
     }
 
@@ -650,11 +658,11 @@ public final class GenEntity implements InvocationHandler {
             return null;
         }
         RegionStore.Saved s = savedOf(entity);
-        return s == null ? null : dev.magnetite.bridge.nbt.Nbt.decodeCompound(dev.magnetite.bridge.nbt.Nbt.encode(s.data));
+        return s == null ? null : Nbt.decodeCompound(Nbt.encode(s.data));
     }
 
     /** Adds an unspawned entity to a world at its own position, like addEntity. */
-    public static @Nullable Entity add(Object entity, org.bukkit.World world) {
+    public static @Nullable Entity add(Object entity, World world) {
         if (!(Proxy.isProxyClass(entity.getClass()) && Proxy.getInvocationHandler(entity) instanceof GenEntity g)
                 || !(g.region instanceof Unspawned)) {
             return null;
@@ -663,7 +671,7 @@ public final class GenEntity implements InvocationHandler {
     }
 
     // Spawns the saved data in a world, then sets the equipment a plugin gave it meanwhile.
-    private synchronized @Nullable Entity spawnIn(org.bukkit.World world) {
+    private synchronized @Nullable Entity spawnIn(World world) {
         Entity now = live;
         if (now != null) {
             return now;
@@ -673,14 +681,14 @@ public final class GenEntity implements InvocationHandler {
         }
         Location at = location();
         at.setWorld(world);
-        Map<String, Object> data = new java.util.LinkedHashMap<>(saved.data);
+        Map<String, Object> data = new LinkedHashMap<>(saved.data);
         data.remove("id");
-        Entity e = dev.magnetite.bridge.entity.MagnetiteMob.spawn(at, type.getKey().toString(),
-                dev.magnetite.bridge.nbt.Nbt.encode(data));
+        Entity e = MagnetiteMob.spawn(at, type.getKey().toString(),
+                Nbt.encode(data));
         if (e == null) {
             return null;
         }
-        if (e instanceof org.bukkit.entity.LivingEntity le && le.getEquipment() != null) {
+        if (e instanceof LivingEntity le && le.getEquipment() != null) {
             EquipmentSlot[] slots = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.FEET,
                 EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
             for (Map.Entry<Integer, ItemStack> slot : saved.equipment.entrySet()) {

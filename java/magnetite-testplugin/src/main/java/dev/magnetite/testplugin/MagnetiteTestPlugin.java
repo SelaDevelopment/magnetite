@@ -6,9 +6,10 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import org.bukkit.Bukkit;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.title.Title;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -20,9 +21,15 @@ import org.bukkit.command.TabCompleter;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.block.BlockBreakEvent;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** A plain Bukkit plugin that exercises the Magnetite bridge. */
@@ -75,7 +82,7 @@ public final class MagnetiteTestPlugin extends JavaPlugin implements Listener, C
 
     /** Cancels breaking gold blocks. */
     @EventHandler
-    public void onBreak(org.bukkit.event.block.BlockBreakEvent event) {
+    public void onBreak(BlockBreakEvent event) {
         checkThread("break");
         if (event.getBlock().getType() == Material.GOLD_BLOCK) {
             event.setCancelled(true);
@@ -85,9 +92,9 @@ public final class MagnetiteTestPlugin extends JavaPlugin implements Listener, C
 
     /** Cancels every click in the test menu. */
     @EventHandler
-    public void onClick(org.bukkit.event.inventory.InventoryClickEvent event) {
+    public void onClick(InventoryClickEvent event) {
         checkThread("click");
-        String title = net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText()
+        String title = PlainTextComponentSerializer.plainText()
                 .serialize(event.getView().title());
         if (title.equals(GUI_TITLE)) {
             event.setCancelled(true);
@@ -144,12 +151,12 @@ public final class MagnetiteTestPlugin extends JavaPlugin implements Listener, C
     }
 
     @Override
-    public org.bukkit.generator.ChunkGenerator getDefaultWorldGenerator(String worldName, String id) {
+    public ChunkGenerator getDefaultWorldGenerator(String worldName, String id) {
         return GeneratorChecks.generator(id);
     }
 
     @Override
-    public org.bukkit.generator.BiomeProvider getDefaultBiomeProvider(String worldName, String id) {
+    public BiomeProvider getDefaultBiomeProvider(String worldName, String id) {
         return GeneratorChecks.biomes(id);
     }
 
@@ -220,8 +227,8 @@ public final class MagnetiteTestPlugin extends JavaPlugin implements Listener, C
             NmsChecks.run(sender, args);
         } else if (sub.equals("gui") && sender instanceof Player player) {
             try {
-                org.bukkit.inventory.Inventory inventory = Bukkit.createInventory(null, 27, Component.text(GUI_TITLE));
-                inventory.setItem(4, new org.bukkit.inventory.ItemStack(Material.DIAMOND, 3));
+                Inventory inventory = Bukkit.createInventory(null, 27, Component.text(GUI_TITLE));
+                inventory.setItem(4, new ItemStack(Material.DIAMOND, 3));
                 player.openInventory(inventory);
                 sender.sendMessage("gui opened");
             } catch (Throwable e) {

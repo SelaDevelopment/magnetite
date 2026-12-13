@@ -1,15 +1,37 @@
 package dev.magnetite.bridge.world;
 
+import com.destroystokyo.paper.block.BlockSoundGroup;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractBlock;
+import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.registry.GameData;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.List;
 import java.util.Objects;
 import org.bukkit.Chunk;
+import org.bukkit.FluidCollisionMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Sound;
+import org.bukkit.SoundGroup;
 import org.bukkit.World;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.Player;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.metadata.MetadataValue;
+import org.bukkit.plugin.Plugin;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
+import org.bukkit.util.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
 /** A block position whose type is read from and written to Rust, air when Rust is late. */
@@ -119,45 +141,45 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public org.bukkit.block.BlockState getState() {
+    public BlockState getState() {
         return MagnetiteBlockState.of(this);
     }
 
     @Override
-    public org.bukkit.block.BlockState getState(boolean useSnapshot) {
+    public BlockState getState(boolean useSnapshot) {
         return MagnetiteBlockState.of(this);
     }
 
     @Override
-    public java.util.Collection<org.bukkit.inventory.ItemStack> getDrops() {
+    public Collection<ItemStack> getDrops() {
         return getDrops(null, null);
     }
 
     @Override
-    public java.util.Collection<org.bukkit.inventory.ItemStack> getDrops(org.bukkit.inventory.ItemStack tool) {
+    public Collection<ItemStack> getDrops(ItemStack tool) {
         return getDrops(tool, null);
     }
 
     @Override
-    public java.util.Collection<org.bukkit.inventory.ItemStack> getDrops(
-            org.bukkit.inventory.@Nullable ItemStack tool, org.bukkit.entity.@Nullable Entity entity) {
+    public Collection<ItemStack> getDrops(
+            @Nullable ItemStack tool, @Nullable Entity entity) {
         // Like Paper, a given tool must be right for the block, no tool rolls the loot as is.
         if (tool != null) {
             int state = stateId();
             if (state >= 0 && !LevelCalls.preferredTool(state, tool)) {
-                return new java.util.ArrayList<>();
+                return new ArrayList<>();
             }
         }
-        byte[] item = dev.magnetite.bridge.inventory.ItemCodec.encode(tool);
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                dev.magnetite.bridge.HostCall.BLOCK_DROPS, world.rustId(),
-                new dev.magnetite.bridge.Wire.Writer().i32(x).i32(y).i32(z).bytes(item).toBytes());
-        java.util.List<org.bukkit.inventory.ItemStack> out = new java.util.ArrayList<>();
+        byte[] item = ItemCodec.encode(tool);
+        HostCall.Result r = HostCall.call(
+                HostCall.BLOCK_DROPS, world.rustId(),
+                new Wire.Writer().i32(x).i32(y).i32(z).bytes(item).toBytes());
+        List<ItemStack> out = new ArrayList<>();
         if (r.ok()) {
-            dev.magnetite.bridge.Wire.Reader in = r.reader();
+            Wire.Reader in = r.reader();
             int n = in.i32();
             for (int i = 0; i < n; i++) {
-                org.bukkit.inventory.ItemStack stack = dev.magnetite.bridge.inventory.ItemCodec.decode(in.bytes());
+                ItemStack stack = ItemCodec.decode(in.bytes());
                 if (stack != null) {
                     out.add(stack);
                 }
@@ -172,7 +194,7 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public boolean breakNaturally(org.bukkit.inventory.ItemStack tool) {
+    public boolean breakNaturally(ItemStack tool) {
         return breakNaturally(tool, true, true, true);
     }
 
@@ -182,19 +204,19 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public boolean breakNaturally(org.bukkit.inventory.ItemStack tool, boolean triggerEffect, boolean dropExperience) {
+    public boolean breakNaturally(ItemStack tool, boolean triggerEffect, boolean dropExperience) {
         return breakNaturally(tool, triggerEffect, dropExperience, true);
     }
 
     @Override
-    public boolean breakNaturally(org.bukkit.inventory.@Nullable ItemStack tool, boolean triggerEffect,
+    public boolean breakNaturally(@Nullable ItemStack tool, boolean triggerEffect,
             boolean dropExperience, boolean forceEffect) {
         if (isEmpty()) {
             return false;
         }
-        byte[] item = dev.magnetite.bridge.inventory.ItemCodec.encode(tool);
-        return dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.BLOCK_BREAK, world.rustId(),
-                new dev.magnetite.bridge.Wire.Writer().i32(x).i32(y).i32(z).bytes(item).i32(1).toBytes()).ok();
+        byte[] item = ItemCodec.encode(tool);
+        return HostCall.call(HostCall.BLOCK_BREAK, world.rustId(),
+                new Wire.Writer().i32(x).i32(y).i32(z).bytes(item).i32(1).toBytes()).ok();
     }
 
     @Override
@@ -234,20 +256,20 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public org.bukkit.util.VoxelShape getCollisionShape() {
+    public VoxelShape getCollisionShape() {
         int state = stateId();
         return state < 0 ? BlockSounds.shape(0) : BlockSounds.shape(state);
     }
 
     // The union of the collision boxes in world space, a point box for blocks without any.
     @Override
-    public org.bukkit.util.BoundingBox getBoundingBox() {
-        org.bukkit.util.BoundingBox out = null;
-        for (org.bukkit.util.BoundingBox box : getCollisionShape().getBoundingBoxes()) {
-            org.bukkit.util.BoundingBox placed = box.clone().shift(x, y, z);
+    public BoundingBox getBoundingBox() {
+        BoundingBox out = null;
+        for (BoundingBox box : getCollisionShape().getBoundingBoxes()) {
+            BoundingBox placed = box.clone().shift(x, y, z);
             out = out == null ? placed : out.union(placed);
         }
-        return out != null ? out : new org.bukkit.util.BoundingBox(x, y, z, x, y, z);
+        return out != null ? out : new BoundingBox(x, y, z, x, y, z);
     }
 
     @Override
@@ -266,9 +288,9 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public org.bukkit.util.@Nullable RayTraceResult rayTrace(Location start, org.bukkit.util.Vector direction,
-            double maxDistance, org.bukkit.FluidCollisionMode fluidCollisionMode) {
-        org.bukkit.util.RayTraceResult hit = RayTracer.blocks(world, start.toVector(), direction, maxDistance,
+    public @Nullable RayTraceResult rayTrace(Location start, Vector direction,
+            double maxDistance, FluidCollisionMode fluidCollisionMode) {
+        RayTraceResult hit = RayTracer.blocks(world, start.toVector(), direction, maxDistance,
                 fluidCollisionMode, false, b -> b.getX() == x && b.getY() == y && b.getZ() == z);
         return hit != null && hit.getHitBlock() != null && hit.getHitBlock().equals(this) ? hit : null;
     }
@@ -299,12 +321,12 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public org.bukkit.block.Biome getBiome() {
+    public Biome getBiome() {
         return world.getBiome(x, y, z);
     }
 
     @Override
-    public void setBiome(org.bukkit.block.Biome bio) {
+    public void setBiome(Biome bio) {
         world.setBiome(x, y, z, bio);
     }
 
@@ -342,7 +364,7 @@ public final class MagnetiteBlock extends AbstractBlock {
     // Breaking, placing and tools.
 
     @Override
-    public float getBreakSpeed(org.bukkit.entity.Player player) {
+    public float getBreakSpeed(Player player) {
         if (player == null) {
             throw new IllegalArgumentException("player cannot be null");
         }
@@ -358,7 +380,7 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public boolean isPreferredTool(org.bukkit.inventory.ItemStack tool) {
+    public boolean isPreferredTool(ItemStack tool) {
         if (tool == null) {
             throw new IllegalArgumentException("tool must not be null");
         }
@@ -368,7 +390,7 @@ public final class MagnetiteBlock extends AbstractBlock {
 
     // Like Paper, a tool is valid when the block drops something with it.
     @Override
-    public boolean isValidTool(org.bukkit.inventory.ItemStack tool) {
+    public boolean isValidTool(ItemStack tool) {
         return !getDrops(tool).isEmpty();
     }
 
@@ -391,11 +413,11 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public org.bukkit.block.PistonMoveReaction getPistonMoveReaction() {
+    public PistonMoveReaction getPistonMoveReaction() {
         LevelCalls.Facts f = LevelCalls.facts(getType().getKey());
-        org.bukkit.block.PistonMoveReaction r = f == null ? null
-                : org.bukkit.block.PistonMoveReaction.getById(f.push());
-        return r != null ? r : org.bukkit.block.PistonMoveReaction.MOVE;
+        PistonMoveReaction r = f == null ? null
+                : PistonMoveReaction.getById(f.push());
+        return r != null ? r : PistonMoveReaction.MOVE;
     }
 
     @Override
@@ -436,55 +458,55 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public org.bukkit.block.Biome getComputedBiome() {
+    public Biome getComputedBiome() {
         return world.getComputedBiome(x, y, z);
     }
 
     @Override
-    public com.destroystokyo.paper.block.BlockSoundGroup getSoundGroup() {
-        org.bukkit.SoundGroup g = getBlockSoundGroup();
-        return new com.destroystokyo.paper.block.BlockSoundGroup() {
+    public BlockSoundGroup getSoundGroup() {
+        SoundGroup g = getBlockSoundGroup();
+        return new BlockSoundGroup() {
             @Override
-            public org.bukkit.Sound getBreakSound() {
+            public Sound getBreakSound() {
                 return g.getBreakSound();
             }
 
             @Override
-            public org.bukkit.Sound getStepSound() {
+            public Sound getStepSound() {
                 return g.getStepSound();
             }
 
             @Override
-            public org.bukkit.Sound getPlaceSound() {
+            public Sound getPlaceSound() {
                 return g.getPlaceSound();
             }
 
             @Override
-            public org.bukkit.Sound getHitSound() {
+            public Sound getHitSound() {
                 return g.getHitSound();
             }
 
             @Override
-            public org.bukkit.Sound getFallSound() {
+            public Sound getFallSound() {
                 return g.getFallSound();
             }
         };
     }
 
     @Override
-    public org.bukkit.SoundGroup getBlockSoundGroup() {
+    public SoundGroup getBlockSoundGroup() {
         return getBlockData().getSoundGroup();
     }
 
     // Metadata, kept per world like CraftBukkit's block metadata store.
 
     @Override
-    public void setMetadata(String metadataKey, org.bukkit.metadata.MetadataValue newMetadataValue) {
+    public void setMetadata(String metadataKey, MetadataValue newMetadataValue) {
         world.blockMetadata().setMetadata(this, metadataKey, newMetadataValue);
     }
 
     @Override
-    public java.util.List<org.bukkit.metadata.MetadataValue> getMetadata(String metadataKey) {
+    public List<MetadataValue> getMetadata(String metadataKey) {
         return world.blockMetadata().getMetadata(this, metadataKey);
     }
 
@@ -494,7 +516,7 @@ public final class MagnetiteBlock extends AbstractBlock {
     }
 
     @Override
-    public void removeMetadata(String metadataKey, org.bukkit.plugin.Plugin owningPlugin) {
+    public void removeMetadata(String metadataKey, Plugin owningPlugin) {
         world.blockMetadata().removeMetadata(this, metadataKey, owningPlugin);
     }
 

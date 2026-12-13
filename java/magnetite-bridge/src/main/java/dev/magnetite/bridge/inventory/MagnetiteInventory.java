@@ -2,13 +2,17 @@ package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.base.AbstractInventory;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.ListIterator;
+import net.kyori.adventure.text.Component;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -21,7 +25,7 @@ public final class MagnetiteInventory extends AbstractInventory {
     private final InventoryType type;
     private final @Nullable InventoryHolder holder;
     private final @Nullable PluginMenu menu;
-    private net.kyori.adventure.text.Component title = net.kyori.adventure.text.Component.empty();
+    private Component title = Component.empty();
 
     /** Creates an inventory. */
     public MagnetiteInventory(@Nullable InventoryHolder holder, InventoryType type, int size) {
@@ -30,7 +34,7 @@ public final class MagnetiteInventory extends AbstractInventory {
 
     /** Creates a plugin menu that clients can view. */
     public MagnetiteInventory(@Nullable InventoryHolder holder, InventoryType type, int size,
-            net.kyori.adventure.text.@Nullable Component title) {
+            @Nullable Component title) {
         this.menu = new PluginMenu(size);
         this.store = new SlotStore(size, menu);
         this.type = type;
@@ -53,7 +57,7 @@ public final class MagnetiteInventory extends AbstractInventory {
     }
 
     /** Returns the window title. */
-    public net.kyori.adventure.text.Component title() {
+    public Component title() {
         return title;
     }
 
@@ -220,7 +224,7 @@ public final class MagnetiteInventory extends AbstractInventory {
             return 0;
         }
         int n = m.viewers().size();
-        for (int viewer : java.util.List.copyOf(m.viewers())) {
+        for (int viewer : List.copyOf(m.viewers())) {
             m.close(viewer);
         }
         return n;
@@ -232,8 +236,8 @@ public final class MagnetiteInventory extends AbstractInventory {
         if (m == null || m.viewers().isEmpty()) {
             return List.of();
         }
-        List<HumanEntity> out = new java.util.ArrayList<>();
-        for (org.bukkit.entity.Player p : org.bukkit.Bukkit.getOnlinePlayers()) {
+        List<HumanEntity> out = new ArrayList<>();
+        for (Player p : Bukkit.getOnlinePlayers()) {
             if (m.viewers().contains(p.getEntityId())) {
                 out.add(p);
             }

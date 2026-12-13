@@ -63,9 +63,11 @@ import org.bukkit.entity.Rabbit;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemRarity;
+import org.bukkit.map.MapCursor;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
+import org.bukkit.profile.PlayerTextures;
 import org.junit.jupiter.api.Test;
 
 /** The Paper data component types, their builders and the saved form each value maps to. */
@@ -222,7 +224,7 @@ class DataComponentTest {
         UUID id = UUID.fromString("11111111-2222-3333-4444-555555555555");
         ResolvableProfile profile = ResolvableProfile.resolvableProfile().name("Notch").uuid(id)
                 .addProperty(new ProfileProperty("textures", "abc", "sig"))
-                .skinPatch(p -> p.model(org.bukkit.profile.PlayerTextures.SkinModel.SLIM)).build();
+                .skinPatch(p -> p.model(PlayerTextures.SkinModel.SLIM)).build();
         roundTrip(DataComponentTypes.PROFILE, profile);
         assertFalse(profile.dynamic());
         assertTrue(ResolvableProfile.resolvableProfile().name("jeb_").build().dynamic());
@@ -242,7 +244,7 @@ class DataComponentTest {
 
     @Test
     void mapDecorationsKeepTheirEntries() {
-        org.bukkit.map.MapCursor.Type type = Registry.MAP_DECORATION_TYPE.get(NamespacedKey.minecraft("target_x"));
+        MapCursor.Type type = Registry.MAP_DECORATION_TYPE.get(NamespacedKey.minecraft("target_x"));
         assertNotNull(type);
         MapDecorations decorations = MapDecorations.mapDecorations(Map.of("x",
                 MapDecorations.decorationEntry(type, 10, -4, 180)));

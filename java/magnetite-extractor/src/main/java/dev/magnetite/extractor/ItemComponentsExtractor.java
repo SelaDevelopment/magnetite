@@ -6,12 +6,22 @@ import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.util.valueproviders.ConstantInt;
+import net.minecraft.util.valueproviders.IntProvider;
+import net.minecraft.util.valueproviders.UniformInt;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.StandingAndWallBlockItem;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DropExperienceBlock;
+import net.minecraft.world.level.block.RedStoneOreBlock;
+import net.minecraft.world.level.block.SculkCatalystBlock;
+import net.minecraft.world.level.block.SculkSensorBlock;
+import net.minecraft.world.level.block.SculkShriekerBlock;
 
 /** Dumps the default data components of every item with the vanilla codecs. */
 public final class ItemComponentsExtractor {
@@ -44,21 +54,21 @@ public final class ItemComponentsExtractor {
     // Experience ranges of blocks that drop experience when mined.
     private static void writeBlockXp(Path out) throws Exception {
         JsonObject root = new JsonObject();
-        Field range = net.minecraft.world.level.block.DropExperienceBlock.class.getDeclaredField("xpRange");
+        Field range = DropExperienceBlock.class.getDeclaredField("xpRange");
         range.setAccessible(true);
-        Field catalyst = net.minecraft.world.level.block.SculkCatalystBlock.class.getDeclaredField("xpRange");
+        Field catalyst = SculkCatalystBlock.class.getDeclaredField("xpRange");
         catalyst.setAccessible(true);
         for (var block : BuiltInRegistries.BLOCK) {
-            net.minecraft.util.valueproviders.IntProvider p = null;
-            if (block instanceof net.minecraft.world.level.block.DropExperienceBlock) {
-                p = (net.minecraft.util.valueproviders.IntProvider) range.get(block);
-            } else if (block instanceof net.minecraft.world.level.block.SculkCatalystBlock) {
-                p = (net.minecraft.util.valueproviders.IntProvider) catalyst.get(block);
-            } else if (block instanceof net.minecraft.world.level.block.RedStoneOreBlock) {
-                p = net.minecraft.util.valueproviders.UniformInt.of(1, 5);
-            } else if (block instanceof net.minecraft.world.level.block.SculkSensorBlock
-                    || block instanceof net.minecraft.world.level.block.SculkShriekerBlock) {
-                p = net.minecraft.util.valueproviders.ConstantInt.of(5);
+            IntProvider p = null;
+            if (block instanceof DropExperienceBlock) {
+                p = (IntProvider) range.get(block);
+            } else if (block instanceof SculkCatalystBlock) {
+                p = (IntProvider) catalyst.get(block);
+            } else if (block instanceof RedStoneOreBlock) {
+                p = UniformInt.of(1, 5);
+            } else if (block instanceof SculkSensorBlock
+                    || block instanceof SculkShriekerBlock) {
+                p = ConstantInt.of(5);
             }
             if (p != null) {
                 JsonObject o = new JsonObject();
@@ -87,10 +97,10 @@ public final class ItemComponentsExtractor {
             if (item instanceof StandingAndWallBlockItem) {
                 Field wall = StandingAndWallBlockItem.class.getDeclaredField("wallBlock");
                 wall.setAccessible(true);
-                o.addProperty("wall_block", BuiltInRegistries.BLOCK.getKey((net.minecraft.world.level.block.Block) wall.get(item)).toString());
+                o.addProperty("wall_block", BuiltInRegistries.BLOCK.getKey((Block) wall.get(item)).toString());
                 Field dir = StandingAndWallBlockItem.class.getDeclaredField("attachmentDirection");
                 dir.setAccessible(true);
-                o.addProperty("attachment", ((net.minecraft.core.Direction) dir.get(item)).getName());
+                o.addProperty("attachment", ((Direction) dir.get(item)).getName());
             }
             root.add(BuiltInRegistries.ITEM.getKey(item).toString(), o);
         }

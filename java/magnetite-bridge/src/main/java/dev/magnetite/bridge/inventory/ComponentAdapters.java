@@ -68,6 +68,7 @@ import io.papermc.paper.registry.tag.Tag;
 import io.papermc.paper.registry.tag.TagKey;
 import io.papermc.paper.text.Filtered;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -84,6 +85,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
 import org.bukkit.FireworkEffect;
+import org.bukkit.JukeboxSong;
 import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -91,9 +93,13 @@ import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.block.BlockType;
 import org.bukkit.block.banner.Pattern;
 import org.bukkit.block.banner.PatternType;
+import org.bukkit.damage.DamageType;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Axolotl;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Fox;
 import org.bukkit.entity.Horse;
 import org.bukkit.entity.Llama;
@@ -889,7 +895,7 @@ final class ComponentAdapters {
             public ItemEnchantments read(Object nbt) {
                 ItemEnchantments.Builder b = ItemEnchantments.itemEnchantments();
                 map(nbt).forEach((k, v) -> {
-                    org.bukkit.enchantments.Enchantment e = entry(RegistryKey.ENCHANTMENT, k);
+                    Enchantment e = entry(RegistryKey.ENCHANTMENT, k);
                     int level = i(v, 0);
                     if (e != null && level >= 1 && level <= 255) {
                         b.add(e, level);
@@ -1134,7 +1140,7 @@ final class ComponentAdapters {
         put("damage_resistant", new Adapter<DamageResistant>() {
             @Override
             public @Nullable DamageResistant read(Object nbt) {
-                RegistryKeySet<org.bukkit.damage.DamageType> types = keySet(RegistryKey.DAMAGE_TYPE, map(nbt).get("types"));
+                RegistryKeySet<DamageType> types = keySet(RegistryKey.DAMAGE_TYPE, map(nbt).get("types"));
                 return types == null ? null : DamageResistant.damageResistant(types);
             }
 
@@ -1154,7 +1160,7 @@ final class ComponentAdapters {
                         .canDestroyBlocksInCreative(b(m.get("can_destroy_blocks_in_creative"), true));
                 for (Object o : list(m.get("rules"))) {
                     Map<String, Object> r = map(o);
-                    RegistryKeySet<org.bukkit.block.BlockType> blocks = keySet(RegistryKey.BLOCK, r.get("blocks"));
+                    RegistryKeySet<BlockType> blocks = keySet(RegistryKey.BLOCK, r.get("blocks"));
                     if (blocks == null) {
                         continue;
                     }
@@ -1317,7 +1323,7 @@ final class ComponentAdapters {
                     DamageReduction.Builder rb = DamageReduction.damageReduction()
                             .horizontalBlockingAngle(Math.max(Float.MIN_VALUE, f(r.get("horizontal_blocking_angle"), 90)))
                             .base(f(r.get("base"), 0)).factor(f(r.get("factor"), 1));
-                    RegistryKeySet<org.bukkit.damage.DamageType> type = keySet(RegistryKey.DAMAGE_TYPE, r.get("type"));
+                    RegistryKeySet<DamageType> type = keySet(RegistryKey.DAMAGE_TYPE, r.get("type"));
                     if (type != null) {
                         rb.type(type);
                     }
@@ -1551,7 +1557,7 @@ final class ComponentAdapters {
                 }
                 List<ItemStack> decoded = stacks(items);
                 ItemStack[] out = new ItemStack[Math.min(size, 256)];
-                java.util.Arrays.fill(out, ItemStack.empty());
+                Arrays.fill(out, ItemStack.empty());
                 for (int n = 0; n < slots.size(); n++) {
                     int slot = i(map(slots.get(n)).get("slot"), -1);
                     if (slot >= 0 && slot < out.length) {
@@ -1727,7 +1733,7 @@ final class ComponentAdapters {
         put("jukebox_playable", new Adapter<JukeboxPlayable>() {
             @Override
             public @Nullable JukeboxPlayable read(Object nbt) {
-                org.bukkit.JukeboxSong song = entry(RegistryKey.JUKEBOX_SONG, nbt);
+                JukeboxSong song = entry(RegistryKey.JUKEBOX_SONG, nbt);
                 return song == null ? null : JukeboxPlayable.jukeboxPlayable(song).build();
             }
 
@@ -1915,7 +1921,7 @@ final class ComponentAdapters {
             @Override
             public @Nullable MobVisibility read(Object nbt) {
                 Map<String, Object> m = map(nbt);
-                RegistryKeySet<org.bukkit.entity.EntityType> types = keySet(RegistryKey.ENTITY_TYPE,
+                RegistryKeySet<EntityType> types = keySet(RegistryKey.ENTITY_TYPE,
                         m.get("targeting_entity_types"));
                 return types == null ? null
                         : MobVisibility.mobVisibility(types, Math.clamp(f(m.get("visibility"), 1), 0F, 10F));

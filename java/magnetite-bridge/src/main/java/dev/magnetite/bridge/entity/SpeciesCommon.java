@@ -11,6 +11,9 @@ import static dev.magnetite.bridge.entity.MobState.set;
 import static dev.magnetite.bridge.entity.MobState.text;
 
 import dev.magnetite.bridge.inventory.MobInventories;
+import io.papermc.paper.entity.Bucketable;
+import io.papermc.paper.entity.CollarColorable;
+import io.papermc.paper.entity.Shearable;
 import io.papermc.paper.math.Rotations;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -25,16 +28,22 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.entity.Ageable;
-import org.bukkit.entity.Animals;
 import org.bukkit.entity.AnimalTamer;
+import org.bukkit.entity.Animals;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Breedable;
+import org.bukkit.entity.Cat;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.PiglinAbstract;
 import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Sheep;
 import org.bukkit.entity.Sittable;
 import org.bukkit.entity.Steerable;
 import org.bukkit.entity.Tameable;
+import org.bukkit.entity.Wolf;
+import org.bukkit.entity.Zoglin;
+import org.bukkit.entity.Zombie;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.InventoryHolder;
@@ -303,8 +312,8 @@ final class SpeciesCommon {
 
     /** True for the mobs that never grow up nor breed, like zombies, piglins and zoglins. */
     static boolean neverGrows(Object self) {
-        return self instanceof org.bukkit.entity.Zombie || self instanceof org.bukkit.entity.PiglinAbstract
-                || self instanceof org.bukkit.entity.Zoglin;
+        return self instanceof Zombie || self instanceof PiglinAbstract
+                || self instanceof Zoglin;
     }
 
     private static void breeding() {
@@ -323,8 +332,8 @@ final class SpeciesCommon {
             on(c, "getAgeLock", 0, (id, s, a) -> !neverGrows(s) && flag(id, "age_locked"));
             on(c, "setAgeLock", 1, (id, s, a) -> neverGrows(s) ? null : put(id, "age_locked", a[0]));
         }
-        for (Class<?> c : new Class<?>[] {org.bukkit.entity.Wolf.class, org.bukkit.entity.Cat.class,
-            io.papermc.paper.entity.CollarColorable.class}) {
+        for (Class<?> c : new Class<?>[] {Wolf.class, Cat.class,
+            CollarColorable.class}) {
             on(c, "getCollarColor", 0, (id, s, a) -> DyeColor.values()[(int) num(id, "collar_color", 14) & 15]);
             on(c, "setCollarColor", 1, (id, s, a) -> {
                 if (a[0] == null) {
@@ -376,7 +385,7 @@ final class SpeciesCommon {
 
     @SuppressWarnings("removal")
     private static void shearing() {
-        Class<?> c = io.papermc.paper.entity.Shearable.class;
+        Class<?> c = Shearable.class;
         on(c, "readyToBeSheared", 0, (id, s, a) -> flag(id, "ready_to_shear"));
         on(c, "shear", 1, (id, s, a) -> {
             MobState.act(id, "shear", ((Sound.Source) a[0]).ordinal());
@@ -387,14 +396,14 @@ final class SpeciesCommon {
             return null;
         });
         bool(org.bukkit.entity.Shearable.class, "isSheared", "setSheared", "sheared");
-        on(org.bukkit.entity.Sheep.class, "getColor", 0,
+        on(Sheep.class, "getColor", 0,
                 (id, s, a) -> DyeColor.values()[(int) num(id, "wool_color", 0) & 15]);
-        on(org.bukkit.entity.Sheep.class, "setColor", 1,
+        on(Sheep.class, "setColor", 1,
                 (id, s, a) -> put(id, "wool_color", a[0] == null ? 0 : ((DyeColor) a[0]).ordinal()));
     }
 
     private static void buckets() {
-        Class<?> c = io.papermc.paper.entity.Bucketable.class;
+        Class<?> c = Bucketable.class;
         bool(c, "isFromBucket", "setFromBucket", "from_bucket");
         on(c, "getBaseBucketItem", 0, (id, s, a) -> {
             Material m = Material.matchMaterial(kind(s) + "_bucket");

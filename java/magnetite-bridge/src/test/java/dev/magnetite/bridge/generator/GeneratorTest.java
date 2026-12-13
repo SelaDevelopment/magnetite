@@ -12,19 +12,29 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import org.bukkit.HeightMap;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.TreeType;
 import org.bukkit.World;
 import org.bukkit.block.Biome;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.Chest;
+import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Zombie;
 import org.bukkit.generator.BiomeParameterPoint;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
+import org.bukkit.loot.LootTable;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -354,10 +364,10 @@ class GeneratorTest {
     }
 
     // A loot table by key, enough for the block state.
-    private static org.bukkit.loot.LootTable loot(String key) {
+    private static LootTable loot(String key) {
         NamespacedKey k = NamespacedKey.minecraft(key);
-        return (org.bukkit.loot.LootTable) Proxy.newProxyInstance(org.bukkit.loot.LootTable.class.getClassLoader(),
-                new Class<?>[] {org.bukkit.loot.LootTable.class}, (proxy, method, args) -> switch (method.getName()) {
+        return (LootTable) Proxy.newProxyInstance(LootTable.class.getClassLoader(),
+                new Class<?>[] {LootTable.class}, (proxy, method, args) -> switch (method.getName()) {
                     case "getKey", "key" -> k;
                     case "hashCode" -> key.hashCode();
                     case "equals" -> proxy == args[0];
@@ -373,23 +383,23 @@ class GeneratorTest {
         int bx = region.getCenterBlockX() + 2;
         int bz = region.getCenterBlockZ() + 2;
         region.setType(bx, 64, bz, Material.CHEST);
-        org.bukkit.block.BlockState state = region.getBlockState(bx, 64, bz);
-        org.bukkit.block.Chest chest = assertInstanceOf(org.bukkit.block.Chest.class, state);
+        BlockState state = region.getBlockState(bx, 64, bz);
+        Chest chest = assertInstanceOf(Chest.class, state);
         chest.setLootTable(loot("chests/simple_dungeon"), 42L);
         assertNull(region.tileData(bx, 64, bz), "nothing changes before update");
         assertTrue(chest.update());
         assertEquals("minecraft:chests/simple_dungeon", region.tileData(bx, 64, bz).get("LootTable"));
         assertEquals(42L, region.tileData(bx, 64, bz).get("LootTableSeed"));
-        org.bukkit.block.BlockState again = region.getBlockState(bx, 64, bz);
-        assertEquals(42L, ((org.bukkit.block.Chest) again).getSeed());
+        BlockState again = region.getBlockState(bx, 64, bz);
+        assertEquals(42L, ((Chest) again).getSeed());
 
         region.setType(bx + 1, 70, bz, Material.SPAWNER);
-        org.bukkit.block.CreatureSpawner spawner = (org.bukkit.block.CreatureSpawner) region.getBlockState(bx + 1, 70,
+        CreatureSpawner spawner = (CreatureSpawner) region.getBlockState(bx + 1, 70,
                 bz);
-        spawner.setSpawnedType(org.bukkit.entity.EntityType.ZOMBIE);
+        spawner.setSpawnedType(EntityType.ZOMBIE);
         region.setBlockState(bx + 1, 70, bz, spawner);
-        assertEquals(org.bukkit.entity.EntityType.ZOMBIE,
-                ((org.bukkit.block.CreatureSpawner) region.getBlockState(bx + 1, 70, bz)).getSpawnedType());
+        assertEquals(EntityType.ZOMBIE,
+                ((CreatureSpawner) region.getBlockState(bx + 1, 70, bz)).getSpawnedType());
 
         // Every block with a block entity is listed, set or not.
         region.setType(bx + 3, 60, bz, Material.CHEST);
@@ -408,27 +418,27 @@ class GeneratorTest {
         Chunks chunks = new Chunks();
         RegionStore store = RegionStore.memory();
         GenLimitedRegion region = region(chunks, store);
-        org.bukkit.Location at = new org.bukkit.Location(world(), region.getCenterBlockX() - 4.5, 65,
+        Location at = new Location(world(), region.getCenterBlockX() - 4.5, 65,
                 region.getCenterBlockZ() + 3.5);
-        org.bukkit.entity.Zombie zombie = region.spawn(at, org.bukkit.entity.Zombie.class, z -> {
+        Zombie zombie = region.spawn(at, Zombie.class, z -> {
             z.setCustomName("Guard");
             z.setBaby(true);
             z.setAI(false);
             z.addScoreboardTag("guard");
         });
-        assertEquals(org.bukkit.entity.EntityType.ZOMBIE, zombie.getType());
+        assertEquals(EntityType.ZOMBIE, zombie.getType());
         assertEquals(at.getX(), zombie.getLocation().getX());
         assertTrue(zombie.isBaby());
         assertFalse(zombie.hasAI());
         assertEquals(1, region.getEntities().size());
-        assertEquals(1, region.getEntitiesByClass(org.bukkit.entity.Zombie.class).size());
-        org.bukkit.entity.Entity gone = region.spawnEntity(at, org.bukkit.entity.EntityType.PIG);
+        assertEquals(1, region.getEntitiesByClass(Zombie.class).size());
+        Entity gone = region.spawnEntity(at, EntityType.PIG);
         gone.remove();
         assertEquals(1, region.getLivingEntities().size(), "removed entities are left out");
         region.breakLink();
         RegionStore.Extras west = store.read(9, -4);
         assertEquals(1, west.entities.size(), "saved in the chunk it stands in");
-        java.util.Map<String, Object> data = west.entities.get(0).data;
+        Map<String, Object> data = west.entities.get(0).data;
         assertEquals("minecraft:zombie", data.get("id"));
         assertEquals("Guard", data.get("CustomName"));
         assertEquals((byte) 1, data.get("IsBaby"));
@@ -439,11 +449,11 @@ class GeneratorTest {
         // A later populator of a neighbour sees the zombie and can move it.
         GenLimitedRegion next = new GenLimitedRegion(world(), 9, -4, MIN_Y, MAX_Y, new Chunks(), BLOCKS, BIOMES,
                 store);
-        org.bukkit.entity.Entity seen = next.getEntities().get(0);
+        Entity seen = next.getEntities().get(0);
         assertEquals("Guard", seen.getCustomName());
-        seen.teleport(new org.bukkit.Location(world(), 9 * 16 - 10, 70, -4 * 16 + 3));
+        seen.teleport(new Location(world(), 9 * 16 - 10, 70, -4 * 16 + 3));
         assertThrows(IllegalArgumentException.class,
-                () -> seen.teleport(new org.bukkit.Location(world(), 9 * 16 - 20, 70, -4 * 16 + 3)));
+                () -> seen.teleport(new Location(world(), 9 * 16 - 20, 70, -4 * 16 + 3)));
         next.breakLink();
         assertTrue(store.read(9, -4).entities.isEmpty());
         assertEquals(1, store.read(8, -4).entities.size());
@@ -452,12 +462,12 @@ class GeneratorTest {
     @Test
     void treesNeedRustAndReportFailure() {
         GenLimitedRegion region = region(new Chunks(), RegionStore.memory());
-        org.bukkit.Location at = new org.bukkit.Location(world(), region.getCenterBlockX(), 64,
+        Location at = new Location(world(), region.getCenterBlockX(), 64,
                 region.getCenterBlockZ());
-        assertFalse(region.generateTree(at, new Random(1), org.bukkit.TreeType.TREE));
-        assertEquals("fancy_oak", GenLimitedRegion.treeFeature(org.bukkit.TreeType.BIG_TREE));
-        assertEquals("oak", GenLimitedRegion.treeFeature(org.bukkit.TreeType.TREE));
-        assertEquals("mega_spruce", GenLimitedRegion.treeFeature(org.bukkit.TreeType.MEGA_REDWOOD));
+        assertFalse(region.generateTree(at, new Random(1), TreeType.TREE));
+        assertEquals("fancy_oak", GenLimitedRegion.treeFeature(TreeType.BIG_TREE));
+        assertEquals("oak", GenLimitedRegion.treeFeature(TreeType.TREE));
+        assertEquals("mega_spruce", GenLimitedRegion.treeFeature(TreeType.MEGA_REDWOOD));
     }
 
     @Test

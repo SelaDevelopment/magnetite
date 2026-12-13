@@ -22,6 +22,7 @@ import net.minecraft.util.datafix.fixes.ItemIdFix;
 import net.minecraft.util.datafix.fixes.References;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.state.BlockBehaviour;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
@@ -107,9 +108,9 @@ public final class LegacyShapesExtractor {
 
     /** Outline and visual shapes per state without offset, plus the offset kind. */
     private static void writeShapes(Path out) throws Exception {
-        Method horizontal = net.minecraft.world.level.block.state.BlockBehaviour.class
+        Method horizontal = BlockBehaviour.class
                 .getDeclaredMethod("getMaxHorizontalOffset");
-        Method vertical = net.minecraft.world.level.block.state.BlockBehaviour.class
+        Method vertical = BlockBehaviour.class
                 .getDeclaredMethod("getMaxVerticalOffset");
         horizontal.setAccessible(true);
         vertical.setAccessible(true);

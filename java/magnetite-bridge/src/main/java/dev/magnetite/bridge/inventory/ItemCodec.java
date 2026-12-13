@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.inventory;
 
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.registry.GameData;
 import java.io.ByteArrayOutputStream;
 import java.util.Arrays;
@@ -58,15 +60,15 @@ public final class ItemCodec {
         if (!(stack instanceof MagnetiteItemStack) && stack.hasItemMeta()) {
             ItemMetaHandler handler = ItemMetaHandler.of(stack.getItemMeta());
             int id = GameData.get().itemId(stack.getType());
-            if (handler != null && id >= 0 && dev.magnetite.bridge.HostCall.available()) {
+            if (handler != null && id >= 0 && HostCall.available()) {
                 ByteArrayOutputStream plain = new ByteArrayOutputStream();
                 writeVarInt(plain, stack.getAmount());
                 writeVarInt(plain, id);
                 writeVarInt(plain, 0);
                 writeVarInt(plain, 0);
-                dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                        dev.magnetite.bridge.HostCall.ITEM_META_SET, 0,
-                        new dev.magnetite.bridge.Wire.Writer().bytes(plain.toByteArray()).raw(handler.toRecord())
+                HostCall.Result r = HostCall.call(
+                        HostCall.ITEM_META_SET, 0,
+                        new Wire.Writer().bytes(plain.toByteArray()).raw(handler.toRecord())
                                 .toBytes());
                 if (r.ok()) {
                     return r.reader().bytes();

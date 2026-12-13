@@ -1,8 +1,11 @@
 package dev.magnetite.bridge.generator;
 
+import dev.magnetite.bridge.ServerThread;
+import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import java.util.Collection;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Predicate;
+import org.bukkit.Bukkit;
 import org.bukkit.generator.BlockPopulator;
 
 /** The block populator list of a world. */
@@ -15,9 +18,9 @@ public final class PopulatorList extends CopyOnWriteArrayList<BlockPopulator> {
     }
 
     private <T> T changed(T result) {
-        if (dev.magnetite.bridge.ServerThread.isCurrent()) {
+        if (ServerThread.isCurrent()) {
             GeneratorHost.syncPopulators();
-            if (org.bukkit.Bukkit.getPluginManager() instanceof dev.magnetite.bridge.plugin.MagnetitePluginManager m) {
+            if (Bukkit.getPluginManager() instanceof MagnetitePluginManager m) {
                 m.updateEventFlags();
             }
         }

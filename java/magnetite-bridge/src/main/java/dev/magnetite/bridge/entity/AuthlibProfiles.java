@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.entity;
 
 import com.destroystokyo.paper.profile.CraftPlayerProfile;
+import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import com.google.common.collect.ImmutableMultimap;
 import com.mojang.authlib.GameProfile;
@@ -31,7 +32,7 @@ public final class AuthlibProfiles {
         UUID id = profile.getUniqueId();
         String name = profile.getName();
         ImmutableMultimap.Builder<String, Property> properties = ImmutableMultimap.builder();
-        if (profile instanceof com.destroystokyo.paper.profile.PlayerProfile paper) {
+        if (profile instanceof PlayerProfile paper) {
             for (ProfileProperty p : paper.getProperties()) {
                 properties.put(p.getName(), new Property(p.getName(), p.getValue(), p.getSignature()));
             }

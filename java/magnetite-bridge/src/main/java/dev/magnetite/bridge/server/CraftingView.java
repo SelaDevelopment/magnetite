@@ -2,6 +2,7 @@ package dev.magnetite.bridge.server;
 
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import java.lang.reflect.InvocationHandler;
+import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import org.bukkit.event.inventory.InventoryType;
@@ -74,7 +75,7 @@ final class CraftingView implements InvocationHandler {
             default -> {
                 try {
                     return method.invoke(inner, args);
-                } catch (java.lang.reflect.InvocationTargetException e) {
+                } catch (InvocationTargetException e) {
                     throw e.getCause();
                 }
             }

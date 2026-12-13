@@ -39,6 +39,7 @@ import org.bukkit.entity.Slime;
 import org.bukkit.entity.Trident;
 import org.bukkit.entity.Wither;
 import org.bukkit.entity.WitherSkull;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -138,7 +139,7 @@ final class MannequinDragonChecks {
         });
         check(out, "egg", () -> {
             // A spawn egg whose data makes a mannequin with a profile, for the player to use.
-            org.bukkit.inventory.ItemStack egg = Bukkit.getItemFactory().createItemStack(
+            ItemStack egg = Bukkit.getItemFactory().createItemStack(
                     "minecraft:pig_spawn_egg[entity_data={id:\"minecraft:mannequin\"},profile={name:\"Plugin\"}]");
             p.getInventory().setItemInMainHand(egg);
             return "egg " + p.getInventory().getItemInMainHand().getType();

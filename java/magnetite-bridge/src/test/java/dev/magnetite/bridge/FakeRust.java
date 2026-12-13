@@ -7,6 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -425,7 +426,7 @@ final class FakeRust {
         if (world != 0) {
             return -1;
         }
-        List<Long> keys = new java.util.ArrayList<>();
+        List<Long> keys = new ArrayList<>();
         for (int x = -2; x <= 2; x++) {
             for (int z = -2; z <= 2; z++) {
                 keys.add(((long) x & 0xFFFFFFFFL) | ((long) z << 32));

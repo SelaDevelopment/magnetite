@@ -1,3 +1,5 @@
 /** A small NBT value model and the network codec shared with Rust. */
-@org.jspecify.annotations.NullMarked
+@NullMarked
 package dev.magnetite.bridge.nbt;
+
+import org.jspecify.annotations.NullMarked;

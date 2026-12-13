@@ -12,6 +12,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
@@ -23,6 +24,7 @@ import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.AbstractWindCharge;
@@ -736,7 +738,7 @@ final class ThingState {
                 s.setItemMeta(meta);
                 set(id, "firework_item", s);
                 // The flight time follows the new power, like CraftFirework setFireworkMeta.
-                java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+                ThreadLocalRandom r = ThreadLocalRandom.current();
                 return put(id, "lifetime", 10 * (1 + meta.getPower()) + r.nextInt(6) + r.nextInt(7));
             }
             case "getItem" -> {
@@ -1055,7 +1057,7 @@ final class ThingState {
             }
             case "setBlockState" -> {
                 check(arg != null, "BlockState cannot be null");
-                return put(id, "block_state", StateBlockData.stateOf(((org.bukkit.block.BlockState) arg).getBlockData()));
+                return put(id, "block_state", StateBlockData.stateOf(((BlockState) arg).getBlockData()));
             }
             case "getDropItem" -> {
                 return flag(id, "drop_item");

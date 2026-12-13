@@ -14,17 +14,28 @@ import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
+import dev.magnetite.bridge.Abi;
+import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.UpcallHandler;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.command.BrigadierCommand;
 import dev.magnetite.bridge.command.ComponentMessages;
+import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.VanillaCommands;
+import dev.magnetite.bridge.entity.EntityApis;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
+import dev.magnetite.bridge.entity.NameCache;
+import dev.magnetite.bridge.entity.PluginMerchant;
+import dev.magnetite.bridge.generator.GeneratorHost;
+import dev.magnetite.bridge.map.MapPusher;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.foreign.MemorySegment;
 import java.net.InetAddress;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -53,6 +64,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerLoginEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.server.RemoteServerCommandEvent;
 import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.server.TabCompleteEvent;
 import org.jspecify.annotations.Nullable;
@@ -76,7 +88,7 @@ public final class Dispatcher implements UpcallHandler {
             try {
                 return WorldHookEvents.handle(server, GameEvent.SERVER_PING, payload);
             } catch (RuntimeException e) {
-                server.getLogger().log(java.util.logging.Level.SEVERE, "Server list ping event failed", e);
+                server.getLogger().log(Level.SEVERE, "Server list ping event failed", e);
                 return new byte[0];
             }
         }
@@ -98,14 +110,14 @@ public final class Dispatcher implements UpcallHandler {
             player.entityScheduler().tick(tick);
             player.pollCookies();
         }
-        dev.magnetite.bridge.entity.EntityApis.tickSchedulers(tick);
+        EntityApis.tickSchedulers(tick);
         // Maps with plugin renderers draw for the players holding them.
-        dev.magnetite.bridge.map.MapPusher.tick(tick, server.players().online());
+        MapPusher.tick(tick, server.players().online());
         // Trades in plugin merchant menus count on their recipes.
-        dev.magnetite.bridge.entity.PluginMerchant.tick();
+        PluginMerchant.tick();
         JavaMemoryReport.tick(tick);
         // Catches plugins that edit handler lists, populator lists or the command map directly.
-        dev.magnetite.bridge.generator.GeneratorHost.syncPopulators();
+        GeneratorHost.syncPopulators();
         server.plugins().updateEventFlags();
         long end = System.nanoTime();
         if (ServerTickEndEvent.getHandlerList().getRegisteredListeners().length > 0) {
@@ -136,7 +148,7 @@ public final class Dispatcher implements UpcallHandler {
         }
         player.joined();
         // A player whose cached name differs joins as renamed, like the vanilla placeNewPlayer.
-        String former = dev.magnetite.bridge.entity.NameCache.takeFormerName(player.getUniqueId());
+        String former = NameCache.takeFormerName(player.getUniqueId());
         String text = former == null ? player.getName() + " joined the game"
                 : player.getName() + " (formerly known as " + former + ") joined the game";
         Component message = Component.text(text, NamedTextColor.YELLOW);
@@ -197,7 +209,7 @@ public final class Dispatcher implements UpcallHandler {
             return null;
         }
         InetAddress address = player.getAddress().getAddress();
-        String host = Native.clientInfo(id, dev.magnetite.bridge.Abi.INFO_VIRTUAL_HOST);
+        String host = Native.clientInfo(id, Abi.INFO_VIRTUAL_HOST);
         PlayerLoginEvent login = new PlayerLoginEvent(player, host == null ? "localhost" : host, address, address);
         server.plugins().callEvent(login);
         if (login.getResult() == PlayerLoginEvent.Result.ALLOWED) {
@@ -225,7 +237,7 @@ public final class Dispatcher implements UpcallHandler {
         }
         if (channel.equals("minecraft:register") || channel.equals("minecraft:unregister")) {
             boolean add = channel.equals("minecraft:register");
-            for (String name : new String(data, java.nio.charset.StandardCharsets.UTF_8).split("\0")) {
+            for (String name : new String(data, StandardCharsets.UTF_8).split("\0")) {
                 if (name.isEmpty()) {
                     continue;
                 }
@@ -271,11 +283,11 @@ public final class Dispatcher implements UpcallHandler {
 
     // Rust records why the connection ended, the host call reads it before the player is gone.
     private static PlayerQuitEvent.QuitReason quitReason(int id) {
-        if (!dev.magnetite.bridge.HostCall.available()) {
+        if (!HostCall.available()) {
             return PlayerQuitEvent.QuitReason.DISCONNECTED;
         }
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                dev.magnetite.bridge.HostCall.QUIT_REASON, 0, new dev.magnetite.bridge.Wire.Writer().i32(id).toBytes());
+        HostCall.Result r = HostCall.call(
+                HostCall.QUIT_REASON, 0, new Wire.Writer().i32(id).toBytes());
         int code = r.ok() ? r.reader().i32() : 0;
         return switch (code) {
             case 1 -> PlayerQuitEvent.QuitReason.KICKED;
@@ -477,8 +489,8 @@ public final class Dispatcher implements UpcallHandler {
                 plugin.add(label);
             }
             boolean greedy = child == original && command != null
-                    && !(command instanceof dev.magnetite.bridge.command.BrigadierCommand)
-                    && dev.magnetite.bridge.command.MagnetiteCommands.greedyForm(child);
+                    && !(command instanceof BrigadierCommand)
+                    && MagnetiteCommands.greedyForm(child);
             if (!greedy && child instanceof LiteralCommandNode<CommandSourceStack>) {
                 real.add(label);
             }
@@ -569,7 +581,7 @@ public final class Dispatcher implements UpcallHandler {
             return List.of(DECIDED);
         }
         List<String> out = new ArrayList<>();
-        if (target instanceof dev.magnetite.bridge.command.BrigadierCommand brigadier) {
+        if (target instanceof BrigadierCommand brigadier) {
             // The dispatcher knows the literal, which only differs from the typed label in case.
             Suggestions found = server.commands().suggest(sender, brigadier.getName() + line.substring(space));
             out.add(USABLE + Integer.toString(found.getRange().getStart()));
@@ -638,7 +650,7 @@ public final class Dispatcher implements UpcallHandler {
         RemoteConsole rcon = RemoteConsole.running(server);
         CommandSender console = rcon != null ? rcon : server.getConsoleSender();
         ServerCommandEvent event = rcon != null
-                ? new org.bukkit.event.server.RemoteServerCommandEvent(rcon, line)
+                ? new RemoteServerCommandEvent(rcon, line)
                 : new ServerCommandEvent(console, line);
         server.plugins().callEvent(event);
         if (event.isCancelled()) {

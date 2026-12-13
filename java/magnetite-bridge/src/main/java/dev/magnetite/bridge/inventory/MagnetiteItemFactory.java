@@ -1,13 +1,27 @@
 package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.base.AbstractItemFactory;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.set.RegistryKeySet;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Locale;
+import java.util.Random;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.UnaryOperator;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.HoverEvent;
+import net.md_5.bungee.api.chat.BaseComponent;
+import net.md_5.bungee.api.chat.ItemTag;
+import net.md_5.bungee.api.chat.TextComponent;
+import net.md_5.bungee.api.chat.hover.content.Content;
+import net.md_5.bungee.api.chat.hover.content.Item;
 import org.bukkit.Color;
 import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
@@ -101,30 +115,30 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
 
     @Override
     public ItemStack enchantItem(ItemStack item, int level, boolean allowTreasures) {
-        return enchantWithLevels(item, level, allowTreasures, java.util.concurrent.ThreadLocalRandom.current());
+        return enchantWithLevels(item, level, allowTreasures, ThreadLocalRandom.current());
     }
 
     @Override
-    public ItemStack enchantItem(org.bukkit.World world, ItemStack item, int level, boolean allowTreasures) {
+    public ItemStack enchantItem(World world, ItemStack item, int level, boolean allowTreasures) {
         return enchantItem(item, level, allowTreasures);
     }
 
     @Override
-    public ItemStack enchantItem(org.bukkit.entity.Entity entity, ItemStack item, int level, boolean allowTreasures) {
+    public ItemStack enchantItem(Entity entity, ItemStack item, int level, boolean allowTreasures) {
         return enchantItem(item, level, allowTreasures);
     }
 
     @Override
-    public ItemStack enchantWithLevels(ItemStack itemStack, int levels, boolean allowTreasure, java.util.Random random) {
-        return ItemOps.enchant(itemStack, levels, allowTreasure, java.util.List.of(), random.nextLong());
+    public ItemStack enchantWithLevels(ItemStack itemStack, int levels, boolean allowTreasure, Random random) {
+        return ItemOps.enchant(itemStack, levels, allowTreasure, List.of(), random.nextLong());
     }
 
     @Override
     public ItemStack enchantWithLevels(ItemStack itemStack, int levels,
-            io.papermc.paper.registry.set.RegistryKeySet<org.bukkit.enchantments.Enchantment> keySet,
-            java.util.Random random) {
-        java.util.List<String> names = new java.util.ArrayList<>();
-        for (io.papermc.paper.registry.TypedKey<org.bukkit.enchantments.Enchantment> k : keySet.values()) {
+            RegistryKeySet<Enchantment> keySet,
+            Random random) {
+        List<String> names = new ArrayList<>();
+        for (TypedKey<Enchantment> k : keySet.values()) {
             names.add(k.key().asString());
         }
         if (names.isEmpty()) {
@@ -134,33 +148,33 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
     }
 
     @Override
-    public net.md_5.bungee.api.chat.hover.content.Content hoverContentOf(ItemStack itemStack) {
-        return new net.md_5.bungee.api.chat.hover.content.Item(itemStack.getType().getKey().toString(),
-                itemStack.getAmount(), net.md_5.bungee.api.chat.ItemTag.ofNbt("{}"));
+    public Content hoverContentOf(ItemStack itemStack) {
+        return new Item(itemStack.getType().getKey().toString(),
+                itemStack.getAmount(), ItemTag.ofNbt("{}"));
     }
 
     @Override
-    public net.md_5.bungee.api.chat.hover.content.Content hoverContentOf(org.bukkit.entity.Entity entity) {
-        return hoverContentOf(entity, (net.md_5.bungee.api.chat.BaseComponent) null);
+    public Content hoverContentOf(Entity entity) {
+        return hoverContentOf(entity, (BaseComponent) null);
     }
 
     @Override
-    public net.md_5.bungee.api.chat.hover.content.Content hoverContentOf(org.bukkit.entity.Entity entity,
+    public Content hoverContentOf(Entity entity,
             @Nullable String customName) {
         return hoverContentOf(entity, customName == null ? null
-                : net.md_5.bungee.api.chat.TextComponent.fromLegacy(customName));
+                : TextComponent.fromLegacy(customName));
     }
 
     @Override
-    public net.md_5.bungee.api.chat.hover.content.Content hoverContentOf(org.bukkit.entity.Entity entity,
-            net.md_5.bungee.api.chat.BaseComponent @Nullable [] customName) {
+    public Content hoverContentOf(Entity entity,
+            BaseComponent @Nullable [] customName) {
         return hoverContentOf(entity, customName == null || customName.length == 0 ? null
-                : new net.md_5.bungee.api.chat.TextComponent(customName));
+                : new TextComponent(customName));
     }
 
     @Override
-    public net.md_5.bungee.api.chat.hover.content.Content hoverContentOf(org.bukkit.entity.Entity entity,
-            net.md_5.bungee.api.chat.@Nullable BaseComponent customName) {
+    public Content hoverContentOf(Entity entity,
+            @Nullable BaseComponent customName) {
         return new net.md_5.bungee.api.chat.hover.content.Entity(entity.getType().getKey().toString(),
                 entity.getUniqueId().toString(), customName);
     }

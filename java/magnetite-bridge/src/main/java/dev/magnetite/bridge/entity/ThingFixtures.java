@@ -14,11 +14,16 @@ import static dev.magnetite.bridge.entity.ThingState.real;
 import static dev.magnetite.bridge.entity.ThingState.set;
 import static dev.magnetite.bridge.entity.ThingState.text;
 
+import com.destroystokyo.paper.loottable.LootableInventory;
 import dev.magnetite.bridge.inventory.ThingInventories;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.StateBlockData;
+import io.papermc.paper.entity.Leashable;
 import java.lang.reflect.Proxy;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -63,7 +68,6 @@ import org.bukkit.entity.minecart.ExplosiveMinecart;
 import org.bukkit.entity.minecart.HopperMinecart;
 import org.bukkit.entity.minecart.PoweredMinecart;
 import org.bukkit.entity.minecart.SpawnerMinecart;
-import org.bukkit.entity.minecart.StorageMinecart;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -122,10 +126,10 @@ final class ThingFixtures {
         if (out == SKIP && proxy instanceof InventoryHolder holder && n.equals("getInventory")) {
             out = inventory(id, proxy, holder);
         }
-        if (out == SKIP && n.equals("setLeashHolder") && proxy instanceof io.papermc.paper.entity.Leashable self) {
+        if (out == SKIP && n.equals("setLeashHolder") && proxy instanceof Leashable self) {
             out = leash(id, self, (Entity) arg);
         }
-        if (out == SKIP && proxy instanceof com.destroystokyo.paper.loottable.LootableInventory) {
+        if (out == SKIP && proxy instanceof LootableInventory) {
             out = lootable(id, proxy, n, arg, a);
         }
         if (out == SKIP && n.equals("soundSource")) {
@@ -998,7 +1002,7 @@ final class ThingFixtures {
     }
 
     // Like PaperLeashable setLeashHolder, ties a boat to a holder or unties it without a drop.
-    private static boolean leash(int id, io.papermc.paper.entity.Leashable self, @Nullable Entity holder) {
+    private static boolean leash(int id, Leashable self, @Nullable Entity holder) {
         if (holder == null) {
             if (!self.isLeashed()) {
                 return false;
@@ -1103,11 +1107,11 @@ final class ThingFixtures {
     }
 
     @SuppressWarnings("unchecked")
-    private static java.util.List<Object> lootedList(Map<String, Object> data) {
-        if (data.get("lootedPlayers") instanceof java.util.List<?> l) {
-            return (java.util.List<Object>) l;
+    private static List<Object> lootedList(Map<String, Object> data) {
+        if (data.get("lootedPlayers") instanceof List<?> l) {
+            return (List<Object>) l;
         }
-        java.util.List<Object> list = new java.util.ArrayList<>();
+        List<Object> list = new ArrayList<>();
         data.put("lootedPlayers", list);
         return list;
     }
@@ -1118,7 +1122,7 @@ final class ThingFixtures {
         }
         int[] want = ints(who);
         for (Object o : lootedList(compound(id, "lootable"))) {
-            if (o instanceof Map<?, ?> m && m.get("UUID") instanceof int[] u && java.util.Arrays.equals(u, want)) {
+            if (o instanceof Map<?, ?> m && m.get("UUID") instanceof int[] u && Arrays.equals(u, want)) {
                 return m.get("Time") instanceof Number t ? t.longValue() : 0L;
             }
         }
@@ -1127,10 +1131,10 @@ final class ThingFixtures {
 
     private static boolean setLooted(int id, UUID who, boolean looted) {
         Map<String, Object> data = compound(id, "lootable");
-        java.util.List<Object> list = lootedList(data);
+        List<Object> list = lootedList(data);
         int[] want = ints(who);
         boolean had = list.removeIf(o -> o instanceof Map<?, ?> m && m.get("UUID") instanceof int[] u
-                && java.util.Arrays.equals(u, want));
+                && Arrays.equals(u, want));
         if (looted) {
             Map<String, Object> entry = Nbt.compound();
             entry.put("UUID", want);

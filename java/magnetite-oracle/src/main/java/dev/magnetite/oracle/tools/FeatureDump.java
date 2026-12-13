@@ -4,6 +4,7 @@ import dev.magnetite.extractor.VanillaContext;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Proxy;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -14,6 +15,7 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -26,7 +28,10 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.util.StaticCache2D;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.level.ChunkPos;
+import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.BiomeManager;
@@ -39,6 +44,7 @@ import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.biome.TheEndBiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.ChunkAccess;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
@@ -48,17 +54,35 @@ import net.minecraft.world.level.chunk.status.ChunkStep;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.LegacyRandomSource;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.WorldgenRandom;
+import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
 import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
+import net.minecraft.world.level.levelgen.structure.BoundingBox;
+import net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece;
+import net.minecraft.world.level.levelgen.structure.Structure;
+import net.minecraft.world.level.levelgen.structure.StructureSet;
+import net.minecraft.world.level.levelgen.structure.StructureStart;
+import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.pools.JigsawJunction;
+import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
+import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.level.storage.ServerLevelData;
+import net.minecraft.world.ticks.WorldGenTickAccess;
 
 /** Runs vanilla biome decoration on a region of terrain chunks and dumps the changed blocks. */
 public final class FeatureDump {
@@ -184,41 +208,41 @@ public final class FeatureDump {
         }
     }
 
-    private static net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager templates;
+    private static StructureTemplateManager templates;
     private static boolean structuresOn;
     private static final Map<Long, List<Started>> STARTS = new HashMap<>();
 
-    private record Started(String id, net.minecraft.world.level.levelgen.structure.Structure structure,
-        net.minecraft.world.level.levelgen.structure.StructureStart start) {
+    private record Started(String id, Structure structure,
+        StructureStart start) {
     }
 
     // Starts of every structure chunk in a square, selected like the vanilla structure start status.
     private static void computeStarts(int minX, int minZ, int maxX, int maxZ) throws Exception {
-        var state = net.minecraft.world.level.chunk.ChunkGeneratorStructureState.createForNormal(
+        var state = ChunkGeneratorStructureState.createForNormal(
             rs, seed, new ChunkPos(0, 0), biomeSource, access.lookupOrThrow(Registries.STRUCTURE_SET));
         Climate.Sampler climate = rs.createClimateSampler(SamplerContext.builder().enableCaches().build());
         LevelHeightAccessor accessor = LevelHeightAccessor.create(dimMinY, dimHeight);
-        ResourceKey<net.minecraft.world.level.Level> levelKey = dimMinY < 0 ? net.minecraft.world.level.Level.OVERWORLD
-            : biomeSource instanceof TheEndBiomeSource ? net.minecraft.world.level.Level.END : net.minecraft.world.level.Level.NETHER;
+        ResourceKey<Level> levelKey = dimMinY < 0 ? Level.OVERWORLD
+            : biomeSource instanceof TheEndBiomeSource ? Level.END : Level.NETHER;
         for (int cx = minX; cx <= maxX; cx++) {
             for (int cz = minZ; cz <= maxZ; cz++) {
                 if (STARTS.containsKey(DumpUtil.chunkKey(cx, cz))) {
                     continue;
                 }
                 STARTS.put(DumpUtil.chunkKey(cx, cz), new ArrayList<>());
-                for (Holder<net.minecraft.world.level.levelgen.structure.StructureSet> set : state.possibleStructureSets()) {
+                for (Holder<StructureSet> set : state.possibleStructureSets()) {
                     var placement = set.value().placement();
                     var structures = set.value().structures();
                     if (!placement.isStructureChunk(state, cx, cz)) {
                         continue;
                     }
-                    List<net.minecraft.world.level.levelgen.structure.StructureSet.StructureSelectionEntry> options = new ArrayList<>(structures);
+                    List<StructureSet.StructureSelectionEntry> options = new ArrayList<>(structures);
                     int total = 0;
                     for (var o : options) {
                         total += o.weight();
                     }
-                    net.minecraft.world.level.levelgen.WorldgenRandom random = new net.minecraft.world.level.levelgen.WorldgenRandom(
-                        new net.minecraft.world.level.levelgen.LegacyRandomSource(0L));
+                    WorldgenRandom random = new WorldgenRandom(
+                        new LegacyRandomSource(0L));
                     random.setLargeFeatureSeed(seed, cx, cz);
                     if (structures.size() == 1) {
                         addStart(structures.get(0), levelKey, climate, cx, cz, accessor);
@@ -246,8 +270,8 @@ public final class FeatureDump {
         }
     }
 
-    private static boolean addStart(net.minecraft.world.level.levelgen.structure.StructureSet.StructureSelectionEntry entry,
-        ResourceKey<net.minecraft.world.level.Level> level, Climate.Sampler climate, int cx, int cz, LevelHeightAccessor accessor) {
+    private static boolean addStart(StructureSet.StructureSelectionEntry entry,
+        ResourceKey<Level> level, Climate.Sampler climate, int cx, int cz, LevelHeightAccessor accessor) {
         var structure = entry.structure().value();
         var start = structure.generate(entry.structure(), level, access, generator, biomeSource, climate, rs, templates, seed,
             new ChunkPos(cx, cz), 0, accessor, structure.biomes()::contains);
@@ -279,46 +303,46 @@ public final class FeatureDump {
     }
 
     // Same logic as Beardifier.forStructuresInChunk over the computed starts.
-    private static net.minecraft.world.level.levelgen.Beardifier beardifierFor(int cx, int cz) {
+    private static Beardifier beardifierFor(int cx, int cz) {
         var chunkPos = new ChunkPos(cx, cz);
-        List<net.minecraft.world.level.levelgen.Beardifier.Rigid> rigids = new ArrayList<>();
-        List<net.minecraft.world.level.levelgen.structure.pools.JigsawJunction> junctions = new ArrayList<>();
-        net.minecraft.world.level.levelgen.structure.BoundingBox any = null;
+        List<Beardifier.Rigid> rigids = new ArrayList<>();
+        List<JigsawJunction> junctions = new ArrayList<>();
+        BoundingBox any = null;
         int minX = chunkPos.getMinBlockX();
         int minZ = chunkPos.getMinBlockZ();
         for (Started st : referencing(cx, cz)) {
             var adj = st.start().getStructure().terrainAdaptation();
-            if (adj == net.minecraft.world.level.levelgen.structure.TerrainAdjustment.NONE) {
+            if (adj == TerrainAdjustment.NONE) {
                 continue;
             }
             for (var piece : st.start().getPieces()) {
                 if (!piece.isCloseToChunk(chunkPos, 12)) {
                     continue;
                 }
-                if (piece instanceof net.minecraft.world.level.levelgen.structure.PoolElementStructurePiece pool) {
-                    if (pool.getElement().getProjection() == net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool.Projection.RIGID) {
-                        rigids.add(new net.minecraft.world.level.levelgen.Beardifier.Rigid(pool.getBoundingBox(), adj, pool.getGroundLevelDelta()));
-                        any = any == null ? piece.getBoundingBox() : net.minecraft.world.level.levelgen.structure.BoundingBox.encapsulating(any, piece.getBoundingBox());
+                if (piece instanceof PoolElementStructurePiece pool) {
+                    if (pool.getElement().getProjection() == StructureTemplatePool.Projection.RIGID) {
+                        rigids.add(new Beardifier.Rigid(pool.getBoundingBox(), adj, pool.getGroundLevelDelta()));
+                        any = any == null ? piece.getBoundingBox() : BoundingBox.encapsulating(any, piece.getBoundingBox());
                     }
                     for (var j : pool.getJunctions()) {
                         int jx = j.getSourceX();
                         int jz = j.getSourceZ();
                         if (jx > minX - 12 && jz > minZ - 12 && jx < minX + 15 + 12 && jz < minZ + 15 + 12) {
                             junctions.add(j);
-                            var jb = new net.minecraft.world.level.levelgen.structure.BoundingBox(new BlockPos(jx, j.getSourceGroundY(), jz));
-                            any = any == null ? jb : net.minecraft.world.level.levelgen.structure.BoundingBox.encapsulating(any, jb);
+                            var jb = new BoundingBox(new BlockPos(jx, j.getSourceGroundY(), jz));
+                            any = any == null ? jb : BoundingBox.encapsulating(any, jb);
                         }
                     }
                 } else {
-                    rigids.add(new net.minecraft.world.level.levelgen.Beardifier.Rigid(piece.getBoundingBox(), adj, 0));
-                    any = any == null ? piece.getBoundingBox() : net.minecraft.world.level.levelgen.structure.BoundingBox.encapsulating(any, piece.getBoundingBox());
+                    rigids.add(new Beardifier.Rigid(piece.getBoundingBox(), adj, 0));
+                    any = any == null ? piece.getBoundingBox() : BoundingBox.encapsulating(any, piece.getBoundingBox());
                 }
             }
         }
         if (any == null) {
-            return net.minecraft.world.level.levelgen.Beardifier.EMPTY;
+            return Beardifier.EMPTY;
         }
-        return new net.minecraft.world.level.levelgen.Beardifier(List.copyOf(rigids), List.copyOf(junctions), any.inflatedBy(24));
+        return new Beardifier(List.copyOf(rigids), List.copyOf(junctions), any.inflatedBy(24));
     }
 
     // Chunks with a piece of each named structure, spread over the searched area.
@@ -462,8 +486,8 @@ public final class FeatureDump {
         BiomeResolver self = (qx, qy, qz) -> region.getNoiseBiome(qx, qy, qz);
         DumpUtil.set(region, "biomeManager", new BiomeManager(region, BiomeManager.obfuscateSeed(seed)));
         DumpUtil.set(region, "generatingStep", step);
-        Object levelData = java.lang.reflect.Proxy.newProxyInstance(
-            FeatureDump.class.getClassLoader(), new Class<?>[] {net.minecraft.world.level.storage.LevelData.class},
+        Object levelData = Proxy.newProxyInstance(
+            FeatureDump.class.getClassLoader(), new Class<?>[] {LevelData.class},
             (proxy, method, a) -> {
                 Class<?> rt = method.getReturnType();
                 if (rt == long.class) {
@@ -474,18 +498,18 @@ public final class FeatureDump {
                     return false;
                 } else if (rt == float.class) {
                     return 0f;
-                } else if (rt == net.minecraft.world.Difficulty.class) {
-                    return net.minecraft.world.Difficulty.NORMAL;
+                } else if (rt == Difficulty.class) {
+                    return Difficulty.NORMAL;
                 }
                 return null;
             });
         DumpUtil.set(region, "levelData", levelData);
         if (structuresOn) {
-            Object sld = java.lang.reflect.Proxy.newProxyInstance(
-                FeatureDump.class.getClassLoader(), new Class<?>[] {net.minecraft.world.level.storage.ServerLevelData.class},
+            Object sld = Proxy.newProxyInstance(
+                FeatureDump.class.getClassLoader(), new Class<?>[] {ServerLevelData.class},
                 (px, mm, ar) -> {
                     if (mm.getName().equals("getDifficulty")) {
-                        return net.minecraft.world.Difficulty.NORMAL;
+                        return Difficulty.NORMAL;
                     }
                     Class<?> rt = mm.getReturnType();
                     if (rt == long.class) {
@@ -501,22 +525,22 @@ public final class FeatureDump {
                 });
             DumpUtil.set(serverLevel, "levelData", sld);
             DumpUtil.set(serverLevel, "serverLevelData", sld);
-            DumpUtil.set(region, "environmentAttributes", net.minecraft.world.attribute.EnvironmentAttributeSystem.builder().addStaticLayers(region).build());
+            DumpUtil.set(region, "environmentAttributes", EnvironmentAttributeSystem.builder().addStaticLayers(region).build());
         }
-        DumpUtil.set(region, "subTickCount", new java.util.concurrent.atomic.AtomicLong());
-        DumpUtil.set(region, "blockTicks", new net.minecraft.world.ticks.WorldGenTickAccess<Block>(pos -> region.getChunk(pos).getBlockTicks()));
-        DumpUtil.set(region, "fluidTicks", new net.minecraft.world.ticks.WorldGenTickAccess<net.minecraft.world.level.material.Fluid>(pos -> region.getChunk(pos).getFluidTicks()));
+        DumpUtil.set(region, "subTickCount", new AtomicLong());
+        DumpUtil.set(region, "blockTicks", new WorldGenTickAccess<Block>(pos -> region.getChunk(pos).getBlockTicks()));
+        DumpUtil.set(region, "fluidTicks", new WorldGenTickAccess<Fluid>(pos -> region.getChunk(pos).getFluidTicks()));
         DumpUtil.setInt(region, "centerChunkX", cx);
         DumpUtil.setInt(region, "centerChunkZ", cz);
         DumpUtil.setInt(region, "writeRadius", step.blockStateWriteRadius());
         StructureManager sm = DumpUtil.alloc(StructureManager.class);
-        DumpUtil.set(sm, "worldOptions", new net.minecraft.world.level.levelgen.WorldOptions(seed, structuresOn, false));
+        DumpUtil.set(sm, "worldOptions", new WorldOptions(seed, structuresOn, false));
         DumpUtil.set(sm, "level", region);
         if (forceName != null) {
             var pf = region.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE)
                 .getOrThrow(ResourceKey.create(Registries.PLACED_FEATURE, Identifier.withDefaultNamespace(forceName))).value();
-            net.minecraft.world.level.levelgen.WorldgenRandom wr = new net.minecraft.world.level.levelgen.WorldgenRandom(
-                new net.minecraft.world.level.levelgen.XoroshiroRandomSource(0L));
+            WorldgenRandom wr = new WorldgenRandom(
+                new XoroshiroRandomSource(0L));
             long ds = wr.setDecorationSeed(seed, cx * 16, cz * 16);
             wr.setFeatureSeed(ds, 0, 0);
             int fx = cx * 16 + 8;

@@ -5,6 +5,7 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.server.MagnetiteServerLinks;
 import dev.magnetite.bridge.server.Text;
+import java.nio.charset.StandardCharsets;
 import java.util.HexFormat;
 import java.util.Iterator;
 import java.util.Map;
@@ -38,7 +39,7 @@ final class PlayerPacks {
 
     /** The id CraftPlayer gives a pack set by url alone, the name based UUID of the url. */
     static UUID idOf(String url) {
-        return UUID.nameUUIDFromBytes(url.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        return UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8));
     }
 
     /** Turns a SHA-1 hash into the lower case hex text of the packet, empty for none. */
