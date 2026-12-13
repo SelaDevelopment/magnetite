@@ -452,6 +452,10 @@ pub trait Level {
     fn player_near_for_spawning(&self, _pos: Pos) -> bool {
         true
     }
+    /// True when a container entity still has to roll its loot, which it then does after this step.
+    fn unpack_container_entity(&mut self, _id: i32) -> bool {
+        false
+    }
     /// Replaces the items of a container entity.
     fn set_container_entity(&mut self, _id: i32, _items: Vec<ItemStack>) {}
     /// Comparator signal of an item frame in a cell facing a direction, none when there is no frame.

@@ -602,28 +602,10 @@ pub fn read_chunk_in(
         chunk.light = ChunkLight::new(chunk.min_y(), chunk.height());
     }
     if let Some(Tag::List(bes)) = tag.get("block_entities") {
-        for b in bes {
-            let Some(c) = b.as_compound() else { continue };
-            let (Some(id), Some(x), Some(y), Some(z)) = (
-                c.get("id").and_then(Tag::as_str),
-                c.get("x").and_then(Tag::as_i64),
-                c.get("y").and_then(Tag::as_i64),
-                c.get("z").and_then(Tag::as_i64),
-            ) else {
-                continue;
-            };
-            if (x as i32 >> 4, z as i32 >> 4) != (pos.x, pos.z) {
-                continue;
+        for c in bes.iter().filter_map(Tag::as_compound) {
+            if let Some(([x, y, z], be)) = block_entity_from(c, pos) {
+                chunk.block_entities.insert(local_key(x, y, z), be);
             }
-            let mut be = BlockEntity::new(id);
-            for (k, v) in c {
-                if !matches!(k.as_str(), "id" | "x" | "y" | "z" | "keepPacked") {
-                    be.data.insert(k.clone(), v.clone());
-                }
-            }
-            chunk
-                .block_entities
-                .insert(local_key(x as i32, y as i32, z as i32), be);
         }
     }
     chunk.block_ticks = ticks_from(tag.get("block_ticks"), game_time, false, pos);
@@ -637,6 +619,74 @@ pub fn read_chunk_in(
     }
     chunk.unsaved = false;
     Ok(chunk)
+}
+
+/// Position and data of a block entity in its saved form, none when it is not in the chunk.
+pub fn block_entity_from(c: &Compound, pos: ChunkPos) -> Option<([i32; 3], BlockEntity)> {
+    let int = |k: &str| c.get(k).and_then(Tag::as_i64).map(|v| v as i32);
+    let at = [int("x")?, int("y")?, int("z")?];
+    if (at[0] >> 4, at[2] >> 4) != (pos.x, pos.z) {
+        return None;
+    }
+    let mut be = BlockEntity::new(c.get("id").and_then(Tag::as_str)?);
+    for (k, v) in c {
+        if !matches!(k.as_str(), "id" | "x" | "y" | "z" | "keepPacked") {
+            be.data.insert(k.clone(), v.clone());
+        }
+    }
+    Some((at, be))
+}
+
+/// What structures and features put into a chunk beside blocks, kept until the chunk is complete.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct ProtoContent {
+    /// Block entities with their id and position.
+    pub block_entities: Vec<Compound>,
+    /// Entities that spawn with the complete chunk.
+    pub entities: Vec<Compound>,
+}
+
+impl ProtoContent {
+    fn of(tag: &Compound) -> Self {
+        let maps = |key: &str| match tag.get(key) {
+            Some(Tag::List(l)) => l.iter().filter_map(Tag::as_compound).cloned().collect(),
+            _ => Vec::new(),
+        };
+        ProtoContent {
+            block_entities: maps("block_entities"),
+            entities: maps("entities"),
+        }
+    }
+
+    /// True when the chunk holds nothing beside its blocks.
+    pub fn is_empty(&self) -> bool {
+        self.block_entities.is_empty() && self.entities.is_empty()
+    }
+
+    /// Adds a block entity in its saved form, in place of the one at its position.
+    pub fn put_block_entity(&mut self, be: Compound) {
+        let at = |c: &Compound| ["x", "y", "z"].map(|k| c.get(k).and_then(Tag::as_i64));
+        match self.block_entities.iter_mut().find(|b| at(b) == at(&be)) {
+            Some(old) => *old = be,
+            None => self.block_entities.push(be),
+        }
+    }
+
+    /// Moves the content into the complete chunk and returns the entities to spawn with it.
+    pub fn fill(self, chunk: &mut Chunk) -> Vec<Compound> {
+        let pos = chunk.pos;
+        for c in &self.block_entities {
+            let Some(([x, y, z], be)) = block_entity_from(c, pos) else {
+                continue;
+            };
+            // A block a later feature replaced takes its block entity along, like vanilla.
+            let state = chunk.block((x & 15) as usize, y, (z & 15) as usize);
+            if magnetite_data::block_data::block_entity(state) == Some(be.kind.as_str()) {
+                chunk.block_entities.insert(local_key(x, y, z), be);
+            }
+        }
+        self.entities
+    }
 }
 
 /// Generation state of a chunk that is not complete, in flat arrays over the whole height.
@@ -655,6 +705,8 @@ pub struct ProtoData {
     pub ocean_floor: Vec<i32>,
     /// Biome ids by quart y, then z, then x.
     pub biomes: Vec<u32>,
+    /// Block entities and entities placed so far.
+    pub content: ProtoContent,
 }
 
 fn heightmap_tag(h: &[i32], min_y: i32, height: i32) -> Tag {
@@ -707,7 +759,10 @@ pub fn write_proto(p: &ProtoData, game_time: i64) -> Compound {
         heightmap_tag(&p.ocean_floor, p.min_y, height),
     );
     tag.insert("Heightmaps".into(), Tag::Compound(hm));
-    for k in ["block_entities", "entities", "block_ticks", "fluid_ticks"] {
+    let maps = |l: &[Compound]| Tag::List(l.iter().cloned().map(Tag::Compound).collect());
+    tag.insert("block_entities".into(), maps(&p.content.block_entities));
+    tag.insert("entities".into(), maps(&p.content.entities));
+    for k in ["block_ticks", "fluid_ticks"] {
         tag.insert(k.into(), Tag::List(Vec::new()));
     }
     let mut st = Compound::new();
@@ -801,6 +856,7 @@ pub fn read_proto(
         world_surface: surface.or(ds).unwrap_or_default(),
         ocean_floor: floor.or(df).unwrap_or_default(),
         biomes,
+        content: ProtoContent::of(tag),
     })
 }
 
@@ -914,6 +970,19 @@ mod tests {
                 *s = stone;
             }
         }
+        let named = |id: &str, at: [i32; 3]| {
+            let mut c = Compound::new();
+            c.insert("id".into(), Tag::from(id));
+            for (k, v) in ["x", "y", "z"].into_iter().zip(at) {
+                c.insert(k.into(), Tag::Int(v));
+            }
+            c
+        };
+        let mut held = ProtoContent::default();
+        held.put_block_entity(named("minecraft:barrel", [36, 60, 36]));
+        held.put_block_entity(named("minecraft:chest", [36, 60, 36]));
+        held.entities.push(named("minecraft:pig", [33, 60, 33]));
+        assert_eq!(held.block_entities.len(), 1, "one block entity a position");
         let p = ProtoData {
             pos,
             decorated: true,
@@ -924,6 +993,7 @@ mod tests {
             biomes: (0..SECTIONS_OW as u32 * 64)
                 .map(|i| magnetite_world::biome_id("minecraft:plains") + (i % 3))
                 .collect(),
+            content: held.clone(),
         };
         let tag = write_proto(&p, 5);
         assert_eq!(stage_of(&tag), Some(Stage::Decorated));
@@ -933,6 +1003,7 @@ mod tests {
         assert_eq!(back.biomes, p.biomes);
         assert_eq!(back.world_surface, p.world_surface);
         assert_eq!(back.ocean_floor, p.ocean_floor);
+        assert_eq!(back.content, held);
     }
 
     #[test]
@@ -961,6 +1032,7 @@ mod tests {
             world_surface: vec![0; 256],
             ocean_floor: vec![0; 256],
             biomes: vec![id; SECTIONS_OW * 64],
+            content: Default::default(),
         };
         p.biomes[5] = magnetite_world::biome_id("minecraft:plains");
         let back = read_proto(&write_proto(&p, 0), c.pos, MIN_Y, HEIGHT).unwrap();
@@ -1046,6 +1118,7 @@ mod tests {
                 world_surface: vec![max_y + 1; 256],
                 ocean_floor: vec![min_y + 1; 256],
                 biomes: vec![0; n * 64],
+                content: Default::default(),
             };
             let back = read_proto(&write_proto(&p, 0), pos, min_y, height).unwrap();
             assert_eq!(back.states, p.states);

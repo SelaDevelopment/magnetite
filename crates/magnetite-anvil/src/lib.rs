@@ -7,8 +7,9 @@ mod region;
 mod storage;
 
 pub use chunk::{
-    ChunkError, ChunkSnapshot, DATA_VERSION, ProtoData, Stage, biomes_tag, block_states_tag,
-    read_chunk, read_chunk_in, read_proto, snapshot, snapshot_owned, stage_of, write_proto,
+    ChunkError, ChunkSnapshot, DATA_VERSION, ProtoContent, ProtoData, Stage, biomes_tag,
+    block_states_tag, read_chunk, read_chunk_in, read_proto, snapshot, snapshot_owned, stage_of,
+    write_proto,
 };
 pub use io::{IoWorker, Savable};
 pub use region::{Compression, RegionFile};

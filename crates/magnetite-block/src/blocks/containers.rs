@@ -267,6 +267,7 @@ impl Behaviour for Container {
         if matches!(self.0, Kind::Shulker | Kind::EnderChest | Kind::Beacon) {
             return;
         }
+        crate::container_loot::unpack(level, pos, 0.0);
         let items = Self::items(level, pos);
         drop_items(level, pos, items);
     }
@@ -640,6 +641,7 @@ impl Behaviour for EntityOnly {
         default_entity(state)
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
+        crate::container_loot::unpack(level, pos, 0.0);
         let items = Container::items(level, pos);
         drop_items(level, pos, items);
     }

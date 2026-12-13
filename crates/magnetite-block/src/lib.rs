@@ -2,6 +2,7 @@
 
 mod behaviour;
 pub mod blocks;
+pub mod container_loot;
 #[cfg(test)]
 mod fire_hook_tests;
 pub mod items;

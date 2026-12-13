@@ -114,6 +114,20 @@ pub struct EntitySpawn {
     pub nbt: Option<Compound>,
 }
 
+impl EntitySpawn {
+    /// Saved form of the entity, standing in the middle of its block when its data holds no position.
+    pub fn to_nbt(&self) -> Compound {
+        let mut c = self.nbt.clone().unwrap_or_default();
+        c.insert("id".into(), Tag::String(self.id.clone()));
+        let (x, y, z) = self.pos;
+        c.entry("Pos".into()).or_insert_with(|| {
+            let at = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+            Tag::List(at.map(Tag::Double).to_vec())
+        });
+        c
+    }
+}
+
 /// Block entities and entities collected while placing structures in a chunk.
 #[derive(Debug, Default, Clone)]
 pub struct Placed {

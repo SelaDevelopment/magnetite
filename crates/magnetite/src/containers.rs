@@ -5,7 +5,6 @@ use crate::game::{GameEntity, PlayerSim};
 use crate::packets::PlayerCtx;
 use magnetite_block::{Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
-use magnetite_entity::{LootContext, Rng};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
 use magnetite_inventory::{self as inv, Event, Kind, Menu, Out};
@@ -407,61 +406,6 @@ fn chest_positions(state: u32, pos: [i32; 3]) -> Vec<[i32; 3]> {
 fn next_id(menus: &mut PlayerMenus) -> i32 {
     menus.next_id = menus.next_id % 100 + 1;
     menus.next_id
-}
-
-// Biomes of a block level for the location checks of loot tables.
-struct LevelBiomes<'a, 'b>(&'a std::cell::RefCell<&'b mut dyn Level>);
-
-impl magnetite_entity::loot::LootWorld for LevelBiomes<'_, '_> {
-    fn biome(&self, pos: [i32; 3]) -> Option<String> {
-        self.0.try_borrow().ok()?.biome(pos)
-    }
-}
-
-// Fills a loot container like vanilla unpackLootTable, with the luck of the opening player.
-fn unpack_loot(level: &mut dyn Level, pos: [i32; 3], size: usize, luck: f32) -> Option<String> {
-    let be = level.block_entity(pos)?;
-    let table = be
-        .data
-        .get("LootTable")
-        .and_then(Tag::as_str)
-        .map(str::to_owned)?;
-    let seed = be
-        .data
-        .get("LootTableSeed")
-        .and_then(Tag::as_i64)
-        .unwrap_or(0);
-    let mut items = read_items(&be.data, size);
-    // Location checks of the table see the biomes around the chest center, like vanilla.
-    let level = std::cell::RefCell::new(level);
-    let world = LevelBiomes(&level);
-    let ctx = LootContext {
-        origin: Some(pos.map(|v| f64::from(v) + 0.5)),
-        world: Some(&world),
-        ..Default::default()
-    };
-    let extra = magnetite_entity::loot::LootExtra {
-        luck,
-        ..Default::default()
-    };
-    let free: Vec<usize> = (0..size).filter(|&i| items[i].is_empty()).collect();
-    // A zero seed rolls with the random sequence of the table, the level random without one.
-    let placed = magnetite_entity::loot::fill_loot(&table, &ctx, &extra, seed, &free, &mut || {
-        let mut level = level.borrow_mut();
-        Rng::new(
-            (i64::from(level.next_int(i32::MAX)) << 16 ^ i64::from(level.next_int(65536))) as u64,
-        )
-    });
-    let level = level.into_inner();
-    for (slot, s) in placed {
-        items[slot] = s;
-    }
-    if let Some(be) = level.block_entity_mut(pos) {
-        be.data.shift_remove("LootTable");
-        be.data.shift_remove("LootTableSeed");
-        write_items(&mut be.data, &items);
-    }
-    Some(table)
 }
 
 // Hinge sounds of a copper chest by its oxidation, like CopperChestBlock getHingeSound.
@@ -877,7 +821,7 @@ pub(crate) fn open_block(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
     with_level(ctx, |l| {
         if let Backing::Chest(list) = &backing {
             for &p in list {
-                generated.extend(unpack_loot(l, p, 27.max(menu.own.len() / list.len()), luck));
+                generated.extend(magnetite_block::container_loot::unpack(l, p, luck));
             }
         }
         load_backing(l, &backing, &mut menu);

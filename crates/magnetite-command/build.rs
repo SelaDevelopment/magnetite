@@ -39,6 +39,8 @@ fn main() {
         "parsing.",
         "options.difficulty.",
         "entity.minecraft.",
+        "item.minecraft.",
+        "block.minecraft.",
     ];
     let kept: serde_json::Map<String, serde_json::Value> = all
         .into_iter()

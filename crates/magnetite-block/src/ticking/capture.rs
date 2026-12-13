@@ -247,6 +247,10 @@ impl Level for Capture<'_> {
         self.inner.player_near_for_spawning(pos)
     }
 
+    fn unpack_container_entity(&mut self, id: i32) -> bool {
+        self.inner.unpack_container_entity(id)
+    }
+
     fn set_container_entity(&mut self, id: i32, items: Vec<ItemStack>) {
         self.inner.set_container_entity(id, items);
     }

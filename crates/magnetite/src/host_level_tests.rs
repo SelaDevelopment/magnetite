@@ -725,3 +725,63 @@ fn lightning_finds_rods_topping_their_column_and_points_of_interest() {
     assert_eq!([r.int(), r.int(), r.int()], rod.map(Some));
     assert_eq!(r.str(), Some("minecraft:lightning_rod"));
 }
+
+#[test]
+fn forceload_works_on_the_dimension_of_its_source() {
+    let mut s = TestServer::new("forceload-dims");
+    let mut run = |line: &str| s.game.run_console_capture(line);
+    let (n, out) = run("forceload add 160 0 191 15");
+    assert_eq!(n, 2, "{out}");
+    assert_eq!(
+        out.trim(),
+        "Marked 2 chunks in minecraft:overworld from [10, 0] to [11, 0] to be force loaded"
+    );
+    let nether = "execute in minecraft:the_nether run forceload";
+    let (n, out) = run(&format!("{nether} query"));
+    assert_eq!(n, 0);
+    assert!(out.contains("No force loaded chunks were found in minecraft:the_nether"));
+    assert_eq!(run(&format!("{nether} add 160 0 175 15")).0, 1);
+    assert_eq!(run(&format!("{nether} query 160 0")).0, 1);
+    let (n, out) = run(&format!("{nether} query 180 0"));
+    assert_eq!(n, 0, "only the overworld forces that chunk");
+    assert!(out.contains("Chunk at [11, 0] in minecraft:the_nether is not marked"));
+    // Only the chunk that changes is named, not the corner of the area.
+    let (n, out) = run(&format!("{nether} add 160 0 191 15"));
+    assert_eq!(n, 1);
+    assert!(out.contains("Marked chunk [11, 0] in minecraft:the_nether to be force loaded"));
+    assert_eq!(run(&format!("{nether} remove all")).0, 0);
+    let (n, out) = run("forceload query");
+    assert_eq!(n, 2, "the overworld keeps its chunks");
+    assert!(
+        out.contains(
+            "2 force loaded chunks were found in minecraft:overworld at: [10, 0], [11, 0]"
+        )
+    );
+    assert_eq!(run("forceload add 30000000 0").0, 0);
+    assert!(s.game.dims.cur.forced.contains(&[11, 0]));
+}
+
+#[test]
+fn commands_see_entities_by_the_name_they_show() {
+    let mut s = TestServer::new("entity-names");
+    s.game.ensure_chunk(magnetite_world::ChunkPos::new(0, 0));
+    let mut run = |line: &str| s.game.run_console_capture(line);
+    let (n, out) = run("summon minecraft:cow 8 200 8 {CustomName:\"Old Cow\",NoAI:1b}");
+    assert_eq!((n, out.trim()), (1, "Summoned new Old Cow"));
+    let (_, out) = run("summon minecraft:cow 9 200 8 {NoAI:1b}");
+    assert_eq!(out.trim(), "Summoned new Cow");
+    assert_eq!(run("execute if entity @e[name=\"Old Cow\"]").0, 1);
+    assert_eq!(run("execute if entity @e[name=Cow]").0, 1);
+    assert_eq!(run("execute if entity @e[type=cow,name=!Cow]").0, 1);
+    run("summon item 8 201 8 {Item:{id:\"minecraft:diamond_block\",count:1}}");
+    assert_eq!(run("execute if entity @e[name=\"Block of Diamond\"]").0, 1);
+    run("summon falling_block 8 202 8 {BlockState:{Name:\"minecraft:sand\"}}");
+    assert_eq!(run("execute if entity @e[name=\"Falling Sand\"]").0, 1);
+    run("summon tnt 8 203 8");
+    assert_eq!(run("execute if entity @e[name=\"Primed TNT\"]").0, 1);
+    let farmer = "{NoAI:1b,VillagerData:{profession:\"minecraft:farmer\",level:2,type:\"minecraft:plains\"}}";
+    run(&format!("summon villager 8 204 8 {farmer}"));
+    assert_eq!(run("execute if entity @e[name=Farmer]").0, 1);
+    let (_, out) = run("kill @e[name=\"Old Cow\"]");
+    assert_eq!(out.trim(), "Killed Old Cow");
+}

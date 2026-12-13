@@ -409,11 +409,12 @@ fn add_block_entities(chunk: &mut Chunk, given: Vec<RegionBlockEntity>) {
     }
     let (cx, cz) = (chunk.pos.x * 16, chunk.pos.z * 16);
     for (x, y, z, state) in found {
-        if chunk.block_entity(x, y, z).is_some() {
+        let at = [cx + x, y, cz + z];
+        if chunk.block_entity(x, y, z).is_some() && !given.contains_key(&at) {
             continue;
         }
         let kind = magnetite_data::block_data::block_entity(state);
-        let be = match given.remove(&[cx + x, y, cz + z]) {
+        let be = match given.remove(&at) {
             Some(be) if Some(be.kind.as_str()) == kind => Some(be),
             _ => magnetite_block::behaviour(state).new_block_entity(state),
         };

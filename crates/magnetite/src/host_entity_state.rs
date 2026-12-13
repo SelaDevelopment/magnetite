@@ -332,7 +332,7 @@ impl Game {
             .iter()
             .map(|en| {
                 (en.attacker >= 0)
-                    .then(|| self.ent(en.attacker).map(|a| self.display_name_of(a)))
+                    .then(|| self.ent(en.attacker).map(crate::commands::entity_name))
                     .flatten()
             })
             .collect();
@@ -375,29 +375,6 @@ impl Game {
             }
         }
         Some(())
-    }
-
-    // The name an attacker shows in a death message.
-    fn display_name_of(&self, e: &GameEntity) -> magnetite_text::Component {
-        if let Some(p) = e.player() {
-            return magnetite_text::Component::text(p.link.profile.name.clone());
-        }
-        match e
-            .meta
-            .get(magnetite_data::entity_data::entity::DATA_CUSTOM_NAME.index)
-        {
-            Some(magnetite_protocol::types::MetaValue::OptionalComponent(Some(c))) => c.clone(),
-            _ => magnetite_text::Component::translate(
-                format!(
-                    "entity.minecraft.{}",
-                    e.kind
-                        .name
-                        .strip_prefix("minecraft:")
-                        .unwrap_or(e.kind.name)
-                ),
-                Vec::new(),
-            ),
-        }
     }
 
     fn post_effects(&mut self, id: i32) -> Option<Vec<String>> {

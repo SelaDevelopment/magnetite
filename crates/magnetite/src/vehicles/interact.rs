@@ -587,6 +587,7 @@ fn open_chest(
     let Some(e) = grab(shared, lease, target) else {
         return;
     };
+    crate::plugin_entity_ext::unpack(e, Some(p));
     let Some(items) = e.chest_items().cloned() else {
         return;
     };

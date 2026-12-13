@@ -1896,6 +1896,56 @@ pub fn roll_loot_seeded(id: &str, ctx: &LootContext<'_>, rng: &mut Rng) -> Vec<I
     split_stacks(out)
 }
 
+/// Takes the loot table and its seed out of saved data, a container forgets both before its fill.
+pub fn take_table(data: &mut magnetite_nbt::Compound) -> Option<(String, i64)> {
+    use magnetite_nbt::Tag;
+    let table = data.get("LootTable").and_then(Tag::as_str)?.to_owned();
+    data.shift_remove("LootTable");
+    let seed = data.shift_remove("LootTableSeed");
+    Some((table, seed.as_ref().and_then(Tag::as_i64).unwrap_or(0)))
+}
+
+impl<P> crate::Entity<P> {
+    /// Fills a chest vehicle whose loot table was not rolled yet and names the table, like unpackChestVehicleLootTable.
+    pub fn unpack_chest(&mut self, luck: f32, world: Option<&dyn LootWorld>) -> Option<String> {
+        self.nbt_rest.as_ref()?.get("LootTable")?;
+        let mut items = std::mem::take(self.chest_items_mut()?);
+        let table = self.unpack_items(&mut items, luck, world);
+        if let Some(list) = self.chest_items_mut() {
+            *list = items;
+        }
+        table
+    }
+
+    /// Rolls the loot table of this vehicle into its items while they are lent out.
+    pub(crate) fn unpack_items(
+        &mut self,
+        items: &mut [ItemStack],
+        luck: f32,
+        world: Option<&dyn LootWorld>,
+    ) -> Option<String> {
+        let (table, seed) = take_table(self.nbt_rest.as_deref_mut()?)?;
+        let ctx = LootContext {
+            origin: Some([self.pos.x, self.pos.y, self.pos.z]),
+            world,
+            ..Default::default()
+        };
+        let extra = LootExtra {
+            luck,
+            ..Default::default()
+        };
+        let free: Vec<usize> = (0..items.len()).filter(|&i| items[i].is_empty()).collect();
+        let rng = &mut self.rng;
+        let placed = fill_loot(&table, &ctx, &extra, seed, &free, &mut || {
+            Rng::new(rng.next_long() as u64)
+        });
+        for (slot, s) in placed {
+            items[slot] = s;
+        }
+        Some(table)
+    }
+}
+
 /// Fills free container slots like vanilla LootTable fill, returning the slot of each stack.
 pub fn fill_loot(
     id: &str,

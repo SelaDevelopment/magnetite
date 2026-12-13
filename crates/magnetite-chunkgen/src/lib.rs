@@ -1,7 +1,7 @@
 // Background chunk generation in vanilla status order, final once its 3x3 square is decorated.
 
 use magnetite_anvil::{
-    ChunkStorage, ProtoData, Stage, read_chunk_in, read_proto, stage_of, write_proto,
+    ChunkStorage, ProtoContent, ProtoData, Stage, read_chunk_in, read_proto, stage_of, write_proto,
 };
 use magnetite_light::{Neighbourhood, light_chunk, section_mask};
 use magnetite_nbt::Compound;
@@ -82,6 +82,8 @@ struct State {
     loading_blocks: Set<ChunkPos>,
     // Saved entities of chunks that were read from disk.
     entities: Map<ChunkPos, Vec<Compound>>,
+    // What decorations put into chunks that are not complete, beside their blocks.
+    content: Map<ChunkPos, ProtoContent>,
     // Generation frontier chunks that changed since they were saved.
     dirty: Set<ChunkPos>,
 }
@@ -102,8 +104,8 @@ enum Disk {
     Nothing,
     // Complete chunk, with its entities when asked for.
     Full(Option<Box<Chunk>>, Vec<Compound>),
-    // Generation state, with the decorated flag and the section mask.
-    Proto(PackedTerrain, bool, BitMask),
+    // Generation state, with the decorated flag, the section mask and the content.
+    Proto(PackedTerrain, bool, BitMask, ProtoContent),
 }
 
 struct Storage {
@@ -341,6 +343,24 @@ enum WriteBack {
     // Terrain that decoration did not touch, so it needs no new save.
     Same(PackedTerrain),
     Final(Box<Chunk>, Arc<Vec<Section>>, BitMask, Vec<Compound>),
+}
+
+// Keeps the block entities and entities a decoration placed until their chunks are complete.
+fn keep_content(s: &mut State, center: ChunkPos, region: &magnetite_worldgen::DecoratedRegion) {
+    for p in square(center, 1) {
+        let (dx, dz) = (p.x - center.x, p.z - center.z);
+        let placed = region.block_entities(dx, dz);
+        let spawned = region.entities(dx, dz);
+        if placed.is_empty() && spawned.is_empty() {
+            continue;
+        }
+        let content = s.content.entry(p).or_default();
+        for b in placed {
+            content.put_block_entity(b.nbt.clone());
+        }
+        content.entities.extend(spawned.iter().map(|e| e.to_nbt()));
+        s.dirty.insert(p);
+    }
 }
 
 // Saved structure data of a chunk, the references of every start that reaches it.
@@ -764,6 +784,8 @@ impl ChunkGen {
         s.delivered.retain(|p| keep(*p));
         s.probed.retain(|p| keep(*p));
         s.entities.retain(|p, _| keep(*p));
+        let s = &mut *s;
+        s.content.retain(|p, _| s.terrain.contains_key(p));
     }
 
     /// Queues the generation state that changed since the last save, without waiting for it.
@@ -771,14 +793,15 @@ impl ChunkGen {
         let Some(st) = self.inner.storage.get() else {
             return;
         };
-        let jobs: Vec<(ChunkPos, PackedTerrain, bool)> = {
+        let jobs: Vec<(ChunkPos, PackedTerrain, bool, ProtoContent)> = {
             let mut s = self.inner.state.lock();
             let dirty: Vec<ChunkPos> = s.dirty.iter().copied().collect();
             let mut out = Vec::new();
             for p in dirty {
                 // A chunk lent to a running decoration stays dirty for the next save.
                 if let Some(Slot::Ready(t)) = s.terrain.get(&p) {
-                    out.push((p, t.clone(), s.decorated.contains(&p)));
+                    let content = s.content.get(&p).cloned().unwrap_or_default();
+                    out.push((p, t.clone(), s.decorated.contains(&p), content));
                     s.dirty.remove(&p);
                 } else if !matches!(s.terrain.get(&p), Some(Slot::Busy)) {
                     s.dirty.remove(&p);
@@ -786,7 +809,7 @@ impl ChunkGen {
             }
             out
         };
-        for (pos, packed, decorated) in jobs {
+        for (pos, packed, decorated, content) in jobs {
             let chunks = st.chunks.clone();
             let time = st.time.clone();
             self.inner.jobs.fetch_add(1, Ordering::Relaxed);
@@ -801,6 +824,7 @@ impl ChunkGen {
                     world_surface: t.blocks.world_surface_wg,
                     ocean_floor: t.blocks.ocean_floor_wg,
                     biomes: t.biomes.as_ref().clone(),
+                    content,
                 };
                 chunks.save_raw(pos, write_proto(&data, time.load(Ordering::Relaxed)));
                 me.inner.jobs.fetch_sub(1, Ordering::Relaxed);
@@ -1003,7 +1027,8 @@ impl ChunkGen {
                         },
                         biomes: Arc::new(p.biomes),
                     };
-                    Disk::Proto(PackedTerrain::pack(&t), stage == Stage::Decorated, mask)
+                    let decorated = stage == Stage::Decorated;
+                    Disk::Proto(PackedTerrain::pack(&t), decorated, mask, p.content)
                 }
                 Err(e) => {
                     tracing::warn!(
@@ -1036,10 +1061,13 @@ impl ChunkGen {
                         s.finals.insert(pos, *chunk);
                     }
                 }
-                Disk::Proto(t, decorated, mask) => {
+                Disk::Proto(t, decorated, mask, content) => {
                     if let std::collections::hash_map::Entry::Vacant(e) = s.terrain.entry(pos) {
                         e.insert(Slot::Ready(t));
                         s.masks.insert(pos, mask);
+                        if !content.is_empty() {
+                            s.content.insert(pos, content);
+                        }
                         if decorated {
                             s.decorated.insert(pos);
                         }
@@ -1122,18 +1150,28 @@ impl ChunkGen {
                         return;
                     }
                 }
-                Disk::Proto(t, decorated, mask) => saved = Some((t, decorated, mask)),
+                Disk::Proto(t, decorated, mask, content) => {
+                    saved = Some((t, decorated, mask, content));
+                }
                 Disk::Nothing => {}
             }
-            let (t, decorated, mask) = saved.unwrap_or_else(|| {
+            let (t, decorated, mask, content) = saved.unwrap_or_else(|| {
                 let t = me.terrain(pos);
                 let mask = states_mask(&t.blocks.blocks.states);
-                let r = (PackedTerrain::pack(&t), false, mask);
+                let r = (
+                    PackedTerrain::pack(&t),
+                    false,
+                    mask,
+                    ProtoContent::default(),
+                );
                 magnetite_worldgen::pool::recycle(t.blocks.blocks.states);
                 r
             });
             let mut s = me.inner.state.lock();
             s.masks.insert(pos, mask);
+            if !content.is_empty() {
+                s.content.insert(pos, content);
+            }
             if decorated {
                 s.decorated.insert(pos);
             }
@@ -1232,13 +1270,20 @@ impl ChunkGen {
                 })
                 .collect();
             // Lent chunks stay busy until written back, so no other job changes which are final.
-            let finals: Vec<bool> = {
+            let (finals, mut held): (Vec<bool>, Vec<ProtoContent>) = {
                 let mut s = me.inner.state.lock();
                 s.decorating.remove(&center);
                 s.decorated.insert(center);
+                if let Ok(r) = &region {
+                    keep_content(&mut s, center, r);
+                }
                 square(center, 1)
-                    .map(|p| square(p, 1).all(|c| s.decorated.contains(&c)))
-                    .collect()
+                    .map(|p| {
+                        let complete = square(p, 1).all(|c| s.decorated.contains(&c));
+                        let content = complete.then(|| s.content.remove(&p)).flatten();
+                        (complete, content.unwrap_or_default())
+                    })
+                    .unzip()
             };
             // Packing and chunk building run outside the lock.
             let backs: Vec<WriteBack> = square(center, 1)
@@ -1253,10 +1298,10 @@ impl ChunkGen {
                         };
                         chunk.meta.structures = structure_references(&me.inner.structures, pos);
                         chunk.dim = me.inner.dim;
-                        let entities = match &me.inner.stages {
-                            Some(st) => st.finish(&mut chunk),
-                            None => Vec::new(),
-                        };
+                        let mut entities = std::mem::take(&mut held[i]).fill(&mut chunk);
+                        if let Some(st) = &me.inner.stages {
+                            entities.extend(st.finish(&mut chunk));
+                        }
                         let blocks = Arc::new(chunk.sections.clone());
                         let mask = section_mask(&chunk.sections);
                         WriteBack::Final(Box::new(chunk), blocks, mask, entities)

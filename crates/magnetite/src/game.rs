@@ -2159,20 +2159,6 @@ impl Game {
     }
 }
 
-/// Vanilla style display name of an entity type id.
-pub(crate) fn display_name(id: &str) -> String {
-    let path = id.strip_prefix("minecraft:").unwrap_or(id);
-    path.split('_')
-        .map(|w| {
-            let mut c = w.chars();
-            c.next().map_or(String::new(), |f| {
-                f.to_uppercase().collect::<String>() + c.as_str()
-            })
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// Packets by id with their raw bodies.
 type RawPackets = Vec<(i32, Vec<u8>)>;
 
@@ -2670,13 +2656,7 @@ fn move_player(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, to: [f64;
 
 #[cfg(test)]
 mod tests {
-    use super::{Game, display_name};
-
-    #[test]
-    fn display_names() {
-        assert_eq!(display_name("minecraft:cow"), "Cow");
-        assert_eq!(display_name("minecraft:glow_squid"), "Glow Squid");
-    }
+    use super::Game;
 
     // The game is shared by the read only scans of the commit phase only if it is Sync.
     #[test]
@@ -2693,3 +2673,7 @@ pub(crate) mod test_server;
 #[cfg(test)]
 #[path = "mob_behaviour_tests.rs"]
 mod mob_behaviour_tests;
+
+#[cfg(test)]
+#[path = "generated_chunk_tests.rs"]
+mod generated_chunk_tests;

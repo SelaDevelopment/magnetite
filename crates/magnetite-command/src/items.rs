@@ -18,8 +18,8 @@ fn item_name(raw: &str) -> Result<String, CommandError> {
     Ok(id)
 }
 
-/// Display name of an item as chat text.
-fn display(id: &str) -> Component {
+/// Name of an item type.
+pub fn type_name(id: &str) -> Component {
     let key = magnetite_data::item_components::get(id, "minecraft:item_name")
         .and_then(|v| v.get("translate"))
         .and_then(|v| v.as_str())
@@ -27,7 +27,12 @@ fn display(id: &str) -> Component {
             || format!("item.{}", id.replacen(':', ".", 1)),
             str::to_owned,
         );
-    tr("chat.square_brackets", vec![tr(&key, vec![])])
+    tr(&key, vec![])
+}
+
+/// Display name of an item as chat text.
+fn display(id: &str) -> Component {
+    tr("chat.square_brackets", vec![type_name(id)])
 }
 
 fn targets(c: &Ctx, name: &str) -> Result<Vec<crate::Target>, CommandError> {

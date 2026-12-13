@@ -1,5 +1,5 @@
 use crate::Config;
-use crate::game::{Game, display_name};
+use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use magnetite_command::dispatch::CommandError;
 use magnetite_command::lang::{render, tr};
@@ -261,6 +261,23 @@ impl Game {
         }
         self.apply_world_changes();
         self.flush_command_outbox();
+    }
+
+    /// Runs a console command and gives its result with what it printed, for tests.
+    #[cfg(test)]
+    pub(crate) fn run_console_capture(&mut self, line: &str) -> (i32, String) {
+        let source = self.console_source();
+        let dispatcher = self.dispatcher.clone();
+        self.admin.capture = Some(String::new());
+        let mut host = Host {
+            game: self,
+            perms: Vec::new(),
+        };
+        let r = dispatcher.execute(&mut host, &source, line);
+        let out = self.admin.capture.take().unwrap_or_default();
+        self.apply_world_changes();
+        self.flush_command_outbox();
+        (r, out)
     }
 
     /// Runs a command as a player with operator rights and no feedback, for advancement functions.
@@ -605,6 +622,45 @@ impl Game {
     }
 }
 
+/// Name of an entity, its custom name or else what its kind is called, like getName.
+pub(crate) fn entity_name(e: &GameEntity) -> Component {
+    use magnetite_data::{blocks, entity_data, registries};
+    use magnetite_entity::Body;
+    use magnetite_protocol::types::{ComponentValue, MetaValue};
+    if let Some(p) = e.player() {
+        return Component::text(p.link.profile.name.clone());
+    }
+    let custom = e.meta.get(entity_data::entity::DATA_CUSTOM_NAME.index);
+    if let Some(MetaValue::OptionalComponent(Some(c))) = custom {
+        return c.clone();
+    }
+    match &e.body {
+        Body::Item(i) => match magnetite_inventory::stack::component(&i.stack, "item_name") {
+            Some(ComponentValue::Text(c)) => c.clone(),
+            _ => {
+                let id = registries::ITEM.name(i.stack.item as u32);
+                magnetite_command::items::type_name(id.unwrap_or("minecraft:air"))
+            }
+        },
+        Body::Falling(f) => {
+            let block = blocks::block_of_state(f.state).map_or("minecraft:air", |b| b.name);
+            let block = tr(&format!("block.{}", block.replace(':', ".")), vec![]);
+            tr("entity.minecraft.falling_block_type", vec![block])
+        }
+        _ => {
+            let mut key = format!("entity.{}", e.kind.name.replace(':', "."));
+            if e.kind.name == "minecraft:villager"
+                && let Some(MetaValue::VillagerData(d)) =
+                    e.meta.get(entity_data::villager::DATA_VILLAGER_DATA.index)
+                && let Some(job) = registries::VILLAGER_PROFESSION.name(d.profession as u32)
+            {
+                key = format!("{key}.{}", job.strip_prefix("minecraft:").unwrap_or(job));
+            }
+            tr(&key, vec![])
+        }
+    }
+}
+
 /// The game as commands see it.
 struct Host<'a> {
     game: &'a mut Game,
@@ -635,7 +691,7 @@ impl Game {
             ),
             _ => {
                 let kind = entity_types::by_id(s.kind).map_or("minecraft:unknown", |t| t.name);
-                (display_name(kind), kind.to_owned(), None)
+                (render(&entity_name(e)), kind.to_owned(), None)
             }
         };
         Some(Target {
@@ -994,7 +1050,12 @@ impl Server for Host<'_> {
     }
 
     fn enter_dimension(&mut self, dim: &str) -> bool {
-        crate::dimension::from_name(dim).is_some_and(|d| self.game.enter(d))
+        let entered = crate::dimension::from_name(dim).is_some_and(|d| self.game.enter(d));
+        if entered {
+            // Each dimension has its own forced chunks, a copy lies where the command reads them.
+            self.game.world.cmd.forceloaded = self.game.dims.cur.forced.clone();
+        }
+        entered
     }
 
     fn mount(&mut self, passenger: i32, vehicle: i32) -> Result<(), &'static str> {

@@ -4,7 +4,7 @@ use crate::game::Game;
 use crate::host::GameHost;
 use crate::plugin_events::{item, parse_item};
 use crate::world_access;
-use magnetite_block::redstone::container::{Cont, container_size, read_items};
+use magnetite_block::redstone::container::{container_size, read_items};
 use magnetite_command::rules::{self, GameRules, Kind, RULES, Value};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
@@ -548,7 +548,8 @@ impl Game {
                     self.with_dim(dim, |g| {
                         g.ensure_chunk(crate::dimension::chunk_of(pos));
                         g.with_level(|level| {
-                            if let Some(mut cont) = Cont::at(level, pos)
+                            if let Some(mut cont) =
+                                magnetite_block::container_loot::opened(level, pos)
                                 && slot < cont.size()
                             {
                                 cont.items[slot] = item;

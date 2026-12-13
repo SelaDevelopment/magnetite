@@ -157,6 +157,8 @@ pub(crate) struct BlockOut {
     pub item_edits: Vec<(i32, Option<ItemStack>)>,
     /// Item lists to write into container entities.
     pub container_edits: Vec<(i32, Vec<ItemStack>)>,
+    /// Container entities that roll their loot first.
+    pub container_unpacks: Vec<i32>,
     /// Piston steps that move entities.
     pub pushes: Vec<magnetite_block::PistonPush>,
     /// Dispenser uses on entities by id with the item.
@@ -215,6 +217,7 @@ impl BlockOut {
             && self.fertilized.is_empty()
             && self.item_edits.is_empty()
             && self.container_edits.is_empty()
+            && self.container_unpacks.is_empty()
             && self.pushes.is_empty()
             && self.entity_uses.is_empty()
             && self.explosions.is_empty()
@@ -887,6 +890,16 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.spawn.is_none_or(|s| s.chunk_active(chunk_of(pos)))
     }
 
+    fn unpack_container_entity(&mut self, id: i32) -> bool {
+        // Safe because entities do not change while block code runs.
+        let e = self.entities.and_then(|s| unsafe { s.get_shared(id) });
+        let due = e.is_some_and(crate::plugin_entity_ext::sealed);
+        if due {
+            self.out.container_unpacks.push(id);
+        }
+        due
+    }
+
     fn set_container_entity(&mut self, id: i32, items: Vec<ItemStack>) {
         self.out.container_edits.push((id, items));
     }
@@ -1226,6 +1239,11 @@ impl Game {
 
     // Item stack edits and pushes block code asked for.
     fn apply_entity_edits(&mut self, out: &BlockOut) {
+        for id in &out.container_unpacks {
+            if let Some(e) = self.entities.get_mut(*id) {
+                crate::plugin_entity_ext::unpack(e, None);
+            }
+        }
         for (id, items) in &out.container_edits {
             if let Some(list) = self.entities.get_mut(*id).and_then(|e| e.chest_items_mut()) {
                 *list = items.clone();

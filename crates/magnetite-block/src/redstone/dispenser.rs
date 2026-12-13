@@ -1030,7 +1030,7 @@ fn dir_yaw(dir: Dir) -> f32 {
 }
 
 fn dispense_from(level: &mut dyn Level, s: u32, pos: Pos, dropper: bool) {
-    let Some(mut me) = Cont::at(level, pos) else {
+    let Some(mut me) = crate::container_loot::opened(level, pos) else {
         return;
     };
     ASKED.with(|a| a.set(false));

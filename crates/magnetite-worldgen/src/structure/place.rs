@@ -759,23 +759,52 @@ fn place_entities(
             continue;
         }
         let v = transform_vec(e.pos, settings.mirror, settings.rotation, settings.pivot);
-        let at = (
-            (v.0 + f64::from(position.0)).floor() as i32,
-            (v.1 + f64::from(position.1)).floor() as i32,
-            (v.2 + f64::from(position.2)).floor() as i32,
-        );
+        let exact = [
+            v.0 + f64::from(position.0),
+            v.1 + f64::from(position.1),
+            v.2 + f64::from(position.2),
+        ];
+        let at = exact.map(|c| c.floor() as i32);
         let id = e
             .nbt
             .get("id")
             .and_then(Tag::as_str)
             .unwrap_or("")
             .to_owned();
+        let mut nbt = e.nbt.clone();
+        nbt.shift_remove("UUID");
+        nbt.insert("Pos".into(), Tag::List(exact.map(Tag::Double).to_vec()));
+        if nbt.contains_key("block_pos") {
+            nbt.insert("block_pos".into(), Tag::IntArray(vec![bp.0, bp.1, bp.2]));
+        }
+        if let Some(Tag::List(r)) = nbt.get_mut("Rotation")
+            && let Some(Tag::Float(yaw)) = r.first_mut()
+        {
+            *yaw = turned(*yaw, settings.mirror, settings.rotation);
+        }
         level.out.entities.push(EntitySpawn {
             id,
-            pos: at,
-            nbt: Some(e.nbt.clone()),
+            pos: (at[0], at[1], at[2]),
+            nbt: Some(nbt),
         });
     }
+}
+
+// Yaw of a template entity after the template was turned and mirrored.
+fn turned(yaw: f32, mirror: Mirror, rotation: Rotation) -> f32 {
+    let yaw = (yaw + 180.0).rem_euclid(360.0) - 180.0;
+    let mirrored = match mirror {
+        Mirror::None => yaw,
+        Mirror::LeftRight => 180.0 - yaw,
+        Mirror::FrontBack => -yaw,
+    };
+    let quarter = match rotation {
+        Rotation::None => 0.0,
+        Rotation::Cw90 => 90.0,
+        Rotation::Cw180 => 180.0,
+        Rotation::Ccw90 => 270.0,
+    };
+    mirrored + quarter
 }
 
 // Block entity types whose block entity holds a loot table.

@@ -51,6 +51,29 @@ fn status_number(s: BoatStatus) -> i64 {
     }
 }
 
+/// True while the loot table of a chest vehicle was not rolled yet.
+pub(crate) fn sealed(e: &GameEntity) -> bool {
+    let held = e.nbt_rest.as_ref();
+    held.is_some_and(|r| r.contains_key("LootTable"))
+}
+
+/// Rolls the loot a chest vehicle still holds back, with the advancement trigger of the player opening it.
+pub(crate) fn unpack(e: &mut GameEntity, mut opener: Option<&mut GameEntity>) {
+    if !sealed(e) {
+        return;
+    }
+    let luck = opener
+        .as_deref_mut()
+        .and_then(crate::survival::state)
+        .map_or(0.0, |s| s.attrs.value("luck") as f32);
+    let table = e.unpack_chest(luck, None);
+    if let (Some(table), Some(p)) = (table, opener) {
+        crate::advancements::fire(p, "minecraft:player_generates_container_loot", || {
+            vec![("loot_table", crate::advancements::Arg::Str(table))]
+        });
+    }
+}
+
 // The custom drawn block of a minecart, zero for none.
 fn cart_block(e: &GameEntity) -> i32 {
     match e.meta.get(CART_BLOCK) {

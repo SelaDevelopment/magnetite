@@ -70,7 +70,7 @@ pub struct Cont {
 }
 
 // Chest next to a chest that forms a double chest with it.
-fn chest_partner(s: u32, pos: Pos) -> Option<Pos> {
+pub(crate) fn chest_partner(s: u32, pos: Pos) -> Option<Pos> {
     let ty = state::prop(s, "type")?;
     let facing = state::prop(s, "facing").and_then(Dir::from_name)?;
     match ty {

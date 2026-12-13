@@ -530,7 +530,9 @@ impl<P> Entity<P> {
                 crate::item::new_item(0, self.pos, stack, None, 10, Rng::new(self.age as u64 + 3));
             fx.push(Effect::Spawn(Box::new(drop)));
         }
-        self.drop_items(&data.items, fx);
+        let mut items = data.items.clone();
+        self.unpack_items(&mut items, 0.0, None);
+        self.drop_items(&items, fx);
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
         self.discard(fx);
     }

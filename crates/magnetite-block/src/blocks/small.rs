@@ -337,6 +337,7 @@ impl Behaviour for DecoratedPot {
         state
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
+        crate::container_loot::unpack(level, pos, 0.0);
         let item = level
             .block_entity(pos)
             .and_then(|b| b.data.get("item"))
@@ -356,6 +357,7 @@ impl Behaviour for DecoratedPot {
         if ctx.item.count <= 0 {
             return UseResult::TryEmptyHand;
         }
+        crate::container_loot::unpack(level, pos, 0.0);
         let Some(be) = level.block_entity(pos) else {
             return UseResult::Pass;
         };

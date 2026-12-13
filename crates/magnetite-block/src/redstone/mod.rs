@@ -27,7 +27,7 @@ mod parity;
 #[cfg(test)]
 mod sculk_tests;
 #[cfg(test)]
-mod testlevel;
+pub(crate) mod testlevel;
 #[cfg(test)]
 mod tests;
 

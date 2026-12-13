@@ -8,6 +8,7 @@ use super::states;
 use super::template::Template;
 use crate::generator::HeightmapKind;
 use crate::random::{Random, RandomSource, WorldgenRandom, XoroshiroRandomSource};
+use magnetite_nbt::{Compound, Tag};
 
 const RANDOMIZABLE: [&str; 3] = [
     "minecraft:chest",
@@ -30,6 +31,25 @@ fn spawn(level: &mut Level<'_, '_>, id: &str, pos: Pos) {
         pos,
         nbt: None,
     });
+}
+
+// Data of the item frame with an elytra, which faces south in the unturned template.
+fn elytra_frame(pos: Pos, rotation: super::geom::Rotation) -> Compound {
+    use super::geom::Rotation;
+    let facing = match rotation {
+        Rotation::None => 3,
+        Rotation::Cw90 => 4,
+        Rotation::Cw180 => 2,
+        Rotation::Ccw90 => 5,
+    };
+    let mut item = Compound::new();
+    item.insert("id".into(), Tag::String("minecraft:elytra".into()));
+    item.insert("count".into(), Tag::Int(1));
+    let mut c = Compound::new();
+    c.insert("Facing".into(), Tag::Byte(facing));
+    c.insert("Item".into(), Tag::Compound(item));
+    c.insert("block_pos".into(), Tag::IntArray(vec![pos.0, pos.1, pos.2]));
+    c
 }
 
 fn is_water(s: u32) -> bool {
@@ -126,6 +146,9 @@ fn marker(
                     spawn(level, "minecraft:shulker", pos);
                 } else if meta.starts_with("Elytra") {
                     spawn(level, "minecraft:item_frame", pos);
+                    if let Some(e) = level.out.entities.last_mut() {
+                        e.nbt = Some(elytra_frame(pos, tp.rotation));
+                    }
                 }
             }
         }
