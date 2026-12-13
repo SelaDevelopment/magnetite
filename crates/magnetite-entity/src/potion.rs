@@ -3,7 +3,7 @@
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Aabb, Rng, Vec3, mth};
-use crate::physics::{clip_blocks, clip_box};
+use crate::physics::clip_box;
 use magnetite_data::entities;
 use magnetite_protocol::types::{ItemStack, MetaValue, Particle, ParticleOptions};
 use std::convert::Infallible;
@@ -125,12 +125,39 @@ pub struct CloudData {
     pub particle: i32,
 }
 
+/// False when an entity type shrugs off an effect by its immunity tag, players included, like canBeAffected.
+pub fn kind_can_be_affected(kind: u32, effect: i32) -> bool {
+    let name = magnetite_data::registries::MOB_EFFECT
+        .name(effect as u32)
+        .unwrap_or("");
+    let tag = match name {
+        "minecraft:infested" => "minecraft:immune_to_infested",
+        "minecraft:freezing" => "minecraft:immune_to_freezing",
+        "minecraft:oozing" => "minecraft:immune_to_oozing",
+        "minecraft:regeneration" => "minecraft:immune_to_regeneration",
+        "minecraft:poison" => "minecraft:immune_to_poison",
+        "minecraft:wither" => "minecraft:immune_to_wither",
+        "minecraft:weakness" => "minecraft:immune_to_weakness",
+        _ => return true,
+    };
+    !crate::ext::in_entity_tag(kind, tag)
+}
+
 // True when a cloud may affect an entity it found, a living one not touched lately in its radius.
 fn cloud_reaches(at: Vec3, c: &CloudData, n: &crate::entity::NearEntity, radius: f32) -> bool {
     if !n.alive || c.victims.iter().any(|v| v.0 == n.id) {
         return false;
     }
-    if !entities::by_id(n.kind).is_some_and(|k| k.is_living()) {
+    let Some(kind) = entities::by_id(n.kind).filter(|k| k.is_living()) else {
+        return false;
+    };
+    // Armor stands take no potions and a victim must take one of the effects, like AreaEffectCloud.
+    if kind.name == "minecraft:armor_stand"
+        || !c
+            .effects
+            .iter()
+            .any(|e| kind_can_be_affected(n.kind, e.effect))
+    {
         return false;
     }
     let (xd, zd) = (n.pos.x - at.x, n.pos.z - at.z);
@@ -212,6 +239,9 @@ pub fn new_cloud(id: i32, pos: Vec3, data: CloudData, rng: Rng) -> Entity<Infall
 impl<P> Entity<P> {
     /// Adds a mob effect or combines it with a running one, like vanilla addEffect.
     pub fn add_mob_effect(&mut self, new: EffectSpec) {
+        if !self.can_be_affected(new.effect) {
+            return;
+        }
         match self.mob_effects.iter_mut().find(|e| e.effect == new.effect) {
             Some(old) => {
                 if new.amplifier > old.amplifier
@@ -224,6 +254,11 @@ impl<P> Entity<P> {
         }
         self.apply_speed_effects();
         self.sync_mob_effects();
+    }
+
+    /// False for an effect the type shrugs off by its immunity tag, like canBeAffected.
+    pub fn can_be_affected(&self, effect: i32) -> bool {
+        kind_can_be_affected(self.kind.id, effect)
     }
 
     // Speed and slowness scale the movement speed, like their attribute modifiers.
@@ -332,7 +367,7 @@ impl<P> Entity<P> {
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
         let grace = !self.thing().is_some_and(|t| t.left_owner());
         let forced = self.thing_mut().and_then(|t| t.api.forced_hit.take());
-        let block = clip_blocks(view, self.pos, to).filter(|_| forced.is_none());
+        let block = self.clip(view, self.pos, to).filter(|_| forced.is_none());
         let mut near = Vec::new();
         let area = Aabb::new(
             Vec3::new(
@@ -542,5 +577,39 @@ impl<P> Entity<P> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod immunity_tests {
+    use super::kind_can_be_affected;
+
+    fn kind(name: &str) -> u32 {
+        magnetite_data::entities::by_name(name).unwrap().id
+    }
+
+    fn effect(name: &str) -> i32 {
+        magnetite_data::registries::MOB_EFFECT
+            .id(&format!("minecraft:{name}"))
+            .unwrap() as i32
+    }
+
+    #[test]
+    fn immunity_tags_decide_for_mobs_and_players_alike() {
+        assert!(!kind_can_be_affected(kind("spider"), effect("poison")));
+        assert!(
+            !kind_can_be_affected(kind("zombie"), effect("poison")),
+            "undead are in the tag"
+        );
+        assert!(!kind_can_be_affected(
+            kind("wither_skeleton"),
+            effect("wither")
+        ));
+        assert!(kind_can_be_affected(kind("player"), effect("poison")));
+        assert!(kind_can_be_affected(kind("player"), effect("wither")));
+        assert!(
+            kind_can_be_affected(kind("spider"), effect("speed")),
+            "untagged effects always apply"
+        );
     }
 }

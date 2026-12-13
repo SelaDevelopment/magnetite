@@ -5,12 +5,24 @@ use magnetite_command::server::SlotHolder;
 use magnetite_entity::{Vec3, spawned};
 use magnetite_entity::{item_from_nbt, item_to_nbt};
 use magnetite_nbt::{Compound, Tag};
-use magnetite_protocol::packets::play::SetPlayerInventory;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::ChunkPos;
 
-/// Player slot names that are not ranges.
-const ARMOR: [(&str, usize); 4] = [("feet", 36), ("legs", 37), ("chest", 38), ("head", 39)];
+// Owner of the slots of a command holder.
+fn owner_of(holder: &SlotHolder) -> magnetite_entity::slot_source::SlotOwner {
+    match holder {
+        SlotHolder::Entity(id) => magnetite_entity::slot_source::SlotOwner::Entity(*id),
+        SlotHolder::Block(p) => magnetite_entity::slot_source::SlotOwner::Block(*p),
+    }
+}
+
+// Number of a slot name that names one slot.
+fn single_slot(name: &str) -> Option<i32> {
+    match magnetite_entity::slot_source::slot_range(name)?.as_slice() {
+        [n] => Some(*n),
+        _ => None,
+    }
+}
 
 impl Game {
     // Shared read of an entity while no stage runs.
@@ -168,201 +180,51 @@ impl Game {
         Some(id)
     }
 
-    /// Concrete slot names for a slot or wildcard.
+    /// Concrete slot names for a slot or wildcard, the ones the holder has.
     pub(crate) fn cmd_slot_names(&self, holder: &SlotHolder, spec: &str) -> Option<Vec<String>> {
-        let all = self.all_slots(holder)?;
+        use magnetite_entity::slot_source::{slot_range, slot_range_names};
+        let owner = owner_of(holder);
+        match holder {
+            SlotHolder::Entity(id) => {
+                self.peek(*id)?;
+            }
+            SlotHolder::Block(p) if !self.is_container_at(*p) => return None,
+            SlotHolder::Block(_) => {}
+        }
+        let has = |name: &str| {
+            slot_range(name).is_some_and(|s| s.len() == 1 && self.slot_stack(owner, s[0]).is_some())
+        };
         if let Some(prefix) = spec.strip_suffix('*') {
             if !prefix.ends_with('.') {
                 return None;
             }
-            let list: Vec<String> = all.into_iter().filter(|n| n.starts_with(prefix)).collect();
+            let list: Vec<String> = slot_range_names()
+                .into_iter()
+                .filter(|n| n.starts_with(prefix) && !n.ends_with('*') && has(n))
+                .collect();
             return (!list.is_empty()).then_some(list);
         }
-        all.iter().any(|n| n == spec).then(|| vec![spec.to_owned()])
+        has(spec).then(|| vec![spec.to_owned()])
     }
 
-    fn all_slots(&self, holder: &SlotHolder) -> Option<Vec<String>> {
-        let range = |p: &'static str, n: usize| (0..n).map(move |i| format!("{p}.{i}"));
-        match holder {
-            SlotHolder::Entity(id) => {
-                let e = self.peek(*id)?;
-                e.player()?;
-                let mut v: Vec<String> = range("container", 36).collect();
-                v.extend(range("hotbar", 9));
-                v.extend(range("inventory", 27));
-                v.extend(ARMOR.iter().map(|(n, _)| format!("armor.{n}")));
-                v.extend([
-                    "weapon".into(),
-                    "weapon.mainhand".into(),
-                    "weapon.offhand".into(),
-                ]);
-                Some(v)
-            }
-            SlotHolder::Block(p) => {
-                let size = self.container_size(*p)?;
-                Some(range("container", size).collect())
-            }
-        }
-    }
-
-    fn container_size(&self, pos: [i32; 3]) -> Option<usize> {
-        let cell = self.chunks.get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))?;
-        // Safe because commands run in the main window while no stage holds chunks.
-        let chunk = unsafe { cell.get() };
-        let be = chunk
-            .block_entities
-            .get(&magnetite_world::local_key(pos[0], pos[1], pos[2]))?;
-        Some(
-            match be.kind.strip_prefix("minecraft:").unwrap_or(&be.kind) {
-                "chest" | "trapped_chest" | "barrel" | "shulker_box" => 27,
-                "dispenser" | "dropper" | "crafter" => 9,
-                "hopper" | "brewing_stand" => 5,
-                "furnace" | "smoker" | "blast_furnace" => 3,
-                "chiseled_bookshelf" => 6,
-                "lectern" | "decorated_pot" => 1,
-                _ => return None,
-            },
-        )
-    }
-
-    fn player_index(&self, id: i32, slot: &str) -> Option<usize> {
-        let p = self.peek(id)?.player()?;
-        let num = |pre: &str, max: usize| {
-            slot.strip_prefix(pre)
-                .and_then(|n| n.parse::<usize>().ok())
-                .filter(|n| *n < max)
-        };
-        if let Some(n) = num("hotbar.", 9) {
-            return Some(n);
-        }
-        if let Some(n) = num("inventory.", 27) {
-            return Some(9 + n);
-        }
-        if let Some(n) = num("container.", 36) {
-            return Some(n);
-        }
-        if let Some(n) = slot.strip_prefix("armor.") {
-            return ARMOR.iter().find(|(a, _)| *a == n).map(|(_, i)| *i);
-        }
-        match slot {
-            "weapon" | "weapon.mainhand" => Some(p.inventory.selected),
-            "weapon.offhand" => Some(40),
-            _ => None,
-        }
-    }
-
-    /// Saved form of the stack in a slot.
+    /// Saved form of the stack in a named single slot.
     pub(crate) fn cmd_get_slot(&self, holder: &SlotHolder, slot: &str) -> Option<Compound> {
-        match holder {
-            SlotHolder::Entity(id) => {
-                let i = self.player_index(*id, slot)?;
-                let s = &self.peek(*id)?.player()?.inventory.slots[i];
-                Some(if s.is_empty() {
-                    Compound::new()
-                } else {
-                    item_to_nbt(s)
-                })
-            }
-            SlotHolder::Block(p) => {
-                let n: usize = slot.strip_prefix("container.")?.parse().ok()?;
-                if n >= self.container_size(*p)? {
-                    return None;
-                }
-                let cell = self.chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
-                // Safe because commands run in the main window while no stage holds chunks.
-                let chunk = unsafe { cell.get() };
-                let be = chunk
-                    .block_entities
-                    .get(&magnetite_world::local_key(p[0], p[1], p[2]))?;
-                let found = match be.data.get("Items") {
-                    Some(Tag::List(l)) => l
-                        .iter()
-                        .filter_map(Tag::as_compound)
-                        .find(|c| c.get("Slot").and_then(Tag::as_i64) == Some(n as i64)),
-                    _ => None,
-                };
-                Some(found.map_or_else(Compound::new, |c| {
-                    let mut c = c.clone();
-                    c.shift_remove("Slot");
-                    c
-                }))
-            }
-        }
+        let n = single_slot(slot)?;
+        self.slot_nbt(owner_of(holder), n)
     }
 
-    /// Puts a stack into a slot.
+    /// Puts a stack into a named single slot, none empties it.
     pub(crate) fn cmd_put_slot(
         &mut self,
         holder: &SlotHolder,
         slot: &str,
         item: Option<&Compound>,
     ) -> bool {
-        let stack = match item {
-            Some(c) if !c.is_empty() => match item_from_nbt(c) {
-                Some(s) => s,
-                None => return false,
-            },
-            _ => ItemStack::empty(),
+        let Some(n) = single_slot(slot) else {
+            return false;
         };
-        match holder {
-            SlotHolder::Entity(id) => {
-                let Some(i) = self.player_index(*id, slot) else {
-                    return false;
-                };
-                let Some(p) = self.entities.get_mut(*id).and_then(|e| e.player_mut()) else {
-                    return false;
-                };
-                p.inventory.slots[i] = stack.clone();
-                p.host.inventory.lock()[i] = stack.clone();
-                p.link.send(&SetPlayerInventory {
-                    slot: i as i32,
-                    item: stack,
-                });
-                true
-            }
-            SlotHolder::Block(p) => {
-                let Some(n) = slot
-                    .strip_prefix("container.")
-                    .and_then(|n| n.parse::<usize>().ok())
-                else {
-                    return false;
-                };
-                if self.container_size(*p).is_none_or(|s| n >= s) {
-                    return false;
-                }
-                let Some(cell) = self.chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4)) else {
-                    return false;
-                };
-                // Safe because commands run in the main window while no stage holds chunks.
-                let chunk = unsafe { cell.get_mut() };
-                let Some(be) = chunk
-                    .block_entities
-                    .get_mut(&magnetite_world::local_key(p[0], p[1], p[2]))
-                else {
-                    return false;
-                };
-                let mut list = match be.data.shift_remove("Items") {
-                    Some(Tag::List(l)) => l,
-                    _ => Vec::new(),
-                };
-                list.retain(|t| {
-                    t.as_compound()
-                        .and_then(|c| c.get("Slot"))
-                        .and_then(Tag::as_i64)
-                        != Some(n as i64)
-                });
-                if !stack.is_empty() {
-                    let mut c = item_to_nbt(&stack);
-                    c.insert("Slot".into(), Tag::Byte(n as i8));
-                    list.push(Tag::Compound(c));
-                }
-                if !list.is_empty() {
-                    be.data.insert("Items".into(), Tag::List(list));
-                }
-                chunk.unsaved = true;
-                true
-            }
-        }
+        let empty = Compound::new();
+        self.set_slot_nbt(owner_of(holder), n, item.unwrap_or(&empty))
     }
 
     /// Gives a stack to a player and drops what does not fit.
@@ -499,7 +361,7 @@ impl Game {
 }
 
 impl Game {
-    /// Sets biomes of the quart cells in a region, returns how many changed.
+    /// Sets the block biomes in a region, returns how many changed.
     pub(crate) fn cmd_fill_biome(
         &mut self,
         min: [i32; 3],
@@ -528,38 +390,49 @@ impl Game {
             }
         }
         let mut count = 0;
-        for qy in (min[1] >> 2)..=(max[1] >> 2) {
-            for qz in (min[2] >> 2)..=(max[2] >> 2) {
-                for qx in (min[0] >> 2)..=(max[0] >> 2) {
-                    let (x, y, z) = (qx << 2, qy << 2, qz << 2);
-                    let pos = ChunkPos::new(x >> 4, z >> 4);
-                    let Some(cell) = self.chunks.get(&pos) else {
-                        continue;
-                    };
-                    // Safe because commands run in the main window while no stage holds chunks.
-                    let chunk = unsafe { cell.get_mut() };
+        for cz in (min[2] >> 4)..=(max[2] >> 4) {
+            for cx in (min[0] >> 4)..=(max[0] >> 4) {
+                let pos = ChunkPos::new(cx, cz);
+                let Some(cell) = self.chunks.get(&pos) else {
+                    continue;
+                };
+                // Safe because commands run in the main window while no stage holds chunks.
+                let chunk = unsafe { cell.get_mut() };
+                let before = count;
+                let (x0, x1) = (min[0].max(cx * 16), max[0].min(cx * 16 + 15));
+                let (z0, z1) = (min[2].max(cz * 16), max[2].min(cz * 16 + 15));
+                let (y0, y1) = (min[1].max(chunk.min_y()), max[1].min(chunk.max_y()));
+                for y in y0..=y1 {
                     let Some(si) = chunk.section_index(y) else {
                         continue;
                     };
                     let s = &mut chunk.sections[si];
-                    let idx = ((((y & 15) >> 2) << 4) | (((z & 15) >> 2) << 2) | ((x & 15) >> 2))
-                        as usize;
-                    let cur = s.biomes.get(idx);
-                    if wanted(cur) && cur != id {
-                        count += 1;
-                        s.biomes.set(idx, id);
-                        chunk.unsaved = true;
-                        chunk.clear_packet();
-                        if !touched.contains(&pos) {
-                            touched.push(pos);
+                    for z in z0..=z1 {
+                        for x in x0..=x1 {
+                            let idx = magnetite_world::biome_index(
+                                (x & 15) as usize,
+                                (y & 15) as usize,
+                                (z & 15) as usize,
+                            );
+                            let cur = s.biomes.get(idx);
+                            if wanted(cur) && cur != id {
+                                count += 1;
+                                s.biomes.set(idx, id);
+                            }
                         }
                     }
+                }
+                if count != before {
+                    chunk.unsaved = true;
+                    chunk.clear_packet();
+                    touched.push(pos);
                 }
             }
         }
         if count == 0 {
             return Err("commands.fillbiome.no_changes");
         }
+        self.biomes_changed(&touched);
         let mut entries = Vec::new();
         for pos in &touched {
             let Some(cell) = self.chunks.get(pos) else {
@@ -609,6 +482,21 @@ impl Game {
         }
     }
 
+    /// Every layer of an environment attribute at a position in the active dimension.
+    pub(crate) fn cmd_environment_attribute(
+        &self,
+        id: &str,
+        pos: [f64; 3],
+    ) -> Option<magnetite_command::server::AttributeLayers> {
+        use crate::environment::{attribute_index, value_per_layer};
+        let attr = attribute_index(id)?;
+        let dim = self.dims.active;
+        let zoom = magnetite_worldgen::biome::obfuscate_seed(self.world_seed(dim));
+        // The block biome of a loaded chunk and the zoomed generator biome elsewhere, like ServerLevel.getBiome.
+        let biome_at = |p: [i32; 3]| self.level_biome(zoom, p);
+        Some(value_per_layer(dim, attr, pos, self.moment(), &biome_at).describe())
+    }
+
     fn locate_structure(&self, id: &str, origin: [i32; 3]) -> Option<([i32; 3], String)> {
         let cg = self.chunkgen.as_ref()?;
         locate_structure_in(cg.generator(), id, origin)
@@ -655,35 +543,9 @@ impl Game {
     }
 }
 
-/// An attacker with its gear and luck, for the loot of the kill it makes.
-pub(crate) fn killer_gear(e: &mut GameEntity) -> magnetite_entity::loot::KillerGear {
-    magnetite_entity::loot::KillerGear {
-        luck: crate::survival::state(e).map_or(0.0, |s| s.attrs.value("luck") as f32),
-        entity: loot_entity(e),
-    }
-}
-
-// An entity as loot conditions see it, a player with its inventory gear and flight.
-fn loot_entity(e: &GameEntity) -> magnetite_entity::loot::LootEntity {
-    let mut out = e.loot_entity();
-    if let Some(p) = e.player() {
-        let inv = &p.inventory;
-        out.equipment = [
-            ("mainhand", inv.selected),
-            ("offhand", 40),
-            ("feet", 36),
-            ("legs", 37),
-            ("chest", 38),
-            ("head", 39),
-        ]
-        .into_iter()
-        .filter_map(|(name, i)| Some((name, inv.slots.get(i)?.clone())))
-        .collect();
-        out.moving.flying = p.host.flags.load(std::sync::atomic::Ordering::Relaxed)
-            & crate::host::flag::FLYING
-            != 0;
-    }
-    out
+/// An entity with its gear, luck and slots, for the loot of the kill or block break it makes.
+pub(crate) fn killer_gear(e: &GameEntity) -> magnetite_entity::loot::KillerGear {
+    crate::combat::gear_of(e, &crate::combat::loot_of(e))
 }
 
 impl Game {
@@ -701,17 +563,30 @@ impl Game {
         let mut rng = Rng::new(seed);
         let short = table.strip_prefix("minecraft:").unwrap_or(table).to_owned();
         let stacks: Vec<ItemStack> = match req {
-            LootReq::Plain { .. } | LootReq::Fish { .. } => {
-                roll_loot(&short, &LootContext::default(), &mut rng)
+            LootReq::Plain { by, .. } | LootReq::Fish { by, .. } => {
+                let origin = match req {
+                    LootReq::Fish { pos, .. } => pos.map(|v| f64::from(v) + 0.5),
+                    LootReq::Plain { pos, .. } => *pos,
+                    _ => [0.0; 3],
+                };
+                let this = by.and_then(|b| self.ent(b)).map(crate::combat::loot_of);
+                let live = crate::item_slots::GameSlots(self);
+                let ctx = LootContext {
+                    this: this.as_ref(),
+                    origin: Some(origin),
+                    slots: Some(&live),
+                    ..Default::default()
+                };
+                roll_loot(&short, &ctx, &mut rng)
             }
             LootReq::Entity { id, killer, .. } => {
                 let Some(target) = self.ent(*id) else {
                     return Vec::new();
                 };
-                let this = loot_entity(target);
+                let this = crate::combat::loot_of(target);
                 let origin = target.pos.to_array();
                 // Like the loot command, the source entity kills with magic and no luck.
-                let attacker = killer.and_then(|k| self.ent(k)).map(loot_entity);
+                let attacker = killer.and_then(|k| self.ent(k)).map(crate::combat::loot_of);
                 let attack = magnetite_entity::loot::LootAttack {
                     damage: "minecraft:magic".into(),
                     source: None,
@@ -720,10 +595,12 @@ impl Game {
                     direct_attacker: attacker.clone(),
                     attacker,
                 };
+                let live = crate::item_slots::GameSlots(self);
                 let ctx = LootContext {
                     killed_by_player: attack.player.is_some(),
                     this: Some(&this),
                     origin: Some(origin),
+                    slots: Some(&live),
                     ..Default::default()
                 };
                 magnetite_entity::loot::roll_kill_loot(
@@ -734,7 +611,7 @@ impl Game {
                     &mut rng,
                 )
             }
-            LootReq::Block { pos, tool } => {
+            LootReq::Block { pos, tool, by } => {
                 let Some(state) = self.cmd_block(*pos) else {
                     return Vec::new();
                 };
@@ -752,9 +629,9 @@ impl Game {
                     });
                 let params = magnetite_block::loot::LootParams {
                     tool: tool.as_ref(),
-                    entity: true,
-                    explosion_radius: None,
+                    entity: *by,
                     be: be.as_ref(),
+                    ..Default::default()
                 };
                 self.with_level(|l| magnetite_block::loot::drops_with(l, state, *pos, &params))
             }
@@ -873,6 +750,9 @@ impl Game {
                     ChunkPos::new(c.x - 1, c.z - 1),
                     ChunkPos::new(c.x + 1, c.z + 1),
                 )?;
+                // Wells, fossils and springs made of templates read the generator of the world.
+                let _scope = crate::gm_blocks::jigsaw::generator(self)
+                    .map(magnetite_worldgen::feature::GeneratorScope::enter);
                 if self.place_feature(id, *pos) {
                     Ok(())
                 } else {

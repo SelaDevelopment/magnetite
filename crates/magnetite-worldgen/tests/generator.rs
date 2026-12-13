@@ -17,11 +17,13 @@ fn chunk_matches_raw_blocks_and_biomes() {
             }
         }
     }
+    let column = g.block_biomes(pos);
+    for (s, c) in chunk.sections.iter().zip(&column.sections) {
+        assert_eq!(&s.biomes, c);
+    }
     for (i, b) in biomes.iter().enumerate() {
         let qy = i / 16;
         let (z, x) = ((i / 4) % 4, i % 4);
-        let section = &chunk.sections[qy / 4];
-        assert_eq!(section.biomes.get(((qy % 4) * 4 + z) * 4 + x), b.id);
         assert_eq!(
             g.biome_at(pos.x * 4 + x as i32, qy as i32 - 16, pos.z * 4 + z as i32)
                 .id,

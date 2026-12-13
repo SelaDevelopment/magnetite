@@ -9,6 +9,8 @@ use super::template::{BlockInfo, Template};
 use super::{Piece, PieceData, StructureGenerator, StructureStart};
 use crate::generator::HeightmapKind;
 use crate::random::{LegacyRandomSource, Random, RandomSource, WorldgenRandom, mth_get_seed};
+use crate::shape::{Cells, update_edges, update_from_neighbours};
+use magnetite_block::ticking::fluid::fluid_of;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::Chunk;
 use serde_json::Value;
@@ -81,7 +83,7 @@ fn strip(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
 }
 
-/// Parses a state given as text such as minecraft:stairs with brackets or as an object.
+/// Parses a state given as text with its properties in brackets or as an object.
 pub fn parse_state(v: &Value) -> u32 {
     match v {
         Value::String(s) => parse_state_text(s),
@@ -660,11 +662,9 @@ pub(super) fn portal_processors(
     out
 }
 
-fn is_water_source(s: u32) -> bool {
-    if states::is_block(s, "water") {
-        return states::get(s, "level") == Some("0");
-    }
-    states::get(s, "waterlogged") == Some("true")
+// True for a dry block that takes water, double slabs never do.
+fn may_hold_water(s: u32) -> bool {
+    states::get(s, "waterlogged") == Some("false") && states::get(s, "type") != Some("double")
 }
 
 fn finalize_capped(
@@ -759,23 +759,52 @@ fn place_entities(
             continue;
         }
         let v = transform_vec(e.pos, settings.mirror, settings.rotation, settings.pivot);
-        let at = (
-            (v.0 + f64::from(position.0)).floor() as i32,
-            (v.1 + f64::from(position.1)).floor() as i32,
-            (v.2 + f64::from(position.2)).floor() as i32,
-        );
+        let exact = [
+            v.0 + f64::from(position.0),
+            v.1 + f64::from(position.1),
+            v.2 + f64::from(position.2),
+        ];
+        let at = exact.map(|c| c.floor() as i32);
         let id = e
             .nbt
             .get("id")
             .and_then(Tag::as_str)
             .unwrap_or("")
             .to_owned();
+        let mut nbt = e.nbt.clone();
+        nbt.shift_remove("UUID");
+        nbt.insert("Pos".into(), Tag::List(exact.map(Tag::Double).to_vec()));
+        if nbt.contains_key("block_pos") {
+            nbt.insert("block_pos".into(), Tag::IntArray(vec![bp.0, bp.1, bp.2]));
+        }
+        if let Some(Tag::List(r)) = nbt.get_mut("Rotation")
+            && let Some(Tag::Float(yaw)) = r.first_mut()
+        {
+            *yaw = turned(*yaw, settings.mirror, settings.rotation);
+        }
         level.out.entities.push(EntitySpawn {
             id,
-            pos: at,
-            nbt: Some(e.nbt.clone()),
+            pos: (at[0], at[1], at[2]),
+            nbt: Some(nbt),
         });
     }
+}
+
+// Yaw of a template entity after the template was turned and mirrored.
+fn turned(yaw: f32, mirror: Mirror, rotation: Rotation) -> f32 {
+    let yaw = (yaw + 180.0).rem_euclid(360.0) - 180.0;
+    let mirrored = match mirror {
+        Mirror::None => yaw,
+        Mirror::LeftRight => 180.0 - yaw,
+        Mirror::FrontBack => -yaw,
+    };
+    let quarter = match rotation {
+        Rotation::None => 0.0,
+        Rotation::Cw90 => 90.0,
+        Rotation::Cw180 => 180.0,
+        Rotation::Ccw90 => 270.0,
+    };
+    mirrored + quarter
 }
 
 // Block entity types whose block entity holds a loot table.
@@ -871,30 +900,35 @@ pub fn place_template(
     );
     let mut locked: Vec<Pos> = Vec::new();
     let mut to_fill: Vec<Pos> = Vec::new();
-    let mut placed_at: Vec<Pos> = Vec::new();
+    let mut placed_at: Vec<[i32; 3]> = Vec::new();
     for b in &processed {
         if !chunk_box.is_inside(b.pos.0, b.pos.1, b.pos.2) {
             continue;
         }
-        let prev = level.get(b.pos.0, b.pos.1, b.pos.2);
+        let prev = fluid_of(level.get(b.pos.0, b.pos.1, b.pos.2)).filter(|f| f.source);
         let mut state = states::rotate(states::mirror(b.state, settings.mirror), settings.rotation);
-        if settings.waterlogging {
-            if is_water_source(state) {
-                locked.push(b.pos);
-            } else if states::get(state, "waterlogged") == Some("false")
-                && states::get(state, "type") != Some("double")
-            {
-                if is_water_source(prev) {
-                    state = states::set(state, "waterlogged", "true");
-                } else {
-                    to_fill.push(b.pos);
-                }
-            }
+        let holds_source = fluid_of(state).is_some_and(|f| f.source);
+        let takes_water = settings.waterlogging && !holds_source && may_hold_water(state);
+        let filled = takes_water && prev.is_some_and(|f| f.is_water());
+        if filled {
+            state = states::set(state, "waterlogged", "true");
         }
-        if !level.set(b.pos.0, b.pos.1, b.pos.2, state) {
+        // Jigsaw pieces place with the known shape flag like vanilla, which asks for no post processing.
+        let ok = if settings.known_shape {
+            level.set_known_shape(b.pos.0, b.pos.1, b.pos.2, state)
+        } else {
+            level.set(b.pos.0, b.pos.1, b.pos.2, state)
+        };
+        if !ok {
             continue;
         }
-        placed_at.push(b.pos);
+        placed_at.push([b.pos.0, b.pos.1, b.pos.2]);
+        if settings.waterlogging && holds_source {
+            locked.push(b.pos);
+        }
+        if takes_water && prev.is_none() {
+            to_fill.push(b.pos);
+        }
         if let Some(nbt) = &b.nbt
             && magnetite_data::block_data::block_entity(state).is_some()
             && let Some(id) = nbt
@@ -916,39 +950,47 @@ pub fn place_template(
                 nbt: data,
             });
         }
-    }
-    if !settings.known_shape && !placed_at.is_empty() {
-        super::shapes::update_after_placement(level, &placed_at);
-    }
-    if !settings.ignore_entities {
-        place_entities(level, template, position, settings, chunk_box);
+        if filled {
+            level.schedule_fluid(b.pos.0, b.pos.1, b.pos.2);
+        }
     }
     let dirs = [(0, 1, 0), (0, 0, -1), (1, 0, 0), (0, 0, 1), (-1, 0, 0)];
     let mut filled = true;
     while filled && !to_fill.is_empty() {
         filled = false;
-        let mut i = 0;
-        while i < to_fill.len() {
-            let p = to_fill[i];
+        to_fill.retain(|p| {
+            let source = |q: Pos| fluid_of(level.get(q.0, q.1, q.2)).filter(|f| f.source);
+            let found = source(*p).or_else(|| {
+                dirs.iter()
+                    .map(|d| (p.0 + d.0, p.1 + d.1, p.2 + d.2))
+                    .filter(|n| !locked.contains(n))
+                    .find_map(source)
+            });
+            let Some(fluid) = found else {
+                return true;
+            };
             let here = level.get(p.0, p.1, p.2);
-            let mut source = is_water_source(here);
-            for d in dirs {
-                if source {
-                    break;
-                }
-                let n = (p.0 + d.0, p.1 + d.1, p.2 + d.2);
-                if is_water_source(level.get(n.0, n.1, n.2)) && !locked.contains(&n) {
-                    source = true;
-                }
-            }
-            if source && states::get(here, "waterlogged") == Some("false") {
+            if fluid.is_water() && may_hold_water(here) {
                 level.update_state(p.0, p.1, p.2, states::set(here, "waterlogged", "true"));
-                filled = true;
-                to_fill.swap_remove(i);
-            } else {
-                i += 1;
+                level.schedule_fluid(p.0, p.1, p.2);
             }
+            filled = true;
+            false
+        });
+    }
+    if !settings.known_shape
+        && let Some(mut cells) = Cells::around(placed_at.iter().copied())
+    {
+        for at in &placed_at {
+            cells.fill(*at);
         }
+        update_edges(level, &cells);
+        for at in placed_at {
+            update_from_neighbours(level, at);
+        }
+    }
+    if !settings.ignore_entities {
+        place_entities(level, template, position, settings, chunk_box);
     }
     true
 }

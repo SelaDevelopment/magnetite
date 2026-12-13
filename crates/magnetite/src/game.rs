@@ -233,6 +233,7 @@ impl Game {
     ) -> Self {
         crate::plugin_things::install();
         crate::grief::install();
+        crate::loot_world::install();
         let workers = if config.workers == 0 {
             std::thread::available_parallelism().map_or(4, |n| n.get())
         } else {
@@ -897,11 +898,12 @@ impl Game {
 
     pub(crate) fn ensure_chunk(&mut self, pos: ChunkPos) {
         if !self.chunks.contains_key(&pos)
-            && let Some(cg) = &self.chunkgen
+            && let Some(cg) = self.chunkgen.clone()
         {
+            self.sync_old_chunks();
             // Rare path for teleports and spawns into unknown land, it waits for generation.
             let chunk = cg.generate_now(pos);
-            let fresh = chunk.unsaved;
+            let fresh = chunk.generated;
             let entities = cg.take_entities(pos);
             self.chunks.insert(pos, Box::new(ChunkCell::new(chunk)));
             self.light_added(&[pos]);
@@ -910,21 +912,29 @@ impl Game {
                 self.spawn_original_mobs(pos);
             }
             self.chunk_loaded_event(pos, fresh);
+            self.post_process_ready(&[pos]);
         }
         if !self.chunks.contains_key(&pos) {
             let time = self.world.game_time;
             let generator = &self.generator;
             let fresh = self.populate_fresh(pos);
             let dim = self.dims.active;
-            let (mut chunk, entities) =
-                crate::storage::load_or_generate(&self.store.chunks, dim, pos, time, || {
-                    generator.generate(pos)
-                });
+            let world = (dim, self.world_seed(dim));
+            let fallback = crate::storage::flat_noise(generator, dim);
+            let make = || generator.generate(pos);
+            let (mut chunk, entities) = crate::storage::load_or_generate(
+                &self.store.chunks,
+                world,
+                pos,
+                time,
+                (make, &fallback),
+            );
             chunk.unsaved |= fresh;
             self.chunks.insert(pos, Box::new(ChunkCell::new(chunk)));
             self.light_added(&[pos]);
             self.spawn_saved_entities(vec![(pos, entities)]);
             self.chunk_loaded_event(pos, fresh);
+            self.post_process_ready(&[pos]);
         }
     }
 
@@ -1015,6 +1025,9 @@ impl Game {
             .collect();
         if let Some(cg) = self.chunkgen.clone() {
             cg.set_focus(&self.player_focus());
+            if !requests.is_empty() || cg.is_busy() {
+                self.sync_old_chunks();
+            }
             cg.request_all(requests);
             // Finished chunks arrive in bursts, so a tick takes the nearest while time is spare.
             let started = Instant::now();
@@ -1029,7 +1042,7 @@ impl Game {
                 for c in batch {
                     let pos = c.pos;
                     if let std::collections::hash_map::Entry::Vacant(e) = self.chunks.entry(pos) {
-                        fresh.push(c.unsaved);
+                        fresh.push(c.generated);
                         e.insert(Box::new(ChunkCell::new(c)));
                         added.push(pos);
                         saved.push((pos, cg.take_entities(pos)));
@@ -1037,32 +1050,40 @@ impl Game {
                 }
                 self.light_added(&added);
                 self.spawn_saved_entities(saved);
-                for (p, new) in added.into_iter().zip(fresh) {
+                for (&p, new) in added.iter().zip(fresh) {
                     // A chunk the generator just made gets its first animals, like the spawn step.
                     if new {
                         self.spawn_original_mobs(p);
                     }
                     self.chunk_loaded_event(p, new);
                 }
+                self.post_process_ready(&added);
                 if !full || started.elapsed() > budget {
                     break;
                 }
             }
+            self.land_ores();
         } else if !requests.is_empty() {
             let generator = &self.generator;
             let chunks = &self.store.chunks;
             let time = self.world.game_time;
             let dim = self.dims.active;
+            let world = (dim, self.world_seed(dim));
             let populate = crate::plugin_events::listening(magnetite_jvm::events::CHUNK_POPULATE);
+            let fallback = crate::storage::flat_noise(generator, dim);
             let made: Vec<_> = self.lattice.pool().install(|| {
                 requests
                     .into_par_iter()
                     .map(|p| {
                         let fresh = populate && !chunks.exists(p);
-                        let (mut chunk, entities) =
-                            crate::storage::load_or_generate(chunks, dim, p, time, || {
-                                generator.generate(p)
-                            });
+                        let make = || generator.generate(p);
+                        let (mut chunk, entities) = crate::storage::load_or_generate(
+                            chunks,
+                            world,
+                            p,
+                            time,
+                            (make, &fallback),
+                        );
                         chunk.unsaved |= fresh;
                         (p, Box::new(ChunkCell::new(chunk)), entities, fresh)
                     })
@@ -1080,6 +1101,7 @@ impl Game {
             for (p, fresh) in added {
                 self.chunk_loaded_event(p, fresh);
             }
+            self.post_process_ready(&positions);
         }
         c.lap(Part::ChunkLoad);
         if self.tick.is_multiple_of(40) {
@@ -1344,6 +1366,8 @@ impl Game {
                 Effect::Sound { pos, packet } => self.outbox.push(Outgoing::Sound(pos, packet)),
                 Effect::GameEvent(e) => self.queue_game_event(*e),
                 Effect::Enchanted(f) => crate::combat::apply_fired(self, *f),
+                Effect::ItemHit(h) => crate::combat::item_hit(self, *h),
+                Effect::AlertOthers { target, mobs } => self.alert_others(target, mobs),
             }
         }
     }
@@ -1493,12 +1517,10 @@ impl Game {
             spawn: SpawnInfo {
                 dimension_type: dim_type,
                 dimension: self.dim_name().into(),
-                hashed_seed: crate::commands::hashed_seed(self.world_seed(dim)),
                 game_mode: mode.id() as i32,
                 previous_game_mode: saved
                     .as_ref()
                     .map_or(-1, crate::storage::saved_previous_mode),
-                is_debug: self.generator.is_debug(),
                 is_flat: self.chunkgen.is_none() && !self.generator.is_debug(),
                 // The recovery compass points at the saved death spot, like the vanilla login.
                 last_death: self
@@ -2159,20 +2181,6 @@ impl Game {
     }
 }
 
-/// Vanilla style display name of an entity type id.
-pub(crate) fn display_name(id: &str) -> String {
-    let path = id.strip_prefix("minecraft:").unwrap_or(id);
-    path.split('_')
-        .map(|w| {
-            let mut c = w.chars();
-            c.next().map_or(String::new(), |f| {
-                f.to_uppercase().collect::<String>() + c.as_str()
-            })
-        })
-        .collect::<Vec<_>>()
-        .join(" ")
-}
-
 /// Packets by id with their raw bodies.
 type RawPackets = Vec<(i32, Vec<u8>)>;
 
@@ -2195,6 +2203,7 @@ struct Input {
 pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let events = shared.bridge.filter(|b| b.has(EventKind::Move));
     let _events_guard = crate::plugin_events::enter(shared, lease);
+    let _tile = crate::loot_world::enter(shared, lease);
     let mut out = TileOut::new(2, lease.tile());
     let mut ids = Vec::new();
     let mut moves: Vec<(i32, [f64; 3])> = Vec::new();
@@ -2670,13 +2679,7 @@ fn move_player(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, to: [f64;
 
 #[cfg(test)]
 mod tests {
-    use super::{Game, display_name};
-
-    #[test]
-    fn display_names() {
-        assert_eq!(display_name("minecraft:cow"), "Cow");
-        assert_eq!(display_name("minecraft:glow_squid"), "Glow Squid");
-    }
+    use super::Game;
 
     // The game is shared by the read only scans of the commit phase only if it is Sync.
     #[test]
@@ -2689,6 +2692,10 @@ mod tests {
 #[cfg(test)]
 #[path = "test_server.rs"]
 pub(crate) mod test_server;
+
+#[cfg(test)]
+#[path = "generated_chunk_tests.rs"]
+mod generated_chunk_tests;
 
 #[cfg(test)]
 #[path = "mob_behaviour_tests.rs"]

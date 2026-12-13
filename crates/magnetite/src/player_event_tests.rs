@@ -153,7 +153,7 @@ fn player_action_events_reach_plugin_listeners() {
     }
     let mut body = Vec::new();
     play::PlayerAction {
-        action: 7,
+        action: play::player_action_kind::SWAP_ITEM_WITH_OFFHAND,
         pos: Default::default(),
         face: 0,
         sequence: 0,

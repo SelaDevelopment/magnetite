@@ -218,13 +218,23 @@ fn pumpkin_stem_grows_fruit() {
 }
 
 #[test]
-fn mushroom_needs_dark() {
+fn mushroom_survives_in_light_but_spreads_only_in_the_dark() {
     let mut l = TestLevel::new();
     l.put([0, 1, 0], "minecraft:brown_mushroom");
     let s = l.block([0, 1, 0]);
-    assert!(!behaviour(s).can_survive(&l, s, [0, 1, 0]));
-    l.light = 5;
     assert!(behaviour(s).can_survive(&l, s, [0, 1, 0]));
+    assert!(!behaviour(s).can_survive(&l, s, [0, 3, 0]));
+    let count = |l: &TestLevel| {
+        (-5..=5)
+            .flat_map(|x| (-5..=5).flat_map(move |z| (0..=2).map(move |y| [x, y, z])))
+            .filter(|p| state::is(l.block(*p), "minecraft:brown_mushroom"))
+            .count()
+    };
+    tick_n(&mut l, [0, 1, 0], 2000);
+    assert_eq!(count(&l), 1, "bright light stops spreading");
+    l.light = 5;
+    tick_n(&mut l, [0, 1, 0], 2000);
+    assert!(count(&l) > 1, "the dark lets it spread");
 }
 
 #[test]

@@ -54,7 +54,6 @@ public final class Native {
     private static final @Nullable MethodHandle TAG_SNAPSHOT = TABLE.downcallOrNull(Slot.TAG_SNAPSHOT);
     private static final @Nullable MethodHandle NEXT_ENTITY_ID = TABLE.downcallOrNull(Slot.NEXT_ENTITY_ID);
     private static final @Nullable MethodHandle TICK_TIMES = TABLE.downcallOrNull(Slot.TICK_TIMES);
-    private static final @Nullable MethodHandle PLAYER_MENU = TABLE.downcallOrNull(Slot.PLAYER_MENU);
     private static final @Nullable MethodHandle REQUEST_SHUTDOWN = TABLE.downcallOrNull(Slot.REQUEST_SHUTDOWN);
     private static final @Nullable MethodHandle ACCOUNT_LISTS = TABLE.downcallOrNull(Slot.ACCOUNT_LISTS);
     private static final @Nullable MethodHandle ACCOUNT_LIST_EDIT = TABLE.downcallOrNull(Slot.ACCOUNT_LIST_EDIT);
@@ -360,7 +359,8 @@ public final class Native {
 
     /** Opens a plugin menu or closes the open menu, applied in the next tick. */
     public static int playerMenu(int id, int op, byte[] data) {
-        MethodHandle h = PLAYER_MENU;
+        // Menu ops are rare, so the handle comes from the bound table each time like the host call.
+        MethodHandle h = NativeTable.current().downcallOrNull(Slot.PLAYER_MENU);
         if (h == null) {
             return Abi.UNSUPPORTED;
         }

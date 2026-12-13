@@ -190,6 +190,8 @@ pub fn falling_block_landed(level: &mut dyn Level, pos: Pos, state: u32, replace
 pub fn falling_block_broke(level: &mut dyn Level, pos: Pos, state: u32) {
     if in_tag(state, "minecraft:anvil") {
         level.level_event(1029, pos, 0);
+    } else if let Some(event) = super::spread::stalactite_landing_event(state) {
+        level.level_event(event, pos, 0);
     }
 }
 

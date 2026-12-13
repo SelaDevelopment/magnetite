@@ -4,7 +4,7 @@ use super::nav;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
 use crate::gameevent::GameEvent;
 use crate::math::{Vec3, mth};
-use crate::physics::clip_blocks;
+use crate::physics::clip_blocks_for;
 use magnetite_data::entity_data::creaking;
 use magnetite_protocol::types::{BlockPos, MetaValue};
 
@@ -109,7 +109,7 @@ impl<P> Entity<P> {
             let to = Vec3::new(self.pos.x, h, self.pos.z);
             let dir = (to - eye).normalize();
             let dot = look.x * dir.x + look.y * dir.y + look.z * dir.z;
-            if dot > 0.5 && clip_blocks(level, eye, to).is_none() {
+            if dot > 0.5 && clip_blocks_for(level, eye, to, &level.shaper(p.id)).is_none() {
                 return true;
             }
         }
@@ -232,7 +232,7 @@ impl<P> Entity<P> {
         let eye = Vec3::new(self.pos.x, self.pos.y + self.eye_height(), self.pos.z);
         let target = level.player(t).filter(|p| {
             let to = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
-            p.attackable && clip_blocks(level, eye, to).is_none()
+            p.attackable && self.clip(level, eye, to).is_none()
         });
         // A target no longer seen and attackable is dropped, like StopAttackingIfTargetInvalid.
         let Some(p) = target else {

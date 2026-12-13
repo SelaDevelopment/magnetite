@@ -2,6 +2,7 @@ package dev.magnetite.bridge.inventory;
 
 import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.registry.InlineSound;
 import io.papermc.paper.block.BlockPredicate;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.item.AttackRange;
@@ -88,6 +89,7 @@ import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
@@ -226,12 +228,31 @@ final class ComponentAdapters {
         return null;
     }
 
-    // A sound event holder, a registry name or an inline definition with its sound id.
-    static @Nullable Key sound(@Nullable Object nbt) {
+    // A sound event holder, a registry name or an inline definition with its sound id and range.
+    static @Nullable Sound sound(@Nullable Object nbt) {
         if (nbt instanceof Map<?, ?> m) {
-            return key(m.get("sound_id"));
+            Key id = key(m.get("sound_id"));
+            return id == null ? null : new InlineSound(id, m.get("range") instanceof Number n ? n.floatValue() : null);
         }
-        return key(nbt);
+        Key k = key(nbt);
+        if (k == null) {
+            return null;
+        }
+        Sound registered = entry(RegistryKey.SOUND_EVENT, nbt);
+        return registered != null ? registered : new InlineSound(k, null);
+    }
+
+    // A registered sound by its name, any other as an inline definition.
+    static Object soundNbt(Sound sound) {
+        if (!(sound instanceof InlineSound inline)) {
+            return sound.location().asString();
+        }
+        Map<String, Object> m = Nbt.compound();
+        m.put("sound_id", inline.location().asString());
+        if (inline.fixedRange() != null) {
+            m.put("range", inline.fixedRange());
+        }
+        return m;
     }
 
     static Component text(@Nullable Object nbt) {
@@ -282,7 +303,7 @@ final class ComponentAdapters {
         }
 
         @Override
-        public Collection<T> resolve(Registry<T> registry) {
+        public Collection<T> resolve() {
             return List.of();
         }
 
@@ -446,12 +467,24 @@ final class ComponentAdapters {
     private static final Adapter<Key> KEY = new Adapter<>() {
         @Override
         public @Nullable Key read(Object nbt) {
-            return sound(nbt);
+            return key(nbt);
         }
 
         @Override
         public Object write(Key value) {
             return value.asString();
+        }
+    };
+
+    private static final Adapter<Sound> SOUND = new Adapter<>() {
+        @Override
+        public @Nullable Sound read(Object nbt) {
+            return sound(nbt);
+        }
+
+        @Override
+        public Object write(Sound value) {
+            return soundNbt(value);
         }
     };
 
@@ -552,7 +585,7 @@ final class ComponentAdapters {
             case "teleport_randomly" -> ConsumeEffect.teleportRandomlyEffect(f(m.get("diameter"), 16.0F),
                     b(m.get("directional_particles"), true));
             case "play_sound" -> {
-                Key snd = sound(m.get("sound"));
+                Sound snd = sound(m.get("sound"));
                 yield snd == null ? null : ConsumeEffect.playSoundConsumeEffect(snd);
             }
             default -> null;
@@ -578,7 +611,7 @@ final class ComponentAdapters {
             }
             case ConsumeEffect.PlaySound p -> {
                 m.put("type", "minecraft:play_sound");
-                m.put("sound", p.sound().asString());
+                m.put("sound", soundNbt(p.sound()));
             }
             default -> m.put("type", "minecraft:clear_all_effects");
         }
@@ -674,6 +707,12 @@ final class ComponentAdapters {
     static void putKey(Map<String, Object> m, String field, @Nullable Key value) {
         if (value != null) {
             m.put(field, value.asString());
+        }
+    }
+
+    static void putSound(Map<String, Object> m, String field, @Nullable Sound value) {
+        if (value != null) {
+            m.put(field, soundNbt(value));
         }
     }
 
@@ -789,7 +828,7 @@ final class ComponentAdapters {
         put("item_model", KEY);
         put("tooltip_style", KEY);
         put("note_block_sound", KEY);
-        put("break_sound", KEY);
+        put("break_sound", SOUND);
         put("damage_type", registry(RegistryKey.DAMAGE_TYPE));
         put("instrument", registry(RegistryKey.INSTRUMENT));
         put("provides_trim_material", registry(RegistryKey.TRIM_MATERIAL));
@@ -1043,13 +1082,16 @@ final class ComponentAdapters {
                         hidden.add(type);
                     }
                 }
-                return TooltipDisplay.tooltipDisplay().hideTooltip(b(m.get("hide_tooltip"), false))
-                        .hiddenComponents(hidden).build();
+                return TooltipDisplay.tooltipDisplay().splitLines(b(m.get("split_lines"), true))
+                        .hideTooltip(b(m.get("hide_tooltip"), false)).hiddenComponents(hidden).build();
             }
 
             @Override
             public Object write(TooltipDisplay value) {
                 Map<String, Object> m = Nbt.compound();
+                if (!value.splitLines()) {
+                    m.put("split_lines", flag(false));
+                }
                 if (value.hideTooltip()) {
                     m.put("hide_tooltip", flag(true));
                 }
@@ -1083,10 +1125,9 @@ final class ComponentAdapters {
             public Consumable read(Object nbt) {
                 Map<String, Object> m = map(nbt);
                 ItemUseAnimation animation = byName(ItemUseAnimation.class, m.get("animation"));
-                Key snd = sound(m.get("sound"));
                 return Consumable.consumable().consumeSeconds(Math.max(0, f(m.get("consume_seconds"), 1.6F)))
                         .animation(animation == null ? ItemUseAnimation.EAT : animation)
-                        .sound(snd == null ? Key.key("entity.generic.eat") : snd)
+                        .sound(sound(m.get("sound")))
                         .hasConsumeParticles(b(m.get("has_consume_particles"), true))
                         .effects(consumeEffects(m.get("on_consume_effects"))).build();
             }
@@ -1096,7 +1137,7 @@ final class ComponentAdapters {
                 Map<String, Object> m = Nbt.compound();
                 m.put("consume_seconds", value.consumeSeconds());
                 m.put("animation", lower(value.animation()));
-                m.put("sound", value.sound().asString());
+                putSound(m, "sound", value.sound());
                 m.put("has_consume_particles", flag(value.hasConsumeParticles()));
                 m.put("on_consume_effects", consumeEffectsNbt(value.consumeEffects()));
                 return m;
@@ -1247,10 +1288,8 @@ final class ComponentAdapters {
                 if (slot == null) {
                     return null;
                 }
-                Key equip = sound(m.get("equip_sound"));
-                Key shear = sound(m.get("shearing_sound"));
                 return Equippable.equippable(slot)
-                        .equipSound(equip == null ? Key.key("item.armor.equip_generic") : equip)
+                        .equipSound(sound(m.get("equip_sound")))
                         .assetId(key(m.get("asset_id"))).cameraOverlay(key(m.get("camera_overlay")))
                         .allowedEntities(m.containsKey("allowed_entities")
                                 ? keySet(RegistryKey.ENTITY_TYPE, m.get("allowed_entities")) : null)
@@ -1258,14 +1297,14 @@ final class ComponentAdapters {
                         .damageOnHurt(b(m.get("damage_on_hurt"), true))
                         .equipOnInteract(b(m.get("equip_on_interact"), false))
                         .canBeSheared(b(m.get("can_be_sheared"), false))
-                        .shearSound(shear == null ? Key.key("item.shears.snip") : shear).build();
+                        .shearSound(sound(m.get("shearing_sound"))).build();
             }
 
             @Override
             public Object write(Equippable value) {
                 Map<String, Object> m = Nbt.compound();
                 m.put("slot", slotName(value.slot()));
-                m.put("equip_sound", value.equipSound().asString());
+                putSound(m, "equip_sound", value.equipSound());
                 putKey(m, "asset_id", value.assetId());
                 putKey(m, "camera_overlay", value.cameraOverlay());
                 putSet(m, "allowed_entities", value.allowedEntities());
@@ -1274,7 +1313,7 @@ final class ComponentAdapters {
                 m.put("damage_on_hurt", flag(value.damageOnHurt()));
                 m.put("equip_on_interact", flag(value.equipOnInteract()));
                 m.put("can_be_sheared", flag(value.canBeSheared()));
-                m.put("shearing_sound", value.shearSound().asString());
+                putSound(m, "shearing_sound", value.shearSound());
                 return m;
             }
         });
@@ -1355,8 +1394,8 @@ final class ComponentAdapters {
                 dmg.put("factor", value.itemDamage().factor());
                 m.put("item_damage", dmg);
                 putSet(m, "bypassed_by", value.bypassedBy());
-                putKey(m, "block_sound", value.blockSound());
-                putKey(m, "disabled_sound", value.disableSound());
+                putSound(m, "block_sound", value.blockSound());
+                putSound(m, "disabled_sound", value.disableSound());
                 return m;
             }
         });
@@ -1374,8 +1413,8 @@ final class ComponentAdapters {
                 Map<String, Object> m = Nbt.compound();
                 m.put("deals_knockback", flag(value.dealsKnockback()));
                 m.put("dismounts", flag(value.dismounts()));
-                putKey(m, "sound", value.sound());
-                putKey(m, "hit_sound", value.hitSound());
+                putSound(m, "sound", value.sound());
+                putSound(m, "hit_sound", value.hitSound());
                 return m;
             }
         });
@@ -1403,8 +1442,8 @@ final class ComponentAdapters {
                 putIfPresent(m, "damage_conditions", conditionNbt(value.damageConditions()));
                 m.put("forward_movement", value.forwardMovement());
                 m.put("damage_multiplier", value.damageMultiplier());
-                putKey(m, "sound", value.sound());
-                putKey(m, "hit_sound", value.hitSound());
+                putSound(m, "sound", value.sound());
+                putSound(m, "hit_sound", value.hitSound());
                 return m;
             }
         });

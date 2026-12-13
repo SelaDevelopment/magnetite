@@ -23,7 +23,12 @@ public final class Text {
                 if (!lower.startsWith("http://") && !lower.startsWith("https://")) {
                     url = "http://" + url;
                 }
-                return link.clickEvent(ClickEvent.openUrl(url));
+                try {
+                    return link.clickEvent(ClickEvent.openUrl(url));
+                } catch (IllegalArgumentException e) {
+                    // Text that only looks like a link stays plain instead of failing the message.
+                    return link;
+                }
             })
             .build();
 
@@ -56,8 +61,20 @@ public final class Text {
         return GsonComponentSerializer.gson().serialize(component);
     }
 
-    /** Renders a component as plain text for the console. */
+    /** Renders a component as plain text. */
     public static String toPlain(Component component) {
         return PlainTextComponentSerializer.plainText().serialize(component);
+    }
+
+    // Section sign codes with hex colors, which the Rust console turns into terminal colors.
+    private static final LegacyComponentSerializer CONSOLE = LegacyComponentSerializer.builder()
+            .character(LegacyComponentSerializer.SECTION_CHAR)
+            .hexColors()
+            .useUnusualXRepeatedCharacterHexFormat()
+            .build();
+
+    /** Renders a component for the console, keeping its colors as section sign codes. */
+    public static String toConsole(Component component) {
+        return CONSOLE.serialize(component);
     }
 }

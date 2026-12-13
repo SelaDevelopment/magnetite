@@ -19,12 +19,45 @@ pub struct LootContext<'a> {
     pub origin: Option<[f64; 3]>,
     /// The world around the origin, for location checks.
     pub world: Option<&'a dyn LootWorld>,
+    /// Live slots of the entities of the roll, for slots entries.
+    pub slots: Option<&'a dyn LootSlots>,
+}
+
+/// Numbered slots a slots entry may read, like the slot providers among the loot params.
+pub trait LootSlots {
+    /// Stack in a numbered slot in saved form, none when the owner has no such slot.
+    fn slot(
+        &self,
+        owner: crate::slot_source::SlotOwner,
+        slot: i32,
+    ) -> Option<magnetite_nbt::Compound>;
 }
 
 /// What a location check may ask of the world.
 pub trait LootWorld {
     /// Biome name with its namespace at a block.
     fn biome(&self, pos: [i32; 3]) -> Option<String>;
+    /// Tests an environment attribute check at a point, none when this world knows no time or weather.
+    fn attribute_check(&self, _check: &Value, _at: Option<[f64; 3]>) -> Option<bool> {
+        None
+    }
+}
+
+/// Tests an environment attribute check in the world this thread works in.
+pub type AttributeCheck = fn(&Value, Option<[f64; 3]>) -> bool;
+
+static ATTRIBUTE_CHECK: OnceLock<AttributeCheck> = OnceLock::new();
+
+/// Sets the test for rolls that name no world, once per process.
+pub fn set_attribute_check(test: AttributeCheck) {
+    let _ = ATTRIBUTE_CHECK.set(test);
+}
+
+/// Tests an environment attribute check in the world of a roll or else the one this thread works in.
+pub fn attribute_check(world: Option<&dyn LootWorld>, check: &Value, at: Option<[f64; 3]>) -> bool {
+    world
+        .and_then(|w| w.attribute_check(check, at))
+        .unwrap_or_else(|| ATTRIBUTE_CHECK.get().is_some_and(|f| f(check, at)))
 }
 
 /// Facts of a roll that most callers leave at their defaults.
@@ -82,9 +115,15 @@ pub trait LootEnv {
     }
     /// Items of a dynamic entry, such as the contents of a block entity.
     fn dynamic(&mut self, _name: &str, _out: &mut Vec<ItemStack>) {}
+    /// Non empty stacks the slot source of a slots entry reaches, like SlotLoot.
+    fn slots(&mut self, _source: &Value, _out: &mut Vec<ItemStack>) {}
     /// Name of the player the roll is for, for player heads.
     fn player_name(&self) -> Option<String> {
         None
+    }
+    /// Enchant functions may add a trade cost to the item, as when villagers make their offers.
+    fn additional_cost(&self) -> bool {
+        false
     }
 }
 
@@ -109,7 +148,27 @@ fn pack_tables() -> &'static RwLock<HashMap<String, Value>> {
 
 /// Replaces the loot tables of data packs, keyed by full id, they win over the vanilla ones.
 pub fn set_pack_loot_tables(tables: HashMap<String, Value>) {
+    SLOTS_USED.store(
+        tables.values().any(has_slot_source),
+        std::sync::atomic::Ordering::Relaxed,
+    );
     *pack_tables().write().unwrap_or_else(|e| e.into_inner()) = tables;
+}
+
+// Whether some data pack table has a slots entry, vanilla tables have none.
+static SLOTS_USED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn has_slot_source(v: &Value) -> bool {
+    match v {
+        Value::Object(o) => o.contains_key("slot_source") || o.values().any(has_slot_source),
+        Value::Array(a) => a.iter().any(has_slot_source),
+        _ => false,
+    }
+}
+
+/// True when some loot table reads slots, so the slots of a kill are worth copying out.
+pub fn slots_used() -> bool {
+    SLOTS_USED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// A loot table of a data pack by id with or without the minecraft namespace.
@@ -772,6 +831,7 @@ fn create(
                 e.get("name").and_then(Value::as_str).unwrap_or(""),
                 &mut made,
             ),
+            "slots" => env.slots(e.get("slot_source").unwrap_or(&Value::Null), &mut made),
             _ => {}
         },
     }
@@ -1084,6 +1144,10 @@ impl crate::item_fn::FnEnv for Bridge<'_> {
     fn player_name(&self) -> Option<String> {
         self.env.player_name()
     }
+
+    fn additional_cost(&self) -> bool {
+        self.env.additional_cost()
+    }
 }
 
 // Runs one of the shared item functions on the saved form of the stack, with the count it leaves.
@@ -1153,6 +1217,21 @@ struct MobEnv<'a, 'b> {
     kill: Option<&'a LootAttack>,
 }
 
+/// The facts of a mob, chest or gameplay roll as an environment, for callers that add their own.
+pub fn mob_env<'a>(
+    ctx: &'a LootContext<'a>,
+    extra: &'a LootExtra<'a>,
+    kill: Option<&'a LootAttack>,
+    rng: &'a mut Rng,
+) -> impl LootEnv + 'a {
+    MobEnv {
+        ctx,
+        extra,
+        rng,
+        kill,
+    }
+}
+
 impl LootEnv for MobEnv<'_, '_> {
     fn next_int(&mut self, bound: i32) -> i32 {
         self.rng.next_int(bound)
@@ -1193,6 +1272,7 @@ impl LootEnv for MobEnv<'_, '_> {
                 .kill
                 .is_some_and(|k| k.damage_matches(c.get("predicate"))),
             "location_check" => location_check(self.ctx, c),
+            "environment_attribute_check" => attribute_check(self.ctx.world, c, self.ctx.origin),
             _ => return None,
         })
     }
@@ -1204,6 +1284,91 @@ impl LootEnv for MobEnv<'_, '_> {
             _ => return false,
         }
         true
+    }
+
+    fn slots(&mut self, source: &Value, out: &mut Vec<ItemStack>) {
+        let kill = self.kill;
+        let mut roles: Vec<(&str, &LootEntity)> = Vec::new();
+        if let Some(t) = self.ctx.this {
+            roles.push(("this", t));
+        }
+        if let Some(k) = kill {
+            for (name, e) in [
+                ("attacker", &k.attacker),
+                ("direct_attacker", &k.direct_attacker),
+                ("attacking_player", &k.player),
+            ] {
+                if let Some(e) = e {
+                    roles.push((name, e));
+                }
+            }
+        }
+        let store = LootStore {
+            roles,
+            live: self.ctx.slots,
+        };
+        slot_items(&store, source, out);
+    }
+}
+
+/// Items a slot source reaches in a store, empty stacks left out, like SlotLoot createItemStack.
+pub fn slot_items(
+    store: &dyn crate::slot_source::SlotStore,
+    source: &Value,
+    out: &mut Vec<ItemStack>,
+) {
+    let Ok(src) = crate::slot_source::SlotSource::holder(source) else {
+        return;
+    };
+    for c in src.provide(store).copies(store) {
+        if !crate::slot_source::is_empty(&c)
+            && let Some(s) = crate::item_nbt::item_from_nbt(&c)
+        {
+            out.push(s);
+        }
+    }
+}
+
+// The entities of a roll as slot owners, read live when the game gives slots and from their gear otherwise.
+struct LootStore<'a> {
+    roles: Vec<(&'a str, &'a LootEntity)>,
+    live: Option<&'a dyn LootSlots>,
+}
+
+impl crate::slot_source::SlotStore for LootStore<'_> {
+    fn get(
+        &self,
+        owner: crate::slot_source::SlotOwner,
+        slot: i32,
+    ) -> Option<magnetite_nbt::Compound> {
+        if let Some(c) = self.live.and_then(|l| l.slot(owner, slot)) {
+            return Some(c);
+        }
+        let crate::slot_source::SlotOwner::Entity(id) = owner else {
+            return None;
+        };
+        let role = self.roles.iter().find(|(_, e)| e.id == id);
+        role?.1.gear_slot(slot)
+    }
+
+    fn set(
+        &mut self,
+        _owner: crate::slot_source::SlotOwner,
+        _slot: i32,
+        _item: &magnetite_nbt::Compound,
+    ) -> bool {
+        false
+    }
+
+    fn owner(&self, source: &str) -> Option<crate::slot_source::SlotOwner> {
+        self.roles
+            .iter()
+            .find(|(n, _)| *n == source)
+            .map(|(_, e)| crate::slot_source::SlotOwner::Entity(e.id))
+    }
+
+    fn named(&self, id: &str) -> Option<Value> {
+        crate::slot_source::pack_source(id)
     }
 }
 
@@ -1335,6 +1500,31 @@ pub struct LootAttack {
     pub direct_attacker: Option<LootEntity>,
     /// The last player that hurt the entity.
     pub player: Option<LootEntity>,
+}
+
+impl LootEntity {
+    // Stack in a numbered equipment slot of a living entity in saved form, from its gear.
+    fn gear_slot(&self, slot: i32) -> Option<magnetite_nbt::Compound> {
+        let name = match slot {
+            98 => "mainhand",
+            99 => "offhand",
+            100 => "feet",
+            101 => "legs",
+            102 => "chest",
+            103 => "head",
+            105 => "body",
+            106 => "saddle",
+            _ => return None,
+        };
+        if !self.living {
+            return None;
+        }
+        let worn = self.equipment.iter().find(|(n, _)| *n == name);
+        Some(match worn {
+            Some((_, s)) if !s.is_empty() => crate::item_nbt::item_to_nbt(s),
+            _ => magnetite_nbt::Compound::new(),
+        })
+    }
 }
 
 // Whether a vanilla equipment slot belongs to a slot group like EquipmentSlotGroup test.
@@ -1544,8 +1734,8 @@ pub fn block_matches(p: &Value, state: u32) -> bool {
         })
 }
 
-// An item predicate on a saved stack, an empty slot reads as air.
-pub(crate) fn item_predicate(p: &Value, item: Option<&magnetite_nbt::Compound>) -> bool {
+/// An item predicate on a saved stack, an empty slot reads as air.
+pub fn item_predicate(p: &Value, item: Option<&magnetite_nbt::Compound>) -> bool {
     let air = crate::item_nbt::item_to_nbt(&ItemStack::empty());
     let item = item.unwrap_or(&air);
     let Some(o) = p.as_object() else {
@@ -1572,7 +1762,7 @@ fn item_sub_predicate(key: &str, v: &Value, item: &magnetite_nbt::Compound) -> O
         "enchantments" | "stored_enchantments" => {
             Some(enchantments_match(v, &enchant_list(item, key)))
         }
-        _ => None,
+        _ => Some(crate::item_sub::test(key, v, item)),
     }
 }
 
@@ -1701,43 +1891,75 @@ fn smelt(s: &mut ItemStack, f: &Value) {
     *s = out;
 }
 
-/// What an attacker brings to the loot of a kill, itself with its gear and its luck.
+/// What an attacker or the breaker of a block brings to a loot roll, itself with its gear and its luck.
 #[derive(Debug, Clone, Default)]
 pub struct KillerGear {
     /// The attacker with its equipment.
     pub entity: LootEntity,
     /// Luck attribute of the attacker.
     pub luck: f32,
+    /// Its numbered slots, copied out only while some loot table reads slots.
+    pub slots: Option<Arc<crate::SlotSnapshot>>,
+}
+
+impl KillerGear {
+    /// An entity nothing but its id is known of.
+    pub fn unknown(id: i32) -> Self {
+        Self {
+            entity: LootEntity {
+                id,
+                ..LootEntity::default()
+            },
+            ..Self::default()
+        }
+    }
+
+    /// Stack in a numbered slot in saved form, from its gear when its slots were not copied out.
+    pub fn slot(
+        &self,
+        owner: crate::slot_source::SlotOwner,
+        slot: i32,
+    ) -> Option<magnetite_nbt::Compound> {
+        let copied = self.slots.as_ref().and_then(|s| s.slot(owner, slot));
+        copied.or_else(|| self.entity.gear_slot(slot))
+    }
 }
 
 thread_local! {
-    static KILLER: std::cell::RefCell<Option<KillerGear>> = const { std::cell::RefCell::new(None) };
+    static KILLERS: std::cell::RefCell<Vec<KillerGear>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Runs a hit with the gear of the attacker known, so the loot of a kill sees it like vanilla.
 pub fn with_killer_gear<R>(gear: KillerGear, hit: impl FnOnce() -> R) -> R {
-    let before = KILLER.replace(Some(gear));
+    with_killers(vec![gear], hit)
+}
+
+/// Runs a hit with everyone behind it known, the attacker, its projectile and the last player.
+pub fn with_killers<R>(gear: Vec<KillerGear>, hit: impl FnOnce() -> R) -> R {
+    let before = KILLERS.replace(gear);
     let out = hit();
-    KILLER.set(before);
+    KILLERS.set(before);
     out
 }
 
 /// The gear of an attacker while its hit runs.
 pub fn killer_gear(attacker: i32) -> Option<KillerGear> {
-    KILLER.with_borrow(|k| k.as_ref().filter(|g| g.entity.id == attacker).cloned())
+    KILLERS.with_borrow(|k| k.iter().find(|g| g.entity.id == attacker).cloned())
 }
 
 /// The kill behind a death, like the damage source and attacker parameters of vanilla.
 pub fn kill_attack(src: &crate::entity::DamageSource, gear: Option<&KillerGear>) -> LootAttack {
     let source = gear.map(|g| g.entity.clone());
     // A projectile hits directly with itself, which has no gear and is not its shooter.
-    let direct = if src.is("minecraft:is_projectile") {
-        Some(LootEntity {
-            id: -1,
-            ..LootEntity::default()
-        })
-    } else {
-        source.clone()
+    let direct = match src.direct.filter(|&d| src.attacker != Some(d)) {
+        Some(id) => Some(
+            killer_gear(id)
+                .unwrap_or_else(|| KillerGear::unknown(id))
+                .entity,
+        ),
+        None if src.is("minecraft:is_projectile") => Some(KillerGear::unknown(-1).entity),
+        None => source.clone(),
     };
     LootAttack {
         damage: src.type_name().to_owned(),
@@ -1928,8 +2150,26 @@ pub fn fill_loot(
     placed
 }
 
+/// Draws the placement of rolled stacks takes, so a plugin random can drive it too.
+pub trait SlotDraws {
+    /// Random int from zero up to a bound of at least one.
+    fn next_int(&mut self, bound: i32) -> i32;
+    /// Fair coin.
+    fn next_bool(&mut self) -> bool;
+}
+
+impl SlotDraws for Rng {
+    fn next_int(&mut self, bound: i32) -> i32 {
+        Rng::next_int(self, bound)
+    }
+
+    fn next_bool(&mut self) -> bool {
+        Rng::next_bool(self)
+    }
+}
+
 /// Shuffles a list like vanilla Util shuffle.
-pub fn shuffle<T>(list: &mut [T], r: &mut Rng) {
+pub fn shuffle<T>(list: &mut [T], r: &mut impl SlotDraws) {
     for i in (2..=list.len()).rev() {
         let j = r.next_int(i as i32) as usize;
         list.swap(i - 1, j);
@@ -1940,7 +2180,7 @@ pub fn shuffle<T>(list: &mut [T], r: &mut Rng) {
 pub fn place_in_slots(
     mut items: Vec<ItemStack>,
     mut slots: Vec<usize>,
-    r: &mut Rng,
+    r: &mut impl SlotDraws,
 ) -> Vec<(usize, ItemStack)> {
     shuffle(&mut slots, r);
     // Like shuffleAndSplitItems, larger stacks split while free slots remain.
@@ -2303,7 +2543,10 @@ mod kill_tests {
     fn real_kills_see_their_attacker_like_vanilla() {
         use crate::entity::DamageSource;
         use crate::math::Vec3;
-        let gear = |entity: LootEntity| KillerGear { entity, luck: 0.0 };
+        let gear = |entity: LootEntity| KillerGear {
+            entity,
+            ..KillerGear::default()
+        };
         let roll = |table: &str, by_player: bool, attack: &LootAttack, seed: u64| {
             let ctx = ctx(by_player);
             roll_kill_loot(
@@ -2369,3 +2612,70 @@ mod kill_tests {
 #[cfg(test)]
 #[path = "loot_condition_tests.rs"]
 mod condition_tests;
+
+#[cfg(test)]
+mod slots_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn a_slots_entry_drops_what_the_entity_wears() {
+        let helmet = ItemStack::new(ITEM.id("diamond_helmet").unwrap() as i32, 1);
+        let this = LootEntity {
+            id: 7,
+            kind: "minecraft:zombie".into(),
+            living: true,
+            equipment: vec![("head", helmet.clone())],
+            ..Default::default()
+        };
+        let ctx = LootContext {
+            this: Some(&this),
+            ..Default::default()
+        };
+        let table = json!({"pools": [{"rolls": 1, "entries": [{
+            "type": "minecraft:slots",
+            "slot_source": {"type": "minecraft:slot_range", "source": "this", "slots": "armor.*"}
+        }]}]});
+        let mut rng = Rng::new(1);
+        let mut out = Vec::new();
+        let env = &mut MobEnv {
+            ctx: &ctx,
+            extra: &LootExtra::default(),
+            rng: &mut rng,
+            kill: None,
+        };
+        roll_table_raw(env, &table, &mut out);
+        assert_eq!(out, vec![helmet], "empty armor slots drop nothing");
+    }
+
+    #[test]
+    fn a_dying_mob_gives_its_own_inventory_to_slots_entries() {
+        let kind = magnetite_data::entities::by_name("piglin").unwrap();
+        let pos = crate::Vec3::new(0.5, 0.0, 0.5);
+        let mut piglin: crate::entity::Entity<()> =
+            crate::entity::spawned(crate::mob::new_mob(4, kind, pos, Rng::new(1)).unwrap());
+        let gold = ItemStack::new(ITEM.id("gold_ingot").unwrap() as i32, 9);
+        assert!(piglin.set_slot_item(302, gold.clone(), &mut Vec::new()));
+        let this = piglin.loot_entity();
+        let own = piglin.slot_snapshot();
+        let ctx = LootContext {
+            this: Some(&this),
+            slots: Some(&own),
+            ..Default::default()
+        };
+        let table = json!({"pools": [{"rolls": 1, "entries": [{
+            "type": "minecraft:slots",
+            "slot_source": {"type": "minecraft:slot_range", "source": "this", "slots": "mob.inventory.*"}
+        }]}]});
+        let mut rng = Rng::new(1);
+        let mut out = Vec::new();
+        let env = &mut MobEnv {
+            ctx: &ctx,
+            extra: &LootExtra::default(),
+            rng: &mut rng,
+            kill: None,
+        };
+        roll_table_raw(env, &table, &mut out);
+        assert_eq!(out, vec![gold]);
+    }
+}

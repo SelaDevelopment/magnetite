@@ -4,14 +4,12 @@ import dev.magnetite.extractor.VanillaContext;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -31,12 +29,13 @@ import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.LightLayer;
 import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.biome.CachedChunkBiomeResolver;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.DataLayer;
@@ -52,16 +51,14 @@ import net.minecraft.world.level.chunk.status.ChunkStep;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.Aquifer;
-import net.minecraft.world.level.levelgen.Heightmap;
+import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
-import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 
@@ -83,9 +80,6 @@ public final class LightDump {
     private static Holder<DimensionType> dimensionHolder;
     private static ServerLevel serverLevel;
     private static long seed;
-    private static Method doFill;
-    private static Method buildSurface;
-    private static Method generateCarvers;
     private static final Map<Long, ProtoChunk> BIOME_ONLY = new HashMap<>();
 
     /** Entry point. */
@@ -105,19 +99,10 @@ public final class LightDump {
             Field fluidField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
             fluidField.setAccessible(true);
             fluidPicker = ((Supplier<Aquifer.FluidPicker>) fluidField.get(generator)).get();
-            rs = RandomState.create(noises, seed, settings);
+            rs = RandomState.createForGenerator(noises, seed, generator, LevelHeightAccessor.create(MIN_Y, HEIGHT));
             containers = PalettedContainerFactory.create(access);
             dimensionHolder = access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD);
             dimensionType = dimensionHolder.value();
-            doFill = NoiseBasedChunkGenerator.class.getDeclaredMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-            buildSurface = NoiseBasedChunkGenerator.class.getDeclaredMethod(
-                "buildSurface", ChunkAccess.class, NoiseChunk.class, RandomState.class, BiomeManager.class, Set.class, MaterialRule.class);
-            generateCarvers = NoiseBasedChunkGenerator.class.getDeclaredMethod(
-                "generateCarvers", ChunkAccess.class, Blender.class, NoiseChunk.class, RandomState.class, BiomeManager.class,
-                WorldGenRegion.class, MaterialRule.class);
-            doFill.setAccessible(true);
-            buildSurface.setAccessible(true);
-            generateCarvers.setAccessible(true);
             serverLevel = DumpUtil.serverLevel(ctx, access, dimensionHolder, generator, seed, "lightdump").level();
 
             List<int[]> centers = new ArrayList<>();
@@ -150,34 +135,27 @@ public final class LightDump {
     private static ProtoChunk terrainBiomesOnly(int cx, int cz) {
         return BIOME_ONLY.computeIfAbsent(DumpUtil.chunkKey(cx, cz), k -> {
             Climate.Sampler climate = rs.createClimateSampler(SamplerContext.builder().enableCaches().build());
-            BiomeResolver r = biomeSource.createResolverForChunk(
+            NoiseBiomeResolver r = biomeSource.createResolverForChunk(
                 climate, cx * 4, QuartPos.fromBlock(MIN_Y), cz * 4, 4, QuartPos.fromBlock(HEIGHT), 4);
             ProtoChunk pc = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, LevelHeightAccessor.create(MIN_Y, HEIGHT), containers, null);
-            pc.fillBiomesFromNoise(r);
-            pc.setPersistedStatus(ChunkStatus.BIOMES);
+            pc.fillNoiseBiomesFromNoise(containers, r);
+            pc.setPersistedStatus(ChunkStatus.NOISE_BIOMES);
             return pc;
         });
     }
 
-    // Noise, surface and carvers like the vanilla terrain status.
+    // Biomes, then noise, surface and carvers like the vanilla terrain status.
     private static ProtoChunk buildTerrain(int cx, int cz) throws Exception {
         LevelHeightAccessor accessor = LevelHeightAccessor.create(MIN_Y, HEIGHT);
         ProtoChunk chunk = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, accessor, containers, null);
-        Climate.Sampler climate = rs.createClimateSampler(SamplerContext.builder().enableCaches().build());
-        chunk.fillBiomesFromNoise(biomeSource.createResolverForChunk(
-            climate, cx * 4, QuartPos.fromBlock(MIN_Y), cz * 4, 4, QuartPos.fromBlock(HEIGHT), 4));
+        NoiseBiomeResolver stored = (qx, qy, qz) -> terrainBiomesOnly(qx >> 2, qz >> 2).getNoiseBiomeChunk().getNoiseBiome(qx, qy, qz);
+        chunk.fillBiomes(new CachedChunkBiomeResolver(chunk, stored, BiomeManager.obfuscateSeed(seed)));
         chunk.setPersistedStatus(ChunkStatus.BIOMES);
         NoiseSettings ns = settings.noiseSettings().clampToHeightAccessor(accessor);
         DensityVolume volume = new DensityVolume(16, ns.height(), 16, cx * 16, ns.minY(), cz * 16);
-        BiomeResolver stored = (qx, qy, qz) -> terrainBiomesOnly(qx >> 2, qz >> 2).getNoiseBiome(qx, qy, qz);
-        BiomeManager biomeManager = new BiomeManager(stored, BiomeManager.obfuscateSeed(seed));
-        MaterialRule rule = settings.materialRule().value();
-        try (NoiseChunk nc = new NoiseChunk(rs, null, settings, fluidPicker, Blender.empty(), volume)) {
-            doFill.invoke(generator, nc, chunk);
-            buildSurface.invoke(generator, chunk, nc, rs, biomeManager, null, rule);
-            generateCarvers.invoke(generator, chunk, Blender.empty(), nc, rs, biomeManager, null, rule);
+        try (NoiseChunk nc = DumpUtil.noiseChunk(settings, rs, fluidPicker, volume, Beardifier.EMPTY)) {
+            DumpUtil.buildTerrain(generator, settings, rs, chunk, nc, true);
         }
-        Heightmap.primeHeightmaps(chunk, ChunkStatus.FINAL_HEIGHTMAPS);
         chunk.setPersistedStatus(ChunkStatus.TERRAIN);
         return chunk;
     }
@@ -195,7 +173,6 @@ public final class LightDump {
         DumpUtil.set(region, "random", rs.getOrCreateRandomFactory(Identifier.withDefaultNamespace("worldgen_region_random"))
             .at(new BlockPos(cx * 16, 0, cz * 16)));
         DumpUtil.set(region, "dimensionType", dimensionType);
-        DumpUtil.set(region, "biomeManager", new BiomeManager(region, BiomeManager.obfuscateSeed(seed)));
         DumpUtil.set(region, "generatingStep", step);
         Object levelData = java.lang.reflect.Proxy.newProxyInstance(
             LightDump.class.getClassLoader(), new Class<?>[] {net.minecraft.world.level.storage.LevelData.class},

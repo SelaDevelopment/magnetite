@@ -5,7 +5,6 @@ use crate::game::{GameEntity, PlayerSim};
 use crate::packets::PlayerCtx;
 use magnetite_block::{Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
-use magnetite_entity::{LootContext, Rng};
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
 use magnetite_inventory::stack;
 use magnetite_inventory::{self as inv, Event, Kind, Menu, Out};
@@ -88,6 +87,8 @@ pub(crate) struct PlayerMenus {
     plugin_ops: Vec<(i32, Vec<u8>)>,
     // What a trade listener changed for the take in progress.
     trade_fix: Option<crate::menu_events::TradeFix>,
+    // Body and saddle stacks, which a player keeps outside its inventory like EntityEquipment.
+    pub(crate) worn_extra: [ItemStack; 2],
 }
 
 impl PlayerMenus {
@@ -220,6 +221,15 @@ fn load_backing(level: &mut dyn Level, backing: &Backing, menu: &mut Menu) {
                 all.extend(read_chest(level, p, size));
             }
             menu.own = all;
+            // The playlist position of the jukebox below, like the JukeboxMenu data slot.
+            if menu.kind == Kind::Jukebox
+                && let Some(&p) = list.first()
+            {
+                let below = magnetite_block::offset(p, Dir::Down);
+                menu.data = vec![magnetite_block::blocks::jukebox_playlist_position(
+                    level, below,
+                )];
+            }
         }
         Backing::Furnace(pos, _) => {
             if let Some(be) = level.block_entity(*pos) {
@@ -308,6 +318,14 @@ fn store_backing(level: &mut dyn Level, backing: &Backing, menu: &mut Menu) {
                     }
                     f.save(&mut be.data);
                     menu.data = vec![f.lit_time, f.lit_total, f.cook, f.cook_total];
+                } else if let [lit, lit_total, cook, cook_total] = menu.data[..]
+                    && [lit, lit_total, cook, cook_total]
+                        != [f.lit_time, f.lit_total, f.cook, f.cook_total]
+                {
+                    // Times a plugin view set, like the furnace data slots of Paper.
+                    (f.lit_time, f.lit_total, f.cook, f.cook_total) =
+                        (lit, lit_total, cook, cook_total);
+                    f.save(&mut be.data);
                 }
             }
         }
@@ -316,6 +334,12 @@ fn store_backing(level: &mut dyn Level, backing: &Backing, menu: &mut Menu) {
                 let mut b = Brewing::load(&be.data);
                 if b.items != menu.own {
                     b.items = menu.own.clone();
+                    b.save(&mut be.data);
+                } else if let [brew, fuel, ..] = menu.data[..]
+                    && [brew, fuel] != [b.brew_time, b.fuel]
+                {
+                    // Brew time and fuel a plugin view set, like the brewing data slots of Paper.
+                    (b.brew_time, b.fuel) = (brew, fuel);
                     b.save(&mut be.data);
                 }
             }
@@ -409,61 +433,6 @@ fn next_id(menus: &mut PlayerMenus) -> i32 {
     menus.next_id
 }
 
-// Biomes of a block level for the location checks of loot tables.
-struct LevelBiomes<'a, 'b>(&'a std::cell::RefCell<&'b mut dyn Level>);
-
-impl magnetite_entity::loot::LootWorld for LevelBiomes<'_, '_> {
-    fn biome(&self, pos: [i32; 3]) -> Option<String> {
-        self.0.try_borrow().ok()?.biome(pos)
-    }
-}
-
-// Fills a loot container like vanilla unpackLootTable, with the luck of the opening player.
-fn unpack_loot(level: &mut dyn Level, pos: [i32; 3], size: usize, luck: f32) -> Option<String> {
-    let be = level.block_entity(pos)?;
-    let table = be
-        .data
-        .get("LootTable")
-        .and_then(Tag::as_str)
-        .map(str::to_owned)?;
-    let seed = be
-        .data
-        .get("LootTableSeed")
-        .and_then(Tag::as_i64)
-        .unwrap_or(0);
-    let mut items = read_items(&be.data, size);
-    // Location checks of the table see the biomes around the chest center, like vanilla.
-    let level = std::cell::RefCell::new(level);
-    let world = LevelBiomes(&level);
-    let ctx = LootContext {
-        origin: Some(pos.map(|v| f64::from(v) + 0.5)),
-        world: Some(&world),
-        ..Default::default()
-    };
-    let extra = magnetite_entity::loot::LootExtra {
-        luck,
-        ..Default::default()
-    };
-    let free: Vec<usize> = (0..size).filter(|&i| items[i].is_empty()).collect();
-    // A zero seed rolls with the random sequence of the table, the level random without one.
-    let placed = magnetite_entity::loot::fill_loot(&table, &ctx, &extra, seed, &free, &mut || {
-        let mut level = level.borrow_mut();
-        Rng::new(
-            (i64::from(level.next_int(i32::MAX)) << 16 ^ i64::from(level.next_int(65536))) as u64,
-        )
-    });
-    let level = level.into_inner();
-    for (slot, s) in placed {
-        items[slot] = s;
-    }
-    if let Some(be) = level.block_entity_mut(pos) {
-        be.data.shift_remove("LootTable");
-        be.data.shift_remove("LootTableSeed");
-        write_items(&mut be.data, &items);
-    }
-    Some(table)
-}
-
 // Hinge sounds of a copper chest by its oxidation, like CopperChestBlock getHingeSound.
 fn copper_chest_sounds(name: &str) -> (&'static str, &'static str) {
     if name.contains("weathered") {
@@ -547,7 +516,9 @@ fn lid_event(level: &mut dyn Level, pos: [i32; 3], count: i32, opened: bool, by:
 fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     close_open(ctx, false);
     let from_plugin = sim(ctx).is_some_and(|s| std::mem::take(&mut s.menus.plugin_pending));
-    if !from_plugin && crate::plugin_events::menu_open(ctx.id, &open.menu) {
+    if !from_plugin
+        && crate::plugin_events::menu_open(ctx.id, &open.menu, backing_block(&open.backing))
+    {
         return;
     }
     let Some(s) = sim(ctx) else { return };
@@ -587,6 +558,8 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
         });
     }
     s.menus.plugin = from_plugin.then_some(open.menu.id);
+    let block = backing_block(&open.backing);
+    crate::plugin_menus::publish(&s.host, &open.menu, block, open.merchant);
     s.menus.open = Some(open);
 }
 
@@ -621,6 +594,7 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         1 => close_open(ctx, true),
         3 => plugin_open_station(ctx, data),
         4 => plugin_open_merchant(ctx, data),
+        6..=10 => plugin_view_op(ctx, op, data),
         5 => {
             // A window property, like InventoryView setProperty, for the menu that is open.
             let mut r = magnetite_jvm::wire::WireReader::new(data);
@@ -653,6 +627,53 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
                 o.menu.put(i, stack);
             }
         }
+    }
+}
+
+// Ops of the typed menu views of plugins, see plugin_menus.
+fn plugin_view_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
+    use crate::plugin_menus as pm;
+    match op {
+        pm::op::OPEN_BLOCK => {
+            if let Some(view) = pm::block_view(data) {
+                open_block_as(ctx, view.0, Some(view));
+            }
+        }
+        pm::op::EXPECT => {
+            if let Some(s) = sim(ctx) {
+                pm::expect(&s.host, data);
+            }
+        }
+        _ => {
+            let Some(cid) = sim(ctx).and_then(|s| pm::target(&s.host, data)) else {
+                return;
+            };
+            let mut offers = false;
+            interact(ctx, cid, |m| offers = pm::write(m, op, data));
+            if offers
+                && let Some(s) = sim(ctx)
+                && let Some(o) = s.menus.open.as_ref()
+            {
+                s.link.send(&MerchantOffers {
+                    container_id: o.menu.id,
+                    offers: o.menu.x.offers.clone(),
+                    level: o.menu.x.merchant_level,
+                    xp: o.menu.x.merchant_xp,
+                    show_progress: true,
+                    can_restock: true,
+                });
+            }
+        }
+    }
+}
+
+// Block behind a menu for plugin views, and whether its items live in that block.
+fn backing_block(b: &Backing) -> Option<([i32; 3], bool)> {
+    match b {
+        Backing::Chest(l) => l.first().map(|&p| (p, l.len() == 1)),
+        Backing::Furnace(p, _) | Backing::Brewing(p) | Backing::Crafter(p) => Some((*p, true)),
+        Backing::Lectern(p) | Backing::Beacon(p) => Some((*p, false)),
+        Backing::None | Backing::Ender | Backing::Entity(_) => None,
     }
 }
 
@@ -768,23 +789,37 @@ fn plugin_open_merchant(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
 
 /// Opens the menu of a block such as a chest or furnace.
 pub(crate) fn open_block(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
+    open_block_as(ctx, pos, None);
+}
+
+// Opens a block menu, for a plugin view with its title, reach check and single chest flag when given.
+fn open_block_as(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    pos: [i32; 3],
+    view: Option<crate::plugin_menus::BlockView>,
+) {
     let state = with_level(ctx, |l| l.block(pos));
     let name = bs::name(state);
     let short = name.trim_start_matches("minecraft:");
-    crate::stats::opened(ctx.player, short);
+    if view.is_none() {
+        crate::stats::opened(ctx.player, short);
+    }
     let mut backing = Backing::None;
     let (kind, key) = if is_chest(name) {
-        let list = chest_positions(state, pos);
+        let mut list = chest_positions(state, pos);
+        // A view of one chest block shows that half alone, like the Paper block entity builder.
+        if view.as_ref().is_some_and(|v| v.3) {
+            list.retain(|&p| p == pos);
+        }
         let double = list.len() == 2;
         backing = Backing::Chest(list);
-        (
-            Kind::Generic(if double { 6 } else { 3 }),
-            if double {
-                "container.chestDouble"
-            } else {
-                "container.chest"
-            },
-        )
+        if double {
+            (Kind::Generic(6), "container.chestDouble")
+        } else if with_level(ctx, |l| on_jukebox(l, pos)) {
+            (Kind::Jukebox, "container.chest")
+        } else {
+            (Kind::Generic(3), "container.chest")
+        }
     } else {
         match short {
             "ender_chest" => {
@@ -868,18 +903,30 @@ pub(crate) fn open_block(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
             }
         });
     }
-    let title = with_level(ctx, |l| title_of(l, pos, key));
+    let title = match view.as_ref().and_then(|v| v.1.clone()) {
+        Some(t) => t,
+        None => with_level(ctx, |l| title_of(l, pos, key)),
+    };
     let mut menu = inv::new_menu(0, kind, title);
     let ender = sim(ctx).map(|s| s.menus.ender.clone());
     let mut bookshelves = 0;
     let mut generated = Vec::new();
-    let luck = crate::survival::state(ctx.player).map_or(0.0, |s| s.attrs.value("luck") as f32);
-    with_level(ctx, |l| {
-        if let Backing::Chest(list) = &backing {
-            for &p in list {
-                generated.extend(unpack_loot(l, p, 27.max(menu.own.len() / list.len()), luck));
-            }
+    if let Backing::Chest(list) = &backing {
+        // Only unopened loot containers need the player as a loot party.
+        let unrolled = |b: &magnetite_world::BlockEntity| b.data.contains_key("LootTable");
+        if with_level(ctx, |l| {
+            list.iter()
+                .any(|&p| l.block_entity(p).is_some_and(unrolled))
+        }) {
+            let who = crate::cmd_host::killer_gear(ctx.player);
+            with_level(ctx, |l| {
+                for &p in list {
+                    generated.extend(magnetite_block::container_loot::unpack(l, p, Some(&who)));
+                }
+            });
         }
+    }
+    with_level(ctx, |l| {
         load_backing(l, &backing, &mut menu);
         if kind == Kind::Enchanting {
             bookshelves = count_bookshelves(l, pos);
@@ -919,11 +966,19 @@ pub(crate) fn open_block(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) {
         Open {
             menu,
             backing,
-            pos: Some(pos),
+            // Like a Paper view built without a reach check, the menu stays open anywhere.
+            pos: view.is_none_or(|v| v.2).then_some(pos),
             merchant: 0,
             dim,
         },
     );
+}
+
+// A single chest on a jukebox opens the jukebox menu, like ChestBlockEntity createMenu.
+fn on_jukebox(level: &dyn Level, pos: [i32; 3]) -> bool {
+    level
+        .block_entity(magnetite_block::offset(pos, Dir::Down))
+        .is_some_and(|be| be.kind == "minecraft:jukebox")
 }
 
 fn backing_is_ender(b: &Backing) -> bool {
@@ -1037,6 +1092,7 @@ fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool) {
     open.menu.removed();
     sync_out(ctx, &mut open);
     if let Some(s) = sim(ctx) {
+        crate::plugin_menus::closed(&s.host);
         if notify {
             s.link
                 .send(&magnetite_protocol::packets::play::ContainerClose {
@@ -1305,6 +1361,9 @@ fn apply_events(
                 }
             }
             Event::CrafterSlot => {}
+            Event::TradeResult(offer, result) => {
+                crate::menu_events::trade_result(ctx.id, menu, offer, &result);
+            }
             Event::Brewed(p) => {
                 crate::advancements::fire(ctx.player, "minecraft:brewed_potion", || {
                     let name = magnetite_data::registries::POTION.name(p as u32);
@@ -2178,7 +2237,8 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
         return;
     }
     let reload = match open.backing {
-        Backing::Chest(_) => ticks % 10 == 0,
+        // The jukebox menu follows the playlist every tick like its data slot.
+        Backing::Chest(_) => ticks % 10 == 0 || open.menu.kind == Kind::Jukebox,
         Backing::None | Backing::Ender | Backing::Beacon(_) => false,
         Backing::Entity(_) => ticks % 4 == 0,
         _ => true,
@@ -2191,6 +2251,8 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
     open.menu.broadcast_changes();
     if let Some(s) = sim(ctx) {
         send_out(s, &mut open.menu);
+        let block = backing_block(&open.backing);
+        crate::plugin_menus::publish(&s.host, &open.menu, block, open.merchant);
         s.menus.open = Some(open);
     }
 }
@@ -2353,6 +2415,21 @@ pub(crate) fn save(player: &GameEntity, tag: &mut Compound) {
     if let Some(items) = c.shift_remove("Items") {
         tag.insert("EnderItems".into(), items);
     }
+    // Body and saddle join the saved equipment, like EntityEquipment.
+    for (name, s) in ["body", "saddle"].iter().zip(&p.menus.worn_extra) {
+        if s.is_empty() {
+            continue;
+        }
+        if !matches!(tag.get("equipment"), Some(Tag::Compound(_))) {
+            tag.insert("equipment".into(), Tag::Compound(Compound::new()));
+        }
+        if let Some(Tag::Compound(eq)) = tag.get_mut("equipment") {
+            eq.insert(
+                (*name).into(),
+                Tag::Compound(magnetite_entity::item_to_nbt(s)),
+            );
+        }
+    }
     let mut names: Vec<String> = p
         .menus
         .known
@@ -2403,6 +2480,15 @@ pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
         c.insert("Items".into(), items.clone());
     }
     p.menus.ender = read_items(&c, 27);
+    if let Some(Tag::Compound(eq)) = tag.get("equipment") {
+        for (i, name) in ["body", "saddle"].iter().enumerate() {
+            p.menus.worn_extra[i] = eq
+                .get(*name)
+                .and_then(Tag::as_compound)
+                .and_then(magnetite_entity::item_from_nbt)
+                .unwrap_or_else(ItemStack::empty);
+        }
+    }
     p.menus.enchant_seed = tag.get("XpSeed").and_then(Tag::as_i64).unwrap_or(0) as i32;
     if let Some(Tag::Compound(book)) = tag.get("recipeBook") {
         if let Some(Tag::List(list)) = book.get("recipes") {
@@ -2549,8 +2635,13 @@ pub(crate) fn clear_items(player: &mut GameEntity, item: Option<&str>, max: i32)
     let id = item.filter(|i| !i.starts_with('#')).map(stack::item_id);
     let mut total = 0;
     let mut mirror = p.host.inventory.lock();
-    for slot in 0..p.inventory.slots.len() {
-        let s = p.inventory.slots[slot].clone();
+    let own = p.inventory.slots.len();
+    // The body and saddle slots come after the others, like Inventory getContainerSize.
+    for slot in 0..own + p.menus.worn_extra.len() {
+        let s = match slot.checked_sub(own) {
+            Some(i) => p.menus.worn_extra[i].clone(),
+            None => p.inventory.slots[slot].clone(),
+        };
         if s.is_empty() {
             continue;
         }
@@ -2579,6 +2670,10 @@ pub(crate) fn clear_items(player: &mut GameEntity, item: Option<&str>, max: i32)
         left.count -= take;
         if left.count <= 0 {
             left = ItemStack::empty();
+        }
+        if let Some(i) = slot.checked_sub(own) {
+            p.menus.worn_extra[i] = left;
+            continue;
         }
         p.inventory.slots[slot] = left.clone();
         mirror[slot] = left.clone();
@@ -2997,6 +3092,93 @@ pub(crate) fn chest_halves(state: u32, pos: [i32; 3]) -> Vec<[i32; 3]> {
     chest_positions(state, pos)
 }
 
+/// Stack on the cursor of the menu a player has open, like containerMenu getCarried.
+pub(crate) fn carried(p: &PlayerSim) -> ItemStack {
+    match (&p.menus.open, &p.menus.base) {
+        (Some(open), _) => open.menu.carried.clone(),
+        (None, Some(base)) => base.carried.clone(),
+        (None, None) => ItemStack::empty(),
+    }
+}
+
+/// Puts a stack on the cursor of the menu a player has open, like containerMenu setCarried.
+pub(crate) fn set_carried(p: &mut PlayerSim, s: ItemStack) {
+    if let Some(open) = &mut p.menus.open {
+        // The open menu sends the cursor with its next broadcast.
+        open.menu.carried = s;
+        return;
+    }
+    let mut base = std::mem::replace(base_menu(&mut p.menus), inv::inventory_menu(0));
+    base.inv = p.inventory.slots.clone();
+    base.carried = s;
+    base.broadcast_changes();
+    send_out(p, &mut base);
+    p.menus.base = Some(base);
+}
+
+/// Stack in the two by two crafting grid of the inventory menu, like getCraftSlots getItem.
+pub(crate) fn craft_slot(p: &PlayerSim, i: usize) -> ItemStack {
+    p.menus
+        .base
+        .as_ref()
+        .and_then(|m| m.own.get(1 + i).cloned())
+        .unwrap_or_else(ItemStack::empty)
+}
+
+/// Puts a stack in the crafting grid of the inventory menu and updates its result, like getCraftSlots setItem.
+pub(crate) fn set_craft_slot(p: &mut PlayerSim, i: usize, s: ItemStack) {
+    let mut base = std::mem::replace(base_menu(&mut p.menus), inv::inventory_menu(0));
+    base.inv = p.inventory.slots.clone();
+    base.put(1 + i, s);
+    if p.menus.open.is_none() {
+        base.broadcast_changes();
+        send_out(p, &mut base);
+    }
+    p.menus.base = Some(base);
+}
+
+/// Body or saddle stack of a player by index, body first.
+pub(crate) fn extra_worn(p: &PlayerSim, i: usize) -> ItemStack {
+    p.menus
+        .worn_extra
+        .get(i)
+        .cloned()
+        .unwrap_or_else(ItemStack::empty)
+}
+
+/// Puts the body or saddle stack of a player by index, body first.
+pub(crate) fn set_extra_worn(p: &mut PlayerSim, i: usize, s: ItemStack) {
+    if let Some(slot) = p.menus.worn_extra.get_mut(i) {
+        *slot = s;
+    }
+}
+
+/// Stack in a slot of the ender chest of a player, the open ender chest menu first.
+pub(crate) fn ender_slot(p: &PlayerSim, i: usize) -> ItemStack {
+    let list = match &p.menus.open {
+        Some(open) if backing_is_ender(&open.backing) => &open.menu.own,
+        _ => &p.menus.ender,
+    };
+    list.get(i).cloned().unwrap_or_else(ItemStack::empty)
+}
+
+/// Puts a stack in the ender chest of a player, cut to what a slot holds, like PlayerEnderChestContainer setItem.
+pub(crate) fn set_ender_slot(p: &mut PlayerSim, i: usize, mut s: ItemStack) {
+    if !s.is_empty() {
+        s.count = s.count.min(stack::max_stack(&s).min(99));
+    }
+    let list = match &mut p.menus.open {
+        Some(open) if backing_is_ender(&open.backing) => &mut open.menu.own,
+        _ => &mut p.menus.ender,
+    };
+    if list.len() < 27 {
+        list.resize(27, ItemStack::empty());
+    }
+    if let Some(slot) = list.get_mut(i) {
+        *slot = s;
+    }
+}
+
 /// Decrements viewer counts and closes lids for positions from release_viewers.
 pub(crate) fn viewers_closed(level: &mut dyn Level, list: &[(String, [i32; 3])]) {
     for (dim, pos) in list {
@@ -3008,3 +3190,7 @@ pub(crate) fn viewers_closed(level: &mut dyn Level, list: &[(String, [i32; 3])])
 #[cfg(test)]
 #[path = "beacon_tests.rs"]
 mod beacon_tests;
+
+#[cfg(test)]
+#[path = "jukebox_menu_tests.rs"]
+mod jukebox_menu_tests;

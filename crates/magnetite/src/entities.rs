@@ -214,6 +214,14 @@ impl Level for LeaseView<'_, '_> {
         })
     }
 
+    fn village_points(&self, center: [i32; 3], radius: i32, out: &mut Vec<[i32; 3]>) {
+        self.pois.village_points(center, radius, out);
+    }
+
+    fn sea_level(&self) -> i32 {
+        self.world.sea
+    }
+
     fn village_sections(&self, center: [i32; 3], radius: i32, out: &mut Vec<[i32; 3]>) {
         self.pois.village_sections(center, radius, out);
     }
@@ -365,6 +373,13 @@ impl Level for LeaseView<'_, '_> {
             })
     }
 
+    fn loot_party(&self, id: i32) -> Option<magnetite_entity::loot::KillerGear> {
+        // Safe because players in covered chunks are not changed during the entity stage.
+        unsafe { self.entities.get_shared(id) }
+            .filter(|e| e.is_player())
+            .map(crate::cmd_host::killer_gear)
+    }
+
     fn quiet(&self, id: i32) -> bool {
         // Safe because players in covered chunks are not changed during the entity stage.
         unsafe { self.entities.get_shared(id) }
@@ -484,6 +499,70 @@ impl Level for LeaseView<'_, '_> {
 
     fn sees_sky(&self, x: i32, y: i32, z: i32) -> bool {
         self.chunk_light(x, y, z).is_some_and(|(sky, _)| sky == 15)
+    }
+
+    fn in_water(&self, id: i32) -> bool {
+        let Some(s) = self.state(id) else {
+            return false;
+        };
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return false;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        unsafe { self.entities.get_shared(id) }.is_some_and(|e| e.in_water)
+    }
+
+    fn silent(&self, id: i32) -> bool {
+        let Some(s) = self.state(id) else {
+            return false;
+        };
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return false;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        unsafe { self.entities.get_shared(id) }.is_some_and(|e| e.is_silent())
+    }
+
+    fn shaper(&self, id: i32) -> magnetite_entity::Shaper {
+        let Some(s) = self.state(id) else {
+            return magnetite_entity::Shaper::NONE;
+        };
+        if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
+            return magnetite_entity::Shaper::NONE;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        unsafe { self.entities.get_shared(id) }.map_or(magnetite_entity::Shaper::NONE, shaper_of)
+    }
+
+    fn brightness(&self, x: i32, y: i32, z: i32) -> f32 {
+        // An unloaded block reads as dark, like Entity.getLightLevelDependentMagicValue.
+        let Some((sky, block)) = self.chunk_light(x, y, z) else {
+            return 0.0;
+        };
+        let v = (sky - self.world.sky_darken).max(block) as f32 / 15.0;
+        let curved = v / (4.0 - 3.0 * v);
+        let ambient = magnetite_data::dims::type_of(self.world.dim).json["ambient_light"]
+            .as_f64()
+            .unwrap_or(0.0) as f32;
+        ambient + (1.0 - ambient) * curved
+    }
+
+    fn monsters_burn(&self, pos: Vec3) -> bool {
+        static ATTR: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+        let Some(attr) =
+            *ATTR.get_or_init(|| crate::environment::attribute_index("gameplay/monsters_burn"))
+        else {
+            return self.is_day();
+        };
+        let biome_at = |p: [i32; 3]| {
+            let c = self
+                .lease
+                .chunk(ChunkPos::new(p[0] >> 4, p[2] >> 4))
+                .ok()??;
+            crate::spawning::original::chunk_biome(c, p)
+        };
+        let at = pos.to_array();
+        crate::environment::flag_at(self.world.dim, attr, at, self.world.day_time, &biome_at)
     }
 
     fn rain_at(&self, x: i32, y: i32, z: i32) -> bool {
@@ -723,6 +802,7 @@ impl Level for LeaseView<'_, '_> {
 
 /// P4 work for one tile, ticking items and mobs in the chunks it owns.
 pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
+    let _tile = crate::loot_world::enter(shared, lease);
     let mut out = TileOut::new(4, lease.tile());
     let tick = shared.tick;
     // The level random as this tile sees it this tick, like the block stage random.
@@ -1008,4 +1088,16 @@ pub(crate) fn attack_target(
     crate::combat::in_lease(lease, shared, |arena| {
         crate::combat::player_attack(arena, p, target, None, fx)
     });
+}
+
+/// Collision context of an entity with the boots a player wears, like CollisionContext of.
+pub(crate) fn shaper_of(e: &crate::game::GameEntity) -> magnetite_entity::Shaper {
+    let mut s = e.shaper();
+    if let Some(p) = e.player() {
+        let boots = magnetite_data::registries::ITEM
+            .id("leather_boots")
+            .map(|i| i as i32);
+        s.boots = boots.is_some_and(|b| p.inventory.slots.get(36).is_some_and(|f| f.item == b));
+    }
+    s
 }

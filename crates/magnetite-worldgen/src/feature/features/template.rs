@@ -124,14 +124,23 @@ fn place_in_region(
                     z: cz * 16 + z,
                 };
                 if s != r.get(q) {
-                    r.set(q, s);
+                    r.set_known_shape(q, s);
                 }
             }
         }
     }
     for ((x, y, z), s) in placed.spill {
-        r.set(Pos { x, y, z }, s);
+        r.set_known_shape(Pos { x, y, z }, s);
     }
+    // The template level marked what its writes ask for, in write order.
+    for (x, y, z) in placed.post {
+        r.mark(Pos { x, y, z });
+    }
+    for tick in placed.ticks {
+        r.schedule(tick);
+    }
+    r.block_entities.append(&mut placed.block_entities);
+    r.entities.append(&mut placed.entities);
     ok
 }
 

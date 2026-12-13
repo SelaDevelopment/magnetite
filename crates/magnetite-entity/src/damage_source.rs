@@ -31,6 +31,7 @@ impl DamageSource {
             by_player: false,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         };
         s.bypasses_cooldown = s.is("minecraft:bypasses_cooldown");
         s

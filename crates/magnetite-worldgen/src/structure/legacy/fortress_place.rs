@@ -17,6 +17,18 @@ pub struct Fort {
     pub spawner: bool,
 }
 
+impl Fort {
+    /// State of a saved fortress piece.
+    pub fn load(tag: &magnetite_nbt::Compound) -> Fort {
+        use crate::structure::load::{flag, int};
+        Fort {
+            chest: flag(tag, "Chest"),
+            seed: int(tag, "Seed"),
+            spawner: flag(tag, "Mob"),
+        }
+    }
+}
+
 impl PiecePlacer for Fort {
     fn save(&self, piece: &Piece, tag: &mut magnetite_nbt::Compound) -> bool {
         use magnetite_nbt::Tag;

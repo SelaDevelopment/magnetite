@@ -22,30 +22,29 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.Biome;
-import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.TheEndBiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseChunk;
+import net.minecraft.world.level.levelgen.NoiseColumn;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.blending.Blender;
-import net.minecraft.world.level.levelgen.densityfunction.DensitySampler;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
-import net.minecraft.world.level.levelgen.densityfunction.ScopedDensityBuffer;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
-/** Dumps noise terrain (no surface, carvers or features), biomes and base heights of chunks. */
+/** Dumps noise terrain without surface, carvers or features, with biomes and base heights of chunks. */
 public final class TerrainDump {
     private TerrainDump() {}
 
@@ -97,10 +96,10 @@ public final class TerrainDump {
             fluidField.setAccessible(true);
             Aquifer.FluidPicker fluidPicker = ((Supplier<Aquifer.FluidPicker>) fluidField.get(generator)).get();
 
-            RandomState rs = RandomState.create(noises, seed, settings);
-            NoiseSettings ns = settings.noiseSettings();
-            BlockState defaultBlock = settings.defaultBlock();
             LevelHeightAccessor accessor = LevelHeightAccessor.create(dimMinY, dimHeight);
+            RandomState rs = RandomState.createForGenerator(noises, seed, generator, accessor);
+            NoiseSettings ns = settings.noiseSettings();
+            BlockState solidBlock = DumpUtil.solidBlock(settings);
 
             ByteArrayOutputStream bin = new ByteArrayOutputStream();
             StringBuilder biomesBody = new StringBuilder();
@@ -113,30 +112,26 @@ public final class TerrainDump {
                 int minX = cx * 16;
                 int minZ = cz * 16;
 
-                // Terrain is doFill without surface rules, carvers or features.
+                // Terrain is the bare noise columns without material rules, carvers or features.
                 int h = ns.height();
                 ByteBuffer rec = ByteBuffer.allocate(8 + h * 256 * 2).order(ByteOrder.LITTLE_ENDIAN);
                 rec.putInt(cx).putInt(cz);
                 DensityVolume volume = new DensityVolume(16, h, 16, minX, ns.minY(), minZ);
                 short[] ids = new short[h * 256];
-                try (NoiseChunk nc = new NoiseChunk(rs, null, settings, fluidPicker, Blender.empty(), volume)) {
-                    Aquifer aquifer = nc.aquifer();
-                    DensitySampler.Bound finalDensity = nc.cachingSamplers().get(settings.noiseRouter().finalDensity());
-                    try (ScopedDensityBuffer buf = finalDensity.sampleVolume(volume)) {
-                        for (int z = 0; z < 16; z++) {
-                            for (int x = 0; x < 16; x++) {
-                                for (int y = h - 1; y >= 0; y--) {
-                                    float density = buf.get(volume.indexUnchecked(x, y, z));
-                                    BlockState state = aquifer.computeSubstance(volume.blockX(x), volume.blockY(y), volume.blockZ(z), density);
-                                    if (state == null) {
-                                        state = defaultBlock;
-                                    }
-                                    int id = Block.BLOCK_STATE_REGISTRY.getId(state);
-                                    if (id < 0 || id >= 65536) {
-                                        throw new IllegalStateException("state id " + id);
-                                    }
-                                    ids[(y * 16 + z) * 16 + x] = (short) id;
+                try (NoiseChunk nc = DumpUtil.noiseChunk(settings, rs, fluidPicker, volume, Beardifier.EMPTY)) {
+                    for (int z = 0; z < 16; z++) {
+                        for (int x = 0; x < 16; x++) {
+                            NoiseColumn column = nc.prepareColumn(x, z);
+                            for (int y = h - 1; y >= 0; y--) {
+                                BlockState state = column.getBlockForIndex(y);
+                                if (state == NoiseColumn.SOLID) {
+                                    state = solidBlock;
                                 }
+                                int id = Block.BLOCK_STATE_REGISTRY.getId(state);
+                                if (id < 0 || id >= 65536) {
+                                    throw new IllegalStateException("state id " + id);
+                                }
+                                ids[(y * 16 + z) * 16 + x] = (short) id;
                             }
                         }
                     }
@@ -151,7 +146,7 @@ public final class TerrainDump {
                 int quartMinX = QuartPos.fromBlock(minX);
                 int quartMinZ = QuartPos.fromBlock(minZ);
                 int baseQy = QuartPos.fromBlock(dimMinY);
-                BiomeResolver resolver = biomeSource.createResolverForChunk(
+                NoiseBiomeResolver resolver = biomeSource.createResolverForChunk(
                     climate, quartMinX, baseQy, quartMinZ, 4, QuartPos.fromBlock(dimHeight), 4);
                 int quartsY = QuartPos.fromBlock(dimHeight);
                 int[] canon = new int[quartsY * 16];
@@ -181,8 +176,8 @@ public final class TerrainDump {
                 // Heights.
                 int[][] cols = {{minX + 3, minZ + 12}, {minX, minZ}, {minX + 15, minZ + 15}, {minX + 8, minZ + 5}};
                 for (int[] col : cols) {
-                    int ws = generator.getBaseHeight(col[0], col[1], Heightmap.Types.WORLD_SURFACE_WG, accessor, rs);
-                    int of = generator.getBaseHeight(col[0], col[1], Heightmap.Types.OCEAN_FLOOR_WG, accessor, rs);
+                    int ws = generator.getFirstFreeHeight(col[0], col[1], Heightmap.Types.WORLD_SURFACE_WG, accessor, rs);
+                    int of = generator.getFirstFreeHeight(col[0], col[1], Heightmap.Types.OCEAN_FLOOR_WG, accessor, rs);
                     heights.append(col[0]).append(' ').append(col[1]).append(' ').append(ws).append(' ').append(of).append('\n');
                 }
             }

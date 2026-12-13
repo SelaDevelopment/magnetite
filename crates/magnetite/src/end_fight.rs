@@ -948,6 +948,7 @@ impl Game {
                                 fire: false,
                                 breaks_blocks: false,
                                 source: Some(id),
+                                direct: None,
                                 by_player: false,
                                 damage_kind: magnetite_entity::DamageSource::kind_of(
                                     "minecraft:explosion",
@@ -992,6 +993,7 @@ impl Game {
             fire: false,
             breaks_blocks: true,
             source: None,
+            direct: None,
             by_player: false,
             damage_kind: magnetite_entity::DamageSource::kind_of("minecraft:explosion"),
             interaction: magnetite_entity::ExplosionInteraction::Block,

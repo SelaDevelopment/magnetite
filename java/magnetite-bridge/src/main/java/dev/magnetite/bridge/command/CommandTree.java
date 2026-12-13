@@ -180,9 +180,9 @@ final class CommandTree {
                     Parser inner = parser(custom.getNativeType(), hasChildren);
                     return new Parser(inner.name(), inner.properties(), inner.askServer() || suggestsItself(custom));
                 }
-                case BoolArgumentType b -> name = "brigadier:bool";
+                case BoolArgumentType b -> name = "minecraft:bool";
                 case FloatArgumentType f -> {
-                    name = "brigadier:float";
+                    name = "minecraft:float";
                     boolean min = f.getMinimum() != -Float.MAX_VALUE;
                     boolean max = f.getMaximum() != Float.MAX_VALUE;
                     out.writeByte((min ? 1 : 0) | (max ? 2 : 0));
@@ -194,7 +194,7 @@ final class CommandTree {
                     }
                 }
                 case DoubleArgumentType d -> {
-                    name = "brigadier:double";
+                    name = "minecraft:double";
                     boolean min = d.getMinimum() != -Double.MAX_VALUE;
                     boolean max = d.getMaximum() != Double.MAX_VALUE;
                     out.writeByte((min ? 1 : 0) | (max ? 2 : 0));
@@ -206,7 +206,7 @@ final class CommandTree {
                     }
                 }
                 case IntegerArgumentType i -> {
-                    name = "brigadier:integer";
+                    name = "minecraft:integer";
                     boolean min = i.getMinimum() != Integer.MIN_VALUE;
                     boolean max = i.getMaximum() != Integer.MAX_VALUE;
                     out.writeByte((min ? 1 : 0) | (max ? 2 : 0));
@@ -218,7 +218,7 @@ final class CommandTree {
                     }
                 }
                 case LongArgumentType l -> {
-                    name = "brigadier:long";
+                    name = "minecraft:long";
                     boolean min = l.getMinimum() != Long.MIN_VALUE;
                     boolean max = l.getMaximum() != Long.MAX_VALUE;
                     out.writeByte((min ? 1 : 0) | (max ? 2 : 0));
@@ -229,14 +229,14 @@ final class CommandTree {
                         out.writeLong(l.getMaximum());
                     }
                 }
-                case StringArgumentType s -> {
-                    name = "brigadier:string";
-                    out.writeByte(s.getType().ordinal());
-                }
+                case StringArgumentType s -> name = switch (s.getType()) {
+                    case SINGLE_WORD -> "minecraft:word";
+                    case QUOTABLE_PHRASE -> "minecraft:quoted_string";
+                    case GREEDY_PHRASE -> "minecraft:greedy_string";
+                };
                 default -> {
                     // A type only the server knows, the client asks the server to complete it.
-                    name = "brigadier:string";
-                    out.writeByte(hasChildren ? 0 : 2);
+                    name = hasChildren ? "minecraft:word" : "minecraft:greedy_string";
                     ask = true;
                 }
             }

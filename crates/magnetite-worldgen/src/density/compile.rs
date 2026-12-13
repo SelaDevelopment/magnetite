@@ -2,6 +2,8 @@ use super::function::{Arena, Axis, BinaryKind, Df, DfId, Spline, UnaryKind, full
 use super::sampler::{ContextKey, SamplerRef};
 use super::samplers::*;
 use super::spline::{CSpline, SplineSampler};
+use super::upscale::upscale_sampler;
+use super::warp::{ConstWarpSampler, WarpSampler};
 use crate::math::clamp_f32;
 use crate::noise::{Noise, NoiseStack, NormalNoise, Normalization, SimplexNoise, blended_fbm_set};
 use crate::random::{LegacyRandomSource, PositionalRandomFactory, Random, RandomSource};
@@ -19,6 +21,7 @@ pub struct Compiler {
     arena: Arena,
     seed: i64,
     legacy: bool,
+    anchors: [i32; 3],
     factory: PositionalRandomFactory,
     refs: HashMap<String, DfId>,
     r1_memo: HashMap<DfId, DfId>,
@@ -68,13 +71,14 @@ pub fn load_normal_noise(name: &str) -> Res<NormalNoise> {
 }
 
 impl Compiler {
-    /// New compiler for a seed and random algorithm.
-    pub fn new(seed: i64, legacy: bool) -> Self {
+    /// New compiler for a seed, random algorithm and the min y, height and sea level that vertical anchors resolve against.
+    pub fn new(seed: i64, legacy: bool, anchors: [i32; 3]) -> Self {
         let factory = Random::new(legacy, seed).fork_positional();
         Self {
             arena: Arena::default(),
             seed,
             legacy,
+            anchors,
             factory,
             refs: HashMap::new(),
             r1_memo: HashMap::new(),
@@ -184,7 +188,7 @@ impl Compiler {
             return Ok(*r);
         }
         let out = match self.arena.get(id) {
-            Df::Constant(_) | Df::Gradient { .. } => id,
+            Df::Constant(_) => id,
             _ => {
                 let axes = self.domain_axes(id)?;
                 let kids = self.arena.children(id);
@@ -400,6 +404,12 @@ impl Compiler {
                 from_value,
                 to_value,
             } => {
+                let [min_y, height, sea_level] = self.anchors;
+                let from = from.resolve(min_y, height, sea_level);
+                let mut to = to.resolve(min_y, height, sea_level);
+                if from == to {
+                    to = from.wrapping_add(1);
+                }
                 let range = to.wrapping_sub(from);
                 let from_value = f32::from_bits(from_value);
                 let to_value = f32::from_bits(to_value);
@@ -563,14 +573,34 @@ impl Compiler {
                 .as_ref()
                 .map(|x| x.1.clone())
                 .ok_or("prepared cache not ready")?,
-            Df::BlendDensity(input) => self.compile(input)?,
-            Df::Interpolated(input, xz, y) => Arc::new(InterpolatedSampler {
+            Df::BlendDensity(input) => Arc::new(crate::blending::BlendDensitySampler {
                 input: self.compile(input)?,
-                cell_xz: xz,
-                cell_y: y,
-                inv_xz: 1.0 / xz as f32,
-                inv_y: 1.0 / y as f32,
             }),
+            Df::Upscale(input, axes) => upscale_sampler(self.compile(input)?, axes),
+            Df::DomainWarp(input, x, y, z) => {
+                let inner = self.compile(input)?;
+                match (self.is_const(x), self.is_const(y), self.is_const(z)) {
+                    (Some(a), Some(b), Some(c)) => Arc::new(ConstWarpSampler {
+                        input: inner,
+                        offset: [a as i32, b as i32, c as i32],
+                    }),
+                    _ => {
+                        let offset_x = self.compile(x)?;
+                        let offset_z = self.compile(z)?;
+                        let offset_y = if self.domain_axes(input)? & 2 == 0 {
+                            None
+                        } else {
+                            Some(self.compile(y)?)
+                        };
+                        Arc::new(WarpSampler {
+                            input: inner,
+                            offset_x,
+                            offset_y,
+                            offset_z,
+                        })
+                    }
+                }
+            }
             Df::Slice(axis, coordinate, input) => {
                 let nested = match self.arena.get(input).clone() {
                     Df::Slice(ia, ic, inner)

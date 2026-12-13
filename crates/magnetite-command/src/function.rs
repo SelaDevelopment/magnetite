@@ -325,6 +325,7 @@ impl FunctionLibrary {
 
     /// Loads the enabled data packs in the given order, none enables every pack.
     pub fn load_with(world: &Path, enabled: Option<&[String]>) -> FunctionLibrary {
+        crate::snbt::share_parser();
         let all = load_packs(&world.join("datapacks"));
         let available: Vec<(String, String)> = all
             .iter()
@@ -428,7 +429,12 @@ impl FunctionLibrary {
                 } else if let Some((kind, name)) = rest.split_once('/')
                     && matches!(
                         kind,
-                        "predicate" | "advancement" | "loot_table" | "item_modifier" | "recipe"
+                        "predicate"
+                            | "advancement"
+                            | "loot_table"
+                            | "item_modifier"
+                            | "recipe"
+                            | "slot_source"
                     )
                     && let (Some(name), Ok(v)) =
                         (name.strip_suffix(".json"), serde_json::from_slice(bytes))

@@ -37,7 +37,7 @@ fn bytes(p: &impl Encode) -> Vec<u8> {
 #[test]
 fn packets_match_vanilla() {
     let Some(fx) = fixtures() else {
-        eprintln!("oracle fixtures missing, run cargo xtask oracle");
+        magnetite_data::skip_test("oracle.json is missing, run cargo xtask oracle");
         return;
     };
     let golden = |name: &str| hex(&fx[name]);
@@ -59,10 +59,8 @@ fn packets_match_vanilla() {
         spawn: SpawnInfo {
             dimension_type: overworld_type as i32,
             dimension: "minecraft:overworld".into(),
-            hashed_seed: 12345,
             game_mode: 1,
             previous_game_mode: 0,
-            is_debug: false,
             is_flat: true,
             last_death: None,
             portal_cooldown: 0,
@@ -128,6 +126,7 @@ fn packets_match_vanilla() {
         z: -2.25,
         yaw: 90.0,
         pitch: 30.0,
+        head_yaw: 45.0,
         on_ground: true,
     };
     assert_eq!(

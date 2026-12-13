@@ -1,8 +1,11 @@
 package dev.magnetite.bridge.registry;
 
 import io.papermc.paper.enchantments.EnchantmentRarity;
+import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.set.RegistryKeySet;
+import io.papermc.paper.registry.tag.TagKey;
 import java.util.Set;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.NamespacedKey;
 import org.bukkit.enchantments.Enchantment;
@@ -26,6 +29,21 @@ final class KeyedEnchantment extends Enchantment {
     @Override
     public NamespacedKey getKey() {
         return key;
+    }
+
+    @Override
+    public boolean is(TypedKey<Enchantment> type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(Key type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(TagKey<Enchantment> type) {
+        return RegistryElements.is(this, type);
     }
 
     @Override

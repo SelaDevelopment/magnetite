@@ -191,6 +191,11 @@ fn refuse(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
 }
 
 fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
+    // Spawn protection says why without resending the block, like handleBlockBreakAction.
+    if player::under_spawn_protection(ctx, pos) {
+        super::place::spawn_protection_message(ctx.player, pos);
+        return;
+    }
     if !player::may_interact(ctx, pos) {
         refuse(ctx, pos);
         return;
@@ -387,7 +392,8 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     }
     let mined_state;
     {
-        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+            .acting_for(ctx.player);
         let state = level.block(pos);
         mined_state = state;
         if is_air(state) {
@@ -471,7 +477,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             exhaustion = true;
             let params = LootParams {
                 tool: Some(&held),
-                entity: true,
+                entity: Some(ctx.id),
                 be: be.as_ref(),
                 ..Default::default()
             };
@@ -494,6 +500,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
                 data.insert("Value".into(), magnetite_nbt::Tag::Short(v as i16));
                 level.spawn_entity("minecraft:experience_orb", at, data);
             }
+            magnetite_block::ticking::ice_player_destroy(&mut level, state, pos, &held);
         }
     }
     push_break_event(ctx, pos, break_event);

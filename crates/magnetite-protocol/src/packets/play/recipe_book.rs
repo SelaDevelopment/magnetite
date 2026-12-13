@@ -324,10 +324,8 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
         "play/update_recipes",
         UpdateRecipes {
             item_sets: vec![
-                (
-                    "minecraft:furnace_input".into(),
-                    vec![VarInt(plank), VarInt(rid(&reg::ITEM, "minecraft:raw_iron"))],
-                ),
+                // One item, since vanilla keeps the set in an order that changes every run.
+                ("minecraft:furnace_input".into(), vec![VarInt(plank)]),
                 ("minecraft:smithing_base".into(), vec![]),
             ],
             stonecutter: vec![

@@ -3,11 +3,11 @@
 use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level, NearEntity};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
-use crate::physics::{clip_blocks, clip_box, clip_entering};
+use crate::physics::{clip_box, clip_entering};
 use crate::sound::{NEUTRAL, sound_packet};
 use magnetite_data::entities::{self, EntityTypeInfo};
-use magnetite_data::entity_data::{abstract_arrow, primed_tnt};
-use magnetite_protocol::types::MetaValue;
+use magnetite_data::entity_data::{abstract_arrow, primed_tnt, throwable_item_projectile};
+use magnetite_protocol::types::{ItemStack, MetaValue};
 use std::convert::Infallible;
 
 /// Ticks an arrow stays in the ground before it vanishes.
@@ -36,6 +36,33 @@ pub enum Throwable {
     EnderPearl,
     /// Bottle o enchanting.
     ExperienceBottle,
+    /// Ice ball that hurts by its speed, like IceBall.
+    IceBall,
+}
+
+impl Throwable {
+    /// The entity type of the thrown item.
+    pub fn entity_name(self) -> &'static str {
+        match self {
+            Throwable::Snowball => "minecraft:snowball",
+            Throwable::Egg => "minecraft:egg",
+            Throwable::EnderPearl => "minecraft:ender_pearl",
+            Throwable::ExperienceBottle => "minecraft:experience_bottle",
+            Throwable::IceBall => "minecraft:ice_ball",
+        }
+    }
+
+    /// The thrown item kind of an entity type, none for other types.
+    pub fn of_entity(name: &str) -> Option<Self> {
+        Some(match name {
+            "minecraft:snowball" => Throwable::Snowball,
+            "minecraft:egg" => Throwable::Egg,
+            "minecraft:ender_pearl" => Throwable::EnderPearl,
+            "minecraft:experience_bottle" => Throwable::ExperienceBottle,
+            "minecraft:ice_ball" => Throwable::IceBall,
+            _ => return None,
+        })
+    }
 }
 
 /// Kind specific projectile state.
@@ -284,7 +311,7 @@ pub fn shoot_arrow(
     )
 }
 
-/// Thrown snowball, egg, ender pearl or experience bottle.
+/// Thrown snowball, egg, ender pearl, experience bottle or ice ball.
 #[allow(clippy::too_many_arguments)]
 pub fn throw_item(
     id: i32,
@@ -295,21 +322,57 @@ pub fn throw_item(
     power: f32,
     owner: Option<i32>,
     by_player: bool,
+    rng: Rng,
+) -> Entity<Infallible> {
+    let dir = mth::view_vector(yaw, pitch);
+    throw_item_along(id, what, (pos, dir), (power, 1.0), owner, by_player, rng)
+}
+
+/// A thrown item shot from a point along a direction with a power and spread, like spawnProjectileUsingShoot.
+pub fn throw_item_along(
+    id: i32,
+    what: Throwable,
+    (pos, dir): (Vec3, Vec3),
+    (power, uncertainty): (f32, f32),
+    owner: Option<i32>,
+    by_player: bool,
     mut rng: Rng,
 ) -> Entity<Infallible> {
-    let name = match what {
-        Throwable::Snowball => "minecraft:snowball",
-        Throwable::Egg => "minecraft:egg",
-        Throwable::EnderPearl => "minecraft:ender_pearl",
-        Throwable::ExperienceBottle => "minecraft:experience_bottle",
-    };
-    let dir = mth::view_vector(yaw, pitch);
-    let vel = shot_velocity(&mut rng, dir, power, 1.0);
-    let mut e = Entity::new(kind_of(name), id, pos, rng, Body::Thing(Box::default()));
+    let vel = shot_velocity(&mut rng, dir, power, uncertainty);
+    let mut e = Entity::new(
+        kind_of(what.entity_name()),
+        id,
+        pos,
+        rng,
+        Body::Thing(Box::default()),
+    );
     e.vel = vel;
     set_rotation(&mut e, vel);
     e.sync_velocity = true;
     finish(e, owner, by_player, ThingKind::Thrown(what))
+}
+
+/// The item a thrown entity carries, its plain item until one is set, like ThrowableItemProjectile getItem.
+pub fn thrown_item<P>(e: &Entity<P>, what: Throwable) -> ItemStack {
+    match e.meta.get(throwable_item_projectile::DATA_ITEM_STACK.index) {
+        Some(MetaValue::ItemStack(s)) if !s.is_empty() => s.clone(),
+        _ => {
+            let id = magnetite_data::registries::ITEM
+                .id(what.entity_name())
+                .unwrap_or(0);
+            ItemStack::new(id as i32, 1)
+        }
+    }
+}
+
+/// Sets one of a stack as the item a thrown entity carries and shows, like ThrowableItemProjectile setItem.
+pub fn set_thrown_item<P>(e: &mut Entity<P>, stack: &ItemStack) {
+    let mut one = stack.clone();
+    one.count = 1;
+    e.meta.init(
+        throwable_item_projectile::DATA_ITEM_STACK.index,
+        MetaValue::ItemStack(one),
+    );
 }
 
 /// Primed tnt with the vanilla random hop.
@@ -441,7 +504,7 @@ impl<P> Entity<P> {
         if let Some(n) = self.thing_mut().and_then(|t| t.api.forced_hit.take()) {
             return Some(Hit::Entity(0.0, n));
         }
-        let block = clip_blocks(level, from, to).map(Hit::Block);
+        let block = self.clip(level, from, to).map(Hit::Block);
         let mut near = Vec::new();
         let area = Aabb::new(
             Vec3::new(from.x.min(to.x), from.y.min(to.y), from.z.min(to.z)),
@@ -567,6 +630,7 @@ impl<P> Entity<P> {
                 fire,
                 breaks_blocks: true,
                 source: src.or(Some(self.id)),
+                direct: Some(self.id),
                 by_player,
                 damage_kind: DamageSource::kind_of("minecraft:explosion"),
                 interaction: crate::entity::ExplosionInteraction::Tnt,
@@ -917,7 +981,7 @@ impl<P> Entity<P> {
         } else {
             "minecraft:arrow"
         };
-        let src = DamageSource::projectile(name, owner, by_player, self.pos);
+        let src = DamageSource::projectile(name, owner, by_player, self.pos).dealt_by(self.id);
         fx.push(Effect::Hurt {
             target: n.id,
             src,
@@ -1077,23 +1141,41 @@ impl<P> Entity<P> {
             .thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
         match what {
-            Throwable::Snowball => {
+            Throwable::Snowball | Throwable::IceBall => {
                 if let Some(n) = entity {
-                    let blaze =
-                        entities::by_id(n.kind).is_some_and(|k| k.name == "minecraft:blaze");
                     let src =
-                        DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos);
-                    fx.push(Effect::Hurt {
-                        target: n.id,
-                        src,
-                        amount: if blaze { 3.0 } else { 0.0 },
-                    });
+                        DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
+                            .dealt_by(self.id);
+                    let amount = ball_damage(what, &n, self.vel);
+                    // A hurting ball runs the enchantments of its own item, like ThrowableBallProjectile onHitEntity.
+                    if amount > 0.0 {
+                        fx.push(Effect::ItemHit(Box::new(crate::entity::ItemHit {
+                            target: n.id,
+                            src,
+                            amount,
+                            direct: self.id,
+                            item: thrown_item(self, what),
+                        })));
+                    } else {
+                        fx.push(Effect::Hurt {
+                            target: n.id,
+                            src,
+                            amount,
+                        });
+                    }
+                }
+                // Item particles on every client, like ThrowableBallProjectile onHit.
+                self.broadcast_event(3, fx);
+                if what == Throwable::IceBall && !self.is_silent() {
+                    let pitch = 0.4 / (self.rng.next_float() * 0.4 + 0.8);
+                    self.sound_at("minecraft:entity.ice_ball.break", 0.5, pitch, fx);
                 }
             }
             Throwable::Egg => {
                 if let Some(n) = entity {
                     let src =
-                        DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos);
+                        DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
+                            .dealt_by(self.id);
                     fx.push(Effect::Hurt {
                         target: n.id,
                         src,
@@ -1139,6 +1221,19 @@ impl<P> Entity<P> {
             }
         }
         self.remove(fx);
+    }
+}
+
+/// Damage of a ball projectile, three to blazes for a snowball and the speed for an ice ball.
+pub fn ball_damage(what: Throwable, hit: &NearEntity, vel: Vec3) -> f32 {
+    match what {
+        Throwable::IceBall => {
+            // Like Mth ceil of the speed times the base damage.
+            let pow = vel.length() as f32;
+            (pow * 1.3).clamp(0.0, 2.147_483_6e9).ceil()
+        }
+        _ if entities::by_id(hit.kind).is_some_and(|k| k.name == "minecraft:blaze") => 3.0,
+        _ => 0.0,
     }
 }
 
@@ -1324,6 +1419,7 @@ impl<P> Entity<P> {
                     fire,
                     breaks_blocks: true,
                     source: None,
+                    direct: Some(self.id),
                     by_player: src.by_player,
                     damage_kind: DamageSource::kind_of("minecraft:explosion"),
                     interaction: crate::entity::ExplosionInteraction::Block,
@@ -1541,6 +1637,7 @@ mod tests {
         let _ = (r.double(), r.double(), r.double());
         assert_eq!(r.int(), Some(7), "the cow it hit");
         assert_eq!(r.int(), Some(0), "no block");
+        assert_eq!(r.int(), Some(99), "who shot it");
         fake::clear_answers();
     }
 

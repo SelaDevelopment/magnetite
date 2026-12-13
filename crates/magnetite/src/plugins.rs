@@ -257,7 +257,11 @@ impl crate::host::GameHost {
             1 => {
                 let host = r.str().ok_or(-1)?.to_owned();
                 let port = r.int().ok_or(-1)?;
-                link.send(&TransferPlay { host, port });
+                link.send(&TransferPlay {
+                    host,
+                    port,
+                    properties: Vec::new(),
+                });
             }
             2 => {
                 let key = r.str().ok_or(-1)?.to_owned();

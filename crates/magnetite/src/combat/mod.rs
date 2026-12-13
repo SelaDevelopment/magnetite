@@ -3,6 +3,7 @@
 mod allies;
 mod attack;
 mod effects;
+mod item_hit;
 mod mob_melee;
 mod spear;
 mod weapon;
@@ -16,10 +17,12 @@ mod spear_tests;
 mod tests;
 
 pub(crate) use allies::{can_harm_ids, player_hit_allowed};
-pub(crate) use attack::{Arena, SpinHit, player_attack, smash_landing};
+pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
 pub(crate) use effects::apply as apply_fired;
+pub(crate) use item_hit::item_hit;
 pub(crate) use magnetite_entity::item_info::swing_packet;
 pub(crate) use mob_melee::melee as mob_melee;
+pub(crate) use spear::mob_charge;
 pub(crate) use weapon::{creative, disable_blocking, mob_disables_blocking, pierces, wear_slot};
 pub(crate) use worn::{armor_fraction, immune, mob_tick, player_tick, protection, sync_worn};
 
@@ -45,7 +48,7 @@ pub(crate) struct Melee {
     /// Movement of the last tick, like getKnownMovement.
     pub known_movement: Vec3,
     /// Worn and held stacks the modifiers were made from, feet to head then both hands.
-    pub worn: [ItemStack; 6],
+    pub worn: [ItemStack; 8],
     /// Location effects that are active.
     pub active: Vec<ActiveEffect>,
     /// Slots whose item changed and still need their location effects run.
@@ -181,18 +184,7 @@ fn mode_name(m: GameMode) -> &'static str {
 pub(crate) fn loot_of(e: &GameEntity) -> LootEntity {
     let mut out = e.loot_entity();
     if let Some(p) = e.player() {
-        let inv = &p.inventory;
-        out.equipment = [
-            ("mainhand", inv.selected),
-            ("offhand", 40),
-            ("feet", 36),
-            ("legs", 37),
-            ("chest", 38),
-            ("head", 39),
-        ]
-        .into_iter()
-        .filter_map(|(name, i)| Some((name, inv.slots.get(i)?.clone())))
-        .collect();
+        out.equipment = crate::player_equip::gear(p);
         out.moving = MoveFlags {
             sneaking: flag_on(e, crate::host::flag::SNEAKING),
             flying: flying(e),

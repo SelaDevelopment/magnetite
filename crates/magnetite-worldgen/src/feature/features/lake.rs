@@ -6,6 +6,7 @@ use crate::feature::behavior;
 use crate::feature::block_states::{self, ids};
 use crate::feature::provider::{Pred, StateProvider};
 use crate::random::{RandomSource, WorldgenRandom};
+use crate::shape::GenTick;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -100,6 +101,10 @@ impl Feature for Lake {
                         let pp = origin.off(xx, yy, zz);
                         if self.can_replace_air.test(r, pp) {
                             r.set(pp, if yy >= 4 { air } else { fluid });
+                            if yy >= 4 {
+                                r.schedule(GenTick::block([pp.x, pp.y, pp.z], air));
+                                r.mark_above(pp);
+                            }
                         }
                     }
                 }
@@ -117,6 +122,7 @@ impl Feature for Lake {
                                 && self.can_replace_barrier.test(r, op)
                             {
                                 r.set(op, barrier);
+                                r.mark_above(op);
                             }
                         }
                     }

@@ -42,7 +42,7 @@ public record MagnetiteDamageSource(DamageType type, @Nullable Entity causing, @
 
     @Override
     public boolean isIndirect() {
-        return causing != null && causing != direct;
+        return causing != direct;
     }
 
     @Override

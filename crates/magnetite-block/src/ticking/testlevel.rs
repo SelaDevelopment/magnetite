@@ -42,6 +42,8 @@ pub struct TestLevel {
     pub light: i32,
     /// Dimension name, the overworld when unset.
     pub dim: Option<&'static str>,
+    /// Entities loot tables find by id.
+    pub party: Vec<magnetite_entity::loot::KillerGear>,
     seed: u64,
     order: i64,
 }
@@ -64,6 +66,7 @@ impl TestLevel {
             raining: false,
             light: 15,
             dim: None,
+            party: Vec::new(),
             seed: 0x1234_5678_9abc_def1,
             order: 0,
         }
@@ -163,6 +166,10 @@ impl Level for TestLevel {
 
     fn is_loaded(&self, pos: Pos) -> bool {
         pos[1] >= -64 && pos[1] < 320
+    }
+
+    fn loot_party(&self, id: i32) -> Option<magnetite_entity::loot::KillerGear> {
+        self.party.iter().find(|g| g.entity.id == id).cloned()
     }
 
     fn block_entity(&self, pos: Pos) -> Option<&BlockEntity> {

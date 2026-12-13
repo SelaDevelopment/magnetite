@@ -1750,7 +1750,8 @@ impl CommandSource for Source {
 
 use magnetite_protocol::packets::play::Commands;
 use magnetite_protocol::types::command::{
-    ArgumentParser, CommandNode as WireNode, CommandNodeKind, PlainParser, StringKind,
+    ArgumentParser, CommandNode as WireNode, CommandNodeKind, CoordKind, CustomSuggestion,
+    PlainParser, StringKind,
 };
 
 fn parser_of(ty: magnetite_api::command::ArgumentType) -> ArgumentParser {
@@ -1775,7 +1776,10 @@ fn parser_of(ty: magnetite_api::command::ArgumentType) -> ArgumentParser {
             players_only: matches!(ty, T::Player | T::Players),
         },
         T::BlockPos => ArgumentParser::Plain(PlainParser::BlockPos),
-        T::Vec3 => ArgumentParser::Plain(PlainParser::Vec3),
+        T::Vec3 => ArgumentParser::Coords {
+            kind: CoordKind::Vec3,
+            auto_center: true,
+        },
         T::World => ArgumentParser::Plain(PlainParser::Dimension),
         T::Message => ArgumentParser::Plain(PlainParser::Message),
     }
@@ -1794,7 +1798,7 @@ fn add_node(
             parser: parser_of(*ty),
             suggestions: node
                 .suggestion_provider()
-                .map(|_| crate::native_plugins::ASK_SERVER.to_owned()),
+                .map(|_| CustomSuggestion::AskServer),
         },
     };
     let index = nodes.len();
@@ -1814,9 +1818,6 @@ fn add_node(
     nodes[index].children = children;
     index as i32
 }
-
-/// Suggestion type that makes the client ask the server.
-pub(crate) const ASK_SERVER: &str = "minecraft:ask_server";
 
 /// Adds native commands to a commands packet, replacing vanilla nodes with the same name.
 pub(crate) fn merge_commands(

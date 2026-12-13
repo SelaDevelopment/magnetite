@@ -66,9 +66,10 @@ fn plugins_use_data_packs_the_potion_brewer_and_mob_goals() {
     });
     let pack = s.game.store.root.join("datapacks/magnetite_test");
     std::fs::create_dir_all(pack.join("data")).unwrap();
+    let (major, _) = magnetite_data::version::DATA_PACK_FORMAT;
     std::fs::write(
         pack.join("pack.mcmeta"),
-        r#"{"pack":{"description":"Test","min_format":121,"max_format":121}}"#,
+        format!(r#"{{"pack":{{"description":"Test","min_format":{major},"max_format":{major}}}}}"#),
     )
     .unwrap();
     for x in -2..=2 {

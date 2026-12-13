@@ -168,6 +168,32 @@ pub fn fluid_own_height(state: u32) -> f32 {
     amount as f32 / 9.0
 }
 
+/// A fluid state property as a number, source as zero or one and level from one to eight like FlowingFluid.
+pub fn fluid_property(state: u32, name: &str) -> Option<i32> {
+    if fluid(state) == Fluid::None {
+        return None;
+    }
+    match name {
+        "source" => {
+            let block = block_of_state(state)?;
+            let liquid = matches!(block.name, "minecraft:water" | "minecraft:lava");
+            Some(i32::from(!liquid || state == block.first_state))
+        }
+        "level" => Some((fluid_own_height(state) * 9.0).round() as i32),
+        _ => None,
+    }
+}
+
+/// Parses a value of a fluid state property, none when the property cannot hold it.
+pub fn parse_fluid_property(name: &str, value: &str) -> Option<i32> {
+    match (name, value) {
+        ("source", "true") => Some(1),
+        ("source", "false") => Some(0),
+        ("level", v) => v.parse().ok().filter(|n| (1..=8).contains(n)),
+        _ => None,
+    }
+}
+
 /// Movement values of the block owning a state.
 pub fn movement(state: u32) -> BlockMovement {
     let i = BLOCKS.partition_point(|b| b.first_state <= state);

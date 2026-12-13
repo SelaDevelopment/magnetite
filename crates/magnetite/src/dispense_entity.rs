@@ -431,7 +431,8 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, fx: &mut Vec<Effect>) {
     }
 }
 
-fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
+/// Sound of a stack going into an equipment slot, the mob saddle sounds first, like getEquipSound.
+pub(crate) fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
     if slot == equip::SADDLE {
         match mob_name(e) {
             "pig" => return "minecraft:entity.pig.saddle".into(),
@@ -523,7 +524,12 @@ impl Game {
                     } else {
                         "minecraft:entity.donkey.chest"
                     };
-                    sound(e, snd, 6, &mut fx);
+                    // The dispenser plays it as a block sound with a random pitch, like EquipChestBehavior.
+                    let pitch = (e.rng.next_float() - e.rng.next_float()) * 0.2 + 1.0;
+                    let seed = e.rng.next_long();
+                    if let Some(packet) = sound_packet(snd, 4, e.pos, 1.0, pitch, seed) {
+                        fx.push(Effect::Sound { pos: e.pos, packet });
+                    }
                 }
             }
             EntityUse::Swallow => {
@@ -615,6 +621,7 @@ pub(crate) fn tick_fuses(game: &mut Game) {
                 fire,
                 breaks_blocks: true,
                 source: Some(id),
+                direct: None,
                 by_player: false,
                 damage_kind: magnetite_entity::DamageSource::kind_of("minecraft:explosion"),
                 interaction,

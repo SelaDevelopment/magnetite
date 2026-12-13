@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 
 fn missing(path: &Path) -> ! {
     panic!(
-        "\n\nmissing or unreadable {}\nRun `cargo xtask extract --jar <path-to-26.3-server.jar>` first.\n\n",
+        "\n\nmissing or unreadable {}\nRun `cargo xtask extract --jar <path-to-server.jar>` first.\n\n",
         path.display()
     )
 }

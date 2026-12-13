@@ -138,6 +138,7 @@ pub(crate) fn die(e: &mut GameEntity, _hit: &Hit, fx: &mut Vec<Effect>) {
             p.inventory
                 .slots
                 .iter()
+                .chain(&p.menus.worn_extra)
                 .filter(|s| {
                     !s.is_empty() && item_info::enchantment_level(s, "vanishing_curse") == 0
                 })
@@ -188,6 +189,7 @@ pub(crate) fn die(e: &mut GameEntity, _hit: &Hit, fx: &mut Vec<Effect>) {
                     p.host.inventory.lock()[i] = ItemStack::empty();
                 }
             }
+            p.menus.worn_extra = Default::default();
         }
         reward = verdict.exp;
     }
@@ -368,7 +370,7 @@ fn reset_state(st: &mut PlayerState, keep: bool) {
     st.combat.clear();
     st.started = false;
     st.self_meta.clear();
-    st.equip_sig = [-1; 6];
+    st.equip_sig = [-1; 8];
     st.equip_mods.clear();
     st.mirror = [0; 8];
 }

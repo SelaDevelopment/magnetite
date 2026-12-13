@@ -36,6 +36,7 @@ class GeneratorTest {
     private static final int MAX_Y = 320;
     private static final int HEIGHT = MAX_Y - MIN_Y;
     private static final int QUARTS = HEIGHT / 4 * 16;
+    private static final int BLOCKS_HIGH = HEIGHT * 256;
 
     /** Material ordinal plus one as the state, air as zero. */
     private static final BlockMapper BLOCKS = new BlockMapper() {
@@ -143,7 +144,7 @@ class GeneratorTest {
 
     private static int[] terrain(WorldGeneration gen, int x, int z, int steps, int[] biomes) {
         int[] states = new int[HEIGHT * 256];
-        gen.terrain(x, z, steps, states, MIN_Y, MAX_Y, biomes);
+        gen.terrain(x, z, steps, states, MIN_Y, MAX_Y, BiomeColumn.of(MIN_Y, biomes));
         return states;
     }
 
@@ -185,7 +186,7 @@ class GeneratorTest {
     void voidGeneratorKeepsTheChunkEmptyAndTurnsVanillaOff() {
         WorldGeneration gen = generation(world(), new VoidGenerator(), null, List.of());
         assertEquals(0, gen.plan(3, -7));
-        int[] states = terrain(gen, 3, -7, ALL_STEPS, new int[QUARTS]);
+        int[] states = terrain(gen, 3, -7, ALL_STEPS, new int[BLOCKS_HIGH]);
         for (int s : states) {
             assertEquals(0, s);
         }
@@ -202,23 +203,23 @@ class GeneratorTest {
         assertEquals(
             WorldGeneration.PLAN_NOISE | WorldGeneration.PLAN_DECORATIONS | WorldGeneration.PLAN_MOBS,
             gen.plan(4, 5));
-        int[] states = terrain(gen, 2, 5, WorldGeneration.STEP_NOISE, new int[QUARTS]);
+        int[] states = terrain(gen, 2, 5, WorldGeneration.STEP_NOISE, new int[BLOCKS_HIGH]);
         assertEquals(BLOCKS.state(Material.BEDROCK), states[index(4, MIN_Y, 9)]);
         assertEquals(BLOCKS.state(Material.DIRT), states[index(15, MIN_Y + 2, 15)]);
         assertEquals(BLOCKS.state(Material.GRASS_BLOCK), states[index(0, MIN_Y + 3, 0)]);
         assertEquals(0, states[index(0, MIN_Y + 4, 0)]);
         assertEquals(0, states[index(0, MIN_Y + 5, 0)], "writes outside the chunk are ignored");
         // The noise step alone runs only generateNoise.
-        int[] none = terrain(gen, 2, 5, WorldGeneration.STEP_CAVES, new int[QUARTS]);
+        int[] none = terrain(gen, 2, 5, WorldGeneration.STEP_CAVES, new int[BLOCKS_HIGH]);
         assertEquals(0, none[index(4, MIN_Y, 9)]);
     }
 
     @Test
     void chunkDataReadsHeightsAndStopsAfterTheStep() {
         int[] states = new int[HEIGHT * 256];
-        int[] biomes = new int[QUARTS];
-        biomes[(70 - MIN_Y) / 4 * 16] = 2;
-        GenChunkData data = new GenChunkData(states, MIN_Y, MAX_Y, biomes, BLOCKS, BIOMES);
+        int[] biomes = new int[BLOCKS_HIGH];
+        biomes[index(0, 70, 0)] = 2;
+        GenChunkData data = new GenChunkData(states, MIN_Y, MAX_Y, BiomeColumn.of(MIN_Y, biomes), BLOCKS, BIOMES);
         data.setBlock(1, 70, 1, Material.STONE);
         data.setBlock(1, 90, 1, Material.WATER);
         assertEquals(Material.STONE, data.getType(1, 70, 1));
@@ -227,6 +228,8 @@ class GeneratorTest {
         assertEquals(70, data.getHeight(HeightMap.OCEAN_FLOOR, 1, 1));
         assertEquals(MIN_Y - 1, data.getHeight(HeightMap.WORLD_SURFACE, 2, 2));
         assertSame(OCEAN, data.getBiome(0, 70, 0));
+        assertSame(PLAINS, data.getBiome(1, 70, 0), "one biome per block");
+        assertSame(PLAINS, data.getBiome(0, 71, 0));
         assertSame(PLAINS, data.getBiome(15, 0, 15));
         assertThrows(IllegalArgumentException.class, () -> data.setBlock(0, 0, 0, Material.DIAMOND_SWORD));
         data.breakLink();
@@ -243,6 +246,7 @@ class GeneratorTest {
             LegacyChunkData data = new LegacyChunkData(world.getMinHeight(), world.getMaxHeight(), BLOCKS);
             data.setBlock(0, 0, 0, Material.STONE);
             biome.setBiome(0, 0, 0, DESERT);
+            biome.setBiome(3, 7, OCEAN);
             return data;
         }
     }
@@ -251,22 +255,30 @@ class GeneratorTest {
     void oldWholeChunkCallReplacesOnlyWrittenSections() {
         OldGenerator old = new OldGenerator();
         WorldGeneration gen = generation(world(), old, null, List.of());
-        int[] biomes = new int[QUARTS];
+        int[] biomes = new int[BLOCKS_HIGH];
         int[] states = new int[HEIGHT * 256];
         states[index(5, -10, 5)] = BLOCKS.state(Material.DIRT);
         states[index(5, 10, 5)] = BLOCKS.state(Material.DIRT);
-        assertTrue(gen.terrain(0, 0, ALL_STEPS, states, MIN_Y, MAX_Y, biomes), "the biome changed");
+        assertTrue(gen.terrain(0, 0, ALL_STEPS, states, MIN_Y, MAX_Y, BiomeColumn.of(MIN_Y, biomes)),
+                "the biome changed");
         assertEquals(BLOCKS.state(Material.STONE), states[index(0, 0, 0)]);
         assertEquals(0, states[index(5, 10, 5)], "a written section is replaced whole");
         assertEquals(BLOCKS.state(Material.DIRT), states[index(5, -10, 5)], "other sections stay");
-        assertEquals(1, biomes[(0 - MIN_Y) / 4 * 16]);
+        assertEquals(1, biomes[index(0, 0, 0)]);
+        assertEquals(0, biomes[index(1, 0, 0)], "the block alone");
+        // A column biome fills every block of the column like Paper.
+        assertEquals(2, biomes[index(3, MIN_Y, 7)]);
+        assertEquals(2, biomes[index(3, MAX_Y - 1, 7)]);
+        assertEquals(0, biomes[index(3, MIN_Y, 6)]);
         assertEquals(1, old.calls);
 
         // A generator without the old call stops being asked after the first chunk.
         VoidGenerator modern = new VoidGenerator();
         WorldGeneration twice = generation(world(), modern, null, List.of());
-        assertFalse(twice.terrain(0, 0, ALL_STEPS, new int[HEIGHT * 256], MIN_Y, MAX_Y, new int[QUARTS]));
-        assertFalse(twice.terrain(1, 0, ALL_STEPS, new int[HEIGHT * 256], MIN_Y, MAX_Y, new int[QUARTS]));
+        assertFalse(twice.terrain(0, 0, ALL_STEPS, new int[HEIGHT * 256], MIN_Y, MAX_Y,
+                BiomeColumn.of(MIN_Y, new int[BLOCKS_HIGH])));
+        assertFalse(twice.terrain(1, 0, ALL_STEPS, new int[HEIGHT * 256], MIN_Y, MAX_Y,
+                BiomeColumn.of(MIN_Y, new int[BLOCKS_HIGH])));
     }
 
     /** Nine chunks of states and biomes standing in for the buffers Rust lends. */
@@ -278,7 +290,7 @@ class GeneratorTest {
         Chunks() {
             for (int i = 0; i < 9; i++) {
                 states.add(new int[HEIGHT * 256]);
-                biomes.add(new int[QUARTS]);
+                biomes.add(new int[BLOCKS_HIGH]);
             }
         }
 
@@ -337,20 +349,45 @@ class GeneratorTest {
     }
 
     @Test
-    void populatorsSetBiomesOfQuartCells() {
+    void populatorsSetBiomesOfSingleBlocks() {
         Chunks chunks = new Chunks();
         GenLimitedRegion region = region(chunks, RegionStore.memory());
         int bx = region.getCenterBlockX();
         int bz = region.getCenterBlockZ();
         region.setBiome(bx + 17, 70, bz + 5, DESERT);
-        assertSame(DESERT, region.getBiome(bx + 18, 71, bz + 6), "the same quart cell");
-        assertSame(PLAINS, region.getBiome(bx + 21, 70, bz + 5));
+        assertSame(DESERT, region.getBiome(bx + 17, 70, bz + 5));
+        assertSame(DESERT, region.getComputedBiome(bx + 17, 70, bz + 5));
+        assertSame(PLAINS, region.getBiome(bx + 18, 71, bz + 6), "the next block keeps its biome");
+        assertSame(PLAINS, region.getBiome(bx + 17, 71, bz + 5));
         assertThrows(IllegalArgumentException.class, () -> region.setBiome(bx + 40, 70, bz, DESERT));
         region.breakLink();
         assertEquals(1 << 5, region.written(), "the east neighbour");
-        int quart = (70 - MIN_Y) / 4 * 16 + 1 * 4 + 0;
-        assertEquals(1, chunks.biomes.get(5)[quart]);
-        assertEquals(0, chunks.biomes.get(4)[quart]);
+        assertEquals(1, chunks.biomes.get(5)[index(1, 70, 5)]);
+        assertEquals(0, chunks.biomes.get(5)[index(2, 70, 5)]);
+        assertEquals(0, chunks.biomes.get(4)[index(1, 70, 5)]);
+    }
+
+    @Test
+    void biomeRunsCoverTheColumnInBlockOrder() {
+        int[] ids = new int[BLOCKS_HIGH];
+        ids[index(1, 70, 5)] = 1;
+        ids[index(2, 70, 5)] = 1;
+        java.util.Arrays.fill(ids, index(0, 300, 0), BLOCKS_HIGH, 2);
+        dev.magnetite.bridge.Wire.Writer w = new dev.magnetite.bridge.Wire.Writer().i32(MIN_Y).i32(HEIGHT);
+        dev.magnetite.bridge.world.BiomeRuns.write(w, ids);
+        dev.magnetite.bridge.Wire.Reader in = new dev.magnetite.bridge.Wire.Reader(w.toBytes());
+        dev.magnetite.bridge.world.BiomeRuns runs = dev.magnetite.bridge.world.BiomeRuns.read(in);
+        assertArrayEquals(ids, runs.decode());
+        assertEquals(1, runs.get(2, 70, 5));
+        assertEquals(0, runs.get(3, 70, 5));
+        assertEquals(0, runs.get(0, MIN_Y - 40, 0), "below the column reads its lowest block");
+        assertEquals(2, runs.get(9, MAX_Y + 5, 9), "above the column reads its top block");
+        assertTrue(runs.contains(2));
+        assertFalse(runs.contains(3));
+        dev.magnetite.bridge.Wire.Writer bad = new dev.magnetite.bridge.Wire.Writer().i32(MIN_Y).i32(HEIGHT).i32(1)
+                .i32(256).i32(0);
+        assertThrows(IllegalStateException.class,
+                () -> dev.magnetite.bridge.world.BiomeRuns.read(new dev.magnetite.bridge.Wire.Reader(bad.toBytes())));
     }
 
     // A loot table by key, enough for the block state.

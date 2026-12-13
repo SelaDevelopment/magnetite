@@ -26,16 +26,21 @@ import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.SpongeAbsorbEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import org.bukkit.Material;
+import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityAirChangeEvent;
+import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityCombustByBlockEvent;
 import org.bukkit.event.entity.EntityCombustEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
+import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.entity.VillagerAcquireTradeEvent;
 import org.bukkit.event.entity.VillagerReplenishTradeEvent;
@@ -80,6 +85,7 @@ final class HookEventHarness {
             h.weatherAndBatch();
             h.movesAndClocks();
             h.lifeEvents();
+            h.hitsAndDoors();
         } finally {
             server.run(() -> {
                 HandlerList.unregisterAll(h.owner);
@@ -354,6 +360,51 @@ final class HookEventHarness {
         assertEquals(List.of("breed COW COW 5", "tame WOLF Steve", "prime CREEPER 3.0 false", "air 299",
                 "acquire STONE 12", "replenish 12", "split SLIME 3", "transform DROWNED DROWNED", "change true",
                 "teleport 70.0", "options en_gb 10 LEFT SYSTEM true MINIMAL"), seen);
+        seen.clear();
+    }
+
+    private static Wire.Writer known(Wire.Writer w, int id, String type) {
+        return dbl(dbl(dbl(w.i32(id).text(type), 0.5), 64), 0.5);
+    }
+
+    // A hit names the entity that dealt it and who is behind it, and a broken door is its own event.
+    private void hitsAndDoors() throws Exception {
+        on(EntityDamageEvent.class, e -> {
+            org.bukkit.damage.DamageSource s = e.getDamageSource();
+            String by = e instanceof EntityDamageByEntityEvent b ? b.getDamager().getType().toString() : "-";
+            seen.add("hurt " + e.getCause() + " by " + by + " behind "
+                    + (s.getCausingEntity() == null ? "-" : s.getCausingEntity().getType()) + " " + s.isIndirect());
+            e.setDamage(3);
+        });
+        on(EntityChangeBlockEvent.class, e -> {
+            if (e instanceof EntityBreakDoorEvent door) {
+                seen.add("door " + door.getEntity().getType() + " " + door.getTo());
+                e.setCancelled(true);
+            }
+        });
+        on(ProjectileHitEvent.class, e -> {
+            Player by = (Player) e.getEntity().getShooter();
+            seen.add("shot " + e.getEntity().getType() + " by " + (by == null ? "-" : by.getName()));
+        });
+        fire(118, known(new Wire.Writer().i32(0), 904, "minecraft:snowball").i32(-1).i32(0).i32(STEVE));
+        Wire.Writer shot = known(known(new Wire.Writer().i32(STEVE), 900, "minecraft:skeleton"), 901,
+                "minecraft:arrow").text("minecraft:arrow");
+        assertEquals(3.0, Double.longBitsToDouble(result(fire(20, dbl(shot, 4))).i64()));
+        Wire.Writer bite = known(known(new Wire.Writer().i32(STEVE), 902, "minecraft:zombie"), 902,
+                "minecraft:zombie").text("minecraft:mob_attack");
+        fire(20, dbl(bite, 4));
+        assertTrue(Bukkit.getPlayer("Steve").getLastDamageCause() instanceof EntityDamageByEntityEvent);
+        Wire.Writer blast = known(known(new Wire.Writer().i32(STEVE), -1, ""), 903, "minecraft:creeper")
+                .text("minecraft:explosion");
+        fire(20, dbl(blast, 4));
+        Wire.Writer bed = known(known(new Wire.Writer().i32(STEVE), -1, ""), -1, "")
+                .text("minecraft:bad_respawn_point");
+        fire(20, dbl(bed, 4));
+        byte[] door = fire(114, at(zombie(new Wire.Writer().i32(0)), 1, 64, 1).i32(0).i32(0).i32(1));
+        assertEquals(1, door[0] & 1, "a cancelled door");
+        assertEquals(List.of("shot SNOWBALL by Steve", "hurt PROJECTILE by ARROW behind SKELETON true",
+                "hurt ENTITY_ATTACK by ZOMBIE behind ZOMBIE false", "hurt ENTITY_EXPLOSION by CREEPER behind - true",
+                "hurt BLOCK_EXPLOSION by - behind - false", "change false", "door ZOMBIE AIR"), seen);
         seen.clear();
     }
 

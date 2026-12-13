@@ -1,5 +1,5 @@
 use crate::density::{DensityVolume, SamplerContext, SamplerRef};
-use crate::math::{clamp_f64, clamped_map64, floor_div, floor_i32, map64, quantize};
+use crate::math::{clamped_map64, floor_div, floor_i32, jclamp_f64, map64, quantize};
 use crate::random::{PositionalRandomFactory, RandomSource};
 use crate::state::{AquiferSamplers, RandomState};
 use std::collections::HashMap;
@@ -69,6 +69,9 @@ fn similarity(d1: i32, d2: i32) -> f64 {
     1.0 - (d2.wrapping_sub(d1)) as f64 / 25.0
 }
 
+// Similarity of two aquifers ten and twelve blocks away, the point fluid ticks start to matter.
+const FLOWING_UPDATE_SIMILARITY: f64 = 1.0 - (144 - 100) as f64 / 25.0;
+
 /// Decides fluids and air for blocks below the surface.
 pub(crate) enum Aquifer {
     Disabled(GlobalFluid),
@@ -118,6 +121,14 @@ impl Aquifer {
             Aquifer::Noise(a) => a.compute_substance(ctx, x, y, z, density),
         }
     }
+
+    /// True when the last fluid the aquifer gave should tick once the chunk is ready, like vanilla.
+    pub fn should_schedule_fluid_update(&self) -> bool {
+        match self {
+            Aquifer::Disabled(_) => false,
+            Aquifer::Noise(a) => a.schedule,
+        }
+    }
 }
 
 pub(crate) struct NoiseAquifer {
@@ -140,6 +151,8 @@ pub(crate) struct NoiseAquifer {
     grid_size_x: i32,
     grid_size_z: i32,
     surface_cache: HashMap<(i32, i32), i32>,
+    // Whether the last substance was a fluid next to a different aquifer.
+    schedule: bool,
 }
 
 fn grid_x(b: i32) -> i32 {
@@ -196,6 +209,7 @@ impl NoiseAquifer {
             grid_size_x,
             grid_size_z,
             surface_cache: HashMap::new(),
+            schedule: false,
         };
         let max_surface = a.max_surface_level(
             ctx,
@@ -276,6 +290,7 @@ impl NoiseAquifer {
         bz: i32,
         density: f64,
     ) -> Option<u32> {
+        self.schedule = false;
         if density > 0.0 {
             return None;
         }
@@ -333,9 +348,14 @@ impl NoiseAquifer {
         let sim12 = similarity(dist[0], dist[1]);
         let fluid_state = status1.at(by);
         if sim12 <= 0.0 {
+            if sim12 >= FLOWING_UPDATE_SIMILARITY {
+                let status2 = self.aquifer_status(ctx, closest[1]);
+                self.schedule = status1 != status2;
+            }
             return Some(fluid_state);
         }
         if fluid_state == self.water && self.global.compute(by - 1).at(by - 1) == self.lava {
+            self.schedule = true;
             return Some(fluid_state);
         }
         let mut barrier_value = f64::NAN;
@@ -364,6 +384,16 @@ impl NoiseAquifer {
                 return None;
             }
         }
+        let flow12 = status1 != status2;
+        let flow23 = sim23 >= FLOWING_UPDATE_SIMILARITY && status2 != status3;
+        let flow13 = sim13 >= FLOWING_UPDATE_SIMILARITY && status1 != status3;
+        self.schedule = if flow12 || flow23 || flow13 {
+            true
+        } else {
+            sim13 >= FLOWING_UPDATE_SIMILARITY
+                && similarity(dist[0], dist[3]) >= FLOWING_UPDATE_SIMILARITY
+                && status1 != self.aquifer_status(ctx, closest[3])
+        };
         Some(fluid_state)
     }
 
@@ -482,7 +512,7 @@ impl NoiseAquifer {
             } else {
                 0.0
             };
-            let noise = clamp_f64(
+            let noise = jclamp_f64(
                 self.floodedness.sample_value(ctx, x, y, z) as f64,
                 -1.0,
                 1.0,

@@ -59,6 +59,11 @@ public final class MagnetiteInventory extends AbstractInventory {
 
     /** Sends this plugin menu to a player. */
     public void openFor(int player, String titleJson) {
+        openFor(player, titleJson, PluginMenu.code(type, store.size()));
+    }
+
+    /** Sends this plugin menu to a player as the menu of a code. */
+    public void openFor(int player, String titleJson, int code) {
         PluginMenu m = menu;
         if (m == null) {
             throw new UnsupportedOperationException("Only plugin made inventories can be opened");
@@ -69,7 +74,7 @@ public final class MagnetiteInventory extends AbstractInventory {
         for (int i = 0; i < size; i++) {
             contents[i] = ItemCodec.encode(items[i]);
         }
-        m.open(player, PluginMenu.code(type, size), titleJson, contents);
+        m.open(player, code, titleJson, contents);
     }
 
     /** Creates the ender chest of a player, a live mirror of the Rust container. */

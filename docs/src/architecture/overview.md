@@ -56,7 +56,6 @@ clients ─►│ NET I/O, tokio on its own threads: frame → AES-CFB8 → zlib
 | magnetite-api | Public Rust plugin API |
 | magnetite-jvm | JVM host, Server thread, request queue, FFM function table |
 | magnetite-native | Loader and runtime for native Rust plugins: event bus, schedulers, commands |
-| magnetite-testbot | Headless client and end to end test suite, run by hand and not in CI |
 
 The java directory holds the extractor, the codec oracle, the public Java API and the bridge.
 

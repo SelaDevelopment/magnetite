@@ -170,6 +170,7 @@ impl Diode {
         let id = block_id(s);
         if self.comparator {
             if !level.will_tick_this_tick(pos, id) {
+                crate::container_loot::unpack_behind(level, pos, facing(s));
                 let out = self.calculate_output(level, pos, s);
                 let old = output_signal(level, pos);
                 if out != old || state::flag(s, "powered") != self.should_turn_on(level, pos, s) {
@@ -200,6 +201,7 @@ impl Diode {
     }
 
     fn refresh_output_state(&self, level: &mut dyn Level, pos: Pos, s: u32) {
+        crate::container_loot::unpack_behind(level, pos, facing(s));
         let out = self.calculate_output(level, pos, s);
         let old = output_signal(level, pos);
         set_output_signal(level, pos, out);
@@ -250,6 +252,9 @@ impl Behaviour for Diode {
     }
 
     fn placed_by(&self, level: &mut dyn Level, s: u32, pos: Pos, _player: Option<i32>) {
+        if self.comparator {
+            crate::container_loot::unpack_behind(level, pos, facing(s));
+        }
         if self.should_turn_on(level, pos, s) {
             level.schedule_tick(pos, block_id(s), 1, 0);
         }

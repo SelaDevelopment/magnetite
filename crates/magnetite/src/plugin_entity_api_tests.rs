@@ -59,6 +59,8 @@ fn plugins_use_the_common_entity_api_on_mobs() {
         magnetite_command::rules::id::SPAWN_MOBS,
         magnetite_command::rules::Value::Bool(false),
     );
+    // At night the sun can't set the zombie on fire.
+    s.game.world.day_time = 18000;
     let id = *s.game.views.keys().next().expect("p0 joined");
     s.drain();
     s.game.views[&id]

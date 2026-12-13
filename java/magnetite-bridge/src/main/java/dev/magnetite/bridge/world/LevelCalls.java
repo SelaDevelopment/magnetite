@@ -217,10 +217,18 @@ public final class LevelCalls {
         return r.ok() && r.reader().i32() != 0;
     }
 
-    /** Reads the biome climate at a block, zoomed like getBiome or as the noise cell. */
-    static double @Nullable [] climate(MagnetiteWorld world, int x, int y, int z, boolean computed) {
-        HostCall.Result r = world.call(HostCall.BLOCK_QUERY,
-                at(Q_CLIMATE, x, y, z).i64(world.getSeed()).i32(computed ? 1 : 0).toBytes(), block(x, y, z));
+    /** Reads the biome id, temperature and downfall of the biome stored at a block. */
+    static double @Nullable [] climate(MagnetiteWorld world, int x, int y, int z) {
+        return climate(world, at(Q_CLIMATE, x, y, z), block(x, y, z));
+    }
+
+    /** Reads the climate a biome has at a block for a sea level, without reading the world. */
+    static double @Nullable [] climate(MagnetiteWorld world, int x, int y, int z, int biome, int seaLevel) {
+        return climate(world, at(Q_CLIMATE, x, y, z).i32(biome).i32(seaLevel), block(x, y, z));
+    }
+
+    private static double @Nullable [] climate(MagnetiteWorld world, Wire.Writer query, int[] at) {
+        HostCall.Result r = world.call(HostCall.BLOCK_QUERY, query.toBytes(), at);
         if (!r.ok()) {
             return null;
         }

@@ -4,6 +4,7 @@ use super::StructureGenerator;
 use super::geom::Pos;
 use crate::generator::HeightmapKind;
 use crate::random::WorldgenRandom;
+use crate::shape::{GenTick, ShapeWorld};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::{Chunk, ChunkPos};
 use std::sync::Arc;
@@ -23,6 +24,22 @@ pub trait HeightProvider {
     fn heights(&self, chunk: ChunkPos) -> Arc<ChunkHeights>;
     /// Block state of the terrain at a position outside the chunk being placed.
     fn block_at(&self, x: i32, y: i32, z: i32) -> u32;
+    /// True when the chunk of a column around the one being placed takes writes.
+    fn takes_writes(&self, _x: i32, _z: i32) -> bool {
+        true
+    }
+    /// True when blocks of a y may change, which an upgrading chunk refuses above its new part.
+    fn may_write(&self, _y: i32) -> bool {
+        true
+    }
+    /// True when a feature scheduled the tick before.
+    fn is_scheduled(&self, _tick: &GenTick) -> bool {
+        false
+    }
+    /// Integer below a bound from the random of the region.
+    fn random_below(&self, _bound: i32) -> i32 {
+        0
+    }
 }
 
 /// Runs placed features for jigsaw feature elements.
@@ -42,7 +59,7 @@ pub trait FeatureRunner {
 pub struct BlockEntity {
     /// Block position.
     pub pos: Pos,
-    /// Block entity type id such as minecraft:chest.
+    /// Namespaced block entity type id.
     pub id: String,
     /// Full data including id, position, loot table and loot seed or spawner data.
     pub nbt: Compound,
@@ -61,6 +78,15 @@ impl BlockEntity {
             id: id.into(),
             nbt,
         }
+    }
+
+    /// The data without the id and the position, as a running world keeps it.
+    pub fn data(&self) -> Compound {
+        let mut data = self.nbt.clone();
+        for key in ["id", "x", "y", "z"] {
+            data.shift_remove(key);
+        }
+        data
     }
 
     /// Loot table of a container.
@@ -114,6 +140,20 @@ pub struct EntitySpawn {
     pub nbt: Option<Compound>,
 }
 
+impl EntitySpawn {
+    /// Saved form of the entity, standing in the middle of its block when its data holds no position.
+    pub fn to_nbt(&self) -> Compound {
+        let mut c = self.nbt.clone().unwrap_or_default();
+        c.insert("id".into(), Tag::String(self.id.clone()));
+        let (x, y, z) = self.pos;
+        c.entry("Pos".into()).or_insert_with(|| {
+            let at = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
+            Tag::List(at.map(Tag::Double).to_vec())
+        });
+        c
+    }
+}
+
 /// Block entities and entities collected while placing structures in a chunk.
 #[derive(Debug, Default, Clone)]
 pub struct Placed {
@@ -123,6 +163,10 @@ pub struct Placed {
     pub entities: Vec<EntitySpawn>,
     /// Block writes into the eight chunks around the chunk being placed, in write order.
     pub spill: Vec<(Pos, u32)>,
+    /// Positions marked for post processing, in mark order.
+    pub post: Vec<Pos>,
+    /// Scheduled ticks in order, a tick may come more than once.
+    pub ticks: Vec<GenTick>,
 }
 
 impl Placed {
@@ -234,22 +278,69 @@ impl<'a, 'g> Level<'a, 'g> {
 
     /// Like set but keeps the block entity, for state updates of the same block.
     pub fn update_state(&mut self, x: i32, y: i32, z: i32, s: u32) -> bool {
-        self.write(x, y, z, s, false)
+        let ok = self.write(x, y, z, s, false);
+        if ok {
+            self.mark_written(x, y, z, s);
+        }
+        ok
     }
 
     /// Sets a block in the chunk or records it for a neighbour chunk, returns false outside the region.
     pub fn set(&mut self, x: i32, y: i32, z: i32, s: u32) -> bool {
+        let ok = self.write(x, y, z, s, true);
+        if ok {
+            self.mark_written(x, y, z, s);
+        }
+        ok
+    }
+
+    /// Like set with the vanilla known shape flag, which asks for no post processing.
+    pub fn set_known_shape(&mut self, x: i32, y: i32, z: i32, s: u32) -> bool {
         self.write(x, y, z, s, true)
     }
 
+    /// Marks a position for post processing once its chunk ticks.
+    pub fn mark(&mut self, x: i32, y: i32, z: i32) {
+        if y >= self.min_y && y <= self.max_y && self.in_region(x, z) {
+            self.out.post.push((x, y, z));
+        }
+    }
+
+    /// Schedules a tick for when its chunk is ready.
+    pub fn schedule(&mut self, tick: GenTick) {
+        if self.in_region(tick.pos[0], tick.pos[2]) {
+            self.out.ticks.push(tick);
+        }
+    }
+
+    /// Schedules a tick of the fluid at a position, nothing without fluid.
+    pub fn schedule_fluid(&mut self, x: i32, y: i32, z: i32) {
+        if let Some(tick) = GenTick::fluid([x, y, z], self.get(x, y, z)) {
+            self.schedule(tick);
+        }
+    }
+
+    // Marks what a written state asks for, like WorldGenRegion.setBlock without the known shape flag.
+    fn mark_written(&mut self, x: i32, y: i32, z: i32, s: u32) {
+        match crate::feature::post_process_kind(s) {
+            1 => self.mark(x, y, z),
+            2 => self.mark(x, y + 1, z),
+            _ => {}
+        }
+    }
+
     fn write(&mut self, x: i32, y: i32, z: i32, s: u32, drop_entity: bool) -> bool {
-        if y < self.min_y || y > self.max_y {
+        if y < self.min_y || y > self.max_y || !self.heights.may_write(y) {
             return false;
         }
         if self.inside(x, z) {
             self.chunk
                 .set_block((x - self.bx) as usize, y, (z - self.bz) as usize, s);
         } else if self.in_region(x, z) {
+            // A complete chunk drops the write and still reports success.
+            if !self.heights.takes_writes(x, z) {
+                return true;
+            }
             self.out.spill.push(((x, y, z), s));
         } else {
             return false;
@@ -273,5 +364,26 @@ impl<'a, 'g> Level<'a, 'g> {
             return pick(&self.own);
         }
         pick(&self.heights.heights(ChunkPos::new(x >> 4, z >> 4)))
+    }
+}
+
+impl ShapeWorld for Level<'_, '_> {
+    fn block_at(&self, [x, y, z]: [i32; 3]) -> u32 {
+        self.get(x, y, z)
+    }
+    fn reshape(&mut self, [x, y, z]: [i32; 3], state: u32) {
+        self.update_state(x, y, z, state);
+    }
+    fn schedule(&mut self, tick: GenTick) {
+        Level::schedule(self, tick);
+    }
+    fn is_scheduled(&self, tick: &GenTick) -> bool {
+        self.out.ticks.iter().any(|t| t.is_same(tick)) || self.heights.is_scheduled(tick)
+    }
+    fn random_below(&mut self, bound: i32) -> i32 {
+        self.heights.random_below(bound)
+    }
+    fn dimension(&self) -> crate::generator::Dimension {
+        self.sg.generator().dimension()
     }
 }

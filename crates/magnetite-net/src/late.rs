@@ -306,7 +306,10 @@ mod tests {
     #[tokio::test]
     async fn a_late_hook_keeps_cipher_and_compression_mid_stream() {
         let ((mut sr, mut sw), (mut cr, mut cw)) = sockets().await;
-        let secret = [5u8; 16];
+        let secret = magnetite_protocol::crypto::StreamKey {
+            key: [5; 16],
+            iv: [6; 16],
+        };
         for (r, w) in [(&mut sr, &mut sw), (&mut cr, &mut cw)] {
             r.enable_encryption(&secret);
             w.enable_encryption(&secret);

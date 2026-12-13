@@ -164,6 +164,9 @@ impl Feature for Geode {
                 }
                 if should_crack && dist_crack >= crack_size {
                     safe_set(r, inside, ids().air.def);
+                    for d in DIRS {
+                        r.schedule_fluid(inside.rel(d));
+                    }
                 } else if dist_shell >= innermost {
                     let use_alt = (rng.next_float() as f64) < self.alt_chance;
                     let s = if use_alt {

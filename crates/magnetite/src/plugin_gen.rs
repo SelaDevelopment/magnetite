@@ -4,19 +4,22 @@ use crate::game::Game;
 use crate::host::GameHost;
 use crate::host_ops::NOT_NOW;
 use crate::worlds::{Gen, WorldDef, saved_spawn};
+use magnetite_anvil::{ProtoContent, block_entity_from, block_entity_tag};
 use magnetite_chunkgen::{ChunkGen, Plan, Stages};
 use magnetite_data::dims;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 use magnetite_protocol::{Decode, Encode};
-use magnetite_world::{BlockEntity, Chunk, ChunkPos, FlatGenerator};
-use magnetite_worldgen::HeightmapKind;
+use magnetite_world::{
+    BlockEntity, ChunkPos, ColumnBiomes, FlatGenerator, Kind, PalettedContainer,
+};
 use magnetite_worldgen::biome::{BiomeSource, PluginBiomes, PluginSource};
 use magnetite_worldgen::generator::{PluginHooks, WorldGenerator};
 use magnetite_worldgen::settings::NoiseGeneratorSettings;
+use magnetite_worldgen::{Grown, HeightmapKind};
 use parking_lot::Mutex;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -98,8 +101,6 @@ impl WorldBits {
 static PLUGIN_WORLDS: WorldBits = WorldBits::new();
 // Worlds whose Bukkit world has block populators, which then run in every decoration.
 static POPULATED: WorldBits = WorldBits::new();
-// Worlds whose populators left block entities or entities for chunks that are not final yet.
-static WITH_EXTRAS: WorldBits = WorldBits::new();
 
 fn mark(dim: u8, on: bool) {
     PLUGIN_WORLDS.set(dim, on);
@@ -155,34 +156,30 @@ fn plains() -> u32 {
         .unwrap_or(0)
 }
 
-/// Block entity data a populator gave a block, saved with the chunk once it is final.
-#[derive(Debug, Clone)]
-struct RegionBlockEntity {
-    pos: [i32; 3],
-    be: BlockEntity,
-}
-
-/// What populators left in a chunk that is not final yet.
-#[derive(Debug, Default)]
-struct Extras {
-    block_entities: Vec<RegionBlockEntity>,
-    entities: Vec<Compound>,
-}
-
-// Extras by world and chunk. Overlapping decorations never run at once.
-static EXTRAS: Mutex<Option<HashMap<(u8, ChunkPos), Extras>>> = Mutex::new(None);
-
-/// The square a populator on this thread works on, for trees the plugin asks Rust to grow.
+/// The square a populator on this thread works on, for trees and biomes the plugin asks Rust for.
 #[derive(Clone, Copy)]
 struct Square {
     world: u8,
     center: ChunkPos,
     states: *mut Vec<u32>,
-    biomes: *const Arc<Vec<u32>>,
+    biomes: *mut Arc<ColumnBiomes>,
+    content: *mut ProtoContent,
+}
+
+impl Square {
+    // Slot of a chunk in the square, row by row from the north west.
+    fn slot(&self, c: ChunkPos) -> Option<usize> {
+        let (dx, dz) = (c.x - self.center.x + 1, c.z - self.center.z + 1);
+        ((0..3).contains(&dx) && (0..3).contains(&dz)).then_some((dz * 3 + dx) as usize)
+    }
 }
 
 thread_local! {
     static SQUARE: Cell<Option<Square>> = const { Cell::new(None) };
+    // What the populator on this thread grew so far, without its blocks.
+    static GROWN: RefCell<Vec<Grown>> = const { RefCell::new(Vec::new()) };
+    // Block biomes of the chunk whose terrain steps this worker runs in Java.
+    static COLUMN: Cell<Option<(u8, *mut ColumnBiomes)>> = const { Cell::new(None) };
     // Plan bits of the chunk whose terrain this worker builds, for flat and debug bases.
     static PLAN_BITS: Cell<Option<(u8, ChunkPos, i32)>> = const { Cell::new(None) };
 }
@@ -260,7 +257,7 @@ impl Stages for JavaStages {
         steps: u32,
         min_y: i32,
         states: &mut [u32],
-        biomes: &mut Vec<u32>,
+        biomes: &mut ColumnBiomes,
     ) {
         if let Base::Flat(layers) = &self.base
             && steps & magnetite_worldgen::generator::steps::NOISE != 0
@@ -275,9 +272,10 @@ impl Stages for JavaStages {
             }
         }
         let height = (states.len() / 256) as i32;
-        let mut meta: Vec<i32> = vec![steps as i32, min_y, height, biomes.len() as i32];
-        meta.extend(biomes.iter().map(|&b| b as i32));
-        let r = call(
+        let mut meta = [steps as i32, min_y, height];
+        // Java reads and writes the block biomes through the generator host call while it runs.
+        COLUMN.with(|c| c.set(Some((self.world, std::ptr::from_mut(biomes)))));
+        call(
             UP_TERRAIN,
             self.world,
             pos.x,
@@ -285,16 +283,9 @@ impl Stages for JavaStages {
             (states.as_mut_ptr().cast(), states.len() as i32),
             (meta.as_mut_ptr().cast(), meta.len() as i32),
         );
+        COLUMN.with(|c| c.set(None));
         for s in states.iter_mut() {
             *s = valid_state(*s);
-        }
-        if r.is_some_and(|r| r > 0 && r & 1 != 0) {
-            let count = biome_count();
-            for (b, &m) in biomes.iter_mut().zip(&meta[4..]) {
-                if (m as u32) < count {
-                    *b = m as u32;
-                }
-            }
         }
     }
 
@@ -303,35 +294,37 @@ impl Stages for JavaStages {
         center: ChunkPos,
         min_y: i32,
         states: &mut [Vec<u32>],
-        biomes: &mut [Arc<Vec<u32>>],
-    ) -> u32 {
+        biomes: &mut [Arc<ColumnBiomes>],
+        content: &mut [ProtoContent],
+    ) -> Grown {
         if self.vanilla && !POPULATED.get(self.world) {
-            return 0;
+            return Grown::default();
         }
         let Some(len) = states.first().map(Vec::len) else {
-            return 0;
+            return Grown::default();
         };
-        if states.len() != 9 || biomes.len() != 9 || states.iter().any(|s| s.len() != len) {
-            return 0;
+        let nine = states.len() == 9 && biomes.len() == 9 && content.len() == 9;
+        if !nine || states.iter().any(|s| s.len() != len) {
+            return Grown::default();
         }
-        let quarts = biomes[0].len();
-        if biomes.iter().any(|b| b.len() != quarts) {
-            return 0;
+        let height = (len / 256) as i32;
+        if biomes
+            .iter()
+            .any(|b| b.min_y != min_y || b.height() != height)
+        {
+            return Grown::default();
         }
-        // Populators may set biomes, so each chunk gets biomes of its own to write.
         let mut pointers: Vec<i64> = states.iter_mut().map(|s| s.as_mut_ptr() as i64).collect();
-        for b in biomes.iter_mut() {
-            pointers.push(Arc::make_mut(b).as_mut_ptr() as i64);
-        }
-        let mut meta = [min_y, (len / 256) as i32, quarts as i32];
-        SQUARE.with(|s| {
-            s.set(Some(Square {
-                world: self.world,
-                center,
-                states: states.as_mut_ptr(),
-                biomes: biomes.as_ptr(),
-            }))
-        });
+        let mut meta = [min_y, height];
+        // Populators read and write block biomes through the generator host call while they run.
+        let square = Square {
+            world: self.world,
+            center,
+            states: states.as_mut_ptr(),
+            biomes: biomes.as_mut_ptr(),
+            content: content.as_mut_ptr(),
+        };
+        SQUARE.with(|s| s.set(Some(square)));
         let r = call(
             UP_POPULATE,
             self.world,
@@ -341,22 +334,35 @@ impl Stages for JavaStages {
             (meta.as_mut_ptr().cast(), meta.len() as i32),
         );
         SQUARE.with(|s| s.set(None));
+        // Java wrote the contents back whole, so what grew into the square joins them afterwards.
+        let mut ticks = Vec::new();
+        for g in GROWN.take() {
+            ticks.extend(g.ticks);
+            for b in g.block_entities {
+                if let Some(i) = square.slot(ChunkPos::new(b.pos.0 >> 4, b.pos.2 >> 4)) {
+                    content[i].put_block_entity(b.nbt);
+                }
+            }
+            for e in g.entities {
+                if let Some(i) = square.slot(ChunkPos::new(e.pos.0 >> 4, e.pos.2 >> 4)) {
+                    content[i].entities.push(e.to_nbt());
+                }
+            }
+        }
         let mask = match r {
             Some(m) if m > 0 => (m as u32) & 0x1ff,
-            _ => return 0,
+            _ => return Grown::default(),
         };
-        let (count, fallback) = (biome_count(), plains());
         for i in (0..9).filter(|i| mask & (1 << i) != 0) {
             for v in states[i].iter_mut() {
                 *v = valid_state(*v);
             }
-            for b in Arc::make_mut(&mut biomes[i]).iter_mut() {
-                if *b >= count {
-                    *b = fallback;
-                }
-            }
         }
-        mask
+        Grown {
+            changed: mask,
+            ticks,
+            ..Default::default()
+        }
     }
 
     fn base_height(&self, x: i32, z: i32, kind: HeightmapKind) -> Option<i32> {
@@ -368,58 +374,6 @@ impl Stages for JavaStages {
 
     fn populate_only(&self) -> bool {
         self.vanilla
-    }
-
-    fn finish(&self, chunk: &mut Chunk) -> Vec<Compound> {
-        if self.vanilla && !POPULATED.get(self.world) && !WITH_EXTRAS.get(self.world) {
-            return Vec::new();
-        }
-        let extras = EXTRAS
-            .lock()
-            .as_mut()
-            .and_then(|m| m.remove(&(self.world, chunk.pos)));
-        if self.vanilla && extras.is_none() && !POPULATED.get(self.world) {
-            return Vec::new();
-        }
-        let extras = extras.unwrap_or_default();
-        add_block_entities(chunk, extras.block_entities);
-        extras.entities
-    }
-}
-
-// Like Paper, generated blocks with a block entity get one when the chunk is final.
-fn add_block_entities(chunk: &mut Chunk, given: Vec<RegionBlockEntity>) {
-    let mut given: HashMap<[i32; 3], BlockEntity> =
-        given.into_iter().map(|b| (b.pos, b.be)).collect();
-    let mut found = Vec::new();
-    let min_y = chunk.min_y();
-    for (si, section) in chunk.sections.iter().enumerate() {
-        let base_y = min_y + (si as i32) * 16;
-        section.blocks.for_each_where(
-            |s| magnetite_data::block_data::block_entity(s).is_some(),
-            |i, s| {
-                let (x, y, z) = (
-                    (i & 15) as i32,
-                    base_y + (i >> 8) as i32,
-                    ((i >> 4) & 15) as i32,
-                );
-                found.push((x, y, z, s));
-            },
-        );
-    }
-    let (cx, cz) = (chunk.pos.x * 16, chunk.pos.z * 16);
-    for (x, y, z, state) in found {
-        if chunk.block_entity(x, y, z).is_some() {
-            continue;
-        }
-        let kind = magnetite_data::block_data::block_entity(state);
-        let be = match given.remove(&[cx + x, y, cz + z]) {
-            Some(be) if Some(be.kind.as_str()) == kind => Some(be),
-            _ => magnetite_block::behaviour(state).new_block_entity(state),
-        };
-        if let Some(be) = be {
-            chunk.set_block_entity(x, y, z, be);
-        }
     }
 }
 
@@ -672,6 +626,85 @@ mod sub {
     pub const REGION_READ: i32 = 6;
     pub const REGION_WRITE: i32 = 7;
     pub const TREE: i32 = 8;
+    pub const BIOMES_READ: i32 = 9;
+    pub const BIOMES_WRITE: i32 = 10;
+}
+
+/// Writes the block biomes of sections as runs in block order from the lowest, a length then a biome each.
+pub(crate) fn write_biome_runs<'a>(
+    w: &mut WireWriter,
+    sections: impl Iterator<Item = &'a PalettedContainer>,
+) {
+    let runs = biome_runs(sections);
+    w.int(runs.len() as i32);
+    for (n, b) in runs {
+        w.int(n).int(b as i32);
+    }
+}
+
+/// The block biomes of sections as runs of one biome in block order from the lowest.
+pub(crate) fn biome_runs<'a>(
+    sections: impl Iterator<Item = &'a PalettedContainer>,
+) -> Vec<(i32, u32)> {
+    let mut runs: Vec<(i32, u32)> = Vec::new();
+    let mut push = |n: i32, b: u32| match runs.last_mut() {
+        Some(last) if last.1 == b => last.0 += n,
+        _ => runs.push((n, b)),
+    };
+    for s in sections {
+        match s.palette() {
+            Some(&[one]) => push(4096, one),
+            _ => (0..4096).for_each(|i| push(1, s.get(i))),
+        }
+    }
+    runs
+}
+
+// Reads biome runs over a whole column into its sections, keeping the sections that did not change.
+fn read_biome_runs(r: &mut WireReader<'_>, column: &mut ColumnBiomes) -> Result<(), i32> {
+    let total = column.sections.len() * 4096;
+    let count = biome_count();
+    let mut values = Vec::with_capacity(total);
+    for _ in 0..r.int().ok_or(-1)? {
+        let n = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+        let b = u32::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
+        if b >= count || values.len() + n > total {
+            return Err(-1);
+        }
+        values.extend(std::iter::repeat_n(b, n));
+    }
+    if values.len() != total {
+        return Err(-1);
+    }
+    for (section, v) in column.sections.iter_mut().zip(values.chunks(4096)) {
+        if v.iter().enumerate().any(|(i, &b)| section.get(i) != b) {
+            *section = PalettedContainer::from_values(Kind::Biomes, v);
+        }
+    }
+    Ok(())
+}
+
+// Runs a closure on the block biomes Rust lent to the Java call on this thread, by chunk slot.
+fn lent_biomes<R>(
+    dim: u8,
+    slot: i32,
+    f: impl FnOnce(&mut ColumnBiomes) -> Result<R, i32>,
+) -> Result<R, i32> {
+    if let Some((world, column)) = COLUMN.with(Cell::get) {
+        if world != dim || slot != 0 {
+            return Err(-1);
+        }
+        // Safe because the terrain call lent this column to this thread and waits for Java.
+        return f(unsafe { &mut *column });
+    }
+    let sq = SQUARE
+        .with(Cell::get)
+        .filter(|s| s.world == dim)
+        .ok_or(NOT_NOW)?;
+    let i = usize::try_from(slot).ok().filter(|&i| i < 9).ok_or(-1)?;
+    // Safe because the populate call lent these columns to this thread and waits for Java.
+    let biomes = unsafe { std::slice::from_raw_parts_mut(sq.biomes, 9) };
+    f(Arc::make_mut(&mut biomes[i]))
 }
 
 fn read_compound(r: &mut WireReader<'_>) -> Result<Compound, i32> {
@@ -698,19 +731,37 @@ fn chunk_list(r: &mut WireReader<'_>) -> Result<Vec<ChunkPos>, i32> {
     Ok(out)
 }
 
+// Runs a closure on what a chunk of the square lent to the Java call on this thread holds.
+fn lent_content<R>(
+    dim: u8,
+    chunk: ChunkPos,
+    f: impl FnOnce(&mut ProtoContent) -> R,
+) -> Result<R, i32> {
+    let sq = SQUARE
+        .with(Cell::get)
+        .filter(|s| s.world == dim)
+        .ok_or(NOT_NOW)?;
+    let i = sq.slot(chunk).ok_or(-1)?;
+    // Safe because the populate call lent the contents to this thread and waits for Java.
+    let content = unsafe { std::slice::from_raw_parts_mut(sq.content, 9) };
+    Ok(f(&mut content[i]))
+}
+
 // Block entities as x, y, z, kind, data, then container slots. Entities as saved data.
-fn write_extras(w: &mut WireWriter, e: Option<&Extras>) {
-    let (bes, ents) = e.map_or((&[][..], &[][..]), |e| {
-        (&e.block_entities[..], &e.entities[..])
-    });
+fn write_content(w: &mut WireWriter, content: &ProtoContent, chunk: ChunkPos) {
+    let bes: Vec<([i32; 3], BlockEntity)> = content
+        .block_entities
+        .iter()
+        .filter_map(|c| block_entity_from(c, chunk))
+        .collect();
     w.int(bes.len() as i32);
-    for b in bes {
-        w.int(b.pos[0]).int(b.pos[1]).int(b.pos[2]).str(&b.be.kind);
-        write_compound(w, &b.be.data);
-        match magnetite_block::redstone::container::container_size(&b.be.kind) {
+    for ([x, y, z], be) in &bes {
+        w.int(*x).int(*y).int(*z).str(&be.kind);
+        write_compound(w, &be.data);
+        match magnetite_block::redstone::container::container_size(&be.kind) {
             Some(size) => {
                 w.int(size as i32);
-                for s in magnetite_block::redstone::container::read_items(&b.be, size) {
+                for s in magnetite_block::redstone::container::read_items(be, size) {
                     let mut bytes = Vec::new();
                     if !s.is_empty() {
                         s.encode(&mut bytes);
@@ -723,14 +774,18 @@ fn write_extras(w: &mut WireWriter, e: Option<&Extras>) {
             }
         }
     }
-    w.int(ents.len() as i32);
-    for c in ents {
+    w.int(content.entities.len() as i32);
+    for c in &content.entities {
         write_compound(w, c);
     }
 }
 
-fn read_extras(r: &mut WireReader<'_>, chunk: ChunkPos) -> Result<Extras, i32> {
-    let mut out = Extras::default();
+// Reads the block entities and entities Java left in a chunk, in their saved form.
+fn read_content(
+    r: &mut WireReader<'_>,
+    chunk: ChunkPos,
+) -> Result<(Vec<Compound>, Vec<Compound>), i32> {
+    let (mut block_entities, mut entities) = (Vec::new(), Vec::new());
     for _ in 0..r.int().ok_or(-1)? {
         let pos = [r.int().ok_or(-1)?, r.int().ok_or(-1)?, r.int().ok_or(-1)?];
         let kind = r.str().ok_or(-1)?.to_owned();
@@ -752,15 +807,15 @@ fn read_extras(r: &mut WireReader<'_>, chunk: ChunkPos) -> Result<Extras, i32> {
             magnetite_block::redstone::container::write_items(&mut be, &items);
         }
         if (pos[0] >> 4, pos[2] >> 4) == (chunk.x, chunk.z) {
-            out.block_entities.push(RegionBlockEntity { pos, be });
+            block_entities.push(block_entity_tag(pos, &be));
         }
     }
     for _ in 0..r.int().ok_or(-1)? {
         let mut tag = read_compound(r)?;
         resolve_equipment(&mut tag);
-        out.entities.push(tag);
+        entities.push(tag);
     }
-    Ok(out)
+    Ok((block_entities, entities))
 }
 
 // Java sends equipment it set as item codec bytes, saved here as vanilla item data.
@@ -842,20 +897,20 @@ pub(crate) fn host_op(
         sub::REGION_READ => {
             let dim = u8::try_from(world).map_err(|_| -1)?;
             let chunks = chunk_list(r)?;
-            let extras = EXTRAS.lock();
             for c in chunks {
-                write_extras(w, extras.as_ref().and_then(|m| m.get(&(dim, c))));
+                lent_content(dim, c, |content| write_content(w, content, c))?;
             }
         }
         sub::REGION_WRITE => {
             let dim = u8::try_from(world).map_err(|_| -1)?;
             let n = r.int().ok_or(-1)?;
-            let mut list = Vec::new();
             for _ in 0..n {
                 let c = ChunkPos::new(r.int().ok_or(-1)?, r.int().ok_or(-1)?);
-                list.push((c, read_extras(r, c)?));
+                let left = read_content(r, c)?;
+                lent_content(dim, c, |content| {
+                    (content.block_entities, content.entities) = left;
+                })?;
             }
-            store_extras(dim, list);
         }
         sub::TREE => {
             let dim = u8::try_from(world).map_err(|_| -1)?;
@@ -874,23 +929,23 @@ pub(crate) fn host_op(
             let mask = grow(dim, origin, &feature, seed)?;
             w.int(mask as i32);
         }
+        sub::BIOMES_READ => {
+            let dim = u8::try_from(world).map_err(|_| -1)?;
+            let slot = r.int().ok_or(-1)?;
+            lent_biomes(dim, slot, |c| {
+                w.int(c.min_y).int(c.height());
+                write_biome_runs(w, c.sections.iter());
+                Ok(())
+            })?;
+        }
+        sub::BIOMES_WRITE => {
+            let dim = u8::try_from(world).map_err(|_| -1)?;
+            let slot = r.int().ok_or(-1)?;
+            lent_biomes(dim, slot, |c| read_biome_runs(r, c))?;
+        }
         _ => return Err(-1),
     }
     Ok(())
-}
-
-// Keeps what populators left in chunks until the chunks are final, replacing earlier lists.
-fn store_extras(dim: u8, list: Vec<(ChunkPos, Extras)>) {
-    let mut extras = EXTRAS.lock();
-    let map = extras.get_or_insert_with(HashMap::new);
-    for (c, e) in list {
-        if e.block_entities.is_empty() && e.entities.is_empty() {
-            map.remove(&(dim, c));
-        } else {
-            WITH_EXTRAS.set(dim, true);
-            map.insert((dim, c), e);
-        }
-    }
 }
 
 // Grows a configured feature on a copy of the square and returns the changed blocks.
@@ -913,7 +968,7 @@ fn grow_captured(
     let (states, biomes) = unsafe {
         (
             std::slice::from_raw_parts(sq.states, 9),
-            std::slice::from_raw_parts(sq.biomes, 9),
+            std::slice::from_raw_parts(sq.biomes.cast_const(), 9),
         )
     };
     let mut copy: Vec<Vec<u32>> = states.to_vec();
@@ -949,13 +1004,15 @@ fn grow(dim: u8, origin: (i32, i32, i32), feature: &str, seed: i64) -> Result<u3
     let (states, biomes) = unsafe {
         (
             std::slice::from_raw_parts_mut(sq.states, 9),
-            std::slice::from_raw_parts(sq.biomes, 9),
+            std::slice::from_raw_parts(sq.biomes.cast_const(), 9),
         )
     };
-    let mask = g
+    let mut grown = g
         .place_feature_in(sq.center, states, biomes, feature, origin, seed)
         .ok_or(-1)?;
-    Ok(mask)
+    let changed = std::mem::take(&mut grown.changed);
+    GROWN.with_borrow_mut(|all| all.push(grown));
+    Ok(changed)
 }
 
 impl Game {
@@ -1053,6 +1110,7 @@ impl Game {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use magnetite_world::Chunk;
 
     #[test]
     fn plugin_flags_wrap_the_vanilla_generator_once() {
@@ -1122,7 +1180,7 @@ mod tests {
         assert_eq!(flat.plan(ChunkPos::new(1, 1)), off);
         // Without Java the plan keeps every stage, so the flat layers fill the noise step.
         let mut states = vec![0u32; 384 * 256];
-        let mut biomes = vec![0u32; 96 * 16];
+        let mut biomes = ColumnBiomes::uniform(-64, 384, 0);
         flat.terrain(ChunkPos::new(1, 1), 1, -64, &mut states, &mut biomes);
         assert_eq!(states[0], bedrock);
         assert_eq!(
@@ -1149,7 +1207,75 @@ mod tests {
     }
 
     #[test]
-    fn populators_only_run_on_marked_worlds_and_extras_reach_the_final_chunk() {
+    fn block_biomes_reach_java_as_runs_and_come_back_per_block() {
+        let desert = magnetite_world::biome_id("minecraft:desert");
+        let mut column = ColumnBiomes::uniform(-64, 384, plains());
+        column.set(3, 70, 5, desert);
+        let mut w = WireWriter::new();
+        write_biome_runs(&mut w, column.sections.iter());
+        let bytes = w.finish();
+        assert_eq!(
+            WireReader::new(&bytes).int(),
+            Some(3),
+            "plains, one desert block, plains"
+        );
+
+        // Java writes the column back with one more block changed.
+        let mut runs = WireWriter::new();
+        let at = (70 + 64) * 256 + 5 * 16 + 3;
+        runs.int(4)
+            .int(at)
+            .int(plains() as i32)
+            .int(2)
+            .int(desert as i32);
+        runs.int(1)
+            .int(plains() as i32)
+            .int(384 * 256 - at - 3)
+            .int(plains() as i32);
+        let runs = runs.finish();
+        let mut lent = ColumnBiomes::uniform(-64, 384, plains());
+        COLUMN.with(|c| c.set(Some((204, std::ptr::from_mut(&mut lent)))));
+        assert_eq!(lent_biomes(205, 0, |_| Ok(())), Err(-1), "another world");
+        assert_eq!(
+            lent_biomes(204, 1, |_| Ok(())),
+            Err(-1),
+            "a terrain call has one chunk"
+        );
+        let done = lent_biomes(204, 0, |c| read_biome_runs(&mut WireReader::new(&runs), c));
+        COLUMN.with(|c| c.set(None));
+        assert_eq!(done, Ok(()));
+        assert_eq!(lent.get(3, 70, 5), desert);
+        assert_eq!(lent.get(4, 70, 5), desert);
+        assert_eq!(lent.get(5, 70, 5), plains());
+        assert_eq!(lent.get(3, 71, 5), plains());
+        assert!(lent.sections[0].palette().is_some_and(|p| p.len() == 1));
+
+        // Runs that do not cover the column or name an unknown biome change nothing.
+        let mut short = WireWriter::new();
+        short.int(1).int(256).int(desert as i32);
+        let short = short.finish();
+        let mut keep = ColumnBiomes::uniform(-64, 384, plains());
+        assert_eq!(
+            read_biome_runs(&mut WireReader::new(&short), &mut keep),
+            Err(-1)
+        );
+        let mut bad = WireWriter::new();
+        bad.int(1).int(384 * 256).int(biome_count() as i32);
+        let bad = bad.finish();
+        assert_eq!(
+            read_biome_runs(&mut WireReader::new(&bad), &mut keep),
+            Err(-1)
+        );
+        assert_eq!(keep.get(0, 0, 0), plains());
+        assert_eq!(
+            lent_biomes(204, 0, |_| Ok(())),
+            Err(NOT_NOW),
+            "nothing is lent"
+        );
+    }
+
+    #[test]
+    fn populators_only_run_on_marked_worlds_and_change_what_chunks_hold() {
         let stages = JavaStages {
             world: 203,
             vanilla: true,
@@ -1157,33 +1283,58 @@ mod tests {
         };
         assert!(stages.populate_only());
         let mut states: Vec<Vec<u32>> = vec![vec![0; 16 * 256]; 9];
-        let mut biomes: Vec<Arc<Vec<u32>>> = (0..9).map(|_| Arc::new(vec![0; 64])).collect();
+        let mut biomes: Vec<Arc<ColumnBiomes>> = (0..9)
+            .map(|_| Arc::new(ColumnBiomes::uniform(0, 16, 0)))
+            .collect();
+        let mut content = vec![ProtoContent::default(); 9];
+        let center = ChunkPos::new(1, -1);
+        let grown = stages.populate(center, 0, &mut states, &mut biomes, &mut content);
+        assert_eq!(grown, Grown::default());
+        let c = ChunkPos::new(2, -1);
         assert_eq!(
-            stages.populate(ChunkPos::new(0, 0), 0, &mut states, &mut biomes),
-            0
-        );
-        let chest = magnetite_data::blocks::default_state("minecraft:chest").unwrap();
-        let mut chunk = Chunk::new(ChunkPos::new(2, -1), 0);
-        chunk.set_block(3, 70, 4, chest);
-        chunk.set_block(5, 71, 6, chest);
-        assert!(stages.finish(&mut chunk).is_empty());
-        assert!(
-            chunk.block_entity(3, 70, 4).is_none(),
-            "a plain vanilla world stays as is"
+            lent_content(203, c, |_| ()),
+            Err(NOT_NOW),
+            "nothing is lent"
         );
 
-        // A populator gave one chest a loot table and spawned a pig in the chunk.
-        let mut data = Compound::new();
-        data.insert(
-            "LootTable".into(),
-            Tag::String("minecraft:chests/simple_dungeon".into()),
+        // Generation left a chest with loot in the chunk east of the center.
+        let loot = |table: &str| {
+            let mut be = BlockEntity::new("minecraft:chest");
+            be.data
+                .insert("LootTable".into(), Tag::String(table.into()));
+            be
+        };
+        let made = loot("minecraft:chests/igloo_chest");
+        content[5].put_block_entity(block_entity_tag([37, 70, -10], &made));
+        SQUARE.with(|s| {
+            s.set(Some(Square {
+                world: 203,
+                center,
+                states: states.as_mut_ptr(),
+                biomes: biomes.as_mut_ptr(),
+                content: content.as_mut_ptr(),
+            }))
+        });
+        let mut w = WireWriter::new();
+        lent_content(203, c, |held| write_content(&mut w, held, c)).unwrap();
+        assert_eq!(
+            lent_content(203, ChunkPos::new(3, -1), |_| ()),
+            Err(-1),
+            "outside of the square"
         );
+        SQUARE.with(|s| s.set(None));
+        let seen = w.finish();
+        let (bes, ents) = read_content(&mut WireReader::new(&seen), c).unwrap();
+        let (at, be) = block_entity_from(&bes[0], c).unwrap();
+        assert_eq!((at, bes.len(), ents.len()), ([37, 70, -10], 1, 0));
+        assert_eq!(be.data.get("LootTable"), made.data.get("LootTable"));
+
+        // A populator added another chest with loot and a diamond, and a pig.
         let mut pig = Compound::new();
         pig.insert("id".into(), Tag::String("minecraft:pig".into()));
         let mut w = WireWriter::new();
-        w.int(1).int(2).int(-1);
         w.int(1).int(35).int(70).int(-12).str("minecraft:chest");
-        write_compound(&mut w, &data);
+        write_compound(&mut w, &loot("minecraft:chests/simple_dungeon").data);
         w.int(27);
         let mut gem = Vec::new();
         magnetite_inventory::stack::make("minecraft:diamond", 3).encode(&mut gem);
@@ -1194,20 +1345,15 @@ mod tests {
         w.int(1);
         write_compound(&mut w, &pig);
         let bytes = w.finish();
-        let mut r = WireReader::new(&bytes);
-        let n = r.int().unwrap();
-        assert_eq!(n, 1);
-        let c = ChunkPos::new(r.int().unwrap(), r.int().unwrap());
-        let extras = read_extras(&mut r, c).unwrap();
-        store_extras(203, vec![(c, extras)]);
-        let mut back = WireWriter::new();
-        write_extras(&mut back, EXTRAS.lock().as_ref().unwrap().get(&(203, c)));
-        let back = back.finish();
-        let mut br = WireReader::new(&back);
-        assert_eq!(br.int(), Some(1), "one block entity reads back");
+        let mut held = ProtoContent::default();
+        (held.block_entities, held.entities) =
+            read_content(&mut WireReader::new(&bytes), c).unwrap();
 
-        let ents = stages.finish(&mut chunk);
-        assert_eq!(ents.len(), 1);
+        let chest = magnetite_data::blocks::default_state("minecraft:chest").unwrap();
+        let mut chunk = Chunk::new(c, 0);
+        chunk.set_block(3, 70, 4, chest);
+        chunk.set_block(5, 71, 6, chest);
+        assert_eq!(held.fill(&mut chunk, 0), vec![pig]);
         let given = chunk.block_entity(3, 70, 4).expect("the given chest");
         assert_eq!(given.kind, "minecraft:chest");
         assert!(given.data.get("LootTable").is_some());
@@ -1215,14 +1361,8 @@ mod tests {
         assert_eq!(slots[0].count, 3);
         let plain = chunk.block_entity(5, 71, 6).expect("a default chest");
         assert!(plain.data.get("LootTable").is_none());
-        assert!(EXTRAS.lock().as_ref().unwrap().get(&(203, c)).is_none());
 
-        // Marked worlds create default block entities even without extras.
         POPULATED.set(203, true);
-        let mut more = Chunk::new(ChunkPos::new(9, 9), 0);
-        more.set_block(0, 0, 0, chest);
-        assert!(stages.finish(&mut more).is_empty());
-        assert!(more.block_entity(0, 0, 0).is_some());
         assert!(generates(203));
         POPULATED.set(203, false);
         assert!(!generates(203));

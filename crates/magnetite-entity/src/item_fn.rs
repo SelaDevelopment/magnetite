@@ -26,6 +26,10 @@ pub trait FnEnv {
     fn player_name(&self) -> Option<String> {
         None
     }
+    /// Enchant functions may add a trade cost to the item.
+    fn additional_cost(&self) -> bool {
+        false
+    }
     /// Reads a compound from text in the string notation.
     fn parse_snbt(&self, _s: &str) -> Option<Compound> {
         None
@@ -93,6 +97,19 @@ fn set_comp(item: &mut Compound, key: &str, t: Tag) {
         c.shift_remove(&key);
     } else {
         c.insert(key, t);
+    }
+}
+
+// Takes a component away, a default one is marked as removed, like applyPatch.
+fn remove_comp(item: &mut Compound, key: &str) {
+    let key = full(key);
+    let default = magnetite_data::registries::ITEM
+        .id(&id_of(item))
+        .is_some_and(|id| crate::item_info::defaults(id as i32).get(&key).is_some());
+    let c = comps(item);
+    c.shift_remove(&key);
+    if default {
+        c.insert(format!("!{key}"), Tag::Compound(Compound::new()));
     }
 }
 
@@ -397,6 +414,7 @@ fn weighted_pick(env: &mut dyn FnEnv, list: &[(usize, i32)], pool: &[&Ench]) -> 
 // Enchants the item like EnchantmentHelper enchantItem with a cost in levels.
 fn enchant_levels(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     let mut power = int(env, f.get("levels"));
+    let cost = power;
     let item_id = id_of(item);
     let book = item_id == "minecraft:book";
     let mut chosen: Vec<(usize, i32)> = Vec::new();
@@ -446,6 +464,17 @@ fn enchant_levels(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     for (i, level) in chosen {
         add_enchant(item, &pool[i].id, level);
     }
+    if cost > 0 && count(item) > 0 && adds_cost(env, f) {
+        set_comp(item, "minecraft:additional_trade_cost", Tag::Int(cost));
+    }
+}
+
+// Whether an enchant function adds a trade cost here, like its include additional cost component flag.
+fn adds_cost(env: &dyn FnEnv, f: &Value) -> bool {
+    f.get("include_additional_cost_component")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+        && env.additional_cost()
 }
 
 // The enchantable value of an item from its components or its defaults.
@@ -485,6 +514,10 @@ fn enchant_randomly(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     let e = pool[env.next_int(pool.len() as i32) as usize];
     let level = rand_between(env, 1, e.max_level);
     add_enchant(item, &e.id, level);
+    if adds_cost(env, f) {
+        let cost = 2 + env.next_int(5 + level * 10) + 3 * level;
+        set_comp(item, "minecraft:additional_trade_cost", Tag::Int(cost));
+    }
 }
 
 // Runs a function over each item stored in a container like component.
@@ -1087,7 +1120,7 @@ pub(crate) fn item_matches(p: &Value, item: &Compound) -> bool {
         }
         "components" => v.as_object().is_none_or(|m| {
             m.iter()
-                .all(|(ck, cv)| comp(item, &full(ck)).is_some_and(|have| json_to_nbt(cv) == *have))
+                .all(|(ck, cv)| crate::item_sub::component_is(item, ck, &json_to_nbt(cv)))
         }),
         _ => true,
     })
@@ -1153,7 +1186,9 @@ fn one(env: &mut dyn FnEnv, kind: &str, f: &Value, item: &mut Compound, depth: u
             item.insert("count".into(), Tag::Int(0));
         }
         "filtered" => {
-            let pass = f.get("item_filter").is_none_or(|p| item_matches(p, item));
+            let pass = f
+                .get("item_filter")
+                .is_none_or(|p| crate::loot::item_predicate(p, Some(item)));
             if let Some(next) = f.get(if pass { "on_pass" } else { "on_fail" }) {
                 run(env, next, item, depth + 1);
             }
@@ -1197,7 +1232,13 @@ fn one(env: &mut dyn FnEnv, kind: &str, f: &Value, item: &mut Compound, depth: u
         "set_components" => {
             if let Some(Value::Object(cs)) = f.get("components") {
                 for (k, v) in cs {
-                    comps(item).insert(full(k), json_to_nbt(v));
+                    match k.strip_prefix('!') {
+                        Some(id) => remove_comp(item, id),
+                        None if matches!(short(k), "custom_data" | "bucket_entity_data") => {
+                            set_comp(item, k, crate::item_sub::custom_data(&json_to_nbt(v)));
+                        }
+                        None => set_comp(item, k, json_to_nbt(v)),
+                    }
                 }
             }
         }
@@ -1342,6 +1383,46 @@ mod tests {
         let lore = tag_list(comp(&s, "minecraft:lore"));
         assert_eq!(lore.len(), 3);
         assert!(comp(&s, "minecraft:damage").and_then(Tag::as_i64).unwrap() > 0);
+    }
+
+    // An environment that allows the trade cost component, like a villager trade.
+    struct Trade(Env);
+
+    impl FnEnv for Trade {
+        fn next_float(&mut self) -> f32 {
+            self.0.next_float()
+        }
+        fn next_int(&mut self, bound: i32) -> i32 {
+            self.0.next_int(bound)
+        }
+        fn number(&mut self, v: &Value) -> f64 {
+            self.0.number(v)
+        }
+        fn condition(&mut self, c: &Value) -> bool {
+            self.0.condition(c)
+        }
+        fn additional_cost(&self) -> bool {
+            true
+        }
+    }
+
+    #[test]
+    fn enchanting_adds_a_trade_cost_only_where_allowed() {
+        let cost = |env: &mut dyn FnEnv, f: Value| {
+            let mut s = stack("minecraft:book");
+            apply(env, &f, &mut s);
+            comp(&s, "minecraft:additional_trade_cost").and_then(Tag::as_i64)
+        };
+        let randomly = |include: bool| {
+            json!({"function": "minecraft:enchant_randomly",
+                "include_additional_cost_component": include})
+        };
+        assert!(cost(&mut Trade(Env(7)), randomly(true)).is_some_and(|c| c >= 5));
+        assert_eq!(cost(&mut Trade(Env(7)), randomly(false)), None);
+        assert_eq!(cost(&mut Env(7), randomly(true)), None);
+        let levels = json!({"function": "minecraft:enchant_with_levels", "levels": 20,
+            "include_additional_cost_component": true});
+        assert_eq!(cost(&mut Trade(Env(7)), levels), Some(20));
     }
 
     #[test]

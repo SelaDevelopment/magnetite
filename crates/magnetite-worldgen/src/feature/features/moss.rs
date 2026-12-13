@@ -6,22 +6,13 @@ use crate::feature::block_states::{self, ids};
 use crate::feature::pos::HORIZONTAL;
 use crate::random::RandomSource;
 
-fn updated_state(r: &Region, mut state: u32, pos: Pos, create_sides: bool) -> u32 {
-    let create_sides = create_sides || block_states::bool_prop(state, "bottom");
+fn updated_state(r: &Region, mut state: u32, pos: Pos) -> u32 {
     let mut above: Option<u32> = None;
     let mut below: Option<u32> = None;
     for d in HORIZONTAL {
         let prop = d.name();
         let supported = multiface_attach(r, pos.rel(d), d);
-        let mut side = if supported {
-            if create_sides {
-                "low"
-            } else {
-                block_states::prop(state, prop).unwrap_or("none")
-            }
-        } else {
-            "none"
-        };
+        let mut side = if supported { "low" } else { "none" };
         if side == "low" {
             let a = *above.get_or_insert_with(|| r.get(pos.above()));
             if ids().pale_moss_carpet.is(a)
@@ -59,7 +50,7 @@ fn topper(r: &mut Region, pos: Pos) -> u32 {
         && (is_carpet || magnetite_data::blocks::is_replaceable(prev))
     {
         let base = block_states::with_bool(ids().pale_moss_carpet.def, "bottom", false);
-        let mut above_state = updated_state(r, base, above_pos, true);
+        let mut above_state = updated_state(r, base, above_pos);
         for d in HORIZONTAL {
             let prop = d.name();
             if block_states::prop(above_state, prop) != Some("none") && !r.next_bool() {
@@ -76,12 +67,12 @@ fn topper(r: &mut Region, pos: Pos) -> u32 {
 /// Places the carpet layer and its topper like vanilla.
 pub fn place_pale_moss_carpet(r: &mut Region, pos: Pos) {
     let simple = ids().pale_moss_carpet.def;
-    let adjusted = updated_state(r, simple, pos, true);
+    let adjusted = updated_state(r, simple, pos);
     r.set(pos, adjusted);
     let state = topper(r, pos);
     if !block_states::is_air(state) {
         r.set(pos.above(), state);
-        let bottom = updated_state(r, adjusted, pos, true);
+        let bottom = updated_state(r, adjusted, pos);
         r.set(pos, bottom);
     }
 }

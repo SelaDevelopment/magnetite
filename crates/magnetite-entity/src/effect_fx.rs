@@ -51,6 +51,7 @@ pub fn effect_color(name: &str) -> i32 {
         "oozing" => 10092451,
         "infested" => 9214860,
         "breath_of_the_nautilus" => 65518,
+        "freezing" => 10415854,
         _ => 0,
     }
 }
@@ -59,8 +60,8 @@ pub fn effect_color(name: &str) -> i32 {
 pub fn effect_particle(effect: i32, ambient: bool) -> Option<Particle> {
     let name = MOB_EFFECT.name(effect as u32)?;
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    // The omens show their own particle, every other effect a tinted swirl.
-    if matches!(short, "trial_omen" | "raid_omen") {
+    // The omens and freezing show their own particle, every other effect a tinted swirl.
+    if matches!(short, "trial_omen" | "raid_omen" | "freezing") {
         return Some(Particle {
             kind: PARTICLE_TYPE.id(name)? as i32,
             options: ParticleOptions::None,
@@ -72,6 +73,12 @@ pub fn effect_particle(effect: i32, ambient: bool) -> Option<Particle> {
         kind: PARTICLE_TYPE.id("minecraft:entity_effect")? as i32,
         options: ParticleOptions::Color(argb),
     })
+}
+
+/// Sound an effect plays where it lands, like MobEffect withSoundOnAdded, by name without the namespace.
+pub fn added_sound(name: &str) -> Option<String> {
+    matches!(name, "bad_omen" | "trial_omen" | "raid_omen" | "freezing")
+        .then(|| format!("minecraft:event.mob_effect.{name}"))
 }
 
 /// Particle list and ambience flag of a set of effects given as id, ambient and visible.
@@ -119,6 +126,19 @@ impl<P> Entity<P> {
         );
         self.set_shared_flag(5, invisible);
         self.set_shared_flag(6, glowing);
+    }
+
+    /// Plays the sound of an effect that just landed on a mob unless it is silent, like onEffectAdded.
+    pub fn play_effect_added(&mut self, effect: i32, fx: &mut Vec<crate::entity::Effect>) {
+        let Some(name) = MOB_EFFECT.name(effect as u32) else {
+            return;
+        };
+        let short = name.strip_prefix("minecraft:").unwrap_or(name);
+        if let Some(sound) = added_sound(short)
+            && !self.is_silent()
+        {
+            self.play_sound(&sound, 1.0, 1.0, fx);
+        }
     }
 
     /// True if a mob has a running effect by name such as minecraft:weakness.

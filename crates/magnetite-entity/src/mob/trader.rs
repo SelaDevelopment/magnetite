@@ -6,7 +6,6 @@ use super::nav;
 use crate::entity::{Effect, Entity, Level, NearEntity};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Vec3};
-use crate::physics::clip_blocks;
 use magnetite_data::blocks::{Fluid, fluid, is_solid};
 use magnetite_data::entity_data::{entity as base, living_entity};
 use magnetite_nbt::{Compound, Tag};
@@ -157,6 +156,23 @@ impl<P> Entity<P> {
         )
     }
 
+    /// Shows the mob using the item in its main hand or not, false when that was so already.
+    pub(crate) fn show_using(&mut self, on: bool) -> bool {
+        if self.using_item() == on {
+            return false;
+        }
+        let flags = if on {
+            (self.living_flags() | USING) & !OFF_HAND
+        } else {
+            self.living_flags() & !USING
+        };
+        self.meta.set(
+            living_entity::DATA_LIVING_ENTITY_FLAGS.index,
+            MetaValue::Byte(flags),
+        );
+        true
+    }
+
     fn trader_state(&mut self) -> Option<&mut super::villager::Trading> {
         self.mob_mut()?.x.trading.as_deref_mut()
     }
@@ -164,17 +180,12 @@ impl<P> Entity<P> {
     // Puts a drink in hand and starts drinking it, like UseItemGoal start and startUsingItem.
     fn start_drink(&mut self, milk: bool, fx: &mut Vec<Effect>) {
         self.set_equipment(super::equip::MAINHAND, drink_stack(milk));
-        if self.using_item() {
+        if !self.show_using(true) {
             return;
         }
         if let Some(t) = self.trader_state() {
             t.using = DRINK_TICKS;
         }
-        let flags = (self.living_flags() | USING) & !OFF_HAND;
-        self.meta.set(
-            living_entity::DATA_LIVING_ENTITY_FLAGS.index,
-            MetaValue::Byte(flags),
-        );
         self.game_event(GameEvent::ItemInteractStart, fx);
     }
 
@@ -183,12 +194,7 @@ impl<P> Entity<P> {
         if let Some(t) = self.trader_state() {
             t.using = 0;
         }
-        if self.using_item() {
-            let flags = self.living_flags() & !USING;
-            self.meta.set(
-                living_entity::DATA_LIVING_ENTITY_FLAGS.index,
-                MetaValue::Byte(flags),
-            );
+        if self.show_using(false) {
             self.game_event(GameEvent::ItemInteractFinish, fx);
         }
     }
@@ -398,7 +404,8 @@ impl<P> Entity<P> {
     fn sees(&self, level: &impl Level, n: &NearEntity) -> bool {
         let eye = self.pos + Vec3::new(0.0, self.eye_height(), 0.0);
         let h = magnetite_data::entities::by_id(n.kind).map_or(0.0, |k| k.eye_height as f64);
-        clip_blocks(level, eye, n.pos + Vec3::new(0.0, h, 0.0)).is_none()
+        self.clip(level, eye, n.pos + Vec3::new(0.0, h, 0.0))
+            .is_none()
     }
 
     // The nearest entity in an area passing a test and the targeting rules, like getNearestEntity.

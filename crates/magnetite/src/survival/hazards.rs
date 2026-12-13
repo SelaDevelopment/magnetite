@@ -7,7 +7,7 @@ use crate::host::flag;
 use magnetite_block::state as bstate;
 use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
-use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Vec3, item_info, mth, sound_packet};
+use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Vec3, mth, sound_packet};
 
 fn sneaking(e: &GameEntity) -> bool {
     e.player().is_some_and(|p| {
@@ -275,11 +275,17 @@ fn in_wall(e: &GameEntity, view: &impl BlockView) -> bool {
     false
 }
 
+// Armor in the freeze immune wearables tag, like isWearingFreezeImmuneWearables.
 fn freeze_immune(e: &GameEntity) -> bool {
     e.player().is_some_and(|p| {
         (36..40).any(|i| {
             let s = &p.inventory.slots[i];
-            !s.is_empty() && item_info::item_name(s.item).starts_with("leather_")
+            !s.is_empty()
+                && magnetite_block::items::stack::in_tag(
+                    "minecraft:item",
+                    "minecraft:freeze_immune_wearables",
+                    s.item,
+                )
         })
     })
 }
@@ -335,22 +341,55 @@ fn contact(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<Ef
 }
 
 fn freezing(e: &mut GameEntity, in_powder: bool, tick: u64, fx: &mut Vec<Effect>) {
-    let can = !freeze_immune(e) && mode_of(e) != GameMode::Spectator;
+    use magnetite_entity::mob::frost::TICKS_TO_FREEZE;
+    let effect = effects::has_effect(e, "freezing");
+    let burning = state(e).is_some_and(|st| st.fire_ticks > 0);
+    let can = !freeze_immune(e) && mode_of(e) != GameMode::Spectator && !burning;
     // Like Paper freezeLocked, the ticks stay where a plugin left them.
     let locked = crate::plugin_player::freeze_locked(e);
     let Some(st) = state(e) else {
         return;
     };
     if !locked {
-        st.frozen_ticks = if in_powder && can {
-            (st.frozen_ticks + 1).min(140)
-        } else {
-            (st.frozen_ticks - 2).max(0)
-        };
+        // The freezing effect and powder snow each add a tick, then a warm player thaws by two.
+        let gain = i32::from(effect && can) + i32::from(in_powder && can);
+        let mut t = st.frozen_ticks;
+        if gain > 0 {
+            t = (t + gain).min(TICKS_TO_FREEZE);
+        }
+        if !can || !in_powder && !effect {
+            t = (t - 2).max(0);
+        }
+        st.frozen_ticks = t;
     }
-    let full = st.frozen_ticks >= 140;
+    frost_speed_penalty(e);
+    let full = state(e).is_some_and(|st| st.frozen_ticks >= TICKS_TO_FREEZE);
     if tick.is_multiple_of(40) && full && can {
-        hurt_simple(e, &DamageSource::named("freeze"), 1.0, tick, fx);
+        let damage = if effect { 1.5 } else { 1.0 };
+        hurt_simple(e, &DamageSource::named("freeze"), damage, tick, fx);
+    }
+}
+
+// Slows a freezing player by its share of a full freeze, like updateFrozenEffectMovementSpeedPenalty.
+fn frost_speed_penalty(e: &mut GameEntity) {
+    use magnetite_entity::mob::frost::{FROST_SPEED_ID, frost_slowdown};
+    let Some(st) = state(e) else {
+        return;
+    };
+    if st.frozen_ticks <= 0 {
+        st.attrs.remove_modifier("movement_speed", FROST_SPEED_ID);
+        return;
+    }
+    let amount = f64::from(frost_slowdown(st.frozen_ticks));
+    if st.attrs.modifier("movement_speed", FROST_SPEED_ID) != Some(amount) {
+        st.attrs.add_modifier(
+            "movement_speed",
+            magnetite_entity::Modifier {
+                id: FROST_SPEED_ID.into(),
+                amount,
+                op: magnetite_entity::ADD_VALUE,
+            },
+        );
     }
 }
 

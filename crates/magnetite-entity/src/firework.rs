@@ -3,7 +3,7 @@
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Aabb, Rng, Vec3};
-use crate::physics::{clip_blocks, clip_box};
+use crate::physics::clip_box;
 use crate::sound::{AMBIENT, sound_packet};
 use magnetite_data::entities;
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue};
@@ -127,7 +127,7 @@ impl<P> Entity<P> {
             }
             let movement = self.vel;
             let to = self.pos + movement;
-            let block = clip_blocks(view, self.pos, to);
+            let block = self.clip(view, self.pos, to);
             let mut near = Vec::new();
             let area = Aabb::new(
                 Vec3::new(
@@ -219,7 +219,8 @@ impl<P> Entity<P> {
         let n = explosions(&d.item);
         if n > 0 {
             let amount = 5.0 + n as f32 * 2.0;
-            let src = DamageSource::projectile("minecraft:fireworks", owner, by_player, self.pos);
+            let src = DamageSource::projectile("minecraft:fireworks", owner, by_player, self.pos)
+                .dealt_by(self.id);
             if let Some(target) = d.attached {
                 fx.push(Effect::Hurt {
                     target,
@@ -252,7 +253,7 @@ impl<P> Entity<P> {
                         t.pos.y + info.height as f64 * 0.5 * step as f64,
                         t.pos.z,
                     );
-                    clip_blocks(view, self.pos, to).is_none()
+                    self.clip(view, self.pos, to).is_none()
                 });
                 if sees {
                     let damage = amount * ((5.0 - dist2.sqrt()) / 5.0).sqrt() as f32;

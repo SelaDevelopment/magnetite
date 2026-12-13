@@ -177,6 +177,9 @@ pub struct DebugPathInfo {
     /// Search state.
     pub search: DebugPathSearch,
     pub max_node_distance: f32,
+    /// Ticks until navigation next checks whether the mob is stuck.
+    #[mc(varint)]
+    pub stuck_countdown: i32,
 }
 
 /// Beehive debug data.
@@ -545,6 +548,7 @@ fn debug_values() -> Vec<(&'static str, DebugValue)> {
                     targets: vec![sample_node(4)],
                 },
                 max_node_distance: 16.0,
+                stuck_countdown: 42,
             })),
         ),
         (

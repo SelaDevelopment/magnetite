@@ -106,6 +106,7 @@ fn typed_source(item: &ItemStack, attacker: &GameEntity) -> DamageSource {
             by_player,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         };
     }
     if is_mace(item) && can_smash(attacker) {

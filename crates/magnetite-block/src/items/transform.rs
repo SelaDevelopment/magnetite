@@ -1,11 +1,13 @@
 // Block transformers, the data driven hoe, axe and shovel uses.
 
-use super::{consume_held, hurt_held, stack};
+use super::stack;
 use crate::behaviour::{UseContext, UseResult, behaviour};
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::loot::{LootParams, roll_path};
 use crate::state;
+use magnetite_protocol::types::ItemStack;
 use serde_json::Value;
+use std::sync::Arc;
 
 // State from a block state JSON object with id and properties.
 fn state_from_json(v: &Value) -> Option<u32> {
@@ -94,6 +96,134 @@ fn update_from_neighbours(level: &mut dyn Level, pos: Pos, mut s: u32) -> u32 {
     s
 }
 
+// The block transformer of a registry id or an inline list.
+pub(crate) fn table(v: &Value) -> Option<Arc<Value>> {
+    match v {
+        Value::String(id) => crate::loot::cached(&magnetite_entity::dispense::registry_path(
+            "block_transformer",
+            id,
+        )),
+        Value::Array(_) => Some(Arc::new(v.clone())),
+        _ => None,
+    }
+}
+
+// The first transform that applies to a block clicked on a face, with the state it makes.
+fn find<'a>(
+    level: &dyn Level,
+    pos: Pos,
+    old: u32,
+    face: Dir,
+    table: &'a Value,
+) -> Option<(&'a Value, u32)> {
+    for t in table.as_array().into_iter().flatten() {
+        let disallowed = t["disallowed_faces"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .any(|f| f == face.name());
+        if disallowed {
+            continue;
+        }
+        if let Some(new) = provide(level, pos, old, &t["block_state_provider"]) {
+            return Some((t, new));
+        }
+    }
+    None
+}
+
+// True when a transformer would change the block, without changing anything.
+pub(crate) fn would_transform(level: &dyn Level, pos: Pos, face: Dir, table: &Value) -> bool {
+    find(level, pos, level.block(pos), face, table).is_some()
+}
+
+// Who runs a transformer, a player or a dispenser without one.
+pub(crate) struct User<'a> {
+    pub player: Option<i32>,
+    pub creative: bool,
+    pub item: &'a mut ItemStack,
+}
+
+// Runs a transformer on a block like BlockTransformer.transformBlock, true when it changed it.
+pub(crate) fn transform(
+    level: &mut dyn Level,
+    old: u32,
+    pos: Pos,
+    face: Dir,
+    table: &Value,
+    user: User<'_>,
+) -> bool {
+    let Some((t, new)) = find(level, pos, old, face, table) else {
+        return false;
+    };
+    let new = if t["update_from_neighbors"].as_bool().unwrap_or(true) {
+        update_from_neighbours(level, pos, new)
+    } else {
+        new
+    };
+    if let Some(loot) = t["loot"].as_str() {
+        let path = format!(
+            "loot_table/{}.json",
+            loot.strip_prefix("minecraft:").unwrap_or(loot)
+        );
+        let params = LootParams {
+            tool: Some(&*user.item),
+            interacting: user.player,
+            ..Default::default()
+        };
+        let items = roll_path(level, &path, old, pos, &params);
+        for item in items {
+            crate::pop_resource(level, pos, item);
+        }
+    }
+    let stackable = magnetite_data::items::max_stack_size(user.item.item) > 1
+        && !stack::is_damageable(&*user.item);
+    if stackable {
+        if t["consume_on_use"].as_bool().unwrap_or(true) && !user.creative {
+            user.item.count -= 1;
+        }
+    } else if !user.creative {
+        let dmg = t["item_damage_per_use"].as_i64().unwrap_or(0) as i32;
+        let mut roll = |b: i32| level.next_int(b);
+        match user.player {
+            Some(p) => {
+                magnetite_entity::player_hooks::hurt(p, user.item, dmg, &mut roll);
+            }
+            None => {
+                stack::hurt(user.item, dmg, &mut roll);
+            }
+        }
+    }
+    crate::set_block(level, pos, new, flags::ALL_IMMEDIATE);
+    crate::game_event(
+        level,
+        crate::GameEvent::BlockChange,
+        pos,
+        user.player,
+        Some(new),
+    );
+    if let Some(sound) = t["sound"].as_str() {
+        level.sound(
+            [
+                pos[0] as f64 + 0.5,
+                pos[1] as f64 + 0.5,
+                pos[2] as f64 + 0.5,
+            ],
+            sound,
+            1.0,
+            1.0,
+        );
+    }
+    match t["particle"].as_str().unwrap_or("none") {
+        "scrape" => level.level_event(3005, pos, 0),
+        "wax_on" => level.level_event(3003, pos, 0),
+        "wax_off" => level.level_event(3004, pos, 0),
+        _ => {}
+    }
+    true
+}
+
 pub(super) fn apply(
     level: &mut dyn Level,
     old: u32,
@@ -101,83 +231,17 @@ pub(super) fn apply(
     ctx: &mut UseContext,
     name: &str,
 ) -> UseResult {
-    let path = format!(
-        "block_transformer/{}.json",
-        name.strip_prefix("minecraft:").unwrap_or(name)
-    );
-    let Some(table) = crate::loot::cached(&path) else {
+    let Some(table) = table(&Value::String(name.to_owned())) else {
         return UseResult::Pass;
     };
-    for t in table.as_array().into_iter().flatten() {
-        let disallowed = t["disallowed_faces"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .any(|f| f == ctx.face.name());
-        if disallowed {
-            continue;
-        }
-        let Some(new) = provide(level, pos, old, &t["block_state_provider"]) else {
-            continue;
-        };
-        let new = if t["update_from_neighbors"].as_bool().unwrap_or(true) {
-            update_from_neighbours(level, pos, new)
-        } else {
-            new
-        };
-        if let Some(loot) = t["loot"].as_str() {
-            let path = format!(
-                "loot_table/{}.json",
-                loot.strip_prefix("minecraft:").unwrap_or(loot)
-            );
-            let params = LootParams {
-                tool: Some(&ctx.item),
-                entity: true,
-                ..Default::default()
-            };
-            let items = roll_path(level, &path, old, pos, &params);
-            for item in items {
-                crate::pop_resource(level, pos, item);
-            }
-        }
-        let stackable = magnetite_data::items::max_stack_size(ctx.item.item) > 1
-            && !stack::is_damageable(&ctx.item);
-        if stackable {
-            if t["consume_on_use"].as_bool().unwrap_or(true) {
-                consume_held(ctx, 1);
-            }
-        } else {
-            let dmg = t["item_damage_per_use"].as_i64().unwrap_or(0) as i32;
-            hurt_held(level, ctx, dmg);
-        }
-        crate::set_block(level, pos, new, flags::ALL_IMMEDIATE);
-        crate::game_event(
-            level,
-            crate::GameEvent::BlockChange,
-            pos,
-            Some(ctx.player),
-            Some(new),
-        );
-        if let Some(sound) = t["sound"].as_str() {
-            level.sound(
-                [
-                    pos[0] as f64 + 0.5,
-                    pos[1] as f64 + 0.5,
-                    pos[2] as f64 + 0.5,
-                ],
-                sound,
-                1.0,
-                1.0,
-            );
-        }
-        match t["particle"].as_str().unwrap_or("none") {
-            "scrape" => level.level_event(3005, pos, 0),
-            "wax_on" => level.level_event(3003, pos, 0),
-            "wax_off" => level.level_event(3004, pos, 0),
-            _ => {}
-        }
-        return UseResult::Success;
+    let user = User {
+        player: Some(ctx.player),
+        creative: ctx.creative,
+        item: &mut ctx.item,
+    };
+    if transform(level, old, pos, ctx.face, &table, user) {
+        UseResult::Success
+    } else {
+        UseResult::Pass
     }
-    UseResult::Pass
 }

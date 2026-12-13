@@ -38,6 +38,9 @@ class TextLinksTest {
         assertEquals(List.of("example.com -> http://example.com"),
                 links(Text.fromLegacyMessage("Visit example.com.")));
         assertEquals(List.of(), links(Text.fromLegacyMessage("Version 1.21.5 is out")));
+        Component call = Text.fromLegacyMessage("at dev.example.Main.run(Main.java:94)]");
+        assertEquals(List.of(), links(call));
+        assertEquals("at dev.example.Main.run(Main.java:94)]", Text.toPlain(call));
         assertEquals(List.of(), links(Text.fromLegacy("plain https://example.com")));
     }
 

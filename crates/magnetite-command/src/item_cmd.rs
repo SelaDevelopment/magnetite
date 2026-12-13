@@ -1,7 +1,11 @@
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
 use crate::loot::item_display;
+use crate::selector::Source;
+use crate::server::Server;
+use crate::slots::{CmdStore, SlotArg};
 use crate::util::{err, failed, num};
+use magnetite_entity::slot_source::{Provider, Sel, SlotOwner, is_empty};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_text::Component;
 
@@ -77,12 +81,13 @@ pub fn parse_item(raw: &str, count: i32) -> Result<Compound, CommandError> {
 }
 
 // What the shared loot functions ask of a command.
-struct ModifierEnv<'a, 'b> {
-    c: &'b Ctx<'a>,
+struct ModifierEnv<'b> {
+    server: &'b dyn Server,
+    source: &'b Source,
     cx: crate::numbers::Cx<'b>,
 }
 
-impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_, '_> {
+impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_> {
     fn next_float(&mut self) -> f32 {
         self.cx.rng.float()
     }
@@ -100,12 +105,11 @@ impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_, '_> {
     }
 
     fn condition(&mut self, cond: &serde_json::Value) -> bool {
-        crate::cond::eval_predicate(&*self.c.server, self.c.source, cond, 0)
+        crate::cond::eval_predicate(self.server, self.source, cond, 0)
     }
 
     fn named(&self, id: &str) -> Option<serde_json::Value> {
-        self.c
-            .server
+        self.server
             .cmd()
             .library
             .json
@@ -121,7 +125,7 @@ impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_, '_> {
     }
 
     fn player_name(&self) -> Option<String> {
-        self.c.source.player.map(|_| self.c.source.name.clone())
+        self.source.player.map(|_| self.source.name.clone())
     }
 
     fn parse_snbt(&self, s: &str) -> Option<Compound> {
@@ -129,11 +133,17 @@ impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_, '_> {
     }
 }
 
-// Applies an item modifier to a stack in saved form, the stack is empty when it was discarded.
-fn apply_modifier(c: &Ctx, m: &serde_json::Value, item: &mut Compound) {
+/// Applies an item modifier to a stack in saved form and cuts it to its max stack size, like applyModifier.
+pub fn apply_modifier(
+    server: &dyn Server,
+    source: &Source,
+    m: &serde_json::Value,
+    item: &mut Compound,
+) {
     let mut env = ModifierEnv {
-        c,
-        cx: crate::numbers::Cx::new(&*c.server, c.source),
+        server,
+        source,
+        cx: crate::numbers::Cx::new(server, source),
     };
     magnetite_entity::item_fn::apply(&mut env, m, item);
     if item
@@ -143,11 +153,15 @@ fn apply_modifier(c: &Ctx, m: &serde_json::Value, item: &mut Compound) {
     {
         item.clear();
     }
+    limit(item);
 }
 
 fn load_modifier(c: &Ctx, raw: &str) -> Result<serde_json::Value, CommandError> {
+    // An inline modifier is snbt, like ResourceOrIdArgument.
     if raw.starts_with('{') || raw.starts_with('[') {
-        return serde_json::from_str(raw).map_err(|_| err("argument.nbt.invalid"));
+        return crate::snbt::parse(raw)
+            .map(|t| crate::util::definition_json(&t))
+            .map_err(|e| failed("argument.resource_or_id.failed_to_parse", text(&e)));
     }
     let id = crate::state::normalize(raw);
     c.server
@@ -166,180 +180,218 @@ fn load_modifier(c: &Ctx, raw: &str) -> Result<serde_json::Value, CommandError> 
         .ok_or_else(|| failed("argument.item_modifier.unknown", text(&id)))
 }
 
+// Where the item command reads or writes slots.
+enum Access {
+    Block([i32; 3]),
+    Entities(Vec<(i32, Component)>),
+}
+
+impl Access {
+    fn owners(&self) -> Vec<SlotOwner> {
+        match self {
+            Access::Block(p) => vec![SlotOwner::Block(*p)],
+            Access::Entities(list) => list.iter().map(|(id, _)| SlotOwner::Entity(*id)).collect(),
+        }
+    }
+}
+
+// The target or source of the item command, like the ArgProvider of an ItemAccessor.
+fn access(c: &Ctx, lit: &str, arg: &str) -> Result<Access, CommandError> {
+    if lit == "block" {
+        return Ok(Access::Block(c.loaded_pos(arg)?));
+    }
+    Ok(Access::Entities(
+        c.targets(arg, false, false)?
+            .into_iter()
+            .map(|t| (t.id, text(&t.name)))
+            .collect(),
+    ))
+}
+
+// Fails unless a block is a container, like BlockItemAccessor getContainer.
+fn container(c: &Ctx, a: &Access, key: &str) -> Result<(), CommandError> {
+    match a {
+        Access::Block(p) if !c.server.is_container(*p) => {
+            Err(tr(key, vec![num(p[0]), num(p[1]), num(p[2])]).into())
+        }
+        _ => Ok(()),
+    }
+}
+
+// The error for a slot source that selected no slot, named when the argument had a name.
+fn no_slot(key: &str, arg: &SlotArg) -> CommandError {
+    match &arg.name {
+        Some(n) => failed(key, text(n)),
+        None => err(&format!("{key}.unnamed")),
+    }
+}
+
+// Cuts a stack down to its max stack size, like limitSize.
+fn limit(item: &mut Compound) {
+    if item.is_empty() {
+        return;
+    }
+    let max = i64::from(magnetite_entity::slot_source::max_stack(item));
+    if item.get("count").and_then(Tag::as_i64).unwrap_or(1) > max {
+        item.insert("count".into(), Tag::Int(max as i32));
+    }
+}
+
 pub fn item(c: &mut Ctx) -> R {
-    use crate::server::SlotHolder;
     let lits = c.lits();
     let mode = lits.get(1).copied().unwrap_or("replace");
-    let target_block = lits.get(2) == Some(&"block");
-    let target_names: Vec<(SlotHolder, Component, String)> = if target_block {
-        let pos = c.loaded_pos("target")?;
-        if c.server
-            .slot_names(&SlotHolder::Block(pos), "container.*")
-            .is_none()
-        {
-            return Err(tr(
-                "commands.item.target.not_a_container",
-                vec![num(pos[0]), num(pos[1]), num(pos[2])],
-            )
-            .into());
-        }
-        vec![(
-            SlotHolder::Block(pos),
-            text(""),
-            format!("{} {} {}", pos[0], pos[1], pos[2]),
-        )]
-    } else {
-        c.targets("target", false, false)?
-            .into_iter()
-            .map(|t| (SlotHolder::Entity(t.id), text(&t.name), t.name.clone()))
-            .collect()
+    let target_kind = lits.get(2).copied().unwrap_or("entity");
+    let slots = crate::slots::parse(&*c.server, c.arg("slots").unwrap_or(""))?;
+    let source_slots = match c.arg("sourceSlots") {
+        Some(raw) => Some(crate::slots::parse(&*c.server, raw)?),
+        None => None,
     };
-    let spec = c.arg("slots").unwrap_or("").to_owned();
-    // Items to place and the known item for messages.
-    let mut known: Option<Compound> = None;
-    let mut items: Vec<Compound> = Vec::new();
-    if mode != "modify" {
-        if lits.get(3) == Some(&"from") {
-            let from_block = lits.get(4) == Some(&"block");
-            let sspec = c.arg("sourceSlots").unwrap_or("").to_owned();
-            let holders: Vec<SlotHolder> = if from_block {
-                let pos = c.loaded_pos("source")?;
-                if c.server
-                    .slot_names(&SlotHolder::Block(pos), "container.*")
-                    .is_none()
-                {
-                    return Err(tr(
-                        "commands.item.source.not_a_container",
-                        vec![num(pos[0]), num(pos[1]), num(pos[2])],
-                    )
-                    .into());
-                }
-                vec![SlotHolder::Block(pos)]
-            } else {
-                c.targets("source", false, false)?
-                    .into_iter()
-                    .map(|t| SlotHolder::Entity(t.id))
-                    .collect()
+    let this = c.source.player;
+    let target = access(c, target_kind, "target")?;
+    if mode == "modify" {
+        let modifier = load_modifier(c, c.arg("modifier").unwrap_or(""))?;
+        container(c, &target, "commands.item.target.not_a_container")?;
+        crate::slots::validate(&*c.server, &slots)?;
+        let mut sel = Sel::default();
+        let mut counts = Vec::new();
+        for owner in target.owners() {
+            // Each slot gets a modified copy and counts when it takes it, like CountingModifier.
+            let mut store = CmdStore {
+                server: &mut *c.server,
+                container: owner,
+                this,
+                modifier: Some((&modifier, c.source)),
             };
-            for h in &holders {
-                for n in c.server.slot_names(h, &sspec).unwrap_or_default() {
-                    items.push(c.server.get_slot(h, &n).unwrap_or_default());
+            let coll = slots.source.provide(&store);
+            let mut done = 0;
+            coll.modify(&mut store, &mut sel, &mut |s| {
+                let mut it = s.get();
+                if !is_empty(&it) {
+                    s.transform(&mut it);
                 }
-            }
-            if items.is_empty() {
-                return Err(failed("commands.item.source.no_such_slot", text(&sspec)));
-            }
-            if let Some(m) = c.arg("modifier") {
-                let m = load_modifier(c, m)?;
-                for it in items.iter_mut().filter(|i| !i.is_empty()) {
-                    apply_modifier(c, &m, it);
-                }
-            }
-        } else {
-            let count: i32 = c.arg("count").and_then(|v| v.parse().ok()).unwrap_or(1);
-            let stack = parse_item(c.arg("item").unwrap_or(""), count)?;
-            known = Some(stack.clone());
-            items.push(stack);
-        }
-    }
-    let modifier = if mode == "modify" {
-        Some(load_modifier(c, c.arg("modifier").unwrap_or(""))?)
-    } else {
-        None
-    };
-    let mut results: Vec<(usize, i32)> = Vec::new();
-    let mut selected = 0usize;
-    for (n, (holder, _, _)) in target_names.iter().enumerate() {
-        let slots = c.server.slot_names(holder, &spec).unwrap_or_default();
-        selected += slots.len();
-        let mut done = 0;
-        let mut next = 0usize;
-        for s in &slots {
-            if let Some(m) = &modifier {
-                let cur = c.server.get_slot(holder, s).unwrap_or_default();
-                if cur.is_empty() {
-                    continue;
-                }
-                let mut it = cur;
-                apply_modifier(c, m, &mut it);
-                if c.server.put_slot(holder, s, Some(&it)) {
+                if s.set(it) {
                     done += 1;
                 }
-                continue;
-            }
-            let pick = match mode {
-                "fill" => Some(items[next % items.len()].clone()),
-                "override" => Some(items.get(next).cloned().unwrap_or_default()),
-                _ => items.get(next).cloned(),
-            };
-            next += 1;
-            if let Some(it) = pick
-                && c.server
-                    .put_slot(holder, s, Some(&it).filter(|i| !i.is_empty()))
-            {
-                done += 1;
-            }
+            });
+            counts.push(done);
         }
-        results.push((n, done));
+        if sel.selected == 0 {
+            return Err(no_slot("commands.item.target.no_such_slot", &slots));
+        }
+        return feedback(c, &target, &counts, "modify", None);
     }
-    if selected == 0 {
-        return Err(failed("commands.item.target.no_such_slot", text(&spec)));
+    let (items, known) = match (lits.get(3).copied(), &source_slots) {
+        (Some("from"), Some(src)) => {
+            let source = access(c, lits.get(4).copied().unwrap_or("entity"), "source")?;
+            container(c, &source, "commands.item.source.not_a_container")?;
+            crate::slots::validate(&*c.server, src)?;
+            let mut items = crate::slots::copies(&mut *c.server, this, src, &source.owners());
+            if let Some(m) = c.arg("modifier") {
+                let m = load_modifier(c, m)?;
+                for it in items.iter_mut().filter(|i| !is_empty(i)) {
+                    apply_modifier(&*c.server, c.source, &m, it);
+                }
+            }
+            // Replace and fill need a source slot, override takes none as empty, like requireNonEmptySlotSource.
+            if items.is_empty() && mode != "override" {
+                return Err(no_slot("commands.item.source.no_such_slot", src));
+            }
+            (items, None)
+        }
+        _ => {
+            let count: i32 = c.arg("count").and_then(|v| v.parse().ok()).unwrap_or(1);
+            let stack = parse_item(c.arg("item").unwrap_or(""), count)?;
+            let max = magnetite_entity::slot_source::max_stack(&stack);
+            if count > max {
+                let id = stack.get("id").and_then(Tag::as_str).unwrap_or("");
+                return Err(tr("arguments.item.overstacked", vec![text(id), num(max)]).into());
+            }
+            (vec![stack.clone()], Some(stack))
+        }
+    };
+    container(c, &target, "commands.item.target.not_a_container")?;
+    crate::slots::validate(&*c.server, &slots)?;
+    let mut provider = match mode {
+        "fill" => Provider::cycle(items),
+        "override" => Provider::or_empty(items),
+        _ => Provider::of(items),
+    };
+    let mut sel = Sel::default();
+    let mut counts = Vec::new();
+    for owner in target.owners() {
+        provider.restart();
+        let mut store = CmdStore {
+            server: &mut *c.server,
+            container: owner,
+            this,
+            modifier: None,
+        };
+        let coll = slots.source.provide(&store);
+        counts.push(coll.replace(&mut store, &mut provider, &mut sel));
     }
-    let changed: Vec<&(usize, i32)> = results.iter().filter(|(_, d)| *d > 0).collect();
-    let item_name = known
-        .as_ref()
-        .map(|k| item_display(k.get("id").and_then(Tag::as_str).unwrap_or("minecraft:air")));
+    if sel.selected == 0 {
+        return Err(no_slot("commands.item.target.no_such_slot", &slots));
+    }
+    feedback(c, &target, &counts, "replace", known.as_ref())
+}
+
+// Success message and result of the item command, like CommandResponseTracker with non zero elements.
+fn feedback(
+    c: &mut Ctx,
+    target: &Access,
+    counts: &[i32],
+    kind: &str,
+    known: Option<&Compound>,
+) -> R {
+    let item_name =
+        known.map(|k| item_display(k.get("id").and_then(Tag::as_str).unwrap_or("minecraft:air")));
+    let changed: Vec<usize> = (0..counts.len()).filter(|&i| counts[i] != 0).collect();
     if changed.is_empty() {
         return Err(match item_name {
-            Some(n) if mode != "modify" => failed("commands.item.target.failed.known_item", n),
-            _ => err("commands.item.target.failed"),
+            Some(n) => failed("commands.item.target.failed.known_item", n),
+            None => err("commands.item.target.failed"),
         });
     }
-    let total: i32 = results.iter().map(|(_, d)| *d).sum();
-    let kind = if mode == "modify" {
-        "modify"
-    } else {
-        "replace"
-    };
-    let msg = if target_block {
-        let SlotHolder::Block(p) = &target_names[0].0 else {
-            unreachable!()
-        };
-        let mut args = vec![num(total), num(p[0]), num(p[1]), num(p[2])];
-        match (&item_name, kind) {
-            (Some(n), "replace") => {
-                args.push(n.clone());
-                tr("commands.item.block.replace.success.known_item", args)
+    let total: i32 = counts.iter().sum();
+    let msg = match target {
+        Access::Block(p) => {
+            let mut args = vec![num(total), num(p[0]), num(p[1]), num(p[2])];
+            match item_name {
+                Some(n) => {
+                    args.push(n);
+                    tr("commands.item.block.replace.success.known_item", args)
+                }
+                None => tr(&format!("commands.item.block.{kind}.success"), args),
             }
-            _ => tr(&format!("commands.item.block.{kind}.success"), args),
         }
-    } else if changed.len() == 1 {
-        let who = &target_names[changed[0].0].1;
-        let mut args = vec![num(changed[0].1), who.clone()];
-        match (&item_name, kind) {
-            (Some(n), "replace") => {
-                args.push(n.clone());
-                tr(
-                    "commands.item.entity.replace.success.single.known_item",
-                    args,
-                )
+        Access::Entities(list) if changed.len() == 1 => {
+            let mut args = vec![num(total), list[changed[0]].1.clone()];
+            match item_name {
+                Some(n) => {
+                    args.push(n);
+                    tr(
+                        "commands.item.entity.replace.success.single.known_item",
+                        args,
+                    )
+                }
+                None => tr(&format!("commands.item.entity.{kind}.success.single"), args),
             }
-            _ => tr(&format!("commands.item.entity.{kind}.success.single"), args),
         }
-    } else {
-        let mut args = vec![num(changed.len())];
-        match (&item_name, kind) {
-            (Some(n), "replace") => {
-                args.push(n.clone());
-                tr(
-                    "commands.item.entity.replace.success.multiple.known_item",
+        Access::Entities(_) => {
+            let mut args = vec![num(changed.len())];
+            match item_name {
+                Some(n) => {
+                    args.push(n);
+                    tr(
+                        "commands.item.entity.replace.success.multiple.known_item",
+                        args,
+                    )
+                }
+                None => tr(
+                    &format!("commands.item.entity.{kind}.success.multiple"),
                     args,
-                )
+                ),
             }
-            _ => tr(
-                &format!("commands.item.entity.{kind}.success.multiple"),
-                args,
-            ),
         }
     };
     c.ok(msg, true);

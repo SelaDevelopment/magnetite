@@ -39,12 +39,12 @@ import net.minecraft.world.level.StructureManager;
 import net.minecraft.world.level.WorldGenLevel;
 import net.minecraft.world.level.biome.Biome;
 import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.TheEndBiomeSource;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.EntityBlock;
@@ -65,7 +65,6 @@ import net.minecraft.world.level.levelgen.RandomState;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
-import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.structure.BoundingBox;
@@ -93,7 +92,7 @@ public final class StructurePlaceDump {
     private static PalettedContainerFactory containers;
     private static StructureTemplateManager templates;
     private static RegistryAccess access;
-    private static java.lang.reflect.Method doFill;
+    private static BlockState solidBlock;
     private static int dimMinY;
     private static int dimHeight;
     private static long seed;
@@ -136,10 +135,9 @@ public final class StructurePlaceDump {
             Field fluidField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
             fluidField.setAccessible(true);
             fluidPicker = ((Supplier<Aquifer.FluidPicker>) fluidField.get(generator)).get();
-            rs = RandomState.create(noises, seed, settings);
+            rs = RandomState.createForGenerator(noises, seed, generator, LevelHeightAccessor.create(dimMinY, dimHeight));
             containers = PalettedContainerFactory.create(access);
-            doFill = NoiseBasedChunkGenerator.class.getDeclaredMethod("doFill", NoiseChunk.class, net.minecraft.world.level.chunk.ChunkAccess.class);
-            doFill.setAccessible(true);
+            solidBlock = DumpUtil.solidBlock(settings);
             biomeManager = new BiomeManager(stored(), BiomeManager.obfuscateSeed(seed));
             Holder<net.minecraft.world.level.dimension.DimensionType> dimHolder = access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(
                 dim.equals("overworld") ? net.minecraft.world.level.dimension.BuiltinDimensionTypes.OVERWORLD
@@ -444,8 +442,8 @@ public final class StructurePlaceDump {
             Structure structure = entry.structure().value();
             Predicate<Holder<Biome>> valid = structure.biomes()::contains;
             StructureStart start = structure.generate(
-                entry.structure(), level, access, generator, biomeSource, climate, rs, templates, seed, new ChunkPos(cx, cz), 0, accessor, valid);
-            if (!start.isValid()) {
+                entry.structure(), level, access, generator, biomeSource, climate, rs, templates, seed, new ChunkPos(cx, cz), accessor, valid);
+            if (start == null) {
                 return false;
             }
             String id = entry.structure().unwrapKey().get().identifier().toString();
@@ -527,9 +525,11 @@ public final class StructurePlaceDump {
             }
         }
         chunk.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES);
-        try (NoiseChunk nc = new NoiseChunk(rs, beard, settings, fluidPicker, Blender.empty(), volume)) {
-            doFill.invoke(generator, nc, chunk);
+        try (NoiseChunk nc = DumpUtil.noiseChunk(settings, rs, fluidPicker, volume, beard)) {
+            DumpUtil.fillNoise(chunk, nc, solidBlock);
         }
+        // Vanilla snapshots the worldgen heightmaps when terrain ends, before any structure places blocks.
+        Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG));
         chunk.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.TERRAIN);
         return chunk;
     }
@@ -540,16 +540,16 @@ public final class StructurePlaceDump {
             int quartsY = QuartPos.fromBlock(dimHeight);
             int baseQy = QuartPos.fromBlock(dimMinY);
             Climate.Sampler climate = rs.createClimateSampler(SamplerContext.builder().enableCaches().build());
-            BiomeResolver r = biomeSource.createResolverForChunk(climate, cx * 4, baseQy, cz * 4, 4, quartsY, 4);
+            NoiseBiomeResolver r = biomeSource.createResolverForChunk(climate, cx * 4, baseQy, cz * 4, 4, quartsY, 4);
             ProtoChunk pc = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, LevelHeightAccessor.create(dimMinY, dimHeight), containers, null);
-            pc.fillBiomesFromNoise(r);
-            pc.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES);
+            pc.fillNoiseBiomesFromNoise(containers, r);
+            pc.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.NOISE_BIOMES);
             return pc;
         });
     }
 
-    private static BiomeResolver stored() {
-        return (qx, qy, qz) -> biomeChunk(qx >> 2, qz >> 2).getNoiseBiome(qx, qy, qz);
+    private static NoiseBiomeResolver stored() {
+        return (qx, qy, qz) -> biomeChunk(qx >> 2, qz >> 2).getNoiseBiomeChunk().getNoiseBiome(qx, qy, qz);
     }
 
     private static short[] ids(ProtoChunk chunk) {
@@ -755,8 +755,13 @@ public final class StructurePlaceDump {
                     return net.minecraft.world.flag.FeatureFlags.VANILLA_SET;
                 case "getSeaLevel":
                     return settings.seaLevel();
-                case "getBiomeManager":
-                    return biomeManager;
+                case "getBiome":
+                    if (c == 3) {
+                        // Chunks store upscaled block biomes and clamp the height like vanilla.
+                        int y = Math.clamp((Integer) a[1], dimMinY, dimMinY + dimHeight - 1);
+                        return biomeManager.getBiome((Integer) a[0], y, (Integer) a[2]);
+                    }
+                    break;
                 case "registryAccess":
                     return access;
                 case "getChunk":

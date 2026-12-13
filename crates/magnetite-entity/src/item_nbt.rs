@@ -60,6 +60,7 @@ const RAW: &[&str] = &[
     "lock",
     "container_loot",
     "bucket_entity_data",
+    "dispense_behavior",
 ];
 const DYE_COMPONENTS: &[&str] = &[
     "dye",
@@ -220,7 +221,7 @@ pub fn text_from_tag(t: &Tag) -> Component {
     Component::from_json(&tag_to_json(t))
 }
 
-fn tag_to_json(t: &Tag) -> serde_json::Value {
+pub(crate) fn tag_to_json(t: &Tag) -> serde_json::Value {
     use serde_json::Value;
     match t {
         Tag::String(s) => Value::String(s.clone()),
@@ -585,6 +586,9 @@ fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
         }
         V::TooltipDisplay(t) => {
             let mut c = Compound::new();
+            if !t.split_lines {
+                c.insert("split_lines".into(), Tag::from(false));
+            }
             if t.hide_tooltip {
                 c.insert("hide_tooltip".into(), Tag::from(true));
             }
@@ -871,10 +875,13 @@ fn flag_of(c: &Compound, k: &str) -> bool {
 }
 
 /// Component value from its saved NBT, none for unknown or malformed data.
-fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
+pub(crate) fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
     let n = short(full);
     if UNITS.contains(&n) {
         return Some(V::Unit);
+    }
+    if matches!(n, "custom_data" | "bucket_entity_data") {
+        return Some(V::Nbt(crate::item_sub::custom_data(t)));
     }
     if RAW.contains(&n) {
         return Some(V::Nbt(t.clone()));
@@ -988,6 +995,10 @@ fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
         "tooltip_display" => {
             let c = c?;
             V::TooltipDisplay(TooltipDisplay {
+                split_lines: c
+                    .get("split_lines")
+                    .and_then(Tag::as_i64)
+                    .is_none_or(|v| v != 0),
                 hide_tooltip: flag_of(c, "hide_tooltip"),
                 hidden: c
                     .get("hidden_components")
@@ -1322,6 +1333,24 @@ mod tests {
     }
 
     #[test]
+    fn dispense_behavior_roundtrip() {
+        let stick = ITEM.id("minecraft:stick").unwrap() as i32;
+        let mut drop = Compound::new();
+        drop.insert("type".into(), Tag::String("minecraft:drop_item".into()));
+        for value in [
+            Tag::String("minecraft:boat".into()),
+            Tag::List(vec![Tag::Compound(drop)]),
+        ] {
+            let mut s = ItemStack::new(stick, 1);
+            s.components.added = vec![named("minecraft:dispense_behavior", V::Nbt(value.clone()))];
+            let tag = item_to_nbt(&s);
+            let comps = tag.get("components").and_then(Tag::as_compound).unwrap();
+            assert_eq!(comps.get("minecraft:dispense_behavior"), Some(&value));
+            assert_eq!(item_from_nbt(&tag).unwrap(), s);
+        }
+    }
+
+    #[test]
     fn remaining_components_roundtrip() {
         use magnetite_protocol::types::*;
         let sound = |n: &str| {
@@ -1380,7 +1409,7 @@ mod tests {
                 "minecraft:equippable",
                 V::Equippable(Equippable {
                     slot: 4,
-                    equip_sound: sound("minecraft:item.armor.equip_iron"),
+                    equip_sound: Some(sound("minecraft:item.armor.equip_iron")),
                     asset_id: Some("minecraft:iron".into()),
                     camera_overlay: None,
                     allowed_entities: Some(HolderIdSet::Ids(vec![cow])),
@@ -1389,7 +1418,7 @@ mod tests {
                     damage_on_hurt: true,
                     equip_on_interact: true,
                     can_be_sheared: false,
-                    shearing_sound: sound("minecraft:item.shears.snip"),
+                    shearing_sound: Some(sound("minecraft:item.shears.snip")),
                 }),
             ),
             named(
@@ -1397,10 +1426,10 @@ mod tests {
                 V::Consumable(Consumable {
                     consume_seconds: 2.0,
                     animation: 2,
-                    sound: Holder::Direct(SoundDef {
+                    sound: Some(Holder::Direct(SoundDef {
                         id: "custom:gulp".into(),
                         fixed_range: Some(8.0),
-                    }),
+                    })),
                     has_consume_particles: false,
                     effects: vec![
                         ConsumeEffect::ApplyEffects {

@@ -3,6 +3,7 @@
 use super::container::Cont;
 use super::has_neighbor_signal;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
+use crate::container_loot::opened;
 use crate::level::{Dir, EntityRef, Level, Pos, offset};
 use crate::state;
 use crate::update::set_block;
@@ -61,7 +62,7 @@ pub(super) fn insert(
     stack: ItemStack,
     dir: Option<Dir>,
 ) -> ItemStack {
-    let Some(mut c) = Cont::at(level, target) else {
+    let Some(mut c) = opened(level, target) else {
         return stack;
     };
     let was_empty = c.is_empty();
@@ -92,7 +93,8 @@ fn entity_cont(level: &mut dyn Level, cell: Pos) -> Option<(i32, Vec<ItemStack>)
         return None;
     }
     let i = level.next_int(all.len() as i32) as usize;
-    Some(all.swap_remove(i))
+    let found = all.swap_remove(i);
+    (!level.unpack_container_entity(found.0)).then_some(found)
 }
 
 // Adds as much of a stack as fits into slots, giving back what is left.
@@ -179,7 +181,7 @@ fn suck_entity(level: &mut dyn Level, me: &mut Cont, above: Pos) -> bool {
 
 fn eject(level: &mut dyn Level, pos: Pos, me: &mut Cont, f: Dir) -> bool {
     let target = offset(pos, f);
-    let Some(container) = Cont::at(level, target) else {
+    let Some(container) = opened(level, target) else {
         return eject_entity(level, me, target);
     };
     let dir = f.opposite();
@@ -213,7 +215,7 @@ fn full_hopper(me: &Cont) -> bool {
 }
 
 fn suck_from_container(level: &mut dyn Level, me: &mut Cont, source: Pos) -> Option<bool> {
-    let mut c = Cont::at(level, source)?;
+    let mut c = opened(level, source)?;
     for slot in c.slots_for_face(Dir::Down) {
         let item = c.items[slot].clone();
         if item.count <= 0 || !c.can_take(slot, &item, Dir::Down) {
@@ -287,7 +289,7 @@ fn try_move_items(level: &mut dyn Level, pos: Pos, s: u32, only: Option<i32>) ->
     if cooldown(level, pos) > 0 || !state::flag(s, "enabled") {
         return false;
     }
-    let Some(mut me) = Cont::at(level, pos) else {
+    let Some(mut me) = opened(level, pos) else {
         return false;
     };
     let mut changed = false;

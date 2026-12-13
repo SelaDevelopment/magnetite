@@ -4,7 +4,6 @@ import com.google.common.base.Preconditions;
 import io.papermc.paper.registry.set.RegistryKeySet;
 import java.util.List;
 import java.util.Objects;
-import net.kyori.adventure.key.Key;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 
@@ -24,7 +23,7 @@ public final class MagnetiteConsumableTypes implements ConsumableTypesBridge {
     record ClearEffects() implements ConsumeEffect.ClearAllStatusEffects {
     }
 
-    record Sound(Key sound) implements ConsumeEffect.PlaySound {
+    record Sound(org.bukkit.Sound sound) implements ConsumeEffect.PlaySound {
     }
 
     record Teleport(float diameter, boolean directionalParticles) implements ConsumeEffect.TeleportRandomly {
@@ -49,7 +48,7 @@ public final class MagnetiteConsumableTypes implements ConsumableTypesBridge {
     }
 
     @Override
-    public ConsumeEffect.PlaySound playSoundEffect(Key sound) {
+    public ConsumeEffect.PlaySound playSoundEffect(org.bukkit.Sound sound) {
         return new Sound(Objects.requireNonNull(sound, "sound"));
     }
 

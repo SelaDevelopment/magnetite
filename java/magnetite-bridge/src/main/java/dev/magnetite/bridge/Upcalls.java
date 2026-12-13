@@ -205,17 +205,29 @@ final class Upcalls {
         }
     }
 
-    // Results are small and truncated to the caller buffer, so a retry never runs listeners twice.
+    // A result longer than the buffer, kept for the retry that follows at once on the Server thread.
+    private record KeptEvent(int kind, byte[] payload, byte[] result) {
+    }
+
+    private static @Nullable KeptEvent keptEvent;
+
+    // A long result is kept for the retry of Rust, so listeners never run twice.
     @SuppressWarnings("restricted")
     static int event(int kind, MemorySegment in, int length, MemorySegment out, int capacity) {
         try {
             byte[] payload = length <= 0 ? new byte[0] : in.reinterpret(length).toArray(JAVA_BYTE);
-            byte[] bytes = handler("up_event").event(kind, payload);
+            KeptEvent kept = keptEvent;
+            keptEvent = null;
+            byte[] bytes = kept != null && kept.kind() == kind && java.util.Arrays.equals(kept.payload(), payload)
+                    ? kept.result() : handler("up_event").event(kind, payload);
             int n = Math.min(bytes.length, Math.max(capacity, 0));
             if (n > 0) {
                 MemorySegment.copy(bytes, 0, out.reinterpret(capacity), JAVA_BYTE, 0, n);
             }
-            return n;
+            if (bytes.length > capacity) {
+                keptEvent = new KeptEvent(kind, payload, bytes);
+            }
+            return bytes.length;
         } catch (Throwable t) {
             report("up_event", t);
             return 0;

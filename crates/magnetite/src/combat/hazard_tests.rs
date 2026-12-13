@@ -436,3 +436,107 @@ fn a_thrown_harming_potion_respects_teams_and_heals_undead() {
     splash(&mut s, "harming", Vec3::new(20.5, y, 0.5), Some(a));
     assert!(health(&mut s, z) > hurt, "harming heals them");
 }
+
+// Powder snow below a level, air above.
+struct Snow {
+    top: i32,
+}
+
+impl BlockView for Snow {
+    fn block(&self, _: i32, y: i32, _: i32) -> u32 {
+        if y < self.top {
+            state("powder_snow")
+        } else {
+            0
+        }
+    }
+}
+
+fn frozen(e: &mut GameEntity) -> i32 {
+    crate::survival::state(e).expect("state").frozen_ticks
+}
+
+fn chill(e: &mut GameEntity, view: &Snow, from: u64, ticks: u64) -> Vec<Effect> {
+    let mut fx = Vec::new();
+    for t in from..from + ticks {
+        crate::survival::hazards::environment(e, view, t, false, &mut fx);
+    }
+    fx
+}
+
+#[test]
+fn a_player_freezes_in_powder_snow_or_under_the_freezing_effect() {
+    use crate::survival::effects::{ActiveEffect, add_effect};
+    use magnetite_entity::entity_events::{EffectCause, cause};
+    let (mut s, ids, _) = world("player-freeze", 1);
+    let p = player(&mut s, ids[0]);
+    p.pos = Vec3::new(0.5, 62.0, 0.5);
+    let snow = Snow { top: 63 };
+    let warm = Snow { top: 0 };
+    chill(p, &snow, 1, 10);
+    assert_eq!(frozen(p), 10);
+    let slow = crate::survival::state(p)
+        .expect("state")
+        .attrs
+        .modifier("movement_speed", "minecraft:powder_snow");
+    assert!(slow.is_some_and(|m| m < 0.0), "{slow:?}");
+    // Out of the snow the freezing effect keeps adding a tick a tick.
+    let eff = ActiveEffect::named("freezing", 0, 600).expect("freezing");
+    add_effect(p, eff, EffectCause::of(cause::COMMAND), 11, &mut Vec::new());
+    chill(p, &warm, 11, 5);
+    assert_eq!(frozen(p), 15);
+    // A full freeze under the effect hurts for one and a half.
+    crate::survival::state(p).expect("state").frozen_ticks = 140;
+    let before = crate::survival::state(p).expect("state").health;
+    chill(p, &warm, 40, 1);
+    let after = crate::survival::state(p).expect("state").health;
+    assert!((before - after - 1.5).abs() < 1e-4, "{before} {after}");
+}
+
+#[test]
+fn freeze_immune_wearables_and_fire_keep_a_player_warm() {
+    let (mut s, ids, _) = world("player-warm", 1);
+    let p = player(&mut s, ids[0]);
+    p.pos = Vec3::new(0.5, 62.0, 0.5);
+    let snow = Snow { top: 63 };
+    crate::mobs::set_slot(p, 36, stack("leather_boots"));
+    chill(p, &snow, 1, 10);
+    assert_eq!(frozen(p), 0);
+    crate::mobs::set_slot(p, 36, ItemStack::empty());
+    crate::survival::state(p).expect("state").fire_ticks = 100;
+    chill(p, &snow, 11, 3);
+    assert_eq!(frozen(p), 0);
+}
+
+#[test]
+fn a_frostbite_hit_freezes_what_it_hurts() {
+    let (mut s, ids, y) = world("frostbite-hit", 1);
+    let pid = ids[0];
+    let at = player(&mut s, pid).pos;
+    let f = mob(
+        &mut s,
+        "minecraft:frostbite",
+        Vec3::new(at.x + 1.2, y, at.z),
+    );
+    let cow = mob(&mut s, "minecraft:cow", Vec3::new(at.x - 1.2, y, at.z));
+    crate::combat::mob_melee(&mut s.game, f, cow, 3.0);
+    let chilled = s.game.entities.get(cow).expect("cow");
+    assert!(chilled.has_mob_effect("minecraft:freezing"));
+    crate::combat::mob_melee(&mut s.game, f, pid, 3.0);
+    let p = player(&mut s, pid);
+    assert!(crate::survival::effects::has_effect(p, "freezing"));
+    // A zombie hit leaves no frost.
+    let z = mob(
+        &mut s,
+        "minecraft:zombie",
+        Vec3::new(at.x - 1.2, y, at.z + 1.0),
+    );
+    let other = mob(
+        &mut s,
+        "minecraft:cow",
+        Vec3::new(at.x - 1.2, y, at.z + 2.0),
+    );
+    crate::combat::mob_melee(&mut s.game, z, other, 3.0);
+    let warm = s.game.entities.get(other).expect("cow");
+    assert!(!warm.has_mob_effect("minecraft:freezing"));
+}

@@ -3,6 +3,7 @@
 use magnetite_command::lang::render;
 use magnetite_command::server::{LootReq, PlaceOp, TitleKind};
 use magnetite_command::*;
+use magnetite_entity::slot_source::SlotOwner;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_text::Component;
 use std::collections::HashMap;
@@ -138,6 +139,20 @@ impl Server for W {
         Some(Compound::new())
     }
     fn put_slot(&mut self, _: &SlotHolder, _: &str, _: Option<&Compound>) -> bool {
+        true
+    }
+    fn is_container(&self, pos: [i32; 3]) -> bool {
+        self.bes.contains_key(&self.key(pos))
+    }
+    fn item_slot(&self, owner: SlotOwner, slot: i32) -> Option<Compound> {
+        match owner {
+            SlotOwner::Block(p) if self.is_container(p) && (0..27).contains(&slot) => {
+                Some(Compound::new())
+            }
+            _ => None,
+        }
+    }
+    fn set_item_slot(&mut self, _: SlotOwner, _: i32, _: &Compound) -> bool {
         true
     }
     fn roll_loot(&mut self, _: &str, _: &LootReq) -> Vec<Compound> {

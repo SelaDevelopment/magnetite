@@ -7,10 +7,15 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
 import org.bukkit.event.entity.EntityAirChangeEvent;
+import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
+import org.bukkit.event.entity.EntityDamageByEntityEvent;
+import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTeleportEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
@@ -200,6 +205,33 @@ final class HookChecks implements Listener {
         public void onSplit(SlimeSplitEvent event) {
             SEEN.add("split " + event.getEntity().getType());
             event.setCount(1);
+        }
+
+        /** Keeps every door a mob would break. */
+        @EventHandler
+        public void onDoor(EntityBreakDoorEvent event) {
+            SEEN.add("door " + event.getBlock().getType() + " to " + event.getTo() + " by "
+                    + event.getEntity().getType());
+            event.setCancelled(true);
+        }
+
+        private static String type(Object entity) {
+            return entity instanceof Entity e ? e.getType().toString() : "none";
+        }
+
+        /** Records who dealt a hit and who is behind it. */
+        @EventHandler
+        public void onHit(EntityDamageByEntityEvent event) {
+            Object shooter = event.getDamager() instanceof Projectile p ? p.getShooter() : null;
+            SEEN.add("hit " + type(event.getEntity()) + " by " + type(event.getDamager()) + " " + event.getCause()
+                    + " behind " + type(event.getDamageSource().getCausingEntity()) + " shot by " + type(shooter));
+        }
+
+        /** Records what killed a mob. */
+        @EventHandler
+        public void onDeath(EntityDeathEvent event) {
+            SEEN.add("death " + event.getEntity().getType() + " by "
+                    + type(event.getDamageSource().getDirectEntity()));
         }
 
         /** Records transformations. */

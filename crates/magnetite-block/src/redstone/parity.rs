@@ -11,7 +11,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-// A vanilla 26.3 server jar named by the MAGNETITE_VANILLA_JAR variable.
+// The vanilla server jar named by the MAGNETITE_VANILLA_JAR variable.
 fn vanilla_jar() -> Option<String> {
     std::env::var("MAGNETITE_VANILLA_JAR")
         .ok()

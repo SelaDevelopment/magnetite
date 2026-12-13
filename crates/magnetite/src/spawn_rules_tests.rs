@@ -250,6 +250,22 @@ fn husks_and_strays_need_the_sky() {
 }
 
 #[test]
+fn frostbites_and_strays_skip_the_sky_in_cold_caves() {
+    assert_eq!(placement(kind("minecraft:frostbite")), Placement::Ground);
+    let cave = Mock::new().floor("stone");
+    assert!(never(&cave, "minecraft:frostbite"));
+    let mut open = Mock::new().floor("stone").lit(15, 0);
+    open.darken = 11;
+    assert!(passes(&open, "minecraft:frostbite") > 0);
+    // Like checkColdVariantSpawnRules, the cold underground biomes need no sky.
+    let ice_cave = Mock::new().floor("stone").biome("minecraft:ice_caves");
+    assert!(passes(&ice_cave, "minecraft:frostbite") > 0);
+    assert!(passes(&ice_cave, "minecraft:stray") > 0);
+    // Brittle ice takes only polar bears, like ice.
+    assert!(never(&Mock::new().floor("brittle_ice"), "minecraft:zombie"));
+}
+
+#[test]
 fn slimes_come_from_slime_chunks_and_moonlit_swamps() {
     // Slime chunks match the vanilla formula for seed 0.
     for (x, z) in [(-8, 0), (-8, 1), (-8, 4), (-7, 1), (-5, 5), (-4, -8)] {

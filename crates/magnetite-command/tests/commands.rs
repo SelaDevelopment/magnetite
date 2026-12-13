@@ -190,6 +190,27 @@ impl Server for Mock {
             uptime: 3725,
         }
     }
+    fn environment_attribute(
+        &self,
+        id: &str,
+        pos: [f64; 3],
+    ) -> Option<magnetite_command::server::AttributeLayers> {
+        use magnetite_command::server::{AttributeLayer, AttributeLayers};
+        let layer = |index, kind: &str, modifier: Option<&str>, value: &str| AttributeLayer {
+            index,
+            kind: kind.into(),
+            modifier: modifier.map(str::to_owned),
+            value: value.into(),
+            disabled: false,
+        };
+        Some(AttributeLayers {
+            value: format!("{id} at {} {} {}", pos[0], pos[1], pos[2]),
+            layers: vec![
+                layer(None, "Base value", None, "15.0000"),
+                layer(Some(0), "Timeline", Some("multiply(0.2667)"), "4.0000"),
+            ],
+        })
+    }
 }
 
 #[test]
@@ -450,4 +471,61 @@ fn ping_shows_own_and_other_latency() {
     );
     d.execute(&mut m, &Source::console(), "ping Steve");
     assert_eq!(m.lines(None), ["Steve's ping is 41 ms"]);
+}
+
+#[test]
+fn environment_attribute_lists_layers_for_game_masters() {
+    let d = Dispatcher::new();
+    assert!(d.tree(2).names().contains(&"environmentattribute"));
+    assert!(!d.tree(1).names().contains(&"environmentattribute"));
+    let mut m = Mock::new("envattr");
+    let console = Source::console();
+    d.execute(
+        &mut m,
+        &console,
+        "environmentattribute visual/sky_color get 1 2 3.5",
+    );
+    assert_eq!(
+        m.lines(None),
+        [
+            "minecraft:visual/sky_color = minecraft:visual/sky_color at 1.5 2 3.5",
+            "  Base value -> 15.0000",
+            "  0. Timeline multiply(0.2667) -> 4.0000",
+        ]
+    );
+    let src = m.source(1);
+    d.execute(
+        &mut m,
+        &src,
+        "environmentattribute minecraft:gameplay/sky_light_level get",
+    );
+    assert_eq!(
+        m.lines(Some(1))[0],
+        "Unknown or incomplete command. See below for error"
+    );
+    d.execute(
+        &mut m,
+        &console,
+        "environmentattribute minecraft:visual/nope get",
+    );
+    assert_eq!(
+        m.lines(None).last().unwrap(),
+        "Can't find element 'minecraft:visual/nope' of type 'minecraft:environment_attribute'"
+    );
+    d.execute(&mut m, &console, "op Steve");
+    let src = m.source(1);
+    d.execute(
+        &mut m,
+        &src,
+        "environmentattribute minecraft:gameplay/sky_light_level get",
+    );
+    assert_eq!(
+        m.lines(Some(1)).last().unwrap(),
+        "  0. Timeline multiply(0.2667) -> 4.0000"
+    );
+    assert!(
+        m.lines(Some(1))
+            .iter()
+            .any(|l| l == "minecraft:gameplay/sky_light_level = minecraft:gameplay/sky_light_level at 0.5 64 0.5")
+    );
 }

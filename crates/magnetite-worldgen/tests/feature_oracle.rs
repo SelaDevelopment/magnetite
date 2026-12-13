@@ -19,7 +19,8 @@ struct Cached {
     states: Vec<u32>,
     ws: Vec<i32>,
     of: Vec<i32>,
-    biomes: Arc<Vec<u32>>,
+    biomes: Arc<magnetite_world::ColumnBiomes>,
+    post: Vec<[i32; 3]>,
 }
 
 fn tile(
@@ -36,6 +37,7 @@ fn tile(
             ws: t.blocks.world_surface_wg,
             of: t.blocks.ocean_floor_wg,
             biomes: t.biomes,
+            post: t.post,
         }
     });
     TerrainChunk {
@@ -49,7 +51,47 @@ fn tile(
             ocean_floor_wg: c.of.clone(),
         },
         biomes: c.biomes.clone(),
+        noise_biomes: None,
+        post: c.post.clone(),
     }
+}
+
+// Post processing marks vanilla left in each chunk around each decorated center, by center.
+type PostMarks = HashMap<(i32, i32), Vec<((i32, i32), Vec<[i32; 3]>)>>;
+
+fn read_post(name: &str, seed: i64, suffix: &str) -> Option<PostMarks> {
+    let bin = read_oracle_bytes(&format!("postproc_{name}_{seed}{suffix}.bin"))?;
+    let int = |at: usize| i32::from_le_bytes(bin[at..at + 4].try_into().unwrap());
+    let mut out = HashMap::new();
+    let mut at = 0usize;
+    while at + 8 <= bin.len() {
+        let center = (int(at), int(at + 4));
+        at += 8;
+        let mut chunks = Vec::new();
+        for _ in 0..9 {
+            let pos = (int(at), int(at + 4));
+            let n = int(at + 8) as usize;
+            at += 12;
+            let marks = (0..n)
+                .map(|k| {
+                    let e = at + k * 10;
+                    let y = i16::from_le_bytes(bin[e + 4..e + 6].try_into().unwrap()) as i32;
+                    [int(e), y, int(e + 6)]
+                })
+                .collect();
+            at += n * 10;
+            chunks.push((pos, marks));
+        }
+        out.insert(center, chunks);
+    }
+    Some(out)
+}
+
+// Marks in the order vanilla runs them, section by section and in mark order inside each.
+fn vanilla_order(marks: &[[i32; 3]]) -> Vec<[i32; 3]> {
+    let mut v = marks.to_vec();
+    v.sort_by_key(|m| m[1] >> 4);
+    v
 }
 
 struct Totals {
@@ -60,6 +102,9 @@ struct Totals {
     complete_bad: usize,
     mismatches: usize,
     ms: f64,
+    post_checked: usize,
+    post_bad: usize,
+    post_complete_bad: usize,
 }
 
 fn check(dim: Dimension, seed: i64, suffix: &str, only: Option<(i32, i32)>) -> Option<Totals> {
@@ -77,9 +122,13 @@ fn check(dim: Dimension, seed: i64, suffix: &str, only: Option<(i32, i32)>) -> O
         complete_bad: 0,
         mismatches: 0,
         ms: 0.0,
+        post_checked: 0,
+        post_bad: 0,
+        post_complete_bad: 0,
     };
     let mut at = 0usize;
     let verbose = std::env::var("FEATURE_VERBOSE").is_ok();
+    let post = read_post(name, seed, suffix);
     while at + 12 <= bin.len() {
         let cx = i32::from_le_bytes(bin[at..at + 4].try_into().unwrap());
         let cz = i32::from_le_bytes(bin[at + 4..at + 8].try_into().unwrap());
@@ -148,6 +197,38 @@ fn check(dim: Dimension, seed: i64, suffix: &str, only: Option<(i32, i32)>) -> O
                 }
             }
         }
+        // The post processing lists of the nine chunks must match vanilla where the blocks do.
+        if let Some(chunks) = post.as_ref().and_then(|p| p.get(&(cx, cz))) {
+            for ((x, z), want) in chunks {
+                let (dx, dz) = (x - cx, z - cz);
+                let got = vanilla_order(region.post(dx, dz));
+                if got != *want {
+                    let mut a = got.clone();
+                    let mut b = want.clone();
+                    a.sort_unstable();
+                    b.sort_unstable();
+                    let kind = if a == b { "order" } else { "marks" };
+                    eprintln!(
+                        "  post {kind} differ in chunk {x} {z}: got {} want {}",
+                        got.len(),
+                        want.len()
+                    );
+                    if verbose {
+                        let only_got: Vec<_> =
+                            a.iter().filter(|m| !b.contains(m)).take(20).collect();
+                        let only_want: Vec<_> =
+                            b.iter().filter(|m| !a.contains(m)).take(20).collect();
+                        eprintln!("    extra {only_got:?}");
+                        eprintln!("    missing {only_want:?}");
+                    }
+                    t.post_bad += 1;
+                    if bad == 0 && skipped == 0 {
+                        t.post_complete_bad += 1;
+                    }
+                }
+                t.post_checked += 1;
+            }
+        }
         t.chunks += 1;
         t.mismatches += bad;
         if bad == 0 {
@@ -168,13 +249,15 @@ fn check(dim: Dimension, seed: i64, suffix: &str, only: Option<(i32, i32)>) -> O
         );
     }
     eprintln!(
-        "{name} seed {seed}{suffix}: {} chunks, {} exact, {} complete ({} exact), {} mismatches, {:.1} ms per chunk",
+        "{name} seed {seed}{suffix}: {} chunks, {} exact, {} complete ({} exact), {} mismatches, {:.1} ms per chunk, post lists {} checked {} differ",
         t.chunks,
         t.exact,
         t.complete,
         t.complete_exact,
         t.mismatches,
-        t.ms / t.chunks.max(1) as f64
+        t.ms / t.chunks.max(1) as f64,
+        t.post_checked,
+        t.post_bad
     );
     Some(t)
 }
@@ -185,6 +268,16 @@ fn only() -> Option<(i32, i32)> {
     Some((a.parse().ok()?, b.parse().ok()?))
 }
 
+// Suffixes of the files the fixtures task makes, with _t for one chunk of each biome and _s for chunks of structures.
+fn variants(dim: Dimension, seed: i64) -> &'static [&'static str] {
+    match dim {
+        Dimension::Overworld if SEEDS.contains(&seed) => &["", "_t", "_s"],
+        Dimension::Overworld => &[],
+        _ if seed == 4 => &[""],
+        _ => &["", "_s"],
+    }
+}
+
 fn run(dim: Dimension) {
     let filter: Option<i64> = std::env::var("FEATURE_SEED")
         .ok()
@@ -193,11 +286,15 @@ fn run(dim: Dimension) {
         if filter.is_some_and(|f| f != seed) {
             continue;
         }
-        for suffix in ["", "_t", "_s"] {
+        for suffix in variants(dim, seed) {
             if let Some(t) = check(dim, seed, suffix, only()) {
                 assert_eq!(
                     t.complete_bad, 0,
                     "chunks without skipped features must match"
+                );
+                assert_eq!(
+                    t.post_complete_bad, 0,
+                    "post processing lists of matching chunks must match"
                 );
             }
         }

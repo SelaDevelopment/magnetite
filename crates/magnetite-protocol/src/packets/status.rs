@@ -34,7 +34,7 @@ packet!(PongResponse, Status, Clientbound, cb::PONG_RESPONSE);
 pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
     use crate::samples::add;
     add(out, "status/status_request", StatusRequest);
-    let json = r#"{"description":"A Minecraft Server","players":{"max":20,"online":0},"version":{"name":"26.3","protocol":777}}"#;
+    let json = r#"{"description":"A Minecraft Server","players":{"max":20,"online":0},"version":{"name":"26.4","protocol":778}}"#;
     add(
         out,
         "status/status_response",

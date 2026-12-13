@@ -8,11 +8,11 @@ The Magnetite Java API is an optional extension on top of paper-api. It exposes 
 
 | Layer | Who provides it | Plugins use it for |
 |---|---|---|
-| paper-api 26.3 | Upstream PaperMC artifact, unchanged | Everything a Paper plugin already does |
+| paper-api 26.4 | Upstream PaperMC artifact, unchanged | Everything a Paper plugin already does |
 | magnetite-bridge | Magnetite | Implements paper-api on top of the Rust server. Not a plugin API |
 | magnetite-api | Magnetite | Extra Magnetite capabilities, this section |
 
-- magnetite-api depends on paper-api 26.3.build.256-stable and re-exports it.
+- magnetite-api depends on paper-api 26.4.build.61-alpha and re-exports it.
 - Nothing in paper-api changes meaning on Magnetite. The threading rules in [Threading](threading.md) explain where your code runs.
 
 ## Packages

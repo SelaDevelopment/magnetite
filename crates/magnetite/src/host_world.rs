@@ -20,7 +20,7 @@ use std::time::{Duration, Instant};
 /// Biome writes queued for the main window, and the light large edits still owe.
 #[derive(Default)]
 pub(crate) struct WorldOps {
-    /// World, block position and biome network id per quart cell.
+    /// World, block position and biome network id per block.
     pub biomes: Vec<(u8, [i32; 3], u32)>,
     /// Written blocks whose light is still to come, one entry per world and chunk.
     pub light: VecDeque<(u8, Vec<BlockChange>)>,
@@ -59,7 +59,11 @@ fn count(r: &mut WireReader<'_>, record: usize) -> Result<usize, i32> {
 }
 
 fn biome_index(p: [i32; 3]) -> usize {
-    ((((p[1] & 15) >> 2) << 4) | (((p[2] & 15) >> 2) << 2) | ((p[0] & 15) >> 2)) as usize
+    magnetite_world::biome_index(
+        (p[0] & 15) as usize,
+        (p[1] & 15) as usize,
+        (p[2] & 15) as usize,
+    )
 }
 
 fn network_nbt(tag: Compound) -> Vec<u8> {
@@ -115,6 +119,20 @@ pub(crate) fn block_entity_list(
 
 /// Op 24, the biome network id at each position, minus one where the chunk cannot load.
 pub(crate) fn biome_get(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+    // A count of minus one reads the block biomes of a whole chunk as runs.
+    if r.clone().int() == Some(-1) {
+        r.int();
+        let chunk = [r.int().ok_or(-1)?, r.int().ok_or(-1)?];
+        let (min_y, height, runs) = read_chunk(dim, chunk, |c| {
+            let runs = crate::plugin_gen::biome_runs(c.sections.iter().map(|s| &s.biomes));
+            (c.min_y(), c.sections.len() as i32 * 16, runs)
+        })?;
+        w.int(min_y).int(height).int(runs.len() as i32);
+        for (n, b) in runs {
+            w.int(n).int(b as i32);
+        }
+        return Ok(());
+    }
     let n = count(r, 12)?;
     let positions = (0..n)
         .map(|_| pos3(r))
@@ -336,7 +354,7 @@ impl GameHost {
         Ok(())
     }
 
-    /// Op 25, queues biome writes, one per quart cell holding the position.
+    /// Op 25, queues biome writes, one per block.
     pub(crate) fn biome_set(&self, dim: u8, r: &mut WireReader<'_>) -> Result<(), i32> {
         let n = count(r, 16)?;
         let known = magnetite_world::biome_count() as u32;
@@ -412,7 +430,7 @@ impl Game {
         }
     }
 
-    /// Sets biome cells, then resends the biomes of changed chunks to their viewers like vanilla.
+    /// Sets block biomes, then resends the biomes of changed chunks to their viewers like vanilla.
     pub(crate) fn set_biomes(&mut self, cells: &[([i32; 3], u32)]) {
         let mut touched = BTreeSet::new();
         for &(p, id) in cells {
@@ -436,6 +454,7 @@ impl Game {
         if touched.is_empty() {
             return;
         }
+        self.biomes_changed(&touched);
         let data: Vec<(ChunkPos, Vec<u8>)> = touched
             .iter()
             .filter_map(|p| {

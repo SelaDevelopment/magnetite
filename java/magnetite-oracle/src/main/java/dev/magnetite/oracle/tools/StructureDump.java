@@ -70,10 +70,10 @@ public final class StructureDump {
                 biomeSource = MultiNoiseBiomeSource.createFromPreset(preset);
             }
             NoiseBasedChunkGenerator generator = new NoiseBasedChunkGenerator(biomeSource, settingsHolder);
-            RandomState rs = RandomState.create(noises, seed, settingsHolder.value());
+            LevelHeightAccessor accessor = LevelHeightAccessor.create(dimMinY, dimHeight);
+            RandomState rs = RandomState.createForGenerator(noises, seed, generator, accessor);
             ChunkGeneratorStructureState state = ChunkGeneratorStructureState.createForNormal(
                 rs, seed, new ChunkPos(0, 0), biomeSource, access.lookupOrThrow(Registries.STRUCTURE_SET));
-            LevelHeightAccessor accessor = LevelHeightAccessor.create(dimMinY, dimHeight);
 
             Field rm = VanillaContext.class.getDeclaredField("resources");
             rm.setAccessible(true);
@@ -162,8 +162,8 @@ public final class StructureDump {
         Structure structure = entry.structure().value();
         Predicate<Holder<Biome>> valid = structure.biomes()::contains;
         StructureStart start = structure.generate(
-            entry.structure(), level, access, generator, biomeSource, climate, rs, templates, seed, new ChunkPos(cx, cz), 0, accessor, valid);
-        if (!start.isValid()) {
+            entry.structure(), level, access, generator, biomeSource, climate, rs, templates, seed, new ChunkPos(cx, cz), accessor, valid);
+        if (start == null) {
             return 0;
         }
         String id = entry.structure().unwrapKey().get().identifier().toString();

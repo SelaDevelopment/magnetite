@@ -1,4 +1,4 @@
-// World borders of every dimension, saved in the dimension folders like vanilla 26.3.
+// World borders of every dimension, saved in the dimension folders like vanilla.
 
 use crate::game::Game;
 use magnetite_command::state::CommandState;

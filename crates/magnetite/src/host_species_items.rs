@@ -5,7 +5,6 @@ use crate::game::GameEntity;
 use crate::plugin_events::{item as put_item, parse_item};
 use magnetite_entity::mob::equip::{BODY, MAINHAND, SADDLE};
 use magnetite_jvm::wire::{WireReader, WireWriter};
-use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 
 /// Key prefix of a slot write that waits for the main window.
@@ -13,54 +12,6 @@ pub(super) const SLOT: &str = "slot:";
 
 fn kind(e: &GameEntity) -> &'static str {
     e.kind.name.trim_start_matches("minecraft:")
-}
-
-// Size of a saved inventory the mob logic does not keep, like the SimpleContainer of each kind.
-fn saved_size(name: &str) -> Option<usize> {
-    Some(match name {
-        "piglin" | "wandering_trader" => 8,
-        "pillager" => 5,
-        _ => return None,
-    })
-}
-
-// The saved inventory, each stack in its slot when it has one, else in the first free slot.
-fn saved_items(e: &GameEntity, size: usize) -> Vec<ItemStack> {
-    let mut out = vec![ItemStack::empty(); size];
-    let list = match super::table::tag(e, "Inventory") {
-        Some(Tag::List(l)) => l.as_slice(),
-        _ => &[],
-    };
-    for c in list.iter().filter_map(Tag::as_compound) {
-        let Some(stack) = magnetite_entity::item_from_nbt(c) else {
-            continue;
-        };
-        let at = c
-            .get("Slot")
-            .and_then(Tag::as_i64)
-            .and_then(|s| usize::try_from(s).ok())
-            .filter(|&s| s < size && out[s].is_empty())
-            .or_else(|| out.iter().position(ItemStack::is_empty));
-        if let Some(at) = at {
-            out[at] = stack;
-        }
-    }
-    out
-}
-
-// Keeps the saved inventory in slot order, like storeAsItemList, with the slot of each stack.
-fn put_saved_items(e: &mut GameEntity, items: &[ItemStack]) {
-    let list: Vec<Tag> = items
-        .iter()
-        .enumerate()
-        .filter(|(_, s)| !s.is_empty())
-        .map(|(i, s)| {
-            let mut c: Compound = magnetite_entity::item_to_nbt(s);
-            c.insert("Slot".into(), Tag::Byte(i as i8));
-            Tag::Compound(c)
-        })
-        .collect();
-    super::table::put_tag(e, "Inventory", Some(Tag::List(list)));
 }
 
 /// The slots of the inventory of a mob, none for mobs without one.
@@ -84,7 +35,7 @@ pub(super) fn slots(e: &GameEntity) -> Option<Vec<ItemStack>> {
                 ItemStack::empty()
             }])
         }
-        _ => saved_size(name).map(|n| saved_items(e, n)),
+        _ => e.carried_items(),
     }
 }
 
@@ -116,9 +67,9 @@ pub(super) fn set_slot(e: &mut GameEntity, slot: usize, stack: ItemStack) -> Opt
             e.mob_mut()?.x.carry = if stack.is_empty() { 0 } else { stack.count };
         }
         _ => {
-            let mut items = saved_items(e, saved_size(name)?);
-            *items.get_mut(slot)? = stack;
-            put_saved_items(e, &items);
+            if !e.set_carried_item(slot, stack) {
+                return None;
+            }
         }
     }
     Some(())

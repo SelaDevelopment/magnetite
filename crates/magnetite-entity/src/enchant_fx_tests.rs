@@ -1,4 +1,4 @@
-// Enchantment effect values checked against the vanilla 26.3 numbers.
+// Enchantment effect values checked against the vanilla numbers.
 
 use super::*;
 

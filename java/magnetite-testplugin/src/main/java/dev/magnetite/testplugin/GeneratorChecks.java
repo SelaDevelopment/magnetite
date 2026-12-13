@@ -96,6 +96,8 @@ final class GeneratorChecks {
                     });
             REGION.put("guard", guard.getType().name());
             region.setBiome(bx + 4, 100, bz + 4, Biome.DESERT);
+            // The next block of the same quart cell gets a biome of its own.
+            region.setBiome(bx + 5, 100, bz + 4, Biome.MUSHROOM_FIELDS);
             // Terrain differs per seed, so clear room for the tree first.
             for (int tx = bx + 9; tx <= bx + 15; tx++) {
                 for (int tz = bz + 9; tz <= bz + 15; tz++) {

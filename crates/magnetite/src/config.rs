@@ -95,6 +95,15 @@ pub struct Config {
     /// Leave the player sample out of the server list.
     #[serde(skip)]
     pub hide_online_players: bool,
+    /// How to reach the server owner, shown in the server list.
+    #[serde(skip)]
+    pub status_contact_details: String,
+    /// Answer the server list pings of clients older than 1.7.
+    #[serde(skip)]
+    pub enable_legacy_status: bool,
+    /// Comma separated connection ids a client must put in its address, empty lets every client in.
+    #[serde(skip)]
+    pub allowed_connection_ids: String,
     /// Require signed chat.
     #[serde(skip)]
     pub enforce_secure_profile: bool,
@@ -348,6 +357,9 @@ impl Default for Config {
             prevent_proxy_connections: false,
             enable_status: true,
             hide_online_players: false,
+            status_contact_details: String::new(),
+            enable_legacy_status: true,
+            allowed_connection_ids: String::new(),
             enforce_secure_profile: true,
             player_idle_timeout: 0,
             accept_transfers: false,
@@ -567,6 +579,13 @@ impl Config {
         self.prevent_proxy_connections = flag("prevent-proxy-connections", false);
         self.enable_status = flag("enable-status", true);
         self.hide_online_players = flag("hide-online-players", false);
+        self.enable_legacy_status = flag("enable-legacy-status", true);
+        if let Some(v) = p.get("status-contact-details") {
+            self.status_contact_details = v.to_owned();
+        }
+        if let Some(v) = p.get("allowed-connection-ids") {
+            self.allowed_connection_ids = v.to_owned();
+        }
         self.enforce_secure_profile = flag("enforce-secure-profile", true);
         // The old Magnetite key still works when the vanilla one is missing.
         self.accept_transfers = flag("accepts-transfers", flag("accept-transfers", false));

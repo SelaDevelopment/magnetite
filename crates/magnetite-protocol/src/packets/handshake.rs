@@ -8,7 +8,7 @@ pub struct Intention {
     #[mc(varint)]
     pub protocol: i32,
     /// Host the client typed.
-    #[mc(max = 255)]
+    #[mc(max = 1024)]
     pub host: String,
     /// Port the client typed.
     pub port: u16,
@@ -23,7 +23,7 @@ pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
         out,
         "handshake/intention",
         Intention {
-            protocol: 777,
+            protocol: crate::PROTOCOL_VERSION,
             host: "localhost".into(),
             port: 25565,
             intent: 2,

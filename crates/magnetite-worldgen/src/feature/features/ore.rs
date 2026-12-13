@@ -110,10 +110,7 @@ fn adjacent_to_air(r: &Region, pos: Pos) -> bool {
         .any(|d| block_states::is_air(r.get(pos.rel(*d))))
 }
 
-fn can_place(r: &Region, state: u32, rng: &mut Rng, t: &Target, pos: Pos, discard: f32) -> bool {
-    if !t.rule.test(state, pos, rng) {
-        return false;
-    }
+fn air_check(r: &Region, rng: &mut Rng, pos: Pos, discard: f32) -> bool {
     let skip = if discard <= 0.0 {
         true
     } else if discard >= 1.0 {
@@ -177,17 +174,15 @@ impl Feature for Ore {
         let y_start = o.y - 2 - max_radius;
         let z_start = o.z - ceil_f(spread_xy) - max_radius;
         let size_xz = 2 * (ceil_f(spread_xy) + max_radius);
-        let size_y = 2 * (2 + max_radius);
-        for xp in x_start..=x_start + size_xz {
-            for zp in z_start..=z_start + size_xz {
+        for xp in x_start..x_start + size_xz {
+            for zp in z_start..z_start + size_xz {
                 if y_start <= r.height_at(Hm::OceanFloorWg, xp, zp) {
                     return self.do_place(
                         r,
                         rng,
                         [x0, x1, z0, z1, y0, y1],
-                        [x_start, y_start, z_start],
+                        [x_start, z_start],
                         size_xz,
-                        size_y,
                     );
                 }
             }
@@ -202,16 +197,15 @@ impl Ore {
         r: &mut Region,
         rng: &mut Rng,
         f: [f64; 6],
-        s: [i32; 3],
+        s: [i32; 2],
         size_xz: i32,
-        size_y: i32,
     ) -> bool {
         let [x0, x1, z0, z1, y0, y1] = f;
-        let [x_start, y_start, z_start] = s;
+        let [x_start, z_start] = s;
         let size = self.size as usize;
         let mut placed = 0;
-        let mut tested = vec![false; (size_xz * size_y * size_xz) as usize];
         let mut data = vec![0.0f64; size * 4];
+        let mut max_r = 0.0f64;
         for i in 0..size {
             let step = i as f32 / self.size as f32;
             let lerp = |a: f64, b: f64| a + step as f64 * (b - a);
@@ -224,72 +218,98 @@ impl Ore {
             data[i * 4 + 1] = yy;
             data[i * 4 + 2] = zz;
             data[i * 4 + 3] = rr;
+            max_r = max_r.max(rr);
         }
-        for i1 in 0..size.saturating_sub(1) {
-            if data[i1 * 4 + 3] > 0.0 {
-                for i2 in i1 + 1..size {
-                    if data[i2 * 4 + 3] > 0.0 {
-                        let dx = data[i1 * 4] - data[i2 * 4];
-                        let dy = data[i1 * 4 + 1] - data[i2 * 4 + 1];
-                        let dz = data[i1 * 4 + 2] - data[i2 * 4 + 2];
-                        let dr = data[i1 * 4 + 3] - data[i2 * 4 + 3];
-                        if dr * dr > dx * dx + dy * dy + dz * dz {
-                            if dr > 0.0 {
-                                data[i2 * 4 + 3] = -1.0;
-                            } else {
-                                data[i1 * 4 + 3] = -1.0;
-                            }
-                        }
+        let step_dist =
+            ((x1 - x0).powi(2) + (y1 - y0).powi(2) + (z1 - z0).powi(2)).sqrt() / self.size as f64;
+        for i in 0..size.saturating_sub(1) {
+            let radius = data[i * 4 + 3];
+            if radius <= 0.0 {
+                continue;
+            }
+            for j in i + 1..size {
+                let other = data[j * 4 + 3];
+                if other <= 0.0 {
+                    continue;
+                }
+                let dist = (j - i) as f64 * step_dist;
+                let dr = radius - other;
+                if dr * dr > dist * dist {
+                    if dr <= 0.0 {
+                        data[i * 4 + 3] = -1.0;
+                        break;
                     }
+                    data[j * 4 + 3] = -1.0;
+                }
+                if dist > max_r {
+                    break;
                 }
             }
         }
+        let (low_y, high_y) = (r.min_y, r.min_y + r.height - 1);
+        let (grid_max_x, grid_max_z) = (x_start + size_xz - 1, z_start + size_xz - 1);
+        let cells = (size_xz * size_xz) as usize;
+        let (mut col_min, mut col_max) = (vec![i32::MAX; cells], vec![i32::MIN; cells]);
+        let (mut touched_min_x, mut touched_max_x) = (size_xz, -1);
+        let (mut touched_min_z, mut touched_max_z) = (size_xz, -1);
         for i in 0..size {
             let rr = data[i * 4 + 3];
             if rr < 0.0 {
                 continue;
             }
+            let r_sq = rr * rr;
             let (xx, yy, zz) = (data[i * 4], data[i * 4 + 1], data[i * 4 + 2]);
             let x_min = ((xx - rr).floor() as i32).max(x_start);
-            let y_min = ((yy - rr).floor() as i32).max(y_start);
             let z_min = ((zz - rr).floor() as i32).max(z_start);
-            let x_max = ((xx + rr).floor() as i32).max(x_min);
-            let y_max = ((yy + rr).floor() as i32).max(y_min);
-            let z_max = ((zz + rr).floor() as i32).max(z_min);
+            let x_max = ((xx + rr).floor() as i32).max(x_min).min(grid_max_x);
+            let z_max = ((zz + rr).floor() as i32).max(z_min).min(grid_max_z);
+            touched_min_x = touched_min_x.min(x_min - x_start);
+            touched_max_x = touched_max_x.max(x_max - x_start);
+            touched_min_z = touched_min_z.min(z_min - z_start);
+            touched_max_z = touched_max_z.max(z_max - z_start);
             for x in x_min..=x_max {
-                let xd = (x as f64 + 0.5 - xx) / rr;
-                if xd * xd >= 1.0 {
+                let dx = x as f64 + 0.5 - xx;
+                let after_x = r_sq - dx * dx;
+                if after_x <= 0.0 {
                     continue;
                 }
-                for y in y_min..=y_max {
-                    let yd = (y as f64 + 0.5 - yy) / rr;
-                    if xd * xd + yd * yd >= 1.0 {
+                for z in z_min..=z_max {
+                    let dz = z as f64 + 0.5 - zz;
+                    let rem = after_x - dz * dz;
+                    if rem <= 0.0 {
                         continue;
                     }
-                    for z in z_min..=z_max {
-                        let zd = (z as f64 + 0.5 - zz) / rr;
-                        if xd * xd + yd * yd + zd * zd >= 1.0 {
-                            continue;
-                        }
-                        let bit = ((x - x_start)
-                            + (y - y_start) * size_xz
-                            + (z - z_start) * size_xz * size_y)
-                            as usize;
-                        if tested[bit] {
-                            continue;
-                        }
-                        tested[bit] = true;
-                        let pos = Pos { x, y, z };
-                        if !r.contains(pos) || !r.in_height(y) {
-                            continue;
-                        }
-                        let state = r.get(pos);
-                        for t in &self.targets {
-                            if can_place(r, state, rng, t, pos, self.discard) {
+                    let half = rem.sqrt();
+                    let y_low = ((yy - 0.5 - half).floor() as i32 + 1).max(low_y);
+                    let y_high = ((yy - 0.5 + half).ceil() as i32 - 1).min(high_y);
+                    if y_low <= y_high {
+                        let idx = ((x - x_start) * size_xz + z - z_start) as usize;
+                        col_min[idx] = col_min[idx].min(y_low);
+                        col_max[idx] = col_max[idx].max(y_high);
+                    }
+                }
+            }
+        }
+        for gx in touched_min_x..=touched_max_x {
+            for gz in touched_min_z..=touched_max_z {
+                let idx = (gx * size_xz + gz) as usize;
+                if col_min[idx] == i32::MAX {
+                    continue;
+                }
+                let (x, z) = (x_start + gx, z_start + gz);
+                for y in col_min[idx]..=col_max[idx] {
+                    let pos = Pos { x, y, z };
+                    if !r.contains(pos) {
+                        continue;
+                    }
+                    let state = r.get(pos);
+                    for t in &self.targets {
+                        if t.rule.test(state, pos, rng) {
+                            if air_check(r, rng, pos, self.discard) {
                                 r.set_raw(pos, t.state);
                                 placed += 1;
-                                break;
                             }
+                            break;
                         }
                     }
                 }
@@ -319,8 +339,10 @@ impl Feature for ScatteredOre {
             let pos = o.off(d[0], d[1], d[2]);
             let state = r.get(pos);
             for t in &self.targets {
-                if can_place(r, state, rng, t, pos, self.discard) {
-                    r.set(pos, t.state);
+                if t.rule.test(state, pos, rng) {
+                    if air_check(r, rng, pos, self.discard) {
+                        r.set(pos, t.state);
+                    }
                     break;
                 }
             }

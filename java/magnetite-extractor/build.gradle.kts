@@ -1,4 +1,4 @@
-description = "Dumps vanilla 26.3 data into the generated folder."
+description = "Dumps vanilla 26.4 data into the generated folder."
 
 plugins { application }
 

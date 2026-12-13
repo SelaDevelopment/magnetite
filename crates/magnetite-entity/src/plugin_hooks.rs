@@ -86,8 +86,10 @@ pub mod ids {
     pub const RAID: u8 = 138;
     /// Queued records of batched events.
     pub const BATCH: u8 = 139;
-    /// First id after these events, past the client options event of the bridge.
-    pub const END: u8 = 141;
+    /// A container is about to get its loot.
+    pub const LOOT_GENERATE: u8 = 144;
+    /// First id after these events, past the client options and later events of the bridge.
+    pub const END: u8 = 145;
 }
 
 /// Result flag, a listener cancelled the event.

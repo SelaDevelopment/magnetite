@@ -653,6 +653,8 @@ fn mob_inventories_show_saddle_armor_and_chest() {
     let e = s.game.entities.get_mut(pillager).expect("pillager");
     assert!(super::items::set_slot(e, 3, item("white_banner", 1)).is_some());
     assert_eq!(super::items::slots(e).expect("saved")[3].count, 1);
+    // Commands and slots loot entries read the same inventory.
+    assert_eq!(e.slot_item(303).map(|i| i.count), Some(1));
     let saved = magnetite_entity::nbt::entity_to_nbt(e).expect("saved");
     assert!(matches!(saved.get("Inventory"), Some(magnetite_nbt::Tag::List(l)) if l.len() == 1));
     let cow = spawn(&mut s, "cow", 10.5, y);

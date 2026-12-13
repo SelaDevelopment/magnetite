@@ -39,7 +39,7 @@ public final class PluginMerchant implements Merchant {
     }
 
     /** Records who trades now. */
-    void trader(Player player) {
+    public void trader(Player player) {
         trader = player;
         seenOpen = false;
         TRADING.put(player.getEntityId(), this);

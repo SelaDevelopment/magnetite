@@ -159,9 +159,10 @@ fn level_trees_match_vanilla_packets() {
     let d = Dispatcher::with_ping(false);
     for level in 0..=4u8 {
         let mut t = d.tree(level).clone();
-        // Magnetite adds tps and memory to the vanilla tree.
+        // Magnetite adds tps, memory and the debug environmentattribute to the vanilla tree.
         t.remove("tps");
         t.remove("memory");
+        t.remove("environmentattribute");
         assert_eq!(
             t.packet(),
             Tree::vanilla(level).packet(),
@@ -551,6 +552,19 @@ fn coordinates_and_types() {
     let (start, _, got) = run(&d, &mut m, &c, "/setblock 1 2 ");
     assert_eq!((start, got), (10, strs(&["1 2 ~"])));
     assert_eq!(list(&d, &mut m, &c, "/setblock ^"), strs(&["^ ^", "^ ^ ^"]));
+    assert_eq!(
+        list(
+            &d,
+            &mut m,
+            &c,
+            "/environmentattribute minecraft:visual/sky_c"
+        ),
+        strs(&["minecraft:visual/sky_color"])
+    );
+    assert_eq!(
+        list(&d, &mut m, &c, "/environmentattribute visual/sky_color "),
+        strs(&["get"])
+    );
     assert_eq!(
         list(&d, &mut m, &c, "/gamerule keep_inventory "),
         strs(&["false", "true"])

@@ -1991,7 +1991,8 @@ public final class MagnetitePlayer extends CraftPlayer {
     public void viewChanged(@Nullable InventoryView view) {
         InventoryView old = openView;
         openView = view;
-        if (old != null && old.getTopInventory() instanceof MagnetiteInventory inv && inv.menu() != null) {
+        if (old != null && dev.magnetite.bridge.inventory.MenuViews.base(old.getTopInventory()) instanceof MagnetiteInventory inv
+                && inv.menu() != null) {
             inv.menu().closed(id);
         }
     }
@@ -1999,15 +2000,64 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public InventoryView getOpenInventory() {
         InventoryView view = openView;
-        if (view != null) {
-            return view;
+        dev.magnetite.bridge.inventory.MenuViews.State state = online
+                ? dev.magnetite.bridge.inventory.MenuViews.state(id) : null;
+        if (state == null) {
+            return view != null ? view : inventoryView();
         }
+        MagnetiteInventoryView known = view instanceof MagnetiteInventoryView v ? v : null;
+        if (state.window() == 0) {
+            // A view whose open is still queued shows as open, like Paper opens at once.
+            if (known != null && known.pending(server.getCurrentTick())) {
+                return known;
+            }
+            return inventoryView();
+        }
+        if (known != null && known.binds(state)) {
+            return known;
+        }
+        if (known != null && known.pending(server.getCurrentTick())) {
+            return known;
+        }
+        // A menu Rust opened without an open event seen by Java gets its typed view here.
+        dev.magnetite.bridge.inventory.MenuViews.Linked made = dev.magnetite.bridge.inventory.MenuViews.world(this,
+                state.code(), state.title().isEmpty() ? Component.empty()
+                        : dev.magnetite.bridge.server.Text.fromJson(state.title()), null, state);
+        made.bind(state.window());
+        openView = made;
+        return made;
+    }
+
+    private InventoryView inventoryView() {
         return new MagnetiteInventoryView(this, getInventory(), getInventory(), Component.empty());
+    }
+
+    /** Records a built view whose menu Rust opens next, so reads and events see it at once. */
+    public void expectView(MagnetiteInventoryView view) {
+        viewChanged(view);
+    }
+
+    /** The view whose open is still queued when it shows a menu of this code, else null. */
+    public @Nullable MagnetiteInventoryView pendingView(int code) {
+        if (openView instanceof dev.magnetite.bridge.inventory.MenuViews.Linked linked && linked.code() == code
+                && linked.pending(server.getCurrentTick())) {
+            return linked;
+        }
+        return null;
+    }
+
+    /** Closes the open menu when the validator of its built view fails, like Paper stillValidWithApi each tick. */
+    public void tickMenu() {
+        if (openView instanceof dev.magnetite.bridge.inventory.MenuViews.Linked linked && linked.validator() != null
+                && !linked.pending(server.getCurrentTick()) && !linked.stillValid()) {
+            closeInventory(InventoryCloseEvent.Reason.CANT_USE);
+        }
     }
 
     @Override
     public @Nullable InventoryView openInventory(Inventory inventory) {
-        if (!(inventory instanceof MagnetiteInventory plugin) || plugin.menu() == null) {
+        if (!(dev.magnetite.bridge.inventory.MenuViews.base(inventory) instanceof MagnetiteInventory plugin)
+                || plugin.menu() == null) {
             throw new UnsupportedOperationException("Only plugin made inventories can be opened");
         }
         MagnetiteInventoryView view = new MagnetiteInventoryView(this, inventory, getInventory(), plugin.title());
@@ -2016,6 +2066,15 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void openInventory(InventoryView view) {
+        com.google.common.base.Preconditions.checkArgument(this.equals(view.getPlayer()),
+                "InventoryView must belong to the opening player");
+        if (view instanceof dev.magnetite.bridge.inventory.MenuViews.Linked linked) {
+            if (!linked.built()) {
+                throw new IllegalArgumentException("Only built views and plugin made inventories can be opened");
+            }
+            linked.openFor(this);
+            return;
+        }
         if (view.getTopInventory() instanceof MagnetiteInventory plugin && plugin.menu() != null) {
             open(view, plugin);
             return;
@@ -2024,19 +2083,31 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     private @Nullable InventoryView open(InventoryView view, MagnetiteInventory plugin) {
+        int code = dev.magnetite.bridge.inventory.PluginMenu.code(plugin.getType(), plugin.getSize());
+        return openPluginView(view, plugin, code) ? view : null;
+    }
+
+    /** Opens a view over a plugin menu as a menu code after the open event, true when it opened. */
+    public boolean openPluginView(InventoryView view, MagnetiteInventory plugin, int code) {
         InventoryOpenEvent event = new InventoryOpenEvent(view);
         server.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
-            return null;
+            return false;
         }
         Component title = event.titleOverride() != null ? event.titleOverride() : view.title();
         InventoryView previous = openView;
-        if (previous != null && previous.getTopInventory() instanceof MagnetiteInventory old && old.menu() != null) {
+        if (previous != null && dev.magnetite.bridge.inventory.MenuViews.base(previous.getTopInventory())
+                instanceof MagnetiteInventory old && old.menu() != null) {
             old.menu().closed(id);
         }
         openView = view;
-        plugin.openFor(id, Text.toJson(title));
-        return view;
+        if (view instanceof MagnetiteInventoryView v) {
+            // Rust echoes the token with the menu, so the view knows its window.
+            v.queuedAt(server.getCurrentTick());
+            Native.playerMenu(id, 10, new dev.magnetite.bridge.Wire.Writer().i32(v.token()).toBytes());
+        }
+        plugin.openFor(id, Text.toJson(title), code);
+        return true;
     }
 
     @Override

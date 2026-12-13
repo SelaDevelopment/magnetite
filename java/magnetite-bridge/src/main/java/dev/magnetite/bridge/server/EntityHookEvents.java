@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.server;
 
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -21,6 +22,7 @@ import org.bukkit.entity.ThrownPotion;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
+import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityCombustByBlockEvent;
 import org.bukkit.event.entity.EntityCombustByEntityEvent;
@@ -112,16 +114,19 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).i32(idOf(event.getTarget())).toBytes();
     }
 
-    // Entity, block, new state, then a flag for events that start cancelled. Result cancel.
+    // Entity, block, new state, then flags for events that start cancelled and for a door a mob breaks. Result cancel.
     private static byte[] changeBlock(EventIn e) {
         Entity entity = e.entity();
         Block block = e.block();
         int state = e.i32();
         boolean preCancelled = e.hasMore() && e.flag();
+        boolean door = e.hasMore() && e.flag();
         if (entity == null) {
             return EventIn.result(preCancelled).toBytes();
         }
-        EntityChangeBlockEvent event = new EntityChangeBlockEvent(entity, block, e.data(state));
+        EntityChangeBlockEvent event = door && entity instanceof LivingEntity living
+                ? new EntityBreakDoorEvent(living, block, e.data(state))
+                : new EntityChangeBlockEvent(entity, block, e.data(state));
         event.setCancelled(preCancelled);
         call(e, event);
         return EventIn.result(event.isCancelled()).toBytes();
@@ -179,7 +184,7 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // Projectile, hit entity id or minus one, then a block flag with the block and face. Result cancel.
+    // Projectile, hit entity id or minus one, a block flag with the block and face, then the shooter id. Result cancel.
     private static byte[] hit(EventIn e) {
         Entity projectile = e.entity();
         Entity hitEntity = e.byId(e.i32());
@@ -189,11 +194,12 @@ final class EntityHookEvents {
             block = e.block();
             face = EventIn.face(e.i32());
         }
+        Entity shooter = e.hasMore() ? e.byId(e.i32()) : null;
         if (!(projectile instanceof Projectile p)) {
             return NONE;
         }
         ProjectileHitEvent event = new ProjectileHitEvent(p, hitEntity, block, face);
-        call(e, event);
+        MagnetiteMob.duringShot(p, shooter, () -> call(e, event));
         return EventIn.result(event.isCancelled()).toBytes();
     }
 

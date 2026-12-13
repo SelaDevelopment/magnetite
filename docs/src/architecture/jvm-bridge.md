@@ -22,7 +22,9 @@ Magnetite embeds a JDK 25 JVM that hosts paper-api, magnetite-bridge and plugin 
 - Every upcall body catches Throwable. An exception escaping an upcall kills the JVM.
 - No Rust lock is held across an upcall.
 - Worldgen workers attach to the JVM on first use and run plugin generators in parallel, like Paper. The old generateChunkData API is synchronized unless the plugin says it is parallel capable. Java copies chunk data in and out, so plugin code never keeps a Rust pointer.
-- Block populators run on every noise world, not only plugin generator worlds. Writes a populator makes through a LimitedRegion outside the current chunk are kept in a region store until that chunk is final. ChunkLoadEvent and ChunkPopulateEvent fire for every world.
+- Block populators run on every noise world, not only plugin generator worlds. A LimitedRegion also shows the block entities and entities generation placed so far, such as structure chests. What a populator adds or changes joins them, is saved with a chunk still in generation, and reaches the game once the chunk is final. ChunkLoadEvent and ChunkPopulateEvent fire for every world.
+- Biomes are per block, like Paper. ChunkData, the legacy BiomeGrid, LimitedRegion, WorldGeneration and chunk snapshots read and write the block biomes of the chunk, which travel as runs of one biome. A plugin BiomeProvider is asked once per four block cell, like the vanilla biome source, and a block biome write wins over it.
+- Menus built with MenuType builders, and menus opened in the world, show as the typed view of their menu type, such as AnvilView or MerchantView. Their typed getters read the open Rust menu and their setters write it, so the values stay right while the menu is open.
 
 ## Handles and identity
 

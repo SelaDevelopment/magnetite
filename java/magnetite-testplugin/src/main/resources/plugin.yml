@@ -1,7 +1,7 @@
 name: MagnetiteTest
 version: '${version}'
 main: dev.magnetite.testplugin.MagnetiteTestPlugin
-api-version: '26.3'
+api-version: '26.4'
 description: Exercises the Magnetite plugin bridge.
 commands:
   mt:

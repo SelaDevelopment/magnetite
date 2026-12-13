@@ -5,13 +5,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// The authlib version the official 26.3 version manifest lists.
-pub(crate) const VERSION: &str = "10.0.77";
+/// The authlib version the official 26.4 version manifest lists.
+pub(crate) const VERSION: &str = "13.0.85";
 // The manifest path, kept below the libraries folder like the launcher keeps it.
-const PATH: &str = "com/mojang/authlib/10.0.77/authlib-10.0.77.jar";
-const URL: &str = "https://libraries.minecraft.net/com/mojang/authlib/10.0.77/authlib-10.0.77.jar";
-const SHA1: &str = "add8754cda96cf0cd840441632875648836f8a71";
-const SIZE: usize = 152_645;
+const PATH: &str = "com/mojang/authlib/13.0.85/authlib-13.0.85.jar";
+const URL: &str = "https://libraries.minecraft.net/com/mojang/authlib/13.0.85/authlib-13.0.85.jar";
+const SHA1: &str = "5ceeb61aaf1ee92d3c019711a6d9755535b9aa22";
+const SIZE: usize = 187_070;
 const TIMEOUT: Duration = Duration::from_secs(30);
 
 // True for the exact jar the manifest names.

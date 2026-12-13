@@ -6,7 +6,9 @@ use crate::complete::{
 use crate::selector::{Selector, Source, Target};
 use crate::server::Server;
 use magnetite_data::files;
-use magnetite_protocol::types::command::{ArgumentParser, PlainParser};
+use magnetite_protocol::types::command::{
+    ArgumentParser, ContextKind, CoordKind, CustomSuggestion, PlainParser,
+};
 use std::collections::BTreeSet;
 
 /// Element ids and tag ids of a registry, data packs included, both as full ids.
@@ -42,6 +44,7 @@ fn static_names(path: &str) -> Option<&'static [&'static str]> {
         "sound_event" => r::SOUND_EVENT.names,
         "block" => r::BLOCK.names,
         "item" => r::ITEM.names,
+        "environment_attribute" => r::ENVIRONMENT_ATTRIBUTE.names,
         _ => return None,
     })
 }
@@ -319,6 +322,7 @@ pub fn custom(
             suggest_resource(&ids, b);
         }
         ("place", "template") => suggest_resource(&templates(&*server), b),
+        ("recipe", "recipe") => suggest_resource(&recipes(&*server), b),
         ("random", "sequence") => {
             let ids: Vec<String> = server.cmd().seq().sequences.keys().cloned().collect();
             suggest(ids, b);
@@ -601,12 +605,28 @@ pub fn by_type(server: &mut dyn Server, source: &Source, parser: &ArgumentParser
                 b.add(sub);
             }
         }
-        ArgumentParser::ResourceOrTag(reg) | ArgumentParser::ResourceOrTagKey(reg) => {
-            suggest_registry(&*server, reg, true, true, b)
+        ArgumentParser::ResourceOrTag(reg) => suggest_registry(&*server, reg, true, true, b),
+        ArgumentParser::Resource(reg) | ArgumentParser::ResourceSelector(reg) => {
+            suggest_registry(&*server, reg, false, true, b)
         }
-        ArgumentParser::Resource(reg)
-        | ArgumentParser::ResourceKey(reg)
-        | ArgumentParser::ResourceSelector(reg) => suggest_registry(&*server, reg, false, true, b),
+        ArgumentParser::Coords { kind, .. } => coordinates(b, *kind == CoordKind::Vec3, false),
+        ArgumentParser::Contextual { kind, .. } => {
+            let reg = match kind {
+                ContextKind::LootTable => "minecraft:loot_table",
+                ContextKind::LootPredicate => "minecraft:predicate",
+                ContextKind::LootModifier => "minecraft:item_modifier",
+                ContextKind::ContextFloatProvider => "minecraft:context_float_provider",
+                ContextKind::ContextIntProvider => "minecraft:context_int_provider",
+                ContextKind::SlotSource => "minecraft:slot_source",
+            };
+            // Slot sources offer the slot range names first, like SlotSourceArgument.
+            if *kind == ContextKind::SlotSource {
+                let mut sub = b.offset(b.start);
+                suggest(magnetite_entity::slot_source::slot_range_names(), &mut sub);
+                b.add(sub);
+            }
+            suggest_registry(&*server, reg, false, true, b)
+        }
         ArgumentParser::Plain(p) => plain(server, source, *p, b),
         _ => {}
     }
@@ -673,9 +693,7 @@ fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Build
             b.add(out);
         }
         PlainParser::BlockPos => coordinates(b, true, true),
-        PlainParser::Vec3 => coordinates(b, true, false),
         PlainParser::ColumnPos => coordinates(b, false, true),
-        PlainParser::Vec2 => coordinates(b, false, false),
         PlainParser::Dimension => suggest_resource(&server.dimensions(), b),
         PlainParser::Team => {
             let teams: Vec<String> = server.cmd().scoreboard.teams.keys().cloned().collect();
@@ -715,24 +733,6 @@ fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Build
             let tags = p == PlainParser::ItemPredicate;
             suggest_registry(&*server, "minecraft:item", tags, true, b);
         }
-        PlainParser::LootTable => {
-            suggest_registry(&*server, "minecraft:loot_table", false, true, b)
-        }
-        PlainParser::LootPredicate => {
-            suggest_registry(&*server, "minecraft:predicate", false, true, b)
-        }
-        PlainParser::LootModifier => {
-            suggest_registry(&*server, "minecraft:item_modifier", false, true, b)
-        }
-        PlainParser::ContextFloatProvider => {
-            suggest_registry(&*server, "minecraft:context_float_provider", false, true, b)
-        }
-        PlainParser::ContextIntProvider => {
-            suggest_registry(&*server, "minecraft:context_int_provider", false, true, b)
-        }
-        PlainParser::SlotSource => {
-            suggest_registry(&*server, "minecraft:slot_source", false, true, b)
-        }
         PlainParser::Dialog => suggest_registry(&*server, "minecraft:dialog", false, true, b),
         PlainParser::Feature => {
             suggest_registry(&*server, "minecraft:worldgen/feature", false, true, b)
@@ -741,13 +741,14 @@ fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Build
     }
 }
 
-/// Suggestions of a named provider other than asking the server.
-pub fn named(server: &dyn Server, provider: &str, b: &mut Builder) {
+/// Suggestions of a custom provider other than asking the server.
+pub fn named(server: &dyn Server, provider: &CustomSuggestion, b: &mut Builder) {
     match provider {
-        "minecraft:available_sounds" => {
+        CustomSuggestion::AvailableSounds => {
             suggest_registry(server, "minecraft:sound_event", false, true, b)
         }
-        "minecraft:summonable_entities" => {
+        CustomSuggestion::Literal(words) => suggest(words.iter().map(String::as_str), b),
+        CustomSuggestion::SummonableEntities => {
             let contents = b.lower();
             let mut hits = Vec::new();
             let ids = magnetite_data::registries::ENTITY_TYPE

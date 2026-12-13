@@ -2,9 +2,10 @@
 
 use super::block_states;
 use super::pos::Pos;
-use crate::biome::zoom_quart;
 use crate::generator::TerrainBlocks;
 use crate::random::{Random, RandomSource};
+use crate::shape::{GenTick, GenTicks, ShapeWorld};
+use magnetite_world::ColumnBiomes;
 use std::sync::{Arc, OnceLock};
 
 /// Heightmap kinds kept while decorating.
@@ -67,12 +68,47 @@ fn hm_flags() -> &'static [u8] {
     })
 }
 
+/// Where a written state asks for post processing like vanilla getPostProcessPos, 1 itself and 2 above.
+pub fn post_process_kind(state: u32) -> u8 {
+    static K: OnceLock<Vec<u8>> = OnceLock::new();
+    let k = K.get_or_init(|| {
+        let mut k = vec![0u8; magnetite_data::blocks::STATE_COUNT as usize];
+        for (name, kind) in [
+            ("minecraft:brown_mushroom", 1),
+            ("minecraft:red_mushroom", 1),
+            ("minecraft:soul_sand", 2),
+            ("minecraft:magma_block", 2),
+        ] {
+            let r = block_states::block(name);
+            for s in r.first..r.first + r.count {
+                k[s as usize] = kind;
+            }
+        }
+        k
+    });
+    k.get(state as usize).copied().unwrap_or(0)
+}
+
+/// What keeps the writes of a decoration in bounds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct WriteLimits {
+    /// Lowest y and one past the highest y, the upgrade height of a retrogen chunk.
+    pub cap: Option<(i32, i32)>,
+    /// Chunks of the square that are complete, which take no write except ores.
+    pub complete: [bool; 9],
+}
+
 struct RChunk {
     changed: bool,
+    // A complete chunk, which drops writes like the read only chunk of a vanilla region.
+    complete: bool,
+    // Positions marked for post processing, in mark order.
+    post: Vec<[i32; 3]>,
+    ticks: GenTicks,
     states: Vec<u32>,
     hm: [[i32; 256]; 4],
     wg: [Vec<i32>; 2],
-    biomes: Arc<Vec<u32>>,
+    biomes: Arc<ColumnBiomes>,
 }
 
 /// A 3x3 chunk region around a center chunk.
@@ -90,7 +126,6 @@ pub struct Region {
     pub gen_min_y: i32,
     /// Generator depth.
     pub gen_depth: i32,
-    zoom_seed: i64,
     chunks: Vec<RChunk>,
     rand: Random,
     /// World seed.
@@ -99,6 +134,12 @@ pub struct Region {
     pub dim: crate::generator::Dimension,
     /// Block entities features placed, such as dungeon spawners and chests.
     pub block_entities: Vec<crate::structure::level::BlockEntity>,
+    /// Entities features spawned, such as the crystals of the end spikes.
+    pub entities: Vec<crate::structure::level::EntitySpawn>,
+    // Lowest y and one past the highest y writes may reach, the upgrade height of a retrogen chunk.
+    write_cap: Option<(i32, i32)>,
+    // Ores that landed in complete chunks, which vanilla writes past their guard.
+    landed: Vec<([i32; 3], u32)>,
 }
 
 impl Region {
@@ -107,8 +148,7 @@ impl Region {
         cx: i32,
         cz: i32,
         sea_level: i32,
-        zoom_seed: i64,
-        terrain: Vec<(TerrainBlocks, Arc<Vec<u32>>)>,
+        terrain: Vec<(TerrainBlocks, Arc<ColumnBiomes>)>,
     ) -> Region {
         assert_eq!(terrain.len(), 9);
         let min_y = terrain[0].0.blocks.min_y;
@@ -152,6 +192,9 @@ impl Region {
                 }
                 RChunk {
                     changed: false,
+                    complete: false,
+                    post: Vec::new(),
+                    ticks: GenTicks::default(),
                     states,
                     hm,
                     wg,
@@ -167,13 +210,38 @@ impl Region {
             sea_level,
             gen_min_y: min_y,
             gen_depth: height,
-            zoom_seed,
             chunks,
             rand: Random::new(false, 0),
             seed: 0,
             dim: crate::generator::Dimension::Overworld,
             block_entities: Vec::new(),
+            entities: Vec::new(),
+            write_cap: None,
+            landed: Vec::new(),
         }
+    }
+
+    /// Applies the limits to every later write, like vanilla around an upgrading or a complete chunk.
+    pub fn limit_writes(&mut self, limits: WriteLimits) {
+        self.write_cap = limits.cap;
+        for (c, complete) in self.chunks.iter_mut().zip(limits.complete) {
+            c.complete = complete;
+        }
+    }
+
+    /// True when the chunk of a column takes writes, which a complete one does not.
+    pub fn takes_writes(&self, x: i32, z: i32) -> bool {
+        self.slot(x, z).is_some_and(|s| !self.chunks[s].complete)
+    }
+
+    /// Takes the ores that landed in complete chunks.
+    pub fn take_landed(&mut self) -> Vec<([i32; 3], u32)> {
+        std::mem::take(&mut self.landed)
+    }
+
+    /// True when a write to y may happen.
+    pub fn may_write(&self, y: i32) -> bool {
+        self.write_cap.is_none_or(|(lo, hi)| (lo..hi).contains(&y))
     }
 
     fn slot(&self, x: i32, z: i32) -> Option<usize> {
@@ -208,25 +276,93 @@ impl Region {
         }
     }
 
-    /// Writes a block state without touching heightmaps.
+    /// Writes a block state without touching heightmaps, also into complete chunks like vanilla ores.
     pub fn set_raw(&mut self, p: Pos, state: u32) {
         let Some(s) = self.slot(p.x, p.z) else {
             return;
         };
-        if !self.in_height(p.y) {
+        if !self.in_height(p.y) || !self.may_write(p.y) {
             return;
         }
         let idx =
             (((p.y - self.min_y) as usize * 16) + (p.z & 15) as usize) * 16 + (p.x & 15) as usize;
+        if self.chunks[s].complete {
+            self.landed.push(([p.x, p.y, p.z], state));
+        }
         self.chunks[s].changed = true;
         self.chunks[s].states[idx] = state;
     }
 
-    /// Writes a block state, false when outside the writable area.
+    /// Marks a position for post processing like ProtoChunk.markPosForPostProcessing.
+    pub fn mark(&mut self, p: Pos) {
+        if let Some(s) = self.slot(p.x, p.z)
+            && self.in_height(p.y)
+            && !self.chunks[s].complete
+        {
+            self.chunks[s].post.push([p.x, p.y, p.z]);
+        }
+    }
+
+    /// Schedules a tick for when the chunk is ready, which a complete chunk drops.
+    pub fn schedule(&mut self, tick: GenTick) {
+        let [x, _, z] = tick.pos;
+        if let Some(s) = self.slot(x, z)
+            && !self.chunks[s].complete
+        {
+            self.chunks[s].ticks.push(tick);
+        }
+    }
+
+    /// Schedules a tick of the fluid at a position, nothing without fluid.
+    pub fn schedule_fluid(&mut self, p: Pos) {
+        if let Some(tick) = GenTick::fluid([p.x, p.y, p.z], self.get(p)) {
+            self.schedule(tick);
+        }
+    }
+
+    /// True when a tick waits already.
+    pub fn is_scheduled(&self, tick: &GenTick) -> bool {
+        self.slot(tick.pos[0], tick.pos[2])
+            .is_some_and(|s| self.chunks[s].ticks.contains(tick))
+    }
+
+    /// Marks up to two blocks above a placed one until air, like Feature.markAboveForPostProcessing.
+    pub fn mark_above(&mut self, p: Pos) {
+        for dy in 1..=2 {
+            let q = Pos { y: p.y + dy, ..p };
+            if self.is_air(q) {
+                return;
+            }
+            self.mark(q);
+        }
+    }
+
+    // Marks what a written state asks for, like WorldGenRegion.setBlock without the known shape flag.
+    fn mark_written(&mut self, p: Pos, state: u32) {
+        match post_process_kind(state) {
+            1 => self.mark(p),
+            2 => self.mark(Pos { y: p.y + 1, ..p }),
+            _ => {}
+        }
+    }
+
+    /// Writes a block state like a vanilla feature, false when outside the writable area.
     pub fn set(&mut self, p: Pos, state: u32) -> bool {
+        let ok = self.set_known_shape(p, state);
+        if ok {
+            self.mark_written(p, state);
+        }
+        ok
+    }
+
+    /// Like set with the vanilla known shape flag, which asks for no post processing.
+    pub fn set_known_shape(&mut self, p: Pos, state: u32) -> bool {
         let Some(s) = self.slot(p.x, p.z) else {
             return false;
         };
+        if !self.may_write(p.y) {
+            return false;
+        }
         if !self.in_height(p.y) {
             return true;
         }
@@ -235,7 +371,8 @@ impl Region {
         let min_y = self.min_y;
         let flags = hm_flags();
         let ch = &mut self.chunks[s];
-        if ch.states[idx] == state {
+        // A complete chunk drops the write and still reports success.
+        if ch.complete || ch.states[idx] == state {
             return true;
         }
         ch.changed = true;
@@ -281,31 +418,17 @@ impl Region {
         }
     }
 
-    /// Biome id at a block through the zoomed biome manager.
+    /// Biome id stored for a block, y clamped to the chunk.
     pub fn biome_at(&self, x: i32, y: i32, z: i32) -> u32 {
-        let (qx, qy, qz) = zoom_quart(self.zoom_seed, x, y, z);
-        self.noise_biome(qx, qy, qz)
+        let s = self.slot(x, z).unwrap_or(4);
+        self.chunks[s].biomes.get(x, y, z)
     }
 
-    /// Stored biome id at a quart position.
-    pub fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> u32 {
-        let min_q = self.min_y >> 2;
-        let quarts = self.height >> 2;
-        let qy = qy.clamp(min_q, min_q + quarts - 1);
-        let Some(s) = self.slot(qx << 2, qz << 2) else {
-            return self.chunks[4].biomes[0];
-        };
-        let (lx, lz, ly) = (qx & 3, qz & 3, qy - min_q);
-        self.chunks[s].biomes[((ly * 4 + lz) * 4 + lx) as usize]
-    }
-
-    /// Distinct stored biome ids of the whole region.
+    /// Distinct biome ids the palettes of the whole region list.
     pub fn biome_ids(&self) -> Vec<u32> {
         let mut seen = std::collections::BTreeSet::new();
         for c in &self.chunks {
-            for b in c.biomes.iter() {
-                seen.insert(*b);
-            }
+            seen.extend(c.biomes.distinct());
         }
         seen.into_iter().collect()
     }
@@ -321,6 +444,22 @@ impl Region {
         (self.chunks.into_iter().map(|c| c.states).collect(), changed)
     }
 
+    /// Takes the positions each of the nine chunks was marked at for post processing.
+    pub fn take_post(&mut self) -> Vec<Vec<[i32; 3]>> {
+        self.chunks
+            .iter_mut()
+            .map(|c| std::mem::take(&mut c.post))
+            .collect()
+    }
+
+    /// Takes the ticks scheduled in each of the nine chunks.
+    pub fn take_ticks(&mut self) -> Vec<Vec<GenTick>> {
+        self.chunks
+            .iter_mut()
+            .map(|c| std::mem::take(&mut c.ticks).into_vec())
+            .collect()
+    }
+
     /// True when the position lies in the loaded 3x3 area.
     pub fn contains(&self, p: Pos) -> bool {
         self.slot(p.x, p.z).is_some()
@@ -330,6 +469,27 @@ impl Region {
     #[inline]
     pub fn is_air(&self, p: Pos) -> bool {
         block_states::is_air(self.get(p))
+    }
+}
+
+impl ShapeWorld for Region {
+    fn block_at(&self, [x, y, z]: [i32; 3]) -> u32 {
+        self.get(Pos { x, y, z })
+    }
+    fn reshape(&mut self, [x, y, z]: [i32; 3], state: u32) {
+        self.set(Pos { x, y, z }, state);
+    }
+    fn schedule(&mut self, tick: GenTick) {
+        Region::schedule(self, tick);
+    }
+    fn is_scheduled(&self, tick: &GenTick) -> bool {
+        Region::is_scheduled(self, tick)
+    }
+    fn random_below(&mut self, bound: i32) -> i32 {
+        self.rand.next_int_bound(bound)
+    }
+    fn dimension(&self) -> crate::generator::Dimension {
+        self.dim
     }
 }
 

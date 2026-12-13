@@ -95,6 +95,11 @@ fn chunk_tag(records: &[PoiRecord]) -> Compound {
     root
 }
 
+// True for points villages are made of, the village point of interest tag.
+fn is_village(kind: &PoiType) -> bool {
+    magnetite_command::cond::in_tag("point_of_interest_type", "minecraft:village", &kind.name)
+}
+
 impl PoiIndex {
     /// Opens the poi region folder of a dimension folder, once.
     pub(crate) fn open(&mut self, dim_dir: &Path, compression: magnetite_anvil::Compression) {
@@ -283,6 +288,16 @@ impl PoiIndex {
         self.tickets(pos, 1)
     }
 
+    /// Village points a villager claimed within a radius, as find searches them.
+    pub(crate) fn village_points(&self, center: [i32; 3], radius: i32, out: &mut Vec<[i32; 3]>) {
+        out.extend(
+            self.in_range(is_village, center, radius)
+                .into_iter()
+                .filter(|r| r.free_tickets < r.kind.max_tickets)
+                .map(|r| r.pos),
+        );
+    }
+
     /// Sections within a section radius holding a village point a villager claimed.
     pub(crate) fn village_sections(&self, center: [i32; 3], radius: i32, out: &mut Vec<[i32; 3]>) {
         for cz in center[2] - radius..=center[2] + radius {
@@ -295,11 +310,7 @@ impl PoiIndex {
                     {
                         continue;
                     }
-                    if magnetite_command::cond::in_tag(
-                        "point_of_interest_type",
-                        "minecraft:village",
-                        &r.kind.name,
-                    ) {
+                    if is_village(r.kind) {
                         out.push(s);
                     }
                 }

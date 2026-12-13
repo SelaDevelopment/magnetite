@@ -47,10 +47,10 @@ pub trait Noise: Send + Sync {
         amplitude: f32,
     ) {
         let mut index = 0;
-        for iz in 0..volume.size_z {
-            let z = volume.block_z(iz) as f64 * xz_scale;
-            for ix in 0..volume.size_x {
-                let x = volume.block_x(ix) as f64 * xz_scale;
+        for ix in 0..volume.size_x {
+            let x = volume.block_x(ix) as f64 * xz_scale;
+            for iz in 0..volume.size_z {
+                let z = volume.block_z(iz) as f64 * xz_scale;
                 for iy in 0..volume.size_y {
                     let y = volume.block_y(iy) as f64 * y_scale;
                     buffer[index] += amplitude * self.get(x, y, z);

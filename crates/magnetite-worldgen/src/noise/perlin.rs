@@ -150,7 +150,6 @@ impl Noise for PerlinNoise {
             .collect();
         let mut d_xz = [0.0f32; 8];
         let mut g_y = [0.0f32; 8];
-        let mut index = 0usize;
         for iz in 0..volume.size_z {
             let z = wrap(volume.block_z(iz) as f64 * xz_scale) + b.off_z;
             let floor_z = floor_i32(z);
@@ -164,7 +163,7 @@ impl Noise for PerlinNoise {
                 let x1 = b.permute(floor_x.wrapping_add(1));
                 let ax = smoothstep(rx);
                 let mut last_floor_y = i32::MIN;
-                for t in &ys {
+                for (index, t) in (volume.index(ix, 0, iz)..).zip(ys.iter()) {
                     if last_floor_y != t.floor_y {
                         let floor_y = t.floor_y;
                         let xy00 = b.permute(x0.wrapping_add(floor_y));
@@ -202,7 +201,6 @@ impl Noise for PerlinNoise {
                         d_xz[7] + g_y[7] * t.ry_used_down,
                     );
                     buffer[index] += amplitude * v;
-                    index += 1;
                 }
             }
         }

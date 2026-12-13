@@ -57,21 +57,30 @@ const IGLOO_TOP: &str = "igloo/top";
 const IGLOO_MIDDLE: &str = "igloo/middle";
 const IGLOO_BOTTOM: &str = "igloo/bottom";
 
+/// Settings every igloo piece of a template has.
+pub(in crate::structure) fn igloo_settings(t: &mut TemplatePiece) {
+    t.pivot = match t.template.as_str() {
+        IGLOO_TOP => (3, 5, 5),
+        IGLOO_MIDDLE => (1, 3, 1),
+        _ => (3, 6, 7),
+    };
+    t.ignore = Ignore::StructureBlock;
+    t.liquid_ignore = true;
+    t.special = Special::Igloo;
+}
+
 fn igloo_piece(name: &str, pos: Pos, rot: Rotation, depth: i32) -> Piece {
-    let (pivot, off) = match name {
-        IGLOO_TOP => ((3, 5, 5), (0, 0, 0)),
-        IGLOO_MIDDLE => ((1, 3, 1), (2, -3, 4)),
-        _ => ((3, 6, 7), (0, -3, -2)),
+    let off = match name {
+        IGLOO_TOP => (0, 0, 0),
+        IGLOO_MIDDLE => (2, -3, 4),
+        _ => (0, -3, -2),
     };
     let mut t = TemplatePiece::new(
         name,
         (pos.0 + off.0, pos.1 + off.1 - depth, pos.2 + off.2),
         rot,
     );
-    t.pivot = pivot;
-    t.ignore = Ignore::StructureBlock;
-    t.liquid_ignore = true;
-    t.special = Special::Igloo;
+    igloo_settings(&mut t);
     t.into_piece("iglu")
 }
 

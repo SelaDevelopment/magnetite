@@ -11,8 +11,10 @@ use magnetite_entity::{
 };
 use magnetite_lattice::ChunkMap;
 use magnetite_nbt::{Compound, Tag};
-use magnetite_protocol::packets::play::{Explode, ExplosionBlockParticle, WorldVec3};
-use magnetite_protocol::types::{Holder, Particle, ParticleOptions};
+use magnetite_protocol::packets::play::{
+    AddEntityMotion, Explode, ExplosionBlockParticle, WorldVec3,
+};
+use magnetite_protocol::types::{Holder, LpVec3, Particle, ParticleOptions};
 use magnetite_world::ChunkPos;
 use std::collections::HashSet;
 
@@ -316,15 +318,14 @@ impl Game {
                     let be = lvl.block_entity(p).cloned();
                     let none = magnetite_protocol::types::ItemStack::empty();
                     magnetite_block::blocks::spawn_after_break(lvl, state, p, &none);
-                    let stacks = magnetite_block::drops(lvl, state, p, be.as_ref());
-                    for mut stack in stacks {
-                        let mut survive = 0;
-                        for _ in 0..stack.count {
-                            if lvl.next_float() <= keep_chance {
-                                survive += 1;
-                            }
-                        }
-                        stack.count = survive;
+                    // The table itself decays its drops by the radius, like onExplosionHit.
+                    let params = magnetite_block::loot::LootParams {
+                        entity: ex.direct_source(),
+                        explosion_radius: (keep_chance < 1.0).then(|| 1.0 / keep_chance),
+                        be: be.as_ref(),
+                        ..Default::default()
+                    };
+                    for stack in magnetite_block::loot::drops_with(lvl, state, p, &params) {
                         magnetite_block::pop_resource(lvl, p, stack);
                     }
                     magnetite_block::set_block(lvl, p, 0, flags::ALL);
@@ -408,7 +409,9 @@ impl Game {
         } else {
             ex.damage_kind
         };
-        let src = DamageSource::explosion(kind, ex.source, ex.by_player, ex.pos);
+        let mut src = DamageSource::explosion(kind, ex.source, ex.by_player, ex.pos);
+        src.direct = ex.direct;
+        let dealers = crate::plugin_events::dealers(&self.entities, &src);
         let tick = self.tick;
         let mut players = Vec::new();
         let mut fx: Vec<Effect> = Vec::new();
@@ -440,7 +443,10 @@ impl Game {
             let is_player = e.is_player();
             let creative = e.player().is_some_and(|p| p.creative);
             if !creative {
-                e.hurt(&src, amount, tick, &mut fx);
+                let dealers = dealers.clone();
+                crate::plugin_events::with_dealers(dealers, || {
+                    e.hurt(&src, amount, tick, &mut fx);
+                });
             }
             // Blast protection and other modifiers count, like getAttributeValue.
             let resist = match &e.body {
@@ -454,12 +460,16 @@ impl Game {
             };
             let power = damage * (1.0 - resist);
             let push = dir * power;
+            // Passengers stay in their seat, like isPushedByExplosions.
+            let pushed = e.vehicle.is_none();
             if is_player {
                 if !creative {
-                    players.push((id, push));
+                    if pushed {
+                        players.push((id, push));
+                    }
                     crate::advancements::explosion_hit(e, ex.source);
                 }
-            } else if power > 0.0 {
+            } else if pushed && power > 0.0 {
                 e.vel = e.vel + push;
                 e.needs_sync = true;
                 e.sync_velocity = true;
@@ -473,11 +483,14 @@ impl Game {
         players
     }
 
-    // Sends the particle, sound and knockback packet to players within range.
+    // Sends knockback to the players it hits, then the particle and sound to players within range.
     fn send_explosion(&mut self, ex: &Explosion, count: usize, knock: Vec<(i32, Vec3)>) {
         let small = ex.power < 2.0 || !ex.breaks_blocks;
         let sound = sound_id("minecraft:entity.generic.explode").unwrap_or(0);
         for (id, v) in self.world_views() {
+            if let Some((_, k)) = knock.iter().find(|(i, _)| i == id) {
+                v.link.send(&add_motion(*id, *k));
+            }
             let Some(p) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
             };
@@ -485,7 +498,6 @@ impl Game {
             if d > 64.0 * 64.0 {
                 continue;
             }
-            let k = knock.iter().find(|(i, _)| i == id).map(|(_, k)| *k);
             let packet = Explode {
                 center: WorldVec3 {
                     x: ex.pos.x,
@@ -494,22 +506,28 @@ impl Game {
                 },
                 radius: ex.power,
                 block_count: count as i32,
-                player_knockback: k.map(|k| WorldVec3 {
-                    x: k.x,
-                    y: k.y,
-                    z: k.z,
-                }),
-                particle: particle(if small {
+                particle: Some(particle(if small {
                     "minecraft:explosion"
                 } else {
                     "minecraft:explosion_emitter"
-                }),
-                sound: Holder::Reference(sound as i32),
+                })),
+                sound: Some(Holder::Reference(sound as i32)),
                 block_particles: Vec::<ExplosionBlockParticle>::new(),
-                play_sound: true,
             };
             v.link.send(&packet);
         }
+    }
+}
+
+/// The packet that hands explosion knockback to the player who moves the entity.
+pub(crate) fn add_motion(id: i32, k: Vec3) -> AddEntityMotion {
+    AddEntityMotion {
+        id,
+        impulse: LpVec3 {
+            x: k.x,
+            y: k.y,
+            z: k.z,
+        },
     }
 }
 

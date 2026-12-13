@@ -184,7 +184,7 @@ fn parse_projection(v: Option<&Value>) -> Projection {
     }
 }
 
-fn parse_element(v: &Value, inherited: Option<Projection>) -> Option<Element> {
+pub(super) fn parse_element(v: &Value, inherited: Option<Projection>) -> Option<Element> {
     let ty = v.get("element_type")?.as_str()?;
     let ty = ty.strip_prefix("minecraft:").unwrap_or(ty);
     let projection = inherited.unwrap_or_else(|| parse_projection(v.get("projection")));

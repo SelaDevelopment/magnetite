@@ -329,6 +329,9 @@ public final class StateBlockData implements InvocationHandler {
                 case "getAllowedFaces" -> {
                     return multiFaces(false);
                 }
+                case "getVerticalDirections" -> {
+                    return allValues("vertical_direction");
+                }
                 case "getAxes" -> {
                     Set<Axis> axes = EnumSet.noneOf(Axis.class);
                     for (String v : info.values(need("axis"))) {

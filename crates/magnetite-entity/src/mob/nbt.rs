@@ -186,6 +186,7 @@ pub(crate) const ZOMBIES: &[&str] = &[
     "zombie",
     "husk",
     "drowned",
+    "frostbite",
     "zombie_villager",
     "zombified_piglin",
 ];
@@ -608,6 +609,7 @@ impl<P> Entity<P> {
         }
         m.save_equipment(tag);
         self.save_mount_items(tag);
+        self.save_carried(tag);
         self.save_mob_attrs(tag);
         tag.insert("PersistenceRequired".into(), Tag::from(m.x.persistent));
         let mob_flags = match self.meta.get(mob::DATA_MOB_FLAGS_ID.index) {
@@ -882,6 +884,7 @@ impl<P> Entity<P> {
         self.load_warden(tag);
         self.load_behaviour(tag);
         self.load_mount_items(tag);
+        self.load_carried(tag);
     }
 
     /// Sets the owner a tamed animal remembers across saves, and marks it tamed.

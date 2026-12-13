@@ -527,8 +527,10 @@ pub(super) fn pick(
     picked: u32,
     player: i32,
 ) {
+    let be = level.block_entity(pos).cloned();
     let params = crate::loot::LootParams {
-        entity: true,
+        interacting: Some(player),
+        be: be.as_ref(),
         ..Default::default()
     };
     let path = format!("loot_table/harvest/{table}.json");

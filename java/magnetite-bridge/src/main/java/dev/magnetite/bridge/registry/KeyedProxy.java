@@ -1,10 +1,15 @@
 package dev.magnetite.bridge.registry;
 
+import io.papermc.paper.registry.RegistryElement;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.tag.TagKey;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.Locale;
+import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.jspecify.annotations.Nullable;
 
 /** Registry entry built as a dynamic proxy, where default methods run and others throw. */
@@ -77,9 +82,26 @@ final class KeyedProxy implements InvocationHandler {
                     // Falls through to defaults and the not implemented error.
                 }
             }
+            // A registered sound plays the sound of its own key, with the range of its volume.
+            if (method.getDeclaringClass() == Sound.class) {
+                if (name.equals("location")) {
+                    return key;
+                }
+                if (name.equals("getFixedRange")) {
+                    return null;
+                }
+            }
         } else if (count == 1 && args != null) {
             if (name.equals("equals")) {
                 return proxy == args[0];
+            }
+            if (method.getDeclaringClass() == RegistryElement.class) {
+                return switch (args[0]) {
+                    case TypedKey<?> typed -> RegistryElements.is(key, typed);
+                    case TagKey<?> tag -> RegistryElements.is(key, tag);
+                    case Key other -> RegistryElements.is(key, other);
+                    default -> false;
+                };
             }
             if (name.equals("compareTo")) {
                 return Integer.compare(ordinal, ordinalOf(args[0]));

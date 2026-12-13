@@ -18,9 +18,9 @@ use uuid::Uuid;
 const DROWN_AFFLICTION: i32 = 600;
 /// Ticks a drowning zombie shakes before it turns.
 const DROWN_CONVERSION: i32 = 300;
-/// Ticks a skeleton stays in powder snow before it starts freezing.
+/// Ticks a skeleton or zombie stays in powder snow before it starts freezing.
 const FREEZE_AFFLICTION: i32 = 140;
-/// Ticks a freezing skeleton shakes before it turns.
+/// Ticks a freezing skeleton or zombie shakes before it turns.
 const FREEZE_CONVERSION: i32 = 300;
 /// Ticks a piglin or hoglin lasts where piglins zombify.
 const ZOMBIFY_TICKS: i32 = 300;
@@ -32,9 +32,9 @@ const NAUSEA_TICKS: i32 = 200;
 /// Why a mob changes, which decides what it turns into.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Conversion {
-    /// A zombie drowned or a husk soaked, like the drowning tracker.
+    /// A zombie drowned or a husk or frostbite soaked, like the drowning tracker.
     Drowned,
-    /// A skeleton froze in powder snow, like the freezing tracker.
+    /// A skeleton, zombie, husk or drowned froze in powder snow, like the freezing tracker.
     Frozen,
     /// A piglin, piglin brute or hoglin stayed too long where piglins zombify.
     Zombified,
@@ -65,6 +65,12 @@ pub struct ConvertState {
     pub afflicted: bool,
     /// The last bolt that struck a mooshroom.
     pub last_bolt: Option<Uuid>,
+    /// Ticks a zombie spent in powder snow, for its second tracker.
+    pub frost_time: i32,
+    /// Ticks left of a running freezing conversion of a zombie.
+    pub frost_conversion: i32,
+    /// The zombie was in powder snow on its last tick.
+    pub frost_afflicted: bool,
 }
 
 /// Conversion counters for a type, none for types that never convert on their own.
@@ -73,6 +79,8 @@ pub(crate) fn state_for(name: &str) -> Option<Box<ConvertState>> {
         name,
         "zombie"
             | "husk"
+            | "drowned"
+            | "frostbite"
             | "skeleton"
             | "piglin"
             | "piglin_brute"
@@ -89,6 +97,10 @@ struct Tracker {
     conversion: i32,
     slot: u8,
     how: Conversion,
+    // The zombie freezing tracker keeps the second set of counters.
+    frost: bool,
+    affliction_tag: &'static str,
+    conversion_tag: &'static str,
 }
 
 const DROWNING: Tracker = Tracker {
@@ -96,6 +108,9 @@ const DROWNING: Tracker = Tracker {
     conversion: DROWN_CONVERSION,
     slot: zombie::DATA_DROWNED_CONVERSION_ID.index,
     how: Conversion::Drowned,
+    frost: false,
+    affliction_tag: "InWaterTime",
+    conversion_tag: "DrownedConversionTime",
 };
 
 const FREEZING: Tracker = Tracker {
@@ -103,21 +118,52 @@ const FREEZING: Tracker = Tracker {
     conversion: FREEZE_CONVERSION,
     slot: skeleton::DATA_STRAY_CONVERSION_ID.index,
     how: Conversion::Frozen,
+    frost: false,
+    affliction_tag: "FreezingTime",
+    conversion_tag: "StrayConversionTime",
 };
 
-// The drowning tracker of zombies or the freezing tracker of skeletons.
+const ZOMBIE_FREEZING: Tracker = Tracker {
+    affliction: FREEZE_AFFLICTION,
+    conversion: FREEZE_CONVERSION,
+    slot: zombie::DATA_FROSTBITE_CONVERSION_ID.index,
+    how: Conversion::Frozen,
+    frost: true,
+    affliction_tag: "FreezingTime",
+    conversion_tag: "FrostbiteConversionTime",
+};
+
+// The drowning tracker of zombies that convert in water or the freezing tracker of skeletons.
 fn tracker_of(name: &str) -> Option<&'static Tracker> {
-    if super::nbt::ZOMBIES.contains(&name) {
-        Some(&DROWNING)
-    } else if name == "skeleton" {
-        Some(&FREEZING)
-    } else {
-        None
+    match name {
+        "zombie" | "husk" | "frostbite" => Some(&DROWNING),
+        "skeleton" => Some(&FREEZING),
+        _ => None,
+    }
+}
+
+// The freezing tracker of zombies that turn in powder snow, like convertsWhenFreezing.
+fn frost_tracker_of(name: &str) -> Option<&'static Tracker> {
+    matches!(name, "zombie" | "husk" | "drowned").then_some(&ZOMBIE_FREEZING)
+}
+
+impl ConvertState {
+    // Affliction ticks, conversion ticks and afflicted flag of one tracker.
+    fn counters(&mut self, frost: bool) -> (&mut i32, &mut i32, &mut bool) {
+        if frost {
+            (
+                &mut self.frost_time,
+                &mut self.frost_conversion,
+                &mut self.frost_afflicted,
+            )
+        } else {
+            (&mut self.time, &mut self.conversion, &mut self.afflicted)
+        }
     }
 }
 
 // Block states of powder snow.
-fn powder_snow() -> std::ops::Range<u32> {
+pub(crate) fn powder_snow() -> std::ops::Range<u32> {
     static R: OnceLock<std::ops::Range<u32>> = OnceLock::new();
     R.get_or_init(|| {
         magnetite_data::blocks::by_name("minecraft:powder_snow")
@@ -164,8 +210,10 @@ fn item(name: &str) -> ItemStack {
 pub fn target_of(kind: &str, how: Conversion) -> Option<&'static str> {
     Some(match (how, short(kind)) {
         (Conversion::Drowned, "zombie") => "minecraft:drowned",
-        (Conversion::Drowned, "husk") => "minecraft:zombie",
+        (Conversion::Drowned, "husk" | "frostbite") => "minecraft:zombie",
         (Conversion::Frozen, "skeleton") => "minecraft:stray",
+        (Conversion::Frozen, "zombie") => "minecraft:frostbite",
+        (Conversion::Frozen, "husk" | "drowned") => "minecraft:zombie",
         (Conversion::Zombified, "piglin" | "piglin_brute") => "minecraft:zombified_piglin",
         (Conversion::Zombified, "hoglin") => "minecraft:zoglin",
         (Conversion::Metamorphosis, "tadpole") => "minecraft:frog",
@@ -182,6 +230,10 @@ pub fn level_event(kind: &str, how: Conversion) -> Option<i32> {
     match (how, short(kind)) {
         (Conversion::Drowned, "zombie") => Some(1040),
         (Conversion::Drowned, "husk") => Some(1041),
+        (Conversion::Drowned, "frostbite") => Some(1057),
+        (Conversion::Frozen, "zombie") => Some(1056),
+        (Conversion::Frozen, "husk") => Some(1041),
+        (Conversion::Frozen, "drowned") => Some(1058),
         (Conversion::Frozen, _) => Some(1048),
         _ => None,
     }
@@ -214,12 +266,20 @@ impl<P> Entity<P> {
             return;
         }
         match name {
-            "zombie" | "husk" => {
-                let wet = self.in_water && self.eyes_in_water(level);
-                self.tick_tracker(wet, &DROWNING, fx);
+            "zombie" | "husk" | "drowned" | "frostbite" => {
+                // Like Zombie tick, the drowning tracker runs before the freezing one.
+                let mut converts = false;
+                if let Some(t) = tracker_of(name) {
+                    let wet = self.in_water && self.eyes_in_water(level);
+                    converts = self.tick_tracker(wet, t, fx);
+                }
+                if let Some(t) = frost_tracker_of(name).filter(|_| !converts) {
+                    let cold = self.in_powder_snow(level) && !self.wears_freeze_immune();
+                    self.tick_tracker(cold, t, fx);
+                }
             }
             "skeleton" => {
-                let cold = self.in_powder_snow(level);
+                let cold = self.in_powder_snow(level) && !self.wears_freeze_immune();
                 self.tick_tracker(cold, &FREEZING, fx);
             }
             "piglin" | "piglin_brute" | "hoglin" => self.tick_zombify(level, fx),
@@ -231,23 +291,26 @@ impl<P> Entity<P> {
         }
     }
 
-    // One tick of a conversion tracker, like ConversionTracker tick.
-    fn tick_tracker(&mut self, afflicted: bool, t: &Tracker, fx: &mut Vec<Effect>) {
+    // One tick of a conversion tracker, like ConversionTracker tick. True when it converts.
+    fn tick_tracker(&mut self, afflicted: bool, t: &Tracker, fx: &mut Vec<Effect>) -> bool {
         if self.mob().is_none_or(|m| m.x.no_ai) {
-            return;
+            return false;
         }
         let converting = self.meta_flag(t.slot);
         let id = self.id;
         let Some(s) = self.convert_state() else {
-            return;
+            return false;
         };
-        s.afflicted = afflicted;
+        let (time, conversion, was) = s.counters(t.frost);
+        *was = afflicted;
+        let mut converts = false;
         let flag = if !afflicted {
-            s.time = -1;
+            *time = -1;
             Some(false)
         } else if converting {
-            s.conversion -= 1;
-            if s.conversion < 0 {
+            *conversion -= 1;
+            if *conversion < 0 {
+                converts = true;
                 fx.push(Effect::Game(GameOp::Convert {
                     mob: id,
                     how: t.how,
@@ -255,31 +318,39 @@ impl<P> Entity<P> {
             }
             None
         } else {
-            s.time = s.time.saturating_add(1);
-            (s.time >= t.affliction).then(|| {
-                s.conversion = t.conversion;
+            *time = time.saturating_add(1);
+            (*time >= t.affliction).then(|| {
+                *conversion = t.conversion;
                 true
             })
         };
         if let Some(on) = flag.filter(|&on| on != converting) {
             self.meta.set(t.slot, MetaValue::Boolean(on));
         }
+        converts
     }
 
-    // True when the box touches powder snow, which sets isInPowderSnow in vanilla.
-    fn in_powder_snow(&self, level: &impl Level) -> bool {
-        let snow = powder_snow();
-        let b = self.bbox().deflate(1.0e-5);
-        for x in mth::floor(b.min.x)..=mth::floor(b.max.x) {
-            for y in mth::floor(b.min.y)..=mth::floor(b.max.y) {
-                for z in mth::floor(b.min.z)..=mth::floor(b.max.z) {
-                    if snow.contains(&level.block(x, y, z)) {
-                        return true;
-                    }
-                }
-            }
-        }
-        false
+    /// True when armor in the freeze immune wearables tag is worn, like isWearingFreezeImmuneWearables.
+    pub fn wears_freeze_immune(&self) -> bool {
+        [
+            super::equip::FEET,
+            super::equip::LEGS,
+            super::equip::CHEST,
+            super::equip::HEAD,
+        ]
+        .into_iter()
+        .map(|slot| self.equipment(slot))
+        .any(|s| {
+            !s.is_empty() && super::sulfur::item_in_tag("minecraft:freeze_immune_wearables", s.item)
+        })
+    }
+
+    /// True when the feet stand in powder snow, the only block of a living mob that sets isInPowderSnow.
+    pub(crate) fn in_powder_snow(&self, level: &impl Level) -> bool {
+        let x = mth::floor(self.pos.x);
+        let y = mth::floor(self.pos.y);
+        let z = mth::floor(self.pos.z);
+        powder_snow().contains(&level.block(x, y, z))
     }
 
     // Piglins and hoglins zombify where the dimension lets them, like customServerAiStep.
@@ -321,14 +392,22 @@ impl<P> Entity<P> {
 
     /// Ticks left of the drowning or freezing conversion, minus one if not converting.
     pub fn tracker_conversion(&self) -> Option<i32> {
-        let m = self.mob()?;
-        let t = tracker_of(m.x.name)?;
-        let s = m.x.convert.as_deref()?;
-        Some(if self.meta_flag(t.slot) {
-            s.conversion
+        self.conversion_left(tracker_of(self.mob()?.x.name)?)
+    }
+
+    /// Ticks left of the zombie freezing conversion into a frostbite or zombie, minus one if not.
+    pub fn frost_conversion(&self) -> Option<i32> {
+        self.conversion_left(frost_tracker_of(self.mob()?.x.name)?)
+    }
+
+    fn conversion_left(&self, t: &Tracker) -> Option<i32> {
+        let s = self.mob()?.x.convert.as_deref()?;
+        let left = if t.frost {
+            s.frost_conversion
         } else {
-            -1
-        })
+            s.conversion
+        };
+        Some(if self.meta_flag(t.slot) { left } else { -1 })
     }
 
     /// Starts the drowning or freezing conversion, a negative time stopping it.
@@ -336,10 +415,22 @@ impl<P> Entity<P> {
         let Some(t) = self.mob().and_then(|m| tracker_of(m.x.name)) else {
             return false;
         };
+        self.start_conversion(t, ticks)
+    }
+
+    /// Starts the zombie freezing conversion, a negative time stopping it.
+    pub fn start_frost_conversion(&mut self, ticks: i32) -> bool {
+        let Some(t) = self.mob().and_then(|m| frost_tracker_of(m.x.name)) else {
+            return false;
+        };
+        self.start_conversion(t, ticks)
+    }
+
+    fn start_conversion(&mut self, t: &Tracker, ticks: i32) -> bool {
         let Some(s) = self.convert_state() else {
             return false;
         };
-        s.conversion = ticks.max(-1);
+        *s.counters(t.frost).1 = ticks.max(-1);
         self.meta.set(t.slot, MetaValue::Boolean(ticks >= 0));
         true
     }
@@ -358,6 +449,21 @@ impl<P> Entity<P> {
             return false;
         }
         self.convert_state().map(|s| s.time = ticks).is_some()
+    }
+
+    /// Ticks a zombie spent in powder snow, none for mobs without the freezing tracker.
+    pub fn frost_time(&self) -> Option<i32> {
+        let m = self.mob()?;
+        frost_tracker_of(m.x.name)?;
+        Some(m.x.convert.as_deref()?.frost_time)
+    }
+
+    /// Sets the time frost_time reads. False for mobs without the freezing tracker.
+    pub fn set_frost_time(&mut self, ticks: i32) -> bool {
+        if self.frost_time().is_none() {
+            return false;
+        }
+        self.convert_state().map(|s| s.frost_time = ticks).is_some()
     }
 
     /// Age of a tadpole in ticks, none for other mobs.
@@ -478,6 +584,9 @@ impl<P> Entity<P> {
         }
         if let Some(data) = self.kept("data").cloned() {
             to.set_kept("data", Some(data));
+        }
+        if self.breaks_doors() {
+            to.set_breaks_doors(true);
         }
         let young = self.is_young();
         let age = from.x.age;
@@ -619,15 +728,15 @@ impl<P> Entity<P> {
     pub fn conversion_cancelled(&mut self, how: Conversion) {
         match how {
             Conversion::Drowned | Conversion::Frozen => {
-                let slot = if how == Conversion::Drowned {
-                    DROWNING.slot
-                } else {
-                    FREEZING.slot
+                let name = self.mob().map_or("", |m| m.x.name);
+                let t = match how {
+                    Conversion::Drowned => &DROWNING,
+                    _ => frost_tracker_of(name).unwrap_or(&FREEZING),
                 };
                 if let Some(s) = self.convert_state() {
-                    s.conversion = -1;
+                    *s.counters(t.frost).1 = -1;
                 }
-                self.meta.set(slot, MetaValue::Boolean(false));
+                self.meta.set(t.slot, MetaValue::Boolean(false));
             }
             Conversion::Zombified | Conversion::Metamorphosis => {
                 if let Some(s) = self.convert_state() {
@@ -733,24 +842,21 @@ impl<P> Entity<P> {
         let s = m.x.convert.as_deref();
         let time = s.map_or(0, |s| s.time);
         let name = m.x.name;
-        let tracker = if super::nbt::ZOMBIES.contains(&name) {
-            Some((&DROWNING, "InWaterTime", "DrownedConversionTime"))
-        } else if name == "skeleton" {
-            Some((&FREEZING, "FreezingTime", "StrayConversionTime"))
-        } else {
-            None
-        };
-        if let Some((t, affliction, conversion)) = tracker {
-            let afflicted = s.map_or(self.in_water, |s| s.afflicted);
-            let left = if self.meta_flag(t.slot) {
-                s.map_or(-1, |s| s.conversion)
-            } else {
-                -1
+        // Like ConversionTracker addAdditionalSaveData of each tracker the type runs.
+        for t in [tracker_of(name), frost_tracker_of(name)]
+            .into_iter()
+            .flatten()
+        {
+            let (afflicted, ticks, left) = match s {
+                Some(s) if t.frost => (s.frost_afflicted, s.frost_time, s.frost_conversion),
+                Some(s) => (s.afflicted, s.time, s.conversion),
+                None => (!t.frost && self.in_water, 0, -1),
             };
-            tag.insert(conversion.into(), Tag::Int(left));
+            let left = if self.meta_flag(t.slot) { left } else { -1 };
+            tag.insert(t.conversion_tag.into(), Tag::Int(left));
             tag.insert(
-                affliction.into(),
-                Tag::Int(if afflicted { time } else { -1 }),
+                t.affliction_tag.into(),
+                Tag::Int(if afflicted { ticks } else { -1 }),
             );
         }
         match name {
@@ -778,19 +884,18 @@ impl<P> Entity<P> {
             return;
         };
         let int = |k: &str| tag.get(k).and_then(Tag::as_i64).map(|v| v as i32);
-        let tracker = match name {
-            "zombie" | "husk" => Some((&DROWNING, "InWaterTime", "DrownedConversionTime")),
-            "skeleton" => Some((&FREEZING, "FreezingTime", "StrayConversionTime")),
-            _ => None,
-        };
-        if let Some((t, affliction, conversion)) = tracker {
-            let time = int(affliction).unwrap_or(0);
-            let left = int(conversion).unwrap_or(-1);
-            if let Some(s) = self.convert_state() {
-                s.time = time;
-                s.conversion = left;
+        let trackers = [tracker_of(name), frost_tracker_of(name)];
+        if trackers.iter().any(Option::is_some) {
+            for t in trackers.into_iter().flatten() {
+                let ticks = int(t.affliction_tag).unwrap_or(0);
+                let left = int(t.conversion_tag).unwrap_or(-1);
+                if let Some(s) = self.convert_state() {
+                    let (time, conversion, _) = s.counters(t.frost);
+                    *time = ticks;
+                    *conversion = left;
+                }
+                self.meta.set(t.slot, MetaValue::Boolean(left != -1));
             }
-            self.meta.set(t.slot, MetaValue::Boolean(left != -1));
             return;
         }
         match name {

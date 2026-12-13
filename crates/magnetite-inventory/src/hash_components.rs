@@ -107,11 +107,6 @@ fn mob_effects(set: &HolderIdSet) -> Option<Node> {
     })
 }
 
-fn sound_is(s: &SoundEvent, name: &str) -> bool {
-    matches!(s, Holder::Reference(id)
-        if reg_name(&magnetite_data::registries::SOUND_EVENT, *id).as_deref() == Some(name))
-}
-
 /// A sound holder, inline sounds are written as their record.
 pub fn sound_node(s: &SoundEvent) -> Option<Node> {
     holder_node(
@@ -125,13 +120,6 @@ pub fn sound_node(s: &SoundEvent) -> Option<Node> {
             Some(Node::Map(m))
         },
     )
-}
-
-fn sound_or(m: &mut Fields, k: &str, v: &SoundEvent, default: &str) -> Option<()> {
-    if !sound_is(v, default) {
-        put(m, k, sound_node(v)?);
-    }
-    Some(())
 }
 
 fn sound_opt(m: &mut Fields, k: &str, v: &Option<SoundEvent>) -> Option<()> {
@@ -243,7 +231,7 @@ fn consumable(c: &Consumable) -> Option<Node> {
     if *anim != "eat" {
         put(&mut m, "animation", s(anim));
     }
-    sound_or(&mut m, "sound", &c.sound, "minecraft:entity.generic.eat")?;
+    sound_opt(&mut m, "sound", &c.sound)?;
     bool_or(
         &mut m,
         "has_consume_particles",
@@ -318,12 +306,7 @@ fn equippable(e: &Equippable) -> Option<Node> {
         "slot".to_owned(),
         s(SLOTS.get(usize::try_from(e.slot).ok()?)?),
     )];
-    sound_or(
-        &mut m,
-        "equip_sound",
-        &e.equip_sound,
-        "minecraft:item.armor.equip_generic",
-    )?;
+    sound_opt(&mut m, "equip_sound", &e.equip_sound)?;
     if let Some(a) = &e.asset_id {
         put(&mut m, "asset_id", s(a));
     }
@@ -338,12 +321,7 @@ fn equippable(e: &Equippable) -> Option<Node> {
     bool_or(&mut m, "damage_on_hurt", e.damage_on_hurt, true);
     bool_or(&mut m, "equip_on_interact", e.equip_on_interact, false);
     bool_or(&mut m, "can_be_sheared", e.can_be_sheared, false);
-    sound_or(
-        &mut m,
-        "shearing_sound",
-        &e.shearing_sound,
-        "minecraft:item.shears.snip",
-    )?;
+    sound_opt(&mut m, "shearing_sound", &e.shearing_sound)?;
     Some(Node::Map(m))
 }
 
@@ -853,7 +831,7 @@ pub fn node(name: &str, v: &ComponentValue) -> Option<Node> {
         // These travel as their codec NBT, which hashes the same as the codec value.
         (
             "bucket_entity_data" | "map_decorations" | "debug_stick_state" | "recipes" | "lock"
-            | "container_loot",
+            | "container_loot" | "dispense_behavior",
             V::Nbt(t),
         ) => from_tag(t),
         ("can_place_on" | "can_break", V::AdventurePredicate(list)) => {

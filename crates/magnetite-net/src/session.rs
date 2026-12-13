@@ -1,6 +1,7 @@
+use crate::auth::{KeyExchange, SERVER_NAME};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
-use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, server_hash, split};
+use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, split};
 use anyhow::{Context, Result, bail, ensure};
 use magnetite_data::network;
 use magnetite_data::packets::{handshake, login, status};
@@ -10,8 +11,8 @@ use magnetite_protocol::packets::config::{
     RegistryEntry, SelectKnownPacksOut, UpdateEnabledFeatures, UpdateTags,
 };
 use magnetite_protocol::packets::login::{
-    EncryptionRequest, EncryptionResponse, LoginCompression, LoginDisconnect, LoginFinished,
-    LoginHello,
+    ApplyOptions, KeyRequest, KeyResponse, LoginDisconnect, LoginFinished, LoginHello,
+    OPTION_COMPRESSION, OPTION_ENCRYPTION, SetupCompression,
 };
 use magnetite_protocol::packets::play;
 use magnetite_protocol::packets::status::{PingRequest, PongResponse, StatusResponse};
@@ -19,7 +20,7 @@ use magnetite_protocol::packets::{
     CustomClickActionConfig, CustomQuery, CustomQueryAnswer, ResourcePackConfig,
     ResourcePackPushConfig, ServerLinksConfig,
 };
-use magnetite_protocol::types::{ByteArray, GameProfile, KnownPack, Raw, VarInt};
+use magnetite_protocol::types::{GameProfile, KnownPack, Raw, VarInt};
 use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
 use magnetite_text::Component;
 use rand::Rng;
@@ -54,7 +55,7 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
         .await
         .context("handshake timed out")??
     {
-        if !net.live.enable_status.load(Ordering::Relaxed) {
+        if !net.live.enable_status.load(Ordering::Relaxed) || !net.config.legacy_status {
             return Ok(());
         }
         return legacy_ping(&net, stream, addr).await;
@@ -76,6 +77,11 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
     let bungee = net.config.proxy.mode == ProxyMode::Bungeecord;
     let intent = parse_handshake(&body, bungee)?;
     let (virtual_host, fields) = bungee_fields(&intent.host);
+    let (virtual_host, query) = crate::address::split(virtual_host);
+    // Vanilla closes the connection without a word when the address lacks an allowed id.
+    if !crate::address::allowed(query, &net.config.allowed_connection_ids) {
+        return Ok(());
+    }
     match intent.intent {
         1 => {
             if !net.live.enable_status.load(Ordering::Relaxed) {
@@ -397,6 +403,7 @@ async fn status_loop(
                     version: format!("Magnetite {VERSION_NAME}"),
                     protocol: PROTOCOL_VERSION,
                     favicon: net.config.icon.clone().unwrap_or_default(),
+                    contact: net.config.status_contact.clone(),
                     sample,
                     hide_players: false,
                 };
@@ -515,19 +522,18 @@ async fn login_phase(
         _ => None,
     };
     let mut key = None;
-    let profile = match (forwarded, &net.keys) {
+    let profile = match (forwarded, net.authenticate) {
         (Some(f), _) => {
             addr = SocketAddr::new(f.ip, addr.port());
             key = f.key;
             f.profile
         }
-        (None, Some(keys)) => {
-            let mut challenge = [0u8; 4];
-            rand::rng().fill_bytes(&mut challenge);
-            w.send(&EncryptionRequest {
-                server_id: String::new(),
-                public_key: ByteArray(keys.public_der.clone()),
-                challenge: ByteArray(challenge.to_vec()),
+        (None, true) => {
+            let exchange = KeyExchange::new();
+            w.send(&KeyRequest {
+                salt: exchange.salt,
+                server_id: SERVER_NAME.into(),
+                server_key: exchange.public_key.clone(),
                 should_authenticate: true,
             })
             .await?;
@@ -535,21 +541,24 @@ async fn login_phase(
             if id != login::serverbound::KEY {
                 return Err(unexpected_login(id));
             }
-            let resp: EncryptionResponse = decode_exact(&body)?;
+            let resp: KeyResponse = decode_exact(&body)?;
             // Vanilla calls every failure here a protocol error.
-            if keys.decrypt(&resp.challenge.0).ok().as_deref() != Some(&challenge[..]) {
+            let keys = exchange
+                .session(&resp.client_key, &hello.name, PROTOCOL_VERSION, true)
+                .ok_or_else(|| illegal_state("Protocol error"))?;
+            if !proxy::ct_eq(&keys.integrity, &resp.signature) {
+                tracing::warn!("Signature mismatch, potential tampering detected!");
                 return Err(illegal_state("Protocol error"));
             }
-            let secret: [u8; 16] = keys
-                .decrypt(&resp.secret.0)
-                .ok()
-                .and_then(|s| s.try_into().ok())
-                .ok_or_else(|| illegal_state("Protocol error"))?;
-            r.enable_encryption(&secret);
-            w.enable_encryption(&secret);
-            let hash = server_hash("", &secret, &keys.public_der);
             let ip = net.config.prevent_proxy.then(|| addr.ip().to_string());
-            match crate::auth::has_joined(&net.http, &hello.name, &hash, ip.as_deref()).await {
+            let profile = match crate::auth::has_joined(
+                &net.http,
+                &hello.name,
+                &keys.server_id,
+                ip.as_deref(),
+            )
+            .await
+            {
                 Ok(Some(p)) => p,
                 Ok(None) => {
                     tracing::error!(
@@ -564,9 +573,21 @@ async fn login_phase(
                     );
                     return Err(kick("multiplayer.disconnect.authservers_down"));
                 }
+            };
+            // Both sides switch to encryption once the client confirms it did.
+            w.send(&ApplyOptions {
+                options: OPTION_ENCRYPTION,
+            })
+            .await?;
+            let (id, _) = read(net, r, rate).await?;
+            if id != login::serverbound::OPTIONS_APPLIED {
+                return Err(unexpected_login(id));
             }
+            r.enable_encryption(&keys.inbound);
+            w.enable_encryption(&keys.outbound);
+            profile
         }
-        (None, None) => GameProfile {
+        (None, false) => GameProfile {
             id: offline_uuid(&hello.name),
             name: hello.name,
             properties: Vec::new(),
@@ -586,22 +607,31 @@ async fn login_phase(
     if let Some(reason) = reason {
         return Err(kick_with(reason));
     }
-    if let Some(t) = net.config.compression_threshold {
-        w.send(&LoginCompression {
+    let threshold = net.config.compression_threshold;
+    if let Some(t) = threshold {
+        w.send(&SetupCompression {
             threshold: t as i32,
         })
         .await?;
-        r.set_threshold(Some(t));
-        w.set_threshold(Some(t));
     }
     w.send(&LoginFinished {
         profile: profile.clone(),
         session_id: net.session_id,
+        options: if threshold.is_some() {
+            OPTION_COMPRESSION
+        } else {
+            0
+        },
     })
     .await?;
     let (id, _) = read(net, r, rate).await?;
     if id != login::serverbound::LOGIN_ACKNOWLEDGED {
         return Err(unexpected_login(id));
+    }
+    // Compression starts with the first packet after the acknowledgement in both directions.
+    if threshold.is_some() {
+        r.set_threshold(threshold);
+        w.set_threshold(threshold);
     }
     Ok((profile, key, addr))
 }
@@ -1522,6 +1552,7 @@ async fn legacy_ping(net: &Net, mut stream: TcpStream, addr: SocketAddr) -> Resu
         version: VERSION_NAME.to_owned(),
         protocol: 127,
         favicon: String::new(),
+        contact: String::new(),
         sample: Vec::new(),
         hide_players: false,
     };
@@ -1885,6 +1916,9 @@ mod tests {
                 enforce_secure_profile: false,
                 accept_transfers: false,
                 icon: None,
+                status_contact: String::new(),
+                legacy_status: true,
+                allowed_connection_ids: Vec::new(),
                 chat_spam_seconds: 0,
                 command_spam_seconds: 0,
             },

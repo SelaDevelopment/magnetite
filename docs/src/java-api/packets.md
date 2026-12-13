@@ -1,6 +1,6 @@
 # Packets
 
-The packet API lets plugins read, cancel, replace and send packets without NMS or Netty. Packets are named by their vanilla key, and ids come from the server's extracted protocol 777 data.
+The packet API lets plugins read, cancel, replace and send packets without NMS or Netty. Packets are named by their vanilla key, and ids come from the server's extracted protocol 778 data.
 
 ## Model
 
@@ -88,4 +88,4 @@ packets.send(player, heldSlot, body);
 
 - send works from any thread and skips packet listeners.
 - The type must be clientbound and match the player's current state.
-- Bodies use the vanilla wire format of protocol 777.
+- Bodies use the vanilla wire format of protocol 778.

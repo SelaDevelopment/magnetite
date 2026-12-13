@@ -84,7 +84,7 @@ public final class NoiseDump {
                     .getOrThrow(ResourceKey.create(Registries.NOISE_SETTINGS, Identifier.withDefaultNamespace(sname)))
                     .value();
                 for (long seed : DumpUtil.SEEDS) {
-                    RandomState rs = RandomState.create(getter, seed, settings);
+                    RandomState rs = RandomState.createForTesting(getter, seed, settings);
                     for (ResourceKey<NormalNoise> key : keys) {
                         Noise noise = rs.getOrCreateNoise(key);
                         String id = key.identifier().toString();

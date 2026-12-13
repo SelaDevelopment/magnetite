@@ -1,10 +1,13 @@
+mod biomes;
 mod chunk;
 mod flat;
 mod light;
 mod palette;
 
+pub use biomes::{BiomeUpscaler, ColumnBiomes, biome_index};
 pub use chunk::{
-    BlockEntity, Chunk, ChunkCell, ChunkMeta, ChunkPos, ScheduledTick, Section, local_key,
+    BlockEntity, Chunk, ChunkCell, ChunkMeta, ChunkPos, ScheduledTick, Section, is_border_sample,
+    local_key,
 };
 pub use flat::FlatGenerator;
 pub use light::{ChunkLight, Layers, Nibbles};
@@ -44,26 +47,16 @@ fn state_flags() -> &'static StateFlags {
                 b.name,
                 "minecraft:air" | "minecraft:cave_air" | "minecraft:void_air"
             );
-            let is_fluid = matches!(b.name, "minecraft:water" | "minecraft:lava");
-            let wl = b.properties.iter().position(|(k, _)| *k == "waterlogged");
             for s in 0..b.state_count {
-                let id = (b.first_state + s) as usize;
-                air[id] = is_air;
-                fluid[id] = is_fluid || wl.is_some_and(|p| waterlogged(b, s, p));
+                let id = b.first_state + s;
+                air[id as usize] = is_air;
+                // Kelp, seagrass and bubble columns hold water too, like the vanilla fluid state.
+                fluid[id as usize] =
+                    magnetite_data::blocks::fluid(id) != magnetite_data::blocks::Fluid::None;
             }
         }
         StateFlags { air, fluid }
     })
-}
-
-// True when the waterlogged property of this state is true.
-fn waterlogged(b: &magnetite_data::blocks::BlockInfo, state: u32, prop: usize) -> bool {
-    let mut stride = 1;
-    for (_, vals) in &b.properties[prop + 1..] {
-        stride *= vals.len() as u32;
-    }
-    let vals = b.properties[prop].1;
-    vals[((state / stride) % vals.len() as u32) as usize] == "true"
 }
 
 /// True for air blocks.

@@ -134,15 +134,21 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
     let now = ctx.shared.tick as i64;
     let mut finished = None;
     let aimed = {
-        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+            .acting_for(ctx.player);
         match magnetite_block::items::bucket::raycast(&level, &uctx, false) {
             Some((pos, face)) => {
                 if (elapsed + 1) % 10 == 5 {
                     let s = level.block(pos);
                     let (sound, _) = magnetite_block::items::brush::sounds(s);
                     level.sound(player::center(pos), sound, 1.0, 1.0);
-                    finished =
-                        magnetite_block::items::brush::brush(&mut level, pos, face, &held, now);
+                    finished = magnetite_block::items::brush::brush(
+                        &mut level,
+                        (pos, face),
+                        &held,
+                        ctx.id,
+                        now,
+                    );
                 }
                 true
             }
@@ -275,7 +281,7 @@ pub(crate) fn disable_shield(e: &mut GameEntity, tick: u64, ticks: i32) {
     }
 }
 
-fn on_cooldown(e: &GameEntity, item: &ItemStack, tick: u64) -> bool {
+pub(super) fn on_cooldown(e: &GameEntity, item: &ItemStack, tick: u64) -> bool {
     // A use_cooldown group, which plugins may also start, covers every item that names it.
     let group = stack::default_component(item, "minecraft:use_cooldown")
         .and_then(|v| v["cooldown_group"].as_str().map(str::to_owned));
@@ -373,8 +379,8 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
         "SpawnEggItem" => return super::place::spawn_egg_on_water(ctx, m, hand, item),
         "InstrumentItem" => return goat_horn(ctx, m, item),
         "EmptyMapItem" => return empty_map(ctx, m, hand, item),
-        "PlaceOnWaterBlockItem" => return super::place::place_on_water(ctx, m, hand, item),
-        "SnowballItem" | "EggItem" | "EnderpearlItem" | "ExperienceBottleItem" => {
+        "PlaceOnFluidBlockItem" => return super::place::place_on_water(ctx, m, hand, item),
+        "SnowballItem" | "EggItem" | "EnderpearlItem" | "ExperienceBottleItem" | "IceBallItem" => {
             return throw(ctx, m, hand, item, class);
         }
         "WindChargeItem" => return wind_charge(ctx, m, hand, item),
@@ -579,6 +585,13 @@ fn throw(
             0.4,
         ),
         "EggItem" => (Throwable::Egg, 1.5, 0.0, "minecraft:entity.egg.throw", 0.4),
+        "IceBallItem" => (
+            Throwable::IceBall,
+            1.5,
+            0.0,
+            "minecraft:entity.ice_ball.throw",
+            0.4,
+        ),
         "EnderpearlItem" => (
             Throwable::EnderPearl,
             1.5,
@@ -596,7 +609,7 @@ fn throw(
     };
     let id = ctx.shared.entities.reserve_id();
     let pos = Vec3::new(m.eye[0], m.eye[1] - 0.1, m.eye[2]);
-    let e = throw_item(
+    let mut e = throw_item(
         id,
         what,
         pos,
@@ -607,6 +620,8 @@ fn throw(
         true,
         entity_rng(),
     );
+    // The projectile carries one of the thrown stack with its components, like spawnProjectileFromRotation.
+    magnetite_entity::set_thrown_item(&mut e, &item);
     // A cancelled launch keeps the item and makes no sound, like Paper.
     if crate::spawn_hooks::launch_now(&e) {
         crate::player_events::resync_hands(ctx.player);

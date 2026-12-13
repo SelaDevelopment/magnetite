@@ -143,6 +143,7 @@ pub fn run(name: &str, c: &mut Ctx) -> Result<i32, CommandError> {
         "advancement" => crate::advancement_cmd::advancement(c),
         "fillbiome" => crate::fillbiome::fillbiome(c),
         "locate" => crate::locate::locate(c),
+        "environmentattribute" => crate::environmentattribute::environmentattribute(c),
         "loot" => crate::loot::loot(c),
         "place" => crate::place::place(c),
         "posteffect" => crate::posteffect::posteffect(c),
@@ -854,10 +855,16 @@ fn summon(c: &mut Ctx) -> Result<i32, CommandError> {
             .map_err(|_| CommandError::from(tr("argument.nbt.invalid", vec![text("")])))?,
         None => Default::default(),
     };
-    let e = c.server.summon_with(&kind, pos, &nbt)?;
-    let key = format!("entity.{}", kind.replace(':', "."));
-    c.ok(tr("commands.summon.success", vec![tr(&key, vec![])]), true);
-    Ok(e.id)
+    let named = nbt.contains_key("CustomName");
+    let made = c.server.summon_with(&kind, pos, &nbt)?;
+    let name = if named {
+        text(&made.name)
+    } else {
+        tr(&format!("entity.{}", kind.replace(':', ".")), vec![])
+    };
+    c.ok(tr("commands.summon.success", vec![name]), true);
+    // A summon counts once whatever it made, like SummonCommand spawnEntity.
+    Ok(1)
 }
 
 fn time(c: &mut Ctx) -> Result<i32, CommandError> {

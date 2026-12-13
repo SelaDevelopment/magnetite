@@ -6,6 +6,7 @@ import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
+import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.world.MagnetiteBlock;
 import java.util.ArrayList;
 import java.util.UUID;
@@ -43,6 +44,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.MenuType;
 import org.jspecify.annotations.Nullable;
 
 /** Builds Bukkit events from up_event payloads and writes the verdict back on the Server thread. */
@@ -133,9 +135,12 @@ final class GameEvents {
                         ENTITY_TELEPORT, COMBUST, POTION_EFFECT, POTION_SPLASH, BREED_TAME, ITEM_SPAWN, ITEM_DESPAWN,
                         ITEM_MERGE, EXPLOSION_PRIME, MOB_ITEM, AIR_CHANGE, VILLAGER_TRADE, TRANSFORM ->
                         EntityHookEvents.handle(server, event, payload);
-                case VEHICLE, VEHICLE_MOVE, HANGING, WEATHER, WORLD_CHANGE, SERVER_PING, RAID, BATCH ->
+                case VEHICLE, VEHICLE_MOVE, HANGING, WEATHER, WORLD_CHANGE, SERVER_PING, RAID, BATCH, LOOT_GENERATE ->
                         WorldHookEvents.handle(server, event, payload);
                 case CLIENT_OPTIONS -> clientOptions(in);
+                case TRADE_RESULT -> tradeResult(in);
+                case ADVANCEMENT_REVOKE -> advancementRevoke(in);
+                case ADVANCEMENT_GRANT -> advancementGrant(in);
                 default -> NONE;
             };
         } catch (RuntimeException e) {
@@ -450,27 +455,65 @@ final class GameEvents {
         return dev.magnetite.bridge.entity.MagnetiteMob.of(id, type, uuid, server.world(), at, health, dead);
     }
 
-    // The damage source of a hit, so the event and the combat tracker see the real attacker.
-    private static org.bukkit.damage.DamageSource damageSource(String type, @Nullable MagnetitePlayer attacker) {
-        return new MagnetiteDamageSource(WorldHookEvents.damageType(type), attacker, attacker, null,
+    // An entity behind a hit, an online player, a live entity or a snapshot of one that is gone.
+    private org.bukkit.entity.@Nullable Entity dealer(Wire.Reader in) {
+        int id = in.i32();
+        String type = in.text();
+        double[] at = {Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()),
+                Double.longBitsToDouble(in.i64())};
+        if (id < 0) {
+            return null;
+        }
+        MagnetitePlayer p = server.players().get(id);
+        if (p != null) {
+            return p;
+        }
+        return type.isEmpty() ? dev.magnetite.bridge.entity.MagnetiteMob.byId(id)
+                : dev.magnetite.bridge.entity.MagnetiteMob.ref(id, type, server.world(), at);
+    }
+
+    // Attacker, the entity that dealt the hit and the damage type, the source an event carries.
+    private MagnetiteDamageSource damageSource(Wire.Reader in) {
+        org.bukkit.entity.Entity causing = dealer(in);
+        org.bukkit.entity.Entity direct = dealer(in);
+        if (causing != null && direct != null && causing.getEntityId() == direct.getEntityId()) {
+            direct = causing;
+        }
+        return new MagnetiteDamageSource(WorldHookEvents.damageType(in.text()), causing, direct, null,
                 net.kyori.adventure.pointer.Pointers.empty());
     }
 
-    // Mob, attacker or minus one, damage type, damage. Result cancel then the final damage.
+    // Like Paper, the damager is the entity that dealt the hit, the arrow and not its shooter.
+    private static org.bukkit.event.entity.EntityDamageEvent damageEvent(org.bukkit.entity.Entity victim,
+            MagnetiteDamageSource source, double amount) {
+        org.bukkit.entity.Entity damager = source.direct();
+        String type = source.type().getKey().getKey();
+        return damager == null
+                ? new org.bukkit.event.entity.EntityDamageEvent(victim, cause(type), source, amount)
+                : new org.bukkit.event.entity.EntityDamageByEntityEvent(damager, victim, dealtCause(type, damager),
+                        source, amount);
+    }
+
+    // Calls the event of a hit, a projectile that dealt it knows its shooter meanwhile.
+    private void callHit(org.bukkit.event.Event event, MagnetiteDamageSource source) {
+        if (source.direct() instanceof org.bukkit.entity.Projectile shot) {
+            dev.magnetite.bridge.entity.MagnetiteMob.duringShot(shot, source.causing(),
+                    () -> server.plugins().callEvent(event));
+        } else {
+            server.plugins().callEvent(event);
+        }
+    }
+
+    // Mob, hit source, damage. Result cancel then the final damage.
     private byte[] mobDamage(Wire.Reader in) {
         org.bukkit.entity.LivingEntity victim = mob(in, false);
-        MagnetitePlayer attacker = player(in.i32());
-        String type = in.text();
+        MagnetiteDamageSource source = damageSource(in);
         double amount = Double.longBitsToDouble(in.i64());
         if (victim == null) {
             return NONE;
         }
-        org.bukkit.damage.DamageSource source = damageSource(type, attacker);
-        org.bukkit.event.entity.EntityDamageEvent event = attacker == null
-                ? new org.bukkit.event.entity.EntityDamageEvent(victim, cause(type), source, amount)
-                : new org.bukkit.event.entity.EntityDamageByEntityEvent(attacker, victim,
-                        org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, amount);
-        server.plugins().callEvent(event);
+        org.bukkit.event.entity.EntityDamageEvent event = damageEvent(victim, source, amount);
+        callHit(event, source);
         // Like Paper, a hit that goes through becomes the last damage cause.
         if (!event.isCancelled()) {
             victim.setLastDamageCause(event);
@@ -479,11 +522,10 @@ final class GameEvents {
                 .i64(Double.doubleToLongBits(event.getFinalDamage())).toBytes();
     }
 
-    // Mob, attacker or minus one, damage type, experience, drops. Result the experience and drops to use.
+    // Mob, hit source, experience, drops. Result the experience and drops to use.
     private byte[] mobDeath(Wire.Reader in) {
         org.bukkit.entity.LivingEntity victim = mob(in, true);
-        in.i32();
-        in.text();
+        MagnetiteDamageSource source = damageSource(in);
         int exp = in.i32();
         int n = in.i32();
         java.util.List<ItemStack> drops = new ArrayList<>();
@@ -496,10 +538,9 @@ final class GameEvents {
         if (victim == null) {
             return NONE;
         }
-        org.bukkit.event.entity.EntityDeathEvent event = new org.bukkit.event.entity.EntityDeathEvent(victim,
-                new MagnetiteDamageSource(DamageType.GENERIC, null, null, null,
-                        net.kyori.adventure.pointer.Pointers.empty()), drops, exp);
-        server.plugins().callEvent(event);
+        org.bukkit.event.entity.EntityDeathEvent event =
+                new org.bukkit.event.entity.EntityDeathEvent(victim, source, drops, exp);
+        callHit(event, source);
         Wire.Writer out = new Wire.Writer().raw(NONE_FLAG).i32(event.getDroppedExp()).i32(event.getDrops().size());
         for (ItemStack stack : event.getDrops()) {
             out.bytes(ItemCodec.encode(stack));
@@ -994,27 +1035,57 @@ final class GameEvents {
             case "player_attack", "mob_attack" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK;
             case "magic", "indirect_magic" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.MAGIC;
             case "wither" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.WITHER;
-            case "explosion", "player_explosion" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_EXPLOSION;
+            case "explosion", "player_explosion", "bad_respawn_point" ->
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.BLOCK_EXPLOSION;
             case "arrow", "trident" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.PROJECTILE;
             default -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.CUSTOM;
         };
     }
 
-    // Victim, attacker or minus one, damage type, damage bits. Result cancel then final damage bits.
+    // The cause of a hit an entity dealt, by the damage type and what the entity is, like Paper.
+    private static org.bukkit.event.entity.EntityDamageEvent.DamageCause dealtCause(String type,
+            org.bukkit.entity.Entity damager) {
+        switch (type) {
+            case "explosion", "player_explosion", "bad_respawn_point", "fireworks" -> {
+                return damager instanceof org.bukkit.entity.TNTPrimed
+                        ? org.bukkit.event.entity.EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
+                        : org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_EXPLOSION;
+            }
+            default -> {
+            }
+        }
+        if (damager instanceof org.bukkit.entity.ThrownPotion) {
+            return org.bukkit.event.entity.EntityDamageEvent.DamageCause.MAGIC;
+        }
+        if (damager instanceof org.bukkit.entity.Projectile) {
+            return org.bukkit.event.entity.EntityDamageEvent.DamageCause.PROJECTILE;
+        }
+        return switch (type) {
+            case "thorns" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.THORNS;
+            case "sonic_boom" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.SONIC_BOOM;
+            case "falling_stalactite", "falling_block", "falling_anvil" ->
+                org.bukkit.event.entity.EntityDamageEvent.DamageCause.FALLING_BLOCK;
+            case "lightning_bolt" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.LIGHTNING;
+            case "fall" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.FALL;
+            case "dragon_breath" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.DRAGON_BREATH;
+            case "magic" -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.MAGIC;
+            default -> org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK;
+        };
+    }
+
+    // Victim, hit source, damage bits. Result cancel then final damage bits.
     private byte[] entityDamage(Wire.Reader in) {
         MagnetitePlayer victim = player(in.i32());
-        MagnetitePlayer attacker = player(in.i32());
-        String type = in.text();
+        MagnetiteDamageSource source = damageSource(in);
         double amount = Double.longBitsToDouble(in.i64());
         if (victim == null) {
             return NONE;
         }
-        org.bukkit.damage.DamageSource source = damageSource(type, attacker);
-        org.bukkit.event.entity.EntityDamageEvent event = attacker == null
-                ? new org.bukkit.event.entity.EntityDamageEvent(victim, cause(type), source, amount)
-                : new org.bukkit.event.entity.EntityDamageByEntityEvent(attacker, victim,
-                        org.bukkit.event.entity.EntityDamageEvent.DamageCause.ENTITY_ATTACK, source, amount);
-        server.plugins().callEvent(event);
+        org.bukkit.event.entity.EntityDamageEvent event = damageEvent(victim, source, amount);
+        callHit(event, source);
+        if (!event.isCancelled()) {
+            victim.setLastDamageCause(event);
+        }
         return new Wire.Writer().raw(new byte[] {event.isCancelled() ? CANCELLED : 0})
                 .i64(Double.doubleToLongBits(event.getFinalDamage())).toBytes();
     }
@@ -1099,19 +1170,29 @@ final class GameEvents {
 
     private InventoryView viewOf(MagnetitePlayer p, boolean plugin, int code, byte[][] own) {
         InventoryView open = p.getOpenInventory();
-        if (plugin && open.getTopInventory() instanceof MagnetiteInventory inv && inv.menu() != null) {
+        Inventory openTop = dev.magnetite.bridge.inventory.MenuViews.base(open.getTopInventory());
+        if (plugin && openTop instanceof MagnetiteInventory inv && inv.menu() != null) {
             inv.menu().receive(own);
             return open;
+        }
+        // The typed view of the open menu, like the view of the open container in Paper.
+        if (open instanceof dev.magnetite.bridge.inventory.MenuViews.Linked linked && linked.code() == code) {
+            return linked;
+        }
+        if (code != 0 && dev.magnetite.bridge.inventory.MenuViews.menuNameOf(code) != null) {
+            return dev.magnetite.bridge.inventory.MenuViews.world(p, code, Component.empty(), own, null);
         }
         // A menu Rust owns shows as a plain inventory with the contents it sent.
         InventoryType type = switch (code) {
             case 100 -> InventoryType.DISPENSER;
             case 101 -> InventoryType.HOPPER;
             case 102 -> InventoryType.SHULKER_BOX;
+            case PluginMenu.JUKEBOX_CODE -> InventoryType.CHEST;
             case 0 -> InventoryType.CRAFTING;
             default -> InventoryType.CHEST;
         };
         int size = own.length == 0 ? type.getDefaultSize() : own.length;
+        MenuType menuType = code == PluginMenu.JUKEBOX_CODE ? MenuType.JUKEBOX : null;
         Inventory top = type == InventoryType.CHEST ? server.createInventory(null, Math.max(9, size - size % 9))
                 : server.createInventory(null, type);
         for (int i = 0; i < own.length && i < top.getSize(); i++) {
@@ -1120,7 +1201,7 @@ final class GameEvents {
                 top.setItem(i, stack);
             }
         }
-        return new MagnetiteInventoryView(p, top, p.getInventory(), Component.empty());
+        return new MagnetiteInventoryView(p, top, p.getInventory(), Component.empty(), menuType);
     }
 
     // Plugin flag, window code, slot, button, click mode, own slots, clicked item and cursor.
@@ -1192,21 +1273,104 @@ final class GameEvents {
         return NONE;
     }
 
-    // A menu a player opened in the world, window code and title as JSON.
+    // A menu about to open, window code, title as JSON, slots and the block behind it.
     private byte[] open(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         int code = in.i32();
         String title = in.text();
         byte[][] own = slots(in);
+        int mode = in.hasMore() ? in.i32() : 0;
+        int[] at = mode == 0 ? new int[3] : new int[] {in.i32(), in.i32(), in.i32()};
         if (p == null) {
             return NONE;
         }
-        InventoryView view = viewOf(p, false, code, own);
-        InventoryView shown = new MagnetiteInventoryView(p, view.getTopInventory(), p.getInventory(),
-                title.isEmpty() ? Component.empty() : Text.fromJson(title));
+        Component shownTitle = title.isEmpty() ? Component.empty() : Text.fromJson(title);
+        // A view a plugin built and opened through Rust is the view of its open event, like Paper.
+        InventoryView pending = p.pendingView(code);
+        InventoryView shown;
+        if (pending != null) {
+            shown = pending;
+        } else if (dev.magnetite.bridge.inventory.MenuViews.menuNameOf(code) != null) {
+            dev.magnetite.bridge.inventory.MenuViews.State block = new dev.magnetite.bridge.inventory.MenuViews.State(0, 0,
+                    code, title, mode, at[0], at[1], at[2], 0, new int[0], new int[0], new String[0]);
+            dev.magnetite.bridge.inventory.MenuViews.Linked made = dev.magnetite.bridge.inventory.MenuViews.world(p, code,
+                    shownTitle, own, block);
+            made.adoptNext();
+            shown = made;
+        } else {
+            InventoryView view = viewOf(p, false, code, own);
+            shown = new MagnetiteInventoryView(p, view.getTopInventory(), p.getInventory(), shownTitle, view.getMenuType());
+        }
         InventoryOpenEvent event = new InventoryOpenEvent(shown);
         server.plugins().callEvent(event);
+        if (event.isCancelled()) {
+            if (pending != null) {
+                p.viewChanged(null);
+            }
+            return flags(true);
+        }
+        if (pending == null) {
+            p.viewChanged(shown);
+        }
+        return flags(false);
+    }
+
+    // Player, advancement, criterion and whether the revoke undoes the advancement, like PlayerAdvancements revoke.
+    private byte[] advancementRevoke(Wire.Reader in) {
+        MagnetitePlayer p = player(in.i32());
+        org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(in.text());
+        String criterion = in.text();
+        boolean undone = in.i32() != 0;
+        org.bukkit.advancement.Advancement adv = key == null ? null : server.getAdvancement(key);
+        if (p == null || adv == null) {
+            return NONE;
+        }
+        io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent event =
+                new io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent(p, adv, criterion);
+        server.plugins().callEvent(event);
+        if (event.isCancelled()) {
+            return flags(true);
+        }
+        if (undone) {
+            server.plugins().callEvent(new io.papermc.paper.event.player.PlayerAdvancementRevokeEvent(p, adv));
+        }
+        return flags(false);
+    }
+
+    // Player, advancement and criterion, fired after the grant, like PlayerAdvancements award in Paper.
+    private byte[] advancementGrant(Wire.Reader in) {
+        MagnetitePlayer p = player(in.i32());
+        org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(in.text());
+        String criterion = in.text();
+        org.bukkit.advancement.Advancement adv = key == null ? null : server.getAdvancement(key);
+        if (p == null || adv == null) {
+            return NONE;
+        }
+        com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent event =
+                new com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent(p, adv, criterion);
+        server.plugins().callEvent(event);
         return flags(event.isCancelled());
+    }
+
+    // Player, window, active offer or minus one and the result, like Paper callTradeResultUpdateEvent.
+    private byte[] tradeResult(Wire.Reader in) {
+        MagnetitePlayer p = player(in.i32());
+        in.i32();
+        int offer = in.i32();
+        ItemStack result = item(in);
+        if (p == null || !(p.getOpenInventory() instanceof org.bukkit.inventory.view.MerchantView view)) {
+            return NONE;
+        }
+        org.bukkit.inventory.MerchantRecipe recipe = null;
+        try {
+            java.util.List<org.bukkit.inventory.MerchantRecipe> recipes = view.getMerchant().getRecipes();
+            recipe = offer >= 0 && offer < recipes.size() ? recipes.get(offer) : null;
+        } catch (IllegalStateException e) {
+            // A merchant that is gone has no recipe to show.
+        }
+        server.plugins().callEvent(new io.papermc.paper.event.inventory.TradeResultUpdateEvent(view, recipe,
+                result.getType().isAir() ? null : result));
+        return NONE;
     }
 
     /** A dropped item stack for events, a thin entity view with the item and a position. */

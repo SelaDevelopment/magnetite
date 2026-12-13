@@ -5,22 +5,77 @@ mod rules;
 pub(crate) use rules::{BiomeGetter, GenContext, NO_WATER};
 
 use crate::biome::BiomeTable;
-use crate::density::{DensityVolume, SamplerContext, SamplerRef};
-use crate::grid::{BlockGrid, is_stone_like};
+use crate::carver::CarvingMask;
+use crate::density::{SamplerContext, SamplerRef};
+use crate::grid::{BlockGrid, BlockSets};
 use crate::math::floor_i32;
 use crate::noise::{Noise, NoiseStack};
 use crate::random::{PositionalRandomFactory, RandomSource};
 use crate::state::RandomState;
+use crate::terrain::{AIR, NoiseChunk, NoiseColumn, SOLID};
+use magnetite_world::ColumnBiomes;
 use rules::{RuleSet, SurfaceCtx, SystemView};
 use std::sync::Arc;
 
 type Res<T> = Result<T, String>;
 
-const WAY_BELOW_MIN_Y: i32 = -32512;
+// A column of the chunk by local index and block coordinates.
+#[derive(Clone, Copy)]
+struct Column {
+    x: i32,
+    z: i32,
+    bx: i32,
+    bz: i32,
+}
+
+// Depths of one solid cell, what the material rules read.
+#[derive(Clone, Copy)]
+struct Depths {
+    above: i32,
+    below: i32,
+    fluid: i32,
+    y: i32,
+}
+
+// Inputs of the frozen ocean extension of one column.
+#[derive(Clone, Copy)]
+struct Iceberg {
+    min_surface: i32,
+    biome: u32,
+    height: i32,
+}
+
+// Block biomes of the chunk being filled, with the distinct ones for quick misses.
+struct ColumnGetter<'a> {
+    biomes: &'a ColumnBiomes,
+    present: Vec<bool>,
+}
+
+impl<'a> ColumnGetter<'a> {
+    fn new(biomes: &'a ColumnBiomes) -> Self {
+        let mut present = vec![false; magnetite_world::biome_count().max(1)];
+        for b in biomes.distinct() {
+            if let Some(p) = present.get_mut(b as usize) {
+                *p = true;
+            }
+        }
+        Self { biomes, present }
+    }
+}
+
+impl BiomeGetter for ColumnGetter<'_> {
+    fn biome(&mut self, x: i32, y: i32, z: i32) -> u32 {
+        self.biomes.get(x, y, z)
+    }
+
+    fn may_contain(&mut self, ids: &[u32]) -> bool {
+        ids.iter()
+            .any(|&b| self.present.get(b as usize).copied().unwrap_or(true))
+    }
+}
 
 /// Seed dependent surface data of one dimension.
 pub(crate) struct SurfaceSystem {
-    default_block: u32,
     sea_level: i32,
     gctx: GenContext,
     bands: Vec<u32>,
@@ -41,6 +96,7 @@ pub(crate) struct SurfaceSystem {
     water_end: u32,
     packed_ice: u32,
     snow_block: u32,
+    dirt: u32,
     eroded_badlands: u32,
     frozen_ocean: u32,
     deep_frozen_ocean: u32,
@@ -115,7 +171,6 @@ impl SurfaceSystem {
         let water = magnetite_data::blocks::by_name("minecraft:water").ok_or("no water")?;
         let biome_state = |n: &str| magnetite_world::biome_id(n);
         Ok(Self {
-            default_block: settings.default_block,
             sea_level: settings.sea_level,
             gctx,
             bands: generate_bands(&mut bands_random)?,
@@ -136,6 +191,7 @@ impl SurfaceSystem {
             water_end: water.first_state + water.state_count,
             packed_ice: state_of("minecraft:packed_ice")?,
             snow_block: state_of("minecraft:snow_block")?,
+            dirt: state_of("minecraft:dirt")?,
             eroded_badlands: biome_state("minecraft:eroded_badlands"),
             frozen_ocean: biome_state("minecraft:frozen_ocean"),
             deep_frozen_ocean: biome_state("minecraft:deep_frozen_ocean"),
@@ -159,126 +215,180 @@ impl SurfaceSystem {
         s >= self.water_first && s < self.water_end
     }
 
-    fn gradient_x(grid: &BlockGrid, x: i32, z: i32) -> i32 {
-        grid.surface_first_free((x + 1).min(15), z) - grid.surface_first_free((x - 1).max(0), z)
-    }
-
-    fn gradient_z(grid: &BlockGrid, x: i32, z: i32) -> i32 {
-        grid.surface_first_free(x, (z + 1).min(15)) - grid.surface_first_free(x, (z - 1).max(0))
-    }
-
-    /// Builds the surface of a chunk column.
-    pub fn build(
+    /// Fills a chunk from its noise columns in one pass, the material rules with carving and the extensions.
+    pub fn fill_chunk(
         &self,
         sampler: &mut SamplerContext,
+        noise: &mut NoiseChunk,
         grid: &mut BlockGrid,
-        getter: &mut dyn BiomeGetter,
-        chunk_x: i32,
-        chunk_z: i32,
-        noise_min_y: i32,
+        biomes: &ColumnBiomes,
+        mask: Option<&CarvingMask>,
     ) {
-        let Some(top) = grid.highest_non_air() else {
-            return;
-        };
-        let max_block_y = (top >> 4) * 16 + 15;
-        let size_y = (max_block_y - noise_min_y + 1).max(1);
-        let min_x = chunk_x * 16;
-        let min_z = chunk_z * 16;
-        let expected = DensityVolume::unit(16, size_y, 16, min_x, noise_min_y, min_z);
-        let min_y = grid.min_y;
-        let max_y = grid.min_y + grid.height - 1;
-        let mut ctx = SurfaceCtx::new(self.view(), &self.rules, sampler, getter, expected);
-        for x in 0..16 {
-            for z in 0..16 {
-                let bx = min_x + x;
-                let bz = min_z + z;
-                let starting = grid.surface_first_free(x, z);
-                let surface_biome = ctx.biome_at(bx, starting, bz);
-                if surface_biome == self.eroded_badlands {
-                    self.eroded_badlands_extension(grid, bx, bz, starting);
+        self.fill_chunk_with(sampler, noise, (grid, biomes, mask), None);
+    }
+
+    /// Like fill_chunk, with a block that stands in for the material rules and extensions when given.
+    pub fn fill_chunk_with(
+        &self,
+        sampler: &mut SamplerContext,
+        noise: &mut NoiseChunk,
+        (grid, biomes, mask): (&mut BlockGrid, &ColumnBiomes, Option<&CarvingMask>),
+        plain: Option<u32>,
+    ) {
+        let expected = noise.volume_with_blocks();
+        let mut getter = ColumnGetter::new(biomes);
+        let mut ctx = SurfaceCtx::new(self.view(), &self.rules, sampler, &mut getter, expected);
+        let v = noise.volume;
+        for x in 0..v.size_x {
+            let bx = v.block_x(x);
+            for z in 0..v.size_z {
+                let bz = v.block_z(z);
+                noise.prepare_column(ctx.sampler(), x, z);
+                let initial = noise.column.top_block_y() + 1;
+                let surface_biome = biomes.get(bx, initial, bz);
+                if plain.is_none() && surface_biome == self.eroded_badlands {
+                    self.eroded_badlands_extension(&mut noise.column, bx, bz);
                 }
-                let height = grid.surface_first_free(x, z);
-                let gx = Self::gradient_x(grid, x, z);
-                let gz = Self::gradient_z(grid, x, z);
-                ctx.update_xz(bx, bz, gx, gz);
-                let (limit_floor, limit_ceiling) = ctx.depth_limits(&self.rules);
-                let prelim_y = if self.rules.uses_prelim {
-                    ctx.min_surface_level()
-                } else {
-                    i32::MIN
-                };
-                let mut stone_above = 0;
-                let mut water_height = NO_WATER;
-                let mut next_ceiling = i32::MAX;
-                for y in (min_y..=height).rev() {
-                    let old = grid.get(x, y, z);
-                    if magnetite_world::is_air(old) {
-                        stone_above = 0;
-                        water_height = NO_WATER;
-                    } else if magnetite_world::has_fluid(old) {
-                        if water_height == NO_WATER {
-                            water_height = y + 1;
-                        }
-                    } else {
-                        if next_ceiling >= y {
-                            next_ceiling = WAY_BELOW_MIN_Y;
-                            let mut look = y - 1;
-                            while look >= min_y - 1 {
-                                if !is_stone_like(grid.get(x, look, z)) {
-                                    next_ceiling = look + 1;
-                                    break;
-                                }
-                                look -= 1;
-                            }
-                        }
-                        stone_above += 1;
-                        let stone_below = y - next_ceiling + 1;
-                        ctx.update_y(stone_above, stone_below, water_height, y);
-                        if y >= min_y && y <= max_y {
-                            let bits = usize::from(
-                                stone_above > limit_floor && stone_below > limit_ceiling,
-                            ) | usize::from(y < prelim_y) << 1;
-                            let result = self.rules.variants[bits]
-                                .as_ref()
-                                .and_then(|rule| ctx.eval(rule));
-                            if let Some(s) = result {
-                                grid.set(x, y, z, s);
-                            }
-                        }
-                    }
-                }
-                if surface_biome == self.frozen_ocean || surface_biome == self.deep_frozen_ocean {
+                let column = Column { x, z, bx, bz };
+                self.fill_column(&mut ctx, grid, noise, column, (mask, plain));
+                let frozen =
+                    surface_biome == self.frozen_ocean || surface_biome == self.deep_frozen_ocean;
+                if plain.is_none() && frozen {
                     let min_surface = ctx.min_surface_level();
-                    self.frozen_ocean_extension(min_surface, surface_biome, grid, bx, bz, starting);
+                    let ice = Iceberg {
+                        min_surface,
+                        biome: surface_biome,
+                        height: initial,
+                    };
+                    self.frozen_ocean_extension(ice, grid, column, mask);
                 }
             }
         }
     }
 
-    /// The top material rule result for one block, used after carving.
-    #[allow(clippy::too_many_arguments)]
-    pub fn top_material(
+    fn eval_at(
         &self,
-        sampler: &mut SamplerContext,
-        grid: &BlockGrid,
-        getter: &mut dyn BiomeGetter,
-        x: i32,
-        y: i32,
-        z: i32,
-        under_fluid: bool,
+        ctx: &mut SurfaceCtx,
+        at: Depths,
+        limits: (i32, i32),
+        prelim_y: i32,
+        plain: Option<u32>,
     ) -> Option<u32> {
-        let expected = DensityVolume::unit(1, 1, 1, x, y, z);
-        let mut ctx = SurfaceCtx::new(self.view(), &self.rules, sampler, getter, expected);
-        let (lx, lz) = (x & 15, z & 15);
-        let gx = Self::gradient_x(grid, lx, lz);
-        let gz = Self::gradient_z(grid, lx, lz);
-        ctx.update_xz(x, z, gx, gz);
-        ctx.update_y(1, 1, if under_fluid { y + 1 } else { NO_WATER }, y);
-        ctx.eval(&self.rules.root)
+        if plain.is_some() {
+            return plain;
+        }
+        ctx.update_y(at.above, at.below, at.fluid, at.y);
+        let deep = at.above > limits.0 && at.below > limits.1;
+        let bits = usize::from(deep) | usize::from(at.y < prelim_y) << 1;
+        self.rules.variants[bits]
+            .as_ref()
+            .and_then(|rule| ctx.eval(rule))
     }
 
-    fn eroded_badlands_extension(&self, grid: &mut BlockGrid, bx: i32, bz: i32, height: i32) {
-        let (x, z) = (bx & 15, bz & 15);
+    fn fill_column(
+        &self,
+        ctx: &mut SurfaceCtx,
+        grid: &mut BlockGrid,
+        noise: &mut NoiseChunk,
+        c: Column,
+        (mask, plain): (Option<&CarvingMask>, Option<u32>),
+    ) {
+        let (min_gen, max_gen) = (grid.min_y, grid.min_y + grid.height - 1);
+        let col = &noise.column;
+        ctx.update_xz(c.bx, c.bz, col.gradient_x, col.gradient_z);
+        let limits = ctx.depth_limits(&self.rules);
+        let prelim_y = if self.rules.uses_prelim {
+            ctx.min_surface_level()
+        } else {
+            i32::MIN
+        };
+        let uncarvable = &BlockSets::get().uncarvable;
+        let mut above = 0;
+        let mut fluid = NO_WATER;
+        let mut next_ceiling = i32::MAX;
+        let mut carved_top = false;
+        for i in (0..=col.top_index()).rev() {
+            let y = col.block_y(i);
+            let in_range = y >= min_gen && y <= max_gen;
+            let carved = mask.is_some_and(|m| m.is_carved(c.x, y, c.z));
+            let b = col.at_index(i);
+            if b == AIR {
+                above = 0;
+                fluid = NO_WATER;
+                carved_top &= carved;
+            } else if b != SOLID && !magnetite_world::has_fluid(b) {
+                above += 1;
+                if in_range {
+                    grid.fill(c.x, y, c.z, b);
+                    if col.fluid_update(i) {
+                        grid.mark(c.x, y, c.z);
+                    }
+                }
+            } else if b != SOLID {
+                if fluid == NO_WATER {
+                    fluid = y + 1;
+                }
+                if in_range {
+                    grid.fill(c.x, y, c.z, b);
+                    if col.fluid_update(i) {
+                        grid.mark(c.x, y, c.z);
+                    }
+                }
+                carved_top &= carved;
+            } else {
+                if i <= next_ceiling {
+                    next_ceiling = col.ceiling_below(i);
+                }
+                above += 1;
+                if !in_range {
+                    continue;
+                }
+                let below = i - next_ceiling + 1;
+                let at = Depths {
+                    above,
+                    below,
+                    fluid,
+                    y,
+                };
+                let mut block = self.eval_at(ctx, at, limits, prelim_y, plain);
+                if carved && block.is_none_or(|s| !uncarvable[s as usize]) {
+                    match noise
+                        .aquifer
+                        .compute_substance(ctx.sampler(), c.bx, y, c.bz, 0.0)
+                    {
+                        Some(AIR) => {
+                            carved_top |= above == 1;
+                            continue;
+                        }
+                        Some(f) => {
+                            carved_top |= above == 1;
+                            grid.fill(c.x, y, c.z, f);
+                            if noise.aquifer.should_schedule_fluid_update() {
+                                grid.mark(c.x, y, c.z);
+                            }
+                            continue;
+                        }
+                        None => {}
+                    }
+                }
+                if carved_top {
+                    if block == Some(self.dirt) {
+                        let top = Depths { above: 1, ..at };
+                        block = self.eval_at(ctx, top, limits, prelim_y, plain);
+                    }
+                    carved_top = false;
+                }
+                if let Some(s) = block {
+                    grid.fill(c.x, y, c.z, s);
+                    if magnetite_world::has_fluid(s) {
+                        grid.mark(c.x, y, c.z);
+                    }
+                }
+            }
+        }
+    }
+
+    fn eroded_badlands_extension(&self, col: &mut NoiseColumn, bx: i32, bz: i32) {
         let a = (self.badlands_surface.get(bx as f64, 0.0, bz as f64) as f64 * 8.25).abs();
         let b = (self.pillar.get(bx as f64 * 0.2, 0.0, bz as f64 * 0.2) * 15.0f32) as f64;
         let buffer = a.min(b);
@@ -291,38 +401,34 @@ impl SurfaceSystem {
             * 1.5)
             .abs();
         let top = 64.0 + (buffer * buffer * 2.5).min((floor * 50.0).ceil() + 24.0);
-        let start = floor_i32(top);
-        if height > start {
+        let start = floor_i32(top).min(col.max_block_y());
+        if col.top_block_y() + 1 > start {
             return;
         }
-        let mut y = start;
-        while y >= grid.min_y {
-            let old = grid.get(x, y, z);
-            if old == self.default_block {
+        for y in (col.min_y()..=start).rev() {
+            let old = col.block(y);
+            if old == SOLID {
                 break;
             }
             if self.is_water(old) {
                 return;
             }
-            y -= 1;
         }
         let mut y = start;
-        while y >= grid.min_y && magnetite_world::is_air(grid.get(x, y, z)) {
-            grid.set(x, y, z, self.default_block);
+        while y >= col.min_y() && col.is_empty(y) {
+            col.set_solid(y);
             y -= 1;
         }
     }
 
     fn frozen_ocean_extension(
         &self,
-        min_surface: i32,
-        biome: u32,
+        ice: Iceberg,
         grid: &mut BlockGrid,
-        bx: i32,
-        bz: i32,
-        height: i32,
+        c: Column,
+        mask: Option<&CarvingMask>,
     ) {
-        let (x, z) = (bx & 15, bz & 15);
+        let (bx, bz) = (c.bx, c.bz);
         let a = (self.iceberg_surface.get(bx as f64, 0.0, bz as f64) as f64 * 8.25).abs();
         let b = (self
             .iceberg_pillar
@@ -338,11 +444,12 @@ impl SurfaceSystem {
             * 1.5)
             .abs();
         let mut top = (iceberg * iceberg * 1.2).min((roof * 40.0).ceil() + 14.0);
-        if self
-            .biomes
-            .info(biome)
-            .melts_iceberg_slightly(bx, self.sea_level, bz, self.sea_level)
-        {
+        if self.biomes.info(ice.biome).melts_iceberg_slightly(
+            bx,
+            self.sea_level,
+            bz,
+            self.sea_level,
+        ) {
             top -= 2.0;
         }
         if top <= 2.0 {
@@ -355,9 +462,9 @@ impl SurfaceSystem {
         let max_snow_depth = 2 + random.next_int_bound(4);
         let min_snow_height = self.sea_level + 18 + random.next_int_bound(10);
         let mut snow_depth = 0;
-        let mut y = height.max(ext_top as i32 + 1);
-        while y >= min_surface {
-            let s = grid.get(x, y, z);
+        let mut y = ice.height.max(ext_top as i32 + 1);
+        while y >= ice.min_surface {
+            let s = grid.get(c.x, y, c.z);
             let is_air = magnetite_world::is_air(s);
             let hit = (is_air && y < ext_top as i32 && random.next_double() > 0.01)
                 || (self.is_water(s)
@@ -365,11 +472,17 @@ impl SurfaceSystem {
                     && y < self.sea_level
                     && random.next_double() > 0.15);
             if hit {
-                if snow_depth <= max_snow_depth && y > min_snow_height {
-                    grid.set(x, y, z, self.snow_block);
+                let state = if snow_depth <= max_snow_depth && y > min_snow_height {
                     snow_depth += 1;
+                    self.snow_block
                 } else {
-                    grid.set(x, y, z, self.packed_ice);
+                    self.packed_ice
+                };
+                if grid.contains_y(y) && !mask.is_some_and(|m| m.is_carved(c.x, y, c.z)) {
+                    grid.set(c.x, y, c.z, state);
+                    if magnetite_world::has_fluid(state) {
+                        grid.mark(c.x, y, c.z);
+                    }
                 }
             }
             y -= 1;

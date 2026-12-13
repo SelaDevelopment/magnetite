@@ -332,7 +332,7 @@ pub fn destroy_block(level: &mut dyn Level, pos: Pos, drop: bool, limit: i32) ->
     destroy_block_by(level, pos, drop, None, limit)
 }
 
-/// Breaks a block for an entity like vanilla destroyBlock with a breaker, the game event source.
+/// Breaks a block for an entity like vanilla destroyBlock with a breaker, the game event source and the this entity of its loot.
 pub fn destroy_block_by(
     level: &mut dyn Level,
     pos: Pos,
@@ -353,7 +353,12 @@ pub fn destroy_block_by(
     }
     if drop {
         let be = level.block_entity(pos).cloned();
-        for item in crate::registry::drops(level, state, pos, be.as_ref()) {
+        let params = crate::loot::LootParams {
+            be: be.as_ref(),
+            entity: by,
+            ..Default::default()
+        };
+        for item in crate::loot::drops_with(level, state, pos, &params) {
             crate::registry::pop_resource(level, pos, item);
         }
         let none = magnetite_protocol::types::ItemStack::empty();

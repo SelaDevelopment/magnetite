@@ -51,6 +51,11 @@ public final class MagnetiteInternalApi extends AbstractInternalApiBridge {
         return new Restricted(predicate, restricted);
     }
 
+    @Override
+    public Predicate<CommandSourceStack> hasPermission(String permission) {
+        return source -> source.getSender().hasPermission(permission);
+    }
+
     /** A point of interest occupancy by its vanilla name. */
     record Occupancy(String name) implements io.papermc.paper.entity.poi.PoiType.Occupancy {
     }

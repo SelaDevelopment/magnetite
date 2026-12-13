@@ -179,6 +179,7 @@ impl<P> Entity<P> {
                     z: self.pos.z,
                     yaw: self.yaw,
                     pitch: self.pitch,
+                    head_yaw: self.head_yaw,
                     on_ground: self.on_ground,
                 }),
             });
@@ -776,7 +777,7 @@ impl<P> Entity<P> {
 
     fn ghast_sees(&self, level: &impl Level, eye: Vec3) -> bool {
         let from = Vec3::new(self.pos.x, self.pos.y + self.eye_height(), self.pos.z);
-        crate::physics::clip_blocks(level, from, eye).is_none()
+        self.clip(level, from, eye).is_none()
     }
 
     fn nearest_adult(&self, level: &impl Level) -> Option<(i32, Vec3, f64)> {

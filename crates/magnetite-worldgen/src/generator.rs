@@ -1,17 +1,18 @@
 use crate::aquifer::{Aquifer, GlobalFluid};
-use crate::biome::{
-    Biome, BiomeSource, BiomeTable, ParameterList, ZoomTable, obfuscate_seed, zoom_quart,
-};
+use crate::biome::{Biome, BiomeSource, BiomeTable, ParameterList, obfuscate_seed};
+use crate::blending::Blender;
 use crate::carver::{Carver, CarvingMask};
 use crate::density::{DensityVolume, SamplerContext};
-use crate::feature::{FeatureOrder, NoStructures, Region, StructureHook};
-use crate::grid::{BlockGrid, BlockSets};
+use crate::feature::{FeatureOrder, NoStructures, Region, StructureHook, WriteLimits};
+use crate::grid::BlockGrid;
 use crate::random::{LegacyRandomSource, Random, WorldgenRandom};
 use crate::settings::NoiseGeneratorSettings;
+use crate::shape::GenTick;
 use crate::state::RandomState;
 use crate::structure::StructureGenerator;
-use crate::surface::{BiomeGetter, GenContext, SurfaceSystem};
-use magnetite_world::{Chunk, ChunkPos};
+use crate::surface::SurfaceSystem;
+use crate::terrain::{NoiseChunk, NoiseColumn, SOLID};
+use magnetite_world::{BiomeUpscaler, Chunk, ChunkPos, ColumnBiomes};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -20,8 +21,6 @@ type Res<T> = Result<T, String>;
 const BIOME_CACHE_CHUNKS: usize = 2048;
 
 type ChunkBiomeMap = HashMap<(i32, i32), Arc<Vec<u32>>>;
-
-type LastChunk = ((i32, i32), Arc<Vec<u32>>);
 
 /// A world generation dimension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -98,8 +97,8 @@ pub struct StagePlan {
     pub carvers: bool,
 }
 
-/// A plugin terrain hook, given step bits, states from the dimension minimum and the biomes.
-pub type TerrainHook<'a> = dyn FnMut(u32, &mut [u32], &mut Vec<u32>) + 'a;
+/// A plugin terrain hook, given step bits, states from the dimension minimum and the block biomes.
+pub type TerrainHook<'a> = dyn FnMut(u32, &mut [u32], &mut ColumnBiomes) + 'a;
 
 /// Plugin terrain steps a hook runs, as bits.
 pub mod steps {
@@ -121,12 +120,62 @@ pub struct TerrainBlocks {
     pub ocean_floor_wg: Vec<i32>,
 }
 
-/// Terrain of one chunk together with its stored biomes, the input of decoration.
+impl TerrainBlocks {
+    /// Block states by y, then z, then x from min_y with heightmaps found from them, like vanilla primes them for a loaded chunk.
+    pub fn from_states(min_y: i32, states: Vec<u32>) -> TerrainBlocks {
+        let height = (states.len() / 256) as i32;
+        let motion = &crate::grid::BlockSets::get().motion_in_heightmap;
+        let mut ws = vec![min_y; 256];
+        let mut of = vec![min_y; 256];
+        for (i, &s) in states.iter().enumerate().rev() {
+            let (c, y) = (i & 255, min_y + (i >> 8) as i32 + 1);
+            if ws[c] == min_y && !crate::feature::block_states::is_air(s) {
+                ws[c] = y;
+            }
+            if of[c] == min_y && motion.get(s as usize).copied().unwrap_or(false) {
+                of[c] = y;
+            }
+        }
+        TerrainBlocks {
+            blocks: NoiseBlocks {
+                min_y,
+                height,
+                states,
+            },
+            world_surface_wg: ws,
+            ocean_floor_wg: of,
+        }
+    }
+}
+
+/// Terrain of one chunk together with its block biomes, the input of decoration.
 pub struct TerrainChunk {
-    /// Block states and heightmaps after the carver stage.
+    /// Block states and heightmaps after the terrain stage.
     pub blocks: TerrainBlocks,
-    /// Stored biome ids by quart y, then z, then x from the dimension minimum.
-    pub biomes: Arc<Vec<u32>>,
+    /// Block biomes upscaled from the noise biomes around the chunk.
+    pub biomes: Arc<ColumnBiomes>,
+    /// Noise biomes of the chunk by quart y, then z, then x, kept until it is decorated like vanilla.
+    pub noise_biomes: Option<Arc<Vec<u32>>>,
+    /// Block positions to post process once the chunk ticks, in the order vanilla marks them.
+    pub post: Vec<[i32; 3]>,
+}
+
+/// World positions of the marks of a grid in a chunk.
+fn world_marks(pos: ChunkPos, marks: &[[i32; 3]]) -> Vec<[i32; 3]> {
+    marks
+        .iter()
+        .map(|&[x, y, z]| [pos.x * 16 + x, y, pos.z * 16 + z])
+        .collect()
+}
+
+/// What the terrain step of a chunk reads besides the seed, from the biome steps before it.
+pub struct TerrainInput {
+    /// Block biomes from the biomes step.
+    pub biomes: Arc<ColumnBiomes>,
+    /// Noise biomes from the noise biomes step.
+    pub noise_biomes: Arc<Vec<u32>>,
+    /// Blending into old chunks nearby, none far from them.
+    pub blender: Option<Arc<Blender>>,
 }
 
 /// The 3x3 chunks of a decorated region, row major by z then x from the north west chunk.
@@ -135,9 +184,28 @@ pub struct DecoratedRegion {
     pub center: ChunkPos,
     states: Vec<Vec<u32>>,
     changed: Vec<bool>,
-    biomes: Vec<Arc<Vec<u32>>>,
+    biomes: Vec<Arc<ColumnBiomes>>,
     block_entities: Vec<crate::structure::level::BlockEntity>,
     entities: Vec<crate::structure::level::EntitySpawn>,
+    // Positions each chunk is marked at for post processing, the terrain marks first.
+    post: Vec<Vec<[i32; 3]>>,
+    // Ores that landed in complete chunks.
+    landed: Vec<([i32; 3], u32)>,
+    // Ticks scheduled in each chunk.
+    ticks: Vec<Vec<GenTick>>,
+}
+
+/// What was grown into a square of nine chunks beside its blocks.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Grown {
+    /// One bit per chunk whose blocks changed, in row major order from the north west.
+    pub changed: u32,
+    /// Ticks the new blocks asked for.
+    pub ticks: Vec<GenTick>,
+    /// Block entities of the new blocks.
+    pub block_entities: Vec<crate::structure::level::BlockEntity>,
+    /// Entities that came with the new blocks.
+    pub entities: Vec<crate::structure::level::EntitySpawn>,
 }
 
 /// Answers a plugin chunk generator gives before the vanilla ones, like Paper, from many threads.
@@ -162,90 +230,11 @@ pub struct WorldGenerator {
     carvers: Vec<Vec<&'static Carver>>,
     has_carvers: bool,
     zoom_seed: i64,
-    grass: (u32, u32),
-    mycelium: (u32, u32),
-    dirt: u32,
     biome_cache: Mutex<ChunkBiomeMap>,
     carver_biomes: Mutex<HashMap<(i32, i32), u32>>,
     feature_order: OnceLock<Result<FeatureOrder, String>>,
     structure_shared: OnceLock<Arc<crate::structure::Shared>>,
     plugin: OnceLock<Arc<dyn PluginHooks>>,
-}
-
-// Lookup of zoomed biomes around one chunk.
-struct ChunkBiomes<'a> {
-    wg: &'a WorldGenerator,
-    // Stored chunk biomes by chunk when reading like a world region.
-    chunks: Option<ChunkBiomeMap>,
-    min_quart: i32,
-    quarts: i32,
-    extra: HashMap<(i32, i32, i32), u32>,
-    ctx: SamplerContext,
-    zoom: Option<ZoomTable>,
-    last: Option<LastChunk>,
-    present: Option<Vec<bool>>,
-}
-
-impl ChunkBiomes<'_> {
-    fn noise_biome(&mut self, qx: i32, qy: i32, qz: i32) -> u32 {
-        if let Some(chunks) = self.chunks.as_mut() {
-            let qy = qy.clamp(self.min_quart, self.min_quart + self.quarts - 1);
-            let key = (qx >> 2, qz >> 2);
-            let wg = self.wg;
-            let c = match &self.last {
-                Some((k, c)) if *k == key => c,
-                _ => {
-                    let c = chunks
-                        .entry(key)
-                        .or_insert_with(|| wg.stored_biomes(ChunkPos::new(key.0, key.1)))
-                        .clone();
-                    &self.last.insert((key, c)).1
-                }
-            };
-            let (lx, lz, ly) = (qx & 3, qz & 3, qy - self.min_quart);
-            return c[((ly * 4 + lz) * 4 + lx) as usize];
-        }
-        let wg = self.wg;
-        let ctx = &mut self.ctx;
-        *self
-            .extra
-            .entry((qx, qy, qz))
-            .or_insert_with(|| wg.biome_id_with(ctx, qx, qy, qz))
-    }
-}
-
-impl BiomeGetter for ChunkBiomes<'_> {
-    fn may_contain(&mut self, ids: &[u32]) -> bool {
-        let Some(chunks) = &self.chunks else {
-            return true;
-        };
-        let present = self.present.get_or_insert_with(|| {
-            let mut seen = vec![false; magnetite_world::biome_count().max(1)];
-            for c in chunks.values() {
-                for &b in c.iter() {
-                    if let Some(slot) = seen.get_mut(b as usize) {
-                        *slot = true;
-                    }
-                }
-            }
-            seen
-        });
-        ids.iter()
-            .any(|&b| present.get(b as usize).copied().unwrap_or(true))
-    }
-
-    fn biome(&mut self, x: i32, y: i32, z: i32) -> u32 {
-        let (qx, qy, qz) = match &self.zoom {
-            Some(t) => t.quart(x, y, z),
-            None => zoom_quart(self.wg.zoom_seed, x, y, z),
-        };
-        self.noise_biome(qx, qy, qz)
-    }
-}
-
-fn state_range(name: &str) -> Res<(u32, u32)> {
-    let b = magnetite_data::blocks::by_name(name).ok_or_else(|| format!("no block {name}"))?;
-    Ok((b.first_state, b.first_state + b.state_count))
 }
 
 impl WorldGenerator {
@@ -280,13 +269,9 @@ impl WorldGenerator {
         range: (i32, i32),
     ) -> Res<Self> {
         let (min_y, height) = range;
-        let state = RandomState::new(seed, settings)?;
+        let state = RandomState::for_height(seed, settings, min_y, height)?;
         let s = state.settings();
-        let gctx = GenContext {
-            min_y: min_y.max(s.min_y),
-            height: height.min(s.height),
-            sea_level: s.sea_level,
-        };
+        let gctx = state.anchors();
         let surface = SurfaceSystem::new(&state, gctx, &s.material_rule)?;
         let biomes = BiomeTable::get();
         // Only biomes the source makes carve, so a data pack biome never changes another world.
@@ -314,14 +299,11 @@ impl WorldGenerator {
             surface,
             carvers,
             zoom_seed: obfuscate_seed(seed),
-            grass: state_range("minecraft:grass_block")?,
-            mycelium: state_range("minecraft:mycelium")?,
             biome_cache: Mutex::new(HashMap::new()),
             carver_biomes: Mutex::new(HashMap::new()),
             feature_order: OnceLock::new(),
             structure_shared: OnceLock::new(),
             plugin: OnceLock::new(),
-            dirt: magnetite_data::blocks::default_state("minecraft:dirt").ok_or("no dirt")?,
             state,
         })
     }
@@ -412,14 +394,19 @@ impl WorldGenerator {
                     let d = density[volume.index(x, y, z)];
                     // Solid density keeps the default block, so the aquifer is only asked below it.
                     let state = if d > 0.0 {
-                        s.default_block
+                        s.solid_block
                     } else {
                         aquifer
                             .compute_substance(ctx, bx, by, bz, d as f64)
-                            .unwrap_or(s.default_block)
+                            .unwrap_or(s.solid_block)
                     };
                     match grid.as_deref_mut() {
-                        Some(g) => g.fill(x, by, z, state),
+                        Some(g) => {
+                            g.fill(x, by, z, state);
+                            if d <= 0.0 && state != 0 && aquifer.should_schedule_fluid_update() {
+                                g.mark(x, by, z);
+                            }
+                        }
                         None => states[((y * 16 + z) * 16 + x) as usize] = state,
                     }
                 }
@@ -480,6 +467,33 @@ impl WorldGenerator {
         cache.entry(key).or_insert(ids).clone()
     }
 
+    /// Noise biome ids of a chunk by quart y, then z, then x, cached for nearby chunks.
+    pub fn noise_biomes(&self, pos: ChunkPos) -> Arc<Vec<u32>> {
+        self.stored_biomes(pos)
+    }
+
+    /// Noise biomes of a chunk as the vanilla noise biomes step makes them, blended into old chunks nearby.
+    pub fn blended_noise_biomes(&self, pos: ChunkPos, blender: Option<&Blender>) -> Arc<Vec<u32>> {
+        let base = self.stored_biomes(pos);
+        let Some(b) = blender else {
+            return base;
+        };
+        let min_q = self.min_y >> 2;
+        let mut out = base.to_vec();
+        for (i, id) in out.iter_mut().enumerate() {
+            let (qx, qz, qy) = (i as i32 & 3, (i as i32 >> 2) & 3, i as i32 >> 4);
+            if let Some(blended) = b.biome(pos.x * 4 + qx, min_q + qy, pos.z * 4 + qz) {
+                *id = blended;
+            }
+        }
+        Arc::new(out)
+    }
+
+    /// Seed of the biome zoom from noise biomes to block biomes.
+    pub fn zoom_seed(&self) -> i64 {
+        self.zoom_seed
+    }
+
     /// Biome at a quart position.
     pub fn biome_at(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> Biome {
         let mut ctx = SamplerContext::with_caches();
@@ -503,6 +517,40 @@ impl WorldGenerator {
             .id
     }
 
+    /// Block biomes of a chunk, upscaled from the noise biomes of it and its neighbours.
+    pub fn block_biomes(&self, pos: ChunkPos) -> Arc<ColumnBiomes> {
+        self.block_biomes_with(pos, &mut |p| self.stored_biomes(p))
+    }
+
+    /// Block biomes of a chunk upscaled from the noise biomes a lookup gives for it and its neighbours.
+    pub fn block_biomes_with(
+        &self,
+        pos: ChunkPos,
+        noise: &mut dyn FnMut(ChunkPos) -> Arc<Vec<u32>>,
+    ) -> Arc<ColumnBiomes> {
+        let min_q = self.min_y >> 2;
+        let quarts = (self.height >> 2).max(1);
+        let mut key = None;
+        let mut ids = Arc::new(Vec::new());
+        let up = BiomeUpscaler::new(
+            pos.x,
+            pos.z,
+            self.min_y,
+            self.height,
+            self.zoom_seed,
+            |qx, qy, qz| {
+                let at = (qx >> 2, qz >> 2);
+                if key != Some(at) {
+                    key = Some(at);
+                    ids = noise(ChunkPos::new(at.0, at.1));
+                }
+                let ly = (qy - min_q).clamp(0, quarts - 1);
+                ids[((ly * 4 + (qz & 3)) * 4 + (qx & 3)) as usize]
+            },
+        );
+        Arc::new(up.column())
+    }
+
     /// Runs the terrain stages up to a stage and returns the raw states and heightmaps.
     pub fn generate_terrain_blocks(&self, pos: ChunkPos, stage: TerrainStage) -> TerrainBlocks {
         self.generate_terrain_blocks_with(pos, stage, true)
@@ -515,20 +563,71 @@ impl WorldGenerator {
         stage: TerrainStage,
         adapt: bool,
     ) -> TerrainBlocks {
-        let min_y = self.min_y;
-        let mut grid = BlockGrid::new(min_y, self.height);
+        let biomes = (stage > TerrainStage::Noise).then(|| self.block_biomes(pos));
+        let sg = adapt.then(|| StructureGenerator::new(self));
+        self.terrain_blocks(pos, stage, sg.as_ref(), biomes.as_deref(), None)
+            .0
+    }
+
+    // The terrain stage of a chunk with its block biomes, and the positions it marked for post processing.
+    fn terrain_blocks(
+        &self,
+        pos: ChunkPos,
+        stage: TerrainStage,
+        structures: Option<&StructureGenerator>,
+        biomes: Option<&ColumnBiomes>,
+        blender: Option<&Arc<Blender>>,
+    ) -> (TerrainBlocks, Vec<[i32; 3]>) {
+        let mut grid = BlockGrid::new(self.min_y, self.height);
         let mut ctx = SamplerContext::with_caches();
-        if adapt && let Some(b) = StructureGenerator::new(self).beardifier_for(pos) {
+        if let Some(b) = structures.and_then(|sg| sg.beardifier_for(pos)) {
             ctx.set_user(crate::density::ContextKey::Beardifier, b);
         }
-        let (_, mut aquifer) = self.fill_noise(pos, &mut ctx, Some(&mut grid));
-        if stage >= TerrainStage::Surface {
-            self.surface_stage(pos, &mut ctx, &mut grid);
+        let volume = self.chunk_volume(pos);
+        if let Some(b) = blender {
+            b.install(&mut ctx, &volume);
         }
-        if stage >= TerrainStage::Carvers {
-            self.carve(pos, &mut ctx, &mut aquifer, &mut grid);
+        match biomes {
+            Some(biomes) if stage > TerrainStage::Noise => {
+                if self.noise_range().1 > 0 {
+                    let mut noise = self.noise_chunk(pos, &mut ctx);
+                    let mask = if stage >= TerrainStage::Carvers {
+                        self.carving_mask(pos, blender.map(|b| (b, &volume)))
+                    } else {
+                        None
+                    };
+                    self.surface
+                        .fill_chunk(&mut ctx, &mut noise, &mut grid, biomes, mask.as_ref());
+                    noise.release(&mut ctx);
+                }
+            }
+            _ => {
+                self.fill_noise(pos, &mut ctx, Some(&mut grid));
+            }
         }
-        Self::finish_blocks(grid)
+        let marks = world_marks(pos, &std::mem::take(&mut grid.post));
+        (Self::finish_blocks(grid), marks)
+    }
+
+    // The density volume of a chunk over the noise range.
+    fn chunk_volume(&self, pos: ChunkPos) -> DensityVolume {
+        let (lo, height) = self.noise_range();
+        DensityVolume::unit(16, height, 16, pos.x * 16, lo, pos.z * 16)
+    }
+
+    // Final density and aquifer of a chunk with the column tops.
+    fn noise_chunk(&self, pos: ChunkPos, ctx: &mut SamplerContext) -> NoiseChunk {
+        let (lo, height) = self.noise_range();
+        let volume = DensityVolume::unit(16, height, 16, pos.x * 16, lo, pos.z * 16);
+        let aquifer = Aquifer::new(
+            &self.state,
+            ctx,
+            &volume,
+            self.global_fluid(),
+            self.water,
+            self.lava,
+        );
+        NoiseChunk::new(ctx, volume, aquifer, &self.state.router().final_density)
     }
 
     // The generation heightmaps of a grid and its states.
@@ -552,89 +651,79 @@ impl WorldGenerator {
         }
     }
 
-    // Applies the surface rules to a chunk grid.
-    fn surface_stage(&self, pos: ChunkPos, ctx: &mut SamplerContext, grid: &mut BlockGrid) {
-        let min_y = self.min_y;
-        let mut chunks = HashMap::new();
-        for (cx, cz) in std::iter::once((0, 0)).chain(
-            (-1..=1)
-                .flat_map(|dx| (-1..=1).map(move |dz| (dx, dz)))
-                .filter(|d| *d != (0, 0)),
-        ) {
-            let p = ChunkPos::new(pos.x + cx, pos.z + cz);
-            chunks.insert((p.x, p.z), self.stored_biomes(p));
-        }
-        let mut getter = ChunkBiomes {
-            wg: self,
-            chunks: Some(chunks),
-            min_quart: min_y >> 2,
-            quarts: self.height >> 2,
-            extra: HashMap::new(),
-            ctx: SamplerContext::with_caches(),
-            zoom: Some(ZoomTable::new(
-                self.zoom_seed,
-                pos.x,
-                pos.z,
-                min_y,
-                min_y + self.height,
-            )),
-            last: None,
-            present: None,
-        };
-        let noise_min = self.state.settings().min_y;
-        self.surface
-            .build(ctx, grid, &mut getter, pos.x, pos.z, noise_min);
-    }
-
     /// Terrain of a chunk in a plugin world. Planned vanilla stages run, then the plugin hook.
     pub fn terrain_chunk_hooked(
         &self,
         pos: ChunkPos,
         plan: StagePlan,
+        structures: &StructureGenerator,
+        input: TerrainInput,
         hook: &mut TerrainHook<'_>,
     ) -> TerrainChunk {
-        let mut biomes = self.stored_biomes(pos).as_ref().clone();
+        let mut column = input.biomes.as_ref().clone();
         let mut grid = BlockGrid::new(self.min_y, self.height);
         let mut ctx = SamplerContext::with_caches();
-        let mut aquifer = if plan.noise {
-            if let Some(b) = StructureGenerator::new(self).beardifier_for(pos) {
+        let chunk_volume = self.chunk_volume(pos);
+        if let Some(b) = &input.blender {
+            b.install(&mut ctx, &chunk_volume);
+        }
+        if plan.noise {
+            if let Some(b) = structures.beardifier_for(pos) {
                 ctx.set_user(crate::density::ContextKey::Beardifier, b);
             }
-            self.fill_noise(pos, &mut ctx, Some(&mut grid)).1
-        } else {
-            let (lo, height) = self.noise_range();
-            let volume = DensityVolume::unit(16, height, 16, pos.x * 16, lo, pos.z * 16);
-            Aquifer::new(
+            self.fill_noise(pos, &mut ctx, Some(&mut grid));
+        }
+        let mut pending = steps::NOISE;
+        if plan.surface || plan.carvers {
+            hook(pending, &mut grid.states, &mut column);
+            pending = 0;
+            let solid = self.state.settings().solid_block;
+            let states: Vec<u32> = grid
+                .states
+                .iter()
+                .map(|&s| if s == solid { SOLID } else { s })
+                .collect();
+            // The fluid ticks the aquifer asked for go with the noise into the refill, which marks them again.
+            let mut updates = vec![false; states.len()];
+            for [x, y, z] in std::mem::take(&mut grid.post) {
+                updates[(((y - grid.min_y) * 16 + z) * 16 + x) as usize] = true;
+            }
+            let volume =
+                DensityVolume::unit(16, grid.height, 16, pos.x * 16, grid.min_y, pos.z * 16);
+            let aquifer = Aquifer::new(
                 &self.state,
                 &mut ctx,
                 &volume,
                 self.global_fluid(),
                 self.water,
                 self.lava,
-            )
-        };
-        let mut flush = |pending: &mut u32, grid: &mut BlockGrid, biomes: &mut Vec<u32>| {
-            if *pending != 0 {
-                hook(*pending, &mut grid.states, biomes);
-                grid.rescan();
-                *pending = 0;
-            }
-        };
-        let mut pending = steps::NOISE;
-        if plan.surface {
-            flush(&mut pending, &mut grid, &mut biomes);
-            self.surface_stage(pos, &mut ctx, &mut grid);
+            );
+            let mut noise = NoiseChunk::from_states(volume, aquifer, states, updates);
+            let mask = if plan.carvers {
+                self.carving_mask(pos, input.blender.as_ref().map(|b| (b, &chunk_volume)))
+            } else {
+                None
+            };
+            let mut filled = BlockGrid::new(self.min_y, self.height);
+            let plain = (!plan.surface).then_some(solid);
+            let fill = (&mut filled, &column, mask.as_ref());
+            self.surface
+                .fill_chunk_with(&mut ctx, &mut noise, fill, plain);
+            noise.release(&mut ctx);
+            grid = filled;
         }
-        pending |= steps::SURFACE;
-        if plan.carvers {
-            flush(&mut pending, &mut grid, &mut biomes);
-            self.carve(pos, &mut ctx, &mut aquifer, &mut grid);
-        }
-        pending |= steps::CAVES;
-        flush(&mut pending, &mut grid, &mut biomes);
+        hook(
+            pending | steps::SURFACE | steps::CAVES,
+            &mut grid.states,
+            &mut column,
+        );
+        grid.rescan();
+        let post = world_marks(pos, &std::mem::take(&mut grid.post));
         TerrainChunk {
             blocks: Self::finish_blocks(grid),
-            biomes: Arc::new(biomes),
+            biomes: Arc::new(column),
+            noise_biomes: Some(input.noise_biomes),
+            post,
         }
     }
 
@@ -658,21 +747,25 @@ impl WorldGenerator {
         id
     }
 
-    fn carve(
+    // Blocks the carvers of the chunks around remove, none when no carver reaches the chunk.
+    fn carving_mask(
         &self,
         pos: ChunkPos,
-        ctx: &mut SamplerContext,
-        aquifer: &mut Aquifer,
-        grid: &mut BlockGrid,
-    ) {
+        blend: Option<(&Arc<Blender>, &DensityVolume)>,
+    ) -> Option<CarvingMask> {
         if !self.has_carvers {
-            return;
+            return None;
         }
         let gctx = self.surface.gctx();
-        let max_y = gctx.min_y + gctx.height - 1 - 7;
-        let mut mask = CarvingMask::new(gctx.min_y + 1, max_y);
+        let min_y = gctx.min_y.max(self.min_y) + 1;
+        let max_y = (gctx.min_y + gctx.height - 1).min(self.min_y + self.height - 1) - 7;
+        let mut mask = CarvingMask::new(min_y, max_y);
         let mut random = WorldgenRandom::new(Random::Legacy(LegacyRandomSource::new(0)));
         let mut biome_ctx = SamplerContext::with_caches();
+        // The climate that picks carver biomes reads the blended heights of the chunk being carved.
+        if let Some((b, volume)) = blend {
+            b.install(&mut biome_ctx, volume);
+        }
         let seed = self.state.seed();
         for dx in -8..=8 {
             for dz in -8..=8 {
@@ -686,82 +779,28 @@ impl WorldGenerator {
                 }
             }
         }
-        if mask.is_empty() {
-            return;
+        if let Some((b, _)) = blend.filter(|(b, _)| b.filters_carving()) {
+            mask.apply_filter(|x, y, z| b.keeps_carving(x, y, z));
         }
-        let sets = BlockSets::get();
-        let mut getter = ChunkBiomes {
-            wg: self,
-            chunks: None,
-            min_quart: 0,
-            quarts: 0,
-            extra: HashMap::new(),
-            ctx: SamplerContext::with_caches(),
-            zoom: None,
-            last: None,
-            present: None,
-        };
-        let (grass, mycelium, dirt) = (self.grass, self.mycelium, self.dirt);
-        mask.visit(|x, z, bottom, top| {
-            let (wx, wz) = (pos.x * 16 + x, pos.z * 16 + z);
-            let mut has_grass = false;
-            for wy in (bottom..=top).rev() {
-                let old = grid.get(x, wy, z);
-                if sets.uncarvable[old as usize] {
-                    continue;
-                }
-                if (old >= grass.0 && old < grass.1) || (old >= mycelium.0 && old < mycelium.1) {
-                    has_grass = true;
-                }
-                let Some(new) = aquifer.compute_substance(ctx, wx, wy, wz, 0.0) else {
-                    continue;
-                };
-                grid.set(x, wy, z, new);
-                if has_grass && grid.get(x, wy - 1, z) == dirt {
-                    let under_fluid = magnetite_world::has_fluid(new);
-                    if let Some(top_state) = self.surface.top_material(
-                        ctx,
-                        grid,
-                        &mut getter,
-                        wx,
-                        wy - 1,
-                        wz,
-                        under_fluid,
-                    ) {
-                        grid.set(x, wy - 1, z, top_state);
-                    }
-                }
-            }
-        });
+        (!mask.is_empty()).then_some(mask)
     }
 
     /// Generates the noise stage including biomes into a chunk.
     pub fn generate_noise(&self, pos: ChunkPos) -> Chunk {
         let blocks = self.noise_blocks(pos);
-        let ids: Vec<u32> = self.chunk_biome_ids(pos);
-        self.to_chunk(pos, &blocks, &ids)
+        self.to_chunk(pos, &blocks, &self.block_biomes(pos))
     }
 
-    /// Generates noise, surface and carvers including biomes into a chunk.
+    /// Generates the terrain stage including biomes into a chunk.
     pub fn generate_terrain(&self, pos: ChunkPos) -> Chunk {
-        let t = self.generate_terrain_blocks(pos, TerrainStage::Carvers);
-        let ids = self.stored_biomes(pos);
-        self.to_chunk(pos, &t.blocks, &ids)
+        let t = self.terrain_chunk(pos);
+        self.to_chunk(pos, &t.blocks.blocks, &t.biomes)
     }
 
-    fn to_chunk(&self, pos: ChunkPos, blocks: &NoiseBlocks, biomes: &[u32]) -> Chunk {
-        let default_biome = biomes.first().copied().unwrap_or(0);
-        let mut chunk = Chunk::with_height(pos, default_biome, self.min_y, self.height);
-        for s in 0..(self.height >> 4) {
-            let section = &mut chunk.sections[s as usize];
-            for qy in 0..4 {
-                for z in 0..4 {
-                    for x in 0..4 {
-                        let b = biomes[(((s * 4 + qy) * 4 + z) * 4 + x) as usize];
-                        section.biomes.set(((qy * 4 + z) * 4 + x) as usize, b);
-                    }
-                }
-            }
+    fn to_chunk(&self, pos: ChunkPos, blocks: &NoiseBlocks, biomes: &ColumnBiomes) -> Chunk {
+        let mut chunk = Chunk::with_height(pos, 0, self.min_y, self.height);
+        for (section, b) in chunk.sections.iter_mut().zip(&biomes.sections) {
+            section.biomes = b.clone();
         }
         for y in 0..blocks.height {
             for z in 0..16 {
@@ -776,15 +815,35 @@ impl WorldGenerator {
         chunk
     }
 
+    /// Finished chunk from its generation state, for one that needs no more decoration.
+    pub fn chunk_from_terrain(&self, pos: ChunkPos, terrain: TerrainChunk) -> Chunk {
+        let mut chunk = self.to_chunk(pos, &terrain.blocks.blocks, &terrain.biomes);
+        crate::pool::recycle(terrain.blocks.blocks.states);
+        chunk.meta.post_processing = terrain.post;
+        chunk
+    }
+
     /// First free height of a column, the y above the highest matching block.
     pub fn base_height(&self, x: i32, z: i32, kind: HeightmapKind) -> i32 {
         if let Some(y) = self.plugin.get().and_then(|h| h.base_height(x, z, kind)) {
             return y;
         }
-        let s = self.state.settings();
-        let volume = DensityVolume::unit(1, s.height, 1, x, s.min_y, z);
+        let column = self.base_column(x, z);
+        match kind {
+            HeightmapKind::WorldSurfaceWg => column.top_block_y() + 1,
+            HeightmapKind::OceanFloorWg => column.top_solid_y() + 1,
+        }
+    }
+
+    /// Noise column at a position with solid cells unresolved, like the vanilla base column.
+    pub(crate) fn base_column(&self, x: i32, z: i32) -> NoiseColumn {
+        let (lo, height) = self.noise_range();
+        let volume = DensityVolume::unit(1, height.max(0), 1, x, lo, z);
+        if height <= 0 {
+            return NoiseColumn::empty(lo);
+        }
         let mut ctx = SamplerContext::with_caches();
-        let mut aquifer = Aquifer::new(
+        let aquifer = Aquifer::new(
             &self.state,
             &mut ctx,
             &volume,
@@ -792,38 +851,55 @@ impl WorldGenerator {
             self.water,
             self.lava,
         );
-        let mut density = ctx.acquire(volume.size());
-        self.state
-            .router()
-            .final_density
-            .sample_volume(&mut ctx, &mut density, &volume);
-        for y in (0..volume.size_y).rev() {
-            let by = volume.block_y(y);
-            let d = density[volume.index(0, y, 0)];
-            let state = aquifer
-                .compute_substance(&mut ctx, x, by, z, d as f64)
-                .unwrap_or(s.default_block);
-            let hit = match kind {
-                HeightmapKind::WorldSurfaceWg => state != 0,
-                HeightmapKind::OceanFloorWg => state == s.default_block,
-            };
-            if hit {
-                return by + 1;
-            }
-        }
-        s.min_y
+        let mut noise = NoiseChunk::new(
+            &mut ctx,
+            volume,
+            aquifer,
+            &self.state.router().final_density,
+        );
+        noise.prepare_column(&mut ctx, 0, 0);
+        noise.release_column(&mut ctx)
     }
 
-    /// Terrain and stored biomes of one chunk, the unit a server caches for decoration.
+    /// Terrain and block biomes of one chunk, the unit a server caches for decoration.
     pub fn terrain_chunk(&self, pos: ChunkPos) -> TerrainChunk {
         self.terrain_chunk_with(pos, true)
     }
 
     /// Like terrain_chunk, with or without structure terrain adaptation.
     pub fn terrain_chunk_with(&self, pos: ChunkPos, adapt: bool) -> TerrainChunk {
+        let sg = adapt.then(|| StructureGenerator::new(self));
+        self.terrain_chunk_from(pos, sg.as_ref(), self.terrain_input(pos))
+    }
+
+    /// The terrain input of a chunk far from old chunks, from the generator alone.
+    pub fn terrain_input(&self, pos: ChunkPos) -> TerrainInput {
+        TerrainInput {
+            biomes: self.block_biomes(pos),
+            noise_biomes: self.stored_biomes(pos),
+            blender: None,
+        }
+    }
+
+    /// Terrain of a chunk from the biomes steps and the blender it was given, adapted to the structures when given.
+    pub fn terrain_chunk_from(
+        &self,
+        pos: ChunkPos,
+        structures: Option<&StructureGenerator>,
+        input: TerrainInput,
+    ) -> TerrainChunk {
+        let (blocks, post) = self.terrain_blocks(
+            pos,
+            TerrainStage::Carvers,
+            structures,
+            Some(&input.biomes),
+            input.blender.as_ref(),
+        );
         TerrainChunk {
-            blocks: self.generate_terrain_blocks_with(pos, TerrainStage::Carvers, adapt),
-            biomes: self.stored_biomes(pos),
+            blocks,
+            biomes: input.biomes,
+            noise_biomes: Some(input.noise_biomes),
+            post,
         }
     }
 
@@ -849,12 +925,29 @@ impl WorldGenerator {
         terrain: Vec<TerrainChunk>,
         structures: Option<&StructureGenerator>,
     ) -> Res<DecoratedRegion> {
+        self.decorate_limited(center, terrain, structures, WriteLimits::default())
+    }
+
+    /// Decorates like decorate with limits on its writes, the vanilla features step of an upgrading chunk or next to complete ones.
+    pub fn decorate_limited(
+        &self,
+        center: ChunkPos,
+        terrain: Vec<TerrainChunk>,
+        structures: Option<&StructureGenerator>,
+        limits: WriteLimits,
+    ) -> Res<DecoratedRegion> {
         if terrain.len() != 9 {
             return Err("decoration needs nine terrain chunks".to_owned());
         }
         let order = self.feature_order()?;
         let _scope = crate::feature::GeneratorScope::enter(self);
+        let mut terrain = terrain;
+        let mut post: Vec<Vec<[i32; 3]>> = terrain
+            .iter_mut()
+            .map(|t| std::mem::take(&mut t.post))
+            .collect();
         let (mut region, biomes) = self.build_region(center, terrain);
+        region.limit_writes(limits);
         let (mut block_entities, mut entities) = (Vec::new(), Vec::new());
         match structures {
             Some(sg) => {
@@ -866,6 +959,15 @@ impl WorldGenerator {
             None => crate::feature::apply(&mut region, order, self.state.seed(), &mut NoStructures),
         }
         block_entities.append(&mut region.block_entities);
+        entities.append(&mut region.entities);
+        let lands = |p: &(i32, i32, i32)| region.may_write(p.1) && region.takes_writes(p.0, p.2);
+        block_entities.retain(|b| lands(&b.pos));
+        entities.retain(|e| lands(&e.pos));
+        for (all, marks) in post.iter_mut().zip(region.take_post()) {
+            all.extend(marks);
+        }
+        let landed = region.take_landed();
+        let ticks = region.take_ticks();
         let (states, changed) = region.into_parts();
         Ok(DecoratedRegion {
             center,
@@ -874,6 +976,9 @@ impl WorldGenerator {
             biomes,
             block_entities,
             entities,
+            post,
+            landed,
+            ticks,
         })
     }
 
@@ -887,9 +992,13 @@ impl WorldGenerator {
             return Err("decoration needs nine terrain chunks".to_owned());
         }
         let biomes = terrain.iter().map(|t| t.biomes.clone()).collect();
+        let mut post = Vec::with_capacity(9);
         let states = terrain
             .into_iter()
-            .map(|t| t.blocks.blocks.states)
+            .map(|t| {
+                post.push(t.post);
+                t.blocks.blocks.states
+            })
             .collect();
         Ok(DecoratedRegion {
             center,
@@ -898,6 +1007,9 @@ impl WorldGenerator {
             biomes,
             block_entities: Vec::new(),
             entities: Vec::new(),
+            post,
+            landed: Vec::new(),
+            ticks: vec![Vec::new(); 9],
         })
     }
 
@@ -905,11 +1017,11 @@ impl WorldGenerator {
         &self,
         center: ChunkPos,
         terrain: Vec<TerrainChunk>,
-    ) -> (Region, Vec<Arc<Vec<u32>>>) {
+    ) -> (Region, Vec<Arc<ColumnBiomes>>) {
         let s = self.state.settings();
-        let biomes: Vec<Arc<Vec<u32>>> = terrain.iter().map(|t| t.biomes.clone()).collect();
+        let biomes: Vec<Arc<ColumnBiomes>> = terrain.iter().map(|t| t.biomes.clone()).collect();
         let tiles = terrain.into_iter().map(|t| (t.blocks, t.biomes)).collect();
-        let mut region = Region::new(center.x, center.z, s.sea_level, self.zoom_seed, tiles);
+        let mut region = Region::new(center.x, center.z, s.sea_level, tiles);
         region.gen_min_y = self.min_y.max(s.min_y);
         region.gen_depth = self.height.min(s.height);
         let rand = self
@@ -925,11 +1037,11 @@ impl WorldGenerator {
         &self,
         center: ChunkPos,
         states: &mut [Vec<u32>],
-        biomes: &[Arc<Vec<u32>>],
+        biomes: &[Arc<ColumnBiomes>],
         feature: &str,
         origin: (i32, i32, i32),
         seed: i64,
-    ) -> Option<u32> {
+    ) -> Option<Grown> {
         if states.len() != 9 || biomes.len() != 9 {
             return None;
         }
@@ -956,7 +1068,7 @@ impl WorldGenerator {
                 )
             })
             .collect();
-        let mut region = Region::new(center.x, center.z, s.sea_level, self.zoom_seed, tiles);
+        let mut region = Region::new(center.x, center.z, s.sea_level, tiles);
         region.configure(self.state.seed(), self.dimension, Random::new(true, seed));
         let mut rng = WorldgenRandom::new(Random::new(true, seed));
         let (x, y, z) = origin;
@@ -966,18 +1078,25 @@ impl WorldGenerator {
             feature,
             crate::feature::Pos { x, y, z },
         );
+        let ticks = region.take_ticks().into_iter().flatten().collect();
+        let block_entities = std::mem::take(&mut region.block_entities);
+        let entities = std::mem::take(&mut region.entities);
         let (out, changed) = region.into_parts();
         for (dst, src) in states.iter_mut().zip(out) {
             *dst = src;
         }
         placed?;
-        Some(
-            changed
-                .iter()
-                .enumerate()
-                .filter(|(_, c)| **c)
-                .fold(0, |m, (i, _)| m | 1 << i),
-        )
+        let changed = changed
+            .iter()
+            .enumerate()
+            .filter(|(_, c)| **c)
+            .fold(0, |m, (i, _)| m | 1 << i);
+        Some(Grown {
+            changed,
+            ticks,
+            block_entities,
+            entities,
+        })
     }
 
     /// Places one configured feature at the center of a chunk surface, a debugging aid for oracle tests.
@@ -988,6 +1107,11 @@ impl WorldGenerator {
         placed_feature: &str,
     ) -> Res<DecoratedRegion> {
         let _scope = crate::feature::GeneratorScope::enter(self);
+        let mut terrain = terrain;
+        let mut post: Vec<Vec<[i32; 3]>> = terrain
+            .iter_mut()
+            .map(|t| std::mem::take(&mut t.post))
+            .collect();
         let (mut region, biomes) = self.build_region(center, terrain);
         let seed = self.state.seed();
         let mut rng = WorldgenRandom::new(Random::Xoroshiro(
@@ -1003,6 +1127,10 @@ impl WorldGenerator {
             placed_feature,
             crate::feature::Pos { x, y, z },
         );
+        for (all, marks) in post.iter_mut().zip(region.take_post()) {
+            all.extend(marks);
+        }
+        let ticks = region.take_ticks();
         let (states, changed) = region.into_parts();
         Ok(DecoratedRegion {
             center,
@@ -1011,6 +1139,9 @@ impl WorldGenerator {
             biomes,
             block_entities: Vec::new(),
             entities: Vec::new(),
+            post,
+            landed: Vec::new(),
+            ticks,
         })
     }
 
@@ -1070,8 +1201,9 @@ impl DecoratedRegion {
             height: gen_.height,
             states: std::mem::take(&mut self.states[i]),
         };
-        let chunk = gen_.to_chunk(pos, &blocks, &self.biomes[i]);
+        let mut chunk = gen_.to_chunk(pos, &blocks, &self.biomes[i]);
         crate::pool::recycle(blocks.states);
+        chunk.meta.post_processing = std::mem::take(&mut self.post[i]);
         chunk
     }
 
@@ -1084,16 +1216,60 @@ impl DecoratedRegion {
             height: gen_.height,
             states: self.states[i].clone(),
         };
-        gen_.to_chunk(pos, &blocks, &self.biomes[i])
+        let mut chunk = gen_.to_chunk(pos, &blocks, &self.biomes[i]);
+        chunk.meta.post_processing = self.post[i].clone();
+        chunk
     }
 
-    /// States and stored biomes of all nine chunks, for plugin populators that mark their writes.
-    pub fn tiles_mut(&mut self) -> (&mut [Vec<u32>], &mut [Arc<Vec<u32>>]) {
+    /// Positions the chunk at an offset is marked at for post processing, the terrain marks first.
+    pub fn post(&self, dx: i32, dz: i32) -> &[[i32; 3]] {
+        &self.post[((dz + 1) * 3 + (dx + 1)) as usize]
+    }
+
+    /// Ticks scheduled in the chunk at an offset, due once it is ready.
+    pub fn ticks(&self, dx: i32, dz: i32) -> &[GenTick] {
+        &self.ticks[((dz + 1) * 3 + (dx + 1)) as usize]
+    }
+
+    /// Adds ticks of blocks plugin populators grew, each one once.
+    pub fn add_ticks(&mut self, ticks: impl IntoIterator<Item = GenTick>) {
+        for t in ticks {
+            let (dx, dz) = (
+                (t.pos[0] >> 4) - self.center.x,
+                (t.pos[2] >> 4) - self.center.z,
+            );
+            if !(-1..=1).contains(&dx) || !(-1..=1).contains(&dz) {
+                continue;
+            }
+            let list = &mut self.ticks[((dz + 1) * 3 + (dx + 1)) as usize];
+            if !list.iter().any(|o| o.is_same(&t)) {
+                list.push(t);
+            }
+        }
+    }
+
+    /// Ores that landed in the complete chunks of the square, in write order.
+    pub fn landed(&self) -> &[([i32; 3], u32)] {
+        &self.landed
+    }
+
+    /// Takes the post processing marks of the chunk at an offset.
+    pub fn take_post(&mut self, dx: i32, dz: i32) -> Vec<[i32; 3]> {
+        std::mem::take(&mut self.post[((dz + 1) * 3 + (dx + 1)) as usize])
+    }
+
+    /// Marks positions of the chunk at an offset for post processing after the decoration.
+    pub fn add_post(&mut self, dx: i32, dz: i32, marks: impl IntoIterator<Item = [i32; 3]>) {
+        self.post[((dz + 1) * 3 + (dx + 1)) as usize].extend(marks);
+    }
+
+    /// States and block biomes of all nine chunks, for plugin populators that mark their writes.
+    pub fn tiles_mut(&mut self) -> (&mut [Vec<u32>], &mut [Arc<ColumnBiomes>]) {
         (&mut self.states, &mut self.biomes)
     }
 
-    /// Stored biomes of a chunk at an offset, as plugin populators left them.
-    pub fn biomes(&self, dx: i32, dz: i32) -> &Arc<Vec<u32>> {
+    /// Block biomes of a chunk at an offset, as plugin populators left them.
+    pub fn biomes(&self, dx: i32, dz: i32) -> &Arc<ColumnBiomes> {
         &self.biomes[((dz + 1) * 3 + (dx + 1)) as usize]
     }
 

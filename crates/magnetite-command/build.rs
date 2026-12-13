@@ -3,7 +3,7 @@ use std::{env, fs};
 
 fn missing(path: &Path) -> ! {
     panic!(
-        "\n\nmissing {}\nRun `cargo xtask extract --jar <path-to-26.3-server.jar>` first.\n\n",
+        "\n\nmissing {}\nRun `cargo xtask extract --jar <path-to-server.jar>` first.\n\n",
         path.display()
     )
 }
@@ -39,6 +39,8 @@ fn main() {
         "parsing.",
         "options.difficulty.",
         "entity.minecraft.",
+        "item.minecraft.",
+        "block.minecraft.",
     ];
     let kept: serde_json::Map<String, serde_json::Value> = all
         .into_iter()

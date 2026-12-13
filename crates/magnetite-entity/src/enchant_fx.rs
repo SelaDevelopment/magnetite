@@ -151,6 +151,9 @@ impl LootEnv for Env<'_, '_> {
                 };
                 loot::location_check(&ctx, c)
             }
+            "environment_attribute_check" => {
+                loot::attribute_check(self.ctx.world, c, self.ctx.origin)
+            }
             "killed_by_player" => false,
             _ => return None,
         })

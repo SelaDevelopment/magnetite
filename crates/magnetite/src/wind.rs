@@ -227,6 +227,7 @@ impl Game {
             fire: c.fire,
             breaks_blocks: breaks,
             source: b.owner,
+            direct: None,
             by_player: c.damage.is_some_and(|d| d.by_player),
             damage_kind: c.damage.map_or(0, |d| d.kind),
             interaction: c.interaction,
@@ -384,13 +385,15 @@ impl Game {
             )
         });
         for (id, v) in self.world_views() {
+            if let Some((_, k)) = knock.iter().find(|(i, _)| i == id) {
+                v.link.send(&crate::explosion::add_motion(*id, *k));
+            }
             let Some(p) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
             };
             if Vec3::new(p.x, p.y, p.z).distance_sqr(b.pos) >= 4096.0 {
                 continue;
             }
-            let k = knock.iter().find(|(i, _)| i == id).map(|(_, k)| *k);
             let packet = Explode {
                 center: WorldVec3 {
                     x: b.pos.x,
@@ -399,15 +402,9 @@ impl Game {
                 },
                 radius,
                 block_count: count as i32,
-                player_knockback: k.map(|k| WorldVec3 {
-                    x: k.x,
-                    y: k.y,
-                    z: k.z,
-                }),
-                particle: particle.clone(),
-                sound: Holder::Reference(sound),
+                particle: Some(particle.clone()),
+                sound: (!silent).then_some(Holder::Reference(sound)),
                 block_particles: Vec::<ExplosionBlockParticle>::new(),
-                play_sound: !silent,
             };
             v.link.send(&packet);
         }

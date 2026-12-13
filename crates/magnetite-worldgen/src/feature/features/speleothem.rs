@@ -110,6 +110,11 @@ impl Common {
     }
 
     fn grow(&self, r: &mut Region, start: Pos, tip: Dir, height: i32, merged: bool) {
+        self.grow_with(r, (start, tip), height, merged, false);
+    }
+
+    fn grow_with(&self, r: &mut Region, at: (Pos, Dir), height: i32, merged: bool, attach: bool) {
+        let (start, tip) = at;
         if !self.is_base(r.get(start.rel(tip.opposite()))) {
             return;
         }
@@ -125,6 +130,12 @@ impl Common {
         }
         if height >= 1 {
             states.push(self.pointed_state(tip, if merged { "tip_merge" } else { "tip" }));
+        }
+        if attach
+            && let Some(first) = states.first_mut()
+            && block_states::has_prop(*first, "attached")
+        {
+            *first = block_states::with_bool(*first, "attached", true);
         }
         let mut pos = start;
         for mut s in states {
@@ -215,11 +226,34 @@ struct Cluster {
     chance_max: f32,
     edge_dist: i32,
     center_dist: i32,
+    mode: Mode,
+    attach: bool,
+    water: bool,
+}
+
+// Which sides of a scanned column a cluster grows from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mode {
+    Both,
+    Floor,
+    Ceiling,
 }
 
 /// Parses a speleothem cluster.
 pub fn parse_cluster(v: &Value) -> Arc<dyn Feature> {
+    let opts = &v["placement_options"];
+    let mode = match opts.get("placement_mode").and_then(Value::as_str) {
+        Some("floor_only") => Mode::Floor,
+        Some("ceiling_only") => Mode::Ceiling,
+        _ => Mode::Both,
+    };
     Arc::new(Cluster {
+        mode,
+        attach: opts.get("base_block_transformer").and_then(Value::as_str) == Some("set_attached"),
+        water: opts
+            .get("allow_water_placement")
+            .and_then(Value::as_bool)
+            .unwrap_or(true),
         c: Common::parse(v),
         range: jint(v, "floor_to_ceiling_search_range", 1),
         height: IntProvider::parse(&v["height"]),
@@ -279,6 +313,30 @@ impl Cluster {
         }
     }
 
+    fn can_place(&self, s: u32) -> bool {
+        if self.water {
+            empty_or_water(s)
+        } else {
+            block_states::is_air(s)
+        }
+    }
+
+    fn max_height(&self, scanned: &Column, cluster_h: i32) -> i32 {
+        match scanned.height() {
+            Some(h) if self.mode != Mode::Both => cluster_h.min(h),
+            _ => cluster_h,
+        }
+    }
+
+    fn available(&self, r: &Region, base: Pos, dir: Dir, desired: i32) -> i32 {
+        let (mut pos, mut n) = (base, 0);
+        while n < desired && self.can_place(r.get(pos)) {
+            n += 1;
+            pos = pos.rel(dir);
+        }
+        n
+    }
+
     fn adjacent_ok(&self, r: &Region, pos: Pos) -> bool {
         let s = r.get(pos);
         block_states::in_tag("base_stone_overworld", s) || block_states::is_water_fluid(s)
@@ -307,8 +365,12 @@ impl Cluster {
         cluster_h: i32,
         density: f32,
     ) {
-        let Some(base) = scan(r, pos, self.range, &empty_or_water, &neither) else {
+        let Some(scanned) = scan(r, pos, self.range, &|s| self.can_place(s), &neither) else {
             return;
+        };
+        let base = Column {
+            floor: scanned.floor.filter(|_| self.mode != Mode::Ceiling),
+            ceiling: scanned.ceiling.filter(|_| self.mode != Mode::Floor),
         };
         let (ceiling, base_floor) = (base.ceiling, base.floor);
         if ceiling.is_none() && base_floor.is_none() {
@@ -335,8 +397,8 @@ impl Cluster {
                 let thick = self.thickness.sample(rng);
                 self.replace_with_base(r, pos.at_y(cy), thick, Dir::Up);
                 let max_h = match floor {
-                    Some(f) => cluster_h.min(cy - f),
-                    None => cluster_h,
+                    Some(f) if self.mode == Mode::Both => cluster_h.min(cy - f),
+                    _ => self.max_height(&scanned, cluster_h),
                 };
                 stalactite_h = self.height_for(rng, dx, dz, density, max_h);
             } else {
@@ -355,7 +417,8 @@ impl Cluster {
                     stalagmite_h =
                         0.max(stalactite_h + between(rng, -self.max_diff, self.max_diff));
                 } else {
-                    stalagmite_h = self.height_for(rng, dx, dz, density, cluster_h);
+                    let max_h = self.max_height(&scanned, cluster_h);
+                    stalagmite_h = self.height_for(rng, dx, dz, density, max_h);
                 }
             } else {
                 stalagmite_h = 0;
@@ -363,7 +426,7 @@ impl Cluster {
         } else {
             stalagmite_h = 0;
         }
-        let (act_stalactite, act_stalagmite);
+        let (mut act_stalactite, mut act_stalagmite);
         if let (Some(cy), Some(fy)) = (ceiling, floor) {
             if cy - stalactite_h <= fy + stalagmite_h {
                 let lowest_bottom = (cy - stalactite_h).max(fy + 1);
@@ -379,18 +442,24 @@ impl Cluster {
             act_stalactite = stalactite_h;
             act_stalagmite = stalagmite_h;
         }
+        if let Some(cy) = ceiling {
+            act_stalactite = self.available(r, pos.at_y(cy - 1), Dir::Down, act_stalactite);
+        }
+        if let Some(fy) = floor {
+            act_stalagmite = self.available(r, pos.at_y(fy + 1), Dir::Up, act_stalagmite);
+        }
         let merge = rng.next_bool()
             && act_stalactite > 0
             && act_stalagmite > 0
             && column.height().is_some()
             && Some(act_stalactite + act_stalagmite) == column.height();
         if let Some(cy) = ceiling {
-            self.c
-                .grow(r, pos.at_y(cy - 1), Dir::Down, act_stalactite, merge);
+            let at = (pos.at_y(cy - 1), Dir::Down);
+            self.c.grow_with(r, at, act_stalactite, merge, self.attach);
         }
         if let Some(fy) = floor {
-            self.c
-                .grow(r, pos.at_y(fy + 1), Dir::Up, act_stalagmite, merge);
+            let at = (pos.at_y(fy + 1), Dir::Up);
+            self.c.grow_with(r, at, act_stalagmite, merge, self.attach);
         }
     }
 }
@@ -426,6 +495,7 @@ impl Feature for Cluster {
 }
 
 struct LargeDrip {
+    base: block_states::StateRange,
     replaceable: Arc<Vec<bool>>,
     range: i32,
     radius: IntProvider,
@@ -438,9 +508,14 @@ struct LargeDrip {
     min_blunt_wind: f32,
 }
 
-/// Parses large dripstone.
+/// Parses a large speleothem.
 pub fn parse_large(v: &Value) -> Arc<dyn Feature> {
+    let base = match v.get("base_block").and_then(Value::as_str) {
+        Some(name) => block_states::block(name),
+        None => ids().dripstone_block,
+    };
     Arc::new(LargeDrip {
+        base,
         replaceable: block_set(&v["replaceable_blocks"]),
         range: jint(v, "floor_to_ceiling_search_range", 30),
         radius: IntProvider::parse(&v["column_radius"]),
@@ -469,6 +544,7 @@ fn speleothem_height(xz_dist: f64, radius: f64, scale: f64, bluntness: f64) -> f
 }
 
 struct Drip {
+    base: u32,
     root: Pos,
     up: bool,
     radius: i32,
@@ -564,7 +640,7 @@ impl Drip {
                     let s = r.get(wp);
                     if empty_water_lava(s) {
                         out = true;
-                        r.set(wp, ids().dripstone_block.def);
+                        r.set(wp, self.base);
                     } else if out && block_states::in_tag("base_stone_overworld", s) {
                         break;
                     }
@@ -586,7 +662,8 @@ impl Feature for LargeDrip {
             return false;
         }
         let rep = self.replaceable.clone();
-        let edge = move |s: u32| ids().dripstone_block.is(s) || rep[s as usize] || ids().lava.is(s);
+        let base = self.base;
+        let edge = move |s: u32| base.is(s) || rep[s as usize] || ids().lava.is(s);
         let Some(col) = scan(r, o, self.range, &empty_or_water, &edge) else {
             return false;
         };
@@ -605,6 +682,7 @@ impl Feature for LargeDrip {
             let bluntness = blunt.sample(rng) as f64;
             let scale = self.height_scale.sample(rng) as f64;
             Drip {
+                base: self.base.def,
                 root,
                 up,
                 radius,

@@ -18,6 +18,9 @@ public final class PluginMenu implements SlotStore.Mirror {
     /** Menu op, sets one slot. */
     public static final int OP_SET = 2;
 
+    /** Menu code of the jukebox menu, a chest of three rows with a playlist slot. */
+    public static final int JUKEBOX_CODE = 125;
+
     private final byte[][] received;
     private final Set<Integer> viewers = ConcurrentHashMap.newKeySet();
 
@@ -48,6 +51,7 @@ public final class PluginMenu implements SlotStore.Mirror {
             case STONECUTTER -> 122;
             case LECTERN -> 123;
             case CRAFTER -> 124;
+            case JUKEBOX -> JUKEBOX_CODE;
             default -> throw new IllegalArgumentException("Inventories of type " + type + " cannot be opened");
         };
     }

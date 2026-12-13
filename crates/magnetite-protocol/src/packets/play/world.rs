@@ -103,10 +103,12 @@ pub mod player_action_kind {
     pub const DROP_ITEM: i32 = 5;
     /// Release the used item.
     pub const RELEASE_USE_ITEM: i32 = 6;
+    /// Stop using the item without its release effect.
+    pub const CANCEL_USE_ITEM: i32 = 7;
     /// Swap with the offhand.
-    pub const SWAP_ITEM_WITH_OFFHAND: i32 = 7;
+    pub const SWAP_ITEM_WITH_OFFHAND: i32 = 8;
     /// Stab with a spear.
-    pub const STAB: i32 = 8;
+    pub const STAB: i32 = 9;
 }
 
 /// Temporary block shown to one player.
@@ -253,14 +255,11 @@ pub struct Explode {
     pub radius: f32,
     /// Number of affected blocks.
     pub block_count: i32,
-    /// Knockback applied to the receiving player.
-    pub player_knockback: Option<WorldVec3>,
     /// Main particle.
-    pub particle: Particle,
-    pub sound: SoundEvent,
+    pub particle: Option<Particle>,
+    /// Explosion sound, none when the source is silent.
+    pub sound: Option<SoundEvent>,
     pub block_particles: Vec<ExplosionBlockParticle>,
-    /// Play the sound.
-    pub play_sound: bool,
 }
 packet!(Explode, Play, Clientbound, cb::EXPLODE);
 
@@ -958,26 +957,19 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
         },
         radius: 4.0,
         block_count: 12,
-        player_knockback: None,
-        particle: particle("minecraft:explosion"),
-        sound: sound("minecraft:entity.generic.explode"),
+        particle: Some(particle("minecraft:explosion")),
+        sound: Some(sound("minecraft:entity.generic.explode")),
         block_particles: vec![],
-        play_sound: true,
     };
     add(out, "play/explode", explode.clone());
     add(
         out,
         "play/explode_full",
         Explode {
-            player_knockback: Some(WorldVec3 {
-                x: 0.5,
-                y: 0.25,
-                z: -0.5,
-            }),
-            sound: SoundEvent::Direct(SoundDef {
+            sound: Some(SoundEvent::Direct(SoundDef {
                 id: "minecraft:entity.generic.explode".into(),
                 fixed_range: Some(16.0),
-            }),
+            })),
             block_particles: vec![
                 ExplosionBlockParticle {
                     particle: particle("minecraft:poof"),

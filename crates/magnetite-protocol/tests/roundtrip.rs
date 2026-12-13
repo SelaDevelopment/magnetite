@@ -43,7 +43,9 @@ fn vanilla_accepts_samples() {
         .into()
     });
     let Ok(text) = std::fs::read_to_string(&path) else {
-        eprintln!("no vanilla verdicts at {path}, run cargo xtask roundtrip");
+        magnetite_data::skip_test(&format!(
+            "there are no vanilla verdicts at {path}, run cargo xtask roundtrip"
+        ));
         return;
     };
     let verdicts: Vec<Value> = serde_json::from_str(&text).unwrap();
@@ -52,12 +54,14 @@ fn vanilla_accepts_samples() {
         .map(|s| (s.name, hex(&s.bytes)))
         .collect();
     let mut failures = Vec::new();
+    let mut judged = 0;
     for v in &verdicts {
         let name = v["name"].as_str().unwrap();
         // Only judge samples whose bytes are unchanged since the checker ran.
         if current.get(name).map(String::as_str) != v["hex"].as_str() {
             continue;
         }
+        judged += 1;
         if !v["ok"].as_bool().unwrap_or(false) {
             failures.push(format!("{name}: {}", v["detail"]));
         }
@@ -67,4 +71,7 @@ fn vanilla_accepts_samples() {
         "vanilla rejected samples\n{}",
         failures.join("\n")
     );
+    if judged < current.len() {
+        magnetite_data::skip_test("some samples changed since the last cargo xtask roundtrip");
+    }
 }

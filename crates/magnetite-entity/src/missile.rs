@@ -4,7 +4,7 @@ use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::ext::{Ext, in_entity_tag, make};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Axis, Rng, Vec3, mth};
-use crate::physics::{BlockView, clip_box, collect_boxes};
+use crate::physics::{BlockView, Shaper, clip_box, collect_boxes_for};
 use crate::sound::sound_packet;
 use magnetite_data::blocks;
 use magnetite_data::entities;
@@ -327,6 +327,7 @@ pub(crate) fn clip_face(
     view: &impl BlockView,
     from: Vec3,
     to: Vec3,
+    s: &Shaper,
 ) -> Option<(f64, Vec3, [i32; 3])> {
     let area = Aabb::new(
         Vec3::new(from.x.min(to.x), from.y.min(to.y), from.z.min(to.z)),
@@ -335,7 +336,7 @@ pub(crate) fn clip_face(
     .inflate(1.0e-3, 1.0e-3, 1.0e-3);
     let d = to - from;
     let mut best: Option<(f64, Vec3, [i32; 3])> = None;
-    for b in collect_boxes(view, &area) {
+    for b in collect_boxes_for(view, &area, s) {
         let Some(t) = clip_box(from, to, &b) else {
             continue;
         };
@@ -478,7 +479,7 @@ impl<P> Entity<P> {
             return Some(Hit::Entity { at: from, who });
         }
         let mut to = from + self.vel;
-        let block = clip_face(level, from, to);
+        let block = clip_face(level, from, to, &self.shaper());
         if let Some((t, _, _)) = block {
             to = from + self.vel * t;
         }
@@ -703,7 +704,8 @@ impl<P> Entity<P> {
                         owner,
                         by_player,
                         self.pos,
-                    );
+                    )
+                    .dealt_by(self.id);
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
@@ -735,7 +737,8 @@ impl<P> Entity<P> {
                 self.redirect_hit(&who, fx);
                 let (owner, _) = self.owner_info();
                 if let Some(o) = owner.filter(|o| level.kind_of(*o).is_some()) {
-                    let src = DamageSource::projectile("minecraft:spit", Some(o), false, self.pos);
+                    let src = DamageSource::projectile("minecraft:spit", Some(o), false, self.pos)
+                        .dealt_by(self.id);
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
@@ -922,7 +925,8 @@ impl<P> Entity<P> {
                         owner,
                         false,
                         self.pos,
-                    );
+                    )
+                    .dealt_by(self.id);
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,
@@ -1038,6 +1042,7 @@ impl<P> Entity<P> {
                             false,
                             self.pos,
                         )
+                        .dealt_by(self.id)
                     }
                 };
                 fx.push(Effect::Hurt {

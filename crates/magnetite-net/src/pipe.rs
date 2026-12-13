@@ -1,6 +1,7 @@
 // Routes frames of hooked connections through plugin pipelines, like Netty handlers on vanilla.
 
 use crate::{Reader, Writer};
+use magnetite_protocol::crypto::StreamKey;
 use parking_lot::Mutex;
 use std::collections::HashMap;
 use std::net::SocketAddr;
@@ -86,7 +87,7 @@ pub(crate) struct Wire {
     pipes: Arc<dyn Pipelines>,
     up: mpsc::UnboundedSender<Up>,
     down: mpsc::UnboundedSender<Down>,
-    secret: Mutex<Option<[u8; 16]>>,
+    secret: Mutex<Option<StreamKey>>,
     closing: AtomicBool,
     closed: AtomicBool,
 }
@@ -239,7 +240,7 @@ impl Wire {
         }
     }
 
-    pub(crate) fn set_secret(&self, secret: [u8; 16]) {
+    pub(crate) fn set_secret(&self, secret: StreamKey) {
         *self.secret.lock() = Some(secret);
     }
 
@@ -424,7 +425,10 @@ mod tests {
         sw.flush().await.unwrap();
         assert_eq!(cr.next().await.unwrap(), (8, vec![9]));
         // Both sides switch the cipher between packets, like vanilla login.
-        let secret = [3u8; 16];
+        let secret = StreamKey {
+            key: [3; 16],
+            iv: [4; 16],
+        };
         sw.enable_encryption(&secret);
         sr.enable_encryption(&secret);
         cr.enable_encryption(&secret);

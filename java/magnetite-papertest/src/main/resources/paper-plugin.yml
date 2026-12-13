@@ -3,7 +3,7 @@ version: '${version}'
 main: dev.magnetite.papertest.PaperTestPlugin
 bootstrapper: dev.magnetite.papertest.PaperTestBootstrap
 loader: dev.magnetite.papertest.PaperTestLoader
-api-version: '26.3'
+api-version: '26.4'
 description: Exercises Paper plugin loading in the Magnetite bridge.
 dependencies:
   server:

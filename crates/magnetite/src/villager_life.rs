@@ -42,6 +42,7 @@ fn golem_floor(state: u32, above: u32) -> bool {
             | "frosted_ice"
             | "tinted_glass"
             | "glass"
+            | "brittle_ice"
     ) || short.ends_with("_stained_glass_pane")
         || short.ends_with("_stained_glass")
         || short.ends_with("_leaves");
@@ -123,9 +124,9 @@ impl Game {
             GameOp::DoorOpen { pos, open } => {
                 self.with_level(|l| magnetite_block::blocks::set_door_open(l, pos, open));
             }
-            GameOp::Harvest { pos } => {
+            GameOp::Harvest { pos, by } => {
                 self.with_level(|l| {
-                    magnetite_block::destroy_block(l, pos, true, 512);
+                    magnetite_block::destroy_block_by(l, pos, true, Some(by), 512);
                 });
             }
             GameOp::RingBell { pos } => {
@@ -510,6 +511,16 @@ mod tests {
             );
         });
         shown.into_inner().unwrap()
+    }
+
+    #[test]
+    fn golems_never_spawn_on_ice_of_any_kind() {
+        let block = |n: &str| magnetite_data::blocks::default_state(n).expect("block");
+        let air = block("air");
+        assert!(super::golem_floor(block("stone"), air));
+        for ice in ["ice", "frosted_ice", "brittle_ice"] {
+            assert!(!super::golem_floor(block(ice), air), "{ice}");
+        }
     }
 
     #[test]

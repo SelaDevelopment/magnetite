@@ -13,6 +13,7 @@ mod cross;
 mod game_master;
 mod golem_ghast;
 mod infested;
+mod item_slots;
 mod multiface;
 mod plants;
 mod portal;
@@ -32,7 +33,11 @@ pub use command::{
     command_mode_switched, command_success, fresh_command_data, mark_condition_met,
     schedule_command_block, set_command_auto, set_command_success,
 };
-pub use containers::{chest_state_at, drop_items, saved_items, tick_jukebox, viewers_changed};
+pub(crate) use containers::drop_honeycomb;
+pub use containers::{
+    chest_state_at, drop_items, jukebox_playlist_mode, jukebox_playlist_position, saved_items,
+    tick_jukebox, viewers_changed,
+};
 pub use creaking_heart::{
     creaking_hurt, heart_exploded, remove_protector, tick_creaking_heart, twitch_protector,
 };
@@ -46,6 +51,7 @@ pub use golem_ghast::{
     statue_name,
 };
 pub use infested::spawn_after_break;
+pub use item_slots::{container_slot, item_container_size, set_container_slot};
 pub use plants::{compost_chance, place_double};
 pub use portal::light_portal;
 

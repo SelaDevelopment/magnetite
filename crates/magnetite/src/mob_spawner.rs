@@ -696,7 +696,6 @@ pub(crate) fn player_near<A: ChunkAccess>(
 pub(crate) struct World<'w, 'a, A: ChunkAccess> {
     level: &'w mut GameLevel<'a, A>,
     facts: Facts,
-    zoom: i64,
     rng: Rng,
     holder: Holder,
     fx: &'w mut Vec<Effect>,
@@ -706,9 +705,9 @@ pub(crate) struct World<'w, 'a, A: ChunkAccess> {
     fresh: Vec<(u32, Vec3)>,
 }
 
-/// The spawn rule facts of a dimension with its biome zoom seed.
-pub(crate) fn facts(info: &WorldInfo, spawn: &SpawnState) -> (Facts, i64) {
-    let facts = Facts {
+/// The spawn rule facts of a dimension.
+pub(crate) fn facts(info: &WorldInfo, spawn: &SpawnState) -> Facts {
+    Facts {
         dim: info.dim,
         sea: spawn.sea.load(Ordering::Relaxed),
         seed: info.seed,
@@ -716,15 +715,14 @@ pub(crate) fn facts(info: &WorldInfo, spawn: &SpawnState) -> (Facts, i64) {
         thundering: info.thundering,
         day_time: info.day_time,
         border: (info.border_center, info.border_size),
-    };
-    (facts, spawn.zoom_seed(info.seed))
+    }
 }
 
 impl<'w, 'a, A: ChunkAccess> World<'w, 'a, A> {
     /// A spawner world over a level with the facts of the dimension.
     pub fn new(
         level: &'w mut GameLevel<'a, A>,
-        (facts, zoom): (Facts, i64),
+        facts: Facts,
         holder: Holder,
         fx: &'w mut Vec<Effect>,
     ) -> Self {
@@ -732,7 +730,6 @@ impl<'w, 'a, A: ChunkAccess> World<'w, 'a, A> {
         World {
             level,
             facts,
-            zoom,
             rng: Rng::new(seed),
             holder,
             fx,
@@ -812,10 +809,8 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
     }
 
     fn biome(&self, p: [i32; 3]) -> Option<u32> {
-        let (qx, qy, qz) = magnetite_worldgen::biome::zoom_quart(self.zoom, p[0], p[1], p[2]);
-        let q = [qx << 2, qy << 2, qz << 2];
-        let c = self.level.chunk_ref(ChunkPos::new(q[0] >> 4, q[2] >> 4))?;
-        super::original::chunk_biome(c, q)
+        let c = self.level.chunk_ref(ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
+        super::original::chunk_biome(c, p)
     }
 
     fn surface(&self, x: i32, z: i32) -> i32 {

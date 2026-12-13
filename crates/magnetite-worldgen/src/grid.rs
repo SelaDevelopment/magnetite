@@ -1,6 +1,6 @@
 // Block grid of one chunk column used by the terrain stages.
 
-use magnetite_world::{has_fluid, is_air};
+use magnetite_world::is_air;
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -63,6 +63,8 @@ pub(crate) struct BlockGrid {
     ws: [i32; 256],
     of: [i32; 256],
     motion: &'static [bool],
+    /// Positions to post process once the chunk ticks, local x, block y and local z.
+    pub post: Vec<[i32; 3]>,
 }
 
 impl BlockGrid {
@@ -74,6 +76,14 @@ impl BlockGrid {
             ws: [min_y; 256],
             of: [min_y; 256],
             motion: &BlockSets::get().motion_in_heightmap,
+            post: Vec::new(),
+        }
+    }
+
+    /// Marks a position for post processing like ProtoChunk.markPosForPostProcessing.
+    pub fn mark(&mut self, x: i32, y: i32, z: i32) {
+        if self.contains_y(y) {
+            self.post.push([x, y, z]);
         }
     }
 
@@ -182,15 +192,4 @@ impl BlockGrid {
             self.of[c] = of;
         }
     }
-
-    /// Highest y holding a non air block or none when empty.
-    pub fn highest_non_air(&self) -> Option<i32> {
-        let last = self.states.iter().rposition(|&s| !is_air(s))?;
-        Some(last as i32 / 256 + self.min_y)
-    }
-}
-
-/// True for blocks that are neither air nor fluid.
-pub(crate) fn is_stone_like(state: u32) -> bool {
-    !is_air(state) && !has_fluid(state)
 }

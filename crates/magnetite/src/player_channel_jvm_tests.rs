@@ -24,9 +24,12 @@ fn bundle() -> Option<PathBuf> {
 // The authlib jar cached for tests, the plugin cache copy or the one the vanilla extract unpacked.
 fn cached_authlib() -> Option<PathBuf> {
     let generated = root().join("generated");
+    let v = crate::authlib::VERSION;
     [
-        generated.join("plugin-cache/authlib-10.0.77.jar"),
-        generated.join("bundler/libraries/com/mojang/authlib/10.0.77/authlib-10.0.77.jar"),
+        generated.join(format!("plugin-cache/authlib-{v}.jar")),
+        generated.join(format!(
+            "bundler/libraries/com/mojang/authlib/{v}/authlib-{v}.jar"
+        )),
     ]
     .into_iter()
     .find(|p| p.is_file())
@@ -88,7 +91,7 @@ fn unhooked_players_route_no_frames_through_java() {
         return;
     }
     let (Some(bundle), Some(authlib)) = (bundle(), cached_authlib()) else {
-        eprintln!("bridge bundle or cached authlib missing, run cargo xtask java");
+        magnetite_data::skip_test("the bridge bundle or authlib is missing, run cargo xtask java");
         return;
     };
     let alive = watchdog("passive channel");
@@ -174,14 +177,16 @@ fn test_plugin_walks_from_the_player_to_its_connection_with_minecraft_classes() 
     let (Some((bundle, test_plugin)), Some(authlib)) =
         (crate::vanilla::jvm_test_libs::artifacts(), cached_authlib())
     else {
-        eprintln!("bridge bundle, test plugin or cached authlib missing, run cargo xtask java");
+        magnetite_data::skip_test(
+            "the bridge bundle, test plugin or authlib is missing, run cargo xtask java",
+        );
         return;
     };
     let alive = watchdog("minecraft classes");
     let libs = std::env::temp_dir().join(format!("magnetite-nms-mc-libs-{}", std::process::id()));
     let libs = crate::vanilla::jvm_test_libs::with_authlib(&bundle, &libs, &authlib);
     if !crate::vanilla::jvm_test_libs::add_vanilla(&libs) {
-        eprintln!("Mojang's server jar missing, run cargo xtask extract");
+        magnetite_data::skip_test("the server jar is missing, run cargo xtask extract");
         let _ = std::fs::remove_dir_all(&libs);
         return;
     }

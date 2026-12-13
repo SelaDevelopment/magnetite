@@ -56,6 +56,7 @@ import org.bukkit.Color;
 import org.bukkit.DyeColor;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.entity.Fox;
@@ -101,6 +102,15 @@ class DataComponentTest {
     }
 
     @Test
+    void dispenseBehaviorStaysAnUntouchedNamedType() {
+        // Paper gives it no value, so the saved registry key is kept as it is.
+        ComponentType type = ComponentType.of(NamespacedKey.minecraft("dispense_behavior"), true);
+        assertInstanceOf(ComponentType.Other.class, type);
+        assertEquals("minecraft:dispense_behavior", type.name());
+        assertEquals(type.getKey(), io.papermc.paper.registry.keys.DataComponentTypeKeys.DISPENSE_BEHAVIOR.key());
+    }
+
+    @Test
     void loreStylesLinesLikeVanilla() {
         ItemLore lore = ItemLore.lore(List.of(Component.text("plain"),
                 Component.text("red", NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
@@ -136,10 +146,10 @@ class DataComponentTest {
         roundTrip(DataComponentTypes.FOOD, food);
         assertEquals(food, food.toBuilder().build());
         Consumable consumable = Consumable.consumable().consumeSeconds(0.8F).animation(ItemUseAnimation.DRINK)
-                .sound(Key.key("entity.generic.drink")).hasConsumeParticles(false)
+                .sound(Sound.ENTITY_GENERIC_DRINK).hasConsumeParticles(false)
                 .addEffect(ConsumeEffect.clearAllStatusEffects())
                 .addEffect(ConsumeEffect.teleportRandomlyEffect(8))
-                .addEffect(ConsumeEffect.playSoundConsumeEffect(Key.key("block.bell.use")))
+                .addEffect(ConsumeEffect.playSoundConsumeEffect(Sound.BLOCK_BELL_USE))
                 .addEffect(ConsumeEffect.applyStatusEffects(List.of(new PotionEffect(PotionEffectType.SPEED, 100, 1)), 0.5F))
                 .build();
         roundTrip(DataComponentTypes.CONSUMABLE, consumable);
@@ -171,12 +181,12 @@ class DataComponentTest {
         AttackRange range = AttackRange.attackRange().maxReach(6).hitboxMargin(0.1F).build();
         roundTrip(DataComponentTypes.ATTACK_RANGE, range);
         KineticWeapon kinetic = KineticWeapon.kineticWeapon().delayTicks(4)
-                .damageConditions(KineticWeapon.condition(20, 1.5F, 0)).hitSound(Key.key("item.spear.hit")).build();
+                .damageConditions(KineticWeapon.condition(20, 1.5F, 0)).hitSound(Sound.ITEM_SPEAR_HIT).build();
         roundTrip(DataComponentTypes.KINETIC_WEAPON, kinetic);
         BlocksAttacks shield = BlocksAttacks.blocksAttacks().blockDelaySeconds(0.25F)
                 .addDamageReduction(DamageReduction.damageReduction().base(1).factor(0.5F).build())
                 .itemDamage(ItemDamageFunction.itemDamageFunction().threshold(3).base(1).factor(1).build())
-                .blockSound(Key.key("item.shield.block")).build();
+                .blockSound(Sound.ITEM_SHIELD_BLOCK).build();
         roundTrip(DataComponentTypes.BLOCKS_ATTACKS, shield);
         assertEquals(0, shield.itemDamage().damageToApply(2));
         assertEquals(5, shield.itemDamage().damageToApply(4.5F));

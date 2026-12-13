@@ -82,8 +82,8 @@ public final class Oracle {
             var dimType = access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(BuiltinDimensionTypes.OVERWORLD);
             add.accept("login", b -> ClientboundLoginPacket.STREAM_CODEC.encode(b, new ClientboundLoginPacket(
                     7, false, Set.of(Level.OVERWORLD), 100, 10, 8, false, true, false,
-                    new CommonPlayerSpawnInfo(dimType, Level.OVERWORLD, 12345L, GameType.CREATIVE, Optional.empty(),
-                            false, true, Optional.empty(), 0, 63),
+                    new CommonPlayerSpawnInfo(dimType, Level.OVERWORLD, GameType.CREATIVE, Optional.empty(),
+                            true, Optional.empty(), 0, 63),
                     true, false)));
 
             add.accept("add_entity", b -> ClientboundAddEntityPacket.STREAM_CODEC.encode(b, new ClientboundAddEntityPacket(
@@ -95,7 +95,7 @@ public final class Oracle {
                     new ClientboundMoveEntityPacket.PosRot(42, new VecDelta.Linear((short) 1, (short) 2, (short) 3), (byte) 64, (byte) -10, false)));
 
             add.accept("entity_position_sync", b -> ClientboundEntityPositionSyncPacket.STREAM_CODEC.encode(b,
-                    new ClientboundEntityPositionSyncPacket(42, new PositionPath.Linear(new Vec3(1.5, 64.0, -2.25)), 90f, 30f, true)));
+                    new ClientboundEntityPositionSyncPacket(42, new PositionPath.Linear(new Vec3(1.5, 64.0, -2.25)), 90f, 30f, 45f, true)));
 
             add.accept("player_position", b -> ClientboundPlayerPositionPacket.STREAM_CODEC.encode(b,
                     new ClientboundPlayerPositionPacket(5, new PositionMoveRotation(new Vec3(0.5, 65.0, 0.5), Vec3.ZERO, 0f, 0f), Set.of())));

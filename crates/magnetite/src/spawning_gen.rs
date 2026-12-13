@@ -347,12 +347,11 @@ pub(crate) fn plan(
     out
 }
 
-/// Stored biome of a chunk at a block, the top or bottom section for heights outside it.
+/// Block biome of a chunk, the top or bottom section for heights outside it.
 pub(crate) fn chunk_biome(chunk: &Chunk, p: [i32; 3]) -> Option<u32> {
     let y = p[1].clamp(chunk.min_y(), chunk.max_y());
-    let s = &chunk.sections[chunk.section_index(y)?];
-    let (lx, ly, lz) = ((p[0] & 15) >> 2, (y & 15) >> 2, (p[2] & 15) >> 2);
-    Some(s.biomes.get(((ly << 4) | (lz << 2) | lx) as usize))
+    chunk.section_index(y)?;
+    Some(chunk.biome((p[0] & 15) as usize, y, (p[2] & 15) as usize))
 }
 
 impl Game {
@@ -407,8 +406,8 @@ impl Game {
             let Some(chance_biome) = chunk_biome(chunk, corner) else {
                 return;
             };
-            let spawn_biome = self.zoomed_biome(zoom, corner).unwrap_or(chance_biome);
-            let biome = |p: [i32; 3]| self.zoomed_biome(zoom, p);
+            let spawn_biome = self.level_biome(zoom, corner).unwrap_or(chance_biome);
+            let biome = |p: [i32; 3]| self.level_biome(zoom, p);
             let structures =
                 |p: [i32; 3], accept: &dyn Fn(&str) -> bool| self.structure_piece_at(p, accept);
             let level = GenLevel {
@@ -440,17 +439,15 @@ impl Game {
         }
     }
 
-    // Full resolution biome at a block like BiomeManager getBiome, also for unloaded neighbours.
-    pub(super) fn zoomed_biome(&self, zoom: i64, p: [i32; 3]) -> Option<u32> {
-        let (qx, qy, qz) = magnetite_worldgen::biome::zoom_quart(zoom, p[0], p[1], p[2]);
-        let cpos = ChunkPos::new(qx >> 2, qz >> 2);
-        if let Some(cell) = self.chunks.get(&cpos) {
+    // Biome at a block like the level getBiome, the stored block biome or the zoomed generator biome when not loaded.
+    pub(crate) fn level_biome(&self, zoom: i64, p: [i32; 3]) -> Option<u32> {
+        if let Some(cell) = self.chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4)) {
             // Safe because this runs on the tick thread outside the stages.
-            return chunk_biome(unsafe { cell.get() }, [qx << 2, qy << 2, qz << 2]);
+            return chunk_biome(unsafe { cell.get() }, p);
         }
         let g = self.chunkgen.as_ref()?.generator();
-        let (min_y, max_y) = magnetite_data::dims::y_range(self.dims.active);
-        Some(g.biome_at(qx, qy.clamp(min_y >> 2, max_y >> 2), qz).id)
+        let (qx, qy, qz) = magnetite_worldgen::biome::zoom_quart(zoom, p[0], p[1], p[2]);
+        Some(g.biome_at(qx, qy, qz).id)
     }
 
     // A piece of an accepted structure holds a block, read from the loaded chunks.

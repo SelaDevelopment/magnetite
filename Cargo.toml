@@ -20,9 +20,8 @@ members = [
     "crates/magnetite-inventory",
     "crates/magnetite-api",
     "crates/magnetite-native",
-    "crates/magnetite-testbot/fixtures/hello-plugin",
     "crates/magnetite-jvm",
-    "crates/magnetite-testbot",
+    "examples/hello-plugin",
     "xtask",
 ]
 default-members = ["crates/magnetite"]
@@ -38,9 +37,9 @@ authors = ["Magnetite contributors"]
 
 # The Minecraft release this branch speaks. The build checks the extracted vanilla data against it.
 [workspace.metadata.minecraft]
-version = "26.3"
-protocol = 777
-data-version = 5023
+version = "26.4"
+protocol = 778
+data-version = 5136
 
 [workspace.dependencies]
 # internal
@@ -83,7 +82,7 @@ rsa = { version = "0.10", features = ["pkcs1v15"] }
 rand = "0.10"
 sha1 = "0.11"
 sha2 = "0.11"
-num-bigint = "0.5"
+x25519-dalek = { version = "3", features = ["static_secrets"] }
 base64 = "0.23"
 reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json"] }
 toml = "1.2"
@@ -104,6 +103,8 @@ rustyline = { version = "19", default-features = false }
 mimalloc = { version = "=0.1.52", default-features = false }
 # Packs the plugin bridge libraries inside release binaries.
 zstd = { version = "0.14", default-features = false }
+# Turns on ANSI colors in the Windows console.
+windows-sys = { version = "0.61", features = ["Win32_System_Console"] }
 
 [profile.release]
 debug = 1

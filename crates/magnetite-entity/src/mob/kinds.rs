@@ -25,6 +25,11 @@ pub enum Behaviour {
     Sniffer(Box<super::sniffer::SnifferBrain>),
     /// Weathering, chest work and memories of a copper golem.
     CopperGolem(Box<super::copper_golem::GolemState>),
+    /// Swimming of a drowned.
+    Drowned {
+        /// It looks for the surface and land, like searchingForLand.
+        searching: bool,
+    },
 }
 
 impl Behaviour {
@@ -37,6 +42,7 @@ impl Behaviour {
             "turtle" => Behaviour::Turtle(Home::at(pos)),
             "happy_ghast" => Behaviour::HappyGhast(Box::default()),
             "sniffer" => Behaviour::Sniffer(Box::default()),
+            "drowned" => Behaviour::Drowned { searching: false },
             "copper_golem" => {
                 Behaviour::CopperGolem(Box::new(super::copper_golem::GolemState::new(rng)))
             }
@@ -159,7 +165,7 @@ impl<P> Entity<P> {
             Some(Behaviour::HappyGhast(_)) => self.happy_ghast_tick(level, fx),
             Some(Behaviour::Sniffer(_)) => self.sniffer_tick(fx),
             Some(Behaviour::CopperGolem(_)) => self.golem_weathering(level, fx),
-            None => {}
+            Some(Behaviour::Drowned { .. }) | None => {}
         }
     }
 

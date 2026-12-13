@@ -158,7 +158,7 @@ final class PaperDebugCommands {
                     text("Mobcaps for world: "),
                     text(world.getName(), AQUA),
                     text(" (" + chunks + " spawnable chunks)")));
-            sender.sendMessage(mobcapsComponent(types, counts, category -> globalLimit(category, chunks)));
+            sender.sendMessage(mobcapsComponent(types, counts, category -> globalLimit(world, category, chunks)));
         }
     }
 
@@ -185,10 +185,10 @@ final class PaperDebugCommands {
         sender.sendMessage(text("Use '/paper mobcaps' for worlds where per-player mob spawning is disabled.", RED));
     }
 
-    // Like Paper NaturalSpawner globalLimitForCategory, the limit scaled by the spawnable chunks.
-    private static int globalLimit(String category, int chunks) {
+    // Like Paper NaturalSpawner globalLimitForCategory, the limit of the world scaled by the spawnable chunks.
+    private static int globalLimit(World world, String category, int chunks) {
         SpawnCategory spawn = SPAWN.get(category);
-        int limit = spawn == null ? -1 : Bukkit.getSpawnLimit(spawn);
+        int limit = spawn == null ? -1 : world.getSpawnLimit(spawn);
         if (limit < 1) {
             return limit;
         }

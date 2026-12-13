@@ -1329,7 +1329,7 @@ impl Raid {
     }
 }
 
-// Raids are saved data of each world in its data folder, like vanilla 26.3 and Paper.
+// Raids are saved data of each world in its data folder, like vanilla and Paper.
 fn raids_file(root: &std::path::Path, dim: u8) -> std::path::PathBuf {
     root.join(crate::worlds::folder(dim))
         .join("data/minecraft/raids.dat")

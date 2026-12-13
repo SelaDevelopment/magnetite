@@ -79,13 +79,8 @@ fn find_suitable_y(
     while y > min_y {
         let mut solid = 0;
         for c in &columns {
-            let s = c.block(y);
-            let opaque = if ocean {
-                s == c.default_block
-            } else {
-                !magnetite_data::blocks::is_air_state(s)
-            };
-            if opaque {
+            let matches = if ocean { c.is_solid(y) } else { !c.is_empty(y) };
+            if matches {
                 solid += 1;
                 if solid == 3 {
                     return y;

@@ -1,3 +1,4 @@
+mod address;
 mod auth;
 mod burst;
 pub mod chat;
@@ -14,7 +15,8 @@ mod session;
 mod shared;
 pub mod websocket;
 
-pub use auth::{Keys, name_uuid, offline_uuid, server_hash};
+pub use address::parse_ids as parse_connection_ids;
+pub use auth::{KeyExchange, SessionKeys, name_uuid, offline_uuid};
 pub use burst::Burst;
 pub use conn::{Reader, Writer, split};
 pub use late::HookError;
@@ -70,6 +72,12 @@ pub struct NetConfig {
     pub accept_transfers: bool,
     /// Server icon as a data URI.
     pub icon: Option<String>,
+    /// How to reach the server owner, shown in the server list, empty for none.
+    pub status_contact: String,
+    /// Answer the server list pings of clients older than 1.7.
+    pub legacy_status: bool,
+    /// Connection ids a client must put in its address, empty lets every client in.
+    pub allowed_connection_ids: Vec<String>,
     /// Seconds of chat that kick a player who sends ten messages in them, zero disables it.
     pub chat_spam_seconds: u32,
     /// The same for commands.
@@ -567,7 +575,8 @@ pub struct Net {
     status: Arc<dyn StatusSource>,
     service_keys: std::sync::OnceLock<Vec<rsa::PublicKey>>,
     hooks: std::sync::OnceLock<Arc<dyn ChatHooks>>,
-    keys: Option<Keys>,
+    // Whether logins run the key exchange and ask the session server.
+    authenticate: bool,
     http: reqwest::Client,
     session_id: Uuid,
     gate: std::sync::OnceLock<Arc<dyn LoginGate>>,
@@ -577,13 +586,9 @@ pub struct Net {
 }
 
 impl Net {
-    /// Builds network state, generating keys in online mode.
+    /// Builds network state.
     pub fn new(config: NetConfig, status: Arc<dyn StatusSource>) -> anyhow::Result<Arc<Self>> {
-        let keys = if config.online_mode && config.proxy.mode == ProxyMode::None {
-            Some(Keys::generate()?)
-        } else {
-            None
-        };
+        let authenticate = config.online_mode && config.proxy.mode == ProxyMode::None;
         Ok(Arc::new(Self {
             live: Live::new(&config),
             config,
@@ -594,7 +599,7 @@ impl Net {
             service_keys: std::sync::OnceLock::new(),
             hooks: std::sync::OnceLock::new(),
             status,
-            keys,
+            authenticate,
             http: reqwest::Client::builder().user_agent("magnetite").build()?,
             session_id: Uuid::new_v4(),
             gate: std::sync::OnceLock::new(),

@@ -44,7 +44,10 @@ final class FakeRust {
 
     static final AtomicLong TICK = new AtomicLong(100);
     static final Map<Integer, FakePlayer> PLAYERS = new ConcurrentHashMap<>();
+    // Log lines without color codes, like the log file Rust writes.
     static final List<String> LOGS = new CopyOnWriteArrayList<>();
+    // Log lines as Java sent them, color codes included.
+    static final List<String> RAW_LOGS = new CopyOnWriteArrayList<>();
     static final Map<Integer, List<String>> MESSAGES = new ConcurrentHashMap<>();
     static final List<String> BROADCASTS = new CopyOnWriteArrayList<>();
     static final Map<Integer, String> KICKS = new ConcurrentHashMap<>();
@@ -66,7 +69,8 @@ final class FakeRust {
 
     static void log(int level, MemorySegment text, int length) {
         String line = utf8(text, length);
-        LOGS.add(level + " " + line);
+        RAW_LOGS.add(level + " " + line);
+        LOGS.add(level + " " + line.replaceAll("\u00a7[0-9a-fk-orxA-FK-ORX]", ""));
         System.out.println("[rust log " + level + "] " + line);
     }
 
@@ -447,6 +451,9 @@ final class FakeRust {
                 block(w, "minecraft:grass_block", 2, 2, 3, 1);
                 block(w, "minecraft:dirt", 4, 1, 4, 1);
                 block(w, "minecraft:gold_block", 5, 1, 5, 1);
+                block(w, "minecraft:jukebox", 6, 4, 9, 1);
+                block(w, "minecraft:ice_crystal", 10, 12, 19, 0);
+                block(w, "minecraft:icicle", 22, 40, 49, 0);
             }
             case "minecraft:item" -> {
                 item(w, "minecraft:air", 64, 0, 0);
@@ -454,6 +461,22 @@ final class FakeRust {
                 item(w, "minecraft:diamond_sword", 1, 1561, -1);
                 item(w, "minecraft:ender_pearl", 16, 0, -1);
                 item(w, "minecraft:gold_block", 64, 0, 4);
+                item(w, "minecraft:ice_ball", 16, 0, -1);
+                item(w, "minecraft:jukebox", 64, 0, 5);
+            }
+            case "magnetite:block_properties" -> {
+                String[] bool = {"true", "false"};
+                properties(w, "minecraft:air");
+                properties(w, "minecraft:stone");
+                properties(w, "minecraft:grass_block", "snowy", bool);
+                properties(w, "minecraft:dirt");
+                properties(w, "minecraft:gold_block");
+                properties(w, "minecraft:jukebox", "has_record", bool, "playlist_mode", bool);
+                properties(w, "minecraft:ice_crystal", "facing",
+                        new String[] {"north", "east", "south", "west", "up", "down"}, "waterlogged", bool);
+                properties(w, "minecraft:icicle", "attached", bool, "thickness",
+                        new String[] {"tip_merge", "tip", "frustum", "middle", "base"}, "vertical_direction",
+                        new String[] {"up", "down"}, "waterlogged", bool);
             }
             default -> {
                 return -1;
@@ -464,6 +487,18 @@ final class FakeRust {
 
     private static void block(Wire.Writer w, String key, int first, int count, int defaultState, int flags) {
         w.text(key).i32(5).i32(first).i32(count).i32(defaultState).i32(flags).i32(0);
+    }
+
+    // A block with property names, each followed by its values in state id order.
+    private static void properties(Wire.Writer w, String key, Object... pairs) {
+        w.text(key).i32(pairs.length / 2);
+        for (int i = 0; i < pairs.length; i += 2) {
+            String[] values = (String[]) pairs[i + 1];
+            w.text((String) pairs[i]).i32(values.length);
+            for (String v : values) {
+                w.text(v);
+            }
+        }
     }
 
     private static void item(Wire.Writer w, String key, int stack, int damage, int block) {
@@ -515,8 +550,40 @@ final class FakeRust {
         return fill(out, capacity, w.toBytes());
     }
 
+    /** Player menu ops as sent, player, op and the bytes. */
+    static final List<Object[]> MENU_OPS = new CopyOnWriteArrayList<>();
+    /** Menu view answers by player, a closed menu when missing. */
+    static final Map<Integer, byte[]> MENU_VIEWS = new ConcurrentHashMap<>();
+    /** Answers the loot op, refused while unset. */
+    static volatile java.util.function.UnaryOperator<byte[]> loot = request -> null;
+    /** Answers the ops that read and write containers, refused while unset. */
+    static volatile java.util.function.BiFunction<Integer, Wire.Reader, byte[]> containers = (op, request) -> null;
+
     static int playerMenu(int id, int op, MemorySegment data, int length) {
+        MENU_OPS.add(new Object[] {id, op, bytes(data, length)});
         return 0;
+    }
+
+    // The host call stub, it answers the menu view query and the advancement list.
+    static int hostCall(int op, int world, MemorySegment in, int length, MemorySegment out, int capacity) {
+        Wire.Reader request = new Wire.Reader(bytes(in, length));
+        if (op == HostCall.PLAYER_DATA && request.i32() == -1 && request.i32() == 8) {
+            return fill(out, capacity, new Wire.Writer().i64(1).i32(1).text("minecraft:story/root").toBytes());
+        }
+        if (op == HostCall.LOOT) {
+            byte[] answer = loot.apply(bytes(in, length));
+            return answer == null ? -1 : fill(out, capacity, answer);
+        }
+        if (op == HostCall.BLOCK_ITEMS || op == HostCall.BLOCK_SLOT_SET || op == HostCall.THING_ITEMS) {
+            byte[] answer = containers.apply(op, request);
+            return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
+        }
+        if (op != HostCall.MENU_VIEW) {
+            return Abi.UNSUPPORTED;
+        }
+        int id = new Wire.Reader(bytes(in, length)).i32();
+        byte[] closed = new Wire.Writer().i32(0).i32(0).i32(0).text("").i32(0).i32(0).i32(0).i32(0).i32(0).toBytes();
+        return fill(out, capacity, MENU_VIEWS.getOrDefault(id, closed));
     }
 
     static int accountListEdit(int list, int op, MemorySegment record, int length) {

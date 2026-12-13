@@ -390,7 +390,11 @@ pub enum Pred {
     /// Matches blocks.
     Blocks(Pos, Arc<Vec<bool>>),
     /// Matches fluids, water lava or empty.
-    Fluids(Pos, Vec<magnetite_data::blocks::Fluid>),
+    Fluids(
+        Pos,
+        Vec<magnetite_data::blocks::Fluid>,
+        Vec<(String, block_states::FluidWant)>,
+    ),
     /// Replaceable block.
     Replaceable(Pos),
     /// Solid block.
@@ -407,6 +411,8 @@ pub enum Pred {
     Volume(Pos, Pos, Box<Pred>),
     /// Unobstructed, no entities so always true.
     Unobstructed,
+    /// Below the first free y of a heightmap.
+    BelowHeightmap(super::region::Hm),
 }
 
 impl Pred {
@@ -432,12 +438,12 @@ impl Pred {
                 let mut fl = Vec::new();
                 for n in names {
                     fl.push(match short(&n) {
-                        "water" | "flowing_water" => magnetite_data::blocks::Fluid::Water,
-                        "lava" | "flowing_lava" => magnetite_data::blocks::Fluid::Lava,
+                        "water" => magnetite_data::blocks::Fluid::Water,
+                        "lava" => magnetite_data::blocks::Fluid::Lava,
                         _ => magnetite_data::blocks::Fluid::None,
                     });
                 }
-                Pred::Fluids(offset3(v), fl)
+                Pred::Fluids(offset3(v), fl, block_states::fluid_wants(&v["state"]))
             }
             "replaceable" => Pred::Replaceable(offset3(v)),
             "solid" => Pred::Solid(offset3(v)),
@@ -466,6 +472,9 @@ impl Pred {
                 Pred::Volume(a("min"), a("max"), Box::new(Pred::parse(&v["match"])))
             }
             "unobstructed" => Pred::Unobstructed,
+            "below_heightmap" => {
+                Pred::BelowHeightmap(super::region::Hm::parse(jstr(v, "heightmap")))
+            }
             other => panic!("unknown block predicate {other}"),
         }
     }
@@ -478,7 +487,11 @@ impl Pred {
             Pred::Any(l) => l.iter().any(|x| x.test(r, p)),
             Pred::Not(x) => !x.test(r, p),
             Pred::Blocks(o, set) => set[r.get(p.plus(*o)) as usize],
-            Pred::Fluids(o, fl) => fl.contains(&block_states::fluid(r.get(p.plus(*o)))),
+            Pred::Fluids(o, fl, wants) => {
+                let state = r.get(p.plus(*o));
+                fl.contains(&block_states::fluid(state))
+                    && block_states::fluid_matches(state, wants)
+            }
             Pred::Replaceable(o) => magnetite_data::blocks::is_replaceable(r.get(p.plus(*o))),
             Pred::Solid(o) => magnetite_data::blocks::is_solid(r.get(p.plus(*o))),
             Pred::WouldSurvive(o, st) => super::behavior::can_survive(r, *st, p.plus(*o)),
@@ -505,6 +518,7 @@ impl Pred {
                 true
             }
             Pred::Unobstructed => true,
+            Pred::BelowHeightmap(h) => p.y < r.height_at(*h, p.x, p.z),
         }
     }
 }

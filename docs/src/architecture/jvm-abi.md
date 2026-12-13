@@ -88,8 +88,11 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread |
 | 51 | player_menu | int, int id, int op, ptr data, int len | Any, deferred to the next player stage |
 
-- up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, cut to cap bytes. Results are never retried.
+- up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
 - player_menu op 0 opens a menu record, op 1 closes the open menu, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, and op 5 sets a window property.
+- Built menu views use ops 6 to 10. Op 6 opens the menu of the block at x, y, z with a reach flag, a single flag that keeps one half of a double chest, and a title. Op 10 sends a view token before an open, and the next menu that opens carries it.
+- Ops 7 to 9 start with a target, the window id or minus the token of a menu still opening. Op 7 sets an own slot with an int slot and an item, op 8 sets a typed field, and op 9 replaces the merchant level, experience and offers.
+- Op 8 fields are 1 repair item count, 2 repair cost, 3 maximum repair cost, 4 bypass of the enchantment level limit, 5 and 6 beacon primary and secondary effect, 7 a data slot with its index, 8 a crafter slot with its disabled flag, 9 the enchanting seed, 10 the three enchanting offers as key, level and cost, and 11 the lectern page.
 - The exact field order of every sub op is in the kind constants next to its handler, in host_level.rs, plugin_player.rs, plugin_client.rs, plugin_stats.rs, plugin_items.rs and plugin_server.rs.
 
 ### Version 5 slots
@@ -113,7 +116,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 |---|---|---|---|
 | 52 | host_call | int, int op, int world, ptr in, int len, ptr out, int cap | Server thread |
 
-host_call follows the buffer rule. A negative result is an error, minus one for unknown or bad input, minus two for not now and minus three for an unloaded world.
+host_call follows the buffer rule. Rust keeps an answer that did not fit for the next call of the thread, so the retry with the same op, world and input does not run the op again. A negative result is an error, minus one for unknown or bad input, minus two for not now and minus three for an unloaded world.
 
 | Op | Call | Input | Output |
 |---|---|---|---|
@@ -122,9 +125,9 @@ host_call follows the buffer rule. A negative result is an error, minus one for 
 | 3 | Rule list | none | name and kind per rule, 0 bool or 1 int |
 | 4 | Border get | none | center x, center z, size, target size, resize ticks, damage, safe zone, warning blocks, warning ticks |
 | 5 | Border set | field, a, b | none |
-| 6 | Container read | x, y, z | kind, count, items |
+| 6 | Container read | x, y, z, how 0 look, 1 contents, 2 empty check, 3 one slot or 4 every slot, slot number | kind, count, items |
 | 7 | Container slot set | x, y, z, slot, item | none |
-| 8 | Block drops | x, y, z, tool | count, items |
+| 8 | Block drops | x, y, z, tool, then the id of the entity that breaks it or minus one | count, items |
 | 9 | Break block | x, y, z, tool, drop flag | none |
 | 10 | World list | none | per world id, name, key, environment, loaded, min y, height, logical height, sea level, seed, structures, hardcore, world type, folder and flags |
 | 11 | Player world | player | world index |
@@ -140,8 +143,8 @@ host_call follows the buffer rule. A negative result is an error, minus one for 
 | 21 | Block entity set | x, y, z, kind, network NBT | none |
 | 22 | Mob spawn | type, x, y, z, optional network NBT | mob record of the new entity |
 | 23 | Block entity list | chunk x, chunk z | x, y, z, kind and NBT per block entity |
-| 24 | Biome get | positions | biome ids |
-| 25 | Biome set | one biome per 4x4x4 cell | none, queued |
+| 24 | Biome get | positions, or minus one and a chunk x and z | biome ids, or the min y, the height and the block biomes of the chunk as runs of a length and a biome |
+| 25 | Biome set | one biome per block | none, queued |
 | 26 | Table | 0 biomes or 1 block entity blocks | biome names in network order, or blocks with their block entity type |
 | 27 | Mob data | entity id | saved NBT with riders nested, main window only |
 | 28 | Light get | chunk x, chunk z, optional mode 1, or mode 2 with block positions | sky and block light nibbles, with 1 the four heightmaps, with 2 the sky darkening then sky and block light per block |
@@ -162,7 +165,7 @@ host_call follows the buffer rule. A negative result is an error, minus one for 
 | 50 | Command tree | plugin command nodes | none, the nodes join the client command tree |
 | 51 | Signed | player, argument name | the verified signed argument |
 | 53 | Vanilla commands | none | per vanilla root its label, gate 0 level, 1 permission or 2 open, the level and the permission |
-| 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag | spawn, biome, region data or none |
+| 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot | spawn, biome, region data, block biome runs or none |
 | 61 | Raids | world, sub op 0 list, 1 omen, 2 waves | raid records |
 | 70 | Remote console | sub op 0 state, 1 output text | 1 and the client address while an RCON command runs, or 0 |
 | 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots, 10 action, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
@@ -172,7 +175,7 @@ host_call follows the buffer rule. A negative result is an error, minus one for 
 | 75 | Item | sub op 0 facts, 1 damage, 2 enchant, 3 and 4 to and from JSON, 5 modify, 6 craft, 7 saved form, 8 potion, 9 to 14 Paper data components | the answer |
 | 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses | the answer |
 | 85 | Block facts | none, no world | per block its name, hardness, resistance, friction, speed and jump factors as float bits, flags, push reaction and instrument. Flags are 1 flammable, 2 burnable, 4 gravity, 8 interactable, 16 collision, 32 occluding and 64 needs a tool |
-| 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool, 4 suffocating, 5 climate, 6 fluid | the answer |
+| 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool, 4 suffocating, 5 climate with an optional biome and sea level that stand in for the stored biome, 6 fluid | the answer, for climate the biome, temperature and downfall |
 | 87 | Block act | kind 0 bone meal, 1 tick, 2 random tick, 3 fluid tick, 4 tree with name, seed and capture flag | the answer, queued outside the main window |
 | 88 | World act | kind 0 lightning, 1 explosion, 2 level event, 3 game event, 4 lightning rod, 5 lightning target | a mob record for lightning, else the answer |
 | 89 | Chunk | kinds 0 to 14 for forced chunks, plugin tickets, unload, load, inhabited time, load level, persistent data and generation state | the answer |
@@ -188,7 +191,7 @@ host_call follows the buffer rule. A negative result is an error, minus one for 
 | 126 | Mob offers | entity id, sub op get or set, merchant recipes | the recipes |
 | 127 | Mob items | entity id, sub op get or set, container slots | the slots |
 | 129 | Thing state | entity id, key, 0 get or 1 set with a value typed like op 105 | the value. Writes outside the main window are queued |
-| 130 | Thing items | entity id, sub op get or set, container slots for minecarts and boats | the slots |
+| 130 | Thing items | entity id, sub op 0 get, 1 set or 2 get after its loot rolled, container slots for minecarts and boats | the slots |
 | 136 | World more | kind 0 and 1 void damage get and set, 2 and 3 view, simulation and send distances get and set, 4 structures in a chunk, 5 structure at a block, 6 legacy data table, 7 block shapes | the answer |
 | 137 | Dragon fight | kinds 0 to 10 for the boss bar, portal, respawn phase, crystals and the killed flags | the answer |
 | 138 | Structure templates | kinds 0 to 9 to load, save, register, create, place and fill from the world | the template or none |
@@ -203,6 +206,15 @@ host_call follows the buffer rule. A negative result is an error, minus one for 
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
 | 147 | Profile fetch | UUID as two longs | found flag, then name, UUID, a count and per property its name, value, signature flag and signature. Fetches signed textures from the session server, may block the caller, and caches the account |
+| 148 | Menu view | player | window, view token, menu code, title JSON, block mode 0 none, 1 items in the block or 2 menu only with x, y, z, merchant id, data slots, typed ints and typed texts |
+| 149 | Loot | table, then mode 0 roll, 1 place, 2 context keys or 3 draw with its fields below | by mode |
+
+- Loot mode 0 rolls the table. The input is the address of a draw stub or 0, origin flag and xyz, then this, attacking, direct attacking, last damage player, target and interacting entity, damage flag with type, causing and direct entity, luck, tool flag and item, block state id or minus one, block entity flag with type, NBT and position, explosion radius flag and value, enchantment level flag and value, enchantment active as minus one, 0 or 1, and the additional cost flag. An entity is its id with its type after it, or minus one alone. The output is a count and the stacks, empty ones included.
+- Loot mode 1 spreads stacks over free slots. The input is the stub address, a count and the free slots, then a count and the stacks. The output is a count, then a slot and a stack each.
+- Loot mode 2 answers the name of the context key set of the table, then the required and the allowed keys, each list after its count. It fails with minus three when the build has no extracted sets.
+- Loot mode 3 draws from the random of a running container fill. The input is the fill number of the LootGenerate event or 0 for the random of the table, a draw kind and a long. The output is one long. It fails once the fill is over.
+- Draw kinds are 0 int below a bound, 1 float, 2 boolean, 3 int, 4 long, 5 double, 6 gaussian and 7 set seed. Floats and doubles travel as their bits.
+- The draw stub is one Java upcall that takes a draw kind from 0 to 2 and an int bound and returns a long. Rust asks it for every draw of a roll with a plugin random, so that random moves exactly as in Paper. Rolls without a plugin random never call it. An exception of the random is kept and thrown after the roll.
 
 - A mob record is id, type, uuid, world, position, velocity, yaw, pitch, health, max health, flags, target id, ticks lived, fire ticks, custom name JSON and the equipment items. Flags are 1 alive, 2 no AI, 4 name visible, 8 baby, 16 on ground and 32 living.
 - Op 105 values are a kind then the payload: 0 none, 1 long, 2 double bits as a long, 3 string. Booleans are 0 or 1, owners UUID strings, carried blocks state ids, and poses "x,y,z" in degrees. A read outside the main window fails with minus two, and writes there are queued.
@@ -247,6 +259,9 @@ Worldgen workers call one Java upcall stub with the signature int op, world, x, 
 | 5 | Base height |
 | 6 | Biome at a point |
 | 7 | Structures for one chunk |
+
+- Terrain passes the block states and a meta array of steps, min y and height. Populate passes nine state pointers and a meta array of min y and height.
+- While op 1 or 2 runs, generator sub ops 9 and 10 read and write the block biomes of the lent chunks as runs in block order, slot 0 for terrain and 0 to 8 for populate.
 - Writes marked deferred below are applied in the commit phase and again at the end of the main window. Reads see pending writes.
 
 ## Return codes
@@ -259,7 +274,7 @@ Worldgen workers call one Java upcall stub with the signature int op, world, x, 
 
 ## Buffer rule
 
-String and byte results use one rule. The call writes at most cap bytes and returns the full length. When that is larger than cap, the caller retries with a buffer of that size. Upcalls that run plugin code keep a too large answer per player, so a retry with the same input does not run plugins twice.
+String and byte results use one rule. The call writes at most cap bytes and returns the full length. When that is larger than cap, the caller retries with a buffer of that size. Upcalls that run plugin code and host calls keep a too large answer, so a retry with the same input runs nothing twice.
 
 - Byte buffers are little endian. A text inside a buffer is an int length followed by UTF-8 bytes.
 - The login upcalls return 0 to allow. A denial returns the reason length plus one, with the reason as JSON in out under the buffer rule.
@@ -290,17 +305,19 @@ Rust skips building an event when its byte is zero. When the join or quit byte i
 
 Events fire on the Server thread. In the player, world and entity stages the worker lends its tile lease to the Server thread while it waits, and in the main window they run directly. In the result, flag bit 1 means cancelled.
 
+A hit source is the attacker, the entity that dealt the hit and the damage type. Each entity is an id or minus one, a type and x, y, z, with an empty type when only the id is known.
+
 | Id | Event | Payload | Result after the flags byte |
 |---|---|---|---|
 | 16 | BlockBreak | player, x, y, z, state | drop items int, exp int, minus one keeps vanilla |
 | 17 | BlockPlace | player, placed xyz, new state, old state, against xyz, hand, item | none |
 | 18 | PlayerInteract | player, action, hand, xyz, face, item | bit 2 denies the block, bit 4 denies the item |
 | 19 | DropItem | player, item | none |
-| 20 | EntityDamage | victim, attacker or minus one, damage type, damage | final damage |
+| 20 | EntityDamage | victim, hit source, damage | final damage |
 | 21 | PlayerDeath | player, message JSON, exp, keep flag, drops | bit 2 keep inventory, bit 4 keep level, bit 8 clear drops, then exp, message and drops |
 | 22 | InventoryClick | player, plugin flag, code, slot, button, mode, slots, clicked item, cursor | none |
 | 23 | InventoryClose | player, plugin flag, code, slots | none |
-| 24 | InventoryOpen | player, code, title JSON, slots | none |
+| 24 | InventoryOpen | player, code, title JSON, slots, block mode 0 none, 1 items in the block or 2 menu only with x, y, z | none |
 | 25 | SignChange | player, xyz, front flag, four lines | four lines |
 | 26 | ToggleSneak | player, new state | none |
 | 27 | ToggleSprint | player, new state | none |
@@ -318,13 +335,13 @@ Events fire on the Server thread. In the player, world and entity stages the wor
 | 33 | Explode | world, source id, source type, xyz, power, fire flag, block positions | yield, then the block positions to break |
 | 35 | BedEnter | player, bed xyz | none |
 | 38 | EntitySpawn | type, reason, world, xyz, then the spawner xyz for spawner spawns | bit 2 when the spawner event was cancelled |
-| 39 | EntityDeath | victim facts, attacker, damage type, exp, drops | exp, then the drops |
+| 39 | EntityDeath | victim facts, hit source, exp, drops | exp, then the drops |
 | 41 | ChunkLoad | chunk x, chunk z, new flag, world | none |
 | 43 | BlockRedstone | xyz, old power, new power | new power |
 | 47 | Piston | piston xyz, direction, extending flag, moved blocks | none |
 | 48 | ChangedWorld | player, from world | none |
 | 49 | Portal | player, from xyz, to world and xyz | none |
-| 50 | MobDamage | victim, attacker or minus one, damage type, damage | final damage |
+| 50 | MobDamage | victim facts, hit source, damage | final damage |
 | 51 | CraftItem | player, menu code, slot, button, mode, result, grid items | none |
 | 52 | PrepareCraft | player, menu code, result, grid items | bit 2 with a new result item |
 | 53 | FurnaceSmelt | world, xyz, source item, result item | result item |
@@ -365,7 +382,7 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 | 84 | LocaleChange | player, locale | none |
 | 85 | EnchantItem | player, xyz, item, lapis, seed, cost, hint key, hint level, button, enchantments as key and level | cost, enchantments |
 | 86 | PrepareItemEnchant | player, xyz, item, lapis, seed, bonus, preset cancel flag, three offers as key, level and cost | three offers |
-| 87 | PrepareResult | player, menu kind, slots with the result last, then for anvils cost, repair count and rename text | bit 2 with a new item, then for anvils cost and count |
+| 87 | PrepareResult | player, menu kind, slots with the result last, then for anvils cost, repair count, rename text, maximum cost and bypass flag | bit 2 with a new item, then for anvils cost, count, maximum cost and bypass flag |
 | 88 | Trade | player, merchant, result, cost a, cost b, uses, max uses, 1, exp, price multiplier bits, demand, special price, 1 | reward flag, price increase, result, max uses, exp |
 | 89 | PickupExperience | player, orb, orb xyz, value | none |
 
@@ -384,11 +401,11 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 110 | SpongeAbsorb | block, absorbed blocks as block and state | absorbed blocks |
 | 112 | NotePlay | block, instrument, note | instrument, note |
 | 113 | EntityTarget | entity, target entity, reason | target id or minus one |
-| 114 | EntityChangeBlock | entity, block, state, then an optional pre-cancelled flag | none |
+| 114 | EntityChangeBlock | entity, block, state, then optional flags for pre-cancelled and for a door a mob breaks, which fires EntityBreakDoorEvent | none |
 | 115 | EntityRegainHealth | entity, amount, reason, fast flag | amount |
 | 116 | EntityShootBow | shooter, bow, ammo, projectile, hand, force, consume flag | consume flag |
 | 117 | ProjectileLaunch | projectile, shooter id | none |
-| 118 | ProjectileHit | projectile, victim id, then a flag with block and face | none |
+| 118 | ProjectileHit | projectile, victim id, a flag with block and face, then the shooter id | none |
 | 119 | EntityTeleport | entity, from location, to location, then optional from and to world indexes | bit 2 with a new target location and, after world indexes, the target world |
 | 120 | EntityCombust | entity, seconds, then 0, 1 with a block or 2 with an entity | seconds |
 | 121 | EntityPotionEffect | entity, action, cause, source id, old effect, new effect, override flag | override flag |
@@ -406,15 +423,19 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 134 | Hanging | sub 0 place with player, block, face, hand and item; 1 break with cause, remover and damage type | none |
 | 135 | Weather | sub 0 weather or 1 thunder with flag and cause, 2 lightning with the bolt and cause | none |
 | 136 | WorldChange | sub 0 structure grow with block, tree type, bone meal flag, player and blocks; 2 spawn change with the old spawn; 3 time skip with reason and ticks | blocks, or ticks |
-| 137 | ServerListPing | address, port, host, host port, client protocol, motd JSON, online, max, version, protocol, favicon, sampled players | bit 2 hides players, then the fields from motd on |
+| 137 | ServerListPing | address, port, host, host port, client protocol, motd JSON, online, max, version, protocol, favicon, contact, sampled players | bit 2 hides players, then the fields from motd on |
 | 138 | Raid | sub 0 trigger with player, 1 wave with leader and ids, 2 finish with winners, 3 stop with reason, after the raid record | none |
 | 139 | Batch | records as kind and bytes | none |
 | 140 | ClientOptions | player, locale, view distance, chat visibility, colors, skin parts, main hand 0 left, filtering, listing, particles. No world index | none |
+| 141 | TradeResult | player, window, active offer or minus one, result | none |
+| 142 | AdvancementRevoke | player, advancement key, criterion, flag when the revoke undoes the advancement | bit 1 keeps the criterion |
+| 143 | AdvancementGrant | player, advancement key, criterion | bit 1 refuses the criterion |
+| 144 | LootGenerate | table, fill number, opener id or minus one, holder 0 with x, y, z or 1 with an entity, origin, luck, a count and the stacks | a count and the stacks to place, bit 1 cancels the fill |
 
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
 - Items are length prefixed item codec bytes. Doubles travel as their 64 bit patterns.
-- Events 43 to 47 start their payload with the world index. Event kinds end at 141.
+- Events 43 to 47 start their payload with the world index. Event kinds end at 145.
 - Teleport causes are 0 command, 1 ender pearl, 2 chorus fruit and 3 spectate. A location is x, y, z, yaw and pitch.
 - Spawn reasons are 0 natural, 1 spawn egg, 2 breeding, 3 command, 4 spawner, 5 custom for plugin spawns, 6 chunk generation, 7 drowned, 8 infection, 9 cured, 10 piglin zombified, 11 sheared, 12 metamorphosis, 13 frozen and 14 lightning.
 - Action in PlayerInteract is 0 for left air, 1 for left block, 2 for right air and 3 for right block.
@@ -429,7 +450,15 @@ A menu record is an int code, the title as JSON text, an int slot count, then on
 | 100 | 3x3 dispenser |
 | 101 | Hopper |
 | 102 | Shulker box |
-| 110 to 124 | Furnace and work station types |
+| 110 to 112 | Furnace, blast furnace and smoker |
+| 113 to 125 | Crafting, anvil, enchanting, brewing, beacon, grindstone, loom, cartography, smithing, stonecutter, lectern, crafter and jukebox |
+| 126 | Merchant |
+| 200 | Mount inventory |
+| 0 | Player inventory |
+
+- Rust publishes the open menu of each player at the end of an open and of every player tick, and host op 148 reads it. Java binds a built view to that window by its token, and a menu opened in the world to the view of its open event.
+- Typed ints by kind are anvil text flag, repair count, cost, maximum cost and bypass flag; beacon levels and effects; enchanting seed then clue, level and cost of each offer; lectern page; loom and stonecutter selection; crafter disabled mask and power; merchant trade, level and experience.
+- Typed texts are the anvil rename text, the enchanting offer keys, the loom pattern keys and the stonecutter recipe ids.
 
 ## Commands
 

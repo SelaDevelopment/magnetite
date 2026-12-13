@@ -1,7 +1,7 @@
 // Menu behaviour tests over the public API.
 
 use magnetite_inventory::stack::{self, make};
-use magnetite_inventory::{Event, Kind, Menu, new_menu};
+use magnetite_inventory::{Event, Kind, Menu, Out, new_menu};
 use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
 
@@ -380,4 +380,48 @@ fn ender_chest_menu_is_a_plain_container() {
     m.inv[0] = make("minecraft:diamond", 3);
     m.click(27 + 27, 0, 1);
     assert_eq!(m.own[0].count, 3);
+}
+
+#[test]
+fn jukebox_menu_is_a_chest_with_the_playlist_slot() {
+    assert_eq!(Kind::Jukebox.menu_name(), "minecraft:jukebox");
+    assert_eq!(
+        Kind::Jukebox.menu_id(),
+        magnetite_data::registries::MENU
+            .id("minecraft:jukebox")
+            .unwrap() as i32
+    );
+    let mut m = new_menu(1, Kind::Jukebox, Component::default());
+    assert_eq!(m.own.len(), 27);
+    assert_eq!(m.len(), 27 + 36);
+    // The full sync sends the data slot with no playlist position yet.
+    m.broadcast_full();
+    let data: Vec<(i32, i32)> = m
+        .out
+        .iter()
+        .filter_map(|o| match o {
+            Out::Data { id, value } => Some((*id, *value)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(data, vec![(0, -1)]);
+    m.out.clear();
+    // A new position goes out once, like broadcastChanges.
+    m.data[0] = 4;
+    m.broadcast_changes();
+    m.broadcast_changes();
+    assert_eq!(
+        m.out
+            .iter()
+            .filter(|o| matches!(o, Out::Data { id: 0, value: 4 }))
+            .count(),
+        1
+    );
+    // Shift clicks move stacks like a chest.
+    m.inv[0] = make("minecraft:music_disc_cat", 1);
+    m.click(27 + 27, 0, 1);
+    assert_eq!(stack::item_name(m.own[0].item), "minecraft:music_disc_cat");
+    m.click(0, 0, 1);
+    assert!(m.own[0].is_empty());
+    assert_eq!(m.inv[8].count, 1);
 }

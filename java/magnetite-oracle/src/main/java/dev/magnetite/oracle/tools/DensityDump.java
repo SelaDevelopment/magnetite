@@ -56,7 +56,7 @@ public final class DensityDump {
                     NoiseGeneratorSettings settings = settingsLookup
                         .getOrThrow(ResourceKey.create(Registries.NOISE_SETTINGS, Identifier.withDefaultNamespace(sname)))
                         .value();
-                    RandomState rs = RandomState.create(noises, seed, settings);
+                    RandomState rs = RandomState.createForTesting(noises, seed, settings);
                     for (Holder.Reference<DensityFunction> entry : entries) {
                         String id = entry.key().identifier().toString();
                         String group = id.startsWith("minecraft:nether/") ? "nether" : id.startsWith("minecraft:end/") ? "end" : "overworld";

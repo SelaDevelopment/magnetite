@@ -222,7 +222,7 @@ final class BuiltInCommands {
         public Component getVersionMessage() {
             String version = MagnetiteBuildInfo.bridgeVersion();
             if (version.equals("dev") || version.endsWith("-SNAPSHOT")) {
-                return Component.text("You are running a development version", TextColor.color(0xFF5300));
+                return Component.text("You are running a development version.", TextColor.color(0xFF5300));
             }
             TextComponent.Builder out = Component.text();
             out.append(Component.text("You are running Magnetite " + version + ", which does not check for updates",

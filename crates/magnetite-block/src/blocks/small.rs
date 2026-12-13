@@ -4,7 +4,7 @@ use super::attached::{default_entity, in_item_tag};
 use super::containers::{drop_items, saved_items};
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
-use crate::level::{Dir, Level, Pos, offset};
+use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, flag, int, with, with_flag, with_int};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
@@ -336,7 +336,24 @@ impl Behaviour for DecoratedPot {
         keep_water(level, state, pos);
         state
     }
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        shot: &crate::Shot<'_>,
+    ) {
+        // A pot that is shot cracks first, so it drops its sherds.
+        if shot.may_interact && shot.may_break {
+            let fl = flags::INVISIBLE | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+            crate::update::set_block(level, pos, with_flag(state, "cracked", true), fl);
+            crate::update::destroy_block_by(level, pos, true, shot.id, flags::LIMIT);
+        }
+    }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
+        crate::container_loot::unpack(level, pos, None);
         let item = level
             .block_entity(pos)
             .and_then(|b| b.data.get("item"))
@@ -356,6 +373,7 @@ impl Behaviour for DecoratedPot {
         if ctx.item.count <= 0 {
             return UseResult::TryEmptyHand;
         }
+        crate::container_loot::unpack(level, pos, None);
         let Some(be) = level.block_entity(pos) else {
             return UseResult::Pass;
         };

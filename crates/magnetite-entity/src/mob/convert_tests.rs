@@ -82,6 +82,122 @@ fn a_skeleton_in_powder_snow_freezes_after_four_hundred_and_forty_one_ticks() {
 }
 
 #[test]
+fn zombies_freeze_in_powder_snow_and_frostbites_soak_back() {
+    let snow = column("powder_snow", 2);
+    let shaking = zombie::DATA_FROSTBITE_CONVERSION_ID.index;
+    for name in ["zombie", "husk", "drowned"] {
+        let mut z = mob(name);
+        assert_eq!(ticks_to_convert(&mut z, &snow, 1000), Some(441), "{name}");
+        assert_eq!(z.meta.get(shaking), Some(&MetaValue::Boolean(true)));
+        let mut fx = Vec::new();
+        z.tick_conversion(&snow, &mut fx);
+        assert_eq!(asked(&fx), Some(Conversion::Frozen));
+    }
+    // A frostbite never freezes but turns back into a zombie under water.
+    let mut f = mob("frostbite");
+    assert_eq!(ticks_to_convert(&mut f, &snow, 1000), None);
+    let water = column("water", 3);
+    let mut f = mob("frostbite");
+    f.in_water = true;
+    assert_eq!(ticks_to_convert(&mut f, &water, 2000), Some(901));
+    // Leather boots keep the cold out, like isWearingFreezeImmuneWearables.
+    let mut z = mob("zombie");
+    let boots = ItemStack::new(
+        magnetite_data::registries::ITEM
+            .id("leather_boots")
+            .unwrap() as i32,
+        1,
+    );
+    z.set_equipment(super::super::equip::FEET, boots);
+    assert_eq!(ticks_to_convert(&mut z, &snow, 1000), None);
+}
+
+#[test]
+fn freezing_and_drowning_turn_each_zombie_into_its_vanilla_target() {
+    use super::{level_event, target_of};
+    let cases = [
+        (
+            "minecraft:zombie",
+            Conversion::Frozen,
+            "minecraft:frostbite",
+            1056,
+        ),
+        (
+            "minecraft:husk",
+            Conversion::Frozen,
+            "minecraft:zombie",
+            1041,
+        ),
+        (
+            "minecraft:drowned",
+            Conversion::Frozen,
+            "minecraft:zombie",
+            1058,
+        ),
+        (
+            "minecraft:frostbite",
+            Conversion::Drowned,
+            "minecraft:zombie",
+            1057,
+        ),
+        (
+            "minecraft:zombie",
+            Conversion::Drowned,
+            "minecraft:drowned",
+            1040,
+        ),
+        (
+            "minecraft:skeleton",
+            Conversion::Frozen,
+            "minecraft:stray",
+            1048,
+        ),
+    ];
+    for (from, how, into, event) in cases {
+        assert_eq!(target_of(from, how), Some(into), "{from}");
+        assert_eq!(level_event(from, how), Some(event), "{from}");
+    }
+    assert_eq!(target_of("minecraft:frostbite", Conversion::Frozen), None);
+    assert_eq!(target_of("minecraft:drowned", Conversion::Drowned), None);
+    let f = mob("zombie").conversion_of(Conversion::Frozen, 3).unwrap();
+    assert_eq!(f.kind.name, "minecraft:frostbite");
+}
+
+#[test]
+fn each_zombie_saves_only_the_trackers_it_runs() {
+    let snow = column("powder_snow", 2);
+    let mut z = mob("zombie");
+    assert_eq!(ticks_to_convert(&mut z, &snow, 200), None);
+    let tag = crate::nbt::entity_to_nbt(&z).unwrap();
+    assert_eq!(tag.get("FreezingTime").and_then(Tag::as_i64), Some(140));
+    assert_eq!(
+        tag.get("FrostbiteConversionTime").and_then(Tag::as_i64),
+        Some(240)
+    );
+    assert_eq!(tag.get("InWaterTime").and_then(Tag::as_i64), Some(-1));
+    let mut back: Entity<()> = spawned(
+        crate::nbt::entity_from_nbt("minecraft:zombie", Vec3::new(0.5, 0.0, 0.5), &tag, 2).unwrap(),
+    );
+    assert_eq!(back.frost_conversion(), Some(240));
+    assert_eq!(ticks_to_convert(&mut back, &snow, 400), Some(241));
+    let drowned = crate::nbt::entity_to_nbt(&mob("drowned")).unwrap();
+    assert!(drowned.get("InWaterTime").is_none());
+    assert!(drowned.get("FreezingTime").is_some());
+    let frostbite = crate::nbt::entity_to_nbt(&mob("frostbite")).unwrap();
+    assert!(frostbite.get("InWaterTime").is_some());
+    assert!(frostbite.get("FrostbiteConversionTime").is_none());
+    let villager = crate::nbt::entity_to_nbt(&mob("zombie_villager")).unwrap();
+    assert!(villager.get("InWaterTime").is_none() && villager.get("FreezingTime").is_none());
+    // The plugin setters start and stop the zombie freezing conversion.
+    let mut z = mob("zombie");
+    assert!(z.start_frost_conversion(90));
+    assert_eq!(z.frost_conversion(), Some(90));
+    assert!(z.start_frost_conversion(-1));
+    assert_eq!(z.frost_conversion(), Some(-1));
+    assert!(!mob("frostbite").start_frost_conversion(5));
+}
+
+#[test]
 fn piglins_and_hoglins_zombify_outside_the_nether_only() {
     let w = TestWorld::default();
     for name in ["piglin", "piglin_brute", "hoglin"] {

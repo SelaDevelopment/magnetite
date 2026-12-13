@@ -3,7 +3,7 @@ use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::meta::Meta;
 use crate::mob::Mob;
 use crate::orb::OrbData;
-use crate::physics::{self, BlockView, MoveResult};
+use crate::physics::{self, BlockView, MoveResult, Shaper};
 use crate::seqlock::PubState;
 use crate::thing::Thing;
 use magnetite_data::blocks::{self, Fluid};
@@ -89,9 +89,34 @@ pub trait Level: BlockView {
     fn light_at(&self, _x: i32, _y: i32, _z: i32) -> i32 {
         15
     }
+    /// A player as the loot of a kill sees it, with its gear, luck and slots.
+    fn loot_party(&self, _id: i32) -> Option<crate::loot::KillerGear> {
+        None
+    }
+    /// True for an entity touching water, like isInWater.
+    fn in_water(&self, _id: i32) -> bool {
+        false
+    }
+    /// True for an entity that makes no sounds, like isSilent.
+    fn silent(&self, _id: i32) -> bool {
+        false
+    }
+    /// Collision context of an entity, the empty one when unknown.
+    fn shaper(&self, _id: i32) -> Shaper {
+        Shaper::NONE
+    }
     /// True if the block position sees the open sky.
     fn sees_sky(&self, _x: i32, _y: i32, _z: i32) -> bool {
         false
+    }
+    /// Light at a block curved to zero to one with the dimension ambient light, like getLightLevelDependentMagicValue.
+    fn brightness(&self, x: i32, y: i32, z: i32) -> f32 {
+        let v = self.light_at(x, y, z) as f32 / 15.0;
+        v / (4.0 - 3.0 * v)
+    }
+    /// True where the monsters_burn environment attribute holds, daytime in the overworld.
+    fn monsters_burn(&self, _pos: Vec3) -> bool {
+        self.is_day()
     }
     /// True when rain falls on a block, like vanilla isRainingAt.
     fn rain_at(&self, _x: i32, _y: i32, _z: i32) -> bool {
@@ -193,6 +218,12 @@ pub trait Level: BlockView {
     /// The point of interest at a block.
     fn poi_at(&self, _pos: [i32; 3]) -> Option<PoiHit> {
         None
+    }
+    /// Claimed points of interest of a village within a radius in the vanilla search order.
+    fn village_points(&self, _center: [i32; 3], _radius: i32, _out: &mut Vec<[i32; 3]>) {}
+    /// Sea level of the world.
+    fn sea_level(&self) -> i32 {
+        63
     }
     /// Sections holding an occupied village point within a section radius.
     fn village_sections(&self, _center: [i32; 3], _radius: i32, _out: &mut Vec<[i32; 3]>) {}
@@ -458,6 +489,30 @@ pub enum Effect {
     GameEvent(Box<crate::gameevent::Emission>),
     /// An enchantment effect that fired, carried out in the commit phase.
     Enchanted(Box<crate::enchant_fx::Fired>),
+    /// A projectile hit whose item enchantments run once it hurt a living target.
+    ItemHit(Box<ItemHit>),
+    /// Mobs without a target take on the one a neighbour of their kind was hurt by, like HurtByTargetGoal alertOthers.
+    AlertOthers {
+        /// The attacker to take on.
+        target: i32,
+        /// Mobs that may answer.
+        mobs: Vec<i32>,
+    },
+}
+
+/// A hit by a projectile with its item, like the doPostAttackEffectsWithItemSource of a thrown ball.
+#[derive(Debug, Clone)]
+pub struct ItemHit {
+    /// Entity that was hit.
+    pub target: i32,
+    /// Damage with the thrower as attacker.
+    pub src: DamageSource,
+    /// Damage dealt.
+    pub amount: f32,
+    /// The projectile itself, the direct attacker.
+    pub direct: i32,
+    /// The item the projectile carries, the source of attacker side effects.
+    pub item: ItemStack,
 }
 
 /// A fact of an advancement trigger from an entity tick.
@@ -644,6 +699,8 @@ pub enum GameOp {
     Harvest {
         /// Crop position.
         pos: [i32; 3],
+        /// The farmer.
+        by: i32,
     },
     /// A villager rings a bell.
     RingBell {
@@ -701,6 +758,7 @@ pub enum GameOp {
     MobWork(crate::mob::copper_golem::MobWork),
     /// Blocks endermen, silverfish, rabbits and foxes change, and end crystal fire.
     Grief(crate::mob::grief::Grief),
+
     /// A mob turns into another type, or lightning struck a mob that reacts to it.
     Convert {
         mob: i32,
@@ -716,6 +774,13 @@ pub enum GameOp {
         /// Damage of its attack attribute and any special attack.
         damage: f32,
     },
+    /// A mob holds its spear out for another tick, like KineticWeapon damageEntities.
+    Charge {
+        /// Charging mob.
+        mob: i32,
+        /// Ticks it used the spear before this one.
+        used: i32,
+    },
 }
 
 /// Request for a vanilla explosion.
@@ -730,12 +795,21 @@ pub struct Explosion {
     pub breaks_blocks: bool,
     /// Entity that caused it.
     pub source: Option<i32>,
+    /// Entity that blew up when that is not the source, such as lit tnt.
+    pub direct: Option<i32>,
     /// True when a player started it, for kill credit.
     pub by_player: bool,
     /// Damage type registry id.
     pub damage_kind: i32,
     /// What the explosion may do to blocks.
     pub interaction: ExplosionInteraction,
+}
+
+impl Explosion {
+    /// The entity that blew up, like getDirectSourceEntity.
+    pub fn direct_source(&self) -> Option<i32> {
+        self.direct.or(self.source)
+    }
 }
 
 /// What an explosion does to blocks, like vanilla ExplosionInteraction.
@@ -770,6 +844,8 @@ pub struct DamageSource {
     pub bypasses_cooldown: bool,
     /// A creative player caused it, which reaches through invulnerability like isCreativePlayer.
     pub creative: bool,
+    /// Entity that dealt it when that is not the attacker, such as an arrow or lit tnt.
+    pub direct: Option<i32>,
 }
 
 /// Facts about an entity that takes damage, for the damage hooks.
@@ -833,6 +909,7 @@ impl DamageSource {
             by_player: true,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         }
     }
 
@@ -846,6 +923,7 @@ impl DamageSource {
             by_player: false,
             bypasses_cooldown: true,
             creative: false,
+            direct: None,
         }
     }
 
@@ -859,6 +937,7 @@ impl DamageSource {
             by_player: false,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         }
     }
 
@@ -872,6 +951,7 @@ impl DamageSource {
             by_player: false,
             bypasses_cooldown: true,
             creative: false,
+            direct: None,
         }
     }
 
@@ -885,6 +965,7 @@ impl DamageSource {
             by_player: false,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         }
     }
 
@@ -897,6 +978,7 @@ impl DamageSource {
             by_player,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         }
     }
 
@@ -909,7 +991,19 @@ impl DamageSource {
             by_player,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         }
+    }
+
+    /// The same source dealt by another entity than its attacker, such as a projectile.
+    pub fn dealt_by(mut self, direct: i32) -> Self {
+        self.direct = Some(direct);
+        self
+    }
+
+    /// The entity that dealt the damage, like getDirectEntity.
+    pub fn direct_entity(&self) -> Option<i32> {
+        self.direct.or(self.attacker)
     }
 
     /// Damage type registry id by name.
@@ -1331,7 +1425,8 @@ impl<P> Entity<P> {
             Vec3::new(b.min.x, b.min.y - 1.0e-6, b.min.z),
             Vec3::new(b.max.x, b.min.y, b.max.z),
         );
-        let mut found = physics::supporting_block(view, &area, self.pos);
+        let shaper = self.shaper();
+        let mut found = physics::supporting_block(view, &area, self.pos, &shaper);
         if found.is_some() || self.on_ground_no_blocks {
             self.support = found;
         } else if let Some(m) = movement {
@@ -1339,10 +1434,36 @@ impl<P> Entity<P> {
                 view,
                 &area.move_by(Vec3::new(-m.x, 0.0, -m.z)),
                 self.pos,
+                &shaper,
             );
             self.support = found;
         }
         self.on_ground_no_blocks = found.is_none();
+    }
+
+    /// Collision context of the entity, like CollisionContext of. Player boots are up to the caller.
+    pub fn shaper(&self) -> Shaper {
+        static BOOTS: OnceLock<i32> = OnceLock::new();
+        let boots = *BOOTS.get_or_init(|| {
+            magnetite_data::registries::ITEM
+                .id("leather_boots")
+                .map_or(-1, |i| i as i32)
+        });
+        let feet = match &self.body {
+            Body::Mob(m) => m.x.equip.slots.get(crate::mob::equip::FEET).map(|s| s.item),
+            _ => self.stand_feet().map(|s| s.item),
+        };
+        Shaper {
+            entity: true,
+            kind: self.kind.id,
+            bottom: self.pos.y,
+            descending: self.shared_flag(1),
+            placement: false,
+            fall_distance: self.fall_distance,
+            boots: feet == Some(boots),
+            falling_block: matches!(self.body, Body::Falling(_)),
+            lava_walker: self.kind.name == "minecraft:strider",
+        }
     }
 
     /// Moves with collision like vanilla Entity move and returns the fall distance on landing.
@@ -1359,7 +1480,15 @@ impl<P> Entity<P> {
             self.stuck = Vec3::ZERO;
             self.vel = Vec3::ZERO;
         }
-        let movement = physics::move_box(view, self.bbox(), delta, self.on_ground, step_height);
+        let shaper = self.shaper();
+        let movement = physics::move_box_for(
+            view,
+            self.bbox(),
+            delta,
+            self.on_ground,
+            step_height,
+            &shaper,
+        );
         let len = movement.length_sqr();
         if len > 1.0e-7 || delta.length_sqr() - len < 1.0e-7 {
             self.pos = self.pos + movement;
@@ -1492,9 +1621,14 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True if the box overlaps no block collision.
+    /// True if the box overlaps no block collision shaped for this entity, like noCollision.
     pub fn no_collision(&self, view: &impl BlockView, area: &Aabb) -> bool {
-        physics::collect_boxes(view, area).is_empty()
+        physics::collect_boxes_for(view, area, &self.shaper()).is_empty()
+    }
+
+    /// Fraction along a segment where it first hits a block as this entity sees it, like a collider clip.
+    pub fn clip(&self, view: &impl BlockView, from: Vec3, to: Vec3) -> Option<f64> {
+        physics::clip_blocks_for(view, from, to, &self.shaper())
     }
 
     /// Pushes out of a block the entity is stuck in, like vanilla moveTowardsClosestSpace.

@@ -63,9 +63,29 @@ impl DensityVolume {
         Self::new(size_x, size_y, size_z, min_x, min_y, min_z, 1, 1, 1)
     }
 
-    /// Index of a sample, y varies fastest.
+    /// Index of a sample, y varies fastest and x slowest.
     pub fn index(&self, x: i32, y: i32, z: i32) -> usize {
-        (y + (x + z * self.size_x) * self.size_y) as usize
+        (y + (z + x * self.size_z) * self.size_y) as usize
+    }
+
+    /// Distance between neighbouring x samples in a buffer.
+    pub fn stride_x(&self) -> usize {
+        (self.size_z * self.size_y) as usize
+    }
+
+    /// Distance between neighbouring z samples in a buffer.
+    pub fn stride_z(&self) -> usize {
+        self.size_y as usize
+    }
+
+    /// Whether every sample lies on a grid with these steps.
+    pub fn fits_on_grid(&self, step_x: i32, step_y: i32, step_z: i32) -> bool {
+        (self.size_x == 1 || self.step_x % step_x == 0)
+            && (self.size_y == 1 || self.step_y % step_y == 0)
+            && (self.size_z == 1 || self.step_z % step_z == 0)
+            && floor_mod(self.min_x, step_x) == 0
+            && floor_mod(self.min_y, step_y) == 0
+            && floor_mod(self.min_z, step_z) == 0
     }
 
     /// Block x of a sample.
@@ -83,19 +103,19 @@ impl DensityVolume {
         self.min_z + z * self.step_z
     }
 
-    /// Last block x covered.
+    /// Block x of the last sample.
     pub fn max_block_x(&self) -> i32 {
-        self.min_x + self.size_x * self.step_x - 1
+        self.block_x(self.size_x - 1)
     }
 
-    /// Last block y covered.
+    /// Block y of the last sample.
     pub fn max_block_y(&self) -> i32 {
-        self.min_y + self.size_y * self.step_y - 1
+        self.block_y(self.size_y - 1)
     }
 
-    /// Last block z covered.
+    /// Block z of the last sample.
     pub fn max_block_z(&self) -> i32 {
-        self.min_z + self.size_z * self.step_z - 1
+        self.block_z(self.size_z - 1)
     }
 
     /// Number of samples.

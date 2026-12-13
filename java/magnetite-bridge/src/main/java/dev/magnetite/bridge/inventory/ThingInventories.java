@@ -18,7 +18,20 @@ public final class ThingInventories {
 
         @Override
         public byte @Nullable [][] read() {
-            HostCall.Result r = HostCall.call(HostCall.THING_ITEMS, 0, new Wire.Writer().i32(id).i32(0).toBytes());
+            return read(SlotStore.Reach.CONTENTS, 0);
+        }
+
+        @Override
+        public boolean lootable() {
+            return true;
+        }
+
+        @Override
+        public byte @Nullable [][] read(SlotStore.Reach reach, int slot) {
+            // Only slot access rolls the loot of a vehicle, looking for any item does not.
+            boolean rolls = reach == SlotStore.Reach.SLOT || reach == SlotStore.Reach.EVERY;
+            HostCall.Result r = HostCall.call(HostCall.THING_ITEMS, 0,
+                    new Wire.Writer().i32(id).i32(rolls ? 2 : 0).toBytes());
             if (!r.ok()) {
                 return null;
             }

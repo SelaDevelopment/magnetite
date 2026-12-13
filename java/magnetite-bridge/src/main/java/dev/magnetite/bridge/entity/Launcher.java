@@ -28,6 +28,7 @@ public final class Launcher {
     private static @Nullable Launch launchOf(Class<?> type) {
         Object[][] table = {
             {org.bukkit.entity.Snowball.class, "minecraft:snowball", 0, 0F, 1.5F},
+            {org.bukkit.entity.IceBall.class, "minecraft:ice_ball", 0, 0F, 1.5F},
             {org.bukkit.entity.Egg.class, "minecraft:egg", 0, 0F, 1.5F},
             {org.bukkit.entity.EnderPearl.class, "minecraft:ender_pearl", 0, 0F, 1.5F},
             {org.bukkit.entity.ThrownExpBottle.class, "minecraft:experience_bottle", 0, -20F, 0.7F},

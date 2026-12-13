@@ -41,9 +41,9 @@ pub fn sounds(s: u32) -> (&'static str, &'static str) {
 /// Brushes a block once, none when it is not brushable, true when it finished and the brush wears.
 pub fn brush(
     level: &mut dyn Level,
-    pos: Pos,
-    face: Dir,
+    (pos, face): (Pos, Dir),
     tool: &ItemStack,
+    user: i32,
     now: i64,
 ) -> Option<bool> {
     let s = level.block(pos);
@@ -75,7 +75,7 @@ pub fn brush(
         );
         let params = crate::loot::LootParams {
             tool: Some(tool),
-            entity: true,
+            entity: Some(user),
             ..Default::default()
         };
         // A saved seed rolls with a random of that seed, zero with the random sequence.

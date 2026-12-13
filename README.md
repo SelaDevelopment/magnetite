@@ -27,7 +27,7 @@ Magnetite is in active development, so make sure to back up your worlds and serv
 
 | | |
 |---|---|
-| Minecraft | Java Edition 26.3, protocol 777, data version 5023 |
+| Minecraft | Java Edition 26.4, protocol 778, data version 5136 |
 | Gameplay | Survival, the Nether and the End, mobs, villagers, raids, redstone, the full command set and data packs |
 | Plugins | Permission, economy, chat, world management and packet level plugins work. World editors need a community adapter for edits |
 | Proxies | Velocity, BungeeCord and the PROXY protocol |
@@ -36,13 +36,13 @@ The [compatibility page](https://seladevelopment.github.io/magnetite/plugins/com
 
 ## Running a server
 
-Download the zip for your platform from the [download page](https://seladevelopment.github.io/magnetite/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.3`, publishes the next numbered build of that version, and older builds stay available.
+Download the zip for your platform from the [download page](https://seladevelopment.github.io/magnetite/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4`, publishes the next numbered build of that version once all checks pass, and older builds stay available.
 
 The binary carries the plugin bridge and unpacks it into `libraries` on first start. Settings live in `magnetite.toml`, which the server writes on first start. Plugins go in `plugins`.
 
 ## Building from source
 
-You need Rust 1.95, JDK 25, Gradle 9 and the official Minecraft 26.3 server jar from [minecraft.net](https://www.minecraft.net/en-us/download/server).
+You need Rust 1.95, JDK 25, Gradle 9 and the official Minecraft 26.4 server jar from [minecraft.net](https://www.minecraft.net/en-us/download/server).
 
 ```sh
 git clone https://github.com/SelaDevelopment/magnetite

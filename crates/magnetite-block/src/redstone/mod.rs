@@ -19,6 +19,8 @@ mod torch;
 mod wire;
 
 #[cfg(test)]
+mod dispense_tests;
+#[cfg(test)]
 mod event_tests;
 #[cfg(test)]
 mod finish_tests;
@@ -27,7 +29,7 @@ mod parity;
 #[cfg(test)]
 mod sculk_tests;
 #[cfg(test)]
-mod testlevel;
+pub(crate) mod testlevel;
 #[cfg(test)]
 mod tests;
 

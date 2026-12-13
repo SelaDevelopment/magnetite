@@ -1,0 +1,124 @@
+// Freezing of mobs in powder snow or under the freezing effect, like the LivingEntity freezing step.
+
+use crate::attributes::{ADD_VALUE, Modifier};
+use crate::entity::{DamageSource, Effect, Entity, Level};
+use magnetite_data::entity_data::entity;
+use magnetite_protocol::types::MetaValue;
+
+/// Ticks of cold until a mob is fully frozen, like getTicksRequiredToFreeze.
+pub const TICKS_TO_FREEZE: i32 = 140;
+/// Id of the slowness frost puts on the movement speed.
+pub const FROST_SPEED_ID: &str = "minecraft:powder_snow";
+// Damage of a full freeze, and of one under the freezing effect, like FreezingMobEffect.
+const FREEZE_DAMAGE: f32 = 1.0;
+const EFFECT_FREEZE_DAMAGE: f32 = 1.5;
+
+impl<P> Entity<P> {
+    /// Ticks the mob has been freezing, from the synched data.
+    pub fn ticks_frozen(&self) -> i32 {
+        match self.meta.get(entity::DATA_TICKS_FROZEN.index) {
+            Some(MetaValue::Int(t)) => *t,
+            _ => 0,
+        }
+    }
+
+    fn set_ticks_frozen(&mut self, ticks: i32) {
+        if ticks != self.ticks_frozen() {
+            self.meta
+                .set(entity::DATA_TICKS_FROZEN.index, MetaValue::Int(ticks));
+        }
+    }
+
+    /// True when cold can freeze this mob, like LivingEntity canFreeze.
+    pub fn can_freeze(&self) -> bool {
+        let burning = self.mob().is_some_and(|m| m.x.fire_ticks > 0) && !self.kind.fire_immune;
+        !burning
+            && !crate::ext::in_entity_tag(self.kind.id, "minecraft:immune_to_freezing")
+            && !self.wears_freeze_immune()
+    }
+
+    /// Adds frozen ticks up to a full freeze, like freezeForTicks.
+    pub fn freeze_for_ticks(&mut self, ticks: i32) {
+        if self.can_freeze() {
+            let t = (self.ticks_frozen() + ticks).min(TICKS_TO_FREEZE);
+            self.set_ticks_frozen(t);
+        }
+    }
+
+    /// One tick of freezing in powder snow or under the freezing effect, with the slowdown and damage.
+    pub(crate) fn tick_freezing(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
+        if !self.is_alive() {
+            return;
+        }
+        let effect = self.has_mob_effect("minecraft:freezing");
+        let snow = self.in_powder_snow(level);
+        if !effect && !snow && self.ticks_frozen() == 0 {
+            self.remove_mob_modifier("movement_speed", FROST_SPEED_ID);
+            return;
+        }
+        // The effect tick runs first, then the powder snow block, like tickEffects and FREEZE.
+        if effect {
+            self.freeze_for_ticks(1);
+        }
+        if snow {
+            self.freeze_for_ticks(1);
+        }
+        let can = self.can_freeze();
+        if !can || !snow && !effect {
+            let t = (self.ticks_frozen() - 2).max(0);
+            self.set_ticks_frozen(t);
+        }
+        self.frost_speed_penalty();
+        if self.age.is_multiple_of(40) && self.ticks_frozen() >= TICKS_TO_FREEZE && can {
+            let damage = if effect {
+                EFFECT_FREEZE_DAMAGE
+            } else {
+                FREEZE_DAMAGE
+            };
+            self.hurt(&DamageSource::named("freeze"), damage, tick, fx);
+        }
+    }
+
+    // Slows a freezing mob by its share of a full freeze, like updateFrozenEffectMovementSpeedPenalty.
+    fn frost_speed_penalty(&mut self) {
+        let ticks = self.ticks_frozen();
+        if ticks <= 0 {
+            self.remove_mob_modifier("movement_speed", FROST_SPEED_ID);
+            return;
+        }
+        let amount = f64::from(frost_slowdown(ticks));
+        let current = self.mob_attribute("movement_speed").and_then(|(a, _)| {
+            a.modifiers
+                .iter()
+                .find(|m| m.id == FROST_SPEED_ID)
+                .map(|m| m.amount)
+        });
+        if current != Some(amount) {
+            self.add_mob_modifier(
+                "movement_speed",
+                Modifier {
+                    id: FROST_SPEED_ID.into(),
+                    amount,
+                    op: ADD_VALUE,
+                },
+            );
+        }
+    }
+}
+
+/// The speed a freeze takes away, five hundredths at a full freeze, like getPercentFrozen.
+pub fn frost_slowdown(ticks: i32) -> f32 {
+    let percent = ticks.min(TICKS_TO_FREEZE) as f32 / TICKS_TO_FREEZE as f32;
+    -0.05 * percent
+}
+
+/// Freeze damage times five for the types the cold hurts more, like FREEZE_HURTS_EXTRA_TYPES.
+pub(crate) fn freeze_damage_scale(kind: u32, src: &DamageSource) -> f32 {
+    if src.is("minecraft:is_freezing")
+        && crate::ext::in_entity_tag(kind, "minecraft:freeze_hurts_extra_types")
+    {
+        5.0
+    } else {
+        1.0
+    }
+}

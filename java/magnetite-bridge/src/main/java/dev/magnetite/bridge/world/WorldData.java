@@ -18,9 +18,6 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 final class WorldData {
 
-    /** Biome cells per section, four by four by four. */
-    static final int CELLS = 64;
-
     // Table sub operation that lists the biome keys in network id order.
     private static final int TABLE_BIOMES = 0;
     // Light sub operations, read after the chunk position.
@@ -91,7 +88,7 @@ final class WorldData {
         return biome != null ? biome : KeyedProxyAccess.customBiome();
     }
 
-    /** Reads the biome ids of the cells holding positions. */
+    /** Reads the biome ids of the blocks at positions. */
     static int[] biomeIds(MagnetiteWorld world, int[] positions) {
         int n = positions.length / 3;
         Wire.Writer w = new Wire.Writer().i32(n);
@@ -111,14 +108,22 @@ final class WorldData {
         return out;
     }
 
-    /** Reads the biome at a block, like the vanilla noise biome of its cell. */
+    /** Reads the block biomes of a whole chunk, null when it cannot load. */
+    static @Nullable BiomeRuns chunkBiomes(MagnetiteWorld world, int chunkX, int chunkZ) {
+        byte[] in = new Wire.Writer().i32(-1).i32(chunkX).i32(chunkZ).toBytes();
+        HostCall.Result r = world.call(HostCall.BIOME_GET, in,
+                new int[] {chunkX << 4, world.getMinHeight(), chunkZ << 4});
+        return r.ok() ? BiomeRuns.read(r.reader()) : null;
+    }
+
+    /** Reads the biome stored for a block, like vanilla since 26.4. */
     static Biome biomeAt(MagnetiteWorld world, int x, int y, int z) {
         int clamped = Math.clamp(y, world.getMinHeight(), world.getMaxHeight() - 1);
         Biome biome = biome(biomeIds(world, new int[] {x, clamped, z})[0]);
         return biome != null ? biome : Biome.PLAINS;
     }
 
-    /** Queues biome writes for the main window, one per cell holding a position. */
+    /** Queues biome writes for the main window, one per block. */
     static void setBiomes(MagnetiteWorld world, int[] records) {
         int n = records.length / 4;
         if (n == 0) {

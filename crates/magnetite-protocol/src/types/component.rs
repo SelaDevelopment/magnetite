@@ -258,6 +258,7 @@ const NBT: &[&str] = &[
     "lock",
     "container_loot",
     "bucket_entity_data",
+    "dispense_behavior",
 ];
 
 impl Encode for ComponentValue {
@@ -698,12 +699,24 @@ pub struct CustomModelData {
 }
 
 /// Tooltip display options.
-#[derive(Debug, Clone, PartialEq, Default, Encode, Decode)]
+#[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct TooltipDisplay {
+    /// Wrap long tooltip lines, on by default.
+    pub split_lines: bool,
     /// Hide the whole tooltip.
     pub hide_tooltip: bool,
     /// Component type ids to hide.
     pub hidden: Vec<VarInt>,
+}
+
+impl Default for TooltipDisplay {
+    fn default() -> Self {
+        Self {
+            split_lines: true,
+            hide_tooltip: false,
+            hidden: Vec::new(),
+        }
+    }
 }
 
 /// Food values.
@@ -724,7 +737,8 @@ pub struct Consumable {
     /// Use animation id.
     #[mc(varint)]
     pub animation: i32,
-    pub sound: SoundEvent,
+    /// Sound while consuming, none for silence.
+    pub sound: Option<SoundEvent>,
     /// Show consume particles.
     pub has_consume_particles: bool,
     /// Effects on consume.
@@ -937,7 +951,8 @@ pub struct Equippable {
     /// Equipment slot id.
     #[mc(varint)]
     pub slot: i32,
-    pub equip_sound: SoundEvent,
+    /// Sound when equipped, none for silence.
+    pub equip_sound: Option<SoundEvent>,
     /// Equipment asset id.
     pub asset_id: Option<String>,
     pub camera_overlay: Option<String>,
@@ -947,7 +962,8 @@ pub struct Equippable {
     pub damage_on_hurt: bool,
     pub equip_on_interact: bool,
     pub can_be_sheared: bool,
-    pub shearing_sound: SoundEvent,
+    /// Sound when sheared off, none for silence.
+    pub shearing_sound: Option<SoundEvent>,
 }
 
 /// Blocks attacks settings.
@@ -1402,7 +1418,7 @@ mod tests {
     #[test]
     fn every_component_has_a_shape() {
         let reg = &magnetite_data::registries::DATA_COMPONENT_TYPE;
-        assert_eq!(reg.len(), 122);
+        assert_eq!(reg.len(), 123);
         for n in reg.names {
             assert!(ComponentValue::knows(n), "{n}");
         }

@@ -177,17 +177,19 @@ fn player_action(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Ok(pkt) = PlayerAction::decode(&mut &body[..]) else {
         return;
     };
+    use magnetite_protocol::packets::play::player_action_kind as kind;
     match pkt.action {
-        0..=3 => {
+        kind::START_DESTROY_BLOCK..=kind::STOP_DESTROY_BLOCK => {
             let face = Dir::from_id(pkt.face as i32).unwrap_or(Dir::Down);
             dig::action(ctx, pkt.action, player::pos_of(pkt.pos), face);
             ack(ctx.player, pkt.sequence);
         }
-        4 => inv::drop_selected(ctx, true),
-        5 => inv::drop_selected(ctx, false),
-        6 => using::release(ctx),
-        7 => inv::swap_hands(ctx),
-        8 => crate::combat::stab_action(ctx),
+        kind::DROP_ALL_ITEMS => inv::drop_selected(ctx, true),
+        kind::DROP_ITEM => inv::drop_selected(ctx, false),
+        kind::RELEASE_USE_ITEM => using::release(ctx),
+        kind::CANCEL_USE_ITEM => using::stop(ctx.player),
+        kind::SWAP_ITEM_WITH_OFFHAND => inv::swap_hands(ctx),
+        kind::STAB => crate::combat::stab_action(ctx),
         _ => {}
     }
 }

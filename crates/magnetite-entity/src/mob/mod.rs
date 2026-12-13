@@ -16,8 +16,11 @@ pub mod convert;
 pub mod copper_golem;
 mod creaking;
 mod cure;
+mod drowned;
 pub mod equip;
 pub mod fish_bucket;
+pub mod frost;
+pub mod frostbite;
 mod goals;
 pub mod grief;
 pub mod happy_ghast;
@@ -31,10 +34,13 @@ mod mount_inv;
 pub mod nautilus;
 mod nav;
 pub mod nbt;
+pub mod parrot;
 mod persist;
 mod plugin_api;
+mod random_pos;
 mod ravager;
 pub mod sniffer;
+pub mod spear;
 mod spells;
 pub mod state;
 pub mod sulfur;
@@ -42,10 +48,12 @@ pub mod sulfur_bucket;
 mod teleport;
 mod trader;
 mod turtle;
+mod village_walk;
 pub mod villager;
 mod warden;
 mod wet;
 pub mod wolf_armor;
+pub(crate) mod zombie_targets;
 
 pub use bee::BeeState;
 pub use boss::{Boss, BossBar, Phase};
@@ -184,6 +192,8 @@ pub struct Mob {
     pub(crate) attrs: Option<Box<crate::Attributes>>,
     /// Vehicle and raid seen on the last tick, for the loot of its death.
     pub(crate) world_facts: crate::loot_entity::WorldFacts,
+    /// The player that hurt it last as seen on the last tick, for the loot of its death.
+    pub(crate) last_player: Option<Box<crate::loot::KillerGear>>,
 }
 
 impl Mob {
@@ -230,6 +240,11 @@ impl Mob {
     /// The path nodes and the index of the next one.
     pub fn debug_path(&self) -> (&[[i32; 3]], usize) {
         self.nav.debug_path()
+    }
+
+    /// Ticks until navigation next checks whether the mob is stuck.
+    pub fn stuck_countdown(&self) -> i32 {
+        self.nav.stuck_countdown()
     }
 
     /// True once health reached zero.
@@ -450,6 +465,7 @@ pub fn new_mob(
         x: state::MobState::new(short),
         attrs: None,
         world_facts: Default::default(),
+        last_player: None,
     };
     m.x.attack = attr("attack_damage", 2.0) as f32;
     m.x.behaviour = kinds::Behaviour::new(short, pos, &mut rng);
@@ -646,6 +662,7 @@ impl<P> Entity<P> {
             fire,
             breaks_blocks: true,
             source: Some(self.id),
+            direct: None,
             by_player: false,
             damage_kind: DamageSource::kind_of("minecraft:explosion"),
             interaction: crate::entity::ExplosionInteraction::Mob,
@@ -837,6 +854,7 @@ impl<P> Entity<P> {
         self.old_pos = self.pos;
         self.note_loot_world(level);
         self.update_fluids(level);
+        self.drowned_update_swimming(level);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
             let amount = crate::void_damage::amount(self.dim);
             self.hurt(&DamageSource::out_of_world(), amount, tick, fx);
@@ -863,6 +881,10 @@ impl<P> Entity<P> {
             if let Some(trade) = self.trade_ambient() {
                 let pitch = self.voice_pitch();
                 self.play_sound(trade, 1.0, pitch, fx);
+            } else if self.kind.name == "minecraft:parrot" {
+                let sound = self.parrot_ambient_sound(level);
+                let pitch = self.voice_pitch();
+                self.play_sound(&sound, 1.0, pitch, fx);
             } else if !self.armadillo_scared() && !self.sniffer_quiet() {
                 self.make_sound(|s| &s.ambient, fx);
             }
@@ -893,8 +915,15 @@ impl<P> Entity<P> {
         }
         // The client of a steering rider moves the mount.
         if !self.removed && !self.driven(tick) {
+            if self.kind.name == "minecraft:parrot" {
+                self.parrot_tick(level, fx);
+            }
             self.ai_step(level, tick, fx);
         }
+        if !self.removed && self.kind.name == "minecraft:strider" {
+            self.float_strider(level);
+        }
+        self.tick_spear(fx);
         self.after_ai_step(level, fx);
         self.tick_body_rotation();
     }
@@ -1067,6 +1096,7 @@ impl<P> Entity<P> {
             if self.m().x.name == "copper_golem" {
                 self.copper_golem_ai(level, fx);
             }
+            self.sync_door_goal();
             let mut goals = std::mem::take(&mut self.m().goals);
             let id_tick = self.age as i64 + self.id as i64;
             if id_tick % 2 != 0 && self.age > 1 {
@@ -1129,6 +1159,10 @@ impl<P> Entity<P> {
 #[cfg(test)]
 mod behaviour_tests;
 #[cfg(test)]
+mod frost_tests;
+#[cfg(test)]
+mod frostbite_tests;
+#[cfg(test)]
 mod golem_wolf_tests;
 #[cfg(test)]
 mod happy_ghast_tests;
@@ -1136,6 +1170,8 @@ mod happy_ghast_tests;
 mod hero_tests;
 #[cfg(test)]
 mod life_event_tests;
+#[cfg(test)]
+mod loot_party_tests;
 #[cfg(test)]
 mod show_tests;
 #[cfg(test)]
@@ -1159,6 +1195,7 @@ pub fn allowed_in_peaceful(name: &str) -> bool {
             | "enderman"
             | "endermite"
             | "evoker"
+            | "frostbite"
             | "ghast"
             | "giant"
             | "guardian"

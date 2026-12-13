@@ -85,7 +85,7 @@ final class SpeciesCommon {
         steering();
         shearing();
         buckets();
-        on(Projectile.class, "getShooter", 0, (id, s, a) -> MobState.entity(num(id, "shooter", -1)));
+        on(Projectile.class, "getShooter", 0, (id, s, a) -> MobState.shooter(id));
         on(Projectile.class, "setShooter", 1,
                 (id, s, a) -> put(id, "shooter", a[0] instanceof Entity e ? e.getEntityId() : -1));
         // Mounts, villagers, allays, piglins and pillagers mirror their Rust slots.

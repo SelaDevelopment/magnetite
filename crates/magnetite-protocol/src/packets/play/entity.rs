@@ -355,6 +355,17 @@ pub struct SetEntityMotion {
 }
 packet!(SetEntityMotion, Play, Clientbound, cb::SET_ENTITY_MOTION);
 
+/// Adds velocity to an entity the receiving player moves, such as explosion knockback.
+#[derive(Debug, Clone, PartialEq, Encode, Decode)]
+pub struct AddEntityMotion {
+    /// Entity id.
+    #[mc(varint)]
+    pub id: i32,
+    /// Velocity to add.
+    pub impulse: LpVec3,
+}
+packet!(AddEntityMotion, Play, Clientbound, cb::ADD_ENTITY_MOTION);
+
 /// Experience bar.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct SetExperience {
@@ -722,10 +733,8 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
     let info = |mode, last_death, cooldown| SpawnInfo {
         dimension_type: dim_type,
         dimension: "minecraft:overworld".into(),
-        hashed_seed: 99,
         game_mode: mode,
         previous_game_mode: mode,
-        is_debug: false,
         is_flat: mode == 1,
         last_death,
         portal_cooldown: cooldown,
@@ -761,6 +770,18 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
         SetEntityLink {
             source_id: 3,
             dest_id: 4,
+        },
+    );
+    add(
+        out,
+        "play/add_entity_motion",
+        AddEntityMotion {
+            id: 3,
+            impulse: LpVec3 {
+                x: 0.75,
+                y: 0.5,
+                z: -1.25,
+            },
         },
     );
     add(

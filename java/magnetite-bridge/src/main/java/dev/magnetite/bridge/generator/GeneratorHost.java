@@ -76,6 +76,10 @@ public final class GeneratorHost {
     static final int SUB_REGION_WRITE = 7;
     /** Host call sub operation, grows a configured feature into the region being populated. */
     static final int SUB_TREE = 8;
+    /** Host call sub operation, reads the block biomes of a chunk the running step has. */
+    static final int SUB_BIOMES_READ = 9;
+    /** Host call sub operation, writes the block biomes of a chunk the running step has. */
+    static final int SUB_BIOMES_WRITE = 10;
 
     // Chunks Rust loads per host call, its limit for one sync load.
     private static final int LOAD_BATCH = 16;
@@ -398,15 +402,15 @@ public final class GeneratorHost {
                 int steps = meta[0];
                 int minY = meta[1];
                 int height = meta[2];
-                int count = meta[3];
                 MemorySegment statesSeg = a.reinterpret(4L * aLen);
                 int[] states = scratch(aLen);
                 MemorySegment.copy(statesSeg, JAVA_INT, 0, states, 0, aLen);
-                int[] biomes = java.util.Arrays.copyOfRange(meta, 4, 4 + count);
+                int rustId = gen.rustId();
+                BiomeColumn biomes = new BiomeColumn(minY, height, () -> readBiomes(rustId, 0, height));
                 boolean changed = gen.terrain(x, z, steps, states, minY, minY + height, biomes);
                 MemorySegment.copy(states, 0, statesSeg, JAVA_INT, 0, aLen);
                 if (changed) {
-                    MemorySegment.copy(biomes, 0, metaSeg, JAVA_INT, 16, count);
+                    writeBiomes(rustId, 0, biomes.ids());
                     return 1;
                 }
                 return 0;
@@ -449,7 +453,7 @@ public final class GeneratorHost {
     @SuppressWarnings("restricted")
     private static int populate(WorldGeneration gen, int x, int z, MemorySegment a, int aLen, MemorySegment b,
             int bLen) {
-        if (!gen.hasPopulators() || aLen < 18 || bLen < 3) {
+        if (!gen.hasPopulators() || aLen < 9 || bLen < 2) {
             return 0;
         }
         World world = gen.world();
@@ -460,14 +464,12 @@ public final class GeneratorHost {
         int[] meta = b.reinterpret(4L * bLen).toArray(JAVA_INT);
         int minY = meta[0];
         int height = meta[1];
-        int quarts = meta[2];
         long chunkBytes = 4L * height * 256;
         MemorySegment[] states = new MemorySegment[9];
-        MemorySegment[] biomes = new MemorySegment[9];
         for (int i = 0; i < 9; i++) {
             states[i] = MemorySegment.ofAddress(pointers[i]).reinterpret(chunkBytes);
-            biomes[i] = MemorySegment.ofAddress(pointers[9 + i]).reinterpret(4L * quarts);
         }
+        int rustId = gen.rustId();
         GenLimitedRegion.ChunkIo io = new GenLimitedRegion.ChunkIo() {
             @Override
             public int[] states(int i) {
@@ -476,7 +478,7 @@ public final class GeneratorHost {
 
             @Override
             public int[] biomes(int i) {
-                return biomes[i].toArray(JAVA_INT);
+                return readBiomes(rustId, i, height);
             }
 
             @Override
@@ -486,10 +488,9 @@ public final class GeneratorHost {
 
             @Override
             public void putBiomes(int i, int[] ids) {
-                MemorySegment.copy(ids, 0, biomes[i], JAVA_INT, 0, Math.min(ids.length, quarts));
+                writeBiomes(rustId, i, ids);
             }
         };
-        int rustId = gen.rustId();
         GenLimitedRegion region = new GenLimitedRegion(world, x, z, minY, minY + height, io, gen.blocks(),
                 gen.biomes(), rustId < 0 ? RegionStore.memory() : store(rustId));
         try {
@@ -498,6 +499,30 @@ public final class GeneratorHost {
             region.breakLink();
         }
         return region.written();
+    }
+
+    // Block biomes of a chunk the running step has, by slot, read from Rust in one host call.
+    private static int[] readBiomes(int rustId, int slot, int height) {
+        HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId,
+                new Wire.Writer().i32(SUB_BIOMES_READ).i32(slot).toBytes());
+        if (!r.ok()) {
+            throw new IllegalStateException("Could not read the biomes of the chunk, code " + r.code());
+        }
+        dev.magnetite.bridge.world.BiomeRuns runs = dev.magnetite.bridge.world.BiomeRuns.read(r.reader());
+        if (runs.height() != height) {
+            throw new IllegalStateException("The biomes of the chunk are " + runs.height() + " blocks high");
+        }
+        return runs.decode();
+    }
+
+    // Sends the block biomes a step set back to the chunk Rust lent it.
+    private static void writeBiomes(int rustId, int slot, int[] ids) {
+        Wire.Writer w = new Wire.Writer().i32(SUB_BIOMES_WRITE).i32(slot);
+        dev.magnetite.bridge.world.BiomeRuns.write(w, ids);
+        HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, w.toBytes());
+        if (!r.ok()) {
+            LOGGER.warning("Could not keep the biomes a generator set, code " + r.code());
+        }
     }
 
     // The store of a world, kept by Rust until the chunks are final.
@@ -509,7 +534,8 @@ public final class GeneratorHost {
                 HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId,
                         new Wire.Writer().i32(SUB_REGION_READ).i32(1).i32(chunkX).i32(chunkZ).toBytes());
                 if (!r.ok()) {
-                    return out;
+                    throw new IllegalStateException(
+                            "Could not read what chunk " + chunkX + " " + chunkZ + " holds, code " + r.code());
                 }
                 Wire.Reader in = r.reader();
                 int tiles = in.i32();

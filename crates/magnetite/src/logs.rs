@@ -273,18 +273,26 @@ type ConsoleSink = Box<dyn FnMut(String) + Send>;
 
 static SINK: Mutex<Option<ConsoleSink>> = Mutex::new(None);
 static FILE: Mutex<Option<LogFile>> = Mutex::new(None);
+/// Whether console lines carry ANSI colors, decided once at start.
+static COLORS: AtomicBool = AtomicBool::new(false);
 
 /// Sends console lines through a line editor while it shows a prompt.
 pub(crate) fn set_console_sink(sink: Option<ConsoleSink>) {
     *SINK.lock() = sink;
 }
 
-/// Writes one formatted line to the console and the log file.
-fn emit(line: &str, now: &Local) {
+/// Writes one formatted line to the console and the log file, which never gets color codes.
+fn emit(line: &str, now: &Local, level: tracing::Level) {
     let started = crate::tick_detail::log_start();
+    let plain = crate::ansi::strip(line);
     if let Some(f) = FILE.lock().as_mut() {
-        f.write(line.as_bytes(), now);
+        f.write(plain.as_bytes(), now);
     }
+    let line = if COLORS.load(Ordering::Relaxed) {
+        crate::ansi::colorize(line, level)
+    } else {
+        plain
+    };
     match SINK.lock().as_mut() {
         Some(sink) => sink(line.trim_end().to_owned()),
         None => {
@@ -332,8 +340,8 @@ fn thread_name(name: Option<&str>) -> &str {
     }
 }
 
-/// Writer of one event, sent on drop.
-struct EventWriter(Vec<u8>);
+/// Writer of one event and its level, sent on drop.
+struct EventWriter(Vec<u8>, tracing::Level);
 
 impl Write for EventWriter {
     fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
@@ -349,21 +357,40 @@ impl Write for EventWriter {
 impl Drop for EventWriter {
     fn drop(&mut self) {
         if !self.0.is_empty() {
-            emit(&String::from_utf8_lossy(&self.0), &local_now());
+            emit(&String::from_utf8_lossy(&self.0), &local_now(), self.1);
         }
+    }
+}
+
+/// Makes one writer per event that knows the event's level.
+struct EventWriters;
+
+impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for EventWriters {
+    type Writer = EventWriter;
+
+    fn make_writer(&'a self) -> EventWriter {
+        EventWriter(Vec::new(), tracing::Level::INFO)
+    }
+
+    fn make_writer_for(&'a self, meta: &tracing::Metadata<'_>) -> EventWriter {
+        EventWriter(Vec::new(), *meta.level())
     }
 }
 
 /// Sets up vanilla logging with logs/latest.log in a folder, once.
 pub fn init(dir: &Path) {
     *FILE.lock() = Some(LogFile::open(&dir.join("logs")));
+    use std::io::IsTerminal;
+    let terminal = std::io::stdout().is_terminal();
+    let colors = crate::ansi::wanted(|k| std::env::var(k).ok(), terminal) && crate::ansi::enable();
+    COLORS.store(colors, Ordering::Relaxed);
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
         )
         .with_ansi(false)
         .event_format(VanillaFormat)
-        .with_writer(|| EventWriter(Vec::new()))
+        .with_writer(EventWriters)
         .try_init();
 }
 

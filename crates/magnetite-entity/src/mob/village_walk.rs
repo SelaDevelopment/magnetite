@@ -1,0 +1,310 @@
+// Walks of zombies through villages and the doors they break, like the vanilla goals.
+
+use super::goals::swing_for_attack;
+use super::grief::{Grief, prop};
+use super::nav;
+use super::random_pos::{self, Ground};
+use crate::entity::{Effect, Entity, GameOp, Level};
+use crate::gameevent::{center, containing};
+use crate::math::Vec3;
+use magnetite_nbt::Tag;
+use magnetite_protocol::Packet;
+use magnetite_protocol::packets::play::BlockDestruction;
+
+/// Saved key of a zombie that breaks doors.
+const BREAKS_DOORS: &str = "CanBreakDoors";
+/// Level event of a zombie banging on a wooden door.
+const BANG: i32 = 1019;
+/// Swing ticks of an attack, a swinging zombie does not swing again.
+const SWING: i32 = 6;
+/// Ticks a door lasts.
+const DOOR_TICKS: i32 = 240;
+/// Sections a village may be away.
+const VILLAGE_SECTIONS: i32 = 6;
+/// Ticks a zombie far from any village waits before it looks for one again.
+const LOOK_AGAIN: u64 = 20;
+/// Blocks around a spot that are searched for a point of interest.
+const POI_RANGE: i32 = 10;
+
+// Vanilla closerToCenterThan, the block center lies within a distance.
+fn near_center(p: [i32; 3], to: Vec3, dist: f64) -> bool {
+    Vec3::from_array(center(p)).distance_sqr(to) < dist * dist
+}
+
+fn section(p: [i32; 3]) -> [i32; 3] {
+    [p[0] >> 4, p[1] >> 4, p[2] >> 4]
+}
+
+/// Walks from one claimed point of a village to the next at night, like MoveThroughVillageGoal.
+#[derive(Debug, Default)]
+pub(crate) struct VillageWalk {
+    // The point it walks to.
+    poi: [i32; 3],
+    // Points it has been to, the oldest first.
+    visited: Vec<[i32; 3]>,
+    path: Vec<[i32; 3]>,
+    // Section and tick of the last search that found no village.
+    none_near: Option<([i32; 3], u64)>,
+}
+
+impl VillageWalk {
+    /// Vanilla canUse, finds a point of the village and a path to it.
+    pub(crate) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
+        if self.visited.len() > 15 {
+            self.visited.remove(0);
+        }
+        if super::drowned::bright_outside(e.dim, level) {
+            return false;
+        }
+        let at = containing(e.pos.to_array());
+        let here = section(at);
+        let now = level.tick();
+        if self
+            .none_near
+            .is_some_and(|(s, t)| s == here && now.saturating_sub(t) < LOOK_AGAIN)
+        {
+            return false;
+        }
+        let mut villages = Vec::new();
+        level.village_sections(here, VILLAGE_SECTIONS, &mut villages);
+        if villages.is_empty() {
+            self.none_near = Some((here, now));
+            return false;
+        }
+        self.none_near = None;
+        let visited = &self.visited;
+        let next_poi = |p: [i32; 3]| {
+            let mut pois = Vec::new();
+            level.village_points(p, POI_RANGE, &mut pois);
+            pois.into_iter().find(|p| !visited.contains(p))
+        };
+        let in_village = |p: [i32; 3]| {
+            let s = section(p);
+            villages
+                .iter()
+                .any(|v| (0..3).all(|i| (v[i] - s[i]).abs() <= 1))
+        };
+        let spot = random_pos::pick(
+            e,
+            level,
+            Ground::Land,
+            |r| Some(random_pos::direction(r, 15, 7)),
+            |p| {
+                if !in_village(p) {
+                    return f64::NEG_INFINITY;
+                }
+                next_poi(p).map_or(f64::NEG_INFINITY, |poi| {
+                    -(0..3)
+                        .map(|i| f64::from(poi[i] - at[i]).powi(2))
+                        .sum::<f64>()
+                })
+            },
+        );
+        let Some(poi) = spot.and_then(|p| next_poi(containing(p.to_array()))) else {
+            return false;
+        };
+        self.poi = poi;
+        // A mob in the air plans no path, like canUpdatePath.
+        if !(e.on_ground || e.in_water || e.in_lava || e.vehicle.is_some()) {
+            return false;
+        }
+        let breaks = e.breaks_doors();
+        e.m().nav.opens_doors = breaks;
+        let mut path = path_to(e, level, poi);
+        // Like vanilla, every later path of the mob may lead through closed doors.
+        e.m().nav.opens_doors = true;
+        let door = path
+            .iter()
+            .find(|n| nav::mob_door(level.block(n[0], n[1] + 1, n[2])))
+            .copied();
+        if let Some(n) = door {
+            path = path_to(e, level, n);
+        }
+        self.path = path;
+        true
+    }
+
+    /// Vanilla canContinueToUse, until it is close to the point.
+    pub(crate) fn can_continue<P>(&self, e: &mut Entity<P>) -> bool {
+        let reach = f64::from(e.kind.width) + 4.0;
+        !e.m().nav.is_done() && !near_center(self.poi, e.pos, reach)
+    }
+
+    /// Vanilla start.
+    pub(crate) fn start<P>(&mut self, e: &mut Entity<P>) {
+        nav::follow_path(e, std::mem::take(&mut self.path), 1.0);
+    }
+
+    /// Vanilla stop, the point counts as visited unless something else came up.
+    pub(crate) fn stop<P>(&mut self, e: &mut Entity<P>) {
+        if e.m().nav.is_done() || near_center(self.poi, e.pos, 4.0) {
+            self.visited.push(self.poi);
+        }
+    }
+}
+
+// The way to a block or as close as it gets, at least the block the mob stands on.
+fn path_to<P>(e: &mut Entity<P>, level: &impl Level, to: [i32; 3]) -> Vec<[i32; 3]> {
+    let here = containing(e.pos.to_array());
+    nav::plan(e, level, random_pos::bottom_center(to)).unwrap_or_else(|| vec![here])
+}
+
+/// Breaks a wooden door in its way on hard difficulty, like BreakDoorGoal.
+#[derive(Debug)]
+pub(crate) struct BreakDoor {
+    // Upper half of the door.
+    door: [i32; 3],
+    time: i32,
+    shown: i32,
+    // Ticks left of the last swing.
+    swing: i32,
+}
+
+impl BreakDoor {
+    /// A goal that has not seen a door yet.
+    pub(crate) fn new() -> Self {
+        Self {
+            door: [0; 3],
+            time: 0,
+            shown: -1,
+            swing: 0,
+        }
+    }
+
+    fn closed(&self, level: &impl Level) -> bool {
+        let s = level.block(self.door[0], self.door[1], self.door[2]);
+        nav::mob_door(s) && prop(s, "open") == Some("false")
+    }
+
+    /// Vanilla canUse, the mob bumped into a closed door on its path.
+    pub(crate) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
+        if !e.horizontal_collision || e.m().nav.is_done() {
+            return false;
+        }
+        let is_door = |p: [i32; 3]| nav::mob_door(level.block(p[0], p[1], p[2]));
+        let pos = e.pos;
+        let (path, next) = e.m().nav.debug_path();
+        let on_path = path
+            .iter()
+            .take(next + 2)
+            .map(|n| [n[0], n[1] + 1, n[2]])
+            .find(|d| {
+                let (x, z) = (f64::from(d[0]) - pos.x, f64::from(d[2]) - pos.z);
+                x * x + z * z <= 2.25 && is_door(*d)
+            });
+        let at = containing(pos.to_array());
+        let above = [at[0], at[1] + 1, at[2]];
+        let Some(door) = on_path.or_else(|| is_door(above).then_some(above)) else {
+            return false;
+        };
+        self.door = door;
+        level.mob_griefing() && level.difficulty() == 3 && self.closed(level)
+    }
+
+    /// Vanilla canContinueToUse.
+    pub(crate) fn can_continue<P>(&self, e: &Entity<P>, level: &impl Level) -> bool {
+        self.time <= DOOR_TICKS
+            && self.closed(level)
+            && near_center(self.door, e.pos, 2.0)
+            && level.difficulty() == 3
+    }
+
+    /// Vanilla start.
+    pub(crate) fn start(&mut self) {
+        self.time = 0;
+    }
+
+    /// Vanilla stop, the cracks go away.
+    pub(crate) fn stop<P>(&self, e: &Entity<P>, fx: &mut Vec<Effect>) {
+        self.cracks(e, -1, fx);
+    }
+
+    /// Vanilla tick, bangs on the door until it falls.
+    pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.swing = (self.swing - 1).max(0);
+        if e.rng.next_int(20) == 0 {
+            fx.push(Effect::Game(GameOp::LevelEvent {
+                event: BANG,
+                pos: self.door,
+                data: 0,
+            }));
+            if self.swing == 0 {
+                swing_for_attack(e, fx);
+                self.swing = SWING;
+            }
+        }
+        self.time += 1;
+        let stage = (self.time as f32 / DOOR_TICKS as f32 * 10.0) as i32;
+        if stage != self.shown {
+            self.cracks(e, stage, fx);
+            self.shown = stage;
+        }
+        if self.time == DOOR_TICKS && level.difficulty() == 3 {
+            fx.push(Effect::Game(GameOp::Grief(Grief::BreakDoor {
+                mob: e.id,
+                pos: self.door,
+                from: level.block(self.door[0], self.door[1], self.door[2]),
+            })));
+        }
+    }
+
+    // The crack stage of the door for the players around, like destroyBlockProgress.
+    fn cracks<P>(&self, e: &Entity<P>, stage: i32, fx: &mut Vec<Effect>) {
+        let [x, y, z] = self.door;
+        let packet = BlockDestruction {
+            id: e.id,
+            pos: magnetite_protocol::types::BlockPos { x, y, z },
+            progress: stage as i8 as u8,
+        };
+        fx.push(Effect::Tracking {
+            id: e.id,
+            packet: std::sync::Arc::new(packet.to_bytes()),
+        });
+    }
+}
+
+/// True for zombies that walk on the ground and so may break doors, like setCanBreakDoors.
+pub(crate) fn may_break_doors(name: &str) -> bool {
+    matches!(
+        name,
+        "zombie" | "husk" | "zombie_villager" | "zombified_piglin" | "frostbite"
+    )
+}
+
+impl<P> Entity<P> {
+    /// True for a zombie that breaks doors, like canBreakDoors.
+    pub fn breaks_doors(&self) -> bool {
+        self.kept(BREAKS_DOORS)
+            .and_then(Tag::as_i64)
+            .is_some_and(|v| v != 0)
+            && self.mob().is_some_and(|m| may_break_doors(m.x.name))
+    }
+
+    /// Lets a zombie break doors or not, like setCanBreakDoors.
+    pub fn set_breaks_doors(&mut self, on: bool) {
+        if self.mob().is_some_and(|m| may_break_doors(m.x.name)) {
+            self.set_kept(BREAKS_DOORS, on.then(|| Tag::from(true)));
+        }
+    }
+
+    /// Starts the work on a door over after a plugin kept it.
+    pub fn restart_break_door(&mut self) {
+        if let Some(m) = self.mob_mut() {
+            m.goals.restart_break_door();
+        }
+    }
+
+    /// Adds or takes the door goal and the paths through doors once the saved switch changed.
+    pub(crate) fn sync_door_goal(&mut self) {
+        let on = self.breaks_doors();
+        if self.m().goals.breaks_doors != on {
+            let m = self.m();
+            m.goals.set_break_door(on);
+            m.nav.opens_doors = on;
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "village_walk_tests.rs"]
+mod tests;

@@ -21,6 +21,25 @@ pub struct Frame {
     pub chunk_box: BoundingBox,
 }
 
+/// True for the blocks vanilla StructurePiece marks for a shape update once the chunk ticks.
+fn shape_check(state: u32) -> bool {
+    matches!(
+        states::block_name(state),
+        "minecraft:nether_brick_fence"
+            | "minecraft:torch"
+            | "minecraft:wall_torch"
+            | "minecraft:oak_fence"
+            | "minecraft:spruce_fence"
+            | "minecraft:dark_oak_fence"
+            | "minecraft:pale_oak_fence"
+            | "minecraft:acacia_fence"
+            | "minecraft:birch_fence"
+            | "minecraft:jungle_fence"
+            | "minecraft:ladder"
+            | "minecraft:iron_bars"
+    )
+}
+
 /// Rotation and mirror a piece uses for an orientation.
 pub fn orientation_transform(o: Option<Direction>) -> (Rotation, Mirror) {
     match o {
@@ -108,6 +127,10 @@ impl Frame {
         }
         let state = states::rotate(states::mirror(state, self.mirror), self.rotation);
         level.set(p.0, p.1, p.2, state);
+        level.schedule_fluid(p.0, p.1, p.2);
+        if shape_check(state) {
+            level.mark(p.0, p.1, p.2);
+        }
     }
 
     /// Block at a piece local coordinate, air outside the chunk box.
@@ -308,9 +331,12 @@ impl Frame {
         {
             let s = states::state_with("minecraft:dispenser", &[("facing", facing.name())]);
             self.place_block(level, s, x, y, z);
-            let mut be = BlockEntity::new(p, "minecraft:dispenser");
-            be.set_loot(loot, random.next_long());
-            level.out.put_block_entity(be);
+            // A refused write leaves no container to fill, like vanilla.
+            if states::is_block(level.get(p.0, p.1, p.2), "dispenser") {
+                let mut be = BlockEntity::new(p, "minecraft:dispenser");
+                be.set_loot(loot, random.next_long());
+                level.out.put_block_entity(be);
+            }
             true
         } else {
             false
@@ -331,9 +357,11 @@ impl Frame {
             return false;
         }
         self.place_block(level, states::state("minecraft:spawner"), x, y, z);
-        let mut be = BlockEntity::new(p, "minecraft:mob_spawner");
-        be.set_spawner_entity(entity);
-        level.out.put_block_entity(be);
+        if states::is_block(level.get(p.0, p.1, p.2), "spawner") {
+            let mut be = BlockEntity::new(p, "minecraft:mob_spawner");
+            be.set_spawner_entity(entity);
+            level.out.put_block_entity(be);
+        }
         true
     }
 }
@@ -394,10 +422,11 @@ pub fn create_chest_at(
 ) -> bool {
     if chunk_box.is_inside(p.0, p.1, p.2) && !states::is_block(level.get(p.0, p.1, p.2), "chest") {
         let s = state.unwrap_or_else(|| reorient_chest(level, p, states::state("minecraft:chest")));
-        level.set(p.0, p.1, p.2, s);
-        let mut be = BlockEntity::new(p, "minecraft:chest");
-        be.set_loot(loot, random.next_long());
-        level.out.put_block_entity(be);
+        if level.set(p.0, p.1, p.2, s) {
+            let mut be = BlockEntity::new(p, "minecraft:chest");
+            be.set_loot(loot, random.next_long());
+            level.out.put_block_entity(be);
+        }
         true
     } else {
         false

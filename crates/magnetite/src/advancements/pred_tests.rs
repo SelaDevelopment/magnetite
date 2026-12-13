@@ -287,7 +287,7 @@ fn loot_conditions(v: &Value, out: &mut Vec<Value>) {
 }
 
 // Members of tags the conditions name, so tag checks also hold sometimes.
-const TAG_MEMBERS: [&str; 10] = [
+const TAG_MEMBERS: [&str; 9] = [
     "minecraft:oak_log",
     "minecraft:skeleton",
     "minecraft:stray",
@@ -295,7 +295,6 @@ const TAG_MEMBERS: [&str; 10] = [
     "minecraft:arrow",
     "minecraft:in_fire",
     "minecraft:water",
-    "minecraft:flowing_water",
     "minecraft:plains",
     "minecraft:shears",
 ];
@@ -464,6 +463,37 @@ fn world() -> TestServer {
     }
     s.game.set_blocks_with_light(&writes);
     s
+}
+
+#[test]
+fn attribute_checks_read_the_world_of_the_subject() {
+    let mut s = world();
+    let home = s.game.spawn;
+    let check = |name: &str| {
+        let attribute = format!("minecraft:gameplay/{name}");
+        Cond::of(&serde_json::json!({
+            "type": "minecraft:environment_attribute_check",
+            "attribute": attribute,
+            "value": true
+        }))
+    };
+    let holds = |s: &TestServer, c: &Cond, dim: u8, origin| {
+        let cx = Cx::of_roll(&s.game, dim, home);
+        let subject = Subject {
+            origin,
+            ..Default::default()
+        };
+        c.test(&cx, &subject)
+    };
+    let (burn, dry) = (check("monsters_burn"), check("water_evaporates"));
+    s.game.world.day_time = 6000;
+    assert!(holds(&s, &burn, 0, Some(home)));
+    // Without a place the attribute keeps its default, like vanilla.
+    assert!(!holds(&s, &burn, 0, None));
+    assert!(!holds(&s, &dry, 0, Some(home)));
+    assert!(holds(&s, &dry, 1, Some(home)));
+    s.game.world.day_time = 18000;
+    assert!(!holds(&s, &burn, 0, Some(home)));
 }
 
 #[test]

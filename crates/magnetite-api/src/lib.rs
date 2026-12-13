@@ -51,10 +51,10 @@ pub const API_VERSION: &str = env!("CARGO_PKG_VERSION");
 pub const API_REVISION: u32 = 3;
 
 /// Minecraft version the server speaks.
-pub const MINECRAFT_VERSION: &str = "26.3";
+pub const MINECRAFT_VERSION: &str = "26.4";
 
 /// Network protocol version.
-pub const PROTOCOL_VERSION: i32 = 777;
+pub const PROTOCOL_VERSION: i32 = 778;
 
 /// World data version.
-pub const DATA_VERSION: i32 = 5023;
+pub const DATA_VERSION: i32 = 5136;

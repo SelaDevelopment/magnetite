@@ -30,6 +30,8 @@ impl UseResult {
 pub struct Shot<'a> {
     /// Entity type name.
     pub kind: &'a str,
+    /// Network id of the projectile.
+    pub id: Option<i32>,
     /// Living entity that shot it, id and uuid.
     pub owner: Option<(i32, u128)>,
     /// The projectile burns, like isOnFire.
@@ -38,6 +40,8 @@ pub struct Shot<'a> {
     pub may_interact: bool,
     /// The owner is a player in adventure mode.
     pub adventure: bool,
+    /// The projectile breaks fragile blocks here, like Projectile mayBreak.
+    pub may_break: bool,
 }
 
 impl<'a> Shot<'a> {
@@ -45,10 +49,12 @@ impl<'a> Shot<'a> {
     pub fn of(kind: &'a str) -> Self {
         Self {
             kind,
+            id: None,
             owner: None,
             burning: false,
             may_interact: true,
             adventure: false,
+            may_break: false,
         }
     }
 }

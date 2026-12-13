@@ -151,7 +151,8 @@ public final class MagnetiteBlock extends AbstractBlock {
         byte[] item = dev.magnetite.bridge.inventory.ItemCodec.encode(tool);
         dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
                 dev.magnetite.bridge.HostCall.BLOCK_DROPS, world.rustId(),
-                new dev.magnetite.bridge.Wire.Writer().i32(x).i32(y).i32(z).bytes(item).toBytes());
+                new dev.magnetite.bridge.Wire.Writer().i32(x).i32(y).i32(z).bytes(item)
+                        .i32(entity == null ? -1 : entity.getEntityId()).toBytes());
         java.util.List<org.bukkit.inventory.ItemStack> out = new java.util.ArrayList<>();
         if (r.ok()) {
             dev.magnetite.bridge.Wire.Reader in = r.reader();
@@ -422,11 +423,11 @@ public final class MagnetiteBlock extends AbstractBlock {
         LevelCalls.act(world, LevelCalls.ACT_FLUID_TICK, x, y, z, 1);
     }
 
-    // Climate of the biome here, the zoomed biome like CraftBlock.
+    // Climate of the biome stored for this block like CraftBlock.
 
     @Override
     public double getTemperature() {
-        double[] c = LevelCalls.climate(world, x, y, z, true);
+        double[] c = LevelCalls.climate(world, x, y, z);
         return c == null ? 0.8 : c[1];
     }
 
@@ -438,37 +439,6 @@ public final class MagnetiteBlock extends AbstractBlock {
     @Override
     public org.bukkit.block.Biome getComputedBiome() {
         return world.getComputedBiome(x, y, z);
-    }
-
-    @Override
-    public com.destroystokyo.paper.block.BlockSoundGroup getSoundGroup() {
-        org.bukkit.SoundGroup g = getBlockSoundGroup();
-        return new com.destroystokyo.paper.block.BlockSoundGroup() {
-            @Override
-            public org.bukkit.Sound getBreakSound() {
-                return g.getBreakSound();
-            }
-
-            @Override
-            public org.bukkit.Sound getStepSound() {
-                return g.getStepSound();
-            }
-
-            @Override
-            public org.bukkit.Sound getPlaceSound() {
-                return g.getPlaceSound();
-            }
-
-            @Override
-            public org.bukkit.Sound getHitSound() {
-                return g.getHitSound();
-            }
-
-            @Override
-            public org.bukkit.Sound getFallSound() {
-                return g.getFallSound();
-            }
-        };
     }
 
     @Override

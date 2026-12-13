@@ -1,9 +1,9 @@
-// World saving and loading in the vanilla 26.3 layout. All disk writes run on background threads.
+// World saving and loading in the vanilla layout. All disk writes run on background threads.
 
 use crate::game::{Game, GameEntity};
 use magnetite_anvil::{
-    ChunkStorage, Compression, DATA_VERSION, Stage, read_chunk_in, snapshot, snapshot_owned,
-    stage_of,
+    BiomeUpgrade, ChunkStorage, Compression, DATA_VERSION, Stage, read_chunk_in, snapshot,
+    snapshot_owned, stage_of,
 };
 use magnetite_command::{Difficulty, GameMode, WorldState};
 use magnetite_entity::nbt::{entity_from_tag, entity_to_nbt};
@@ -603,7 +603,7 @@ impl WorldStore {
                 _ => 1.0,
             };
         }
-        // The weather saved data of 26.3, or the fields older level.dat files kept.
+        // The weather saved data, or the fields older level.dat files kept.
         let keys = if self.weather.is_empty() {
             (&self.level, ["clearWeatherTime", "rainTime", "thunderTime"])
         } else {
@@ -1126,23 +1126,58 @@ pub(crate) fn read_tags(tag: &Compound) -> std::collections::BTreeSet<String> {
     }
 }
 
+/// Noise biomes a flat world gives a chunk that was never saved, its one biome like the vanilla flat generator.
+pub(crate) fn flat_noise(
+    generator: &magnetite_world::FlatGenerator,
+    dim: u8,
+) -> impl Fn(ChunkPos) -> Option<Vec<u32>> + Sync + use<> {
+    let (biome, height) = (generator.biome(), magnetite_data::dims::height_of(dim).1);
+    move |_| Some(vec![biome; (height.max(0) as usize >> 2) * 16])
+}
+
 /// Reads a chunk of a dimension and its entities from disk, or makes it when it was never saved.
 pub(crate) fn load_or_generate(
     chunks: &ChunkStorage,
-    dim: u8,
+    (dim, seed): (u8, i64),
     pos: ChunkPos,
     time: i64,
-    make: impl FnOnce() -> magnetite_world::Chunk,
+    (make, fallback): (
+        impl FnOnce() -> magnetite_world::Chunk,
+        &dyn Fn(ChunkPos) -> Option<Vec<u32>>,
+    ),
 ) -> (magnetite_world::Chunk, Vec<Compound>) {
     if let Ok(Some(tag)) = chunks.load_raw(pos)
         && stage_of(&tag) == Some(Stage::Full)
     {
-        match read_chunk_in(&tag, pos, time, dim) {
-            Ok(c) => return (c, chunks.load_entities(pos).unwrap_or_default()),
+        let (min_y, height) = magnetite_data::dims::height_of(dim);
+        // Chunks saved before block biomes read their neighbours like the vanilla biomes step, the held ones first.
+        let neighbour = |p: ChunkPos| {
+            chunks
+                .neighbour_noise_biomes(p, min_y, height)
+                .or_else(|| fallback(p))
+        };
+        let upgrade = BiomeUpgrade {
+            zoom_seed: magnetite_worldgen::biome::obfuscate_seed(seed),
+            neighbour: &neighbour,
+        };
+        match read_chunk_in(&tag, pos, time, dim, &upgrade) {
+            Ok(c) => {
+                chunks.set_loaded_biomes(pos, Some(c.column_biomes()));
+                return (c, chunks.load_entities(pos).unwrap_or_default());
+            }
             Err(e) => tracing::warn!("chunk {} {} is corrupt, making it again: {e}", pos.x, pos.z),
         }
     }
-    (make(), Vec::new())
+    let c = make();
+    chunks.set_loaded_biomes(pos, Some(c.column_biomes()));
+    (c, Vec::new())
+}
+
+// Notes the blocks of a held chunk from before blending, which generation next to it reads like a live vanilla chunk.
+fn note_held_old(chunks: &ChunkStorage, c: &magnetite_world::Chunk) {
+    if let Some(h) = magnetite_anvil::HeldOld::of(c) {
+        chunks.set_held_old(c.pos, Some((c.border_edits(), Arc::new(h))));
+    }
 }
 
 // Raider types that save a raid link.
@@ -1704,6 +1739,7 @@ impl Game {
     fn save_loaded_chunk(&mut self, pos: ChunkPos) {
         // Light a large plugin edit still owes lands before the chunk is written.
         self.flush_light();
+        self.keep_blend_heights(pos);
         let time = self.world.game_time;
         if let Some(cell) = self.chunks.get_mut(&pos) {
             let chunk = cell.inner_mut();
@@ -1713,6 +1749,57 @@ impl Game {
             }
         }
         self.save_chunk_entities(pos, false);
+    }
+
+    /// Notes changed block biomes of held chunks, which biome upgrades of saved neighbours read like vanilla.
+    pub(crate) fn biomes_changed<'a>(&self, touched: impl IntoIterator<Item = &'a ChunkPos>) {
+        for pos in touched {
+            if let Some(c) = self.chunks.get(pos) {
+                // Safe because biome edits run where no stage holds chunks.
+                let biomes = unsafe { c.get() }.column_biomes();
+                self.store.chunks.set_loaded_biomes(*pos, Some(biomes));
+            }
+        }
+    }
+
+    // Writes the ores new neighbours left in held chunks, which vanilla neither saves nor sends by itself.
+    pub(crate) fn land_ores(&mut self) {
+        let Some(cg) = &self.chunkgen else { return };
+        for (pos, ores) in cg.take_ores() {
+            let Some(cell) = self.chunks.get_mut(&pos) else {
+                continue;
+            };
+            let chunk = cell.inner_mut();
+            for ([x, y, z], state) in ores {
+                chunk.land_block((x & 15) as usize, y, (z & 15) as usize, state);
+            }
+        }
+    }
+
+    /// Copies the blocks of changed chunks from before blending, ahead of generation that may read them.
+    pub(crate) fn sync_old_chunks(&mut self) {
+        for (pos, edits) in self.store.chunks.held_old_list() {
+            let Some(cell) = self.chunks.get_mut(&pos) else {
+                self.store.chunks.set_held_old(pos, None);
+                continue;
+            };
+            let chunk = cell.inner_mut();
+            if chunk.border_edits() != edits {
+                note_held_old(&self.store.chunks, chunk);
+            }
+        }
+    }
+
+    // Puts the heights blending found for a held old chunk into its save data, which alone saves nothing like vanilla.
+    fn keep_blend_heights(&mut self, pos: ChunkPos) {
+        let Some(h) = self.chunkgen.as_ref().and_then(|cg| cg.blend_heights(pos)) else {
+            return;
+        };
+        if let Some(cell) = self.chunks.get_mut(&pos)
+            && let Some(b) = cell.inner_mut().meta.blending_data.as_mut()
+        {
+            magnetite_anvil::set_blend_heights(b, &h);
+        }
     }
 
     /// Saves and drops a chunk that left the view of every player.
@@ -1733,6 +1820,7 @@ impl Game {
         for id in ids {
             self.remove_entity_as(id, false);
         }
+        self.keep_blend_heights(pos);
         let Some(mut cell) = self.chunks.remove(&pos) else {
             return;
         };
@@ -1745,6 +1833,9 @@ impl Game {
         if chunk.unsaved {
             self.store.chunks.save_chunk(snapshot_owned(chunk, time));
         }
+        // Generation reads the save from here on, so the copies go only once it is queued.
+        self.store.chunks.set_loaded_biomes(pos, None);
+        self.store.chunks.set_held_old(pos, None);
     }
 
     /// Saved data of one online player, queued for writing.

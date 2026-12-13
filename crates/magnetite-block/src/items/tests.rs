@@ -58,7 +58,7 @@ fn stone_drops_cobblestone_or_itself_with_silk_touch() {
     let silk = enchanted("minecraft:diamond_pickaxe", "minecraft:silk_touch", 1);
     let params = LootParams {
         tool: Some(&silk),
-        entity: true,
+        entity: Some(1),
         ..Default::default()
     };
     let got = drops_with(&mut l, stone, [0, 1, 0], &params);
@@ -72,7 +72,7 @@ fn diamond_ore_uses_fortune() {
     let pick = enchanted("minecraft:diamond_pickaxe", "minecraft:fortune", 3);
     let params = LootParams {
         tool: Some(&pick),
-        entity: true,
+        entity: Some(1),
         ..Default::default()
     };
     let mut most = 0;
@@ -94,7 +94,7 @@ fn leaves_with_shears_and_wheat_ages() {
     let shears = stack::stack_of("minecraft:shears", 1);
     let params = LootParams {
         tool: Some(&shears),
-        entity: true,
+        entity: Some(1),
         ..Default::default()
     };
     assert_eq!(
@@ -119,7 +119,7 @@ fn flower_beds_drop_by_amount_and_beehives_copy_state() {
     let silk = enchanted("minecraft:diamond_pickaxe", "minecraft:silk_touch", 1);
     let params = LootParams {
         tool: Some(&silk),
-        entity: true,
+        entity: Some(1),
         ..Default::default()
     };
     let got = drops_with(&mut l, hive, [0, 1, 0], &params);
@@ -210,7 +210,7 @@ fn brushing_suspicious_sand_dusts_then_drops_loot() {
     let brush = stack::stack_of("minecraft:brush", 1);
     let mut done = false;
     for i in 0..10 {
-        let r = super::brush::brush(&mut l, [0, 1, 0], Dir::Up, &brush, 100 + i * 10);
+        let r = super::brush::brush(&mut l, ([0, 1, 0], Dir::Up), &brush, 1, 100 + i * 10);
         assert!(r.is_some());
         done = r == Some(true);
     }

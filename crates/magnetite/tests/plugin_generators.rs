@@ -41,7 +41,9 @@ fn saved_chunk(world: &Path, pos: ChunkPos) -> magnetite_world::Chunk {
 #[test]
 fn plugin_generators_make_and_save_chunks() {
     let Some((bundle, plugin)) = artifacts() else {
-        eprintln!("bridge bundle or test plugin missing, run cargo xtask java");
+        magnetite_data::skip_test(
+            "the bridge bundle or test plugin is missing, run cargo xtask java",
+        );
         return;
     };
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join("plugin-generators-server");
@@ -152,9 +154,12 @@ fn plugin_generators_make_and_save_chunks() {
     assert_eq!(c.block(1, 200, 1), state("minecraft:gold_block"));
     assert_eq!(c.block(12, 161, 12), state("minecraft:oak_log"));
     let desert = magnetite_world::biome_id("minecraft:desert");
-    // The quart cell of x 4, y 100 and z 4 inside its section.
-    let section = &c.sections[((100 - c.min_y()) >> 4) as usize];
-    assert_eq!(section.biomes.get(21), desert);
+    // Populator biomes are per block, so two blocks of one quart cell keep different biomes.
+    assert_eq!(c.biome(4, 100, 4), desert);
+    assert_eq!(
+        c.biome(5, 100, 4),
+        magnetite_world::biome_id("minecraft:mushroom_fields")
+    );
     let storage =
         magnetite_anvil::ChunkStorage::open(&pop, magnetite_anvil::Compression::default());
     let guards: Vec<_> = storage

@@ -67,7 +67,7 @@ fn poison_hidden() -> StatusEffectInstance {
 fn equip(slot: i32) -> Equippable {
     Equippable {
         slot,
-        equip_sound: snd("minecraft:item.armor.equip_generic"),
+        equip_sound: None,
         asset_id: None,
         camera_overlay: None,
         allowed_entities: None,
@@ -76,7 +76,7 @@ fn equip(slot: i32) -> Equippable {
         damage_on_hurt: true,
         equip_on_interact: false,
         can_be_sheared: false,
-        shearing_sound: snd("minecraft:item.shears.snip"),
+        shearing_sound: None,
     }
 }
 fn reduction(angle: f32, t: Option<HolderIdSet>, base: f32, factor: f32) -> DamageReduction {
@@ -106,7 +106,7 @@ fn eat_default() -> Consumable {
     Consumable {
         consume_seconds: 1.6,
         animation: 1,
-        sound: snd("minecraft:entity.generic.eat"),
+        sound: None,
         has_consume_particles: true,
         effects: vec![],
     }
@@ -277,7 +277,7 @@ fn cases() -> Vec<(&'static str, ComponentValue)> {
     v.push((
         "equippable",
         V::Equippable(Equippable {
-            equip_sound: snd("minecraft:item.armor.equip_iron"),
+            equip_sound: Some(snd("minecraft:item.armor.equip_iron")),
             asset_id: Some("minecraft:iron".into()),
             camera_overlay: Some("minecraft:misc/pumpkinblur".into()),
             allowed_entities: Some(HolderIdSet::Ids(vec![
@@ -289,7 +289,7 @@ fn cases() -> Vec<(&'static str, ComponentValue)> {
             damage_on_hurt: false,
             equip_on_interact: true,
             can_be_sheared: true,
-            shearing_sound: snd("minecraft:entity.sheep.shear"),
+            shearing_sound: Some(snd("minecraft:entity.sheep.shear")),
             ..equip(4)
         }),
     ));
@@ -304,21 +304,28 @@ fn cases() -> Vec<(&'static str, ComponentValue)> {
         "equippable",
         V::Equippable(Equippable {
             allowed_entities: Some(tag("minecraft:can_wear_horse_armor")),
-            equip_sound: Holder::Direct(SoundDef {
+            equip_sound: Some(Holder::Direct(SoundDef {
                 id: "minecraft:custom".into(),
                 fixed_range: Some(8.0),
-            }),
+            })),
             ..equip(5)
         }),
     ));
     v.push(("equippable", V::Equippable(equip(3))));
-    v.push(("equippable", V::Equippable(equip(7))));
+    v.push((
+        "equippable",
+        V::Equippable(Equippable {
+            equip_sound: Some(snd("minecraft:item.armor.equip_generic")),
+            shearing_sound: Some(snd("minecraft:item.shears.snip")),
+            ..equip(7)
+        }),
+    ));
     v.push((
         "consumable",
         V::Consumable(Consumable {
             consume_seconds: 2.0,
             animation: 2,
-            sound: snd("minecraft:entity.generic.drink"),
+            sound: Some(snd("minecraft:entity.generic.drink")),
             has_consume_particles: false,
             effects: vec![
                 ConsumeEffect::ApplyEffects {
@@ -980,7 +987,7 @@ const EXPECTED: [i32; 188] = [
     -1704504361,
     -912854351,
     -1836964775,
-    296315089,
+    -2065772168,
     -1667170346,
     -982207288,
     -1635745894,
@@ -1312,4 +1319,16 @@ fn remaining_component_kinds_match_vanilla() {
         }
     }
     assert!(bad.is_empty(), "mismatched {bad:?}");
+}
+
+// A dispense behavior id hashes as its plain string, the same as an item model id.
+#[test]
+fn dispense_behavior_hashes_as_its_codec_value() {
+    let kind = r::DATA_COMPONENT_TYPE
+        .id("minecraft:dispense_behavior")
+        .unwrap() as i32;
+    let by_id = ComponentValue::Nbt(Tag::String("minecraft:stick".into()));
+    assert_eq!(component_hash(kind, &by_id), Some(-1153337500));
+    let inline = ComponentValue::Nbt(Tag::List(Vec::new()));
+    assert!(component_hash(kind, &inline).is_some());
 }

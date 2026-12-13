@@ -1,8 +1,6 @@
 use super::sampler::{ContextKey, Sampler, SamplerContext, SamplerRef, sample_volume_naive};
 use super::{Axis, DensityVolume, Metric, Tiling};
-use crate::math::{
-    clamp_f32, floor_div, floor_f32, floor_mod, jmax, jmin, lerp, lerp3, round_f32, signum,
-};
+use crate::math::{floor_div, floor_f32, floor_mod, jclamp, jmax, jmin, lerp, round_f32, signum};
 use crate::noise::{Noise, SimplexNoise};
 use std::sync::Arc;
 
@@ -58,7 +56,7 @@ impl EndIslandSampler {
                     let xd = (sub_x - xo * 2) as f32;
                     let zd = (sub_z - zo * 2) as f32;
                     let mut nd = 100.0 - (xd * xd + zd * zd).sqrt() * island_size;
-                    nd = clamp_f32(nd, -100.0, 80.0);
+                    nd = jclamp(nd, -100.0, 80.0);
                     doffs = jmax(doffs, nd);
                 }
             }
@@ -145,8 +143,10 @@ impl Sampler for GradientSampler {
             Axis::Z => {
                 for z in 0..v.size_z {
                     let value = self.compute(v.block_z(z));
-                    let i = v.index(0, 0, z);
-                    out[i..i + (v.size_x * v.size_y) as usize].fill(value);
+                    for x in 0..v.size_x {
+                        let i = v.index(x, 0, z);
+                        out[i..i + v.size_y as usize].fill(value);
+                    }
                 }
             }
         }
@@ -214,10 +214,10 @@ impl Sampler for ShiftedNoiseSampler {
         let mut sz = ctx.acquire(v.size());
         self.shift_z.sample_volume(ctx, &mut sz, v);
         let mut index = 0;
-        for z in 0..v.size_z {
-            let base_z = v.block_z(z) as f64 * self.xz;
-            for x in 0..v.size_x {
-                let base_x = v.block_x(x) as f64 * self.xz;
+        for x in 0..v.size_x {
+            let base_x = v.block_x(x) as f64 * self.xz;
+            for z in 0..v.size_z {
+                let base_z = v.block_z(z) as f64 * self.xz;
                 for y in 0..v.size_y {
                     let nx = base_x + out[index] as f64;
                     let mut ny = v.block_y(y) as f64 * self.y;
@@ -574,10 +574,10 @@ impl Sampler for ClampSampler {
     fn sample_volume(&self, ctx: Ctx, out: &mut [f32], v: &DensityVolume) {
         self.input.sample_volume(ctx, out, v);
         out.iter_mut()
-            .for_each(|o| *o = clamp_f32(*o, self.min, self.max));
+            .for_each(|o| *o = jclamp(*o, self.min, self.max));
     }
     fn sample_value(&self, ctx: Ctx, x: i32, y: i32, z: i32) -> f32 {
-        clamp_f32(self.input.sample_value(ctx, x, y, z), self.min, self.max)
+        jclamp(self.input.sample_value(ctx, x, y, z), self.min, self.max)
     }
 }
 
@@ -591,14 +591,19 @@ pub(crate) struct RangeChoiceSampler {
     pub out_c: f32,
 }
 
+impl RangeChoiceSampler {
+    fn inside(&self, v: f32) -> bool {
+        v >= self.min && v < self.max
+    }
+}
+
 impl Sampler for RangeChoiceSampler {
-    #[allow(clippy::neg_cmp_op_on_partial_ord)]
     fn sample_volume(&self, ctx: Ctx, out: &mut [f32], v: &DensityVolume) {
         match (&self.in_range, &self.out_range) {
             (None, None) => {
                 self.input.sample_volume(ctx, out, v);
                 for o in out.iter_mut() {
-                    *o = if *o >= self.min && *o < self.max {
+                    *o = if self.inside(*o) {
                         self.in_c
                     } else {
                         self.out_c
@@ -606,18 +611,25 @@ impl Sampler for RangeChoiceSampler {
                 }
             }
             (Some(inr), Some(outr)) => {
-                inr.sample_volume(ctx, out, v);
                 let mut ib = ctx.acquire(v.size());
                 self.input.sample_volume(ctx, &mut ib, v);
-                let mut ob = ctx.acquire(v.size());
-                outr.sample_volume(ctx, &mut ob, v);
-                for i in 0..out.len() {
-                    let x = ib[i];
-                    if !(x >= self.min) || !(x < self.max) {
-                        out[i] = ob[i];
-                    }
+                let first = self.inside(ib[0]);
+                let pick = |inside: bool| if inside { inr } else { outr };
+                pick(first).sample_volume(ctx, out, v);
+                let mut i = 1;
+                while i < ib.len() && self.inside(ib[i]) == first {
+                    i += 1;
                 }
-                ctx.release(ob);
+                if i < ib.len() {
+                    let mut ob = ctx.acquire(v.size());
+                    pick(!first).sample_volume(ctx, &mut ob, v);
+                    for j in i..ib.len() {
+                        if self.inside(ib[j]) != first {
+                            out[j] = ob[j];
+                        }
+                    }
+                    ctx.release(ob);
+                }
                 ctx.release(ib);
             }
             _ => unreachable!("range choice sides are both constant or both samplers"),
@@ -665,19 +677,27 @@ impl IntervalSelectSampler {
 
 impl Sampler for IntervalSelectSampler {
     fn sample_volume(&self, ctx: Ctx, out: &mut [f32], v: &DensityVolume) {
-        self.input.sample_volume(ctx, out, v);
-        let mut bufs = Vec::new();
-        for s in &self.samplers {
-            let mut b = ctx.acquire(v.size());
-            s.sample_volume(ctx, &mut b, v);
-            bufs.push(b);
+        let mut ib = ctx.acquire(v.size());
+        self.input.sample_volume(ctx, &mut ib, v);
+        let first = self.select(ib[0]);
+        self.samplers[first].sample_volume(ctx, out, v);
+        let mut bufs: Vec<Option<Vec<f32>>> = vec![None; self.samplers.len()];
+        for (i, input) in ib.iter().enumerate().skip(1) {
+            let s = self.select(*input);
+            if s == first {
+                continue;
+            }
+            if bufs[s].is_none() {
+                let mut b = ctx.acquire(v.size());
+                self.samplers[s].sample_volume(ctx, &mut b, v);
+                bufs[s] = Some(b);
+            }
+            out[i] = bufs[s].as_ref().expect("sampled branch")[i];
         }
-        for (i, o) in out.iter_mut().enumerate() {
-            *o = bufs[self.select(*o)][i];
-        }
-        for b in bufs {
+        for b in bufs.into_iter().flatten() {
             ctx.release(b);
         }
+        ctx.release(ib);
     }
     fn sample_value(&self, ctx: Ctx, x: i32, y: i32, z: i32) -> f32 {
         let i = self.input.sample_value(ctx, x, y, z);
@@ -737,201 +757,6 @@ impl Sampler for CachingSampler {
     }
 }
 
-pub(crate) struct InterpolatedSampler {
-    pub input: SamplerRef,
-    pub cell_xz: i32,
-    pub cell_y: i32,
-    pub inv_xz: f32,
-    pub inv_y: f32,
-}
-
-impl InterpolatedSampler {
-    fn sample_with_non_block_step(&self, ctx: Ctx, out: &mut [f32], v: &DensityVolume) {
-        let bv = DensityVolume::unit(
-            v.size_x * v.step_x,
-            v.size_y * v.step_y,
-            v.size_z * v.step_z,
-            v.min_x,
-            v.min_y,
-            v.min_z,
-        );
-        let mut bb = ctx.acquire(bv.size());
-        self.sample_with_block_step(ctx, &mut bb, &bv);
-        for z in 0..v.size_z {
-            for x in 0..v.size_x {
-                for y in 0..v.size_y {
-                    let value = bb[bv.index(x * v.step_x, y * v.step_y, z * v.step_z)];
-                    out[v.index(x, y, z)] = value;
-                }
-            }
-        }
-        ctx.release(bb);
-    }
-
-    fn sample_with_block_step(&self, ctx: Ctx, out: &mut [f32], v: &DensityVolume) {
-        let min_cx = floor_div(v.min_x, self.cell_xz);
-        let min_cy = floor_div(v.min_y, self.cell_y);
-        let min_cz = floor_div(v.min_z, self.cell_xz);
-        let max_cx = floor_div(v.max_block_x(), self.cell_xz);
-        let max_cy = floor_div(v.max_block_y(), self.cell_y);
-        let max_cz = floor_div(v.max_block_z(), self.cell_xz);
-        let count_x = max_cx - min_cx + 1;
-        let count_y = max_cy - min_cy + 1;
-        let count_z = max_cz - min_cz + 1;
-        let cv = DensityVolume::new(
-            if floor_mod(v.max_block_x(), self.cell_xz) == 0 {
-                count_x
-            } else {
-                count_x + 1
-            },
-            if floor_mod(v.max_block_y(), self.cell_y) == 0 {
-                count_y
-            } else {
-                count_y + 1
-            },
-            if floor_mod(v.max_block_z(), self.cell_xz) == 0 {
-                count_z
-            } else {
-                count_z + 1
-            },
-            min_cx * self.cell_xz,
-            min_cy * self.cell_y,
-            min_cz * self.cell_xz,
-            self.cell_xz,
-            self.cell_y,
-            self.cell_xz,
-        );
-        let mut cb = ctx.acquire(cv.size());
-        self.input.sample_volume(ctx, &mut cb, &cv);
-        for cell_z in 0..count_z {
-            let next_z = (cell_z + 1).min(cv.size_z - 1);
-            for cell_x in 0..count_x {
-                let next_x = (cell_x + 1).min(cv.size_x - 1);
-                let mut v000 = cb[cv.index(cell_x, 0, cell_z)];
-                let mut v100 = cb[cv.index(next_x, 0, cell_z)];
-                let mut v001 = cb[cv.index(cell_x, 0, next_z)];
-                let mut v101 = cb[cv.index(next_x, 0, next_z)];
-                for cell_y in 0..count_y {
-                    let next_y = (cell_y + 1).min(cv.size_y - 1);
-                    let v010 = cb[cv.index(cell_x, next_y, cell_z)];
-                    let v110 = cb[cv.index(next_x, next_y, cell_z)];
-                    let v011 = cb[cv.index(cell_x, next_y, next_z)];
-                    let v111 = cb[cv.index(next_x, next_y, next_z)];
-                    self.fill_cell(
-                        out,
-                        v,
-                        &cv,
-                        (cell_x, cell_y, cell_z),
-                        [v000, v100, v010, v110, v001, v101, v011, v111],
-                    );
-                    v000 = v010;
-                    v100 = v110;
-                    v001 = v011;
-                    v101 = v111;
-                }
-            }
-        }
-        ctx.release(cb);
-    }
-
-    fn fill_cell(
-        &self,
-        out: &mut [f32],
-        ov: &DensityVolume,
-        cv: &DensityVolume,
-        cell: (i32, i32, i32),
-        c: [f32; 8],
-    ) {
-        let [v000, v100, v010, v110, v001, v101, v011, v111] = c;
-        let cox = cv.block_x(cell.0) - ov.min_x;
-        let coy = cv.block_y(cell.1) - ov.min_y;
-        let coz = cv.block_z(cell.2) - ov.min_z;
-        let x0 = 0.max(-cox);
-        let y0 = 0.max(-coy);
-        let z0 = 0.max(-coz);
-        let x1 = self.cell_xz.min(ov.size_x - cox) - 1;
-        let y1 = self.cell_y.min(ov.size_y - coy) - 1;
-        let z1 = self.cell_xz.min(ov.size_z - coz) - 1;
-        for z in z0..=z1 {
-            let out_z = coz + z;
-            let alpha_z = z as f32 * self.inv_xz;
-            let v00_ = lerp(alpha_z, v000, v001);
-            let v01_ = lerp(alpha_z, v010, v011);
-            let v10_ = lerp(alpha_z, v100, v101);
-            let v11_ = lerp(alpha_z, v110, v111);
-            for x in x0..=x1 {
-                let out_x = cox + x;
-                let alpha_x = x as f32 * self.inv_xz;
-                let v_0_ = lerp(alpha_x, v00_, v10_);
-                let v_1_ = lerp(alpha_x, v01_, v11_);
-                let value_step = (v_1_ - v_0_) * self.inv_y;
-                let mut value = v_0_ + value_step * y0 as f32;
-                let idx = ov.index(out_x, coy + y0, out_z);
-                let count = (y1 - y0 + 1).max(0) as usize;
-                for o in &mut out[idx..idx + count] {
-                    *o = value;
-                    value += value_step;
-                }
-            }
-        }
-    }
-}
-
-impl Sampler for InterpolatedSampler {
-    fn sample_volume(&self, ctx: Ctx, out: &mut [f32], v: &DensityVolume) {
-        if (v.step_x == self.cell_xz || v.size_x == 1)
-            && (v.step_y == self.cell_y || v.size_y == 1)
-            && (v.step_z == self.cell_xz || v.size_z == 1)
-            && floor_mod(v.min_x, self.cell_xz) == 0
-            && floor_mod(v.min_y, self.cell_y) == 0
-            && floor_mod(v.min_z, self.cell_xz) == 0
-        {
-            self.input.sample_volume(ctx, out, v);
-        } else if v.step_x == 1 && v.step_y == 1 && v.step_z == 1 {
-            self.sample_with_block_step(ctx, out, v);
-        } else {
-            self.sample_with_non_block_step(ctx, out, v);
-        }
-    }
-
-    fn sample_value(&self, ctx: Ctx, x: i32, y: i32, z: i32) -> f32 {
-        let xc = floor_mod(x, self.cell_xz);
-        let yc = floor_mod(y, self.cell_y);
-        let zc = floor_mod(z, self.cell_xz);
-        if xc == 0 && yc == 0 && zc == 0 {
-            return self.input.sample_value(ctx, x, y, z);
-        }
-        let vol = DensityVolume::new(
-            2,
-            2,
-            2,
-            x - xc,
-            y - yc,
-            z - zc,
-            self.cell_xz,
-            self.cell_y,
-            self.cell_xz,
-        );
-        let mut b = ctx.acquire(vol.size());
-        self.input.sample_volume(ctx, &mut b, &vol);
-        let r = lerp3(
-            xc as f32 / self.cell_xz as f32,
-            yc as f32 / self.cell_y as f32,
-            zc as f32 / self.cell_xz as f32,
-            b[vol.index(0, 0, 0)],
-            b[vol.index(1, 0, 0)],
-            b[vol.index(0, 1, 0)],
-            b[vol.index(1, 1, 0)],
-            b[vol.index(0, 0, 1)],
-            b[vol.index(1, 0, 1)],
-            b[vol.index(0, 1, 1)],
-            b[vol.index(1, 1, 1)],
-        );
-        ctx.release(b);
-        r
-    }
-}
-
 pub(crate) struct SliceX {
     pub input: SamplerRef,
     pub x: i32,
@@ -946,18 +771,13 @@ impl Sampler for SliceX {
         let iv = DensityVolume::new(
             1, v.size_y, v.size_z, self.x, v.min_y, v.min_z, v.step_x, v.step_y, v.step_z,
         );
-        let mut ib = ctx.acquire(iv.size());
-        self.input.sample_volume(ctx, &mut ib, &iv);
-        let mut index = 0;
-        for z in 0..v.size_z {
-            for _x in 0..v.size_x {
-                for y in 0..v.size_y {
-                    out[index] = ib[iv.index(0, y, z)];
-                    index += 1;
-                }
-            }
+        let n = iv.size();
+        self.input.sample_volume(ctx, &mut out[..n], &iv);
+        let mut i = n;
+        while i < out.len() {
+            out.copy_within(0..n, i);
+            i += n;
         }
-        ctx.release(ib);
     }
     fn sample_value(&self, ctx: Ctx, _: i32, y: i32, z: i32) -> f32 {
         self.input.sample_value(ctx, self.x, y, z)
@@ -979,19 +799,13 @@ impl Sampler for SliceXz {
         let iv = DensityVolume::new(
             1, v.size_y, 1, self.x, v.min_y, self.z, v.step_x, v.step_y, v.step_z,
         );
-        let mut ib = ctx.acquire(iv.size());
-        self.input.sample_volume(ctx, &mut ib, &iv);
-        for y in 0..v.size_y {
-            let input = ib[iv.index(0, y, 0)];
-            let mut index = v.index(0, y, 0);
-            for _z in 0..v.size_z {
-                for _x in 0..v.size_x {
-                    out[index] = input;
-                    index += v.size_y as usize;
-                }
-            }
+        let n = v.size_y as usize;
+        self.input.sample_volume(ctx, &mut out[..n], &iv);
+        let mut i = n;
+        while i < out.len() {
+            out.copy_within(0..n, i);
+            i += n;
         }
-        ctx.release(ib);
     }
     fn sample_value(&self, ctx: Ctx, _: i32, y: i32, _: i32) -> f32 {
         self.input.sample_value(ctx, self.x, y, self.z)
@@ -1014,12 +828,9 @@ impl Sampler for SliceY {
         );
         let mut ib = ctx.acquire(iv.size());
         self.input.sample_volume(ctx, &mut ib, &iv);
-        for z in 0..v.size_z {
-            for x in 0..v.size_x {
-                let input = ib[iv.index(x, 0, z)];
-                let i = v.index(x, 0, z);
-                out[i..i + v.size_y as usize].fill(input);
-            }
+        let n = v.size_y as usize;
+        for (i, input) in ib.iter().enumerate() {
+            out[i * n..(i + 1) * n].fill(*input);
         }
         ctx.release(ib);
     }
@@ -1044,13 +855,13 @@ impl Sampler for SliceZ {
         );
         let mut ib = ctx.acquire(iv.size());
         self.input.sample_volume(ctx, &mut ib, &iv);
+        let n = v.size_y as usize;
         let mut index = 0;
-        for _z in 0..v.size_z {
-            for x in 0..v.size_x {
-                for y in 0..v.size_y {
-                    out[index] = ib[iv.index(x, y, 0)];
-                    index += 1;
-                }
+        for x in 0..v.size_x as usize {
+            let from = x * n;
+            for _z in 0..v.size_z {
+                out[index..index + n].copy_from_slice(&ib[from..from + n]);
+                index += n;
             }
         }
         ctx.release(ib);
@@ -1089,10 +900,10 @@ impl Sampler for FindTopSurfaceSampler {
         assert!(v.size_y == 1, "Cannot sample with sizeY other than one");
         self.upper.sample_volume(ctx, out, v);
         let mut index = 0;
-        for z in 0..v.size_z {
-            let bz = v.block_z(z);
-            for x in 0..v.size_x {
-                let bx = v.block_x(x);
+        for x in 0..v.size_x {
+            let bx = v.block_x(x);
+            for z in 0..v.size_z {
+                let bz = v.block_z(z);
                 let upper = out[index];
                 out[index] = self.find_surface_from(ctx, bx, bz, upper) as f32;
                 index += 1;

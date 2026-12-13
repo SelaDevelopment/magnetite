@@ -1,5 +1,5 @@
 use crate::pipe::{self, PipeEvent, PipeFault, Up, Wire};
-use magnetite_protocol::crypto::Cfb8;
+use magnetite_protocol::crypto::{Cfb8, StreamKey};
 use magnetite_protocol::frame::{FrameDecoder, encode_frame};
 use magnetite_protocol::{Packet, read_varint};
 use std::io;
@@ -147,8 +147,8 @@ impl Reader {
     }
 
     /// Starts decrypting.
-    pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
-        self.cipher = Some(Cfb8::new(secret));
+    pub fn enable_encryption(&mut self, key: &StreamKey) {
+        self.cipher = Some(Cfb8::new(key));
     }
 
     /// Enables compression.
@@ -281,12 +281,12 @@ impl Writer {
     }
 
     /// Starts encrypting.
-    pub fn enable_encryption(&mut self, secret: &[u8; 16]) {
+    pub fn enable_encryption(&mut self, key: &StreamKey) {
         match &self.sink {
-            Sink::Socket(_) => self.cipher = Some(Cfb8::new(secret)),
+            Sink::Socket(_) => self.cipher = Some(Cfb8::new(key)),
             Sink::Wire(wire) => {
                 Self::hand_over(wire, &mut self.buf);
-                wire.set_secret(*secret);
+                wire.set_secret(*key);
                 wire.event(PipeEvent::Encryption);
             }
         }

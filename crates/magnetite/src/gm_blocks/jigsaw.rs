@@ -98,8 +98,8 @@ pub(super) fn generate(game: &mut Game, player: i32, body: &[u8]) {
     );
 }
 
-// Terrain generator of the active world, or a plain one for worlds without noise terrain.
-fn generator(game: &Game) -> Option<&'static WorldGenerator> {
+/// Terrain generator of the active world, or a plain one for worlds without noise terrain.
+pub(crate) fn generator(game: &Game) -> Option<&'static WorldGenerator> {
     if let Some(cg) = &game.chunkgen {
         return Some(cg.generator());
     }

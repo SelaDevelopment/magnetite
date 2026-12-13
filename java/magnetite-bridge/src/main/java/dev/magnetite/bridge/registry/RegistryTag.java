@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.registry;
 
+import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.Tag;
@@ -42,7 +43,8 @@ final class RegistryTag<T extends Keyed> implements Tag<T> {
     }
 
     @Override
-    public Collection<T> resolve(Registry<T> registry) {
+    public Collection<T> resolve() {
+        Registry<T> registry = RegistryAccess.registryAccess().getRegistry(registryKey());
         List<T> out = new ArrayList<>(values.size());
         for (TypedKey<T> key : values) {
             T value = registry.get(key.key());

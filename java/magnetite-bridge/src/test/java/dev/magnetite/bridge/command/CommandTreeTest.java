@@ -89,7 +89,7 @@ class CommandTreeTest {
         assertEquals(1, top.flags() & 3);
 
         Node n = child(nodes, top, "n");
-        assertEquals("brigadier:integer", n.parser());
+        assertEquals("minecraft:integer", n.parser());
         assertArrayEquals(new byte[] {3, 0, 0, 0, 1, 0, 0, 0, 10}, n.props());
         assertTrue((n.flags() & 4) != 0, "executable");
 
@@ -99,8 +99,8 @@ class CommandTreeTest {
         assertEquals(0, text.flags() & 16, "the client completes vanilla parsers itself");
 
         Node w = child(nodes, child(nodes, top, "word"), "w");
-        assertEquals("brigadier:string", w.parser());
-        assertArrayEquals(new byte[] {0}, w.props());
+        assertEquals("minecraft:word", w.parser());
+        assertEquals(0, w.props().length);
         assertEquals(CommandTree.ASK_SERVER, w.suggestions());
 
         // With no source every node goes out, and nodes nobody may use are restricted.
@@ -138,8 +138,8 @@ class CommandTreeTest {
                 return reader.readUnquotedString();
             }
         }, false);
-        assertEquals("brigadier:string", leaf.name());
-        assertArrayEquals(new byte[] {2}, leaf.properties());
+        assertEquals("minecraft:greedy_string", leaf.name());
+        assertEquals(0, leaf.properties().length);
         assertTrue(leaf.askServer());
         assertArrayEquals(new byte[] {(byte) 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5},
                 CommandTree.parser(com.mojang.brigadier.arguments.LongArgumentType.longArg(0, 5), false)

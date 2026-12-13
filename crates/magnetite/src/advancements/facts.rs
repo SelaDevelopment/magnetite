@@ -81,18 +81,11 @@ impl EntF {
                         .map(|n| (n.to_owned(), x.amplifier, x.duration))
                 })
                 .collect();
-            let inv = &p.inventory.slots;
-            for (name, slot) in [
-                ("mainhand", p.inventory.selected),
-                ("offhand", 40),
-                ("feet", 36),
-                ("legs", 37),
-                ("chest", 38),
-                ("head", 39),
-            ] {
-                if let Some(s) = inv.get(slot) {
-                    f.equipment.insert(name, ItemF::of(s));
-                }
+            for (name, s) in crate::player_equip::SLOTS
+                .into_iter()
+                .zip(crate::player_equip::equipped(p))
+            {
+                f.equipment.insert(name, ItemF::of(s));
             }
         } else if let Some(tag) = magnetite_entity::nbt::entity_to_nbt(e) {
             f.baby = tag.get("Age").and_then(Tag::as_i64).is_some_and(|a| a < 0);
@@ -106,6 +99,7 @@ impl EntF {
                     ("chest", "chest"),
                     ("head", "head"),
                     ("body", "body"),
+                    ("saddle", "saddle"),
                 ] {
                     if let Some(Tag::Compound(it)) = eq.get(key)
                         && let Some(s) = magnetite_entity::item_from_nbt(it)

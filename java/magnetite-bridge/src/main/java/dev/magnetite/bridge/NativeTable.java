@@ -31,7 +31,7 @@ public final class NativeTable {
     public static final int V3_TABLE_SIZE = 424;
 
     /** Event flag bytes a version 5 table carries at least, one past the last game event id. */
-    public static final int V5_KINDS = 141;
+    public static final int V5_KINDS = 145;
 
     /** Event flag bytes a version 4 table carries. */
     public static final int V4_KINDS = 64;
@@ -180,7 +180,7 @@ public final class NativeTable {
         /** Adds or removes one account list record. */
         ACCOUNT_LIST_EDIT(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false,
                 null, 2),
-        /** A game event with a binary payload, returns the result length, truncated to the buffer. */
+        /** A game event with a binary payload, returns the result length under the buffer rule. */
         UP_EVENT(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false,
                 "event", 3),
         /** Opens a plugin menu, closes the open one or sets one slot of it. */

@@ -1,56 +1,251 @@
-// Sky light level and sun angle of a world, like the vanilla environment attribute system.
+// Environment attributes of a world and their layers, like the vanilla environment attribute system.
 
+#[path = "environment_values.rs"]
+mod values;
+
+use magnetite_command::server::{AttributeLayer, AttributeLayers};
 use magnetite_entity::mth;
 use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock};
+use values::{ATTRS, Entry, Kind, Op, Step, Val};
 
-const SKY_LIGHT: &str = "minecraft:gameplay/sky_light_level";
-const SUN_ANGLE: &str = "minecraft:visual/sun_angle";
+/// Index of the sky light level attribute.
+const SKY_LIGHT: usize = 29;
+/// Index of the sun angle attribute.
+const SUN_ANGLE: usize = 12;
+
+/// The clock and weather a world shows its attributes.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Moment {
+    /// Total ticks of the world clock.
+    pub(crate) ticks: i64,
+    /// Rain level and the thunder level weighed by it, none where the world has no weather.
+    pub(crate) weather: Option<(f32, f32)>,
+}
+
+/// Biome network id at a block position, none where no biome is known.
+pub(crate) type BiomeAt<'a> = &'a dyn Fn([i32; 3]) -> Option<u32>;
 
 /// Sky light lost to time and weather, like Level.skyDarken. Rain and thunder if weather exists.
 pub(crate) fn sky_darken(dim: u8, day_time: i64, rain_level: f32, thunder_level: f32) -> i32 {
-    let t = tracks(dim);
-    let mut v = t.sky_base;
-    for track in &t.sky {
-        v = track.apply(v, day_time);
+    // Thunder is weighed by the rain, like Level.getThunderLevel.
+    let at = Moment {
+        ticks: day_time,
+        weather: Some((rain_level, thunder_level * rain_level)),
+    };
+    match dimension_value(dim, SKY_LIGHT, at) {
+        Val::Float(v) => (15.0 - v) as i32,
+        _ => 0,
     }
-    // Thunder is weighed by the rain and the rest of the rain blends apart, like weather layers.
-    let thunder = thunder_level * rain_level;
-    let rain = rain_level - thunder;
-    if rain > 0.0 {
-        v = lerp(rain, v, lerp(0.3125, v, 4.0));
-    }
-    if thunder > 0.0 {
-        v = lerp(thunder, v, lerp(0.527_343_75, v, 4.0));
-    }
-    (15.0 - v.clamp(0.0, 15.0)) as i32
 }
 
 /// The sun angle in radians, zero at noon, like the vanilla sun_angle attribute.
 pub(crate) fn sun_angle(dim: u8, day_time: i64) -> f32 {
-    let t = tracks(dim);
-    let mut v = t.sun_base;
-    for track in &t.sun {
-        v = track.apply(v, day_time);
+    let at = Moment {
+        ticks: day_time,
+        weather: None,
+    };
+    match dimension_value(dim, SUN_ANGLE, at) {
+        Val::Float(v) => v * mth::DEG_TO_RAD,
+        _ => 0.0,
     }
-    v * mth::DEG_TO_RAD
 }
 
-fn lerp(a: f32, from: f32, to: f32) -> f32 {
-    from + a * (to - from)
+/// Index of an attribute by id, the minecraft namespace assumed when missing.
+pub(crate) fn attribute_index(id: &str) -> Option<usize> {
+    values::index_of(id)
 }
 
-struct DimTracks {
-    sky_base: f32,
-    sky: Vec<Track>,
-    sun_base: f32,
-    sun: Vec<Track>,
+/// The value of an attribute without positional layers, like getDimensionValue.
+pub(crate) fn dimension_value(dim: u8, attr: usize, at: Moment) -> Val {
+    let dl = dim_layers(dim);
+    let mut v = dl.base[attr].clone();
+    for t in &dl.tracks[attr] {
+        v = values::apply(t.op, &v, &t.sample(at.ticks));
+    }
+    if let Some((rain, thunder)) = at.weather {
+        v = weather(attr, v, rain, thunder);
+    }
+    values::sanitize(attr, v)
 }
 
-// The tracks of one dimension type, read once.
-fn tracks(dim: u8) -> Arc<DimTracks> {
-    static CACHE: OnceLock<parking_lot::RwLock<HashMap<&'static str, Arc<DimTracks>>>> =
+/// A true or false attribute at a position without weather, like EnvironmentAttributeSystem.getValue.
+pub(crate) fn flag_at(
+    dim: u8,
+    attr: usize,
+    pos: [f64; 3],
+    ticks: i64,
+    biome_at: BiomeAt<'_>,
+) -> bool {
+    let at = Moment {
+        ticks,
+        weather: None,
+    };
+    matches!(value_at(dim, attr, pos, at, biome_at), Val::Bool(true))
+}
+
+/// The value of an attribute at a position, like EnvironmentAttributeSystem.getValue.
+fn value_at(dim: u8, attr: usize, pos: [f64; 3], at: Moment, biome_at: BiomeAt<'_>) -> Val {
+    let dl = dim_layers(dim);
+    let bl = biome_layers();
+    let mut v = dl.base[attr].clone();
+    if bl.provided[attr] && ATTRS[attr].positional {
+        if ATTRS[attr].blended {
+            v = blend_biomes(attr, &v, &sample_biomes(pos, biome_at), bl);
+        } else if let Some(e) =
+            biome_at(pos.map(|c| c.floor() as i32)).and_then(|b| bl.entry(b, attr))
+        {
+            v = e.apply(&v);
+        }
+    }
+    for t in &dl.tracks[attr] {
+        v = values::apply(t.op, &v, &t.sample(at.ticks));
+    }
+    if let Some((rain, thunder)) = at.weather {
+        v = weather(attr, v, rain, thunder);
+    }
+    values::sanitize(attr, v)
+}
+
+/// Tests an environment attribute check, like EnvironmentAttributeCheck, with the default value where no place is known.
+pub(crate) fn check_holds(
+    check: &Value,
+    pos: Option<[f64; 3]>,
+    world: Option<(u8, Moment)>,
+    biome_at: BiomeAt<'_>,
+) -> bool {
+    let Some(attr) = check["attribute"].as_str().and_then(attribute_index) else {
+        return false;
+    };
+    let Some(want) = values::parse(ATTRS[attr].kind, &check["value"]) else {
+        return false;
+    };
+    let have = match (world, pos) {
+        (Some((dim, at)), _) if !ATTRS[attr].positional => dimension_value(dim, attr, at),
+        (Some((dim, at)), Some(pos)) => value_at(dim, attr, pos, at, biome_at),
+        _ => values::default_value(attr),
+    };
+    want == have
+}
+
+/// One layer of an attribute value, like EnvironmentAttributeLayerValues.LayerValue.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LayerValue {
+    /// Position among the layers, none for the base value.
+    pub(crate) index: Option<usize>,
+    /// Kind of layer the way vanilla names it.
+    pub(crate) kind: &'static str,
+    /// The modifier with its argument, when the layer describes one.
+    pub(crate) modifier: Option<String>,
+    /// The value once this layer applied.
+    pub(crate) value: Val,
+}
+
+/// Every layer of an attribute and the value they make, like EnvironmentAttributeLayerValues.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct LayerValues {
+    /// The base value first, then each layer in order.
+    pub(crate) layers: Vec<LayerValue>,
+    /// The final value inside the attribute range.
+    pub(crate) value: Val,
+}
+
+impl LayerValues {
+    /// Debug text of every layer, what the environmentattribute command prints.
+    pub(crate) fn describe(&self) -> AttributeLayers {
+        AttributeLayers {
+            value: values::describe(&self.value),
+            layers: self
+                .layers
+                .iter()
+                .map(|l| AttributeLayer {
+                    index: l.index,
+                    kind: l.kind.to_owned(),
+                    modifier: l.modifier.clone(),
+                    value: values::describe(&l.value),
+                    // Nothing on a server switches layers off.
+                    disabled: false,
+                })
+                .collect(),
+        }
+    }
+}
+
+/// Every layer of an attribute at a position, like EnvironmentAttributeDebugger.getValuePerLayer.
+pub(crate) fn value_per_layer(
+    dim: u8,
+    attr: usize,
+    pos: [f64; 3],
+    at: Moment,
+    biome_at: BiomeAt<'_>,
+) -> LayerValues {
+    let a = &ATTRS[attr];
+    let dl = dim_layers(dim);
+    let bl = biome_layers();
+    // Constant dimension layers are folded into the base value, like a release build.
+    let mut v = dl.base[attr].clone();
+    let mut layers = vec![LayerValue {
+        index: None,
+        kind: "Base value",
+        modifier: None,
+        value: v.clone(),
+    }];
+    let mut push = |kind: &'static str, modifier: Option<String>, value: &Val| {
+        layers.push(LayerValue {
+            index: Some(layers.len() - 1),
+            kind,
+            modifier,
+            value: value.clone(),
+        });
+    };
+    if bl.provided[attr] {
+        let mut modifier = None;
+        // Attributes that ignore position skip the biome, like getValuePerLayer without a position.
+        if a.positional {
+            let here = biome_at(pos.map(|c| c.floor() as i32));
+            if a.blended {
+                v = blend_biomes(attr, &v, &sample_biomes(pos, biome_at), bl);
+            } else if let Some(e) = here.and_then(|b| bl.entry(b, attr)) {
+                v = e.apply(&v);
+            }
+            modifier = here.map(|b| {
+                let name = magnetite_data::biomes::name_of(b).unwrap_or("[unregistered]");
+                match bl.entry(b, attr) {
+                    Some(e) => format!("{name} {}", e.describe()),
+                    None => name.to_owned(),
+                }
+            });
+        }
+        push("Biome", modifier, &v);
+    }
+    for t in &dl.tracks[attr] {
+        let arg = t.sample(at.ticks);
+        v = values::apply(t.op, &v, &arg);
+        push("Timeline", Some(values::describe_modifier(t.op, &arg)), &v);
+    }
+    if let Some((rain, thunder)) = at.weather
+        && weather_entries(attr).is_some()
+    {
+        v = weather(attr, v, rain, thunder);
+        push("Time-based", None, &v);
+    }
+    LayerValues {
+        value: values::sanitize(attr, v),
+        layers,
+    }
+}
+
+// The layers a dimension type gives every attribute, read once.
+struct DimLayers {
+    // Defaults with the dimension entries applied, like the folded constant layers.
+    base: Vec<Val>,
+    // Timeline tracks of each attribute in timeline order.
+    tracks: Vec<Vec<Track>>,
+}
+
+fn dim_layers(dim: u8) -> Arc<DimLayers> {
+    static CACHE: OnceLock<parking_lot::RwLock<HashMap<&'static str, Arc<DimLayers>>>> =
         OnceLock::new();
     let ty = magnetite_data::dims::type_of(dim);
     let cache = CACHE.get_or_init(Default::default);
@@ -59,82 +254,270 @@ fn tracks(dim: u8) -> Arc<DimTracks> {
     }
     let mut names = Vec::new();
     crate::spawning::rules::timelines(&ty.json["timelines"], &mut names, 0);
-    let timelines: Vec<Value> = names
-        .iter()
-        .filter_map(|n| {
-            let path = n.strip_prefix("minecraft:").unwrap_or(n);
-            magnetite_data::files::data_json(&format!("timeline/{path}.json"))
-        })
-        .collect();
-    let of = |attr: &str| -> Vec<Track> {
-        timelines
-            .iter()
-            .filter_map(|t| Track::parse(&t["tracks"][attr], t["period_ticks"].as_i64()))
-            .collect()
-    };
-    let base = |attr: &str, default: f32| {
-        ty.json["attributes"][attr]
-            .as_f64()
-            .map_or(default, |v| v as f32)
-    };
-    let t = Arc::new(DimTracks {
-        sky_base: base(SKY_LIGHT, 15.0),
-        sky: of(SKY_LIGHT),
-        sun_base: base(SUN_ANGLE, 0.0),
-        sun: of(SUN_ANGLE),
-    });
+    let mut seen = std::collections::HashSet::new();
+    names.retain(|n| seen.insert(n.clone()));
+    let mut tracks: Vec<Vec<Track>> = (0..ATTRS.len()).map(|_| Vec::new()).collect();
+    for n in &names {
+        let path = n.strip_prefix("minecraft:").unwrap_or(n);
+        let Some(t) = magnetite_data::files::data_json(&format!("timeline/{path}.json")) else {
+            continue;
+        };
+        let period = t["period_ticks"].as_i64();
+        for (id, json) in t["tracks"].as_object().into_iter().flatten() {
+            let Some(i) = attribute_index(id) else {
+                continue;
+            };
+            if let Some(track) = Track::parse(ATTRS[i].kind, json, period) {
+                tracks[i].push(track);
+            }
+        }
+    }
+    let mut base: Vec<Val> = (0..ATTRS.len()).map(values::default_value).collect();
+    for (id, json) in ty.json["attributes"].as_object().into_iter().flatten() {
+        let Some(i) = attribute_index(id) else {
+            continue;
+        };
+        if let Some(e) = Entry::parse(ATTRS[i].kind, json) {
+            base[i] = e.apply(&base[i]);
+        }
+    }
+    let t = Arc::new(DimLayers { base, tracks });
     cache.write().insert(ty.key, t.clone());
     t
 }
 
-#[derive(Clone, Copy)]
-enum Modifier {
-    Override,
-    Add,
-    Subtract,
-    Multiply,
-    Minimum,
-    Maximum,
+// Attribute entries of every biome, read again when biomes change.
+struct BiomeLayers {
+    // Entries of each biome by network id, then by attribute.
+    biomes: Vec<Vec<Option<Entry>>>,
+    // Whether any biome sets each attribute, so the biome layer exists.
+    provided: Vec<bool>,
 }
 
-// One float track of a timeline, sampled like KeyframeTrackSampler.
+impl BiomeLayers {
+    fn entry(&self, biome: u32, attr: usize) -> Option<&Entry> {
+        self.biomes.get(biome as usize)?.get(attr)?.as_ref()
+    }
+}
+
+fn biome_layers() -> &'static BiomeLayers {
+    static T: magnetite_data::biomes::Table<BiomeLayers> = magnetite_data::biomes::Table::new();
+    T.get(|| {
+        let table = magnetite_worldgen::biome::BiomeTable::get();
+        let mut provided = vec![false; ATTRS.len()];
+        let biomes = (0..magnetite_data::biomes::count() as u32)
+            .map(|id| {
+                let mut out: Vec<Option<Entry>> = vec![None; ATTRS.len()];
+                for (k, json) in table.info(id).attributes.as_object().into_iter().flatten() {
+                    // Biomes only hold positional attributes, like CODEC_ONLY_POSITIONAL.
+                    let Some(i) = attribute_index(k).filter(|i| ATTRS[*i].positional) else {
+                        continue;
+                    };
+                    out[i] = Entry::parse(ATTRS[i].kind, json);
+                    provided[i] |= out[i].is_some();
+                }
+                out
+            })
+            .collect();
+        BiomeLayers { biomes, provided }
+    })
+}
+
+// Biome weights around a position in first seen order, like SpatialAttributeInterpolator.sampleBiomes.
+fn sample_biomes(pos: [f64; 3], biome_at: BiomeAt<'_>) -> Vec<(u32, f64)> {
+    const KERNEL: [f64; 7] = [0.0, 1.0, 4.0, 6.0, 4.0, 1.0, 0.0];
+    let p = pos.map(|c| c * 0.25 - 0.5);
+    let cell = p.map(|c| c.floor() as i32);
+    let rel: [f64; 3] = std::array::from_fn(|i| p[i] - f64::from(cell[i]));
+    let weight = |r: f64, i: usize| KERNEL[i + 1] + r * (KERNEL[i] - KERNEL[i + 1]);
+    let mut out: Vec<(u32, f64)> = Vec::new();
+    for z in 0..6 {
+        let wz = weight(rel[2], z);
+        let qz = cell[2] - 2 + z as i32;
+        for x in 0..6 {
+            let wx = weight(rel[0], x);
+            let qx = cell[0] - 2 + x as i32;
+            for y in 0..6 {
+                let wy = weight(rel[1], y);
+                let qy = cell[1] - 2 + y as i32;
+                let w = wx * wy * wz;
+                let Some(b) = biome_at([(qx << 2) + 2, (qy << 2) + 2, (qz << 2) + 2]) else {
+                    continue;
+                };
+                match out.iter_mut().find(|e| e.0 == b) {
+                    Some(e) => e.1 += w,
+                    None => out.push((b, w)),
+                }
+            }
+        }
+    }
+    out
+}
+
+// The biome values blended by weight, like SpatialAttributeInterpolator.applyAttributeLayer.
+fn blend_biomes(attr: usize, base: &Val, weights: &[(u32, f64)], bl: &BiomeLayers) -> Val {
+    let source = |b: u32| match bl.entry(b, attr) {
+        Some(e) => e.apply(base),
+        None => base.clone(),
+    };
+    match weights {
+        [] => base.clone(),
+        [(b, _)] => source(*b),
+        _ => {
+            let mut result: Option<Val> = None;
+            let mut total = 0.0;
+            for &(b, w) in weights {
+                let v = source(b);
+                total += w;
+                result = Some(match result {
+                    None => v,
+                    Some(r) => values::blend((w / total) as f32, &r, &v, Step::Spatial),
+                });
+            }
+            result.unwrap_or_else(|| base.clone())
+        }
+    }
+}
+
+// Rain and thunder entries of each attribute, like WeatherAttributes RAIN and THUNDER.
+fn weather_entries(attr: usize) -> Option<&'static (Entry, Entry)> {
+    static W: OnceLock<Vec<Option<(Entry, Entry)>>> = OnceLock::new();
+    W.get_or_init(|| {
+        let e = |op: Op, arg: Val| Entry { op, arg };
+        let rain_tint = values::color_from_float(1.0, 0.5, 0.5, 0.6);
+        let storm_tint = values::color_from_float(1.0, 0.25, 0.25, 0.3);
+        let night = values::color_from_float(1.0, 0.48, 0.48, 1.0);
+        let light = |alpha: f32| {
+            e(
+                Op::AlphaBlend,
+                Val::Vec4(values::argb32(values::with_alpha(alpha, night))),
+            )
+        };
+        let list = [
+            (
+                "visual/sky_color",
+                e(Op::BlendToGray, Val::Gray(0.6, 0.75)),
+                e(Op::BlendToGray, Val::Gray(0.24, 0.94)),
+            ),
+            (
+                "visual/fog_color",
+                e(Op::Multiply, Val::Vec3(values::rgb24(rain_tint))),
+                e(Op::Multiply, Val::Vec3(values::rgb24(storm_tint))),
+            ),
+            (
+                "visual/cloud_color",
+                e(Op::BlendToGray, Val::Gray(0.24, 0.5)),
+                e(Op::BlendToGray, Val::Gray(0.095, 0.94)),
+            ),
+            (
+                "gameplay/sky_light_level",
+                e(Op::AlphaBlend, Val::Alpha(4.0, 0.3125)),
+                e(Op::AlphaBlend, Val::Alpha(4.0, 0.527_343_75)),
+            ),
+            ("visual/sky_light_color", light(0.3125), light(0.527_343_75)),
+            (
+                "visual/sky_light_factor",
+                e(Op::AlphaBlend, Val::Alpha(0.24, 0.3125)),
+                e(Op::AlphaBlend, Val::Alpha(0.24, 0.527_343_75)),
+            ),
+            (
+                "visual/star_brightness",
+                e(Op::Override, Val::Float(0.0)),
+                e(Op::Override, Val::Float(0.0)),
+            ),
+            (
+                "visual/sunrise_sunset_color",
+                e(Op::Multiply, Val::Vec4(values::argb32(rain_tint))),
+                e(Op::Multiply, Val::Vec4(values::argb32(storm_tint))),
+            ),
+            (
+                "gameplay/bees_stay_in_hive",
+                e(Op::Override, Val::Bool(true)),
+                e(Op::Override, Val::Bool(true)),
+            ),
+        ];
+        let mut out: Vec<Option<(Entry, Entry)>> = vec![None; ATTRS.len()];
+        for (id, rain, thunder) in list {
+            if let Some(i) = attribute_index(id) {
+                out[i] = Some((rain, thunder));
+            }
+        }
+        out
+    })
+    .get(attr)?
+    .as_ref()
+}
+
+// Rain and then thunder blended in by their levels, like WeatherAttributes.addLayer.
+fn weather(attr: usize, mut v: Val, rain: f32, thunder: f32) -> Val {
+    let Some((wet, storm)) = weather_entries(attr) else {
+        return v;
+    };
+    let rain = rain - thunder;
+    if rain > 0.0 {
+        let to = wet.apply(&v);
+        v = values::blend(rain, &v, &to, Step::StateChange);
+    }
+    if thunder > 0.0 {
+        let to = storm.apply(&v);
+        v = values::blend(thunder, &v, &to, Step::StateChange);
+    }
+    v
+}
+
+// One track of a timeline, sampled like AttributeTrackSampler.
 struct Track {
+    op: Op,
     period: Option<i64>,
-    // From ticks, from value, to ticks, to value.
-    segments: Vec<(i64, f32, i64, f32)>,
+    segments: Vec<Segment>,
     ease: Ease,
-    modifier: Modifier,
+}
+
+// Two keyframes a track moves between.
+struct Segment {
+    from: i64,
+    a: Val,
+    to: i64,
+    b: Val,
 }
 
 impl Track {
-    fn parse(json: &Value, period: Option<i64>) -> Option<Track> {
-        let keys: Vec<(i64, f32)> = json["keyframes"]
+    fn parse(kind: Kind, json: &Value, period: Option<i64>) -> Option<Track> {
+        let op = match json.get("modifier") {
+            None => Op::Override,
+            Some(m) => Op::parse(m.as_str()?)?,
+        };
+        let keys: Vec<(i64, Val)> = json["keyframes"]
             .as_array()?
             .iter()
-            .filter_map(|k| Some((k["ticks"].as_i64()?, k["value"].as_f64()? as f32)))
-            .collect();
-        let modifier = match json["modifier"].as_str().unwrap_or("override") {
-            "override" => Modifier::Override,
-            "add" => Modifier::Add,
-            "subtract" => Modifier::Subtract,
-            "multiply" => Modifier::Multiply,
-            "minimum" => Modifier::Minimum,
-            "maximum" => Modifier::Maximum,
-            // Other modifiers take arguments that are not plain floats.
-            _ => return None,
-        };
-        let (first, last) = (*keys.first()?, *keys.last()?);
+            .map(|k| {
+                Some((
+                    k["ticks"].as_i64()?,
+                    values::parse_arg(kind, op, &k["value"])?,
+                ))
+            })
+            .collect::<Option<_>>()?;
+        let (first, last) = (keys.first()?.clone(), keys.last()?.clone());
         let period = period.filter(|p| *p > 0);
+        let segment = |from: i64, a: &Val, to: i64, b: &Val| Segment {
+            from,
+            a: a.clone(),
+            to,
+            b: b.clone(),
+        };
         let mut segments = Vec::new();
         if keys.len() == 1 {
-            segments.push((0, first.1, 0, first.1));
+            segments.push(segment(0, &first.1, 0, &first.1));
         } else {
             if let Some(p) = period {
-                segments.push((last.0 - p, last.1, first.0, first.1));
+                segments.push(segment(last.0 - p, &last.1, first.0, &first.1));
             }
-            segments.extend(keys.windows(2).map(|w| (w[0].0, w[0].1, w[1].0, w[1].1)));
+            segments.extend(
+                keys.windows(2)
+                    .map(|w| segment(w[0].0, &w[0].1, w[1].0, &w[1].1)),
+            );
             if let Some(p) = period {
-                segments.push((last.0, last.1, first.0 + p, first.1));
+                segments.push(segment(last.0, &last.1, first.0 + p, &first.1));
             }
         }
         let ease = if keys.len() == 1 {
@@ -143,43 +526,30 @@ impl Track {
             Ease::parse(&json["ease"])
         };
         Some(Track {
+            op,
             period,
             segments,
             ease,
-            modifier,
         })
     }
 
-    fn sample(&self, ticks: i64) -> f32 {
+    // The argument at a clock time, like KeyframeTrackSampler.sample.
+    fn sample(&self, ticks: i64) -> Val {
         let t = self.period.map_or(ticks, |p| ticks.rem_euclid(p));
-        let Some(&(from, a, to, b)) = self
+        let last = self.segments.len() - 1;
+        let s = self
             .segments
             .iter()
-            .find(|s| t < s.2)
-            .or_else(|| self.segments.last())
-        else {
-            return 0.0;
-        };
-        if t <= from {
-            return a;
+            .find(|s| t < s.to)
+            .unwrap_or(&self.segments[last]);
+        if t <= s.from {
+            return s.a.clone();
         }
-        if t >= to {
-            return b;
+        if t >= s.to {
+            return s.b.clone();
         }
-        let alpha = (t - from) as f32 / (to - from) as f32;
-        lerp(self.ease.apply(alpha), a, b)
-    }
-
-    fn apply(&self, base: f32, ticks: i64) -> f32 {
-        let v = self.sample(ticks);
-        match self.modifier {
-            Modifier::Override => v,
-            Modifier::Add => base + v,
-            Modifier::Subtract => base - v,
-            Modifier::Multiply => base * v,
-            Modifier::Minimum => base.min(v),
-            Modifier::Maximum => base.max(v),
-        }
+        let alpha = (t - s.from) as f32 / (s.to - s.from) as f32;
+        values::blend(self.ease.apply(alpha), &s.a, &s.b, Step::Keyframe)
     }
 }
 
@@ -476,6 +846,258 @@ mod tests {
             sunset > 0.5 && sunset < std::f32::consts::FRAC_PI_2,
             "{sunset}"
         );
+    }
+
+    fn biome(name: &str) -> u32 {
+        magnetite_data::biomes::id_of(name).unwrap()
+    }
+
+    // The command lines of an attribute in a world of one biome.
+    fn listing(dim: u8, id: &str, at: Moment, only: &str) -> Vec<String> {
+        let b = biome(only);
+        let found = value_per_layer(
+            dim,
+            attribute_index(id).unwrap(),
+            [0.5, 64.0, 0.5],
+            at,
+            &|_| Some(b),
+        );
+        magnetite_command::environmentattribute::lines(id, &found.describe())
+    }
+
+    #[test]
+    fn sky_light_lists_the_timeline_and_the_weather() {
+        let at = Moment {
+            ticks: 18000,
+            weather: Some((1.0, 0.0)),
+        };
+        assert_eq!(
+            listing(
+                0,
+                "minecraft:gameplay/sky_light_level",
+                at,
+                "minecraft:plains"
+            ),
+            [
+                "minecraft:gameplay/sky_light_level = 4.0000",
+                "  Base value -> 15.0000",
+                "  0. Timeline multiply(0.2667) -> 4.0000",
+                "  1. Time-based -> 4.0000",
+            ]
+        );
+        // Without weather the layer is gone, and the nether folds its own level into the base.
+        let still = Moment {
+            ticks: 6000,
+            weather: None,
+        };
+        assert_eq!(
+            listing(
+                1,
+                "gameplay/sky_light_level",
+                still,
+                "minecraft:nether_wastes"
+            ),
+            [
+                "gameplay/sky_light_level = 4.0000",
+                "  Base value -> 4.0000"
+            ]
+        );
+    }
+
+    #[test]
+    fn sky_color_lists_the_biome_then_the_day() {
+        let at = Moment {
+            ticks: 6000,
+            weather: None,
+        };
+        assert_eq!(
+            listing(0, "minecraft:visual/sky_color", at, "minecraft:desert"),
+            [
+                "minecraft:visual/sky_color = (0.4314, 0.6941, 1.0000)",
+                "  Base value -> (0.4706, 0.6549, 1.0000)",
+                "  0. Biome minecraft:desert override((0.4314, 0.6941, 1.0000)) -> (0.4314, 0.6941, 1.0000)",
+                "  1. Timeline multiply((1.0000, 1.0000, 1.0000)) -> (0.4314, 0.6941, 1.0000)",
+            ]
+        );
+        // Rain blends toward gray in a world with weather.
+        let wet = Moment {
+            ticks: 6000,
+            weather: Some((1.0, 0.0)),
+        };
+        let lines = listing(0, "minecraft:visual/sky_color", wet, "minecraft:desert");
+        assert_eq!(lines.len(), 5);
+        assert!(lines[4].starts_with("  2. Time-based -> ("), "{}", lines[4]);
+        assert_ne!(
+            lines[0],
+            "minecraft:visual/sky_color = (0.4314, 0.6941, 1.0000)"
+        );
+    }
+
+    #[test]
+    fn a_biome_without_the_attribute_still_lists_its_layer() {
+        let at = Moment {
+            ticks: 6000,
+            weather: None,
+        };
+        let lines = listing(
+            0,
+            "minecraft:gameplay/snow_golem_melts",
+            at,
+            "minecraft:plains",
+        );
+        assert_eq!(
+            lines,
+            [
+                "minecraft:gameplay/snow_golem_melts = false",
+                "  Base value -> false",
+                "  0. Biome minecraft:plains -> false",
+            ]
+        );
+        let lines = listing(
+            0,
+            "minecraft:gameplay/snow_golem_melts",
+            at,
+            "minecraft:desert",
+        );
+        assert_eq!(
+            lines[2],
+            "  0. Biome minecraft:desert override(true) -> true"
+        );
+    }
+
+    #[test]
+    fn blended_biomes_mix_and_others_take_the_biome_at_the_position() {
+        let (plains, desert) = (biome("minecraft:plains"), biome("minecraft:desert"));
+        let split = |p: [i32; 3]| Some(if p[0] < 0 { plains } else { desert });
+        let at = Moment {
+            ticks: 6000,
+            weather: None,
+        };
+        let sky = attribute_index("visual/sky_color").unwrap();
+        let Val::Vec3(mixed) = value_per_layer(0, sky, [0.0, 64.0, 0.0], at, &split).value else {
+            panic!("not a color");
+        };
+        let (p, d) = (values::rgb24(0x78a7ff), values::rgb24(0x6eb1ff));
+        for i in 0..3 {
+            let (lo, hi) = (p[i].min(d[i]), p[i].max(d[i]));
+            assert!(
+                lo == hi || (mixed[i] > lo && mixed[i] < hi),
+                "{i} {mixed:?}"
+            );
+        }
+        // Far inside one biome the blend is that biome alone.
+        let Val::Vec3(pure) = value_per_layer(0, sky, [100.0, 64.0, 0.0], at, &split).value else {
+            panic!("not a color");
+        };
+        assert_eq!(pure, d);
+        let melts = attribute_index("gameplay/snow_golem_melts").unwrap();
+        assert_eq!(
+            value_per_layer(0, melts, [0.5, 64.0, 0.0], at, &split).value,
+            Val::Bool(true)
+        );
+        assert_eq!(
+            value_per_layer(0, melts, [-0.5, 64.0, 0.0], at, &split).value,
+            Val::Bool(false)
+        );
+        // The weights cover the whole kernel.
+        let total: f64 = sample_biomes([0.0, 64.0, 0.0], &split)
+            .iter()
+            .map(|e| e.1)
+            .sum();
+        assert!((total - 4096.0).abs() < 1e-6, "{total}");
+    }
+
+    #[test]
+    fn timelines_of_other_types_sample_their_keyframes() {
+        let at = |ticks: i64| Moment {
+            ticks,
+            weather: None,
+        };
+        assert_eq!(
+            listing(
+                0,
+                "minecraft:gameplay/villager_activity",
+                at(3000),
+                "minecraft:plains"
+            ),
+            [
+                "minecraft:gameplay/villager_activity = work",
+                "  Base value -> idle",
+                "  0. Timeline override(work) -> work",
+            ]
+        );
+        let moon = listing(
+            0,
+            "minecraft:visual/moon_phase",
+            at(4 * 24000 + 100),
+            "minecraft:plains",
+        );
+        assert_eq!(moon[0], "minecraft:visual/moon_phase = NEW_MOON");
+        assert_eq!(moon[2], "  0. Timeline override(NEW_MOON) -> NEW_MOON");
+        let patrol = listing(
+            0,
+            "minecraft:gameplay/can_pillager_patrol_spawn",
+            at(100),
+            "minecraft:plains",
+        );
+        assert_eq!(patrol.last().unwrap(), "  1. Timeline and(false) -> false");
+        let late = listing(
+            0,
+            "minecraft:gameplay/can_pillager_patrol_spawn",
+            at(200_000),
+            "minecraft:plains",
+        );
+        assert_eq!(
+            late[0],
+            "minecraft:gameplay/can_pillager_patrol_spawn = true"
+        );
+    }
+
+    #[test]
+    fn dimension_values_fill_the_base() {
+        let at = Moment {
+            ticks: 6000,
+            weather: None,
+        };
+        let bed = listing(0, "minecraft:gameplay/bed_rule", at, "minecraft:plains");
+        assert_eq!(
+            bed,
+            [
+                "minecraft:gameplay/bed_rule = sleep: when_dark, set spawn: always, destroy on use: false, destroy on leave: false, error: You can sleep only at night or during thunderstorms",
+                "  Base value -> sleep: when_dark, set spawn: always, destroy on use: false, destroy on leave: false, error: You can sleep only at night or during thunderstorms",
+            ]
+        );
+        let lava = listing(
+            1,
+            "minecraft:gameplay/fast_lava",
+            at,
+            "minecraft:nether_wastes",
+        );
+        assert_eq!(
+            lava,
+            [
+                "minecraft:gameplay/fast_lava = true",
+                "  Base value -> true"
+            ]
+        );
+        let drip = listing(
+            1,
+            "minecraft:visual/default_dripstone_particle",
+            at,
+            "minecraft:nether_wastes",
+        );
+        assert_eq!(
+            drip[0],
+            "minecraft:visual/default_dripstone_particle = minecraft:dripping_dripstone_lava"
+        );
+        let spawns = listing(
+            0,
+            "minecraft:gameplay/natural_mob_spawns",
+            at,
+            "minecraft:plains",
+        );
+        assert_eq!(spawns[1], "  Base value -> no spawns");
+        assert!(spawns[2].starts_with("  0. Biome minecraft:plains overlay(ambient: [minecraft:bat*(8-8) (minecraft:constant) x10 (100%)]"), "{}", spawns[2]);
     }
 
     #[test]

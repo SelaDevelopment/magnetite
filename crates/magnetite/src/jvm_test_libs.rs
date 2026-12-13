@@ -26,7 +26,9 @@ pub(crate) fn artifacts() -> Option<(PathBuf, PathBuf)> {
         .filter(|_| bundle.is_dir())
         .map(|plugin| (bundle, plugin));
     if found.is_none() {
-        eprintln!("bridge bundle or test plugin missing, run cargo xtask java");
+        magnetite_data::skip_test(
+            "the bridge bundle or test plugin is missing, run cargo xtask java",
+        );
     }
     found
 }

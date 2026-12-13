@@ -13,6 +13,17 @@ use magnetite_protocol::types::{GameProfile, Property};
 use std::path::PathBuf;
 use tokio::sync::mpsc::UnboundedReceiver;
 
+/// A fresh RSA public key in DER form, to trust as a chat service key so no test asks Mojang.
+pub(crate) fn service_key_der() -> Vec<u8> {
+    use rsa::pkcs8::EncodePublicKey;
+    let key = rsa::PrivateKey::new(&mut rand::rng(), 1024).expect("key");
+    rsa::PublicKey::from(&key)
+        .to_public_key_der()
+        .expect("der")
+        .as_bytes()
+        .to_vec()
+}
+
 /// Runs a JVM test in its own child process, since one process can start one JVM.
 pub(crate) fn own_jvm_process(module: &str, test: &str) -> bool {
     const CHILD: &str = "MAGNETITE_JVM_TEST";

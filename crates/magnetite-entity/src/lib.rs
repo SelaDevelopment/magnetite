@@ -3,11 +3,13 @@ mod boat;
 mod bobber;
 mod cart;
 mod damage_source;
+pub mod dispense;
 mod display;
 mod effect_fx;
 pub mod enchant_fx;
 mod entity;
 pub mod entity_events;
+mod entity_slots;
 mod ext;
 mod eye;
 mod falling;
@@ -21,10 +23,12 @@ pub mod item_fn;
 pub mod item_info;
 mod item_nbt;
 mod item_spawner;
+pub mod item_sub;
 mod leash;
 pub mod life_events;
 pub mod loot;
 mod loot_entity;
+pub mod loot_fill;
 mod math;
 mod meta;
 mod missile;
@@ -40,6 +44,7 @@ pub mod projectile_hooks;
 mod ride;
 mod seqlock;
 mod sight;
+pub mod slot_source;
 mod sound;
 mod stand;
 mod thing;
@@ -54,15 +59,17 @@ pub use boat::{BoatApi, BoatData, BoatStatus, new_boat};
 pub use bobber::{BobberData, BobberState, FishingApi, new_bobber};
 pub use cart::{CartApi, CartData, CartKind, new_minecart};
 pub use display::decompose as display_decompose;
-pub use effect_fx::{effect_color, effect_particle, effect_particles};
+pub use effect_fx::{added_sound, effect_color, effect_particle, effect_particles};
 pub use entity::ContainerFacts;
 pub use entity::ExplosionInteraction;
+pub use entity::ItemHit;
 pub use entity::LeashSave;
 pub use entity::{
     Body, DamageSource, Effect, Entity, Explosion, GameOp, HurtFacts, HurtHooks, Level, NearEntity,
     NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, TArg, entity_rng, player_type,
     set_hurt_hooks, spawned,
 };
+pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;
 pub use eye::{EyeData, new_eye};
 pub use fireball::hittable as fireball_hittable;
@@ -92,7 +99,8 @@ pub use mob::villager::Trading;
 pub use mob::{Mob, Species, breed_child, finish_breeding, is_breeding_food, new_mob};
 pub use orb::{ORB_LIFETIME, OrbData, new_orb, orb_value};
 pub use physics::{
-    BlockView, MoveResult, clip_blocks, clip_box, collect_boxes, collide_with_shapes, move_box,
+    BlockView, MoveResult, Shaper, clip_blocks, clip_blocks_for, clip_box, collect_boxes,
+    collect_boxes_for, collide_with_shapes, move_box, move_box_for, shaped_boxes,
 };
 pub use potion::{
     CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, new_cloud,
@@ -104,8 +112,8 @@ pub use sight::{visibility_percent, worn_visibility};
 pub use sound::{AMBIENT, NEUTRAL, PLAYERS, sound_id, sound_packet};
 pub use stand::{StandUse, new_stand, slot_for_item};
 pub use thing::{
-    Pickup, Thing, ThingApi, ThingKind, Throwable, new_fireball, new_static, new_tnt, shoot_arrow,
-    shot_velocity, throw_item,
+    Pickup, Thing, ThingApi, ThingKind, Throwable, new_fireball, new_static, new_tnt,
+    set_thrown_item, shoot_arrow, shot_velocity, throw_item, thrown_item,
 };
 
 use std::cell::UnsafeCell;

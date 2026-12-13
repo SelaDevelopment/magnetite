@@ -350,6 +350,40 @@ fn flag_tag(tag: &mut magnetite_nbt::Compound, key: &str, v: &AtomicBool) {
     );
 }
 
+/// Piece data of a saved scattered piece or buried treasure.
+pub(in crate::structure) fn load(
+    kind: &str,
+    bbox: BoundingBox,
+    tag: &magnetite_nbt::Compound,
+) -> PieceData {
+    use crate::structure::load::{flag, int};
+    let ground = Ground {
+        state: Mutex::new((int(tag, "HPos"), bbox)),
+    };
+    let placed = |key: &str| AtomicBool::new(flag(tag, key));
+    match kind {
+        "tedp" => PieceData::Custom(Arc::new(DesertPyramid {
+            ground,
+            chests: [0, 1, 2, 3].map(|i| placed(&format!("hasPlacedChest{i}"))),
+            sand: Mutex::new(Vec::new()),
+            roof: Mutex::new((0, 0, 0)),
+        })),
+        "tejp" => PieceData::Custom(Arc::new(JungleTemple {
+            ground,
+            main_chest: placed("placedMainChest"),
+            hidden_chest: placed("placedHiddenChest"),
+            trap1: placed("placedTrap1"),
+            trap2: placed("placedTrap2"),
+        })),
+        "tesh" => PieceData::Custom(Arc::new(SwampHut {
+            ground,
+            witch: placed("Witch"),
+            cat: placed("Cat"),
+        })),
+        _ => BuriedTreasure::data(),
+    }
+}
+
 impl PiecePlacer for DesertPyramid {
     fn save(&self, piece: &Piece, tag: &mut magnetite_nbt::Compound) -> bool {
         scattered_fields(&self.ground, piece, tag);

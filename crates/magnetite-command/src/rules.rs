@@ -74,7 +74,7 @@ const fn i(id: &'static str, category: &'static str, d: i32, min: i32, max: i32)
 
 const MAX: i32 = i32::MAX;
 
-/// Every 26.3 game rule in registry order.
+/// Every game rule in registry order.
 pub const RULES: &[Rule] = &[
     b("advance_time", "updates", true),
     b("advance_weather", "updates", true),

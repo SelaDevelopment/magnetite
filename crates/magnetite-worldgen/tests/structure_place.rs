@@ -47,9 +47,9 @@ fn village_places_blocks() {
 fn igloo_places_blocks() {
     let g = WorldGenerator::new(Dimension::Overworld, -7242911342975122821).unwrap();
     let sg = StructureGenerator::new(&g);
-    let Some((bx, bz)) = sg.locate("minecraft:igloo", (0, 0), 3) else {
-        return;
-    };
+    let (bx, bz) = sg
+        .locate("minecraft:igloo", (0, 0), 3)
+        .expect("an igloo near the origin");
     let start = sg
         .starts_in_chunk(ChunkPos::new(bx >> 4, bz >> 4))
         .into_iter()

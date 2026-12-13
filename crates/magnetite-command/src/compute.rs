@@ -15,7 +15,7 @@ pub fn compute(c: &mut Ctx) -> R {
             None,
             crate::snbt::parse(&raw)
                 .ok()
-                .map(|t| crate::util::nbt_to_json(&t)),
+                .map(|t| crate::util::definition_json(&t)),
         )
     } else if let Ok(n) = raw.parse::<f64>() {
         (

@@ -182,6 +182,7 @@ fn bare_info(dim: u8) -> crate::blocks::WorldInfo {
         game_time: 0,
         raining: false,
         thundering: false,
+        storm: [0.0; 2],
         sky_darken: 0,
         random_tick_speed: 3,
         sun_angle: 0.0,
@@ -193,6 +194,7 @@ fn bare_info(dim: u8) -> crate::blocks::WorldInfo {
         day_time: 0,
         raids: [None; 8],
         seed: 0,
+        sea: 63,
         allow_flight: false,
         neighbor_update_limit: None,
         debug_neighbors: false,
@@ -211,6 +213,7 @@ fn roll_drops<A: crate::blocks::ChunkAccess>(
     level: &mut crate::blocks::GameLevel<'_, A>,
     pos: [i32; 3],
     tool: &magnetite_protocol::types::ItemStack,
+    entity: Option<i32>,
 ) -> Vec<magnetite_protocol::types::ItemStack> {
     use magnetite_block::Level;
     use magnetite_block::loot::{LootParams, drops_with};
@@ -218,18 +221,19 @@ fn roll_drops<A: crate::blocks::ChunkAccess>(
     let be = level.block_entity(pos).cloned();
     let params = LootParams {
         tool: (!tool.is_empty()).then_some(tool),
-        entity: true,
-        explosion_radius: None,
+        entity,
         be: be.as_ref(),
+        ..Default::default()
     };
     drops_with(level, state, pos, &params)
 }
 
-/// Rolls the drops of a block for a tool. Outside the main window every write is discarded.
+/// Rolls the drops of a block for a tool and the entity that breaks it, if any. Outside the main window every write is discarded.
 pub(crate) fn drops(
     dim: u8,
     pos: [i32; 3],
     tool: &magnetite_protocol::types::ItemStack,
+    entity: Option<i32>,
 ) -> Option<Vec<magnetite_protocol::types::ItemStack>> {
     let game = GAME.with(Cell::get);
     if game.is_null() {
@@ -238,25 +242,13 @@ pub(crate) fn drops(
         with_chunk(dim, [pos[0] >> 4, pos[2] >> 4], |_| ()).ok()?;
         let mut out = crate::blocks::BlockOut::default();
         let mut level = crate::blocks::GameLevel::new(&mut chunks, info, 0x5eed, &mut out);
-        return Some(roll_drops(&mut level, pos, tool));
+        return Some(roll_drops(&mut level, pos, tool, entity));
     }
     // Safe because plugin code runs on the Server thread in the main window that bound the game.
     let game = unsafe { &mut *game.cast_mut() };
     game.with_dim(dim, |g| {
         g.ensure_chunk(ChunkPos::new(pos[0] >> 4, pos[2] >> 4));
-        g.with_level(|level| {
-            use magnetite_block::Level;
-            use magnetite_block::loot::{LootParams, drops_with};
-            let state = level.block(pos);
-            let be = level.block_entity(pos).cloned();
-            let params = LootParams {
-                tool: (!tool.is_empty()).then_some(tool),
-                entity: true,
-                explosion_radius: None,
-                be: be.as_ref(),
-            };
-            drops_with(level, state, pos, &params)
-        })
+        g.with_level(|level| roll_drops(level, pos, tool, entity))
     })
 }
 

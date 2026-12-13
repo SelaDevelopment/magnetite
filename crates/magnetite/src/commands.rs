@@ -1,5 +1,5 @@
 use crate::Config;
-use crate::game::{Game, display_name};
+use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use magnetite_command::dispatch::CommandError;
 use magnetite_command::lang::{render, tr};
@@ -191,13 +191,6 @@ fn java_string_hash(s: &str) -> i32 {
         .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
 }
 
-/// The seed hash the client uses for biome blending.
-pub(crate) fn hashed_seed(seed: i64) -> i64 {
-    use sha2::{Digest, Sha256};
-    let d = Sha256::digest(seed.to_le_bytes());
-    i64::from_le_bytes(d[..8].try_into().unwrap_or_default())
-}
-
 /// Registry id of the overworld clock the time packet updates.
 pub(crate) fn world_clock_id() -> i32 {
     clock_id()
@@ -261,6 +254,23 @@ impl Game {
         }
         self.apply_world_changes();
         self.flush_command_outbox();
+    }
+
+    /// Runs a console command and gives its result with what it printed, for tests.
+    #[cfg(test)]
+    pub(crate) fn run_console_capture(&mut self, line: &str) -> (i32, String) {
+        let source = self.console_source();
+        let dispatcher = self.dispatcher.clone();
+        self.admin.capture = Some(String::new());
+        let mut host = Host {
+            game: self,
+            perms: Vec::new(),
+        };
+        let r = dispatcher.execute(&mut host, &source, line);
+        let out = self.admin.capture.take().unwrap_or_default();
+        self.apply_world_changes();
+        self.flush_command_outbox();
+        (r, out)
     }
 
     /// Runs a command as a player with operator rights and no feedback, for advancement functions.
@@ -605,6 +615,45 @@ impl Game {
     }
 }
 
+/// Name of an entity, its custom name or else what its kind is called, like getName.
+pub(crate) fn entity_name(e: &GameEntity) -> Component {
+    use magnetite_data::{blocks, entity_data, registries};
+    use magnetite_entity::Body;
+    use magnetite_protocol::types::{ComponentValue, MetaValue};
+    if let Some(p) = e.player() {
+        return Component::text(p.link.profile.name.clone());
+    }
+    let custom = e.meta.get(entity_data::entity::DATA_CUSTOM_NAME.index);
+    if let Some(MetaValue::OptionalComponent(Some(c))) = custom {
+        return c.clone();
+    }
+    match &e.body {
+        Body::Item(i) => match magnetite_inventory::stack::component(&i.stack, "item_name") {
+            Some(ComponentValue::Text(c)) => c.clone(),
+            _ => {
+                let id = registries::ITEM.name(i.stack.item as u32);
+                magnetite_command::items::type_name(id.unwrap_or("minecraft:air"))
+            }
+        },
+        Body::Falling(f) => {
+            let block = blocks::block_of_state(f.state).map_or("minecraft:air", |b| b.name);
+            let block = tr(&format!("block.{}", block.replace(':', ".")), vec![]);
+            tr("entity.minecraft.falling_block_type", vec![block])
+        }
+        _ => {
+            let mut key = format!("entity.{}", e.kind.name.replace(':', "."));
+            if e.kind.name == "minecraft:villager"
+                && let Some(MetaValue::VillagerData(d)) =
+                    e.meta.get(entity_data::villager::DATA_VILLAGER_DATA.index)
+                && let Some(job) = registries::VILLAGER_PROFESSION.name(d.profession as u32)
+            {
+                key = format!("{key}.{}", job.strip_prefix("minecraft:").unwrap_or(job));
+            }
+            tr(&key, vec![])
+        }
+    }
+}
+
 /// The game as commands see it.
 struct Host<'a> {
     game: &'a mut Game,
@@ -635,7 +684,7 @@ impl Game {
             ),
             _ => {
                 let kind = entity_types::by_id(s.kind).map_or("minecraft:unknown", |t| t.name);
-                (display_name(kind), kind.to_owned(), None)
+                (render(&entity_name(e)), kind.to_owned(), None)
             }
         };
         Some(Target {
@@ -826,6 +875,7 @@ impl Server for Host<'_> {
             v.link.send(&TransferPlay {
                 host: host.to_owned(),
                 port,
+                properties: Vec::new(),
             });
         }
     }
@@ -910,6 +960,11 @@ impl Server for Host<'_> {
         self.game.cmd_biome_at(pos)
     }
 
+    fn attribute_check(&self, check: &serde_json::Value, pos: [f64; 3]) -> bool {
+        let dim = self.game.dims.active;
+        self.game.attribute_check(dim, check, Some(pos))
+    }
+
     fn summon_with(
         &mut self,
         kind: &str,
@@ -945,6 +1000,40 @@ impl Server for Host<'_> {
         self.game.cmd_give_stack(player, item)
     }
 
+    fn open_slots(&mut self, owner: magnetite_entity::slot_source::SlotOwner) {
+        self.game.open_slots(owner);
+    }
+
+    fn item_slot(
+        &self,
+        owner: magnetite_entity::slot_source::SlotOwner,
+        slot: i32,
+    ) -> Option<magnetite_nbt::Compound> {
+        self.game.slot_nbt(owner, slot)
+    }
+
+    fn set_item_slot(
+        &mut self,
+        owner: magnetite_entity::slot_source::SlotOwner,
+        slot: i32,
+        item: &magnetite_nbt::Compound,
+    ) -> bool {
+        self.game.set_slot_nbt(owner, slot, item)
+    }
+
+    fn put_item_slot(
+        &mut self,
+        owner: magnetite_entity::slot_source::SlotOwner,
+        slot: i32,
+        item: &magnetite_nbt::Compound,
+    ) {
+        self.game.put_slot_nbt(owner, slot, item);
+    }
+
+    fn is_container(&self, pos: [i32; 3]) -> bool {
+        self.game.is_container_at(pos)
+    }
+
     fn spawn_item(&mut self, pos: [f64; 3], item: &magnetite_nbt::Compound) -> bool {
         match magnetite_entity::item_from_nbt(item) {
             Some(s) => {
@@ -977,6 +1066,14 @@ impl Server for Host<'_> {
         self.game.cmd_locate(kind, id, origin)
     }
 
+    fn environment_attribute(
+        &self,
+        id: &str,
+        pos: [f64; 3],
+    ) -> Option<magnetite_command::server::AttributeLayers> {
+        self.game.cmd_environment_attribute(id, pos)
+    }
+
     fn roll_loot(
         &mut self,
         table: &str,
@@ -994,7 +1091,12 @@ impl Server for Host<'_> {
     }
 
     fn enter_dimension(&mut self, dim: &str) -> bool {
-        crate::dimension::from_name(dim).is_some_and(|d| self.game.enter(d))
+        let entered = crate::dimension::from_name(dim).is_some_and(|d| self.game.enter(d));
+        if entered {
+            // Each dimension has its own forced chunks, a copy lies where the command reads them.
+            self.game.world.cmd.forceloaded = self.game.dims.cur.forced.clone();
+        }
+        entered
     }
 
     fn mount(&mut self, passenger: i32, vehicle: i32) -> Result<(), &'static str> {
@@ -1247,6 +1349,12 @@ impl Game {
                     .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
                     .unwrap_or_default(),
             );
+            magnetite_entity::slot_source::set_pack_sources(
+                lib.json
+                    .get("slot_source")
+                    .map(|m| m.iter().map(|(k, v)| (k.clone(), v.clone())).collect())
+                    .unwrap_or_default(),
+            );
             self.apply_pack_data(&lib);
             self.install_loot_sequences();
             self.world.cmd.library = lib;
@@ -1315,9 +1423,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hashed_seed_matches_vanilla() {
+    fn string_hash_matches_java() {
         assert_eq!(java_string_hash("hello"), 99162322);
-        assert_ne!(hashed_seed(0), 0);
     }
 
     #[test]

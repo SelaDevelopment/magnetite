@@ -19,7 +19,11 @@ final class BlockSounds {
     private BlockSounds() {
     }
 
+    // Sound sets that leave a sound out send an empty name, which Paper reports as null.
     private static @Nullable Sound sound(String key) {
+        if (key.isEmpty()) {
+            return null;
+        }
         NamespacedKey k = NamespacedKey.fromString(key);
         return k == null ? null : Registry.SOUNDS.get(k);
     }
@@ -50,27 +54,27 @@ final class BlockSounds {
             }
 
             @Override
-            public Sound getBreakSound() {
+            public @Nullable Sound getBreakSound() {
                 return breakSound;
             }
 
             @Override
-            public Sound getStepSound() {
+            public @Nullable Sound getStepSound() {
                 return step;
             }
 
             @Override
-            public Sound getPlaceSound() {
+            public @Nullable Sound getPlaceSound() {
                 return place;
             }
 
             @Override
-            public Sound getHitSound() {
+            public @Nullable Sound getHitSound() {
                 return hit;
             }
 
             @Override
-            public Sound getFallSound() {
+            public @Nullable Sound getFallSound() {
                 return fall;
             }
         };

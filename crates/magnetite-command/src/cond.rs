@@ -113,6 +113,11 @@ fn tag_entries(v: &serde_json::Value) -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
+/// Whether a tag of a registry has any member, from vanilla data or a data pack.
+pub fn tag_known(kind: &str, tag: &str) -> bool {
+    !tag_members(kind, tag).is_empty()
+}
+
 /// Whether an id is in a tag of the vanilla data or the data packs.
 pub fn in_tag(kind: &str, tag: &str, id: &str) -> bool {
     tag_members(kind, tag).contains(&crate::state::normalize(id))
@@ -304,6 +309,7 @@ pub fn eval_predicate(
     }
     let kind = v
         .get("condition")
+        .or_else(|| v.get("type"))
         .and_then(|c| c.as_str())
         .map(|c| c.trim_start_matches("minecraft:"))
         .unwrap_or("");
@@ -347,6 +353,7 @@ pub fn eval_predicate(
                     .and_then(|r| r.as_bool())
                     .is_none_or(|r| r == w.is_thundering())
         }
+        "environment_attribute_check" => server.attribute_check(v, src.pos),
         "value_check" => true,
         "entity_properties" => {
             let Some(id) = src.player else {

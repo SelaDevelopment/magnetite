@@ -2,6 +2,7 @@ use crate::density::{Compiler, SamplerRef};
 use crate::noise::NoiseStack;
 use crate::random::{PositionalRandomFactory, RandomSource};
 use crate::settings::NoiseGeneratorSettings;
+use crate::surface::GenContext;
 use std::sync::{Arc, Mutex};
 
 type Res<T> = Result<T, String>;
@@ -33,6 +34,7 @@ pub struct Router {
 pub struct RandomState {
     seed: i64,
     settings: NoiseGeneratorSettings,
+    anchors: GenContext,
     router: Router,
     aquifer: Option<AquiferSamplers>,
     aquifer_factory: PositionalRandomFactory,
@@ -41,9 +43,29 @@ pub struct RandomState {
 }
 
 impl RandomState {
-    /// Builds the state for a seed and noise settings.
+    /// Builds the state for a seed and noise settings, with vertical anchors over the noise height range.
     pub fn new(seed: i64, settings: NoiseGeneratorSettings) -> Res<Self> {
-        let mut c = Compiler::new(seed, settings.legacy_random_source);
+        let (min_y, height) = (settings.min_y, settings.height);
+        Self::for_height(seed, settings, min_y, height)
+    }
+
+    /// Builds the state for a world whose build range limits where vertical anchors resolve.
+    pub fn for_height(
+        seed: i64,
+        settings: NoiseGeneratorSettings,
+        min_y: i32,
+        height: i32,
+    ) -> Res<Self> {
+        let anchors = GenContext {
+            min_y: min_y.max(settings.min_y),
+            height: height.min(settings.height),
+            sea_level: settings.sea_level,
+        };
+        let mut c = Compiler::new(
+            seed,
+            settings.legacy_random_source,
+            [anchors.min_y, anchors.height, anchors.sea_level],
+        );
         let compile = |c: &mut Compiler, v: &serde_json::Value| -> Res<SamplerRef> {
             let id = c.parse(v)?;
             c.sampler(id)
@@ -80,6 +102,7 @@ impl RandomState {
         Ok(Self {
             seed,
             settings,
+            anchors,
             router,
             aquifer,
             aquifer_factory,
@@ -107,6 +130,11 @@ impl RandomState {
     /// The world seed.
     pub fn seed(&self) -> i64 {
         self.seed
+    }
+
+    /// Height range and sea level that vertical anchors resolve against.
+    pub(crate) fn anchors(&self) -> GenContext {
+        self.anchors
     }
 
     /// The noise settings.

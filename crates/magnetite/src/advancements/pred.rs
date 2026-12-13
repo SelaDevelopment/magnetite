@@ -52,6 +52,23 @@ impl<'a> Cx<'a> {
         }
     }
 
+    // Context of a loot roll, whose origin distance checks measure from.
+    fn of_roll(game: &'a Game, world: u8, from: [f64; 3]) -> Self {
+        let origin = EntF {
+            pos: from,
+            ..Default::default()
+        };
+        Self {
+            game,
+            dim: crate::dimension::name(world),
+            world,
+            entity: None,
+            player: OnceCell::from(origin),
+            biome: RefCell::new(None),
+            starts: RefCell::new(None),
+        }
+    }
+
     fn player(&self) -> &EntF {
         self.player
             .get_or_init(|| self.entity.map(EntF::of).unwrap_or_default())
@@ -98,6 +115,22 @@ impl<'a> Cx<'a> {
 
 fn floor(pos: [f64; 3]) -> [i32; 3] {
     pos.map(|x| x.floor() as i32)
+}
+
+/// Tests a location predicate at a point of a world, for the loot rolls of plugins.
+pub(crate) fn location_at(game: &Game, world: u8, p: &Value, at: [f64; 3]) -> bool {
+    LocP::of(p).test(&Cx::of_roll(game, world, at), at)
+}
+
+/// Tests an entity predicate with distances measured from a point, for the loot rolls of plugins.
+pub(crate) fn entity_from(
+    game: &Game,
+    world: u8,
+    p: &Value,
+    e: &GameEntity,
+    from: [f64; 3],
+) -> bool {
+    EntP::of(p).test(&Cx::of_roll(game, world, from), &EntF::of(e))
 }
 
 #[derive(Clone, Copy, Default)]
@@ -676,6 +709,7 @@ enum Cond {
     Inverted(Option<Box<Cond>>),
     Chance(f64),
     Weather(Option<bool>, Option<bool>),
+    Attribute(Value),
     Reference(String),
 }
 
@@ -729,6 +763,7 @@ impl Cond {
                 o.get("raining").and_then(Value::as_bool),
                 o.get("thundering").and_then(Value::as_bool),
             ),
+            "environment_attribute_check" => Cond::Attribute(v.clone()),
             "reference" => {
                 Cond::Reference(norm(o.get("name").and_then(Value::as_str).unwrap_or("")))
             }
@@ -779,6 +814,7 @@ impl Cond {
                 let (raining, thundering) = (w.is_raining(), w.is_thundering());
                 rain.is_none_or(|r| r == raining) && thunder.is_none_or(|r| r == thundering)
             }
+            Cond::Attribute(check) => cx.game.attribute_check(cx.world, check, s.origin),
             Cond::Reference(id) => {
                 // Predicate files can change with data packs, so they are read when judged.
                 let p = cx

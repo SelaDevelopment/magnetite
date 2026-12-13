@@ -46,15 +46,12 @@ pub struct SpawnInfo {
     pub dimension_type: i32,
     /// Dimension id.
     pub dimension: String,
-    pub hashed_seed: i64,
     /// Game mode id.
     #[mc(varint)]
     pub game_mode: i32,
     /// Previous game mode plus one, or zero for none.
     #[mc(varint)]
     pub previous_game_mode: i32,
-    /// Debug world.
-    pub is_debug: bool,
     /// Superflat world.
     pub is_flat: bool,
     /// Last death location.
@@ -417,6 +414,7 @@ pub struct EntityPositionSync {
     pub z: f64,
     pub yaw: f32,
     pub pitch: f32,
+    pub head_yaw: f32,
     pub on_ground: bool,
 }
 packet!(
@@ -434,6 +432,7 @@ impl Encode for EntityPositionSync {
         (self.x, self.y).encode(w);
         self.z.encode(w);
         (self.yaw, self.pitch).encode(w);
+        self.head_yaw.encode(w);
         self.on_ground.encode(w);
     }
 }
@@ -451,6 +450,7 @@ impl Decode for EntityPositionSync {
             z: f64::decode(r)?,
             yaw: f32::decode(r)?,
             pitch: f32::decode(r)?,
+            head_yaw: f32::decode(r)?,
             on_ground: bool::decode(r)?,
         })
     }
@@ -928,10 +928,8 @@ pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
             spawn: SpawnInfo {
                 dimension_type: 0,
                 dimension: "minecraft:overworld".into(),
-                hashed_seed: 12345,
                 game_mode: 1,
                 previous_game_mode: 0,
-                is_debug: false,
                 is_flat: true,
                 last_death: Some(GlobalPos {
                     dimension: "minecraft:overworld".into(),
@@ -1076,6 +1074,7 @@ pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
             z: -2.25,
             yaw: 90.0,
             pitch: 30.0,
+            head_yaw: 45.0,
             on_ground: true,
         },
     );

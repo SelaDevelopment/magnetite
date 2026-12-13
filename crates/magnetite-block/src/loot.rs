@@ -4,7 +4,9 @@ use crate::items::stack;
 use crate::level::{Level, Pos};
 use magnetite_data::files;
 use magnetite_entity::Rng;
-use magnetite_entity::loot::{LootEnv, roll_table_raw, roll_with_sequence, split_stacks};
+use magnetite_entity::loot::{
+    KillerGear, LootEnv, roll_table_raw, roll_with_sequence, split_stacks,
+};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use magnetite_world::BlockEntity;
@@ -17,8 +19,10 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub struct LootParams<'a> {
     /// Tool used on the block.
     pub tool: Option<&'a ItemStack>,
-    /// An entity such as a player caused the break.
-    pub entity: bool,
+    /// Entity that broke the block, the this parameter.
+    pub entity: Option<i32>,
+    /// Entity that clicked the block, the interacting entity parameter.
+    pub interacting: Option<i32>,
     /// Radius of the explosion that broke the block.
     pub explosion_radius: Option<f32>,
     /// Block entity of the block.
@@ -138,6 +142,70 @@ impl<'a, 'b> Cx<'a, 'b> {
             has_tool: params.tool.is_some() || block_table,
         }
     }
+
+    // The entities of the roll by their loot context names.
+    fn roles(&self) -> Vec<(&'static str, KillerGear)> {
+        [
+            ("this", self.params.entity),
+            ("interacting_entity", self.params.interacting),
+        ]
+        .into_iter()
+        .filter_map(|(name, id)| {
+            let id = id?;
+            let party = self.level.loot_party(id);
+            Some((name, party.unwrap_or_else(|| KillerGear::unknown(id))))
+        })
+        .collect()
+    }
+}
+
+// The broken block entity and the entities of the roll as the owners of slots, for slots entries.
+struct BlockSlots<'a> {
+    pos: Pos,
+    be: Option<&'a BlockEntity>,
+    roles: Vec<(&'static str, KillerGear)>,
+}
+
+impl magnetite_entity::slot_source::SlotStore for BlockSlots<'_> {
+    fn get(&self, owner: magnetite_entity::slot_source::SlotOwner, slot: i32) -> Option<Compound> {
+        if let magnetite_entity::slot_source::SlotOwner::Entity(id) = owner {
+            let role = self.roles.iter().find(|(_, g)| g.entity.id == id);
+            return role?.1.slot(owner, slot);
+        }
+        if owner != magnetite_entity::slot_source::SlotOwner::Block(self.pos) {
+            return None;
+        }
+        let s = crate::blocks::container_slot(self.be?, usize::try_from(slot).ok()?)?;
+        Some(if s.is_empty() {
+            Compound::new()
+        } else {
+            magnetite_entity::item_to_nbt(&s)
+        })
+    }
+
+    fn set(
+        &mut self,
+        _owner: magnetite_entity::slot_source::SlotOwner,
+        _slot: i32,
+        _item: &Compound,
+    ) -> bool {
+        false
+    }
+
+    fn owner(&self, source: &str) -> Option<magnetite_entity::slot_source::SlotOwner> {
+        if source == "block_entity" {
+            let here = magnetite_entity::slot_source::SlotOwner::Block(self.pos);
+            return self.be.is_some().then_some(here);
+        }
+        let role = self.roles.iter().find(|(name, _)| *name == source);
+        Some(magnetite_entity::slot_source::SlotOwner::Entity(
+            role?.1.entity.id,
+        ))
+    }
+
+    fn named(&self, id: &str) -> Option<Value> {
+        magnetite_entity::slot_source::pack_source(id)
+    }
 }
 
 impl LootEnv for Cx<'_, '_> {
@@ -184,14 +252,34 @@ impl LootEnv for Cx<'_, '_> {
                 let pred = &c["predicate"]["block"];
                 pred.is_null() || block_matches(state, pred.get("blocks"), pred.get("state"))
             }
-            "entity_properties" => self.params.entity,
+            "entity_properties" => {
+                let roles = self.roles();
+                let who = roles.iter().find(|(name, _)| c["entity"] == *name);
+                // No predicate holds for anyone, a predicate needs the entity, like vanilla.
+                c.get("predicate")
+                    .is_none_or(|p| who.is_some_and(|(_, g)| g.entity.matches(p)))
+            }
             "weather_check" => {
                 let raining = self.level.is_raining_at(self.pos);
                 c["raining"].as_bool().is_none_or(|r| r == raining)
             }
             "time_check" => true,
+            "environment_attribute_check" => {
+                let at = self.pos.map(|v| f64::from(v) + 0.5);
+                let here = self.level.attribute_check(c, at);
+                here.unwrap_or_else(|| magnetite_entity::loot::attribute_check(None, c, Some(at)))
+            }
             _ => return None,
         })
+    }
+
+    fn slots(&mut self, source: &Value, out: &mut Vec<ItemStack>) {
+        let store = BlockSlots {
+            pos: self.pos,
+            be: self.params.be,
+            roles: self.roles(),
+        };
+        magnetite_entity::loot::slot_items(&store, source, out);
     }
 
     fn context_function(&mut self, kind: &str, f: &Value, s: &mut ItemStack) -> bool {
@@ -213,7 +301,9 @@ impl LootEnv for Cx<'_, '_> {
     }
 
     fn dynamic(&mut self, name: &str, out: &mut Vec<ItemStack>) {
-        dynamic(self, name, out);
+        if let Some(be) = self.params.be {
+            dynamic_items(be, name, out);
+        }
     }
 }
 
@@ -252,24 +342,18 @@ pub(crate) fn cached(path: &str) -> Option<Arc<Value>> {
         .clone()
 }
 
-// Dynamic entries read the block entity.
-fn dynamic(cx: &mut Cx<'_, '_>, name: &str, out: &mut Vec<ItemStack>) {
-    let Some(be) = cx.params.be else {
-        return;
-    };
+/// Items of a dynamic entry, read from a block entity.
+pub fn dynamic_items(be: &BlockEntity, name: &str, out: &mut Vec<ItemStack>) {
     match name {
         "minecraft:sherds" => {
-            if let Some(Tag::Compound(s)) = be.data.get("sherds") {
-                for key in ["back", "left", "right", "front"] {
-                    if let Some(id) = s.get(key).and_then(Tag::as_str) {
-                        out.push(stack::stack_of(id, 1));
-                    }
-                }
-            } else if let Some(Tag::List(l)) = be.data.get("sherds") {
-                for t in l {
-                    if let Some(id) = t.as_str() {
-                        out.push(stack::stack_of(id, 1));
-                    }
+            let Some(Tag::Compound(sides)) = be.data.get("sherds").map(sherds_component) else {
+                return;
+            };
+            for key in ["left", "back", "front", "right"] {
+                match sides.get(key) {
+                    Some(Tag::String(id)) => out.push(stack::stack_of(id, 1)),
+                    Some(Tag::Compound(c)) => out.extend(magnetite_entity::item_from_nbt(c)),
+                    _ => {}
                 }
             }
         }
@@ -310,34 +394,38 @@ fn copy_components(cx: &mut Cx<'_, '_>, f: &Value, s: &mut ItemStack) {
         if exclude.contains(&name) {
             continue;
         }
-        let short = name.strip_prefix("minecraft:").unwrap_or(name);
-        let tag = match short {
-            "custom_name" => be.data.get("CustomName").cloned(),
-            "lock" => be.data.get("lock").cloned(),
-            "container" => be.data.get("Items").map(container_from_items),
-            "container_loot" => be.data.get("LootTable").map(|t| {
-                let mut c = Compound::new();
-                c.insert("loot_table".into(), t.clone());
-                if let Some(seed) = be.data.get("LootTableSeed") {
-                    c.insert("seed".into(), seed.clone());
-                }
-                Tag::Compound(c)
-            }),
-            "bees" => be.data.get("bees").cloned(),
-            "banner_patterns" => be.data.get("patterns").cloned(),
-            "pot_decorations" => be.data.get("sherds").map(sherds_component),
-            "profile" => be.data.get("profile").cloned(),
-            "note_block_sound" => be.data.get("note_block_sound").cloned(),
-            _ => None,
-        };
-        if let Some(t) = tag {
+        if let Some(t) = saved_component(be, name) {
             comps.insert(name.to_owned(), t);
         }
     }
     apply_components(s, comps);
 }
 
-fn apply_components(s: &mut ItemStack, comps: Compound) {
+/// A data component kept in the saved data of a block entity, like its implicit components.
+pub fn saved_component(be: &BlockEntity, name: &str) -> Option<Tag> {
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "custom_name" => be.data.get("CustomName").cloned(),
+        "lock" => be.data.get("lock").cloned(),
+        "container" => be.data.get("Items").map(container_from_items),
+        "container_loot" => be.data.get("LootTable").map(|t| {
+            let mut c = Compound::new();
+            c.insert("loot_table".into(), t.clone());
+            if let Some(seed) = be.data.get("LootTableSeed") {
+                c.insert("seed".into(), seed.clone());
+            }
+            Tag::Compound(c)
+        }),
+        "bees" => be.data.get("bees").cloned(),
+        "banner_patterns" => be.data.get("patterns").cloned(),
+        "pot_decorations" => be.data.get("sherds").map(sherds_component),
+        "profile" => be.data.get("profile").cloned(),
+        "note_block_sound" => be.data.get("note_block_sound").cloned(),
+        _ => None,
+    }
+}
+
+/// Puts saved components on a stack, like applyComponents.
+pub fn apply_components(s: &mut ItemStack, comps: Compound) {
     let mut c = Compound::new();
     c.insert(
         "id".into(),
@@ -564,7 +652,7 @@ mod oracle_tests {
             "/../../generated/oracle/worldgen/loot.txt"
         );
         let Ok(text) = std::fs::read_to_string(path) else {
-            eprintln!("oracle file missing, run the LootDump oracle tool");
+            magnetite_data::skip_test("loot.txt is missing, run cargo xtask fixtures");
             return;
         };
         let mut level = TestLevel::new();
@@ -574,9 +662,8 @@ mod oracle_tests {
             let held = tool(t[3]);
             let params = LootParams {
                 tool: held.as_ref(),
-                entity: false,
                 explosion_radius: (t[4] != "0").then(|| t[4].parse().unwrap()),
-                be: None,
+                ..Default::default()
             };
             let seed: i64 = t[6].parse().unwrap();
             let mut rng = if t[5] == "legacy" {
@@ -620,6 +707,10 @@ mod oracle_tests {
         );
     }
 }
+
+#[cfg(test)]
+#[path = "loot_entity_tests.rs"]
+mod entity_tests;
 
 #[cfg(test)]
 #[path = "loot_coverage_tests.rs"]

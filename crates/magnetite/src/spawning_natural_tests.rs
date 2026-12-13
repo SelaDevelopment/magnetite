@@ -141,9 +141,10 @@ fn paint(s: &mut TestServer, at: Vec3, radius: i32, biome: &str) {
         for z in cz - radius..=cz + radius {
             if let Some(c) = s.game.chunks.get_mut(&ChunkPos::new(x, z)) {
                 for sec in &mut c.inner_mut().sections {
-                    for i in 0..64 {
-                        sec.biomes.set(i, id);
-                    }
+                    sec.biomes = magnetite_world::PalettedContainer::single(
+                        magnetite_world::Kind::Biomes,
+                        id,
+                    );
                 }
             }
         }

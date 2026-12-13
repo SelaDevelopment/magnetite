@@ -174,7 +174,9 @@ fn parse_argument(parser: &ArgumentParser, r: &mut Reader) -> bool {
         }
         ArgumentParser::Entity { .. } => entity_token(r.token()),
         ArgumentParser::ScoreHolder { .. } => !r.token().is_empty(),
-        ArgumentParser::Time { .. } => crate::args::ticks(r.token()).is_some(),
+        ArgumentParser::Time { min, max } => crate::args::ticks(r.token())
+            .is_some_and(|t| min.is_none_or(|m| t >= m) && max.is_none_or(|m| t <= m)),
+        ArgumentParser::Coords { kind, .. } => coords(r, kind.dims()),
         ArgumentParser::Plain(p) => match p {
             PlainParser::Bool => matches!(r.unquoted(), "true" | "false"),
             // Like GameProfileArgument a name runs to the next space.
@@ -187,8 +189,8 @@ fn parse_argument(parser: &ArgumentParser, r: &mut Reader) -> bool {
                 any
             }
             PlainParser::GameProfile => entity_token(r.token()),
-            PlainParser::Vec3 | PlainParser::BlockPos => coords(r, 3),
-            PlainParser::Vec2 | PlainParser::ColumnPos | PlainParser::Rotation => coords(r, 2),
+            PlainParser::BlockPos => coords(r, 3),
+            PlainParser::ColumnPos | PlainParser::Rotation => coords(r, 2),
             PlainParser::Gamemode => crate::args::GameMode::parse(r.unquoted()).is_some(),
             PlainParser::Message => {
                 r.take_rest();

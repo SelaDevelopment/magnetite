@@ -44,6 +44,8 @@ pub enum Kind {
     Merchant,
     /// Horse like mount with saddle and body slots and this many chest columns.
     Mount(usize),
+    /// Single chest on a jukebox, three rows and the playlist position.
+    Jukebox,
 }
 
 impl Kind {
@@ -73,6 +75,7 @@ impl Kind {
             Kind::Merchant => "minecraft:merchant".into(),
             // Mount menus open with the mount screen packet and have no menu type.
             Kind::Mount(_) => "minecraft:generic_9x3".into(),
+            Kind::Jukebox => "minecraft:jukebox".into(),
         }
     }
 
@@ -253,6 +256,8 @@ pub enum Event {
     Brewed(i32),
     /// Inventory stacks to add to the player, overflow drops.
     Give(ItemStack),
+    /// The trade result was worked out again, with the active offer and the result.
+    TradeResult(Option<usize>, ItemStack),
 }
 
 /// State only the workstation menus use, such as anvil, enchanting table, stonecutter and loom.
@@ -264,6 +269,10 @@ pub struct WorkstationState {
     pub cost: i32,
     /// Anvil repair material count.
     pub repair_count: i32,
+    /// Anvil cost that is too expensive, none for the vanilla 40, like the Paper anvil view.
+    pub max_cost: Option<i32>,
+    /// Anvil enchantments may go past their maximum level, like the Paper anvil view.
+    pub bypass_levels: bool,
     /// Selected recipe for stonecutter or pattern for loom.
     pub selected: i32,
     /// Enchanting seed.

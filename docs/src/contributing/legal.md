@@ -38,15 +38,21 @@ Write the Rust from your understanding of the behaviour, with your own structure
 | mimalloc | MIT | Global allocator of release builds |
 | zstd | MIT or Apache-2.0, zstd itself BSD | Compresses the plugin bridge inside release builds |
 
-## Tier E facades
+## Tier E server objects
 
-- Facades are written from scratch. Never copy code, bytecode or decompiled source into them.
-- Only class and member names may match Mojang's mappings, and only for members plugins actually look up. Never add a mappings file, a name dump or a full class mirror.
-- No code for named plugins. A facade serves every plugin that uses that member.
-- Each facade file starts with a comment saying it is a from-scratch compatibility facade.
+- Magnetite's MinecraftServer, DedicatedServer, ServerPlayer, Connection and listener classes are written from scratch. Never copy code, bytecode or decompiled source into them.
+- Only class and member names may match Mojang's mappings, and only for members plugins actually use. Never add a mappings file, a name dump or a full class mirror.
+- No code for named plugins. A server object serves every plugin that uses that member.
+- Each of these files starts with a comment saying it is Magnetite's own class and not Mojang code.
+
+## Server jar
+
+- Mojang's server jar is never committed, bundled or embedded. A release build fails if Minecraft or DataFixerUpper classes are found in the bundle.
+- The server downloads it only when a plugin uses Minecraft classes and eula.txt says eula=true, with the URL, SHA-1 and size the version manifest of the supported release lists.
+- It is unpacked on the operator's machine into libraries/minecraft. The jar signature is removed there so Magnetite's server objects can share its packages.
 
 ## authlib
 
 - Mojang's authlib is never committed, bundled or embedded. A release build fails if a copy is found in the bundle.
-- The server downloads it on first start from Mojang's library server, with the version and hash the 26.3 version manifest lists.
+- The server downloads it on first start from Mojang's library server, with the version and hash the version manifest of the supported release lists.
 - The bridge compiles against it as a compile-only dependency from the same server.

@@ -30,6 +30,7 @@ pub use fire::{
     is_flammable,
 };
 pub use fluid::{FluidState, Kind as FluidKind, fluid_at, fluid_of, place_liquid};
+pub use spread::{brittle_ice_step_on, ice_player_destroy, is_brittle_ice};
 pub use util::{face_center_sturdy, face_rigid_sturdy, face_sturdy, in_tag};
 pub use weather::{
     handle_precipitation, receive_drip, should_freeze, should_snow, tick_precipitation,

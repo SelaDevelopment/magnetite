@@ -269,7 +269,9 @@ pub fn anvil_changed(m: &mut Menu) {
                     any_bad = true;
                 } else {
                     any_ok = true;
-                    level = level.min(def.max_level);
+                    if !m.x.bypass_levels {
+                        level = level.min(def.max_level);
+                    }
                     match enchants.iter_mut().find(|x| x.enchantment == e.enchantment) {
                         Some(x) => x.level = level,
                         None => enchants.push(EnchantmentLevel {
@@ -316,10 +318,11 @@ pub fn anvil_changed(m: &mut Menu) {
     if price <= 0 {
         result = ItemStack::empty();
     }
-    if naming as i64 == price && naming > 0 && final_price >= 40 {
-        final_price = 39;
+    let max = m.x.max_cost.unwrap_or(40);
+    if naming as i64 == price && naming > 0 && final_price >= max {
+        final_price = max - 1;
     }
-    if final_price >= 40 && !m.creative {
+    if final_price >= max && !m.creative {
         result = ItemStack::empty();
     }
     if !result.is_empty() {
@@ -890,12 +893,15 @@ pub fn merchant_active(m: &Menu) -> Option<usize> {
 /// Recomputes the trade result.
 pub fn merchant_changed(m: &mut Menu) {
     m.own[2] = ItemStack::empty();
-    if let Some((i, _)) = active_offer(m) {
+    let active = active_offer(m).map(|(i, _)| i);
+    if let Some(i) = active {
         let o = &m.x.offers[i];
         if !o.out_of_stock {
             m.own[2] = o.result.clone();
         }
     }
+    // Plugins hear of every new result, like MerchantContainer updateSellItem in Paper.
+    m.events.push(Event::TradeResult(active, m.own[2].clone()));
 }
 
 /// True when the trade result can be taken.

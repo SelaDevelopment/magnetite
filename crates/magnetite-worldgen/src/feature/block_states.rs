@@ -245,6 +245,55 @@ pub fn fluid(state: u32) -> Fluid {
     blocks::fluid(state)
 }
 
+/// One wanted fluid state property, an exact value or a range with optional ends.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum FluidWant {
+    /// The value itself.
+    Exact(String),
+    /// Values from min to max.
+    Range(Option<String>, Option<String>),
+}
+
+/// Reads the state object of a fluid predicate, like StatePropertiesPredicate.
+pub fn fluid_wants(v: &serde_json::Value) -> Vec<(String, FluidWant)> {
+    let Some(map) = v.as_object() else {
+        return Vec::new();
+    };
+    let text =
+        |v: Option<&serde_json::Value>| v.and_then(serde_json::Value::as_str).map(str::to_owned);
+    map.iter()
+        .map(|(k, w)| {
+            let want = match w {
+                serde_json::Value::Object(r) => {
+                    FluidWant::Range(text(r.get("min")), text(r.get("max")))
+                }
+                other => FluidWant::Exact(text(Some(other)).unwrap_or_default()),
+            };
+            (k.clone(), want)
+        })
+        .collect()
+}
+
+/// Whether the fluid of a state has every wanted property, like StatePropertiesPredicate on a FluidState.
+pub fn fluid_matches(state: u32, wants: &[(String, FluidWant)]) -> bool {
+    wants.iter().all(|(name, want)| {
+        let Some(have) = blocks::fluid_property(state, name) else {
+            return false;
+        };
+        let parse = |v: &str| blocks::parse_fluid_property(name, v);
+        match want {
+            FluidWant::Exact(v) => parse(v) == Some(have),
+            FluidWant::Range(min, max) => {
+                min.as_deref()
+                    .is_none_or(|m| parse(m).is_some_and(|m| have >= m))
+                    && max
+                        .as_deref()
+                        .is_none_or(|m| parse(m).is_some_and(|m| have <= m))
+            }
+        }
+    })
+}
+
 /// True when the state has a non empty fluid state.
 #[inline]
 pub fn has_fluid(state: u32) -> bool {

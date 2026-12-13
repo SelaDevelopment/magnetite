@@ -1,6 +1,10 @@
 package dev.magnetite.bridge.inventory;
 
+import dev.magnetite.bridge.registry.RegistryElements;
 import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.tag.TagKey;
+import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
 
@@ -40,6 +44,21 @@ abstract sealed class ComponentType implements DataComponentType
     @Override
     public final NamespacedKey getKey() {
         return key;
+    }
+
+    @Override
+    public boolean is(TypedKey<DataComponentType> type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(Key type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(TagKey<DataComponentType> type) {
+        return RegistryElements.is(this, type);
     }
 
     @Override

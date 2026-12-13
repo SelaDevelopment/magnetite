@@ -65,7 +65,9 @@ pub struct PackedTerrain {
     sections: Vec<Section>,
     world_surface: Vec<i16>,
     ocean_floor: Vec<i16>,
-    biomes: Arc<Vec<u32>>,
+    biomes: Arc<magnetite_world::ColumnBiomes>,
+    noise_biomes: Option<Arc<Vec<u32>>>,
+    post: Vec<[i32; 3]>,
 }
 
 impl PackedTerrain {
@@ -91,6 +93,8 @@ impl PackedTerrain {
                 .collect(),
             ocean_floor: t.blocks.ocean_floor_wg.iter().map(|v| *v as i16).collect(),
             biomes: t.biomes.clone(),
+            noise_biomes: t.noise_biomes.clone(),
+            post: t.post.clone(),
         }
     }
 
@@ -117,7 +121,29 @@ impl PackedTerrain {
                 ocean_floor_wg: self.ocean_floor.iter().map(|v| *v as i32).collect(),
             },
             biomes: self.biomes.clone(),
+            noise_biomes: self.noise_biomes.clone(),
+            post: self.post.clone(),
         }
+    }
+
+    /// Positions the chunk marked for post processing so far.
+    pub fn post(&self) -> &[[i32; 3]] {
+        &self.post
+    }
+
+    /// Block biomes of the chunk.
+    pub fn biomes(&self) -> &Arc<magnetite_world::ColumnBiomes> {
+        &self.biomes
+    }
+
+    /// Noise biomes the chunk keeps until it is decorated.
+    pub fn noise_biomes(&self) -> Option<&Arc<Vec<u32>>> {
+        self.noise_biomes.as_ref()
+    }
+
+    /// Drops the noise biomes once the chunk is decorated, like vanilla.
+    pub fn drop_noise_biomes(&mut self) {
+        self.noise_biomes = None;
     }
 
     /// Approximate heap bytes, the shared biome table not counted.

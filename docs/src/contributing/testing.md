@@ -3,15 +3,19 @@
 CI runs these commands, and they must pass before a pull request merges.
 
 ```sh
+cargo xtask java
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --exclude magnetite-testbot --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
+cargo xtask roundtrip
+cargo test --workspace --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
 cargo test --release -p magnetite-worldgen -p magnetite-chunkgen -p magnetite-light
 gradle -p java :magnetite-bridge:test
 mdbook build docs
 ```
 
-The world generation, chunk generation and light crates are tested in release mode because their tests are too slow in debug. Tests that need extracted vanilla data skip when generated is missing.
+The world generation, chunk generation and light crates are tested in release mode because their tests are too slow in debug. `cargo xtask java` builds the plugin bridge the JVM tests start.
+
+On your machine a test prints a note and skips when the vanilla data, the [vanilla fixtures](#vanilla-fixtures) or the plugin bridge is missing. CI makes all three first and sets `MAGNETITE_REQUIRE_FIXTURES=1`, which turns every such skip into a failure. Set it yourself to be sure nothing was left out.
 
 ## Kinds of tests
 
@@ -23,7 +27,14 @@ The world generation, chunk generation and light crates are tested in release mo
 | Concurrency | magnetite-entity, loom | Sequence locks and the escape queue |
 | JVM | magnetite crate | Starts the real Java bridge, each test in its own child process |
 | Java bridge | java/magnetite-bridge, Gradle | The bridge and the Bukkit implementation |
-| End to end | magnetite-testbot | Bot clients against an in-process server, not run in CI |
+
+## Vanilla fixtures
+
+```sh
+cargo xtask fixtures
+```
+
+Writes every vanilla comparison file the oracle tests read into generated/oracle: world generation, light, loot, random sequences, chunk packets, the codec fixtures and the round trip verdicts. Run it after `cargo xtask extract`, and again after a Minecraft update. The dumps run in three processes, `--jobs` changes that. Use fewer jobs when memory is short, as each process has a heap of 2 GB.
 
 ## Codec oracle
 
@@ -52,7 +63,7 @@ A new packet is done when its samples pass this check.
 
 ## Live vanilla comparisons
 
-Some ignored tests drive a real vanilla server, such as the redstone timing check and the entity save round trip. Point them at a vanilla 26.3 server jar. They skip when the variable is not set.
+Some ignored tests drive a real vanilla server, such as the redstone timing check and the entity save round trip. Point them at a vanilla server jar of the supported version. They skip when the variable is not set.
 
 ```sh
 MAGNETITE_VANILLA_JAR=path/to/server.jar cargo test -p magnetite-block --lib matches_vanilla_tick_by_tick -- --ignored
@@ -75,7 +86,7 @@ Model checks every interleaving of the sequence lock writer and readers.
 
 ## JVM tests
 
-JVM tests in the magnetite crate load the bridge bundle from java/magnetite-bridge/build/bundle and a test plugin. A JVM cannot be restarted inside one process, so each test runs in its own child process. When the bundle is missing the test prints a message and skips. Run `cargo xtask java` to build it.
+JVM tests in the magnetite crate load the bridge bundle from java/magnetite-bridge/build/bundle and a test plugin. A JVM cannot be restarted inside one process, so each test runs in its own child process. Build the bundle with `cargo xtask java` first.
 
 ## Java bridge tests
 
@@ -83,28 +94,13 @@ JVM tests in the magnetite crate load the bridge bundle from java/magnetite-brid
 gradle -p java :magnetite-bridge:test
 ```
 
-## End to end tests
+## Sample native plugin
 
-magnetite-testbot starts a server in the test process in offline mode and drives headless bot clients against it. Its tests are grouped by topic, such as join, survival, mobs, commands, vehicles and dimensions, one file per topic in crates/magnetite-testbot/tests.
+examples/hello-plugin is a workspace member, so clippy and the workspace tests keep it building against magnetite-api.
 
-CI does not run them. They start real servers and use a lot of memory, so run the files for the area you changed one at a time.
+## Bots and load
 
-```sh
-cargo test -p magnetite-testbot --test survival
-```
-
-The suite includes:
-
-- the native Rust plugin test, which builds fixtures/hello-plugin
-- the plugin tests, which need the bridge bundle (see below)
-- the gameplay suites
-
-Load testing uses a separate external tool, not this suite.
-
-### Running the plugin harness
-
-1. Build the bridge with `gradle -p java :magnetite-bridge:bundle`.
-2. Run the plugin test files of magnetite-testbot, or `gradle -p java :magnetite-bridge:test` for the Java side harness.
+Bot joins and load tests use a separate external tool, not the tests in this repository.
 
 ## Docs
 

@@ -120,15 +120,6 @@ pub(crate) enum Request {
     CreditsDone(i32),
 }
 
-static SWAP_NS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-static SWAPS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
-/// Number of world swaps so far and the nanoseconds they took, for measuring the swap cost.
-pub fn swap_stats() -> (u64, u64) {
-    use std::sync::atomic::Ordering::Relaxed;
-    (SWAPS.load(Relaxed), SWAP_NS.load(Relaxed))
-}
-
 static REQUESTS: Mutex<Vec<Request>> = Mutex::new(Vec::new());
 
 /// Queues a request from code that runs inside the parallel stages.
@@ -525,7 +516,6 @@ impl Game {
                 self.dims.others.len() - 1
             }
         };
-        let started = std::time::Instant::now();
         let mut slot = self.dims.others.swap_remove(at);
         self.swap_with(&mut slot);
         slot.dim = self.dims.active;
@@ -535,11 +525,6 @@ impl Game {
         self.world.cmd.border.absolute_max = self.config.max_world_size;
         self.native.set_dim(dim);
         self.dims.others.push(slot);
-        SWAP_NS.fetch_add(
-            started.elapsed().as_nanos() as u64,
-            std::sync::atomic::Ordering::Relaxed,
-        );
-        SWAPS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         true
     }
 
@@ -679,8 +664,11 @@ impl Game {
             .flat_map(|x| (z0..=z1).map(move |z| ChunkPos::new(x, z)))
             .filter(|p| !self.chunks.contains_key(p))
             .collect();
-        if let Some(cg) = &self.chunkgen {
-            all.iter().for_each(|p| cg.request(*p));
+        if let Some(cg) = self.chunkgen.clone()
+            && !all.is_empty()
+        {
+            self.sync_old_chunks();
+            cg.request_all(all.iter().copied());
         }
         for p in all {
             self.ensure_chunk(p);
@@ -1337,10 +1325,8 @@ impl Game {
         SpawnInfo {
             dimension_type: network_type(self.dims.active),
             dimension: dim.into(),
-            hashed_seed: crate::commands::hashed_seed(self.world_seed(self.dims.active)),
             game_mode: mode.id() as i32,
             previous_game_mode: previous,
-            is_debug: self.generator.is_debug(),
             is_flat: self.chunkgen.is_none() && !self.generator.is_debug(),
             last_death: last_death.map(|(p, d)| GlobalPos {
                 dimension: name(d).into(),

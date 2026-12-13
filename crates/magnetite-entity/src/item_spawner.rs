@@ -1,5 +1,6 @@
 // Ominous item spawners that drop or shoot an item above a trial, like vanilla OminousItemSpawner.
 
+use crate::dispense;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Rng, Vec3, mth};
@@ -45,23 +46,6 @@ pub fn new_item_spawner(
     e
 }
 
-// Projectile entity, power and uncertainty of an item, like the vanilla dispense configs.
-fn projectile_of(item: &ItemStack) -> Option<(&'static str, f64, f64, Option<i32>)> {
-    let name = magnetite_data::registries::ITEM.name(item.item as u32)?;
-    Some(match name.strip_prefix("minecraft:").unwrap_or(name) {
-        "arrow" | "tipped_arrow" => ("minecraft:arrow", 1.1, 6.0, None),
-        "spectral_arrow" => ("minecraft:spectral_arrow", 1.1, 6.0, None),
-        "snowball" => ("minecraft:snowball", 1.1, 6.0, None),
-        "egg" | "blue_egg" | "brown_egg" => ("minecraft:egg", 1.1, 6.0, None),
-        "experience_bottle" => ("minecraft:experience_bottle", 1.375, 3.0, None),
-        "splash_potion" => ("minecraft:splash_potion", 1.375, 3.0, None),
-        "lingering_potion" => ("minecraft:lingering_potion", 1.375, 3.0, None),
-        "fire_charge" => ("minecraft:small_fireball", 1.0, 6.6666665, Some(1018)),
-        "wind_charge" => ("minecraft:wind_charge", 1.0, 6.6666665, Some(1051)),
-        _ => return None,
-    })
-}
-
 fn triangle(rng: &mut Rng, center: f64, spread: f64) -> f64 {
     center + spread * (rng.next_double() - rng.next_double())
 }
@@ -102,7 +86,7 @@ impl<P> Entity<P> {
             return;
         }
         if !d.item.is_empty() {
-            self.spawn_item_from_spawner(&d.item, block, fx);
+            self.spawn_item_from_spawner(&d.item, fx);
             fx.push(Effect::Game(GameOp::LevelEvent {
                 event: 3021,
                 pos: block,
@@ -113,43 +97,35 @@ impl<P> Entity<P> {
         self.remove(fx);
     }
 
-    // Shoots a projectile item straight down or drops any other item.
-    fn spawn_item_from_spawner(&mut self, item: &ItemStack, block: [i32; 3], fx: &mut Vec<Effect>) {
+    // Shoots a projectile item straight down with its first shot or drops any other item.
+    fn spawn_item_from_spawner(&mut self, item: &ItemStack, fx: &mut Vec<Effect>) {
         let mut one = item.clone();
         one.count = 1;
-        if let Some((kind, power, uncertainty, event)) = projectile_of(item) {
-            let spread = 0.0172275 * uncertainty;
+        if let Some(kind) = dispense::projectile_entity(item) {
+            let shot = dispense::first_shot(item);
+            if let Some(sound) = &shot.sound {
+                let volume = sound.volume.sample(&mut self.rng);
+                let pitch = sound.pitch.sample(&mut self.rng);
+                let seed = self.rng.next_long();
+                let at = self.pos;
+                if let Some(packet) = sound_packet(&sound.sound, NEUTRAL, at, volume, pitch, seed) {
+                    fx.push(Effect::Sound { pos: at, packet });
+                }
+            }
+            let spread = 0.0172275 * f64::from(shot.uncertainty);
             let r = &mut self.rng;
             let v = Vec3::new(
                 triangle(r, 0.0, spread),
                 triangle(r, -1.0, spread),
                 triangle(r, 0.0, spread),
-            ) * power;
-            let mut tag = Compound::new();
-            tag.insert(
-                "Motion".into(),
-                Tag::List(vec![Tag::Double(v.x), Tag::Double(v.y), Tag::Double(v.z)]),
-            );
-            tag.insert(
-                "Item".into(),
-                Tag::Compound(crate::item_nbt::item_to_nbt(&one)),
-            );
-            if kind == "minecraft:wind_charge" {
-                tag.insert("acceleration_power".into(), Tag::Double(0.0));
-            }
+            ) * f64::from(shot.power);
+            let tag = dispense::projectile_data(kind, &one, [v.x, v.y, v.z]);
             if let Some(mut p) = crate::nbt::entity_from_nbt(kind, self.pos, &tag, 0) {
                 p.vel = v;
                 p.sync_velocity = true;
                 if let Some(t) = p.thing_mut() {
                     t.owner = Some(self.id);
                     t.owner_is_player = false;
-                }
-                if let Some(event) = event {
-                    fx.push(Effect::Game(GameOp::LevelEvent {
-                        event,
-                        pos: block,
-                        data: 0,
-                    }));
                 }
                 fx.push(Effect::Spawn(Box::new(p)));
                 return;
@@ -184,4 +160,54 @@ pub(crate) fn load(id: i32, pos: Vec3, tag: &Compound) -> Entity<Infallible> {
         .and_then(Tag::as_i64)
         .unwrap_or(0);
     new_item_spawner(id, pos, item, Some(after), crate::entity::entity_rng())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use magnetite_data::registries::ITEM;
+
+    fn drop_of(name: &str) -> Vec<Effect> {
+        let item = ItemStack::new(ITEM.id(name).unwrap() as i32, 1);
+        let at = Vec3::new(0.5, 10.0, 0.5);
+        let mut e = new_item_spawner(1, at, item.clone(), Some(0), Rng::new(7));
+        let mut fx = Vec::new();
+        e.spawn_item_from_spawner(&item, &mut fx);
+        fx
+    }
+
+    fn spawned(fx: &[Effect]) -> Vec<(&'static str, Vec3)> {
+        fx.iter()
+            .filter_map(|f| match f {
+                Effect::Spawn(e) => Some((e.kind.name, e.vel)),
+                _ => None,
+            })
+            .collect()
+    }
+
+    fn sounds(fx: &[Effect]) -> usize {
+        fx.iter()
+            .filter(|f| matches!(f, Effect::Sound { .. }))
+            .count()
+    }
+
+    #[test]
+    fn projectile_items_shoot_down_with_their_shot_sound() {
+        let fx = drop_of("minecraft:wind_charge");
+        let got = spawned(&fx);
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].0, "minecraft:wind_charge");
+        assert!(got[0].1.y < -0.5, "{:?}", got[0].1);
+        assert_eq!(sounds(&fx), 1, "the wind charge shot names a sound");
+        let fx = drop_of("minecraft:arrow");
+        assert_eq!(spawned(&fx)[0].0, "minecraft:arrow");
+        assert_eq!(sounds(&fx), 0, "the default shot plays nothing");
+    }
+
+    #[test]
+    fn other_items_drop_as_items() {
+        let fx = drop_of("minecraft:stick");
+        assert_eq!(spawned(&fx)[0].0, "minecraft:item");
+        assert_eq!(sounds(&fx), 0);
+    }
 }

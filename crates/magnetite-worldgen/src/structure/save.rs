@@ -86,7 +86,7 @@ fn element_tag(e: &Element) -> Tag {
             legacy,
             processors,
             projection: p,
-            ..
+            liquid,
         }) => {
             let kind = if *legacy {
                 "minecraft:legacy_single_pool_element"
@@ -101,6 +101,14 @@ fn element_tag(e: &Element) -> Tag {
             };
             c.insert("processors".into(), proc);
             c.insert("projection".into(), projection(*p));
+            if let Some(apply) = liquid {
+                let name = if *apply {
+                    "apply_waterlogging"
+                } else {
+                    "ignore_waterlogging"
+                };
+                c.insert("override_liquid_settings".into(), text(name));
+            }
         }
         Element::List(list, p) => {
             c.insert("element_type".into(), text("minecraft:list_pool_element"));
@@ -148,12 +156,25 @@ fn pool_piece(p: &PoolPiece, tag: &mut Compound) {
     }
 }
 
+// Vanilla saves only the last part of an end city or mansion template name.
+fn template_name(t: &TemplatePiece) -> String {
+    let folder = match t.special {
+        Special::EndCity(_) => "end_city/",
+        Special::Mansion => "woodland_mansion/",
+        _ => return namespaced(&t.template),
+    };
+    t.template
+        .strip_prefix(folder)
+        .unwrap_or(&t.template)
+        .to_owned()
+}
+
 fn template_piece(t: &TemplatePiece, tag: &mut Compound) -> bool {
     let rot = text(rotation_name(t.rotation));
     tag.insert("TPX".into(), Tag::Int(t.pos.0));
     tag.insert("TPY".into(), Tag::Int(t.pos.1));
     tag.insert("TPZ".into(), Tag::Int(t.pos.2));
-    tag.insert("Template".into(), text(&namespaced(&t.template)));
+    tag.insert("Template".into(), text(&template_name(t)));
     match &t.special {
         Special::Igloo | Special::NetherFossil => {
             tag.insert("Rot".into(), rot);
@@ -174,8 +195,11 @@ fn template_piece(t: &TemplatePiece, tag: &mut Compound) -> bool {
         Special::Shipwreck { beached } => {
             tag.insert("isBeached".into(), Tag::from(*beached));
             tag.insert("Rot".into(), rot);
-            let adjusted = t.adjusted.lock().map(|a| a.is_some()).unwrap_or(false);
-            tag.insert("height_adjusted".into(), Tag::from(adjusted));
+            let adjusted = t.adjusted.lock().map_or(None, |a| *a);
+            if let Some(y) = adjusted {
+                tag.insert("TPY".into(), Tag::Int(y));
+            }
+            tag.insert("height_adjusted".into(), Tag::from(adjusted.is_some()));
         }
         Special::EndCity(overwrite) => {
             tag.insert("Rot".into(), rot);

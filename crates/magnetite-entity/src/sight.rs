@@ -24,7 +24,7 @@ fn json_names(v: &Value, looker: u32) -> bool {
 }
 
 // The equippable slot of a stack by name, patched first.
-fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
+pub(crate) fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
     if let Some(ComponentValue::Equippable(e)) = patched(stack, "equippable") {
         return SLOTS.get(usize::try_from(e.slot).ok()?).copied();
     }

@@ -101,9 +101,9 @@ pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
 /// Biome info at a block position, none where nothing is loaded.
 pub(crate) fn biome_at<A: ChunkAccess>(chunks: &A, pos: Pos) -> Option<&'static BiomeInfo> {
     let c = chunks.chunk(chunk_of(pos))?;
-    let s = &c.sections[c.section_index(pos[1])?];
-    let idx = (((pos[1] & 15) >> 2) << 4) | (((pos[2] & 15) >> 2) << 2) | ((pos[0] & 15) >> 2);
-    Some(BiomeTable::get().info(s.biomes.get(idx as usize)))
+    c.section_index(pos[1])?;
+    let biome = c.biome((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize);
+    Some(BiomeTable::get().info(biome))
 }
 
 fn collect_due(
@@ -184,6 +184,7 @@ fn plan_random_ticks(lease: &TileLease<'_>, own: &[ChunkPos]) -> Vec<(ChunkPos, 
 
 /// P3 work for one tile.
 pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
+    let _tile = crate::loot_world::enter(shared, lease);
     let own: Vec<ChunkPos> = lease
         .own_chunks()
         .into_iter()
@@ -371,7 +372,13 @@ pub(crate) fn finish_falling(
                     if fall_int >= 0 {
                         let damage = ((fall_int as f32 * per).floor()).min(max as f32);
                         let anvil = magnetite_block::ticking::in_tag(state, "minecraft:anvil");
-                        let src = if anvil { "anvil" } else { "falling_block" };
+                        let src = if anvil {
+                            "anvil"
+                        } else if magnetite_block::ticking::in_tag(state, "minecraft:speleothems") {
+                            "falling_stalactite"
+                        } else {
+                            "falling_block"
+                        };
                         let b = e.bbox();
                         let min = [b.min.x, b.min.y, b.min.z];
                         let max_p = [b.max.x, b.max.y, b.max.z];
@@ -433,14 +440,55 @@ fn block_item(state: u32) -> Option<ItemStack> {
         .map(|id| ItemStack::new(id as i32, 1))
 }
 
-/// Block changes a feature makes around a position, computed on a copy of nine chunks.
+/// What a feature makes around a position.
+pub(crate) struct GrownFeature {
+    /// Changed blocks.
+    pub changes: Vec<(Pos, u32)>,
+    /// Ticks the new blocks asked for.
+    ticks: Vec<magnetite_worldgen::shape::GenTick>,
+    // Data of new block entities, such as the bees of a nest.
+    block_entities: Vec<magnetite_worldgen::structure::level::BlockEntity>,
+    /// New entities in their saved form, such as the crystal of an end spike.
+    pub entities: Vec<magnetite_nbt::Compound>,
+}
+
+impl GrownFeature {
+    /// Gives the written blocks their block entities and schedules their ticks.
+    pub fn settle(&self, level: &mut dyn magnetite_block::Level) {
+        for &(pos, state) in &self.changes {
+            if level.block(pos) == state
+                && level.block_entity(pos).is_none()
+                && let Some(be) = magnetite_block::behaviour(state).new_block_entity(state)
+            {
+                level.set_block_entity(pos, be);
+            }
+        }
+        for b in &self.block_entities {
+            let pos = [b.pos.0, b.pos.1, b.pos.2];
+            if let Some(be) = level.block_entity_mut(pos)
+                && be.kind == b.id
+            {
+                be.data = b.data();
+            }
+        }
+        for t in &self.ticks {
+            if t.fluid {
+                level.schedule_fluid_tick(t.pos, t.kind, t.delay);
+            } else {
+                level.schedule_tick(t.pos, t.kind, t.delay, t.priority);
+            }
+        }
+    }
+}
+
+/// Blocks, block entities and ticks a feature makes around a position, computed on a copy of nine chunks.
 pub(crate) fn feature_changes(
     chunks: &ChunkMap,
     feature: &str,
     pos: Pos,
     seed: i64,
     dim: u8,
-) -> Option<Vec<(Pos, u32)>> {
+) -> Option<GrownFeature> {
     use magnetite_worldgen::feature::{Region, block_states, configured};
     use magnetite_worldgen::generator::{NoiseBlocks, TerrainBlocks};
     use magnetite_worldgen::random::Random;
@@ -457,7 +505,6 @@ pub(crate) fn feature_changes(
             floor = min_y;
             let mut states = vec![0u32; (height * 256) as usize];
             let mut top = vec![min_y; 256];
-            let mut biomes = vec![0u32; (height as usize / 4) * 16];
             for (si, s) in c.sections.iter().enumerate() {
                 for y in 0..16usize {
                     for z in 0..16usize {
@@ -469,9 +516,6 @@ pub(crate) fn feature_changes(
                             }
                         }
                     }
-                }
-                for q in 0..64usize {
-                    biomes[si * 64 + q] = s.biomes.get(q);
                 }
             }
             originals.push(states.clone());
@@ -485,7 +529,7 @@ pub(crate) fn feature_changes(
                     world_surface_wg: top.clone(),
                     ocean_floor_wg: top,
                 },
-                std::sync::Arc::new(biomes),
+                std::sync::Arc::new(c.column_biomes()),
             ));
         }
     }
@@ -494,7 +538,7 @@ pub(crate) fn feature_changes(
         2 => (magnetite_worldgen::generator::Dimension::End, 0),
         _ => (magnetite_worldgen::generator::Dimension::Overworld, 63),
     };
-    let mut region = Region::new(center.x, center.z, sea, seed, tiles);
+    let mut region = Region::new(center.x, center.z, sea, tiles);
     region.configure(
         seed,
         kind,
@@ -524,6 +568,9 @@ pub(crate) fn feature_changes(
     if !configured(feature).place(&mut region, &mut rng, origin) {
         return None;
     }
+    let ticks = region.take_ticks().into_iter().flatten().collect();
+    let block_entities = std::mem::take(&mut region.block_entities);
+    let entities = region.entities.iter().map(|e| e.to_nbt()).collect();
     let after = region.into_states();
     let mut changes = Vec::new();
     for (i, (new, old)) in after.iter().zip(&originals).enumerate() {
@@ -537,7 +584,12 @@ pub(crate) fn feature_changes(
             }
         }
     }
-    Some(changes)
+    Some(GrownFeature {
+        changes,
+        ticks,
+        block_entities,
+        entities,
+    })
 }
 
 #[cfg(test)]

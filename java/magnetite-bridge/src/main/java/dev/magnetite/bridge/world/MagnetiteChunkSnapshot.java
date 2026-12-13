@@ -2,7 +2,6 @@ package dev.magnetite.bridge.world;
 
 import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.registry.GameData;
-import dev.magnetite.bridge.registry.Unimplemented;
 import net.kyori.adventure.key.Key;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Material;
@@ -17,26 +16,30 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
     private static final int SECTION = 4096;
     private static final int LAYER = 2048;
 
+    private final MagnetiteWorld world;
     private final String worldName;
     private final Key worldKey;
     private final int x;
     private final int z;
     private final int minY;
     private final int sections;
+    private final int seaLevel;
     private final int[] states;
     private final byte[][] light;
     private final int @Nullable [] heights;
-    private final int @Nullable [] biomes;
+    private final @Nullable BiomeRuns biomes;
     private final long captured;
 
     private MagnetiteChunkSnapshot(MagnetiteWorld world, int x, int z, int[] states, byte[][] light,
-            int @Nullable [] heights, int @Nullable [] biomes) {
+            int @Nullable [] heights, @Nullable BiomeRuns biomes) {
+        this.world = world;
         this.worldName = world.getName();
         this.worldKey = world.getKey();
         this.x = x;
         this.z = z;
         this.minY = world.getMinHeight();
         this.sections = (world.getMaxHeight() - minY) >> 4;
+        this.seaLevel = world.getSeaLevel();
         this.states = states;
         this.light = light;
         this.heights = heights;
@@ -75,19 +78,14 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
                 }
             }
         }
-        int[] cells = null;
+        BiomeRuns runs = null;
         if (biome) {
-            int n = sections * WorldData.CELLS;
-            int[] at = new int[n * 3];
-            for (int i = 0; i < n; i++) {
-                int c = i % WorldData.CELLS;
-                at[i * 3] = (x << 4) | ((c & 3) << 2);
-                at[i * 3 + 1] = minY + ((i / WorldData.CELLS) << 4) + ((c >> 4) << 2);
-                at[i * 3 + 2] = (z << 4) | (((c >> 2) & 3) << 2);
+            runs = WorldData.chunkBiomes(world, x, z);
+            if (runs == null) {
+                runs = BiomeRuns.uniform(minY, sections << 4, -1);
             }
-            cells = WorldData.biomeIds(world, at);
         }
-        return new MagnetiteChunkSnapshot(world, x, z, states, layers, heights, cells);
+        return new MagnetiteChunkSnapshot(world, x, z, states, layers, heights, runs);
     }
 
     /** Makes the snapshot of an empty chunk like CraftChunk, air under full sky light. */
@@ -100,12 +98,9 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
             layers[i * 2] = sky;
             layers[i * 2 + 1] = new byte[LAYER];
         }
-        int[] cells = null;
-        if (biome) {
-            cells = new int[sections * WorldData.CELLS];
-            java.util.Arrays.fill(cells, WorldData.biomeId(org.bukkit.block.Biome.PLAINS));
-        }
-        return new MagnetiteChunkSnapshot(world, x, z, new int[sections * SECTION], layers, new int[256], cells);
+        BiomeRuns runs = biome ? BiomeRuns.uniform(world.getMinHeight(), sections << 4,
+                WorldData.biomeId(org.bukkit.block.Biome.PLAINS)) : null;
+        return new MagnetiteChunkSnapshot(world, x, z, new int[sections * SECTION], layers, new int[256], runs);
     }
 
     private void check(int bx, int by, int bz) {
@@ -195,12 +190,16 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
 
     @Override
     public Biome getBiome(int bx, int by, int bz) {
-        int[] cells = biomes;
-        Preconditions.checkState(cells != null, "ChunkSnapshot created without biome");
-        check(bx, by, bz);
-        int c = (((by & 15) >> 2) << 4) | ((bz >> 2) << 2) | (bx >> 2);
-        Biome biome = WorldData.biome(cells[((by - minY) >> 4) * WorldData.CELLS + c]);
+        Biome biome = WorldData.biome(biomeId(bx, by, bz));
         return biome != null ? biome : Biome.PLAINS;
+    }
+
+    // The biome id stored for a block, one per block since 26.4.
+    private int biomeId(int bx, int by, int bz) {
+        BiomeRuns runs = biomes;
+        Preconditions.checkState(runs != null, "ChunkSnapshot created without biome");
+        check(bx, by, bz);
+        return runs.get(bx, by, bz);
     }
 
     @Override
@@ -210,7 +209,9 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
 
     @Override
     public double getRawBiomeTemperature(int bx, int by, int bz) {
-        throw Unimplemented.of("ChunkSnapshot.getRawBiomeTemperature");
+        int id = biomeId(bx, by, bz);
+        double[] c = id < 0 ? null : LevelCalls.climate(world, (x << 4) | bx, by, (z << 4) | bz, id, seaLevel);
+        return c == null ? 0.8 : c[1];
     }
 
     @Override
@@ -243,17 +244,9 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
 
     @Override
     public boolean contains(Biome biome) {
-        int[] cells = biomes;
-        Preconditions.checkState(cells != null, "ChunkSnapshot created without biome");
+        BiomeRuns runs = biomes;
+        Preconditions.checkState(runs != null, "ChunkSnapshot created without biome");
         int want = WorldData.biomeId(biome);
-        if (want < 0) {
-            return false;
-        }
-        for (int id : cells) {
-            if (id == want) {
-                return true;
-            }
-        }
-        return false;
+        return want >= 0 && runs.contains(want);
     }
 }

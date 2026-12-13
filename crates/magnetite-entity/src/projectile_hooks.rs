@@ -47,6 +47,7 @@ pub fn is_projectile(name: &str) -> bool {
             | "minecraft:spectral_arrow"
             | "minecraft:trident"
             | "minecraft:snowball"
+            | "minecraft:ice_ball"
             | "minecraft:egg"
             | "minecraft:ender_pearl"
             | "minecraft:experience_bottle"
@@ -128,7 +129,8 @@ pub fn face_id(normal: Vec3) -> i32 {
 
 /// The block and face a move enters first.
 pub fn block_hit(view: &impl BlockView, from: Vec3, to: Vec3) -> Option<([i32; 3], i32)> {
-    crate::missile::clip_face(view, from, to).map(|(_, normal, cell)| (cell, face_id(normal)))
+    crate::missile::clip_face(view, from, to, &crate::physics::Shaper::NONE)
+        .map(|(_, normal, cell)| (cell, face_id(normal)))
 }
 
 fn write_hit(p: &mut hooks::Payload, victim: Option<i32>, block: Option<([i32; 3], i32)>) {
@@ -154,6 +156,7 @@ pub fn hit<P>(
         Named::of(e).write(p);
         let block = if victim.is_some() { None } else { block() };
         write_hit(p, victim, block);
+        p.int(e.thing().and_then(|t| t.owner).unwrap_or(-1));
     })
 }
 

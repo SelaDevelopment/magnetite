@@ -56,7 +56,7 @@ pub enum ParticleOptions {
         water_blocks: i32,
         burst_impulse_base: f32,
     },
-    /// Power only.
+    /// One float, the dragon breath power, the current radius or the bubble pop chance.
     Power(f32),
     Item(ItemStackTemplate),
     /// Sculk charge roll.
@@ -209,7 +209,7 @@ impl ParticleOptions {
                 water_blocks: i32::decode(r)?,
                 burst_impulse_base: f32::decode(r)?,
             },
-            "dragon_breath" => Self::Power(f32::decode(r)?),
+            "dragon_breath" | "current_down" | "bubble_column_up" => Self::Power(f32::decode(r)?),
             "item" => Self::Item(ItemStackTemplate::decode(r)?),
             "sculk_charge" => Self::SculkCharge(f32::decode(r)?),
             "shriek" => Self::Shriek(read_varint(r)?),

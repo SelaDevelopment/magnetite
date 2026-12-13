@@ -1,5 +1,8 @@
 package dev.magnetite.bridge.registry;
 
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.tag.TagKey;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameEvent;
 import org.bukkit.MusicInstrument;
@@ -26,6 +29,21 @@ final class KeyedSimpleEntries {
         @Override
         public NamespacedKey getKey() {
             return key;
+        }
+
+        @Override
+        public boolean is(TypedKey<GameEvent> type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(Key type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(TagKey<GameEvent> type) {
+            return RegistryElements.is(this, type);
         }
 
         @Override
@@ -59,6 +77,21 @@ final class KeyedSimpleEntries {
         }
 
         @Override
+        public boolean is(TypedKey<StructureType> type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(Key type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(TagKey<StructureType> type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
         public String toString() {
             return "StructureType[" + key + "]";
         }
@@ -77,6 +110,21 @@ final class KeyedSimpleEntries {
         @Override
         public NamespacedKey getKey() {
             return key;
+        }
+
+        @Override
+        public boolean is(TypedKey<Structure> type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(Key type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(TagKey<Structure> type) {
+            return RegistryElements.is(this, type);
         }
 
         @Override
@@ -103,6 +151,21 @@ final class KeyedSimpleEntries {
         @Override
         public NamespacedKey getKey() {
             return key;
+        }
+
+        @Override
+        public boolean is(TypedKey<MusicInstrument> type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(Key type) {
+            return RegistryElements.is(this, type);
+        }
+
+        @Override
+        public boolean is(TagKey<MusicInstrument> type) {
+            return RegistryElements.is(this, type);
         }
 
         @Override

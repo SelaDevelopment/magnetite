@@ -133,6 +133,22 @@ pub(crate) fn item_mend(
     Some(v.reader().int().unwrap_or(repair))
 }
 
+/// A criterion a player just earned. True when a plugin takes it back.
+pub(crate) fn advancement_grant(id: i32, key: &str, criterion: &str) -> bool {
+    fire(ev::ADVANCEMENT_GRANT, |w| {
+        w.int(id).str(key).str(criterion);
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// A criterion about to be revoked, with whether that undoes the advancement. True when a plugin keeps it.
+pub(crate) fn advancement_revoke(id: i32, key: &str, criterion: &str, undone: bool) -> bool {
+    fire(ev::ADVANCEMENT_REVOKE, |w| {
+        w.int(id).str(key).str(criterion).int(i32::from(undone));
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
 /// A finished advancement with its announcement. None when nobody listens.
 pub(crate) fn advancement(
     id: i32,
@@ -456,6 +472,10 @@ pub(crate) struct AnvilFacts {
     pub cost: i32,
     pub repair_count: i32,
     pub rename: String,
+    /// Cost that is too expensive, like the Paper anvil view.
+    pub max_cost: i32,
+    /// Enchantments may go past their maximum level.
+    pub bypass: bool,
 }
 
 /// True when a plugin listens to the anvil, smithing or grindstone result.
@@ -477,6 +497,7 @@ pub(crate) fn prepare_result(
         }
         if menu == ResultMenu::Anvil {
             w.int(anvil.cost).int(anvil.repair_count).str(&anvil.rename);
+            w.int(anvil.max_cost).int(i32::from(anvil.bypass));
         }
     })?;
     let mut r = v.reader();
@@ -485,6 +506,8 @@ pub(crate) fn prepare_result(
     if menu == ResultMenu::Anvil {
         facts.cost = r.int().unwrap_or(anvil.cost);
         facts.repair_count = r.int().unwrap_or(anvil.repair_count);
+        facts.max_cost = r.int().unwrap_or(anvil.max_cost);
+        facts.bypass = r.int().map_or(anvil.bypass, |b| b != 0);
     }
     let changed = v.has(2) || facts != *anvil;
     changed.then_some((result, facts))

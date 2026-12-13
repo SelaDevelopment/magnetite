@@ -1,111 +1,182 @@
 // A mob's melee hit with its held weapon and its enchantments, like Mob doHurtTarget.
 
 use super::attack::{self, Arena};
+use super::spear::Stab;
 use super::weapon;
 use crate::game::Game;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
-use magnetite_entity::loot::with_killer_gear;
-use magnetite_entity::{Aabb, Effect, Rng};
+use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gear};
+use magnetite_entity::{Aabb, DamageSource, Effect, Rng, Vec3, VehicleOp};
+use magnetite_protocol::types::ItemStack;
 
-/// A mob hits its target in the commit phase with the damage its attack worked out.
-pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
-    if attacker == target {
-        return;
+// A blow of a mob with the weapon in its main hand, worked out before it lands.
+struct Blow {
+    attacker: i32,
+    target: i32,
+    weapon: ItemStack,
+    src: DamageSource,
+    me: LootEntity,
+    them: LootEntity,
+    attack: LootAttack,
+    gear: Option<KillerGear>,
+    victim_pos: Vec3,
+    living: bool,
+    damage: f32,
+    rng: Rng,
+}
+
+impl Blow {
+    // The blow with enchanted damage, none when a party is gone.
+    fn new(game: &mut Game, attacker: i32, target: i32, damage: f32) -> Option<Self> {
+        if attacker == target {
+            return None;
+        }
+        let a = game.entities.get(attacker)?;
+        if !a.is_alive() || a.removed {
+            return None;
+        }
+        let weapon = super::main_hand(a);
+        let src = weapon::damage_source(&weapon, a);
+        let me = super::loot_of(a);
+        let gear = Some(attack::gear_of(a, &me));
+        let t = game.entities.get_mut(target).filter(|t| !t.removed)?;
+        let mut blow = Self {
+            attacker,
+            target,
+            attack: super::melee_attack(&src, &me),
+            weapon,
+            src,
+            me,
+            gear,
+            rng: Rng::new(t.rng.next_long() as u64),
+            them: super::loot_of(t),
+            victim_pos: t.pos,
+            living: attack::is_living(t),
+            damage,
+        };
+        blow.damage = blow.modify("damage", damage);
+        Some(blow)
     }
-    let Some(a) = game.entities.get(attacker) else {
-        return;
-    };
-    if !a.is_alive() || a.removed {
-        return;
+
+    // A value with the weapon enchantments applied.
+    fn modify(&mut self, effect: &str, base: f32) -> f32 {
+        let ctx = EnchantContext {
+            this: Some(&self.them),
+            attack: Some(&self.attack),
+            origin: Some(self.victim_pos.to_array()),
+            ..Default::default()
+        };
+        enchant_fx::modify_value(effect, &self.weapon, ctx, base, &mut self.rng)
     }
-    let weapon = super::main_hand(a);
-    let src = weapon::damage_source(&weapon, a);
-    let me = super::loot_of(a);
-    let gear = attack::gear_of(a, &me);
-    let smashes = weapon::smashes(&weapon, a);
-    let knockback = a
-        .mob_attribute("attack_knockback")
-        .map(|(_, v)| v)
-        .or_else(|| a.kind.attribute("attack_knockback"))
-        .unwrap_or(0.0) as f32;
-    let fall = a.fall_distance;
-    let Some(t) = game.entities.get_mut(target) else {
-        return;
-    };
-    if t.removed {
-        return;
+
+    // Half the enchanted attack knockback, like getKnockback.
+    fn knockback(&mut self, game: &mut Game) -> f32 {
+        let base = game.entities.get(self.attacker).map_or(0.0, |a| {
+            a.mob_attribute("attack_knockback")
+                .map(|(_, v)| v)
+                .or_else(|| a.kind.attribute("attack_knockback"))
+                .unwrap_or(0.0)
+        });
+        self.modify("knockback", base as f32) / 2.0
     }
-    let mut rng = Rng::new(t.rng.next_long() as u64);
-    let them = super::loot_of(t);
-    let victim_pos = t.pos;
-    let living = attack::is_living(t);
-    let player = t.is_player();
-    let melee = super::melee_attack(&src, &me);
-    let ctx = EnchantContext {
-        this: Some(&them),
-        attack: Some(&melee),
-        origin: Some(victim_pos.to_array()),
-        ..Default::default()
-    };
-    let mut dmg = enchant_fx::modify_value("damage", &weapon, ctx, damage, &mut rng);
-    if smashes && let Some(a) = game.entities.get(attacker) {
-        let per =
-            enchant_fx::modify_value("smash_damage_per_fallen_block", &weapon, ctx, 0.0, &mut rng);
-        dmg += weapon::smash_bonus(&weapon, a, per);
-    }
-    let kb = enchant_fx::modify_value("knockback", &weapon, ctx, knockback, &mut rng) / 2.0;
-    let tick = game.tick;
-    let hurt = if player {
+
+    // Deals the damage, true when it hurt.
+    fn land(&mut self, game: &mut Game) -> bool {
+        let (target, src, damage) = (self.target, self.src, self.damage);
+        let player = game.entities.get(target).is_some_and(|t| t.is_player());
+        let Some(gear) = self.gear.take().filter(|_| player) else {
+            return game.hurt_entity_hit(target, src, damage);
+        };
+        let tick = game.tick;
         let entities = &mut game.entities;
         let (fx, hurt) = crate::mobs::level_random(&game.world.cmd, |r| {
             with_killer_gear(gear, || {
-                crate::survival::damage::apply_queued_hit(entities, target, src, dmg, tick, r)
+                crate::survival::damage::apply_queued_hit(entities, target, src, damage, tick, r)
             })
         });
         game.apply_effects(fx);
         hurt
-    } else {
-        game.hurt_entity_hit(target, src, dmg)
-    };
-    if hurt {
-        let yaw = game.entities.get(attacker).map_or(0.0, |a| a.yaw);
-        if kb > 0.0
-            && living
-            && let Some(t) = game.entities.get_mut(target)
-        {
-            attack::push_back(t, f64::from(kb), yaw);
-            if let Some(a) = game.entities.get_mut(attacker) {
-                a.vel = a.vel.multiply(0.6, 1.0, 0.6);
-            }
+    }
+
+    // Pushes a living victim along the look of the attacker, like causeExtraKnockback.
+    fn push(&self, game: &mut Game, power: f32) {
+        if power <= 0.0 || !self.living {
+            return;
         }
-        if smashes && living {
-            smash(game, attacker, target, fall);
-        }
-        let hit = HitParties {
-            victim: &them,
-            victim_pos,
-            attack: &melee,
-            attacker: game.entities.get(attacker).map(|a| (attacker, a.pos)),
-            direct: game.entities.get(attacker).map(|a| (attacker, a.pos)),
+        let yaw = game.entities.get(self.attacker).map_or(0.0, |a| a.yaw);
+        let Some(t) = game.entities.get_mut(self.target) else {
+            return;
         };
-        let fired = enchant_fx::post_attack(&hit, Some(&weapon), &mut rng);
-        let fx: Vec<Effect> = fired
+        attack::push_back(t, f64::from(power), yaw);
+        if let Some(a) = game.entities.get_mut(self.attacker) {
+            a.vel = a.vel.multiply(0.6, 1.0, 0.6);
+        }
+    }
+
+    // What the enchantments of the weapon and armor do after a hit, like doPostAttackEffects.
+    fn after_hit(&mut self, game: &mut Game) -> Vec<Effect> {
+        let attacker = game
+            .entities
+            .get(self.attacker)
+            .map(|a| (self.attacker, a.pos));
+        let hit = HitParties {
+            victim: &self.them,
+            victim_pos: self.victim_pos,
+            attack: &self.attack,
+            attacker,
+            direct: attacker,
+        };
+        enchant_fx::post_attack(&hit, Some(&self.weapon), &mut self.rng)
             .into_iter()
             .map(|f| Effect::Enchanted(Box::new(f)))
-            .collect();
+            .collect()
+    }
+}
+
+/// A mob hits its target in the commit phase with the damage its attack worked out.
+pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
+    let Some(mut blow) = Blow::new(game, attacker, target, damage) else {
+        return;
+    };
+    let Some(a) = game.entities.get(attacker) else {
+        return;
+    };
+    let smashes = weapon::smashes(&blow.weapon, a);
+    let fall = a.fall_distance;
+    if smashes {
+        let per = blow.modify("smash_damage_per_fallen_block", 0.0);
+        blow.damage += weapon::smash_bonus(&blow.weapon, a, per);
+    }
+    let kb = blow.knockback(game);
+    if blow.land(game) {
+        blow.push(game, kb);
+        if smashes && blow.living {
+            smash(game, attacker, target, fall);
+        }
+        let mut fx = blow.after_hit(game);
+        // A frostbite hit chills what it hurt, like Frostbite doHurtTarget.
+        let frostbite = game
+            .entities
+            .get(attacker)
+            .is_some_and(|a| a.kind.name == "minecraft:frostbite");
+        if frostbite && blow.living {
+            fx.extend(magnetite_entity::mob::frostbite::melee_freeze(
+                attacker, target,
+            ));
+        }
         game.apply_effects(fx);
     }
-    if enchant_fx::has_component(&weapon, "post_piercing_attack")
+    if enchant_fx::has_component(&blow.weapon, "post_piercing_attack")
         && let Some(a) = game.entities.get(attacker)
     {
         let pos = a.pos;
         let fired = enchant_fx::entity_effects(
             "post_piercing_attack",
-            &weapon,
+            &blow.weapon,
             "mainhand",
-            &me,
+            &blow.me,
             pos,
-            &mut rng,
+            &mut blow.rng,
         );
         let fx = fired
             .into_iter()
@@ -115,6 +186,35 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
     }
     publish(game, target);
     publish(game, attacker);
+}
+
+/// A charging mob runs its spear into an entity, like LivingEntity stabAttack, true when it did something.
+pub(super) fn stab(game: &mut Game, attacker: i32, target: i32, s: &Stab) -> bool {
+    let Some(mut blow) = Blow::new(game, attacker, target, s.damage) else {
+        return false;
+    };
+    let hurt = s.damages && blow.land(game);
+    if s.knocks {
+        let kb = blow.knockback(game);
+        blow.push(game, 0.4);
+        blow.push(game, kb);
+    }
+    let riding = game
+        .entities
+        .get(target)
+        .is_some_and(|t| t.vehicle.is_some() && !super::spear::sits_fast(t));
+    let dismounted = s.dismounts && riding;
+    let mut fx = Vec::new();
+    if dismounted {
+        fx.push(Effect::Vehicle(VehicleOp::Dismount { passenger: target }));
+    }
+    if hurt {
+        fx.extend(blow.after_hit(game));
+    }
+    game.apply_effects(fx);
+    publish(game, target);
+    publish(game, attacker);
+    hurt || s.knocks || dismounted
 }
 
 fn publish(game: &mut Game, id: i32) {

@@ -68,10 +68,27 @@ pub enum Grief {
         /// Block position.
         pos: [i32; 3],
     },
+    /// A zombie breaks the turtle eggs it trampled, like RemoveBlockGoal removeBlock.
+    RemoveBlock {
+        /// Block position.
+        pos: [i32; 3],
+        /// State the block must still hold.
+        from: u32,
+    },
+    /// A zombie breaks a wooden door, like BreakDoorGoal.
+    BreakDoor {
+        /// Zombie id.
+        mob: i32,
+        /// Upper half of the door.
+        pos: [i32; 3],
+        /// State the door must still hold.
+        from: u32,
+    },
 }
 
-/// Rolls the drops of a block state as if an entity mined it with a tool.
-pub type BlockDrops = fn(u8, u32, [i32; 3], &ItemStack, i64) -> Vec<ItemStack>;
+/// Rolls the drops of a block state at a place as if an entity mined it with a tool.
+pub type BlockDrops =
+    fn((u8, [i32; 3]), u32, &ItemStack, crate::loot::KillerGear, i64) -> Vec<ItemStack>;
 
 static BLOCK_DROPS: OnceLock<BlockDrops> = OnceLock::new();
 
@@ -287,13 +304,18 @@ pub(crate) struct MoveTo {
     reached: bool,
 }
 
-// Speed, search range, vertical search range, accepted distance and repath period.
-struct Walk {
-    speed: f64,
-    range: i32,
-    vertical: i32,
-    accepted: f64,
-    repath: i32,
+/// Numbers of a move to block goal.
+pub(crate) struct Walk {
+    /// Speed modifier.
+    pub speed: f64,
+    /// Search range to the sides.
+    pub range: i32,
+    /// Search range up and down.
+    pub vertical: i32,
+    /// Distance that counts as there.
+    pub accepted: f64,
+    /// Ticks between new paths.
+    pub repath: i32,
 }
 
 // RaidGardenGoal, a move to block goal with its defaults.
@@ -302,6 +324,15 @@ const GARDEN: Walk = Walk {
     range: 16,
     vertical: 1,
     accepted: 1.0,
+    repath: 40,
+};
+
+// ZombieAttackTurtleEggGoal, a wide and deep search that stops a little further away.
+const EGG_WALK: Walk = Walk {
+    speed: 1.0,
+    range: 24,
+    vertical: 3,
+    accepted: 1.14,
     repath: 40,
 };
 
@@ -328,19 +359,33 @@ fn near_center(p: [i32; 3], to: Vec3, dist: f64) -> bool {
 }
 
 impl MoveTo {
-    // Vanilla canUse, a search every ten to twenty seconds.
-    fn can_use<P>(
+    /// The block it found.
+    pub(crate) fn target(&self) -> [i32; 3] {
+        self.target
+    }
+
+    /// Vanilla canUse, a search every ten to twenty seconds.
+    pub(crate) fn can_use<P>(
         &mut self,
         e: &mut Entity<P>,
         w: &Walk,
-        mut valid: impl FnMut([i32; 3]) -> bool,
+        valid: impl FnMut([i32; 3]) -> bool,
     ) -> bool {
         if self.next_start > 0 {
             self.next_start -= 1;
             return false;
         }
         self.next_start = reduced(200 + e.rng.next_int(200));
-        // Vanilla findNearestBlock, rings outward one layer at a time.
+        self.find(e, w, valid)
+    }
+
+    // Vanilla findNearestBlock, rings outward one layer at a time.
+    fn find<P>(
+        &mut self,
+        e: &Entity<P>,
+        w: &Walk,
+        mut valid: impl FnMut([i32; 3]) -> bool,
+    ) -> bool {
         let m = containing(e.pos.to_array());
         let mut y = 0;
         while y <= w.vertical {
@@ -364,19 +409,22 @@ impl MoveTo {
         false
     }
 
-    fn can_continue(&self, valid: bool) -> bool {
+    /// Vanilla canContinueToUse with whether the block still fits.
+    pub(crate) fn can_continue(&self, valid: bool) -> bool {
         self.try_ticks >= -self.max_stay && self.try_ticks <= 1200 && valid
     }
 
-    fn start<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
+    /// Vanilla start, the mob sets off.
+    pub(crate) fn start<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
         let t = self.target;
-        nav::move_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), w.speed);
+        nav::keep_moving_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), w.speed);
         self.try_ticks = 0;
         let inner = e.rng.next_int(1200) + 1200;
         self.max_stay = e.rng.next_int(inner) + 1200;
     }
 
-    fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
+    /// Vanilla tick, a new path now and then until it is there.
+    pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
         let t = self.target;
         let above = [t[0], t[1] + 1, t[2]];
         if near_center(above, e.pos, w.accepted) {
@@ -386,7 +434,7 @@ impl MoveTo {
             self.reached = false;
             self.try_ticks += 1;
             if self.try_ticks % w.repath == 0 {
-                nav::move_to(e, level, bottom_center(above), w.speed);
+                nav::keep_moving_to(e, level, bottom_center(above), w.speed);
             }
         }
     }
@@ -429,6 +477,13 @@ pub(crate) enum GriefGoal {
         walk: MoveTo,
         /// Ticks spent waiting next to it.
         waited: i32,
+    },
+    /// A zombie tramples turtle eggs, like ZombieAttackTurtleEggGoal.
+    BreakEggs {
+        /// The walk to the eggs.
+        walk: MoveTo,
+        /// Ticks since it reached them.
+        reached: i32,
     },
 }
 
@@ -484,6 +539,14 @@ pub(crate) fn goals_for(name: &str) -> Vec<(i32, bool, bool, GriefGoal)> {
 }
 
 impl GriefGoal {
+    /// A fresh turtle egg goal of a zombie.
+    pub(crate) fn break_eggs() -> Self {
+        GriefGoal::BreakEggs {
+            walk: MoveTo::default(),
+            reached: 0,
+        }
+    }
+
     /// The vanilla class name, for the goal selector debug value.
     pub(crate) fn debug_name(&self) -> &'static str {
         match self {
@@ -493,6 +556,7 @@ impl GriefGoal {
             GriefGoal::WakeFriends { .. } => "SilverfishWakeUpFriendsGoal",
             GriefGoal::RaidGarden { .. } => "RaidGardenGoal",
             GriefGoal::EatBerries { .. } => "FoxEatBerriesGoal",
+            GriefGoal::BreakEggs { .. } => "ZombieAttackTurtleEggGoal",
         }
     }
 
@@ -505,6 +569,7 @@ impl GriefGoal {
             GriefGoal::WakeFriends { .. } => "silverfish_wake_up_friends",
             GriefGoal::RaidGarden { .. } => "rabbit_raid_garden",
             GriefGoal::EatBerries { .. } => "fox_eat_berries",
+            GriefGoal::BreakEggs { .. } => "zombie_attack_turtle_egg",
         }
     }
 
@@ -512,7 +577,9 @@ impl GriefGoal {
     pub(crate) fn every_tick(&self) -> bool {
         matches!(
             self,
-            GriefGoal::RaidGarden { .. } | GriefGoal::EatBerries { .. }
+            GriefGoal::RaidGarden { .. }
+                | GriefGoal::EatBerries { .. }
+                | GriefGoal::BreakEggs { .. }
         )
     }
 
@@ -544,7 +611,8 @@ fn is_block(state: u32, name: &str) -> bool {
     blocks::block_of_state(state).is_some_and(|b| b.name == name)
 }
 
-fn prop(state: u32, key: &str) -> Option<&'static str> {
+/// One property of a block state.
+pub(crate) fn prop(state: u32, key: &str) -> Option<&'static str> {
     let b = blocks::block_of_state(state)?;
     let mut idx = state - b.first_state;
     for (name, vals) in b.properties.iter().rev() {
@@ -669,6 +737,23 @@ pub(crate) fn can_use<P>(g: &mut GriefGoal, e: &mut Entity<P>, level: &impl Leve
         GriefGoal::EatBerries { walk, .. } => {
             fox_flags(e) & 32 == 0 && walk.can_use(e, &BERRY_WALK, |p| berries_valid(level, p))
         }
+        GriefGoal::BreakEggs { walk, .. } => {
+            if !level.mob_griefing() {
+                return false;
+            }
+            if walk.next_start > 0 {
+                walk.next_start -= 1;
+                return false;
+            }
+            // A found nest is searched again soon, a miss waits like MoveToBlockGoal.
+            if walk.find(e, &EGG_WALK, |p| egg_valid(level, p)) {
+                walk.next_start = reduced(20);
+                true
+            } else {
+                walk.next_start = reduced(200 + e.rng.next_int(200));
+                false
+            }
+        }
     }
 }
 
@@ -689,7 +774,31 @@ pub(crate) fn can_continue<P>(g: &mut GriefGoal, e: &mut Entity<P>, level: &impl
             *can_raid && walk.can_continue(garden_valid(level, t, *wants, can_raid))
         }
         GriefGoal::EatBerries { walk, .. } => walk.can_continue(berries_valid(level, walk.target)),
+        GriefGoal::BreakEggs { walk, .. } => walk.can_continue(egg_valid(level, walk.target)),
     }
+}
+
+// A turtle egg with air twice above it, like the RemoveBlockGoal isValidTarget.
+fn egg_valid(level: &impl Level, p: [i32; 3]) -> bool {
+    is_block(level.block(p[0], p[1], p[2]), "minecraft:turtle_egg")
+        && blocks::is_air_state(level.block(p[0], p[1] + 1, p[2]))
+        && blocks::is_air_state(level.block(p[0], p[1] + 2, p[2]))
+}
+
+// The turtle egg the mob stands on or beside, like RemoveBlockGoal getPosWithBlock.
+fn egg_near(level: &impl Level, p: [i32; 3]) -> Option<[i32; 3]> {
+    let spots = [
+        p,
+        [p[0], p[1] - 1, p[2]],
+        [p[0] - 1, p[1], p[2]],
+        [p[0] + 1, p[1], p[2]],
+        [p[0], p[1], p[2] - 1],
+        [p[0], p[1], p[2] + 1],
+        [p[0], p[1] - 2, p[2]],
+    ];
+    spots
+        .into_iter()
+        .find(|q| is_block(level.block(q[0], q[1], q[2]), "minecraft:turtle_egg"))
 }
 
 // The block next to a silverfish in a direction by vanilla index, from half its height.
@@ -733,6 +842,10 @@ pub(crate) fn start<P>(
             }
         },
         GriefGoal::RaidGarden { walk, .. } => walk.start(e, level, &GARDEN),
+        GriefGoal::BreakEggs { walk, reached } => {
+            walk.start(e, level, &EGG_WALK);
+            *reached = 0;
+        }
         GriefGoal::EatBerries { walk, waited } => {
             *waited = 0;
             let flags = fox_flags(e);
@@ -748,8 +861,11 @@ pub(crate) fn start<P>(
 
 /// Vanilla stop of a block changing goal.
 pub(crate) fn stop<P>(g: &mut GriefGoal, e: &mut Entity<P>) {
-    if let GriefGoal::Merge { .. } = g {
-        e.m().nav.stop();
+    match g {
+        GriefGoal::Merge { .. } => e.m().nav.stop(),
+        // The trampler lands softly once done, like RemoveBlockGoal stop.
+        GriefGoal::BreakEggs { .. } => e.fall_distance = 1.0,
+        _ => {}
     }
 }
 
@@ -843,6 +959,141 @@ pub(crate) fn tick<P>(
             }
             walk.tick(e, level, &BERRY_WALK);
         }
+        GriefGoal::BreakEggs { walk, reached } => break_eggs_tick(walk, reached, e, level, fx),
+    }
+}
+
+// Sound sources of the egg sounds, hostile for the zombie and blocks for the break.
+const HOSTILE: i32 = 5;
+const BLOCKS: i32 = 4;
+
+// A zombie bobs on the eggs it reached and breaks them after three seconds, like RemoveBlockGoal tick.
+fn break_eggs_tick<P>(
+    walk: &mut MoveTo,
+    reached: &mut i32,
+    e: &mut Entity<P>,
+    level: &impl Level,
+    fx: &mut Vec<Effect>,
+) {
+    walk.tick(e, level, &EGG_WALK);
+    let Some(eat) = egg_near(level, containing(e.pos.to_array())) else {
+        return;
+    };
+    if !walk.reached {
+        return;
+    }
+    let at = Vec3::new(
+        f64::from(eat[0]) + 0.5,
+        f64::from(eat[1]),
+        f64::from(eat[2]) + 0.5,
+    );
+    if *reached > 0 {
+        e.vel.y = 0.3;
+        let spread = [0; 3].map(|_| (e.rng.next_float() - 0.5) * 0.08);
+        let egg = magnetite_data::registries::ITEM.id("egg").unwrap_or(0) as i32;
+        let item = magnetite_protocol::types::ParticleOptions::Item(
+            magnetite_protocol::types::ItemStackTemplate::new(egg, 1),
+        );
+        let p = magnetite_protocol::types::Particle::named("minecraft:item", item);
+        egg_particles(p, at + Vec3::new(0.0, 0.7, 0.0), 3, spread, fx);
+    }
+    if *reached % 2 == 0 {
+        e.vel.y = -0.3;
+        if *reached % 6 == 0 && !e.is_silent() {
+            let pitch = 0.9 + e.rng.next_float() * 0.2;
+            let t = walk.target;
+            let pos = Vec3::new(
+                f64::from(t[0]) + 0.5,
+                f64::from(t[1]) + 0.5,
+                f64::from(t[2]) + 0.5,
+            );
+            egg_sound(
+                e,
+                "minecraft:entity.zombie.destroy_egg",
+                HOSTILE,
+                pos,
+                0.5,
+                pitch,
+                fx,
+            );
+        }
+    }
+    if *reached > 60 {
+        let from = level.block(eat[0], eat[1], eat[2]);
+        push(fx, Grief::RemoveBlock { pos: eat, from });
+        for _ in 0..20 {
+            let spread = [0; 3].map(|_| (e.rng.next_gaussian() * 0.02) as f32);
+            let p = magnetite_protocol::types::Particle::named(
+                "minecraft:poof",
+                magnetite_protocol::types::ParticleOptions::None,
+            );
+            egg_particles(p, at, 1, spread, fx);
+        }
+        if !e.is_silent() {
+            let roll = match level.level_rng() {
+                Some(r) => r.borrow_mut().next_float(),
+                None => e.rng.next_float(),
+            };
+            let pos = Vec3::new(at.x, at.y + 0.5, at.z);
+            egg_sound(
+                e,
+                "minecraft:entity.turtle_egg.break",
+                BLOCKS,
+                pos,
+                0.7,
+                0.9 + roll * 0.2,
+                fx,
+            );
+        }
+    }
+    *reached += 1;
+}
+
+// Particles a server sends at a spot with a spread and a speed of fifteen hundredths.
+fn egg_particles(
+    p: magnetite_protocol::types::Particle,
+    at: Vec3,
+    count: i32,
+    spread: [f32; 3],
+    fx: &mut Vec<Effect>,
+) {
+    use magnetite_protocol::Packet;
+    let speed = 0.15f32;
+    let packet = magnetite_protocol::packets::play::LevelParticles {
+        particle: p,
+        override_limiter: false,
+        always_show: false,
+        x: at.x,
+        y: at.y,
+        z: at.z,
+        x_dist: spread[0],
+        y_dist: spread[1],
+        z_dist: spread[2],
+        x_max_speed: speed,
+        y_max_speed: speed,
+        z_max_speed: speed,
+        count,
+        randomization: 0,
+    };
+    fx.push(Effect::Sound {
+        pos: at,
+        packet: std::sync::Arc::new(packet.to_bytes()),
+    });
+}
+
+// A sound at a block for everyone around, like the level playSound of the goal.
+fn egg_sound<P>(
+    e: &mut Entity<P>,
+    name: &str,
+    source: i32,
+    pos: Vec3,
+    volume: f32,
+    pitch: f32,
+    fx: &mut Vec<Effect>,
+) {
+    let seed = e.rng.next_long();
+    if let Some(packet) = crate::sound::sound_packet(name, source, pos, volume, pitch, seed) {
+        fx.push(Effect::Sound { pos, packet });
     }
 }
 
@@ -976,7 +1227,12 @@ impl<P> Entity<P> {
         // A copy of the random seeds the roll, so the mob draws nothing vanilla would not.
         let seed = self.rng.clone().next_long();
         let at = containing(self.pos.to_array());
-        let got = roll(self.dim, state, at, &silk_touch_axe(), seed);
+        let me = crate::loot::KillerGear {
+            entity: self.loot_entity(),
+            luck: 0.0,
+            slots: crate::loot::slots_used().then(|| std::sync::Arc::new(self.slot_snapshot())),
+        };
+        let got = roll((self.dim, at), state, &silk_touch_axe(), me, seed);
         drops.extend(got.into_iter().filter(|s| !s.is_empty()));
     }
 

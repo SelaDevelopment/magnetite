@@ -297,7 +297,11 @@ pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) {
         apply_instant(e, heal, amount, src, tick, &mut fx);
     } else if e.mob().is_some() {
         let why = magnetite_entity::entity_events::EffectCause::by(a.cause, a.source);
-        e.add_mob_effect_by(a.spec, why);
+        let effect = a.spec.effect;
+        let had = e.mob_effects.iter().any(|f| f.effect == effect);
+        if e.add_mob_effect_by(a.spec, why) && !had {
+            e.play_effect_added(effect, &mut fx);
+        }
     } else if e.is_player() {
         let eff = ActiveEffect {
             id: a.spec.effect,
@@ -318,7 +322,7 @@ fn harm_source(game: &mut Game, a: &EffectApply) -> DamageSource {
     let Some(origin) = a.origin else {
         return DamageSource::named("magic");
     };
-    let mut src = DamageSource::named("indirect_magic");
+    let mut src = DamageSource::named("indirect_magic").dealt_by(origin);
     src.source_pos = game.entities.get(origin).map(|e| e.pos);
     if let Some(owner) = a.source
         && let Some(by_player) = game.entities.get(owner).map(|e| e.is_player())

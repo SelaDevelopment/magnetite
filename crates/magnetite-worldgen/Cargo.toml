@@ -8,9 +8,11 @@ rust-version.workspace = true
 authors.workspace = true
 
 [dependencies]
+magnetite-block.workspace = true
 magnetite-data.workspace = true
 magnetite-world.workspace = true
 magnetite-nbt.workspace = true
+magnetite-protocol.workspace = true
 serde_json.workspace = true
 md-5.workspace = true
 flate2.workspace = true

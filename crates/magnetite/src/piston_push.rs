@@ -3,7 +3,7 @@
 use crate::explosion::Reader;
 use crate::game::{Game, GameEntity};
 use magnetite_block::{Dir, PistonPush};
-use magnetite_entity::{Aabb, Vec3, collect_boxes, collide_with_shapes, move_box, mth};
+use magnetite_entity::{Aabb, Vec3, collect_boxes_for, collide_with_shapes, move_box_for, mth};
 use magnetite_world::ChunkPos;
 use parking_lot::Mutex;
 use std::collections::HashMap;
@@ -167,10 +167,12 @@ impl Game {
         };
         let living = e.mob().is_some() || e.is_player();
         let b = e.bbox();
+        // Shapes like powder snow and scaffolding depend on who is pushed, like CollisionContext of.
+        let shaper = crate::entities::shaper_of(e);
         let got = if living {
-            move_box(&reader, b, want, e.on_ground, 0.6)
+            move_box_for(&reader, b, want, e.on_ground, 0.6, &shaper)
         } else {
-            let boxes = collect_boxes(&reader, &b.expand_towards(want));
+            let boxes = collect_boxes_for(&reader, &b.expand_towards(want), &shaper);
             collide_with_shapes(want, b, &boxes)
         };
         e.pos = e.pos + got;

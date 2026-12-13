@@ -404,6 +404,10 @@ pub trait Level {
     fn player_facts(&self, _id: i32) -> Option<PlayerFacts> {
         None
     }
+    /// An entity with its gear and slots as loot conditions see it, none when the world cannot say.
+    fn loot_party(&self, _id: i32) -> Option<magnetite_entity::loot::KillerGear> {
+        None
+    }
     /// Turns the bad omen of a player into trial omen, like a trial spawner that sees them.
     fn trial_omen(&mut self, _player: i32) {}
     /// Living entities in a box with their uuids, for trial spawners tracking their mobs.
@@ -440,6 +444,10 @@ pub trait Level {
     fn discard_entity(&mut self, _id: i32) {}
     /// Makes the creaking of a broken heart twitch to death, blamed on the cause when known.
     fn creaking_twitch(&mut self, _id: i32, _cause: Option<i32>, _explosion: bool) {}
+    /// True when a container entity still has to roll its loot, which it then does after this step.
+    fn unpack_container_entity(&mut self, _id: i32) -> bool {
+        false
+    }
     /// Container entities such as minecarts with chests inside a box, with their items.
     fn container_entities_in_box(
         &self,
@@ -557,6 +565,10 @@ pub trait Level {
     }
     /// Name of the biome at a position.
     fn biome(&self, _pos: Pos) -> Option<String> {
+        None
+    }
+    /// Tests an environment attribute check at a point, none when this level knows no time or weather.
+    fn attribute_check(&self, _check: &serde_json::Value, _at: [f64; 3]) -> Option<bool> {
         None
     }
     /// True in biomes where fire burns out faster.

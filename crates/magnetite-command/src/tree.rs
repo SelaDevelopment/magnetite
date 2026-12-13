@@ -1,7 +1,7 @@
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::Commands;
 use magnetite_protocol::types::command::{
-    ArgumentParser, CommandNode, CommandNodeKind, StringKind,
+    ArgumentParser, CommandNode, CommandNodeKind, CoordKind, CustomSuggestion, StringKind,
 };
 use std::sync::OnceLock;
 
@@ -12,9 +12,6 @@ static LEVELS: [&[u8]; 5] = [
     include_bytes!(concat!(env!("OUT_DIR"), "/level_3.bin")),
     include_bytes!(concat!(env!("OUT_DIR"), "/level_4.bin")),
 ];
-
-/// Suggestion type that makes the client ask the server.
-pub const ASK_SERVER: &str = "minecraft:ask_server";
 
 /// A command tree in packet form.
 #[derive(Debug, Clone, PartialEq)]
@@ -81,7 +78,7 @@ impl Tree {
             ..CommandNode::new(CommandNodeKind::Argument {
                 name: "args".into(),
                 parser: ArgumentParser::String(StringKind::GreedyPhrase),
-                suggestions: Some(ASK_SERVER.into()),
+                suggestions: Some(CustomSuggestion::AskServer),
             })
         });
         let lit = self.push(CommandNode {
@@ -131,6 +128,42 @@ impl Tree {
         let lit = self.push(CommandNode {
             executable: true,
             children: vec![player as i32],
+            ..CommandNode::new(CommandNodeKind::Literal(name.into()))
+        });
+        let root = self.root;
+        self.nodes[root].children.push(lit as i32);
+    }
+
+    /// Adds the environmentattribute command, which vanilla only registers in debug builds.
+    pub fn add_environment_attribute(&mut self) {
+        let name = "environmentattribute";
+        self.remove(name);
+        let pos = self.push(CommandNode {
+            executable: true,
+            ..CommandNode::new(CommandNodeKind::Argument {
+                name: "pos".into(),
+                parser: ArgumentParser::Coords {
+                    kind: CoordKind::Vec3,
+                    auto_center: true,
+                },
+                suggestions: None,
+            })
+        });
+        let get = self.push(CommandNode {
+            executable: true,
+            children: vec![pos as i32],
+            ..CommandNode::new(CommandNodeKind::Literal("get".into()))
+        });
+        let attribute = self.push(CommandNode {
+            children: vec![get as i32],
+            ..CommandNode::new(CommandNodeKind::Argument {
+                name: "attribute".into(),
+                parser: ArgumentParser::Resource("minecraft:environment_attribute".into()),
+                suggestions: None,
+            })
+        });
+        let lit = self.push(CommandNode {
+            children: vec![attribute as i32],
             ..CommandNode::new(CommandNodeKind::Literal(name.into()))
         });
         let root = self.root;

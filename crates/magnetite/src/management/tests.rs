@@ -675,7 +675,7 @@ fn unknown_players_wait_for_the_profile_services() {
     let mut ts = TestServer::with_config("mgmt-profiles", |c| {
         c.online_mode = true;
         // Trusted chat keys up front, so the server fetches none from Mojang.
-        c.chat_service_keys = vec![magnetite_net::Keys::generate().expect("key").public_der];
+        c.chat_service_keys = vec![crate::game::test_server::service_key_der()];
     });
     ts.game
         .host

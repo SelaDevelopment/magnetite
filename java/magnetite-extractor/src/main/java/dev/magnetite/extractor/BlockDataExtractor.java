@@ -3,14 +3,18 @@ package dev.magnetite.extractor;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.nio.file.Path;
+import java.util.Optional;
+import net.minecraft.core.Holder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.block.SoundType;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.sounds.BlockSoundSet;
 import net.minecraft.world.level.block.state.BlockState;
 
 /** Dumps class names, hardness, sounds, items, block entities and per state flags per block. */
@@ -18,7 +22,8 @@ public final class BlockDataExtractor {
     private BlockDataExtractor() {}
 
     /** Writes the block data table. */
-    public static void write(Path out) throws Exception {
+    public static void write(VanillaContext ctx, Path out) throws Exception {
+        Registry<BlockSoundSet> soundSets = ctx.registries().compositeAccess().lookupOrThrow(Registries.BLOCK_SOUND_SET);
         JsonObject blocks = new JsonObject();
         for (Block block : BuiltInRegistries.BLOCK) {
             JsonObject b = new JsonObject();
@@ -32,15 +37,15 @@ public final class BlockDataExtractor {
             b.addProperty("destroy_time", def.getDestroySpeed(EmptyBlockGetter.INSTANCE, BlockPos.ZERO));
             b.addProperty("explosion_resistance", block.getExplosionResistance());
             b.addProperty("requires_tool", def.requiresCorrectToolForDrops());
-            SoundType sound = def.getSoundType();
+            BlockSoundSet sound = def.getSounds().map(soundSets::getValueOrThrow).orElse(BlockSoundSet.EMPTY);
             JsonObject s = new JsonObject();
-            s.addProperty("volume", sound.getVolume());
-            s.addProperty("pitch", sound.getPitch());
-            s.addProperty("break", name(sound.getBreakSound()));
-            s.addProperty("step", name(sound.getStepSound()));
-            s.addProperty("place", name(sound.getPlaceSound()));
-            s.addProperty("hit", name(sound.getHitSound()));
-            s.addProperty("fall", name(sound.getFallSound()));
+            s.addProperty("volume", sound.volume());
+            s.addProperty("pitch", sound.pitch());
+            s.addProperty("break", name(sound.breakSound()));
+            s.addProperty("step", name(sound.stepSound()));
+            s.addProperty("place", name(sound.placeSound()));
+            s.addProperty("hit", name(sound.hitSound()));
+            s.addProperty("fall", name(sound.fallSound()));
             b.add("sound", s);
             Item item = block.asItem();
             b.addProperty("item", item == net.minecraft.world.item.Items.AIR ? null : BuiltInRegistries.ITEM.getKey(item).toString());
@@ -81,7 +86,8 @@ public final class BlockDataExtractor {
         Json.write(out.resolve("block_data.json"), root);
     }
 
-    private static String name(SoundEvent e) {
-        return e.location().toString();
+    // A block without that sound gets an empty name.
+    private static String name(Optional<Holder<SoundEvent>> e) {
+        return e.map(h -> h.value().location().toString()).orElse("");
     }
 }

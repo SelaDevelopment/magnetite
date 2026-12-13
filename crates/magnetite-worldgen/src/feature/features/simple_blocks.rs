@@ -8,6 +8,7 @@ use crate::feature::pos::{between_closed, p};
 use crate::feature::provider::{IntProvider, Pred, StateProvider, jbool, jint, jstr};
 use crate::feature::region::Hm;
 use crate::random::{RandomSource, WorldgenRandom};
+use crate::shape::GenTick;
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -24,12 +25,14 @@ impl Feature for NoOp {
 
 struct SimpleBlock {
     to_place: StateProvider,
+    schedule_tick: bool,
 }
 
 /// Parses simple block.
 pub fn parse_simple_block(v: &Value) -> Arc<dyn Feature> {
     Arc::new(SimpleBlock {
         to_place: StateProvider::parse(&v["to_place"]),
+        schedule_tick: jbool(v, "schedule_tick", false),
     })
 }
 
@@ -84,6 +87,9 @@ impl Feature for SimpleBlock {
             super::moss::place_pale_moss_carpet(r, o);
         } else {
             r.set(o, state);
+        }
+        if self.schedule_tick {
+            r.schedule(GenTick::block([o.x, o.y, o.z], r.get(o)).after(1));
         }
         true
     }
@@ -147,6 +153,10 @@ impl Feature for Spring {
         .count() as i32;
         if rocks == self.rock_count && holes == self.hole_count {
             r.set(o, self.fluid);
+            // The spring flows even where the write was refused, like vanilla.
+            if let Some(tick) = GenTick::fluid([o.x, o.y, o.z], self.fluid) {
+                r.schedule(tick);
+            }
             return true;
         }
         false
@@ -190,14 +200,21 @@ impl Feature for Disk {
 impl Disk {
     fn place_column(&self, r: &mut Region, rng: &mut Rng, top: i32, bottom: i32, col: Pos) -> bool {
         let mut any = false;
+        let mut placed_above = false;
         let mut y = top;
         while y > bottom {
             let pos = col.at_y(y);
             if self.target.test(r, pos) {
                 if let Some(state) = self.provider.optional(r, rng, pos) {
                     r.set(pos, state);
+                    if !placed_above {
+                        r.mark_above(pos);
+                    }
                     any = true;
+                    placed_above = true;
                 }
+            } else {
+                placed_above = false;
             }
             y -= 1;
         }
@@ -436,13 +453,5 @@ fn should_snow(r: &Region, biome: &crate::biome::BiomeInfo, pos: Pos) -> bool {
 }
 
 fn snow_can_survive(r: &Region, pos: Pos) -> bool {
-    let below = r.get(pos.below());
-    if block_states::in_tag("cannot_support_snow_layer", below) {
-        return false;
-    }
-    if block_states::in_tag("support_override_snow_layer", below) {
-        return true;
-    }
-    behavior::collision_face_full(below, crate::feature::pos::Dir::Up)
-        || (ids().snow.is(below) && block_states::int_prop(below, "layers") == Some(8))
+    behavior::can_survive(r, ids().snow.def, pos)
 }

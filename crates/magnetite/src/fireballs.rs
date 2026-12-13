@@ -1,9 +1,10 @@
 // Game side of projectile hits on fireballs, wither skulls, small fireballs and block hooks.
 
 use crate::game::{Game, GameEntity};
+use crate::mounts::in_entity_tag;
 use magnetite_block::Shot;
 use magnetite_command::GameMode;
-use magnetite_command::rules::id::MOB_GRIEFING;
+use magnetite_command::rules::id::{MOB_GRIEFING, PROJECTILES_CAN_BREAK_BLOCKS};
 use magnetite_entity::{DamageSource, Effect, EffectApply, EffectSpec, GameOp, Vec3, mth};
 use uuid::Uuid;
 
@@ -264,14 +265,26 @@ impl Game {
             Some(_) => self.world.cmd.rules.bool(MOB_GRIEFING),
             None => true,
         };
+        // The owner may break blocks, like ownerCanBreakBlock without a can break list.
+        let breaker = match o {
+            Some((_, _, _, Some(mode))) => mode != GameMode::Adventure,
+            Some(_) => self.world.cmd.rules.bool(MOB_GRIEFING),
+            None => self.world.default_game_mode != GameMode::Adventure,
+        };
+        let may_break = breaker
+            && self.world.cmd.rules.bool(PROJECTILES_CAN_BREAK_BLOCKS)
+            && magnetite_data::entities::by_name(kind)
+                .is_some_and(|k| in_entity_tag(k.id, "minecraft:impact_projectiles"));
         Shot {
             kind,
+            id: Some(projectile),
             owner: o
                 .filter(|o| o.2)
                 .map(|(id, uuid, _, _)| (id, uuid.as_u128())),
             burning,
             may_interact,
             adventure: matches!(o, Some((_, _, _, Some(GameMode::Adventure)))),
+            may_break,
         }
     }
 

@@ -180,14 +180,13 @@ public final class WorldGeneration {
                 x, z);
     }
 
-    /** Runs plugin terrain steps on a chunk. */
-    boolean terrain(int x, int z, int steps, int[] states, int minY, int maxY, int[] biomeIds) {
+    /** Runs plugin terrain steps on a chunk, true when a step set a biome. */
+    boolean terrain(int x, int z, int steps, int[] states, int minY, int maxY, BiomeColumn biomeIds) {
         ChunkGenerator g = generator;
         if (g == null) {
             return false;
         }
         GenChunkData data = new GenChunkData(states, minY, maxY, biomeIds, blocks, biomes);
-        boolean changed = false;
         try {
             if ((steps & STEP_NOISE) != 0) {
                 g.generateNoise(info, random(x, z), x, z, data);
@@ -195,7 +194,7 @@ public final class WorldGeneration {
             if ((steps & STEP_SURFACE) != 0) {
                 g.generateSurface(info, random(x, z), x, z, data);
                 g.generateBedrock(info, random(x, z), x, z, data);
-                changed = legacy(g, x, z, states, minY, maxY, biomeIds);
+                legacy(g, x, z, states, minY, maxY, biomeIds);
             }
             if ((steps & STEP_CAVES) != 0) {
                 g.generateCaves(info, random(x, z), x, z, data);
@@ -203,14 +202,14 @@ public final class WorldGeneration {
         } finally {
             data.breakLink();
         }
-        return changed;
+        return biomeIds.changed();
     }
 
     // The old whole chunk call, which Paper runs after the bedrock step until it is missing.
-    private boolean legacy(ChunkGenerator g, int x, int z, int[] states, int minY, int maxY, int[] biomeIds) {
+    private void legacy(ChunkGenerator g, int x, int z, int[] states, int minY, int maxY, BiomeColumn biomeIds) {
         World w = world;
         if (!legacy || w == null) {
-            return false;
+            return;
         }
         LegacyBiomeGrid grid = new LegacyBiomeGrid(biomeIds, minY, maxY, biomes);
         ChunkGenerator.ChunkData data;
@@ -224,7 +223,7 @@ public final class WorldGeneration {
             }
         } catch (UnsupportedOperationException e) {
             legacy = false;
-            return false;
+            return;
         } finally {
             grid.breakLink();
         }
@@ -233,7 +232,6 @@ public final class WorldGeneration {
                     "Plugins must use createChunkData(World) rather than implementing ChunkData: " + data);
         }
         old.applyTo(states, minY);
-        return grid.changed();
     }
 
     /** Tells whether the world has block populators. */

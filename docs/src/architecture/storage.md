@@ -1,6 +1,6 @@
 # Storage
 
-Magnetite reads and writes the vanilla 26.3 world format, data version 5023. Worlds move between Magnetite and vanilla or Paper 26.3 without conversion.
+Magnetite reads and writes the vanilla 26.4 world format, data version 5136. Worlds move between Magnetite and vanilla or Paper 26.4 without conversion.
 
 ## Layout
 
@@ -24,7 +24,7 @@ The world folder is named by `level-name` in server.properties, `world` by defau
 - 4 KiB sectors with the vanilla header and timestamps.
 - Compression follows `region-file-compression`: deflate, lz4 or none. Gzip files are read too.
 - Chunks larger than 1 MiB go to external `.mcc` files.
-- Chunks hold block and biome palettes, sky and block light, block entities, scheduled block and fluid ticks, structure starts and references, and heightmaps.
+- Chunks hold block palettes, one biome per block as in 26.4, sky and block light, block entities, scheduled block and fluid ticks, structure starts and references, and heightmaps.
 
 ## Entities
 
@@ -36,6 +36,12 @@ The world folder is named by `level-name` in server.properties, `world` by defau
 ## Generation state
 
 Decoration writes into neighbouring chunks, so chunks that are generated but not final are saved as vanilla proto chunks. After a restart, exactly the chunks that were never decorated get decorated, and none twice.
+
+These chunks keep everything generation placed in them: block entities, entities, scheduled block and fluid ticks, and structure starts and references. All of it reaches the game once the chunk is complete.
+
+Decoration next to a complete chunk changes nothing in it except for ores, which are written straight into its sections like vanilla.
+
+Blocks that need a shape update or a fluid tick after generation are saved in the chunk's `PostProcessing` lists. Magnetite runs them once when the chunk starts ticking.
 
 ## IO model
 
@@ -57,4 +63,34 @@ Decoration writes into neighbouring chunks, so chunks that are generated but not
 
 ## Older worlds
 
-Worlds from older versions are upgraded once with vanilla's `--forceUpgrade`. A Rust DataFixer is out of scope.
+Worlds from 26.3 open directly. Magnetite applies the 26.4 chunk fixes as it reads each chunk: the biome move, the blending data and the fluid renames. Older status names and light from older light engines are fixed too. It rebuilds per block biomes from the saved noise biomes the way vanilla does, and writes the chunk back in the 26.4 layout on the next save.
+
+The biome rebuild reads each neighbour the way the vanilla biomes step does:
+
+1. A chunk the game holds lends its current block biomes, edits not saved yet included.
+2. A chunk still in generation lends its noise biomes, or its block biomes once decorated.
+3. A saved chunk lends what the disk holds.
+4. A chunk nobody made yet gets the noise biomes the generator would give it. In a flat world that is the world's one biome.
+
+Chunks saved before decoration keep the noise biomes their own noise biomes step made, like a vanilla proto chunk.
+
+Worlds from versions before 26.3 are upgraded once with vanilla's `--forceUpgrade`. A full Rust DataFixer is out of scope.
+
+### Terrain blending
+
+New terrain blends into old chunks like vanilla. A chunk counts as old when a version before the blending change saved it or it carries blending data, and it stays old.
+
+- New chunks within seven chunks of an old one blend their noise biomes, surface height, density and carvers into it.
+- Old chunks sample their edges once per load. A chunk the game holds is read as it is now, changes not saved yet included. Other chunks are read from their last save.
+- The sampled heights are saved with the blending data, so later terrain blends against the same heights.
+- An old chunk that Magnetite decorates records the leaves and fluids at its edges for post processing.
+
+### Below zero retrogen
+
+Chunks that a version before the build height grew saved, and that an optimized world left waiting, still get the vanilla retrogen:
+
+- New ground is generated below y 0, blended into the old chunk.
+- The old bedrock floor from y 0 to 4 turns to deepslate.
+- Columns whose old floor had a hole stay open below it.
+- Decoration writes only below y 0.
+- Structure starts the chunk was saved with are kept. New starts are added only when the whole structure is below y 0.

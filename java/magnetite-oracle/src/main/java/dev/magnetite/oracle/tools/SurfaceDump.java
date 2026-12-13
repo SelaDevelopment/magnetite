@@ -3,7 +3,6 @@ package dev.magnetite.oracle.tools;
 import dev.magnetite.extractor.VanillaContext;
 import java.io.ByteArrayOutputStream;
 import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
 import java.nio.file.Files;
@@ -12,7 +11,6 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Set;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -22,33 +20,32 @@ import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
-import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.BiomeManager;
-import net.minecraft.world.level.biome.BiomeResolver;
 import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.biome.CachedChunkBiomeResolver;
 import net.minecraft.world.level.biome.Climate;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSource;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.TheEndBiomeSource;
 import net.minecraft.world.level.block.Block;
-import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
 import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
-import net.minecraft.world.level.levelgen.blending.Blender;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
-import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
 /** Dumps chunk blocks after the surface stage and after the carver stage. */
@@ -64,9 +61,6 @@ public final class SurfaceDump {
     private static int dimMinY;
     private static int dimHeight;
     private static long seed;
-    private static Method doFill;
-    private static Method buildSurface;
-    private static Method generateCarvers;
     private static final Map<Long, ProtoChunk> BIOME_CHUNKS = new HashMap<>();
 
     /** Entry point. */
@@ -102,18 +96,8 @@ public final class SurfaceDump {
             Field fluidField = NoiseBasedChunkGenerator.class.getDeclaredField("globalFluidPicker");
             fluidField.setAccessible(true);
             fluidPicker = ((Supplier<Aquifer.FluidPicker>) fluidField.get(generator)).get();
-            rs = RandomState.create(noises, seed, settings);
+            rs = RandomState.createForGenerator(noises, seed, generator, LevelHeightAccessor.create(dimMinY, dimHeight));
             containers = PalettedContainerFactory.create(access);
-
-            doFill = NoiseBasedChunkGenerator.class.getDeclaredMethod("doFill", NoiseChunk.class, ChunkAccess.class);
-            buildSurface = NoiseBasedChunkGenerator.class.getDeclaredMethod(
-                "buildSurface", ChunkAccess.class, NoiseChunk.class, RandomState.class, BiomeManager.class, Set.class, MaterialRule.class);
-            generateCarvers = NoiseBasedChunkGenerator.class.getDeclaredMethod(
-                "generateCarvers", ChunkAccess.class, Blender.class, NoiseChunk.class, RandomState.class, BiomeManager.class,
-                WorldGenRegion.class, MaterialRule.class);
-            doFill.setAccessible(true);
-            buildSurface.setAccessible(true);
-            generateCarvers.setAccessible(true);
 
             List<int[]> chunks = new ArrayList<>();
             if (args.length > 2) {
@@ -145,16 +129,16 @@ public final class SurfaceDump {
             int quartsY = QuartPos.fromBlock(dimHeight);
             int baseQy = QuartPos.fromBlock(dimMinY);
             Climate.Sampler climate = rs.createClimateSampler(SamplerContext.builder().enableCaches().build());
-            BiomeResolver r = biomeSource.createResolverForChunk(climate, cx * 4, baseQy, cz * 4, 4, quartsY, 4);
+            NoiseBiomeResolver r = biomeSource.createResolverForChunk(climate, cx * 4, baseQy, cz * 4, 4, quartsY, 4);
             ProtoChunk pc = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, LevelHeightAccessor.create(dimMinY, dimHeight), containers, null);
-            pc.fillBiomesFromNoise(r);
-            pc.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES);
+            pc.fillNoiseBiomesFromNoise(containers, r);
+            pc.setPersistedStatus(ChunkStatus.NOISE_BIOMES);
             return pc;
         });
     }
 
-    private static BiomeResolver stored() {
-        return (qx, qy, qz) -> biomeChunk(qx >> 2, qz >> 2).getNoiseBiome(qx, qy, qz);
+    private static NoiseBiomeResolver stored() {
+        return (qx, qy, qz) -> biomeChunk(qx >> 2, qz >> 2).getNoiseBiomeChunk().getNoiseBiome(qx, qy, qz);
     }
 
     private static byte[] generate(int cx, int cz, boolean carvers) throws Exception {
@@ -168,14 +152,11 @@ public final class SurfaceDump {
                 biomeChunk(cx + dx, cz + dz);
             }
         }
-        BiomeManager biomeManager = new BiomeManager(stored(), BiomeManager.obfuscateSeed(seed));
-        MaterialRule rule = settings.materialRule().value();
-        try (NoiseChunk nc = new NoiseChunk(rs, null, settings, fluidPicker, Blender.empty(), volume)) {
-            doFill.invoke(generator, nc, chunk);
-            buildSurface.invoke(generator, chunk, nc, rs, biomeManager, null, rule);
-            if (carvers) {
-                generateCarvers.invoke(generator, chunk, Blender.empty(), nc, rs, biomeManager, null, rule);
-            }
+        // The biomes status upscales the noise biomes of the three by three neighbours into block biomes.
+        chunk.fillBiomes(new CachedChunkBiomeResolver(chunk, stored(), BiomeManager.obfuscateSeed(seed)));
+        chunk.setPersistedStatus(ChunkStatus.BIOMES);
+        try (NoiseChunk nc = DumpUtil.noiseChunk(settings, rs, fluidPicker, volume, Beardifier.EMPTY)) {
+            DumpUtil.buildTerrain(generator, settings, rs, chunk, nc, carvers);
         }
         ByteBuffer rec = ByteBuffer.allocate(8 + dimHeight * 256 * 2 + 512 * 2).order(ByteOrder.LITTLE_ENDIAN);
         rec.putInt(cx).putInt(cz);

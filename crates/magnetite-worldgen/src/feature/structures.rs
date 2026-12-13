@@ -5,7 +5,8 @@ use super::decorate::StepHook;
 use super::pos::p;
 use super::region::{Hm, Region};
 use super::registry::placed;
-use crate::random::WorldgenRandom;
+use crate::random::{RandomSource, WorldgenRandom};
+use crate::shape::GenTick;
 use crate::structure::StructureGenerator;
 use crate::structure::level::{
     BlockEntity, ChunkHeights, EntitySpawn, FeatureRunner, HeightProvider, Level, Placed,
@@ -63,6 +64,22 @@ impl HeightProvider for View<'_, '_> {
     fn block_at(&self, x: i32, y: i32, z: i32) -> u32 {
         self.cell.borrow().get(p(x, y, z))
     }
+
+    fn takes_writes(&self, x: i32, z: i32) -> bool {
+        self.cell.borrow().takes_writes(x, z)
+    }
+
+    fn may_write(&self, y: i32) -> bool {
+        self.cell.borrow().may_write(y)
+    }
+
+    fn is_scheduled(&self, tick: &GenTick) -> bool {
+        self.cell.borrow().is_scheduled(tick)
+    }
+
+    fn random_below(&self, bound: i32) -> i32 {
+        self.cell.borrow_mut().next_int_bound(bound)
+    }
 }
 
 struct Runner<'c, 'r> {
@@ -78,7 +95,7 @@ impl FeatureRunner for Runner<'_, '_> {
         pos: (i32, i32, i32),
     ) -> bool {
         let mut r = self.cell.borrow_mut();
-        flush(&mut r, level.chunk, &mut level.out.spill);
+        flush(&mut r, level.chunk, level.out);
         let ok = placed(feature).place(&mut r, random, p(pos.0, pos.1, pos.2), false);
         pull(&r, level.chunk);
         ok
@@ -116,7 +133,7 @@ impl StepHook for StructureHook<'_, '_> {
             let mut out = Placed::default();
             self.sg
                 .place_structure_with(si, c, &view, &mut out, Some(&runner));
-            flush(&mut cell.borrow_mut(), c, &mut out.spill);
+            flush(&mut cell.borrow_mut(), c, &mut out);
             self.block_entities.extend(out.block_entities);
             self.entities.extend(out.entities);
         }
@@ -140,21 +157,27 @@ fn to_chunk(region: &Region) -> Chunk {
     chunk
 }
 
-// Writes the chunk differences and the pending neighbour writes into the region.
-fn flush(region: &mut Region, chunk: &Chunk, spill: &mut Vec<((i32, i32, i32), u32)>) {
+// Writes the chunk differences, the pending neighbour writes, the post processing marks and the ticks into the region.
+fn flush(region: &mut Region, chunk: &Chunk, out: &mut Placed) {
     for y in region.min_y..region.min_y + region.height {
         for z in 0..16 {
             for x in 0..16 {
                 let pos = p(region.cx * 16 + x, y, region.cz * 16 + z);
                 let s = chunk.block(x as usize, y, z as usize);
                 if s != region.get(pos) {
-                    region.set(pos, s);
+                    region.set_known_shape(pos, s);
                 }
             }
         }
     }
-    for ((x, y, z), s) in spill.drain(..) {
-        region.set(p(x, y, z), s);
+    for ((x, y, z), s) in out.spill.drain(..) {
+        region.set_known_shape(p(x, y, z), s);
+    }
+    for (x, y, z) in out.post.drain(..) {
+        region.mark(p(x, y, z));
+    }
+    for tick in out.ticks.drain(..) {
+        region.schedule(tick);
     }
 }
 

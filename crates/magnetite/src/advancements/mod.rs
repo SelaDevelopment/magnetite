@@ -12,6 +12,7 @@ mod pred;
 mod pred_oracle;
 
 pub(crate) use facts::{Arg, DmgF, EntF, Event, ItemF, LocF};
+pub(crate) use pred::{entity_from, location_at};
 
 use crate::game::{Game, GameEntity};
 use magnetite_command::advancement::{self as adv, Progress, Registry};
@@ -991,33 +992,40 @@ impl Game {
         let Some(a) = reg.map.get(adv_id) else {
             return false;
         };
-        let now = now_ms();
-        let Some(st) = self.adv_state(id) else {
-            return false;
-        };
-        let was_done = st.progress.is_done(a);
         let mut changed = false;
-        match crit {
-            Some(c) => changed |= st.progress.grant(a, c, now),
-            None if a.criteria.is_empty() => changed |= st.progress.grant(a, "", now),
-            None => {
-                for c in &a.criteria {
-                    changed |= st.progress.grant(a, &c.name, now);
-                }
+        let crits: Vec<&str> = match crit {
+            Some(c) => vec![c],
+            None if a.criteria.is_empty() => vec![""],
+            None => a.criteria.iter().map(|c| c.name.as_str()).collect(),
+        };
+        for c in crits {
+            let Some(st) = self.adv_state(id) else {
+                return changed;
+            };
+            let was_done = st.progress.is_done(a);
+            if !st.progress.grant(a, c, now_ms()) {
+                continue;
+            }
+            // Plugins may refuse the criterion, like PlayerAdvancements award in Paper.
+            let refused = !c.is_empty() && crate::player_events::advancement_grant(id, adv_id, c);
+            // A listener may change this very state, so it is looked up again.
+            let Some(st) = self.adv_state(id) else {
+                return changed;
+            };
+            if refused {
+                st.progress.revoke(a, c);
+                continue;
+            }
+            changed = true;
+            st.dirty = true;
+            st.changed.insert(adv_id.to_owned());
+            st.listen_dirty = true;
+            if !was_done && st.progress.is_done(a) {
+                st.roots.insert(reg.root_of(adv_id));
+                self.adv_complete(id, a);
             }
         }
-        if !changed {
-            return false;
-        }
-        st.dirty = true;
-        st.changed.insert(adv_id.to_owned());
-        st.listen_dirty = true;
-        let done = st.progress.is_done(a);
-        if done && !was_done {
-            st.roots.insert(reg.root_of(adv_id));
-            self.adv_complete(id, a);
-        }
-        true
+        changed
     }
 
     fn adv_revoke_inner(&mut self, id: i32, adv_id: &str, crit: Option<&str>) -> bool {
@@ -1025,24 +1033,37 @@ impl Game {
         let Some(a) = reg.map.get(adv_id) else {
             return false;
         };
-        let Some(st) = self.adv_state(id) else {
+        let Some(mut st) = self.adv_state(id) else {
             return false;
         };
         let was_done = st.progress.is_done(a);
         let mut changed = false;
-        match crit {
-            Some(c) => changed |= st.progress.revoke(a, c),
-            None => {
-                let earned: Vec<String> = st
-                    .progress
-                    .done
-                    .get(adv_id)
-                    .map(|m| m.keys().cloned().collect())
-                    .unwrap_or_default();
-                for c in earned {
-                    changed |= st.progress.revoke(a, &c);
-                }
+        let crits: Vec<String> = match crit {
+            Some(c) => vec![c.to_owned()],
+            None => st
+                .progress
+                .done
+                .get(adv_id)
+                .map(|m| m.keys().cloned().collect())
+                .unwrap_or_default(),
+        };
+        for c in crits {
+            let before = st.progress.is_done(a);
+            if !st.progress.revoke(a, &c) {
+                continue;
             }
+            let undone = before && !st.progress.is_done(a);
+            // Plugins may keep the criterion, like PlayerAdvancements revoke in Paper.
+            let kept = crate::player_events::advancement_revoke(id, adv_id, &c, undone);
+            st = match self.adv_state(id) {
+                Some(st) => st,
+                None => return changed,
+            };
+            if kept {
+                st.progress.grant(a, &c, now_ms());
+                continue;
+            }
+            changed = true;
         }
         if !changed {
             return false;

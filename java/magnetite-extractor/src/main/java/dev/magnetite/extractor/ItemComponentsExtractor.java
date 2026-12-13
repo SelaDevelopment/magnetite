@@ -46,19 +46,14 @@ public final class ItemComponentsExtractor {
         JsonObject root = new JsonObject();
         Field range = net.minecraft.world.level.block.DropExperienceBlock.class.getDeclaredField("xpRange");
         range.setAccessible(true);
-        Field catalyst = net.minecraft.world.level.block.SculkCatalystBlock.class.getDeclaredField("xpRange");
-        catalyst.setAccessible(true);
+        Field entityRange = net.minecraft.world.level.block.DropExperienceEntityBlock.class.getDeclaredField("xpRange");
+        entityRange.setAccessible(true);
         for (var block : BuiltInRegistries.BLOCK) {
             net.minecraft.util.valueproviders.IntProvider p = null;
             if (block instanceof net.minecraft.world.level.block.DropExperienceBlock) {
                 p = (net.minecraft.util.valueproviders.IntProvider) range.get(block);
-            } else if (block instanceof net.minecraft.world.level.block.SculkCatalystBlock) {
-                p = (net.minecraft.util.valueproviders.IntProvider) catalyst.get(block);
-            } else if (block instanceof net.minecraft.world.level.block.RedStoneOreBlock) {
-                p = net.minecraft.util.valueproviders.UniformInt.of(1, 5);
-            } else if (block instanceof net.minecraft.world.level.block.SculkSensorBlock
-                    || block instanceof net.minecraft.world.level.block.SculkShriekerBlock) {
-                p = net.minecraft.util.valueproviders.ConstantInt.of(5);
+            } else if (block instanceof net.minecraft.world.level.block.DropExperienceEntityBlock) {
+                p = (net.minecraft.util.valueproviders.IntProvider) entityRange.get(block);
             }
             if (p != null) {
                 JsonObject o = new JsonObject();

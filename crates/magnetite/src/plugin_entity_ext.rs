@@ -86,6 +86,27 @@ fn read_loot(e: &GameEntity, key: &str) -> Option<Prop> {
     })
 }
 
+/// True while a chest vehicle holds a loot table that was not rolled yet.
+pub(crate) fn sealed(e: &GameEntity) -> bool {
+    let held = e.nbt_rest.as_ref();
+    held.is_some_and(|r| r.contains_key("LootTable"))
+}
+
+/// Rolls the loot a chest vehicle still holds back, with the advancement trigger of the player opening it.
+pub(crate) fn unpack(e: &mut GameEntity, opener: Option<&mut GameEntity>) {
+    if !sealed(e) {
+        return;
+    }
+    let who = opener.as_deref().map(crate::cmd_host::killer_gear);
+    let biomes = crate::host_loot_env::Biomes(e.dim);
+    let table = e.unpack_chest(who.as_ref(), Some(&biomes));
+    if let (Some(table), Some(p)) = (table, opener) {
+        crate::advancements::fire(p, "minecraft:player_generates_container_loot", || {
+            vec![("loot_table", crate::advancements::Arg::Str(table))]
+        });
+    }
+}
+
 fn write_loot(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
     match key {
         "loot_table" => {
@@ -279,6 +300,7 @@ pub(crate) fn apply_ext(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> O
     if let Some(slot) = key.strip_prefix("slot_") {
         let slot: usize = slot.parse().ok()?;
         let item = v.item()?;
+        unpack(e, None);
         let items = match e.ext_mut()? {
             Ext::Boat(b) if b.chest => &mut b.items,
             Ext::Cart(c) if c.has_inventory() => &mut c.items,

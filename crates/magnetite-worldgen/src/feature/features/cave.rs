@@ -109,6 +109,7 @@ impl Multiface {
                     return false;
                 };
                 r.set(pos, new);
+                r.mark(pos);
                 if rng.next_float() < self.spread {
                     self.spread_from(r, new, pos, *d, rng);
                 }
@@ -143,8 +144,11 @@ impl Multiface {
                     || (ids().water.is(existing) && behavior::fluid_is_source(existing));
                 if replace && self.valid_for_placement(r, existing, sp, sf) {
                     if let Some(new) = self.state_for_placement(r, existing, sp, sf) {
-                        r.set(sp, new);
-                        return;
+                        r.mark(sp);
+                        // A refused write lets the next direction try, like vanilla.
+                        if r.set(sp, new) {
+                            return;
+                        }
                     }
                     break;
                 }

@@ -372,12 +372,7 @@ pub(crate) fn hurt_blocking(
         *blocked = true;
         return false;
     }
-    match crate::plugin_events::damage(
-        e.id,
-        src.attacker,
-        &info::damage_info(src.kind).name,
-        damage,
-    ) {
+    match crate::plugin_events::damage(e.id, &src, damage) {
         None => return false,
         Some(d) => damage = d,
     }
@@ -478,7 +473,7 @@ pub(crate) fn hurt_blocking(
             entity_id: id,
             source_type: src.kind,
             source_cause_id: src.attacker.unwrap_or(-1),
-            source_direct_id: src.attacker.unwrap_or(-1),
+            source_direct_id: src.direct_entity().unwrap_or(-1),
             source_pos: None,
         };
         fx.push(Effect::Tracking {
@@ -574,18 +569,17 @@ pub(crate) fn apply_queued_hit(
     let mut blocked = false;
     let mut hurt = false;
     let mut defender = None;
+    let dealers = crate::plugin_events::dealers(entities, &src);
     if let Some(e) = entities.get_mut(id) {
-        hurt = hurt_blocking(
-            e,
-            Hit {
-                src,
-                amount,
-                attacker,
-                tick,
-            },
-            &mut fx,
-            &mut blocked,
-        );
+        let hit = Hit {
+            src,
+            amount,
+            attacker,
+            tick,
+        };
+        hurt = crate::plugin_events::with_dealers(dealers, || {
+            hurt_blocking(e, hit, &mut fx, &mut blocked)
+        });
         let resist = state(e).map_or(0.0, |s| s.attrs.value("knockback_resistance"));
         defender = Some((e.pos, resist));
     }

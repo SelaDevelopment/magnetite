@@ -237,6 +237,15 @@ impl Dispatcher {
             };
             add_root(&base, &mut required, &mut roots, *level, root);
         }
+        // Vanilla registers this only in debug builds, Magnetite offers it to game masters.
+        base.add_environment_attribute();
+        let root = RootCommand {
+            label: "environmentattribute".into(),
+            node: 0,
+            gate: Gate::Vanilla(2),
+            permission: "minecraft.command.environmentattribute".into(),
+        };
+        add_root(&base, &mut required, &mut roots, 2, root);
         if ping {
             base.add_player_arg("ping", "target");
             let root = RootCommand {

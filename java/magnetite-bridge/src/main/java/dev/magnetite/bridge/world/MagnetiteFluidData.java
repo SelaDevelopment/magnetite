@@ -48,7 +48,8 @@ public final class MagnetiteFluidData implements FluidData {
     }
 
     private static Fluid fluid(String key) {
-        NamespacedKey k = NamespacedKey.fromString(key);
+        // Flowing fluids have no type of their own since 26.4, so a flowing name means the fluid itself.
+        NamespacedKey k = NamespacedKey.fromString(key.replace(":flowing_", ":"));
         Fluid f = k == null ? null : Registry.FLUID.get(k);
         return f != null ? f : Fluid.EMPTY;
     }
@@ -76,7 +77,7 @@ public final class MagnetiteFluidData implements FluidData {
             }
             // Falling fluid is full, others lose one per level like the legacy level.
             int amount = legacy >= 8 ? 8 : 8 - legacy;
-            return new MagnetiteFluidData(water ? Fluid.FLOWING_WATER : Fluid.FLOWING_LAVA, amount, false);
+            return new MagnetiteFluidData(water ? Fluid.WATER : Fluid.LAVA, amount, false);
         }
         return new MagnetiteFluidData(Fluid.EMPTY, 0, false);
     }

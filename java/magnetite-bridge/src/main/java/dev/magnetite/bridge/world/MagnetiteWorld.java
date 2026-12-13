@@ -473,7 +473,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return min - 1;
     }
 
-    // Biomes, one per four by four by four cell like vanilla.
+    // Biomes, one per block like vanilla since 26.4.
 
     @Override
     public org.bukkit.block.Biome getBiome(int x, int y, int z) {
@@ -485,16 +485,16 @@ public final class MagnetiteWorld extends AbstractWorld {
         WorldData.setBiomes(this, new int[] {x, y, z, WorldData.settable(biome)});
     }
 
-    // Sets every cell of the column, like the old two dimensional biome API.
+    // Sets every block of the column, like the old two dimensional biome API.
     @Override
     public void setBiome(int x, int z, org.bukkit.block.Biome biome) {
         int id = WorldData.settable(biome);
         int min = getMinHeight();
-        int cells = (getMaxHeight() - min + 3) >> 2;
-        int[] records = new int[cells * 4];
-        for (int i = 0; i < cells; i++) {
+        int height = getMaxHeight() - min;
+        int[] records = new int[height * 4];
+        for (int i = 0; i < height; i++) {
             records[i * 4] = x;
-            records[i * 4 + 1] = min + (i << 2);
+            records[i * 4 + 1] = min + i;
             records[i * 4 + 2] = z;
             records[i * 4 + 3] = id;
         }
@@ -1929,25 +1929,24 @@ public final class MagnetiteWorld extends AbstractWorld {
         };
     }
 
-    // Biome climate, from the noise cell like CraftWorld.
+    // Biome climate of the block biome like CraftWorld.
 
     @Override
     public double getTemperature(int x, int y, int z) {
-        double[] c = LevelCalls.climate(this, x, y, z, false);
+        double[] c = LevelCalls.climate(this, x, y, z);
         return c == null ? 0.8 : c[1];
     }
 
     @Override
     public double getHumidity(int x, int y, int z) {
-        double[] c = LevelCalls.climate(this, x, y, z, false);
+        double[] c = LevelCalls.climate(this, x, y, z);
         return c == null ? 0.4 : c[2];
     }
 
+    // Since 26.4 the computed biome is the stored block biome, like getBiome.
     @Override
     public org.bukkit.block.Biome getComputedBiome(int x, int y, int z) {
-        double[] c = LevelCalls.climate(this, x, y, z, true);
-        org.bukkit.block.Biome biome = c == null ? null : WorldData.biome((int) c[0]);
-        return biome != null ? biome : getBiome(x, y, z);
+        return getBiome(x, y, z);
     }
 
     // Blocks that burn forever here, the infiniburn tag of the dimension type.

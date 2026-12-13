@@ -3,7 +3,6 @@
 use super::brain::*;
 use crate::entity::{Effect, Entity, Level, RaidFacts};
 use crate::math::{Aabb, Vec3, mth};
-use crate::physics::clip_blocks;
 use crate::sight::level_draw_or;
 use magnetite_data::blocks::{Fluid, fluid, is_solid};
 use magnetite_protocol::types::{
@@ -146,7 +145,9 @@ impl<P> Entity<P> {
             .find(|n| {
                 let seen = (range * level.visibility(n.id, me_kind)).max(2.0);
                 n.pos.distance_sqr(me) <= seen * seen
-                    && clip_blocks(level, eye, n.pos + Vec3::new(0.0, player_eye, 0.0)).is_none()
+                    && self
+                        .clip(level, eye, n.pos + Vec3::new(0.0, player_eye, 0.0))
+                        .is_none()
             })
             .map(|n| n.id);
     }

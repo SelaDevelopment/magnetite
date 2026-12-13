@@ -1,9 +1,12 @@
 package dev.magnetite.bridge.registry;
 
 import dev.magnetite.bridge.base.AbstractBlockType;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.tag.TagKey;
 import java.util.Collection;
 import java.util.Set;
 import java.util.function.Consumer;
+import net.kyori.adventure.key.Key;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -36,6 +39,21 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
     @Override
     public NamespacedKey getKey() {
         return key;
+    }
+
+    @Override
+    public boolean is(TypedKey<BlockType> type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(Key type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(TagKey<BlockType> type) {
+        return RegistryElements.is(this, type);
     }
 
     @Override

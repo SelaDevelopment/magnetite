@@ -262,6 +262,7 @@ impl FallenTree {
             s = block_states::with(s, "axis", a);
         }
         r.set(p, s);
+        r.mark_above(p);
         p
     }
 

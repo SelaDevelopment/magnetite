@@ -4,6 +4,8 @@ use super::{Feature, Pos, Region};
 use crate::feature::block_states::{self, ids};
 use crate::feature::pos::{Dir, HORIZONTAL, between_closed, p, shuffle};
 use crate::random::{LegacyRandomSource, RandomSource, WorldgenRandom};
+use crate::structure::level::{BlockEntity, EntitySpawn};
+use magnetite_nbt::{Compound, Tag};
 use serde_json::Value;
 use std::sync::{Arc, Mutex, OnceLock};
 
@@ -20,6 +22,18 @@ struct Spike {
 /// The end spike feature.
 pub struct EndSpike {
     spikes: Vec<Spike>,
+    invulnerable: bool,
+    beam: Option<Vec<i32>>,
+}
+
+// A block position written as a list of three numbers.
+fn block_pos(v: &Value) -> Option<Vec<i32>> {
+    let list: Vec<i32> = v
+        .as_array()?
+        .iter()
+        .filter_map(|n| n.as_i64().map(|n| n as i32))
+        .collect();
+    (list.len() == 3).then_some(list)
 }
 
 /// Parses the end spike feature.
@@ -38,7 +52,11 @@ pub fn parse_spike(v: &Value) -> Arc<dyn Feature> {
                 .collect()
         })
         .unwrap_or_default();
-    Arc::new(EndSpike { spikes })
+    Arc::new(EndSpike {
+        spikes,
+        invulnerable: v["crystal_invulnerable"].as_bool().unwrap_or(false),
+        beam: block_pos(&v["crystal_beam_target"]),
+    })
 }
 
 /// The ten end spikes of a world seed as center x, center z, radius, height and guarded flag.
@@ -82,22 +100,39 @@ impl Feature for EndSpike {
         };
         for (cx, cz, radius, height, guarded) in spikes {
             if origin.chunk_x() == (cx >> 4) && origin.chunk_z() == (cz >> 4) {
-                place_spike(r, rng, cx, cz, radius, height, guarded);
+                place_spike(r, cx, cz, radius, height, guarded);
+                self.place_crystal(r, rng, cx, cz, height);
             }
         }
         true
     }
 }
 
-fn place_spike(
-    r: &mut Region,
-    rng: &mut Rng,
-    cx: i32,
-    cz: i32,
-    radius: i32,
-    height: i32,
-    guarded: bool,
-) {
+impl EndSpike {
+    // The crystal that heals the dragon, over bedrock and fire.
+    fn place_crystal(&self, r: &mut Region, rng: &mut Rng, cx: i32, cz: i32, height: i32) {
+        let mut nbt = Compound::new();
+        let turn = [rng.next_float() * 360.0, 0.0].map(Tag::Float);
+        nbt.insert("Rotation".into(), Tag::List(turn.to_vec()));
+        nbt.insert("ShowBottom".into(), Tag::from(true));
+        if self.invulnerable {
+            nbt.insert("Invulnerable".into(), Tag::from(true));
+        }
+        if let Some(to) = &self.beam {
+            nbt.insert("beam_target".into(), Tag::IntArray(to.clone()));
+        }
+        let crystal = p(cx, height + 1, cz);
+        r.entities.push(EntitySpawn {
+            id: "minecraft:end_crystal".into(),
+            pos: (crystal.x, crystal.y, crystal.z),
+            nbt: Some(nbt),
+        });
+        r.set(crystal.below(), ids().bedrock.def);
+        r.set(crystal, ids().fire.def);
+    }
+}
+
+fn place_spike(r: &mut Region, cx: i32, cz: i32, radius: i32, height: i32, guarded: bool) {
     for pos in between_closed(
         p(cx - radius, r.min_y, cz - radius),
         p(cx + radius, height + 10, cz + radius),
@@ -131,11 +166,6 @@ fn place_spike(
             }
         }
     }
-    // The crystal draws its rotation.
-    rng.next_float();
-    let crystal = p(cx, height + 1, cz);
-    r.set(crystal.below(), ids().bedrock.def);
-    r.set(crystal, ids().fire.def);
 }
 
 /// The end island feature.
@@ -256,7 +286,18 @@ impl Feature for ChorusPlant {
 }
 
 /// The end gateway feature.
-pub struct EndGateway;
+pub struct EndGateway {
+    exit: Option<Vec<i32>>,
+    exact: bool,
+}
+
+/// Parses the end gateway feature.
+pub fn parse_gateway(v: &Value) -> Arc<dyn Feature> {
+    Arc::new(EndGateway {
+        exit: block_pos(&v["exit"]),
+        exact: v["exact"].as_bool().unwrap_or(false),
+    })
+}
 
 impl Feature for EndGateway {
     fn place(&self, r: &mut Region, _rng: &mut Rng, o: Pos) -> bool {
@@ -267,6 +308,15 @@ impl Feature for EndGateway {
             let end = (pos.y - o.y).abs() == 2;
             if same_x && same_y && same_z {
                 r.set(pos, ids().end_gateway.def);
+                if let Some(exit) = &self.exit {
+                    let mut gate = BlockEntity::new((pos.x, pos.y, pos.z), "minecraft:end_gateway");
+                    gate.nbt
+                        .insert("exit_portal".into(), Tag::IntArray(exit.clone()));
+                    if self.exact {
+                        gate.nbt.insert("ExactTeleport".into(), Tag::from(true));
+                    }
+                    r.block_entities.push(gate);
+                }
             } else if same_y {
                 r.set(pos, ids().air.def);
             } else if (end && same_x && same_z) || ((same_x || same_z) && !end) {

@@ -7,7 +7,7 @@ use magnetite_jvm::{Bridge, Lending};
 use magnetite_lattice::{LeaseChunks, TileLease};
 use magnetite_protocol::Encode;
 use magnetite_protocol::types::ItemStack;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::OnceLock;
 
 static BRIDGE: OnceLock<Bridge> = OnceLock::new();
@@ -224,15 +224,30 @@ pub(crate) fn toggle(kind: u8, id: i32, on: bool) -> bool {
 use magnetite_inventory::{Kind, Menu};
 use magnetite_jvm::wire::WireReader;
 
-/// Menu code for Java, chest rows from one to six, 100 3x3, 101 hopper, 102 shulker, 0 the inventory.
+/// Menu code for Java, chest rows from one to six, 100 to 126 the other kinds, 200 a mount and 0 the inventory.
 pub(crate) fn menu_code(kind: Kind) -> i32 {
     match kind {
         Kind::Generic(r) => r as i32,
         Kind::Generic3x3 => 100,
         Kind::Hopper => 101,
         Kind::Shulker => 102,
+        Kind::Furnace(n) => 110 + i32::from(n.min(2)),
+        Kind::Crafting => 113,
+        Kind::Anvil => 114,
+        Kind::Enchanting => 115,
+        Kind::Brewing => 116,
+        Kind::Beacon => 117,
+        Kind::Grindstone => 118,
+        Kind::Loom => 119,
+        Kind::Cartography => 120,
+        Kind::Smithing => 121,
+        Kind::Stonecutter => 122,
+        Kind::Lectern => 123,
+        Kind::Crafter => 124,
+        Kind::Jukebox => 125,
+        Kind::Merchant => 126,
         Kind::Inventory => 0,
-        _ => 200,
+        Kind::Mount(_) => 200,
     }
 }
 
@@ -265,6 +280,7 @@ pub(crate) fn parse_menu(data: &[u8]) -> Option<(Kind, String, Vec<ItemStack>)> 
         122 => Kind::Stonecutter,
         123 => Kind::Lectern,
         124 => Kind::Crafter,
+        125 => Kind::Jukebox,
         _ => return None,
     };
     Some((kind, title, items))
@@ -321,12 +337,23 @@ pub(crate) fn menu_close(id: i32, plugin: bool, menu: &Menu) {
     });
 }
 
-/// A menu about to open for a player. True when cancelled.
-pub(crate) fn menu_open(id: i32, menu: &Menu) -> bool {
+/// A menu about to open for a player, with the block behind it and whether its items live there. True when cancelled.
+pub(crate) fn menu_open(id: i32, menu: &Menu, block: Option<([i32; 3], bool)>) -> bool {
     cancelled(ev::INVENTORY_OPEN, |w| {
         w.int(id).int(menu_code(menu.kind));
         w.str(&menu.title.to_json().to_string());
         own_items(w, menu);
+        match block {
+            Some((p, items)) => {
+                w.int(if items { 1 } else { 2 })
+                    .int(p[0])
+                    .int(p[1])
+                    .int(p[2]);
+            }
+            None => {
+                w.int(0);
+            }
+        }
     })
 }
 
@@ -507,10 +534,70 @@ pub(crate) fn consume(id: i32, stack: &ItemStack, hand: u8) -> Option<ConsumeVer
     Some(ConsumeVerdict { item, replacement })
 }
 
+/// An entity behind a hit, its id, type and position.
+pub(crate) type Dealer = (i32, &'static str, [f64; 3]);
+
+thread_local! {
+    // Entities behind the hit that runs on this thread.
+    static DEALERS: RefCell<Vec<Dealer>> = const { RefCell::new(Vec::new()) };
+}
+
+/// The attacker and the direct entity of a hit, empty while no plugin listens to hits.
+pub(crate) fn dealers(
+    entities: &magnetite_entity::Store<crate::game::GameEntity>,
+    src: &magnetite_entity::DamageSource,
+) -> Vec<Dealer> {
+    if ![ev::ENTITY_DAMAGE, ev::MOB_DAMAGE, ev::ENTITY_DEATH]
+        .into_iter()
+        .any(listening)
+    {
+        return Vec::new();
+    }
+    [src.attacker, src.direct]
+        .into_iter()
+        .flatten()
+        .filter_map(|id| {
+            let e = entities.published(id)?.read();
+            let kind = magnetite_data::entities::by_id(e.kind)?;
+            Some((id, kind.name, [e.x, e.y, e.z]))
+        })
+        .collect()
+}
+
+/// Runs a hit with the entities behind it known, so its events name even one that is about to go.
+pub(crate) fn with_dealers<R>(known: Vec<Dealer>, hit: impl FnOnce() -> R) -> R {
+    let before = DEALERS.replace(known);
+    let out = hit();
+    DEALERS.set(before);
+    out
+}
+
+// Writes an entity behind a hit, an empty type when nothing but its id is known.
+fn dealer(w: &mut WireWriter, id: Option<i32>) {
+    let known = DEALERS.with_borrow(|d| d.iter().find(|d| Some(d.0) == id).copied());
+    let (_, kind, pos) = known.unwrap_or((-1, "", [0.0; 3]));
+    w.int(id.unwrap_or(-1)).str(kind);
+    for c in pos {
+        w.double(c);
+    }
+}
+
+// Writes who is behind a hit, the attacker, the entity that dealt it and the damage type.
+fn hit_source(w: &mut WireWriter, src: &magnetite_entity::DamageSource) {
+    dealer(w, src.attacker);
+    dealer(w, src.direct_entity());
+    w.str(&crate::survival::info::damage_info(src.kind).name);
+}
+
 /// A hit on a player. None when cancelled, else the damage to use.
-pub(crate) fn damage(victim: i32, attacker: Option<i32>, cause: &str, amount: f32) -> Option<f32> {
+pub(crate) fn damage(
+    victim: i32,
+    src: &magnetite_entity::DamageSource,
+    amount: f32,
+) -> Option<f32> {
     let Some(v) = fire(ev::ENTITY_DAMAGE, |w| {
-        w.int(victim).int(attacker.unwrap_or(-1)).str(cause);
+        w.int(victim);
+        hit_source(w, src);
         w.double(f64::from(amount));
     }) else {
         return Some(amount);
@@ -544,8 +631,7 @@ pub(crate) fn hook_damage(
     let mut amount = amount;
     if let Some(v) = fire(ev::MOB_DAMAGE, |w| {
         mob_facts(w, f);
-        w.int(src.attacker.unwrap_or(-1))
-            .str(&crate::survival::info::damage_info(src.kind).name);
+        hit_source(w, src);
         w.double(f64::from(amount));
     }) {
         if v.cancelled() {
@@ -572,8 +658,7 @@ pub(crate) fn hook_loot(
 ) {
     let Some(v) = fire(ev::ENTITY_DEATH, |w| {
         mob_facts(w, f);
-        w.int(src.attacker.unwrap_or(-1))
-            .str(&crate::survival::info::damage_info(src.kind).name);
+        hit_source(w, src);
         w.int(*xp).int(drops.len() as i32);
         for d in drops.iter() {
             item(w, d);

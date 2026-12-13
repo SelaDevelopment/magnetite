@@ -212,14 +212,14 @@ fn coverage(chunks: &[Chunk]) -> String {
 #[test]
 fn light_matches_vanilla() {
     let Ok(dir) = std::fs::read_dir(oracle_dir()) else {
-        eprintln!(
-            "skipping, no light oracle dumps in {}",
-            oracle_dir().display()
-        );
+        magnetite_data::skip_test("the light dumps are missing, run cargo xtask fixtures");
         return;
     };
     let mut files: Vec<PathBuf> = dir.flatten().map(|e| e.path()).collect();
     files.sort();
+    if files.is_empty() {
+        magnetite_data::skip_test("there are no light dumps, run cargo xtask fixtures");
+    }
     let mut total = (
         Diff::default(),
         Diff::default(),

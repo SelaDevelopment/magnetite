@@ -18,7 +18,7 @@ const OTHER: &str = "eyJ0ZXh0dXJlcyI6eyJTS0lOIjp7InVybCI6Imh0dHA6Ly90ZXh0dXJlcy5
 pub(crate) fn cached_jar() -> Option<PathBuf> {
     let generated = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../generated");
     [
-        generated.join("plugin-cache/authlib-10.0.77.jar"),
+        generated.join(format!("plugin-cache/authlib-{}.jar", super::VERSION)),
         generated.join("bundler/libraries").join(super::PATH),
     ]
     .into_iter()
@@ -71,7 +71,7 @@ fn plugins_get_authlib_profiles_backed_by_rust() {
         return;
     };
     let Some(jar) = cached_jar() else {
-        eprintln!("no authlib jar cached in generated, run cargo xtask extract");
+        magnetite_data::skip_test("the authlib jar is missing, run cargo xtask extract");
         return;
     };
     let alive = watchdog("authlib");

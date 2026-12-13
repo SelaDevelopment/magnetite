@@ -615,6 +615,35 @@ impl Site {
     }
 }
 
+impl Mineshaft {
+    /// Data of a saved mineshaft piece of a piece type.
+    pub fn load(kind: &str, tag: &Compound) -> Mineshaft {
+        use crate::structure::load::{box_of, flag, int};
+        let part = match kind {
+            "msroom" => Part::Room {
+                entrances: match tag.get("Entrances") {
+                    Some(Tag::List(l)) => l.iter().filter_map(box_of).collect(),
+                    _ => Vec::new(),
+                },
+            },
+            "mscorridor" => Part::Corridor {
+                rails: flag(tag, "hr"),
+                spider: flag(tag, "sc"),
+                spider_placed: AtomicBool::new(flag(tag, "hps")),
+                sections: int(tag, "Num"),
+            },
+            "mscrossing" => Part::Crossing {
+                two_floored: flag(tag, "tf"),
+            },
+            _ => Part::Stairs,
+        };
+        Mineshaft {
+            mesa: int(tag, "MST") == 1,
+            part,
+        }
+    }
+}
+
 impl PiecePlacer for Mineshaft {
     fn save(&self, _piece: &Piece, tag: &mut Compound) -> bool {
         tag.insert("MST".into(), Tag::Int(self.mesa as i32));

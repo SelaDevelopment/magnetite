@@ -109,12 +109,12 @@ fn ensure_pack(root: &std::path::Path) -> std::io::Result<()> {
     if let Some(dir) = meta.parent() {
         std::fs::create_dir_all(dir)?;
     }
-    // The 26.3 data pack format is 121.0.
+    let (major, minor) = magnetite_data::version::DATA_PACK_FORMAT;
     let text = serde_json::json!({
         "pack": {
             "description": "Data pack for resources provided by Bukkit plugins",
-            "min_format": [121, 0],
-            "max_format": [121, 0],
+            "min_format": [major, minor],
+            "max_format": [major, minor],
         }
     });
     std::fs::write(meta, format!("{text:#}\n"))

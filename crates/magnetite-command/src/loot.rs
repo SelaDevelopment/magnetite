@@ -26,16 +26,6 @@ fn stack_of(it: &Compound) -> (String, i32) {
     )
 }
 
-// Slot name that is the given number of slots after another one of the same group.
-fn slot_after(base: &str, i: usize) -> String {
-    match base.rsplit_once('.') {
-        Some((group, n)) if n.parse::<usize>().is_ok() => {
-            format!("{group}.{}", n.parse::<usize>().unwrap_or(0) + i)
-        }
-        _ => base.to_owned(),
-    }
-}
-
 pub fn loot(c: &mut Ctx) -> R {
     use crate::server::{LootReq, SlotHolder};
     let lits = c.lits();
@@ -127,17 +117,23 @@ pub fn loot(c: &mut Ctx) -> R {
             }
             (
                 format!("minecraft:blocks/{short}"),
-                LootReq::Block { pos, tool },
+                LootReq::Block {
+                    pos,
+                    tool,
+                    by: c.source.player,
+                },
             )
         }
         "fish" => {
             let t = crate::state::normalize(c.arg("loot_table").unwrap_or(""));
             let pos = crate::args::block_pos(c.arg("pos").unwrap_or(""), origin, c.source.rot)?;
-            (t, LootReq::Fish { pos })
+            let by = c.source.player;
+            (t, LootReq::Fish { pos, by })
         }
         _ => {
             let t = crate::state::normalize(c.arg("loot_table").unwrap_or(""));
-            (t, LootReq::Plain { pos: origin })
+            let by = c.source.player;
+            (t, LootReq::Plain { pos: origin, by })
         }
     };
     let short = table
@@ -151,49 +147,51 @@ pub fn loot(c: &mut Ctx) -> R {
         return Err(failed("argument.id.unknown", text(&table)));
     }
     // The fishing spot is checked after its table, like getLoadedBlockPos in vanilla.
-    if let LootReq::Fish { pos } = &req {
+    if let LootReq::Fish { pos, .. } = &req {
         crate::util::loaded_pos(&*c.server, &c.env.dim, *pos)?;
     }
     let drops = c.server.roll_loot(&table, &req);
     let mut used: Vec<Compound> = Vec::new();
     match target_kind {
         "replace" => {
+            use magnetite_entity::slot_source::SlotOwner;
             let slot = c.arg("slot").unwrap_or("").to_owned();
+            // The slot argument names one slot, like SlotArgument.
+            let start = match magnetite_entity::slot_source::slot_range(&slot).as_deref() {
+                Some([n]) => *n,
+                Some(_) => return Err(failed("slot.only_single_allowed", text(&slot))),
+                None => return Err(failed("slot.unknown", text(&slot))),
+            };
             let count: usize = c
                 .arg("count")
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(drops.len());
-            let holders: Vec<SlotHolder> = if lits.get(2) == Some(&"block") {
+            let owners: Vec<SlotOwner> = if lits.get(2) == Some(&"block") {
                 let pos = c.loaded_pos("targetPos")?;
-                if c.server
-                    .slot_names(&SlotHolder::Block(pos), "container.*")
-                    .is_none()
-                {
+                if !c.server.is_container(pos) {
                     return Err(tr(
                         "commands.item.target.not_a_container",
                         vec![num(pos[0]), num(pos[1]), num(pos[2])],
                     )
                     .into());
                 }
-                vec![SlotHolder::Block(pos)]
+                // A start outside the container fails with its number, like blockReplace.
+                if c.server.item_slot(SlotOwner::Block(pos), start).is_none() {
+                    return Err(failed("commands.item.target.no_such_slot", num(start)));
+                }
+                vec![SlotOwner::Block(pos)]
             } else {
                 c.targets("entities", false, false)?
                     .into_iter()
-                    .map(|t| SlotHolder::Entity(t.id))
+                    .map(|t| SlotOwner::Entity(t.id))
                     .collect()
             };
-            if let Some(h) = holders.first()
-                && c.server.slot_names(h, &slot).is_none()
-                && matches!(h, SlotHolder::Block(_))
-            {
-                return Err(tr("commands.item.target.no_such_slot", vec![text(&slot)]).into());
-            }
-            for h in &holders {
+            // Slots follow on by number from the start, like setSlots.
+            for &o in &owners {
                 for i in 0..count {
-                    let item = drops.get(i).cloned();
-                    let name = slot_after(&slot, i);
-                    if c.server.put_slot(h, &name, item.as_ref()) {
-                        used.push(item.unwrap_or_default());
+                    let item = drops.get(i).cloned().unwrap_or_default();
+                    if c.server.set_item_slot(o, start + i as i32, &item) {
+                        used.push(item);
                     }
                 }
             }
@@ -208,6 +206,10 @@ pub fn loot(c: &mut Ctx) -> R {
                 )
                 .into());
             };
+            if !drops.is_empty() {
+                let owner = magnetite_entity::slot_source::SlotOwner::Block(pos);
+                c.server.open_slots(owner);
+            }
             for drop in &drops {
                 let (id, mut left) = stack_of(drop);
                 let max = magnetite_data::registries::ITEM.id(&id).map_or(64, |i| {

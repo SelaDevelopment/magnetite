@@ -873,6 +873,7 @@ impl DamageSource {
             by_player: false,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         }
     }
 }

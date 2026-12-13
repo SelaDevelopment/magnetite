@@ -6,6 +6,9 @@ use crate::feature::block_states::{self, ids};
 use crate::feature::pos::{DIRS, Dir, HORIZONTAL, between, between_closed, p, shuffle};
 use crate::feature::provider::{IntProvider, StateProvider, jbool, jf, jint, jstr};
 use crate::random::{RandomSource, WorldgenRandom};
+use crate::shape::{Cells, update_edges};
+use crate::structure::level::BlockEntity;
+use magnetite_nbt::{Compound, Tag};
 use serde_json::Value;
 use std::sync::Arc;
 
@@ -169,9 +172,10 @@ struct Ctx<'a> {
     placed: Placed,
 }
 
+// Trees write with the known shape flag like vanilla, so their blocks ask for no post processing.
 fn set_trunk(c: &mut Ctx, r: &mut Region, q: Pos, s: u32) {
     c.placed.trunks.insert(q);
-    r.set(q, s);
+    r.set_known_shape(q, s);
 }
 
 fn place_below(c: &mut Ctx, r: &mut Region, rng: &mut Rng, q: Pos) {
@@ -875,7 +879,7 @@ fn try_place_leaf(c: &mut Ctx, r: &mut Region, rng: &mut Rng, q: Pos) -> bool {
             );
         }
         c.placed.foliage.insert(q);
-        r.set(q, s);
+        r.set_known_shape(q, s);
         true
     } else {
         false
@@ -1195,7 +1199,7 @@ fn poplar_foliage(
                     let axis = if adz == 0 { "x" } else { "z" };
                     let log = block_states::with(c.cfg.trunk.state(r, rng, q), "axis", axis);
                     c.placed.foliage.insert(q);
-                    r.set(q, log);
+                    r.set_known_shape(q, log);
                 }
             }
         }
@@ -1308,21 +1312,21 @@ impl Root {
             let s = self.muddy.state(r, rng, q);
             let s = Self::waterlogged(r, q, s);
             c.placed.roots.insert(q);
-            r.set(q, s);
+            r.set_known_shape(q, s);
             return;
         }
         if self.can_place(r, q) {
             let s = self.provider.state(r, rng, q);
             let s = Self::waterlogged(r, q, s);
             c.placed.roots.insert(q);
-            r.set(q, s);
+            r.set_known_shape(q, s);
             if let Some((prov, chance)) = &self.above {
                 let above = q.above();
                 if rng.next_float() < *chance && block_states::is_air(r.get(above)) {
                     let s = prov.state(r, rng, above);
                     let s = Self::waterlogged(r, above, s);
                     c.placed.roots.insert(above);
-                    r.set(above, s);
+                    r.set_known_shape(above, s);
                 }
             }
         }
@@ -1405,6 +1409,17 @@ impl Root {
         }
         true
     }
+}
+
+// A bee that has been inside its nest for some ticks, in the saved form.
+fn bee(ticks_in_hive: i32) -> Tag {
+    let mut kind = Compound::new();
+    kind.insert("id".into(), Tag::from("minecraft:bee"));
+    let mut bee = Compound::new();
+    bee.insert("entity_data".into(), Tag::Compound(kind));
+    bee.insert("ticks_in_hive".into(), Tag::Int(ticks_in_hive));
+    bee.insert("min_ticks_in_hive".into(), Tag::Int(600));
+    Tag::Compound(bee)
 }
 
 pub(super) enum Decorator {
@@ -1499,7 +1514,7 @@ pub(super) struct DCtx {
 
 fn deco_set(placed: &mut Placed, r: &mut Region, q: Pos, s: u32) {
     placed.decorations.push(q);
-    r.set(q, s);
+    r.set_known_shape(q, s);
 }
 
 fn place_vine(placed: &mut Placed, r: &mut Region, q: Pos, face: &str) {
@@ -1673,9 +1688,13 @@ pub(super) fn run_decorator(
                     "south",
                 );
                 deco_set(placed, r, h, s);
-                let bees = 2 + rng.next_int_bound(2);
-                for _ in 0..bees {
-                    rng.next_int_bound(599);
+                // A refused write leaves no nest to fill.
+                if r.get(h) == s {
+                    let bees = 2 + rng.next_int_bound(2);
+                    let bees = (0..bees).map(|_| bee(rng.next_int_bound(599))).collect();
+                    let mut nest = BlockEntity::new((h.x, h.y, h.z), "minecraft:beehive");
+                    nest.nbt.insert("bees".into(), Tag::List(bees));
+                    r.block_entities.push(nest);
                 }
             }
         }
@@ -2043,58 +2062,16 @@ impl Feature for TreeCfg {
         all.extend(c.placed.trunks.to_vec());
         all.extend(c.placed.foliage.to_vec());
         all.extend(c.placed.decorations.iter().copied());
-        if all.is_empty() {
+        let Some(cells) = Cells::around(all.into_iter().map(at)) else {
             return false;
+        };
+        let mut cells = update_leaves(r, cells, &c.placed);
+        for q in c.placed.foliage.to_vec() {
+            cells.fill(at(q));
         }
-        let (mut min, mut max) = (all[0], all[0]);
-        for q in &all {
-            min = p(min.x.min(q.x), min.y.min(q.y), min.z.min(q.z));
-            max = p(max.x.max(q.x), max.y.max(q.y), max.z.max(q.z));
-        }
-        let shape = update_leaves(r, min, max, &c.placed);
-        update_shape_at_edge(r, &shape, min);
+        update_edges(r, &cells);
         true
     }
-}
-
-/// Bit grid of filled positions.
-pub struct Shape {
-    sx: i32,
-    sy: i32,
-    sz: i32,
-    bits: Vec<bool>,
-}
-
-impl Shape {
-    fn new(min: Pos, max: Pos) -> Shape {
-        let (sx, sy, sz) = (max.x - min.x + 1, max.y - min.y + 1, max.z - min.z + 1);
-        Shape {
-            sx,
-            sy,
-            sz,
-            bits: vec![false; (sx * sy * sz) as usize],
-        }
-    }
-    fn idx(&self, x: i32, y: i32, z: i32) -> usize {
-        ((x * self.sy + y) * self.sz + z) as usize
-    }
-    fn fill(&mut self, x: i32, y: i32, z: i32) {
-        let i = self.idx(x, y, z);
-        self.bits[i] = true;
-    }
-    fn is_full(&self, x: i32, y: i32, z: i32) -> bool {
-        x >= 0
-            && y >= 0
-            && z >= 0
-            && x < self.sx
-            && y < self.sy
-            && z < self.sz
-            && self.bits[self.idx(x, y, z)]
-    }
-}
-
-fn inside(min: Pos, max: Pos, q: Pos) -> bool {
-    q.x >= min.x && q.x <= max.x && q.y >= min.y && q.y <= max.y && q.z >= min.z && q.z <= max.z
 }
 
 fn leaf_distance(state: u32) -> Option<i32> {
@@ -2105,136 +2082,43 @@ fn leaf_distance(state: u32) -> Option<i32> {
     }
 }
 
-fn update_leaves(r: &mut Region, min: Pos, max: Pos, placed: &Placed) -> Shape {
-    let mut shape = Shape::new(min, max);
-    let mut to_check: Vec<JSet> = (0..7).map(|_| JSet::new()).collect();
-    for q in placed
-        .decorations
+// Position as the shape module takes it.
+fn at(q: Pos) -> [i32; 3] {
+    [q.x, q.y, q.z]
+}
+
+fn update_leaves(r: &mut Region, mut cells: Cells, placed: &Placed) -> Cells {
+    let mut current = placed.trunks.to_vec();
+    let fixed = current
         .iter()
-        .chain(placed.roots.to_vec().iter())
-    {
-        if inside(min, max, *q) {
-            shape.fill(q.x - min.x, q.y - min.y, q.z - min.z);
-        }
+        .chain(placed.decorations.iter())
+        .copied()
+        .chain(placed.roots.to_vec());
+    for q in fixed.collect::<Vec<_>>() {
+        cells.fill(at(q));
     }
-    let mut smallest = 0usize;
-    for q in placed.trunks.to_vec() {
-        to_check[0].insert(q);
-    }
-    loop {
-        while smallest >= 7 || !to_check[smallest].is_empty() {
-            if smallest >= 7 {
-                return shape;
+    let mut next = Vec::new();
+    let mut distance = 0;
+    while let Some(q) = current.pop().or_else(|| {
+        std::mem::swap(&mut current, &mut next);
+        distance += 1;
+        current.pop()
+    }) {
+        let nd = distance + 1;
+        for d in DIRS {
+            let n = q.rel(d);
+            if !cells.covers(at(n)) || cells.is_full(at(n)) {
+                continue;
             }
-            let q = to_check[smallest].first().unwrap_or(min);
-            to_check[smallest].remove(q);
-            if inside(min, max, q) {
-                if smallest != 0 {
-                    let s = r.get(q);
-                    r.set(q, block_states::with_int(s, "distance", smallest as i32));
-                }
-                shape.fill(q.x - min.x, q.y - min.y, q.z - min.z);
-                for d in DIRS {
-                    let n = q.rel(d);
-                    if inside(min, max, n) && !shape.is_full(n.x - min.x, n.y - min.y, n.z - min.z)
-                    {
-                        let cur = r.get(n);
-                        if let Some(dist) = leaf_distance(cur) {
-                            let nd = dist.min(smallest as i32 + 1);
-                            if nd < 7 {
-                                to_check[nd as usize].insert(n);
-                                smallest = smallest.min(nd as usize);
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        smallest += 1;
-    }
-}
-
-fn axis_choose(axis: usize, x: i32, y: i32, z: i32) -> i32 {
-    [x, y, z][axis]
-}
-
-// Axis cycles as numbers, 0 none, 1 forward, 2 backward.
-fn cycle_axis(cycle: usize, axis: usize) -> usize {
-    match cycle {
-        0 => axis,
-        1 => (axis + 1) % 3,
-        _ => (axis + 2) % 3,
-    }
-}
-
-fn cycle_xyz(cycle: usize, x: i32, y: i32, z: i32, axis: usize) -> i32 {
-    match cycle {
-        0 => axis_choose(axis, x, y, z),
-        1 => axis_choose(axis, z, x, y),
-        _ => axis_choose(axis, y, z, x),
-    }
-}
-
-fn update_shape_at_edge(r: &mut Region, shape: &Shape, start: Pos) {
-    let size = [shape.sx, shape.sy, shape.sz];
-    for transform in 0..3usize {
-        let inverse = match transform {
-            0 => 0,
-            1 => 2,
-            _ => 1,
-        };
-        let c_axis = cycle_axis(inverse, 2);
-        let a_size = size[cycle_axis(inverse, 0)];
-        let b_size = size[cycle_axis(inverse, 1)];
-        let c_size = size[c_axis];
-        let (neg, pos_d) = match c_axis {
-            0 => (Dir::West, Dir::East),
-            1 => (Dir::Down, Dir::Up),
-            _ => (Dir::North, Dir::South),
-        };
-        for a in 0..a_size {
-            for b in 0..b_size {
-                let mut last_full = false;
-                for c in 0..=c_size {
-                    let full = c != c_size
-                        && shape.is_full(
-                            cycle_xyz(inverse, a, b, c, 0),
-                            cycle_xyz(inverse, a, b, c, 1),
-                            cycle_xyz(inverse, a, b, c, 2),
-                        );
-                    if !last_full && full {
-                        let (x, y, z) = (
-                            cycle_xyz(inverse, a, b, c, 0),
-                            cycle_xyz(inverse, a, b, c, 1),
-                            cycle_xyz(inverse, a, b, c, 2),
-                        );
-                        edge_update(r, neg, p(start.x + x, start.y + y, start.z + z));
-                    }
-                    if last_full && !full {
-                        let (x, y, z) = (
-                            cycle_xyz(inverse, a, b, c - 1, 0),
-                            cycle_xyz(inverse, a, b, c - 1, 1),
-                            cycle_xyz(inverse, a, b, c - 1, 2),
-                        );
-                        edge_update(r, pos_d, p(start.x + x, start.y + y, start.z + z));
-                    }
-                    last_full = full;
+            let cur = r.get(n);
+            if leaf_distance(cur).is_some_and(|dist| dist >= nd) {
+                r.set_known_shape(n, block_states::with_int(cur, "distance", nd));
+                cells.fill(at(n));
+                if nd + 1 < 7 {
+                    next.push(n);
                 }
             }
         }
     }
-}
-
-fn edge_update(r: &mut Region, dir: Dir, q: Pos) {
-    let n = q.rel(dir);
-    let state = r.get(q);
-    let neighbor = r.get(n);
-    let new_state = behavior::update_shape(r, state, q, dir, n, neighbor);
-    if new_state != state {
-        r.set(q, new_state);
-    }
-    let new_neighbor = behavior::update_shape(r, neighbor, n, dir.opposite(), q, new_state);
-    if new_neighbor != neighbor {
-        r.set(n, new_neighbor);
-    }
+    cells
 }

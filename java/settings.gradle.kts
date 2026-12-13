@@ -6,6 +6,6 @@ include(
     "magnetite-bridge",     // Bukkit API implementation
     "magnetite-testplugin", // plain Bukkit plugin that exercises the bridge
     "magnetite-papertest",  // paper-plugin.yml plugin with a bootstrapper, loader and Brigadier commands
-    "magnetite-extractor",  // dumps vanilla data from the local 26.3 jar into ../generated
+    "magnetite-extractor",  // dumps vanilla data from the local 26.4 jar into ../generated
     "magnetite-oracle",     // golden packet bytes from vanilla StreamCodecs
 )

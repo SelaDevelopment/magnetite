@@ -279,6 +279,8 @@ impl<P> Entity<P> {
                 };
                 put.push((MAINHAND, stack(w)));
             }
+            // Like Frostbite populateDefaultEquipmentSlots, which skips the armor roll.
+            "frostbite" if r.next_float() > 0.75 => put.push((MAINHAND, stack("ice_ball"))),
             "drowned" if r.next_float() > 0.9 => {
                 let w = if r.next_int(16) < 10 {
                     "trident"
@@ -320,9 +322,12 @@ impl<P> Entity<P> {
             "vindicator" => put.push((MAINHAND, stack("iron_axe"))),
             _ => {}
         }
-        let pickup = armored && self.rng.next_float() < 0.55 * special;
+        let pickup = (armored || name == "frostbite") && self.rng.next_float() < 0.55 * special;
         for (slot, item) in put {
             self.set_equipment(slot, item);
+        }
+        if super::village_walk::may_break_doors(name) && self.rng.next_float() < special * 0.1 {
+            self.set_breaks_doors(true);
         }
         if let Some(m) = self.mob_mut() {
             m.x.equip.pickup = pickup;

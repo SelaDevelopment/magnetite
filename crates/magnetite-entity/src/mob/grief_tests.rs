@@ -467,12 +467,13 @@ fn an_end_crystal_lights_fire_only_in_the_end() {
 
 // Drops that name the block state as the item, so the test sees what the roll was given.
 fn fake_block_drops(
-    dim: u8,
+    (dim, _): (u8, [i32; 3]),
     state: u32,
-    _pos: [i32; 3],
     tool: &ItemStack,
+    holder: crate::loot::KillerGear,
     _: i64,
 ) -> Vec<ItemStack> {
+    assert_eq!(holder.entity.kind, "minecraft:enderman");
     let silk = crate::item_info::enchantment_level(tool, "silk_touch");
     let item = magnetite_data::registries::ITEM.id("diamond_axe").unwrap() as i32;
     let mut out = vec![ItemStack::new(state as i32, 1 + silk)];

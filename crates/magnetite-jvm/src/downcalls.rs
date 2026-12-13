@@ -315,8 +315,55 @@ pub(crate) extern "C" fn host_call(
     out: *mut u8,
     cap: i32,
 ) -> i32 {
-    match host().call(op, world, unsafe { bytes(input, len) }) {
-        Ok(b) => fill(out, cap, &b),
+    let input = unsafe { bytes(input, len) };
+    call_once(op, world, input, out, cap, || host().call(op, world, input))
+}
+
+// Runs one host call, where the retry after a short buffer gets the kept answer and runs nothing.
+pub(crate) fn call_once(
+    op: i32,
+    world: i32,
+    input: &[u8],
+    out: *mut u8,
+    cap: i32,
+    call: impl FnOnce() -> Result<Vec<u8>, i32>,
+) -> i32 {
+    let kept = KEPT.with(|k| k.borrow_mut().take());
+    if let Some(k) = kept
+        && k.op == op
+        && k.world == world
+        && k.input == input
+    {
+        return fill(out, cap, &k.answer);
+    }
+    match call() {
+        Ok(answer) => {
+            let length = fill(out, cap, &answer);
+            if length > cap {
+                let input = input.to_vec();
+                KEPT.with(|k| {
+                    *k.borrow_mut() = Some(Kept {
+                        op,
+                        world,
+                        input,
+                        answer,
+                    });
+                });
+            }
+            length
+        }
         Err(code) => code.min(-1),
     }
+}
+
+// An answer longer than the buffer of its call, with the call it belongs to.
+struct Kept {
+    op: i32,
+    world: i32,
+    input: Vec<u8>,
+    answer: Vec<u8>,
+}
+
+thread_local! {
+    static KEPT: std::cell::RefCell<Option<Kept>> = const { std::cell::RefCell::new(None) };
 }

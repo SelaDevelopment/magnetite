@@ -26,8 +26,8 @@ mod compat {
     pub const COMPATIBLE: i32 = 2;
 }
 
-/// The data pack format of 26.3.
-const GAME_FORMAT: (i32, i32) = (121, 0);
+/// The data pack format of this release.
+const GAME_FORMAT: (i32, i32) = magnetite_data::version::DATA_PACK_FORMAT;
 /// The last data pack format without minor versions, like PackFormat lastPreMinorVersion.
 const LAST_PRE_MINOR: i32 = 81;
 const VANILLA: &str = "vanilla";
@@ -297,8 +297,9 @@ mod tests {
     #[test]
     fn pack_formats_decide_the_compatibility() {
         let c = |pack: Value| compatibility(Some(&json!({ "pack": pack })));
+        let g = GAME_FORMAT.0;
         assert_eq!(
-            c(json!({"description": "x", "min_format": 121, "max_format": 121})),
+            c(json!({"description": "x", "min_format": g, "max_format": g})),
             compat::COMPATIBLE
         );
         assert_eq!(
@@ -306,7 +307,7 @@ mod tests {
             compat::TOO_OLD
         );
         assert_eq!(
-            c(json!({"description": "x", "min_format": 130, "max_format": 140})),
+            c(json!({"description": "x", "min_format": g + 1, "max_format": g + 10})),
             compat::TOO_NEW
         );
         // Old packs declare a single pack_format below the minor version era.
@@ -316,18 +317,18 @@ mod tests {
         );
         // A format past the old era needs min_format and max_format.
         assert_eq!(
-            c(json!({"description": "x", "pack_format": 121})),
+            c(json!({"description": "x", "pack_format": g})),
             compat::TOO_NEW
         );
         assert_eq!(
-            c(json!({"description": "x", "min_format": 80, "max_format": 121})),
+            c(json!({"description": "x", "min_format": 80, "max_format": g})),
             compat::TOO_NEW
         );
         assert_eq!(
             c(json!({
                 "description": "x",
                 "min_format": 80,
-                "max_format": 121,
+                "max_format": g,
                 "pack_format": 80,
                 "supported_formats": [80, 81]
             })),
@@ -343,7 +344,10 @@ mod tests {
         std::fs::create_dir_all(dir.join("data")).unwrap();
         std::fs::write(
             dir.join("pack.mcmeta"),
-            r#"{"pack":{"description":{"text":"Demo"},"min_format":121,"max_format":121},"features":{"enabled":["minecraft:trade_rebalance"]}}"#,
+            format!(
+                r#"{{"pack":{{"description":{{"text":"Demo"}},"min_format":{g},"max_format":{g}}},"features":{{"enabled":["minecraft:trade_rebalance"]}}}}"#,
+                g = GAME_FORMAT.0
+            ),
         )
         .unwrap();
         s.tick();

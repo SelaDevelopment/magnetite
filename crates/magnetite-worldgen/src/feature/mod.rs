@@ -31,7 +31,7 @@ pub use decorate::{FeatureOrder, NoStructures, STEP_COUNT, StepHook, apply};
 pub use features::{GeneratorScope, end_spikes};
 pub use placement::PlacedFeature;
 pub use pos::Pos;
-pub use region::{Hm, Region};
+pub use region::{Hm, Region, WriteLimits, post_process_kind};
 pub use registry::{
     biome_features, configured, place_configured, placed, skipped_count, skipped_report,
     try_place_configured,

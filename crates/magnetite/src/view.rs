@@ -284,6 +284,7 @@ impl EntityTracker {
                             z: st.z,
                             yaw: st.yaw,
                             pitch: st.pitch,
+                            head_yaw: st.head_yaw,
                             on_ground: st.on_ground,
                         });
                         (true, true)

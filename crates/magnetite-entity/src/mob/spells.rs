@@ -298,6 +298,7 @@ impl<P> Entity<P> {
             "snow_golem" => self.throw_snowball_at(t, fx),
             "wither" => self.wither_ranged(t, fx),
             "drowned" => self.throw_trident_at(t, level, fx),
+            "frostbite" => self.throw_ice_ball_at(t, level, fx),
             "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton" | "pillager"
             | "piglin" | "illusioner" => self.shoot_arrow_at(t, fx),
             _ => return false,
@@ -554,7 +555,7 @@ fn potion_of(stack: &ItemStack) -> Option<String> {
 }
 
 // Top face full enough to stand fangs on, like isFaceSturdy up.
-fn sturdy_top(state: u32) -> bool {
+pub(crate) fn sturdy_top(state: u32) -> bool {
     magnetite_data::blocks::collision_boxes(state)
         .iter()
         .any(|b| b[0] <= 0.0 && b[2] <= 0.0 && b[3] >= 1.0 && b[4] >= 1.0 && b[5] >= 1.0)
@@ -568,6 +569,13 @@ pub(crate) enum SpellGoal {
         speed: f64,
         min: i32,
         max: i32,
+        radius: f64,
+        attack_time: i32,
+        see_time: i32,
+    },
+    /// Vanilla RangedZombieRangedAttackGoal, which only runs while a throw beats a swing.
+    RangedZombie {
+        speed: f64,
         radius: f64,
         attack_time: i32,
         see_time: i32,
@@ -610,6 +618,16 @@ impl SpellGoal {
         }
     }
 
+    /// The ice ball goal of a frostbite.
+    pub(crate) fn ranged_zombie(speed: f64, radius: f64) -> Self {
+        SpellGoal::RangedZombie {
+            speed,
+            radius,
+            attack_time: -1,
+            see_time: 0,
+        }
+    }
+
     /// The raider healing target goal of a witch.
     pub(crate) fn heal_raiders() -> Self {
         SpellGoal::HealRaiders {
@@ -631,7 +649,9 @@ impl SpellGoal {
     pub(crate) fn every_tick(&self) -> bool {
         matches!(
             self,
-            SpellGoal::Ranged { .. } | SpellGoal::ShulkerAttack { .. }
+            SpellGoal::Ranged { .. }
+                | SpellGoal::RangedZombie { .. }
+                | SpellGoal::ShulkerAttack { .. }
         )
     }
 }
@@ -708,7 +728,7 @@ fn healable_raider<P>(e: &mut Entity<P>, level: &impl Level) -> Option<i32> {
 fn sees<P>(e: &Entity<P>, level: &impl Level, p: &NearPlayer) -> bool {
     let from = Vec3::new(e.pos.x, e.pos.y + e.eye_height(), e.pos.z);
     let to = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
-    crate::physics::clip_blocks(level, from, to).is_none()
+    e.clip(level, from, to).is_none()
 }
 
 // A walk target away from a threat, like DefaultRandomPos getPosAway.
@@ -726,6 +746,9 @@ fn pos_away<P>(e: &mut Entity<P>, level: &impl Level, from: Vec3) -> Option<Vec3
 pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
         SpellGoal::Ranged { .. } => target_of(e, level).is_some(),
+        SpellGoal::RangedZombie { .. } => {
+            target_of(e, level).is_some_and(|t| e.should_throw_at(&t, level, false))
+        }
         SpellGoal::ShulkerAttack { .. } => target_of(e, level).is_some() && level.difficulty() != 0,
         SpellGoal::ShulkerPeek { .. } => {
             e.m().x.target.is_none() && e.rng.next_int(reduced(40)) == 0
@@ -804,6 +827,9 @@ pub(crate) fn can_use<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Leve
 pub(crate) fn can_continue<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
         SpellGoal::Ranged { .. } | SpellGoal::AttackWolf => target_of(e, level).is_some(),
+        SpellGoal::RangedZombie { .. } => {
+            target_of(e, level).is_some_and(|t| e.should_throw_at(&t, level, true))
+        }
         SpellGoal::HealRaiders { unseen, .. } => {
             // Like TargetGoal canContinueToUse with the memory of sixty ticks.
             let Some(t) = target_of(e, level) else {
@@ -872,6 +898,7 @@ pub(crate) fn start<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level)
             e.set_target(level, *found, crate::entity_events::reason::CLOSEST_ENTITY);
             *unseen = 0;
         }
+        SpellGoal::RangedZombie { .. } => e.set_aggressive(true),
         SpellGoal::Ranged { .. } | SpellGoal::AttackWolf => {}
     }
 }
@@ -885,6 +912,15 @@ pub(crate) fn stop<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl Level) 
         } => {
             *attack_time = -1;
             *see_time = 0;
+        }
+        SpellGoal::RangedZombie {
+            attack_time,
+            see_time,
+            ..
+        } => {
+            *attack_time = -1;
+            *see_time = 0;
+            e.set_aggressive(false);
         }
         SpellGoal::ShulkerAttack { .. } => e.queue_peek(0),
         SpellGoal::ShulkerPeek { .. } => {
@@ -949,6 +985,39 @@ pub(crate) fn tick<P>(
             } else if *attack_time < 0 {
                 let f = d2.sqrt() / *radius;
                 *attack_time = mth::floor(*min as f64 + f * (*max - *min) as f64);
+            }
+        }
+        SpellGoal::RangedZombie {
+            speed,
+            radius,
+            attack_time,
+            see_time,
+        } => {
+            let Some(t) = target_of(e, level) else {
+                return;
+            };
+            let d2 = e.pos.distance_sqr(t.pos);
+            let seen = sees(e, level, &t);
+            *see_time = if seen { *see_time + 1 } else { 0 };
+            // It keeps walking at the target while it throws, like stopWhenInRange false.
+            if e.m().nav.is_done() || e.age.is_multiple_of(10) {
+                super::nav::move_to(e, level, t.pos, *speed);
+            }
+            e.m()
+                .look
+                .set_look_at(Vec3::new(t.pos.x, t.pos.y + t.eye_height, t.pos.z));
+            let (min, max) = super::frostbite::ranged_intervals(level.difficulty());
+            *attack_time -= 1;
+            if *attack_time == 0 {
+                if !seen {
+                    return;
+                }
+                let dist = d2.sqrt() / *radius;
+                e.ranged_attack(&t, level, fx);
+                *attack_time = mth::floor(dist * f64::from(max - min) + f64::from(min));
+            } else if *attack_time < 0 {
+                let f = d2.sqrt() / *radius;
+                *attack_time = mth::floor(f64::from(min) + f * f64::from(max - min));
             }
         }
         SpellGoal::ShulkerAttack { attack_time } => {

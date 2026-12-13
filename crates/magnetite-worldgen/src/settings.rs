@@ -40,8 +40,8 @@ pub struct NoiseGeneratorSettings {
     pub min_y: i32,
     /// Generated height in blocks.
     pub height: i32,
-    /// Default solid block state.
-    pub default_block: u32,
+    /// The last fallback block of the material rule, which fills solid noise cells.
+    pub solid_block: u32,
     /// Default fluid block state.
     pub default_fluid: u32,
     pub sea_level: i32,
@@ -81,6 +81,38 @@ pub(crate) fn block_state(v: &Value) -> Res<u32> {
         }
         _ => Err("bad block state".into()),
     }
+}
+
+// Follows the last entries of nested sequences to the block every material rule ends with.
+fn fallback_block(rule: &Value) -> Res<u32> {
+    let mut cur = rule.clone();
+    for _ in 0..64 {
+        if let Value::String(name) = &cur {
+            let short = name.strip_prefix("minecraft:").unwrap_or(name);
+            cur = magnetite_data::files::data_json(&format!("worldgen/material_rule/{short}.json"))
+                .ok_or_else(|| format!("unknown material rule {name}"))?;
+            continue;
+        }
+        let o = cur.as_object().ok_or("material rule must be an object")?;
+        let ty = o.get("type").and_then(Value::as_str).unwrap_or_default();
+        match ty.strip_prefix("minecraft:").unwrap_or(ty) {
+            "sequence" => {
+                cur = o
+                    .get("sequence")
+                    .and_then(Value::as_array)
+                    .and_then(|a| a.last())
+                    .cloned()
+                    .ok_or("empty material rule sequence")?;
+            }
+            "block" => return block_state(o.get("result_state").ok_or("missing result_state")?),
+            other => {
+                return Err(format!(
+                    "material rule ends with {other} instead of a block"
+                ));
+            }
+        }
+    }
+    Err("material rule nests too deep".into())
 }
 
 fn get(o: &serde_json::Map<String, Value>, k: &str) -> Res<Value> {
@@ -131,6 +163,11 @@ impl NoiseGeneratorSettings {
             .and_then(Value::as_i64)
             .ok_or("missing height")?;
         check_noise_height(min_y, height)?;
+        let material_rule = o
+            .get("material_rule")
+            .and_then(Value::as_str)
+            .ok_or("missing material_rule")?
+            .to_owned();
         Ok(Self {
             name: if short.contains(':') {
                 short.to_owned()
@@ -139,17 +176,13 @@ impl NoiseGeneratorSettings {
             },
             min_y: min_y as i32,
             height: height as i32,
-            default_block: block_state(o.get("default_block").ok_or("missing default_block")?)?,
+            solid_block: fallback_block(&Value::String(material_rule.clone()))?,
             default_fluid: block_state(o.get("default_fluid").ok_or("missing default_fluid")?)?,
             sea_level: o
                 .get("sea_level")
                 .and_then(Value::as_i64)
                 .ok_or("missing sea_level")? as i32,
-            material_rule: o
-                .get("material_rule")
-                .and_then(Value::as_str)
-                .ok_or("missing material_rule")?
-                .to_owned(),
+            material_rule,
             legacy_random_source: o
                 .get("legacy_random_source")
                 .and_then(Value::as_bool)

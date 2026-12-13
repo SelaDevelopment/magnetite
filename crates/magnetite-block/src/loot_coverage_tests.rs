@@ -27,7 +27,7 @@ fn check(level: &mut TestLevel, c: &Value, path: &str, missing: &mut BTreeSet<St
     let tool = stack::stack_of("minecraft:diamond_pickaxe", 1);
     let params = LootParams {
         tool: Some(&tool),
-        entity: true,
+        entity: Some(1),
         ..Default::default()
     };
     let table = Value::Null;
@@ -63,7 +63,7 @@ fn check(level: &mut TestLevel, c: &Value, path: &str, missing: &mut BTreeSet<St
             );
             odd
         }
-        // Block rolls only know whether an entity broke the block, so the predicate must be empty.
+        // Vanilla block tables only ask whether an entity broke the block.
         "entity_properties" => odd_keys(pred, &[]).into_iter().map(str::to_owned).collect(),
         "match_block" | "block_state_property" => odd_keys(
             Some(c),

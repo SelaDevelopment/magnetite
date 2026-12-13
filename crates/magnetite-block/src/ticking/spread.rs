@@ -1,14 +1,22 @@
 // Spreading and decaying blocks, grass, leaves, farmland, snow and ice.
 
+#[cfg(test)]
+#[path = "spread_ice_tests.rs"]
+mod ice_tests;
 #[path = "spread_copper.rs"]
 mod spread_copper;
 #[path = "spread_drip.rs"]
 mod spread_drip;
 #[path = "spread_eggs_amethyst.rs"]
 mod spread_eggs_amethyst;
+#[path = "spread_ice.rs"]
+mod spread_ice;
 #[cfg(test)]
 #[path = "spread_tests.rs"]
 mod tests;
+
+pub(crate) use spread_drip::landing_event as stalactite_landing_event;
+pub use spread_ice::{brittle_ice_step_on, ice_player_destroy, is_brittle_ice};
 
 use super::fluid::fluid_of;
 use super::util::{above, below, bid, drop_resources, full_collision, in_tag, set, shift};
@@ -28,12 +36,11 @@ pub(crate) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
         "farmland" => Some(&FARMLAND),
         "dirt_path" => Some(&PATH),
         "snow" => Some(&SNOW),
-        "ice" => Some(&ICE),
-        "frosted_ice" => Some(&FROSTED),
         s if s.ends_with("_leaves") => Some(&LEAVES),
         _ => spread_eggs_amethyst::lookup(short)
             .or_else(|| spread_copper::lookup(short))
-            .or_else(|| spread_drip::lookup(short)),
+            .or_else(|| spread_drip::lookup(short))
+            .or_else(|| spread_ice::lookup(short)),
     }
 }
 
@@ -672,120 +679,6 @@ impl Behaviour for Snow {
                 None,
                 Some(state),
             );
-        }
-    }
-}
-
-// Ice and frosted ice.
-
-struct Ice;
-static ICE: Ice = Ice;
-
-// Melts an ice block, like IceBlock.melt.
-fn melt(level: &mut dyn Level, pos: Pos) {
-    let into = if evaporates(level) {
-        0
-    } else {
-        crate::dflt!("minecraft:water")
-    };
-    // Like Paper, the block fade event may keep the ice.
-    if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, into).is_none() {
-        return;
-    }
-    if evaporates(level) {
-        remove_block(level, pos);
-    } else {
-        let ice = level.block(pos);
-        let water = crate::dflt!("minecraft:water");
-        set(level, pos, water);
-        crate::update::neighbor_changed(level, pos, bid(water));
-        crate::game_event(level, crate::GameEvent::BlockDestroy, pos, None, Some(ice));
-    }
-}
-
-impl Behaviour for Ice {
-    fn is_randomly_ticking(&self, _state: u32) -> bool {
-        true
-    }
-
-    fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        if block_light(level, pos, 5) > 11 - light::dampening(state) as i32 {
-            melt(level, pos);
-        }
-    }
-}
-
-struct Frosted;
-static FROSTED: Frosted = Frosted;
-
-// True when fewer than the limit of the six neighbours are frosted ice.
-fn fewer_neighbours(level: &dyn Level, pos: Pos, limit: i32) -> bool {
-    let id = bid(crate::dflt!("minecraft:frosted_ice"));
-    let n = Dir::ALL
-        .into_iter()
-        .filter(|&d| bid(level.block(offset(pos, d))) == id)
-        .count() as i32;
-    n < limit
-}
-
-// Ages a frosted ice block, true when it melted.
-fn slightly_melt(level: &mut dyn Level, state: u32, pos: Pos) -> bool {
-    let age = int(state, "age");
-    if age < 3 {
-        set_block(level, pos, with_int(state, "age", age + 1), flags::CLIENTS);
-        false
-    } else {
-        melt(level, pos);
-        true
-    }
-}
-
-// Random delay between the bounds, like Mth.nextInt.
-fn next_between(level: &mut dyn Level, min: i32, max: i32) -> i32 {
-    min + level.next_int(max - min + 1)
-}
-
-impl Behaviour for Frosted {
-    fn on_place(&self, level: &mut dyn Level, state: u32, pos: Pos, _old: u32, _moved: bool) {
-        let delay = next_between(level, 60, 120);
-        level.schedule_tick(pos, bid(state), delay, 0);
-    }
-
-    fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        let id = bid(state);
-        if level.next_int(3) == 0 || fewer_neighbours(level, pos, 4) {
-            let brightness = if level.dimension() == "minecraft:the_end" {
-                block_light(level, pos, 8)
-            } else {
-                level.raw_brightness(pos)
-            };
-            let threshold = 11 - int(state, "age") - light::dampening(state) as i32;
-            if brightness > threshold && slightly_melt(level, state, pos) {
-                for dir in Dir::ALL {
-                    let np = offset(pos, dir);
-                    let ns = level.block(np);
-                    if bid(ns) == id && !slightly_melt(level, ns, np) {
-                        let delay = next_between(level, 20, 40);
-                        level.schedule_tick(np, id, delay, 0);
-                    }
-                }
-                return;
-            }
-        }
-        let delay = next_between(level, 20, 40);
-        level.schedule_tick(pos, id, delay, 0);
-    }
-
-    fn neighbor_changed(
-        &self,
-        level: &mut dyn Level,
-        state: u32,
-        pos: Pos,
-        source: u32,
-        _moved: bool,
-    ) {
-        if source == bid(state) && fewer_neighbours(level, pos, 2) {
-            melt(level, pos);
         }
     }
 }

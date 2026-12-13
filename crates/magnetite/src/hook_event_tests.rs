@@ -2,6 +2,7 @@
 
 use crate::game::test_server::TestServer;
 use crate::vanilla::jvm_test_libs::{artifacts, watchdog};
+use magnetite_entity::DamageSource;
 use magnetite_protocol::packets::play::{self, Inbound, SystemChat, UseItemOn};
 use magnetite_protocol::types::BlockPos;
 use magnetite_protocol::{Decode, Packet};
@@ -26,20 +27,24 @@ fn chat(s: &mut TestServer, i: usize) -> Vec<String> {
 }
 
 // Runs a player command and ticks until a reply starts with the prefix.
-fn command(s: &mut TestServer, id: i32, line: &str, prefix: &str) -> String {
+pub(super) fn command(s: &mut TestServer, id: i32, line: &str, prefix: &str) -> String {
     s.game.views[&id]
         .link
         .inbound
         .push(play::Inbound::ChatCommand(line.into()));
     let start = Instant::now();
+    let mut heard = Vec::new();
     while start.elapsed() < Duration::from_secs(20) {
         s.tick();
-        if let Some(l) = chat(s, 0).into_iter().find(|l| l.starts_with(prefix)) {
-            return l;
+        for l in chat(s, 0) {
+            if l.starts_with(prefix) {
+                return l;
+            }
+            heard.push(l);
         }
         std::thread::sleep(Duration::from_millis(5));
     }
-    panic!("no reply to {line}");
+    panic!("no reply to {line}, heard {heard:?}");
 }
 
 fn state_at(s: &TestServer, pos: Pos) -> u32 {
@@ -55,18 +60,18 @@ fn name_at(s: &TestServer, pos: Pos) -> &'static str {
     magnetite_block::state::name(state_at(s, pos))
 }
 
-fn ticks(s: &mut TestServer, n: usize) {
+pub(super) fn ticks(s: &mut TestServer, n: usize) {
     for _ in 0..n {
         s.tick();
     }
 }
 
-fn spot(p: Pos) -> String {
+pub(super) fn spot(p: Pos) -> String {
     format!("{} {} {}", p[0], p[1], p[2])
 }
 
 // Right clicks the top face of a block with the main hand, like a client, then runs a tick.
-fn click(s: &mut TestServer, pid: i32, at: Pos) {
+pub(super) fn click(s: &mut TestServer, pid: i32, at: Pos) {
     let p = UseItemOn {
         hand: 0,
         pos: BlockPos {
@@ -283,7 +288,7 @@ fn send(s: &mut TestServer, pid: i32, bytes: Vec<u8>) {
         .push(Inbound::Other(id, r.to_vec()));
 }
 
-fn alive(s: &mut TestServer, kind: &str) -> Vec<i32> {
+pub(super) fn alive(s: &mut TestServer, kind: &str) -> Vec<i32> {
     let ids = s.game.entities.ids();
     ids.into_iter()
         .filter(|&id| {
@@ -441,6 +446,52 @@ fn life_hook_events_reach_plugins() {
         None
     );
 
+    // A door a zombie would break is its own event, and the listener keeps the door.
+    let low = [floor[0], floor[1] + 1, floor[2] + 3];
+    let high = [low[0], low[1] + 1, low[2]];
+    for (p, half) in [(low, "lower"), (high, "upper")] {
+        let line = format!("setblock {} minecraft:oak_door[half={half}]", spot(p));
+        s.game.run_command(None, &line);
+    }
+    let from = state_at(&s, high);
+    s.game
+        .grief(magnetite_entity::mob::grief::Grief::BreakDoor {
+            mob: z,
+            pos: high,
+            from,
+        });
+    assert_eq!(state_at(&s, high), from, "the door stands");
+
+    // The damager is the entity that dealt the hit, and the source still knows who is behind it.
+    let cow = s.game.summon("minecraft:cow", at(-4.0, -4.0)).unwrap();
+    let archer = s.game.summon("minecraft:skeleton", at(-6.0, -4.0)).unwrap();
+    let arrow = s
+        .game
+        .summon("minecraft:spectral_arrow", at(-5.0, -4.0))
+        .unwrap();
+    let tnt = s.game.summon("minecraft:tnt", at(-5.0, -5.0)).unwrap();
+    let t = s.game.entities.get_mut(arrow).and_then(|e| e.thing_mut());
+    t.expect("arrow data").owner = Some(archer);
+    let here = magnetite_entity::Vec3::from_array(at(-5.0, -4.0));
+    let shot = DamageSource::projectile("minecraft:arrow", Some(archer), false, here);
+    let blast = DamageSource::explosion(
+        DamageSource::kind_of("minecraft:explosion"),
+        None,
+        false,
+        here,
+    );
+    s.game.hurt_entity(cow, blast.dealt_by(tnt), 0.5);
+    s.game.hurt_entity(cow, shot.dealt_by(arrow), 1000.0);
+    s.game
+        .apply_effects(vec![magnetite_entity::Effect::HurtPlayer {
+            id,
+            src: DamageSource::mob_attack(archer, here),
+            amount: 1.0,
+        }]);
+    for gone in [arrow, tnt, archer] {
+        s.game.remove_entity(gone);
+    }
+
     // Client options fire on the player stage, then the plugin reads every option back.
     let info = magnetite_protocol::packets::config::ClientInformation {
         language: "en_us".into(),
@@ -488,9 +539,9 @@ fn life_hook_events_reach_plugins() {
     };
     send(&mut s, id, use_bow.to_bytes());
     ticks(&mut s, 25);
-    // Action six releases the item in use, five would drop the bow.
+    // Releasing fires the bow, dropping would throw it.
     let release = play::PlayerAction {
-        action: 6,
+        action: play::player_action_kind::RELEASE_USE_ITEM,
         pos: BlockPos { x: 0, y: 0, z: 0 },
         face: 0,
         sequence: 3,
@@ -514,6 +565,11 @@ fn life_hook_events_reach_plugins() {
         "options en_us 9 LEFT MINIMAL 65 changed true",
         "cooldown PLUGIN 7",
         "launch ARROW",
+        "door OAK_DOOR to AIR by ZOMBIE",
+        "hit COW by TNT BLOCK_EXPLOSION behind none shot by none",
+        "hit COW by SPECTRAL_ARROW PROJECTILE behind SKELETON shot by SKELETON",
+        "death COW by SPECTRAL_ARROW",
+        "hit PLAYER by SKELETON ENTITY_ATTACK behind SKELETON shot by none",
     ] {
         assert!(seen.contains(&want), "{want} in {seen:?}");
     }

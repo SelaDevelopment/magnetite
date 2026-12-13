@@ -3,6 +3,8 @@
 mod aquifer;
 /// Biome sources and the climate search tree.
 pub mod biome;
+/// Blending of new terrain into chunks of older versions.
+pub mod blending;
 mod carver;
 /// Density functions, samplers and compilation.
 pub mod density;
@@ -20,15 +22,20 @@ pub mod packed;
 pub mod pool;
 /// Random number generators and seeding helpers.
 pub mod random;
+/// Generation below zero of chunks saved before the build height grew.
+pub mod retrogen;
 /// Noise generator settings from the data pack.
 pub mod settings;
+/// Shape updates and scheduled ticks of generated blocks.
+pub mod shape;
 /// Seed dependent generation state.
 pub mod state;
 /// Structure starts, pieces and placement.
 pub mod structure;
 mod surface;
+mod terrain;
 
 pub use generator::{
-    DecoratedRegion, Dimension, HeightmapKind, NoiseBlocks, TerrainBlocks, TerrainChunk,
+    DecoratedRegion, Dimension, Grown, HeightmapKind, NoiseBlocks, TerrainBlocks, TerrainChunk,
     TerrainStage, WorldGenerator,
 };

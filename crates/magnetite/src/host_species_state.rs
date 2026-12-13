@@ -146,9 +146,23 @@ fn gossip_entries(s: &str) -> Option<Vec<(uuid::Uuid, GossipType, i32)>> {
 fn conversion(name: &str, key: &str) -> bool {
     matches!(
         (key, name),
-        ("drowned_conversion", "zombie" | "husk" | "zombie_villager")
-            | ("stray_conversion", "skeleton")
+        (
+            "drowned_conversion",
+            "zombie" | "husk" | "frostbite" | "zombie_villager"
+        ) | ("stray_conversion", "skeleton")
     )
+}
+
+// True for the freezing conversion of a zombie, husk or drowned, the second tracker they run.
+fn frost(name: &str, key: &str) -> Option<bool> {
+    if !matches!(name, "zombie" | "husk" | "drowned") {
+        return None;
+    }
+    match key {
+        "frostbite_conversion" => Some(true),
+        "freezing_time" => Some(false),
+        _ => None,
+    }
 }
 
 // The affliction counter of the conversion code by property name.
@@ -157,7 +171,7 @@ fn affliction(name: &str, key: &str) -> bool {
         (key, name),
         (
             "in_water_time",
-            "zombie" | "husk" | "drowned" | "zombie_villager" | "zombified_piglin"
+            "zombie" | "husk" | "drowned" | "frostbite" | "zombie_villager" | "zombified_piglin"
         ) | ("powder_snow_time", "skeleton")
             | ("time_in_overworld", "piglin" | "piglin_brute" | "hoglin")
     )
@@ -193,6 +207,11 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
     }
     if conversion(name, key) {
         return Some(Val::Long(i64::from(e.tracker_conversion().unwrap_or(-1))));
+    }
+    match frost(name, key) {
+        Some(true) => return Some(Val::Long(i64::from(e.frost_conversion().unwrap_or(-1)))),
+        Some(false) => return Some(Val::Long(i64::from(e.frost_time().unwrap_or(0)))),
+        None => {}
     }
     if affliction(name, key) {
         return Some(Val::Long(i64::from(e.affliction_time().unwrap_or(0))));
@@ -247,7 +266,7 @@ pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
             Val::Long(i64::from(e.trading_player().unwrap_or(-1)))
         }
         "arms_raised" => bool_val(meta_byte(e, ed::mob::DATA_MOB_FLAGS_ID.index) & 4 != 0),
-        "burn_in_day" => bool_val(m?.x.sun_sensitive),
+        "burn_in_day" => bool_val(e.burns_in_daylight()),
         "cure_time" if name == "zombie_villager" => Val::Long(i64::from(
             m?.x.zombie_villager.as_ref().map_or(-1, |z| z.conversion),
         )),
@@ -404,6 +423,11 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
     if affliction(name, key) {
         return e.set_affliction_time(v.int()?).then_some(());
     }
+    match frost(name, key) {
+        Some(true) => return e.start_frost_conversion(v.int()?).then_some(()),
+        Some(false) => return e.set_frost_time(v.int()?).then_some(()),
+        None => {}
+    }
     match key {
         "age" if name == "tadpole" => {
             // Like Tadpole setAge, an old enough tadpole grows into a frog.
@@ -525,7 +549,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             let slot = ed::mob::DATA_MOB_FLAGS_ID.index;
             set_bit(e, slot, 4, on);
         }
-        "burn_in_day" => e.mob_mut()?.x.sun_sensitive = v.flag()?,
+        "burn_in_day" => e.mob_mut()?.x.sun_sensitive = Some(v.flag()?),
         "cure_time" | "cure_time_quiet" if name == "zombie_villager" => {
             let t = v.int()?;
             if t < 0 {

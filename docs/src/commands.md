@@ -1,6 +1,6 @@
 # Commands
 
-Players see the same command tree a vanilla 26.3 dedicated server sends. It is dumped from the official jar during `cargo xtask extract`, one tree per permission level, so tab completion and argument hints match vanilla exactly.
+Players see the same command tree a vanilla dedicated server of the same version sends. It is dumped from the official jar during `cargo xtask extract`, one tree per permission level, so tab completion and argument hints match vanilla exactly.
 
 ## Permissions
 
@@ -34,6 +34,13 @@ In online mode, a name that is neither online nor cached is looked up at Mojang 
 - Selectors with a position filter only match entities in the source's dimension, like vanilla.
 - `random` keeps vanilla sequences, saved in random_sequences.dat, and loot tables draw from them.
 - `loot ... kill` uses the source entity as the killer, so its looting applies.
+- `item` takes slot sources: slot ranges such as `container.*`, ids from the `slot_source` folder of a data pack, and inline snbt definitions of the group, filtered, limit_slots, slot_range, contents and empty types. `replace` and `fill` need a source slot, `override` empties the slots left over, and `modify` counts every slot it sets. A source that selects no slot names its slot range or id, or says the specified slots when it was inline.
+- `execute if items` and `if slots` count the stacks and slots of every selected entity. Item predicates take component tests such as `count~{min:2}`, `damage=5` and `!custom_data|enchantments~[...]`. The `~` tests look inside potions, containers, bundles, fireworks, trims, books, attribute modifiers, jukebox songs and villager variants, with the contains, count and size parts of collection tests.
+- Players have the cursor, the crafting grid and the ender chest as slots, and keep a body and a saddle slot that save with their equipment. Mobs have their inventories, the donkey chest and horse inventories, and item frames, armor stands, arrows, fireballs and item displays have their own slots.
+- Loot tables take the slots entry, which drops what a slot source reaches. A dying mob gives the entry its own inventory and the slots of its attacker, of the direct attacker and of the last player that hurt it. A broken block gives it the slots of whoever broke it or used it.
+- `loot replace` takes one numbered slot and fills the slots after it in order. A block start outside the container fails with the slot number.
+- `item`, `execute if items` and `loot insert` roll the loot of a container nobody opened before they read its slots. `execute if slots` with a plain slot range only counts and leaves it.
+- The environment_attribute_check condition works in predicates, loot tables, enchantments and advancements. It reads the time, the weather and the biome at the place it runs.
 - `setblock`, `fill` and `clone` apply block entity data.
 - `debug start` and `stop` write a profile to the debug folder, `debug function` writes a vanilla trace, and `perf` records up to 10 seconds into a zip.
 - With `RUST_LOG=info,magnetite::game=debug` the server logs a line every 30 seconds with the average tick time, the slowest tick and its biggest parts, the time per phase and its parts, and the player, entity and chunk counts. It costs nothing when that level is off.

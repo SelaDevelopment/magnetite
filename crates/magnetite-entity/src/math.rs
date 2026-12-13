@@ -413,23 +413,35 @@ pub mod mth {
     /// Degrees to radians as a float, like vanilla.
     pub const DEG_TO_RAD: f32 = 0.017_453_292;
 
+    const SIN_SCALE: f64 = 10430.378350470453;
+
     fn table() -> &'static [f32] {
         static T: OnceLock<Vec<f32>> = OnceLock::new();
         T.get_or_init(|| {
-            (0..65536)
-                .map(|i| (i as f64 / 10430.378350470453).sin() as f32)
-                .collect()
+            let mut t: Vec<f32> = (0..65536)
+                .map(|i| (i as f64 / SIN_SCALE).sin() as f32)
+                .collect();
+            // Vanilla pins the quarter turns to exact values.
+            t[0] = 0.0;
+            t[16384] = 1.0;
+            t[32768] = 0.0;
+            t[49152] = -1.0;
+            t
         })
     }
 
-    /// Table sine like vanilla.
+    /// Table sine like vanilla, rounded to the nearest entry and odd around zero.
     pub fn sin(v: f64) -> f32 {
-        table()[((v * 10430.378350470453) as i64 & 65535) as usize]
+        if v >= 0.0 {
+            table()[((v * SIN_SCALE + 0.5) as i64 & 65535) as usize]
+        } else {
+            -table()[((-v * SIN_SCALE + 0.5) as i64 & 65535) as usize]
+        }
     }
 
-    /// Table cosine like vanilla.
+    /// Table cosine like vanilla, rounded to the nearest entry and even around zero.
     pub fn cos(v: f64) -> f32 {
-        table()[((v * 10430.378350470453 + 16384.0) as i64 & 65535) as usize]
+        table()[((v.abs() * SIN_SCALE + 16384.0 + 0.5) as i64 & 65535) as usize]
     }
 
     /// Angle wrapped into the half open range around zero.
@@ -500,6 +512,11 @@ mod tests {
     fn table_trig() {
         assert!((mth::sin(std::f64::consts::FRAC_PI_2) - 1.0).abs() < 1e-4);
         assert!((mth::cos(0.0) - 1.0).abs() < 1e-6);
+        // Rounded lookups hit the exact quarter turns and mirror around zero like 26.4.
+        assert_eq!(mth::sin(std::f64::consts::PI), 0.0);
+        assert_eq!(mth::cos(std::f64::consts::FRAC_PI_2), 0.0);
+        assert_eq!(mth::sin(-0.3), -mth::sin(0.3));
+        assert_eq!(mth::cos(-0.3), mth::cos(0.3));
         assert_eq!(mth::wrap_degrees(190.0), -170.0);
         assert_eq!(mth::rotate_towards(0.0, 90.0, 10.0), 10.0);
     }

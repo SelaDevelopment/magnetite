@@ -1,6 +1,6 @@
 // Structure, jigsaw and test blocks, and the tag queries of the debug screen.
 
-mod jigsaw;
+pub(crate) mod jigsaw;
 pub(crate) mod live;
 mod query;
 pub(crate) mod structure;

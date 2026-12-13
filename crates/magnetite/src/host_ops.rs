@@ -4,7 +4,7 @@ use crate::game::Game;
 use crate::host::GameHost;
 use crate::plugin_events::{item, parse_item};
 use crate::world_access;
-use magnetite_block::redstone::container::{Cont, container_size, read_items};
+use magnetite_block::redstone::container::{container_size, read_items};
 use magnetite_command::rules::{self, GameRules, Kind, RULES, Value};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
@@ -82,6 +82,10 @@ pub(crate) mod op {
     pub const MOB_GOALS: i32 = 140;
     pub const DATAPACK: i32 = 141;
     pub const BREWING: i32 = 142;
+    /// The open menu of a player for typed views.
+    pub const MENU_VIEW: i32 = 148;
+    /// Rolls a loot table for the Java loot table API.
+    pub const LOOT: i32 = 149;
 }
 
 /// The status of a call that needs the main window while the game is not bound to this thread.
@@ -237,7 +241,9 @@ impl GameHost {
             op::BLOCK_ITEMS => {
                 let dim = self.world_dim(world).ok_or(-1)?;
                 let pos = pos3(&mut r).ok_or(-1)?;
-                block_items(dim, pos, &self.ops.lock().pending, &mut w)?;
+                // How the plugin reads and which slot, nothing for a plain look.
+                let how = (r.int().unwrap_or(0), r.int().unwrap_or(0));
+                self.block_items(dim, pos, how, &mut w)?;
             }
             op::BLOCK_SLOT_SET => {
                 let dim = self.world_dim(world).ok_or(-1)?;
@@ -255,7 +261,8 @@ impl GameHost {
                 let dim = self.world_dim(world).ok_or(-1)?;
                 let pos = pos3(&mut r).ok_or(-1)?;
                 let tool = parse_item(r.bytes().ok_or(-1)?);
-                let drops = world_access::drops(dim, pos, &tool).ok_or(NOT_NOW)?;
+                let entity = r.int().filter(|&e| e >= 0);
+                let drops = world_access::drops(dim, pos, &tool, entity).ok_or(NOT_NOW)?;
                 w.int(drops.len() as i32);
                 for d in &drops {
                     item(&mut w, d);
@@ -409,6 +416,11 @@ impl GameHost {
             crate::memory::JAVA_MEMORY => self.java_memory_report(&mut r)?,
             crate::pipelines::PLAYER_PIPELINE => self.player_pipeline(&mut r, &mut w)?,
             op::BREWING => self.plugin_brewing(&mut r, &mut w)?,
+            op::MENU_VIEW => {
+                let id = r.int().ok_or(-1)?;
+                crate::plugin_menus::read(self.player(id).as_deref(), &mut w)?;
+            }
+            op::LOOT => crate::host_loot::call(self.world_dim(world), &mut r, &mut w)?,
             op::DATAPACK => self.plugin_datapacks(&mut r, &mut w)?,
             op::MOB_GOALS => self.plugin_goals(&mut r, &mut w)?,
             op::PAPER_INFO => self.paper_info(world, &mut r, &mut w)?,
@@ -436,56 +448,137 @@ fn chest_partner(state: u32, pos: [i32; 3]) -> Option<[i32; 3]> {
     }
 }
 
-// Reads one container block, the kind then the slots, double chests joined.
-fn block_items(dim: u8, pos: [i32; 3], overlay: &[Pending], w: &mut WireWriter) -> Result<(), i32> {
-    let key = magnetite_world::local_key;
+/// How a plugin reads a container, which decides whether loot that was never rolled is rolled first.
+mod reach {
+    /// Every slot as stored, only the two halves of a double chest roll.
+    pub const CONTENTS: i32 = 1;
+    /// Whether anything is inside, rolled half by half until one holds something.
+    pub const EMPTY: i32 = 2;
+    /// One slot, the half that holds it rolls.
+    pub const SLOT: i32 = 3;
+    /// Every slot one by one, everything rolls.
+    pub const EVERY: i32 = 4;
+}
+
+// The halves of a container in slot order, one for anything but a double chest.
+fn container_halves(dim: u8, pos: [i32; 3]) -> Result<Vec<[i32; 3]>, i32> {
     let part = |p: [i32; 3]| {
         world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
+            let be = c
+                .block_entities
+                .get(&magnetite_world::local_key(p[0], p[1], p[2]))?;
+            container_size(&be.kind)?;
             let state = c.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize);
-            let be = c.block_entities.get(&key(p[0], p[1], p[2]))?;
-            let size = container_size(&be.kind)?;
-            Some((be.kind.clone(), state, read_items(be, size)))
+            Some((be.kind.ends_with("chest"), state))
         })
     };
-    let (kind, state, mut items) = part(pos)?.ok_or(-1)?;
-    // Reads see slots plugins queued earlier in this tick.
-    let queued: Vec<(usize, ItemStack)> = overlay
-        .iter()
-        .filter_map(|p| match p {
-            Pending::Slot {
-                dim: d,
-                pos: at,
-                slot,
-                item,
-            } if *d == dim && *at == pos => Some((*slot, item.clone())),
-            _ => None,
-        })
-        .collect();
-    for (slot, stack) in queued {
-        if let Some(s) = items.get_mut(slot) {
-            *s = stack;
-        }
-    }
-    if matches!(
-        kind.as_str(),
-        "minecraft:chest" | "minecraft:trapped_chest" | "minecraft:copper_chest"
-    ) && let Some(other) = chest_partner(state, pos)
-        && let Ok(Some((_, ostate, oitems))) = part(other)
+    let (chest, state) = part(pos)?.ok_or(-1)?;
+    if chest
+        && let Some(other) = chest_partner(state, pos)
+        && let Ok(Some((_, ostate))) = part(other)
         && magnetite_block::state::block_id(ostate) == magnetite_block::state::block_id(state)
     {
-        if magnetite_block::state::prop(state, "type") == Some("right") {
-            items.extend(oitems);
+        let first = magnetite_block::state::prop(state, "type") == Some("right");
+        return Ok(if first {
+            vec![pos, other]
         } else {
-            let mut all = oitems;
-            all.extend(items);
-            items = all;
+            vec![other, pos]
+        });
+    }
+    Ok(vec![pos])
+}
+
+// The slots of a container with the writes plugins queued earlier in this tick.
+fn container_slots(dim: u8, halves: &[[i32; 3]], overlay: &[Pending]) -> Vec<ItemStack> {
+    let mut items = Vec::new();
+    for p in halves {
+        let half = world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
+            let be = c
+                .block_entities
+                .get(&magnetite_world::local_key(p[0], p[1], p[2]))?;
+            Some(read_items(be, container_size(&be.kind)?))
+        });
+        items.extend(half.ok().flatten().unwrap_or_default());
+    }
+    for p in overlay {
+        if let Pending::Slot {
+            dim: d,
+            pos,
+            slot,
+            item,
+        } = p
+            && *d == dim
+            && halves.contains(pos)
+            && let Some(s) = items.get_mut(*slot)
+        {
+            *s = item.clone();
         }
     }
-    w.str(&kind).int(items.len() as i32);
-    for s in &items {
-        item(w, s);
+    items
+}
+
+impl GameHost {
+    // Rolls the loot a read reaches like the container method behind it, only in the main window.
+    fn open_for_read(&self, dim: u8, halves: &[[i32; 3]], how: i32, slot: i32) {
+        let half = 27;
+        let reached = match (how, halves.len()) {
+            (reach::CONTENTS, 2) | (reach::EMPTY | reach::EVERY, _) => 0..halves.len(),
+            (reach::SLOT, 2) => {
+                let at = usize::from(slot >= half);
+                at..at + 1
+            }
+            (reach::SLOT, _) => 0..1,
+            _ => return,
+        };
+        for i in reached {
+            let p = halves[i];
+            let sealed = world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
+                let key = magnetite_world::local_key(p[0], p[1], p[2]);
+                let be = c.block_entities.get(&key);
+                be.is_some_and(|be| be.data.contains_key("LootTable"))
+            });
+            // The loot event may call back into the queue, so nothing is locked here.
+            if sealed == Ok(true) {
+                world_access::game_mut(|g| {
+                    g.with_dim(dim, |g| {
+                        g.with_level(|l| magnetite_block::container_loot::unpack(l, p, None))
+                    })
+                });
+            }
+            let seen = (i + 1) * half as usize;
+            if how == reach::EMPTY
+                && i + 1 < halves.len()
+                && container_slots(dim, halves, &self.ops.lock().pending)
+                    .iter()
+                    .take(seen)
+                    .any(|s| !s.is_empty())
+            {
+                return;
+            }
+        }
     }
-    Ok(())
+
+    // Reads one container block, the kind then the slots, double chests joined.
+    fn block_items(
+        &self,
+        dim: u8,
+        pos: [i32; 3],
+        (how, slot): (i32, i32),
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let halves = container_halves(dim, pos)?;
+        self.open_for_read(dim, &halves, how, slot);
+        let kind = world_access::with_chunk(dim, [pos[0] >> 4, pos[2] >> 4], |c| {
+            let key = magnetite_world::local_key(pos[0], pos[1], pos[2]);
+            c.block_entities.get(&key).map(|be| be.kind.clone())
+        });
+        let items = container_slots(dim, &halves, &self.ops.lock().pending);
+        w.str(&kind?.ok_or(-1)?).int(items.len() as i32);
+        for s in &items {
+            item(w, s);
+        }
+        Ok(())
+    }
 }
 
 impl Game {
@@ -548,7 +641,8 @@ impl Game {
                     self.with_dim(dim, |g| {
                         g.ensure_chunk(crate::dimension::chunk_of(pos));
                         g.with_level(|level| {
-                            if let Some(mut cont) = Cont::at(level, pos)
+                            if let Some(mut cont) =
+                                magnetite_block::container_loot::opened_at(level, pos, slot)
                                 && slot < cont.size()
                             {
                                 cont.items[slot] = item;
@@ -670,3 +764,7 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "host_ops_tests.rs"]
+mod tests;

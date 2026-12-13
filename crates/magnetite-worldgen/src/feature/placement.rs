@@ -208,20 +208,14 @@ impl Modifier {
                 let height = ys.sample(rng);
                 let width = xz.sample(rng);
                 let length = xz.sample(rng);
-                for x in 0..=width {
-                    for y in 0..=height {
-                        for z in 0..=length {
-                            let ok = (*edges || (x != 0 && x != width) || (y != 0 && y != height))
-                                && (*edges || (z != 0 && z != length) || (y != 0 && y != height))
-                                && (*edges || (x != 0 && x != width) || (z != 0 && z != length))
-                                && (*interior
-                                    || x == 0
-                                    || x == width
-                                    || y == 0
-                                    || y == height
-                                    || z == 0
-                                    || z == length);
-                            if ok {
+                for x in 0..width {
+                    let xf = x == 0 || x == width - 1;
+                    for y in 0..height {
+                        let yf = y == 0 || y == height - 1;
+                        for z in 0..length {
+                            let zf = z == 0 || z == length - 1;
+                            let edge = (xf && yf) || (zf && yf) || (xf && zf);
+                            if (*edges || !edge) && (*interior || xf || yf || zf) {
                                 out.push(p(x + o.x, y + o.y, z + o.z));
                             }
                         }

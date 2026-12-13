@@ -5,7 +5,6 @@ use super::brain_work::is_farmland;
 use super::nav;
 use crate::entity::{Effect, Entity, GameOp, Level, PoiHit};
 use crate::math::{Aabb, Vec3, mth};
-use crate::physics::clip_blocks;
 use magnetite_protocol::types::ItemStack;
 
 /// Half pi as the float vanilla passes for direction cones.
@@ -324,7 +323,7 @@ impl<P> Entity<P> {
             let seen = (range * level.visibility(n.id, self.kind.id)).max(2.0);
             let visible = d2 <= seen * seen
                 && !(n.is_player && level.spectator(n.id))
-                && clip_blocks(level, eye, to).is_none();
+                && self.clip(level, eye, to).is_none();
             b.near.push(Seen {
                 id: n.id,
                 kind: n.kind,
@@ -395,7 +394,7 @@ impl<P> Entity<P> {
                 continue;
             }
             let to = pos + Vec3::new(0.0, 0.2125, 0.0);
-            if clip_blocks(level, eye, to).is_none() {
+            if self.clip(level, eye, to).is_none() {
                 b.wanted_item = Some((id, pos));
                 break;
             }

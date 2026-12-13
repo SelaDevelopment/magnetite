@@ -1,5 +1,7 @@
 // Developer tasks. Run cargo xtask help for usage.
 
+mod fixtures;
+
 use anyhow::{Context, Result, bail};
 use clap::{Parser, Subcommand};
 use std::fs;
@@ -24,6 +26,12 @@ enum Task {
     },
     /// Write golden packet bytes from vanilla codecs
     Oracle,
+    /// Write every vanilla comparison file the tests read into generated/oracle, after extract
+    Fixtures {
+        /// Dump processes that run at once
+        #[arg(long, default_value_t = 3)]
+        jobs: usize,
+    },
     /// Decompile the vanilla jar into reference for local reading
     Decompile,
     /// Build rustdoc, Javadoc and the book
@@ -484,6 +492,7 @@ fn main() -> Result<()> {
     match Cli::parse().task {
         Task::Extract { jar } => extract(&jar),
         Task::Oracle => gradle(":magnetite-oracle:run"),
+        Task::Fixtures { jobs } => fixtures::write(jobs),
         Task::Decompile => decompile(),
         Task::Docs => docs(),
         Task::Java => build_java(),

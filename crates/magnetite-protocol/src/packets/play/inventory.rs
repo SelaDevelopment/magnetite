@@ -616,6 +616,7 @@ pub(crate) fn one_of_each_component() -> Vec<TypedComponent> {
         tc(
             "minecraft:tooltip_display",
             V::TooltipDisplay(TooltipDisplay {
+                split_lines: false,
                 hide_tooltip: true,
                 hidden: vec![VarInt(reg(
                     &magnetite_data::registries::DATA_COMPONENT_TYPE,
@@ -643,7 +644,7 @@ pub(crate) fn one_of_each_component() -> Vec<TypedComponent> {
             V::Consumable(Consumable {
                 consume_seconds: 1.6,
                 animation: 1,
-                sound: sounds_pair.0.clone(),
+                sound: Some(sounds_pair.0.clone()),
                 has_consume_particles: true,
                 effects: vec![
                     ConsumeEffect::ApplyEffects {
@@ -721,7 +722,7 @@ pub(crate) fn one_of_each_component() -> Vec<TypedComponent> {
             "minecraft:equippable",
             V::Equippable(Equippable {
                 slot: 5,
-                equip_sound: sound("minecraft:item.armor.equip_iron"),
+                equip_sound: Some(sound("minecraft:item.armor.equip_iron")),
                 asset_id: Some("minecraft:iron".into()),
                 camera_overlay: Some("minecraft:misc/pumpkinblur".into()),
                 allowed_entities: Some(ids(
@@ -733,7 +734,7 @@ pub(crate) fn one_of_each_component() -> Vec<TypedComponent> {
                 damage_on_hurt: true,
                 equip_on_interact: false,
                 can_be_sheared: true,
-                shearing_sound: sound("minecraft:item.shears.snip"),
+                shearing_sound: Some(sound("minecraft:item.shears.snip")),
             }),
         ),
         tc(
@@ -1342,10 +1343,10 @@ pub(crate) fn branch_coverage_components() -> Vec<TypedComponent> {
             "minecraft:equippable",
             V::Equippable(Equippable {
                 slot: 0,
-                equip_sound: Holder::Direct(SoundDef {
+                equip_sound: Some(Holder::Direct(SoundDef {
                     id: "minecraft:custom.equip".into(),
                     fixed_range: None,
-                }),
+                })),
                 asset_id: None,
                 camera_overlay: None,
                 allowed_entities: Some(HolderIdSet::Tag("minecraft:zombies".into())),
@@ -1354,7 +1355,7 @@ pub(crate) fn branch_coverage_components() -> Vec<TypedComponent> {
                 damage_on_hurt: false,
                 equip_on_interact: true,
                 can_be_sheared: false,
-                shearing_sound: sound("minecraft:item.shears.snip"),
+                shearing_sound: Some(sound("minecraft:item.shears.snip")),
             }),
         ),
         tc(

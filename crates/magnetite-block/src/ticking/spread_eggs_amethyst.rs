@@ -19,7 +19,8 @@ pub(super) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
         "amethyst_cluster"
         | "small_amethyst_bud"
         | "medium_amethyst_bud"
-        | "large_amethyst_bud" => Some(&CLUSTER),
+        | "large_amethyst_bud"
+        | "ice_crystal" => Some(&CLUSTER),
         "pale_moss_carpet" => Some(&CARPET),
         _ => None,
     }
@@ -294,6 +295,7 @@ impl Behaviour for Budding {
     }
 }
 
+// Amethyst buds, clusters and ice crystals, like AbstractCrystalClusterBlock.
 struct Cluster;
 static CLUSTER: Cluster = Cluster;
 

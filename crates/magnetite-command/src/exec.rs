@@ -1254,32 +1254,45 @@ impl<'a> Runner<'a> {
         slots: &str,
         pred: Option<&str>,
     ) -> Result<i32, CommandError> {
-        let holder = if kind == "block" {
-            crate::server::SlotHolder::Block(self.loaded_pos(s, target)?)
+        use magnetite_entity::slot_source::SlotOwner;
+        let arg = crate::slots::parse(&*self.server, slots)?;
+        let pred = pred.map(crate::item_pred::parse).transpose()?;
+        let owners = if kind == "block" {
+            let pos = self.loaded_pos(s, target)?;
+            if !self.server.is_container(pos) {
+                return Err(tr(
+                    "commands.item.source.not_a_container",
+                    vec![num(pos[0]), num(pos[1]), num(pos[2])],
+                )
+                .into());
+            }
+            vec![SlotOwner::Block(pos)]
         } else {
             let list = self.select(s, target)?;
-            let t = list
-                .first()
-                .ok_or_else(|| err("argument.entity.notfound.entity"))?;
-            crate::server::SlotHolder::Entity(t.id)
+            if list.is_empty() {
+                return Err(err("argument.entity.notfound.entity"));
+            }
+            list.iter().map(|t| SlotOwner::Entity(t.id)).collect()
         };
-        let items = self
-            .server
-            .slot_items(&holder, slots)
-            .ok_or_else(|| err("commands.item.source.no_such_slot"))?;
+        crate::slots::validate(&*self.server, &arg)?;
+        let this = s.src.player;
+        // Items counts the stacks that pass the predicate, slots counts the slots, like countItems and countSlots.
         Ok(match pred {
-            None => items.len() as i32,
-            Some(name) => items
+            None => crate::slots::count(&mut *self.server, this, &arg, &owners) as i32,
+            Some(p) => crate::slots::copies(&mut *self.server, this, &arg, &owners)
                 .iter()
-                .filter(|(id, _)| item_matches(name, id))
-                .map(|(_, n)| *n)
+                .filter(|i| p.test(i))
+                .map(|i| i.get("count").and_then(Tag::as_i64).unwrap_or(1) as i32)
                 .sum(),
         })
     }
 
     fn load_predicate(&self, name: &str) -> Result<serde_json::Value, CommandError> {
+        // An inline predicate is snbt, like ResourceOrIdArgument.
         if name.starts_with('{') || name.starts_with('[') {
-            return serde_json::from_str(name).map_err(|_| err("argument.nbt.invalid"));
+            return crate::snbt::parse(name)
+                .map(|t| crate::util::definition_json(&t))
+                .map_err(|e| tr("argument.resource_or_id.failed_to_parse", vec![text(&e)]).into());
         }
         let id = crate::state::normalize(name);
         if let Some(v) = self.server.cmd().library.json("predicate", &id) {
@@ -1563,6 +1576,7 @@ impl<'a> Runner<'a> {
                             | "place"
                             | "forceload"
                             | "locate"
+                            | "environmentattribute"
                             | "loot"
                             | "particle"
                             | "data"
@@ -1920,17 +1934,6 @@ fn tag_type_name(t: &Tag) -> &'static str {
         Tag::Compound(_) => "TAG_Compound",
         Tag::IntArray(_) => "TAG_Int_Array",
         Tag::LongArray(_) => "TAG_Long_Array",
-    }
-}
-
-fn item_matches(pred: &str, id: &str) -> bool {
-    let name = pred.split(['[', '{']).next().unwrap_or(pred);
-    if name == "*" {
-        return true;
-    }
-    match name.strip_prefix('#') {
-        Some(t) => cond::in_tag("item", t, id),
-        None => crate::state::normalize(name) == crate::state::normalize(id),
     }
 }
 

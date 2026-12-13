@@ -215,19 +215,24 @@ pub(super) fn tracking<P: Packet>(id: i32, p: &P) -> Effect {
 
 /// True when the player may change the block, outside spawn protection and inside the border.
 pub(super) fn may_interact(ctx: &crate::packets::PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
+    !ctx.shared.world.outside_border(pos) && !under_spawn_protection(ctx, pos)
+}
+
+/// True when a non operator touches a block near spawn while operators exist, like isUnderSpawnProtection.
+pub(super) fn under_spawn_protection(
+    ctx: &crate::packets::PlayerCtx<'_, '_, '_>,
+    pos: Pos,
+) -> bool {
     let w = ctx.shared.world;
-    if w.outside_border(pos) {
-        return false;
-    }
     if w.spawn_protection <= 0 {
-        return true;
+        return false;
     }
     let lists = ctx.shared.lists.lock();
     if lists.ops.is_empty() || lists.level(ctx.player.uuid) > 0 {
-        return true;
+        return false;
     }
     let d = (pos[0] - w.spawn_xz[0])
         .abs()
         .max((pos[2] - w.spawn_xz[1]).abs());
-    d > w.spawn_protection
+    d <= w.spawn_protection
 }

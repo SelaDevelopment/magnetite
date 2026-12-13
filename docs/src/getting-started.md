@@ -2,17 +2,17 @@
 
 ## Download
 
-Each supported Minecraft version has a branch such as ver/26.3, and every push to it publishes the next numbered build of that version. The [download page](download/index.html) lists every build of every version. Download the zip for your platform:
+Each supported Minecraft version has a branch such as ver/26.4, and every push to it publishes the next numbered build of that version once all checks pass. The [download page](download/index.html) lists every build of every version. Download the zip for your platform:
 
 | Platform | File | Start |
 |---|---|---|
-| Windows x86_64 | magnetite-26.3-build.N-windows-x86_64.zip | start.bat |
-| Linux x86_64 | magnetite-26.3-build.N-linux-x86_64.zip | bash start.sh |
+| Windows x86_64 | magnetite-26.4-build.N-windows-x86_64.zip | start.bat |
+| Linux x86_64 | magnetite-26.4-build.N-linux-x86_64.zip | bash start.sh |
 
 1. Unzip it into an empty folder. It holds only the binary (magnetite.exe or magnetite) and the start script.
 2. Run the start script. The server creates plugins and adapters, and unpacks the plugin bridge into libraries.
 3. Like vanilla, the first start writes eula.txt and stops. Set eula=true in it to agree to the [Minecraft EULA](https://aka.ms/MinecraftEULA), then start again.
-4. In a 26.3 client, add localhost to the server list.
+4. In a 26.4 client, add localhost to the server list.
 5. Type stop in the console to shut down.
 
 Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on the path. Hosting panels use the Linux build. See [Hosting panels](deploy/hosting-panels.md).
@@ -24,12 +24,12 @@ Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on 
 | Rust | 1.95, pinned by rust-toolchain.toml | The server |
 | JDK | 25 | Extractor, codec oracle, Java API, plugin host |
 | Gradle | 9 | The java directory |
-| Vanilla server jar | 26.3 | Extracted data. Stays on your machine. |
+| Vanilla server jar | 26.4 | Extracted data. Stays on your machine. |
 
 1. Extract vanilla data from your own jar. Output goes to the git ignored generated directory.
 
    ```sh
-   cargo xtask extract --jar <path-to-26.3-jar>
+   cargo xtask extract --jar <path-to-26.4-jar>
    ```
 
 2. Build the plugin bridge and a zip for your platform.
@@ -68,7 +68,7 @@ Vanilla settings, written with vanilla defaults on first start. Every key keeps 
 | view-distance | 12 |
 | simulation-distance | 4 |
 | spawn-protection | 16 |
-| white-list | true, like vanilla 26.3 |
+| white-list | true, like vanilla |
 | op-permission-level | 4 |
 | player-idle-timeout | 0, off |
 | network-compression-threshold | 256 |
@@ -78,6 +78,9 @@ Vanilla settings, written with vanilla defaults on first start. Every key keeps 
 | prevent-proxy-connections | false |
 | enable-status | true |
 | hide-online-players | false |
+| status-contact-details | empty, none |
+| enable-legacy-status | true |
+| allowed-connection-ids | empty, every client |
 | accept-transfers | false |
 | chat-spam-threshold-seconds | 10 |
 | command-spam-threshold-seconds | 10 |
@@ -89,6 +92,10 @@ Vanilla settings, written with vanilla defaults on first start. Every key keeps 
 
 The other vanilla keys are read too, such as allow-flight, force-gamemode, enforce-whitelist, the resource pack keys and the management server host, port, secret and TLS keys.
 
+- status-contact-details is shown to players in the server list, for example an email address or a link. Plugins can change it in the ping event.
+- allowed-connection-ids is a comma separated list. When it is set, only clients whose address carries one of the ids, as in `play.example.com?_id=lobby`, can ping or join. Other connections are closed without a message, like vanilla.
+- key-rotation-period-seconds is accepted but has no effect. Magnetite makes a new login key for every connection, which is what vanilla does when the period is 0.
+
 A 64 by 64 `server-icon.png` next to server.properties is shown in the server list.
 
 ## Remote access and logs
@@ -97,6 +104,7 @@ A 64 by 64 `server-icon.png` next to server.properties is shown in the server li
 - Query answers the vanilla GameSpy4 protocol on query.port.
 - The management server speaks the vanilla JSON-RPC protocol over WebSocket, with TLS on by default.
 - Logs go to the console and to logs/latest.log. Older logs are kept gzipped by date, and crash reports go to crash-reports.
+- The console shows the colors of plugin messages, with warnings in yellow and errors in red, in terminals and hosting panel consoles. Set NO_COLOR=1 to turn colors off, or FORCE_COLOR=1 to turn them on where they are not detected. logs/latest.log stays plain.
 
 ## magnetite.toml
 

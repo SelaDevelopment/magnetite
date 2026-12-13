@@ -439,6 +439,8 @@ fn overlay_key(ns: &str, rest: &str) -> Option<String> {
     } else if rest.starts_with("dimension_type/")
         || rest.starts_with("dimension/")
         || rest.starts_with("enchantment/")
+        || rest.starts_with("dispense_behavior/")
+        || rest.starts_with("block_transformer/")
     {
         1
     } else {
@@ -482,7 +484,7 @@ pub(crate) fn load_type(key: &str, json: Value) -> Result<&'static dims::DimType
 }
 
 // Environment attributes clients get with a biome, the vanilla syncable ones.
-const SYNCED_ATTRIBUTES: [&str; 33] = [
+const SYNCED_ATTRIBUTES: [&str; 34] = [
     "visual/fog_color",
     "visual/fog_start_distance",
     "visual/fog_end_distance",
@@ -500,6 +502,7 @@ const SYNCED_ATTRIBUTES: [&str; 33] = [
     "visual/star_angle",
     "visual/moon_phase",
     "visual/star_brightness",
+    "visual/has_sky_occluder",
     "visual/block_light_tint",
     "visual/sky_light_color",
     "visual/sky_light_factor",
@@ -1430,6 +1433,10 @@ mod tests {
         assert_eq!(
             overlay_key("ns", "tags/worldgen/biome/x.json").as_deref(),
             Some("tags/worldgen/biome/ns:x.json")
+        );
+        assert_eq!(
+            overlay_key("ns", "dispense_behavior/x.json").as_deref(),
+            Some("dispense_behavior/ns:x.json")
         );
         assert_eq!(overlay_key("ns", "function/x.mcfunction"), None);
     }

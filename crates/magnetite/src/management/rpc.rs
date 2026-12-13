@@ -395,6 +395,8 @@ mod tests {
         if let Ok(text) = std::fs::read_to_string(&path) {
             let vanilla: Value = serde_json::from_str(&text).expect("report");
             assert_eq!(doc, &vanilla);
+        } else {
+            magnetite_data::skip_test("the vanilla reports are missing, run cargo xtask extract");
         }
     }
 }

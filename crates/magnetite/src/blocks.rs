@@ -82,6 +82,8 @@ pub(crate) struct WorldInfo {
     pub raining: bool,
     /// Thunder.
     pub thundering: bool,
+    /// Rain and thunder levels from zero to one, both zero without weather.
+    pub storm: [f32; 2],
     /// Sky light lost to night and weather, zero to eleven.
     pub sky_darken: i32,
     /// Random ticks per section per tick.
@@ -104,6 +106,8 @@ pub(crate) struct WorldInfo {
     pub raids: [Option<([i32; 3], magnetite_entity::RaidFacts)>; 8],
     /// Seed of the world.
     pub seed: i64,
+    /// Sea level of the world.
+    pub sea: i32,
     /// Survival players may fly, the allow-flight key.
     pub allow_flight: bool,
     /// Neighbor updates one chain may run, none for the vanilla million.
@@ -157,6 +161,8 @@ pub(crate) struct BlockOut {
     pub item_edits: Vec<(i32, Option<ItemStack>)>,
     /// Item lists to write into container entities.
     pub container_edits: Vec<(i32, Vec<ItemStack>)>,
+    /// Container entities whose loot a hopper asked for.
+    pub container_unpacks: Vec<i32>,
     /// Piston steps that move entities.
     pub pushes: Vec<magnetite_block::PistonPush>,
     /// Dispenser uses on entities by id with the item.
@@ -215,6 +221,7 @@ impl BlockOut {
             && self.fertilized.is_empty()
             && self.item_edits.is_empty()
             && self.container_edits.is_empty()
+            && self.container_unpacks.is_empty()
             && self.pushes.is_empty()
             && self.entity_uses.is_empty()
             && self.explosions.is_empty()
@@ -320,6 +327,8 @@ pub(crate) struct GameLevel<'a, A: ChunkAccess> {
     sub: i64,
     entities: Option<&'a magnetite_entity::Store<crate::game::GameEntity>>,
     spawn: Option<&'a crate::spawning::SpawnState>,
+    // The player whose action runs on this level, for loot that reads it.
+    acting: Option<magnetite_entity::loot::KillerGear>,
     due: std::collections::HashSet<(Pos, u32)>,
     /// Side effects for the commit phase.
     pub out: &'a mut BlockOut,
@@ -342,6 +351,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
             sub: info.game_time << 20,
             entities: None,
             spawn: None,
+            acting: None,
             due: Default::default(),
             out,
         }
@@ -353,6 +363,17 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         store: &'a magnetite_entity::Store<crate::game::GameEntity>,
     ) -> Self {
         self.entities = Some(store);
+        self
+    }
+
+    /// Lets loot read the entity whose action runs on this level.
+    pub(crate) fn acting_for(self, e: &crate::game::GameEntity) -> Self {
+        self.with_acting(crate::cmd_host::killer_gear(e))
+    }
+
+    /// Same as acting_for with an entity already copied out.
+    pub(crate) fn with_acting(mut self, who: magnetite_entity::loot::KillerGear) -> Self {
+        self.acting = Some(who);
         self
     }
 
@@ -756,6 +777,22 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         crate::world_tick::biome_at(&*self.chunks, pos).map(|b| b.name.clone())
     }
 
+    fn attribute_check(&self, check: &serde_json::Value, at: [f64; 3]) -> Option<bool> {
+        // A level without its rules only reads blocks and knows no time.
+        self.info.rules.as_ref()?;
+        let biome = |p: [i32; 3]| {
+            let c = self.chunks.chunk(ChunkPos::new(p[0] >> 4, p[2] >> 4))?;
+            crate::spawning::original::chunk_biome(c, p)
+        };
+        let world = (self.info.dim, crate::loot_world::moment(&self.info));
+        Some(crate::environment::check_holds(
+            check,
+            Some(at),
+            Some(world),
+            &biome,
+        ))
+    }
+
     fn increased_fire_burnout(&self, pos: Pos) -> bool {
         // The dimension type layer, then the biome layer, like the vanilla attribute system.
         const NAME: &str = "minecraft:gameplay/increased_fire_burnout";
@@ -781,6 +818,14 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         // Safe because entities do not change while block code runs.
         let e = unsafe { self.entities?.get_shared(id) }?;
         crate::survival::effects::player_facts(e)
+    }
+
+    fn loot_party(&self, id: i32) -> Option<magnetite_entity::loot::KillerGear> {
+        if let Some(g) = self.acting.as_ref().filter(|g| g.entity.id == id) {
+            return Some(g.clone());
+        }
+        // Safe because entities do not change while block code runs.
+        unsafe { self.entities?.get_shared(id) }.map(crate::cmd_host::killer_gear)
     }
 
     fn trial_omen(&mut self, player: i32) {
@@ -885,6 +930,17 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
 
     fn player_near_for_spawning(&self, pos: Pos) -> bool {
         self.spawn.is_none_or(|s| s.chunk_active(chunk_of(pos)))
+    }
+
+    fn unpack_container_entity(&mut self, id: i32) -> bool {
+        // Safe because entities do not change while block code runs.
+        let e = self.entities.and_then(|s| unsafe { s.get_shared(id) });
+        let held = e.and_then(|e| e.nbt_rest.as_ref());
+        let due = held.is_some_and(|r| r.contains_key("LootTable"));
+        if due {
+            self.out.container_unpacks.push(id);
+        }
+        due
     }
 
     fn set_container_entity(&mut self, id: i32, items: Vec<ItemStack>) {
@@ -1042,8 +1098,18 @@ struct HookScan {
 }
 
 impl Game {
+    /// Sea level of the active world, like Level getSeaLevel.
+    pub(crate) fn sea_level(&self) -> i32 {
+        match &self.chunkgen {
+            Some(cg) => cg.sea_level(),
+            None if self.generator.is_debug() => 63,
+            None => -63,
+        }
+    }
+
     /// World facts for block code this tick.
     pub(crate) fn world_info(&self) -> WorldInfo {
+        crate::loot_world::note(self.sky());
         // Only worlds open to the sky have weather, like Level.canHaveWeather.
         let overworld = crate::dimension::has_weather(self.dims.active);
         let w = self.world.weather;
@@ -1084,6 +1150,7 @@ impl Game {
             game_time: self.world.game_time,
             raining,
             thundering,
+            storm: [rain_level, thunder_level],
             sky_darken,
             random_tick_speed: r.int(rule::RANDOM_TICK_SPEED),
             sun_angle,
@@ -1095,6 +1162,7 @@ impl Game {
             day_time: self.world.day_time,
             raids: self.raids.facts(self.dims.active),
             seed: self.world_seed(self.dims.active),
+            sea: self.sea_level(),
             allow_flight: self.config.allow_flight,
             neighbor_update_limit: Some(self.config.max_chained_neighbor_updates),
             debug_neighbors: self
@@ -1226,6 +1294,11 @@ impl Game {
 
     // Item stack edits and pushes block code asked for.
     fn apply_entity_edits(&mut self, out: &BlockOut) {
+        for id in &out.container_unpacks {
+            if let Some(e) = self.entities.get_mut(*id) {
+                crate::plugin_entity_ext::unpack(e, None);
+            }
+        }
         for (id, items) in &out.container_edits {
             if let Some(list) = self.entities.get_mut(*id).and_then(|e| e.chest_items_mut()) {
                 *list = items.clone();
@@ -1257,6 +1330,7 @@ impl Game {
                 fire,
                 breaks_blocks: true,
                 source: None,
+                direct: None,
                 by_player: false,
                 damage_kind: magnetite_entity::DamageSource::kind_of(damage),
                 interaction: magnetite_entity::ExplosionInteraction::Block,
@@ -1634,16 +1708,20 @@ impl Game {
     /// Places a configured feature, like a tree from a sapling.
     pub(crate) fn place_feature(&mut self, feature: &str, pos: Pos) -> bool {
         let seed = self.world.seed ^ self.tick as i64;
-        let Some(changes) =
+        let Some(grown) =
             crate::world_tick::feature_changes(&self.chunks, feature, pos, seed, self.dims.active)
         else {
             return false;
         };
         self.with_level(|level| {
-            for (p, state) in changes {
+            for &(p, state) in &grown.changes {
                 level.write(p, state);
             }
+            grown.settle(level);
         });
+        for e in &grown.entities {
+            self.spawn_saved_entity(e, None, &mut Vec::new());
+        }
         true
     }
 
@@ -1655,11 +1733,11 @@ impl Game {
         }
         let seed = self.world.seed ^ self.tick as i64;
         let dim = self.dims.active;
-        let Some(changes) =
-            crate::world_tick::feature_changes(&self.chunks, feature, pos, seed, dim)
+        let Some(grown) = crate::world_tick::feature_changes(&self.chunks, feature, pos, seed, dim)
         else {
             return;
         };
+        let changes = grown.changes.clone();
         let Some(kept) = magnetite_block::plugin::grown(feature, pos, by, changes) else {
             return;
         };
@@ -1667,6 +1745,7 @@ impl Game {
             for (p, state) in kept {
                 level.write(p, state);
             }
+            grown.settle(level);
         });
     }
 
@@ -1681,16 +1760,19 @@ impl Game {
         let dim = self.dims.active;
         let direct: Vec<Pos> = grown.changes.iter().map(|c| c.0).collect();
         let mut all = grown.changes;
+        let mut features = Vec::new();
         for (feature, at) in &grown.features {
-            let Some(changes) =
+            let Some(made) =
                 crate::world_tick::feature_changes(&self.chunks, feature, *at, seed, dim)
             else {
                 continue;
             };
+            let changes = made.changes.clone();
             match magnetite_block::plugin::structure_grown(feature, *at, by, changes) {
                 Some(kept) => all.extend(kept),
                 None => return,
             }
+            features.push(made);
         }
         let Some(kept) = magnetite_block::plugin::fertilized(pos, by.player, all) else {
             return;
@@ -1702,6 +1784,9 @@ impl Game {
                 } else {
                     level.write(p, state);
                 }
+            }
+            for made in &features {
+                made.settle(level);
             }
         });
     }

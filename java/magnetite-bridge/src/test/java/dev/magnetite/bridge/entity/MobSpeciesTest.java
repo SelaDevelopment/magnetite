@@ -338,6 +338,7 @@ class MobSpeciesTest {
     }
 
     @Test
+    @SuppressWarnings("deprecation")
     void standsVillagersAndBeesKeepTheirRules() throws Exception {
         ArmorStand stand = fresh(ArmorStand.class);
         stand.setDisabledSlots(EquipmentSlot.HEAD);
@@ -366,6 +367,12 @@ class MobSpeciesTest {
         zombie.setConversionTime(300);
         assertTrue(zombie.isConverting());
         assertEquals(300, zombie.getConversionTime());
+        org.bukkit.entity.Frostbite frostbite = fresh(org.bukkit.entity.Frostbite.class);
+        frostbite.setConversionTime(150);
+        assertEquals(150L, STATE.get(frostbite.getEntityId() + "/drowned_conversion"));
+        assertTrue(frostbite.isConverting());
+        frostbite.setChargingAttack(true);
+        assertEquals(1L, STATE.get(frostbite.getEntityId() + "/arms_raised"));
         ZombieVillager zv = fresh(ZombieVillager.class);
         zv.setConversionTime(200, false);
         assertEquals(200L, STATE.get(zv.getEntityId() + "/cure_time_quiet"));

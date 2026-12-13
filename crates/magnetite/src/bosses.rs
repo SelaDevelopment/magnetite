@@ -1,7 +1,6 @@
 // World side of the ender dragon and the wither, block breaking, death rewards and boss bars.
 
 use crate::game::Game;
-use magnetite_block::destroy_block;
 use magnetite_entity::entity_events::Who;
 use magnetite_entity::{Aabb, GameOp, Vec3, entity_rng, mth, new_orb, orb_value, spawned};
 use magnetite_protocol::packets::play::{BossEvent, BossEventOp};
@@ -90,9 +89,39 @@ impl Game {
                 target,
                 damage,
             } => crate::combat::mob_melee(self, attacker, target, damage),
+            GameOp::Charge { mob, used } => crate::combat::mob_charge(self, mob, used),
             GameOp::MobWork(w) => crate::mob_gear::mob_work(self, w),
             GameOp::Convert { mob, how } => self.convert_mob(mob, how),
             GameOp::Grief(g) => self.grief(g),
+        }
+    }
+
+    /// Mobs still without a target take on the attacker, like HurtByTargetGoal alertOther.
+    pub(crate) fn alert_others(&mut self, target: i32, mobs: Vec<i32>) {
+        use magnetite_entity::entity_events::{listening_target, reason, target_who};
+        let Some(t) = self.entities.get(target).filter(|t| t.is_alive()) else {
+            return;
+        };
+        let attacker = Who::of(t);
+        for id in mobs {
+            let Some(m) = self.entities.get_mut(id) else {
+                continue;
+            };
+            if m.removed || !m.is_alive() || m.mob().is_none_or(|x| x.x.target.is_some()) {
+                continue;
+            }
+            let next = if listening_target() {
+                let why = reason::TARGET_ATTACKED_NEARBY_ENTITY;
+                match target_who(Who::of(m), Some(attacker), why) {
+                    Some(next) => next,
+                    None => continue,
+                }
+            } else {
+                Some(target)
+            };
+            if let Some(x) = m.mob_mut() {
+                x.x.target = next;
+            }
         }
     }
 
@@ -204,7 +233,7 @@ impl Game {
                         {
                             continue;
                         }
-                        destroy_block(level, p, drops, 512);
+                        magnetite_block::destroy_block_by(level, p, drops, by, 512);
                     }
                 }
             }

@@ -231,8 +231,16 @@ pub const RAID: u8 = 138;
 pub const BATCH: u8 = 139;
 /// A player sent its client options.
 pub const CLIENT_OPTIONS: u8 = 140;
+/// The result of a trading menu was worked out again.
+pub const TRADE_RESULT: u8 = 141;
+/// A player is about to lose an advancement criterion.
+pub const ADVANCEMENT_REVOKE: u8 = 142;
+/// A player earned an advancement criterion.
+pub const ADVANCEMENT_GRANT: u8 = 143;
+/// A loot table rolled the items of a container.
+pub const LOOT_GENERATE: u8 = 144;
 /// First id after the game events.
-pub const END: u8 = 141;
+pub const END: u8 = 145;
 
 /// Result flag, the listener cancelled the event.
 pub const CANCELLED: u8 = 1;

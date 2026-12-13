@@ -276,27 +276,13 @@ fn number(t: &str) -> Option<Tag> {
     }
 }
 
-/// Partial compare like vanilla, a pattern matches when all its entries are in the value.
-pub fn matches(pattern: &Tag, actual: Option<&Tag>) -> bool {
-    let Some(actual) = actual else {
-        return false;
-    };
-    if std::mem::discriminant(pattern) != std::mem::discriminant(actual) {
-        return false;
-    }
-    match (pattern, actual) {
-        (Tag::Compound(p), Tag::Compound(a)) => {
-            a.len() >= p.len() && p.iter().all(|(k, v)| matches(v, a.get(k)))
-        }
-        (Tag::List(p), Tag::List(a)) => {
-            if p.is_empty() {
-                return a.is_empty();
-            }
-            a.len() >= p.len() && p.iter().all(|e| a.iter().any(|x| matches(e, Some(x))))
-        }
-        _ => pattern == actual,
-    }
+/// Lets item definitions outside this crate read the snbt text inside them.
+pub fn share_parser() {
+    magnetite_entity::item_sub::set_snbt_parser(|s| parse_compound(s).ok());
 }
+
+/// Partial compare like vanilla, a pattern matches when all its entries are in the value.
+pub use magnetite_entity::item_sub::nbt_matches as matches;
 
 /// Recursive merge of a compound into another, like vanilla CompoundTag merge.
 pub fn merge(into: &mut Compound, other: &Compound) {
@@ -464,9 +450,6 @@ pub fn java_float(v: f64, single: bool) -> String {
     } else {
         format!("{v:?}")
     };
-    if s.contains('e') || s.contains('E') {
-        return s;
-    }
     let a = v.abs();
     if a != 0.0 && !(1e-3..1e7).contains(&a) {
         let e = if single {
@@ -524,5 +507,8 @@ mod tests {
         assert_eq!(java_float(1.0, false), "1.0");
         assert_eq!(java_float(1.5, true), "1.5");
         assert_eq!(java_float(1e10, false), "1.0E10");
+        assert_eq!(java_float(1e-5, true), "1.0E-5");
+        assert_eq!(java_float(6.25e-6, false), "6.25E-6");
+        assert_eq!(java_float(1e20, false), "1.0E20");
     }
 }

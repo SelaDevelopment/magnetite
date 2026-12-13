@@ -238,7 +238,7 @@ impl<P> Entity<P> {
                     });
                 }
                 let by = by_player && attacker.is_some();
-                let src = DamageSource::projectile(name, attacker, by, self.pos);
+                let src = DamageSource::projectile(name, attacker, by, self.pos).dealt_by(self.id);
                 fx.push(Effect::Hurt {
                     target: n.id,
                     src,
@@ -263,6 +263,7 @@ impl<P> Entity<P> {
                 fire,
                 breaks_blocks: true,
                 source: owner,
+                direct: Some(self.id),
                 by_player,
                 damage_kind: DamageSource::kind_of("minecraft:explosion"),
                 interaction: ExplosionInteraction::Mob,
@@ -285,7 +286,9 @@ impl<P> Entity<P> {
         if mob_owner && !level.mob_griefing() {
             return;
         }
-        let Some((_, normal, cell)) = crate::missile::clip_face(level, path.0, path.1) else {
+        let Some((_, normal, cell)) =
+            crate::missile::clip_face(level, path.0, path.1, &self.shaper())
+        else {
             return;
         };
         let pos = [

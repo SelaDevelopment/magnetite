@@ -91,7 +91,11 @@ fn main() {
         fs::copy(extracted.join(f), out.join(f)).unwrap();
     }
     // Tables newer than some extracted folders, empty until cargo xtask extract runs again.
-    for f in ["legacy_blocks.json", "block_shapes.json"] {
+    for f in [
+        "legacy_blocks.json",
+        "block_shapes.json",
+        "loot_param_sets.json",
+    ] {
         let src = extracted.join(f);
         if src.exists() {
             fs::copy(src, out.join(f)).unwrap();
@@ -208,11 +212,16 @@ fn gen_version(v: &Value) -> String {
         "/// Game version name.\npub const VERSION_NAME: &str = {:?};\n\
          /// Protocol version.\npub const PROTOCOL_VERSION: i32 = {};\n\
          /// World data version.\npub const DATA_VERSION: i32 = {};\n\
-         /// Version of the core known pack.\npub const CORE_PACK_VERSION: &str = {:?};\n",
+         /// Version of the core known pack.\npub const CORE_PACK_VERSION: &str = {:?};\n\
+         /// Data pack format, major and minor.\npub const DATA_PACK_FORMAT: (i32, i32) = ({}, {});\n",
         v["name"].as_str().unwrap(),
         v["protocol_version"],
         v["data_version"],
-        v["known_pack_core_version"].as_str().unwrap()
+        v["known_pack_core_version"].as_str().unwrap(),
+        v["data_pack_major"]
+            .as_i64()
+            .expect("version.json has no data pack format, run cargo xtask extract again"),
+        v["data_pack_minor"].as_i64().unwrap_or(0)
     )
 }
 

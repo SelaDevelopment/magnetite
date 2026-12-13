@@ -22,7 +22,7 @@ pub(crate) mod mob_spawner;
 #[path = "spawning_natural_tests.rs"]
 mod natural_tests;
 #[path = "spawning_gen.rs"]
-mod original;
+pub(crate) mod original;
 #[path = "spawn_rules.rs"]
 pub(crate) mod rules;
 
@@ -522,7 +522,6 @@ fn blocks_building(kind: &EntityTypeInfo) -> bool {
 struct NaturalLevel<'v, 'a, 'l> {
     view: &'v LeaseView<'a, 'l>,
     facts: Facts,
-    zoom: i64,
 }
 
 impl NaturalLevel<'_, '_, '_> {
@@ -553,9 +552,7 @@ impl SpawnLevel for NaturalLevel<'_, '_, '_> {
     }
 
     fn biome(&self, p: [i32; 3]) -> Option<u32> {
-        let (qx, qy, qz) = magnetite_worldgen::biome::zoom_quart(self.zoom, p[0], p[1], p[2]);
-        let q = [qx << 2, qy << 2, qz << 2];
-        original::chunk_biome(self.chunk(q)?, q)
+        original::chunk_biome(self.chunk(p)?, p)
     }
 
     fn surface(&self, x: i32, z: i32) -> i32 {
@@ -690,7 +687,6 @@ pub(crate) fn spawn_tile(
             day_time: w.day_time,
             border: (w.border_center, w.border_size),
         },
-        zoom: state.zoom_seed(w.seed),
     };
     let players = state.players.read();
     for cpos in lease.own_chunks() {
@@ -1049,7 +1045,7 @@ impl crate::game::Game {
                         mth::floor(e.pos.z),
                     ];
                     let cost = self
-                        .zoomed_biome(zoom, q)
+                        .level_biome(zoom, q)
                         .and_then(|b| cost_in(b, e.kind.id));
                     if let Some(c) = cost.filter(|c| c.charge != 0.0) {
                         charges.push((q, c.charge));

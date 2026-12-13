@@ -171,6 +171,7 @@ fn piglin_floor(s: u32) -> bool {
         | "deepslate_copper_ore"
         | "ice"
         | "frosted_ice"
+        | "brittle_ice"
         | "firefly_bush" => false,
         _ if n.ends_with("_trapdoor")
             || n.ends_with("stained_glass")

@@ -108,8 +108,8 @@ pub fn vehicle_attachment(kind: &EntityTypeInfo) -> Vec3 {
         "wither_skeleton" => 0.875,
         "evoker" | "illusioner" | "pillager" | "vindicator" => 0.6,
         "giant" => 3.75,
-        "skeleton" | "bogged" | "stray" | "parched" | "zombie" | "husk" | "drowned" | "piglin"
-        | "piglin_brute" | "zombie_villager" | "zombified_piglin" => 0.7,
+        "skeleton" | "bogged" | "stray" | "parched" | "zombie" | "husk" | "drowned"
+        | "frostbite" | "piglin" | "piglin_brute" | "zombie_villager" | "zombified_piglin" => 0.7,
         _ => 0.0,
     };
     Vec3::new(0.0, y, 0.0)

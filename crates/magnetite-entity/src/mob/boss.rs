@@ -475,6 +475,7 @@ impl<P> Entity<P> {
                     fire,
                     breaks_blocks: true,
                     source: Some(self.id),
+                    direct: None,
                     by_player: false,
                     damage_kind: DamageSource::kind_of("minecraft:explosion"),
                     interaction: crate::entity::ExplosionInteraction::Mob,

@@ -56,7 +56,7 @@ fn plugin_goals_lock_flags_and_report_their_events() {
         .map(|g| g.key)
         .collect();
     for want in [
-        "float",
+        "zombie_attack_turtle_egg",
         "zombie_attack",
         "hurt_by",
         "nearest_attackable",
@@ -97,9 +97,13 @@ fn plugin_goals_lock_flags_and_report_their_events() {
     assert!(state[0].asked & ASKED_STAY != 0);
     assert!(state[0].events.contains(&plugin_event::STOP));
     // Removal by number drops the goal from listings at once.
-    let float = infos.iter().find(|g| g.key == "float").unwrap().uid;
-    assert_eq!(z.mob_mut().unwrap().remove_goals(&[float, uid]), 2);
-    assert!(!z.mob().unwrap().goal_infos().iter().any(|g| g.uid == float));
+    let eggs = infos
+        .iter()
+        .find(|g| g.key == "zombie_attack_turtle_egg")
+        .unwrap()
+        .uid;
+    assert_eq!(z.mob_mut().unwrap().remove_goals(&[eggs, uid]), 2);
+    assert!(!z.mob().unwrap().goal_infos().iter().any(|g| g.uid == eggs));
     run(&mut z, &field, 2);
     assert!(z.mob_mut().unwrap().drain_plugin_goals().is_empty());
 }

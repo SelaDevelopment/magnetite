@@ -1,4 +1,4 @@
-// In process checks of melee combat and enchantment effects with vanilla 26.3 numbers, no bots.
+// In process checks of melee combat and enchantment effects with vanilla numbers, no bots.
 
 use super::{Arena, player_attack};
 use crate::game::GameEntity;
@@ -1002,4 +1002,54 @@ fn mobs_wear_depth_strider_and_frost_walker() {
     assert_eq!(water(&mut s), 0.0);
     let e = s.game.entities.get_mut(z).expect("zombie");
     assert!(e.mob().is_some_and(|m| m.x.equip.worn.is_none()));
+}
+
+#[test]
+fn a_kill_opens_the_whole_inventory_of_the_killer_to_slots_entries() {
+    let (mut s, ids, y) = world("kill-slots", 1);
+    let pid = ids[0];
+    let slots = |who: &str| {
+        serde_json::json!({"rolls": 1, "entries": [{
+            "type": "minecraft:slots",
+            "slot_source": {"type": "minecraft:slot_range", "source": who, "slots": "inventory.4"}
+        }]})
+    };
+    let table = serde_json::json!({"pools": [slots("attacker"), slots("attacking_player")]});
+    let emerald = magnetite_inventory::stack::item_id("minecraft:emerald");
+    let mut found = Vec::new();
+    // Another test server may load its own tables meanwhile, so a wiped table gets another go.
+    for _ in 0..20 {
+        ready(
+            &mut s,
+            pid,
+            Vec3::new(0.5, y, 0.5),
+            enchanted_stack("diamond_sword", &[]),
+        );
+        let p = player(&mut s, pid).player_mut().expect("player");
+        p.inventory.slots[13] = ItemStack::new(emerald, 5);
+        let cow = mob(&mut s, "minecraft:cow", Vec3::new(2.5, y, 0.5));
+        let e = s.game.entities.get_mut(cow).expect("cow");
+        e.set_death_loot_table(Some("test:killer_slots"));
+        e.mob_mut().expect("mob").health = 1.0;
+        let tables = [("test:killer_slots".to_string(), table.clone())];
+        magnetite_entity::set_pack_loot_tables(tables.into());
+        hit(&mut s, pid, cow);
+        found = s
+            .game
+            .entities
+            .ids()
+            .into_iter()
+            .filter_map(|id| Some(s.game.ent(id)?.item()?.stack.clone()))
+            .filter(|i| i.item == emerald)
+            .map(|i| i.count)
+            .collect();
+        if !found.is_empty() {
+            break;
+        }
+    }
+    assert_eq!(
+        found,
+        [5, 5],
+        "once for the attacker and once for the player"
+    );
 }

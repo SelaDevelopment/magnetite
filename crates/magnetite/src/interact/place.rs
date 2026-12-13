@@ -51,11 +51,23 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         .player
         .player()
         .is_some_and(|p| p.awaiting_teleport.is_some());
+    let (min_y, max_y) = magnetite_data::dims::y_range(ctx.player.dim);
+    if pos[1] > max_y {
+        build_limit_message(ctx.player, true, max_y);
+        return;
+    }
+    if pos[1] < min_y {
+        build_limit_message(ctx.player, false, min_y);
+        return;
+    }
     let mut result = UseResult::Pass;
-    if crate::dimension::in_build_height(ctx.player.dim, pos[1])
-        && !awaiting
-        && player::may_interact(ctx, pos)
-    {
+    let attempt = placement_attempt(ctx.player, &player::held(ctx.player, hand), ctx.shared.tick);
+    if player::under_spawn_protection(ctx, pos) {
+        spawn_protection_message(ctx.player, pos);
+    } else if awaiting || !player::may_interact(ctx, pos) {
+        // Vanilla answers a refused use inside the height range with the too high message too.
+        build_limit_message(ctx.player, true, max_y);
+    } else {
         let used = player::held(ctx.player, hand).item;
         let held = player::held(ctx.player, hand);
         let denied = crate::plugin_events::right_click(ctx.id, hand, &held, Some((pos, face)));
@@ -80,6 +92,17 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         }
         if result.consumes() {
             advancement_hooks(ctx, &held, pos, face);
+        }
+        // Both vanilla checks run, so a refused upward placement at the top shows the message twice.
+        if face == Dir::Up && !result.consumes() && pos[1] >= max_y && attempt {
+            build_limit_message(ctx.player, true, max_y);
+        }
+        if !result.consumes() && attempt {
+            if face == Dir::Up && pos[1] >= max_y {
+                build_limit_message(ctx.player, true, max_y);
+            } else if face == Dir::Down && pos[1] <= min_y {
+                build_limit_message(ctx.player, false, min_y);
+            }
         }
     }
     if result == UseResult::Success {
@@ -254,7 +277,8 @@ fn interact(
         return UseResult::Success;
     }
     let result = {
-        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
+        let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
+            .acting_for(ctx.player);
         use_item_on(
             &mut level, ctx.shared, m, &mut uctx, pos, suppress, &mut plain,
         )
@@ -353,7 +377,14 @@ fn ensure_block_entity(level: &mut Lvl<'_, '_>, pos: Pos, state: u32) {
 
 // True when a living entity or another building blocker stands in the shape of a state.
 fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, state: u32, pos: Pos) -> bool {
-    let shapes = magnetite_data::blocks::collision_boxes(state);
+    let view = LeaseView::new(&*level.chunks(), shared);
+    // Placement passes through scaffolding and powder snow, like CollisionContext placementContext.
+    let placement = magnetite_entity::Shaper {
+        entity: true,
+        placement: true,
+        ..magnetite_entity::Shaper::NONE
+    };
+    let shapes = magnetite_entity::shaped_boxes(&view, state, pos, &placement);
     if shapes.is_empty() {
         return false;
     }
@@ -388,7 +419,6 @@ fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, state: u32, pos: Pos
             ),
         )
     });
-    let view = LeaseView::new(&*level.chunks(), shared);
     let mut ids = Vec::new();
     view.ids_near(&area, &mut ids);
     for id in ids {
@@ -818,15 +848,74 @@ pub(super) fn place_on_water(
         return UseResult::Fail;
     }
     uctx.face = face;
+    let place_at = offset(pos, Dir::Up);
     let result = {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
-        place_block_item(&mut level, ctx.shared, m, &mut uctx, offset(pos, Dir::Up))
+        place_block_item(&mut level, ctx.shared, m, &mut uctx, place_at)
     };
     player::redirect_sounds(ctx.out, sounds_from, ctx.id);
     if uctx.item != item {
         set_hand(ctx.player, hand, uctx.item);
     }
+    // A pad that found no room above the build limit says so, like PlaceOnFluidBlockItem use.
+    let (_, max_y) = magnetite_data::dims::y_range(ctx.player.dim);
+    if !result.consumes() && place_at[1] > max_y {
+        build_limit_message(ctx.player, true, max_y);
+    }
     result
+}
+
+// True for a held item that tries to place a block or fluid and is ready, like wasBlockPlacementAttempt.
+fn placement_attempt(p: &crate::game::GameEntity, held: &ItemStack, tick: u64) -> bool {
+    if held.is_empty() {
+        return false;
+    }
+    let Some(info) = item_components::info(held.item) else {
+        return false;
+    };
+    let filled_bucket =
+        info.is_a("BucketItem") && stack::item_name(held.item) != "minecraft:bucket";
+    let placer = info.is_a("BlockItem")
+        || filled_bucket
+        || info.is_a("FlintAndSteelItem")
+        || info.is_a("FireChargeItem");
+    placer && !super::using::on_cooldown(p, held, tick)
+}
+
+/// Tells a player in red above the hotbar that spawn protection stopped a change, like sendSpawnProtectionMessage.
+pub(crate) fn spawn_protection_message(p: &crate::game::GameEntity, pos: Pos) {
+    if let Some(pl) = p.player() {
+        let at = format!("{}, {}, {}", pos[0], pos[1], pos[2]);
+        pl.link
+            .send(&magnetite_protocol::packets::play::SystemChat {
+                message: magnetite_text::Component::translate(
+                    "build.spawn_protection",
+                    vec![magnetite_text::Component::text(at)],
+                )
+                .color(magnetite_text::NamedColor::Red),
+                overlay: true,
+            });
+    }
+}
+
+/// Tells a player in red above the hotbar that a build went past a height limit, like sendBuildLimitMessage.
+pub(crate) fn build_limit_message(p: &crate::game::GameEntity, too_high: bool, limit: i32) {
+    let key = if too_high {
+        "build.tooHigh"
+    } else {
+        "build.tooLow"
+    };
+    if let Some(pl) = p.player() {
+        pl.link
+            .send(&magnetite_protocol::packets::play::SystemChat {
+                message: magnetite_text::Component::translate(
+                    key,
+                    vec![magnetite_text::Component::text(limit.to_string())],
+                )
+                .color(magnetite_text::NamedColor::Red),
+                overlay: true,
+            });
+    }
 }
 
 // Spawn eggs create their mob where the click lands.
@@ -1042,3 +1131,7 @@ pub(super) fn spawn_egg_on_water(
     }
     r
 }
+
+#[cfg(test)]
+#[path = "place_tests.rs"]
+mod place_tests;

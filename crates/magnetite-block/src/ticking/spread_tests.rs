@@ -1,8 +1,9 @@
 // Tests of the spreading and decaying blocks.
 
 use super::*;
-use crate::state::{name, with};
+use crate::state::{name, prop, with};
 use crate::ticking::testlevel::TestLevel;
+use magnetite_protocol::types::ItemStack;
 
 fn is(l: &TestLevel, pos: Pos, n: &str) -> bool {
     name(l.block(pos)) == format!("minecraft:{n}")
@@ -354,6 +355,183 @@ fn amethyst_cluster_needs_support() {
         b.update_shape(&mut l, up, [0, 5, 0], Dir::Down, [0, 4, 0], 0),
         0
     );
+}
+
+fn place_at(pos: Pos, clicked: Pos, face: Dir, pitch: f32) -> PlaceContext {
+    PlaceContext {
+        pos,
+        clicked,
+        face,
+        hit: [0.5, 0.5, 0.5],
+        yaw: 0.0,
+        pitch,
+        sneaking: false,
+        replacing_clicked: false,
+        item: ItemStack::empty(),
+        player: Some(7),
+    }
+}
+
+#[test]
+fn ice_crystal_behaves_like_an_amethyst_cluster() {
+    let mut l = TestLevel::new();
+    let s = default_of("minecraft:ice_crystal");
+    let b = crate::behaviour(s);
+    assert!(b.can_survive(&l, s, [0, 1, 0]));
+    assert!(!b.can_survive(&l, s, [0, 5, 0]));
+    assert_eq!(
+        b.update_shape(&mut l, s, [0, 5, 0], Dir::Down, [0, 4, 0], 0),
+        0
+    );
+    l.put([0, 1, 0], "minecraft:stone");
+    l.put([1, 1, 0], "minecraft:water");
+    let ctx = place_at([1, 1, 0], [0, 1, 0], Dir::East, 0.0);
+    let placed = b.placement_state(&l, &ctx, s).unwrap();
+    assert_eq!(prop(placed, "facing"), Some("east"));
+    assert!(flag(placed, "waterlogged"));
+    assert!(b.can_survive(&l, placed, [1, 1, 0]));
+    // Flowing water leaves the crystal dry, like isSourceOfType.
+    l.put_state(
+        [1, 1, 0],
+        with_int(default_of("minecraft:water"), "level", 2),
+    );
+    let placed = b.placement_state(&l, &ctx, s).unwrap();
+    assert!(!flag(placed, "waterlogged"));
+}
+
+fn icicle(dir: &str, thickness: &str) -> u32 {
+    let s = with(default_of("minecraft:icicle"), "vertical_direction", dir);
+    with(s, "thickness", thickness)
+}
+
+fn icicles(l: &TestLevel) -> Vec<(Pos, u32)> {
+    let mut v: Vec<(Pos, u32)> = l
+        .blocks
+        .iter()
+        .filter(|(_, b)| name(**b) == "minecraft:icicle")
+        .map(|(p, b)| (*p, *b))
+        .collect();
+    v.sort_by_key(|(p, _)| std::cmp::Reverse(p[1]));
+    v
+}
+
+#[test]
+fn icicles_grow_down_from_packed_ice_in_the_dark() {
+    let mut l = TestLevel::new();
+    l.light = 0;
+    l.put([0, 12, 0], "minecraft:packed_ice");
+    l.put_state([0, 11, 0], icicle("down", "tip"));
+    for _ in 0..100_000 {
+        l.random_tick([0, 11, 0]);
+    }
+    let all = icicles(&l);
+    // The tip search covers three blocks below the start, so the column stops at five.
+    assert_eq!(all.len(), 5);
+    assert!(
+        all.iter()
+            .all(|(_, s)| prop(*s, "vertical_direction") == Some("down"))
+    );
+    assert_eq!(all[0].0, [0, 11, 0]);
+    assert_eq!(all[4], ([0, 7, 0], icicle("down", "tip")));
+    assert!(is_air(l.block([0, 1, 0])), "icicles grow no stalagmites");
+}
+
+#[test]
+fn icicles_do_not_grow_where_they_would_melt() {
+    let mut l = TestLevel::new();
+    l.put([0, 12, 0], "minecraft:packed_ice");
+    l.put_state([0, 11, 0], icicle("down", "tip"));
+    for _ in 0..20_000 {
+        l.random_tick([0, 11, 0]);
+    }
+    assert_eq!(icicles(&l).len(), 1, "a bright icicle never grows");
+    let mut l = TestLevel::new();
+    l.light = 0;
+    l.put([0, 1, 0], "minecraft:magma_block");
+    l.put([0, 4, 0], "minecraft:packed_ice");
+    l.put_state([0, 3, 0], icicle("down", "tip"));
+    for _ in 0..20_000 {
+        l.random_tick([0, 3, 0]);
+    }
+    assert_eq!(
+        icicles(&l).len(),
+        1,
+        "magma two blocks down stops the growth"
+    );
+    assert_eq!(
+        l.block([0, 3, 0]),
+        icicle("down", "tip"),
+        "the start never melts"
+    );
+}
+
+#[test]
+fn icicles_never_merge_tips() {
+    let mut l = TestLevel::new();
+    l.light = 0;
+    l.put([0, 12, 0], "minecraft:packed_ice");
+    l.put_state([0, 11, 0], icicle("down", "tip"));
+    l.put_state([0, 10, 0], icicle("up", "tip"));
+    for _ in 0..20_000 {
+        l.random_tick([0, 11, 0]);
+    }
+    assert_eq!(l.block([0, 11, 0]), icicle("down", "tip"));
+    assert_eq!(l.block([0, 10, 0]), icicle("up", "tip"));
+}
+
+#[test]
+fn melting_icicles_fall_or_break() {
+    let mut l = TestLevel::new();
+    l.put([0, 12, 0], "minecraft:packed_ice");
+    l.put_state([0, 11, 0], icicle("down", "frustum"));
+    l.put_state([0, 10, 0], icicle("down", "tip"));
+    l.random_tick([0, 10, 0]);
+    assert!(is_air(l.block([0, 10, 0])));
+    assert_eq!(l.spawned.len(), 1, "a hanging tip falls");
+    assert_eq!(l.spawned[0].0, "minecraft:falling_block");
+    assert!(is(&l, [0, 11, 0], "icicle"), "the start stays");
+    l.put_state([0, 1, 0], icicle("up", "frustum"));
+    l.put_state([0, 2, 0], icicle("up", "tip"));
+    l.random_tick([0, 2, 0]);
+    assert!(is_air(l.block([0, 2, 0])), "a stalagmite top breaks");
+    assert_eq!(l.items.len(), 1);
+    assert_eq!(l.spawned.len(), 1);
+    assert!(is(&l, [0, 1, 0], "icicle"), "the base stays");
+}
+
+#[test]
+fn placed_icicles_are_attached_where_they_start() {
+    let mut l = TestLevel::new();
+    l.put([0, 6, 0], "minecraft:packed_ice");
+    let d = default_of("minecraft:icicle");
+    let b = crate::behaviour(d);
+    let up = place_at([0, 5, 0], [0, 6, 0], Dir::Down, -90.0);
+    let first = b.placement_state(&l, &up, d).unwrap();
+    assert_eq!(prop(first, "vertical_direction"), Some("down"));
+    assert!(flag(first, "attached"));
+    l.put_state([0, 5, 0], first);
+    let below = place_at([0, 4, 0], [0, 5, 0], Dir::Down, -90.0);
+    let second = b.placement_state(&l, &below, d).unwrap();
+    assert_eq!(prop(second, "vertical_direction"), Some("down"));
+    assert!(!flag(second, "attached"));
+    let floor = place_at([3, 1, 0], [3, 0, 0], Dir::Up, 90.0);
+    let stalagmite = b.placement_state(&l, &floor, d).unwrap();
+    assert_eq!(prop(stalagmite, "vertical_direction"), Some("up"));
+    assert!(flag(stalagmite, "attached"));
+}
+
+#[test]
+fn stalactites_play_their_landing_sound() {
+    let mut l = TestLevel::new();
+    for (block, event) in [
+        ("minecraft:icicle", 1055),
+        ("minecraft:pointed_dripstone", 1045),
+        ("minecraft:sulfur_spike", 1052),
+    ] {
+        l.events.clear();
+        crate::ticking::falling_block_broke(&mut l, [0, 1, 0], default_of(block));
+        assert_eq!(l.events, [(event, [0, 1, 0], 0)], "{block}");
+    }
 }
 
 #[test]

@@ -1,13 +1,14 @@
 // Configured feature types and their parsers.
 
 mod cave;
+mod crevasse;
 mod end;
 pub use end::level_spikes as end_spikes;
 mod fungi;
 mod geode;
 mod ice;
 mod lake;
-mod moss;
+pub(super) mod moss;
 mod ore;
 mod patch;
 mod plants;
@@ -60,7 +61,7 @@ pub fn parse(t: &str, v: &Value) -> Option<Arc<dyn Feature>> {
         "root_system" => plants::parse_root_system(v),
         "fallen_tree" => plants::parse_fallen(v),
         "end_spike" => end::parse_spike(v),
-        "end_gateway" => Arc::new(end::EndGateway),
+        "end_gateway" => end::parse_gateway(v),
         "end_platform" => Arc::new(end::EndPlatform),
         "void_start_platform" => Arc::new(end::VoidStartPlatform),
         "end_island" => Arc::new(end::EndIsland),
@@ -71,7 +72,7 @@ pub fn parse(t: &str, v: &Value) -> Option<Arc<dyn Feature>> {
         "lake" => lake::parse_lake(v),
         "speleothem" => speleothem::parse_speleothem(v),
         "speleothem_cluster" => speleothem::parse_cluster(v),
-        "large_dripstone" => speleothem::parse_large(v),
+        "large_speleothem" => speleothem::parse_large(v),
         "vegetation_patch" => patch::parse_patch(v, false),
         "waterlogged_vegetation_patch" => patch::parse_patch(v, true),
         "random_neighbor_spread" => patch::parse_spread(v),
@@ -82,6 +83,7 @@ pub fn parse(t: &str, v: &Value) -> Option<Arc<dyn Feature>> {
         "stepped_column_cluster" => patch::parse_stepped(v),
         "delta_feature" => patch::parse_delta(v),
         "monster_room" => Arc::new(cave::MonsterRoom),
+        "crevasse" => crevasse::parse_crevasse(v),
         _ => return None,
     })
 }

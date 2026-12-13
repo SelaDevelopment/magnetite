@@ -255,6 +255,26 @@ mod tests {
     }
 
     #[test]
+    fn a_long_host_answer_runs_its_call_once() {
+        let mut runs = 0;
+        let mut ask = |input: &[u8], buf: &mut [u8]| {
+            downcalls::call_once(7, 0, input, buf.as_mut_ptr(), buf.len() as i32, || {
+                runs += 1;
+                Ok(vec![runs; 10])
+            })
+        };
+        let (mut small, mut whole) = ([0u8; 4], [0u8; 10]);
+        assert_eq!(ask(b"a", &mut small), 10);
+        assert_eq!(ask(b"a", &mut whole), 10);
+        assert_eq!(whole, [1; 10], "the retry reads the first answer");
+        assert_eq!(ask(b"a", &mut whole), 10);
+        assert_eq!(whole, [2; 10], "a new call runs again");
+        assert_eq!(ask(b"a", &mut small), 10);
+        assert_eq!(ask(b"b", &mut whole), 10);
+        assert_eq!(whole, [4; 10], "another input never gets the kept answer");
+    }
+
+    #[test]
     fn verdict_reads_the_reason() {
         let reason = b"{\"text\":\"no\"}";
         let got = verdict(|out, cap| downcalls::fill(out, cap, reason) + 1);

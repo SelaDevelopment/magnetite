@@ -149,9 +149,9 @@ fn ride_event(
     game.queue_game_event(magnetite_entity::gameevent::Emission::new(event, at).by(Some(src)));
 }
 
-// Collision free box test for a rider's feet position.
-fn can_stand(view: &View<'_>, at: Vec3, width: f32, height: f32) -> bool {
-    magnetite_entity::collect_boxes(view, &Aabb::of_entity(at, width, height)).is_empty()
+// Collision free box test for a rider's feet position, shaped for the rider like canDismountTo.
+fn can_stand(view: &View<'_>, at: Vec3, size: (f32, f32), s: &magnetite_entity::Shaper) -> bool {
+    magnetite_entity::collect_boxes_for(view, &Aabb::of_entity(at, size.0, size.1), s).is_empty()
 }
 
 fn top_of(view: &View<'_>, x: i32, y: i32, z: i32) -> Option<f64> {
@@ -182,7 +182,12 @@ fn forward_step(yaw: f32, flipped: bool) -> [i32; 2] {
 }
 
 /// Where a rider lands when it leaves a vehicle, like vanilla getDismountLocationForPassenger.
-fn dismount_pos(game: &mut Game, vehicle: i32, pw: f32, ph: f32, p_yaw: f32) -> Option<Vec3> {
+fn dismount_pos(
+    game: &mut Game,
+    vehicle: i32,
+    (pw, ph, p_yaw): (f32, f32, f32),
+    rider: &magnetite_entity::Shaper,
+) -> Option<Vec3> {
     let v = peek(game, vehicle)?;
     let top = Vec3::new(v.pos.x, v.bbox().max.y, v.pos.z);
     let (vpos, vw, vyaw) = (v.pos, v.kind.width, v.yaw);
@@ -211,7 +216,7 @@ fn dismount_pos(game: &mut Game, vehicle: i32, pw: f32, ph: f32, p_yaw: f32) -> 
                     let h = floor_height(&view, bx, cy, bz);
                     if floor_valid(h) {
                         let at = Vec3::new(tx, cy as f64 + h, tz);
-                        if can_stand(&view, at, pw, ph) {
+                        if can_stand(&view, at, (pw, ph), rider) {
                             return Some(at);
                         }
                     }
@@ -239,7 +244,7 @@ fn dismount_pos(game: &mut Game, vehicle: i32, pw: f32, ph: f32, p_yaw: f32) -> 
                     let h = floor_height(&view, cx, cy, cz);
                     if floor_valid(h) {
                         let at = Vec3::new(cx as f64 + 0.5, cy as f64 + h, cz as f64 + 0.5);
-                        if can_stand(&view, at, reach, ph) {
+                        if can_stand(&view, at, (reach, ph), rider) {
                             return Some(at);
                         }
                     }
@@ -259,7 +264,8 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     let Some(vehicle) = p.vehicle else {
         return true;
     };
-    let (pw, ph, pyaw) = (p.kind.width, p.kind.height, p.yaw);
+    let size = (p.kind.width, p.kind.height, p.yaw);
+    let rider = crate::entities::shaper_of(p);
     // A vehicle that is gone cannot keep its rider, like stopRiding with suppressed cancels.
     if living(p)
         && let Some(v) = peek(game, vehicle)
@@ -273,7 +279,7 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
         vehicle,
         magnetite_entity::gameevent::GameEvent::EntityDismount,
     );
-    let at = dismount_pos(game, vehicle, pw, ph, pyaw);
+    let at = dismount_pos(game, vehicle, size, &rider);
     if let Some(v) = game.entities.get_mut(vehicle) {
         v.passengers.retain(|&x| x != passenger);
     }

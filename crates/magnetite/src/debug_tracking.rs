@@ -548,7 +548,7 @@ impl Game {
                     })
                     .collect(),
             })),
-            ENTITY_PATHS => path_value(e, m.debug_path()),
+            ENTITY_PATHS => path_value(e, m.debug_path(), m.stuck_countdown()),
             BRAINS => self.brain_value(e, m),
             _ => None,
         }
@@ -699,6 +699,7 @@ fn poi_value(r: &crate::poi::PoiRecord) -> DebugValue {
 fn path_value(
     e: &crate::game::GameEntity,
     (path, next): (&[[i32; 3]], usize),
+    stuck_countdown: i32,
 ) -> Option<DebugValue> {
     let end = *path.last()?;
     let mut walked = 0.0f32;
@@ -743,6 +744,7 @@ fn path_value(
             targets: vec![target],
         },
         max_node_distance,
+        stuck_countdown,
     })))
 }
 

@@ -333,9 +333,9 @@ fn perf_report_zip_and_errors() {
     let done = m.world.cmd.profiler.tick(tick(10, 2)).expect("finished");
     assert_eq!(done.ticks, 10);
     let name =
-        magnetite_command::profile::save_perf(&m.dir, "world", "Minecraft Version: 26.3\n", &done)
+        magnetite_command::profile::save_perf(&m.dir, "world", "Minecraft Version: 26.4\n", &done)
             .unwrap();
-    assert!(name.ends_with("-world-26.3.zip"));
+    assert!(name.ends_with("-world-26.4.zip"));
     let f = std::fs::File::open(m.dir.join("debug/profiling").join(&name)).unwrap();
     let zip = zip_names(f);
     assert!(zip.contains(&"system.txt".to_owned()));

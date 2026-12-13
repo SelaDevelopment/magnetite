@@ -2,6 +2,7 @@
 
 use super::control::{Op, rotlerp};
 use super::nav;
+use super::random_pos::{self, bottom_center};
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, center, containing};
 use crate::math::{Vec3, mth};
@@ -163,25 +164,6 @@ fn find_block<P>(e: &Entity<P>, g: &TurtleGoal, level: &impl Level) -> Option<[i
     None
 }
 
-// Vanilla generateRandomDirectionWithinRadians around a direction.
-fn direction_within<P>(
-    e: &mut Entity<P>,
-    h: i32,
-    v: i32,
-    dir: Vec3,
-    max_rad: f64,
-) -> Option<[i32; 3]> {
-    let mid = dir.z.atan2(dir.x) - 1.5707963705062866;
-    let rad = mid + (2.0 * e.rng.next_float() - 1.0) as f64 * max_rad;
-    let dist = e.rng.next_double().sqrt() * h as f64 * std::f32::consts::SQRT_2 as f64;
-    let (xt, zt) = (-dist * rad.sin(), dist * rad.cos());
-    if xt.abs() > h as f64 || zt.abs() > h as f64 {
-        return None;
-    }
-    let yt = e.rng.next_int(2 * v + 1) - v;
-    Some([mth::floor(xt), yt, mth::floor(zt)])
-}
-
 // Path cost a turtle sees in a block, water and danger, like vanilla hasMalus for turtles.
 fn has_malus(level: &impl Level, p: [i32; 3]) -> bool {
     let s = level.block(p[0], p[1], p[2]);
@@ -222,7 +204,8 @@ fn pos_towards<P>(
         .map_or((false, false), |h| (h.going_home, h.travel.is_some()));
     let mut best: Option<([i32; 3], f64)> = None;
     for _ in 0..10 {
-        let Some(d) = direction_within(e, h, v, dir, max_rad) else {
+        let within = (0.0, f64::from(h));
+        let Some(d) = random_pos::direction_within(&mut e.rng, within, v, dir, max_rad) else {
             continue;
         };
         let p = [
@@ -249,10 +232,6 @@ fn pos_towards<P>(
         }
     }
     best.map(|(p, _)| Vec3::new(p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5))
-}
-
-fn bottom_center(p: [i32; 3]) -> Vec3 {
-    Vec3::new(p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5)
 }
 
 impl<P> Entity<P> {
@@ -463,7 +442,7 @@ pub(crate) fn start<P>(g: &mut TurtleGoal, e: &mut Entity<P>, level: &impl Level
     match g {
         TurtleGoal::LayEgg(m) | TurtleGoal::GoToWater(m) => {
             let t = m.target;
-            nav::move_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), 1.0);
+            nav::keep_moving_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), 1.0);
             m.try_ticks = 0;
             let inner = e.rng.next_int(1200) + 1200;
             m.max_stay = e.rng.next_int(inner) + 1200;
@@ -528,7 +507,7 @@ pub(crate) fn tick<P>(
                 m.reached = false;
                 m.try_ticks += 1;
                 if m.try_ticks % recalc == 0 {
-                    nav::move_to(e, level, bottom_center(above), 1.0);
+                    nav::keep_moving_to(e, level, bottom_center(above), 1.0);
                 }
             } else {
                 m.reached = true;

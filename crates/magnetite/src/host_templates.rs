@@ -24,7 +24,8 @@ mod kind {
     pub const PROCESS: i32 = 9;
 }
 
-fn compound(r: &mut WireReader<'_>) -> Result<Compound, i32> {
+/// Reads a compound in network form.
+pub(crate) fn compound(r: &mut WireReader<'_>) -> Result<Compound, i32> {
     let mut b = r.bytes().ok_or(-1)?;
     match magnetite_nbt::read_network(&mut b) {
         Ok(Some(Tag::Compound(c))) => Ok(c),

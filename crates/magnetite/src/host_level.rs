@@ -899,9 +899,12 @@ fn block_query(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<()
         }
         query::CLIMATE => {
             let pos = pos3(r)?;
-            let seed = r.long().ok_or(-1)?;
-            let computed = r.int().ok_or(-1)? != 0;
-            climate(dim, pos, seed, computed, w)?;
+            // A biome and sea level after the block stand in for the stored biome, as chunk snapshots need.
+            let given = match (r.int(), r.int()) {
+                (Some(b), Some(sea)) => Some((u32::try_from(b).map_err(|_| -1)?, sea)),
+                _ => None,
+            };
+            climate(dim, pos, given, w)?;
         }
         query::FLUID => {
             let pos = pos3(r)?;
@@ -1031,36 +1034,29 @@ fn fluid(dim: u8, pos: Pos, w: &mut WireWriter) {
     }
 }
 
-// Temperature and downfall of the biome at a block, the noise cell or the zoomed biome.
-fn climate(dim: u8, pos: Pos, seed: i64, computed: bool, w: &mut WireWriter) -> Result<(), i32> {
-    let cell = if computed {
-        let (qx, qy, qz) = magnetite_worldgen::biome::zoom_quart(
-            magnetite_worldgen::biome::obfuscate_seed(seed),
-            pos[0],
-            pos[1],
-            pos[2],
-        );
-        [qx << 2, qy << 2, qz << 2]
-    } else {
-        pos
+// Temperature and downfall of the block biome at a position.
+fn climate(dim: u8, pos: Pos, given: Option<(u32, i32)>, w: &mut WireWriter) -> Result<(), i32> {
+    let (id, sea) = match given {
+        Some((id, sea)) if (id as usize) < magnetite_world::biome_count() => (id, sea),
+        Some(_) => return Err(-1),
+        None => {
+            let id = read_chunk(dim, [pos[0] >> 4, pos[2] >> 4], |c| {
+                let y = pos[1].clamp(c.min_y(), c.max_y());
+                c.section_index(y)
+                    .map(|_| c.biome((pos[0] & 15) as usize, y, (pos[2] & 15) as usize))
+            })?
+            .ok_or(-1)?;
+            let sea = now(|g| {
+                g.worlds
+                    .get(dim)
+                    .map(|d| crate::worlds::sea_level(&d.generator))
+            })
+            .flatten()
+            .unwrap_or(63);
+            (id, sea)
+        }
     };
-    let id = read_chunk(dim, [cell[0] >> 4, cell[2] >> 4], |c| {
-        let (min, max) = (c.min_y(), c.min_y() + c.sections.len() as i32 * 16 - 1);
-        let y = cell[1].clamp(min, max);
-        c.section_index(y).map(|s| {
-            let i = (((y & 15) >> 2) << 4) | (((cell[2] & 15) >> 2) << 2) | ((cell[0] & 15) >> 2);
-            c.sections[s].biomes.get(i as usize)
-        })
-    })?
-    .ok_or(-1)?;
     let info = magnetite_worldgen::biome::BiomeTable::get().info(id);
-    let sea = now(|g| {
-        g.worlds
-            .get(dim)
-            .map(|d| crate::worlds::sea_level(&d.generator))
-    })
-    .flatten()
-    .unwrap_or(63);
     let downfall = magnetite_data::biomes::json(id)
         .and_then(|j| j.get("downfall").and_then(serde_json::Value::as_f64))
         .unwrap_or(0.5);
@@ -1090,6 +1086,7 @@ fn plugin_explosion(
         fire,
         breaks_blocks: breaks,
         source,
+        direct: None,
         by_player: false,
         damage_kind: magnetite_entity::DamageSource::kind_of("minecraft:explosion"),
         interaction,
@@ -1237,15 +1234,16 @@ fn tree(dim: u8, pos: Pos, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result
     let changes = now(|g| {
         g.with_dim(dim, |g| {
             g.ensure_chunk(crate::dimension::chunk_of(pos));
-            let changes = crate::world_tick::feature_changes(&g.chunks, &feature, pos, seed, dim)?;
+            let grown = crate::world_tick::feature_changes(&g.chunks, &feature, pos, seed, dim)?;
             if !capture {
                 g.with_level(|l| {
-                    for &(p, s) in &changes {
+                    for &(p, s) in &grown.changes {
                         l.write(p, s);
                     }
+                    grown.settle(l);
                 });
             }
-            Some(changes)
+            Some(grown.changes)
         })
     })
     .ok_or(NOT_NOW)?

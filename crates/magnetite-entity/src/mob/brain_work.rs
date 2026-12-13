@@ -714,7 +714,10 @@ impl<P> Entity<P> {
                     magnetite_data::blocks::default_state("minecraft:air").unwrap_or(0),
                 )
             {
-                fx.push(Effect::Game(GameOp::Harvest { pos: t }));
+                fx.push(Effect::Game(GameOp::Harvest {
+                    pos: t,
+                    by: self.id,
+                }));
             }
             if magnetite_data::blocks::is_air_state(state) && is_farmland(below) {
                 self.plant(b, t, state, fx);

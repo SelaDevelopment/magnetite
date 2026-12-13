@@ -428,14 +428,6 @@ fn unobstructed(game: &mut Game, pos: [i32; 3]) -> bool {
     })
 }
 
-fn source_water(state: u32) -> bool {
-    use magnetite_block::state;
-    if state::is(state, "minecraft:water") {
-        return state::int(state, "level") == 0;
-    }
-    state::has(state, "waterlogged") && state::flag(state, "waterlogged")
-}
-
 // A worldgen block predicate at a block, like BlockPredicate test.
 fn block_test(game: &mut Game, p: Option<&Value>, pos: [i32; 3], depth: u32) -> bool {
     let Some(p) = p else {
@@ -478,14 +470,17 @@ fn block_test(game: &mut Game, p: Option<&Value>, pos: [i32; 3], depth: u32) -> 
             let water =
                 magnetite_data::blocks::fluid(state) == magnetite_data::blocks::Fluid::Water;
             let lava = magnetite_data::blocks::fluid(state) == magnetite_data::blocks::Fluid::Lava;
-            fluids.iter().any(|f| match short(f) {
-                "water" => water && source_water(state),
-                "flowing_water" => water && !source_water(state),
-                "lava" => lava && magnetite_block::state::int(state, "level") == 0,
-                "flowing_lava" => lava && magnetite_block::state::int(state, "level") != 0,
+            let kind = fluids.iter().any(|f| match short(f) {
+                "water" => water,
+                "lava" => lava,
                 "empty" => !water && !lava,
                 _ => false,
-            })
+            });
+            let wants = p
+                .get("state")
+                .map(magnetite_worldgen::feature::block_states::fluid_wants)
+                .unwrap_or_default();
+            kind && magnetite_worldgen::feature::block_states::fluid_matches(state, &wants)
         }
         "replaceable" => magnetite_block::state::is_replaceable(state),
         "solid" => magnetite_data::blocks::is_solid(state),

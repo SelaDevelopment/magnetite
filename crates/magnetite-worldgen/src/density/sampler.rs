@@ -60,6 +60,7 @@ impl Drop for SamplerContext {
 /// Mutable state used while sampling, such as caches and scratch buffers.
 pub struct SamplerContext {
     user: [Option<SamplerRef>; 3],
+    blender: Option<Arc<crate::blending::Blender>>,
     caches: Option<Vec<CacheCell>>,
     pool: Vec<Vec<f32>>,
 }
@@ -69,6 +70,7 @@ impl SamplerContext {
     pub fn uncached() -> Self {
         Self {
             user: [None, None, None],
+            blender: None,
             caches: None,
             pool: Vec::new(),
         }
@@ -78,6 +80,7 @@ impl SamplerContext {
     pub fn with_caches() -> Self {
         Self {
             user: [None, None, None],
+            blender: None,
             caches: Some(Vec::new()),
             pool: take_spare(),
         }
@@ -90,6 +93,16 @@ impl SamplerContext {
 
     pub(crate) fn user(&self, key: ContextKey) -> Option<SamplerRef> {
         self.user[key as usize].clone()
+    }
+
+    /// Installs the blender that blend density functions read.
+    pub fn set_blender(&mut self, blender: Option<Arc<crate::blending::Blender>>) {
+        self.blender = blender;
+    }
+
+    /// The blender of the chunk being sampled.
+    pub fn blender(&self) -> Option<&Arc<crate::blending::Blender>> {
+        self.blender.as_ref()
     }
 
     /// Takes a scratch buffer of exactly this size.
@@ -137,10 +150,10 @@ pub fn sample_volume_naive(
     volume: &DensityVolume,
 ) {
     let mut index = 0;
-    for z in 0..volume.size_z {
-        let bz = volume.block_z(z);
-        for x in 0..volume.size_x {
-            let bx = volume.block_x(x);
+    for x in 0..volume.size_x {
+        let bx = volume.block_x(x);
+        for z in 0..volume.size_z {
+            let bz = volume.block_z(z);
             for y in 0..volume.size_y {
                 out[index] = sampler.sample_value(ctx, bx, volume.block_y(y), bz);
                 index += 1;

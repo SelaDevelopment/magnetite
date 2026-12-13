@@ -61,6 +61,15 @@ pub(crate) fn move_tick<P>(e: &mut Entity<P>, level: &impl Level) {
         super::turtle::move_tick(e);
         return;
     }
+    if e.kind.name == "minecraft:drowned" {
+        super::drowned::move_tick(e, level);
+        return;
+    }
+    walk_tick(e, level);
+}
+
+/// Steering of mobs that walk, like the plain vanilla MoveControl.
+pub(crate) fn walk_tick<P>(e: &mut Entity<P>, level: &impl Level) {
     let mc = e.m().move_ctl.clone();
     let base_speed = e.m().movement_speed();
     match mc.op {
@@ -123,10 +132,15 @@ pub(crate) struct LookControl {
 
 impl LookControl {
     pub fn set_look_at(&mut self, pos: Vec3) {
-        self.wanted = pos;
         // Mob head turn speed and max head pitch.
-        self.y_max = 10.0;
-        self.x_max = 40.0;
+        self.look_at_by(pos, 10.0, 40.0);
+    }
+
+    /// Looks at a point with at most so many degrees of turn and tilt a tick.
+    pub fn look_at_by(&mut self, pos: Vec3, y_max: f32, x_max: f32) {
+        self.wanted = pos;
+        self.y_max = y_max;
+        self.x_max = x_max;
         self.cooldown = 2;
     }
 }

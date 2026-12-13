@@ -10,22 +10,35 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 | B | Plugins that declare folia-supported and use the region schedulers | Supported, runs in parallel on workers |
 | C | Packet level, plugins that hook the Netty pipeline | A real Netty channel per hooked connection with vanilla handler names. Frames pass through Java only for hooked connections. |
 | D | Reflection on org.bukkit.craftbukkit | CraftBukkit-shaped classes, not relocated, with the members plugins actually reflect on |
-| E | net.minecraft internals | Best-effort shadow NMS facades from our own definitions |
+| E | net.minecraft internals | Mojang's own classes from the server jar, downloaded once the EULA is accepted, around Magnetite's own server objects |
 
 ### Tier D details
 
 - The server object is org.bukkit.craftbukkit.CraftServer, a subclass of MagnetiteServer. Plugins derive the CraftBukkit package from it, and plugins that detect a modern Paper server by class name find it.
 - org.bukkit.craftbukkit.entity.CraftHumanEntity holds the perm field. Permission plugins replace it, and every permission check of the player reads it again.
 - Bukkit hands out a real SimplePluginManager whose paperPluginManager field forwards to the Magnetite plugin manager, like on Paper. Permission data lives in its public permissions, defaultPerms, permSubs and defSubs maps, which permission plugins swap. Plugins that list commands read its commandMap field.
-- org.bukkit.craftbukkit.util.CraftMagicNumbers is the UnsafeValues instance and reports data version 5023 and protocol 777.
+- org.bukkit.craftbukkit.util.CraftMagicNumbers is the UnsafeValues instance and reports data version 5136 and protocol 778.
 - io.papermc.paper.configuration.Configuration is an empty marker that plugins detecting Paper look for.
-- org.bukkit.craftbukkit.entity.CraftPlayer.getHandle returns a ServerPlayer facade. Its connection leads to a Connection holding the Netty channel, which is how packet libraries find a player's connection.
+- org.bukkit.craftbukkit.entity.CraftPlayer.getHandle returns Magnetite's ServerPlayer. Its connection leads to a Connection holding the Netty channel, which is how packet libraries find a player's connection.
 - Paper plugins with paper-plugin.yml load with their bootstrapper, loader and Paper's class loader rules. Brigadier commands registered through lifecycle events run and tab complete.
 
 ### Recipes and attributes
 
-- ExactChoice ingredients match the full item without its count, like isSimilar. PredicateChoice is not supported yet.
+- ExactChoice ingredients match the full item without its count, like isSimilar. PredicateChoice ingredients ask the plugin's predicate about each item.
 - Attribute modifiers that plugins add to players are saved and restored on join. Transient ones are not.
+
+### Loot tables
+
+- A plugin roll passes every loot context key Paper exposes. Keys the table does not take are dropped, and a missing required key throws as in Paper.
+- The java.util.Random of a loot context drives the roll draw by draw, so the same Random gives the same loot as on Paper and ends in the same state.
+- LootGenerateEvent fires for every container fill, natural ones and fillInventory alike, after the roll and before the stacks are placed.
+- A container nobody opened rolls its loot when a plugin reads or writes one of its slots, walks its iterator or asks whether it is empty. getContents and the search methods show it as stored, without a roll. In a double chest a slot rolls only its own half and getContents rolls both. Chest minecarts and chest boats do not roll for isEmpty.
+- A plugin that reads such a container from an event of a tile worker sees it as stored, and the roll waits for the next slot access in the main window.
+
+### Hits and doors
+
+- The damager of EntityDamageByEntityEvent is the entity that dealt the hit, such as the arrow or the lit tnt, and getShooter of a projectile answers inside the hit, damage and death events. The damage source also names the entity behind it.
+- A zombie that breaks a door fires EntityBreakDoorEvent. When a plugin cancels it the door stays and the zombie starts over.
 
 ### Tier C details
 
@@ -33,19 +46,20 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - Hooked connections pass client frames to Java after decryption and decompression, and server frames before compression and encryption.
 - The pipeline starts with the vanilla names timeout, legacy_query, splitter, decoder, prepender, encoder and packet_handler. Compression and encryption handlers are added in vanilla positions.
 - Every player gets a channel with the vanilla handler names. Its frames skip Java until a plugin adds a handler, then the connection switches to Java at the next packet in each direction, keeping compression and encryption.
-- Handlers between the decoder and the encoder see packet objects for clientbound play packets with a facade, and a raw packet with the exact bytes for every other packet.
+- Handlers between the decoder and the encoder see vanilla packet objects for the packet types plugins use, when Mojang's classes are present, and a raw packet with the exact bytes for every other packet.
 - A handler error ends the connection with the vanilla disconnect message.
 
 ### Tier E details
 
-- Facades are written from scratch and carry only the class and member names plugins look up. There is no Mojang code, bytecode or mappings file, and no code for named plugins. Every plugin runs through the same general API.
-- MinecraftServer, its connection listener with the open connections, Connection with its channel and send, and ServerPlayer with its connection let packet-level plugins hook player connections like on Paper.
-- Chat components, identifiers, scoreboard and team packets, player info, tab list, entity data and boss event packets are facades too. A plugin builds them and sends them through the player connection, and Rust sends the real packet.
-- Plugins that need a mirror of every vanilla packet and protocol class, or that subclass server entities, stay out of reach.
+- When a plugin uses Minecraft classes and eula.txt says eula=true, the server downloads Mojang's server jar on first start, checks its hash and unpacks it into libraries/minecraft. It is never shipped with Magnetite. Plugins then get Mojang's own classes, so every packet, text component, item and registry behaves like vanilla.
+- Magnetite keeps its own from-scratch MinecraftServer, DedicatedServer, ServerPlayer, Connection, connection listener and packet listeners, which front the Rust world. They extend the vanilla classes, so packet-level plugins hook player connections and send packets like on Paper.
+- Hooked connections decode only the packet types that plugins name, with the vanilla codecs. Other frames stay raw bytes. Plugins that look packets up by name or walk the protocol get every type.
+- Without eula=true, or when the download fails, these plugins still load. They see only the server objects with their channels, and one warning names them and points to eula.txt.
+- Plugins that subclass server entities stay out of reach, because the world and its entities run in Rust.
 
 ### authlib
 
-- Mojang's authlib is never shipped. On first start with plugins on, the server downloads the version 26.3 uses from Mojang's library server, checks its hash and puts it in libraries.
+- Mojang's authlib is never shipped. On first start with plugins on, the server downloads the version the supported release uses from Mojang's library server, checks its hash and puts it in libraries.
 - Player profiles, skull meta and placed heads then hand plugins authlib GameProfile objects like Paper, with signed skins. Without it the server still starts with a warning, and CraftPlayer getProfile throws.
 
 ### Adapters folder
@@ -64,18 +78,17 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - Plugins written against the Bukkit, Spigot and Paper APIs, including permission, economy, chat, teleport and world management plugins, and plugins that add commands, menus and custom items.
 - Plugins that read and write persistent data containers, config files and databases through the drivers Paper ships.
 - Plugins that register world generators and create or unload worlds at run time.
-- Packet libraries and tab list or scoreboard plugins that hook the Netty pipeline, through the tier C and tier E facades.
+- Packet libraries and tab list or scoreboard plugins that hook the Netty pipeline, through tier C and, with the EULA accepted, Mojang's own classes in tier E.
 - Plugins that declare plugin.yml libraries, which are downloaded on first start.
 - Protocol translation plugins that sit in the connection pipeline, so older clients can join.
 
-The real plugin tests live in magnetite-testbot and in the Java bridge tests, which load every jar of the plugin cache together. See [Testing](../contributing/testing.md).
+The real plugin tests live in the Java bridge tests, which load every jar of the plugin cache together. See [Testing](../contributing/testing.md).
 
 ## What does not work yet
 
 - World editing plugins read block properties and biomes only through their own platform adapter. Selections and entity commands work, but block and biome edits need a community adapter in the adapters folder.
-- Plugins that subclass server entities through net.minecraft, or that need a mirror of every vanilla packet and protocol class, stay out of reach of the tier E facades.
-- Some plugins log one warning about Mojang classes they cannot load.
-- PredicateChoice recipe ingredients are not supported.
+- Plugins that subclass server entities through net.minecraft stay out of reach, because the world and its entities run in Rust.
+- Until eula=true is set, plugins that use Minecraft classes run without them, and the server logs one warning that names them.
 
 ## Bridge coverage
 
@@ -85,7 +98,7 @@ The ABI is described on the [JVM bridge ABI](../architecture/jvm-abi.md) page.
 - **Worlds:** world, world_nether and world_the_end, with block data and properties, block states with inventories and sign text, drops, game rules and the world border.
 - **Entities:** players and live mobs with health, targets, equipment, names, AI, teleport and removal.
 - **Items:** full ItemMeta through the item components, including persistent data containers and the typed metas.
-- **Menus:** Bukkit inventories open as real menus, with click cancelling.
+- **Menus:** Bukkit inventories open as real menus, with click cancelling. Every MenuType builder works, and open menus show as typed views such as AnvilView, FurnaceView and MerchantView.
 - **Commands:** plugin commands in the command tree with tab completion.
 - **Accounts:** ops, whitelist and bans in the vanilla files.
 

@@ -8,9 +8,13 @@ Structure starts and block placement live in `magnetite-worldgen` under `structu
 2. Run surface rules and carvers.
 3. At decoration time call `place_structures(chunk, provider, placed)`. It orders structures by generation step and registry index and seeds the random like vanilla decoration.
 
+## Saved starts
+
+Chunk generation makes its generator with `StructureGenerator::for_world` and gives it the starts of saved chunks through `set_saved_starts`. A chunk that was saved with structure starts keeps them, other chunks get their starts from the seed.
+
 ## Side data
 
-Placement returns a `Placed` value. It holds block entities with full data such as loot table and loot seed or spawner entity, entity spawns, and `spill`, the block writes that land in the eight chunks around the placed chunk. The caller routes block entities and spill by position.
+Placement returns a `Placed` value. It holds block entities with full data such as loot table and loot seed or spawner entity, entity spawns, scheduled block and fluid ticks, and `spill`, the block writes that land in the eight chunks around the placed chunk. The caller routes block entities, ticks and spill by position.
 
 ## Terrain provider
 
@@ -18,4 +22,4 @@ Pieces read heights and blocks outside the chunk through the `HeightProvider` tr
 
 ## Features inside structures
 
-Jigsaw feature elements are skipped, they belong to the feature stage.
+Jigsaw feature elements run through the `FeatureRunner` of the caller. Chunk decoration passes one, callers without one skip these elements.

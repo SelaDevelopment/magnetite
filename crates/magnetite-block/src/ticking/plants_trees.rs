@@ -332,6 +332,22 @@ static AZALEA_BLOCK: Azalea = Azalea;
 // The small mushrooms.
 struct Mushroom {
     feature: &'static str,
+    // Cap radius of the huge mushroom feature, which sets the room bone meal needs.
+    foliage_radius: i32,
+}
+
+// The top of the block below carries a thin block at its center.
+fn supported(level: &dyn Level, pos: Pos) -> bool {
+    crate::blocks::util::can_support_center(level, dn(pos), Dir::Up)
+}
+
+// A mushroom spreads only into air in the dark, or onto blocks that ignore the light.
+fn can_spread_to(level: &dyn Level, pos: Pos) -> bool {
+    air_at(level, pos)
+        && (in_tag(
+            level.block(dn(pos)),
+            "minecraft:overrides_mushroom_light_requirement",
+        ) || level.raw_brightness(pos) < 13 && supported(level, pos))
 }
 
 // True when at most four of the same mushroom grow around a position.
@@ -377,9 +393,7 @@ impl Behaviour for Mushroom {
     }
 
     fn can_survive(&self, level: &dyn Level, _st: u32, pos: Pos) -> bool {
-        let below = level.block(dn(pos));
-        in_tag(below, "minecraft:overrides_mushroom_light_requirement")
-            || level.raw_brightness(pos) < 13 && magnetite_data::blocks::is_solid_render(below)
+        supported(level, pos)
     }
 
     fn is_randomly_ticking(&self, _st: u32) -> bool {
@@ -394,12 +408,12 @@ impl Behaviour for Mushroom {
         let mut pos = pos;
         let mut offset = random_offset(level, pos);
         for _ in 0..4 {
-            if air_at(level, offset) && self.can_survive(level, st, offset) {
+            if can_spread_to(level, offset) {
                 pos = offset;
             }
             offset = random_offset(level, pos);
         }
-        if air_at(level, offset) && self.can_survive(level, st, offset) {
+        if can_spread_to(level, offset) {
             crate::plugin::spread_if(level, offset, source, st, flags::CLIENTS);
         }
     }
@@ -407,9 +421,11 @@ impl Behaviour for Mushroom {
 
 static BROWN_MUSHROOM: Mushroom = Mushroom {
     feature: "minecraft:huge_brown_mushroom",
+    foliage_radius: 3,
 };
 static RED_MUSHROOM: Mushroom = Mushroom {
     feature: "minecraft:huge_red_mushroom",
+    foliage_radius: 2,
 };
 
 // Huge mushroom blocks hide the faces that touch each other.
@@ -544,7 +560,7 @@ pub(super) fn bonemeal(level: &mut dyn Level, pos: Pos, st: u32) -> Option<bool>
             } else {
                 &BROWN_MUSHROOM
             };
-            let valid = inside_build(level, at(pos, 0, 6, 0));
+            let valid = inside_build(level, at(pos, 0, 4 + m.foliage_radius, 0));
             if valid && level.next_float() < 0.4 {
                 level.place_feature(m.feature, pos);
             }

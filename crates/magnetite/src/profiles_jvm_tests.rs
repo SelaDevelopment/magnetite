@@ -43,7 +43,7 @@ fn plugins_resolve_names_through_the_rust_cache() {
         std::fs::write(c.server_dir.join("usercache.json"), text).expect("write");
         c.online_mode = true;
         // Trusted chat keys up front, so the server fetches none from Mojang.
-        c.chat_service_keys = vec![magnetite_net::Keys::generate().expect("key").public_der];
+        c.chat_service_keys = vec![crate::game::test_server::service_key_der()];
         c.plugins = true;
         c.libraries_dir = bundle.display().to_string();
         c.plugins_dir = c.server_dir.join("plugins").display().to_string();

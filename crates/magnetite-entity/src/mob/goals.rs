@@ -4,7 +4,6 @@ use super::state::can_breed;
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity, NearPlayer};
 use crate::entity_events::reason;
 use crate::math::{Aabb, Vec3};
-use crate::physics::clip_blocks;
 use magnetite_protocol::Packet;
 
 const MOVE: u8 = 1;
@@ -41,6 +40,7 @@ enum Kind {
     Melee {
         speed: f64,
         follow_unseen: bool,
+        interval: i32,
         next_attack: i32,
         recalc: i32,
         pathed: Vec3,
@@ -136,8 +136,18 @@ enum Kind {
     Spell(super::spells::SpellGoal),
     /// Wandering trader drinks, trading, fleeing and strolls.
     Trader(super::trader::TraderGoal),
-    /// Enderman, silverfish, rabbit and fox goals that change blocks.
+    /// Enderman, silverfish, rabbit, fox and zombie goals that change blocks.
     Grief(super::grief::GriefGoal),
+    /// Zombie target goals for attackers and entities other than players.
+    Zombie(super::zombie_targets::ZombieTarget),
+    /// Water, beach, surface and stroll goals of drowned.
+    Drowned(super::drowned::DrownedGoal),
+    /// Spear charges of zombies.
+    Spear(super::spear::SpearUse),
+    /// Night walks of zombies through villages.
+    Village(super::village_walk::VillageWalk),
+    /// Zombies that break wooden doors.
+    BreakDoor(super::village_walk::BreakDoor),
     /// A goal a plugin added, like the Paper PaperCustomGoal.
     Plugin(PluginGoal),
 }
@@ -246,6 +256,8 @@ pub(crate) struct GoalSelector {
     removals: bool,
     // Vanilla goals plugins removed, kept so they can be added back like the same Goal object.
     detached: Vec<Goal>,
+    /// The goal that breaks doors is in the list.
+    pub breaks_doors: bool,
 }
 
 // Removed vanilla goals kept for adding back at most.
@@ -269,7 +281,7 @@ impl Kind {
         let spider = matches!(mob, "spider" | "cave_spider");
         let zombie = matches!(
             mob,
-            "zombie" | "husk" | "zombie_villager" | "zombified_piglin"
+            "zombie" | "husk" | "frostbite" | "zombie_villager" | "zombified_piglin"
         );
         let horse = matches!(
             mob,
@@ -306,6 +318,7 @@ impl Kind {
             Kind::LookAround { .. } => "random_look_around",
             Kind::Melee { .. } => match mob {
                 _ if spider => "spider_attack",
+                "frostbite" => "ranged_zombie_melee_attack",
                 _ if zombie => "zombie_attack",
                 "drowned" => "drowned_attack",
                 "polar_bear" => "polar_bear_melee_attack",
@@ -357,6 +370,7 @@ impl Kind {
             },
             Kind::Spell(t) => match t {
                 S::Ranged { .. } => "ranged_attack",
+                S::RangedZombie { .. } => "ranged_zombie_ranged_attack",
                 S::ShulkerAttack { .. } => "shulker_attack",
                 S::ShulkerPeek { .. } => "shulker_peek",
                 S::UseSpell { spell, .. } => match *spell {
@@ -384,6 +398,11 @@ impl Kind {
                 T::LookAtMob { .. } => "look_at_player",
             },
             Kind::Grief(t) => t.paper_key(),
+            Kind::Zombie(t) => t.paper_key(),
+            Kind::Drowned(t) => t.paper_key(),
+            Kind::Spear(_) => "spear_use",
+            Kind::Village(_) => "move_through_village",
+            Kind::BreakDoor(_) => "break_door",
             // Plugin goals carry their own key on the Java side.
             Kind::Plugin(_) => "plugin",
         }
@@ -422,6 +441,11 @@ impl Kind {
             Kind::Turtle(_) => "TurtleGoal",
             Kind::Trader(_) => "WanderingTraderGoal",
             Kind::Grief(t) => t.debug_name(),
+            Kind::Zombie(t) => t.debug_name(),
+            Kind::Drowned(t) => t.debug_name(),
+            Kind::Spear(_) => "SpearUseGoal",
+            Kind::Village(_) => "MoveThroughVillageGoal",
+            Kind::BreakDoor(_) => "BreakDoorGoal",
             Kind::Plugin(_) => "PaperCustomGoal",
         }
     }
@@ -651,15 +675,17 @@ impl GoalSelector {
             rel_z: 0.0,
             look_time: 0,
         };
-        let melee = || Kind::Melee {
+        let melee_every = |interval: i32| Kind::Melee {
             speed: 1.0,
             follow_unseen: false,
+            interval,
             next_attack: 0,
             recalc: 0,
             pathed: Vec3::ZERO,
             last_check: 0,
             path: None,
         };
+        let melee = || melee_every(20);
         let panic = |speed: f64| Kind::Panic {
             speed,
             target: Vec3::ZERO,
@@ -680,6 +706,71 @@ impl GoalSelector {
         }
         // Happy ghasts run their own goals and brain, like HappyGhast and HappyGhastAi.
         if name == "happy_ghast" {
+            return s;
+        }
+        // Every zombie type runs the Zombie registerGoals with its own behaviour goals.
+        if matches!(
+            name,
+            "zombie" | "husk" | "zombie_villager" | "drowned" | "zombified_piglin" | "frostbite"
+        ) {
+            use super::zombie_targets::{Prey, ZombieTarget as Z};
+            s.add(
+                4,
+                MOVE | JUMP,
+                Kind::Grief(super::grief::GriefGoal::break_eggs()),
+            );
+            s.add(8, LOOK, look(8.0));
+            s.add(8, MOVE | LOOK, around());
+            match name {
+                // Frostbites throw ice balls until they close in, like Frostbite addBehaviourGoals.
+                "frostbite" => {
+                    use super::frostbite::{MAX_RANGED_DISTANCE, MELEE_INTERVAL};
+                    let throw = super::spells::SpellGoal::ranged_zombie(1.0, MAX_RANGED_DISTANCE);
+                    s.add(1, MOVE | LOOK, Kind::Spell(throw));
+                    s.add(2, MOVE | LOOK, melee_every(MELEE_INTERVAL));
+                    s.add(3, MOVE, stroll(1.0));
+                }
+                "drowned" => {
+                    s.add(2, MOVE | LOOK, melee());
+                    for (priority, walks, goal) in super::drowned::DrownedGoal::all() {
+                        s.add(priority, if walks { MOVE } else { 0 }, Kind::Drowned(goal));
+                    }
+                }
+                "zombified_piglin" => {
+                    s.add(1, MOVE | LOOK, Kind::Spear(Default::default()));
+                    s.add(2, MOVE | LOOK, melee());
+                    s.add(7, MOVE, stroll(1.0));
+                }
+                _ => {
+                    s.add(2, MOVE | LOOK, Kind::Spear(Default::default()));
+                    s.add(3, MOVE | LOOK, melee());
+                    s.add(6, MOVE, Kind::Village(Default::default()));
+                    s.add(7, MOVE, stroll(1.0));
+                }
+            }
+            s.add(1, TARGET, Kind::Zombie(Z::revenge(name == "drowned")));
+            // Zombified piglins only strike back and wake their kind, the anger goals are not here.
+            if name != "zombified_piglin" {
+                s.add(2, TARGET, target(false));
+                s.add(
+                    3,
+                    TARGET,
+                    Kind::Zombie(Z::nearest(Prey::Villager, 10, false)),
+                );
+                s.add(
+                    3,
+                    TARGET,
+                    Kind::Zombie(Z::nearest(Prey::IronGolem, 10, true)),
+                );
+                if name == "drowned" {
+                    s.add(3, TARGET, Kind::Zombie(Z::nearest(Prey::Axolotl, 10, true)));
+                }
+                s.add(
+                    5,
+                    TARGET,
+                    Kind::Zombie(Z::nearest(Prey::BabyTurtle, 10, true)),
+                );
+            }
             return s;
         }
         // The copper golem brain carries items and strolls, like CopperGolemAi.
@@ -756,7 +847,10 @@ impl GoalSelector {
                         },
                     );
                 }
-                s.add(0, JUMP, Kind::Float);
+                // Striders stand on lava instead of swimming, so they have no float goal.
+                if name != "strider" {
+                    s.add(0, JUMP, Kind::Float);
+                }
                 let speed = if name == "armadillo" {
                     2.0
                 } else {
@@ -1037,6 +1131,34 @@ impl GoalSelector {
             s.add(priority, flags, Kind::Grief(goal));
         }
         s
+    }
+
+    /// Adds or takes the goal that breaks doors, like Zombie setCanBreakDoors.
+    pub fn set_break_door(&mut self, on: bool) {
+        if self.breaks_doors == on {
+            return;
+        }
+        self.breaks_doors = on;
+        if on {
+            let goal = super::village_walk::BreakDoor::new();
+            self.add(1, 0, Kind::BreakDoor(goal));
+            return;
+        }
+        for g in &mut self.goals {
+            if matches!(g.kind, Kind::BreakDoor(_)) {
+                g.removed = true;
+                self.removals = true;
+            }
+        }
+    }
+
+    /// Starts the work on a door over, like Paper does when a plugin keeps the door.
+    pub(crate) fn restart_break_door(&mut self) {
+        for g in &mut self.goals {
+            if let Kind::BreakDoor(t) = &mut g.kind {
+                t.start();
+            }
+        }
     }
 
     /// Adds the trident throw of a drowned.
@@ -1492,6 +1614,8 @@ fn every_tick(g: &Goal) -> bool {
     ) || matches!(&g.kind, Kind::Turtle(t) if t.every_tick())
         || matches!(&g.kind, Kind::Spell(t) if t.every_tick())
         || matches!(&g.kind, Kind::Grief(t) if t.every_tick())
+        || matches!(&g.kind, Kind::Drowned(t) if t.every_tick())
+        || matches!(&g.kind, Kind::BreakDoor(_))
 }
 
 pub(crate) fn should_panic<P>(e: &mut Entity<P>, now: u64) -> bool {
@@ -1512,7 +1636,7 @@ pub(crate) fn should_panic<P>(e: &mut Entity<P>, now: u64) -> bool {
 fn line_of_sight<P>(e: &Entity<P>, level: &impl Level, p: &NearPlayer) -> bool {
     let from = Vec3::new(e.pos.x, e.pos.y + e.eye_height(), e.pos.z);
     let to = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
-    clip_blocks(level, from, to).is_none()
+    e.clip(level, from, to).is_none()
 }
 
 fn live_target<P>(e: &mut Entity<P>, level: &impl Level) -> Option<NearPlayer> {
@@ -1603,7 +1727,7 @@ fn attack_animation<P>(
     }
 }
 
-fn within_reach<P>(e: &Entity<P>, t: &NearPlayer) -> bool {
+pub(super) fn within_reach<P>(e: &Entity<P>, t: &NearPlayer) -> bool {
     let b = e.bbox().inflate(MELEE_REACH, 0.0, MELEE_REACH);
     let tb = Aabb::of_entity(t.pos, 0.6, (t.eye_height + 0.18) as f32);
     b.intersects(&tb)
@@ -1643,6 +1767,11 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
         Kind::Spell(t) => super::spells::can_use(t, e, level),
         Kind::Trader(t) => super::trader::can_use(t, e, level),
         Kind::Grief(t) => super::grief::can_use(t, e, level),
+        Kind::Zombie(t) => super::zombie_targets::can_use(t, e, level),
+        Kind::Drowned(t) => super::drowned::can_use(t, e, level),
+        Kind::Spear(_) => super::spear::can_use(e, level),
+        Kind::Village(t) => t.can_use(e, level),
+        Kind::BreakDoor(t) => t.can_use(e, level),
         Kind::Plugin(p) => {
             // Each answer serves one selection, so a stale yes never starts the goal later.
             p.asked |= ASKED_USE;
@@ -1722,7 +1851,7 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
                 return false;
             };
             *path = nav::plan(e, level, t.pos);
-            path.is_some() || within_reach(e, &t)
+            (path.is_some() || within_reach(e, &t)) && super::drowned::may_attack(e, level)
         }
         Kind::Target {
             interval,
@@ -1745,6 +1874,11 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
                 return false;
             };
             if *must_see && !line_of_sight(e, level, &p) {
+                return false;
+            }
+            // A drowned hunts players by day only in the water, like Drowned okTarget.
+            if e.kind.name == "minecraft:drowned" && !super::drowned::ok_target(e.dim, level, p.id)
+            {
                 return false;
             }
             e.set_target(level, Some(p.id), reason::CLOSEST_PLAYER);
@@ -1945,6 +2079,11 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         Kind::Spell(t) => super::spells::can_continue(t, e, level),
         Kind::Trader(t) => super::trader::can_continue(t, e, level),
         Kind::Grief(t) => super::grief::can_continue(t, e, level),
+        Kind::Zombie(t) => super::zombie_targets::can_continue(t, e, level),
+        Kind::Drowned(t) => super::drowned::can_continue(t, e, level),
+        Kind::Spear(t) => super::spear::can_continue(t, e, level),
+        Kind::Village(t) => t.can_continue(e),
+        Kind::BreakDoor(t) => t.can_continue(e, level),
         Kind::Plugin(p) => {
             p.asked |= ASKED_STAY;
             p.can_stay
@@ -1965,7 +2104,7 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         Kind::LookAround { look_time, .. } => *look_time >= 0,
         Kind::Melee { follow_unseen, .. } => {
             let follow = *follow_unseen;
-            if live_target(e, level).is_none() {
+            if live_target(e, level).is_none() || !super::drowned::may_attack(e, level) {
                 return false;
             }
             follow || !e.m().nav.is_done()
@@ -1991,7 +2130,8 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
                     *unseen = 0;
                 } else {
                     *unseen += 1;
-                    if *unseen > 60 {
+                    // Checks run every other tick, so sixty ticks of memory, like unseenMemoryTicks.
+                    if *unseen > reduced(60) {
                         return false;
                     }
                 }
@@ -2073,6 +2213,11 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
         Kind::Spell(t) => super::spells::start(t, e, level),
         Kind::Trader(t) => super::trader::start(t, e, level, fx),
         Kind::Grief(t) => super::grief::start(t, e, level, fx),
+        Kind::Zombie(t) => super::zombie_targets::start(t, e, level, fx),
+        Kind::Drowned(t) => super::drowned::start(t, e, level),
+        Kind::Spear(t) => super::spear::start(t, e),
+        Kind::Village(t) => t.start(e),
+        Kind::BreakDoor(t) => t.start(),
         Kind::Plugin(p) => {
             // A fresh run asks shouldActivate again before the next start.
             p.can_use = false;
@@ -2170,6 +2315,11 @@ fn stop<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Spell(t) => super::spells::stop(t, e, level),
         Kind::Trader(t) => super::trader::stop(t, e, fx),
         Kind::Grief(t) => super::grief::stop(t, e),
+        Kind::Zombie(t) => super::zombie_targets::stop(t, e, level),
+        Kind::Drowned(t) => super::drowned::stop(t, e),
+        Kind::Spear(_) => super::spear::stop(e, fx),
+        Kind::Village(t) => t.stop(e),
+        Kind::BreakDoor(t) => t.stop(e, fx),
         Kind::Plugin(p) => p.record(plugin_event::STOP),
         Kind::EatBlock { timer } => *timer = 0,
         Kind::OfferFlower { timer, gift } => {
@@ -2219,6 +2369,10 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Spell(t) => super::spells::tick(t, e, level, fx),
         Kind::Trader(t) => super::trader::tick(t, e, level),
         Kind::Grief(t) => super::grief::tick(t, e, level, fx),
+        Kind::Zombie(_) | Kind::Village(_) => {}
+        Kind::Drowned(t) => super::drowned::tick(t, e, level),
+        Kind::Spear(t) => super::spear::tick(t, e, level, fx),
+        Kind::BreakDoor(t) => t.tick(e, level, fx),
         Kind::Plugin(p) => p.record(plugin_event::TICK),
         Kind::OfferFlower { timer, gift } => {
             if let Some(at) = gift.and_then(|id| gift_pos(e, level, id)) {
@@ -2410,6 +2564,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Melee {
             speed,
             follow_unseen,
+            interval,
             next_attack,
             recalc,
             pathed,
@@ -2442,7 +2597,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             }
             *next_attack = (*next_attack - 1).max(0);
             if *next_attack <= 0 && sees && within_reach(e, &t) {
-                *next_attack = 20;
+                *next_attack = *interval;
                 let dmg = e.m().x.attack + e.weapon_bonus();
                 swing_for_attack(e, fx);
                 let dmg = attack_animation(e, level, t.id, dmg, fx);

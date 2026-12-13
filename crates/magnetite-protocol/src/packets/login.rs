@@ -1,5 +1,8 @@
 use crate::types::{ByteArray, GameProfile};
-use crate::{Decode, DecodeResult, Encode, empty_packet, packet, read_varint, write_varint};
+use crate::{
+    Decode, DecodeResult, Encode, empty_packet, packet, read_bytes, read_varint, take, write_bytes,
+    write_varint,
+};
 use magnetite_data::packets::login::{clientbound as cb, serverbound as sb};
 use uuid::Uuid;
 
@@ -14,37 +17,102 @@ pub struct LoginHello {
 }
 packet!(LoginHello, Login, Serverbound, sb::HELLO);
 
-#[derive(Debug, Clone, PartialEq, Encode, Decode)]
-pub struct EncryptionRequest {
-    /// Always empty on modern servers.
-    #[mc(max = 20)]
+/// Largest X.509 encoded key vanilla reads.
+pub const MAX_KEY_BYTES: usize = 384;
+/// Length of the integrity signature that proves both sides derived the same keys.
+pub const KEY_SIGNATURE_BYTES: usize = 32;
+/// Connection option that turns on encryption.
+pub const OPTION_ENCRYPTION: u8 = 1;
+/// Connection option that turns on compression.
+pub const OPTION_COMPRESSION: u8 = 2;
+
+/// Starts the key exchange of an online mode login.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyRequest {
+    /// Per connection salt mixed into every derived key.
+    pub salt: i64,
+    /// Name of the server side of the exchange.
     pub server_id: String,
-    /// DER public key.
-    pub public_key: ByteArray,
-    /// Random challenge.
-    pub challenge: ByteArray,
+    /// X.509 encoded X25519 public key of the server.
+    pub server_key: Vec<u8>,
     /// Whether the client must authenticate with Mojang.
     pub should_authenticate: bool,
 }
-packet!(EncryptionRequest, Login, Clientbound, cb::HELLO);
 
-#[derive(Debug, Clone, PartialEq, Encode, Decode)]
-pub struct EncryptionResponse {
-    /// RSA encrypted shared secret.
-    pub secret: ByteArray,
-    /// RSA encrypted challenge.
-    pub challenge: ByteArray,
+impl Encode for KeyRequest {
+    fn encode(&self, w: &mut Vec<u8>) {
+        self.salt.encode(w);
+        self.server_id.encode(w);
+        write_bytes(w, &self.server_key);
+        self.should_authenticate.encode(w);
+    }
 }
-packet!(EncryptionResponse, Login, Serverbound, sb::KEY);
 
-/// Enables compression.
+impl Decode for KeyRequest {
+    fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
+        let salt = i64::decode(r)?;
+        let server_id = crate::read_string(r, 20)?;
+        let server_key = read_bytes(r, MAX_KEY_BYTES)?;
+        Ok(Self {
+            salt,
+            server_id,
+            server_key,
+            should_authenticate: bool::decode(r)?,
+        })
+    }
+}
+packet!(KeyRequest, Login, Clientbound, cb::KEY);
+
+/// The client half of the key exchange.
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeyResponse {
+    /// X.509 encoded X25519 public key of the client.
+    pub client_key: Vec<u8>,
+    /// Integrity digest the client computed from the derived keys.
+    pub signature: [u8; KEY_SIGNATURE_BYTES],
+}
+
+impl Encode for KeyResponse {
+    fn encode(&self, w: &mut Vec<u8>) {
+        write_bytes(w, &self.client_key);
+        w.extend_from_slice(&self.signature);
+    }
+}
+
+impl Decode for KeyResponse {
+    fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
+        let client_key = read_bytes(r, MAX_KEY_BYTES)?;
+        let signature = take(r, KEY_SIGNATURE_BYTES)?.try_into().unwrap();
+        Ok(Self {
+            client_key,
+            signature,
+        })
+    }
+}
+packet!(KeyResponse, Login, Serverbound, sb::KEY);
+
+/// Tells the client the threshold that compression will use once it is on.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
-pub struct LoginCompression {
+pub struct SetupCompression {
     /// Threshold in bytes.
     #[mc(varint)]
     pub threshold: i32,
 }
-packet!(LoginCompression, Login, Clientbound, cb::LOGIN_COMPRESSION);
+packet!(SetupCompression, Login, Clientbound, cb::SETUP_COMPRESSION);
+
+/// Asks the client to turn on connection options, answered by options applied.
+#[derive(Debug, Clone, PartialEq, Encode, Decode)]
+pub struct ApplyOptions {
+    /// Option flags.
+    pub options: u8,
+}
+packet!(ApplyOptions, Login, Clientbound, cb::APPLY_OPTIONS);
+
+empty_packet!(
+    /// The client turned on the options it was asked to, and both sides switch now.
+    OptionsApplied
+);
+packet!(OptionsApplied, Login, Serverbound, sb::OPTIONS_APPLIED);
 
 /// Login success.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
@@ -52,6 +120,8 @@ pub struct LoginFinished {
     /// Final profile.
     pub profile: GameProfile,
     pub session_id: Uuid,
+    /// Options both sides turn on once the client acknowledges the login.
+    pub options: u8,
 }
 packet!(LoginFinished, Login, Clientbound, cb::LOGIN_FINISHED);
 
@@ -161,27 +231,35 @@ pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
     );
     add(
         out,
-        "login/encryption_request",
-        EncryptionRequest {
-            server_id: String::new(),
-            public_key: ByteArray(vec![1, 2, 3, 4]),
-            challenge: ByteArray(vec![9, 8, 7, 6]),
+        "login/key",
+        KeyRequest {
+            salt: -42,
+            server_id: "server".into(),
+            server_key: crate::crypto::x509_x25519(&[7; 32]),
             should_authenticate: true,
         },
     );
     add(
         out,
-        "login/encryption_response",
-        EncryptionResponse {
-            secret: ByteArray(vec![5; 128]),
-            challenge: ByteArray(vec![6; 128]),
+        "login/key_response",
+        KeyResponse {
+            client_key: crate::crypto::x509_x25519(&[9; 32]),
+            signature: [5; KEY_SIGNATURE_BYTES],
         },
     );
     add(
         out,
-        "login/login_compression",
-        LoginCompression { threshold: 256 },
+        "login/setup_compression",
+        SetupCompression { threshold: 256 },
     );
+    add(
+        out,
+        "login/apply_options",
+        ApplyOptions {
+            options: OPTION_ENCRYPTION,
+        },
+    );
+    add(out, "login/options_applied", OptionsApplied);
     add(
         out,
         "login/login_finished",
@@ -196,6 +274,7 @@ pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
                 }],
             },
             session_id: id,
+            options: OPTION_COMPRESSION,
         },
     );
     add(

@@ -35,7 +35,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         /** Reads the states of a chunk, row major from the north west. */
         int[] states(int index);
 
-        /** Reads the biome ids of a chunk. */
+        /** Reads the biome ids of a chunk, one per block in the order of the states. */
         int[] biomes(int index);
 
         /** Writes the states of a chunk back. */
@@ -352,16 +352,15 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return world.getKey();
     }
 
-    private int biomeIndex(int[] b, int x, int y, int z) {
-        int qy = Math.clamp((y - minY) >> 2, 0, Math.max(0, b.length / 16 - 1));
-        return qy * 16 + ((z & 15) >> 2) * 4 + ((x & 15) >> 2);
+    private int biomeIndex(int x, int y, int z) {
+        return local(minY, x, Math.clamp(y, minY, maxY - 1), z);
     }
 
     @Override
     public Biome getBiome(int x, int y, int z) {
         check(x, y, z);
         int[] b = biomeIds(chunkIndex(x, z));
-        int i = biomeIndex(b, x, y, z);
+        int i = biomeIndex(x, y, z);
         Biome biome = i < b.length ? biomeMap.biome(b[i]) : null;
         if (biome == null) {
             throw new IllegalStateException("Biome at " + x + " " + y + " " + z + " is unknown");
@@ -374,7 +373,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return getBiome(x, y, z);
     }
 
-    // Like Paper, sets the stored biome of the quart cell holding the block.
+    // Like Paper, sets the stored biome of the block.
     @Override
     public void setBiome(int x, int y, int z, Biome biome) {
         check(x, y, z);
@@ -384,7 +383,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         }
         int index = chunkIndex(x, z);
         int[] b = biomeIds(index);
-        int i = biomeIndex(b, x, y, z);
+        int i = biomeIndex(x, y, z);
         if (i < b.length && b[i] != id) {
             b[i] = id;
             biomesWritten |= 1 << index;

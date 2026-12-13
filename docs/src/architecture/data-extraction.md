@@ -1,15 +1,15 @@
 # Data extraction
 
-Vanilla data is extracted from your local 26.3 jar at build time. Nothing extracted is committed.
+Vanilla data is extracted from your local 26.4 jar at build time. Nothing extracted is committed.
 
 ```sh
-cargo xtask extract --jar <path-to-26.3-jar>
+cargo xtask extract --jar <path-to-26.4-jar>
 ```
 
 ## Pipeline
 
 ```text
-26.3 bundler jar
+26.4 bundler jar
   ├─ vanilla data generator ──► generated/vanilla   reports and the vanilla data pack
   ├─ unpack inner server jar ─► generated/lib       local only, for compiling the extractor
   └─ magnetite-extractor ─────► generated/          network registry payloads, block, entity, item data
@@ -37,8 +37,9 @@ A Java program compiled against the inner jar. It boots vanilla's registries and
 | Blocks | Hardness, resistance, friction, light, collision shapes, flags |
 | Entity types | Size, tracking range, update interval, entity data accessor ids |
 | Items and the rest | Component defaults, sounds, particles, game rules |
+| Loot parameter sets | Required and allowed context keys of every loot table type |
 
-The extractor checks that the jar reports protocol 777 and data version 5023.
+The magnetite-data build compares the version, protocol and data version of the extracted jar with the root `Cargo.toml` and stops with a hint when they differ.
 
 ## Step 3: codegen
 

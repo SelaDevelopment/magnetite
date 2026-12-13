@@ -79,12 +79,14 @@ public final class MagnetiteArgumentProvider implements VanillaArgumentProvider 
 
     @Override
     public ArgumentType<FinePositionResolver> finePosition(boolean centerIntegers) {
-        return Arguments.as("minecraft:vec3", Arguments.finePosition(centerIntegers));
+        return Arguments.as("minecraft:vec3", Arguments.finePosition(centerIntegers),
+                (byte) (centerIntegers ? 1 : 0));
     }
 
     @Override
     public ArgumentType<ColumnFinePositionResolver> columnFinePosition(boolean centerIntegers) {
-        return Arguments.as("minecraft:vec2", Arguments.columnFinePosition(centerIntegers));
+        return Arguments.as("minecraft:vec2", Arguments.columnFinePosition(centerIntegers),
+                (byte) (centerIntegers ? 1 : 0));
     }
 
     @Override
@@ -204,7 +206,8 @@ public final class MagnetiteArgumentProvider implements VanillaArgumentProvider 
 
     @Override
     public ArgumentType<Integer> time(int minTicks) {
-        return Arguments.as("minecraft:time", Arguments.time(minTicks), (byte) (minTicks >>> 24),
+        // Bounds like the integer parser, a flags byte with only the minimum set, then the minimum.
+        return Arguments.as("minecraft:time", Arguments.time(minTicks), (byte) 1, (byte) (minTicks >>> 24),
                 (byte) (minTicks >>> 16), (byte) (minTicks >>> 8), (byte) minTicks);
     }
 
@@ -220,7 +223,8 @@ public final class MagnetiteArgumentProvider implements VanillaArgumentProvider 
 
     @Override
     public <T> ArgumentType<TypedKey<T>> resourceKey(RegistryKey<T> registryKey) {
-        return Arguments.as("minecraft:resource_key", Arguments.resourceKey(registryKey),
+        // Vanilla dropped the resource_key parser and completes keys with the resource parser.
+        return Arguments.as("minecraft:resource", Arguments.resourceKey(registryKey),
                 Arguments.registryProperty(registryKey));
     }
 

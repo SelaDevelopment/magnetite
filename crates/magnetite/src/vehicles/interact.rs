@@ -587,6 +587,7 @@ fn open_chest(
     let Some(e) = grab(shared, lease, target) else {
         return;
     };
+    crate::plugin_entity_ext::unpack(e, Some(p));
     let Some(items) = e.chest_items().cloned() else {
         return;
     };
@@ -770,9 +771,15 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let miss = Vec3::new(target.x - moved.x, 0.0, target.z - moved.z);
     let wrong = miss.length_sqr() > 0.0625;
     let new_box = Aabb::of_entity(target, v.kind.width, v.kind.height).deflate(1.0e-5);
-    let hits_new = !magnetite_entity::collect_boxes(&view, &new_box).is_empty()
-        && magnetite_entity::collect_boxes(&view, &old_box.deflate(1.0e-5)).is_empty();
-    if (wrong && magnetite_entity::collect_boxes(&view, &old_box).is_empty()) || hits_new {
+    // Shapes met at the target count from the old feet as placements do, like getPreMoveCollisions.
+    let mut pre = crate::entities::shaper_of(v);
+    pre.placement = true;
+    pre.bottom = old_box.min.y;
+    let inner = old_box.deflate(1.0e-5);
+    let hits_new = magnetite_entity::collect_boxes_for(&view, &new_box, &pre)
+        .iter()
+        .any(|b| !b.intersects(&inner));
+    if (wrong && v.no_collision(&view, &old_box)) || hits_new {
         v.pos = old;
         v.vel = Vec3::ZERO;
         resend(ctx, v);
@@ -1077,11 +1084,10 @@ pub(crate) fn use_boat(
     // Fails when the new boat would sit inside blocks.
     let free = {
         let lv = level(ctx);
-        magnetite_entity::collect_boxes(
+        e.no_collision(
             &BlockAdapter(&lv),
             &Aabb::of_entity(e.pos, e.kind.width, e.kind.height),
         )
-        .is_empty()
     };
     if !free
         || magnetite_entity::vehicle_events::create(magnetite_entity::vehicle_events::Ref::of(&e))

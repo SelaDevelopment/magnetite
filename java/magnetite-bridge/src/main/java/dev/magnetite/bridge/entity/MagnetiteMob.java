@@ -179,6 +179,11 @@ public final class MagnetiteMob implements InvocationHandler {
         return make(rec, true);
     }
 
+    /** Runs an event about a projectile so that getShooter answers even where Rust may not read the projectile. */
+    public static void duringShot(Entity projectile, @Nullable Entity shooter, Runnable event) {
+        MobState.duringShot(projectile.getEntityId(), shooter, event);
+    }
+
     /** Wraps the entity record a host call returned, the same way a spawn does. */
     public static @Nullable Entity fromRecord(Wire.Reader in) {
         return make(Rec.read(in), false);

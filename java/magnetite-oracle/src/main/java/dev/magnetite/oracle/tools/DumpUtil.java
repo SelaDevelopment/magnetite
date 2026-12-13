@@ -3,6 +3,7 @@ package dev.magnetite.oracle.tools;
 import dev.magnetite.extractor.VanillaContext;
 import java.io.IOException;
 import java.lang.reflect.Field;
+import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -24,18 +25,39 @@ import net.minecraft.server.level.ChunkMap;
 import net.minecraft.server.level.ServerChunkCache;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ThreadedLevelLightEngine;
+import net.minecraft.server.level.WorldGenRegion;
 import net.minecraft.server.packs.resources.ResourceManager;
+import net.minecraft.util.context.ContextMap;
 import net.minecraft.util.datafix.DataFixers;
 import net.minecraft.world.flag.FeatureFlags;
-import net.minecraft.world.level.biome.BiomeResolver;
+import net.minecraft.world.level.LevelHeightAccessor;
 import net.minecraft.world.level.biome.BiomeSource;
+import net.minecraft.world.level.biome.Climate;
+import net.minecraft.world.level.biome.NoiseBiomeResolver;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.CarvingMask;
+import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LightChunkGetter;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.chunk.status.WorldGenContext;
 import net.minecraft.world.level.dimension.DimensionType;
+import net.minecraft.world.level.levelgen.Aquifer;
+import net.minecraft.world.level.levelgen.Beardifier;
+import net.minecraft.world.level.levelgen.ChunkTerrainBuilder;
+import net.minecraft.world.level.levelgen.Heightmap;
 import net.minecraft.world.level.levelgen.NoiseBasedChunkGenerator;
+import net.minecraft.world.level.levelgen.NoiseChunk;
+import net.minecraft.world.level.levelgen.NoiseColumn;
+import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.VerticalAnchor;
 import net.minecraft.world.level.levelgen.WorldGenSettings;
 import net.minecraft.world.level.levelgen.WorldOptions;
+import net.minecraft.world.level.levelgen.blending.Blender;
+import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
+import net.minecraft.world.level.levelgen.material.rule.BlockRule;
+import net.minecraft.world.level.levelgen.material.rule.MaterialRule;
+import net.minecraft.world.level.levelgen.material.rule.SequenceRule;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.lighting.LevelLightEngine;
 import net.minecraft.world.level.storage.LevelStorageSource;
@@ -177,9 +199,69 @@ final class DumpUtil {
         return new LevelStub(level, templates);
     }
 
+    /** The last fallback block of the material rule, which replaced the default block in 26.4. */
+    static BlockState solidBlock(NoiseGeneratorSettings settings) {
+        MaterialRule rule = settings.materialRule().value();
+        while (rule instanceof SequenceRule sequence) {
+            rule = sequence.sequence().getLast();
+        }
+        if (rule instanceof BlockRule block) {
+            return block.resultState();
+        }
+        throw new IllegalStateException("material rule ends without a block " + rule);
+    }
+
+    /** Opens the noise chunk of a chunk like the vanilla generator, with the given Beardifier and no blending. */
+    static NoiseChunk noiseChunk(NoiseGeneratorSettings settings, RandomState rs, Aquifer.FluidPicker fluidPicker, DensityVolume volume,
+            Beardifier beard) {
+        ContextMap fields = ContextMap.builder().set(Beardifier.CONTEXT_KEY, beard).build();
+        return new NoiseChunk(rs, volume, fields, settings.noiseRouter().finalDensity(), settings.aquifers().orElse(null), fluidPicker);
+    }
+
+    /** Writes the bare noise columns into a chunk, solid cells as the given block, like the old doFill. */
+    static void fillNoise(ChunkAccess chunk, NoiseChunk nc, BlockState solid) {
+        DensityVolume volume = nc.volume();
+        for (int z = 0; z < volume.sizeZ(); z++) {
+            for (int x = 0; x < volume.sizeX(); x++) {
+                NoiseColumn column = nc.prepareColumn(x, z);
+                for (int y = column.topIndexY(); y >= 0; y--) {
+                    BlockState state = column.getBlockForIndex(y);
+                    if (state == NoiseColumn.SOLID) {
+                        state = solid;
+                    }
+                    if (state != NoiseColumn.AIR) {
+                        int blockY = column.blockY(y);
+                        chunk.getSection(chunk.getSectionIndex(blockY)).setBlockState(x, blockY & 15, z, state, false);
+                    }
+                }
+            }
+        }
+    }
+
+    /** Runs the vanilla terrain status on a chunk with filled biomes, with carvers when asked. */
+    static void buildTerrain(NoiseBasedChunkGenerator generator, NoiseGeneratorSettings settings, RandomState rs, ChunkAccess chunk,
+            NoiseChunk nc, boolean carvers) throws ReflectiveOperationException {
+        CarvingMask mask = null;
+        if (carvers) {
+            Climate.Sampler climate = settings.noiseRouter().createClimateSampler(nc.cachingSamplers());
+            NoiseBiomeResolver noiseBiomes = generator.getBiomeSource().createResolver(climate);
+            Method carve = NoiseBasedChunkGenerator.class.getDeclaredMethod("generateCarvingMask", ChunkAccess.class, Blender.class,
+                RandomState.class, WorldGenRegion.class, NoiseBiomeResolver.class, LevelHeightAccessor.class, VerticalAnchor.Context.class);
+            carve.setAccessible(true);
+            mask = (CarvingMask) carve.invoke(generator, chunk, Blender.empty(), rs, null, noiseBiomes, chunk.getHeightAccessorForGeneration(),
+                rs.verticalAnchors());
+        }
+        new ChunkTerrainBuilder(rs, nc.cachingSamplers(), nc.volumeWithBlocks(), settings.materialRule().value(), chunk, null)
+            .fillChunk(chunk, nc, mask);
+        // Vanilla primes the final heightmaps and copies two of them into the worldgen ones.
+        Heightmap.primeHeightmaps(chunk, ChunkStatus.FINAL_HEIGHTMAPS);
+        Heightmap.copyHeightmap(chunk, Heightmap.Types.WORLD_SURFACE, Heightmap.Types.WORLD_SURFACE_WG);
+        Heightmap.copyHeightmap(chunk, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.OCEAN_FLOOR_WG);
+    }
+
     /** Finds the nearest sampled position of each named biome, logging each hit. */
     static List<int[]> chooseTargets(BiomeSource biomeSource, RandomState rs, int[] ys, String[] names) {
-        BiomeResolver resolver = biomeSource.createUncachedResolver(rs);
+        NoiseBiomeResolver resolver = biomeSource.createUncachedResolver(rs);
         List<int[]> out = new ArrayList<>();
         Set<Long> taken = new LinkedHashSet<>();
         for (String name : names) {
@@ -216,7 +298,7 @@ final class DumpUtil {
     /** Picks chunks that cover many distinct biomes, nearest to the origin first. */
     static List<int[]> sampleChunks(BiomeSource biomeSource, RandomState rs, int[] ys, int range, int step, int cap,
             int max, int min) {
-        BiomeResolver resolver = biomeSource.createUncachedResolver(rs);
+        NoiseBiomeResolver resolver = biomeSource.createUncachedResolver(rs);
         Map<String, Integer> counts = new HashMap<>();
         Set<Long> taken = new LinkedHashSet<>();
         List<int[]> out = new ArrayList<>();

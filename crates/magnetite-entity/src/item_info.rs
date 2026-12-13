@@ -66,6 +66,73 @@ pub fn default_component(stack: &ItemStack, name: &str) -> Option<&'static Value
     defaults(stack.item).get(format!("minecraft:{name}"))
 }
 
+/// Ticks, own speed and relative speed a charge needs for one of its effects.
+pub type KineticCondition = (i32, f32, f32);
+
+/// Charge settings of a spear, like the KineticWeapon component.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Kinetic {
+    /// Ticks before the same entity is hit again.
+    pub cooldown: i32,
+    /// Ticks of raising it before it hits.
+    pub delay: i32,
+    /// When it throws riders off.
+    pub dismount: Option<KineticCondition>,
+    /// When it knocks back.
+    pub knockback: Option<KineticCondition>,
+    /// When it deals damage.
+    pub damage: Option<KineticCondition>,
+    /// Damage per block a second of relative speed.
+    pub multiplier: f32,
+}
+
+impl Kinetic {
+    /// Ticks a charge can deal damage for, like computeDamageUseDuration.
+    pub fn damage_ticks(&self) -> i32 {
+        self.delay + self.damage.map_or(0, |(max, _, _)| max)
+    }
+}
+
+/// Charge settings of a stack, from the stack or the item defaults.
+pub fn kinetic_weapon(item: &ItemStack) -> Option<Kinetic> {
+    if let Some(ComponentValue::KineticWeapon(k)) = patched(item, "kinetic_weapon") {
+        let c = |c: &Option<magnetite_protocol::types::KineticCondition>| {
+            c.as_ref()
+                .map(|c| (c.max_duration_ticks, c.min_speed, c.min_relative_speed))
+        };
+        return Some(Kinetic {
+            cooldown: k.contact_cooldown_ticks,
+            delay: k.delay_ticks,
+            dismount: c(&k.dismount_conditions),
+            knockback: c(&k.knockback_conditions),
+            damage: c(&k.damage_conditions),
+            multiplier: k.damage_multiplier,
+        });
+    }
+    let v = default_component(item, "kinetic_weapon")?;
+    let c = |k: &str| {
+        let o = v.get(k)?;
+        let f = |key: &str| o.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
+        Some((
+            o.get("max_duration_ticks").and_then(Value::as_i64)? as i32,
+            f("min_speed"),
+            f("min_relative_speed"),
+        ))
+    };
+    let i = |k: &str, d: i64| v.get(k).and_then(Value::as_i64).unwrap_or(d) as i32;
+    Some(Kinetic {
+        cooldown: i("contact_cooldown_ticks", 10),
+        delay: i("delay_ticks", 0),
+        dismount: c("dismount_conditions"),
+        knockback: c("knockback_conditions"),
+        damage: c("damage_conditions"),
+        multiplier: v
+            .get("damage_multiplier")
+            .and_then(Value::as_f64)
+            .unwrap_or(1.0) as f32,
+    })
+}
+
 /// Food values of an item.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Food {
@@ -186,7 +253,7 @@ pub fn attribute_modifiers(stack: &ItemStack) -> Vec<ItemModifier> {
 pub fn slot_matches(group: &str, slot: &str) -> bool {
     match group {
         "any" => true,
-        "armor" => matches!(slot, "head" | "chest" | "legs" | "feet"),
+        "armor" => matches!(slot, "head" | "chest" | "legs" | "feet" | "body"),
         "hand" => matches!(slot, "mainhand" | "offhand"),
         g => g == slot,
     }

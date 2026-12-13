@@ -41,6 +41,7 @@ import org.bukkit.DyeColor;
 import org.bukkit.FireworkEffect;
 import org.bukkit.JukeboxSong;
 import org.bukkit.Location;
+import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.block.BlockType;
@@ -237,8 +238,8 @@ final class ItemComponentValues {
     // Blocks attacks.
 
     record BlocksAttacksValue(float blockDelaySeconds, float disableCooldownScale, List<DamageReduction> damageReductions,
-            ItemDamageFunction itemDamage, @Nullable RegistryKeySet<DamageType> bypassedBy, @Nullable Key blockSound,
-            @Nullable Key disableSound) implements BlocksAttacks {
+            ItemDamageFunction itemDamage, @Nullable RegistryKeySet<DamageType> bypassedBy, @Nullable Sound blockSound,
+            @Nullable Sound disableSound) implements BlocksAttacks {
     }
 
     static final class BlocksAttacksBuilder implements BlocksAttacks.Builder {
@@ -247,8 +248,8 @@ final class ItemComponentValues {
         private final List<DamageReduction> damageReductions = new ArrayList<>();
         private ItemDamageFunction itemDamage = ItemDamageFunction.itemDamageFunction().build();
         private @Nullable RegistryKeySet<DamageType> bypassedBy;
-        private @Nullable Key blockSound;
-        private @Nullable Key disableSound;
+        private @Nullable Sound blockSound;
+        private @Nullable Sound disableSound;
 
         @Override
         public BlocksAttacks.Builder blockDelaySeconds(float delay) {
@@ -290,13 +291,13 @@ final class ItemComponentValues {
         }
 
         @Override
-        public BlocksAttacks.Builder blockSound(@Nullable Key sound) {
+        public BlocksAttacks.Builder blockSound(@Nullable Sound sound) {
             this.blockSound = sound;
             return this;
         }
 
         @Override
-        public BlocksAttacks.Builder disableSound(@Nullable Key sound) {
+        public BlocksAttacks.Builder disableSound(@Nullable Sound sound) {
             this.disableSound = sound;
             return this;
         }
@@ -397,7 +398,7 @@ final class ItemComponentValues {
 
     // Consumable.
 
-    record ConsumableValue(float consumeSeconds, ItemUseAnimation animation, Key sound, boolean hasConsumeParticles,
+    record ConsumableValue(float consumeSeconds, ItemUseAnimation animation, @Nullable Sound sound, boolean hasConsumeParticles,
             List<ConsumeEffect> consumeEffects) implements Consumable {
         @Override
         public Consumable.Builder toBuilder() {
@@ -409,7 +410,7 @@ final class ItemComponentValues {
     static final class ConsumableBuilder implements Consumable.Builder {
         private float consumeSeconds = 1.6F;
         private ItemUseAnimation animation = ItemUseAnimation.EAT;
-        private Key sound = Key.key("entity.generic.eat");
+        private @Nullable Sound sound = Sound.ENTITY_GENERIC_EAT;
         private boolean hasConsumeParticles = true;
         private final List<ConsumeEffect> effects = new ArrayList<>();
 
@@ -427,8 +428,8 @@ final class ItemComponentValues {
         }
 
         @Override
-        public Consumable.Builder sound(Key sound) {
-            this.sound = Objects.requireNonNull(sound, "sound");
+        public Consumable.Builder sound(@Nullable Sound sound) {
+            this.sound = sound;
             return this;
         }
 
@@ -614,9 +615,9 @@ final class ItemComponentValues {
 
     // Equippable.
 
-    record EquippableValue(EquipmentSlot slot, Key equipSound, @Nullable Key assetId, @Nullable Key cameraOverlay,
+    record EquippableValue(EquipmentSlot slot, @Nullable Sound equipSound, @Nullable Key assetId, @Nullable Key cameraOverlay,
             @Nullable RegistryKeySet<EntityType> allowedEntities, boolean dispensable, boolean swappable,
-            boolean damageOnHurt, boolean equipOnInteract, boolean canBeSheared, Key shearSound) implements Equippable {
+            boolean damageOnHurt, boolean equipOnInteract, boolean canBeSheared, @Nullable Sound shearSound) implements Equippable {
         @Override
         public Equippable.Builder toBuilder() {
             return new EquippableBuilder(slot).equipSound(equipSound).assetId(assetId).cameraOverlay(cameraOverlay)
@@ -628,7 +629,7 @@ final class ItemComponentValues {
 
     static final class EquippableBuilder implements Equippable.Builder {
         private final EquipmentSlot slot;
-        private Key equipSound = Key.key("item.armor.equip_generic");
+        private @Nullable Sound equipSound = Sound.ITEM_ARMOR_EQUIP_GENERIC;
         private @Nullable Key assetId;
         private @Nullable Key cameraOverlay;
         private @Nullable RegistryKeySet<EntityType> allowedEntities;
@@ -637,15 +638,15 @@ final class ItemComponentValues {
         private boolean damageOnHurt = true;
         private boolean equipOnInteract;
         private boolean canBeSheared;
-        private Key shearSound = Key.key("item.shears.snip");
+        private @Nullable Sound shearSound = Sound.ITEM_SHEARS_SNIP;
 
         EquippableBuilder(EquipmentSlot slot) {
             this.slot = Objects.requireNonNull(slot, "slot");
         }
 
         @Override
-        public Equippable.Builder equipSound(Key sound) {
-            this.equipSound = Objects.requireNonNull(sound, "sound");
+        public Equippable.Builder equipSound(@Nullable Sound sound) {
+            this.equipSound = sound;
             return this;
         }
 
@@ -698,8 +699,8 @@ final class ItemComponentValues {
         }
 
         @Override
-        public Equippable.Builder shearSound(Key shearSound) {
-            this.shearSound = Objects.requireNonNull(shearSound, "shearSound");
+        public Equippable.Builder shearSound(@Nullable Sound shearSound) {
+            this.shearSound = shearSound;
             return this;
         }
 
@@ -963,7 +964,7 @@ final class ItemComponentValues {
 
     record KineticWeaponValue(int contactCooldownTicks, int delayTicks, KineticWeapon.@Nullable Condition dismountConditions,
             KineticWeapon.@Nullable Condition knockbackConditions, KineticWeapon.@Nullable Condition damageConditions,
-            float forwardMovement, float damageMultiplier, @Nullable Key sound, @Nullable Key hitSound)
+            float forwardMovement, float damageMultiplier, @Nullable Sound sound, @Nullable Sound hitSound)
             implements KineticWeapon {
     }
 
@@ -975,8 +976,8 @@ final class ItemComponentValues {
         private KineticWeapon.@Nullable Condition damageConditions;
         private float forwardMovement;
         private float damageMultiplier = 1.0F;
-        private @Nullable Key sound;
-        private @Nullable Key hitSound;
+        private @Nullable Sound sound;
+        private @Nullable Sound hitSound;
 
         @Override
         public KineticWeapon.Builder contactCooldownTicks(int ticks) {
@@ -1023,13 +1024,13 @@ final class ItemComponentValues {
         }
 
         @Override
-        public KineticWeapon.Builder sound(@Nullable Key sound) {
+        public KineticWeapon.Builder sound(@Nullable Sound sound) {
             this.sound = sound;
             return this;
         }
 
         @Override
-        public KineticWeapon.Builder hitSound(@Nullable Key sound) {
+        public KineticWeapon.Builder hitSound(@Nullable Sound sound) {
             this.hitSound = sound;
             return this;
         }
@@ -1108,15 +1109,15 @@ final class ItemComponentValues {
 
     // Piercing weapon.
 
-    record PiercingWeaponValue(boolean dealsKnockback, boolean dismounts, @Nullable Key sound, @Nullable Key hitSound)
+    record PiercingWeaponValue(boolean dealsKnockback, boolean dismounts, @Nullable Sound sound, @Nullable Sound hitSound)
             implements PiercingWeapon {
     }
 
     static final class PiercingWeaponBuilder implements PiercingWeapon.Builder {
         private boolean dealsKnockback = true;
         private boolean dismounts;
-        private @Nullable Key sound;
-        private @Nullable Key hitSound;
+        private @Nullable Sound sound;
+        private @Nullable Sound hitSound;
 
         @Override
         public PiercingWeapon.Builder dealsKnockback(boolean dealsKnockback) {
@@ -1131,13 +1132,13 @@ final class ItemComponentValues {
         }
 
         @Override
-        public PiercingWeapon.Builder sound(@Nullable Key sound) {
+        public PiercingWeapon.Builder sound(@Nullable Sound sound) {
             this.sound = sound;
             return this;
         }
 
         @Override
-        public PiercingWeapon.Builder hitSound(@Nullable Key sound) {
+        public PiercingWeapon.Builder hitSound(@Nullable Sound sound) {
             this.hitSound = sound;
             return this;
         }
@@ -1597,12 +1598,20 @@ final class ItemComponentValues {
 
     // Tooltip display.
 
-    record TooltipDisplayValue(boolean hideTooltip, Set<DataComponentType> hiddenComponents) implements TooltipDisplay {
+    record TooltipDisplayValue(boolean splitLines, boolean hideTooltip, Set<DataComponentType> hiddenComponents)
+            implements TooltipDisplay {
     }
 
     static final class TooltipDisplayBuilder implements TooltipDisplay.Builder {
+        private boolean splitLines = true;
         private boolean hide;
         private final Set<DataComponentType> hidden = new LinkedHashSet<>();
+
+        @Override
+        public TooltipDisplay.Builder splitLines(boolean splitLines) {
+            this.splitLines = splitLines;
+            return this;
+        }
 
         @Override
         public TooltipDisplay.Builder hideTooltip(boolean hide) {
@@ -1624,8 +1633,15 @@ final class ItemComponentValues {
         }
 
         @Override
+        public TooltipDisplay.Builder hiddenComponents(RegistryKeySet<DataComponentType> components) {
+            hidden.clear();
+            hidden.addAll(components.resolve());
+            return this;
+        }
+
+        @Override
         public TooltipDisplay build() {
-            return new TooltipDisplayValue(hide, Collections.unmodifiableSet(new LinkedHashSet<>(hidden)));
+            return new TooltipDisplayValue(splitLines, hide, Collections.unmodifiableSet(new LinkedHashSet<>(hidden)));
         }
     }
 

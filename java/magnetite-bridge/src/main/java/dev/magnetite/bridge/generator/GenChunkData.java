@@ -15,12 +15,12 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
     private int @Nullable [] states;
     private final int minY;
     private final int maxY;
-    private final int[] biomes;
+    private final BiomeColumn biomes;
     private final BlockMapper blocks;
     private final BiomeMapper biomeIds;
 
     /** Creates the data over the states, biomes and mappings of the chunk being generated. */
-    GenChunkData(int[] states, int minY, int maxY, int[] biomes, BlockMapper blocks, BiomeMapper biomeIds) {
+    GenChunkData(int[] states, int minY, int maxY, BiomeColumn biomes, BlockMapper blocks, BiomeMapper biomeIds) {
         this.states = states;
         this.minY = minY;
         this.maxY = maxY;
@@ -83,11 +83,10 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
     @Override
     public Biome getBiome(int x, int y, int z) {
         states();
-        int qy = Math.clamp((y - minY) >> 2, 0, Math.max(0, biomes.length / 16 - 1));
-        int i = qy * 16 + ((z & 15) >> 2) * 4 + ((x & 15) >> 2);
-        Biome b = i < biomes.length ? biomeIds.biome(biomes[i]) : null;
+        int id = biomes.get(x, y, z);
+        Biome b = biomeIds.biome(id);
         if (b == null) {
-            throw new IllegalStateException("Biome id " + (i < biomes.length ? biomes[i] : -1) + " is unknown");
+            throw new IllegalStateException("Biome id " + id + " is unknown");
         }
         return b;
     }

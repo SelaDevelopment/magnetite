@@ -3,7 +3,7 @@
 use super::nav;
 use crate::entity::{Effect, Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
-use crate::physics::clip_blocks;
+use crate::physics::{Shaper, clip_blocks_for};
 use magnetite_data::entity_data::entity;
 use magnetite_protocol::types::MetaValue;
 
@@ -108,7 +108,7 @@ impl<P> Entity<P> {
     fn breeze_los(&mut self, level: &impl Level, to: Vec3) -> bool {
         let from = self.pos;
         let range = self.m().follow_range.max(50.0);
-        to.distance_sqr(from) <= range * range && clip_blocks(level, from, to).is_none()
+        to.distance_sqr(from) <= range * range && self.clip(level, from, to).is_none()
     }
 
     // Nearest attackable entity in sight, like BreezeAttackEntitySensor.
@@ -129,7 +129,7 @@ impl<P> Entity<P> {
         let found = near.into_iter().find(|n| {
             let h = height_of(n.kind);
             let to = Vec3::new(n.pos.x, n.pos.y + h * 0.85, n.pos.z);
-            n.pos.distance_sqr(pos) <= range * range && clip_blocks(level, eye, to).is_none()
+            n.pos.distance_sqr(pos) <= range * range && self.clip(level, eye, to).is_none()
         });
         self.breeze().nearest = found.map(|n| n.id);
         let hurt = self
@@ -404,7 +404,7 @@ impl<P> Entity<P> {
             }
         }
         let behind = self.point_behind(level, t);
-        let Some(land) = snap_to_surface(level, behind) else {
+        let Some(land) = snap_to_surface(level, behind, &self.shaper()) else {
             return false;
         };
         let below = level.block(land[0], land[1] - 1, land[2]);
@@ -618,14 +618,14 @@ fn nav_dangerous(state: u32) -> bool {
 }
 
 // Landing block above the first surface ten blocks down or up, like LongJump snapToSurface.
-fn snap_to_surface(level: &impl Level, p: Vec3) -> Option<[i32; 3]> {
+fn snap_to_surface(level: &impl Level, p: Vec3, s: &Shaper) -> Option<[i32; 3]> {
     let down = p - Vec3::new(0.0, 10.0, 0.0);
-    if let Some(t) = clip_blocks(level, p, down) {
+    if let Some(t) = clip_blocks_for(level, p, down, s) {
         let hit = p + (down - p) * t;
         return Some([mth::floor(hit.x), mth::floor(hit.y) + 1, mth::floor(hit.z)]);
     }
     let up = p + Vec3::new(0.0, 10.0, 0.0);
-    let t = clip_blocks(level, p, up)?;
+    let t = clip_blocks_for(level, p, up, s)?;
     let hit = p + (up - p) * t;
     Some([mth::floor(hit.x), mth::floor(hit.y) + 1, mth::floor(hit.z)])
 }

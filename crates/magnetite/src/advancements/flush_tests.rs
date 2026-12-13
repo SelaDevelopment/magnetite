@@ -5,7 +5,12 @@ use super::*;
 #[test]
 fn skipped_trees_show_nothing() {
     let reg = adv::registry();
-    let mut ids: Vec<&String> = reg.map.keys().collect();
+    // Recipe unlocks have no display, so they would only thin out the sample as recipes grow.
+    let mut ids: Vec<&String> = reg
+        .map
+        .keys()
+        .filter(|k| !k.starts_with("minecraft:recipes/"))
+        .collect();
     ids.sort();
     let mut seed = 0x2545_f491_4f6c_dd1du64;
     let mut next = |n: usize| {

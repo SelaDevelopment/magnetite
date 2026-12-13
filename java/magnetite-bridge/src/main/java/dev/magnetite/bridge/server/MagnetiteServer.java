@@ -38,7 +38,6 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.Objects;
 import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.GameMode;
-import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.UnsafeValues;
 import org.bukkit.craftbukkit.CraftServer;
@@ -158,26 +157,6 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private final MagnetiteConsole console;
     private final Dispatcher dispatcher;
     private final Spigot spigot = new Spigot() {
-        @Override
-        public YamlConfiguration getConfig() {
-            return new YamlConfiguration();
-        }
-
-        @Override
-        public YamlConfiguration getBukkitConfig() {
-            return new YamlConfiguration();
-        }
-
-        @Override
-        public YamlConfiguration getSpigotConfig() {
-            return new YamlConfiguration();
-        }
-
-        @Override
-        public YamlConfiguration getPaperConfig() {
-            return new YamlConfiguration();
-        }
-
         @Override
         public void broadcast(BaseComponent component) {
             broadcast(new BaseComponent[] {component});
@@ -602,7 +581,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     /** Sends a system message to every player through one broadcast downcall and logs it. */
     void broadcastToAll(Component message) {
         Native.broadcast(Text.toJson(message));
-        logger.info(Text.toPlain(message));
+        logger.info(Text.toConsole(message));
     }
 
     // PluginHost
@@ -1126,7 +1105,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return created;
     }
 
-    // Loot tables are known by key, enough for block entities and mobs that save one.
+    // Loot tables are known by key, Rust rolls them when a plugin asks.
     @Override
     public org.bukkit.loot.LootTable getLootTable(NamespacedKey key) {
         return new dev.magnetite.bridge.world.KeyLootTable(key);
@@ -1440,6 +1419,13 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     @Override
     public Component motd() {
         return motd;
+    }
+
+    // The status-contact-details property, which the server list shows like vanilla.
+    @Override
+    public @Nullable String getContact() {
+        String contact = config.string("status-contact-details", "");
+        return contact.isEmpty() ? null : contact;
     }
 
     @Override

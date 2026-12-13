@@ -1,7 +1,10 @@
 package dev.magnetite.bridge.registry;
 
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.tag.TagKey;
 import java.util.Map;
 import java.util.Set;
+import net.kyori.adventure.key.Key;
 import org.bukkit.Color;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.Attribute;
@@ -27,6 +30,21 @@ final class KeyedPotionEffectType extends PotionEffectType {
     @Override
     public NamespacedKey getKey() {
         return key;
+    }
+
+    @Override
+    public boolean is(TypedKey<PotionEffectType> type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(Key type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(TagKey<PotionEffectType> type) {
+        return RegistryElements.is(this, type);
     }
 
     @Override

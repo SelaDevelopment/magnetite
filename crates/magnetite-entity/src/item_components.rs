@@ -181,6 +181,14 @@ fn sound_from_nbt(t: &Tag) -> Option<Holder<SoundDef>> {
     }
 }
 
+// A sound field that may be left out, None when it is there but not a sound.
+fn optional_sound(c: &Compound, key: &str) -> Option<Option<Holder<SoundDef>>> {
+    match c.get(key) {
+        Some(t) => sound_from_nbt(t).map(Some),
+        None => Some(None),
+    }
+}
+
 fn opt_sound(c: &mut Compound, key: &str, s: &Option<Holder<SoundDef>>) {
     if let Some(t) = s.as_ref().and_then(sound_to_nbt) {
         c.insert(key.into(), t);
@@ -433,7 +441,9 @@ pub(crate) fn to_nbt(n: &str, v: &V) -> Option<Tag> {
         }
         V::Equippable(e) => {
             c.insert("slot".into(), enum_name(SLOTS, e.slot)?);
-            c.insert("equip_sound".into(), sound_to_nbt(&e.equip_sound)?);
+            if let Some(s) = &e.equip_sound {
+                c.insert("equip_sound".into(), sound_to_nbt(s)?);
+            }
             if let Some(a) = &e.asset_id {
                 c.insert("asset_id".into(), Tag::String(a.clone()));
             }
@@ -446,12 +456,16 @@ pub(crate) fn to_nbt(n: &str, v: &V) -> Option<Tag> {
             c.insert("damage_on_hurt".into(), Tag::from(e.damage_on_hurt));
             c.insert("equip_on_interact".into(), Tag::from(e.equip_on_interact));
             c.insert("can_be_sheared".into(), Tag::from(e.can_be_sheared));
-            c.insert("shearing_sound".into(), sound_to_nbt(&e.shearing_sound)?);
+            if let Some(s) = &e.shearing_sound {
+                c.insert("shearing_sound".into(), sound_to_nbt(s)?);
+            }
         }
         V::Consumable(k) => {
             c.insert("consume_seconds".into(), Tag::Float(k.consume_seconds));
             c.insert("animation".into(), enum_name(ANIMATIONS, k.animation)?);
-            c.insert("sound".into(), sound_to_nbt(&k.sound)?);
+            if let Some(s) = &k.sound {
+                c.insert("sound".into(), sound_to_nbt(s)?);
+            }
             c.insert(
                 "has_consume_particles".into(),
                 Tag::from(k.has_consume_particles),
@@ -686,10 +700,7 @@ pub(crate) fn from_nbt(n: &str, t: &Tag) -> Option<V> {
             let c = c?;
             V::Equippable(Equippable {
                 slot: enum_id(SLOTS, c.get("slot")?)?,
-                equip_sound: c
-                    .get("equip_sound")
-                    .and_then(sound_from_nbt)
-                    .or_else(|| sound_from_nbt(&Tag::from("minecraft:item.armor.equip_generic")))?,
+                equip_sound: optional_sound(c, "equip_sound")?,
                 asset_id: c.get("asset_id").and_then(Tag::as_str).map(str::to_owned),
                 camera_overlay: c
                     .get("camera_overlay")
@@ -701,10 +712,7 @@ pub(crate) fn from_nbt(n: &str, t: &Tag) -> Option<V> {
                 damage_on_hurt: flag(c, "damage_on_hurt", true),
                 equip_on_interact: flag(c, "equip_on_interact", false),
                 can_be_sheared: flag(c, "can_be_sheared", false),
-                shearing_sound: c
-                    .get("shearing_sound")
-                    .and_then(sound_from_nbt)
-                    .or_else(|| sound_from_nbt(&Tag::from("minecraft:item.shears.snip")))?,
+                shearing_sound: optional_sound(c, "shearing_sound")?,
             })
         }
         "consumable" => {
@@ -715,10 +723,7 @@ pub(crate) fn from_nbt(n: &str, t: &Tag) -> Option<V> {
                     .get("animation")
                     .and_then(|a| enum_id(ANIMATIONS, a))
                     .unwrap_or(1),
-                sound: c
-                    .get("sound")
-                    .and_then(sound_from_nbt)
-                    .or_else(|| sound_from_nbt(&Tag::from("minecraft:entity.generic.eat")))?,
+                sound: optional_sound(c, "sound")?,
                 has_consume_particles: flag(c, "has_consume_particles", true),
                 effects: consumes_from_nbt(c.get("on_consume_effects")),
             })

@@ -542,38 +542,6 @@ impl JSet {
         }
     }
 
-    /// Removes a position, tree bins are unlinked without rebalancing.
-    pub fn remove(&mut self, q: Pos) {
-        if self.table.is_empty() {
-            return;
-        }
-        let h = spread(q);
-        let idx = (self.table.len() - 1) & (h as u32 as usize);
-        let mut prev: Link = None;
-        let mut e = self.table[idx];
-        while let Some(i) = e {
-            if self.nodes[i].hash == h && self.nodes[i].key == q {
-                let next = self.nodes[i].next;
-                match prev {
-                    None => self.table[idx] = next,
-                    Some(p) => self.nodes[p].next = next,
-                }
-                if let Some(n) = next {
-                    self.nodes[n].prev = prev;
-                }
-                self.size -= 1;
-                return;
-            }
-            prev = Some(i);
-            e = self.nodes[i].next;
-        }
-    }
-
-    /// First position in iteration order.
-    pub fn first(&self) -> Option<Pos> {
-        self.table.iter().find_map(|h| h.map(|i| self.nodes[i].key))
-    }
-
     /// Positions in iteration order.
     pub fn to_vec(&self) -> Vec<Pos> {
         let mut out = Vec::with_capacity(self.size);

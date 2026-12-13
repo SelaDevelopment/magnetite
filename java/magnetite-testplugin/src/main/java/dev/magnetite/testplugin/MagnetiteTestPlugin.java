@@ -216,6 +216,8 @@ public final class MagnetiteTestPlugin extends JavaPlugin implements Listener, C
             LinkChecks.run(this, sender, args);
         } else if (sub.equals("hooks")) {
             HookChecks.run(this, sender, args);
+        } else if (sub.equals("loot")) {
+            LootChecks.run(this, sender, args);
         } else if (sub.equals("nms")) {
             NmsChecks.run(sender, args);
         } else if (sub.equals("gui") && sender instanceof Player player) {

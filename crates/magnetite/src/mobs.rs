@@ -682,12 +682,18 @@ impl Game {
             .is_some_and(|a| crate::combat::creative(a));
         let tick = self.tick;
         let mut fx = Vec::new();
-        // The loot of a kill sees the attacker with its gear, like vanilla.
-        let gear = src
-            .attacker
-            .filter(|&a| a != target)
-            .and_then(|a| self.entities.get_mut(a))
-            .map(crate::cmd_host::killer_gear);
+        // The loot of a kill sees everyone behind it with their gear, like vanilla.
+        let last = self.entities.get(target).and_then(|t| t.killer());
+        let last = last.filter(|&p| src.attacker != Some(p));
+        let mut gear = Vec::new();
+        for id in [src.attacker, src.direct, last].into_iter().flatten() {
+            if id != target
+                && let Some(a) = self.entities.get(id)
+            {
+                gear.push(crate::cmd_host::killer_gear(a));
+            }
+        }
+        let dealers = crate::plugin_events::dealers(&self.entities, &src);
         let Some(e) = self.entities.get_mut(target) else {
             return false;
         };
@@ -696,12 +702,9 @@ impl Game {
         }
         let was_alive = e.is_alive();
         // Players take their hit later in the queue, which throws them itself.
-        let hit = match gear {
-            Some(g) => {
-                magnetite_entity::loot::with_killer_gear(g, || e.hurt(&src, amount, tick, &mut fx))
-            }
-            None => e.hurt(&src, amount, tick, &mut fx),
-        } && !e.is_player();
+        let hit = crate::plugin_events::with_dealers(dealers, || {
+            magnetite_entity::loot::with_killers(gear, || e.hurt(&src, amount, tick, &mut fx))
+        }) && !e.is_player();
         let resist = e
             .mob_attribute("knockback_resistance")
             .map_or(0.0, |(_, v)| v);
@@ -882,3 +885,7 @@ impl Game {
             .push((target, [pos.x, pos.y, pos.z, yaw, pitch]));
     }
 }
+
+#[cfg(test)]
+#[path = "zombie_goals_tests.rs"]
+mod zombie_goals_tests;

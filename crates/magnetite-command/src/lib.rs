@@ -34,6 +34,8 @@ pub mod dialog;
 pub mod dispatch;
 /// The enchant command.
 pub mod enchant;
+/// The environmentattribute command.
+pub mod environmentattribute;
 /// The command executor.
 pub mod exec;
 /// The fetchprofile command.
@@ -48,6 +50,8 @@ pub mod function;
 pub mod gamerule;
 /// The item command and item parsing.
 pub mod item_cmd;
+/// Item predicate arguments.
+pub mod item_pred;
 /// Item commands such as give and clear.
 pub mod items;
 /// English messages and console rendering.
@@ -98,6 +102,8 @@ pub mod selector;
 pub mod sequences;
 /// What commands need from the game.
 pub mod server;
+/// Slot source arguments.
+pub mod slots;
 /// Snbt parsing and printing.
 pub mod snbt;
 /// The spectate command.

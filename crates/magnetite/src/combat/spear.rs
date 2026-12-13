@@ -2,7 +2,7 @@
 
 use super::attack::{self, Arena};
 use super::weapon;
-use crate::game::GameEntity;
+use crate::game::{Game, GameEntity};
 use magnetite_entity::enchant_fx::{self, EnchantContext};
 use magnetite_entity::{
     Aabb, BlockView, Effect, Rng, Vec3, VehicleOp, clip_blocks, clip_box, item_info, mth,
@@ -116,9 +116,33 @@ fn can_hit(a: &Arena<'_>, jabber: &GameEntity, target: &GameEntity) -> bool {
         && root_vehicle(a, jabber, jabber.id) != root_vehicle(a, target, jabber.id)
 }
 
+// How far an entity moved over the last tick, like getKnownSpeed.
 fn known_movement(e: &GameEntity) -> Vec3 {
     e.player()
-        .map_or(e.vel, |p| p.survival.melee.known_movement)
+        .map_or(e.pos - e.old_pos, |p| p.survival.melee.known_movement)
+}
+
+// The movement a charge counts for an entity, the bottom of its stack for a rider, like getMotion.
+fn motion(a: &Arena<'_>, e: &GameEntity, busy: i32) -> Vec3 {
+    let root = if e.is_player() {
+        e.id
+    } else {
+        root_vehicle(a, e, busy)
+    };
+    if root == e.id {
+        return known_movement(e);
+    }
+    // Safe because the vehicle is another entity of this arena, only read here.
+    unsafe { a.entities.get_shared(root) }.map_or(e.vel, known_movement)
+}
+
+/// True for entities no weapon throws off their mount.
+pub(super) fn sits_fast(e: &GameEntity) -> bool {
+    magnetite_block::items::stack::in_tag(
+        "minecraft:entity_type",
+        "minecraft:cannot_be_dismounted_by_item_usage",
+        e.kind.id as i32,
+    )
 }
 
 /// Entities along the look of an attacker within its weapon reach, like getHitEntitiesAlong.
@@ -298,12 +322,7 @@ fn stab_victim(
         }
     }
     let mut dismounted = false;
-    let fixed = magnetite_block::items::stack::in_tag(
-        "minecraft:entity_type",
-        "minecraft:cannot_be_dismounted_by_item_usage",
-        victim.kind.id as i32,
-    );
-    if s.dismounts && victim.vehicle.is_some() && !fixed {
+    if s.dismounts && victim.vehicle.is_some() && !sits_fast(victim) {
         dismounted = true;
         fx.push(Effect::Vehicle(VehicleOp::Dismount { passenger: target }));
     }
@@ -434,55 +453,6 @@ pub(super) fn condition_holds(
     })
 }
 
-/// The kinetic weapon settings of a stack, from the stack or the item defaults.
-struct Kinetic {
-    cooldown: i32,
-    delay: i32,
-    dismount: Option<(i32, f32, f32)>,
-    knockback: Option<(i32, f32, f32)>,
-    damage: Option<(i32, f32, f32)>,
-    multiplier: f32,
-}
-
-fn kinetic_of(item: &ItemStack) -> Option<Kinetic> {
-    if let Some(ComponentValue::KineticWeapon(k)) = item_info::patched(item, "kinetic_weapon") {
-        let c = |c: &Option<magnetite_protocol::types::KineticCondition>| {
-            c.as_ref()
-                .map(|c| (c.max_duration_ticks, c.min_speed, c.min_relative_speed))
-        };
-        return Some(Kinetic {
-            cooldown: k.contact_cooldown_ticks,
-            delay: k.delay_ticks,
-            dismount: c(&k.dismount_conditions),
-            knockback: c(&k.knockback_conditions),
-            damage: c(&k.damage_conditions),
-            multiplier: k.damage_multiplier,
-        });
-    }
-    let v = item_info::default_component(item, "kinetic_weapon")?;
-    let c = |k: &str| {
-        let o = v.get(k)?;
-        let f = |key: &str| o.get(key).and_then(Value::as_f64).unwrap_or(0.0) as f32;
-        Some((
-            o.get("max_duration_ticks").and_then(Value::as_i64)? as i32,
-            f("min_speed"),
-            f("min_relative_speed"),
-        ))
-    };
-    let i = |k: &str, d: i64| v.get(k).and_then(Value::as_i64).unwrap_or(d) as i32;
-    Some(Kinetic {
-        cooldown: i("contact_cooldown_ticks", 10),
-        delay: i("delay_ticks", 0),
-        dismount: c("dismount_conditions"),
-        knockback: c("knockback_conditions"),
-        damage: c("damage_conditions"),
-        multiplier: v
-            .get("damage_multiplier")
-            .and_then(Value::as_f64)
-            .unwrap_or(1.0) as f32,
-    })
-}
-
 /// Forgets the entities a charge hit and plays the use sound for others when a weapon starts.
 pub(crate) fn start_charge(p: &mut GameEntity, item: &ItemStack, fx: &mut Vec<Effect>) {
     if let Some(st) = crate::survival::state(p) {
@@ -502,7 +472,7 @@ pub(crate) fn charge_tick(
     used: i32,
     fx: &mut Vec<Effect>,
 ) {
-    let Some(k) = kinetic_of(held) else {
+    let Some(k) = item_info::kinetic_weapon(held) else {
         return;
     };
     if used < k.delay {
@@ -537,18 +507,7 @@ pub(crate) fn charge_tick(
             st.melee.stabbed.retain(|&(e, _, _)| e != id);
             st.melee.stabbed.push((id, now, living));
         }
-        // A rider other than a player moves with the bottom of its stack, like getMotion.
-        let root = if t.is_player() {
-            id
-        } else {
-            root_vehicle(a, t, p.id)
-        };
-        let theirs = if root == id {
-            known_movement(t)
-        } else {
-            // Safe because the vehicle is another entity of this arena, only read here.
-            unsafe { a.entities.get_shared(root) }.map_or(t.vel, known_movement)
-        };
+        let theirs = motion(a, t, p.id);
         let relative = (speed - dot(theirs * 20.0)).max(0.0);
         let dismount = condition_holds(k.dismount, used, speed, relative, 1.0);
         let knock = condition_holds(k.knockback, used, speed, relative, 1.0);
@@ -577,6 +536,97 @@ pub(crate) fn charge_tick(
         crate::survival::send_self(p, &ev);
         spear_mobs(p);
     }
+}
+
+/// One tick of the spear a mob holds out, like KineticWeapon damageEntities for a mob.
+pub(crate) fn mob_charge(game: &mut Game, mob: i32, used: i32) {
+    let mut affected = false;
+    for (target, s) in charge_hits(game, mob, used) {
+        affected |= super::mob_melee::stab(game, mob, target, &s);
+    }
+    if affected {
+        let packet = crate::survival::encode(&magnetite_protocol::packets::play::EntityEvent {
+            entity_id: mob,
+            event: 2,
+        });
+        game.apply_effects(vec![Effect::Tracking { id: mob, packet }]);
+    }
+}
+
+// The entities a mob runs its spear into this tick, each remembered for the contact cooldown.
+fn charge_hits(game: &mut Game, mob: i32, used: i32) -> Vec<(i32, Stab)> {
+    // Mobs need a fifth of the speed players do.
+    const FACTOR: f64 = 0.2f32 as f64;
+    let mut out = Vec::new();
+    let mut touched = Vec::new();
+    let now = game.tick;
+    {
+        let near = |area: &Aabb| game.ids_in(area);
+        let ours = |_: i32| true;
+        let reader = crate::explosion::Reader(&game.chunks);
+        let arena = Arena {
+            entities: &game.entities,
+            tick: now,
+            blocks: &reader,
+            near: &near,
+            ours: &ours,
+            teams: Some(&game.world.cmd.scoreboard),
+        };
+        // Safe because the commit phase runs alone and entities are only read here.
+        let Some(e) = unsafe { game.entities.get_shared(mob) }.filter(|e| e.is_alive()) else {
+            return out;
+        };
+        let held = super::main_hand(e);
+        let stabbed = e.mob().and_then(|m| m.x.charge.as_ref());
+        let (Some(k), Some(charge)) = (item_info::kinetic_weapon(&held), stabbed) else {
+            return out;
+        };
+        if used < k.delay {
+            return out;
+        }
+        let used = used - k.delay;
+        let look = mth::view_vector(e.yaw, e.pitch);
+        let dot = |v: Vec3| v.x * look.x + v.y * look.y + v.z * look.z;
+        let speed = dot(motion(&arena, e, mob) * 20.0);
+        let base = e
+            .mob_attribute("attack_damage")
+            .map(|(a, _)| a.base)
+            .or_else(|| e.kind.attribute("attack_damage"))
+            .unwrap_or(0.0) as f32;
+        for id in hits_along(&arena, e, &reach(e, &held)) {
+            let recent = charge
+                .stabbed
+                .iter()
+                .any(|&(s, t)| s == id && now.saturating_sub(t) < k.cooldown.max(0) as u64);
+            // Safe for the same reason.
+            let Some(t) = unsafe { game.entities.get_shared(id) }.filter(|_| !recent) else {
+                continue;
+            };
+            touched.push(id);
+            let relative = (speed - dot(motion(&arena, t, mob) * 20.0)).max(0.0);
+            let holds = |c| condition_holds(c, used, speed, relative, FACTOR);
+            let s = Stab {
+                damage: base + (relative * f64::from(k.multiplier)).floor() as f32,
+                damages: holds(k.damage),
+                knocks: holds(k.knockback),
+                dismounts: holds(k.dismount),
+                slot: "mainhand",
+            };
+            if s.damages || s.knocks || s.dismounts {
+                out.push((id, s));
+            }
+        }
+    }
+    let charge = game
+        .entities
+        .get_mut(mob)
+        .and_then(|e| e.mob_mut())
+        .and_then(|m| m.x.charge.as_deref_mut());
+    if let Some(c) = charge {
+        c.stabbed.retain(|(id, _)| !touched.contains(id));
+        c.stabbed.extend(touched.into_iter().map(|id| (id, now)));
+    }
+    out
 }
 
 // The spear_mobs trigger for this charge. A criterion counts for any number at least its count.

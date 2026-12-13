@@ -110,6 +110,8 @@ pub(crate) fn gear_of(e: &GameEntity, me: &LootEntity) -> KillerGear {
     KillerGear {
         entity: me.clone(),
         luck: attribute(e, "luck") as f32,
+        slots: magnetite_entity::loot::slots_used()
+            .then(|| std::sync::Arc::new(crate::item_slots::snapshot(e))),
     }
 }
 
@@ -123,6 +125,7 @@ pub(crate) fn hurt_victim(
     amount: f32,
     fx: &mut Vec<Effect>,
 ) -> (bool, bool) {
+    let dealers = crate::plugin_events::dealers(entities, &src);
     if victim.is_player() {
         let hit = crate::survival::Hit {
             attacker: src
@@ -133,13 +136,17 @@ pub(crate) fn hurt_victim(
             tick,
         };
         let mut blocked = false;
-        let hurt = with_killer_gear(gear, || {
-            crate::survival::damage::hurt_blocking(victim, hit, fx, &mut blocked)
+        let hurt = crate::plugin_events::with_dealers(dealers, || {
+            with_killer_gear(gear, || {
+                crate::survival::damage::hurt_blocking(victim, hit, fx, &mut blocked)
+            })
         });
         return (hurt, blocked);
     }
     (
-        with_killer_gear(gear, || victim.hurt(&src, amount, tick, fx)),
+        crate::plugin_events::with_dealers(dealers, || {
+            with_killer_gear(gear, || victim.hurt(&src, amount, tick, fx))
+        }),
         false,
     )
 }

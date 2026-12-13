@@ -7,12 +7,12 @@ pub mod geom;
 pub mod jigsaw;
 pub mod legacy;
 pub mod level;
+pub mod load;
 pub mod ops;
 pub mod place;
 pub mod placement;
 pub mod portal;
 pub mod save;
-pub mod shapes;
 pub mod special;
 pub mod states;
 pub mod template;
@@ -388,11 +388,25 @@ pub(crate) struct StartSlot {
 
 type StartCache = HashMap<(i32, i32), Arc<StartSlot>>;
 
+/// Structure data of a saved chunk whose starts may differ from the ones this version makes.
+pub struct SavedStarts {
+    /// The saved structure data with its starts.
+    pub structures: magnetite_nbt::Compound,
+    /// True when the chunk still runs the structure starts step, which replaces the saved starts it makes again.
+    pub rerun: bool,
+    /// Lowest and highest y a start made again has to fit in, the others keep the saved start.
+    pub limit: Option<(i32, i32)>,
+}
+
+/// Looks up the saved structure data of a chunk, none for a chunk whose starts come from the seed.
+pub type SavedStartsFn = dyn Fn(ChunkPos) -> Option<SavedStarts> + Send + Sync;
+
 /// Structure generator for one world generator.
 pub struct StructureGenerator<'a> {
     gen_: &'a WorldGenerator,
     seed: i64,
     shared: Arc<Shared>,
+    starts: Arc<Starts>,
 }
 
 /// Per generator structure data shared by every structure generator of it.
@@ -400,8 +414,15 @@ pub struct Shared {
     possible: BiomeSet,
     active_sets: Vec<usize>,
     rings: OnceLock<Vec<ChunkPos>>,
-    starts: Mutex<StartCache>,
+    starts: Arc<Starts>,
     heights: Mutex<HashMap<(i32, i32), Arc<beard::TerrainCell>>>,
+}
+
+// Made starts by chunk, with the lookup for chunks that bring saved ones.
+#[derive(Default)]
+struct Starts {
+    cache: Mutex<StartCache>,
+    saved: Mutex<Option<Arc<SavedStartsFn>>>,
 }
 
 impl Shared {
@@ -429,7 +450,7 @@ impl Shared {
             possible,
             active_sets,
             rings: OnceLock::new(),
-            starts: Mutex::new(HashMap::new()),
+            starts: Default::default(),
             heights: Mutex::new(HashMap::new()),
         }
     }
@@ -448,10 +469,20 @@ fn possible_biomes(gen_: &WorldGenerator) -> BiomeSet {
 impl<'a> StructureGenerator<'a> {
     /// Creates the structure generator of a world generator.
     pub fn new(gen_: &'a WorldGenerator) -> Self {
+        let shared = gen_.structure_shared();
         Self {
             seed: gen_.random_state().seed(),
             gen_,
-            shared: gen_.structure_shared(),
+            starts: shared.starts.clone(),
+            shared,
+        }
+    }
+
+    /// Like new, with starts of its own for a world whose saved chunks may bring theirs.
+    pub fn for_world(gen_: &'a WorldGenerator) -> Self {
+        Self {
+            starts: Default::default(),
+            ..Self::new(gen_)
         }
     }
 
@@ -588,13 +619,22 @@ impl<'a> StructureGenerator<'a> {
 
     /// All structure starts located in a chunk.
     pub fn starts_in_chunk(&self, pos: ChunkPos) -> Vec<StructureStart> {
+        self.starts_without(pos, &|_| false)
+    }
+
+    // Starts of the sets a chunk does not skip.
+    fn starts_without(
+        &self,
+        pos: ChunkPos,
+        skip: &dyn Fn(&defs::StructureSetDef) -> bool,
+    ) -> Vec<StructureStart> {
         let (cx, cz) = (pos.x, pos.z);
         let defs = self.defs();
         let mut out = Vec::new();
         // A plugin generator is asked once per chunk, and only when a start could be there.
         let mut allowed = None;
         for &si in &self.shared.active_sets {
-            if !self.is_structure_chunk(si, cx, cz) {
+            if skip(&defs.sets[si]) || !self.is_structure_chunk(si, cx, cz) {
                 continue;
             }
             if !*allowed.get_or_insert_with(|| self.gen_.plugin_allows_structures(pos)) {
@@ -634,7 +674,7 @@ impl<'a> StructureGenerator<'a> {
 
     // The cache of made starts, locked once by callers that read many chunks.
     pub(crate) fn cached_lists(&self) -> std::sync::MutexGuard<'_, StartCache> {
-        self.shared.starts.lock().unwrap_or_else(|e| e.into_inner())
+        self.starts.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     /// Starts of a chunk, generated once and shared.
@@ -649,13 +689,42 @@ impl<'a> StructureGenerator<'a> {
         slot.list.get_or_init(|| self.make_starts(pos)).clone()
     }
 
+    /// Reads the starts of older saved chunks through a lookup from now on, and forgets the ones already made.
+    pub fn set_saved_starts(&self, lookup: Arc<SavedStartsFn>) {
+        *self.starts.saved.lock().unwrap_or_else(|e| e.into_inner()) = Some(lookup);
+        self.cached_lists().clear();
+    }
+
     pub(crate) fn make_starts(&self, pos: ChunkPos) -> Arc<Vec<Arc<StructureStart>>> {
-        Arc::new(
-            self.starts_in_chunk(pos)
-                .into_iter()
-                .map(Arc::new)
-                .collect(),
-        )
+        let lookup = self
+            .starts
+            .saved
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let list = match lookup.and_then(|f| f(pos)) {
+            Some(saved) => self.saved_starts(pos, &saved),
+            None => self.starts_in_chunk(pos),
+        };
+        Arc::new(list.into_iter().map(Arc::new).collect())
+    }
+
+    // Starts of a saved chunk, with the ones its structure starts step makes again where they fit.
+    fn saved_starts(&self, pos: ChunkPos, saved: &SavedStarts) -> Vec<StructureStart> {
+        let mut list = load::starts_from_nbt(self, &saved.structures);
+        if !saved.rerun {
+            return list;
+        }
+        // A set with a saved start makes no new one, like vanilla.
+        let has: Vec<usize> = list.iter().map(|s| s.index).collect();
+        let mut fresh = self.starts_without(pos, &|set| {
+            set.structures.iter().any(|s| has.contains(&s.0))
+        });
+        if let Some((lo, hi)) = saved.limit {
+            fresh.retain(|s| s.bbox.min_y >= lo && s.bbox.max_y <= hi);
+        }
+        list.extend(fresh);
+        list
     }
 
     /// Finds the nearest start of a structure around a block position, in chunks of radius.

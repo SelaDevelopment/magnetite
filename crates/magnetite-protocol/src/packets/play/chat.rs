@@ -905,11 +905,15 @@ fn node(kind: CommandNodeKind) -> CommandNode {
     CommandNode::new(kind)
 }
 
-fn arg_node(name: &str, parser: ArgumentParser, suggestions: Option<&str>) -> CommandNode {
+fn arg_node(
+    name: &str,
+    parser: ArgumentParser,
+    suggestions: Option<CustomSuggestion>,
+) -> CommandNode {
     let mut n = node(CommandNodeKind::Argument {
         name: name.into(),
         parser,
-        suggestions: suggestions.map(str::to_owned),
+        suggestions,
     });
     n.executable = true;
     n
@@ -919,7 +923,7 @@ fn command_tree() -> Commands {
     use ArgumentParser as P;
     let mut args: Vec<CommandNode> = Vec::new();
     let reg = |s: &str| s.to_string();
-    let parsers: Vec<(String, ArgumentParser, Option<&str>)> = vec![
+    let parsers: Vec<(String, ArgumentParser, Option<CustomSuggestion>)> = vec![
         (
             "float_none".into(),
             P::Float {
@@ -1024,7 +1028,7 @@ fn command_tree() -> Commands {
         (
             "string_phrase".into(),
             P::String(StringKind::QuotablePhrase),
-            Some("minecraft:ask_server"),
+            Some(CustomSuggestion::AskServer),
         ),
         (
             "string_greedy".into(),
@@ -1073,11 +1077,66 @@ fn command_tree() -> Commands {
             P::ScoreHolder { multiple: true },
             None,
         ),
-        ("time".into(), P::Time { min: 0 }, None),
         (
-            "time_min".into(),
-            P::Time { min: 20 },
-            Some("minecraft:available_sounds"),
+            "time".into(),
+            P::Time {
+                min: Some(0),
+                max: None,
+            },
+            None,
+        ),
+        (
+            "time_bounded".into(),
+            P::Time {
+                min: Some(20),
+                max: Some(1200),
+            },
+            Some(CustomSuggestion::Literal(vec!["1t".into(), "1s".into()])),
+        ),
+        (
+            "sound".into(),
+            P::Resource(reg("minecraft:sound_event")),
+            Some(CustomSuggestion::AvailableSounds),
+        ),
+        (
+            "vec2".into(),
+            P::Coords {
+                kind: CoordKind::Vec2,
+                auto_center: true,
+            },
+            None,
+        ),
+        (
+            "vec3_exact".into(),
+            P::Coords {
+                kind: CoordKind::Vec3,
+                auto_center: false,
+            },
+            Some(CustomSuggestion::SummonableEntities),
+        ),
+        (
+            "loot_table".into(),
+            P::Contextual {
+                kind: ContextKind::LootTable,
+                context: 2,
+            },
+            None,
+        ),
+        (
+            "int_provider".into(),
+            P::Contextual {
+                kind: ContextKind::ContextIntProvider,
+                context: 8,
+            },
+            Some(CustomSuggestion::PostEffects),
+        ),
+        (
+            "pattern".into(),
+            P::Pattern {
+                pattern: "[a-z_]+".into(),
+                error: Some(Box::new(text("Lower case only"))),
+            },
+            None,
         ),
         (
             "resource_or_tag".into(),
@@ -1085,18 +1144,8 @@ fn command_tree() -> Commands {
             None,
         ),
         (
-            "resource_or_tag_key".into(),
-            P::ResourceOrTagKey(reg("minecraft:block")),
-            None,
-        ),
-        (
             "resource".into(),
             P::Resource(reg("minecraft:enchantment")),
-            None,
-        ),
-        (
-            "resource_key".into(),
-            P::ResourceKey(reg("minecraft:worldgen/biome")),
             None,
         ),
         (

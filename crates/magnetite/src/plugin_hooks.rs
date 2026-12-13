@@ -72,6 +72,10 @@ pub(crate) fn flush() {
 mod hook_event_tests;
 
 #[cfg(test)]
+#[path = "loot_jvm_tests.rs"]
+mod loot_jvm_tests;
+
+#[cfg(test)]
 #[path = "life_hook_tests.rs"]
 mod life_hook_tests;
 
@@ -123,6 +127,7 @@ mod tests {
             (ids::SERVER_PING, ev::SERVER_PING),
             (ids::RAID, ev::RAID),
             (ids::BATCH, ev::BATCH),
+            (ids::LOOT_GENERATE, ev::LOOT_GENERATE),
             (ids::END, ev::END),
         ];
         for (a, b) in pairs {

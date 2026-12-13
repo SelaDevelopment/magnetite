@@ -118,6 +118,8 @@ final class EntityApiChecks {
             probe.remove();
             Zombie z = w.spawn(at(w, 2.5), Zombie.class);
             Cow cow = w.spawn(at(w, 5.5), Cow.class);
+            // The hurt cow panics and may drop its path, so another one walks.
+            Cow walker = w.spawn(at(w, 12.5), Cow.class);
             NamespacedKey key = new NamespacedKey(plugin, "mark");
             z.getAttribute(Attribute.MAX_ABSORPTION).setBaseValue(10);
             z.setAbsorptionAmount(5);
@@ -145,10 +147,10 @@ final class EntityApiChecks {
             z.setMetadata("mt", new FixedMetadataValue(plugin, 7));
             z.swingMainHand();
             z.playHurtAnimation(0);
-            cow.getPathfinder().moveTo(at(w, 9.5), 1.0);
+            walker.getPathfinder().moveTo(at(w, 16.5), 1.0);
             AtomicBoolean ran = new AtomicBoolean();
             z.getScheduler().run(plugin, t -> ran.set(true), null);
-            out.add("set " + z.getAbsorptionAmount() + " " + z.isAware() + " " + cow.getPathfinder().hasPath());
+            out.add("set " + z.getAbsorptionAmount() + " " + z.isAware() + " " + walker.getPathfinder().hasPath());
             Bukkit.getScheduler().runTaskLater(plugin, () -> {
                 List<String> later = new ArrayList<>();
                 try {
@@ -187,7 +189,7 @@ final class EntityApiChecks {
                     later.add("scheduler " + ran.get());
                     later.add("sender " + z2.getScoreboardEntryName().equals(z.getUniqueId().toString()) + " "
                             + z2.isOp() + " " + z2.hasPermission("mt.none"));
-                    later.add("path " + c2.getPathfinder().hasPath());
+                    later.add("path " + ((Cow) fresh(w, walker)).getPathfinder().hasPath());
                 } catch (Throwable e) {
                     later.add("failed " + e);
                 }

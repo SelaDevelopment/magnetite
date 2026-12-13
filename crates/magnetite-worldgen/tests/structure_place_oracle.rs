@@ -478,7 +478,13 @@ fn placement_matches_vanilla() {
     let mut failures = Vec::new();
     for seed in SEEDS.iter().copied().chain([1, 2, 4, 777]) {
         for (dim, name) in &dims {
-            for file in files_for(name, seed) {
+            let files = files_for(name, seed);
+            if files.is_empty() && SEEDS.contains(&seed) {
+                magnetite_data::skip_test(
+                    "structure placement files are missing, run cargo xtask fixtures",
+                );
+            }
+            for file in files {
                 for (key, bad) in run(*dim, name, seed, &file) {
                     if bad > 0 {
                         failures.push(format!("{name} {seed} {file} {key} {bad}"));

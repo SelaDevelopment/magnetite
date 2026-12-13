@@ -306,6 +306,9 @@ pub fn component_node(name: &str, v: &ComponentValue) -> Option<Node> {
         ("note_block_sound", ComponentValue::Ident(s)) => Node::Str(s.clone()),
         ("tooltip_display", ComponentValue::TooltipDisplay(t)) => {
             let mut m = Vec::new();
+            if !t.split_lines {
+                m.push(("split_lines".to_owned(), Node::Bool(false)));
+            }
             if t.hide_tooltip {
                 m.push(("hide_tooltip".to_owned(), Node::Bool(true)));
             }
@@ -728,6 +731,7 @@ mod tests {
             .id("minecraft:damage")
             .unwrap() as i32;
         let tip = TooltipDisplay {
+            split_lines: true,
             hide_tooltip: true,
             hidden: vec![VarInt(damage)],
         };

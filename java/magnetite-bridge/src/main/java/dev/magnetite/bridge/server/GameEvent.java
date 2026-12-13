@@ -277,7 +277,17 @@ public enum GameEvent {
     /** Queued records of batched events, Rust sends it without a flag. */
     BATCH(139),
     /** A player sent its client options. */
-    CLIENT_OPTIONS(140, com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent::getHandlerList);
+    CLIENT_OPTIONS(140, com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent::getHandlerList),
+    /** The result of a trading menu was worked out again. */
+    TRADE_RESULT(141, io.papermc.paper.event.inventory.TradeResultUpdateEvent::getHandlerList),
+    /** A player is about to lose an advancement criterion. */
+    ADVANCEMENT_REVOKE(142, io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent::getHandlerList,
+            io.papermc.paper.event.player.PlayerAdvancementRevokeEvent::getHandlerList),
+    /** A player earned an advancement criterion. */
+    ADVANCEMENT_GRANT(143,
+            com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent::getHandlerList),
+    /** A loot table rolled the items of a container. */
+    LOOT_GENERATE(144, org.bukkit.event.world.LootGenerateEvent::getHandlerList);
 
     private final int id;
     private final List<Supplier<HandlerList>> lists;

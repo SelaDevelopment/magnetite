@@ -13,8 +13,19 @@ pub fn jmax(a: f32, b: f32) -> f32 {
     if a.is_nan() {
         return a;
     }
-    if a == 0.0 && b == 0.0 && b.is_sign_negative() {
+    if a == 0.0 && b == 0.0 && a.is_sign_negative() {
+        return b;
+    }
+    if a >= b { a } else { b }
+}
+
+// Java Math.max for doubles.
+pub fn jmax_f64(a: f64, b: f64) -> f64 {
+    if a.is_nan() {
         return a;
+    }
+    if a == 0.0 && b == 0.0 && a.is_sign_negative() {
+        return b;
     }
     if a >= b { a } else { b }
 }
@@ -24,8 +35,8 @@ pub fn jmin(a: f32, b: f32) -> f32 {
     if a.is_nan() {
         return a;
     }
-    if a == 0.0 && b == 0.0 && a.is_sign_negative() {
-        return a;
+    if a == 0.0 && b == 0.0 && b.is_sign_negative() {
+        return b;
     }
     if a <= b { a } else { b }
 }
@@ -34,8 +45,8 @@ pub fn jmin_f64(a: f64, b: f64) -> f64 {
     if a.is_nan() {
         return a;
     }
-    if a == 0.0 && b == 0.0 && a.is_sign_negative() {
-        return a;
+    if a == 0.0 && b == 0.0 && b.is_sign_negative() {
+        return b;
     }
     if a <= b { a } else { b }
 }
@@ -95,13 +106,50 @@ pub fn smoothstep(x: f32) -> f32 {
     x * x * x * (x * (x * 6.0 - 15.0) + 10.0)
 }
 
-// Both clamps follow Java NaN handling through jmin.
+// The clamp follows Java NaN handling through jmin.
 pub fn clamp_f32(v: f32, min: f32, max: f32) -> f32 {
     if v < min { min } else { jmin(v, max) }
 }
 
-pub fn clamp_f64(v: f64, min: f64, max: f64) -> f64 {
-    if v < min { min } else { jmin_f64(v, max) }
+// Java Math.clamp for floats, which differs from the old clamp on signed zeros.
+pub fn jclamp(v: f32, min: f32, max: f32) -> f32 {
+    jmin(max, jmax(v, min))
+}
+
+// Java Math.clamp for doubles.
+pub fn jclamp_f64(v: f64, min: f64, max: f64) -> f64 {
+    jmin_f64(max, jmax_f64(v, min))
+}
+
+const SIN_SCALE: f64 = 10430.378350470453;
+
+fn sin_table() -> &'static [f32] {
+    static T: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
+    T.get_or_init(|| {
+        let mut t: Vec<f32> = (0..65536)
+            .map(|i| (i as f64 / SIN_SCALE).sin() as f32)
+            .collect();
+        t[0] = 0.0;
+        t[16384] = 1.0;
+        t[32768] = 0.0;
+        t[49152] = -1.0;
+        t
+    })
+}
+
+// Vanilla table sine, rounded to the nearest entry and odd around zero.
+pub fn mth_sin(i: f64) -> f32 {
+    if i >= 0.0 {
+        sin_table()[((i * SIN_SCALE + 0.5) as i64 & 65535) as usize]
+    } else {
+        -sin_table()[((-i * SIN_SCALE + 0.5) as i64 & 65535) as usize]
+    }
+}
+
+// Vanilla table cosine, rounded to the nearest entry and even around zero.
+pub fn mth_cos(i: f64) -> f32 {
+    let a = if i >= 0.0 { i } else { -i };
+    sin_table()[((a * SIN_SCALE + 16384.0 + 0.5) as i64 & 65535) as usize]
 }
 
 pub fn floor_div(a: i32, b: i32) -> i32 {

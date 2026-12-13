@@ -82,6 +82,8 @@ pub(crate) struct HostPlayer {
     pub labels: Mutex<Vec<String>>,
     /// Plugin messages for the main window.
     pub inbox: Arc<SegQueue<Payload>>,
+    /// The open menu as typed plugin views read it.
+    pub menu: Mutex<crate::plugin_menus::MenuMirror>,
 }
 
 // A client option as text by its info kind, three to ten like the Abi constants of the bridge.
@@ -144,6 +146,7 @@ impl HostPlayer {
             list_name: Mutex::new(None),
             labels: Mutex::new(Vec::new()),
             inbox,
+            menu: Mutex::new(Default::default()),
         }
     }
 
@@ -642,7 +645,7 @@ impl magnetite_jvm::Host for GameHost {
         let slots = match container {
             0 => p.inventory.lock().clone(),
             1 => p.ender.lock().clone(),
-            2 => Vec::new(),
+            2 => p.menu.lock().own(),
             3 => vec![p.cursor.lock().clone()],
             _ => return None,
         };

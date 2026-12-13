@@ -49,6 +49,11 @@ pub fn new_menu(id: i32, kind: Kind, title: Component) -> Menu {
         Kind::Generic(rows) => plain(&mut m, rows * 9),
         Kind::Generic3x3 => plain(&mut m, 9),
         Kind::Hopper => plain(&mut m, 5),
+        // Like JukeboxMenu, a chest menu with one data slot that starts with no position.
+        Kind::Jukebox => {
+            plain(&mut m, 27);
+            m.data = vec![-1];
+        }
         Kind::Shulker => {
             plain(&mut m, 27);
             for s in &mut m.slots {
@@ -546,7 +551,7 @@ pub fn quick_move(m: &mut Menu, i: usize) -> ItemStack {
     let role = m.slots[i].role;
     let simple_container = matches!(
         m.kind,
-        Kind::Generic(_) | Kind::Generic3x3 | Kind::Hopper | Kind::Shulker
+        Kind::Generic(_) | Kind::Generic3x3 | Kind::Hopper | Kind::Shulker | Kind::Jukebox
     );
     if simple_container {
         let size = m.own.len();

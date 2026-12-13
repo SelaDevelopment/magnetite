@@ -11,24 +11,27 @@ Please read this before opening a pull request.
 ## Setup
 
 1. Install Rust 1.95, JDK 25 and Gradle 9.
-2. Download the Minecraft 26.3 server jar from minecraft.net.
+2. Download the Minecraft 26.4 server jar from minecraft.net.
 3. Generate the vanilla data with `cargo xtask extract --jar path/to/server.jar`.
-4. Optionally run `cargo xtask decompile` for a local reference source.
+4. Generate the vanilla comparison files with `cargo xtask fixtures`. The tests that need them skip without them, but CI runs them.
+5. Optionally run `cargo xtask decompile` for a local reference source.
 
 To move the project to a new Minecraft version, follow [updating Minecraft](docs/src/contributing/updating-minecraft.md).
 
 ## Before you push
 
 ```sh
+cargo xtask java
 cargo fmt --all --check
 cargo clippy --workspace --all-targets -- -D warnings
-cargo test --workspace --exclude magnetite-testbot --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
+cargo xtask roundtrip
+cargo test --workspace --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
 cargo test --release -p magnetite-worldgen -p magnetite-chunkgen -p magnetite-light
 gradle -p java :magnetite-bridge:test
 mdbook build docs
 ```
 
-CI runs these commands. The end to end suite in `magnetite-testbot` is not part of CI. It starts real servers and connects bots, so run the test files for the area you changed by hand, one at a time. The [testing guide](docs/src/contributing/testing.md) covers it, the oracle tests and the vanilla comparisons.
+CI runs these commands. The [testing guide](docs/src/contributing/testing.md) covers the oracle tests and the vanilla comparisons.
 
 ## Code style
 

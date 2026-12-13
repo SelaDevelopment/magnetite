@@ -180,6 +180,17 @@ pub fn particle_options(
             burst_impulse_base: float_of(get("burst_impulse_base")?).ok_or_else(bad)?,
         },
         "dragon_breath" => O::Power(data.get("power").and_then(float_of).unwrap_or(1.0)),
+        "current_down" => O::Power(
+            float_of(get("radius")?)
+                .filter(|r| *r >= 0.0)
+                .ok_or_else(bad)?,
+        ),
+        "bubble_column_up" => O::Power(
+            data.get("pop_chance")
+                .map_or(Some(0.0), float_of)
+                .filter(|p| (0.0..=1.0).contains(p))
+                .ok_or_else(bad)?,
+        ),
         "item" => {
             let item = get("item")?.as_compound().ok_or_else(bad)?;
             let id = item.get("id").and_then(Tag::as_str).ok_or_else(bad)?;

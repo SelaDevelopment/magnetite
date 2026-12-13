@@ -95,7 +95,7 @@ fn a_short_world_cuts_the_noise_to_its_build_height() {
     assert!(floor > 128, "bedrock floor at y 0, {floor}");
     let t = low.terrain_chunk(ChunkPos::new(5, -2));
     assert_eq!((t.blocks.blocks.min_y, t.blocks.blocks.height), (0, 256));
-    assert_eq!(t.biomes.len(), 256 / 4 * 16);
+    assert_eq!(t.biomes.sections.len(), 16);
 }
 
 #[test]

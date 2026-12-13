@@ -31,7 +31,7 @@ public final class MagnetiteConsole extends AbstractConsoleSender {
 
         @Override
         public void sendMessage(BaseComponent... components) {
-            logger.info(BaseComponent.toPlainText(components));
+            logger.info(BaseComponent.toLegacyText(components));
         }
 
         @Override
@@ -69,7 +69,7 @@ public final class MagnetiteConsole extends AbstractConsoleSender {
 
     @Override
     public void sendMessage(Component message) {
-        logger.info(Text.toPlain(message));
+        logger.info(Text.toConsole(message));
     }
 
     @Override

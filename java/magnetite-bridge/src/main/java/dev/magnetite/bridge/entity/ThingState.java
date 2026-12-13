@@ -960,6 +960,14 @@ final class ThingState {
                 set(id, "min_angle", min);
                 return put(id, "max_angle", max);
             }
+            case "getMaxFishHookDistance" -> {
+                return (float) real(id, "max_distance", 32);
+            }
+            case "setMaxFishHookDistance" -> {
+                float v = (Float) arg;
+                check(v > 0, "The maximum fish hook distance must be positive.");
+                return put(id, "max_distance", v);
+            }
             case "getApplyLure" -> {
                 return flag(id, "apply_lure");
             }

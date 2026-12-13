@@ -39,7 +39,7 @@ fn build(f: impl Fn(usize) -> &'static str) -> Vec<u8> {
 #[test]
 fn sections_match_vanilla() {
     let Some(air) = golden("section_air") else {
-        eprintln!("oracle fixtures missing, run cargo xtask oracle");
+        magnetite_data::skip_test("oracle.json is missing, run cargo xtask oracle");
         return;
     };
     assert_eq!(build(|_| "air"), air, "section_air");

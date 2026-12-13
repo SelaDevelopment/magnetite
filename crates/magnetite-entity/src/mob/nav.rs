@@ -18,12 +18,21 @@ pub(crate) struct Navigation {
     timeout_timer: f64,
     timeout_limit: f64,
     last_timeout_check: u64,
+    // The block the path was planned to, like the target of a Path.
+    wanted: Option<[i32; 3]>,
+    /// Paths may lead through doors the mob cannot walk through yet, like canOpenDoors.
+    pub opens_doors: bool,
 }
 
 impl Navigation {
     /// The path nodes and the index of the next one, for the entity path debug value.
     pub fn debug_path(&self) -> (&[[i32; 3]], usize) {
         (&self.path, self.index)
+    }
+
+    /// Ticks until the next stuck check, like getStuckCountdown.
+    pub fn stuck_countdown(&self) -> i32 {
+        (100 - (self.tick - self.last_stuck_check)).max(0)
     }
 
     /// The node it comes from and the one it walks to, once the path started.
@@ -41,6 +50,12 @@ impl Navigation {
     pub fn stop(&mut self) {
         self.path.clear();
         self.index = 0;
+        self.wanted = None;
+    }
+
+    /// The block the current path was planned to.
+    pub fn wanted(&self) -> Option<[i32; 3]> {
+        self.wanted
     }
 
     fn reset_timeout(&mut self) {
@@ -50,11 +65,11 @@ impl Navigation {
     }
 }
 
-fn blocked(state: u32) -> bool {
+pub(crate) fn blocked(state: u32) -> bool {
     !blocks::collision_boxes(state).is_empty()
 }
 
-fn dangerous(state: u32) -> bool {
+pub(crate) fn dangerous(state: u32) -> bool {
     blocks::fluid(state) == Fluid::Lava
         || blocks::block_of_state(state).is_some_and(|b| {
             matches!(
@@ -89,8 +104,12 @@ pub(crate) fn is_leaves(state: u32) -> bool {
 
 fn passable_with(level: &impl BlockView, x: i32, y: i32, z: i32, moves: Moves) -> bool {
     let s = level.block(x, y, z);
-    let through = moves.doors && mob_door(s) || moves.leaves && is_leaves(s);
-    (!blocked(s) || through) && !dangerous(s)
+    if dangerous(s) {
+        return false;
+    }
+    !blocked(s)
+        || moves.leaves && is_leaves(s)
+        || mob_door(s) && (moves.doors || super::grief::prop(s, "open") == Some("true"))
 }
 
 fn standable_with(
@@ -145,7 +164,7 @@ fn malus(level: &impl BlockView, p: [i32; 3], swim: bool) -> f64 {
 
 /// True for mobs that path through water in three dimensions, like AmphibiousPathNavigation.
 fn swims<P>(e: &Entity<P>) -> bool {
-    e.kind.name == "minecraft:turtle"
+    matches!(e.kind.name, "minecraft:turtle" | "minecraft:drowned")
 }
 
 /// Ways a planned path may go besides walking.
@@ -399,9 +418,14 @@ pub(crate) fn reaches_from(
 }
 
 fn start_node<P>(e: &Entity<P>, level: &impl Level) -> [i32; 3] {
+    // Swimmers start at the low corner of their box, like the amphibious getStart.
+    if e.in_water && swims(e) {
+        let b = e.bbox();
+        return block_at(Vec3::new(b.min.x, b.min.y + 0.5, b.min.z));
+    }
     let x = mth::floor(e.pos.x);
     let z = mth::floor(e.pos.z);
-    let mut y = if e.on_ground || e.in_water && swims(e) {
+    let mut y = if e.on_ground {
         mth::floor(e.pos.y + 0.5)
     } else {
         mth::floor(e.pos.y)
@@ -426,13 +450,10 @@ pub(crate) fn plan<P>(
 ) -> Option<Vec<[i32; 3]>> {
     let height = (e.kind.height as f64).ceil().max(1.0) as i32;
     let start = start_node(e, level);
-    let goal = [
-        mth::floor(target.x),
-        mth::floor(target.y),
-        mth::floor(target.z),
-    ];
+    let goal = block_at(target);
     let range = e.m().follow_range;
-    let path = find_path(level, start, goal, height, range, Moves::of(e, false));
+    let doors = e.m().nav.opens_doors;
+    let path = find_path(level, start, goal, height, range, Moves::of(e, doors));
     if path.len() <= 1 && path.first() == Some(&start) && start != goal {
         return None;
     }
@@ -442,6 +463,7 @@ pub(crate) fn plan<P>(
 /// Starts following a planned path.
 pub(crate) fn follow_path<P>(e: &mut Entity<P>, path: Vec<[i32; 3]>, speed: f64) {
     let m = e.m();
+    m.nav.wanted = path.last().copied();
     m.nav.path = path;
     m.nav.index = 0;
     m.nav.speed = speed;
@@ -453,6 +475,7 @@ pub(crate) fn move_to<P>(e: &mut Entity<P>, level: &impl Level, target: Vec3, sp
     match plan(e, level, target) {
         Some(path) => {
             follow_path(e, path, speed);
+            e.m().nav.wanted = Some(block_at(target));
             true
         }
         None => {
@@ -460,6 +483,20 @@ pub(crate) fn move_to<P>(e: &mut Entity<P>, level: &impl Level, target: Vec3, sp
             false
         }
     }
+}
+
+fn block_at(p: Vec3) -> [i32; 3] {
+    [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)]
+}
+
+/// Walks on to a position and plans again only when its block changed, like the path createPath keeps.
+pub(crate) fn keep_moving_to<P>(e: &mut Entity<P>, level: &impl Level, target: Vec3, speed: f64) {
+    let nav = &mut e.m().nav;
+    if !nav.is_done() && nav.wanted == Some(block_at(target)) {
+        nav.speed = speed;
+        return;
+    }
+    move_to(e, level, target, speed);
 }
 
 fn ground_y(level: &impl Level, p: Vec3) -> f64 {
@@ -517,8 +554,47 @@ pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
         .set_wanted(Vec3::new(target.x, y, target.z), speed);
 }
 
+// A swimmer heads for the next node once it has a clear way or passed this one, like shouldTargetNextNodeInDirection.
+fn cuts_ahead<P>(e: &Entity<P>, level: &impl Level) -> bool {
+    let Some(nav) = e.mob().map(|m| &m.nav).filter(|_| swims(e)) else {
+        return false;
+    };
+    let (Some(&n), Some(&after)) = (nav.path.get(nav.index), nav.path.get(nav.index + 1)) else {
+        return false;
+    };
+    // Nodes beside fire or cactus and doors are never cut, like canCutCorner.
+    let near = |d: [i32; 3]| level.block(n[0] + d[0], n[1] + d[1], n[2] + d[2]);
+    let around =
+        (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [x, y, z])));
+    if mob_door(near([0, 0, 0])) || around.map(near).any(dangerous) {
+        return false;
+    }
+    let half = f64::from(e.kind.height) * 0.5;
+    let at = Vec3::new(e.pos.x, e.pos.y + half, e.pos.z);
+    let here = super::random_pos::bottom_center(n);
+    let to_here = here - at;
+    if to_here.length_sqr() >= 4.0 {
+        return false;
+    }
+    if e.in_water || e.in_lava {
+        let offset = f64::from((e.kind.width + 1.0) as i32) * 0.5;
+        let (x, z) = (f64::from(n[0]) + offset, f64::from(n[2]) + offset);
+        let to = Vec3::new(x, f64::from(n[1]) + half, z);
+        if crate::physics::clip_blocks_for(level, at, to, &e.shaper()).is_none() {
+            return true;
+        }
+    }
+    let to_next = super::random_pos::bottom_center(after) - at;
+    if to_next.length_sqr() >= to_here.length_sqr() && to_here.length_sqr() >= 0.5 {
+        return false;
+    }
+    let (a, b) = (to_here.normalize(), to_next.normalize());
+    a.x * b.x + a.y * b.y + a.z * b.z < 0.0
+}
+
 fn follow<P>(e: &mut Entity<P>, level: &impl Level) {
     let width = e.kind.width;
+    let ahead = cuts_ahead(e, level);
     let max = if width > 0.75 {
         width / 2.0
     } else {
@@ -533,7 +609,7 @@ fn follow<P>(e: &mut Entity<P>, level: &impl Level) {
     let xd = (pos.x - (n[0] as f64 + 0.5)).abs();
     let yd = (pos.y - n[1] as f64).abs();
     let zd = (pos.z - (n[2] as f64 + 0.5)).abs();
-    if xd < max && zd < max && yd < 1.0 {
+    if xd < max && zd < max && yd < 1.0 || ahead {
         nav.index += 1;
     }
     // Stuck and timeout detection, like vanilla doStuckDetection.
@@ -571,11 +647,11 @@ fn follow<P>(e: &mut Entity<P>, level: &impl Level) {
     }
 }
 
-fn is_solid(level: &impl BlockView, p: [i32; 3]) -> bool {
+pub(crate) fn is_solid(level: &impl BlockView, p: [i32; 3]) -> bool {
     blocks::is_solid(level.block(p[0], p[1], p[2]))
 }
 
-fn has_malus(level: &impl BlockView, p: [i32; 3]) -> bool {
+pub(crate) fn has_malus(level: &impl BlockView, p: [i32; 3]) -> bool {
     let s = level.block(p[0], p[1], p[2]);
     blocked(s) || dangerous(s) || blocks::fluid(s) == Fluid::Water
 }

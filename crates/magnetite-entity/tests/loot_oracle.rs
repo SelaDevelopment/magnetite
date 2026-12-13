@@ -146,7 +146,7 @@ fn chest_and_mob_loot_match_vanilla() {
         "/../../generated/oracle/worldgen/loot.txt"
     );
     let Ok(text) = std::fs::read_to_string(path) else {
-        eprintln!("oracle file missing, run the LootDump oracle tool");
+        magnetite_data::skip_test("loot.txt is missing, run cargo xtask fixtures");
         return;
     };
     let ctx = LootContext::default();

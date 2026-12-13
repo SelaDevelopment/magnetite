@@ -15,6 +15,7 @@ struct Scan {
     touches: Vec<Contact>,
     step: Option<Contact>,
     land: Option<(Pos, u32, f64, EntityRef)>,
+    brittle: Option<(Pos, EntityRef, Option<uuid::Uuid>)>,
 }
 
 struct Contact {
@@ -27,6 +28,21 @@ struct Contact {
 }
 
 impl Game {
+    // True when spawn protection covers a block for a player, like isUnderSpawnProtection.
+    fn spawn_protected(&self, uuid: uuid::Uuid, pos: Pos) -> bool {
+        let radius = self.config.spawn_protection;
+        if radius <= 0 || self.dims.active != magnetite_data::dims::OVERWORLD {
+            return false;
+        }
+        let lists = self.lists.lock();
+        if lists.ops.is_empty() || lists.level(uuid) > 0 {
+            return false;
+        }
+        let dx = (pos[0] - self.spawn[0].floor() as i32).abs();
+        let dz = (pos[2] - self.spawn[2].floor() as i32).abs();
+        dx.max(dz) <= radius
+    }
+
     /// Runs block reactions to entities and applies what they ask for.
     pub(crate) fn block_effects(&mut self) {
         let mut memory = MEMORY.lock();
@@ -57,6 +73,7 @@ impl Game {
                 touches: Vec::new(),
                 step: None,
                 land: None,
+                brittle: None,
             };
             let (last, last_fall) = old
                 .binary_search_by_key(&id, |m| m.0)
@@ -114,21 +131,32 @@ impl Game {
                 if last_fall > 0.0 && effects::is_land_block(st) && kind.is_living() {
                     f.land = Some((below, st, last_fall, me()));
                 }
+                // Living entities crack brittle ice, players only outside spawn protection.
+                if magnetite_block::ticking::is_brittle_ice(st)
+                    && kind.is_living()
+                    && !crate::survival::is_spectator(e)
+                {
+                    f.brittle = Some((below, me(), e.player().map(|_| e.uuid)));
+                }
             }
             Some(f)
         });
         let mut touches: Vec<Contact> = Vec::new();
         let mut steps: Vec<Contact> = Vec::new();
         let mut lands: Vec<(Pos, u32, f64, EntityRef)> = Vec::new();
+        let mut brittle: Vec<(Pos, EntityRef, Option<bool>)> = Vec::new();
         memory.reserve(found.len());
         for f in found {
             memory.push(f.memory);
             touches.extend(f.touches);
             steps.extend(f.step);
             lands.extend(f.land);
+            if let Some((pos, by, uuid)) = f.brittle {
+                brittle.push((pos, by, uuid.map(|u| self.spawn_protected(u, pos))));
+            }
         }
         drop(memory);
-        if touches.is_empty() && steps.is_empty() && lands.is_empty() {
+        if touches.is_empty() && steps.is_empty() && lands.is_empty() && brittle.is_empty() {
             return;
         }
         let actions = self.with_level(|level| {
@@ -155,6 +183,9 @@ impl Game {
             }
             for (pos, st, dist, by) in &lands {
                 effects::landed(level, *st, *pos, *dist, Some(by));
+            }
+            for (pos, by, protected) in &brittle {
+                magnetite_block::ticking::brittle_ice_step_on(level, *pos, by, *protected);
             }
             out
         });

@@ -1,4 +1,4 @@
-// Minecarts on rails with the old movement rules, which are the default in 26.3.
+// Minecarts on rails with the old movement rules, which are still the default.
 
 use crate::entity::{DamageSource, Effect, Entity, Explosion, Level};
 use crate::ext::{Ext, make, prop};
@@ -838,6 +838,7 @@ impl<P> Entity<P> {
             fire,
             breaks_blocks: true,
             source: by.or(Some(self.id)),
+            direct: Some(self.id),
             by_player: false,
             damage_kind: DamageSource::kind_of("minecraft:explosion"),
             interaction: crate::entity::ExplosionInteraction::Tnt,
@@ -922,7 +923,8 @@ impl<P> Entity<P> {
                 crate::item::new_item(0, self.pos, stack, None, 10, Rng::new(self.age as u64 + 3));
             fx.push(Effect::Spawn(Box::new(drop)));
         }
-        let items = std::mem::take(&mut data.items);
+        let mut items = std::mem::take(&mut data.items);
+        self.unpack_items(&mut items, None, None);
         self.drop_items(&items, fx);
         data.items = vec![ItemStack::empty(); items.len()];
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
@@ -1004,5 +1006,57 @@ mod tests {
             c.tick_thing(&w, &mut fx);
         }
         assert!(c.pos.x > 4.0, "cart at {:?}", c.pos);
+    }
+
+    // A chest minecart that still holds its loot table.
+    fn sealed() -> Entity<()> {
+        let at = Vec3::new(0.5, 1.0, 0.5);
+        let cart = new_minecart(1, "minecraft:chest_minecart", at, 0.0, Rng::new(2));
+        let mut c: Entity<()> = spawned(cart.unwrap());
+        let mut rest = magnetite_nbt::Compound::new();
+        let table = "minecraft:chests/abandoned_mineshaft";
+        rest.insert("LootTable".into(), magnetite_nbt::Tag::from(table));
+        rest.insert("LootTableSeed".into(), magnetite_nbt::Tag::Long(11));
+        c.nbt_rest = Some(Box::new(rest));
+        c
+    }
+
+    fn count<'a>(items: impl Iterator<Item = &'a ItemStack>) -> i32 {
+        items.map(|s| s.count).sum()
+    }
+
+    #[test]
+    fn a_sealed_chest_minecart_rolls_its_loot_once() {
+        use crate::plugin_hooks::{fake, ids};
+        let mut c = sealed();
+        assert!(c.unpack_chest(None, None).is_some());
+        let loot = count(c.chest_items().unwrap().iter());
+        assert!(loot > 0);
+        assert_eq!(c.unpack_chest(None, None), None);
+
+        // Breaking one drops the same loot and shows it to plugins with the cart as holder.
+        fake::listen();
+        let mut c = sealed();
+        let mut fx = Vec::new();
+        c.with_ext(|e, x| {
+            if let Ext::Cart(data) = x {
+                e.destroy_cart(data, false, &mut fx);
+            }
+        });
+        let dropped = fx.iter().filter_map(|f| match f {
+            Effect::Spawn(e) => e.item().map(|i| &i.stack),
+            _ => None,
+        });
+        assert_eq!(count(dropped), loot + 1, "the loot and the cart itself");
+        let fired = fake::fired();
+        let seen = fired.iter().find(|(k, _)| *k == ids::LOOT_GENERATE);
+        let mut r = fake::read(&seen.unwrap().1);
+        assert_eq!(
+            r.str().as_deref(),
+            Some("minecraft:chests/abandoned_mineshaft")
+        );
+        r.int();
+        assert_eq!([r.int(), r.int(), r.int()], [Some(-1), Some(1), Some(1)]);
+        assert_eq!(r.str().as_deref(), Some("minecraft:chest_minecart"));
     }
 }

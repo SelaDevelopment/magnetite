@@ -47,8 +47,8 @@ pub struct MobState {
     pub love: i32,
     /// Never despawns.
     pub persistent: bool,
-    /// Burns in daylight.
-    pub sun_sensitive: bool,
+    /// Plugin choice of burning in daylight, none to follow the burn_in_daylight tag.
+    pub sun_sensitive: Option<bool>,
     /// Tamed or leashed owner uuid is not tracked yet.
     pub angry_until: u64,
     /// Cube mob size, one for everything else.
@@ -95,6 +95,8 @@ pub struct MobState {
     pub horse: Option<Box<super::mount::HorseState>>,
     /// Chest items of a donkey, mule or llama.
     pub mount_items: Vec<magnetite_protocol::types::ItemStack>,
+    /// Inventory of a piglin, pillager or wandering trader, like InventoryCarrier.
+    pub carried: Vec<magnetite_protocol::types::ItemStack>,
     /// Tick a steering rider last moved the mob, zero when never.
     pub driven: u64,
     /// Ticks into a pig or strider boost and its length, while boosting.
@@ -121,6 +123,8 @@ pub struct MobState {
     pub nautilus: Option<Box<super::nautilus::NautilusState>>,
     /// Conversion counters of mobs that turn into others on their own.
     pub convert: Option<Box<super::convert::ConvertState>>,
+    /// Raised spear and the entities it stabbed.
+    pub charge: Option<Box<super::spear::Charge>>,
 }
 
 impl MobState {
@@ -139,7 +143,7 @@ impl MobState {
             age: 0,
             love: 0,
             persistent: false,
-            sun_sensitive: matches!(name, "zombie" | "zombie_villager" | "skeleton" | "phantom"),
+            sun_sensitive: None,
             angry_until: 0,
             size: 1,
             attack: 2.0,
@@ -163,6 +167,7 @@ impl MobState {
             zombie_villager: None,
             horse: None,
             mount_items: Vec::new(),
+            carried: Vec::new(),
             driven: 0,
             boost: None,
             vibrations: None,
@@ -176,6 +181,7 @@ impl MobState {
             creaking: None,
             nautilus: None,
             convert: super::convert::state_for(name),
+            charge: None,
         }
     }
 }
@@ -187,10 +193,10 @@ pub fn species_of(name: &str) -> Option<Species> {
         "pig" => Species::Pig,
         "sheep" => Species::Sheep,
         "chicken" => Species::Chicken,
-        "zombie" | "husk" | "drowned" | "zombie_villager" | "spider" | "cave_spider"
-        | "silverfish" | "endermite" | "vindicator" | "piglin_brute" | "wither_skeleton"
-        | "zoglin" | "hoglin" | "ravager" | "giant" | "parched" | "warden" | "creaking"
-        | "breeze" => Species::Melee,
+        "zombie" | "husk" | "drowned" | "frostbite" | "zombie_villager" | "spider"
+        | "cave_spider" | "silverfish" | "endermite" | "vindicator" | "piglin_brute"
+        | "wither_skeleton" | "zoglin" | "hoglin" | "ravager" | "giant" | "parched" | "warden"
+        | "creaking" | "breeze" => Species::Melee,
         "zombified_piglin" | "polar_bear" | "wolf" | "panda" | "goat" | "iron_golem" | "llama"
         | "trader_llama" | "enderman" | "piglin" => Species::Neutral,
         "skeleton" | "stray" | "bogged" | "pillager" => Species::Archer,
@@ -409,6 +415,7 @@ impl<P> Entity<P> {
             }
         }
         self.tick_fire(level, tick, fx);
+        self.tick_freezing(level, tick, fx);
         self.tick_air(level, fx);
         self.tick_barter(level, fx);
         self.tick_special(level, fx);
@@ -592,19 +599,8 @@ impl<P> Entity<P> {
         if !alive {
             return;
         }
-        if self.m().x.sun_sensitive
-            && level.is_day()
-            && !self.in_water
-            && self.equipment(super::equip::HEAD).is_empty()
-        {
-            let p = [
-                crate::math::mth::floor(self.pos.x),
-                crate::math::mth::floor(self.pos.y + self.eye_height()),
-                crate::math::mth::floor(self.pos.z),
-            ];
-            if level.sees_sky(p[0], p[1], p[2]) && self.rng.next_float() * 30.0 < 1.2 {
-                self.combust_mob(SUN_FIRE, crate::entity_events::Burner::Nothing);
-            }
+        if self.burns_in_daylight() {
+            self.burn_undead(level, fx);
         }
         if self.in_lava && !self.kind.fire_immune {
             // Like Paper lavaHurt, only a mob that does not burn yet asks plugins.
@@ -630,6 +626,66 @@ impl<P> Entity<P> {
                 self.extinguish();
             }
         }
+    }
+
+    /// True when the mob burns in daylight, by the entity type tag unless a plugin chose.
+    pub fn burns_in_daylight(&self) -> bool {
+        let chosen = self.mob().and_then(|m| m.x.sun_sensitive);
+        chosen.unwrap_or_else(|| {
+            crate::ext::in_entity_tag(self.kind.id, "minecraft:burn_in_daylight")
+        })
+    }
+
+    // A sunlit mob wears down its sun blocker or catches fire, like Mob burnUndead.
+    fn burn_undead(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        if !self.sun_burn_tick(level) {
+            return;
+        }
+        // Mounts shade themselves with body armor, like their sunProtectionSlot.
+        let slot = match self.kind.name {
+            "minecraft:zombie_horse" | "minecraft:zombie_nautilus" => super::equip::BODY,
+            _ => super::equip::HEAD,
+        };
+        let mut blocker = self.equipment(slot);
+        if blocker.is_empty() {
+            self.combust_mob(SUN_FIRE, crate::entity_events::Burner::Nothing);
+            return;
+        }
+        if crate::item_info::max_damage(&blocker) <= 0 {
+            return;
+        }
+        let wear = self.rng.next_int(2);
+        let rng = &mut self.rng;
+        if crate::item_info::hurt_and_break(&mut blocker, wear, &mut |b| rng.next_int(b)) {
+            self.set_equipment(slot, magnetite_protocol::types::ItemStack::empty());
+            let event = if slot == super::equip::BODY { 65 } else { 49 };
+            self.broadcast_event(event, fx);
+        } else if wear > 0 {
+            self.set_equipment(slot, blocker);
+        }
+    }
+
+    // True on a tick the sun may burn the mob, bright and open to the sky while dry, like isSunBurnTick.
+    fn sun_burn_tick(&mut self, level: &impl Level) -> bool {
+        if !level.monsters_burn(self.pos) {
+            return false;
+        }
+        let eye = [
+            crate::math::mth::floor(self.pos.x),
+            crate::math::mth::floor(self.pos.y + self.eye_height()),
+            crate::math::mth::floor(self.pos.z),
+        ];
+        let br = level.brightness(eye[0], eye[1], eye[2]);
+        let old = self.old_pos;
+        let was_in_snow = {
+            let p = [old.x, old.y, old.z].map(crate::math::mth::floor);
+            super::convert::powder_snow().contains(&level.block(p[0], p[1], p[2]))
+        };
+        let shaded = self.in_water_or_rain(level) || self.in_powder_snow(level) || was_in_snow;
+        br > 0.5
+            && self.rng.next_float() * 30.0 < (br - 0.4) * 2.0
+            && !shaded
+            && level.sees_sky(eye[0], eye[1], eye[2])
     }
 
     /// Sets the mob on fire for ticks scaled by its burning time, like igniteForTicks.
@@ -681,6 +737,7 @@ impl DamageSource {
             by_player: false,
             bypasses_cooldown: false,
             creative: false,
+            direct: None,
         }
     }
 }

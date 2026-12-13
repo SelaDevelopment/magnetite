@@ -5,22 +5,24 @@ use magnetite_protocol::write_varint;
 pub enum Kind {
     /// 4096 block states.
     Blocks,
-    /// 64 biomes.
+    /// 4096 biomes, one per block.
     Biomes,
+    /// 64 noise biomes, one per four blocks along each axis.
+    NoiseBiomes,
 }
 
 impl Kind {
     fn entries(self) -> usize {
         match self {
-            Kind::Blocks => 4096,
-            Kind::Biomes => 64,
+            Kind::Blocks | Kind::Biomes => 4096,
+            Kind::NoiseBiomes => 64,
         }
     }
 
     fn global_bits(self) -> u8 {
         let n = match self {
             Kind::Blocks => magnetite_data::blocks::STATE_COUNT as usize,
-            Kind::Biomes => crate::biome_count(),
+            Kind::Biomes | Kind::NoiseBiomes => crate::biome_count(),
         };
         (usize::BITS - (n - 1).leading_zeros()) as u8
     }
@@ -31,15 +33,15 @@ impl Kind {
             (_, 0) => 0,
             (Kind::Blocks, 1..=4) => 4,
             (Kind::Blocks, 5..=8) => requested,
-            (Kind::Biomes, 1..=3) => requested,
+            (Kind::Biomes, 1..=8) | (Kind::NoiseBiomes, 1..=3) => requested,
             _ => self.global_bits(),
         }
     }
 
     fn is_global(self, bits: u8) -> bool {
         match self {
-            Kind::Blocks => bits > 8,
-            Kind::Biomes => bits > 3,
+            Kind::Blocks | Kind::Biomes => bits > 8,
+            Kind::NoiseBiomes => bits > 3,
         }
     }
 }
@@ -61,6 +63,51 @@ impl PalettedContainer {
             bits: 0,
             palette: vec![value],
             data: Vec::new(),
+        }
+    }
+
+    /// Container holding one value with room for a requested bit count, like a vanilla recreate.
+    pub fn with_bits(kind: Kind, value: u32, requested: u8) -> Self {
+        let bits = kind.storage_bits(requested);
+        if bits == 0 {
+            return Self::single(kind, value);
+        }
+        let global = kind.is_global(bits);
+        let mut out = Self {
+            kind,
+            bits,
+            palette: if global { Vec::new() } else { vec![value] },
+            data: vec![0; Self::longs(kind, bits)],
+        };
+        if global {
+            (0..kind.entries()).for_each(|i| out.set_raw(i, value));
+        }
+        out
+    }
+
+    /// Which values the container holds.
+    pub fn kind(&self) -> Kind {
+        self.kind
+    }
+
+    /// Distinct values the palette lists, or none for a global container.
+    pub fn palette(&self) -> Option<&[u32]> {
+        (!self.kind.is_global(self.bits)).then_some(&self.palette[..])
+    }
+
+    /// Sets every entry in a box of x, y and z ranges, indexed by y, then z, then x on the given axis size.
+    pub fn fill_box(&mut self, axis: usize, from: [usize; 3], to: [usize; 3], value: u32) {
+        let idx = self.index_for(value);
+        let shift = axis.trailing_zeros() as usize;
+        for y in from[1]..=to[1] {
+            for z in from[2]..=to[2] {
+                for x in from[0]..=to[0] {
+                    let i = (((y << shift) | z) << shift) | x;
+                    if self.bits != 0 {
+                        self.set_raw(i, idx);
+                    }
+                }
+            }
         }
     }
 
@@ -252,9 +299,18 @@ mod tests {
         for i in 0..4096 {
             assert_eq!(c.get(i), (i % 300) as u32);
         }
-        let mut b = PalettedContainer::single(Kind::Biomes, 5);
+        let mut b = PalettedContainer::single(Kind::NoiseBiomes, 5);
         b.set(3, 9);
         assert_eq!(b.bits, 1);
         assert_eq!((b.get(3), b.get(4)), (9, 5));
+        let mut b = PalettedContainer::single(Kind::Biomes, 5);
+        for v in 0..20 {
+            b.set(v as usize * 7, v);
+        }
+        assert_eq!(
+            b.bits, 5,
+            "block biomes keep a hashmap palette up to eight bits"
+        );
+        assert_eq!((b.get(7), b.get(8)), (1, 5));
     }
 }

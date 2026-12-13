@@ -142,14 +142,14 @@ impl ArgumentType {
     /// Key of the vanilla parser in the argument type registry.
     pub const fn parser_key(&self) -> &'static str {
         match self {
-            ArgumentType::Bool => "brigadier:bool",
-            ArgumentType::Integer { .. } => "brigadier:integer",
-            ArgumentType::Long => "brigadier:long",
-            ArgumentType::Float => "brigadier:float",
-            ArgumentType::Double { .. } => "brigadier:double",
-            ArgumentType::Word | ArgumentType::QuotableString | ArgumentType::GreedyString => {
-                "brigadier:string"
-            }
+            ArgumentType::Bool => "minecraft:bool",
+            ArgumentType::Integer { .. } => "minecraft:integer",
+            ArgumentType::Long => "minecraft:long",
+            ArgumentType::Float => "minecraft:float",
+            ArgumentType::Double { .. } => "minecraft:double",
+            ArgumentType::Word => "minecraft:word",
+            ArgumentType::QuotableString => "minecraft:quoted_string",
+            ArgumentType::GreedyString => "minecraft:greedy_string",
             ArgumentType::Player
             | ArgumentType::Players
             | ArgumentType::Entity
@@ -673,7 +673,7 @@ mod tests {
                 ty: ArgumentType::Word
             })
         );
-        assert_eq!(ArgumentType::INTEGER.parser_key(), "brigadier:integer");
+        assert_eq!(ArgumentType::INTEGER.parser_key(), "minecraft:integer");
     }
 
     #[test]

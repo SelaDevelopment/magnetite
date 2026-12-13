@@ -82,7 +82,7 @@ pub fn state_from_tag(tag: &Tag) -> Option<u32> {
     }
 }
 
-/// Saved form of a block state like vanilla 26.3, the id alone for a default state.
+/// Saved form of a block state like vanilla, the id alone for a default state.
 pub fn state_tag(state: u32) -> Tag {
     let Some(b) = blocks::block_of_state(state) else {
         return Tag::from("minecraft:air");

@@ -25,6 +25,8 @@ pub mod items;
 pub mod legacy;
 /// Light properties and occlusion faces per block state.
 pub mod light;
+/// Loot context parameter sets with their required and allowed keys.
+pub mod loot_params;
 /// Map color palette and the map color of every block state.
 pub mod map_colors;
 pub mod network;
@@ -54,19 +56,29 @@ pub mod entity_data {
     pub use generated::*;
 }
 
+/// Notes why a test skips, or fails it when MAGNETITE_REQUIRE_FIXTURES is set as it is on CI.
+#[doc(hidden)]
+pub fn skip_test(why: &str) {
+    assert!(
+        std::env::var_os("MAGNETITE_REQUIRE_FIXTURES").is_none(),
+        "{why}"
+    );
+    eprintln!("skipped, {why}");
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn version() {
-        assert_eq!(version::PROTOCOL_VERSION, 777);
-        assert_eq!(version::DATA_VERSION, 5023);
+        assert_eq!(version::PROTOCOL_VERSION, 778);
+        assert_eq!(version::DATA_VERSION, 5136);
     }
 
     #[test]
     fn lookups() {
-        assert_eq!(packets::play::clientbound::LOGIN, 50);
+        assert_eq!(packets::play::clientbound::LOGIN, 51);
         assert_eq!(
             registries::ENTITY_TYPE.id("minecraft:player").map(|_| ()),
             Some(())

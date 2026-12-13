@@ -62,8 +62,8 @@ val testPlugin: Configuration by configurations.creating {
 
 dependencies {
     implementation(project(":magnetite-api"))
-    // The version the 26.3 version manifest lists. Compile only, never bundled.
-    compileOnly("com.mojang:authlib:10.0.77") {
+    // The version the 26.4 version manifest lists. Compile only, never bundled.
+    compileOnly("com.mojang:authlib:13.0.85") {
         isTransitive = false
     }
     // Mojang's server jar from cargo xtask extract.
@@ -82,8 +82,10 @@ dependencies {
     runtimeOnly("com.googlecode.json-simple:json-simple:1.1.1") {
         isTransitive = false
     }
-    // The version Mojang's 26.3 server needs, above the one paper-api brings.
+    // The version Mojang's 26.4 server needs, above the one paper-api brings.
     runtimeOnly("org.apache.commons:commons-lang3:3.22.0")
+    // The version Mojang's 26.4 server needs for its login keys, above the one the Maven resolver brings.
+    runtimeOnly("commons-codec:commons-codec:1.23.0")
 
     // The Maven resolver pieces that paper-api brings at run time, used to fetch plugin.yml libraries.
     implementation("org.apache.maven.resolver:maven-resolver-connector-basic:1.9.18")

@@ -443,6 +443,10 @@ pub trait Server {
     fn biome_at(&self, _pos: [i32; 3]) -> Option<String> {
         None
     }
+    /// Tests an environment attribute check at a position, false when it cannot be read.
+    fn attribute_check(&self, _check: &serde_json::Value, _pos: [f64; 3]) -> bool {
+        false
+    }
     /// One entity by id, none when it is not loaded or dead.
     fn entity(&self, id: i32) -> Option<Target> {
         self.entities().into_iter().find(|t| t.id == id)
@@ -478,27 +482,37 @@ pub trait Server {
     ) -> Result<Target, crate::dispatch::CommandError> {
         self.summon(kind, pos)
     }
-    /// Items in slots of an entity or block as item id and count, none for a bad slot or holder.
-    fn slot_items(&self, holder: &SlotHolder, slots: &str) -> Option<Vec<(String, i32)>> {
-        let names = self.slot_names(holder, slots)?;
-        Some(
-            names
-                .iter()
-                .map(|n| {
-                    let item = self.get_slot(holder, n).unwrap_or_default();
-                    let id = item
-                        .get("id")
-                        .and_then(magnetite_nbt::Tag::as_str)
-                        .unwrap_or("minecraft:air")
-                        .to_owned();
-                    let count = item
-                        .get("count")
-                        .and_then(magnetite_nbt::Tag::as_i64)
-                        .unwrap_or(0) as i32;
-                    (id, count)
-                })
-                .collect(),
-        )
+    /// Rolls the loot an owner still holds back, before a command reads its slots.
+    fn open_slots(&mut self, _owner: magnetite_entity::slot_source::SlotOwner) {}
+    /// Saved form of the stack in a numbered slot, empty for an empty slot, none when there is no such slot, like getSlot.
+    fn item_slot(
+        &self,
+        _owner: magnetite_entity::slot_source::SlotOwner,
+        _slot: i32,
+    ) -> Option<magnetite_nbt::Compound> {
+        None
+    }
+    /// Puts a saved stack into a numbered slot, false when the slot refuses it, like SlotAccess set.
+    fn set_item_slot(
+        &mut self,
+        _owner: magnetite_entity::slot_source::SlotOwner,
+        _slot: i32,
+        _item: &magnetite_nbt::Compound,
+    ) -> bool {
+        false
+    }
+    /// Writes back a saved stack whose contents changed where it lies, a plain set by default.
+    fn put_item_slot(
+        &mut self,
+        owner: magnetite_entity::slot_source::SlotOwner,
+        slot: i32,
+        item: &magnetite_nbt::Compound,
+    ) {
+        self.set_item_slot(owner, slot, item);
+    }
+    /// True when the block entity at a position is a container, like the item command checks.
+    fn is_container(&self, _pos: [i32; 3]) -> bool {
+        false
     }
     /// Concrete slot names a slot or wildcard such as container.* stands for, none when invalid.
     fn slot_names(&self, _holder: &SlotHolder, _slots: &str) -> Option<Vec<String>> {
@@ -569,6 +583,10 @@ pub trait Server {
     fn locate(&self, _kind: &str, _id: &str, _origin: [i32; 3]) -> Option<([i32; 3], String)> {
         None
     }
+    /// Every layer of an environment attribute at a position in the current dimension, none when unknown.
+    fn environment_attribute(&self, _id: &str, _pos: [f64; 3]) -> Option<AttributeLayers> {
+        None
+    }
     /// Rolls a loot table and returns the stacks in saved form.
     fn roll_loot(&mut self, _table: &str, _req: &LootReq) -> Vec<magnetite_nbt::Compound> {
         Vec::new()
@@ -597,6 +615,30 @@ pub trait Server {
     fn rule_changed(&mut self, _id: &str, _value: &str) {}
 }
 
+/// One layer of an environment attribute value, like EnvironmentAttributeLayerValues.LayerValue.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttributeLayer {
+    /// Position among the layers, none for the base value.
+    pub index: Option<usize>,
+    /// What the layer is, such as Biome or Timeline.
+    pub kind: String,
+    /// The modifier with its argument, when the layer describes one.
+    pub modifier: Option<String>,
+    /// The value once this layer applied, as debug text.
+    pub value: String,
+    /// Whether the layer is switched off.
+    pub disabled: bool,
+}
+
+/// An environment attribute value and the layers that made it, like EnvironmentAttributeLayerValues.
+#[derive(Debug, Clone, PartialEq)]
+pub struct AttributeLayers {
+    /// The final value as debug text.
+    pub value: String,
+    /// The base value first, then every layer in order.
+    pub layers: Vec<AttributeLayer>,
+}
+
 /// What a loot command rolls the table for.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LootReq {
@@ -604,6 +646,8 @@ pub enum LootReq {
     Plain {
         /// Origin of the roll.
         pos: [f64; 3],
+        /// Entity running the command, the this entity of the roll.
+        by: Option<i32>,
     },
     /// The drops of an entity.
     Entity {
@@ -618,11 +662,15 @@ pub enum LootReq {
         pos: [i32; 3],
         /// Tool in saved form.
         tool: Option<magnetite_nbt::Compound>,
+        /// Entity running the command, the this entity of the roll.
+        by: Option<i32>,
     },
     /// A fishing catch.
     Fish {
         /// Hook position.
         pos: [i32; 3],
+        /// Entity running the command, the this entity of the roll.
+        by: Option<i32>,
     },
 }
 

@@ -11,12 +11,12 @@ use std::sync::OnceLock;
 use std::time::{Duration, UNIX_EPOCH};
 
 /// The Minecraft version of the server jar.
-pub(crate) const VERSION: &str = "26.3";
-// The server download the official 26.3 version manifest lists.
+pub(crate) const VERSION: &str = "26.4";
+// The server download the official 26.4 version manifest lists.
 const URL: &str =
-    "https://piston-data.mojang.com/v1/objects/33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c/server.jar";
-const SHA1: &str = "33680f5f2ac32864d6d7cf5e56a705fdb3e05f4c";
-const SIZE: usize = 62_294_556;
+    "https://piston-data.mojang.com/v1/objects/61082a6d523bb729ae1e775a0c3c74bdee576c27/server.jar";
+const SHA1: &str = "61082a6d523bb729ae1e775a0c3c74bdee576c27";
+const SIZE: usize = 64_185_881;
 const TIMEOUT: Duration = Duration::from_secs(600);
 // Libraries of the server the bridge bundle lacks, by group and name.
 const LIBRARIES: [&str; 5] = [

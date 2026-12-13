@@ -251,7 +251,8 @@ fn a_slow_or_late_charge_does_nothing() {
     // A target running away at two blocks per second only gets knocked back.
     charging(&mut s, pid, y, 6.0);
     let away = mob(&mut s, "minecraft:zombie", Vec3::new(3.5, y, 0.5));
-    s.game.entities.get_mut(away).expect("zombie").vel = Vec3::new(0.1, 0.0, 0.0);
+    let runner = s.game.entities.get_mut(away).expect("zombie");
+    runner.old_pos = runner.pos - Vec3::new(0.1, 0.0, 0.0);
     let before = health(&mut s, away);
     charge(&mut s, pid, 12 + 100);
     assert_eq!(health(&mut s, away), before);
@@ -287,4 +288,66 @@ fn a_charge_spares_a_teammate_without_friendly_fire() {
     let before = health(&mut s, b);
     charge(&mut s, a, 22);
     assert_eq!(health(&mut s, b), before);
+}
+
+// A husk charging along x at a speed in blocks per second, its reach is half that of a player.
+fn charging_mob(s: &mut TestServer, y: f64, speed: f64) -> i32 {
+    let id = mob(s, "minecraft:husk", Vec3::new(0.5, y, 0.5));
+    let e = s.game.entities.get_mut(id).expect("husk");
+    e.set_equipment(0, enchanted_stack("iron_spear", &[]));
+    e.yaw = -90.0;
+    e.head_yaw = -90.0;
+    e.pitch = 0.0;
+    e.old_pos = e.pos - Vec3::new(speed / 20.0, 0.0, 0.0);
+    e.mob_mut().expect("mob").x.charge = Some(Box::default());
+    id
+}
+
+#[test]
+fn a_charging_mob_needs_a_fifth_of_the_speed_and_hits_once_per_contact() {
+    let (mut s, _, y) = world("spear-mob", 1);
+    let husk = charging_mob(&mut s, y, 2.0);
+    let target = mob(&mut s, "minecraft:villager", Vec3::new(2.4, y, 0.5));
+    let before = health(&mut s, target);
+    crate::combat::mob_charge(&mut s.game, husk, 11);
+    assert_eq!(
+        health(&mut s, target),
+        before,
+        "the weapon is not ready yet"
+    );
+    crate::combat::mob_charge(&mut s.game, husk, 12);
+    // The base attack damage of three and the floor of two times ninety five hundredths.
+    assert_eq!(health(&mut s, target), before - 4.0);
+    let v = s.game.entities.get_mut(target).expect("villager").vel;
+    assert!(v.x > 0.2, "{v:?}");
+    let after = health(&mut s, target);
+    crate::combat::mob_charge(&mut s.game, husk, 13);
+    assert_eq!(health(&mut s, target), after);
+    // Standing still it does nothing.
+    let idle = charging_mob(&mut s, y, 0.0);
+    let other = mob(&mut s, "minecraft:villager", Vec3::new(2.4, y, 0.5));
+    crate::combat::mob_charge(&mut s.game, idle, 40);
+    assert_eq!(health(&mut s, other), before);
+}
+
+#[test]
+fn a_charging_mob_throws_riders_off() {
+    let (mut s, _, y) = world("spear-rider", 1);
+    let husk = charging_mob(&mut s, y, 4.0);
+    let cart = s
+        .game
+        .summon("minecraft:minecart", [2.4, y, 0.5])
+        .expect("cart");
+    let rider = mob(&mut s, "minecraft:villager", Vec3::new(2.4, y, 0.5));
+    let names = [rider, cart].map(|id| s.game.entities.get(id).expect("entity").uuid.to_string());
+    let (n, out) = s
+        .game
+        .run_console_capture(&format!("ride {} mount {}", names[0], names[1]));
+    assert!(n > 0, "{out}");
+    assert_eq!(
+        s.game.entities.get(rider).and_then(|e| e.vehicle),
+        Some(cart)
+    );
+    crate::combat::mob_charge(&mut s.game, husk, 12);
+    assert_eq!(s.game.entities.get(rider).and_then(|e| e.vehicle), None);
 }

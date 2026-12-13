@@ -58,11 +58,11 @@ The root is registered under its name and under the plugin name as a prefix.
 
 | ArgumentType | Getter | Vanilla parser |
 |---|---|---|
-| Bool | get_bool | brigadier:bool |
-| Integer, with optional bounds | get_int | brigadier:integer |
-| Long | get_long | brigadier:long |
-| Float, Double | get_double | brigadier:float, brigadier:double |
-| Word, QuotableString, GreedyString | get_string | brigadier:string |
+| Bool | get_bool | minecraft:bool |
+| Integer, with optional bounds | get_int | minecraft:integer |
+| Long | get_long | minecraft:long |
+| Float, Double | get_double | minecraft:float, minecraft:double |
+| Word, QuotableString, GreedyString | get_string | minecraft:word, minecraft:quoted_string, minecraft:greedy_string |
 | Player, Players | get_players | minecraft:entity |
 | Entity, Entities | get_entities | minecraft:entity |
 | BlockPos | get_block_pos | minecraft:block_pos |

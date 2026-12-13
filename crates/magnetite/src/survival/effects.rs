@@ -107,10 +107,9 @@ fn sync_particles(e: &mut GameEntity) {
 
 // The omens play a sound when they first appear, like vanilla MobEffect onEffectAdded.
 fn added_sound(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
-    if !matches!(name, "bad_omen" | "trial_omen" | "raid_omen") {
+    let Some(sound) = magnetite_entity::added_sound(name) else {
         return;
-    }
-    let sound = format!("minecraft:event.mob_effect.{name}");
+    };
     let seed = e.id as i64 ^ e.age as i64;
     if let Some(packet) =
         magnetite_entity::sound_packet(&sound, magnetite_entity::PLAYERS, e.pos, 1.0, 1.0, seed)
@@ -300,7 +299,8 @@ pub(crate) fn add_effect(
         }
         return true;
     }
-    if state(e).is_none() || !may_add(e, &new, why) {
+    // Players shrug off effects by the immunity tags too, like the final canBeAffected.
+    if state(e).is_none() || !e.can_be_affected(new.id) || !may_add(e, &new, why) {
         return false;
     }
     let id = e.id;

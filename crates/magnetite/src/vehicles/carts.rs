@@ -56,7 +56,7 @@ fn ids_near(game: &Game, area: &Aabb) -> Vec<i32> {
 }
 
 // A container entity like a chest minecart in a cell, picked at random like getEntityContainer.
-fn entity_container(game: &Game, cell: [i32; 3], me: i32) -> Option<(i32, Vec<ItemStack>)> {
+fn entity_container(game: &mut Game, cell: [i32; 3], me: i32) -> Option<(i32, Vec<ItemStack>)> {
     let min = Vec3::new(cell[0] as f64, cell[1] as f64, cell[2] as f64);
     let area = Aabb::new(min, min + Vec3::new(1.0, 1.0, 1.0));
     let mut found = Vec::new();
@@ -65,19 +65,18 @@ fn entity_container(game: &Game, cell: [i32; 3], me: i32) -> Option<(i32, Vec<It
         let Some(o) = (unsafe { game.entities.get_shared(id) }) else {
             continue;
         };
-        if id != me
-            && !o.removed
-            && o.bbox().intersects(&area)
-            && let Some(items) = o.chest_items()
-        {
-            found.push((id, items.clone()));
+        if id != me && !o.removed && o.bbox().intersects(&area) && o.chest_items().is_some() {
+            found.push(id);
         }
     }
     if found.is_empty() {
         return None;
     }
     let i = magnetite_entity::Rng::new(game.tick ^ me as u64).next_int(found.len() as i32);
-    Some(found.swap_remove(i as usize))
+    let id = found.swap_remove(i as usize);
+    let o = game.entities.get_mut(id)?;
+    crate::plugin_entity_ext::unpack(o, None);
+    Some((id, o.chest_items()?.clone()))
 }
 
 // Takes one item from a slot list into the cart, like tryTakeInItemFromSlot.
@@ -142,6 +141,7 @@ pub(crate) fn suck(game: &mut Game, cart: i32) {
     }
     let pos = e.pos;
     let box_ = e.bbox();
+    crate::plugin_entity_ext::unpack(e, None);
     let Some(mut items) = e.chest_items().cloned() else {
         return;
     };

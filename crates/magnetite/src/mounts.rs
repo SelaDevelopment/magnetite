@@ -9,7 +9,7 @@ use magnetite_entity::{Effect, NEUTRAL, VehicleOp, sound_packet};
 use magnetite_protocol::types::ItemStack;
 use serde_json::Value;
 
-fn in_entity_tag(kind: u32, tag: &str) -> bool {
+pub(crate) fn in_entity_tag(kind: u32, tag: &str) -> bool {
     magnetite_data::network::tags()
         .get("minecraft:entity_type")
         .and_then(|t| t.get(tag))

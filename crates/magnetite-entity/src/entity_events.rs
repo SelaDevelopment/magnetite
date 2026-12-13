@@ -263,6 +263,15 @@ pub fn change_block(by: Who<'_>, pos: [i32; 3], state: u32) -> bool {
     })
 }
 
+/// Asks plugins whether a mob may break a door down, like EntityBreakDoorEvent. True when cancelled.
+pub fn break_door(by: Who<'_>, pos: [i32; 3]) -> bool {
+    hooks::cancelled(ids::ENTITY_CHANGE_BLOCK, |p| {
+        put(p, by);
+        // The door turns to air and nothing cancelled it yet, the last flag makes it the door event.
+        p.pos(pos).int(0).int(0).int(1);
+    })
+}
+
 /// The change block event as Paper calls it with a cancel preset. True when it ends cancelled.
 pub fn change_block_as(by: Who<'_>, pos: [i32; 3], state: u32, cancelled: bool) -> bool {
     let Some(a) = hooks::fire(ids::ENTITY_CHANGE_BLOCK, |p| {
@@ -553,6 +562,10 @@ fn may_remove<P>(
 impl<P> Entity<P> {
     /// Adds a mob effect through the potion event. False if cancelled or the old one stays.
     pub fn add_mob_effect_by(&mut self, new: crate::potion::EffectSpec, why: EffectCause) -> bool {
+        // Immune types never get as far as the event, like canBeAffected.
+        if !self.can_be_affected(new.effect) {
+            return false;
+        }
         if hooks::listening(ids::POTION_EFFECT) {
             let old = self
                 .mob_effects

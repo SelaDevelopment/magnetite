@@ -21,7 +21,7 @@ fn rng_matches_vanilla_random_sources() {
         "/../../generated/oracle/worldgen/random.txt"
     );
     let Ok(text) = std::fs::read_to_string(path) else {
-        eprintln!("oracle file missing, run the RandomDump oracle tool");
+        magnetite_data::skip_test("random.txt is missing, run cargo xtask fixtures");
         return;
     };
     let mut checked = 0;

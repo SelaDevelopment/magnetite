@@ -1,0 +1,15 @@
+[package]
+name = "hello-plugin"
+description = "Sample native plugin that greets players, filters chat, adds a command and runs a task."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+magnetite-api.workspace = true

@@ -3,7 +3,6 @@
 use crate::selector::Source;
 use crate::server::Server;
 use serde_json::Value;
-use std::sync::OnceLock;
 
 /// An evaluation failed, the text is what the arithmetic error said.
 pub type NumResult<T> = Result<T, String>;
@@ -93,24 +92,6 @@ fn float_to_int(v: f32) -> NumResult<i32> {
 
 fn short(t: &str) -> &str {
     t.strip_prefix("minecraft:").unwrap_or(t)
-}
-
-// Sine like Mth.sin, with the table of the game.
-fn sin_table() -> &'static [f32] {
-    static T: OnceLock<Vec<f32>> = OnceLock::new();
-    T.get_or_init(|| {
-        (0..65536)
-            .map(|i| (f64::from(i) * std::f64::consts::PI * 2.0 / 65536.0).sin() as f32)
-            .collect()
-    })
-}
-
-fn mth_sin(v: f32) -> f32 {
-    sin_table()[((v * 10430.378_f32) as i32 & 65535) as usize]
-}
-
-fn mth_cos(v: f32) -> f32 {
-    sin_table()[((v * 10430.378_f32 + 16384.0_f32) as i32 & 65535) as usize]
 }
 
 fn mth_ceil(v: f32) -> f32 {
@@ -469,8 +450,8 @@ fn float_inner(cx: &mut Cx, v: &Value) -> NumResult<f32> {
             }
             v.get("default").map_or(Ok(0.0), |d| float(cx, d))
         }
-        "cos" => Ok(mth_cos(one(cx, "input")?)),
-        "sin" => Ok(mth_sin(one(cx, "input")?)),
+        "cos" => Ok(magnetite_entity::mth::cos(f64::from(one(cx, "input")?))),
+        "sin" => Ok(magnetite_entity::mth::sin(f64::from(one(cx, "input")?))),
         "div" => Ok(one(cx, "left")? / one(cx, "right")?),
         "enchantment_level" => Ok(level_based(
             field(v, "amount")?,

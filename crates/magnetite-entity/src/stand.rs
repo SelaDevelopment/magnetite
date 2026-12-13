@@ -115,6 +115,22 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Boots of an armor stand, none for other entities.
+    pub(crate) fn stand_feet(&self) -> Option<&ItemStack> {
+        self.stand().map(|s| &s.equipment[FEET])
+    }
+
+    /// Stack in a stand slot by ordinal, none for other entities.
+    pub(crate) fn stand_item(&self, slot: usize) -> Option<ItemStack> {
+        self.stand()?.equipment.get(slot).cloned()
+    }
+
+    /// True when a stand slot is locked or is a hand of a stand without arms, like ArmorStand isDisabled.
+    pub(crate) fn stand_slot_locked(&self, slot: usize) -> bool {
+        self.stand()
+            .is_some_and(|s| slot < s.equipment.len() && self.slot_disabled(s, slot))
+    }
+
     /// Equipment of a stand as packet slots, empty slots left out unless asked for.
     pub fn stand_slots(&self, all: bool) -> Vec<(u8, ItemStack)> {
         let Some(s) = self.stand() else {

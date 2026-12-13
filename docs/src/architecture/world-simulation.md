@@ -13,7 +13,7 @@ Block behaviour lives in the `magnetite-block` crate. It runs on any world that 
 | Items | `items/` | Tools, buckets, brushes, signs and other item uses on blocks |
 | Loot | `loot.rs` | Block loot tables with tool, enchantment and explosion conditions |
 
-Each block name maps to one behaviour through its vanilla class, extracted from the 26.3 jar.
+Each block name maps to one behaviour through its vanilla class, extracted from the vanilla jar.
 
 ## When it runs
 
@@ -73,6 +73,20 @@ A fresh flat world chunk is lit once per layout. Later chunks copy that light wh
 - The mob_drops rule gates armadillo shedding, the turtle scute and breeding experience.
 - Mobs save only permanent attribute modifiers, like vanilla.
 - Mob loot sees the killer, so fire aspect cooks, skeletons make creepers drop discs and frogs make slimes drop slime balls.
+- Block loot sees the entity that broke the block, be it a player, a mob, a projectile or a blast. Snow and chorus flowers drop nothing without one, and a blast thins its drops through the tables themselves.
+- Players show the armor in their body slot and their saddle to others and drop both when they die.
+- Zombies of every kind trample turtle eggs when mob griefing is on, and hunt villagers, wandering traders, iron golems and baby turtles on land. A drowned goes for a player on land only at night. A hurt zombie calls the others of its kind, never zombified piglins.
+- Drowned head for water by day. At night they swim up to the surface and walk ashore, and they swim freely toward prey in the water.
+- Zombies, husks, zombie villagers and zombified piglins charge with a spear they hold, run off and come again. The faster they close in, the harder the hit.
+- Zombies walk from one claimed point of a village to the next at night. Some spawn able to break wooden doors, which takes 12 seconds and works only on hard.
+- Leather boots and the powder snow walkable mobs walk on powder snow, scaffolding holds what stands on top until it sneaks, and striders stand on still lava.
+- Parrots copy the voices of mobs within 20 blocks, from a player's shoulder too.
+- Mobs in the burn_in_daylight tag burn in sunlight, so data packs can change who burns.
+- A thrown snowball or ice ball that hurts runs the post attack enchantments of its item and of the target's armor. Fire aspect does nothing on one, as it needs a direct hit.
+- The effect immunity tags keep effects off players as well as mobs.
+- A lily pad or frogspawn aimed at water at the top of the world says it is too high.
+- Piglins drop the items they carry when they die.
+- A container that still holds a loot table fills once, when a player opens it, when a hopper, dropper, dispenser or comparator reaches it, when a command or plugin reads its slots, or when it breaks. Chest minecarts and chest boats do the same.
 
 ## Parity
 

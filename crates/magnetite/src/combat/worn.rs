@@ -1,19 +1,10 @@
 // Worn and held enchantments of a player and the protection, immunity and armor rules damage reads.
 
 use crate::game::GameEntity;
+use crate::player_equip::{SLOTS as WORN, equipped};
 use magnetite_entity::enchant_fx::{self, EnchantContext, LocationOut, Wearer};
 use magnetite_entity::{BlockView, DamageSource, Effect, Modifier, Rng, Vec3, item_info, mth};
 use magnetite_protocol::types::ItemStack;
-
-/// Slots of the worn array with their inventory index, none for the selected hotbar slot.
-const WORN: [(&str, Option<usize>); 6] = [
-    ("feet", Some(36)),
-    ("legs", Some(37)),
-    ("chest", Some(38)),
-    ("head", Some(39)),
-    ("mainhand", None),
-    ("offhand", Some(40)),
-];
 
 fn enchanted(s: &ItemStack) -> bool {
     !s.is_empty()
@@ -28,19 +19,18 @@ pub(crate) fn sync_worn(e: &mut GameEntity) -> bool {
     let Some(p) = e.player_mut() else {
         return false;
     };
-    let sel = p.inventory.selected;
-    let inv = &p.inventory;
+    let now = equipped(p);
+    if now.iter().zip(&p.survival.melee.worn).all(|(a, b)| *a == b) {
+        return false;
+    }
+    let now = now.map(ItemStack::clone);
     let st = &mut p.survival;
     let mut changed = Vec::new();
-    for (i, (slot, idx)) in WORN.iter().enumerate() {
-        let cur = &inv.slots[idx.unwrap_or(sel)];
-        if *cur != st.melee.worn[i] {
-            st.melee.worn[i] = cur.clone();
-            changed.push(*slot);
+    for (i, cur) in now.into_iter().enumerate() {
+        if cur != st.melee.worn[i] {
+            st.melee.worn[i] = cur;
+            changed.push(WORN[i]);
         }
-    }
-    if changed.is_empty() {
-        return false;
     }
     let mut out = Vec::new();
     let who = magnetite_entity::loot::LootEntity::default();
@@ -64,7 +54,7 @@ pub(crate) fn sync_worn(e: &mut GameEntity) -> bool {
         st.attrs.remove_modifier(&attr, &id);
     }
     let (mut location, mut tick, mut immunity) = (false, false, false);
-    for (i, (slot, _)) in WORN.iter().enumerate() {
+    for (i, slot) in WORN.into_iter().enumerate() {
         let item = &st.melee.worn[i];
         if !enchanted(item) {
             continue;
@@ -131,7 +121,7 @@ pub(crate) fn player_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Ve
         return;
     }
     let slots: Vec<&'static str> = if moved || landed {
-        WORN.iter().map(|w| w.0).collect()
+        WORN.to_vec()
     } else {
         pending
     };
@@ -147,7 +137,7 @@ pub(crate) fn player_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Ve
             return;
         };
         for slot in slots {
-            let Some(i) = WORN.iter().position(|w| w.0 == slot) else {
+            let Some(i) = WORN.iter().position(|w| *w == slot) else {
                 continue;
             };
             let item = st.melee.worn[i].clone();
@@ -155,7 +145,7 @@ pub(crate) fn player_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Ve
                 continue;
             }
             let w = Wearer {
-                slot: WORN[i].0,
+                slot: WORN[i],
                 who: &who,
                 pos,
             };
@@ -164,7 +154,7 @@ pub(crate) fn player_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Ve
     }
     let mut fired = Vec::new();
     if has_tick && let Some(st) = crate::survival::state(e) {
-        for (i, (slot, _)) in WORN.iter().enumerate() {
+        for (i, slot) in WORN.into_iter().enumerate() {
             let item = &st.melee.worn[i];
             if enchanted(item) {
                 fired.extend(enchant_fx::entity_effects(
@@ -213,7 +203,7 @@ fn stop_all(e: &mut GameEntity) {
     }
     let who = magnetite_entity::loot::LootEntity::default();
     let mut out = Vec::new();
-    for (slot, _) in WORN {
+    for slot in WORN {
         let w = Wearer {
             slot,
             who: &who,

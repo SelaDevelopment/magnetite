@@ -119,6 +119,39 @@ fn kind_name(k: K) -> &'static str {
     }
 }
 
+/// Piece data of a saved stronghold piece.
+pub(in crate::structure) fn load(kind: &str, tag: &magnetite_nbt::Compound) -> Option<PieceData> {
+    use crate::structure::load::{flag, int};
+    let door = match tag.get("EntryDoor").and_then(|t| t.as_str())? {
+        "OPENING" => Door::Opening,
+        "WOOD_DOOR" => Door::Wood,
+        "GRATES" => Door::Grates,
+        "IRON_DOOR" => Door::Iron,
+        _ => return None,
+    };
+    let k = match kind {
+        "shstart" => K::Start,
+        "shs" => K::Straight(flag(tag, "Left"), flag(tag, "Right")),
+        "shph" => K::Prison,
+        "shlt" => K::Left,
+        "shrt" => K::Right,
+        "shrc" => K::Room(int(tag, "Type")),
+        "shssd" => K::StraightStairs,
+        "shsd" => K::Stairs,
+        "sh5c" => K::Five(
+            flag(tag, "leftLow"),
+            flag(tag, "leftHigh"),
+            flag(tag, "rightLow"),
+            flag(tag, "rightHigh"),
+        ),
+        "shcc" => K::Chest,
+        "shli" => K::Library,
+        "shpr" => K::Portal,
+        _ => K::Filler,
+    };
+    Some(PieceData::Custom(Arc::new(Placer { k, door })))
+}
+
 fn make(k: K, door: Door, bbox: BoundingBox, dir: Direction, depth: i32) -> (Piece, K) {
     let mut p = Piece::new(kind_name(k), bbox);
     p.orientation = Some(dir);

@@ -111,13 +111,11 @@ impl FluidState {
         self.kind == Kind::Water
     }
 
-    /// Registry id of the fluid type, flowing or still.
+    /// Registry id of the fluid type, the same for sources and flowing fluid.
     pub fn type_id(&self) -> u32 {
-        let name = match (self.kind, self.source) {
-            (Kind::Water, true) => "minecraft:water",
-            (Kind::Water, false) => "minecraft:flowing_water",
-            (Kind::Lava, true) => "minecraft:lava",
-            (Kind::Lava, false) => "minecraft:flowing_lava",
+        let name = match self.kind {
+            Kind::Water => "minecraft:water",
+            Kind::Lava => "minecraft:lava",
         };
         FLUID.id(name).unwrap_or(0)
     }
@@ -613,7 +611,9 @@ fn solid_face_of(s: u32, kind: Kind, dir: Dir) -> bool {
     if dir == Dir::Up {
         return true;
     }
-    if super::util::is_any(s, &["ice", "packed_ice", "blue_ice", "frosted_ice"]) {
+    if super::util::is_any(s, &["ice", "packed_ice", "blue_ice", "frosted_ice"])
+        || super::spread::is_brittle_ice(s)
+    {
         return false;
     }
     super::util::face_sturdy(s, dir)

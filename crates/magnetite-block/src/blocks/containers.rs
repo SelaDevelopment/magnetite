@@ -8,6 +8,8 @@ use crate::state::{self, flag, int, prop, with};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
+use std::collections::HashMap;
+use std::sync::{Mutex, OnceLock};
 
 /// Spawns the items of a list tag the way vanilla Containers.dropItemStack does.
 pub fn drop_items(level: &mut dyn Level, pos: Pos, items: Vec<ItemStack>) {
@@ -263,10 +265,18 @@ impl Behaviour for Container {
         }
         out
     }
+    fn player_will_destroy(&self, level: &mut dyn Level, _s: u32, pos: Pos, player: i32, _c: bool) {
+        // A shulker box keeps its items, so its loot is rolled before it drops.
+        if self.0 == Kind::Shulker {
+            let who = level.loot_party(player);
+            crate::container_loot::unpack(level, pos, who.as_ref());
+        }
+    }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
         if matches!(self.0, Kind::Shulker | Kind::EnderChest | Kind::Beacon) {
             return;
         }
+        crate::container_loot::unpack(level, pos, None);
         let items = Self::items(level, pos);
         drop_items(level, pos, items);
     }
@@ -384,19 +394,58 @@ impl Behaviour for Workbench {
     }
 }
 
-/// Jukeboxes hold one music disc.
+/// Jukeboxes hold one music disc and play through the single chest above in playlist mode.
 pub struct Jukebox;
 
 impl Behaviour for Jukebox {
-    fn analog_output(&self, level: &dyn Level, _state: u32, pos: Pos) -> Option<i32> {
-        let has = level
+    fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
+        Some(with_playlist_mode(level, default, ctx.pos))
+    }
+    fn neighbor_changed(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _source: u32,
+        _moved: bool,
+    ) {
+        let updated = with_playlist_mode(level, state, pos);
+        if updated != state {
+            set_quiet(level, pos, updated);
+        }
+    }
+    fn update_shape(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _dir: Dir,
+        _npos: Pos,
+        _n: u32,
+    ) -> u32 {
+        with_playlist_mode(level, state, pos)
+    }
+    fn placed_by(&self, level: &mut dyn Level, state: u32, pos: Pos, _player: Option<i32>) {
+        // A jukebox item that carries a disc places with the record flag, like setPlacedBy.
+        if level
             .block_entity(pos)
-            .is_some_and(|b| b.data.contains_key("RecordItem"));
-        Some(if has { 15 } else { 0 })
+            .is_some_and(|b| b.data.contains_key(RECORD))
+        {
+            set_quiet(level, pos, with_flag_(state, true));
+        }
+    }
+    fn is_signal_source(&self, _state: u32) -> bool {
+        true
+    }
+    fn signal(&self, level: &dyn Level, _state: u32, pos: Pos, _dir: Dir) -> i32 {
+        if is_playing(level, pos) { 15 } else { 0 }
+    }
+    fn analog_output(&self, level: &dyn Level, _state: u32, pos: Pos) -> Option<i32> {
+        let song = record_of(level, pos).and_then(|d| song_of(&d));
+        Some(song.map_or(0, |s| song_facts(&s).1))
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
-        stop_song(level, pos);
-        pop_record(level, pos);
+        pop_out(level, pos);
     }
     fn use_item_on(
         &self,
@@ -405,25 +454,24 @@ impl Behaviour for Jukebox {
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
-        let has = flag(state, "has_record");
         // Anything with a jukebox song goes in, like vanilla tryInsertIntoJukebox.
-        if !has && song_of(&ctx.item).is_some() {
-            let mut disc = ctx.item.clone();
-            disc.count = 1;
-            if let Some(be) = level.block_entity_mut(pos) {
-                be.data.insert(
-                    "RecordItem".into(),
-                    Tag::Compound(magnetite_entity::item_to_nbt(&disc)),
-                );
-            }
-            if !ctx.creative {
-                ctx.item.count -= 1;
-            }
-            set(level, pos, with_flag_(state, true));
-            play_song(level, pos, &disc);
-            return UseResult::Success;
+        if flag(state, "has_record") || !is_music_disc(&ctx.item) {
+            return UseResult::TryEmptyHand;
         }
-        UseResult::TryEmptyHand
+        let mut disc = ctx.item.clone();
+        disc.count = 1;
+        if !ctx.creative {
+            ctx.item.count -= 1;
+        }
+        set_the_item(level, pos, disc);
+        crate::game_event(
+            level,
+            crate::GameEvent::BlockChange,
+            pos,
+            Some(ctx.player),
+            Some(state),
+        );
+        UseResult::Success
     }
     fn use_without_item(
         &self,
@@ -432,10 +480,8 @@ impl Behaviour for Jukebox {
         pos: Pos,
         _ctx: &mut UseContext,
     ) -> UseResult {
-        if flag(state, "has_record") {
-            stop_song(level, pos);
-            pop_record(level, pos);
-            set(level, pos, with_flag_(state, false));
+        if flag(state, "has_record") && level.block_entity(pos).is_some() {
+            pop_out(level, pos);
             UseResult::Success
         } else {
             UseResult::Pass
@@ -450,8 +496,69 @@ fn with_flag_(state: u32, v: bool) -> u32 {
     state::with_flag(state, "has_record", v)
 }
 
+/// Saved disc of a jukebox.
+const RECORD: &str = "RecordItem";
 /// Saved ticks of the song a jukebox plays, like vanilla JukeboxBlockEntity.
 const SONG_TICKS: &str = "ticks_since_song_started";
+/// Saved slot of the container above that the playlist reached.
+const PLAYLIST_POSITION: &str = "playlist_position";
+
+/// True when a jukebox plays through the single chest above it, like JukeboxBlockEntity isInPlaylistMode.
+pub fn jukebox_playlist_mode(level: &dyn Level, pos: Pos) -> bool {
+    let above = offset(pos, Dir::Up);
+    let s = level.block(above);
+    in_tag(s, "minecraft:jukebox_containers")
+        && level
+            .block_entity(above)
+            .is_some_and(|b| crate::redstone::container::container_size(&b.kind).is_some())
+        && (!magnetite_data::block_data::is_a(s, "ChestBlock") || prop(s, "type") == Some("single"))
+}
+
+// The state with playlist mode set from the block above, like JukeboxBlock withUpdatedPlaylistMode.
+fn with_playlist_mode(level: &dyn Level, state: u32, pos: Pos) -> u32 {
+    state::with_flag(state, "playlist_mode", jukebox_playlist_mode(level, pos))
+}
+
+/// Playlist slot of a jukebox for its menu data slot, minus one when there is none.
+pub fn jukebox_playlist_position(level: &dyn Level, pos: Pos) -> i32 {
+    playlist_position(level, pos).unwrap_or(-1)
+}
+
+fn playlist_position(level: &dyn Level, pos: Pos) -> Option<i32> {
+    let v = level.block_entity(pos)?.data.get(PLAYLIST_POSITION)?;
+    v.as_i64().map(|v| v as i32)
+}
+
+fn set_playlist_position(level: &mut dyn Level, pos: Pos, slot: Option<usize>) {
+    let slot = slot.map(|s| s as i32);
+    if playlist_position(level, pos) == slot {
+        return;
+    }
+    if let Some(be) = level.block_entity_mut(pos) {
+        match slot {
+            Some(s) => {
+                be.data.insert(PLAYLIST_POSITION.into(), Tag::Int(s));
+            }
+            None => {
+                be.data.shift_remove(PLAYLIST_POSITION);
+            }
+        }
+    }
+}
+
+// Anything with a jukebox song counts as a disc, like JukeboxBlockEntity isMusicDisc.
+fn is_music_disc(stack: &ItemStack) -> bool {
+    !stack.is_empty() && crate::items::stack::has_component(stack, "minecraft:jukebox_playable")
+}
+
+// Next slot after a start slot that holds a disc, wrapping around, like findNextPlaylistPosition.
+fn next_playlist_position(items: &[ItemStack], start: i32) -> Option<usize> {
+    let size = items.len() as i32;
+    let start = start.clamp(-1, size);
+    (1..=size)
+        .map(|o| ((start + o) % size) as usize)
+        .find(|&slot| is_music_disc(&items[slot]))
+}
 
 // Song a disc plays, from its jukebox playable component.
 fn song_of(disc: &ItemStack) -> Option<String> {
@@ -462,39 +569,99 @@ fn song_of(disc: &ItemStack) -> Option<String> {
         let reg = magnetite_data::network::registry("minecraft:jukebox_song")?;
         return reg.entries.get(*id as usize).map(|e| e.id.clone());
     }
+    if crate::items::stack::removed(disc, "minecraft:jukebox_playable") {
+        return None;
+    }
     crate::items::stack::default_component(disc, "minecraft:jukebox_playable")
         .and_then(|v| v.as_str())
         .map(str::to_owned)
 }
 
-// Song length in ticks, like vanilla JukeboxSong lengthInTicks.
-fn song_ticks(song: &str) -> i64 {
+// Song length in ticks and comparator output, read once, like vanilla JukeboxSong.
+fn song_facts(song: &str) -> (i64, i32) {
+    static FACTS: OnceLock<Mutex<HashMap<String, (i64, i32)>>> = OnceLock::new();
+    let cache = FACTS.get_or_init(Default::default);
+    if let Some(f) = cache.lock().ok().and_then(|c| c.get(song).copied()) {
+        return f;
+    }
     let short = song.strip_prefix("minecraft:").unwrap_or(song);
-    let secs = magnetite_data::files::data_json(&format!("jukebox_song/{short}.json"))
+    let json = magnetite_data::files::data_json(&format!("jukebox_song/{short}.json"));
+    let secs = json
+        .as_ref()
         .and_then(|j| j["length_in_seconds"].as_f64())
         .unwrap_or(0.0);
-    (secs as f32 * 20.0).ceil() as i64
+    let comparator = json
+        .as_ref()
+        .and_then(|j| j["comparator_output"].as_i64())
+        .unwrap_or(0);
+    let facts = ((secs as f32 * 20.0).ceil() as i64, comparator as i32);
+    if let Ok(mut c) = cache.lock() {
+        c.insert(song.to_owned(), facts);
+    }
+    facts
 }
 
 fn record_of(level: &dyn Level, pos: Pos) -> Option<ItemStack> {
-    match level.block_entity(pos)?.data.get("RecordItem") {
+    match level.block_entity(pos)?.data.get(RECORD) {
         Some(Tag::Compound(c)) => magnetite_entity::item_from_nbt(c),
         _ => None,
     }
 }
 
+fn is_playing(level: &dyn Level, pos: Pos) -> bool {
+    level
+        .block_entity(pos)
+        .is_some_and(|b| b.data.contains_key(SONG_TICKS))
+}
+
+fn jukebox_id() -> u32 {
+    state::block_id(state::default_of("minecraft:jukebox"))
+}
+
+// A disc that plays in a playlist jukebox loops, like JukeboxBlockEntity shouldLoop.
+fn should_loop(level: &dyn Level, pos: Pos) -> bool {
+    record_of(level, pos).is_some_and(|d| is_music_disc(&d)) && jukebox_playlist_mode(level, pos)
+}
+
+// Puts a disc in or takes it out and plays or stops its song, like JukeboxBlockEntity setTheItem.
+pub(super) fn set_the_item(level: &mut dyn Level, pos: Pos, item: ItemStack) {
+    let inserted = !item.is_empty();
+    let song = song_of(&item).filter(|_| inserted);
+    if let Some(be) = level.block_entity_mut(pos) {
+        if inserted {
+            be.data.insert(
+                RECORD.into(),
+                Tag::Compound(magnetite_entity::item_to_nbt(&item)),
+            );
+        } else {
+            be.data.shift_remove(RECORD);
+        }
+    }
+    let state = level.block(pos);
+    if state::is(state, "minecraft:jukebox") {
+        let new = with_flag_(state, inserted);
+        set_quiet(level, pos, new);
+        // A disc going into a playlist jukebox makes no block change event.
+        if !inserted || !jukebox_playlist_mode(level, pos) {
+            crate::game_event(level, crate::GameEvent::BlockChange, pos, None, Some(new));
+        }
+    }
+    match song {
+        Some(song) => play_song(level, pos, &song),
+        None => stop_song(level, pos),
+    }
+}
+
 // Starts the song of a disc, like vanilla JukeboxSongPlayer play.
-fn play_song(level: &mut dyn Level, pos: Pos, disc: &ItemStack) {
-    let Some(song) = song_of(disc) else {
-        return;
-    };
+fn play_song(level: &mut dyn Level, pos: Pos, song: &str) {
     let id = magnetite_data::network::registry("minecraft:jukebox_song")
-        .and_then(|r| r.id_of(&song))
+        .and_then(|r| r.id_of(song))
         .unwrap_or(0) as i32;
     if let Some(be) = level.block_entity_mut(pos) {
         be.data.insert(SONG_TICKS.into(), Tag::Long(0));
     }
     level.level_event(1010, pos, id);
+    on_song_changed(level, pos);
 }
 
 // Stops a playing song, like vanilla JukeboxSongPlayer stop.
@@ -513,11 +680,69 @@ fn stop_song(level: &mut dyn Level, pos: Pos) {
             .with_state(Some(state)),
         );
         level.level_event(1011, pos, 0);
+        on_song_changed(level, pos);
     }
 }
 
-/// One tick of a jukebox, the song runs out and allays hear it, like JukeboxSongPlayer tick.
+// Loops a stopped playlist and tells neighbours and comparators, like JukeboxBlockEntity onSongChanged.
+fn on_song_changed(level: &mut dyn Level, pos: Pos) {
+    if !is_playing(level, pos) && should_loop(level, pos) {
+        try_advance_playlist(level, pos, true);
+    }
+    let id = jukebox_id();
+    crate::update::update_neighbors_at(level, pos, id);
+    crate::update::update_neighbour_for_output_signal(level, pos, id);
+}
+
+// Swaps in the next disc of the container above or replays the song, like tryToAdvancePlaylist.
+fn try_advance_playlist(level: &mut dyn Level, pos: Pos, replay: bool) {
+    use crate::redstone::container::{container_size, read_items, write_items};
+    let above = offset(pos, Dir::Up);
+    let Some(mut items) = level
+        .block_entity(above)
+        .and_then(|b| Some(read_items(b, container_size(&b.kind)?)))
+    else {
+        return;
+    };
+    let next = next_playlist_position(&items, playlist_position(level, pos).unwrap_or(-1));
+    set_playlist_position(level, pos, next);
+    let current = record_of(level, pos).unwrap_or_default();
+    match next {
+        // The disc that played goes where the next one was, like advancePlaylist.
+        Some(slot) => {
+            let record = std::mem::replace(&mut items[slot], current);
+            if let Some(be) = level.block_entity_mut(above) {
+                write_items(be, &items);
+            }
+            let chest = state::block_id(level.block(above));
+            crate::update::update_neighbour_for_output_signal(level, above, chest);
+            set_the_item(level, pos, record);
+        }
+        None if replay => set_the_item(level, pos, current),
+        None => {}
+    }
+}
+
+/// One tick of a jukebox, its song plays on and a playlist moves to the next disc.
 pub fn tick_jukebox(level: &mut dyn Level, pos: Pos) {
+    let state = level.block(pos);
+    if !state::is(state, "minecraft:jukebox") {
+        return;
+    }
+    // Like the JukeboxBlock ticker, tickWithRecord or tickWithoutRecord.
+    if flag(state, "has_record") {
+        if is_playing(level, pos) {
+            tick_song(level, pos, state);
+        } else if should_loop(level, pos) {
+            try_advance_playlist(level, pos, true);
+        }
+    } else if flag(state, "playlist_mode") {
+        try_advance_playlist(level, pos, false);
+    }
+}
+
+// The song runs out or allays hear it and notes rise, like JukeboxSongPlayer tick.
+fn tick_song(level: &mut dyn Level, pos: Pos, state: u32) {
     let Some(ticks) = level
         .block_entity(pos)
         .and_then(|b| b.data.get(SONG_TICKS))
@@ -527,13 +752,12 @@ pub fn tick_jukebox(level: &mut dyn Level, pos: Pos) {
     };
     let length = record_of(level, pos)
         .and_then(|d| song_of(&d))
-        .map_or(0, |s| song_ticks(&s));
+        .map_or(0, |s| song_facts(&s).0);
     if ticks >= length + 20 {
         stop_song(level, pos);
         return;
     }
     if ticks % 20 == 0 {
-        let state = level.block(pos);
         level.game_event(
             magnetite_entity::gameevent::Emission::at_block(
                 magnetite_entity::gameevent::GameEvent::JukeboxPlay,
@@ -541,9 +765,11 @@ pub fn tick_jukebox(level: &mut dyn Level, pos: Pos) {
             )
             .with_state(Some(state)),
         );
+        // Notes rise one block higher over a playlist chest.
+        let lift = 1.2f32 + if should_loop(level, pos) { 1.0 } else { 0.0 };
         let at = [
             pos[0] as f64 + 0.5,
-            pos[1] as f64 + 1.2000000476837158,
+            pos[1] as f64 + f64::from(lift),
             pos[2] as f64 + 0.5,
         ];
         let color = level.next_int(4) as f32 / 24.0;
@@ -555,22 +781,48 @@ pub fn tick_jukebox(level: &mut dyn Level, pos: Pos) {
             level.particles(p, at, 0, [color, 0.0, 0.0], 1.0);
         }
     }
-    if let Some(be) = level.block_entity_mut(pos) {
+    // The counter is server data, so no block entity packet goes out.
+    if let Some(be) = level.block_entity_quiet(pos) {
         be.data.insert(SONG_TICKS.into(), Tag::Long(ticks + 1));
     }
 }
 
-fn pop_record(level: &mut dyn Level, pos: Pos) {
-    let rec = level
-        .block_entity_mut(pos)
-        .and_then(|b| b.data.shift_remove("RecordItem"));
-    if let Some(Tag::Compound(c)) = rec
-        && let Some(item) = magnetite_entity::item_from_nbt(&c)
-    {
-        let x = pos[0] as f64 + 0.5 + (level.next_float() * 0.7 - 0.35) as f64;
-        let y = pos[1] as f64 + 1.01;
-        let z = pos[2] as f64 + 0.5 + (level.next_float() * 0.7 - 0.35) as f64;
-        level.spawn_item([x, y, z], item);
+// Throws the disc out, over the chest in playlist mode, like JukeboxBlockEntity popOutTheItem.
+fn pop_out(level: &mut dyn Level, pos: Pos) {
+    let Some(item) = record_of(level, pos).filter(|i| !i.is_empty()) else {
+        return;
+    };
+    set_the_item(level, pos, ItemStack::empty());
+    let (x, y, z) = (pos[0] as f64, pos[1] as f64, pos[2] as f64);
+    let at = if jukebox_playlist_mode(level, pos) {
+        [x + 0.5, y + 2.200000047683716, z + 0.5]
+    } else {
+        let dx = f64::from((level.next_float() - 0.5) * 0.7);
+        let dz = f64::from((level.next_float() - 0.5) * 0.7);
+        [x + 0.5 + dx, y + 1.01, z + 0.5 + dz]
+    };
+    level.spawn_item(at, item);
+    on_song_changed(level, pos);
+}
+
+/// Rolls the harvest table of a full hive that was sheared, like dropHoneycomb.
+pub(crate) fn drop_honeycomb(
+    level: &mut dyn Level,
+    state: u32,
+    pos: Pos,
+    tool: &ItemStack,
+    by: Option<i32>,
+) {
+    let be = level.block_entity(pos).cloned();
+    let params = crate::loot::LootParams {
+        tool: Some(tool),
+        be: be.as_ref(),
+        interacting: by,
+        ..Default::default()
+    };
+    let table = "loot_table/harvest/beehive.json";
+    for item in crate::loot::roll_path(level, table, state, pos, &params) {
+        crate::registry::pop_resource(level, pos, item);
     }
 }
 
@@ -600,7 +852,7 @@ impl Behaviour for Beehive {
         if name == "minecraft:shears" {
             play(level, pos, "minecraft:block.beehive.shear", 1.0, 1.0);
             crate::game_event(level, crate::GameEvent::Shear, pos, Some(ctx.player), None);
-            crate::registry::pop_resource(level, pos, stack("minecraft:honeycomb", 3));
+            drop_honeycomb(level, state, pos, &ctx.item, Some(ctx.player));
             crate::items::hurt_held(level, ctx, 1);
         } else if name == "minecraft:glass_bottle" {
             play(level, pos, "minecraft:item.bottle.fill", 1.0, 1.0);
@@ -640,7 +892,12 @@ impl Behaviour for EntityOnly {
         default_entity(state)
     }
     fn pre_remove(&self, level: &mut dyn Level, _state: u32, pos: Pos) {
+        crate::container_loot::unpack(level, pos, None);
         let items = Container::items(level, pos);
         drop_items(level, pos, items);
     }
 }
+
+#[cfg(test)]
+#[path = "jukebox_tests.rs"]
+mod jukebox_tests;

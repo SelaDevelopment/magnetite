@@ -82,6 +82,11 @@ impl Section {
         (y << 8) | (z << 4) | x
     }
 
+    /// Biome at local coordinates.
+    pub fn biome(&self, x: usize, y: usize, z: usize) -> u32 {
+        self.biomes.get(Self::index(x, y, z))
+    }
+
     /// Block state at local coordinates.
     pub fn get(&self, x: usize, y: usize, z: usize) -> u32 {
         self.blocks.get(Self::index(x, y, z))
@@ -147,6 +152,13 @@ pub struct ScheduledTick {
 
 // Offset that keeps the y of every vanilla build height positive in a block entity key.
 const KEY_Y: i32 = 2048;
+
+/// True for the sixteen columns at the edge of a chunk that terrain blending samples.
+pub fn is_border_sample(x: usize, z: usize) -> bool {
+    let sampled = |v: usize| v & 3 == 0 || v == 15;
+    let edge = |v: usize| v == 0 || v == 15;
+    sampled(x) && sampled(z) && (edge(x) || edge(z))
+}
 
 /// Key of a block inside its chunk, used for block entities. Keys sort by y, then z, then x.
 pub fn local_key(x: i32, y: i32, z: i32) -> u32 {
@@ -258,6 +270,10 @@ pub struct ChunkMeta {
     pub structures: Compound,
     /// Plugin data of the chunk, saved as ChunkBukkitValues like Paper.
     pub plugin_values: Compound,
+    /// Section range of old terrain that vanilla blends new chunks against.
+    pub blending_data: Option<Compound>,
+    /// Blocks vanilla updates once the chunk starts ticking, saved as PostProcessing.
+    pub post_processing: Vec<[i32; 3]>,
 }
 
 /// A loaded chunk column.
@@ -278,6 +294,8 @@ pub struct Chunk {
     pub fluid_ticks: Vec<ScheduledTick>,
     /// Changed since the last save.
     pub unsaved: bool,
+    /// True for a chunk whose generation just finished, which vanilla gives its first animals.
+    pub generated: bool,
     /// Saved fields the game does not use.
     pub meta: ChunkMeta,
     /// Dimension id, zero overworld, one nether, two end. Packets carry sky light when it has some.
@@ -285,6 +303,8 @@ pub struct Chunk {
     // Section y of the lowest section.
     min_section: i32,
     packet: Mutex<Option<Arc<Vec<u8>>>>,
+    // Block writes so far into the columns blending samples, which tells a copy of them when it went stale.
+    border_edits: u64,
 }
 
 impl Chunk {
@@ -304,10 +324,12 @@ impl Chunk {
             block_ticks: Vec::new(),
             fluid_ticks: Vec::new(),
             unsaved: false,
+            generated: false,
             meta: ChunkMeta::default(),
             dim: 0,
             min_section: min_y >> 4,
             packet: Mutex::new(None),
+            border_edits: 0,
         }
     }
 
@@ -412,6 +434,26 @@ impl Chunk {
         }
     }
 
+    /// Biome at world y and local x, z, with y clamped to the chunk like vanilla.
+    pub fn biome(&self, x: usize, y: i32, z: usize) -> u32 {
+        if self.sections.is_empty() {
+            return 0;
+        }
+        let y = y.clamp(self.min_y(), self.max_y());
+        match self.section_index(y) {
+            Some(i) => self.sections[i].biome(x & 15, (y & 15) as usize, z & 15),
+            None => 0,
+        }
+    }
+
+    /// Block biomes of the whole chunk.
+    pub fn column_biomes(&self) -> crate::ColumnBiomes {
+        crate::ColumnBiomes {
+            min_y: self.min_y(),
+            sections: self.sections.iter().map(|s| s.biomes.clone()).collect(),
+        }
+    }
+
     /// Sets a block and drops the cached packet.
     pub fn set_block(&mut self, x: usize, y: i32, z: usize, state: u32) -> u32 {
         let Some(i) = self.section_index(y) else {
@@ -419,7 +461,20 @@ impl Chunk {
         };
         *self.packet.get_mut() = None;
         self.unsaved = true;
+        self.border_edits += u64::from(is_border_sample(x, z));
         self.sections[i].set(x, (y & 15) as usize, z, state)
+    }
+
+    /// Writes a block like a vanilla ore that lands in a complete chunk, which neither saves nor sends it.
+    pub fn land_block(&mut self, x: usize, y: i32, z: usize, state: u32) {
+        let unsaved = self.unsaved;
+        self.set_block(x, y, z, state);
+        self.unsaved = unsaved;
+    }
+
+    /// Count of block writes so far into the columns blending samples, which tells a copy of them when it went stale.
+    pub fn border_edits(&self) -> u64 {
+        self.border_edits
     }
 
     /// Drops the cached packet after a light change.
@@ -427,20 +482,30 @@ impl Chunk {
         *self.packet.get_mut() = None;
     }
 
-    /// Height above the bottom of the highest non air block per column.
-    fn heights(&self) -> [u16; 256] {
-        let mut h = [0u16; 256];
-        for z in 0..16 {
-            for x in 0..16 {
-                'col: for (si, s) in self.sections.iter().enumerate().rev() {
-                    if s.is_empty() {
+    /// The world surface, motion blocking and motion blocking without leaves heightmaps the client gets, as heights above the bottom.
+    fn heights(&self) -> [[u16; 256]; 3] {
+        let flags = client_heightmap_flags();
+        let mut h = [[0u16; 256]; 3];
+        for col in 0..256 {
+            let (x, z) = (col & 15, col >> 4);
+            let mut left = 0b111u8;
+            'col: for (si, s) in self.sections.iter().enumerate().rev() {
+                if s.is_empty() {
+                    continue;
+                }
+                for y in (0..16).rev() {
+                    let hit = flags[s.get(x, y, z) as usize] & left;
+                    if hit == 0 {
                         continue;
                     }
-                    for y in (0..16).rev() {
-                        if !is_air(s.get(x, y, z)) {
-                            h[z * 16 + x] = (si * 16 + y + 1) as u16;
-                            break 'col;
+                    for (k, map) in h.iter_mut().enumerate() {
+                        if hit & (1 << k) != 0 {
+                            map[col] = (si * 16 + y + 1) as u16;
                         }
+                    }
+                    left &= !hit;
+                    if left == 0 {
+                        break 'col;
                     }
                 }
             }
@@ -509,16 +574,18 @@ impl Chunk {
         let mut sections = Vec::with_capacity(4096);
         self.sections.iter().for_each(|s| s.write(&mut sections));
         let heights = self.heights();
-        let hm = Self::heightmap(&heights, self.height() as u32);
         LevelChunkWithLight {
             x: self.pos.x,
             z: self.pos.z,
+            // Vanilla sends the client heightmaps by type id, world surface, motion blocking and the same without leaves.
             heightmaps: [1, 4, 5]
-                .map(|k| Heightmap {
+                .iter()
+                .zip(&heights)
+                .map(|(&k, h)| Heightmap {
                     kind: VarInt(k),
-                    data: hm.clone(),
+                    data: Self::heightmap(h, self.height() as u32),
                 })
-                .to_vec(),
+                .collect(),
             sections: ByteArray(sections),
             block_entities: self
                 .block_entities
@@ -539,7 +606,7 @@ impl Chunk {
                 let all = self.light.all_sections();
                 self.light_data(all, all)
             } else {
-                self.crop_light(self.fallback_light(&heights))
+                self.crop_light(self.fallback_light(&heights[0]))
             },
         }
     }
@@ -550,6 +617,48 @@ impl Chunk {
         slot.get_or_insert_with(|| Arc::new(self.to_packet().to_bytes()))
             .clone()
     }
+}
+
+// Per state the client heightmaps it counts for, one world surface, two motion blocking, four the same without leaves.
+fn client_heightmap_flags() -> Arc<Vec<u8>> {
+    use magnetite_data::blocks::{Fluid, STATE_COUNT, by_name, fluid};
+    use magnetite_data::network::{tags, tags_generation};
+    static CACHE: Mutex<Option<(u64, Arc<Vec<u8>>)>> = Mutex::new(None);
+    let generation = tags_generation();
+    let mut cache = CACHE.lock();
+    if let Some((g, flags)) = cache.as_ref()
+        && *g == generation
+    {
+        return flags.clone();
+    }
+    let n = STATE_COUNT as usize;
+    // Data pack tags count too, like the live tags vanilla tests the heightmap blocks against.
+    let tagged = |name: &str| {
+        let mut out = vec![false; n];
+        let ids = tags().get("minecraft:block").and_then(|t| t.get(name));
+        for &id in ids.into_iter().flatten() {
+            let block = magnetite_data::registries::BLOCK
+                .name(id as u32)
+                .and_then(by_name);
+            if let Some(b) = block {
+                out[b.first_state as usize..(b.first_state + b.state_count) as usize].fill(true);
+            }
+        }
+        out
+    };
+    let motion = tagged("minecraft:blocks_motion_in_heightmap");
+    let no_leaves = tagged("minecraft:blocks_motion_in_heightmap_no_leaves");
+    let flags: Vec<u8> = (0..n)
+        .map(|s| {
+            let wet = fluid(s as u32) != Fluid::None;
+            u8::from(!is_air(s as u32))
+                | u8::from(motion[s] || wet) << 1
+                | u8::from(no_leaves[s] || wet) << 2
+        })
+        .collect();
+    let flags = Arc::new(flags);
+    *cache = Some((generation, flags.clone()));
+    flags
 }
 
 /// Chunk storage cell. Access rules are enforced by the Lattice scheduler.
@@ -596,6 +705,26 @@ impl ChunkCell {
 mod tests {
     use super::*;
     use magnetite_data::blocks::default_state;
+
+    #[test]
+    fn plants_under_water_count_as_fluid_like_vanilla() {
+        for name in [
+            "minecraft:water",
+            "minecraft:kelp",
+            "minecraft:seagrass",
+            "minecraft:bubble_column",
+        ] {
+            assert!(has_fluid(default_state(name).unwrap()), "{name}");
+        }
+        let stairs = magnetite_data::blocks::by_name("minecraft:oak_stairs").unwrap();
+        let wet = stairs.state_with(&[("waterlogged", "true")]).unwrap();
+        let dry = stairs.state_with(&[("waterlogged", "false")]).unwrap();
+        assert!(has_fluid(wet) && !has_fluid(dry));
+        assert!(!has_fluid(default_state("minecraft:stone").unwrap()));
+        let mut s = Section::empty(0);
+        s.set(1, 2, 3, default_state("minecraft:kelp_plant").unwrap());
+        assert_eq!(s.fluids, 1);
+    }
 
     // Reads one heightmap entry of a packed long array.
     fn entry(data: &[i64], bits: usize, i: usize) -> i64 {

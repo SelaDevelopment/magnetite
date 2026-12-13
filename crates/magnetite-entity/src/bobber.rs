@@ -56,6 +56,8 @@ pub struct FishingApi {
     pub sky_influenced: bool,
     /// Legacy bite chance, minus one for the weather default.
     pub bite_chance: f64,
+    /// Farthest the owner may stand before the line breaks.
+    pub max_distance: f32,
 }
 
 impl Default for FishingApi {
@@ -68,6 +70,7 @@ impl Default for FishingApi {
             rain_influenced: true,
             sky_influenced: true,
             bite_chance: -1.0,
+            max_distance: 32.0,
         }
     }
 }
@@ -171,7 +174,10 @@ impl<P> Entity<P> {
     pub(crate) fn tick_bobber(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let owner = self.thing().and_then(|t| t.owner);
         let me = owner.and_then(|o| level.player(o));
-        if me.is_none_or(|p| p.pos.distance_sqr(self.pos) > 1024.0) {
+        let reach = self
+            .bobber()
+            .map_or(32.0, |b| f64::from(b.api.max_distance));
+        if me.is_none_or(|p| p.pos.distance_sqr(self.pos) > reach * reach) {
             self.remove(fx);
             return;
         }

@@ -10,8 +10,7 @@ use magnetite_data::entity_data::{
     thrown_trident, wither_skull,
 };
 use magnetite_entity::{
-    BobberState, Body, CartKind, EffectSpec, Ext, Missile, NearEntity, Pickup, ThingKind,
-    Throwable, Vec3,
+    BobberState, Body, CartKind, EffectSpec, Ext, Missile, NearEntity, Pickup, ThingKind, Vec3,
 };
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{BlockPos, ItemStack, MetaValue, Particle, ParticleOptions};
@@ -483,14 +482,8 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
         }),
         ThingKind::Thrown(what) => match key {
             "thrown_item" => Some(Prop::Item(
-                meta_item(e, thrown::DATA_ITEM_STACK.index).unwrap_or_else(|| {
-                    item_named(match what {
-                        Throwable::Snowball => "snowball",
-                        Throwable::Egg => "egg",
-                        Throwable::EnderPearl => "ender_pearl",
-                        Throwable::ExperienceBottle => "experience_bottle",
-                    })
-                }),
+                meta_item(e, thrown::DATA_ITEM_STACK.index)
+                    .unwrap_or_else(|| item_named(what.entity_name())),
             )),
             _ => None,
         },
@@ -565,6 +558,7 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
             "rain" => flag(b.api.rain_influenced),
             "sky" => flag(b.api.sky_influenced),
             "bite_chance" => Prop::Double(b.api.bite_chance),
+            "max_distance" => Prop::Double(f64::from(b.api.max_distance)),
             _ => return None,
         }),
         ThingKind::Static => read_static(e, key),
@@ -1237,6 +1231,7 @@ fn apply_bobber(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<Pr
         "rain" => b.api.rain_influenced = v.flag()?,
         "sky" => b.api.sky_influenced = v.flag()?,
         "bite_chance" => b.api.bite_chance = v.double()?,
+        "max_distance" => b.api.max_distance = v.double()? as f32,
         _ => return None,
     }
     Some(Prop::None)
@@ -1450,14 +1445,46 @@ impl crate::host::GameHost {
         }
     }
 
-    /// Op 130, the slots of a minecart or boat with a chest, read whole or set one at a time.
+    // Rolls the loot of a container entity first, also of one that still waits to spawn.
+    fn open_thing(&self, id: i32) {
+        use crate::plugin_entity_ext::{sealed, unpack};
+        let queued = {
+            let mut ops = self.ops.lock();
+            let at = ops
+                .pending
+                .iter()
+                .position(|p| matches!(p, Pending::Spawn(_, e) if e.id == id && sealed(e)));
+            at.map(|at| (at, ops.pending.remove(at)))
+        };
+        // The loot event may call back into the queue, so it runs without the lock.
+        if let Some((at, mut p)) = queued {
+            if let Pending::Spawn(_, e) = &mut p {
+                unpack(e, None);
+            }
+            let mut ops = self.ops.lock();
+            let at = at.min(ops.pending.len());
+            ops.pending.insert(at, p);
+            return;
+        }
+        crate::world_access::game_mut(|g| {
+            if let Some(e) = g.entities.get_mut(id) {
+                unpack(e, None);
+            }
+        });
+    }
+
+    /// Op 130, the slots of a minecart or boat with a chest, read as stored, set one at a time or read after the loot rolled.
     pub(crate) fn thing_items(
         &self,
         r: &mut WireReader<'_>,
         w: &mut WireWriter,
     ) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
-        if r.int().ok_or(-1)? == 0 {
+        let sub = r.int().ok_or(-1)?;
+        if sub != 0 {
+            self.open_thing(id);
+        }
+        if sub != 1 {
             let items = crate::world_access::game(|g| match g.ent(id) {
                 Some(e) => crate::plugin_entity_ext::container_items(e),
                 // A container spawned this tick still waits in the queue.

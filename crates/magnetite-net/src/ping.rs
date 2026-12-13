@@ -32,6 +32,8 @@ pub struct Status {
     pub protocol: i32,
     /// Server icon as a data URL, empty for none.
     pub favicon: String,
+    /// How to reach the server owner, empty for none.
+    pub contact: String,
     /// Listed names with their ids.
     pub sample: Vec<(String, Uuid)>,
     /// The players part is left out.
@@ -111,7 +113,10 @@ pub fn payload(client: &Client<'_>, s: &Status) -> Vec<u8> {
     o.bytes(&ip).int(i32::from(client.addr.port()));
     o.str(client.host).int(i32::from(client.port));
     o.int(client.protocol).str(&s.motd).int(s.online).int(s.max);
-    o.str(&s.version).int(s.protocol).str(&s.favicon);
+    o.str(&s.version)
+        .int(s.protocol)
+        .str(&s.favicon)
+        .str(&s.contact);
     o.int(s.sample.len() as i32);
     for (name, id) in &s.sample {
         let (hi, lo) = id.as_u64_pair();
@@ -137,6 +142,7 @@ pub fn apply(answer: &[u8], s: &mut Status) -> bool {
         s.version = r.str()?;
         s.protocol = r.int()?;
         s.favicon = r.str()?;
+        s.contact = r.str()?;
         let n = r.int()?.clamp(0, 4096);
         let mut sample = Vec::new();
         for _ in 0..n {
@@ -171,6 +177,9 @@ pub fn json(s: &Status, secure_chat: bool) -> serde_json::Value {
     if !s.favicon.is_empty() {
         out["favicon"] = json!(s.favicon);
     }
+    if !s.contact.is_empty() {
+        out["contact"] = json!(s.contact);
+    }
     out
 }
 
@@ -183,9 +192,10 @@ mod tests {
             motd: r#"{"text":"hi"}"#.into(),
             online: 2,
             max: 20,
-            version: "Magnetite 26.3".into(),
-            protocol: 777,
+            version: "Magnetite 26.4".into(),
+            protocol: 778,
             favicon: String::new(),
+            contact: "owner@example.com".into(),
             sample: vec![("Ann".into(), Uuid::from_u128(5))],
             hide_players: false,
         }
@@ -197,7 +207,7 @@ mod tests {
             addr: "10.0.0.2:5000".parse().unwrap(),
             host: "play.example",
             port: 25565,
-            protocol: 777,
+            protocol: 778,
         };
         let p = payload(&client, &status());
         let mut r = In(&p);
@@ -206,12 +216,13 @@ mod tests {
         assert_eq!(r.int(), Some(5000));
         assert_eq!(r.str().as_deref(), Some("play.example"));
         assert_eq!(r.int(), Some(25565));
-        assert_eq!(r.int(), Some(777));
+        assert_eq!(r.int(), Some(778));
         assert_eq!(r.str().as_deref(), Some(r#"{"text":"hi"}"#));
         assert_eq!((r.int(), r.int()), (Some(2), Some(20)));
-        assert_eq!(r.str().as_deref(), Some("Magnetite 26.3"));
-        assert_eq!(r.int(), Some(777));
+        assert_eq!(r.str().as_deref(), Some("Magnetite 26.4"));
+        assert_eq!(r.int(), Some(778));
         assert_eq!(r.str().as_deref(), Some(""));
+        assert_eq!(r.str().as_deref(), Some("owner@example.com"));
         assert_eq!(r.int(), Some(1));
         assert_eq!(r.str().as_deref(), Some("Ann"));
         assert_eq!((r.long(), r.long()), (Some(0), Some(5)));
@@ -228,7 +239,7 @@ mod tests {
             .int(9)
             .str("Custom")
             .int(5);
-        o.str("data:image/png;base64,AA").int(0);
+        o.str("data:image/png;base64,AA").str("").int(0);
         assert!(apply(&o.0, &mut s));
         assert!(s.hide_players);
         assert_eq!((s.online, s.max, s.protocol), (7, 9, 5));
@@ -238,8 +249,10 @@ mod tests {
         assert_eq!(j["version"]["name"], "Custom");
         assert_eq!(j["description"]["text"], "bye");
         assert_eq!(j["favicon"], "data:image/png;base64,AA");
+        assert!(j.get("contact").is_none(), "a plugin cleared the contact");
         assert!(apply(&[], &mut s), "no answer keeps the status");
         let shown = json(&status(), true);
         assert_eq!(shown["players"]["sample"][0]["name"], "Ann");
+        assert_eq!(shown["contact"], "owner@example.com");
     }
 }

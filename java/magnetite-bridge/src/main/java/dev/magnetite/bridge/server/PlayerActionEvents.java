@@ -826,6 +826,8 @@ final class PlayerActionEvents {
             state.repairItemCount = in.i32();
             String rename = in.text();
             state.rename = rename.isEmpty() ? null : rename;
+            state.maxRepairCost = in.i32();
+            state.bypassLimit = in.i32() != 0;
         }
         if (p == null || slots.length == 0) {
             return NONE;
@@ -844,7 +846,7 @@ final class PlayerActionEvents {
         }
         Wire.Writer w = out(now.equals(result) ? 0 : CHANGED).bytes(ItemCodec.encode(now));
         if (kind == 0) {
-            w.i32(state.repairCost).i32(state.repairItemCount);
+            w.i32(state.repairCost).i32(state.repairItemCount).i32(state.maxRepairCost).i32(state.bypassLimit ? 1 : 0);
         }
         return w.toBytes();
     }

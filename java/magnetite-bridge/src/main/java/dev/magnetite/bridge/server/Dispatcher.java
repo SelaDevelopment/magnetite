@@ -97,6 +97,8 @@ public final class Dispatcher implements UpcallHandler {
         for (MagnetitePlayer player : server.players().online()) {
             player.entityScheduler().tick(tick);
             player.pollCookies();
+            // Validators of built menu views run each tick like Paper stillValidWithApi.
+            player.tickMenu();
         }
         dev.magnetite.bridge.entity.EntityApis.tickSchedulers(tick);
         // Maps with plugin renderers draw for the players holding them.

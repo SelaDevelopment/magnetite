@@ -8,7 +8,7 @@ mod signs;
 pub mod stack;
 #[cfg(test)]
 mod tests;
-mod transform;
+pub(crate) mod transform;
 
 use crate::behaviour::{UseContext, UseResult};
 use crate::level::{Level, Pos};

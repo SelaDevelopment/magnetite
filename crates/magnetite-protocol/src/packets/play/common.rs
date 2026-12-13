@@ -104,6 +104,8 @@ crate::state_copies!("Moves the client to another server." {
     host: String,
     #[mc(varint)]
     port: i32,
+    /// String properties for the target server.
+    properties: Vec<(String, String)>,
 } =>
     TransferPlay Play Clientbound cb::TRANSFER;
 );
@@ -358,6 +360,7 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
         TransferPlay {
             host: "play.example.com".into(),
             port: 25565,
+            properties: vec![("from".into(), "lobby".into())],
         },
     );
     add(

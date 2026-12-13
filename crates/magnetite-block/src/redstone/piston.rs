@@ -299,7 +299,7 @@ fn neighbor_signal(level: &dyn Level, pos: Pos, push_dir: Dir) -> bool {
 
 // Moving block entity data.
 
-// Vanilla 26.3 block state codec, the id alone for a default state or an id with properties.
+// Vanilla block state codec, the id alone for a default state or an id with properties.
 fn state_to_nbt(s: u32) -> Tag {
     let info = state::info(s);
     if s == info.default_state {

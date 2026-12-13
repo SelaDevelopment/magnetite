@@ -190,6 +190,10 @@ impl Level for Capture<'_> {
         self.inner.player_facts(id)
     }
 
+    fn loot_party(&self, id: i32) -> Option<magnetite_entity::loot::KillerGear> {
+        self.inner.loot_party(id)
+    }
+
     fn trial_omen(&mut self, player: i32) {
         self.inner.trial_omen(player);
     }
@@ -233,6 +237,10 @@ impl Level for Capture<'_> {
 
     fn creaking_twitch(&mut self, id: i32, cause: Option<i32>, explosion: bool) {
         self.inner.creaking_twitch(id, cause, explosion);
+    }
+
+    fn unpack_container_entity(&mut self, id: i32) -> bool {
+        self.inner.unpack_container_entity(id)
     }
 
     fn container_entities_in_box(
@@ -371,6 +379,10 @@ impl Level for Capture<'_> {
 
     fn biome(&self, pos: Pos) -> Option<String> {
         self.inner.biome(pos)
+    }
+
+    fn attribute_check(&self, check: &serde_json::Value, at: [f64; 3]) -> Option<bool> {
+        self.inner.attribute_check(check, at)
     }
 
     fn increased_fire_burnout(&self, pos: Pos) -> bool {

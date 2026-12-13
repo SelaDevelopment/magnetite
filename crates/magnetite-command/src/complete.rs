@@ -1,9 +1,9 @@
 use crate::dispatch::Suggestions;
 use crate::selector::Source;
 use crate::server::Server;
-use crate::tree::{ASK_SERVER, Tree};
+use crate::tree::Tree;
 use magnetite_protocol::types::command::{
-    ArgumentParser, CommandNodeKind, PlainParser, StringKind,
+    ArgumentParser, CommandNodeKind, ContextKind, CustomSuggestion, PlainParser, StringKind,
 };
 
 /// One suggestion with its byte range in the line.
@@ -809,7 +809,7 @@ fn arg_end(env: &Env, parser: &ArgumentParser, pos: usize) -> Option<usize> {
                 !r.read_while(|c| c != ' ').is_empty()
             }
         }
-        ArgumentParser::Time { min } => {
+        ArgumentParser::Time { min, max } => {
             let v = r.number().parse::<f32>().ok();
             let unit = r.unquoted();
             let factor = match unit {
@@ -818,7 +818,10 @@ fn arg_end(env: &Env, parser: &ArgumentParser, pos: usize) -> Option<usize> {
                 "t" | "" => 1.0,
                 _ => 0.0,
             };
-            v.is_some_and(|v| factor > 0.0 && (v * factor).round() as i32 >= *min)
+            v.is_some_and(|v| {
+                let ticks = (v * factor).round() as i32;
+                factor > 0.0 && min.is_none_or(|m| ticks >= m) && max.is_none_or(|m| ticks <= m)
+            })
         }
         ArgumentParser::ResourceOrTag(reg) => {
             let tag = r.eat('#');
@@ -831,21 +834,35 @@ fn arg_end(env: &Env, parser: &ArgumentParser, pos: usize) -> Option<usize> {
                 }
             })
         }
-        ArgumentParser::ResourceOrTagKey(_) => {
-            r.eat('#');
-            identifier(&mut r).is_some()
-        }
         ArgumentParser::Resource(reg) => identifier(&mut r).is_some_and(|id| {
             let (ids, _) = crate::providers::registry(env.server, reg);
             ids.is_empty() || ids.contains(&id)
         }),
-        ArgumentParser::ResourceKey(_) => identifier(&mut r).is_some(),
         ArgumentParser::ResourceSelector(reg) => {
             let pattern = r.read_while(|c| ident_char(c) || c == '*' || c == '?');
             let pattern = full_id(pattern);
             let (ids, _) = crate::providers::registry(env.server, reg);
             ids.iter().any(|id| glob(&pattern, id))
         }
+        ArgumentParser::Coords { kind, .. } => coords(&mut r, kind.dims(), false),
+        ArgumentParser::Contextual { kind, .. } => {
+            let start = r.pos;
+            let word = r.read_while(|c| c != ' ');
+            // A slot source may be a bare slot range such as container.*, like SlotSourceArgument.
+            if *kind == ContextKind::SlotSource
+                && magnetite_entity::slot_source::slot_range(word).is_some()
+            {
+                true
+            } else {
+                r.pos = start;
+                match r.peek() {
+                    Some('{' | '[' | '"' | '\'') => snbt_value(&mut r),
+                    _ => identifier(&mut r).is_some(),
+                }
+            }
+        }
+        // The client checks the expression itself, the server only takes one word.
+        ArgumentParser::Pattern { .. } => !r.read_while(|c| c != ' ').is_empty(),
         ArgumentParser::Plain(p) => plain(env, &mut r, *p),
     };
     ok.then_some(r.pos)
@@ -889,9 +906,8 @@ fn plain(env: &Env, r: &mut Sr, p: PlainParser) -> bool {
                 true
             }
         }
-        PlainParser::Vec3 => coords(r, 3, false),
         PlainParser::BlockPos => coords(r, 3, true),
-        PlainParser::Vec2 | PlainParser::Rotation => coords(r, 2, false),
+        PlainParser::Rotation => coords(r, 2, false),
         PlainParser::ColumnPos => coords(r, 2, true),
         PlainParser::BlockState | PlainParser::ItemStack => block_like(r, false),
         PlainParser::BlockPredicate | PlainParser::ItemPredicate => block_like(r, true),
@@ -951,14 +967,7 @@ fn plain(env: &Env, r: &mut Sr, p: PlainParser) -> bool {
         PlainParser::Heightmap => one_of(r.unquoted(), HEIGHTMAPS),
         PlainParser::SwingAnimation => one_of(r.unquoted(), &["none", "whack", "stab"]),
         PlainParser::Uuid => uuid(r),
-        PlainParser::LootTable
-        | PlainParser::LootPredicate
-        | PlainParser::LootModifier
-        | PlainParser::ContextFloatProvider
-        | PlainParser::ContextIntProvider
-        | PlainParser::SlotSource
-        | PlainParser::Dialog
-        | PlainParser::Feature => match r.peek() {
+        PlainParser::Dialog | PlainParser::Feature => match r.peek() {
             Some('{' | '[' | '"' | '\'') => snbt_value(r),
             _ => identifier(r).is_some(),
         },
@@ -1260,8 +1269,8 @@ pub fn complete(
                 parser,
                 suggestions,
                 name,
-            } => match suggestions.as_deref() {
-                Some(ASK_SERVER) if child >= own => {
+            } => match suggestions {
+                Some(CustomSuggestion::AskServer) if child >= own => {
                     if !asked {
                         asked = true;
                         if let Some(label) = ctx.label
@@ -1271,7 +1280,7 @@ pub fn complete(
                         }
                     }
                 }
-                Some(ASK_SERVER) => {
+                Some(CustomSuggestion::AskServer) => {
                     let mut names = path(tree, ctx, upto);
                     names.push(name);
                     let values = ctx.nodes[..upto]

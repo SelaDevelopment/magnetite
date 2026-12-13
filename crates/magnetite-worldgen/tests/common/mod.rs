@@ -11,7 +11,10 @@ pub fn read_oracle(name: &str) -> Option<String> {
     match std::fs::read_to_string(&p) {
         Ok(s) => Some(s),
         Err(_) => {
-            eprintln!("skipping, missing oracle file {}", p.display());
+            magnetite_data::skip_test(&format!(
+                "{} is missing, run cargo xtask fixtures",
+                p.display()
+            ));
             None
         }
     }
@@ -22,7 +25,10 @@ pub fn read_oracle_bytes(name: &str) -> Option<Vec<u8>> {
     match std::fs::read(&p) {
         Ok(s) => Some(s),
         Err(_) => {
-            eprintln!("skipping, missing oracle file {}", p.display());
+            magnetite_data::skip_test(&format!(
+                "{} is missing, run cargo xtask fixtures",
+                p.display()
+            ));
             None
         }
     }

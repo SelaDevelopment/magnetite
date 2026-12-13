@@ -2,7 +2,7 @@
 
 use crate::game::Game;
 use magnetite_block::{Dir, Level, flags, offset};
-use magnetite_entity::entity_events::{Who, change_block, listening_change_block};
+use magnetite_entity::entity_events::{Who, break_door, change_block, listening_change_block};
 use magnetite_entity::gameevent::GameEvent;
 use magnetite_entity::mob::grief::{
     Grief, carried_block, has_glow_berries, host_by_infested, infested_by_host, is_infestable,
@@ -45,10 +45,10 @@ impl crate::blocks::ChunkAccess for NoChunks {
 
 // The drops of the block a dead enderman carried, on any thread, with every write dropped.
 fn carried_drops(
-    dim: u8,
+    (dim, pos): (u8, [i32; 3]),
     state: u32,
-    pos: [i32; 3],
     tool: &ItemStack,
+    holder: magnetite_entity::loot::KillerGear,
     seed: i64,
 ) -> Vec<ItemStack> {
     let info = crate::blocks::WorldInfo {
@@ -56,10 +56,12 @@ fn carried_drops(
         ..Default::default()
     };
     let (mut chunks, mut out) = (NoChunks, crate::blocks::BlockOut::default());
-    let mut level = crate::blocks::GameLevel::new(&mut chunks, info, seed as u64, &mut out);
+    let entity = Some(holder.entity.id);
+    let mut level =
+        crate::blocks::GameLevel::new(&mut chunks, info, seed as u64, &mut out).with_acting(holder);
     let params = magnetite_block::loot::LootParams {
         tool: Some(tool),
-        entity: true,
+        entity,
         ..Default::default()
     };
     magnetite_block::loot::drops_with(&mut level, state, pos, &params)
@@ -104,6 +106,14 @@ impl Game {
             }
             Grief::Berries { fox, pos } => self.fox_berries(fox, pos),
             Grief::Kindle { crystal, pos } => self.crystal_fire(crystal, pos),
+            Grief::BreakDoor { mob, pos, from } => self.break_door(mob, pos, from),
+            Grief::RemoveBlock { pos, from } => {
+                // Turtle eggs hold no fluid, so removing them leaves air, like Level removeBlock.
+                if self.bs(pos) == from {
+                    let air = magnetite_data::blocks::default_state("air").unwrap_or(0);
+                    self.with_level(|l| magnetite_block::set_block(l, pos, air, flags::ALL));
+                }
+            }
         }
     }
 
@@ -125,6 +135,28 @@ impl Game {
         self.entities
             .get(id)
             .is_some_and(|e| !e.removed && e.is_alive())
+    }
+
+    // The end of vanilla BreakDoorGoal, the upper half goes and the lower one falls with it and drops.
+    fn break_door(&mut self, id: i32, pos: [i32; 3], from: u32) {
+        if self.bs(pos) != from || !self.live_mob(id) {
+            return;
+        }
+        // Like Paper, a zombie whose door a plugin kept starts over.
+        if self.griefer(id).is_some_and(|who| break_door(who, pos)) {
+            if let Some(e) = self.entities.get_mut(id) {
+                e.restart_break_door();
+            }
+            return;
+        }
+        let air = magnetite_data::blocks::default_state("air").unwrap_or(0);
+        self.with_level(|l| magnetite_block::set_block(l, pos, air, flags::ALL));
+        let silent = self.entities.get(id).is_some_and(|e| e.is_silent());
+        if !silent {
+            self.entity_level_event(1021, pos, 0);
+        }
+        // Vanilla reads the block again for the break effect, which is air by now.
+        self.entity_level_event(if silent { 2014 } else { 2001 }, pos, 0);
     }
 
     // Vanilla EndermanTakeBlockGoal, the block goes and the enderman holds it.

@@ -1,10 +1,14 @@
 mod admin;
 mod advancements;
+mod ansi;
 mod area;
 mod authlib;
 mod block_effects;
 mod blocks;
 mod borders;
+mod bosses;
+mod breath;
+mod camels;
 mod chat;
 mod cmd_host;
 mod combat;
@@ -19,10 +23,6 @@ mod creaking;
 mod dimension;
 mod dispense_entity;
 mod elytra;
-pub use dimension::swap_stats;
-mod bosses;
-mod breath;
-mod camels;
 mod end_fight;
 mod ender_eye;
 mod entities;
@@ -40,6 +40,8 @@ mod host;
 mod host_blocks;
 mod host_entity_state;
 mod host_level;
+mod host_loot;
+mod host_loot_env;
 mod host_mobs;
 mod host_ops;
 mod host_species;
@@ -48,10 +50,12 @@ mod host_world;
 mod host_world_queries;
 mod interact;
 mod item_meta;
+mod item_slots;
 mod legacy_blocks;
 mod libraries;
 mod light;
 mod logs;
+mod loot_world;
 mod management;
 mod maps;
 mod memory;
@@ -83,6 +87,7 @@ mod plugin_gen;
 mod plugin_goals;
 mod plugin_hooks;
 mod plugin_items;
+mod plugin_menus;
 mod plugin_packets;
 mod plugin_player;
 mod plugin_profile;
@@ -91,6 +96,7 @@ mod plugin_stats;
 mod plugin_things;
 mod plugins;
 mod poi;
+mod post_process;
 mod profiler;
 mod profiles;
 pub mod properties;
@@ -387,6 +393,11 @@ pub(crate) fn prepare(config: Config) -> anyhow::Result<Prepared> {
             chat_spam_seconds: config.chat_spam_threshold_seconds,
             command_spam_seconds: config.command_spam_threshold_seconds,
             icon: magnetite_net::load_icon(&config.server_dir.join("server-icon.png")),
+            status_contact: config.status_contact_details.clone(),
+            legacy_status: config.enable_legacy_status,
+            allowed_connection_ids: magnetite_net::parse_connection_ids(
+                &config.allowed_connection_ids,
+            ),
         },
         Arc::new(Online(online.clone())),
     )?;

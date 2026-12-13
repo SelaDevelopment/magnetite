@@ -1,15 +1,23 @@
 // Background chunk generation in vanilla status order, final once its 3x3 square is decorated.
 
 use magnetite_anvil::{
-    ChunkStorage, ProtoData, Stage, read_chunk_in, read_proto, stage_of, write_proto,
+    BelowZero, BiomeUpgrade, BlendingInfo, ChunkStorage, HeldOld, OldChunkData, ProtoContent,
+    ProtoData, Stage, below_zero_of, blending_of, is_upgrading, read_chunk_in, read_old,
+    read_proto, stage_of, write_proto,
 };
 use magnetite_light::{Neighbourhood, light_chunk, section_mask};
 use magnetite_nbt::Compound;
-use magnetite_world::{BitMask, Chunk, ChunkPos, Section, is_air};
+use magnetite_world::{BitMask, Chunk, ChunkPos, ColumnBiomes, Section, is_air};
+use magnetite_worldgen::blending::{
+    BlendSource, Blender, BlendingData, HEIGHT_RANGE_CHUNKS, OldChunk, Side, StatesChunk,
+    border_ticks,
+};
+use magnetite_worldgen::feature::WriteLimits;
+use magnetite_worldgen::generator::TerrainInput;
 use magnetite_worldgen::packed::PackedTerrain;
-use magnetite_worldgen::structure::StructureGenerator;
+use magnetite_worldgen::structure::{SavedStarts, StructureGenerator};
 use magnetite_worldgen::{
-    Dimension, HeightmapKind, NoiseBlocks, TerrainBlocks, TerrainChunk, WorldGenerator,
+    Dimension, Grown, HeightmapKind, NoiseBlocks, TerrainBlocks, TerrainChunk, WorldGenerator,
 };
 use parking_lot::{Condvar, Mutex};
 use std::collections::{HashMap, HashSet};
@@ -84,9 +92,41 @@ struct State {
     entities: Map<ChunkPos, Vec<Compound>>,
     // Generation frontier chunks that changed since they were saved.
     dirty: Set<ChunkPos>,
+    // Ores that landed in the copy of a complete chunk, until a chunk the game gets has them too.
+    landed: Map<ChunkPos, Ores>,
+    // Ores that landed in chunks the game holds.
+    sent_ores: Vec<(ChunkPos, Ores)>,
+}
+
+/// Blocks a vanilla ore wrote into a complete chunk, with their positions.
+pub type Ores = Vec<([i32; 3], u32)>;
+
+fn land(chunk: &mut Chunk, ores: Ores) {
+    for ([x, y, z], state) in ores {
+        chunk.land_block((x & 15) as usize, y, (z & 15) as usize, state);
+    }
 }
 
 impl State {
+    // Takes in a chunk past its last decoration, which waits for light.
+    fn finish(
+        &mut self,
+        chunk: Chunk,
+        blocks: Arc<Vec<Section>>,
+        mask: BitMask,
+        entities: Vec<Compound>,
+    ) {
+        let pos = chunk.pos;
+        if !entities.is_empty() {
+            self.entities.insert(pos, entities);
+        }
+        self.terrain.remove(&pos);
+        self.dirty.remove(&pos);
+        self.masks.insert(pos, mask);
+        self.blocks.insert(pos, blocks);
+        self.unlit.insert(pos, chunk);
+    }
+
     // Marks the wanted chunks near a changed chunk for the next schedule.
     fn touch(&mut self, p: ChunkPos, r: i32) {
         for q in square(p, r) {
@@ -148,32 +188,29 @@ impl Plan {
 pub trait Stages: Send + Sync {
     /// The vanilla stages to keep for a chunk.
     fn plan(&self, pos: ChunkPos) -> Plan;
-    /// Runs plugin terrain steps on the states from min_y and the stored biomes.
+    /// Runs plugin terrain steps on the states from min_y and the block biomes.
     fn terrain(
         &self,
         pos: ChunkPos,
         steps: u32,
         min_y: i32,
         states: &mut [u32],
-        biomes: &mut Vec<u32>,
+        biomes: &mut ColumnBiomes,
     );
-    /// Runs block populators for a center chunk over its 3x3 square, returning one bit per chunk.
+    /// Runs block populators for a center chunk over its 3x3 square and what it holds, returning the changed chunks and their ticks.
     fn populate(
         &self,
         center: ChunkPos,
         min_y: i32,
         states: &mut [Vec<u32>],
-        biomes: &mut [Arc<Vec<u32>>],
-    ) -> u32;
+        biomes: &mut [Arc<ColumnBiomes>],
+        content: &mut [ProtoContent],
+    ) -> Grown;
     /// The first free y of a column before decoration, none to keep the vanilla height.
     fn base_height(&self, x: i32, z: i32, kind: HeightmapKind) -> Option<i32>;
-    /// True when terrain and decoration stay vanilla and only populate and finish run.
+    /// True when terrain and decoration stay vanilla and only populate runs.
     fn populate_only(&self) -> bool {
         false
-    }
-    /// Gives a newly final chunk its block entities and returns the entities to spawn with it.
-    fn finish(&self, _chunk: &mut Chunk) -> Vec<Compound> {
-        Vec::new()
     }
 }
 
@@ -198,6 +235,145 @@ struct Inner {
     focus: Mutex<Vec<Focus>>,
     // Bumped whenever the focus list changes.
     focus_gen: AtomicU64,
+    // Blending data of saved chunks from older versions, sampled once like a loaded vanilla chunk.
+    old: Mutex<Map<ChunkPos, OldSlot>>,
+    // Noise biomes of chunks before decoration, blended where old chunks are near.
+    noise: Mutex<Map<ChunkPos, Arc<Vec<u32>>>>,
+    // Blending data and post processing of chunks in generation, saved with them like a vanilla proto chunk.
+    proto: Mutex<Map<ChunkPos, ProtoMeta>>,
+}
+
+#[derive(Clone, Default)]
+struct ProtoMeta {
+    blending: Option<Compound>,
+    retrogen: Option<Compound>,
+    // Decoration writes only below zero, the chunk still upgrades.
+    cap: bool,
+    // The vanilla spawn step skips a chunk that still upgrades.
+    upgrading: bool,
+    // Structure data a saved chunk had, its references stay beside the ones found again.
+    structures: Compound,
+    // Block entities, entities and ticks of the chunk so far.
+    content: ProtoContent,
+}
+
+#[derive(Clone, Default)]
+struct OldSlot {
+    info: Option<BlendingInfo>,
+    data: Option<Arc<BlendingData>>,
+}
+
+// A saved old chunk as blending samples it.
+struct OldView<'a> {
+    data: &'a OldChunkData,
+    min_y: i32,
+    height: i32,
+}
+
+impl OldChunk for OldView<'_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        let i = y - self.min_y;
+        if !(0..self.height).contains(&i) {
+            return 0;
+        }
+        self.data.states[((i * 16 + z) * 16 + x) as usize]
+    }
+
+    fn world_surface_wg(&self, x: i32, z: i32) -> Option<i32> {
+        let ws = self.data.world_surface_wg.as_ref()?;
+        Some(ws[(z * 16 + x) as usize] - 1)
+    }
+
+    fn noise_biome(&self, qx: i32, qy: i32, qz: i32) -> Option<u32> {
+        let noise = self.data.noise_biomes.as_ref()?;
+        let ly = (qy - (self.min_y >> 2)).clamp(0, (self.height >> 2) - 1);
+        noise
+            .get(((ly * 4 + (qz & 3)) * 4 + (qx & 3)) as usize)
+            .copied()
+    }
+
+    fn biome(&self, x: i32, y: i32, z: i32) -> u32 {
+        let y = y.clamp(self.min_y, self.min_y + self.height - 1);
+        self.data.biomes.get(x, y, z)
+    }
+}
+
+// An old chunk the game holds as blending samples it, past its biomes step and without generation heightmaps.
+struct HeldView<'a> {
+    blocks: &'a HeldOld,
+    biomes: &'a ColumnBiomes,
+    min_y: i32,
+    height: i32,
+}
+
+impl OldChunk for HeldView<'_> {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        self.blocks.block(x, y, z)
+    }
+
+    fn world_surface_wg(&self, _x: i32, _z: i32) -> Option<i32> {
+        None
+    }
+
+    fn noise_biome(&self, _qx: i32, _qy: i32, _qz: i32) -> Option<u32> {
+        None
+    }
+
+    fn biome(&self, x: i32, y: i32, z: i32) -> u32 {
+        let y = y.clamp(self.min_y, self.min_y + self.height - 1);
+        self.biomes.get(x, y, z)
+    }
+}
+
+// Terrain of a complete chunk as decoration next to it reads it.
+fn full_terrain(c: &Chunk) -> TerrainChunk {
+    let (min_y, height) = (c.min_y(), (c.sections.len() * 16) as i32);
+    let mut states = Vec::with_capacity((height * 256) as usize);
+    for y in min_y..min_y + height {
+        for z in 0..16 {
+            for x in 0..16 {
+                states.push(c.block(x, y, z));
+            }
+        }
+    }
+    TerrainChunk {
+        blocks: TerrainBlocks::from_states(min_y, states),
+        biomes: Arc::new(c.column_biomes()),
+        noise_biomes: None,
+        post: Vec::new(),
+    }
+}
+
+// The lent copy of a complete chunk with the ores that landed in it.
+fn with_ores(t: &PackedTerrain, ores: &Ores) -> PackedTerrain {
+    let mut t = t.unpack();
+    let blocks = &mut t.blocks.blocks;
+    for ([x, y, z], state) in ores {
+        let i = ((y - blocks.min_y) * 256 + (z & 15) * 16 + (x & 15)) as usize;
+        blocks.states[i] = *state;
+    }
+    PackedTerrain::pack(&t)
+}
+
+// Saved chunks around a new chunk as the blender sees them.
+struct Saved<'a>(&'a ChunkGen);
+
+impl BlendSource for Saved<'_> {
+    fn old_around(&self, center: ChunkPos, range: i32) -> bool {
+        self.0
+            .inner
+            .storage
+            .get()
+            .is_some_and(|st| st.chunks.is_old_chunk_around(center, range))
+    }
+
+    fn blending_data(&self, pos: ChunkPos) -> Option<Arc<BlendingData>> {
+        self.0.blending_data(pos)
+    }
+
+    fn old_sections(&self, pos: ChunkPos) -> Option<(i32, i32)> {
+        self.0.old_info(pos).map(|i| (i.min_section, i.max_section))
+    }
 }
 
 // How long queued priorities may lag behind moving players.
@@ -343,10 +519,27 @@ enum WriteBack {
     Final(Box<Chunk>, Arc<Vec<Section>>, BitMask, Vec<Compound>),
 }
 
-// Saved structure data of a chunk, the references of every start that reaches it.
-fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos) -> Compound {
+// Structure starts of older saved chunks, which the generator uses in place of its own.
+fn saved_starts(chunks: &ChunkStorage, pos: ChunkPos) -> Option<SavedStarts> {
+    let s = chunks.saved_structures(pos)?;
+    let (lo, hi) = magnetite_worldgen::retrogen::UPGRADE_HEIGHT;
+    Some(SavedStarts {
+        structures: s.structures,
+        rerun: s.rerun,
+        limit: s.upgrading.then_some((lo, hi - 1)),
+    })
+}
+
+// Saved structure data of a chunk, the references of every start that reaches it and the ones it had.
+fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos, saved: &Compound) -> Compound {
     use magnetite_nbt::Tag;
     let mut refs: std::collections::BTreeMap<String, Vec<i64>> = Default::default();
+    let saved_map = |key: &str| saved.get(key).and_then(Tag::as_compound);
+    for (id, list) in saved_map("References").into_iter().flatten() {
+        if let Tag::LongArray(list) = list {
+            refs.insert(id.to_string(), list.clone());
+        }
+    }
     for s in sg.starts_reaching(pos) {
         let id = if s.structure.contains(':') {
             s.structure.clone()
@@ -354,18 +547,24 @@ fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos) -> Compound 
             format!("minecraft:{}", s.structure)
         };
         let packed = (s.chunk.x as u32 as u64 | (s.chunk.z as u32 as u64) << 32) as i64;
-        refs.entry(id).or_default().push(packed);
+        let list = refs.entry(id).or_default();
+        if !list.contains(&packed) {
+            list.push(packed);
+        }
     }
     // Starts that begin in this chunk, left out when a piece has no saved form.
     let mut starts = Compound::new();
     for s in sg.cached_starts(pos).iter() {
-        // A fresh start was never found by a search for unexplored structures, like vanilla.
-        if let Some(t) = magnetite_worldgen::structure::save::start_to_nbt(s, 0) {
-            let id = if s.structure.contains(':') {
-                s.structure.clone()
-            } else {
-                format!("minecraft:{}", s.structure)
-            };
+        let id = if s.structure.contains(':') {
+            s.structure.clone()
+        } else {
+            format!("minecraft:{}", s.structure)
+        };
+        // Searches for unexplored structures that found a saved start stay counted.
+        let found = saved_map("starts")
+            .and_then(|m| m.get(&id)?.as_compound()?.get("references")?.as_i64())
+            .unwrap_or(0);
+        if let Some(t) = magnetite_worldgen::structure::save::start_to_nbt(s, found as i32) {
             starts.insert(id, Tag::Compound(t));
         }
     }
@@ -448,7 +647,7 @@ impl ChunkGen {
                 generator,
                 stages,
                 dim,
-                structures: StructureGenerator::new(generator),
+                structures: StructureGenerator::for_world(generator),
                 pool,
                 state: Mutex::new(State::default()),
                 done: Condvar::new(),
@@ -461,6 +660,9 @@ impl ChunkGen {
                 seq: AtomicU64::new(0),
                 focus: Mutex::new(Vec::new()),
                 focus_gen: AtomicU64::new(0),
+                old: Mutex::new(Map::default()),
+                noise: Mutex::new(Map::default()),
+                proto: Mutex::new(Map::default()),
             }),
         };
         // One time work such as the stronghold rings would otherwise delay the first chunk.
@@ -468,7 +670,8 @@ impl ChunkGen {
         std::thread::Builder::new()
             .name("worldgen-prewarm".into())
             .spawn(move || {
-                let _ = warm.structures.starts_reaching(ChunkPos::new(0, 0));
+                let _ =
+                    StructureGenerator::new(warm.generator).starts_reaching(ChunkPos::new(0, 0));
                 let _ = warm.generator.feature_order();
             })
             .map_err(|e| e.to_string())?;
@@ -642,6 +845,11 @@ impl ChunkGen {
         }
     }
 
+    /// True while requested chunks are missing or jobs run.
+    pub fn is_busy(&self) -> bool {
+        self.inner.jobs.load(Ordering::Relaxed) > 0 || !self.inner.state.lock().wanted.is_empty()
+    }
+
     /// Finished chunks since the last call.
     pub fn poll(&self) -> Vec<Chunk> {
         self.poll_up_to(usize::MAX)
@@ -683,12 +891,32 @@ impl ChunkGen {
                 out.push(c);
             }
         }
+        drop(s);
+        for c in &out {
+            self.note_loaded(c);
+        }
         out
+    }
+
+    // Notes the biomes of a chunk the game now holds and the blocks of an old one, which later generation reads.
+    fn note_loaded(&self, c: &Chunk) {
+        if let Some(st) = self.inner.storage.get() {
+            st.chunks.set_loaded_biomes(c.pos, Some(c.column_biomes()));
+            if let Some(h) = HeldOld::of(c) {
+                st.chunks
+                    .set_held_old(c.pos, Some((c.border_edits(), Arc::new(h))));
+            }
+        }
     }
 
     /// Where chunks and generation state are saved, with the game time that tick delays count from.
     pub fn set_storage(&self, chunks: Arc<ChunkStorage>, time: Arc<AtomicI64>) {
-        let _ = self.inner.storage.set(Storage { chunks, time });
+        let saved = chunks.clone();
+        if self.inner.storage.set(Storage { chunks, time }).is_ok() {
+            self.inner
+                .structures
+                .set_saved_starts(Arc::new(move |pos| saved_starts(&saved, pos)));
+        }
     }
 
     /// Saved entities of a chunk that poll just delivered, taken once.
@@ -709,6 +937,11 @@ impl ChunkGen {
         // Neighbours still waiting for light see the blocks as the game left them.
         if let Some(b) = s.blocks.get_mut(&chunk.pos) {
             *b = Arc::new(chunk.sections.clone());
+        }
+        drop(s);
+        // Vanilla forgets the blending data of an unloaded chunk and samples it again from the save.
+        if chunk.meta.blending_data.is_some() {
+            self.inner.old.lock().remove(&chunk.pos);
         }
     }
 
@@ -734,6 +967,8 @@ impl ChunkGen {
             if let Some(c) = s.finals.remove(&pos) {
                 s.wanted.remove(&pos);
                 s.delivered.insert(pos);
+                drop(s);
+                self.note_loaded(&c);
                 return c;
             }
             self.inner.done.wait(&mut s);
@@ -763,7 +998,32 @@ impl ChunkGen {
         s.dirty = dirty;
         s.delivered.retain(|p| keep(*p));
         s.probed.retain(|p| keep(*p));
-        s.entities.retain(|p, _| keep(*p));
+        let s = &mut *s;
+        let (finals, unlit) = (&s.finals, &s.unlit);
+        s.entities
+            .retain(|p, _| keep(*p) || finals.contains_key(p) || unlit.contains_key(p));
+        // Ores vanish with the copy they landed in, like those of a vanilla chunk nothing else changed.
+        s.landed.retain(|p, _| s.terrain.contains_key(p));
+        let terrain = &s.terrain;
+        self.inner
+            .noise
+            .lock()
+            .retain(|p, _| keep(*p) || terrain.contains_key(p));
+        // Blending data of a chunk the game holds stays like that of a loaded vanilla chunk.
+        let held: Set<ChunkPos> = self
+            .inner
+            .storage
+            .get()
+            .map(|st| st.chunks.held_old_list().into_iter().map(|h| h.0).collect())
+            .unwrap_or_default();
+        self.inner
+            .old
+            .lock()
+            .retain(|p, _| keep(*p) || held.contains(p));
+        self.inner
+            .proto
+            .lock()
+            .retain(|p, _| keep(*p) || terrain.contains_key(p));
     }
 
     /// Queues the generation state that changed since the last save, without waiting for it.
@@ -793,6 +1053,13 @@ impl ChunkGen {
             let me = self.clone();
             self.inner.pool.spawn(move || {
                 let t = packed.unpack();
+                // Chunks before decoration keep the noise biomes their noise biomes step made, like vanilla.
+                let noise = t
+                    .noise_biomes
+                    .as_ref()
+                    .filter(|_| !decorated)
+                    .map(|n| n.to_vec());
+                let meta = me.inner.proto.lock().get(&pos).cloned().unwrap_or_default();
                 let data = ProtoData {
                     pos,
                     decorated,
@@ -801,6 +1068,12 @@ impl ChunkGen {
                     world_surface: t.blocks.world_surface_wg,
                     ocean_floor: t.blocks.ocean_floor_wg,
                     biomes: t.biomes.as_ref().clone(),
+                    noise_biomes: noise,
+                    blending_data: meta.blending,
+                    post_processing: t.post,
+                    retrogen: meta.retrogen,
+                    structures: structure_references(&me.inner.structures, pos, &meta.structures),
+                    content: meta.content,
                 };
                 chunks.save_raw(pos, write_proto(&data, time.load(Ordering::Relaxed)));
                 me.inner.jobs.fetch_sub(1, Ordering::Relaxed);
@@ -839,6 +1112,9 @@ impl ChunkGen {
             for c in s.finals.values_mut().chain(s.unlit.values_mut()) {
                 c.dim = dim;
                 st.chunks.save_chunk(magnetite_anvil::snapshot(c, time));
+                if let Some(e) = s.entities.remove(&c.pos) {
+                    st.chunks.save_entities(c.pos, e);
+                }
             }
         }
         st.chunks.flush();
@@ -924,6 +1200,17 @@ impl ChunkGen {
                     self.spawn_decoration(center, nine);
                 }
             }
+            // A saved chunk whose whole square is decorated needs no decoration to become final.
+            for p in square(w, 1) {
+                if s.decorated.contains(&p)
+                    && !s.disk_full.contains(&p)
+                    && matches!(s.terrain.get(&p), Some(Slot::Ready(_)))
+                    && square(p, 1).all(|c| s.decorated.contains(&c))
+                    && let Some(Slot::Ready(t)) = s.terrain.insert(p, Slot::Busy)
+                {
+                    self.spawn_complete(p, t);
+                }
+            }
             if s.unlit.contains_key(&w) && !s.lighting.contains(&w) {
                 let missing: Vec<ChunkPos> =
                     square(w, 1).filter(|p| !s.blocks.contains_key(p)).collect();
@@ -948,6 +1235,46 @@ impl ChunkGen {
         }
     }
 
+    // Gives a chunk past its last decoration everything beside its blocks, and returns its entities.
+    fn complete(&self, chunk: &mut Chunk) -> Vec<Compound> {
+        let pos = chunk.pos;
+        let meta = self.inner.proto.lock().remove(&pos).unwrap_or_default();
+        chunk.meta.structures = structure_references(&self.inner.structures, pos, &meta.structures);
+        let storage = self.inner.storage.get();
+        let time = storage.map_or(0, |st| st.time.load(Ordering::Relaxed));
+        let mut entities = meta.content.fill(chunk, time);
+        // Entities of a chunk that was complete in an older version are saved apart from it.
+        if let Some(st) = storage {
+            entities.extend(st.chunks.load_entities(pos).unwrap_or_default());
+        }
+        chunk.meta.blending_data = meta.blending;
+        chunk.generated = !meta.upgrading;
+        chunk.dim = self.inner.dim;
+        // Finished chunks replace the saved generation state once they are saved.
+        chunk.unsaved = true;
+        entities
+    }
+
+    // Completes a saved chunk whose whole square was decorated before, which no decoration will do.
+    fn spawn_complete(&self, pos: ChunkPos, terrain: PackedTerrain) {
+        let me = self.clone();
+        self.inner.jobs.fetch_add(1, Ordering::Relaxed);
+        self.spawn_prio(pos, 4.0, move || {
+            let g = me.inner.generator;
+            let mut chunk = g.chunk_from_terrain(pos, terrain.unpack());
+            let entities = me.complete(&mut chunk);
+            let blocks = Arc::new(chunk.sections.clone());
+            let mask = section_mask(&chunk.sections);
+            let mut s = me.inner.state.lock();
+            s.finish(chunk, blocks, mask, entities);
+            me.inner.jobs.fetch_sub(1, Ordering::Relaxed);
+            // Light of the chunks around reads the blocks.
+            s.touch(pos, 4);
+            me.schedule(&mut s);
+            me.inner.done.notify_all();
+        });
+    }
+
     // Reads what the disk holds for a chunk, on a worker thread.
     fn read_disk(&self, pos: ChunkPos, want_chunk: bool) -> Disk {
         let Some(st) = self.inner.storage.get() else {
@@ -965,10 +1292,22 @@ impl ChunkGen {
                 return Disk::Nothing;
             }
         };
+        let g = self.inner.generator;
+        let (min_y, height) = (g.min_y(), g.height());
+        // Chunks saved before block biomes read the noise biomes around them like the vanilla biomes step.
+        let neighbour = |p: ChunkPos| Some(self.neighbour_noise(p).to_vec());
+        let upgrade = BiomeUpgrade {
+            zoom_seed: g.zoom_seed(),
+            neighbour: &neighbour,
+        };
+        // Vanilla decorates around a chunk of an older version before it completes it again.
+        let complete =
+            !is_upgrading(&tag) || (below_zero_of(&tag).is_none() && st.chunks.is_surrounded(pos));
         match stage_of(&tag) {
-            Some(Stage::Full) if !want_chunk => Disk::Full(None, Vec::new()),
-            Some(Stage::Full) => {
-                match read_chunk_in(&tag, pos, st.time.load(Ordering::Relaxed), self.inner.dim) {
+            Some(Stage::Full) if complete && !want_chunk => Disk::Full(None, Vec::new()),
+            Some(Stage::Full) if complete => {
+                let time = st.time.load(Ordering::Relaxed);
+                match read_chunk_in(&tag, pos, time, self.inner.dim, &upgrade) {
                     Ok(chunk) => {
                         let ents = st.chunks.load_entities(pos).unwrap_or_default();
                         Disk::Full(Some(Box::new(chunk)), ents)
@@ -983,14 +1322,30 @@ impl ChunkGen {
                     }
                 }
             }
-            Some(stage) => match read_proto(
-                &tag,
-                pos,
-                self.inner.generator.min_y(),
-                self.inner.generator.height(),
-            ) {
-                Ok(p) => {
+            Some(stage) => match read_proto(&tag, (pos, self.inner.dim), min_y, height, &upgrade) {
+                Ok(mut p) => {
+                    let below = below_zero_of(&tag);
+                    let meta = ProtoMeta {
+                        upgrading: p.spawned(),
+                        blending: p.blending_data.take(),
+                        retrogen: p.retrogen.take(),
+                        cap: below.as_ref().is_some_and(|b| b.caps_writes),
+                        structures: std::mem::take(&mut p.structures),
+                        content: std::mem::take(&mut p.content),
+                    };
+                    self.inner.proto.lock().insert(pos, meta);
+                    if stage == Stage::BelowZero
+                        && let Some(b) = below
+                    {
+                        let t = self.below_zero_terrain(pos, p, &b);
+                        let mask = states_mask(&t.blocks.blocks.states);
+                        return Disk::Proto(PackedTerrain::pack(&t), false, mask);
+                    }
                     let mask = states_mask(&p.states);
+                    let noise = p.noise_biomes.map(Arc::new);
+                    if let Some(n) = &noise {
+                        self.inner.noise.lock().insert(pos, n.clone());
+                    }
                     let t = TerrainChunk {
                         blocks: TerrainBlocks {
                             blocks: NoiseBlocks {
@@ -1002,6 +1357,8 @@ impl ChunkGen {
                             ocean_floor_wg: p.ocean_floor,
                         },
                         biomes: Arc::new(p.biomes),
+                        noise_biomes: noise,
+                        post: p.post_processing,
                     };
                     Disk::Proto(PackedTerrain::pack(&t), stage == Stage::Decorated, mask)
                 }
@@ -1031,7 +1388,10 @@ impl ChunkGen {
                 Disk::Full(chunk, ents) => {
                     s.disk_full.insert(pos);
                     s.decorated.insert(pos);
-                    if let Some(chunk) = chunk {
+                    if let Some(mut chunk) = chunk {
+                        if let Some(l) = s.landed.remove(&pos) {
+                            land(&mut chunk, l);
+                        }
                         s.entities.insert(pos, ents);
                         s.finals.insert(pos, *chunk);
                     }
@@ -1109,8 +1469,8 @@ impl ChunkGen {
         self.inner.jobs.fetch_add(1, Ordering::Relaxed);
         self.spawn_prio(pos, 0.0, move || {
             let mut saved = None;
-            match me.read_disk(pos, false) {
-                Disk::Full(..) => {
+            match me.read_disk(pos, need_terrain) {
+                Disk::Full(chunk, _) => {
                     let mut s = me.inner.state.lock();
                     s.decorated.insert(pos);
                     s.disk_full.insert(pos);
@@ -1121,6 +1481,13 @@ impl ChunkGen {
                         me.schedule(&mut s);
                         return;
                     }
+                    drop(s);
+                    // Decoration next to a complete chunk reads its saved blocks, like the full chunk in a vanilla region.
+                    saved = chunk.map(|c| {
+                        let t = full_terrain(&c);
+                        let mask = states_mask(&t.blocks.blocks.states);
+                        (PackedTerrain::pack(&t), true, mask)
+                    });
                 }
                 Disk::Proto(t, decorated, mask) => saved = Some((t, decorated, mask)),
                 Disk::Nothing => {}
@@ -1145,11 +1512,263 @@ impl ChunkGen {
         });
     }
 
+    // Leaves and fluids at the edges of a decorated old chunk that vanilla updates once it ticks.
+    fn border_ticks(
+        &self,
+        center: ChunkPos,
+        region: &magnetite_worldgen::DecoratedRegion,
+    ) -> Option<Vec<[i32; 3]>> {
+        let info = self.old_info(center)?;
+        let data = BlendingData::new(info.min_section, info.max_section, None);
+        let old = [(0, -1), (1, 0), (0, 1), (-1, 0)].map(|(dx, dz)| {
+            self.old_info(ChunkPos::new(center.x + dx, center.z + dz))
+                .is_some()
+        });
+        let chunk = StatesChunk {
+            states: region.states(0, 0),
+            min_y: self.inner.generator.min_y(),
+        };
+        let ticks = border_ticks(&chunk, &data, old);
+        Some(
+            ticks
+                .into_iter()
+                .map(|(x, y, z)| [center.x * 16 + x, y, center.z * 16 + z])
+                .collect(),
+        )
+    }
+
+    // Saved blending data of a chunk, read once, or that of the chunk the game holds.
+    fn old_info(&self, pos: ChunkPos) -> Option<BlendingInfo> {
+        let st = self.inner.storage.get();
+        if let Some(h) = st.and_then(|st| st.chunks.held_old(pos)) {
+            return Some(h.blending.clone());
+        }
+        if let Some(slot) = self.inner.old.lock().get(&pos) {
+            return slot.info.clone();
+        }
+        let st = st?;
+        let info = if st.chunks.exists(pos) && st.chunks.is_old_chunk_around(pos, 0) {
+            st.chunks
+                .load_raw(pos)
+                .ok()
+                .flatten()
+                .and_then(|t| blending_of(&t, self.inner.dim))
+        } else {
+            None
+        };
+        self.inner.old.lock().entry(pos).or_default().info = info.clone();
+        info
+    }
+
+    // Blending data of an old chunk sampled once from its current blocks, with the sides that face new chunks.
+    fn blending_data(&self, pos: ChunkPos) -> Option<Arc<BlendingData>> {
+        let info = self.old_info(pos).filter(|i| i.has_noise_biomes)?;
+        if let Some(d) = self.inner.old.lock().get(&pos).and_then(|s| s.data.clone()) {
+            return Some(d);
+        }
+        let st = self.inner.storage.get()?;
+        let g = self.inner.generator;
+        let (min_y, height) = (g.min_y(), g.height());
+        let mut new_sides = 0u8;
+        for s in Side::ALL {
+            let (dx, dz) = s.step();
+            if self
+                .old_info(ChunkPos::new(pos.x + dx, pos.z + dz))
+                .is_none()
+            {
+                new_sides |= s.bit();
+            }
+        }
+        let mut data =
+            BlendingData::new(info.min_section, info.max_section, info.heights.as_deref());
+        // A chunk the game holds is read as it is now like a live vanilla chunk, others from their save.
+        let held = st.chunks.held_old(pos).zip(st.chunks.loaded_biomes(pos));
+        if let Some((blocks, biomes)) = &held {
+            let view = HeldView {
+                blocks,
+                biomes,
+                min_y,
+                height,
+            };
+            data.calculate(&view, new_sides);
+        } else {
+            let tag = st.chunks.load_raw(pos).ok().flatten()?;
+            let saved = read_old(&tag, self.inner.dim, min_y, height)?;
+            let view = OldView {
+                data: &saved,
+                min_y,
+                height,
+            };
+            data.calculate(&view, new_sides);
+        }
+        let data = Arc::new(data);
+        let data = {
+            let mut old = self.inner.old.lock();
+            let slot = old.entry(pos).or_default();
+            slot.info.get_or_insert(info);
+            slot.data.get_or_insert(data).clone()
+        };
+        // A chunk still in generation saves the heights with its blending data like a vanilla proto chunk.
+        if let Some(h) = data.saved_heights()
+            && let Some(b) = self
+                .inner
+                .proto
+                .lock()
+                .get_mut(&pos)
+                .and_then(|m| m.blending.as_mut())
+        {
+            magnetite_anvil::set_blend_heights(b, &h);
+        }
+        Some(data)
+    }
+
+    /// Heights blending found for a chunk from before blending, which the chunk saves like vanilla.
+    pub fn blend_heights(&self, pos: ChunkPos) -> Option<[f32; 16]> {
+        self.inner
+            .old
+            .lock()
+            .get(&pos)?
+            .data
+            .as_ref()?
+            .saved_heights()
+    }
+
+    // The blender of a chunk, none far from old chunks.
+    fn blender(&self, pos: ChunkPos) -> Option<Arc<Blender>> {
+        Blender::of(pos, &Saved(self))
+    }
+
+    // Noise biomes the noise biomes step makes for a chunk, kept until the chunk is decorated.
+    fn chunk_noise_biomes(&self, pos: ChunkPos) -> Arc<Vec<u32>> {
+        if let Some(n) = self.inner.noise.lock().get(&pos) {
+            return n.clone();
+        }
+        let n = self
+            .inner
+            .generator
+            .blended_noise_biomes(pos, self.blender(pos).as_deref());
+        self.inner.noise.lock().entry(pos).or_insert(n).clone()
+    }
+
+    // Noise biomes the vanilla biomes step reads from a chunk next to the one it upscales.
+    fn neighbour_noise(&self, pos: ChunkPos) -> Arc<Vec<u32>> {
+        let g = self.inner.generator;
+        let corners =
+            |b: &ColumnBiomes| Arc::new(magnetite_anvil::corner_biomes(b, g.min_y(), g.height()));
+        let st = self.inner.storage.get();
+        // A chunk the game holds is complete, so vanilla reads its block biomes at the quart corners.
+        if let Some(b) = st.and_then(|st| st.chunks.loaded_biomes(pos)) {
+            return corners(&b);
+        }
+        if let Some(n) = self.inner.noise.lock().get(&pos) {
+            return n.clone();
+        }
+        let held = {
+            let s = self.inner.state.lock();
+            match (
+                s.terrain.get(&pos),
+                s.unlit.get(&pos).or_else(|| s.finals.get(&pos)),
+            ) {
+                (Some(Slot::Ready(t)), _) => Some(match t.noise_biomes() {
+                    Some(n) => Err(n.clone()),
+                    None => Ok(t.biomes().clone()),
+                }),
+                (_, Some(c)) => Some(Ok(Arc::new(c.column_biomes()))),
+                _ => None,
+            }
+        };
+        match held {
+            Some(Err(n)) => return n,
+            Some(Ok(b)) => return corners(&b),
+            None => {}
+        }
+        if let Some(st) = st
+            && st.chunks.exists(pos)
+            && let Some(n) = st.chunks.neighbour_noise_biomes(pos, g.min_y(), g.height())
+        {
+            let n = Arc::new(n);
+            return self.inner.noise.lock().entry(pos).or_insert(n).clone();
+        }
+        self.chunk_noise_biomes(pos)
+    }
+
+    // The vanilla retrogen of a chunk saved before the build height grew, its old blocks kept above zero.
+    fn below_zero_terrain(&self, pos: ChunkPos, p: ProtoData, below: &BelowZero) -> TerrainChunk {
+        use magnetite_worldgen::retrogen;
+        let g = self.inner.generator;
+        let min_y = g.min_y();
+        let blender = self.blender(pos);
+        let fresh = g.blended_noise_biomes(pos, blender.as_deref());
+        let saved = p.noise_biomes.unwrap_or_else(|| fresh.to_vec());
+        let noise = Arc::new(retrogen::noise_biomes(&saved, &fresh, min_y));
+        self.inner.noise.lock().insert(pos, noise.clone());
+        let own = noise.clone();
+        let biomes = g.block_biomes_with(pos, &mut |q| {
+            if q == pos {
+                own.clone()
+            } else {
+                self.neighbour_noise(q)
+            }
+        });
+        let input = TerrainInput {
+            biomes: biomes.clone(),
+            noise_biomes: noise.clone(),
+            blender,
+        };
+        let fresh_terrain = g.terrain_chunk_from(pos, Some(&self.inner.structures), input);
+        let mut states = p.states;
+        let (lo, hi) = retrogen::UPGRADE_HEIGHT;
+        let from = ((lo.max(min_y) - min_y) * 256) as usize;
+        let to = ((hi.max(min_y) - min_y) * 256) as usize;
+        states[from..to].copy_from_slice(&fresh_terrain.blocks.blocks.states[from..to]);
+        retrogen::replace_old_bedrock(&mut states, min_y);
+        retrogen::bedrock_mask(&mut states, min_y, &below.missing_bedrock);
+        // The saved marks stay and the terrain step adds those it made below zero.
+        let mut post = p.post_processing;
+        post.extend(
+            fresh_terrain
+                .post
+                .into_iter()
+                .filter(|q| (lo..hi).contains(&q[1])),
+        );
+        TerrainChunk {
+            blocks: TerrainBlocks::from_states(min_y, states),
+            biomes,
+            noise_biomes: Some(noise),
+            post,
+        }
+    }
+
+    // Noise biomes, block biomes and blender of a new chunk, the biome steps before its terrain.
+    fn terrain_input(&self, pos: ChunkPos) -> TerrainInput {
+        let g = self.inner.generator;
+        let near_old = self
+            .inner
+            .storage
+            .get()
+            .is_some_and(|st| st.chunks.is_old_chunk_around(pos, HEIGHT_RANGE_CHUNKS + 1));
+        let noise_biomes = self.chunk_noise_biomes(pos);
+        let own = noise_biomes.clone();
+        let biomes = g.block_biomes_with(pos, &mut |p| {
+            if p == pos {
+                own.clone()
+            } else {
+                self.neighbour_noise(p)
+            }
+        });
+        TerrainInput {
+            biomes,
+            noise_biomes,
+            blender: if near_old { self.blender(pos) } else { None },
+        }
+    }
+
     // Terrain of a new chunk, with the plugin steps in a plugin world.
     fn terrain(&self, pos: ChunkPos) -> TerrainChunk {
         let g = self.inner.generator;
+        let input = self.terrain_input(pos);
         let Some(stages) = self.inner.stages.as_ref().filter(|s| !s.populate_only()) else {
-            return g.terrain_chunk(pos);
+            return g.terrain_chunk_from(pos, Some(&self.inner.structures), input);
         };
         let plan = stages.plan(pos);
         let stage_plan = magnetite_worldgen::generator::StagePlan {
@@ -1158,7 +1777,8 @@ impl ChunkGen {
             carvers: plan.carvers,
         };
         let min_y = g.min_y();
-        g.terrain_chunk_hooked(pos, stage_plan, &mut |steps, states, biomes| {
+        let sg = &self.inner.structures;
+        g.terrain_chunk_hooked(pos, stage_plan, sg, input, &mut |steps, states, biomes| {
             stages.terrain(pos, steps, min_y, states, biomes)
         })
     }
@@ -1168,20 +1788,89 @@ impl ChunkGen {
         &self,
         center: ChunkPos,
         nine: Vec<TerrainChunk>,
+        complete: [bool; 9],
     ) -> Result<magnetite_worldgen::DecoratedRegion, String> {
         let g = self.inner.generator;
+        // A chunk that still upgrades keeps every write of its decoration below zero, like vanilla.
+        let cap = self
+            .inner
+            .proto
+            .lock()
+            .get(&center)
+            .is_some_and(|m| m.cap)
+            .then_some(magnetite_worldgen::retrogen::UPGRADE_HEIGHT);
+        let limits = WriteLimits { cap, complete };
+        let structures = Some(&self.inner.structures);
         let Some(stages) = &self.inner.stages else {
-            return g.decorate(center, nine, Some(&self.inner.structures));
+            let region = g.decorate_limited(center, nine, structures, limits)?;
+            self.keep_content(center, &region);
+            return Ok(region);
         };
         let mut region = if stages.populate_only() || stages.plan(center).decorations {
-            g.decorate(center, nine, Some(&self.inner.structures))?
+            g.decorate_limited(center, nine, structures, limits)?
         } else {
             g.undecorated(center, nine)?
         };
+        // Populators see and change what the chunks hold so far, like the blocks.
+        self.keep_content(center, &region);
+        let mut content: Vec<ProtoContent> = {
+            let proto = self.inner.proto.lock();
+            let held = |p| proto.get(&p).map(|m| m.content.clone());
+            square(center, 1)
+                .map(|p| held(p).unwrap_or_default())
+                .collect()
+        };
         let (states, biomes) = region.tiles_mut();
-        let changed = stages.populate(center, g.min_y(), states, biomes);
-        region.mark_changed(changed);
+        let grown = stages.populate(center, g.min_y(), states, biomes, &mut content);
+        let mut proto = self.inner.proto.lock();
+        for ((p, new), full) in square(center, 1).zip(content).zip(complete) {
+            if !full && (proto.contains_key(&p) || !new.is_empty()) {
+                proto.entry(p).or_default().content = new;
+            }
+        }
+        drop(proto);
+        region.mark_changed(grown.changed);
+        region.add_ticks(grown.ticks);
         Ok(region)
+    }
+
+    // Keeps the block entities and entities a decoration placed until their chunks are complete.
+    fn keep_content(&self, center: ChunkPos, region: &magnetite_worldgen::DecoratedRegion) {
+        let mut proto = self.inner.proto.lock();
+        for p in square(center, 1) {
+            let (dx, dz) = (p.x - center.x, p.z - center.z);
+            let placed = region.block_entities(dx, dz);
+            let spawned = region.entities(dx, dz);
+            if placed.is_empty() && spawned.is_empty() {
+                continue;
+            }
+            let content = &mut proto.entry(p).or_default().content;
+            for b in placed {
+                content.put_block_entity(b.nbt.clone());
+            }
+            content.entities.extend(spawned.iter().map(|e| e.to_nbt()));
+        }
+    }
+
+    // Keeps the ticks a decoration and its populators asked for.
+    fn keep_ticks(&self, center: ChunkPos, region: &magnetite_worldgen::DecoratedRegion) {
+        let mut proto = self.inner.proto.lock();
+        for p in square(center, 1) {
+            let ticks = region.ticks(p.x - center.x, p.z - center.z);
+            if ticks.is_empty() {
+                continue;
+            }
+            let content = &mut proto.entry(p).or_default().content;
+            for fluid in [false, true] {
+                let of_kind = ticks.iter().filter(|t| t.fluid == fluid);
+                content.schedule(fluid, of_kind.map(|t| (t.pos, t.kind, t.priority)));
+            }
+        }
+    }
+
+    /// Ores that landed in chunks the game holds since the last call, which it writes without saving or sending.
+    pub fn take_ores(&self) -> Vec<(ChunkPos, Ores)> {
+        std::mem::take(&mut self.inner.state.lock().sent_ores)
     }
 
     fn spawn_decoration(&self, center: ChunkPos, nine: Vec<PackedTerrain>) {
@@ -1206,10 +1895,22 @@ impl ChunkGen {
                         t.biomes.clone(),
                         t.blocks.blocks.min_y,
                         t.blocks.blocks.height,
+                        t.noise_biomes.clone(),
                     )
                 })
                 .collect();
-            let mut region = me.decorate(center, nine);
+            // Complete chunks on disk only lend their blocks, decoration never writes them back.
+            let full: [bool; 9] = {
+                let s = me.inner.state.lock();
+                let mut around = square(center, 1);
+                std::array::from_fn(|_| around.next().is_some_and(|p| s.disk_full.contains(&p)))
+            };
+            let mut region = me.decorate(center, nine, full);
+            if let Ok(r) = &mut region
+                && let Some(ticks) = me.border_ticks(center, r)
+            {
+                r.add_post(0, 0, ticks);
+            }
             // Plugin populators may change biomes, which then go back with the terrain.
             let kept: Vec<_> = kept
                 .into_iter()
@@ -1221,54 +1922,72 @@ impl ChunkGen {
                     k
                 })
                 .collect();
+            let mut ores: Map<ChunkPos, Ores> = Map::default();
+            if let Ok(r) = &region {
+                me.keep_ticks(center, r);
+                for (p, state) in r.landed() {
+                    let pos = ChunkPos::new(p[0] >> 4, p[2] >> 4);
+                    ores.entry(pos).or_default().push((*p, *state));
+                }
+            }
             let masks: Vec<Option<BitMask>> = square(center, 1)
-                .map(|p| {
+                .enumerate()
+                .map(|(i, p)| {
                     let (dx, dz) = (p.x - center.x, p.z - center.z);
                     region
                         .as_ref()
                         .ok()
-                        .filter(|r| r.changed(dx, dz))
+                        .filter(|r| !full[i] && r.changed(dx, dz))
                         .map(|r| states_mask(r.states(dx, dz)))
                 })
                 .collect();
             // Lent chunks stay busy until written back, so no other job changes which are final.
+            me.inner.noise.lock().remove(&center);
             let finals: Vec<bool> = {
                 let mut s = me.inner.state.lock();
                 s.decorating.remove(&center);
                 s.decorated.insert(center);
                 square(center, 1)
-                    .map(|p| square(p, 1).all(|c| s.decorated.contains(&c)))
+                    .enumerate()
+                    .map(|(i, p)| !full[i] && square(p, 1).all(|c| s.decorated.contains(&c)))
                     .collect()
             };
             // Packing and chunk building run outside the lock.
             let backs: Vec<WriteBack> = square(center, 1)
                 .zip(kept)
                 .enumerate()
-                .map(|(i, (pos, (ws, of, biomes, min_y, height)))| {
+                .map(|(i, (pos, (ws, of, biomes, min_y, height, noise)))| {
                     let (dx, dz) = ((i % 3) as i32 - 1, (i / 3) as i32 - 1);
-                    if finals[i] {
+                    if full[i]
+                        && let Some(t) = originals[i].take()
+                    {
+                        // Ores stay in the lent copy, so the decorations after this one see them.
+                        WriteBack::Same(match ores.get(&pos) {
+                            Some(list) => with_ores(&t, list),
+                            None => t,
+                        })
+                    } else if finals[i] {
                         let mut chunk = match &mut region {
                             Ok(r) => r.take_chunk(g, dx, dz),
                             Err(_) => g.generate_terrain(pos),
                         };
-                        chunk.meta.structures = structure_references(&me.inner.structures, pos);
-                        chunk.dim = me.inner.dim;
-                        let entities = match &me.inner.stages {
-                            Some(st) => st.finish(&mut chunk),
-                            None => Vec::new(),
-                        };
+                        let entities = me.complete(&mut chunk);
                         let blocks = Arc::new(chunk.sections.clone());
                         let mask = section_mask(&chunk.sections);
                         WriteBack::Final(Box::new(chunk), blocks, mask, entities)
                     } else if i != 4
-                        && originals[i].is_some()
-                        && region.as_ref().is_ok_and(|r| !r.changed(dx, dz))
+                        && let Some(o) = &originals[i]
+                        && region.as_ref().is_ok_and(|r| {
+                            !r.changed(dx, dz) && r.post(dx, dz).len() == o.post().len()
+                        })
                     {
                         WriteBack::Same(originals[i].take().expect("checked above"))
                     } else {
-                        let states = match &region {
-                            Ok(r) => r.states(dx, dz).to_vec(),
-                            Err(_) => Vec::new(),
+                        // The decorated center drops its noise biomes like the vanilla features step.
+                        let noise = if i == 4 { None } else { noise };
+                        let (states, post) = match &mut region {
+                            Ok(r) => (r.states(dx, dz).to_vec(), r.take_post(dx, dz)),
+                            Err(_) => (Vec::new(), Vec::new()),
                         };
                         let tc = TerrainChunk {
                             blocks: TerrainBlocks {
@@ -1281,12 +2000,23 @@ impl ChunkGen {
                                 ocean_floor_wg: of,
                             },
                             biomes,
+                            noise_biomes: noise,
+                            post,
                         };
                         WriteBack::Terrain(PackedTerrain::pack(&tc))
                     }
                 })
                 .collect();
             let mut s = me.inner.state.lock();
+            for (pos, list) in ores {
+                if let Some(c) = s.finals.get_mut(&pos) {
+                    land(c, list);
+                } else if s.delivered.contains(&pos) {
+                    s.sent_ores.push((pos, list));
+                } else {
+                    s.landed.entry(pos).or_default().extend(list);
+                }
+            }
             for (i, (pos, back)) in square(center, 1).zip(backs).enumerate() {
                 if let Some(m) = masks[i] {
                     s.masks.insert(pos, m);
@@ -1299,17 +2029,8 @@ impl ChunkGen {
                     WriteBack::Same(t) => {
                         s.terrain.insert(pos, Slot::Ready(t));
                     }
-                    WriteBack::Final(mut chunk, blocks, mask, entities) => {
-                        if !entities.is_empty() {
-                            s.entities.insert(pos, entities);
-                        }
-                        s.terrain.remove(&pos);
-                        s.dirty.remove(&pos);
-                        s.masks.insert(pos, mask);
-                        s.blocks.insert(pos, blocks);
-                        // Finished chunks replace the saved generation state once they are saved.
-                        chunk.unsaved = true;
-                        s.unlit.insert(pos, *chunk);
+                    WriteBack::Final(chunk, blocks, mask, entities) => {
+                        s.finish(*chunk, blocks, mask, entities);
                     }
                 }
             }
@@ -1325,7 +2046,74 @@ impl ChunkGen {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use magnetite_worldgen::shape::GenTick;
     use std::time::{Duration, Instant};
+
+    // An old chunk of stone up to a top y with blending data.
+    fn old_stone(pos: ChunkPos, top: i32) -> Chunk {
+        let mut c = Chunk::with_height(pos, 0, -64, 384);
+        let stone = state("minecraft:stone");
+        for y in -64..=top {
+            for z in 0..16 {
+                for x in 0..16 {
+                    c.set_block(x, y, z, stone);
+                }
+            }
+        }
+        let mut blending = Compound::new();
+        blending.insert("min_section".into(), magnetite_nbt::Tag::Int(-4));
+        blending.insert("max_section".into(), magnetite_nbt::Tag::Int(20));
+        c.meta.blending_data = Some(blending);
+        c
+    }
+
+    #[test]
+    fn blending_reads_held_old_chunks_as_they_are_now_and_keeps_their_heights() {
+        let world = std::env::temp_dir().join(format!("magnetite-held-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&world);
+        let storage = Arc::new(ChunkStorage::open(
+            &world,
+            magnetite_anvil::Compression::Zlib,
+        ));
+        let pos = ChunkPos::new(-1, 0);
+        storage.save_chunk(magnetite_anvil::snapshot(&old_stone(pos, 63), 0));
+        storage.flush();
+        let g = ChunkGen::new(Dimension::Overworld, 12345, 1).unwrap();
+        g.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
+        let calculated = |g: &ChunkGen| {
+            let h = g.blend_heights(pos).expect("blending found heights");
+            let found: Vec<f32> = h.into_iter().filter(|&v| v != f32::MAX).collect();
+            assert!(!found.is_empty());
+            found
+        };
+        // The game holds the chunk after a player built it up, so blending sees the new top.
+        let held = old_stone(pos, 99);
+        let copy = HeldOld::of(&held).unwrap();
+        storage.set_loaded_biomes(pos, Some(held.column_biomes()));
+        storage.set_held_old(pos, Some((held.border_edits(), Arc::new(copy))));
+        assert!(g.blending_data(pos).is_some());
+        assert!(calculated(&g).iter().all(|&h| h == 99.0));
+        // The heights go into the blending data the chunk saves.
+        let mut saved = held.meta.blending_data.clone().unwrap();
+        assert!(magnetite_anvil::set_blend_heights(
+            &mut saved,
+            &g.blend_heights(pos).unwrap()
+        ));
+        assert!(!magnetite_anvil::set_blend_heights(
+            &mut saved,
+            &g.blend_heights(pos).unwrap()
+        ));
+        // Once the game lets it go, blending samples the save again like a chunk vanilla loads anew.
+        g.release(&held);
+        storage.set_held_old(pos, None);
+        storage.set_loaded_biomes(pos, None);
+        assert!(g.blend_heights(pos).is_none());
+        assert!(g.blending_data(pos).is_some());
+        assert!(calculated(&g).iter().all(|&h| h == 63.0));
+        drop(g);
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
+    }
 
     #[test]
     fn focus_changes_generation_order() {
@@ -1532,7 +2320,7 @@ mod tests {
             }
         }
 
-        fn terrain(&self, pos: ChunkPos, s: u32, _: i32, states: &mut [u32], _: &mut Vec<u32>) {
+        fn terrain(&self, pos: ChunkPos, s: u32, _: i32, states: &mut [u32], _: &mut ColumnBiomes) {
             self.calls.lock().unwrap().push((pos, s));
             if s & steps::NOISE != 0 {
                 let layers = [
@@ -1552,11 +2340,15 @@ mod tests {
             _: ChunkPos,
             _: i32,
             states: &mut [Vec<u32>],
-            _: &mut [Arc<Vec<u32>>],
-        ) -> u32 {
+            _: &mut [Arc<ColumnBiomes>],
+            _: &mut [ProtoContent],
+        ) -> Grown {
             self.populated.fetch_add(1, Ordering::Relaxed);
             states[4][(10 * 16 + 8) * 16 + 8] = state("minecraft:glowstone");
-            1 << 4
+            Grown {
+                changed: 1 << 4,
+                ..Default::default()
+            }
         }
 
         fn base_height(&self, _: i32, _: i32, _: HeightmapKind) -> Option<i32> {
@@ -1610,7 +2402,14 @@ mod tests {
             }
         }
 
-        fn terrain(&self, _: ChunkPos, s: u32, min_y: i32, states: &mut [u32], _: &mut Vec<u32>) {
+        fn terrain(
+            &self,
+            _: ChunkPos,
+            s: u32,
+            min_y: i32,
+            states: &mut [u32],
+            _: &mut ColumnBiomes,
+        ) {
             self.calls.lock().unwrap().push(s);
             if s & steps::NOISE != 0 && states.iter().any(|&b| b != 0) {
                 self.saw_noise.fetch_add(1, Ordering::Relaxed);
@@ -1626,9 +2425,10 @@ mod tests {
             _: ChunkPos,
             _: i32,
             _: &mut [Vec<u32>],
-            _: &mut [Arc<Vec<u32>>],
-        ) -> u32 {
-            0
+            _: &mut [Arc<ColumnBiomes>],
+            _: &mut [ProtoContent],
+        ) -> Grown {
+            Grown::default()
         }
 
         fn base_height(&self, _: i32, _: i32, _: HeightmapKind) -> Option<i32> {
@@ -1653,11 +2453,15 @@ mod tests {
         assert!(stages.saw_noise.load(Ordering::Relaxed) > 0);
     }
 
-    // Vanilla terrain with a populator that sets a biome and a block, plus a finish step.
+    // Vanilla terrain with a populator that sets a biome, a block, a chest with loot and a pig.
     #[derive(Default)]
     struct PopulateOnly {
         populated: AtomicUsize,
-        finished: AtomicUsize,
+    }
+
+    fn named(pairs: &[(&str, &str)]) -> Compound {
+        let text = |s: &str| magnetite_nbt::Tag::String(s.into());
+        pairs.iter().map(|&(k, v)| (k.into(), text(v))).collect()
     }
 
     impl Stages for PopulateOnly {
@@ -1665,23 +2469,41 @@ mod tests {
             panic!("a populate only world never asks for a plan")
         }
 
-        fn terrain(&self, _: ChunkPos, _: u32, _: i32, _: &mut [u32], _: &mut Vec<u32>) {
+        fn terrain(&self, _: ChunkPos, _: u32, _: i32, _: &mut [u32], _: &mut ColumnBiomes) {
             panic!("a populate only world keeps vanilla terrain")
         }
 
         fn populate(
             &self,
-            _: ChunkPos,
-            _: i32,
+            center: ChunkPos,
+            min_y: i32,
             states: &mut [Vec<u32>],
-            biomes: &mut [Arc<Vec<u32>>],
-        ) -> u32 {
+            biomes: &mut [Arc<ColumnBiomes>],
+            content: &mut [ProtoContent],
+        ) -> Grown {
             self.populated.fetch_add(1, Ordering::Relaxed);
             let top = states[4].len() / 256 - 1;
             states[4][top * 256 + 5 * 16 + 5] = state("minecraft:gold_block");
             let desert = magnetite_world::biome_id("minecraft:desert");
-            Arc::make_mut(&mut biomes[1]).fill(desert);
-            (1 << 4) | (1 << 1)
+            let height = biomes[1].height();
+            biomes[1] = Arc::new(ColumnBiomes::uniform(min_y, height, desert));
+            // The center chunk gets a chest with loot and a pig.
+            states[4][top * 256 + 5 * 16 + 6] = state("minecraft:chest");
+            let mut chest = named(&[("id", "minecraft:chest"), ("LootTable", "test:loot")]);
+            let spot = [center.x * 16 + 6, min_y + top as i32, center.z * 16 + 5];
+            for (k, v) in ["x", "y", "z"].into_iter().zip(spot) {
+                chest.insert(k.into(), magnetite_nbt::Tag::Int(v));
+            }
+            content[4].put_block_entity(chest);
+            content[4].entities.push(named(&[("id", "minecraft:pig")]));
+            // The gold block asks for the same tick twice.
+            let at = [center.x * 16 + 5, min_y + top as i32, center.z * 16 + 5];
+            let tick = GenTick::block(at, state("minecraft:gold_block")).after(7);
+            Grown {
+                changed: (1 << 4) | (1 << 1),
+                ticks: vec![tick; 2],
+                ..Default::default()
+            }
         }
 
         fn base_height(&self, _: i32, _: i32, _: HeightmapKind) -> Option<i32> {
@@ -1690,17 +2512,6 @@ mod tests {
 
         fn populate_only(&self) -> bool {
             true
-        }
-
-        fn finish(&self, chunk: &mut Chunk) -> Vec<Compound> {
-            self.finished.fetch_add(1, Ordering::Relaxed);
-            let mut pig = Compound::new();
-            pig.insert(
-                "id".into(),
-                magnetite_nbt::Tag::String("minecraft:pig".into()),
-            );
-            chunk.unsaved = true;
-            vec![pig]
         }
     }
 
@@ -1713,12 +2524,29 @@ mod tests {
         let c = &got[&center];
         assert_ne!(c.block(4, -60, 4), 0, "vanilla terrain");
         assert_eq!(c.block(5, 319, 5), state("minecraft:gold_block"));
+        let at = [center.x * 16 + 5, 319, center.z * 16 + 5];
+        let asked = c.block_ticks.iter().filter(|t| t.pos == at);
+        let dues: Vec<i64> = asked.map(|t| t.due).collect();
+        assert_eq!(dues.len(), 1, "the same tick is kept once");
         // Every center in the square wrote its north neighbour desert, which covers this chunk.
         let desert = magnetite_world::biome_id("minecraft:desert");
         assert!(c.sections.iter().all(|s| s.biomes.get(0) == desert));
-        assert_eq!(g.take_entities(center).len(), 1);
+        let pigs = g.take_entities(center);
+        assert_eq!(
+            pigs.iter()
+                .filter(|e| **e == named(&[("id", "minecraft:pig")]))
+                .count(),
+            1
+        );
+        let chest = c.block_entity(6, 319, 5).expect("the chest of the stage");
+        assert_eq!(
+            chest
+                .data
+                .get("LootTable")
+                .and_then(magnetite_nbt::Tag::as_str),
+            Some("test:loot")
+        );
         assert!(stages.populated.load(Ordering::Relaxed) >= 9);
-        assert!(stages.finished.load(Ordering::Relaxed) >= 1);
     }
 
     #[test]
@@ -1755,5 +2583,428 @@ mod tests {
         );
         drop(g);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    // Chunks of another seed saved with blending data around the new chunks the vanilla blend oracle made.
+    fn is_old(x: i32, z: i32) -> bool {
+        x <= -1 || z <= -2
+    }
+
+    #[test]
+    fn new_chunks_blend_into_saved_old_chunks_like_vanilla() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../generated/oracle/worldgen");
+        let (Ok(bin), Ok(names)) = (
+            std::fs::read(dir.join("blend_12345_999.bin")),
+            std::fs::read_to_string(dir.join("blend_12345_999_names.txt")),
+        ) else {
+            magnetite_data::skip_test("blend_12345_999.bin is missing, run cargo xtask fixtures");
+            return;
+        };
+        let ids: Vec<u32> = names.lines().map(magnetite_world::biome_id).collect();
+        let world = std::env::temp_dir().join(format!("magnetite-blend-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&world);
+        let storage = Arc::new(ChunkStorage::open(
+            &world,
+            magnetite_anvil::Compression::Zlib,
+        ));
+        let old = WorldGenerator::new(Dimension::Overworld, 999).unwrap();
+        let targets: Vec<ChunkPos> = (-1..=2)
+            .flat_map(|z| (0..=3).map(move |x| ChunkPos::new(x, z)))
+            .collect();
+        let mut blending = Compound::new();
+        blending.insert("min_section".into(), magnetite_nbt::Tag::Int(-4));
+        blending.insert("max_section".into(), magnetite_nbt::Tag::Int(20));
+        let mut near_old: Vec<Chunk> = Vec::new();
+        for x in -9..=12 {
+            for z in -10..=11 {
+                if !is_old(x, z) {
+                    continue;
+                }
+                let p = ChunkPos::new(x, z);
+                // Blending samples chunks up to eight away, the ring past them only counts as old.
+                let near = targets
+                    .iter()
+                    .any(|t| (t.x - x).pow(2) + (t.z - z).pow(2) <= 64);
+                let mut c = Chunk::with_height(p, 0, -64, 384);
+                if near {
+                    let t = old.terrain_chunk_with(p, false);
+                    for (section, b) in c.sections.iter_mut().zip(&t.biomes.sections) {
+                        section.biomes = b.clone();
+                    }
+                    for (i, &st) in t.blocks.blocks.states.iter().enumerate() {
+                        if st != 0 {
+                            let (x, y, z) = (i & 15, -64 + (i >> 8) as i32, i >> 4 & 15);
+                            c.set_block(x, y, z, st);
+                        }
+                    }
+                }
+                c.meta.blending_data = Some(blending.clone());
+                storage.save_chunk(magnetite_anvil::snapshot(&c, 0));
+                if near {
+                    near_old.push(c);
+                }
+            }
+        }
+        storage.flush();
+        let mut failures = Vec::new();
+        // Once from their saves and once with the game holding the old chunks.
+        for held in [false, true] {
+            if held {
+                for c in &near_old {
+                    storage.set_loaded_biomes(c.pos, Some(c.column_biomes()));
+                    let copy = HeldOld::of(c).unwrap();
+                    storage.set_held_old(c.pos, Some((c.border_edits(), Arc::new(copy))));
+                }
+            }
+            let g = ChunkGen::new(Dimension::Overworld, 12345, 1).unwrap();
+            g.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
+            let generator = g.inner.generator;
+            let (quarts, blocks) = (96 * 16, 384 * 256);
+            let mut at = 0;
+            let short = |at: usize| u16::from_le_bytes([bin[at], bin[at + 1]]) as usize;
+            while at < bin.len() {
+                let x = i32::from_le_bytes(bin[at..at + 4].try_into().unwrap());
+                let z = i32::from_le_bytes(bin[at + 4..at + 8].try_into().unwrap());
+                let pos = ChunkPos::new(x, z);
+                let (noise_at, states_at) = (at + 8, at + 8 + quarts * 2);
+                let biomes_at = states_at + blocks * 2;
+                at = biomes_at + blocks * 2;
+                let input = g.terrain_input(pos);
+                assert!(input.blender.is_some(), "chunk {x} {z} sees no old chunks");
+                let bad_noise = (0..quarts)
+                    .filter(|&i| input.noise_biomes[i] != ids[short(noise_at + i * 2)])
+                    .count();
+                let bad_biomes = (0..blocks)
+                    .filter(|&i| {
+                        let (lx, y, lz) =
+                            ((i & 15) as i32, -64 + (i >> 8) as i32, (i >> 4 & 15) as i32);
+                        input.biomes.get(lx, y, lz) != ids[short(biomes_at + i * 2)]
+                    })
+                    .count();
+                let t = generator.terrain_chunk_from(pos, None, input);
+                let bad_states = (0..blocks)
+                    .filter(|&i| t.blocks.blocks.states[i] != short(states_at + i * 2) as u32)
+                    .count();
+                if bad_noise + bad_biomes + bad_states > 0 {
+                    failures.push(format!(
+                        "held {held} chunk {x} {z} noise biomes {bad_noise} block biomes {bad_biomes} states {bad_states}"
+                    ));
+                }
+            }
+            drop(g);
+        }
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
+        assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    #[test]
+    fn chunks_saved_before_the_height_grew_get_ground_below_zero() {
+        use magnetite_nbt::Tag;
+        let world = std::env::temp_dir().join(format!("magnetite-retrogen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&world);
+        let storage = Arc::new(ChunkStorage::open(
+            &world,
+            magnetite_anvil::Compression::Zlib,
+        ));
+        let (stone, bedrock, glass) = (
+            state("minecraft:stone"),
+            state("minecraft:bedrock"),
+            state("minecraft:glass"),
+        );
+        let pos = ChunkPos::new(3, 3);
+        // A chunk of a world from before the build height grew, as the last version left it after optimizing.
+        let sections: Vec<Tag> = (-4..20)
+            .map(|sy: i32| {
+                let mut states = vec![0u32; 4096];
+                if (0..4).contains(&sy) {
+                    states.fill(stone);
+                }
+                if sy == 0 {
+                    for (col, s) in states.iter_mut().enumerate().take(256) {
+                        *s = if col == 5 { 0 } else { bedrock };
+                    }
+                    states[256 * 10] = glass;
+                }
+                let mut c = Compound::new();
+                c.insert("Y".into(), Tag::Byte(sy as i8));
+                c.insert(
+                    "block_states".into(),
+                    Tag::Compound(magnetite_anvil::block_states_tag(&states)),
+                );
+                let plains = magnetite_world::biome_id("minecraft:plains");
+                c.insert(
+                    "biomes".into(),
+                    Tag::Compound(magnetite_anvil::biomes_tag(&[plains; 64])),
+                );
+                Tag::Compound(c)
+            })
+            .collect();
+        let mut retro = Compound::new();
+        retro.insert("target_status".into(), Tag::from("minecraft:spawn"));
+        retro.insert(
+            "missing_bedrock".into(),
+            Tag::LongArray(vec![1 << 5, 0, 0, 0]),
+        );
+        let mut tag = Compound::new();
+        tag.insert("DataVersion".into(), Tag::Int(4600));
+        tag.insert("xPos".into(), Tag::Int(pos.x));
+        tag.insert("zPos".into(), Tag::Int(pos.z));
+        tag.insert("yPos".into(), Tag::Int(-4));
+        tag.insert("status".into(), Tag::from("minecraft:empty"));
+        tag.insert("below_zero_retrogen".into(), Tag::Compound(retro));
+        tag.insert("sections".into(), Tag::List(sections));
+        assert_eq!(stage_of(&tag), Some(Stage::BelowZero));
+        storage.save_raw(pos, tag);
+        storage.flush();
+        let g = ChunkGen::new(Dimension::Overworld, 12345, 2).unwrap();
+        g.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
+        let c = g.generate_now(pos);
+        let deepslate = state("minecraft:deepslate");
+        // The old blocks stay, decoration writes nothing above zero and the old floor turns to deepslate.
+        assert_eq!(c.block(0, 10, 0), glass);
+        assert_eq!(c.block(7, 30, 7), stone);
+        assert_eq!(c.block(1, 0, 0), deepslate);
+        assert_eq!(c.block(5, 0, 0), 0);
+        // Below zero is new ground on a bedrock floor, except under the hole in the old floor.
+        assert_eq!(c.block(1, -64, 0), bedrock);
+        assert!((-64..0).all(|y| c.block(5, y, 0) == 0));
+        assert!((-50..-10).filter(|&y| c.block(8, y, 8) != 0).count() > 10);
+        assert!(c.meta.blending_data.is_some());
+        drop(g);
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
+    }
+
+    // A fresh world folder with its storage, which the test removes.
+    fn test_world(name: &str) -> (std::path::PathBuf, Arc<ChunkStorage>) {
+        let world = std::env::temp_dir().join(format!("magnetite-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&world);
+        let zlib = magnetite_anvil::Compression::Zlib;
+        let storage = Arc::new(ChunkStorage::open(&world, zlib));
+        (world, storage)
+    }
+
+    fn pipeline(storage: &Arc<ChunkStorage>) -> ChunkGen {
+        let g = ChunkGen::new(Dimension::Overworld, 12345, 2).unwrap();
+        g.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
+        g
+    }
+
+    // A chunk of stone up to y 60 with forest biomes, so trees and ores of its neighbours reach into it.
+    fn stone_block(pos: ChunkPos) -> Chunk {
+        let forest = magnetite_world::biome_id("minecraft:forest");
+        let mut c = Chunk::with_height(pos, forest, -64, 384);
+        let stone = state("minecraft:stone");
+        for y in -64..=60 {
+            for z in 0..16 {
+                for x in 0..16 {
+                    c.set_block(x, y, z, stone);
+                }
+            }
+        }
+        c
+    }
+
+    fn differences(a: &Chunk, b: &Chunk) -> Vec<([i32; 3], u32)> {
+        let mut out = Vec::new();
+        for y in a.min_y()..=a.max_y() {
+            for z in 0..16 {
+                for x in 0..16 {
+                    let s = b.block(x, y, z);
+                    if a.block(x, y, z) != s {
+                        let at = [a.pos.x * 16 + x as i32, y, a.pos.z * 16 + z as i32];
+                        out.push((at, s));
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn only_ores_land_in_complete_neighbours() {
+        let (world, storage) = test_world("complete");
+        let center = ChunkPos::new(0, 0);
+        let around: Vec<ChunkPos> = square(center, 1).filter(|p| *p != center).collect();
+        for p in &around {
+            storage.save_chunk(magnetite_anvil::snapshot(&stone_block(*p), 0));
+        }
+        storage.flush();
+        let g = pipeline(&storage);
+        // The game holds one neighbour before the chunk in the middle is made, the others come later.
+        let held = around[0];
+        let mut first = g.generate_now(held);
+        assert!(differences(&stone_block(held), &first).is_empty());
+        first.unsaved = false;
+        g.generate_now(center);
+        for (pos, ores) in g.take_ores() {
+            assert_eq!(pos, held);
+            land(&mut first, ores);
+        }
+        assert!(!first.unsaved, "an ore alone does not save the chunk");
+        let name = |s: u32| magnetite_data::blocks::block_of_state(s).unwrap().name;
+        let grown = ["leaves", "log", "grass", "fern", "water", "vine", "bush"];
+        let mut landed = 0;
+        let mut first = Some(first);
+        for p in around {
+            let c = first
+                .take_if(|_| p == held)
+                .unwrap_or_else(|| g.generate_now(p));
+            for ([_, y, _], s) in differences(&stone_block(p), &c) {
+                landed += 1;
+                assert!(y <= 60, "only blocks in the ground change");
+                let name = name(s);
+                assert!(!grown.iter().any(|k| name.contains(k)), "{name} landed");
+            }
+            assert!(c.meta.post_processing.is_empty());
+        }
+        assert!(landed > 50, "only {landed} ore blocks landed");
+        drop(g);
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
+    }
+
+    // The saved form of a complete chunk as a version before block biomes left it.
+    fn older_form(c: &Chunk) -> Compound {
+        use magnetite_nbt::Tag;
+        let mut tag = magnetite_anvil::Savable::to_nbt(&magnetite_anvil::snapshot(c, 0));
+        tag.insert("DataVersion".into(), Tag::Int(4600));
+        let status = tag.shift_remove("status").unwrap();
+        tag.insert("Status".into(), status);
+        let forest = magnetite_world::biome_id("minecraft:forest");
+        if let Some(Tag::List(sections)) = tag.get_mut("sections") {
+            for s in sections {
+                if let Tag::Compound(s) = s {
+                    let quarts = magnetite_anvil::biomes_tag(&[forest; 64]);
+                    s.insert("biomes".into(), Tag::Compound(quarts));
+                }
+            }
+        }
+        tag
+    }
+
+    #[test]
+    fn decoration_writes_into_complete_chunks_of_older_versions_before_the_game_gets_them() {
+        let (world, storage) = test_world("older");
+        let (pos, center) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+        let mut old = stone_block(pos);
+        let chest = state("minecraft:chest");
+        old.set_block(8, 61, 8, chest);
+        let mut be = magnetite_world::BlockEntity::new("minecraft:chest");
+        be.data
+            .insert("CustomName".into(), magnetite_nbt::Tag::from("mine"));
+        old.set_block_entity(8, 61, 8, be);
+        old.meta.inhabited_time = 77;
+        storage.save_raw(pos, older_form(&old));
+        storage.flush();
+        let g = pipeline(&storage);
+        let c = g.generate_now(pos);
+        // Everything around it was decorated first.
+        assert!(square(pos, 1).all(|p| g.decorated().contains(&p)));
+        let changed = differences(&old, &c);
+        assert!(changed.len() > 50, "only {} writes landed", changed.len());
+        assert!(g.take_ores().is_empty());
+        // What the chunk held before stays, and its first animals are not made again.
+        assert_eq!(c.block(8, 61, 8), chest);
+        let be = c.block_entity(8, 61, 8).expect("the chest keeps its data");
+        assert_eq!(
+            be.data.get("CustomName"),
+            Some(&magnetite_nbt::Tag::from("mine"))
+        );
+        assert_eq!(c.meta.inhabited_time, 77);
+        assert!(!c.generated && c.unsaved && c.light.lit);
+        assert!(g.decorated().contains(&center));
+        drop(g);
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
+    }
+
+    #[test]
+    fn saved_chunks_with_decorated_neighbours_become_complete() {
+        let (world, storage) = test_world("ready");
+        let pos = ChunkPos::new(2, 2);
+        for p in square(pos, 2) {
+            let c = stone_block(p);
+            let mut content = ProtoContent::default();
+            if p == pos {
+                let mut be = magnetite_nbt::Compound::new();
+                for (k, v) in [("x", 35), ("y", 60), ("z", 36)] {
+                    be.insert(k.into(), magnetite_nbt::Tag::Int(v));
+                }
+                be.insert("id".into(), magnetite_nbt::Tag::from("minecraft:chest"));
+                content.put_block_entity(be);
+                let mut cow = magnetite_nbt::Compound::new();
+                cow.insert("id".into(), magnetite_nbt::Tag::from("minecraft:cow"));
+                content.entities.push(cow);
+                let water = magnetite_data::registries::FLUID.id("minecraft:water");
+                content.schedule(true, [([36, 60, 36], water.unwrap_or(0), 0); 2]);
+            }
+            let mut states = full_terrain(&c).blocks.blocks.states;
+            if p == pos {
+                states[((60 + 64) * 16 + 4) * 16 + 3] = state("minecraft:chest");
+            }
+            let data = ProtoData {
+                pos: p,
+                decorated: true,
+                min_y: -64,
+                states,
+                world_surface: vec![61; 256],
+                ocean_floor: vec![61; 256],
+                biomes: c.column_biomes(),
+                noise_biomes: None,
+                blending_data: None,
+                post_processing: Vec::new(),
+                retrogen: None,
+                structures: Compound::new(),
+                content,
+            };
+            storage.save_raw(p, write_proto(&data, 0));
+        }
+        storage.flush();
+        let g = pipeline(&storage);
+        // No decoration is left to run around the chunk, so only the saved state can complete it.
+        g.request(pos);
+        let start = Instant::now();
+        let c = loop {
+            if let Some(c) = g.poll().pop() {
+                break c;
+            }
+            let waited = start.elapsed() < Duration::from_secs(60);
+            assert!(waited, "the saved chunk never became complete");
+            std::thread::sleep(Duration::from_millis(5));
+        };
+        assert_eq!(g.decoration_jobs(), 0);
+        assert!(c.block_entity(3, 60, 4).is_some());
+        assert_eq!(g.take_entities(pos).len(), 1);
+        assert_eq!(c.fluid_ticks.len(), 1, "the same tick waits once");
+        assert_eq!(c.fluid_ticks[0].pos, [36, 60, 36]);
+        drop(g);
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
+    }
+
+    #[test]
+    fn structure_chests_keep_their_loot_tables() {
+        let (world, storage) = test_world("loot");
+        // An ancient city of this seed reaches this chunk.
+        let pos = ChunkPos::new(-16, -12);
+        let tables = |c: &Chunk| {
+            c.block_entities
+                .values()
+                .filter(|b| b.data.contains_key("LootTable"))
+                .count()
+        };
+        let g = pipeline(&storage);
+        let mut found = 0;
+        for p in square(pos, 1) {
+            found += tables(&g.generate_now(p));
+        }
+        assert!(found > 0, "no chest of the city has a loot table");
+        g.finish();
+        drop(g);
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
     }
 }

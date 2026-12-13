@@ -171,11 +171,7 @@ pub fn can_survive(r: &Region, state: u32, p: Pos) -> bool {
             supports(below, "supports_dry_vegetation")
         }
         "minecraft:brown_mushroom" | "minecraft:red_mushroom" => {
-            if supports(below, "overrides_mushroom_light_requirement") {
-                true
-            } else {
-                raw_brightness(r, p) < 13 && blocks::is_solid_render(below)
-            }
+            can_support_center(r, p.below(), Dir::Up)
         }
         "minecraft:azalea" | "minecraft:flowering_azalea" => supports(below, "supports_azalea"),
         "minecraft:crimson_roots" => supports(below, "supports_crimson_roots"),
@@ -282,15 +278,19 @@ pub fn can_survive(r: &Region, state: u32, p: Pos) -> bool {
                 || supports(below, "supports_big_dripleaf")
         }
         "minecraft:fire" => state_supports(below, Dir::Up, Support::Full),
+        "minecraft:snow" => {
+            !block_states::in_tag("cannot_support_snow_layer", below)
+                && (block_states::in_tag("support_override_snow_layer", below)
+                    || collision_face_full(below, Dir::Up)
+                    || (i.snow.is(below) && block_states::int_prop(below, "layers") == Some(8)))
+        }
         "minecraft:soul_fire" => supports(below, "soul_fire_base_blocks"),
         _ => {
             if ends(state, "_sapling") || is_name(state, "minecraft:mangrove_propagule") {
                 if is_name(state, "minecraft:mangrove_propagule")
                     && block_states::bool_prop(state, "hanging")
                 {
-                    let a = r.get(p.above());
-                    return block_states::name(a) == "minecraft:mangrove_leaves"
-                        || state_supports(a, Dir::Down, Support::Center);
+                    return supports(r.get(p.above()), "supports_hanging_mangrove_propagule");
                 }
                 return if is_name(state, "minecraft:mangrove_propagule") {
                     supports(below, "supports_mangrove_propagule")
@@ -425,14 +425,6 @@ pub fn multiface_attach(r: &Region, neighbour: Pos, towards: Dir) -> bool {
         || collision_face_full(s, towards.opposite())
 }
 
-/// Raw brightness of an unlit region, the sky layer reads full and the block layer dark.
-pub fn raw_brightness(r: &Region, _p: Pos) -> i32 {
-    match r.dim {
-        crate::generator::Dimension::Nether => 0,
-        _ => 15,
-    }
-}
-
 /// True when the collision shape covers a face fully.
 pub fn collision_face_full(state: u32, d: Dir) -> bool {
     let boxes = blocks::collision_boxes(state).to_vec();
@@ -442,108 +434,6 @@ pub fn collision_face_full(state: u32, d: Dir) -> bool {
 /// Fluid kind and source flag of a state for equality checks.
 pub fn fluid_key(state: u32) -> (blocks::Fluid, bool) {
     (block_states::fluid(state), fluid_is_source(state))
-}
-
-fn is_vegetation_class(n: &str, state: u32) -> bool {
-    matches!(
-        n,
-        "minecraft:short_grass"
-            | "minecraft:fern"
-            | "minecraft:bush"
-            | "minecraft:red_shrub"
-            | "minecraft:sweet_berry_bush"
-            | "minecraft:firefly_bush"
-            | "minecraft:pink_petals"
-            | "minecraft:wildflowers"
-            | "minecraft:open_eyeblossom"
-            | "minecraft:closed_eyeblossom"
-            | "minecraft:dead_bush"
-            | "minecraft:short_dry_grass"
-            | "minecraft:brown_mushroom"
-            | "minecraft:red_mushroom"
-            | "minecraft:azalea"
-            | "minecraft:flowering_azalea"
-            | "minecraft:crimson_roots"
-            | "minecraft:warped_roots"
-            | "minecraft:crimson_fungus"
-            | "minecraft:warped_fungus"
-            | "minecraft:nether_sprouts"
-            | "minecraft:lily_pad"
-            | "minecraft:seagrass"
-    ) || n.ends_with("_sapling")
-        || is_flower(n)
-        || (block_states::has_prop(state, "half") && is_double_plant(n))
-}
-
-/// Shape update of a state after a neighbour changed, for the blocks that change by it.
-pub fn update_shape(r: &Region, state: u32, pos: Pos, dir: Dir, _npos: Pos, nstate: u32) -> u32 {
-    let n = block_states::name(state);
-    if block_states::has_prop(state, "snowy")
-        && matches!(
-            n,
-            "minecraft:grass_block" | "minecraft:podzol" | "minecraft:mycelium"
-        )
-    {
-        return if dir == Dir::Up {
-            block_states::with_bool(state, "snowy", block_states::in_tag("snow", nstate))
-        } else {
-            state
-        };
-    }
-    if n == "minecraft:vine" {
-        if dir == Dir::Down {
-            return state;
-        }
-        let updated = vine_updated(r, state, pos);
-        let any = ["up", "north", "south", "east", "west"]
-            .iter()
-            .any(|f| block_states::bool_prop(updated, f));
-        return if any { updated } else { ids().air.def };
-    }
-    if block_states::has_prop(state, "half") && is_double_plant(n) {
-        let upper = block_states::prop(state, "half") == Some("upper");
-        let axis_y = matches!(dir, Dir::Up | Dir::Down);
-        let lower_dir_ok = (!upper) != (dir == Dir::Up);
-        if !axis_y
-            || lower_dir_ok
-            || (block_states::name(nstate) == n
-                && (block_states::prop(nstate, "half") == Some("upper")) != upper)
-        {
-            if !upper && dir == Dir::Down && !can_survive(r, state, pos) {
-                return ids().air.def;
-            }
-            return if can_survive(r, state, pos) {
-                state
-            } else {
-                ids().air.def
-            };
-        }
-        return ids().air.def;
-    }
-    if is_vegetation_class(n, state) && !can_survive(r, state, pos) {
-        return ids().air.def;
-    }
-    state
-}
-
-fn vine_updated(r: &Region, mut state: u32, pos: Pos) -> u32 {
-    let above_pos = pos.above();
-    if block_states::bool_prop(state, "up") {
-        state = block_states::with_bool(state, "up", multiface_attach(r, above_pos, Dir::Up));
-    }
-    let mut above: Option<u32> = None;
-    for d in HORIZONTAL {
-        let prop = d.name();
-        if block_states::bool_prop(state, prop) {
-            let mut support = multiface_attach(r, pos.rel(d), d);
-            if !support {
-                let a = *above.get_or_insert_with(|| r.get(above_pos));
-                support = ids().vine.is(a) && block_states::bool_prop(a, prop);
-            }
-            state = block_states::with_bool(state, prop, support);
-        }
-    }
-    state
 }
 
 /// True when the collision shape is a full block.

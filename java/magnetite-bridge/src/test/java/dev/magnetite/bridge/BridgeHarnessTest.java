@@ -49,6 +49,7 @@ import org.bukkit.GameMode;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.block.BlockFace;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.inventory.ItemStack;
@@ -564,7 +565,7 @@ class BridgeHarnessTest {
     void apiShapesPluginsDependOn() throws Exception {
         assertEquals("org.bukkit.craftbukkit.CraftServer", Bukkit.getServer().getClass().getName());
         assertTrue(Bukkit.getPluginManager() instanceof org.bukkit.plugin.SimplePluginManager);
-        assertEquals(5023, Bukkit.getUnsafe().getDataVersion());
+        assertEquals(5136, Bukkit.getUnsafe().getDataVersion());
         assertTrue(Material.DIAMOND_SWORD.isItem());
         assertFalse(Material.WATER.isItem(), "water is a block only");
         assertTrue(Material.STONE.isBlock());
@@ -632,7 +633,7 @@ class BridgeHarnessTest {
         List<String> all = plainMessages(STEVE);
         lines = all.subList(before, all.size());
         String version = lines.stream().filter(m -> m.startsWith("This server is running")).findFirst().orElse("");
-        assertTrue(version.startsWith("This server is running Magnetite version 26.3-"), lines.toString());
+        assertTrue(version.startsWith("This server is running Magnetite version 26.4-"), lines.toString());
         assertTrue(version.contains("You are running a development version"), version);
         assertFalse(version.contains("without access to version information"), version);
 
@@ -650,9 +651,12 @@ class BridgeHarnessTest {
         assertEquals(1, text(upCommand, STEVE, "mspt"));
         assertEquals("You do not have permission to use this command.", lastMessage(STEVE));
         int logs = FakeRust.LOGS.size();
+        int raw = FakeRust.RAW_LOGS.size();
         assertEquals(1, consoleLine("mspt"));
         assertTrue(FakeRust.LOGS.subList(logs, FakeRust.LOGS.size()).stream()
                 .anyMatch(l -> l.contains("Server tick times (avg/min/max) from last 5s, 10s, 1m:")), "mspt reports");
+        assertTrue(FakeRust.RAW_LOGS.subList(raw, FakeRust.RAW_LOGS.size()).stream()
+                .anyMatch(l -> l.contains("\u00a76Server tick times")), "the console keeps the colors");
         logs = FakeRust.LOGS.size();
         assertEquals(1, consoleLine("bukkit:reload"));
         assertTrue(FakeRust.LOGS.subList(logs, FakeRust.LOGS.size()).stream()
@@ -1371,6 +1375,11 @@ class BridgeHarnessTest {
                 io.papermc.paper.registry.RegistryKey.BLOCK, net.kyori.adventure.key.Key.key("minecraft:grass_block"))));
 
         assertEquals(1561, Material.DIAMOND_SWORD.getMaxDurability());
+        assertEquals(16, Material.ICE_BALL.getMaxStackSize(), "stack sizes come from the item data");
+        assertEquals(16, org.bukkit.inventory.ItemType.ICE_BALL.getMaxStackSize());
+        assertEquals(64, Material.TOTEM_OF_UNDYING.getMaxStackSize(),
+                "an item the data lacks stacks like one without the component, no name rules");
+        assertEquals(0, Material.ICE_BALL.getMaxDurability());
         assertTrue(Material.STONE.isSolid());
         assertTrue(Bukkit.getUnsafe().nextEntityId(Bukkit.getWorlds().getFirst()) >= 1_000_000,
                 "fake entity ids come from the Rust counter");
@@ -1380,6 +1389,51 @@ class BridgeHarnessTest {
         assertTrue(Bukkit.getServer().getTPS()[0] <= 20.0);
         Bukkit.shutdown();
         assertEquals("Server closed", plain(FakeRust.SHUTDOWNS.getLast()));
+    }
+
+    @Test
+    @Order(6)
+    void blockDataOfTheNewBlocksMapsTheirProperties() {
+        org.bukkit.block.data.type.Jukebox jukebox =
+                (org.bukkit.block.data.type.Jukebox) Material.JUKEBOX.createBlockData();
+        assertFalse(jukebox.hasRecord());
+        assertFalse(jukebox.isPlaylistMode());
+        assertEquals("minecraft:jukebox[has_record=false,playlist_mode=false]", jukebox.getAsString());
+        assertEquals("minecraft:jukebox", jukebox.getAsString(true), "nothing set yet");
+        jukebox.setPlaylistMode(true);
+        assertTrue(jukebox.isPlaylistMode());
+        assertFalse(jukebox.hasRecord(), "the other property stays");
+        assertEquals("minecraft:jukebox[playlist_mode=true]", jukebox.getAsString(true));
+        assertEquals(8, dev.magnetite.bridge.world.StateBlockData.stateOf(jukebox));
+        org.bukkit.block.data.type.Jukebox parsed =
+                (org.bukkit.block.data.type.Jukebox) Bukkit.createBlockData("minecraft:jukebox[playlist_mode=true]");
+        assertTrue(parsed.isPlaylistMode());
+        assertEquals(jukebox, parsed);
+        jukebox.setPlaylistMode(false);
+        assertEquals(9, dev.magnetite.bridge.world.StateBlockData.stateOf(jukebox));
+        org.bukkit.block.data.type.Jukebox playing =
+                (org.bukkit.block.data.type.Jukebox) dev.magnetite.bridge.world.StateBlockData.ofState(6);
+        assertTrue(playing.hasRecord());
+        assertTrue(playing.isPlaylistMode());
+
+        org.bukkit.block.data.type.IceCrystal crystal =
+                (org.bukkit.block.data.type.IceCrystal) Material.ICE_CRYSTAL.createBlockData();
+        assertEquals(BlockFace.UP, crystal.getFacing());
+        assertEquals(6, crystal.getFaces().size());
+        crystal.setFacing(BlockFace.WEST);
+        crystal.setWaterlogged(true);
+        assertEquals("minecraft:ice_crystal[facing=west,waterlogged=true]", crystal.getAsString());
+        assertEquals(10 + 3 * 2, dev.magnetite.bridge.world.StateBlockData.stateOf(crystal));
+
+        org.bukkit.block.data.type.Icicle icicle = (org.bukkit.block.data.type.Icicle) Material.ICICLE.createBlockData();
+        assertEquals(org.bukkit.block.data.type.Speleothem.Thickness.TIP, icicle.getThickness());
+        assertEquals(BlockFace.DOWN, icicle.getVerticalDirection());
+        assertEquals(java.util.Set.of(BlockFace.UP, BlockFace.DOWN), icicle.getVerticalDirections());
+        assertFalse(icicle.isAttached());
+        icicle.setThickness(org.bukkit.block.data.type.Speleothem.Thickness.BASE);
+        icicle.setAttached(true);
+        assertEquals("minecraft:icicle[attached=true,thickness=base,vertical_direction=down,waterlogged=false]",
+                icicle.getAsString());
     }
 
     @Test
@@ -1551,6 +1605,24 @@ class BridgeHarnessTest {
     @Order(9)
     void worldHookEventsReadThePayloadsRustBuilds() throws Exception {
         HookEventHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
+    void menuTypeBuildersMakeTypedViewsBackedByTheOpenMenu() throws Exception {
+        MenuViewHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
+    void lootTablesRollPlaceAndAskPluginsLikePaper() throws Exception {
+        LootHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
+    void containerReadsRollLootLikePaper() throws Exception {
+        ContainerHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test
@@ -1996,6 +2068,11 @@ class BridgeHarnessTest {
                 org.bukkit.event.inventory.InventoryType.FURNACE, 3));
         assertThrows(IllegalArgumentException.class, () -> dev.magnetite.bridge.inventory.PluginMenu.code(
                 org.bukkit.event.inventory.InventoryType.PLAYER, 41));
+        // The jukebox menu has its own code and shows as its menu type.
+        assertEquals(125, dev.magnetite.bridge.inventory.PluginMenu.JUKEBOX_CODE);
+        assertEquals(org.bukkit.inventory.MenuType.JUKEBOX, new dev.magnetite.bridge.inventory.MagnetiteInventoryView(
+                steve, Bukkit.createInventory(null, 27), steve.getInventory(), net.kyori.adventure.text.Component.empty(),
+                org.bukkit.inventory.MenuType.JUKEBOX).getMenuType());
         // Merchants a plugin makes keep their recipes.
         org.bukkit.inventory.Merchant shop = Bukkit.createMerchant("Shop");
         shop.setRecipes(List.of(new org.bukkit.inventory.MerchantRecipe(new ItemStack(Material.EMERALD), 3)));

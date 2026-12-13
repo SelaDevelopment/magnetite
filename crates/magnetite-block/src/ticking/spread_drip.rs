@@ -1,27 +1,57 @@
-// Pointed dripstone and sulfur spikes, the speleothem blocks.
+// Pointed dripstone, sulfur spikes and icicles, the speleothem blocks.
 
 use super::{evaporates, inside_height, is_water_source};
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, is_air, prop, with, with_flag};
 use crate::ticking::fluid::{fluid_at, fluid_of};
-use crate::ticking::util::{above, bid, in_tag, set, shift};
+use crate::ticking::util::{above, below, bid, in_tag, set, shift};
 use magnetite_data::blocks::{collision_boxes, is_solid_render};
 use magnetite_nbt::{Compound, Tag};
 
-struct Speleothem {
-    sulfur: bool,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Dripstone,
+    Sulfur,
+    Icicle,
 }
 
-static DRIPSTONE: Speleothem = Speleothem { sulfur: false };
-static SULFUR: Speleothem = Speleothem { sulfur: true };
+struct Speleothem {
+    kind: Kind,
+}
+
+static DRIPSTONE: Speleothem = Speleothem {
+    kind: Kind::Dripstone,
+};
+static SULFUR: Speleothem = Speleothem { kind: Kind::Sulfur };
+static ICICLE: Speleothem = Speleothem { kind: Kind::Icicle };
 
 pub(super) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
     match short {
         "pointed_dripstone" => Some(&DRIPSTONE),
         "sulfur_spike" => Some(&SULFUR),
+        "icicle" => Some(&ICICLE),
         _ => None,
     }
+}
+
+/// Level event a stalactite plays when it breaks after a fall, like getStalactiteLandingSound.
+pub(crate) fn landing_event(state: u32) -> Option<i32> {
+    if !speleothem(state) {
+        return None;
+    }
+    match state::name(state) {
+        "minecraft:pointed_dripstone" => Some(1045),
+        "minecraft:sulfur_spike" => Some(1052),
+        "minecraft:icicle" => Some(1055),
+        _ => None,
+    }
+}
+
+// A speleothem block in the speleothems tag.
+fn speleothem(state: u32) -> bool {
+    in_tag(state, "minecraft:speleothems")
+        && magnetite_data::block_data::is_a(state, "SpeleothemBlock")
 }
 
 fn tip_dir(state: u32) -> Dir {
@@ -31,15 +61,19 @@ fn tip_dir(state: u32) -> Dir {
 }
 
 fn with_dir(state: u32, dir: Dir) -> bool {
-    in_tag(state, "minecraft:speleothems") && tip_dir(state) == dir
+    speleothem(state) && tip_dir(state) == dir
 }
 
 fn is_stalactite(state: u32) -> bool {
     with_dir(state, Dir::Down)
 }
 
+fn is_stalagmite(state: u32) -> bool {
+    with_dir(state, Dir::Up)
+}
+
 fn is_tip(state: u32, merged: bool) -> bool {
-    if !in_tag(state, "minecraft:speleothems") {
+    if !speleothem(state) {
         return false;
     }
     let t = prop(state, "thickness");
@@ -185,6 +219,19 @@ fn is_stalactite_start(level: &dyn Level, state: u32, pos: Pos) -> bool {
     is_stalactite(state) && bid(level.block(above(pos))) != bid(state)
 }
 
+fn is_stalagmite_start(level: &dyn Level, state: u32, pos: Pos) -> bool {
+    is_stalagmite(state) && bid(level.block(below(pos))) != bid(state)
+}
+
+// True when an icicle melts here from heat, block light or a melting block below, like wouldMelt.
+fn icicle_would_melt(level: &dyn Level, pos: Pos) -> bool {
+    let melts = |p: Pos| in_tag(level.block(p), "minecraft:melts_icicle_above");
+    evaporates(level)
+        || level.block_light(pos) > 4
+        || melts(below(pos))
+        || melts(shift(pos, [0, -2, 0]))
+}
+
 fn find_tip(level: &dyn Level, state: u32, pos: Pos, max: i32, merged: bool) -> Option<Pos> {
     if is_tip(state, merged) {
         return Some(pos);
@@ -203,23 +250,27 @@ fn find_tip(level: &dyn Level, state: u32, pos: Pos, max: i32, merged: bool) -> 
 
 impl Speleothem {
     fn id(&self) -> u32 {
-        if self.sulfur {
-            crate::bkid!("minecraft:sulfur_spike")
-        } else {
-            crate::bkid!("minecraft:pointed_dripstone")
+        match self.kind {
+            Kind::Dripstone => crate::bkid!("minecraft:pointed_dripstone"),
+            Kind::Sulfur => crate::bkid!("minecraft:sulfur_spike"),
+            Kind::Icicle => crate::bkid!("minecraft:icicle"),
         }
     }
 
     fn default_state(&self) -> u32 {
-        if self.sulfur {
-            crate::dflt!("minecraft:sulfur_spike")
-        } else {
-            crate::dflt!("minecraft:pointed_dripstone")
+        match self.kind {
+            Kind::Dripstone => crate::dflt!("minecraft:pointed_dripstone"),
+            Kind::Sulfur => crate::dflt!("minecraft:sulfur_spike"),
+            Kind::Icicle => crate::dflt!("minecraft:icicle"),
         }
     }
 
     fn max_growth(&self) -> i32 {
-        if self.sulfur { 2 } else { 7 }
+        match self.kind {
+            Kind::Dripstone => 7,
+            Kind::Sulfur => 2,
+            Kind::Icicle => 4,
+        }
     }
 
     fn valid_placement(&self, level: &dyn Level, pos: Pos, tip: Dir) -> bool {
@@ -253,10 +304,18 @@ impl Speleothem {
 
     fn can_grow(&self, level: &dyn Level, pos: Pos) -> bool {
         let a = level.block(above(pos));
-        if self.sulfur {
-            return state::is(a, "sulfur");
+        match self.kind {
+            Kind::Dripstone => {
+                state::is(a, "dripstone_block")
+                    && is_water_source(level.block(shift(pos, [0, 2, 0])))
+            }
+            Kind::Sulfur => state::is(a, "sulfur"),
+            Kind::Icicle => {
+                state::is(a, "packed_ice")
+                    && !icicle_would_melt(level, pos)
+                    && is_stalactite(level.block(pos))
+            }
         }
-        state::is(a, "dripstone_block") && is_water_source(level.block(shift(pos, [0, 2, 0])))
     }
 
     fn can_tip_grow(&self, level: &dyn Level, tip_state: u32, tip: Pos) -> bool {
@@ -280,7 +339,8 @@ impl Speleothem {
     fn grow(&self, level: &mut dyn Level, from: Pos, to: Dir) {
         let target = offset(from, to);
         let existing = level.block(target);
-        if self.unmerged_tip(existing, to.opposite()) {
+        // Icicles never merge their tips, like shouldMergeTips.
+        if self.unmerged_tip(existing, to.opposite()) && self.kind != Kind::Icicle {
             let (stalactite, stalagmite) = if tip_dir(existing) == Dir::Up {
                 (above(target), target)
             } else {
@@ -312,7 +372,7 @@ impl Speleothem {
                 self.grow(level, under, Dir::Up);
                 return;
             }
-            if !self.sulfur && !can_drip_through(s) {
+            if self.kind == Kind::Dripstone && !can_drip_through(s) {
                 return;
             }
         }
@@ -327,11 +387,26 @@ impl Speleothem {
         };
         let ts = level.block(tip);
         if free_hanging(ts) && self.can_tip_grow(level, ts, tip) {
-            if level.next_int(2) != 0 {
+            // The roll picks a natural growth direction, icicles only have down.
+            let down = if self.kind == Kind::Icicle {
+                level.next_int(1) == 0
+            } else {
+                level.next_int(2) != 0
+            };
+            if down {
                 self.grow(level, tip, Dir::Down);
             } else {
                 self.grow_stalagmite_below(level, tip);
             }
+        }
+    }
+
+    // A melting icicle that hangs falls and any other breaks, like IcicleBlock.randomTick.
+    fn icicle_melt(&self, level: &mut dyn Level, state: u32, pos: Pos) {
+        if !is_stalagmite(state) && (!is_tip(state, true) || is_air(level.block(below(pos)))) {
+            fall_stalactite(level, state, pos);
+        } else {
+            crate::ticking::util::destroy(level, pos);
         }
     }
 }
@@ -379,7 +454,14 @@ impl Behaviour for Speleothem {
             "thickness",
             th,
         );
-        Some(with_flag(s, "waterlogged", water))
+        let s = with_flag(s, "waterlogged", water);
+        if self.kind != Kind::Icicle {
+            return Some(s);
+        }
+        // An icicle that starts a column is attached, like IcicleBlock getStateForPlacement.
+        let attached =
+            is_stalactite_start(level, s, ctx.pos) || is_stalagmite_start(level, s, ctx.pos);
+        Some(with_flag(s, "attached", attached))
     }
 
     fn can_survive(&self, level: &dyn Level, state: u32, pos: Pos) -> bool {
@@ -413,7 +495,7 @@ impl Behaviour for Speleothem {
     }
 
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        if with_dir(state, Dir::Up) && !self.can_survive(level, state, pos) {
+        if is_stalagmite(state) && !self.can_survive(level, state, pos) {
             crate::ticking::util::destroy(level, pos);
         } else {
             fall_stalactite(level, state, pos);
@@ -425,9 +507,20 @@ impl Behaviour for Speleothem {
     }
 
     fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        if !self.sulfur {
-            let roll = level.next_float();
-            transfer_fluid(level, state, pos, roll);
+        match self.kind {
+            Kind::Dripstone => {
+                let roll = level.next_float();
+                transfer_fluid(level, state, pos, roll);
+            }
+            Kind::Icicle => {
+                let start = is_stalactite_start(level, state, pos)
+                    || is_stalagmite_start(level, state, pos);
+                if !start && icicle_would_melt(level, pos) {
+                    self.icicle_melt(level, state, pos);
+                    return;
+                }
+            }
+            Kind::Sulfur => {}
         }
         if level.next_float() < 0.011_377_778 && is_stalactite_start(level, state, pos) {
             self.grow_if_possible(level, state, pos);

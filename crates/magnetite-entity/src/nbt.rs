@@ -95,11 +95,6 @@ fn pos_tag(p: &BlockPos) -> Tag {
     Tag::IntArray(vec![p.x, p.y, p.z])
 }
 
-fn stack_of(name: &str) -> ItemStack {
-    let id = magnetite_data::registries::ITEM.id(name).unwrap_or(0);
-    ItemStack::new(id as i32, 1)
-}
-
 /// Key of the owner uuid in the saved data of a kind, primed tnt spells it in lower case.
 pub fn owner_key(kind: &str) -> &'static str {
     if kind == "minecraft:tnt" {
@@ -314,13 +309,8 @@ fn save_kind<P>(e: &Entity<P>, tag: &mut Compound) -> Option<()> {
             }
             ThingKind::Arrow { .. } => save_arrow(e, tag),
             ThingKind::Thrown(what) => {
-                let item = match what {
-                    Throwable::Snowball => "minecraft:snowball",
-                    Throwable::Egg => "minecraft:egg",
-                    Throwable::EnderPearl => "minecraft:ender_pearl",
-                    Throwable::ExperienceBottle => "minecraft:experience_bottle",
-                };
-                tag.insert("Item".into(), Tag::Compound(item_to_nbt(&stack_of(item))));
+                let item = crate::thing::thrown_item(e, *what);
+                tag.insert("Item".into(), Tag::Compound(item_to_nbt(&item)));
             }
             ThingKind::Fireball {
                 power,
@@ -331,7 +321,7 @@ fn save_kind<P>(e: &Entity<P>, tag: &mut Compound) -> Option<()> {
                 tag.insert("acceleration_power".into(), Tag::Double(*accel));
                 match e.kind.name {
                     "minecraft:fireball" | "minecraft:small_fireball" => {
-                        let item = item_to_nbt(&stack_of("minecraft:fire_charge"));
+                        let item = item_to_nbt(&e.fireball_item());
                         tag.insert("Item".into(), Tag::Compound(item));
                     }
                     _ => {}
@@ -480,24 +470,18 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
         "minecraft:snowball"
         | "minecraft:egg"
         | "minecraft:ender_pearl"
-        | "minecraft:experience_bottle" => {
-            let what = match kind {
-                "minecraft:snowball" => Throwable::Snowball,
-                "minecraft:egg" => Throwable::Egg,
-                "minecraft:ender_pearl" => Throwable::EnderPearl,
-                _ => Throwable::ExperienceBottle,
-            };
-            Some(throw_item(
-                id,
-                what,
-                pos,
-                0.0,
-                0.0,
-                0.0,
-                None,
-                false,
-                entity_rng(),
-            ))
+        | "minecraft:experience_bottle"
+        | "minecraft:ice_ball" => {
+            let what = Throwable::of_entity(kind)?;
+            let mut e = throw_item(id, what, pos, 0.0, 0.0, 0.0, None, false, entity_rng());
+            if let Some(item) = tag
+                .get("Item")
+                .and_then(Tag::as_compound)
+                .and_then(item_from_nbt)
+            {
+                crate::thing::set_thrown_item(&mut e, &item);
+            }
+            Some(e)
         }
         "minecraft:fireball"
         | "minecraft:small_fireball"
@@ -521,6 +505,15 @@ fn load_kind(kind: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<In
             if flag(tag, "dangerous") == Some(true) {
                 e.meta
                     .init(wither_skull::DATA_DANGEROUS.index, MetaValue::Boolean(true));
+            }
+            if matches!(kind, "minecraft:fireball" | "minecraft:small_fireball")
+                && let Some(item) = tag
+                    .get("Item")
+                    .and_then(Tag::as_compound)
+                    .and_then(item_from_nbt)
+                    .filter(|s| !s.is_empty())
+            {
+                e.set_slot_item(0, item, &mut Vec::new());
             }
             Some(e)
         }
@@ -824,6 +817,11 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
 mod tests {
     use super::*;
     use magnetite_data::registries::ITEM;
+
+    fn stack_of(name: &str) -> ItemStack {
+        let id = ITEM.id(name).unwrap_or(0);
+        ItemStack::new(id as i32, 1)
+    }
 
     #[test]
     fn item_roundtrip() {

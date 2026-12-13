@@ -483,6 +483,7 @@ fn an_explosion_lets_the_silverfish_out() {
         fire: false,
         breaks_blocks: true,
         source: None,
+        direct: None,
         by_player: false,
         damage_kind: DamageSource::named("minecraft:explosion").kind,
         interaction: magnetite_entity::ExplosionInteraction::Block,
@@ -635,4 +636,90 @@ fn an_end_crystal_lights_the_air_it_stands_in() {
     assert_eq!(r.int(), Some(crystal), "the crystal lit it");
     grief(&mut s, Grief::Kindle { crystal, pos: p });
     assert!(magnetite_block::state::is(s.game.bs(p), "minecraft:fire"));
+}
+
+#[test]
+fn a_zombie_breaks_a_whole_door() {
+    let (mut s, _, sp) = world("grief-door");
+    let low = [sp[0] + 4, sp[1], sp[2] + 4];
+    let high = [low[0], low[1] + 1, low[2]];
+    let half = |h| with("oak_door", &[("half", h)]);
+    put(&mut s, low, half("lower"));
+    put(&mut s, high, half("upper"));
+    let zombie = s
+        .game
+        .summon("minecraft:zombie", center([low[0] + 1, low[1], low[2]]))
+        .expect("zombie");
+    let breaks = |from| Grief::BreakDoor {
+        mob: zombie,
+        pos: high,
+        from,
+    };
+    // A door that changed since is left alone, and so is one a plugin protects.
+    grief(&mut s, breaks(half("lower")));
+    assert_eq!(s.game.bs(high), half("upper"));
+    fake::listen();
+    fake::answer(ids::ENTITY_CHANGE_BLOCK, vec![CANCELLED]);
+    grief(&mut s, breaks(half("upper")));
+    let fired: Vec<_> = fake::fired()
+        .into_iter()
+        .filter(|(k, _)| *k == ids::ENTITY_CHANGE_BLOCK)
+        .collect();
+    fake::clear_answers();
+    assert_eq!(fired.len(), 1, "one event for one door");
+    let mut r = fake::read(&fired[0].1);
+    assert_eq!(r.int(), Some(zombie));
+    assert_eq!(r.str().as_deref(), Some("minecraft:zombie"));
+    let _at = [r.double(), r.double(), r.double()];
+    assert_eq!([r.int(), r.int(), r.int()], high.map(Some));
+    // The door turns to air, nothing cancelled it before, and the last flag marks the door event.
+    assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(0), Some(1)));
+    assert_eq!(s.game.bs(high), half("upper"));
+    grief(&mut s, breaks(half("upper")));
+    assert_eq!((s.game.bs(low), s.game.bs(high)), (0, 0));
+    assert_eq!(items(&mut s, "oak_door"), 1, "the lower half drops it");
+}
+
+#[test]
+fn a_blast_rolls_the_tables_with_its_entity_and_decays_the_drops() {
+    let (mut s, _, sp) = world("grief-blast-loot");
+    let tnt = s.game.summon("minecraft:tnt", center(sp)).expect("tnt");
+    let spots: Vec<[i32; 3]> = (0..60)
+        .map(|i| [sp[0] + i % 10, sp[1], sp[2] + i / 10])
+        .collect();
+    let mut blast = |block: u32, item: &str, source, keep| {
+        for &p in &spots {
+            put(&mut s, p, block);
+        }
+        let ex = magnetite_entity::Explosion {
+            pos: magnetite_entity::Vec3::from_array(center(sp)),
+            power: 4.0,
+            fire: false,
+            breaks_blocks: true,
+            source,
+            direct: None,
+            by_player: false,
+            damage_kind: DamageSource::kind_of("minecraft:explosion"),
+            interaction: magnetite_entity::ExplosionInteraction::Tnt,
+        };
+        s.game.blow_blocks(&ex, &spots, keep, false);
+        let dropped = items(&mut s, item);
+        let ents = &mut s.game.entities;
+        for id in ents.ids() {
+            if let Some(e) = ents.get_mut(id)
+                && e.item().is_some()
+            {
+                e.removed = true;
+            }
+        }
+        dropped
+    };
+    let snow = with("snow", &[("layers", "2")]);
+    assert_eq!(blast(snow, "snowball", None, 1.0), 0, "nobody broke it");
+    assert_eq!(blast(snow, "snowball", Some(tnt), 1.0), 120);
+    // Dirt drops whatever broke it, and a blast with decay keeps about one in four here.
+    let dirt = state("dirt");
+    assert_eq!(blast(dirt, "dirt", None, 1.0), 60);
+    let kept = blast(dirt, "dirt", None, 0.25);
+    assert!((1..40).contains(&kept), "{kept} of 60");
 }

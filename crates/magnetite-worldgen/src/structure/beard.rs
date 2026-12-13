@@ -373,7 +373,7 @@ impl StructureGenerator<'_> {
                     let d = density[volume.index(x, y, z)];
                     let st = aquifer
                         .compute_substance(&mut ctx, bx, by, bz, d as f64)
-                        .unwrap_or(s.default_block);
+                        .unwrap_or(s.solid_block);
                     if st == 0 {
                         continue;
                     }
@@ -382,7 +382,7 @@ impl StructureGenerator<'_> {
                     if ws[i] == s.min_y {
                         ws[i] = by + 1;
                     }
-                    if of[i] == s.min_y && st == s.default_block {
+                    if of[i] == s.min_y && st == s.solid_block {
                         of[i] = by + 1;
                     }
                 }

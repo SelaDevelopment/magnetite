@@ -135,7 +135,7 @@ pub(crate) struct PlayerState {
     pub totem_cooldown: i32,
     pub moved: (f64, f64),
     pub last_levelup: i64,
-    pub equip_sig: [i32; 6],
+    pub equip_sig: [i32; 8],
     pub equip_mods: Vec<(String, String)>,
     pub warden: crate::gameevents::PlayerSculk,
     /// Where a wind charge launched the player, falls below it only count.
@@ -187,7 +187,7 @@ impl Default for PlayerState {
             totem_cooldown: 0,
             moved: (0.0, 0.0),
             last_levelup: -1000,
-            equip_sig: [-1; 6],
+            equip_sig: [-1; 8],
             equip_mods: Vec::new(),
             warden: Default::default(),
             impulse_at: None,
@@ -344,6 +344,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
             &mut ctx.out.effects,
         );
         crate::combat::player_tick(ctx.player, &view, &mut ctx.out.effects);
+        shoulder_sounds(ctx.player, &view, &mut ctx.out.effects);
     }
     if is_dead(ctx.player) {
         sync(ctx.player);
@@ -361,6 +362,50 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     damage::tick_cooldowns(ctx.player);
     sleep::tick(ctx.player);
     sync(ctx.player);
+}
+
+// Parrots riding the shoulders now and then speak or copy a mob nearby, like ServerPlayer handleShoulderEntities.
+fn shoulder_sounds(
+    e: &mut GameEntity,
+    view: &crate::entities::LeaseView<'_, '_>,
+    fx: &mut Vec<Effect>,
+) {
+    use magnetite_entity::Level;
+    use magnetite_entity::mob::parrot;
+    use magnetite_nbt::Tag;
+    let Some(p) = e.player() else {
+        return;
+    };
+    let shoulders = p.plugin.shoulders.clone();
+    for tag in shoulders.iter().flatten() {
+        let silent = tag.get("Silent").and_then(Tag::as_i64).unwrap_or(0) != 0;
+        if tag.is_empty() || silent || e.rng.next_int(200) != 0 {
+            continue;
+        }
+        let id = tag.get("id").and_then(Tag::as_str).unwrap_or("");
+        if id.strip_prefix("minecraft:").unwrap_or(id) != "parrot" {
+            continue;
+        }
+        let loud = e.is_alive() && !e.is_silent();
+        let (body, pos) = (e.bbox(), e.pos);
+        let source = magnetite_entity::PLAYERS;
+        let heard = match view.level_rng() {
+            Some(r) => {
+                parrot::imitate_nearby_mobs(view, loud, body, pos, source, &mut r.borrow_mut(), fx)
+            }
+            None => parrot::imitate_nearby_mobs(view, loud, body, pos, source, &mut e.rng, fx),
+        };
+        if heard {
+            continue;
+        }
+        let sound = parrot::parrot_ambient(view.difficulty(), &mut e.rng);
+        let pitch = parrot::parrot_pitch(&mut e.rng);
+        let seed = e.rng.next_long();
+        if let Some(packet) = magnetite_entity::sound_packet(&sound, source, pos, 1.0, pitch, seed)
+        {
+            fx.push(Effect::Sound { pos, packet });
+        }
+    }
 }
 
 // Fresh clients get the full state once.

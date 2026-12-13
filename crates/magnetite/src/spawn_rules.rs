@@ -155,7 +155,7 @@ fn data(kind: &EntityTypeInfo) -> Option<(Placement, Rule)> {
         "pillager" => (Ground, Patrolling),
         "polar_bear" => (Ground, PolarBear),
         "slime" => (Ground, Slime),
-        "stray" => (Ground, Stray),
+        "stray" | "frostbite" => (Ground, Stray),
         "strider" => (Lava, Strider),
         "turtle" => (Ground, Turtle),
         _ => return None,
@@ -227,7 +227,7 @@ pub(crate) fn valid_spawn(state: u32, kind: &EntityTypeInfo) -> bool {
     match n {
         "bedrock" | "glass" | "tinted_glass" | "moving_piston" | "barrier" | "chorus_flower"
         | "scaffolding" | "iron_trapdoor" => false,
-        "ice" | "frosted_ice" => short(kind) == "polar_bear",
+        "ice" | "frosted_ice" | "brittle_ice" => short(kind) == "polar_bear",
         "magma_block" => kind.fire_immune,
         "soul_sand" | "carved_pumpkin" | "jack_o_lantern" | "redstone_lamp" | "mud" => true,
         _ => {
@@ -751,6 +751,13 @@ pub(crate) fn rules_ok_as(
         Rule::Slime if spawner => !peaceful,
         Rule::Slime => slime_rule(l, kind, p, rng),
         Rule::Stray => {
+            // Like checkColdVariantSpawnRules, cold underground biomes skip the sky check.
+            let underground = l
+                .biome(p)
+                .is_some_and(|b| biome_tagged(b, "minecraft:spawns_cold_variants_underground"));
+            if underground {
+                return dark_enough(l, p, rng) && mob_rule(l, kind, p);
+            }
             let mut sky = above(p);
             while block_name(l.state(sky)) == "powder_snow" {
                 sky = above(sky);

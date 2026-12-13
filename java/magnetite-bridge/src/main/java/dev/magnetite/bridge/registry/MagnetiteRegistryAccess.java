@@ -146,6 +146,9 @@ public final class MagnetiteRegistryAccess implements RegistryAccess {
         if (type == MusicInstrument.class) {
             return (key, ordinal) -> new KeyedSimpleEntries.KeyedMusicInstrument(key);
         }
+        if (type == org.bukkit.inventory.MenuType.class) {
+            return (key, ordinal) -> new dev.magnetite.bridge.inventory.MagnetiteMenuType(key);
+        }
         if (type.isInterface()) {
             String path = registry.key().value();
             String prefix = path.substring(path.lastIndexOf('/') + 1);

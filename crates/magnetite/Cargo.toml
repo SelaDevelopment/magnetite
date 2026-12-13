@@ -43,6 +43,9 @@ mimalloc = { workspace = true, optional = true }
 zstd.workspace = true
 zip.workspace = true
 
+[target.'cfg(windows)'.dependencies]
+windows-sys.workspace = true
+
 [dev-dependencies]
 rand.workspace = true
 rsa.workspace = true

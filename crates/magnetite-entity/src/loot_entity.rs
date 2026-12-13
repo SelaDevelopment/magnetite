@@ -165,7 +165,9 @@ impl<P> Entity<P> {
             let at = [p.x.floor() as i32, p.y.floor() as i32, p.z.floor() as i32];
             level.raid_at(at).is_some_and(|r| r.active)
         };
+        let last_player = self.killer().and_then(|p| level.loot_party(p));
         if let Some(m) = self.mob_mut() {
+            m.last_player = last_player.map(Box::new);
             m.world_facts = WorldFacts {
                 vehicle,
                 near_raid,
@@ -174,8 +176,8 @@ impl<P> Entity<P> {
         }
     }
 
-    // A bit of the shared flags byte.
-    fn shared_flag(&self, bit: u8) -> bool {
+    /// A bit of the shared flags byte.
+    pub(crate) fn shared_flag(&self, bit: u8) -> bool {
         matches!(
             self.meta.get(base::DATA_SHARED_FLAGS_ID.index),
             Some(MetaValue::Byte(b)) if b & (1 << bit) != 0

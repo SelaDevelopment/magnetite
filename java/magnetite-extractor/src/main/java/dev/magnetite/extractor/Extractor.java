@@ -31,6 +31,8 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.server.RegistryLayer;
+import net.minecraft.server.packs.PackType;
+import net.minecraft.server.packs.metadata.pack.PackFormat;
 import net.minecraft.server.packs.repository.KnownPack;
 import net.minecraft.tags.TagNetworkSerialization;
 
@@ -53,11 +55,12 @@ public final class Extractor {
             writeEntityData(out);
             PhysicsExtractor.writeAll(out);
             LightExtractor.write(out);
-            BlockDataExtractor.write(out);
+            BlockDataExtractor.write(ctx, out);
             ItemComponentsExtractor.write(ctx, out);
             RedstoneExtractor.write(out);
             MapColorExtractor.write(out);
             PoiTypesExtractor.write(out);
+            LootParamSetsExtractor.write(out);
             LegacyShapesExtractor.write(out);
         }
         System.out.println("[magnetite] extractor done");
@@ -71,6 +74,9 @@ public final class Extractor {
         o.addProperty("protocol_version", v.protocolVersion());
         o.addProperty("data_version", v.dataVersion().version());
         o.addProperty("known_pack_core_version", KnownPack.vanilla("core").version());
+        PackFormat data = v.packVersion(PackType.SERVER_DATA);
+        o.addProperty("data_pack_major", data.major());
+        o.addProperty("data_pack_minor", data.minor());
         Json.write(out.resolve("version.json"), o);
     }
 

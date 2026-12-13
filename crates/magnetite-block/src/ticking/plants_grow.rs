@@ -737,6 +737,20 @@ impl ChorusFlower {
 }
 
 impl Behaviour for ChorusFlower {
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        _st: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        shot: &crate::Shot<'_>,
+    ) {
+        if shot.may_interact && shot.may_break {
+            crate::update::destroy_block_by(level, pos, true, shot.id, flags::LIMIT);
+        }
+    }
+
     fn update_shape(
         &self,
         level: &mut dyn Level,

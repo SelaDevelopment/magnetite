@@ -127,6 +127,8 @@ fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
         cost: menu.x.cost,
         repair_count: menu.x.repair_count,
         rename: menu.x.text.clone().unwrap_or_default(),
+        max_cost: menu.x.max_cost.unwrap_or(40),
+        bypass: menu.x.bypass_levels,
     };
     let Some((stack, now)) = pe::prepare_result(id, kind, &slots, &facts) else {
         return;
@@ -135,10 +137,22 @@ fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
     if kind == ResultMenu::Anvil {
         menu.x.cost = now.cost;
         menu.x.repair_count = now.repair_count;
+        if now.max_cost != facts.max_cost {
+            menu.x.max_cost = Some(now.max_cost);
+        }
+        menu.x.bypass_levels = now.bypass;
         if let Some(d) = menu.data.get_mut(0) {
             *d = now.cost;
         }
     }
+}
+
+/// A new trade result for the Paper trade result update event, with the active offer.
+pub(crate) fn trade_result(id: i32, menu: &Menu, offer: Option<usize>, result: &ItemStack) {
+    crate::plugin_events::fire(magnetite_jvm::events::TRADE_RESULT, |w| {
+        w.int(id).int(menu.id).int(offer.map_or(-1, |i| i as i32));
+        crate::plugin_events::item(w, result);
+    });
 }
 
 /// A click on an enchanting row with the Paper enchant event, which may change cost and enchants.

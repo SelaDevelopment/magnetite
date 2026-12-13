@@ -92,7 +92,7 @@ pub(crate) fn registry(name: &str) -> Option<Vec<u8>> {
                 let block = registries::BLOCK.id(key).map_or(-1, |b| b as i32);
                 w.int(3)
                     .int(items::max_stack_size(id as i32))
-                    .int(0)
+                    .int(magnetite_data::item_components::max_damage(id as i32))
                     .int(block);
             } else {
                 w.int(0);
@@ -136,6 +136,19 @@ mod tests {
         let mut r = WireReader::new(&bytes);
         assert_eq!(r.str(), Some("minecraft:air"));
         assert_eq!(r.int(), Some(3));
+        // Stack sizes and durability come from the extracted item data, new 26.4 items included.
+        let mut facts = std::collections::HashMap::new();
+        let mut r = WireReader::new(&bytes);
+        while let Some(key) = r.str() {
+            let n = r.int().unwrap();
+            let f: Vec<i32> = (0..n).map(|_| r.int().unwrap()).collect();
+            facts.insert(key.to_owned(), f);
+        }
+        assert_eq!(facts["minecraft:ice_ball"][..2], [16, 0]);
+        assert_eq!(facts["minecraft:diamond_sword"][..2], [1, 1561]);
+        assert_eq!(facts["minecraft:music_disc_flurry"][..2], [1, 0]);
+        assert_eq!(facts["minecraft:frostbite_spawn_egg"][..2], [64, 0]);
+        assert_eq!(facts["minecraft:stone"][..2], [64, 0]);
         assert!(registry("minecraft:worldgen/biome").is_some());
         assert!(registry("nope:nothing").is_none());
         let props = registry(BLOCK_PROPERTIES).unwrap();

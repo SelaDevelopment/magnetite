@@ -739,3 +739,86 @@ fn only_burning_projectiles_burn_and_rain_puts_out_an_arrow() {
     a.tick_thing(&w, &mut fx);
     assert!(!a.projectile_burning(), "for good");
 }
+
+// Throws a ball item east at a mob of a type four blocks away, the effects of the flight.
+fn ball_hits(what: Throwable, target: &str) -> (Entity<()>, Vec<Effect>) {
+    let w = world(
+        TestWorld::default(),
+        vec![near(target, 20, Vec3::new(4.5, 10.0, 0.5))],
+    );
+    let mut s: Entity<()> = spawned(throw_item(
+        2,
+        what,
+        Vec3::new(0.5, 10.4, 0.5),
+        -90.0,
+        0.0,
+        1.5,
+        Some(9),
+        true,
+        Rng::new(4),
+    ));
+    let mut fx = Vec::new();
+    for _ in 0..6 {
+        s.tick_thing(&w, &mut fx);
+    }
+    (s, fx)
+}
+
+fn hurt_by(fx: &[Effect]) -> Option<f32> {
+    fx.iter().find_map(|f| match f {
+        Effect::Hurt {
+            target: 20, amount, ..
+        } => Some(*amount),
+        Effect::ItemHit(h) if h.target == 20 => Some(h.amount),
+        _ => None,
+    })
+}
+
+#[test]
+fn an_ice_ball_hurts_by_its_speed_and_breaks_with_a_sound() {
+    let (ball, fx) = ball_hits(Throwable::IceBall, "minecraft:cow");
+    assert!(ball.removed);
+    assert_eq!(ball.kind.name, "minecraft:ice_ball");
+    assert_eq!(hurt_by(&fx), Some(2.0));
+    assert!(
+        fx.iter()
+            .any(|f| matches!(f, Effect::Tracking { id: 2, .. }))
+    );
+    assert!(fx.iter().any(|f| matches!(f, Effect::Sound { .. })));
+    // A snowball only hurts blazes and breaks without a sound.
+    let (_, fx) = ball_hits(Throwable::Snowball, "minecraft:cow");
+    assert_eq!(hurt_by(&fx), Some(0.0));
+    assert!(
+        fx.iter()
+            .any(|f| matches!(f, Effect::Tracking { id: 2, .. }))
+    );
+    assert!(!fx.iter().any(|f| matches!(f, Effect::Sound { .. })));
+    let (_, fx) = ball_hits(Throwable::Snowball, "minecraft:blaze");
+    assert_eq!(hurt_by(&fx), Some(3.0));
+}
+
+#[test]
+fn an_ice_ball_keeps_its_type_across_a_save() {
+    let ball: Entity<()> = spawned(throw_item(
+        2,
+        Throwable::IceBall,
+        Vec3::new(0.5, 10.4, 0.5),
+        0.0,
+        0.0,
+        1.5,
+        None,
+        false,
+        Rng::new(4),
+    ));
+    let tag = crate::nbt::entity_to_nbt(&ball).unwrap();
+    let back = crate::nbt::entity_from_nbt("minecraft:ice_ball", ball.pos, &tag, 3).unwrap();
+    assert!(matches!(
+        back.thing().map(|t| &t.kind),
+        Some(ThingKind::Thrown(Throwable::IceBall))
+    ));
+    assert_eq!(
+        Throwable::of_entity("minecraft:ice_ball"),
+        Some(Throwable::IceBall)
+    );
+    assert_eq!(Throwable::IceBall.entity_name(), "minecraft:ice_ball");
+}

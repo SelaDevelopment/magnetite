@@ -75,10 +75,40 @@ impl<P> Entity<P> {
         tick: u64,
         fx: &mut Vec<Effect>,
     ) {
-        if self.in_water || self.in_lava {
+        if (self.in_water || self.in_lava) && !self.stands_on_fluid(level) {
             self.travel_in_fluid(level, input, tick, fx);
         } else {
             self.travel_in_air(level, input, tick, fx);
+        }
+    }
+
+    // A strider walks in the lava of its own block as on land, like canStandOnFluid.
+    fn stands_on_fluid(&self, level: &impl Level) -> bool {
+        let p = [
+            mth::floor(self.pos.x),
+            mth::floor(self.pos.y),
+            mth::floor(self.pos.z),
+        ];
+        self.kind.name == "minecraft:strider"
+            && blocks::fluid(level.block(p[0], p[1], p[2])) == blocks::Fluid::Lava
+    }
+
+    /// A strider stands on lava or bobs up through it, like Strider floatStrider.
+    pub(crate) fn float_strider(&mut self, level: &impl Level) {
+        if !self.in_lava {
+            return;
+        }
+        let p = [
+            mth::floor(self.pos.x),
+            mth::floor(self.pos.y),
+            mth::floor(self.pos.z),
+        ];
+        let above = level.block(p[0], p[1] + 1, p[2]);
+        let on_top = self.pos.y > f64::from(p[1]) + 0.5 - 9.999999747378752e-6;
+        if on_top && blocks::fluid(above) != blocks::Fluid::Lava {
+            self.on_ground = true;
+        } else {
+            self.vel = self.vel * 0.5 + Vec3::new(0.0, 0.05, 0.0);
         }
     }
 
@@ -131,6 +161,13 @@ impl<P> Entity<P> {
             if self.turtle_sinks() {
                 self.vel.y -= 0.005;
             }
+            return;
+        }
+        // Drowned glide toward land or their prey, like vanilla Drowned travelInWater.
+        if self.drowned_swims(level) {
+            self.move_relative(0.01, input);
+            self.living_move(level, tick, fx);
+            self.vel = self.vel * 0.9;
             return;
         }
         let falling = self.vel.y <= 0.0;
@@ -369,6 +406,7 @@ impl<P> Entity<P> {
             f32::MAX
         };
         self.m().no_action_time = 0;
+        let amount = amount * super::frost::freeze_damage_scale(self.kind.id, src);
         let amount = if self.is_dragon() {
             self.dragon_damage(amount)
         } else {
@@ -441,7 +479,7 @@ impl<P> Entity<P> {
                     entity_id: self.id,
                     source_type: src.kind,
                     source_cause_id: src.attacker.unwrap_or(-1),
-                    source_direct_id: src.attacker.unwrap_or(-1),
+                    source_direct_id: src.direct_entity().unwrap_or(-1),
                     source_pos: None,
                 }),
             });
@@ -557,19 +595,34 @@ impl<P> Entity<P> {
         let gives_xp = name != "tadpole" && (!ageable_baby || name == "hoglin");
         // The mob itself is the this parameter, sizes, colors, captains and vehicles included.
         let this = self.loot_entity();
+        // The killer brings itself, its gear such as looting and its luck, like vanilla.
+        let gear = src.attacker.and_then(crate::loot::killer_gear);
+        // The last player that hurt it, which may be another one than the attacker.
+        let noted = self.m().last_player.take();
+        let last = self.killer().filter(|_| by_player).and_then(|p| {
+            crate::loot::killer_gear(p).or_else(|| Some(*noted.filter(|g| g.entity.id == p)?))
+        });
+        let extra = crate::loot::LootExtra {
+            luck: last.as_ref().map_or(0.0, |g| g.luck),
+            ..Default::default()
+        };
+        let mut attack = crate::loot::kill_attack(src, gear.as_ref());
+        attack.player = last.as_ref().map(|g| g.entity.clone());
+        // Slots entries read the slots of the mob and of everyone behind its death.
+        let slots = crate::loot::slots_used().then(|| {
+            let direct = src.direct.and_then(crate::loot::killer_gear);
+            let others = [&gear, &direct, &last].into_iter().flatten();
+            let others = others.filter_map(|g| g.slots.clone());
+            let own = std::iter::once(std::sync::Arc::new(self.slot_snapshot()));
+            crate::PartySlots(own.chain(others).collect())
+        });
         let ctx = LootContext {
             killed_by_player: by_player,
             this: Some(&this),
             origin: Some(self.pos.to_array()),
+            slots: slots.as_ref().map(|s| s as &dyn crate::loot::LootSlots),
             ..Default::default()
         };
-        // The killer brings itself, its gear such as looting and its luck, like vanilla.
-        let gear = src.attacker.and_then(crate::loot::killer_gear);
-        let extra = crate::loot::LootExtra {
-            luck: gear.as_ref().filter(|_| by_player).map_or(0.0, |g| g.luck),
-            ..Default::default()
-        };
-        let attack = crate::loot::kill_attack(src, gear.as_ref());
         // A plugin or saved DeathLootTable replaces the table of the type, like Mob getLootTable.
         let table = self
             .death_loot_table()
@@ -584,6 +637,7 @@ impl<P> Entity<P> {
             }
             self.drop_equipment(by_player, &mut drops);
             self.enderman_death_drop(&mut drops);
+            self.drop_carried(&mut drops);
         }
         // A chest and its items always drop, like dropEquipment of chested horses.
         self.drop_mount_items(&mut drops);

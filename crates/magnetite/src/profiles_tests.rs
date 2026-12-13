@@ -152,7 +152,7 @@ fn online_with(
     let mut s = TestServer::with_config(name, |c| {
         c.online_mode = true;
         // Trusted chat keys up front, so the server fetches none from Mojang.
-        c.chat_service_keys = vec![magnetite_net::Keys::generate().expect("key").public_der];
+        c.chat_service_keys = vec![crate::game::test_server::service_key_der()];
         edit(&c.server_dir);
     });
     let profiles = s.game.host.profiles.get().expect("resolver").clone();

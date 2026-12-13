@@ -60,6 +60,8 @@ pub(crate) fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] 
         "weaving" => &[("weaving", 0, 3600)],
         "oozing" => &[("oozing", 0, 3600)],
         "infested" => &[("infested", 0, 3600)],
+        "freezing" => &[("freezing", 0, 900)],
+        "long_freezing" => &[("freezing", 0, 1800)],
         _ => &[],
     }
 }

@@ -99,7 +99,7 @@ The loader checks the ABI stamp first. It is a repr(C) struct with magic bytes, 
 
 ## Enabling
 
-Native plugins load when `native_plugins = true` in magnetite.toml, which is the default. The plugin fixture in crates/magnetite-testbot/fixtures/hello-plugin uses events, commands, scheduled tasks and a packet listener, and crates/magnetite-testbot/tests/native.rs builds and loads it.
+Native plugins load when `native_plugins = true` in magnetite.toml, which is the default. The sample plugin in examples/hello-plugin uses events, commands, scheduled tasks and a packet listener.
 
 ## Rules
 

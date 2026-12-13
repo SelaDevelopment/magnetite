@@ -18,8 +18,18 @@ public final class BlockInventories {
 
         @Override
         public byte @Nullable [][] read() {
+            return read(SlotStore.Reach.CONTENTS, 0);
+        }
+
+        @Override
+        public boolean lootable() {
+            return true;
+        }
+
+        @Override
+        public byte @Nullable [][] read(SlotStore.Reach reach, int slot) {
             HostCall.Result r = HostCall.call(HostCall.BLOCK_ITEMS, world,
-                    new Wire.Writer().i32(x).i32(y).i32(z).toBytes());
+                    new Wire.Writer().i32(x).i32(y).i32(z).i32(reach.code()).i32(slot).toBytes());
             if (!r.ok()) {
                 return null;
             }

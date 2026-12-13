@@ -43,6 +43,13 @@ impl Biome {
     }
 }
 
+/// Ids of the biomes in a vanilla biome tag, empty for an unknown tag.
+pub(crate) fn tag_ids(tag: &str) -> Vec<u32> {
+    let mut names = Vec::new();
+    let _ = biome_names(&Value::String(format!("#{tag}")), &mut names, 0);
+    names.iter().map(|n| magnetite_world::biome_id(n)).collect()
+}
+
 // Biome names of a list or a biome tag, tags resolved from the biome tag files.
 fn biome_names(v: &Value, out: &mut Vec<String>, depth: u32) -> Res<()> {
     match v {

@@ -784,7 +784,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
         ageable_step(mob, group, cx.rng);
     }
     match name {
-        "zombie" | "husk" | "drowned" | "zombie_villager" | "zombified_piglin" => {
+        "zombie" | "husk" | "drowned" | "frostbite" | "zombie_villager" | "zombified_piglin" => {
             zombie_step(mob, group, cx);
             match name {
                 "husk" => husk_step(mob, cx),

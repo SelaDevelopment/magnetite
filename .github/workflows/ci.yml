@@ -6,9 +6,10 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A running pass on a version branch always finishes so no release is left half uploaded, and only the newest waiting push runs next.
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/heads/ver/') }}
 
 permissions:
   contents: read
@@ -32,6 +33,9 @@ jobs:
   build:
     name: Clippy and tests
     runs-on: ubuntu-latest
+    env:
+      # A test whose generated data is missing fails here instead of skipping.
+      MAGNETITE_REQUIRE_FIXTURES: "1"
     steps:
       - uses: actions/checkout@v7
 
@@ -57,7 +61,7 @@ jobs:
         uses: actions/cache@v6
         with:
           path: generated
-          key: vanilla-${{ runner.os }}-${{ env.MINECRAFT_VERSION }}-${{ hashFiles('xtask/src/**', 'java/magnetite-extractor/**', 'java/magnetite-oracle/**') }}
+          key: vanilla-tests-${{ runner.os }}-${{ env.MINECRAFT_VERSION }}-${{ hashFiles('xtask/src/**', 'java/magnetite-extractor/**', 'java/magnetite-oracle/**') }}
 
       - name: Download the vanilla server
         if: steps.vanilla.outputs.cache-hit != 'true'
@@ -70,12 +74,23 @@ jobs:
         if: steps.vanilla.outputs.cache-hit != 'true'
         run: cargo xtask extract --jar "$RUNNER_TEMP/server.jar"
 
+      - name: Generate vanilla comparison data
+        if: steps.vanilla.outputs.cache-hit != 'true'
+        run: cargo xtask fixtures
+
+      - name: Build the plugin bridge and test plugins
+        run: cargo xtask java
+
       - name: Clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
 
+      # The unit tests below read the verdicts this step writes.
+      - name: Check packet samples against vanilla
+        run: cargo xtask roundtrip
+
       - name: Unit tests
         run: >
-          cargo test --workspace --exclude magnetite-testbot
+          cargo test --workspace
           --exclude magnetite-worldgen --exclude magnetite-chunkgen --exclude magnetite-light
 
       - name: Worldgen and light tests
@@ -93,3 +108,12 @@ jobs:
         with:
           tool: mdbook@0.5.4
       - run: mdbook build docs
+
+  # Version branches publish a build, and only when every job above passed.
+  release:
+    name: Release
+    needs: [fmt, build, docs]
+    if: startsWith(github.ref, 'refs/heads/ver/')
+    permissions:
+      contents: write
+    uses: ./.github/workflows/release.yml

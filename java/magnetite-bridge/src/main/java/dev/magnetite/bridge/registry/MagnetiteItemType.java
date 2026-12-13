@@ -4,9 +4,11 @@ import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
 import dev.magnetite.bridge.base.AbstractItemType;
 import dev.magnetite.bridge.inventory.MagnetiteItemStack;
-import java.util.List;
+import io.papermc.paper.registry.TypedKey;
+import io.papermc.paper.registry.tag.TagKey;
 import java.util.Set;
 import java.util.function.Consumer;
+import net.kyori.adventure.key.Key;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -20,21 +22,9 @@ import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.jspecify.annotations.Nullable;
 
-/** Item registry entry, with stack size and durability from Rust and name rules as fallback. */
+/** Item registry entry, with stack size and durability from the Rust item data. */
 @SuppressWarnings({"deprecation", "removal", "unchecked"})
 final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed<ItemMeta> {
-
-    private static final List<String> SINGLE = List.of("_SWORD", "_PICKAXE", "_AXE", "_SHOVEL", "_HOE",
-            "_HELMET", "_CHESTPLATE", "_LEGGINGS", "_BOOTS", "_BOAT", "_RAFT", "_MINECART", "_HORSE_ARMOR",
-            "_SHULKER_BOX", "_BUNDLE", "_STEW", "_SOUP", "_BUCKET", "_SPEAR");
-    private static final Set<String> SINGLE_NAMES = Set.of("BOW", "CROSSBOW", "TRIDENT", "MACE", "SHIELD", "ELYTRA",
-            "FISHING_ROD", "CARROT_ON_A_STICK", "WARPED_FUNGUS_ON_A_STICK", "SHEARS", "FLINT_AND_STEEL", "BRUSH",
-            "SPYGLASS", "DEBUG_STICK", "KNOWLEDGE_BOOK", "BUNDLE", "GOAT_HORN", "SADDLE", "MINECART", "CAKE",
-            "TOTEM_OF_UNDYING", "ENCHANTED_BOOK", "WRITABLE_BOOK", "POTION", "SPLASH_POTION", "LINGERING_POTION",
-            "SHULKER_BOX", "WOLF_ARMOR", "TURTLE_HELMET");
-    private static final List<String> SIXTEEN = List.of("_SIGN", "_HANGING_SIGN", "_BANNER", "_EGG");
-    private static final Set<String> SIXTEEN_NAMES = Set.of("ENDER_PEARL", "SNOWBALL", "EGG", "BUCKET",
-            "HONEY_BOTTLE", "ARMOR_STAND", "WRITTEN_BOOK", "WIND_CHARGE");
 
     private final NamespacedKey key;
     private final Class<? extends ItemMeta> metaClass;
@@ -49,6 +39,21 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
     @Override
     public NamespacedKey getKey() {
         return key;
+    }
+
+    @Override
+    public boolean is(TypedKey<ItemType> type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(Key type) {
+        return RegistryElements.is(this, type);
+    }
+
+    @Override
+    public boolean is(TagKey<ItemType> type) {
+        return RegistryElements.is(this, type);
     }
 
     @Override
@@ -126,31 +131,13 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
     @Override
     public int getMaxStackSize() {
         int known = GameData.get().maxStackSize(key);
-        if (known > 0) {
-            return known;
-        }
-        String name = KeyedProxy.enumName(key);
-        if (SINGLE_NAMES.contains(name) || name.startsWith("MUSIC_DISC_") || endsWithAny(name, SINGLE)) {
-            return 1;
-        }
-        if (SIXTEEN_NAMES.contains(name) || endsWithAny(name, SIXTEEN)) {
-            return 16;
-        }
-        return 64;
+        // Like CraftItemType, an item without the max stack size component stacks to 64.
+        return known > 0 ? known : 64;
     }
 
     @Override
     public short getMaxDurability() {
         return (short) Math.max(0, GameData.get().maxDamage(key));
-    }
-
-    private static boolean endsWithAny(String name, List<String> suffixes) {
-        for (String suffix : suffixes) {
-            if (name.endsWith(suffix)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     /** Default component facts of the item, read once from the Rust item data. */

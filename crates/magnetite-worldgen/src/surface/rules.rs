@@ -129,7 +129,6 @@ pub(crate) struct DepthLimit {
 
 /// A compiled rule tree and its cache sizes.
 pub(crate) struct RuleSet {
-    pub root: Arc<Rule>,
     // The tree simplified for blocks far below the surface, indexed by deep stone and below the preliminary surface bits.
     pub variants: [Option<Arc<Rule>>; 4],
     pub uses_prelim: bool,
@@ -249,7 +248,6 @@ impl RuleSet {
             uses_prelim: p.uses_prelim,
             floor_limits: p.floor_limits,
             ceiling_limits: p.ceiling_limits,
-            root,
             slots: p.slots,
             noise_slots: p.noise_slots,
             ores: p.ores,
@@ -317,6 +315,7 @@ impl Parser<'_> {
                 let gap = sampler(self, "filler_gap")?;
                 let index = self.ores.len();
                 self.ores.push(density.clone());
+                self.ores.push(richness.clone());
                 let rs = |k: &str| block_state(o.get(k).ok_or("missing ore block")?);
                 Rule::OreVein(Box::new(OreVein {
                     ore: rs("ore_block")?,
@@ -583,6 +582,11 @@ impl<'a> SurfaceCtx<'a> {
         }
     }
 
+    /// The sampler context, for the aquifer between rule evaluations.
+    pub fn sampler(&mut self) -> &mut SamplerContext {
+        self.sampler
+    }
+
     pub fn update_xz(&mut self, x: i32, z: i32, gx: i32, gz: i32) {
         self.xz_stamp += 1;
         self.y_stamp += 1;
@@ -600,11 +604,6 @@ impl<'a> SurfaceCtx<'a> {
         self.water_height = water;
         self.stone_below = below;
         self.stone_above = above;
-    }
-
-    /// Zoomed biome at an arbitrary block.
-    pub fn biome_at(&mut self, x: i32, y: i32, z: i32) -> u32 {
-        self.getter.biome(x, y, z)
     }
 
     fn biome(&mut self) -> u32 {
@@ -733,6 +732,10 @@ impl<'a> SurfaceCtx<'a> {
             Some(i) => b.density[i],
             None => o.density.sample_value(self.sampler, x, y, z),
         };
+        let richness = match at {
+            Some(i) => self.ores[o.index + 1].density[i],
+            None => o.richness.sample_value(self.sampler, x, y, z),
+        };
         if density <= 0.0 {
             return None;
         }
@@ -740,7 +743,6 @@ impl<'a> SurfaceCtx<'a> {
         if random.next_float() > density {
             return None;
         }
-        let richness = o.richness.sample_value(self.sampler, x, y, z);
         if random.next_float() < richness && o.gap.sample_value(self.sampler, x, y, z) < 0.0 {
             if random.next_float() < o.raw_chance {
                 Some(o.raw)

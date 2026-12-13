@@ -12,28 +12,7 @@ use std::sync::OnceLock;
 type Res<T> = Result<T, String>;
 
 const RANGE: i32 = 4;
-const SIN_SCALE: f64 = 10430.378350470453;
-
-fn sin_table() -> &'static [f32; 65536] {
-    static T: OnceLock<Box<[f32; 65536]>> = OnceLock::new();
-    T.get_or_init(|| {
-        let mut t = Box::new([0.0f32; 65536]);
-        for (i, v) in t.iter_mut().enumerate() {
-            *v = (i as f64 / SIN_SCALE).sin() as f32;
-        }
-        t
-    })
-}
-
-// Vanilla table based sine.
-fn sin(i: f64) -> f32 {
-    sin_table()[((i * SIN_SCALE) as i64 & 65535) as usize]
-}
-
-// Vanilla table based cosine.
-fn cos(i: f64) -> f32 {
-    sin_table()[((i * SIN_SCALE + 16384.0) as i64 & 65535) as usize]
-}
+use crate::math::{mth_cos as cos, mth_sin as sin};
 
 fn floor(v: f64) -> i32 {
     v.floor() as i32
@@ -78,25 +57,29 @@ impl CarvingMask {
         !self.any
     }
 
-    /// Visits carved runs per column from x then z then ascending y.
-    pub fn visit(&self, mut f: impl FnMut(i32, i32, i32, i32)) {
+    /// Clears carved blocks the filter rejects, given chunk local x and z and a world y.
+    pub fn apply_filter(&mut self, keep: impl Fn(i32, i32, i32) -> bool) {
+        if !self.any {
+            return;
+        }
+        let mut index = 0usize;
         for x in 0..16 {
             for z in 0..16 {
-                let base = ((z + (x << 4)) * self.height) as usize;
-                let mut y = 0;
-                while y < self.height {
-                    if !self.get(base + y as usize) {
-                        y += 1;
-                        continue;
+                for y in 0..self.height {
+                    if self.get(index) && !keep(x, y + self.min_y, z) {
+                        self.bits[index >> 6] &= !(1 << (index & 63));
                     }
-                    let start = y;
-                    while y < self.height && self.get(base + y as usize) {
-                        y += 1;
-                    }
-                    f(x, z, start + self.min_y, y - 1 + self.min_y);
+                    index += 1;
                 }
             }
         }
+        self.any = self.bits.iter().any(|&b| b != 0);
+    }
+
+    /// True when a block of the column at local x and z is carved.
+    pub fn is_carved(&self, x: i32, y: i32, z: i32) -> bool {
+        let i = y - self.min_y;
+        i >= 0 && i < self.height && self.get(((z + (x << 4)) * self.height + i) as usize)
     }
 }
 

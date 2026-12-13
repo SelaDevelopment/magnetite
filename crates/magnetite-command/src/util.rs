@@ -58,6 +58,121 @@ pub fn nbt_to_json(t: &Tag) -> Value {
     }
 }
 
+// Fields that hold a flag in the codecs of predicates, modifiers, slot sources and components.
+const FLAGS: &[&str] = &[
+    "active",
+    "add",
+    "add_material_count_to_result",
+    "allow_duplicates",
+    "ambient",
+    "announce_to_chat",
+    "append",
+    "attribute_to_user",
+    "backward",
+    "blocked",
+    "bold",
+    "can_always_eat",
+    "can_be_sheared",
+    "can_destroy_blocks_in_creative",
+    "can_see_sky",
+    "can_sprint",
+    "consume_on_use",
+    "correct_for_drops",
+    "create_fire",
+    "damage_on_hurt",
+    "deals_knockback",
+    "directional_particles",
+    "dismounts",
+    "dispensable",
+    "enchantment_glint_override",
+    "equip_on_interact",
+    "expand",
+    "expected",
+    "flags",
+    "forward",
+    "has_consume_particles",
+    "has_raid",
+    "has_trail",
+    "has_twinkle",
+    "hidden",
+    "hide_tooltip",
+    "in_open_water",
+    "include_additional_cost_component",
+    "interact_vibrations",
+    "interpret",
+    "is_baby",
+    "is_captain",
+    "is_direct",
+    "is_fall_flying",
+    "is_flying",
+    "is_in_water",
+    "is_on_fire",
+    "is_on_ground",
+    "is_sneaking",
+    "is_sprinting",
+    "is_swimming",
+    "italic",
+    "jump",
+    "left",
+    "obfuscated",
+    "only_compatible",
+    "plain",
+    "raining",
+    "replace",
+    "resolved",
+    "right",
+    "sheared",
+    "show_icon",
+    "show_particles",
+    "sneak",
+    "sprint",
+    "strikethrough",
+    "swappable",
+    "thundering",
+    "underlined",
+    "use_input_count",
+    "visible",
+];
+
+// Maps from an id to a flag, where every value is a flag.
+const FLAG_MAPS: &[&str] = &["advancements", "flags", "recipes", "toggles"];
+
+// Fields that hold saved data as it is, which their codecs also read as snbt text.
+const DATA: &[&str] = &["bucket_entity_data", "custom_data", "nbt", "tag"];
+
+/// JSON form of an inline definition, where the field decides if a number is a flag, like the codecs over snbt.
+pub fn definition_json(t: &Tag) -> Value {
+    definition_field("", t)
+}
+
+/// JSON form of the value of one field of an inline definition.
+pub fn definition_field(key: &str, t: &Tag) -> Value {
+    crate::snbt::share_parser();
+    field_json(key, t, false)
+}
+
+fn field_json(key: &str, t: &Tag, in_map: bool) -> Value {
+    let key = key.strip_prefix("minecraft:").unwrap_or(key);
+    let flag = FLAGS.contains(&key) || (in_map && !matches!(key, "offset" | "size"));
+    match t {
+        Tag::Compound(_) if DATA.contains(&key) => Value::String(t.to_string()),
+        Tag::Byte(_) | Tag::Short(_) | Tag::Int(_) | Tag::Long(_) if flag => {
+            Value::Bool(t.as_i64().is_some_and(|n| n as i8 != 0))
+        }
+        Tag::Byte(v) => Value::from(*v),
+        Tag::List(l) => Value::Array(l.iter().map(|e| field_json(key, e, in_map)).collect()),
+        Tag::Compound(c) => {
+            let in_map = in_map || FLAG_MAPS.contains(&key);
+            Value::Object(
+                c.iter()
+                    .map(|(k, v)| (k.clone(), field_json(k, v, in_map)))
+                    .collect(),
+            )
+        }
+        other => nbt_to_json(other),
+    }
+}
+
 /// Tag form of JSON, booleans become bytes.
 pub fn json_to_nbt(v: &Value) -> Tag {
     match v {
@@ -184,4 +299,30 @@ pub(crate) fn component(raw: &str) -> Component {
 
 pub(crate) fn failed(key: &str, arg: Component) -> CommandError {
     tr(key, vec![arg]).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_field_decides_if_a_byte_is_a_number_or_a_flag() {
+        let json = |s: &str| definition_json(&crate::snbt::parse(s).unwrap());
+        assert_eq!(
+            json("{limit:1b,add:1b,expected:0,count:{min:-2b,max:3s}}"),
+            serde_json::json!({"limit": 1, "add": true, "expected": false, "count": {"min": -2, "max": 3}})
+        );
+        assert_eq!(
+            json("{toggles:{damage:0b},flags:{values:[1b,0b],mode:insert,offset:1b}}"),
+            serde_json::json!({
+                "toggles": {"damage": false},
+                "flags": {"values": [true, false], "mode": "insert", "offset": 1}
+            })
+        );
+        assert_eq!(
+            json("{components:{\"minecraft:custom_data\":{a:1b}}}")["components"]["minecraft:custom_data"],
+            serde_json::json!("{a:1b}"),
+            "saved data goes on as text with its types"
+        );
+    }
 }

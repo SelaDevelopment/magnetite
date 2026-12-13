@@ -726,6 +726,7 @@ pub(super) const ZOMBIES: &[&str] = &[
     "zombie",
     "husk",
     "drowned",
+    "frostbite",
     "zombie_villager",
     "zombified_piglin",
 ];

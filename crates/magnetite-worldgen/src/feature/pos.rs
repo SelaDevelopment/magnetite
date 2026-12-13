@@ -212,24 +212,7 @@ pub fn normal<R: RandomSource>(r: &mut R, mean: f32, dev: f32) -> f32 {
     mean + r.next_gaussian() as f32 * dev
 }
 
-/// Vanilla table sine.
-pub fn sin(x: f64) -> f32 {
-    sin_table()[((x * 10430.378350470453) as i64 & 65535) as usize]
-}
-
-/// Vanilla table cosine.
-pub fn cos(x: f64) -> f32 {
-    sin_table()[((x * 10430.378350470453 + 16384.0) as i64 & 65535) as usize]
-}
-
-fn sin_table() -> &'static [f32] {
-    static T: std::sync::OnceLock<Vec<f32>> = std::sync::OnceLock::new();
-    T.get_or_init(|| {
-        (0..65536)
-            .map(|i| (i as f64 / 10430.378350470453).sin() as f32)
-            .collect()
-    })
-}
+pub use crate::math::{mth_cos as cos, mth_sin as sin};
 
 /// Positions of a box in vanilla betweenClosed order, x fastest then y then z.
 pub fn between_closed(a: Pos, b: Pos) -> Vec<Pos> {

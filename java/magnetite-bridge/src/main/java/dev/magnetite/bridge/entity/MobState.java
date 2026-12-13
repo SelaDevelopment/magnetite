@@ -47,6 +47,12 @@ final class MobState {
     // Paper state that no save keeps, by entity id, like the Paper only fields of the mobs.
     private static final Map<Integer, Map<String, Object>> LOCAL = new ConcurrentHashMap<>();
 
+    /** The projectile an event is about with its shooter. */
+    private record Shot(int projectile, @Nullable Entity shooter) {
+    }
+
+    private static final ThreadLocal<@Nullable Shot> SHOT = new ThreadLocal<>();
+
     static {
         SpeciesCommon.register();
         SpeciesAnimals.register();
@@ -200,6 +206,30 @@ final class MobState {
     /** Reads a number property. */
     static long num(int id, String key, long fallback) {
         return get(id, key) instanceof Number n ? n.longValue() : fallback;
+    }
+
+    /** Shooter of a projectile, from the running event while Rust may not read the projectile. */
+    static @Nullable Entity shooter(int id) {
+        if (get(id, "shooter") instanceof Number n) {
+            return entity(n.longValue());
+        }
+        Shot shot = SHOT.get();
+        return shot != null && shot.projectile() == id ? shot.shooter() : null;
+    }
+
+    /** Runs an event about a projectile whose shooter is known. */
+    static void duringShot(int projectile, @Nullable Entity shooter, Runnable event) {
+        Shot before = SHOT.get();
+        SHOT.set(new Shot(projectile, shooter));
+        try {
+            event.run();
+        } finally {
+            if (before == null) {
+                SHOT.remove();
+            } else {
+                SHOT.set(before);
+            }
+        }
     }
 
     /** Reads a decimal property. */

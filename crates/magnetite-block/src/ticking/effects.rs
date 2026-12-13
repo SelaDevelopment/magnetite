@@ -124,7 +124,8 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             id,
             mult: [0.25, 0.05, 0.25],
         }),
-        "powder_snow" => out.push(Action::Stick {
+        // Frostbites wade through powder snow, like Frostbite makeStuckInBlock.
+        "powder_snow" if t.entity.kind != "minecraft:frostbite" => out.push(Action::Stick {
             id,
             mult: [0.9, 1.5, 0.9],
         }),
@@ -206,7 +207,7 @@ pub fn fall_multiplier(state: u32, sneaking: bool) -> f32 {
     match n {
         "hay_block" | "honey_block" => 0.2,
         "slime_block" if !sneaking => 0.0,
-        "pointed_dripstone"
+        "pointed_dripstone" | "icicle"
             if state::prop(state, "vertical_direction") == Some("up")
                 && state::prop(state, "thickness") == Some("tip") =>
         {
@@ -294,6 +295,17 @@ mod tests {
         assert_eq!(fall_multiplier(d("minecraft:slime_block"), false), 0.0);
         assert_eq!(fall_multiplier(d("minecraft:slime_block"), true), 1.0);
         assert_eq!(fall_multiplier(d("minecraft:stone"), false), 1.0);
+        // An upward icicle tip hurts like a stalagmite, like IcicleBlock fallOn.
+        let tip = |n: &str, dir: &str| {
+            let s = crate::state::with(d(n), "vertical_direction", dir);
+            crate::state::with(s, "thickness", "tip")
+        };
+        assert_eq!(fall_multiplier(tip("minecraft:icicle", "up"), false), 2.0);
+        assert_eq!(fall_multiplier(tip("minecraft:icicle", "down"), false), 1.0);
+        assert_eq!(
+            fall_multiplier(tip("minecraft:sulfur_spike", "up"), false),
+            1.0
+        );
         assert_eq!(
             bounce_factor(d("minecraft:slime_block"), false, true),
             Some(1.0)

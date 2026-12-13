@@ -8,7 +8,7 @@ use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::BoundChatType;
 use magnetite_protocol::types::Holder;
 use magnetite_protocol::types::command::{
-    ArgumentParser, CommandNode, CommandNodeKind, StringKind,
+    ArgumentParser, CommandNode, CommandNodeKind, CustomSuggestion, StringKind,
 };
 use magnetite_text::Component;
 use std::collections::VecDeque;
@@ -58,8 +58,10 @@ pub(crate) fn parse_graft(blob: &[u8]) -> Option<Graft> {
             2 => {
                 let ty = r.str()?;
                 let props = r.bytes()?;
+                // A provider the client does not know becomes a question to the server.
                 let suggestions = if flags & 16 != 0 {
-                    Some(r.str()?.to_owned())
+                    let name = r.str()?;
+                    Some(CustomSuggestion::from_name(name).unwrap_or(CustomSuggestion::AskServer))
                 } else {
                     None
                 };
@@ -73,7 +75,7 @@ pub(crate) fn parse_graft(blob: &[u8]) -> Option<Graft> {
                     None => CommandNodeKind::Argument {
                         name,
                         parser: ArgumentParser::String(StringKind::GreedyPhrase),
-                        suggestions: Some(magnetite_command::tree::ASK_SERVER.to_owned()),
+                        suggestions: Some(CustomSuggestion::AskServer),
                     },
                 }
             }
@@ -302,7 +304,7 @@ mod tests {
         node(&mut w, 2 | 4, &[], "message");
         w.str("minecraft:message").bytes(&[]);
         node(&mut w, 2 | 16, &[3], "count");
-        w.str("brigadier:integer").bytes(&[1, 0, 0, 0, 2]);
+        w.str("minecraft:integer").bytes(&[1, 0, 0, 0, 2]);
         w.str("minecraft:ask_server");
         node(&mut w, 2 | 4, &[], "odd");
         w.str("plugin:thing").bytes(&[]);

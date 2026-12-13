@@ -1,6 +1,6 @@
 // What other players see a player hold and wear, sent whenever one of those stacks changes.
 
-use crate::game::GameEntity;
+use crate::game::{GameEntity, PlayerSim};
 use magnetite_command::GameMode;
 use magnetite_entity::{Effect, item_info, sound_packet};
 use magnetite_protocol::Packet;
@@ -14,6 +14,31 @@ pub(crate) const WORN: [usize; 5] = [40, 36, 37, 38, 39];
 
 // Equippable slot names of the stacks at WORN.
 const WORN_NAMES: [&str; 5] = ["offhand", "feet", "legs", "chest", "head"];
+
+/// Equipment slots of a player by vanilla name, in protocol order.
+pub(crate) const SLOTS: [&str; 8] = [
+    "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
+];
+
+/// The stacks in every equipment slot of a player, in the order of SLOTS.
+pub(crate) fn equipped(p: &PlayerSim) -> [&ItemStack; 8] {
+    static EMPTY: std::sync::OnceLock<ItemStack> = std::sync::OnceLock::new();
+    let empty = EMPTY.get_or_init(ItemStack::empty);
+    let slot = |i: usize| p.inventory.slots.get(i).unwrap_or(empty);
+    std::array::from_fn(|i| match i {
+        0 => slot(p.inventory.selected.min(8)),
+        6 | 7 => &p.menus.worn_extra[i - 6],
+        _ => slot(WORN[i - 1]),
+    })
+}
+
+/// The equipment of a player by slot name, as loot and enchantment conditions read it.
+pub(crate) fn gear(p: &PlayerSim) -> Vec<(&'static str, ItemStack)> {
+    SLOTS
+        .into_iter()
+        .zip(equipped(p).map(ItemStack::clone))
+        .collect()
+}
 
 /// The stacks a player wears and holds in the off hand, in the order of WORN.
 pub(crate) fn worn(e: &GameEntity) -> [ItemStack; 5] {
@@ -52,7 +77,7 @@ pub(crate) fn equip_sound(
 /// The equipment of a player as its trackers last saw it.
 #[derive(Default)]
 pub(crate) struct PlayerEquip {
-    seen: Option<[ItemStack; 6]>,
+    seen: Option<[ItemStack; 8]>,
     packet: Option<Arc<Vec<u8>>>,
 }
 
@@ -62,20 +87,13 @@ pub(crate) fn packet(e: &mut GameEntity) -> (Option<Arc<Vec<u8>>>, bool) {
     let Some(p) = e.player_mut() else {
         return (None, false);
     };
-    let empty = ItemStack::empty();
-    let inv = &p.inventory;
-    let slot = |i: usize| inv.slots.get(i).unwrap_or(&empty);
-    let hand = slot(inv.selected.min(8));
-    let now = std::iter::once(hand).chain(WORN.iter().map(|&i| slot(i)));
+    let now = equipped(p);
     if let Some(seen) = &p.equip.seen
-        && seen.iter().zip(now.clone()).all(|(a, b)| a == b)
+        && seen.iter().zip(now).all(|(a, b)| a == b)
     {
         return (p.equip.packet.clone(), false);
     }
-    let now: [ItemStack; 6] = std::array::from_fn(|i| match i {
-        0 => hand.clone(),
-        _ => slot(WORN[i - 1]).clone(),
-    });
+    let now = now.map(ItemStack::clone);
     let changed = p.equip.seen.is_some();
     // Like vanilla pairing data, a player with nothing on needs no packet until that changes.
     p.equip.packet = (changed || now.iter().any(|s| !s.is_empty())).then(|| {
@@ -176,10 +194,70 @@ mod tests {
             "the empty slot shows an empty hand"
         );
 
+        // Armor in the body slot and a saddle show as well.
+        let e = s.game.entities.get_mut(a).unwrap();
+        e.player_mut().unwrap().menus.worn_extra = [
+            ItemStack::new(item_id("minecraft:wolf_armor"), 1),
+            ItemStack::new(item_id("minecraft:saddle"), 1),
+        ];
+        s.tick();
+        let seen = equipment(&mut s, 1, a);
+        let slot = |n: u8| {
+            let last = seen.last().expect("an equipment packet");
+            last.slots
+                .iter()
+                .find(|(s, _)| *s == n)
+                .map(|(_, i)| i.item)
+        };
+        assert_eq!(slot(6), Some(item_id("minecraft:wolf_armor")));
+        assert_eq!(slot(7), Some(item_id("minecraft:saddle")));
+
         // Both ways round.
         hold(&mut s, b, 0, "minecraft:diamond_sword");
         s.tick();
         assert!(!equipment(&mut s, 0, b).is_empty());
+    }
+
+    #[test]
+    fn a_dead_player_drops_its_body_armor_and_saddle() {
+        let mut s = TestServer::new("player-equip-death");
+        s.join(0, 1, false);
+        s.tick();
+        let id = *s.game.views.keys().next().expect("player");
+        let worn = ["minecraft:wolf_armor", "minecraft:saddle"].map(item_id);
+        let put_on = |s: &mut TestServer| {
+            let p = s.game.entities.get_mut(id).unwrap().player_mut().unwrap();
+            p.menus.worn_extra = worn.map(|i| ItemStack::new(i, 1));
+        };
+        let left = |s: &TestServer| {
+            let p = s.game.ent(id).unwrap().player().unwrap();
+            p.menus.worn_extra.iter().filter(|i| !i.is_empty()).count()
+        };
+        let lying = |s: &mut TestServer| {
+            let ents = &mut s.game.entities;
+            let mut out: Vec<i32> = ents
+                .ids()
+                .into_iter()
+                .filter_map(|i| Some(ents.get(i)?.item()?.stack.item))
+                .collect();
+            out.sort_unstable();
+            out
+        };
+        put_on(&mut s);
+        s.game.run_console_capture("gamerule keep_inventory true");
+        s.tick();
+        s.game.run_console_capture("kill @a");
+        s.tick();
+        assert_eq!((left(&s), lying(&mut s).len()), (2, 0));
+        s.game.run_console_capture("gamerule keep_inventory false");
+        crate::survival::respawn_player(&mut s.game, id);
+        s.tick();
+        assert_eq!(left(&s), 2, "kept items come back");
+        s.game.run_console_capture("kill @a");
+        s.tick();
+        let mut want = worn.to_vec();
+        want.sort_unstable();
+        assert_eq!((left(&s), lying(&mut s)), (0, want));
     }
 
     #[test]

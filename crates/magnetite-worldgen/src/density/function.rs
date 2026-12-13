@@ -1,3 +1,4 @@
+use super::upscale::{UpscaleAxis, UpscaleMode};
 use crate::math::f32_of;
 use serde_json::Value;
 use std::collections::HashMap;
@@ -86,6 +87,27 @@ pub(crate) enum UnaryKind {
 
 pub(crate) use super::samplers::{Bin as BinaryKind, RoundKind};
 
+/// A gradient end, either a plain coordinate or a vertical anchor resolved at compile time.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub(crate) enum Coord {
+    Absolute(i32),
+    AboveBottom(i32),
+    BelowTop(i32),
+    SeaLevel(i32),
+}
+
+impl Coord {
+    /// The coordinate for a height range and sea level.
+    pub fn resolve(self, min_y: i32, height: i32, sea_level: i32) -> i32 {
+        match self {
+            Coord::Absolute(v) => v,
+            Coord::AboveBottom(v) => min_y.wrapping_add(v),
+            Coord::BelowTop(v) => min_y.wrapping_add(height).wrapping_sub(1).wrapping_sub(v),
+            Coord::SeaLevel(v) => sea_level.wrapping_add(v),
+        }
+    }
+}
+
 /// Index of a density function node in an arena.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct DfId(pub u32);
@@ -153,8 +175,8 @@ pub(crate) enum Df {
     Gradient {
         axis: Axis,
         tiling: Tiling,
-        from: i32,
-        to: i32,
+        from: Coord,
+        to: Coord,
         from_value: u32,
         to_value: u32,
     },
@@ -182,7 +204,8 @@ pub(crate) enum Df {
     },
     Cache(DfId),
     BlendDensity(DfId),
-    Interpolated(DfId, i32, i32),
+    Upscale(DfId, [UpscaleAxis; 3]),
+    DomainWarp(DfId, DfId, DfId, DfId),
     Slice(Axis, i32, DfId),
     FindTopSurface {
         density: DfId,
@@ -225,6 +248,40 @@ fn num_i32(v: &Value) -> Res<i32> {
     v.as_i64()
         .map(|x| x as i32)
         .ok_or_else(|| format!("expected int, got {v}"))
+}
+
+fn parse_coord(v: &Value) -> Res<Coord> {
+    if let Some(n) = v.as_i64() {
+        return Ok(Coord::Absolute(n as i32));
+    }
+    let o = v
+        .as_object()
+        .ok_or_else(|| format!("bad gradient coordinate {v}"))?;
+    let get = |k: &str| o.get(k).and_then(Value::as_i64).map(|n| n as i32);
+    if let Some(n) = get("absolute") {
+        Ok(Coord::Absolute(n))
+    } else if let Some(n) = get("above_bottom") {
+        Ok(Coord::AboveBottom(n))
+    } else if let Some(n) = get("below_top") {
+        Ok(Coord::BelowTop(n))
+    } else if let Some(n) = get("relative_to_sea_level") {
+        Ok(Coord::SeaLevel(n))
+    } else {
+        Err(format!("bad vertical anchor {v}"))
+    }
+}
+
+fn parse_upscale_axis(v: &Value) -> Res<UpscaleAxis> {
+    let o = v.as_object().ok_or("upscale axis must be an object")?;
+    let mode = field(o, "mode")?
+        .as_str()
+        .and_then(|m| UpscaleMode::parse(m.strip_prefix("minecraft:").unwrap_or(m)))
+        .ok_or("bad upscale mode")?;
+    let cell = num_i32(field(o, "cell_size")?)?;
+    if !(1..=64).contains(&cell) {
+        return Err(format!("upscale cell_size {cell} outside 1 to 64"));
+    }
+    Ok(UpscaleAxis { mode, cell })
 }
 
 fn parse_axis(v: &Value) -> Res<Axis> {
@@ -348,8 +405,8 @@ impl Arena {
                 Df::Gradient {
                     axis: parse_axis(field(o, "axis")?)?,
                     tiling,
-                    from: num_i32(field(o, "from_coordinate")?)?,
-                    to: num_i32(field(o, "to_coordinate")?)?,
+                    from: parse_coord(field(o, "from_coordinate")?)?,
+                    to: parse_coord(field(o, "to_coordinate")?)?,
                     from_value: num_f32(field(o, "from_value")?)?.to_bits(),
                     to_value: num_f32(field(o, "to_value")?)?.to_bits(),
                 }
@@ -433,13 +490,27 @@ impl Arena {
             }
             "cache" => Df::Cache(self.parse(field(o, "input")?)?),
             "blend_density" => Df::BlendDensity(self.parse(field(o, "input")?)?),
-            "interpolated" => {
+            "upscale" => {
                 let i = self.parse(field(o, "input")?)?;
-                Df::Interpolated(
+                Df::Upscale(
                     i,
-                    num_i32(field(o, "cell_size_xz")?)?,
-                    num_i32(field(o, "cell_size_y")?)?,
+                    [
+                        parse_upscale_axis(field(o, "x")?)?,
+                        parse_upscale_axis(field(o, "y")?)?,
+                        parse_upscale_axis(field(o, "z")?)?,
+                    ],
                 )
+            }
+            "domain_warp" => {
+                let i = self.parse(field(o, "input")?)?;
+                let x = self.opt(o, "offset_x", 0.0)?;
+                let y = self.opt(o, "offset_y", 0.0)?;
+                let z = self.opt(o, "offset_z", 0.0)?;
+                let zero = self.constant(0.0);
+                if x == zero && y == zero && z == zero {
+                    return Err("domain_warp needs at least one offset".into());
+                }
+                Df::DomainWarp(i, x, y, z)
             }
             "slice" => {
                 let i = self.parse(field(o, "input")?)?;
@@ -516,8 +587,9 @@ impl Arena {
             | Df::Clamp(i, _, _)
             | Df::Cache(i)
             | Df::BlendDensity(i)
-            | Df::Interpolated(i, _, _)
+            | Df::Upscale(i, _)
             | Df::Slice(_, _, i) => vec![*i],
+            Df::DomainWarp(i, x, y, z) => vec![*i, *x, *y, *z],
             Df::Round(_, a, b) | Df::Binary(_, a, b) | Df::Pow(a, b) => vec![*a, *b],
             Df::Spline(s) => {
                 let mut out = Vec::new();
@@ -558,7 +630,8 @@ impl Arena {
             Df::Clamp(_, a, b) => Df::Clamp(c[0], a, b),
             Df::Cache(_) => Df::Cache(c[0]),
             Df::BlendDensity(_) => Df::BlendDensity(c[0]),
-            Df::Interpolated(_, a, b) => Df::Interpolated(c[0], a, b),
+            Df::Upscale(_, a) => Df::Upscale(c[0], a),
+            Df::DomainWarp(..) => Df::DomainWarp(c[0], c[1], c[2], c[3]),
             Df::Slice(a, k, _) => Df::Slice(a, k, c[0]),
             Df::Round(k, _, _) => Df::Round(k, c[0], c[1]),
             Df::Binary(k, _, _) => Df::Binary(k, c[0], c[1]),

@@ -5,6 +5,10 @@ import com.destroystokyo.paper.network.StatusClient;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.world.KeyLootTable;
+import dev.magnetite.bridge.world.LootRandom;
+import io.papermc.paper.loot.LootContextKeys;
+import io.papermc.paper.math.Position;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -12,7 +16,6 @@ import java.net.UnknownHostException;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
-import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -46,16 +49,19 @@ import org.bukkit.event.vehicle.VehicleMoveEvent;
 import org.bukkit.event.weather.LightningStrikeEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.event.world.LootGenerateEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
 import org.bukkit.event.world.StructureGrowEvent;
 import org.bukkit.event.world.TimeSkipEvent;
 import org.bukkit.inventory.EquipmentSlot;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.loot.LootContext;
 import org.bukkit.util.CachedServerIcon;
 import org.jspecify.annotations.Nullable;
 
-/** Vehicle, hanging, weather, world, ping and raid events 132 to 139. */
+/** Vehicle, hanging, weather, world, ping and raid events 132 to 139, and the loot event 144. */
 @SuppressWarnings({"deprecation", "removal"})
 final class WorldHookEvents {
 
@@ -79,8 +85,40 @@ final class WorldHookEvents {
             case WEATHER -> weather(e);
             case WORLD_CHANGE -> worldChange(e);
             case RAID -> raid(e);
+            case LOOT_GENERATE -> lootGenerate(e);
             default -> NONE;
         };
+    }
+
+    // A container fill between its roll and its placement, with the loot to place as the answer, like LootTable fill.
+    private static byte[] lootGenerate(EventIn e) {
+        NamespacedKey key = NamespacedKey.fromString(e.text());
+        int fill = e.i32();
+        MagnetitePlayer opener = e.player(e.i32());
+        Object at = e.flag() ? e.entity() : e.block().getState();
+        InventoryHolder holder = at instanceof InventoryHolder h ? h : null;
+        double[] origin = e.vec();
+        float luck = (float) e.f64();
+        int n = e.i32();
+        List<ItemStack> loot = new ArrayList<>(Math.max(n, 0));
+        for (int i = 0; i < n; i++) {
+            loot.add(e.item());
+        }
+        if (key == null) {
+            return NONE;
+        }
+        LootContext.Builder context = LootContext.builder(e.world).withRandom(new LootRandom(key, fill)).luck(luck)
+                .with(LootContextKeys.ORIGIN, Position.fine(origin[0], origin[1], origin[2]));
+        if (opener != null) {
+            context.with(LootContextKeys.THIS_ENTITY, opener);
+        }
+        LootGenerateEvent event = new LootGenerateEvent(e.world, opener, holder, new KeyLootTable(key),
+                context.build(), loot, false);
+        call(e, event);
+        if (event.isCancelled()) {
+            return new byte[] {1};
+        }
+        return KeyLootTable.items(new Wire.Writer().raw(new byte[] {0}), event.getLoot()).toBytes();
     }
 
     private static void call(EventIn e, org.bukkit.event.Event event) {
@@ -268,10 +306,8 @@ final class WorldHookEvents {
 
     // A world clock of the dimension, the overworld clock for every world with a day cycle.
     private static io.papermc.paper.world.WorldClock clock(EventIn e) {
-        Key key = e.world.getEnvironment() == org.bukkit.World.Environment.THE_END ? Key.key("minecraft", "the_end")
-                : Key.key("minecraft", "overworld");
-        NamespacedKey nk = new NamespacedKey(key.namespace(), key.value());
-        return () -> nk;
+        return e.world.getEnvironment() == org.bukkit.World.Environment.THE_END ? io.papermc.paper.world.WorldClocks.THE_END
+                : io.papermc.paper.world.WorldClocks.OVERWORLD;
     }
 
     // Sub kind 0 structure grow, 1 portal create, 2 spawn change or 3 time skip.
@@ -387,7 +423,7 @@ final class WorldHookEvents {
         }
     }
 
-    // Runs on a network thread. Address, protocol, motd, counts, version, favicon and sample.
+    // Runs on a network thread. Address, protocol, motd, counts, version, favicon, contact and sample.
     private static byte[] ping(MagnetiteServer server, byte[] payload) {
         Wire.Reader in = new Wire.Reader(payload);
         InetSocketAddress remote = address(in.bytes(), in.i32());
@@ -400,6 +436,7 @@ final class WorldHookEvents {
         String version = in.text();
         int protocol = in.i32();
         String favicon = in.text();
+        String contact = in.text();
         int n = in.i32();
         List<PaperServerListPingEvent.ListedPlayerInfo> sample = new ArrayList<>();
         for (int i = 0; i < n; i++) {
@@ -429,7 +466,7 @@ final class WorldHookEvents {
             }
         };
         PaperServerListPingEvent event = new PaperServerListPingEvent(client, motd, online, max, version, protocol,
-                favicon.isEmpty() ? null : new Icon(favicon));
+                favicon.isEmpty() ? null : new Icon(favicon), contact.isEmpty() ? null : contact);
         event.getListedPlayers().addAll(sample);
         server.plugins().callEvent(event);
         Wire.Writer out = EventIn.result(event.isCancelled(), event.shouldHidePlayers() ? 2 : 0)
@@ -438,6 +475,8 @@ final class WorldHookEvents {
         CachedServerIcon icon = event.getServerIcon();
         String data = icon == null ? null : icon.getData();
         out.text(data == null ? "" : data);
+        String shown = event.getContact();
+        out.text(shown == null ? "" : shown);
         List<PaperServerListPingEvent.ListedPlayerInfo> listed = event.getListedPlayers();
         out.i32(listed.size());
         for (PaperServerListPingEvent.ListedPlayerInfo p : listed) {

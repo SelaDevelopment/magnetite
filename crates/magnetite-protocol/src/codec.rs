@@ -254,6 +254,18 @@ impl<T: Decode> Decode for Option<T> {
     }
 }
 
+impl<T: Encode> Encode for Box<T> {
+    fn encode(&self, w: &mut Vec<u8>) {
+        (**self).encode(w);
+    }
+}
+
+impl<T: Decode> Decode for Box<T> {
+    fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
+        T::decode(r).map(Box::new)
+    }
+}
+
 impl<T: Encode> Encode for Vec<T> {
     fn encode(&self, w: &mut Vec<u8>) {
         write_varint(w, self.len() as i32);

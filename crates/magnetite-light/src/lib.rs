@@ -1,4 +1,4 @@
-#![doc = "Vanilla sky and block light for Magnetite chunks, ported from the 26.3 light engine."]
+#![doc = "Vanilla sky and block light for Magnetite chunks, ported from the vanilla light engine."]
 
 mod engine;
 mod props;
