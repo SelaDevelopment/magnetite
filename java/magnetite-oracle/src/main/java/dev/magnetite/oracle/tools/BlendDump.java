@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.QuartPos;
@@ -278,7 +279,7 @@ public final class BlendDump {
                 for (int y = 0; y < HEIGHT; y++) {
                     for (int lz = 0; lz < 16; lz++) {
                         for (int lx = 0; lx < 16; lx++) {
-                            int id = Block.BLOCK_STATE_REGISTRY.getId(chunk.getBlockState(new net.minecraft.core.BlockPos(lx, MIN_Y + y, lz)));
+                            int id = Block.BLOCK_STATE_REGISTRY.getId(chunk.getBlockState(new BlockPos(lx, MIN_Y + y, lz)));
                             rec.putShort((short) id);
                         }
                     }

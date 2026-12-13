@@ -10,6 +10,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.HexFormat;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.ProtocolInfo;
@@ -92,11 +93,11 @@ final class RoundTrip {
             return "vanilla left " + in.readableBytes() + " trailing bytes after " + packet.type();
         }
         byte[] again = encode(codec, packet);
-        if (java.util.Arrays.equals(bytes, again)) {
+        if (Arrays.equals(bytes, again)) {
             return "ok";
         }
         // Vanilla writes some maps in an order that changes with every read, so the same bytes may come back in another order.
-        if (java.util.Arrays.equals(sorted(bytes), sorted(again))) {
+        if (Arrays.equals(sorted(bytes), sorted(again))) {
             return "ok reordered";
         }
         return "re-encoded differs, vanilla wrote " + HexFormat.of().formatHex(again);
@@ -104,7 +105,7 @@ final class RoundTrip {
 
     private static byte[] sorted(byte[] bytes) {
         byte[] b = bytes.clone();
-        java.util.Arrays.sort(b);
+        Arrays.sort(b);
         return b;
     }
 

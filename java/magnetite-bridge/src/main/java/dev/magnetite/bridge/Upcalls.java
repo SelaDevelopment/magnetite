@@ -8,6 +8,7 @@ import java.lang.foreign.MemorySegment;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -218,7 +219,7 @@ final class Upcalls {
             byte[] payload = length <= 0 ? new byte[0] : in.reinterpret(length).toArray(JAVA_BYTE);
             KeptEvent kept = keptEvent;
             keptEvent = null;
-            byte[] bytes = kept != null && kept.kind() == kind && java.util.Arrays.equals(kept.payload(), payload)
+            byte[] bytes = kept != null && kept.kind() == kind && Arrays.equals(kept.payload(), payload)
                     ? kept.result() : handler("up_event").event(kind, payload);
             int n = Math.min(bytes.length, Math.max(capacity, 0));
             if (n > 0) {

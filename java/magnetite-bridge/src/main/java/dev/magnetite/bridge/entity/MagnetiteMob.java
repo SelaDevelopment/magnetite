@@ -10,6 +10,8 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
@@ -18,13 +20,18 @@ import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EntityEquipment;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -554,7 +561,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 // Paper damages through the hurt path, so events, armor and death all apply.
                 if (id >= 0) {
                     double amount = (Double) a[0];
-                    if (count == 2 && a[1] instanceof org.bukkit.damage.DamageSource source) {
+                    if (count == 2 && a[1] instanceof DamageSource source) {
                         EntityState.damage(id, amount, source);
                     } else {
                         EntityState.damage(id, amount, count == 2 ? (Entity) a[1] : null);
@@ -564,17 +571,17 @@ public final class MagnetiteMob implements InvocationHandler {
                 return null;
             }
             case "addPotionEffect" -> {
-                return id >= 0 && EntityState.addEffect(id, (org.bukkit.potion.PotionEffect) a[0]);
+                return id >= 0 && EntityState.addEffect(id, (PotionEffect) a[0]);
             }
             case "addPotionEffects" -> {
                 @SuppressWarnings("unchecked")
-                java.util.Collection<org.bukkit.potion.PotionEffect> effects =
-                        (java.util.Collection<org.bukkit.potion.PotionEffect>) a[0];
+                Collection<PotionEffect> effects =
+                        (Collection<PotionEffect>) a[0];
                 return id >= 0 && EntityState.addEffects(id, effects);
             }
             case "removePotionEffect" -> {
                 if (id >= 0) {
-                    EntityState.removeEffect(id, (org.bukkit.potion.PotionEffectType) a[0]);
+                    EntityState.removeEffect(id, (PotionEffectType) a[0]);
                 }
                 return null;
             }
@@ -585,16 +592,16 @@ public final class MagnetiteMob implements InvocationHandler {
                 return id < 0 ? new ArrayList<>() : EntityState.effects(id);
             }
             case "hasPotionEffect" -> {
-                return id >= 0 && EntityState.effect(id, (org.bukkit.potion.PotionEffectType) a[0]) != null;
+                return id >= 0 && EntityState.effect(id, (PotionEffectType) a[0]) != null;
             }
             case "getPotionEffect" -> {
-                return id < 0 ? null : EntityState.effect(id, (org.bukkit.potion.PotionEffectType) a[0]);
+                return id < 0 ? null : EntityState.effect(id, (PotionEffectType) a[0]);
             }
             case "getAttribute" -> {
-                return id < 0 ? null : EntityState.attribute(id, (org.bukkit.attribute.Attribute) a[0]);
+                return id < 0 ? null : EntityState.attribute(id, (Attribute) a[0]);
             }
             case "getScoreboardTags" -> {
-                return id < 0 ? new java.util.HashSet<String>() : EntityState.tags(id);
+                return id < 0 ? new HashSet<String>() : EntityState.tags(id);
             }
             case "addScoreboardTag" -> {
                 return id >= 0 && EntityState.addTag(id, (String) a[0]);
@@ -617,7 +624,7 @@ public final class MagnetiteMob implements InvocationHandler {
             }
             case "copy" -> {
                 // Like Paper, the copy spawns with all the data, at the entity or at a location.
-                org.bukkit.entity.EntitySnapshot copy = MagnetiteEntitySnapshot.of(id, type);
+                EntitySnapshot copy = MagnetiteEntitySnapshot.of(id, type);
                 if (copy == null) {
                     throw new IllegalArgumentException("Cannot copy " + type);
                 }

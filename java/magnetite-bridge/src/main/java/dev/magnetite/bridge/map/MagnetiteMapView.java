@@ -2,6 +2,7 @@ package dev.magnetite.bridge.map;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.server.Text;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
@@ -9,11 +10,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.entity.Player;
+import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
 import org.bukkit.map.MapCursorCollection;
 import org.bukkit.map.MapRenderer;
@@ -230,7 +234,7 @@ public final class MagnetiteMapView implements MapView {
             try {
                 renderer.render(this, canvas, player);
             } catch (Throwable t) {
-                Bukkit.getLogger().log(java.util.logging.Level.SEVERE, "Could not render map using renderer "
+                Bukkit.getLogger().log(Level.SEVERE, "Could not render map using renderer "
                         + renderer.getClass().getName(), t);
             }
             byte[] drawn = canvas.buffer();
@@ -277,7 +281,7 @@ public final class MagnetiteMapView implements MapView {
         }
 
         @Override
-        public void render(MapView map, org.bukkit.map.MapCanvas canvas, Player player) {
+        public void render(MapView map, MapCanvas canvas, Player player) {
             HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(RENDER).i32(id).toBytes());
             if (!r.ok()) {
                 return;
@@ -298,10 +302,10 @@ public final class MagnetiteMapView implements MapView {
                 byte y = (byte) in.i32();
                 byte rot = (byte) in.i32();
                 String name = in.text();
-                MapCursor.Type t = type == null ? null : org.bukkit.Registry.MAP_DECORATION_TYPE.get(type);
+                MapCursor.Type t = type == null ? null : Registry.MAP_DECORATION_TYPE.get(type);
                 if (t != null) {
                     cursors.addCursor(new MapCursor(x, y, rot, t, true,
-                            name.isEmpty() ? null : dev.magnetite.bridge.server.Text.fromJson(name)));
+                            name.isEmpty() ? null : Text.fromJson(name)));
                 }
             }
             canvas.setCursors(cursors);
@@ -322,7 +326,7 @@ public final class MagnetiteMapView implements MapView {
         for (MapCursor c : shown) {
             Component caption = c.caption();
             w.text(c.getType().getKey().toString()).i32(c.getX()).i32(c.getY()).i32(c.getDirection())
-                    .text(caption == null ? "" : dev.magnetite.bridge.server.Text.toJson(caption));
+                    .text(caption == null ? "" : Text.toJson(caption));
         }
         w.bytes(rendered.colors());
         return HostCall.call(HostCall.PLAYER_CLIENT, 0, w.toBytes()).ok();

@@ -1,5 +1,10 @@
 package dev.magnetite.testplugin;
 
+import io.papermc.paper.entity.poi.PoiType;
+import io.papermc.paper.raytracing.RayTraceTarget;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.world.WorldClock;
 import java.io.File;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -7,16 +12,23 @@ import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Random;
+import java.util.function.Predicate;
+import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.Effect;
+import org.bukkit.FeatureFlag;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.TreeType;
 import org.bukkit.World;
 import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.BlockType;
 import org.bukkit.block.data.Ageable;
 import org.bukkit.command.CommandSender;
@@ -27,7 +39,9 @@ import org.bukkit.entity.SpawnCategory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.util.BiomeSearchResult;
 import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 /** The general World, Block, Chunk and BlockType API behind mt worldapi. */
@@ -113,7 +127,7 @@ final class WorldApiChecks {
             out.add("load " + world.loadChunk(30, 30, true) + " " + world.isChunkLoaded(30, 30) + " "
                     + world.unloadChunk(30, 30) + " " + world.isChunkLoaded(30, 30));
 
-            org.bukkit.util.BiomeSearchResult found = world.locateNearestBiome(new Location(world, 5, -60, 5), 64,
+            BiomeSearchResult found = world.locateNearestBiome(new Location(world, 5, -60, 5), 64,
                     Biome.PLAINS);
             out.add("biome " + (found == null ? "none" : found.getBiome().getKey().getKey()) + " "
                     + (world.locateNearestBiome(new Location(world, 5, -60, 5), 64, Biome.DESERT) == null));
@@ -135,12 +149,12 @@ final class WorldApiChecks {
             world.save();
             out.add("save ok");
             out.add("intersecting " + world.getIntersectingChunks(new BoundingBox(0, 0, 0, 20, 5, 5)).size());
-            out.add("features " + world.getFeatureFlags().contains(org.bukkit.FeatureFlag.VANILLA));
+            out.add("features " + world.getFeatureFlags().contains(FeatureFlag.VANILLA));
             out.add("fluid " + world.getFluidData(40, -60, 40).getFluidType().getKey().getKey());
-            org.bukkit.block.BlockState state = powered.getState();
+            BlockState state = powered.getState();
             out.add("state " + state.isCollidable() + " " + state.isSuffocating() + " " + state.getDrops().size());
         } catch (RuntimeException e) {
-            plugin.getLogger().log(java.util.logging.Level.SEVERE, "worldapi failed", e);
+            plugin.getLogger().log(Level.SEVERE, "worldapi failed", e);
             out.add("failed " + e);
         }
         more(world, out);
@@ -150,12 +164,12 @@ final class WorldApiChecks {
     // Trees, lightning targets, points of interest, clocks, ray traces and chunk states.
     private static void more(World world, List<String> out) {
         try {
-            boolean grew = world.generateTree(new Location(world, 80, -60, 80), new java.util.Random(1),
-                    org.bukkit.TreeType.TREE);
+            boolean grew = world.generateTree(new Location(world, 80, -60, 80), new Random(1),
+                    TreeType.TREE);
             out.add("tree " + grew + " " + world.getBlockAt(80, -60, 80).getType());
             List<String> offered = new ArrayList<>();
-            boolean filtered = world.generateTree(new Location(world, 90, -60, 90), new java.util.Random(1),
-                    org.bukkit.TreeType.TREE, (java.util.function.Predicate<org.bukkit.block.BlockState>) st -> {
+            boolean filtered = world.generateTree(new Location(world, 90, -60, 90), new Random(1),
+                    TreeType.TREE, (Predicate<BlockState>) st -> {
                         offered.add(st.getType().name());
                         return false;
                     });
@@ -165,8 +179,8 @@ final class WorldApiChecks {
             out.add("rod " + (rod == null ? "none" : rod.getBlockX() + " " + rod.getBlockY() + " " + rod.getBlockZ()));
             Location target = world.findLightningTarget(new Location(world, 300, -60, 300));
             out.add("target " + (target == null ? "none" : target.getBlockY()));
-            io.papermc.paper.entity.poi.PoiType rodType = io.papermc.paper.registry.RegistryAccess.registryAccess()
-                    .getRegistry(io.papermc.paper.registry.RegistryKey.POINT_OF_INTEREST_TYPE)
+            PoiType rodType = RegistryAccess.registryAccess()
+                    .getRegistry(RegistryKey.POINT_OF_INTEREST_TYPE)
                     .get(NamespacedKey.minecraft("lightning_rod"));
             Location poi = rodType == null ? null : world.locateNearestPoi(new Location(world, 70, -60, 70), rodType, 32);
             out.add("poi " + (poi == null ? "none" : poi.getBlockX() + " " + poi.getBlockY() + " " + poi.getBlockZ()));
@@ -189,7 +203,7 @@ final class WorldApiChecks {
             out.add("failed weather " + e);
         }
         try {
-            io.papermc.paper.world.WorldClock clock = world.getDefaultClock();
+            WorldClock clock = world.getDefaultClock();
             world.setClockRate(clock, 2f);
             out.add("clock " + world.getClockRate(clock) + " " + world.isClockPaused(clock));
             world.setClockRate(clock, 1f);
@@ -199,12 +213,12 @@ final class WorldApiChecks {
         try {
             out.add("generation " + world.getChunkGenerationState(2, 2) + " "
                     + world.getChunkGenerationState(5000, 5000));
-            org.bukkit.ChunkSnapshot empty = world.getEmptyChunkSnapshot(0, 0, true, false);
+            ChunkSnapshot empty = world.getEmptyChunkSnapshot(0, 0, true, false);
             out.add("empty " + empty.getBlockType(0, 0, 0) + " " + empty.getBlockSkyLight(0, 0, 0) + " "
                     + empty.getBiome(0, 0, 0).getKey().getKey());
-            org.bukkit.util.RayTraceResult hit = world.rayTrace(b -> b.start(new Location(world, 40.5, -55, 40.5))
+            RayTraceResult hit = world.rayTrace(b -> b.start(new Location(world, 40.5, -55, 40.5))
                     .direction(new Vector(0, -1, 0)).maxDistance(10)
-                    .targets(io.papermc.paper.raytracing.RayTraceTarget.BLOCK));
+                    .targets(RayTraceTarget.BLOCK));
             out.add("raytrace " + (hit == null || hit.getHitBlock() == null ? "none" : hit.getHitBlock().getType()));
         } catch (RuntimeException e) {
             out.add("failed chunks " + e);
@@ -224,7 +238,7 @@ final class WorldApiChecks {
             world.setChunkForceLoaded(9, 9, false);
             out.add("unforced " + world.isChunkForceLoaded(9, 9));
         } catch (RuntimeException e) {
-            plugin.getLogger().log(java.util.logging.Level.SEVERE, "worldapi failed", e);
+            plugin.getLogger().log(Level.SEVERE, "worldapi failed", e);
             out.add("failed " + e);
         }
         try {

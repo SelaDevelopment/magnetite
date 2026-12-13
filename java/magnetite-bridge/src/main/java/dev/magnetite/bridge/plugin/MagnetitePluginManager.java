@@ -3,10 +3,18 @@ package dev.magnetite.bridge.plugin;
 import com.destroystokyo.paper.utils.PaperPluginLogger;
 import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.EventKind;
+import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.base.AbstractPluginManager;
+import dev.magnetite.bridge.generator.GeneratorHost;
+import dev.magnetite.bridge.lifecycle.Lifecycle;
+import dev.magnetite.bridge.server.GameEvent;
+import dev.magnetite.bridge.server.ServerRecipes;
+import io.papermc.paper.event.player.AsyncChatEvent;
+import io.papermc.paper.event.player.ChatEvent;
 import io.papermc.paper.plugin.PermissionManager;
 import io.papermc.paper.plugin.configuration.PluginMeta;
+import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.io.File;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
@@ -32,15 +40,19 @@ import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.command.Command;
+import org.bukkit.command.PluginCommand;
 import org.bukkit.command.PluginCommandYamlParser;
 import org.bukkit.command.PluginIdentifiableCommand;
+import org.bukkit.command.TabCompleter;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerChatEvent;
 import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.event.server.PluginEnableEvent;
+import org.bukkit.event.server.TabCompleteEvent;
 import org.bukkit.permissions.Permissible;
 import org.bukkit.permissions.Permission;
 import org.bukkit.plugin.AuthorNagException;
@@ -442,7 +454,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
             logger.log(Level.SEVERE, "Error occurred while disabling " + plugin.getPluginMeta().getDisplayName(), t);
         }
         host.releasePlugin(plugin);
-        dev.magnetite.bridge.lifecycle.Lifecycle.unregister(plugin);
+        Lifecycle.unregister(plugin);
         HandlerList.unregisterAll(plugin);
         updateEventFlags();
     }
@@ -674,8 +686,8 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                 flags.update(kind.index(), computeFlags(kind));
             }
         }
-        if (flags.kindCount() >= dev.magnetite.bridge.NativeTable.V3_KINDS) {
-            for (dev.magnetite.bridge.server.GameEvent event : dev.magnetite.bridge.server.GameEvent.values()) {
+        if (flags.kindCount() >= NativeTable.V3_KINDS) {
+            for (GameEvent event : GameEvent.values()) {
                 // An older table has no flag byte for the newer kinds.
                 if (event.id() >= flags.kindCount()) {
                     continue;
@@ -684,21 +696,21 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                 for (var list : event.lists()) {
                     bits |= listenerBits(list.get());
                 }
-                if (event == dev.magnetite.bridge.server.GameEvent.DATA_RELOAD
-                        && dev.magnetite.bridge.lifecycle.Lifecycle.hasHandlers(
-                                io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS)) {
+                if (event == GameEvent.DATA_RELOAD
+                        && Lifecycle.hasHandlers(
+                                LifecycleEvents.COMMANDS)) {
                     bits |= EventFlags.HAS_ANY;
                 }
-                if (event == dev.magnetite.bridge.server.GameEvent.RECIPE_CHOICE
-                        && dev.magnetite.bridge.server.ServerRecipes.hasPredicates()) {
+                if (event == GameEvent.RECIPE_CHOICE
+                        && ServerRecipes.hasPredicates()) {
                     bits |= EventFlags.HAS_ANY | EventFlags.HAS_LEGACY | EventFlags.NEEDS_RESULT;
                 }
-                if (event == dev.magnetite.bridge.server.GameEvent.CHUNK_POPULATE
-                        && dev.magnetite.bridge.generator.GeneratorHost.oldPopulators()) {
+                if (event == GameEvent.CHUNK_POPULATE
+                        && GeneratorHost.oldPopulators()) {
                     bits |= EventFlags.HAS_ANY | EventFlags.HAS_LEGACY;
                 }
                 // Players keep their last pack status and Adventure pack callbacks run without listeners.
-                if (event == dev.magnetite.bridge.server.GameEvent.RESOURCE_PACK_STATUS) {
+                if (event == GameEvent.RESOURCE_PACK_STATUS) {
                     bits |= EventFlags.HAS_ANY;
                 }
                 flags.update(event.id(), (byte) bits);
@@ -711,13 +723,13 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         switch (kind) {
             case JOIN, QUIT -> bits |= EventFlags.HAS_ANY;
             case CHAT -> {
-                bits |= listenerBits(io.papermc.paper.event.player.AsyncChatEvent.getHandlerList());
-                bits |= listenerBits(io.papermc.paper.event.player.ChatEvent.getHandlerList());
-                bits |= listenerBits(org.bukkit.event.player.PlayerChatEvent.getHandlerList());
+                bits |= listenerBits(AsyncChatEvent.getHandlerList());
+                bits |= listenerBits(ChatEvent.getHandlerList());
+                bits |= listenerBits(PlayerChatEvent.getHandlerList());
             }
             case COMMAND -> bits |= commandBits(false);
             case TAB_COMPLETE -> {
-                bits |= listenerBits(org.bukkit.event.server.TabCompleteEvent.getHandlerList());
+                bits |= listenerBits(TabCompleteEvent.getHandlerList());
                 bits |= commandBits(true);
             }
             case PLUGIN_MESSAGE -> {
@@ -762,8 +774,8 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
             if (!(command instanceof PluginIdentifiableCommand owned)) {
                 continue;
             }
-            if (completers && command instanceof org.bukkit.command.PluginCommand plain
-                    && plain.getTabCompleter() == null && !(plain.getExecutor() instanceof org.bukkit.command.TabCompleter)) {
+            if (completers && command instanceof PluginCommand plain
+                    && plain.getTabCompleter() == null && !(plain.getExecutor() instanceof TabCompleter)) {
                 continue;
             }
             bits |= EventFlags.HAS_ANY | EventFlags.NEEDS_RESULT;

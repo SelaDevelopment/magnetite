@@ -4,13 +4,14 @@ import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import java.nio.file.Path;
 import java.util.Optional;
-import net.minecraft.core.Holder;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Holder;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.item.Item;
+import net.minecraft.world.item.Items;
 import net.minecraft.world.level.EmptyBlockGetter;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntityType;
@@ -48,7 +49,7 @@ public final class BlockDataExtractor {
             s.addProperty("fall", name(sound.fallSound()));
             b.add("sound", s);
             Item item = block.asItem();
-            b.addProperty("item", item == net.minecraft.world.item.Items.AIR ? null : BuiltInRegistries.ITEM.getKey(item).toString());
+            b.addProperty("item", item == Items.AIR ? null : BuiltInRegistries.ITEM.getKey(item).toString());
             String be = null;
             for (BlockEntityType<?> type : BuiltInRegistries.BLOCK_ENTITY_TYPE) {
                 if (type.isValid(def)) {

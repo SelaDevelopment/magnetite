@@ -10,6 +10,7 @@ import io.papermc.paper.datacomponent.item.Tool;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
+import java.util.logging.Level;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
@@ -101,7 +102,7 @@ final class ComponentChecks {
             p.getInventory().setItem(0, sword);
         } catch (Throwable t) {
             out.add("dc failed " + t);
-            plugin.getLogger().log(java.util.logging.Level.WARNING, "component checks failed", t);
+            plugin.getLogger().log(Level.WARNING, "component checks failed", t);
         }
         for (String line : out) {
             sender.sendMessage(line);

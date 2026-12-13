@@ -1,13 +1,25 @@
 package dev.magnetite.bridge.entity;
 
+import com.destroystokyo.paper.ClientOption;
+import com.destroystokyo.paper.block.TargetBlockInfo;
+import com.destroystokyo.paper.entity.TargetEntityInfo;
+import com.destroystokyo.paper.profile.PlayerProfile;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
+import dev.magnetite.bridge.map.MagnetiteMapView;
+import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.registry.GameData;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.StateBlockData;
+import dev.magnetite.bridge.world.TileSnapshot;
+import io.papermc.paper.ban.BanListType;
+import io.papermc.paper.entity.PlayerGiveResult;
+import io.papermc.paper.math.Position;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.time.Duration;
 import java.time.Instant;
@@ -16,29 +28,36 @@ import java.util.Collection;
 import java.util.Date;
 import java.util.LinkedList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Axis;
 import org.bukkit.BanEntry;
-import org.bukkit.BanList;
 import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.DyeColor;
 import org.bukkit.Effect;
 import org.bukkit.EntityEffect;
-import org.bukkit.FluidCollisionMode;
 import org.bukkit.Instrument;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Note;
+import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.Statistic;
+import org.bukkit.Tag;
 import org.bukkit.WeatherType;
 import org.bukkit.World;
+import org.bukkit.ban.IpBanList;
+import org.bukkit.ban.ProfileBanList;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.Sign;
@@ -48,10 +67,17 @@ import org.bukkit.block.sign.Side;
 import org.bukkit.conversations.Conversation;
 import org.bukkit.conversations.ConversationAbandonedEvent;
 import org.bukkit.conversations.ManuallyAbandonedConversationCanceller;
+import org.bukkit.enchantments.Enchantment;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Firework;
+import org.bukkit.entity.FishHook;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.memory.MemoryKey;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
@@ -60,6 +86,9 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
+import org.bukkit.inventory.PlayerInventory;
+import org.bukkit.inventory.meta.Damageable;
+import org.bukkit.map.MapView;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.RayTraceResult;
@@ -116,14 +145,14 @@ public abstract class PlayerApi extends PlayerBase {
             throw new IllegalArgumentException("Must have at most 4 lines");
         }
         // The block entity type follows the block the client shows there, like a hanging sign.
-        String kind = org.bukkit.Tag.ALL_HANGING_SIGNS.isTagged(loc.getBlock().getType())
+        String kind = Tag.ALL_HANGING_SIGNS.isTagged(loc.getBlock().getType())
                 ? "minecraft:hanging_sign" : "minecraft:sign";
         Wire.Writer w = pos(new Wire.Writer(), loc).text(kind);
         for (int i = 0; i < 4; i++) {
             Component line = lines != null && i < lines.size() ? lines.get(i) : null;
             w.text(line == null ? "" : Text.toJson(line));
         }
-        client(PlayerHost.C_SIGN, w.text(dyeColor.name().toLowerCase(java.util.Locale.ROOT))
+        client(PlayerHost.C_SIGN, w.text(dyeColor.name().toLowerCase(Locale.ROOT))
                 .i32(hasGlowingText ? 1 : 0));
     }
 
@@ -144,10 +173,10 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void sendBlockUpdate(Location loc, TileState tileState) {
-        java.util.Objects.requireNonNull(loc, "Location can not be null");
-        java.util.Objects.requireNonNull(tileState, "TileState can not be null");
+        Objects.requireNonNull(loc, "Location can not be null");
+        Objects.requireNonNull(tileState, "TileState can not be null");
         // Like CraftPlayer, the update tag of the snapshot the plugin holds, changes included.
-        dev.magnetite.bridge.world.TileSnapshot snapshot = dev.magnetite.bridge.world.TileSnapshot.of(tileState);
+        TileSnapshot snapshot = TileSnapshot.of(tileState);
         if (snapshot == null) {
             return;
         }
@@ -277,7 +306,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void playNote(Location loc, Instrument instrument, Note note) {
-        org.bukkit.Sound sound = instrument.getSound();
+        Sound sound = instrument.getSound();
         if (sound != null) {
             playSound(loc, sound, SoundCategory.RECORDS, 3.0F, note.getPitch());
         }
@@ -325,18 +354,18 @@ public abstract class PlayerApi extends PlayerBase {
             return m.isBlock() && effect != Effect.RECORD_PLAY ? GameData.get().defaultState(m)
                     : GameData.get().itemId(m);
         }
-        if (data instanceof org.bukkit.Axis axis) {
+        if (data instanceof Axis axis) {
             return axis.ordinal();
         }
         return 0;
     }
 
     @Override
-    public void sendMap(org.bukkit.map.MapView map) {
-        if (!isOnline() || !(map instanceof dev.magnetite.bridge.map.MagnetiteMapView view)) {
+    public void sendMap(MapView map) {
+        if (!isOnline() || !(map instanceof MagnetiteMapView view)) {
             return;
         }
-        dev.magnetite.bridge.map.MagnetiteMapView.Rendered r = view.render((Player) this);
+        MagnetiteMapView.Rendered r = view.render((Player) this);
         view.send(id(), r, view.scaleId(), view.isLocked());
     }
 
@@ -349,7 +378,7 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public void openVirtualSign(io.papermc.paper.math.Position block, Side side) {
+    public void openVirtualSign(Position block, Side side) {
         client(PlayerHost.C_SIGN_EDITOR, new Wire.Writer().i32(block.blockX()).i32(block.blockY()).i32(block.blockZ())
                 .i32(side == Side.FRONT ? 1 : 0));
     }
@@ -685,9 +714,9 @@ public abstract class PlayerApi extends PlayerBase {
     // Bans
 
     @SuppressWarnings("unchecked")
-    private <E extends BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> @Nullable E profileBan(
+    private <E extends BanEntry<? super PlayerProfile>> @Nullable E profileBan(
             @Nullable String reason, @Nullable Date expires, @Nullable String source, boolean kick) {
-        org.bukkit.ban.ProfileBanList list = Bukkit.getBanList(io.papermc.paper.ban.BanListType.PROFILE);
+        ProfileBanList list = Bukkit.getBanList(BanListType.PROFILE);
         E entry = (E) list.addBan(getPlayerProfile(), reason, expires, source);
         if (kick) {
             kickPlayer(reason);
@@ -696,50 +725,50 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public <E extends BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> @Nullable E ban(
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(
             @Nullable String reason, @Nullable Date expires, @Nullable String source) {
         return profileBan(reason, expires, source, true);
     }
 
     @Override
-    public <E extends BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> @Nullable E ban(
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(
             @Nullable String reason, @Nullable Instant expires, @Nullable String source) {
         return profileBan(reason, expires == null ? null : Date.from(expires), source, true);
     }
 
     @Override
-    public <E extends BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> @Nullable E ban(
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(
             @Nullable String reason, @Nullable Duration duration, @Nullable String source) {
         return profileBan(reason, duration == null ? null : Date.from(Instant.now().plus(duration)), source, true);
     }
 
     @Override
-    public <E extends BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> @Nullable E ban(
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(
             @Nullable String reason, @Nullable Date expires, @Nullable String source, boolean kickPlayer) {
         return profileBan(reason, expires, source, kickPlayer);
     }
 
     @Override
-    public <E extends BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> @Nullable E ban(
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(
             @Nullable String reason, @Nullable Instant expires, @Nullable String source, boolean kickPlayer) {
         return profileBan(reason, expires == null ? null : Date.from(expires), source, kickPlayer);
     }
 
     @Override
-    public <E extends BanEntry<? super com.destroystokyo.paper.profile.PlayerProfile>> @Nullable E ban(
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(
             @Nullable String reason, @Nullable Duration duration, @Nullable String source, boolean kickPlayer) {
         return profileBan(reason, duration == null ? null : Date.from(Instant.now().plus(duration)), source,
                 kickPlayer);
     }
 
-    private @Nullable BanEntry<java.net.InetAddress> addressBan(@Nullable String reason, @Nullable Date expires,
+    private @Nullable BanEntry<InetAddress> addressBan(@Nullable String reason, @Nullable Date expires,
             @Nullable String source, boolean kick) {
         InetSocketAddress address = getAddress();
         if (address == null || address.getAddress() == null) {
             throw new IllegalStateException("The player has no address");
         }
-        org.bukkit.ban.IpBanList list = Bukkit.getBanList(io.papermc.paper.ban.BanListType.IP);
-        BanEntry<java.net.InetAddress> entry = list.addBan(address.getAddress(), reason, expires, source);
+        IpBanList list = Bukkit.getBanList(BanListType.IP);
+        BanEntry<InetAddress> entry = list.addBan(address.getAddress(), reason, expires, source);
         if (kick) {
             kickPlayer(reason);
         }
@@ -747,19 +776,19 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public @Nullable BanEntry<java.net.InetAddress> banIp(@Nullable String reason, @Nullable Date expires,
+    public @Nullable BanEntry<InetAddress> banIp(@Nullable String reason, @Nullable Date expires,
             @Nullable String source, boolean kickPlayer) {
         return addressBan(reason, expires, source, kickPlayer);
     }
 
     @Override
-    public @Nullable BanEntry<java.net.InetAddress> banIp(@Nullable String reason, @Nullable Instant expires,
+    public @Nullable BanEntry<InetAddress> banIp(@Nullable String reason, @Nullable Instant expires,
             @Nullable String source, boolean kickPlayer) {
         return addressBan(reason, expires == null ? null : Date.from(expires), source, kickPlayer);
     }
 
     @Override
-    public @Nullable BanEntry<java.net.InetAddress> banIp(@Nullable String reason, @Nullable Duration duration,
+    public @Nullable BanEntry<InetAddress> banIp(@Nullable String reason, @Nullable Duration duration,
             @Nullable String source, boolean kickPlayer) {
         return addressBan(reason, duration == null ? null : Date.from(Instant.now().plus(duration)), source,
                 kickPlayer);
@@ -861,7 +890,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public MainHand getMainHand() {
-        return getClientOption(com.destroystokyo.paper.ClientOption.MAIN_HAND);
+        return getClientOption(ClientOption.MAIN_HAND);
     }
 
     @Override
@@ -877,14 +906,14 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     /** Throws a stack from the player like Player drop, with the vanilla throw velocity. */
-    private org.bukkit.entity.@Nullable Item throwStack(ItemStack stack, boolean throwRandomly,
-            @Nullable Consumer<org.bukkit.entity.Item> operation) {
+    private @Nullable Item throwStack(ItemStack stack, boolean throwRandomly,
+            @Nullable Consumer<Item> operation) {
         if (stack.isEmpty()) {
             return null;
         }
         Location eye = getEyeLocation();
         Location at = eye.clone().subtract(0, 0.3, 0);
-        java.util.concurrent.ThreadLocalRandom rng = java.util.concurrent.ThreadLocalRandom.current();
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
         Vector vel;
         if (throwRandomly) {
             float power = rng.nextFloat() * 0.5F;
@@ -903,7 +932,7 @@ public abstract class PlayerApi extends PlayerBase {
                     -sinPitch * 0.3 + 0.1 + (rng.nextFloat() - rng.nextFloat()) * 0.1F,
                     cosYaw * cosPitch * 0.3 + Math.sin(spin) * spread);
         }
-        org.bukkit.entity.Item item = at.getWorld().dropItem(at, stack, spawned -> {
+        Item item = at.getWorld().dropItem(at, stack, spawned -> {
             spawned.setVelocity(vel);
             spawned.setPickupDelay(40);
             spawned.setThrower(getUniqueId());
@@ -915,9 +944,9 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public org.bukkit.entity.@Nullable Item dropItem(int slot, int amount, boolean throwRandomly,
-            @Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
-        org.bukkit.inventory.PlayerInventory inv = getInventory();
+    public @Nullable Item dropItem(int slot, int amount, boolean throwRandomly,
+            @Nullable Consumer<Item> entityOperation) {
+        PlayerInventory inv = getInventory();
         if (slot < 0 || slot >= inv.getSize()) {
             throw new IllegalArgumentException("Slot " + slot + " is not a valid inventory slot");
         }
@@ -934,9 +963,9 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public org.bukkit.entity.@Nullable Item dropItem(EquipmentSlot slot, int amount, boolean throwRandomly,
-            @Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
-        org.bukkit.inventory.PlayerInventory inv = getInventory();
+    public @Nullable Item dropItem(EquipmentSlot slot, int amount, boolean throwRandomly,
+            @Nullable Consumer<Item> entityOperation) {
+        PlayerInventory inv = getInventory();
         ItemStack in = inv.getItem(slot);
         if (in.isEmpty() || amount <= 0) {
             return null;
@@ -950,15 +979,15 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public org.bukkit.entity.@Nullable Item dropItem(ItemStack itemStack, boolean throwRandomly,
-            @Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
+    public @Nullable Item dropItem(ItemStack itemStack, boolean throwRandomly,
+            @Nullable Consumer<Item> entityOperation) {
         return throwStack(itemStack.clone(), throwRandomly, entityOperation);
     }
 
     @Override
-    public io.papermc.paper.entity.PlayerGiveResult give(Collection<ItemStack> items, boolean dropIfFull) {
+    public PlayerGiveResult give(Collection<ItemStack> items, boolean dropIfFull) {
         List<ItemStack> leftovers = new ArrayList<>();
-        List<org.bukkit.entity.Item> drops = new ArrayList<>();
+        List<Item> drops = new ArrayList<>();
         for (ItemStack stack : items) {
             if (stack == null || stack.isEmpty()) {
                 continue;
@@ -967,7 +996,7 @@ public abstract class PlayerApi extends PlayerBase {
             for (ItemStack left : rest.values()) {
                 leftovers.add(left);
                 if (dropIfFull) {
-                    org.bukkit.entity.Item dropped = throwStack(left, false, item -> item.setOwner(getUniqueId()));
+                    Item dropped = throwStack(left, false, item -> item.setOwner(getUniqueId()));
                     if (dropped != null) {
                         drops.add(dropped);
                     }
@@ -975,22 +1004,22 @@ public abstract class PlayerApi extends PlayerBase {
             }
         }
         List<ItemStack> left = List.copyOf(leftovers);
-        List<org.bukkit.entity.Item> dropped = List.copyOf(drops);
-        return new io.papermc.paper.entity.PlayerGiveResult() {
+        List<Item> dropped = List.copyOf(drops);
+        return new PlayerGiveResult() {
             @Override
             public Collection<ItemStack> leftovers() {
                 return left;
             }
 
             @Override
-            public Collection<org.bukkit.entity.Item> drops() {
+            public Collection<Item> drops() {
                 return dropped;
             }
         };
     }
 
     @Override
-    public org.bukkit.entity.@Nullable Firework fireworkBoost(ItemStack fireworkItemStack) {
+    public @Nullable Firework fireworkBoost(ItemStack fireworkItemStack) {
         if (fireworkItemStack.getType() != Material.FIREWORK_ROCKET) {
             throw new IllegalArgumentException("Item must be a firework rocket");
         }
@@ -1003,14 +1032,14 @@ public abstract class PlayerApi extends PlayerBase {
             return null;
         }
         int rocket = r.reader().i32();
-        return MagnetiteMob.byId(rocket) instanceof org.bukkit.entity.Firework f ? f : null;
+        return MagnetiteMob.byId(rocket) instanceof Firework f ? f : null;
     }
 
     @Override
-    public Collection<org.bukkit.entity.EnderPearl> getEnderPearls() {
-        List<org.bukkit.entity.EnderPearl> out = new ArrayList<>();
+    public Collection<EnderPearl> getEnderPearls() {
+        List<EnderPearl> out = new ArrayList<>();
         for (World w : Bukkit.getWorlds()) {
-            for (org.bukkit.entity.EnderPearl pearl : w.getEntitiesByClass(org.bukkit.entity.EnderPearl.class)) {
+            for (EnderPearl pearl : w.getEntitiesByClass(EnderPearl.class)) {
                 if (pearl.getShooter() instanceof Player p && p.getUniqueId().equals(getUniqueId())) {
                     out.add(pearl);
                 }
@@ -1020,8 +1049,8 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public org.bukkit.entity.@Nullable FishHook getFishHook() {
-        for (org.bukkit.entity.FishHook hook : getWorld().getEntitiesByClass(org.bukkit.entity.FishHook.class)) {
+    public @Nullable FishHook getFishHook() {
+        for (FishHook hook : getWorld().getEntitiesByClass(FishHook.class)) {
             if (hook.getShooter() instanceof Player p && p.getUniqueId().equals(getUniqueId())) {
                 return hook;
             }
@@ -1036,13 +1065,13 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     /** The profile with the properties clients see, like CraftPlayer getPlayerProfile. */
-    protected com.destroystokyo.paper.profile.PlayerProfile liveProfile(UUID uuid, String name) {
+    protected PlayerProfile liveProfile(UUID uuid, String name) {
         return isOnline() ? PlayerProfiles.live(id(), uuid, name) : MagnetitePlayerProfile.of(uuid, name);
     }
 
     @Override
-    public void setPlayerProfile(com.destroystokyo.paper.profile.PlayerProfile profile) {
-        java.util.Objects.requireNonNull(profile, "profile");
+    public void setPlayerProfile(PlayerProfile profile) {
+        Objects.requireNonNull(profile, "profile");
         // Like Paper the player keeps its name and UUID while every client sees the new skin.
         if (isOnline()) {
             PlayerProfiles.set(id(), profile);
@@ -1078,19 +1107,19 @@ public abstract class PlayerApi extends PlayerBase {
     // Targets
 
     @Override
-    public Block getTargetBlock(int maxDistance, com.destroystokyo.paper.block.TargetBlockInfo.FluidMode fluidMode) {
+    public Block getTargetBlock(int maxDistance, TargetBlockInfo.FluidMode fluidMode) {
         return Sight.targetBlockExact(this, maxDistance, Sight.fluid(fluidMode));
     }
 
     @Override
     public @Nullable BlockFace getTargetBlockFace(int maxDistance,
-            com.destroystokyo.paper.block.TargetBlockInfo.FluidMode fluidMode) {
+            TargetBlockInfo.FluidMode fluidMode) {
         return Sight.targetBlockFace(this, maxDistance, Sight.fluid(fluidMode));
     }
 
     @Override
-    public com.destroystokyo.paper.block.@Nullable TargetBlockInfo getTargetBlockInfo(int maxDistance,
-            com.destroystokyo.paper.block.TargetBlockInfo.FluidMode fluidMode) {
+    public @Nullable TargetBlockInfo getTargetBlockInfo(int maxDistance,
+            TargetBlockInfo.FluidMode fluidMode) {
         return Sight.targetBlockInfo(this, maxDistance, fluidMode);
     }
 
@@ -1100,7 +1129,7 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public com.destroystokyo.paper.entity.@Nullable TargetEntityInfo getTargetEntityInfo(int maxDistance,
+    public @Nullable TargetEntityInfo getTargetEntityInfo(int maxDistance,
             boolean ignoreBlocks) {
         return Sight.targetEntityInfo(this, maxDistance, ignoreBlocks);
     }
@@ -1108,7 +1137,7 @@ public abstract class PlayerApi extends PlayerBase {
     // Projectiles, like CraftLivingEntity launchProjectile
 
     @Override
-    public <T extends org.bukkit.entity.Projectile> T launchProjectile(Class<? extends T> projectile,
+    public <T extends Projectile> T launchProjectile(Class<? extends T> projectile,
             @Nullable Vector velocity, @Nullable Consumer<? super T> function) {
         return Launcher.launch(this, projectile, velocity, function);
     }
@@ -1119,14 +1148,14 @@ public abstract class PlayerApi extends PlayerBase {
     public int applyMending(int amount) {
         EquipmentSlot[] slots = {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND, EquipmentSlot.FEET,
             EquipmentSlot.LEGS, EquipmentSlot.CHEST, EquipmentSlot.HEAD};
-        java.util.concurrent.ThreadLocalRandom rng = java.util.concurrent.ThreadLocalRandom.current();
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
         int left = amount;
         while (left > 0) {
             List<EquipmentSlot> worn = new ArrayList<>();
             for (EquipmentSlot slot : slots) {
                 ItemStack item = getInventory().getItem(slot);
-                if (!item.isEmpty() && item.containsEnchantment(org.bukkit.enchantments.Enchantment.MENDING)
-                        && item.getItemMeta() instanceof org.bukkit.inventory.meta.Damageable d && d.getDamage() > 0) {
+                if (!item.isEmpty() && item.containsEnchantment(Enchantment.MENDING)
+                        && item.getItemMeta() instanceof Damageable d && d.getDamage() > 0) {
                     worn.add(slot);
                 }
             }
@@ -1135,7 +1164,7 @@ public abstract class PlayerApi extends PlayerBase {
             }
             EquipmentSlot slot = worn.get(rng.nextInt(worn.size()));
             ItemStack item = getInventory().getItem(slot);
-            org.bukkit.inventory.meta.Damageable meta = (org.bukkit.inventory.meta.Damageable) item.getItemMeta();
+            Damageable meta = (Damageable) item.getItemMeta();
             // Mending repairs two points of durability for each experience point.
             int repairable = left * 2;
             int repaired = Math.min(repairable, meta.getDamage());
@@ -1152,7 +1181,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public ItemStack damageItemStack(ItemStack stack, int amount) {
-        return dev.magnetite.bridge.inventory.ItemOps.damage(stack, amount);
+        return ItemOps.damage(stack, amount);
     }
 
     @Override
@@ -1194,13 +1223,13 @@ public abstract class PlayerApi extends PlayerBase {
     }
 
     @Override
-    public net.kyori.adventure.key.Key getWaypointStyle() {
+    public Key getWaypointStyle() {
         String style = (String) waypoint()[1];
-        return net.kyori.adventure.key.Key.key(style.isEmpty() ? "minecraft:default" : style);
+        return Key.key(style.isEmpty() ? "minecraft:default" : style);
     }
 
     @Override
-    public void setWaypointStyle(net.kyori.adventure.key.@Nullable Key key) {
+    public void setWaypointStyle(@Nullable Key key) {
         String style = key == null || key.asString().equals("minecraft:default") ? "" : key.asString();
         waypoint((Integer) waypoint()[0], style);
     }
@@ -1240,9 +1269,9 @@ public abstract class PlayerApi extends PlayerBase {
             }
             Wire.Reader in = r.reader();
             String kind = in.text();
-            Map<String, Object> tag = dev.magnetite.bridge.nbt.Nbt.decodeCompound(in.bytes());
+            Map<String, Object> tag = Nbt.decodeCompound(in.bytes());
             tag.put("id", kind);
-            data = dev.magnetite.bridge.nbt.Nbt.encode(tag);
+            data = Nbt.encode(tag);
         }
         PlayerHost.call(PlayerHost.request(id(), PlayerHost.SHOULDER_SET).i32(side).bytes(data));
         if (entity != null) {
@@ -1299,13 +1328,13 @@ public abstract class PlayerApi extends PlayerBase {
     // Brain, lead and AI, which a player does not use
 
     @Override
-    public <T> @Nullable T getMemory(org.bukkit.entity.memory.MemoryKey<T> memoryKey) {
+    public <T> @Nullable T getMemory(MemoryKey<T> memoryKey) {
         // The player brain registers no memories.
         return null;
     }
 
     @Override
-    public <T> void setMemory(org.bukkit.entity.memory.MemoryKey<T> memoryKey, @Nullable T memoryValue) {
+    public <T> void setMemory(MemoryKey<T> memoryKey, @Nullable T memoryValue) {
         // The player brain ignores memories it does not register, like Brain setMemory.
     }
 

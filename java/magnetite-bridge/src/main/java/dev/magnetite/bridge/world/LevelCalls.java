@@ -2,14 +2,23 @@ package dev.magnetite.bridge.world;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.nbt.Nbt;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import org.bukkit.Axis;
+import org.bukkit.Color;
+import org.bukkit.Effect;
+import org.bukkit.JukeboxSong;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
@@ -251,7 +260,7 @@ public final class LevelCalls {
         Wire.Writer w = new Wire.Writer().i32(W_LIGHTNING);
         dbl(dbl(dbl(w, at.getX()), at.getY()), at.getZ()).i32(visual ? 1 : 0);
         HostCall.Result r = HostCall.call(HostCall.WORLD_ACT, world.rustId(), w.toBytes());
-        return r.ok() ? dev.magnetite.bridge.entity.MagnetiteMob.fromRecord(r.reader()) : null;
+        return r.ok() ? MagnetiteMob.fromRecord(r.reader()) : null;
     }
 
     /** Makes an explosion, returning false when a rule or a plugin stopped it. */
@@ -323,7 +332,7 @@ public final class LevelCalls {
         int[] limits = new int[7];
         int[] vanilla = {70, 10, 15, 5, 5, 5, 20};
         long[] ticks = {1, 400, 1, 1, 1, 1, 1};
-        java.util.Arrays.fill(limits, -1);
+        Arrays.fill(limits, -1);
         HostCall.Result r = HostCall.call(HostCall.WORLD_SETTINGS, world.rustId(), new Wire.Writer().i32(S_SPAWN)
                 .toBytes());
         if (!r.ok()) {
@@ -356,13 +365,13 @@ public final class LevelCalls {
     }
 
     /** Returns block data as a saved block state with its name and properties. */
-    static Map<String, Object> stateTag(org.bukkit.block.data.BlockData data) {
+    static Map<String, Object> stateTag(BlockData data) {
         String text = data.getAsString();
         int open = text.indexOf('[');
-        Map<String, Object> out = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> out = Nbt.compound();
         out.put("Name", open < 0 ? text : text.substring(0, open));
         if (open >= 0 && text.endsWith("]")) {
-            Map<String, Object> props = dev.magnetite.bridge.nbt.Nbt.compound();
+            Map<String, Object> props = Nbt.compound();
             for (String pair : text.substring(open + 1, text.length() - 1).split(",")) {
                 int eq = pair.indexOf('=');
                 if (eq > 0) {
@@ -377,9 +386,9 @@ public final class LevelCalls {
     }
 
     /** Returns the level event data of an effect, like CraftEffect getDataValue. */
-    static int effectData(org.bukkit.Effect effect, @Nullable Object data) {
+    static int effectData(Effect effect, @Nullable Object data) {
         if (data == null) {
-            return effect == org.bukkit.Effect.ELECTRIC_SPARK ? -1 : 0;
+            return effect == Effect.ELECTRIC_SPARK ? -1 : 0;
         }
         if (data instanceof Integer i) {
             return i;
@@ -387,7 +396,7 @@ public final class LevelCalls {
         if (data instanceof Boolean b) {
             return b ? 1 : 0;
         }
-        if (data instanceof org.bukkit.Color c) {
+        if (data instanceof Color c) {
             return c.asRGB() & 0xFFFFFF;
         }
         if (data instanceof BlockFace f) {
@@ -397,28 +406,28 @@ public final class LevelCalls {
             }
             return i;
         }
-        if (data instanceof org.bukkit.Axis a) {
+        if (data instanceof Axis a) {
             return a.ordinal();
         }
-        if (data instanceof org.bukkit.block.data.BlockData b) {
+        if (data instanceof BlockData b) {
             return StateBlockData.stateOf(b);
         }
-        if (data instanceof org.bukkit.Material m && m.isBlock() && effect != org.bukkit.Effect.RECORD_PLAY) {
+        if (data instanceof Material m && m.isBlock() && effect != Effect.RECORD_PLAY) {
             return StateBlockData.stateOf(m.createBlockData());
         }
         return 0;
     }
 
     /** Returns the jukebox song a record effect plays, empty for other effects. */
-    static String effectSong(org.bukkit.Effect effect, @Nullable Object data) {
-        if (effect != org.bukkit.Effect.RECORD_PLAY || data == null) {
+    static String effectSong(Effect effect, @Nullable Object data) {
+        if (effect != Effect.RECORD_PLAY || data == null) {
             return "";
         }
-        if (data instanceof org.bukkit.JukeboxSong song) {
+        if (data instanceof JukeboxSong song) {
             return song.getKey().toString();
         }
-        if (data instanceof org.bukkit.Material m) {
-            if (m == org.bukkit.Material.AIR) {
+        if (data instanceof Material m) {
+            if (m == Material.AIR) {
                 return "";
             }
             if (!m.isRecord()) {

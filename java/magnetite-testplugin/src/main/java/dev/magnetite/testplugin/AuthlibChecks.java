@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
 import java.util.UUID;
+import java.util.logging.Level;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -98,7 +99,7 @@ final class AuthlibChecks {
             out.add("auth block at " + block.getX() + " " + block.getY() + " " + block.getZ());
         } catch (Throwable t) {
             out.add("auth failed " + t);
-            plugin.getLogger().log(java.util.logging.Level.WARNING, "authlib checks", t);
+            plugin.getLogger().log(Level.WARNING, "authlib checks", t);
         }
         report(sender, out);
         Bukkit.getScheduler().runTaskLater(plugin, () -> {

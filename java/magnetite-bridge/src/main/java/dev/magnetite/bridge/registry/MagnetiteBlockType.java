@@ -1,12 +1,15 @@
 package dev.magnetite.bridge.registry;
 
 import dev.magnetite.bridge.base.AbstractBlockType;
+import dev.magnetite.bridge.world.LevelCalls;
+import dev.magnetite.bridge.world.StateBlockData;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
 import java.util.Collection;
 import java.util.Set;
 import java.util.function.Consumer;
 import net.kyori.adventure.key.Key;
+import org.bukkit.Instrument;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
@@ -83,7 +86,7 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
 
     @Override
     public BlockData createBlockData() {
-        return dev.magnetite.bridge.world.StateBlockData.ofMaterial(asMaterial());
+        return StateBlockData.ofMaterial(asMaterial());
     }
 
     @Override
@@ -95,12 +98,12 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
 
     @Override
     public BlockData createBlockData(String data) {
-        return dev.magnetite.bridge.world.StateBlockData.parse(asMaterial(), data);
+        return StateBlockData.parse(asMaterial(), data);
     }
 
     @Override
     public Collection<BlockData> createBlockDataStates() {
-        return dev.magnetite.bridge.world.StateBlockData.allStates(asMaterial());
+        return StateBlockData.allStates(asMaterial());
     }
 
     @Override
@@ -150,100 +153,100 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
     }
 
     // Facts of the block from Rust, null on a table without them.
-    private dev.magnetite.bridge.world.LevelCalls.@Nullable Facts facts() {
-        return dev.magnetite.bridge.world.LevelCalls.facts(key);
+    private LevelCalls.@Nullable Facts facts() {
+        return LevelCalls.facts(key);
     }
 
     private boolean fact(int bit, boolean fallback) {
-        dev.magnetite.bridge.world.LevelCalls.Facts f = facts();
+        LevelCalls.Facts f = facts();
         return f != null ? f.has(bit) : fallback;
     }
 
     @Override
     public boolean hasCollision() {
-        return fact(dev.magnetite.bridge.world.LevelCalls.COLLISION, isSolid());
+        return fact(LevelCalls.COLLISION, isSolid());
     }
 
     // Like Paper, a block occludes when its default state conducts redstone like a full block.
     @Override
     public boolean isOccluding() {
-        return fact(dev.magnetite.bridge.world.LevelCalls.OCCLUDING,
+        return fact(LevelCalls.OCCLUDING,
                 isSolid() && !key.getKey().contains("glass") && !key.getKey().contains("leaves"));
     }
 
     @Override
     public boolean hasGravity() {
         String path = key.getKey();
-        return fact(dev.magnetite.bridge.world.LevelCalls.GRAVITY, path.equals("sand") || path.equals("red_sand")
+        return fact(LevelCalls.GRAVITY, path.equals("sand") || path.equals("red_sand")
                 || path.equals("gravel") || path.endsWith("concrete_powder") || path.endsWith("anvil")
                 || path.equals("dragon_egg") || path.equals("suspicious_sand") || path.equals("suspicious_gravel"));
     }
 
     @Override
     public boolean isFlammable() {
-        return fact(dev.magnetite.bridge.world.LevelCalls.FLAMMABLE, false);
+        return fact(LevelCalls.FLAMMABLE, false);
     }
 
     @Override
     public boolean isBurnable() {
-        return fact(dev.magnetite.bridge.world.LevelCalls.BURNABLE, false);
+        return fact(LevelCalls.BURNABLE, false);
     }
 
     @Override
     public boolean isInteractable() {
-        return fact(dev.magnetite.bridge.world.LevelCalls.INTERACTABLE, false);
+        return fact(LevelCalls.INTERACTABLE, false);
     }
 
     @Override
     public float getHardness() {
-        dev.magnetite.bridge.world.LevelCalls.Facts f = facts();
+        LevelCalls.Facts f = facts();
         return f != null ? f.hardness() : 0;
     }
 
     @Override
     public float getBlastResistance() {
-        dev.magnetite.bridge.world.LevelCalls.Facts f = facts();
+        LevelCalls.Facts f = facts();
         return f != null ? f.resistance() : 0;
     }
 
     @Override
     public float getSlipperiness() {
-        dev.magnetite.bridge.world.LevelCalls.Facts f = facts();
+        LevelCalls.Facts f = facts();
         return f != null ? f.friction() : 0.6f;
     }
 
     // The note block instrument by its vanilla name.
     @Override
-    public org.bukkit.Instrument getInstrument() {
-        dev.magnetite.bridge.world.LevelCalls.Facts f = facts();
+    public Instrument getInstrument() {
+        LevelCalls.Facts f = facts();
         return switch (f == null ? "harp" : f.instrument()) {
-            case "basedrum" -> org.bukkit.Instrument.BASS_DRUM;
-            case "snare" -> org.bukkit.Instrument.SNARE_DRUM;
-            case "hat" -> org.bukkit.Instrument.STICKS;
-            case "bass" -> org.bukkit.Instrument.BASS_GUITAR;
-            case "flute" -> org.bukkit.Instrument.FLUTE;
-            case "bell" -> org.bukkit.Instrument.BELL;
-            case "guitar" -> org.bukkit.Instrument.GUITAR;
-            case "chime" -> org.bukkit.Instrument.CHIME;
-            case "xylophone" -> org.bukkit.Instrument.XYLOPHONE;
-            case "iron_xylophone" -> org.bukkit.Instrument.IRON_XYLOPHONE;
-            case "cow_bell" -> org.bukkit.Instrument.COW_BELL;
-            case "didgeridoo" -> org.bukkit.Instrument.DIDGERIDOO;
-            case "bit" -> org.bukkit.Instrument.BIT;
-            case "banjo" -> org.bukkit.Instrument.BANJO;
-            case "pling" -> org.bukkit.Instrument.PLING;
-            case "zombie" -> org.bukkit.Instrument.ZOMBIE;
-            case "skeleton" -> org.bukkit.Instrument.SKELETON;
-            case "creeper" -> org.bukkit.Instrument.CREEPER;
-            case "dragon" -> org.bukkit.Instrument.DRAGON;
-            case "wither_skeleton" -> org.bukkit.Instrument.WITHER_SKELETON;
-            case "piglin" -> org.bukkit.Instrument.PIGLIN;
-            case "custom_head" -> org.bukkit.Instrument.CUSTOM_HEAD;
-            case "trumpet" -> org.bukkit.Instrument.TRUMPET;
-            case "trumpet_exposed" -> org.bukkit.Instrument.TRUMPET_EXPOSED;
-            case "trumpet_oxidized" -> org.bukkit.Instrument.TRUMPET_OXIDIZED;
-            case "trumpet_weathered" -> org.bukkit.Instrument.TRUMPET_WEATHERED;
-            default -> org.bukkit.Instrument.PIANO;
+            case "basedrum" -> Instrument.BASS_DRUM;
+            case "snare" -> Instrument.SNARE_DRUM;
+            case "hat" -> Instrument.STICKS;
+            case "bass" -> Instrument.BASS_GUITAR;
+            case "flute" -> Instrument.FLUTE;
+            case "bell" -> Instrument.BELL;
+            case "guitar" -> Instrument.GUITAR;
+            case "chime" -> Instrument.CHIME;
+            case "xylophone" -> Instrument.XYLOPHONE;
+            case "iron_xylophone" -> Instrument.IRON_XYLOPHONE;
+            case "cow_bell" -> Instrument.COW_BELL;
+            case "didgeridoo" -> Instrument.DIDGERIDOO;
+            case "bit" -> Instrument.BIT;
+            case "banjo" -> Instrument.BANJO;
+            case "pling" -> Instrument.PLING;
+            case "zombie" -> Instrument.ZOMBIE;
+            case "skeleton" -> Instrument.SKELETON;
+            case "creeper" -> Instrument.CREEPER;
+            case "dragon" -> Instrument.DRAGON;
+            case "wither_skeleton" -> Instrument.WITHER_SKELETON;
+            case "piglin" -> Instrument.PIGLIN;
+            case "custom_head" -> Instrument.CUSTOM_HEAD;
+            case "trumpet" -> Instrument.TRUMPET;
+            case "trumpet_exposed" -> Instrument.TRUMPET_EXPOSED;
+            case "trumpet_oxidized" -> Instrument.TRUMPET_OXIDIZED;
+            case "trumpet_weathered" -> Instrument.TRUMPET_WEATHERED;
+            default -> Instrument.PIANO;
         };
     }
 

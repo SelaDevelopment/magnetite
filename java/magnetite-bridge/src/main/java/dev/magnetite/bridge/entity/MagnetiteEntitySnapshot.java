@@ -9,6 +9,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.regex.Pattern;
 import org.bukkit.Location;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntitySnapshot;
@@ -48,8 +50,8 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         if (!(tag.get("id") instanceof String id)) {
             return null;
         }
-        org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString(id);
-        EntityType type = key == null ? null : org.bukkit.Registry.ENTITY_TYPE.get(key);
+        NamespacedKey key = NamespacedKey.fromString(id);
+        EntityType type = key == null ? null : Registry.ENTITY_TYPE.get(key);
         if (type == null) {
             return null;
         }

@@ -1,9 +1,14 @@
 package dev.magnetite.bridge.server;
 
+import com.destroystokyo.paper.event.inventory.PrepareResultEvent;
+import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
+import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.world.MagnetiteBlock;
+import dev.magnetite.bridge.world.Worlds;
+import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.player.PlayerTradeEvent;
 import java.lang.reflect.Proxy;
@@ -14,6 +19,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -30,6 +36,7 @@ import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.ExperienceOrb;
+import org.bukkit.entity.Fish;
 import org.bukkit.entity.FishHook;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
@@ -46,6 +53,7 @@ import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketEntityEvent;
 import org.bukkit.event.player.PlayerBucketEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
+import org.bukkit.event.player.PlayerBucketFishEvent;
 import org.bukkit.event.player.PlayerChangedMainHandEvent;
 import org.bukkit.event.player.PlayerEditBookEvent;
 import org.bukkit.event.player.PlayerExpChangeEvent;
@@ -65,6 +73,7 @@ import org.bukkit.event.player.PlayerVelocityEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MainHand;
+import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.meta.BookMeta;
 import org.bukkit.util.Vector;
@@ -158,7 +167,7 @@ final class PlayerActionEvents {
 
             @Override
             public Block block(Player near, int x, int y, int z) {
-                int dim = dev.magnetite.bridge.world.Worlds.playerWorld(near.getEntityId());
+                int dim = Worlds.playerWorld(near.getEntityId());
                 return new MagnetiteBlock(server.world(dim), x, y, z);
             }
 
@@ -213,7 +222,7 @@ final class PlayerActionEvents {
                 default -> NONE;
             };
         } catch (RuntimeException e) {
-            java.util.logging.Logger.getLogger("Magnetite").log(Level.SEVERE, "Event " + kind + " failed", e);
+            Logger.getLogger("Magnetite").log(Level.SEVERE, "Event " + kind + " failed", e);
             return NONE;
         }
     }
@@ -343,8 +352,8 @@ final class PlayerActionEvents {
         if (p == null || e == null) {
             return NONE;
         }
-        PlayerBucketEntityEvent event = e instanceof org.bukkit.entity.Fish fish
-                ? new org.bukkit.event.player.PlayerBucketFishEvent(p, fish, original, filled, hand)
+        PlayerBucketEntityEvent event = e instanceof Fish fish
+                ? new PlayerBucketFishEvent(p, fish, original, filled, hand)
                 : new PlayerBucketEntityEvent(p, e, original, filled, hand);
         env.call(event);
         return out(event.isCancelled() ? CANCELLED : 0).bytes(ItemCodec.encode(event.getEntityBucket())).toBytes();
@@ -482,7 +491,7 @@ final class PlayerActionEvents {
         if (p == null) {
             return NONE;
         }
-        PlayerAnimationEvent event = new io.papermc.paper.event.player.PlayerArmSwingEvent(p,
+        PlayerAnimationEvent event = new PlayerArmSwingEvent(p,
                 type == 1 ? EquipmentSlot.OFF_HAND : EquipmentSlot.HAND);
         env.call(event);
         return flags(event.isCancelled());
@@ -834,7 +843,7 @@ final class PlayerActionEvents {
         }
         ItemStack result = slots[slots.length - 1];
         ItemStack given = result.getType().isAir() ? null : result;
-        com.destroystokyo.paper.event.inventory.PrepareResultEvent event = switch (kind) {
+        PrepareResultEvent event = switch (kind) {
             case 0 -> new PrepareAnvilEvent(MenuEventViews.anvil(p, slots, state), given);
             case 1 -> new PrepareSmithingEvent(MenuEventViews.smithing(p, slots), given);
             default -> new PrepareGrindstoneEvent(MenuEventViews.grindstone(p, slots), given);
@@ -880,7 +889,7 @@ final class PlayerActionEvents {
         PlayerPurchaseEvent event;
         if (e instanceof AbstractVillager villager) {
             event = new PlayerTradeEvent(p, villager, recipe, reward, increase);
-        } else if (dev.magnetite.bridge.entity.PluginMerchant.tradingWith(p) instanceof org.bukkit.inventory.Merchant m) {
+        } else if (PluginMerchant.tradingWith(p) instanceof Merchant m) {
             // Like Paper, a plugin merchant asks the purchase event, which rewards no experience.
             event = new PlayerPurchaseEvent(p, m, recipe, false, increase);
         } else {
@@ -909,8 +918,8 @@ final class PlayerActionEvents {
         if (!(orb instanceof ExperienceOrb xp)) {
             return NONE;
         }
-        com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent event =
-                new com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent(p, xp);
+        PlayerPickupExperienceEvent event =
+                new PlayerPickupExperienceEvent(p, xp);
         env.call(event);
         return flags(event.isCancelled());
     }

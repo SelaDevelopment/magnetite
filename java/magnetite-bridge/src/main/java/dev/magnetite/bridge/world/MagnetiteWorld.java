@@ -6,46 +6,116 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractWorld;
+import dev.magnetite.bridge.entity.MagnetiteMob;
+import dev.magnetite.bridge.generator.GenEntity;
+import dev.magnetite.bridge.generator.GeneratorHost;
+import dev.magnetite.bridge.generator.PopulatorList;
+import dev.magnetite.bridge.generator.VanillaBiomes;
+import dev.magnetite.bridge.generator.WorldGeneration;
+import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.registry.GameData;
 import dev.magnetite.bridge.registry.Unimplemented;
 import dev.magnetite.bridge.server.ServerConfig;
+import dev.magnetite.bridge.server.SyncLoadFinder;
+import io.papermc.paper.block.fluid.FluidData;
+import io.papermc.paper.entity.poi.PoiSearchResult;
+import io.papermc.paper.entity.poi.PoiType;
+import io.papermc.paper.math.Position;
+import io.papermc.paper.raytracing.BlockCollisionMode;
+import io.papermc.paper.raytracing.PositionedRayTraceConfigurationBuilder;
+import io.papermc.paper.raytracing.RayTraceTarget;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.world.MoonPhase;
+import io.papermc.paper.world.WorldClock;
+import io.papermc.paper.world.WorldClocks;
+import io.papermc.paper.world.chunk.ChunkGenerationState;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
+import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Random;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
+import org.bukkit.BlockChangeDelegate;
+import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
+import org.bukkit.ChunkSnapshot;
 import org.bukkit.Difficulty;
+import org.bukkit.Effect;
+import org.bukkit.FeatureFlag;
+import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameEvent;
 import org.bukkit.GameRule;
+import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Particle;
+import org.bukkit.Raid;
 import org.bukkit.Registry;
+import org.bukkit.Sound;
+import org.bukkit.SoundCategory;
+import org.bukkit.StructureType;
+import org.bukkit.Tag;
+import org.bukkit.TreeType;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldType;
+import org.bukkit.block.Biome;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.Waterlogged;
+import org.bukkit.boss.DragonBattle;
+import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
+import org.bukkit.entity.FallingBlock;
+import org.bukkit.entity.Item;
+import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.SpawnCategory;
+import org.bukkit.entity.SpectralArrow;
+import org.bukkit.entity.Trident;
+import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.BlockPopulator;
+import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.generator.structure.GeneratedStructure;
+import org.bukkit.generator.structure.Structure;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.material.MaterialData;
 import org.bukkit.metadata.MetadataStoreBase;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.util.BiomeSearchResult;
 import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.StructureSearchResult;
+import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
 /** The single overworld, Rust world 0, with game rules and version 1 table values kept in Java. */
@@ -74,8 +144,8 @@ public final class MagnetiteWorld extends AbstractWorld {
     private volatile boolean autoSave = true;
     private volatile Location spawn;
     private final MagnetiteWorldBorder border = new MagnetiteWorldBorder(this);
-    private final List<org.bukkit.generator.BlockPopulator> populators =
-            new dev.magnetite.bridge.generator.PopulatorList();
+    private final List<BlockPopulator> populators =
+            new PopulatorList();
     private final Executor serverThread;
     private volatile @Nullable Chunks chunks;
     private volatile @Nullable WorldRecord record;
@@ -202,10 +272,10 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     // Loads the chunks of a read like a Paper sync load, plugin generator worlds through their host.
     private boolean loadFor(int[] positions) {
-        if (dev.magnetite.bridge.generator.GeneratorHost.loadChunks(id, positions)) {
+        if (GeneratorHost.loadChunks(id, positions)) {
             return true;
         }
-        java.util.Set<Long> chunks = new java.util.LinkedHashSet<>();
+        Set<Long> chunks = new LinkedHashSet<>();
         for (int i = 0; i + 2 < positions.length; i += 3) {
             chunks.add(((long) (positions[i] >> 4) << 32) | ((positions[i + 2] >> 4) & 0xffffffffL));
         }
@@ -243,7 +313,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     private HostCall.Result callHere(int op, byte[] input, int[] positions) {
         HostCall.Result r = HostCall.call(op, id, input);
         if (r.code() == Abi.NOT_NOW && ServerThread.isCurrent()
-                && dev.magnetite.bridge.generator.GeneratorHost.loadChunks(id, positions)) {
+                && GeneratorHost.loadChunks(id, positions)) {
             r = HostCall.call(op, id, input);
         }
         return r;
@@ -279,7 +349,7 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     private List<Entity> everyone() {
         List<Entity> out = new ArrayList<>(getPlayers());
-        out.addAll(dev.magnetite.bridge.entity.MagnetiteMob.list(id));
+        out.addAll(MagnetiteMob.list(id));
         return out;
     }
 
@@ -355,10 +425,10 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public Entity spawnEntity(Location location, org.bukkit.entity.EntityType type) {
+    public Entity spawnEntity(Location location, EntityType type) {
         Location at = location.clone();
         at.setWorld(this);
-        Entity e = dev.magnetite.bridge.entity.MagnetiteMob.spawn(at, type);
+        Entity e = MagnetiteMob.spawn(at, type);
         if (e == null) {
             throw new IllegalArgumentException("Cannot spawn " + type);
         }
@@ -366,15 +436,15 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public Entity spawnEntity(Location location, org.bukkit.entity.EntityType type,
-            org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason) {
+    public Entity spawnEntity(Location location, EntityType type,
+            CreatureSpawnEvent.SpawnReason reason) {
         return spawnEntity(location, type);
     }
 
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> cls) {
-        for (org.bukkit.entity.EntityType type : org.bukkit.entity.EntityType.values()) {
-            if (type != org.bukkit.entity.EntityType.UNKNOWN && type.getEntityClass() == cls) {
+        for (EntityType type : EntityType.values()) {
+            if (type != EntityType.UNKNOWN && type.getEntityClass() == cls) {
                 return cls.cast(spawnEntity(location, type));
             }
         }
@@ -392,7 +462,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     /** Block metadata of one world, keyed by position like CraftBukkit. */
-    static final class BlockMetadata extends org.bukkit.metadata.MetadataStoreBase<Block> {
+    static final class BlockMetadata extends MetadataStoreBase<Block> {
         @Override
         protected String disambiguate(Block block, String metadataKey) {
             return block.getX() + ":" + block.getY() + ":" + block.getZ() + ":" + metadataKey;
@@ -413,23 +483,23 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public org.bukkit.block.data.BlockData getBlockData(int x, int y, int z) {
+    public BlockData getBlockData(int x, int y, int z) {
         return getBlockAt(x, y, z).getBlockData();
     }
 
     @Override
-    public org.bukkit.block.BlockState getBlockState(int x, int y, int z) {
+    public BlockState getBlockState(int x, int y, int z) {
         return getBlockAt(x, y, z).getState();
     }
 
     @Override
-    public void setBlockData(int x, int y, int z, org.bukkit.block.data.BlockData blockData) {
+    public void setBlockData(int x, int y, int z, BlockData blockData) {
         setBlockState(x, y, z, StateBlockData.stateOf(blockData), true);
     }
 
     @Override
     public int getHighestBlockYAt(int x, int z) {
-        return getHighestBlockYAt(x, z, org.bukkit.HeightMap.MOTION_BLOCKING);
+        return getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING);
     }
 
     @Override
@@ -438,13 +508,13 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public int getHighestBlockYAt(Location location, org.bukkit.HeightMap heightMap) {
+    public int getHighestBlockYAt(Location location, HeightMap heightMap) {
         return getHighestBlockYAt(location.getBlockX(), location.getBlockZ(), heightMap);
     }
 
     // Reads the vanilla heightmap of the chunk, else scans the column top down in one read.
     @Override
-    public int getHighestBlockYAt(int x, int z, org.bukkit.HeightMap heightMap) {
+    public int getHighestBlockYAt(int x, int z, HeightMap heightMap) {
         int min = getMinHeight();
         int[][] maps = WorldData.heightmaps(this, x >> 4, z >> 4);
         if (maps != null) {
@@ -465,7 +535,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         }
         int[] states = blockStates(positions);
         for (int i = 0; i < states.length; i++) {
-            org.bukkit.block.data.BlockData data = states[i] < 0 ? null : StateBlockData.ofState(states[i]);
+            BlockData data = states[i] < 0 ? null : StateBlockData.ofState(states[i]);
             if (data != null && counts(data, heightMap)) {
                 return max - 1 - i;
             }
@@ -476,18 +546,18 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Biomes, one per block like vanilla since 26.4.
 
     @Override
-    public org.bukkit.block.Biome getBiome(int x, int y, int z) {
+    public Biome getBiome(int x, int y, int z) {
         return WorldData.biomeAt(this, x, y, z);
     }
 
     @Override
-    public void setBiome(int x, int y, int z, org.bukkit.block.Biome biome) {
+    public void setBiome(int x, int y, int z, Biome biome) {
         WorldData.setBiomes(this, new int[] {x, y, z, WorldData.settable(biome)});
     }
 
     // Sets every block of the column, like the old two dimensional biome API.
     @Override
-    public void setBiome(int x, int z, org.bukkit.block.Biome biome) {
+    public void setBiome(int x, int z, Biome biome) {
         int id = WorldData.settable(biome);
         int min = getMinHeight();
         int height = getMaxHeight() - min;
@@ -501,67 +571,67 @@ public final class MagnetiteWorld extends AbstractWorld {
         WorldData.setBiomes(this, records);
     }
 
-    private static boolean counts(org.bukkit.block.data.BlockData data, org.bukkit.HeightMap map) {
+    private static boolean counts(BlockData data, HeightMap map) {
         Material type = data.getMaterial();
         if (type.isAir()) {
             return false;
         }
         boolean fluid = type == Material.WATER || type == Material.LAVA
-                || data instanceof org.bukkit.block.data.Waterlogged w && w.isWaterlogged();
+                || data instanceof Waterlogged w && w.isWaterlogged();
         return switch (map) {
             case WORLD_SURFACE, WORLD_SURFACE_WG -> true;
             case OCEAN_FLOOR, OCEAN_FLOOR_WG -> type.isSolid();
             case MOTION_BLOCKING -> type.isSolid() || fluid;
-            case MOTION_BLOCKING_NO_LEAVES -> (type.isSolid() || fluid) && !org.bukkit.Tag.LEAVES.isTagged(type);
+            case MOTION_BLOCKING_NO_LEAVES -> (type.isSolid() || fluid) && !Tag.LEAVES.isTagged(type);
         };
     }
 
     @Override
-    public org.bukkit.util.@Nullable RayTraceResult rayTraceBlocks(io.papermc.paper.math.Position start,
-            org.bukkit.util.Vector direction, double maxDistance, org.bukkit.FluidCollisionMode fluidCollisionMode,
+    public @Nullable RayTraceResult rayTraceBlocks(Position start,
+            Vector direction, double maxDistance, FluidCollisionMode fluidCollisionMode,
             boolean ignorePassableBlocks, @Nullable Predicate<? super Block> canCollide) {
         return RayTracer.blocks(this, vector(start), direction, maxDistance, fluidCollisionMode,
                 ignorePassableBlocks, canCollide);
     }
 
-    private static org.bukkit.util.Vector vector(io.papermc.paper.math.Position p) {
-        return new org.bukkit.util.Vector(p.x(), p.y(), p.z());
+    private static Vector vector(Position p) {
+        return new Vector(p.x(), p.y(), p.z());
     }
 
     @Override
-    public org.bukkit.util.@Nullable RayTraceResult rayTraceEntities(io.papermc.paper.math.Position start,
-            org.bukkit.util.Vector direction, double maxDistance, double raySize,
+    public @Nullable RayTraceResult rayTraceEntities(Position start,
+            Vector direction, double maxDistance, double raySize,
             @Nullable Predicate<? super Entity> filter) {
         return RayTracer.entities(everyone(), vector(start), direction, maxDistance, raySize, filter);
     }
 
     @Override
-    public org.bukkit.util.@Nullable RayTraceResult rayTrace(io.papermc.paper.math.Position start,
-            org.bukkit.util.Vector direction, double maxDistance, org.bukkit.FluidCollisionMode fluidCollisionMode,
+    public @Nullable RayTraceResult rayTrace(Position start,
+            Vector direction, double maxDistance, FluidCollisionMode fluidCollisionMode,
             boolean ignorePassableBlocks, double raySize, @Nullable Predicate<? super Entity> filter,
             @Nullable Predicate<? super Block> canCollide) {
-        org.bukkit.util.RayTraceResult block = rayTraceBlocks(start, direction, maxDistance, fluidCollisionMode,
+        RayTraceResult block = rayTraceBlocks(start, direction, maxDistance, fluidCollisionMode,
                 ignorePassableBlocks, canCollide);
         double reach = block == null ? maxDistance : block.getHitPosition().distance(vector(start));
-        org.bukkit.util.RayTraceResult entity = rayTraceEntities(start, direction, reach, raySize, filter);
+        RayTraceResult entity = rayTraceEntities(start, direction, reach, raySize, filter);
         return RayTracer.nearest(vector(start), block, entity);
     }
 
     @Override
     public boolean lineOfSightExists(Location from, Location to) {
-        org.bukkit.util.Vector dir = to.toVector().subtract(from.toVector());
+        Vector dir = to.toVector().subtract(from.toVector());
         double length = dir.length();
-        return length == 0 || rayTraceBlocks((io.papermc.paper.math.Position) from, dir, length,
-                org.bukkit.FluidCollisionMode.NEVER, true, null) == null;
+        return length == 0 || rayTraceBlocks((Position) from, dir, length,
+                FluidCollisionMode.NEVER, true, null) == null;
     }
 
     @Override
-    public boolean hasCollisionsIn(org.bukkit.util.BoundingBox box) {
+    public boolean hasCollisionsIn(BoundingBox box) {
         for (int x = (int) Math.floor(box.getMinX()); x < Math.ceil(box.getMaxX()); x++) {
             for (int y = (int) Math.floor(box.getMinY()); y < Math.ceil(box.getMaxY()); y++) {
                 for (int z = (int) Math.floor(box.getMinZ()); z < Math.ceil(box.getMaxZ()); z++) {
-                    org.bukkit.block.data.BlockData data = getBlockData(x, y, z);
-                    for (org.bukkit.util.BoundingBox shape : data.getCollisionShape(new Location(this, x, y, z))
+                    BlockData data = getBlockData(x, y, z);
+                    for (BoundingBox shape : data.getCollisionShape(new Location(this, x, y, z))
                             .getBoundingBoxes()) {
                         if (shape.clone().shift(x, y, z).overlaps(box)) {
                             return true;
@@ -600,13 +670,13 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public Entity spawnEntity(Location loc, org.bukkit.entity.EntityType type, boolean randomizeData) {
+    public Entity spawnEntity(Location loc, EntityType type, boolean randomizeData) {
         return spawnEntity(loc, type);
     }
 
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> clazz, boolean randomizeData,
-            java.util.function.@Nullable Consumer<? super T> function) {
+            @Nullable Consumer<? super T> function) {
         T entity = spawn(location, clazz);
         if (function != null) {
             function.accept(entity);
@@ -615,24 +685,24 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public org.bukkit.entity.Item dropItem(Location location, org.bukkit.inventory.ItemStack item,
-            java.util.function.@Nullable Consumer<? super org.bukkit.entity.Item> function) {
+    public Item dropItem(Location location, ItemStack item,
+            @Nullable Consumer<? super Item> function) {
         if (location == null || item == null) {
             throw new IllegalArgumentException("Location and ItemStack cannot be null");
         }
         // Like CraftWorld dropItem, a tossed item that waits ten ticks.
-        java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
-        Map<String, Object> stone = dev.magnetite.bridge.nbt.Nbt.compound();
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        Map<String, Object> stone = Nbt.compound();
         stone.put("id", "minecraft:stone");
         stone.put("count", 1);
-        Map<String, Object> tag = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> tag = Nbt.compound();
         tag.put("Item", stone);
         tag.put("PickupDelay", (short) 10);
         tag.put("Motion", List.of(r.nextDouble() * 0.2 - 0.1, 0.2, r.nextDouble() * 0.2 - 0.1));
         Location at = location.clone();
         at.setWorld(this);
-        if (!(dev.magnetite.bridge.entity.MagnetiteMob.spawn(at, "minecraft:item",
-                dev.magnetite.bridge.nbt.Nbt.encode(tag)) instanceof org.bukkit.entity.Item dropped)) {
+        if (!(MagnetiteMob.spawn(at, "minecraft:item",
+                Nbt.encode(tag)) instanceof Item dropped)) {
             throw new IllegalArgumentException("Cannot drop " + item);
         }
         dropped.setItemStack(item);
@@ -644,9 +714,9 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     // Like vanilla, natural drops land at a random spot within a quarter block of the center.
     @Override
-    public org.bukkit.entity.Item dropItemNaturally(Location location, org.bukkit.inventory.ItemStack item,
-            java.util.function.@Nullable Consumer<? super org.bukkit.entity.Item> function) {
-        java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
+    public Item dropItemNaturally(Location location, ItemStack item,
+            @Nullable Consumer<? super Item> function) {
+        ThreadLocalRandom r = ThreadLocalRandom.current();
         Location at = location.clone().add(r.nextDouble(0.25, 0.75), r.nextDouble(0.25, 0.75), r.nextDouble(0.25, 0.75));
         return dropItem(at, item, function);
     }
@@ -672,50 +742,50 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Sounds and particles go out through Rust to the players in range.
 
     @Override
-    public void playSound(Location location, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Location location, Sound sound, SoundCategory category, float volume,
             float pitch) {
         playSound(location, Effects.name(sound), category, volume, pitch,
-                java.util.concurrent.ThreadLocalRandom.current().nextLong());
+                ThreadLocalRandom.current().nextLong());
     }
 
     @Override
-    public void playSound(Location location, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
-        playSound(location, sound, category, volume, pitch, java.util.concurrent.ThreadLocalRandom.current().nextLong());
+    public void playSound(Location location, String sound, SoundCategory category, float volume, float pitch) {
+        playSound(location, sound, category, volume, pitch, ThreadLocalRandom.current().nextLong());
     }
 
     @Override
-    public void playSound(Location location, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Location location, Sound sound, SoundCategory category, float volume,
             float pitch, long seed) {
         playSound(location, Effects.name(sound), category, volume, pitch, seed);
     }
 
     @Override
-    public void playSound(Location location, String sound, org.bukkit.SoundCategory category, float volume, float pitch,
+    public void playSound(Location location, String sound, SoundCategory category, float volume, float pitch,
             long seed) {
         Effects.sound(id, Effects.WORLD, sound, Effects.source(category), location.getX(), location.getY(),
                 location.getZ(), volume, pitch, seed);
     }
 
     @Override
-    public void playSound(Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Entity entity, Sound sound, SoundCategory category, float volume,
             float pitch) {
         playSound(entity, Effects.name(sound), category, volume, pitch,
-                java.util.concurrent.ThreadLocalRandom.current().nextLong());
+                ThreadLocalRandom.current().nextLong());
     }
 
     @Override
-    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
-        playSound(entity, sound, category, volume, pitch, java.util.concurrent.ThreadLocalRandom.current().nextLong());
+    public void playSound(Entity entity, String sound, SoundCategory category, float volume, float pitch) {
+        playSound(entity, sound, category, volume, pitch, ThreadLocalRandom.current().nextLong());
     }
 
     @Override
-    public void playSound(Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Entity entity, Sound sound, SoundCategory category, float volume,
             float pitch, long seed) {
         playSound(entity, Effects.name(sound), category, volume, pitch, seed);
     }
 
     @Override
-    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch,
+    public void playSound(Entity entity, String sound, SoundCategory category, float volume, float pitch,
             long seed) {
         Location at = entity.getLocation();
         Effects.soundAt(id, Effects.WORLD, sound, Effects.source(category), entity.getEntityId(), at.getX(), at.getY(),
@@ -731,14 +801,14 @@ public final class MagnetiteWorld extends AbstractWorld {
     @Override
     public void playSound(net.kyori.adventure.sound.Sound sound, double x, double y, double z) {
         Effects.sound(id, Effects.WORLD, sound.name().asString(), sound.source().ordinal(), x, y, z, sound.volume(),
-                sound.pitch(), sound.seed().orElse(java.util.concurrent.ThreadLocalRandom.current().nextLong()));
+                sound.pitch(), sound.seed().orElse(ThreadLocalRandom.current().nextLong()));
     }
 
     @Override
-    public <T> void spawnParticle(org.bukkit.Particle particle, @Nullable List<Player> receivers,
+    public <T> void spawnParticle(Particle particle, @Nullable List<Player> receivers,
             @Nullable Player source, double x, double y, double z, int count, double offsetX, double offsetY,
             double offsetZ, double speedX, double speedY, double speedZ, @Nullable T data, boolean force,
-            org.bukkit.Particle.RandomizationType randomizationType) {
+            Particle.RandomizationType randomizationType) {
         double[] offsets = {offsetX, offsetY, offsetZ};
         double[] speeds = {speedX, speedY, speedZ};
         if (receivers == null) {
@@ -793,17 +863,17 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public List<org.bukkit.Raid> getRaids() {
+    public List<Raid> getRaids() {
         return MagnetiteRaid.all(this);
     }
 
     @Override
-    public org.bukkit.@Nullable Raid locateNearestRaid(Location location, int radius) {
+    public @Nullable Raid locateNearestRaid(Location location, int radius) {
         return MagnetiteRaid.nearest(this, location, radius);
     }
 
     @Override
-    public org.bukkit.@Nullable Raid getRaid(int id) {
+    public @Nullable Raid getRaid(int id) {
         return MagnetiteRaid.byId(this, id);
     }
 
@@ -813,14 +883,14 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public io.papermc.paper.world.MoonPhase getMoonPhase() {
-        return io.papermc.paper.world.MoonPhase.getPhase(getFullTime() / 24000L);
+    public MoonPhase getMoonPhase() {
+        return MoonPhase.getPhase(getFullTime() / 24000L);
     }
 
     // Like Paper 26.x, every world lives in its dimension folder of the level folder.
     @Override
-    public java.nio.file.Path getWorldPath() {
-        java.nio.file.Path level = org.bukkit.Bukkit.getServer().getLevelDirectory();
+    public Path getWorldPath() {
+        Path level = Bukkit.getServer().getLevelDirectory();
         WorldRecord r = record;
         String folder = r != null ? r.folder() : "dimensions/" + key.getNamespace() + "/" + key.getKey();
         return level.resolve(folder);
@@ -895,13 +965,13 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Generated structures from the saved structure starts of the chunks.
 
     @Override
-    public Collection<org.bukkit.generator.structure.GeneratedStructure> getStructures(int x, int z) {
+    public Collection<GeneratedStructure> getStructures(int x, int z) {
         return WorldQueries.structures(this, x, z, null);
     }
 
     @Override
-    public Collection<org.bukkit.generator.structure.GeneratedStructure> getStructures(int x, int z,
-            org.bukkit.generator.structure.Structure structure) {
+    public Collection<GeneratedStructure> getStructures(int x, int z,
+            Structure structure) {
         if (structure == null) {
             throw new IllegalArgumentException("Structure cannot be null");
         }
@@ -909,8 +979,8 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public boolean hasStructureAt(io.papermc.paper.math.Position position,
-            org.bukkit.generator.structure.Structure structure) {
+    public boolean hasStructureAt(Position position,
+            Structure structure) {
         if (position == null || structure == null) {
             throw new IllegalArgumentException("Position and structure cannot be null");
         }
@@ -920,7 +990,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     // The dragon fight of an end world.
 
     @Override
-    public org.bukkit.boss.@Nullable DragonBattle getEnderDragonBattle() {
+    public @Nullable DragonBattle getEnderDragonBattle() {
         return MagnetiteDragonBattle.of(this);
     }
 
@@ -931,9 +1001,9 @@ public final class MagnetiteWorld extends AbstractWorld {
         if (location == null || clazz == null) {
             throw new IllegalArgumentException("Location and entity class cannot be null");
         }
-        for (org.bukkit.entity.EntityType type : org.bukkit.entity.EntityType.values()) {
-            if (type != org.bukkit.entity.EntityType.UNKNOWN && type.getEntityClass() == clazz) {
-                return clazz.cast(dev.magnetite.bridge.generator.GenEntity.unspawned(this, type, location));
+        for (EntityType type : EntityType.values()) {
+            if (type != EntityType.UNKNOWN && type.getEntityClass() == clazz) {
+                return clazz.cast(GenEntity.unspawned(this, type, location));
             }
         }
         throw new IllegalArgumentException("Cannot create an entity of " + clazz);
@@ -944,10 +1014,10 @@ public final class MagnetiteWorld extends AbstractWorld {
         if (entity == null) {
             throw new IllegalArgumentException("Entity cannot be null");
         }
-        if (!dev.magnetite.bridge.generator.GenEntity.isUnspawned(entity)) {
+        if (!GenEntity.isUnspawned(entity)) {
             throw new IllegalArgumentException("Entity has already been added to a world");
         }
-        if (dev.magnetite.bridge.generator.GenEntity.add(entity, this) == null) {
+        if (GenEntity.add(entity, this) == null) {
             throw new IllegalArgumentException("Could not add " + entity.getType() + " to " + name);
         }
         return entity;
@@ -1055,7 +1125,7 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     @Override
     public Chunk getChunkAt(int x, int z) {
-        dev.magnetite.bridge.server.SyncLoadFinder.check(this, x, z);
+        SyncLoadFinder.check(this, x, z);
         return new MagnetiteChunk(this, x, z);
     }
 
@@ -1077,7 +1147,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Loads the chunk now like a Paper sync load. Without generation only saved chunks load.
     @Override
     public boolean loadChunk(int x, int z, boolean generate) {
-        dev.magnetite.bridge.server.SyncLoadFinder.check(this, x, z);
+        SyncLoadFinder.check(this, x, z);
         if (isChunkLoaded(x, z)) {
             return true;
         }
@@ -1176,7 +1246,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         for (int i = 0; i < n; i++) {
             int x = in.i32();
             int z = in.i32();
-            Plugin plugin = org.bukkit.Bukkit.getPluginManager().getPlugin(in.text());
+            Plugin plugin = Bukkit.getPluginManager().getPlugin(in.text());
             if (plugin != null) {
                 out.add(Map.entry(getChunkAt(x, z), plugin));
             }
@@ -1197,7 +1267,7 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     @Override
     public Map<Plugin, Collection<Chunk>> getPluginChunkTickets() {
-        Map<Plugin, Collection<Chunk>> out = new java.util.HashMap<>();
+        Map<Plugin, Collection<Chunk>> out = new HashMap<>();
         for (Map.Entry<Chunk, Plugin> t : tickets()) {
             out.computeIfAbsent(t.getValue(), k -> new ArrayList<>()).add(t.getKey());
         }
@@ -1289,25 +1359,25 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Generation
 
     @Override
-    public org.bukkit.generator.@Nullable ChunkGenerator getGenerator() {
-        dev.magnetite.bridge.generator.WorldGeneration g = dev.magnetite.bridge.generator.GeneratorHost.of(id);
+    public @Nullable ChunkGenerator getGenerator() {
+        WorldGeneration g = GeneratorHost.of(id);
         return g == null ? null : g.generator();
     }
 
     @Override
-    public org.bukkit.generator.@Nullable BiomeProvider getBiomeProvider() {
-        dev.magnetite.bridge.generator.WorldGeneration g = dev.magnetite.bridge.generator.GeneratorHost.of(id);
+    public @Nullable BiomeProvider getBiomeProvider() {
+        WorldGeneration g = GeneratorHost.of(id);
         return g == null ? null : g.provider();
     }
 
     @Override
-    public List<org.bukkit.generator.BlockPopulator> getPopulators() {
+    public List<BlockPopulator> getPopulators() {
         return populators;
     }
 
     @Override
-    public org.bukkit.generator.BiomeProvider vanillaBiomeProvider() {
-        return new dev.magnetite.bridge.generator.VanillaBiomes(id);
+    public BiomeProvider vanillaBiomeProvider() {
+        return new VanillaBiomes(id);
     }
 
     @Override
@@ -1663,21 +1733,21 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Lightning, explosions and falling blocks, run by Rust like the vanilla calls.
 
     @Override
-    public org.bukkit.entity.LightningStrike strikeLightning(Location loc) {
+    public LightningStrike strikeLightning(Location loc) {
         return strike(loc, false);
     }
 
     @Override
-    public org.bukkit.entity.LightningStrike strikeLightningEffect(Location loc) {
+    public LightningStrike strikeLightningEffect(Location loc) {
         return strike(loc, true);
     }
 
-    private org.bukkit.entity.LightningStrike strike(Location loc, boolean visual) {
+    private LightningStrike strike(Location loc, boolean visual) {
         if (loc == null) {
             throw new IllegalArgumentException("Location cannot be null");
         }
         Entity bolt = LevelCalls.lightning(this, loc, visual);
-        if (!(bolt instanceof org.bukkit.entity.LightningStrike strike)) {
+        if (!(bolt instanceof LightningStrike strike)) {
             throw new IllegalStateException("Could not strike lightning at " + loc);
         }
         return strike;
@@ -1711,28 +1781,28 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     // A falling block entity with the block data, at the exact location like Paper.
     @Override
-    public org.bukkit.entity.FallingBlock spawnFallingBlock(Location location, org.bukkit.block.data.BlockData data) {
+    public FallingBlock spawnFallingBlock(Location location, BlockData data) {
         if (location == null) {
             throw new IllegalArgumentException("Location cannot be null");
         }
         if (data == null) {
             throw new IllegalArgumentException("BlockData cannot be null");
         }
-        Map<String, Object> tag = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> tag = Nbt.compound();
         tag.put("BlockState", LevelCalls.stateTag(data));
         tag.put("Time", 1);
         Location at = location.clone();
         at.setWorld(this);
-        Entity e = dev.magnetite.bridge.entity.MagnetiteMob.spawn(at, "minecraft:falling_block",
-                dev.magnetite.bridge.nbt.Nbt.encode(tag));
-        if (!(e instanceof org.bukkit.entity.FallingBlock falling)) {
+        Entity e = MagnetiteMob.spawn(at, "minecraft:falling_block",
+                Nbt.encode(tag));
+        if (!(e instanceof FallingBlock falling)) {
             throw new IllegalArgumentException("Cannot spawn a falling block of " + data.getMaterial());
         }
         return falling;
     }
 
     @Override
-    public org.bukkit.entity.FallingBlock spawnFallingBlock(Location location, org.bukkit.material.MaterialData data) {
+    public FallingBlock spawnFallingBlock(Location location, MaterialData data) {
         if (data == null) {
             throw new IllegalArgumentException("MaterialData cannot be null");
         }
@@ -1740,7 +1810,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public org.bukkit.entity.FallingBlock spawnFallingBlock(Location location, Material material, byte data) {
+    public FallingBlock spawnFallingBlock(Location location, Material material, byte data) {
         if (material == null || !material.isBlock()) {
             throw new IllegalArgumentException("Material " + material + " must be a block");
         }
@@ -1750,37 +1820,37 @@ public final class MagnetiteWorld extends AbstractWorld {
     // An arrow shot from the location like AbstractArrow shoot, with a half degree spread.
     @Override
     @SuppressWarnings("unchecked")
-    public <T extends org.bukkit.entity.AbstractArrow> T spawnArrow(Location location, org.bukkit.util.Vector direction,
+    public <T extends AbstractArrow> T spawnArrow(Location location, Vector direction,
             float speed, float spread, Class<T> clazz) {
         if (location == null || direction == null || clazz == null) {
             throw new IllegalArgumentException("Location, direction and class cannot be null");
         }
         String type;
-        if (org.bukkit.entity.SpectralArrow.class.isAssignableFrom(clazz)) {
+        if (SpectralArrow.class.isAssignableFrom(clazz)) {
             type = "minecraft:spectral_arrow";
-        } else if (org.bukkit.entity.Trident.class.isAssignableFrom(clazz)) {
+        } else if (Trident.class.isAssignableFrom(clazz)) {
             type = "minecraft:trident";
         } else {
             type = "minecraft:arrow";
         }
-        java.util.concurrent.ThreadLocalRandom r = java.util.concurrent.ThreadLocalRandom.current();
-        org.bukkit.util.Vector dir = direction.clone();
+        ThreadLocalRandom r = ThreadLocalRandom.current();
+        Vector dir = direction.clone();
         if (dir.lengthSquared() > 0) {
             dir.normalize();
         }
         double deviation = 0.0172275 * spread;
-        dir.add(new org.bukkit.util.Vector(deviation * (r.nextDouble() - r.nextDouble()),
+        dir.add(new Vector(deviation * (r.nextDouble() - r.nextDouble()),
                 deviation * (r.nextDouble() - r.nextDouble()), deviation * (r.nextDouble() - r.nextDouble())));
         dir.multiply(speed);
         double horizontal = Math.sqrt(dir.getX() * dir.getX() + dir.getZ() * dir.getZ());
         float yaw = (float) Math.toDegrees(Math.atan2(dir.getX(), dir.getZ()));
         float pitch = (float) Math.toDegrees(Math.atan2(dir.getY(), horizontal));
-        Map<String, Object> tag = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> tag = Nbt.compound();
         tag.put("Motion", new ArrayList<Object>(List.of(dir.getX(), dir.getY(), dir.getZ())));
         tag.put("Rotation", new ArrayList<Object>(List.of(yaw, pitch)));
         Location at = location.clone();
         at.setWorld(this);
-        Entity e = dev.magnetite.bridge.entity.MagnetiteMob.spawn(at, type, dev.magnetite.bridge.nbt.Nbt.encode(tag));
+        Entity e = MagnetiteMob.spawn(at, type, Nbt.encode(tag));
         if (!clazz.isInstance(e)) {
             throw new IllegalArgumentException("Cannot spawn " + clazz.getSimpleName());
         }
@@ -1790,7 +1860,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Level events, the effects of the Effect enum, for the players in range like CraftWorld.
 
     @Override
-    public void playEffect(Location location, org.bukkit.Effect effect, int data, int radius) {
+    public void playEffect(Location location, Effect effect, int data, int radius) {
         if (location == null || effect == null) {
             throw new IllegalArgumentException("Location and effect cannot be null");
         }
@@ -1799,12 +1869,12 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public <T> void playEffect(Location location, org.bukkit.Effect effect, @Nullable T data, int radius) {
+    public <T> void playEffect(Location location, Effect effect, @Nullable T data, int radius) {
         if (location == null || effect == null) {
             throw new IllegalArgumentException("Location and effect cannot be null");
         }
         if (data != null ? !effect.isApplicable(data)
-                : effect.getData() != null && effect != org.bukkit.Effect.ELECTRIC_SPARK) {
+                : effect.getData() != null && effect != Effect.ELECTRIC_SPARK) {
             throw new IllegalArgumentException("Wrong kind of data for the " + effect + " effect");
         }
         LevelCalls.levelEvent(id, effect.getId(), location.getBlockX(), location.getBlockY(), location.getBlockZ(),
@@ -1812,28 +1882,28 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public void sendGameEvent(@Nullable Entity sourceEntity, org.bukkit.GameEvent gameEvent,
-            org.bukkit.util.Vector position) {
+    public void sendGameEvent(@Nullable Entity sourceEntity, GameEvent gameEvent,
+            Vector position) {
         LevelCalls.gameEvent(this, gameEvent.getKey().toString(), position.getX(), position.getY(), position.getZ(),
                 sourceEntity == null ? -1 : sourceEntity.getEntityId());
     }
 
     // Structures and biomes, searched by Rust like the locate command.
 
-    private org.bukkit.util.@Nullable StructureSearchResult structureFound(LevelCalls.@Nullable Found found) {
+    private @Nullable StructureSearchResult structureFound(LevelCalls.@Nullable Found found) {
         if (found == null) {
             return null;
         }
         NamespacedKey key = NamespacedKey.fromString(found.name());
-        org.bukkit.generator.structure.Structure structure = key == null ? null
+        Structure structure = key == null ? null
                 : Registry.STRUCTURE.get(key);
         if (structure == null) {
             return null;
         }
         Location at = new Location(this, found.x(), found.y(), found.z());
-        return new org.bukkit.util.StructureSearchResult() {
+        return new StructureSearchResult() {
             @Override
-            public org.bukkit.generator.structure.Structure getStructure() {
+            public Structure getStructure() {
                 return structure;
             }
 
@@ -1845,8 +1915,8 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public org.bukkit.util.@Nullable StructureSearchResult locateNearestStructure(Location origin,
-            org.bukkit.generator.structure.Structure structure, int radius, boolean findUnexplored) {
+    public @Nullable StructureSearchResult locateNearestStructure(Location origin,
+            Structure structure, int radius, boolean findUnexplored) {
         NamespacedKey key = Registry.STRUCTURE.getKey(structure);
         if (key == null) {
             return null;
@@ -1856,7 +1926,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public org.bukkit.util.@Nullable StructureSearchResult locateNearestStructure(Location origin,
+    public @Nullable StructureSearchResult locateNearestStructure(Location origin,
             org.bukkit.generator.structure.StructureType structureType, int radius, boolean findUnexplored) {
         return structureFound(LevelCalls.locate(this, LevelCalls.L_STRUCTURE_TYPE, origin, radius,
                 new int[] {findUnexplored ? 1 : 0}, List.of(structureType.getKey().toString())));
@@ -1864,7 +1934,7 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     // The old structure types map to the new ones like CraftWorld does.
     @Override
-    public @Nullable Location locateNearestStructure(Location origin, org.bukkit.StructureType structureType,
+    public @Nullable Location locateNearestStructure(Location origin, StructureType structureType,
             int radius, boolean findUnexplored) {
         String name = structureType.getName();
         List<String> structures = switch (name) {
@@ -1891,8 +1961,8 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public org.bukkit.util.@Nullable BiomeSearchResult locateNearestBiome(Location origin, int radius,
-            int horizontalInterval, int verticalInterval, org.bukkit.block.Biome... biomes) {
+    public @Nullable BiomeSearchResult locateNearestBiome(Location origin, int radius,
+            int horizontalInterval, int verticalInterval, Biome... biomes) {
         if (origin == null) {
             throw new IllegalArgumentException("Location cannot be null");
         }
@@ -1900,7 +1970,7 @@ public final class MagnetiteWorld extends AbstractWorld {
             throw new IllegalArgumentException("Intervals must be greater than 0");
         }
         List<String> names = new ArrayList<>();
-        for (org.bukkit.block.Biome biome : biomes) {
+        for (Biome biome : biomes) {
             names.add(biome.getKey().toString());
         }
         LevelCalls.Found found = LevelCalls.locate(this, LevelCalls.L_BIOME, origin, radius,
@@ -1909,16 +1979,16 @@ public final class MagnetiteWorld extends AbstractWorld {
             return null;
         }
         NamespacedKey key = NamespacedKey.fromString(found.name());
-        org.bukkit.block.Biome biome = key == null ? null
-                : io.papermc.paper.registry.RegistryAccess.registryAccess()
-                        .getRegistry(io.papermc.paper.registry.RegistryKey.BIOME).get(key);
+        Biome biome = key == null ? null
+                : RegistryAccess.registryAccess()
+                        .getRegistry(RegistryKey.BIOME).get(key);
         if (biome == null) {
             return null;
         }
         Location at = new Location(this, found.x(), found.y(), found.z());
-        return new org.bukkit.util.BiomeSearchResult() {
+        return new BiomeSearchResult() {
             @Override
-            public org.bukkit.block.Biome getBiome() {
+            public Biome getBiome() {
                 return biome;
             }
 
@@ -1945,7 +2015,7 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     // Since 26.4 the computed biome is the stored block biome, like getBiome.
     @Override
-    public org.bukkit.block.Biome getComputedBiome(int x, int y, int z) {
+    public Biome getComputedBiome(int x, int y, int z) {
         return getBiome(x, y, z);
     }
 
@@ -1957,19 +2027,19 @@ public final class MagnetiteWorld extends AbstractWorld {
             case THE_END -> "infiniburn_end";
             default -> "infiniburn_overworld";
         };
-        org.bukkit.Tag<Material> set = org.bukkit.Bukkit.getTag(org.bukkit.Tag.REGISTRY_BLOCKS,
+        Tag<Material> set = Bukkit.getTag(Tag.REGISTRY_BLOCKS,
                 NamespacedKey.minecraft(tag), Material.class);
-        return set == null ? new java.util.HashSet<>() : new java.util.HashSet<>(set.getValues());
+        return set == null ? new HashSet<>() : new HashSet<>(set.getValues());
     }
 
     @Override
-    public io.papermc.paper.block.fluid.FluidData getFluidData(int x, int y, int z) {
+    public FluidData getFluidData(int x, int y, int z) {
         return MagnetiteFluidData.of(this, x, y, z);
     }
 
     @Override
-    public java.util.Set<org.bukkit.FeatureFlag> getFeatureFlags() {
-        return java.util.Set.of(org.bukkit.FeatureFlag.VANILLA);
+    public Set<FeatureFlag> getFeatureFlags() {
+        return Set.of(FeatureFlag.VANILLA);
     }
 
     // Saving, spawn limits and plugin messages.
@@ -1980,7 +2050,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     // Category index of the spawning module, minus one for misc which has no limit.
-    private static int category(org.bukkit.entity.SpawnCategory category) {
+    private static int category(SpawnCategory category) {
         return switch (category) {
             case MONSTER -> 0;
             case ANIMAL -> 1;
@@ -1993,7 +2063,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         };
     }
 
-    private static int validCategory(org.bukkit.entity.SpawnCategory category) {
+    private static int validCategory(SpawnCategory category) {
         if (category == null) {
             throw new IllegalArgumentException("SpawnCategory cannot be null");
         }
@@ -2005,24 +2075,24 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public int getSpawnLimit(org.bukkit.entity.SpawnCategory spawnCategory) {
+    public int getSpawnLimit(SpawnCategory spawnCategory) {
         int c = validCategory(spawnCategory);
         LevelCalls.Spawn s = LevelCalls.spawn(this);
         return s.limits()[c] >= 0 ? s.limits()[c] : s.vanilla()[c];
     }
 
     @Override
-    public void setSpawnLimit(org.bukkit.entity.SpawnCategory spawnCategory, int limit) {
+    public void setSpawnLimit(SpawnCategory spawnCategory, int limit) {
         LevelCalls.setSpawn(this, 0, validCategory(spawnCategory), limit);
     }
 
     @Override
-    public long getTicksPerSpawns(org.bukkit.entity.SpawnCategory spawnCategory) {
+    public long getTicksPerSpawns(SpawnCategory spawnCategory) {
         return LevelCalls.spawn(this).ticks()[validCategory(spawnCategory)];
     }
 
     @Override
-    public void setTicksPerSpawns(org.bukkit.entity.SpawnCategory spawnCategory, int ticksPerCategorySpawn) {
+    public void setTicksPerSpawns(SpawnCategory spawnCategory, int ticksPerCategorySpawn) {
         LevelCalls.setSpawn(this, 1, validCategory(spawnCategory), ticksPerCategorySpawn);
     }
 
@@ -2048,7 +2118,7 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     @Override
     public void sendPluginMessage(Plugin source, String channel, byte[] message) {
-        org.bukkit.plugin.messaging.StandardMessenger.validatePluginMessage(org.bukkit.Bukkit.getMessenger(), source,
+        StandardMessenger.validatePluginMessage(Bukkit.getMessenger(), source,
                 channel, message);
         for (Player player : getPlayers()) {
             player.sendPluginMessage(source, channel, message);
@@ -2056,8 +2126,8 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public java.util.Set<String> getListeningPluginChannels() {
-        java.util.Set<String> out = new java.util.HashSet<>();
+    public Set<String> getListeningPluginChannels() {
+        Set<String> out = new HashSet<>();
         for (Player player : getPlayers()) {
             out.addAll(player.getListeningPluginChannels());
         }
@@ -2066,13 +2136,13 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     @Override
     public <T extends Entity> T spawn(Location location, Class<T> clazz, @Nullable Consumer<? super T> function,
-            org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason) {
+            CreatureSpawnEvent.SpawnReason reason) {
         return spawn(location, clazz, true, function);
     }
 
     @Override
     public <T extends LivingEntity> T spawn(Location location, Class<T> clazz,
-            org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason, boolean randomizeData,
+            CreatureSpawnEvent.SpawnReason reason, boolean randomizeData,
             @Nullable Consumer<? super T> function) {
         return spawn(location, clazz, randomizeData, function);
     }
@@ -2080,18 +2150,18 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Trees, grown by Rust from the vanilla configured feature of the tree type.
 
     @Override
-    public boolean generateTree(Location location, org.bukkit.TreeType type) {
-        return generateTree(location, java.util.concurrent.ThreadLocalRandom.current(), type);
+    public boolean generateTree(Location location, TreeType type) {
+        return generateTree(location, ThreadLocalRandom.current(), type);
     }
 
     @Override
-    public boolean generateTree(Location location, java.util.Random random, org.bukkit.TreeType type) {
+    public boolean generateTree(Location location, Random random, TreeType type) {
         return tree(location, random, type, null);
     }
 
     @Override
-    public boolean generateTree(Location location, java.util.Random random, org.bukkit.TreeType type,
-            @Nullable Consumer<? super org.bukkit.block.BlockState> stateConsumer) {
+    public boolean generateTree(Location location, Random random, TreeType type,
+            @Nullable Consumer<? super BlockState> stateConsumer) {
         return tree(location, random, type, state -> {
             if (stateConsumer != null) {
                 stateConsumer.accept(state);
@@ -2101,27 +2171,27 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public boolean generateTree(Location location, java.util.Random random, org.bukkit.TreeType type,
-            @Nullable Predicate<? super org.bukkit.block.BlockState> statePredicate) {
+    public boolean generateTree(Location location, Random random, TreeType type,
+            @Nullable Predicate<? super BlockState> statePredicate) {
         return tree(location, random, type, statePredicate == null ? state -> true : statePredicate);
     }
 
     // Like CraftWorld, the delegate gets every block and the tree itself places nothing.
     @Override
-    public boolean generateTree(Location location, org.bukkit.TreeType type, org.bukkit.BlockChangeDelegate delegate) {
-        return tree(location, java.util.concurrent.ThreadLocalRandom.current(), type, state -> {
+    public boolean generateTree(Location location, TreeType type, BlockChangeDelegate delegate) {
+        return tree(location, ThreadLocalRandom.current(), type, state -> {
             delegate.setBlockData(state.getX(), state.getY(), state.getZ(), state.getBlockData());
             return false;
         });
     }
 
     // Without a filter the tree goes into the world, else changed blocks are offered as states.
-    private boolean tree(Location location, java.util.Random random, org.bukkit.TreeType type,
-            @Nullable Predicate<? super org.bukkit.block.BlockState> keep) {
+    private boolean tree(Location location, Random random, TreeType type,
+            @Nullable Predicate<? super BlockState> keep) {
         if (location == null || type == null) {
             throw new IllegalArgumentException("Location and tree type cannot be null");
         }
-        String feature = "minecraft:" + dev.magnetite.bridge.generator.GeneratorHost.treeFeature(type);
+        String feature = "minecraft:" + GeneratorHost.treeFeature(type);
         int x = location.getBlockX();
         int y = location.getBlockY();
         int z = location.getBlockZ();
@@ -2141,8 +2211,8 @@ public final class MagnetiteWorld extends AbstractWorld {
             int by = in.i32();
             int bz = in.i32();
             int state = in.i32();
-            org.bukkit.block.BlockState placed = getBlockAt(bx, by, bz).getState();
-            org.bukkit.block.data.BlockData data = StateBlockData.ofState(state);
+            BlockState placed = getBlockAt(bx, by, bz).getState();
+            BlockData data = StateBlockData.ofState(state);
             if (data != null) {
                 placed.setBlockData(data);
                 if (keep != null && keep.test(placed)) {
@@ -2179,10 +2249,10 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     // Points of interest from the index Rust keeps for villagers.
 
-    private List<io.papermc.paper.entity.poi.PoiSearchResult> pois(Location origin, List<String> types, int radius,
-            io.papermc.paper.entity.poi.PoiType.Occupancy occupancy, boolean nearest) {
-        int occ = io.papermc.paper.entity.poi.PoiType.Occupancy.HAS_SPACE.equals(occupancy) ? 1
-                : io.papermc.paper.entity.poi.PoiType.Occupancy.IS_OCCUPIED.equals(occupancy) ? 2 : 0;
+    private List<PoiSearchResult> pois(Location origin, List<String> types, int radius,
+            PoiType.Occupancy occupancy, boolean nearest) {
+        int occ = PoiType.Occupancy.HAS_SPACE.equals(occupancy) ? 1
+                : PoiType.Occupancy.IS_OCCUPIED.equals(occupancy) ? 2 : 0;
         Wire.Writer w = new Wire.Writer().i32(LevelCalls.L_POI).i32(origin.getBlockX()).i32(origin.getBlockY())
                 .i32(origin.getBlockZ()).i32(radius).i32(occ).i32(nearest ? 1 : 0).i32(types.size());
         for (String t : types) {
@@ -2190,23 +2260,23 @@ public final class MagnetiteWorld extends AbstractWorld {
         }
         HostCall.Result r = call(HostCall.LOCATE, w.toBytes(),
                 new int[] {origin.getBlockX(), origin.getBlockY(), origin.getBlockZ()});
-        List<io.papermc.paper.entity.poi.PoiSearchResult> out = new ArrayList<>();
+        List<PoiSearchResult> out = new ArrayList<>();
         if (!r.ok()) {
             return out;
         }
-        org.bukkit.Registry<io.papermc.paper.entity.poi.PoiType> registry = io.papermc.paper.registry.RegistryAccess
-                .registryAccess().getRegistry(io.papermc.paper.registry.RegistryKey.POINT_OF_INTEREST_TYPE);
+        Registry<PoiType> registry = RegistryAccess
+                .registryAccess().getRegistry(RegistryKey.POINT_OF_INTEREST_TYPE);
         Wire.Reader in = r.reader();
         int n = in.i32();
         for (int i = 0; i < n; i++) {
             Location at = new Location(this, in.i32(), in.i32(), in.i32());
             NamespacedKey key = NamespacedKey.fromString(in.text());
             in.i32();
-            io.papermc.paper.entity.poi.PoiType type = key == null ? null : registry.get(key);
+            PoiType type = key == null ? null : registry.get(key);
             if (type != null) {
-                out.add(new io.papermc.paper.entity.poi.PoiSearchResult() {
+                out.add(new PoiSearchResult() {
                     @Override
-                    public io.papermc.paper.entity.poi.PoiType poiType() {
+                    public PoiType poiType() {
                         return type;
                     }
 
@@ -2221,20 +2291,20 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public @Nullable Location locateNearestPoi(Location origin, io.papermc.paper.entity.poi.PoiType poiType, int radius,
-            io.papermc.paper.entity.poi.PoiType.Occupancy occupancy) {
-        List<io.papermc.paper.entity.poi.PoiSearchResult> found = pois(origin, List.of(poiType.getKey().toString()),
+    public @Nullable Location locateNearestPoi(Location origin, PoiType poiType, int radius,
+            PoiType.Occupancy occupancy) {
+        List<PoiSearchResult> found = pois(origin, List.of(poiType.getKey().toString()),
                 radius, occupancy, true);
         return found.isEmpty() ? null : found.getFirst().location();
     }
 
     @Override
-    public List<io.papermc.paper.entity.poi.PoiSearchResult> locateAllPoiInRange(Location origin,
-            Predicate<io.papermc.paper.entity.poi.PoiType> poiTypePredicate, int radius,
-            io.papermc.paper.entity.poi.PoiType.Occupancy occupancy) {
+    public List<PoiSearchResult> locateAllPoiInRange(Location origin,
+            Predicate<PoiType> poiTypePredicate, int radius,
+            PoiType.Occupancy occupancy) {
         List<String> types = new ArrayList<>();
-        for (io.papermc.paper.entity.poi.PoiType t : io.papermc.paper.registry.RegistryAccess.registryAccess()
-                .getRegistry(io.papermc.paper.registry.RegistryKey.POINT_OF_INTEREST_TYPE)) {
+        for (PoiType t : RegistryAccess.registryAccess()
+                .getRegistry(RegistryKey.POINT_OF_INTEREST_TYPE)) {
             if (poiTypePredicate.test(t)) {
                 types.add(t.getKey().toString());
             }
@@ -2245,48 +2315,48 @@ public final class MagnetiteWorld extends AbstractWorld {
     // The day clock, which Rust shares between the worlds like the default clock.
 
     @Override
-    public io.papermc.paper.world.@Nullable WorldClock getDefaultClock() {
+    public @Nullable WorldClock getDefaultClock() {
         return switch (environment) {
             case NETHER -> null;
-            case THE_END -> io.papermc.paper.world.WorldClocks.THE_END;
-            default -> io.papermc.paper.world.WorldClocks.OVERWORLD;
+            case THE_END -> WorldClocks.THE_END;
+            default -> WorldClocks.OVERWORLD;
         };
     }
 
-    private void ownClock(io.papermc.paper.world.WorldClock clock) {
+    private void ownClock(WorldClock clock) {
         if (clock == null || !clock.equals(getDefaultClock())) {
             throw new IllegalArgumentException("World " + name + " does not keep the clock " + clock);
         }
     }
 
     @Override
-    public long getFullTime(io.papermc.paper.world.WorldClock clock) {
+    public long getFullTime(WorldClock clock) {
         ownClock(clock);
         long[] info = info();
         return info != null ? info[Abi.WORLD_DAY_TIME] : getFullTime();
     }
 
     @Override
-    public void setFullTime(io.papermc.paper.world.WorldClock clock, long time) {
+    public void setFullTime(WorldClock clock, long time) {
         ownClock(clock);
         setInfo(Abi.WORLD_DAY_TIME, time);
     }
 
     @Override
-    public boolean isClockPaused(io.papermc.paper.world.WorldClock clock) {
+    public boolean isClockPaused(WorldClock clock) {
         ownClock(clock);
         long[] info = info();
         return info != null && info[Abi.WORLD_CLOCK_PAUSED] != 0;
     }
 
     @Override
-    public void setClockPaused(io.papermc.paper.world.WorldClock clock, boolean paused) {
+    public void setClockPaused(WorldClock clock, boolean paused) {
         ownClock(clock);
         setInfo(Abi.WORLD_CLOCK_PAUSED, paused ? 1 : 0);
     }
 
     @Override
-    public float getClockRate(io.papermc.paper.world.WorldClock clock) {
+    public float getClockRate(WorldClock clock) {
         ownClock(clock);
         HostCall.Result r = call(HostCall.WORLD_SETTINGS, new Wire.Writer().i32(LevelCalls.S_CLOCK_RATE).toBytes(),
                 new int[0]);
@@ -2294,7 +2364,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     }
 
     @Override
-    public void setClockRate(io.papermc.paper.world.WorldClock clock, float rate) {
+    public void setClockRate(WorldClock clock, float rate) {
         ownClock(clock);
         if (!Float.isFinite(rate) || rate < 0) {
             throw new IllegalArgumentException("Clock rate must be zero or more, not " + rate);
@@ -2306,20 +2376,20 @@ public final class MagnetiteWorld extends AbstractWorld {
     // Generation states, generated for loaded and saved chunks like the Paper chunk status.
 
     @Override
-    public io.papermc.paper.world.chunk.ChunkGenerationState getChunkGenerationState(int x, int z) {
-        return isChunkGenerated(x, z) ? io.papermc.paper.world.chunk.ChunkGenerationState.GENERATED
-                : io.papermc.paper.world.chunk.ChunkGenerationState.NOT_GENERATED;
+    public ChunkGenerationState getChunkGenerationState(int x, int z) {
+        return isChunkGenerated(x, z) ? ChunkGenerationState.GENERATED
+                : ChunkGenerationState.NOT_GENERATED;
     }
 
     @Override
-    public CompletableFuture<io.papermc.paper.world.chunk.ChunkGenerationState> getChunkGenerationStateAsync(int x,
+    public CompletableFuture<ChunkGenerationState> getChunkGenerationStateAsync(int x,
             int z) {
         return CompletableFuture.completedFuture(getChunkGenerationState(x, z));
     }
 
     // Like CraftWorld, an empty snapshot holds air under full sky light with plains biomes.
     @Override
-    public org.bukkit.ChunkSnapshot getEmptyChunkSnapshot(int x, int z, boolean includeBiome,
+    public ChunkSnapshot getEmptyChunkSnapshot(int x, int z, boolean includeBiome,
             boolean includeBiomeTemp) {
         return MagnetiteChunkSnapshot.empty(this, x, z, includeBiome || includeBiomeTemp);
     }
@@ -2327,8 +2397,8 @@ public final class MagnetiteWorld extends AbstractWorld {
     // A ray trace built from a configuration, like CraftWorld.
 
     @Override
-    public org.bukkit.util.@Nullable RayTraceResult rayTrace(
-            Consumer<io.papermc.paper.raytracing.PositionedRayTraceConfigurationBuilder> builderConsumer) {
+    public @Nullable RayTraceResult rayTrace(
+            Consumer<PositionedRayTraceConfigurationBuilder> builderConsumer) {
         RayTraceConfig c = new RayTraceConfig();
         builderConsumer.accept(c);
         if (c.start == null) {
@@ -2343,15 +2413,15 @@ public final class MagnetiteWorld extends AbstractWorld {
         if (c.targets.isEmpty()) {
             throw new IllegalArgumentException("At least one target");
         }
-        io.papermc.paper.math.Position at = io.papermc.paper.math.Position.fine(c.start.getX(), c.start.getY(),
+        Position at = Position.fine(c.start.getX(), c.start.getY(),
                 c.start.getZ());
         int mode = c.ignorePassable ? WorldQueries.COLLIDER : c.mode;
-        if (c.targets.contains(io.papermc.paper.raytracing.RayTraceTarget.ENTITY)) {
-            if (c.targets.contains(io.papermc.paper.raytracing.RayTraceTarget.BLOCK)) {
-                org.bukkit.util.RayTraceResult block = RayTracer.blocks(this, vector(at), c.direction, c.maxDistance,
+        if (c.targets.contains(RayTraceTarget.ENTITY)) {
+            if (c.targets.contains(RayTraceTarget.BLOCK)) {
+                RayTraceResult block = RayTracer.blocks(this, vector(at), c.direction, c.maxDistance,
                         c.fluids, mode, c.blockFilter);
                 double reach = block == null ? c.maxDistance : block.getHitPosition().distance(vector(at));
-                org.bukkit.util.RayTraceResult entity = rayTraceEntities(at, c.direction, reach, c.raySize,
+                RayTraceResult entity = rayTraceEntities(at, c.direction, reach, c.raySize,
                         c.entityFilter);
                 return RayTracer.nearest(vector(at), block, entity);
             }
@@ -2362,18 +2432,18 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     /** The configuration a plugin builds for a ray trace. */
     private static final class RayTraceConfig
-            implements io.papermc.paper.raytracing.PositionedRayTraceConfigurationBuilder {
+            implements PositionedRayTraceConfigurationBuilder {
         private @Nullable Location start;
-        private org.bukkit.util.@Nullable Vector direction;
+        private @Nullable Vector direction;
         private double maxDistance = Double.NaN;
-        private org.bukkit.FluidCollisionMode fluids = org.bukkit.FluidCollisionMode.NEVER;
+        private FluidCollisionMode fluids = FluidCollisionMode.NEVER;
         private boolean ignorePassable;
         private int mode = WorldQueries.OUTLINE;
         private double raySize;
         private @Nullable Predicate<? super Entity> entityFilter;
         private @Nullable Predicate<? super Block> blockFilter;
-        private final java.util.EnumSet<io.papermc.paper.raytracing.RayTraceTarget> targets =
-                java.util.EnumSet.noneOf(io.papermc.paper.raytracing.RayTraceTarget.class);
+        private final EnumSet<RayTraceTarget> targets =
+                EnumSet.noneOf(RayTraceTarget.class);
 
         @Override
         public RayTraceConfig start(Location start) {
@@ -2382,7 +2452,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         }
 
         @Override
-        public RayTraceConfig direction(org.bukkit.util.Vector direction) {
+        public RayTraceConfig direction(Vector direction) {
             this.direction = direction.clone();
             return this;
         }
@@ -2397,14 +2467,14 @@ public final class MagnetiteWorld extends AbstractWorld {
         }
 
         @Override
-        public RayTraceConfig fluidCollisionMode(org.bukkit.FluidCollisionMode fluidCollisionMode) {
+        public RayTraceConfig fluidCollisionMode(FluidCollisionMode fluidCollisionMode) {
             this.fluids = fluidCollisionMode;
             return this;
         }
 
         // The shapes blocks are hit with, like the block modes of a vanilla clip context.
         @Override
-        public RayTraceConfig blockCollisionMode(io.papermc.paper.raytracing.BlockCollisionMode blockCollisionMode) {
+        public RayTraceConfig blockCollisionMode(BlockCollisionMode blockCollisionMode) {
             this.mode = switch (blockCollisionMode) {
                 case COLLIDER -> WorldQueries.COLLIDER;
                 case OUTLINE -> WorldQueries.OUTLINE;
@@ -2441,8 +2511,8 @@ public final class MagnetiteWorld extends AbstractWorld {
         }
 
         @Override
-        public RayTraceConfig targets(io.papermc.paper.raytracing.RayTraceTarget first,
-                io.papermc.paper.raytracing.RayTraceTarget... others) {
+        public RayTraceConfig targets(RayTraceTarget first,
+                RayTraceTarget... others) {
             targets.clear();
             targets.add(first);
             targets.addAll(List.of(others));

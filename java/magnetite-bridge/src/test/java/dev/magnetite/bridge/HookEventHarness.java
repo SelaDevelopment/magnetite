@@ -5,15 +5,21 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
+import dev.magnetite.bridge.inventory.ItemCodec;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import org.bukkit.Bukkit;
+import org.bukkit.Material;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.damage.DamageSource;
+import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
@@ -24,9 +30,6 @@ import org.bukkit.event.block.BlockIgniteEvent;
 import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockSpreadEvent;
 import org.bukkit.event.block.SpongeAbsorbEvent;
-import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
-import org.bukkit.Material;
-import org.bukkit.entity.Player;
 import org.bukkit.event.entity.EntityAirChangeEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
@@ -44,10 +47,10 @@ import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.entity.VillagerAcquireTradeEvent;
 import org.bukkit.event.entity.VillagerReplenishTradeEvent;
-import org.bukkit.inventory.ItemStack;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.event.world.TimeSkipEvent;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
 /** Payloads of the world hook events as Rust builds them, read by real listeners. */
@@ -133,7 +136,7 @@ final class HookEventHarness {
     }
 
     private static Wire.Writer recipe(Wire.Writer w, int maxUses) {
-        byte[] stone = dev.magnetite.bridge.inventory.ItemCodec.encode(new ItemStack(Material.STONE));
+        byte[] stone = ItemCodec.encode(new ItemStack(Material.STONE));
         w.bytes(stone).i32(1).bytes(stone).i32(0).i32(maxUses).i32(1).i32(2);
         return dbl(w, 0.05).i32(0).i32(0);
     }
@@ -143,7 +146,7 @@ final class HookEventHarness {
     }
 
     private static Wire.Reader result(byte[] bytes) {
-        return new Wire.Reader(java.util.Arrays.copyOfRange(bytes, 1, bytes.length));
+        return new Wire.Reader(Arrays.copyOfRange(bytes, 1, bytes.length));
     }
 
     // Grow and fade carry the new state, which listeners may change, and a spread names its source.
@@ -370,7 +373,7 @@ final class HookEventHarness {
     // A hit names the entity that dealt it and who is behind it, and a broken door is its own event.
     private void hitsAndDoors() throws Exception {
         on(EntityDamageEvent.class, e -> {
-            org.bukkit.damage.DamageSource s = e.getDamageSource();
+            DamageSource s = e.getDamageSource();
             String by = e instanceof EntityDamageByEntityEvent b ? b.getDamager().getType().toString() : "-";
             seen.add("hurt " + e.getCause() + " by " + by + " behind "
                     + (s.getCausingEntity() == null ? "-" : s.getCausingEntity().getType()) + " " + s.isIndirect());

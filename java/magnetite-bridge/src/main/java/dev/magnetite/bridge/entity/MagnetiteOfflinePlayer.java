@@ -1,13 +1,29 @@
 package dev.magnetite.bridge.entity;
 
 import com.destroystokyo.paper.profile.PlayerProfile;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractOfflinePlayer;
+import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
+import io.papermc.paper.ban.BanListType;
+import io.papermc.paper.persistence.PersistentDataContainerView;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.Date;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import org.bukkit.BanEntry;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.Server;
+import org.bukkit.Statistic;
+import org.bukkit.World;
+import org.bukkit.ban.ProfileBanList;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
@@ -132,17 +148,17 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
     // The saved respawn point and death spot, two records after the call.
     private @Nullable Location[] spots() {
         Location[] out = new Location[2];
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                dev.magnetite.bridge.HostCall.OFFLINE_PLAYER, 0, request(2).toBytes());
+        HostCall.Result r = HostCall.call(
+                HostCall.OFFLINE_PLAYER, 0, request(2).toBytes());
         if (!r.ok()) {
             return out;
         }
-        dev.magnetite.bridge.Wire.Reader in = r.reader();
+        Wire.Reader in = r.reader();
         for (int i = 0; i < 2; i++) {
             if (in.i32() == 0) {
                 continue;
             }
-            org.bukkit.World w = server.getWorld(org.bukkit.NamespacedKey.fromString(in.text()));
+            World w = server.getWorld(NamespacedKey.fromString(in.text()));
             int x = in.i32();
             int y = in.i32();
             int z = in.i32();
@@ -158,8 +174,8 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
         return out;
     }
 
-    private dev.magnetite.bridge.Wire.Writer request(int op) {
-        return new dev.magnetite.bridge.Wire.Writer().i32(op).i64(uuid.getMostSignificantBits())
+    private Wire.Writer request(int op) {
+        return new Wire.Writer().i32(op).i64(uuid.getMostSignificantBits())
                 .i64(uuid.getLeastSignificantBits());
     }
 
@@ -180,21 +196,21 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
     }
 
     @Override
-    public io.papermc.paper.persistence.PersistentDataContainerView getPersistentDataContainer() {
+    public PersistentDataContainerView getPersistentDataContainer() {
         Player online = getPlayer();
         if (online != null) {
             return online.getPersistentDataContainer();
         }
         // Like Paper, an offline player shows the persistent data saved in its player file.
-        dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer pdc =
-                new dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer();
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                dev.magnetite.bridge.HostCall.OFFLINE_PLAYER, 0, request(0).toBytes());
+        MagnetitePersistentDataContainer pdc =
+                new MagnetitePersistentDataContainer();
+        HostCall.Result r = HostCall.call(
+                HostCall.OFFLINE_PLAYER, 0, request(0).toBytes());
         if (r.ok()) {
             byte[] bytes = r.reader().bytes();
             if (bytes.length > 0) {
-                pdc.copyFrom(dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer.fromNbt(
-                        dev.magnetite.bridge.nbt.Nbt.decodeCompound(bytes)));
+                pdc.copyFrom(MagnetitePersistentDataContainer.fromNbt(
+                        Nbt.decodeCompound(bytes)));
             }
         }
         return pdc;
@@ -208,93 +224,93 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
     }
 
     @Override
-    public int getStatistic(org.bukkit.Statistic statistic) {
+    public int getStatistic(Statistic statistic) {
         return Statistics.get(target(), statistic, null, null);
     }
 
     @Override
-    public int getStatistic(org.bukkit.Statistic statistic, org.bukkit.Material material) {
+    public int getStatistic(Statistic statistic, Material material) {
         return Statistics.get(target(), statistic, material, null);
     }
 
     @Override
-    public int getStatistic(org.bukkit.Statistic statistic, org.bukkit.entity.EntityType entityType) {
+    public int getStatistic(Statistic statistic, EntityType entityType) {
         return Statistics.get(target(), statistic, null, entityType);
     }
 
     @Override
-    public void setStatistic(org.bukkit.Statistic statistic, int newValue) {
+    public void setStatistic(Statistic statistic, int newValue) {
         Statistics.set(target(), statistic, null, null, newValue);
     }
 
     @Override
-    public void setStatistic(org.bukkit.Statistic statistic, org.bukkit.Material material, int newValue) {
+    public void setStatistic(Statistic statistic, Material material, int newValue) {
         Statistics.set(target(), statistic, material, null, newValue);
     }
 
     @Override
-    public void setStatistic(org.bukkit.Statistic statistic, org.bukkit.entity.EntityType entityType, int newValue) {
+    public void setStatistic(Statistic statistic, EntityType entityType, int newValue) {
         Statistics.set(target(), statistic, null, entityType, newValue);
     }
 
     @Override
-    public void incrementStatistic(org.bukkit.Statistic statistic) {
+    public void incrementStatistic(Statistic statistic) {
         Statistics.add(target(), statistic, null, null, 1);
     }
 
     @Override
-    public void incrementStatistic(org.bukkit.Statistic statistic, int amount) {
+    public void incrementStatistic(Statistic statistic, int amount) {
         Statistics.add(target(), statistic, null, null, amount);
     }
 
     @Override
-    public void incrementStatistic(org.bukkit.Statistic statistic, org.bukkit.Material material) {
+    public void incrementStatistic(Statistic statistic, Material material) {
         Statistics.add(target(), statistic, material, null, 1);
     }
 
     @Override
-    public void incrementStatistic(org.bukkit.Statistic statistic, org.bukkit.Material material, int amount) {
+    public void incrementStatistic(Statistic statistic, Material material, int amount) {
         Statistics.add(target(), statistic, material, null, amount);
     }
 
     @Override
-    public void incrementStatistic(org.bukkit.Statistic statistic, org.bukkit.entity.EntityType entityType) {
+    public void incrementStatistic(Statistic statistic, EntityType entityType) {
         Statistics.add(target(), statistic, null, entityType, 1);
     }
 
     @Override
-    public void incrementStatistic(org.bukkit.Statistic statistic, org.bukkit.entity.EntityType entityType,
+    public void incrementStatistic(Statistic statistic, EntityType entityType,
             int amount) {
         Statistics.add(target(), statistic, null, entityType, amount);
     }
 
     @Override
-    public void decrementStatistic(org.bukkit.Statistic statistic) {
+    public void decrementStatistic(Statistic statistic) {
         Statistics.take(target(), statistic, null, null, 1);
     }
 
     @Override
-    public void decrementStatistic(org.bukkit.Statistic statistic, int amount) {
+    public void decrementStatistic(Statistic statistic, int amount) {
         Statistics.take(target(), statistic, null, null, amount);
     }
 
     @Override
-    public void decrementStatistic(org.bukkit.Statistic statistic, org.bukkit.Material material) {
+    public void decrementStatistic(Statistic statistic, Material material) {
         Statistics.take(target(), statistic, material, null, 1);
     }
 
     @Override
-    public void decrementStatistic(org.bukkit.Statistic statistic, org.bukkit.Material material, int amount) {
+    public void decrementStatistic(Statistic statistic, Material material, int amount) {
         Statistics.take(target(), statistic, material, null, amount);
     }
 
     @Override
-    public void decrementStatistic(org.bukkit.Statistic statistic, org.bukkit.entity.EntityType entityType) {
+    public void decrementStatistic(Statistic statistic, EntityType entityType) {
         Statistics.take(target(), statistic, null, entityType, 1);
     }
 
     @Override
-    public void decrementStatistic(org.bukkit.Statistic statistic, org.bukkit.entity.EntityType entityType,
+    public void decrementStatistic(Statistic statistic, EntityType entityType,
             int amount) {
         Statistics.take(target(), statistic, null, entityType, amount);
     }
@@ -302,29 +318,29 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
     // Bans like CraftOfflinePlayer, without a kick.
 
     @SuppressWarnings("unchecked")
-    private <E extends org.bukkit.BanEntry<? super PlayerProfile>> @Nullable E profileBan(@Nullable String reason,
-            java.util.@Nullable Date expires, @Nullable String source) {
-        org.bukkit.ban.ProfileBanList list = server.getBanList(io.papermc.paper.ban.BanListType.PROFILE);
+    private <E extends BanEntry<? super PlayerProfile>> @Nullable E profileBan(@Nullable String reason,
+            @Nullable Date expires, @Nullable String source) {
+        ProfileBanList list = server.getBanList(BanListType.PROFILE);
         return (E) list.addBan(getPlayerProfile(), reason, expires, source);
     }
 
     @Override
-    public <E extends org.bukkit.BanEntry<? super PlayerProfile>> @Nullable E ban(@Nullable String reason,
-            java.util.@Nullable Date expires, @Nullable String source) {
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(@Nullable String reason,
+            @Nullable Date expires, @Nullable String source) {
         return profileBan(reason, expires, source);
     }
 
     @Override
-    public <E extends org.bukkit.BanEntry<? super PlayerProfile>> @Nullable E ban(@Nullable String reason,
-            java.time.@Nullable Instant expires, @Nullable String source) {
-        return profileBan(reason, expires == null ? null : java.util.Date.from(expires), source);
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(@Nullable String reason,
+            @Nullable Instant expires, @Nullable String source) {
+        return profileBan(reason, expires == null ? null : Date.from(expires), source);
     }
 
     @Override
-    public <E extends org.bukkit.BanEntry<? super PlayerProfile>> @Nullable E ban(@Nullable String reason,
-            java.time.@Nullable Duration duration, @Nullable String source) {
+    public <E extends BanEntry<? super PlayerProfile>> @Nullable E ban(@Nullable String reason,
+            @Nullable Duration duration, @Nullable String source) {
         return profileBan(reason, duration == null ? null
-                : java.util.Date.from(java.time.Instant.now().plus(duration)), source);
+                : Date.from(Instant.now().plus(duration)), source);
     }
 
     @Override

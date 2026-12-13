@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.entity.Player;
+import org.bukkit.profile.PlayerProfile;
 import org.jspecify.annotations.Nullable;
 
 /** The profile of a head as NBT, the same for the item component and the skull block entity. */
@@ -73,7 +74,7 @@ public final class ProfileComponent {
     }
 
     /** Writes the profile component of a profile. Paper profiles carry their properties. */
-    public static @Nullable Object write(org.bukkit.profile.@Nullable PlayerProfile profile) {
+    public static @Nullable Object write(@Nullable PlayerProfile profile) {
         if (profile == null) {
             return null;
         }
@@ -83,7 +84,7 @@ public final class ProfileComponent {
     }
 
     /** Returns the profile a head of a player gets. */
-    public static org.bukkit.profile.PlayerProfile owner(OfflinePlayer player) {
+    public static PlayerProfile owner(OfflinePlayer player) {
         if (player instanceof Player online && online.isOnline()) {
             return online.getPlayerProfile();
         }

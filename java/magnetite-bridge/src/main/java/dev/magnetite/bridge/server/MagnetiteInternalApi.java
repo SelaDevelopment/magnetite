@@ -1,16 +1,27 @@
 package dev.magnetite.bridge.server;
 
+import com.destroystokyo.paper.SkinParts;
+import com.destroystokyo.paper.util.VersionFetcher;
 import dev.magnetite.bridge.base.AbstractInternalApiBridge;
-import dev.magnetite.bridge.lifecycle.LifecycleManager;
-import io.papermc.paper.command.brigadier.CommandSourceStack;
-import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
+import dev.magnetite.bridge.entity.ClientOptions;
+import dev.magnetite.bridge.entity.MagnetiteCombatEntry;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
+import dev.magnetite.bridge.entity.SpeciesMannequin;
 import dev.magnetite.bridge.inventory.MagnetiteItemStack;
+import dev.magnetite.bridge.lifecycle.LifecycleManager;
 import dev.magnetite.bridge.registry.KeyedGameRule;
 import dev.magnetite.bridge.registry.KeyedProxyAccess;
+import io.papermc.paper.command.brigadier.CommandSourceStack;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
+import io.papermc.paper.entity.poi.PoiType;
+import io.papermc.paper.plugin.lifecycle.event.LifecycleEventManager;
+import io.papermc.paper.world.damagesource.CombatEntry;
+import io.papermc.paper.world.damagesource.FallLocationType;
+import java.util.Set;
 import java.util.function.BooleanSupplier;
 import java.util.function.Function;
 import java.util.function.Predicate;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.flattener.ComponentFlattener;
 import org.bukkit.GameRule;
 import org.bukkit.Material;
@@ -19,9 +30,12 @@ import org.bukkit.block.Biome;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Pose;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.jspecify.annotations.Nullable;
 
 /** Paper internal bridge service. JavaPlugin needs it to build its lifecycle manager. */
 @SuppressWarnings({"deprecation", "removal"})
@@ -57,16 +71,16 @@ public final class MagnetiteInternalApi extends AbstractInternalApiBridge {
     }
 
     /** A point of interest occupancy by its vanilla name. */
-    record Occupancy(String name) implements io.papermc.paper.entity.poi.PoiType.Occupancy {
+    record Occupancy(String name) implements PoiType.Occupancy {
     }
 
     @Override
-    public io.papermc.paper.entity.poi.PoiType.Occupancy createOccupancy(String name) {
+    public PoiType.Occupancy createOccupancy(String name) {
         return new Occupancy(name);
     }
 
     @Override
-    public com.destroystokyo.paper.util.VersionFetcher getVersionFetcher() {
+    public VersionFetcher getVersionFetcher() {
         return new BuiltInCommands.Fetcher();
     }
 
@@ -103,39 +117,39 @@ public final class MagnetiteInternalApi extends AbstractInternalApiBridge {
     }
 
     @Override
-    public com.destroystokyo.paper.SkinParts.Mutable allSkinParts() {
-        return dev.magnetite.bridge.entity.ClientOptions.allParts();
+    public SkinParts.Mutable allSkinParts() {
+        return ClientOptions.allParts();
     }
 
     @Override
-    public java.util.Set<org.bukkit.entity.Pose> validMannequinPoses() {
-        return dev.magnetite.bridge.entity.SpeciesMannequin.VALID_POSES;
+    public Set<Pose> validMannequinPoses() {
+        return SpeciesMannequin.VALID_POSES;
     }
 
     @Override
-    public io.papermc.paper.datacomponent.item.ResolvableProfile defaultMannequinProfile() {
-        return dev.magnetite.bridge.entity.SpeciesMannequin.defaultProfile();
+    public ResolvableProfile defaultMannequinProfile() {
+        return SpeciesMannequin.defaultProfile();
     }
 
     @Override
-    public net.kyori.adventure.text.Component defaultMannequinDescription() {
-        return dev.magnetite.bridge.entity.SpeciesMannequin.defaultDescription();
+    public Component defaultMannequinDescription() {
+        return SpeciesMannequin.defaultDescription();
     }
 
     // Like getCurrentFallLocation, only water counts without a climbable block.
     @Override
-    public io.papermc.paper.world.damagesource.CombatEntry createCombatEntry(org.bukkit.entity.LivingEntity entity,
+    public CombatEntry createCombatEntry(LivingEntity entity,
             DamageSource damageSource, float damage) {
-        io.papermc.paper.world.damagesource.FallLocationType fall = entity.isInWater()
-                ? io.papermc.paper.world.damagesource.FallLocationType.WATER : null;
+        FallLocationType fall = entity.isInWater()
+                ? FallLocationType.WATER : null;
         return createCombatEntry(damageSource, damage, fall, entity.getFallDistance());
     }
 
     @Override
-    public io.papermc.paper.world.damagesource.CombatEntry createCombatEntry(DamageSource damageSource, float damage,
-            io.papermc.paper.world.damagesource.@org.jspecify.annotations.Nullable FallLocationType fallLocationType,
+    public CombatEntry createCombatEntry(DamageSource damageSource, float damage,
+            @Nullable FallLocationType fallLocationType,
             float fallDistance) {
-        return new dev.magnetite.bridge.entity.MagnetiteCombatEntry(damageSource, damage, fallLocationType,
+        return new MagnetiteCombatEntry(damageSource, damage, fallLocationType,
                 fallDistance);
     }
 }

@@ -1,15 +1,41 @@
 package dev.magnetite.bridge.entity;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonParser;
+import com.google.gson.JsonPrimitive;
+import dev.magnetite.bridge.inventory.ItemOps;
+import dev.magnetite.bridge.nbt.Nbt;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.entity.AbstractArrow;
+import org.bukkit.entity.AbstractWindCharge;
+import org.bukkit.entity.BreezeWindCharge;
+import org.bukkit.entity.DragonFireball;
+import org.bukkit.entity.Egg;
+import org.bukkit.entity.EnderPearl;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Fireball;
+import org.bukkit.entity.Firework;
+import org.bukkit.entity.IceBall;
+import org.bukkit.entity.LingeringPotion;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.LlamaSpit;
 import org.bukkit.entity.Player;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.ShulkerBullet;
+import org.bukkit.entity.SmallFireball;
+import org.bukkit.entity.Snowball;
+import org.bukkit.entity.SpectralArrow;
+import org.bukkit.entity.ThrownExpBottle;
+import org.bukkit.entity.ThrownPotion;
+import org.bukkit.entity.Trident;
+import org.bukkit.entity.WitherSkull;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
@@ -27,25 +53,25 @@ public final class Launcher {
 
     private static @Nullable Launch launchOf(Class<?> type) {
         Object[][] table = {
-            {org.bukkit.entity.Snowball.class, "minecraft:snowball", 0, 0F, 1.5F},
-            {org.bukkit.entity.IceBall.class, "minecraft:ice_ball", 0, 0F, 1.5F},
-            {org.bukkit.entity.Egg.class, "minecraft:egg", 0, 0F, 1.5F},
-            {org.bukkit.entity.EnderPearl.class, "minecraft:ender_pearl", 0, 0F, 1.5F},
-            {org.bukkit.entity.ThrownExpBottle.class, "minecraft:experience_bottle", 0, -20F, 0.7F},
-            {org.bukkit.entity.LingeringPotion.class, "minecraft:lingering_potion", 0, -20F, 0.5F},
-            {org.bukkit.entity.ThrownPotion.class, "minecraft:splash_potion", 0, -20F, 0.5F},
-            {org.bukkit.entity.SpectralArrow.class, "minecraft:spectral_arrow", 0, 0F, 3.0F},
-            {org.bukkit.entity.Trident.class, "minecraft:trident", 0, 0F, 2.5F},
-            {org.bukkit.entity.AbstractArrow.class, "minecraft:arrow", 0, 0F, 3.0F},
-            {org.bukkit.entity.SmallFireball.class, "minecraft:small_fireball", 1, 0F, 0.1F},
-            {org.bukkit.entity.WitherSkull.class, "minecraft:wither_skull", 1, 0F, 0.1F},
-            {org.bukkit.entity.DragonFireball.class, "minecraft:dragon_fireball", 1, 0F, 0.1F},
-            {org.bukkit.entity.BreezeWindCharge.class, "minecraft:breeze_wind_charge", 1, 0F, 0.1F},
-            {org.bukkit.entity.AbstractWindCharge.class, "minecraft:wind_charge", 1, 0F, 0.1F},
-            {org.bukkit.entity.Fireball.class, "minecraft:fireball", 1, 0F, 0.1F},
-            {org.bukkit.entity.LlamaSpit.class, "minecraft:llama_spit", 2, 0F, 1.5F},
-            {org.bukkit.entity.ShulkerBullet.class, "minecraft:shulker_bullet", 3, 0F, 0F},
-            {org.bukkit.entity.Firework.class, "minecraft:firework_rocket", 3, 0F, 0F},
+            {Snowball.class, "minecraft:snowball", 0, 0F, 1.5F},
+            {IceBall.class, "minecraft:ice_ball", 0, 0F, 1.5F},
+            {Egg.class, "minecraft:egg", 0, 0F, 1.5F},
+            {EnderPearl.class, "minecraft:ender_pearl", 0, 0F, 1.5F},
+            {ThrownExpBottle.class, "minecraft:experience_bottle", 0, -20F, 0.7F},
+            {LingeringPotion.class, "minecraft:lingering_potion", 0, -20F, 0.5F},
+            {ThrownPotion.class, "minecraft:splash_potion", 0, -20F, 0.5F},
+            {SpectralArrow.class, "minecraft:spectral_arrow", 0, 0F, 3.0F},
+            {Trident.class, "minecraft:trident", 0, 0F, 2.5F},
+            {AbstractArrow.class, "minecraft:arrow", 0, 0F, 3.0F},
+            {SmallFireball.class, "minecraft:small_fireball", 1, 0F, 0.1F},
+            {WitherSkull.class, "minecraft:wither_skull", 1, 0F, 0.1F},
+            {DragonFireball.class, "minecraft:dragon_fireball", 1, 0F, 0.1F},
+            {BreezeWindCharge.class, "minecraft:breeze_wind_charge", 1, 0F, 0.1F},
+            {AbstractWindCharge.class, "minecraft:wind_charge", 1, 0F, 0.1F},
+            {Fireball.class, "minecraft:fireball", 1, 0F, 0.1F},
+            {LlamaSpit.class, "minecraft:llama_spit", 2, 0F, 1.5F},
+            {ShulkerBullet.class, "minecraft:shulker_bullet", 3, 0F, 0F},
+            {Firework.class, "minecraft:firework_rocket", 3, 0F, 0F},
         };
         for (Object[] row : table) {
             if (((Class<?>) row[0]).isAssignableFrom(type)) {
@@ -57,7 +83,7 @@ public final class Launcher {
 
     // Projectile shoot, a direction with a triangle spread of the inaccuracy, scaled by the speed.
     private static Vector shoot(Vector dir, float power, float inaccuracy) {
-        java.util.concurrent.ThreadLocalRandom rng = java.util.concurrent.ThreadLocalRandom.current();
+        ThreadLocalRandom rng = ThreadLocalRandom.current();
         double spread = 0.0172275 * inaccuracy;
         Vector v = dir.clone().normalize();
         v.add(new Vector(spread * (rng.nextDouble() - rng.nextDouble()), spread * (rng.nextDouble() - rng.nextDouble()),
@@ -67,7 +93,7 @@ public final class Launcher {
 
     /** Launches a projectile from the eyes of a living entity like CraftLivingEntity. */
     @SuppressWarnings("unchecked")
-    public static <T extends org.bukkit.entity.Projectile> T launch(LivingEntity self, Class<? extends T> projectile,
+    public static <T extends Projectile> T launch(LivingEntity self, Class<? extends T> projectile,
             @Nullable Vector velocity, @Nullable Consumer<? super T> function) {
         Launch launch = launchOf(projectile);
         if (launch == null) {
@@ -94,7 +120,7 @@ public final class Launcher {
             case 2 -> motion = shoot(eye.getDirection(), launch.power(), 10.0F);
             default -> motion = new Vector();
         }
-        Map<String, Object> nbt = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> nbt = Nbt.compound();
         UUID owner = self.getUniqueId();
         long hi = owner.getMostSignificantBits();
         long lo = owner.getLeastSignificantBits();
@@ -120,12 +146,12 @@ public final class Launcher {
             // Like a player shot arrow, the arrow may be picked up again.
             nbt.put("pickup", (byte) 1);
         }
-        Entity spawned = MagnetiteMob.spawn(at, launch.key(), dev.magnetite.bridge.nbt.Nbt.encode(nbt));
+        Entity spawned = MagnetiteMob.spawn(at, launch.key(), Nbt.encode(nbt));
         if (spawned == null) {
             throw new IllegalStateException("Could not launch " + projectile.getSimpleName());
         }
         T out = (T) spawned;
-        if (out instanceof org.bukkit.entity.Projectile p) {
+        if (out instanceof Projectile p) {
             p.setShooter(self);
         }
         if (velocity != null) {
@@ -139,34 +165,34 @@ public final class Launcher {
 
     // An item in its saved form, the JSON form turned into NBT values.
     private static @Nullable Object itemNbt(ItemStack stack) {
-        String json = dev.magnetite.bridge.inventory.ItemOps.toJson(stack);
+        String json = ItemOps.toJson(stack);
         if (json == null) {
             return null;
         }
-        Object v = jsonToNbt(com.google.gson.JsonParser.parseString(json));
+        Object v = jsonToNbt(JsonParser.parseString(json));
         if (v instanceof Map<?, ?> m) {
             m.remove("DataVersion");
         }
         return v;
     }
 
-    private static Object jsonToNbt(com.google.gson.JsonElement e) {
+    private static Object jsonToNbt(JsonElement e) {
         if (e.isJsonObject()) {
-            Map<String, Object> out = dev.magnetite.bridge.nbt.Nbt.compound();
-            for (Map.Entry<String, com.google.gson.JsonElement> en : e.getAsJsonObject().entrySet()) {
+            Map<String, Object> out = Nbt.compound();
+            for (Map.Entry<String, JsonElement> en : e.getAsJsonObject().entrySet()) {
                 out.put(en.getKey(), jsonToNbt(en.getValue()));
             }
             return out;
         }
         if (e.isJsonArray()) {
             List<Object> out = new ArrayList<>();
-            for (com.google.gson.JsonElement x : e.getAsJsonArray()) {
+            for (JsonElement x : e.getAsJsonArray()) {
                 out.add(jsonToNbt(x));
             }
             return out;
         }
         if (e.isJsonPrimitive()) {
-            com.google.gson.JsonPrimitive p = e.getAsJsonPrimitive();
+            JsonPrimitive p = e.getAsJsonPrimitive();
             if (p.isBoolean()) {
                 return (byte) (p.getAsBoolean() ? 1 : 0);
             }
@@ -179,6 +205,6 @@ public final class Launcher {
             }
             return p.getAsString();
         }
-        return dev.magnetite.bridge.nbt.Nbt.compound();
+        return Nbt.compound();
     }
 }

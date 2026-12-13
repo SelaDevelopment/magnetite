@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.net;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.channel.Channel;
 import java.util.List;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
@@ -9,7 +10,7 @@ import org.jspecify.annotations.Nullable;
 public interface PacketLayer {
 
     /** Creates the packet_handler of a new pipeline. */
-    ConnectionHandler packetHandler(io.netty.channel.Channel channel);
+    ConnectionHandler packetHandler(Channel channel);
 
     /** Creates the codec state of one channel. */
     Session session(boolean play);

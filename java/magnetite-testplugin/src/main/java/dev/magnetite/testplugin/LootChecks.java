@@ -13,6 +13,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -116,7 +117,7 @@ final class LootChecks implements Listener {
     public void onLoot(LootGenerateEvent event) {
         Entity who = event.getEntity();
         Object holder = event.getInventoryHolder();
-        String kind = holder instanceof org.bukkit.block.BlockState b ? b.getType().name()
+        String kind = holder instanceof BlockState b ? b.getType().name()
                 : holder instanceof Entity e ? e.getType().name() : "none";
         Random random = event.getLootContext().getRandom();
         boolean drawn = random != null && random.nextInt(10) < 10;

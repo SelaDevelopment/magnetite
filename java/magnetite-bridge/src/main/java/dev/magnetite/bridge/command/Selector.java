@@ -17,6 +17,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Entity;
@@ -246,7 +247,7 @@ public final class Selector {
                 int at = reader.getCursor();
                 String value = Arguments.readKeyText(reader);
                 NamespacedKey id = NamespacedKey.fromString(value);
-                EntityType found = id == null ? null : org.bukkit.Registry.ENTITY_TYPE.get(id);
+                EntityType found = id == null ? null : Registry.ENTITY_TYPE.get(id);
                 if (found == null) {
                     reader.setCursor(at);
                     throw TYPE.createWithContext(reader, value);

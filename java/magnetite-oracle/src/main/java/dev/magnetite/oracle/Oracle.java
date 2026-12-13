@@ -8,6 +8,7 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HexFormat;
 import java.util.List;
@@ -15,6 +16,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.GlobalPos;
@@ -66,14 +68,14 @@ public final class Oracle {
         // Each tool is a class with a static run method, found by name.
         if (args.length >= 2 && args[0].equals("tool")) {
             Class<?> tool = Class.forName("dev.magnetite.oracle.tools." + args[1]);
-            tool.getMethod("run", String[].class).invoke(null, (Object) java.util.Arrays.copyOfRange(args, 2, args.length));
+            tool.getMethod("run", String[].class).invoke(null, (Object) Arrays.copyOfRange(args, 2, args.length));
             return;
         }
         Path out = Path.of(args[0]);
         try (VanillaContext ctx = VanillaContext.load()) {
             RegistryAccess access = ctx.registries().compositeAccess();
             JsonObject cases = new JsonObject();
-            BiConsumer<String, java.util.function.Consumer<RegistryFriendlyByteBuf>> add = (name, writer) -> {
+            BiConsumer<String, Consumer<RegistryFriendlyByteBuf>> add = (name, writer) -> {
                 RegistryFriendlyByteBuf buf = new RegistryFriendlyByteBuf(Unpooled.buffer(), access);
                 writer.accept(buf);
                 cases.addProperty(name, hex(buf));

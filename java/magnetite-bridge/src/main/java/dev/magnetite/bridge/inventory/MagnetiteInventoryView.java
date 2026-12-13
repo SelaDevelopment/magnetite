@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.inventory;
 
+import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
 import org.bukkit.entity.HumanEntity;
@@ -14,7 +15,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public class MagnetiteInventoryView implements InventoryView {
 
-    private static final java.util.concurrent.atomic.AtomicInteger TOKENS = new java.util.concurrent.atomic.AtomicInteger();
+    private static final AtomicInteger TOKENS = new AtomicInteger();
 
     private final HumanEntity player;
     private final Inventory top;

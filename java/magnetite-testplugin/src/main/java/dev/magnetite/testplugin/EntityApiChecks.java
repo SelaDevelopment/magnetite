@@ -5,12 +5,14 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
@@ -175,14 +177,14 @@ final class EntityApiChecks {
                     later.add("loot " + z2.getLootTable().getKey());
                     later.add("pdc " + z2.getPersistentDataContainer().get(key, PersistentDataType.STRING));
                     later.add("meta " + (z2.hasMetadata("mt") ? z2.getMetadata("mt").get(0).asInt() : -1));
-                    later.add(String.format(java.util.Locale.ROOT, "box %.2f %.2f %.2f", z2.getHeight(),
+                    later.add(String.format(Locale.ROOT, "box %.2f %.2f %.2f", z2.getHeight(),
                             z2.getWidth(), z2.getEyeHeight()));
                     later.add("near " + z2.getNearbyEntities(8, 4, 8).stream()
                             .anyMatch(e -> e.getUniqueId().equals(cow.getUniqueId())));
                     later.add("tracked " + (player != null && z2.getTrackedBy().contains(player)));
                     later.add("sounds " + (z2.getSoundCategory() == SoundCategory.HOSTILE) + " "
                             + (c2.getSoundCategory() == SoundCategory.NEUTRAL) + " "
-                            + (z2.getHurtSound() == org.bukkit.Sound.ENTITY_ZOMBIE_HURT));
+                            + (z2.getHurtSound() == Sound.ENTITY_ZOMBIE_HURT));
                     later.add("category " + (z2.getCategory() == EntityCategory.UNDEAD) + " "
                             + (z2.getSpawnCategory() == SpawnCategory.MONSTER) + " "
                             + (c2.getSpawnCategory() == SpawnCategory.ANIMAL));

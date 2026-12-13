@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.entity;
 
+import com.destroystokyo.paper.block.TargetBlockInfo;
+import com.destroystokyo.paper.entity.TargetEntityInfo;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
@@ -42,7 +44,7 @@ public final class Sight {
     }
 
     /** Maps the Paper fluid mode to the Bukkit one. */
-    public static FluidCollisionMode fluid(com.destroystokyo.paper.block.TargetBlockInfo.FluidMode mode) {
+    public static FluidCollisionMode fluid(TargetBlockInfo.FluidMode mode) {
         return switch (mode) {
             case NEVER -> FluidCollisionMode.NEVER;
             case SOURCE_ONLY -> FluidCollisionMode.SOURCE_ONLY;
@@ -51,13 +53,13 @@ public final class Sight {
     }
 
     /** The block and face hit along the view, like Paper getTargetBlockInfo. */
-    public static com.destroystokyo.paper.block.@Nullable TargetBlockInfo targetBlockInfo(LivingEntity self,
-            int maxDistance, com.destroystokyo.paper.block.TargetBlockInfo.FluidMode mode) {
+    public static @Nullable TargetBlockInfo targetBlockInfo(LivingEntity self,
+            int maxDistance, TargetBlockInfo.FluidMode mode) {
         RayTraceResult hit = rayTraceBlocks(self, maxDistance, fluid(mode));
         if (hit == null || hit.getHitBlock() == null || hit.getHitBlockFace() == null) {
             return null;
         }
-        return new com.destroystokyo.paper.block.TargetBlockInfo(hit.getHitBlock(), hit.getHitBlockFace());
+        return new TargetBlockInfo(hit.getHitBlock(), hit.getHitBlockFace());
     }
 
     /** The blocks along the view up to a solid one like CraftLivingEntity getLineOfSight. */
@@ -121,13 +123,13 @@ public final class Sight {
     }
 
     /** The entity and the point hit along the view. */
-    public static com.destroystokyo.paper.entity.@Nullable TargetEntityInfo targetEntityInfo(LivingEntity self,
+    public static @Nullable TargetEntityInfo targetEntityInfo(LivingEntity self,
             int maxDistance, boolean ignoreBlocks) {
         RayTraceResult hit = rayTraceEntities(self, maxDistance, ignoreBlocks);
         if (hit == null || hit.getHitEntity() == null) {
             return null;
         }
-        return new com.destroystokyo.paper.entity.TargetEntityInfo(hit.getHitEntity(), hit.getHitPosition());
+        return new TargetEntityInfo(hit.getHitEntity(), hit.getHitPosition());
     }
 
     /** Whether the eyes see another entity, using its eyes when it has any. */

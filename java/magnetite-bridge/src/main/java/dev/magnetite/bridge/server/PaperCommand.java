@@ -3,6 +3,8 @@ package dev.magnetite.bridge.server;
 import com.google.gson.GsonBuilder;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
+import com.sun.management.HotSpotDiagnosticMXBean;
+import dev.magnetite.bridge.plugin.PaperPluginMeta;
 import java.io.File;
 import java.io.IOException;
 import java.lang.management.ManagementFactory;
@@ -180,7 +182,7 @@ final class PaperCommand extends Command {
         try {
             Files.createDirectories(dir);
             Path file = dir.resolve(name + ".hprof");
-            ManagementFactory.getPlatformMXBean(com.sun.management.HotSpotDiagnosticMXBean.class)
+            ManagementFactory.getPlatformMXBean(HotSpotDiagnosticMXBean.class)
                     .dumpHeap(file.toString(), true);
             Command.broadcastCommandMessage(sender, Component.text("Heap dump saved to " + file, NamedTextColor.GREEN));
         } catch (IOException | RuntimeException e) {
@@ -314,7 +316,7 @@ final class PaperCommand extends Command {
                 entry.addProperty("name", plugin.getPluginMeta().getName());
                 entry.addProperty("version", plugin.getPluginMeta().getVersion());
                 entry.addProperty("enabled", plugin.isEnabled());
-                entry.addProperty("type", plugin.getPluginMeta() instanceof dev.magnetite.bridge.plugin.PaperPluginMeta
+                entry.addProperty("type", plugin.getPluginMeta() instanceof PaperPluginMeta
                         ? "paper" : "spigot");
                 entry.addProperty("main", plugin.getPluginMeta().getMainClass());
                 JsonArray depends = new JsonArray();

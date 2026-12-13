@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.command;
 
+import com.destroystokyo.paper.profile.PlayerProfile;
 import com.google.common.collect.Range;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonParseException;
@@ -13,7 +14,6 @@ import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
-import com.destroystokyo.paper.profile.PlayerProfile;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.argument.AxisSet;
 import io.papermc.paper.command.brigadier.argument.SignedMessageResolver;
@@ -38,9 +38,13 @@ import io.papermc.paper.math.Rotation;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
+import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.AbstractSet;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -62,6 +66,8 @@ import org.bukkit.Keyed;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
@@ -624,7 +630,7 @@ public final class Arguments {
         }, List.of("xyz", "x"), "xyz", "x");
     }
 
-    private static final class AxisSetImpl extends java.util.AbstractSet<Axis> implements AxisSet {
+    private static final class AxisSetImpl extends AbstractSet<Axis> implements AxisSet {
         private final Set<Axis> axes;
 
         AxisSetImpl(Set<Axis> axes) {
@@ -632,7 +638,7 @@ public final class Arguments {
         }
 
         @Override
-        public java.util.Iterator<Axis> iterator() {
+        public Iterator<Axis> iterator() {
             return axes.iterator();
         }
 
@@ -676,8 +682,8 @@ public final class Arguments {
             String text = readBalanced(reader);
             if (text.startsWith("#")) {
                 NamespacedKey key = NamespacedKey.fromString(text.substring(1).split("[\\[{]", 2)[0]);
-                org.bukkit.Tag<Material> blocks = key == null ? null
-                        : Bukkit.getTag(org.bukkit.Tag.REGISTRY_BLOCKS, key, Material.class);
+                Tag<Material> blocks = key == null ? null
+                        : Bukkit.getTag(Tag.REGISTRY_BLOCKS, key, Material.class);
                 if (blocks == null) {
                     reader.setCursor(start);
                     throw BLOCK.createWithContext(reader, text);
@@ -724,7 +730,7 @@ public final class Arguments {
             NamespacedKey key = readKey(reader);
             readBalanced(reader);
             if (tag) {
-                org.bukkit.Tag<Material> items = Bukkit.getTag(org.bukkit.Tag.REGISTRY_ITEMS, key, Material.class);
+                Tag<Material> items = Bukkit.getTag(Tag.REGISTRY_ITEMS, key, Material.class);
                 if (items == null) {
                     reader.setCursor(start);
                     throw ITEM.createWithContext(reader, "#" + key);
@@ -1050,7 +1056,7 @@ public final class Arguments {
     }
 
     @SuppressWarnings({"unchecked", "rawtypes"})
-    private static org.bukkit.Registry<Keyed> registry(RegistryKey<?> registryKey) {
+    private static Registry<Keyed> registry(RegistryKey<?> registryKey) {
         return RegistryAccess.registryAccess().getRegistry((RegistryKey) registryKey);
     }
 
@@ -1120,8 +1126,8 @@ public final class Arguments {
 
     /** Writes a registry name as a network string, the property of the resource parsers. */
     public static byte[] registryProperty(RegistryKey<?> registryKey) {
-        byte[] name = registryKey.key().asString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        byte[] name = registryKey.key().asString().getBytes(StandardCharsets.UTF_8);
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         int n = name.length;
         while ((n & ~0x7F) != 0) {
             out.write((n & 0x7F) | 0x80);

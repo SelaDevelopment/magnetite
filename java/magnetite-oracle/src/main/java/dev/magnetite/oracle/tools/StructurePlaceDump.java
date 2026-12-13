@@ -1,6 +1,7 @@
 package dev.magnetite.oracle.tools;
 
 import dev.magnetite.extractor.VanillaContext;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -8,12 +9,14 @@ import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.function.Predicate;
@@ -22,16 +25,25 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.core.QuartPos;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.Registry;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
+import net.minecraft.server.level.ChunkMap;
+import net.minecraft.server.level.ServerChunkCache;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.packs.resources.ResourceManager;
 import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.world.Difficulty;
+import net.minecraft.world.DifficultyInstance;
+import net.minecraft.world.attribute.EnvironmentAttributeReader;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.LevelHeightAccessor;
@@ -47,12 +59,18 @@ import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.biome.TheEndBiomeSource;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.EntityBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.chunk.ProtoChunk;
 import net.minecraft.world.level.chunk.UpgradeData;
+import net.minecraft.world.level.chunk.status.ChunkStatus;
+import net.minecraft.world.level.chunk.status.WorldGenContext;
+import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
+import net.minecraft.world.level.dimension.DimensionType;
 import net.minecraft.world.level.levelgen.Aquifer;
 import net.minecraft.world.level.levelgen.Beardifier;
 import net.minecraft.world.level.levelgen.Heightmap;
@@ -62,6 +80,7 @@ import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.WorldGenSettings;
 import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.WorldgenRandom;
 import net.minecraft.world.level.levelgen.XoroshiroRandomSource;
@@ -74,11 +93,18 @@ import net.minecraft.world.level.levelgen.structure.StructurePiece;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.TerrainAdjustment;
+import net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer;
+import net.minecraft.world.level.levelgen.structure.pools.EmptyPoolElement;
+import net.minecraft.world.level.levelgen.structure.pools.FeaturePoolElement;
 import net.minecraft.world.level.levelgen.structure.pools.JigsawJunction;
+import net.minecraft.world.level.levelgen.structure.pools.ListPoolElement;
+import net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement;
 import net.minecraft.world.level.levelgen.structure.pools.StructureTemplatePool;
 import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 import net.minecraft.world.level.storage.LevelStorageSource;
+import net.minecraft.world.level.storage.ServerLevelData;
+import net.minecraft.world.level.storage.WorldData;
 
 /** Dumps blocks placed by structure pieces and the noise stage with the Beardifier. */
 public final class StructurePlaceDump {
@@ -97,7 +123,7 @@ public final class StructurePlaceDump {
     private static int dimHeight;
     private static long seed;
     private static BiomeManager biomeManager;
-    private static net.minecraft.server.level.ServerLevel serverLevel;
+    private static ServerLevel serverLevel;
     private static final Map<Long, ProtoChunk> BIOME_CHUNKS = new HashMap<>();
 
     /** Entry point. */
@@ -139,32 +165,32 @@ public final class StructurePlaceDump {
             containers = PalettedContainerFactory.create(access);
             solidBlock = DumpUtil.solidBlock(settings);
             biomeManager = new BiomeManager(stored(), BiomeManager.obfuscateSeed(seed));
-            Holder<net.minecraft.world.level.dimension.DimensionType> dimHolder = access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(
-                dim.equals("overworld") ? net.minecraft.world.level.dimension.BuiltinDimensionTypes.OVERWORLD
-                    : dim.equals("nether") ? net.minecraft.world.level.dimension.BuiltinDimensionTypes.NETHER
-                    : net.minecraft.world.level.dimension.BuiltinDimensionTypes.END);
-            serverLevel = DumpUtil.alloc(net.minecraft.server.level.ServerLevel.class);
+            Holder<DimensionType> dimHolder = access.lookupOrThrow(Registries.DIMENSION_TYPE).getOrThrow(
+                dim.equals("overworld") ? BuiltinDimensionTypes.OVERWORLD
+                    : dim.equals("nether") ? BuiltinDimensionTypes.NETHER
+                    : BuiltinDimensionTypes.END);
+            serverLevel = DumpUtil.alloc(ServerLevel.class);
             DumpUtil.set(serverLevel, "registryAccess", access);
             DumpUtil.set(serverLevel, "dimensionTypeRegistration", dimHolder);
-            net.minecraft.server.MinecraftServer server = DumpUtil.alloc(net.minecraft.server.dedicated.DedicatedServer.class);
-            net.minecraft.world.level.levelgen.WorldGenSettings wgs = DumpUtil.alloc(net.minecraft.world.level.levelgen.WorldGenSettings.class);
+            MinecraftServer server = DumpUtil.alloc(DedicatedServer.class);
+            WorldGenSettings wgs = DumpUtil.alloc(WorldGenSettings.class);
             DumpUtil.set(wgs, "options", new WorldOptions(seed, false, false));
             DumpUtil.set(server, "worldGenSettings", wgs);
             DumpUtil.set(server, "worldData", Proxy.newProxyInstance(StructurePlaceDump.class.getClassLoader(),
-                new Class<?>[] {net.minecraft.world.level.storage.WorldData.class}, (px, m, ar) -> {
+                new Class<?>[] {WorldData.class}, (px, m, ar) -> {
                     if (m.getName().equals("isFlatWorld")) {
                         return false;
                     }
                     if (m.getName().equals("enabledFeatures")) {
-                        return net.minecraft.world.flag.FeatureFlags.VANILLA_SET;
+                        return FeatureFlags.VANILLA_SET;
                     }
                     throw new UnsupportedOperationException("worldData." + m.getName());
                 }));
             DumpUtil.set(serverLevel, "server", server);
-            net.minecraft.server.level.ServerChunkCache cache = DumpUtil.alloc(net.minecraft.server.level.ServerChunkCache.class);
-            net.minecraft.server.level.ChunkMap map = DumpUtil.alloc(net.minecraft.server.level.ChunkMap.class);
-            DumpUtil.set(map, "entityMap", new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>());
-            DumpUtil.set(map, "worldGenContext", new net.minecraft.world.level.chunk.status.WorldGenContext(serverLevel, generator, null, null, null, null));
+            ServerChunkCache cache = DumpUtil.alloc(ServerChunkCache.class);
+            ChunkMap map = DumpUtil.alloc(ChunkMap.class);
+            DumpUtil.set(map, "entityMap", new Int2ObjectOpenHashMap<>());
+            DumpUtil.set(map, "worldGenContext", new WorldGenContext(serverLevel, generator, null, null, null, null));
             DumpUtil.set(cache, "chunkMap", map);
             DumpUtil.set(serverLevel, "chunkSource", cache);
             Object ld = levelData();
@@ -282,14 +308,14 @@ public final class StructurePlaceDump {
                         error = sb.toString();
                     }
                     out.append("place ").append(id).append(' ').append(cx).append(' ').append(cz).append(' ').append(error.isEmpty() ? "ok" : "error " + error).append('\n');
-                    out.append("tsum ").append(java.util.Arrays.hashCode(terrain)).append((char) 10);
+                    out.append("tsum ").append(Arrays.hashCode(terrain)).append((char) 10);
                     diff(out, terrain, ids(work));
                     if (System.getenv("MAG_NTSUM") != null) {
                         for (int dz = -1; dz <= 1; dz++) {
                             for (int dx = -1; dx <= 1; dx++) {
                                 if (dx != 0 || dz != 0) {
                                     out.append("ntsum ").append(dx).append(' ').append(dz).append(' ')
-                                        .append(java.util.Arrays.hashCode(ids(neighbor(cx + dx, cz + dz)))).append((char) 10);
+                                        .append(Arrays.hashCode(ids(neighbor(cx + dx, cz + dz)))).append((char) 10);
                                 }
                             }
                         }
@@ -325,9 +351,9 @@ public final class StructurePlaceDump {
 
     private static Object levelData() {
         return Proxy.newProxyInstance(StructurePlaceDump.class.getClassLoader(),
-            new Class<?>[] {net.minecraft.world.level.storage.ServerLevelData.class}, (px, mm, ar) -> {
+            new Class<?>[] {ServerLevelData.class}, (px, mm, ar) -> {
                 if (mm.getName().equals("getDifficulty")) {
-                    return net.minecraft.world.Difficulty.NORMAL;
+                    return Difficulty.NORMAL;
                 }
                 if (mm.getName().equals("isHardcore")) {
                     return false;
@@ -357,24 +383,24 @@ public final class StructurePlaceDump {
             }
             p.postProcess(level, manager, generator, random, chunkBB, chunkPos, reference);
         }
-        start.getStructure().afterPlace(level, manager, generator, random, chunkBB, chunkPos, new net.minecraft.world.level.levelgen.structure.pieces.PiecesContainer(pieces));
+        start.getStructure().afterPlace(level, manager, generator, random, chunkBB, chunkPos, new PiecesContainer(pieces));
     }
 
-    private static boolean hasFeature(net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement e) {
-        return e instanceof net.minecraft.world.level.levelgen.structure.pools.FeaturePoolElement;
+    private static boolean hasFeature(StructurePoolElement e) {
+        return e instanceof FeaturePoolElement;
     }
 
     // Replaces feature members of list elements by empty elements so the other members still place.
     @SuppressWarnings("unchecked")
-    private static void stripFeatures(net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement e) {
-        if (e instanceof net.minecraft.world.level.levelgen.structure.pools.ListPoolElement l) {
+    private static void stripFeatures(StructurePoolElement e) {
+        if (e instanceof ListPoolElement l) {
             try {
-                java.lang.reflect.Field f = net.minecraft.world.level.levelgen.structure.pools.ListPoolElement.class.getDeclaredField("elements");
+                Field f = ListPoolElement.class.getDeclaredField("elements");
                 f.setAccessible(true);
-                List<net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement> list = new ArrayList<>((List<net.minecraft.world.level.levelgen.structure.pools.StructurePoolElement>) f.get(l));
+                List<StructurePoolElement> list = new ArrayList<>((List<StructurePoolElement>) f.get(l));
                 for (int i = 0; i < list.size(); i++) {
                     if (hasFeature(list.get(i))) {
-                        list.set(i, net.minecraft.world.level.levelgen.structure.pools.EmptyPoolElement.INSTANCE);
+                        list.set(i, EmptyPoolElement.INSTANCE);
                     } else {
                         stripFeatures(list.get(i));
                     }
@@ -393,7 +419,7 @@ public final class StructurePlaceDump {
         final Map<Long, List<Started>> starts = new HashMap<>();
 
         ChunkGeneratorStructureStateHolder(ResourceKey<Level> levelKey, HolderLookup.RegistryLookup<NormalNoise> noises, int radius) throws Exception {
-            var state = net.minecraft.world.level.chunk.ChunkGeneratorStructureState.createForNormal(
+            var state = ChunkGeneratorStructureState.createForNormal(
                 rs, seed, new ChunkPos(0, 0), biomeSource, access.lookupOrThrow(Registries.STRUCTURE_SET));
             Climate.Sampler climate = rs.createClimateSampler(SamplerContext.builder().enableCaches().build());
             LevelHeightAccessor accessor = LevelHeightAccessor.create(dimMinY, dimHeight);
@@ -524,13 +550,13 @@ public final class StructurePlaceDump {
                 biomeChunk(cx + dx, cz + dz);
             }
         }
-        chunk.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES);
+        chunk.setPersistedStatus(ChunkStatus.BIOMES);
         try (NoiseChunk nc = DumpUtil.noiseChunk(settings, rs, fluidPicker, volume, beard)) {
             DumpUtil.fillNoise(chunk, nc, solidBlock);
         }
         // Vanilla snapshots the worldgen heightmaps when terrain ends, before any structure places blocks.
         Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG));
-        chunk.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.TERRAIN);
+        chunk.setPersistedStatus(ChunkStatus.TERRAIN);
         return chunk;
     }
 
@@ -543,7 +569,7 @@ public final class StructurePlaceDump {
             NoiseBiomeResolver r = biomeSource.createResolverForChunk(climate, cx * 4, baseQy, cz * 4, 4, quartsY, 4);
             ProtoChunk pc = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, LevelHeightAccessor.create(dimMinY, dimHeight), containers, null);
             pc.fillNoiseBiomesFromNoise(containers, r);
-            pc.setPersistedStatus(net.minecraft.world.level.chunk.status.ChunkStatus.NOISE_BIOMES);
+            pc.setPersistedStatus(ChunkStatus.NOISE_BIOMES);
             return pc;
         });
     }
@@ -621,7 +647,7 @@ public final class StructurePlaceDump {
 
         BlockState get(BlockPos p) {
             if (!inY(p)) {
-                return net.minecraft.world.level.block.Blocks.AIR.defaultBlockState();
+                return Blocks.AIR.defaultBlockState();
             }
             if (inRegion(p)) {
                 return regionChunk(p.getX() >> 4, p.getZ() >> 4).getBlockState(p);
@@ -638,7 +664,7 @@ public final class StructurePlaceDump {
                 }
                 short[] before = ids(neighbor(x, z));
                 short[] after = ids(e.getValue());
-                if (!java.util.Arrays.equals(before, after)) {
+                if (!Arrays.equals(before, after)) {
                     out.append("nbr ").append(x - cx).append(' ').append(z - cz).append((char) 10);
                     diff(out, before, after);
                 }
@@ -728,7 +754,7 @@ public final class StructurePlaceDump {
                         }
                     }
                     if (a.length == 2) {
-                        return be != null && be.getType() == a[1] ? java.util.Optional.of(be) : java.util.Optional.empty();
+                        return be != null && be.getType() == a[1] ? Optional.of(be) : Optional.empty();
                     }
                     return be;
                 }
@@ -740,19 +766,19 @@ public final class StructurePlaceDump {
                 case "getSeed":
                     return seed;
                 case "getCurrentDifficultyAt":
-                    return new net.minecraft.world.DifficultyInstance(net.minecraft.world.Difficulty.NORMAL, 0L, 0L, 0.0F);
+                    return new DifficultyInstance(Difficulty.NORMAL, 0L, 0L, 0.0F);
                 case "isClientSide":
                     return false;
                 case "getLevelData":
                     return levelData();
                 case "environmentAttributes":
-                    return net.minecraft.world.attribute.EnvironmentAttributeReader.EMPTY;
+                    return EnvironmentAttributeReader.EMPTY;
                 case "getLevel":
                     return serverLevel;
                 case "getRandom":
                     return new XoroshiroRandomSource(1L);
                 case "enabledFeatures":
-                    return net.minecraft.world.flag.FeatureFlags.VANILLA_SET;
+                    return FeatureFlags.VANILLA_SET;
                 case "getSeaLevel":
                     return settings.seaLevel();
                 case "getBiome":

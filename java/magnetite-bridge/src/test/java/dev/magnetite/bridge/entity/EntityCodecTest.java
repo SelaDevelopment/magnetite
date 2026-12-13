@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.bukkit.NamespacedKey;
 import org.bukkit.attribute.AttributeModifier;
+import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 import org.junit.jupiter.api.Test;
@@ -45,7 +46,7 @@ class EntityCodecTest {
     @Test
     void modifierAddsMarkTransientOnesForThePlayerData() {
         AttributeModifier boost = new AttributeModifier(new NamespacedKey("papertest", "boost"), 4,
-                AttributeModifier.Operation.ADD_SCALAR, org.bukkit.inventory.EquipmentSlotGroup.ANY);
+                AttributeModifier.Operation.ADD_SCALAR, EquipmentSlotGroup.ANY);
         for (boolean transientOnly : new boolean[] {false, true}) {
             byte[] bytes = MagnetiteAttributeInstance.addRequest(12, "minecraft:max_health", boost, transientOnly)
                     .toBytes();

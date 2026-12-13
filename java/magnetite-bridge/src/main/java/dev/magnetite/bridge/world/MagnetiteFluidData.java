@@ -5,8 +5,12 @@ import dev.magnetite.bridge.Wire;
 import io.papermc.paper.block.fluid.FluidData;
 import org.bukkit.Fluid;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.block.data.Levelled;
+import org.bukkit.block.data.Waterlogged;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -62,15 +66,15 @@ public final class MagnetiteFluidData implements FluidData {
     }
 
     /** Makes the fluid of block data that is not in a world, like a generator region holds. */
-    public static FluidData of(org.bukkit.block.data.BlockData data) {
-        org.bukkit.Material m = data.getMaterial();
-        if (data instanceof org.bukkit.block.data.Waterlogged w && w.isWaterlogged()
-                || m == org.bukkit.Material.BUBBLE_COLUMN) {
+    public static FluidData of(BlockData data) {
+        Material m = data.getMaterial();
+        if (data instanceof Waterlogged w && w.isWaterlogged()
+                || m == Material.BUBBLE_COLUMN) {
             return new MagnetiteFluidData(Fluid.WATER, 8, true);
         }
-        if ((m == org.bukkit.Material.WATER || m == org.bukkit.Material.LAVA)
-                && data instanceof org.bukkit.block.data.Levelled l) {
-            boolean water = m == org.bukkit.Material.WATER;
+        if ((m == Material.WATER || m == Material.LAVA)
+                && data instanceof Levelled l) {
+            boolean water = m == Material.WATER;
             int legacy = l.getLevel();
             if (legacy == 0) {
                 return new MagnetiteFluidData(water ? Fluid.WATER : Fluid.LAVA, 8, true);

@@ -17,6 +17,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -363,7 +364,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         }
     }
 
-    private static boolean ask(Entry e, java.util.function.BooleanSupplier q) {
+    private static boolean ask(Entry e, BooleanSupplier q) {
         try {
             return q.getAsBoolean();
         } catch (RuntimeException | LinkageError t) {

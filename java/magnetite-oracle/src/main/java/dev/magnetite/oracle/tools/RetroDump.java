@@ -1,6 +1,7 @@
 package dev.magnetite.oracle.tools;
 
 import dev.magnetite.extractor.VanillaContext;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Proxy;
@@ -44,6 +45,7 @@ import net.minecraft.util.SimpleBitStorage;
 import net.minecraft.util.StaticCache2D;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.util.datafix.DataFixers;
+import net.minecraft.world.Difficulty;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
@@ -58,6 +60,7 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.ChunkGeneratorStructureState;
 import net.minecraft.world.level.chunk.DataLayer;
+import net.minecraft.world.level.chunk.ImposterProtoChunk;
 import net.minecraft.world.level.chunk.LevelChunkSection;
 import net.minecraft.world.level.chunk.LightChunkGetter;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
@@ -81,6 +84,8 @@ import net.minecraft.world.level.levelgen.structure.Structure;
 import net.minecraft.world.level.levelgen.structure.StructureSet;
 import net.minecraft.world.level.levelgen.structure.StructureStart;
 import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSerializationContext;
+import net.minecraft.world.level.levelgen.synth.NormalNoise;
+import net.minecraft.world.level.storage.ServerLevelData;
 
 /** Upgrades region files of older versions with the vanilla fixers and generation tasks, and keeps the saves before and after. */
 public final class RetroDump {
@@ -411,11 +416,11 @@ public final class RetroDump {
     }
 
     private static Object levelData() {
-        return Proxy.newProxyInstance(RetroDump.class.getClassLoader(), new Class<?>[] {net.minecraft.world.level.storage.ServerLevelData.class},
+        return Proxy.newProxyInstance(RetroDump.class.getClassLoader(), new Class<?>[] {ServerLevelData.class},
             (proxy, method, args) -> {
                 Class<?> type = method.getReturnType();
-                if (type == net.minecraft.world.Difficulty.class) {
-                    return net.minecraft.world.Difficulty.NORMAL;
+                if (type == Difficulty.class) {
+                    return Difficulty.NORMAL;
                 } else if (type == long.class) {
                     return 0L;
                 } else if (type == int.class) {
@@ -448,7 +453,7 @@ public final class RetroDump {
             DumpUtil.LevelStub stub = DumpUtil.serverLevel(ctx, access, dimension, generator, seed, "retrodump");
             level = stub.level();
             LevelHeightAccessor accessor = LevelHeightAccessor.create(BlendDump.MIN_Y, BlendDump.HEIGHT);
-            HolderLookup.RegistryLookup<net.minecraft.world.level.levelgen.synth.NormalNoise> noises = access.lookupOrThrow(Registries.NOISE);
+            HolderLookup.RegistryLookup<NormalNoise> noises = access.lookupOrThrow(Registries.NOISE);
             prepareLevel(ctx, stub, RandomState.createForGenerator(noises, seed, generator, accessor), seed);
 
             old = new BlendDump.World();
@@ -484,7 +489,7 @@ public final class RetroDump {
         chunkMap.random = random;
         chunkMap.structures = generator.createState(access.lookupOrThrow(Registries.STRUCTURE_SET), random, seed);
         DumpUtil.set(chunkMap, "worldGenContext", context);
-        DumpUtil.set(chunkMap, "entityMap", new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>());
+        DumpUtil.set(chunkMap, "entityMap", new Int2ObjectOpenHashMap<>());
         DumpUtil.set(level.getChunkSource(), "chunkMap", chunkMap);
         LightChunkGetter chunks = (LightChunkGetter) Proxy.newProxyInstance(RetroDump.class.getClassLoader(),
             new Class<?>[] {LightChunkGetter.class}, (proxy, method, args) -> method.getName().equals("getLevel") ? level : null);
@@ -589,7 +594,7 @@ public final class RetroDump {
 
     /** The complete chunk behind the read only view generation sees. */
     private static ChunkAccess wrapped(final ChunkAccess chunk) {
-        return chunk instanceof net.minecraft.world.level.chunk.ImposterProtoChunk full ? full.getWrapped() : chunk;
+        return chunk instanceof ImposterProtoChunk full ? full.getWrapped() : chunk;
     }
 
     private static void store(final SimpleRegionStorage disk, final Map<ChunkPos, CompoundTag> chunks) {

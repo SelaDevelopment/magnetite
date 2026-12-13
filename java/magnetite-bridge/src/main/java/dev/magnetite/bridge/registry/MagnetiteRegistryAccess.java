@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.registry;
 
+import dev.magnetite.bridge.inventory.ComponentRegistry;
+import dev.magnetite.bridge.inventory.MagnetiteMenuType;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
 import java.lang.reflect.Field;
@@ -24,6 +26,7 @@ import org.bukkit.entity.memory.MemoryKey;
 import org.bukkit.generator.structure.Structure;
 import org.bukkit.generator.structure.StructureType;
 import org.bukkit.inventory.ItemType;
+import org.bukkit.inventory.MenuType;
 import org.bukkit.potion.PotionEffectType;
 import org.jspecify.annotations.Nullable;
 
@@ -102,7 +105,7 @@ public final class MagnetiteRegistryAccess implements RegistryAccess {
             return new KeyedRegistry<>(key, (Collection<T>) (Collection) MemoryKey.values());
         }
         if (key == RegistryKey.DATA_COMPONENT_TYPE) {
-            return (Registry<T>) (Registry) dev.magnetite.bridge.inventory.ComponentRegistry.get();
+            return (Registry<T>) (Registry) ComponentRegistry.get();
         }
         List<String> holders = new ArrayList<>();
         holders.add(type.getName());
@@ -146,8 +149,8 @@ public final class MagnetiteRegistryAccess implements RegistryAccess {
         if (type == MusicInstrument.class) {
             return (key, ordinal) -> new KeyedSimpleEntries.KeyedMusicInstrument(key);
         }
-        if (type == org.bukkit.inventory.MenuType.class) {
-            return (key, ordinal) -> new dev.magnetite.bridge.inventory.MagnetiteMenuType(key);
+        if (type == MenuType.class) {
+            return (key, ordinal) -> new MagnetiteMenuType(key);
         }
         if (type.isInterface()) {
             String path = registry.key().value();

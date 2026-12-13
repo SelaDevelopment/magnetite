@@ -3,15 +3,20 @@ package dev.magnetite.bridge.world;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
+import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
+import dev.magnetite.bridge.registry.Unimplemented;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Location;
 import org.bukkit.Raid;
 import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Raider;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.jspecify.annotations.Nullable;
 
 /** A raid of a world like the CraftBukkit raid, where every getter reads the live raid again. */
@@ -231,18 +236,18 @@ final class MagnetiteRaid implements Raid {
     }
 
     // Raid data plugins keep, for as long as the server runs.
-    private static final java.util.Map<Long, org.bukkit.persistence.PersistentDataContainer> DATA =
-            new java.util.concurrent.ConcurrentHashMap<>();
+    private static final Map<Long, PersistentDataContainer> DATA =
+            new ConcurrentHashMap<>();
 
     @Override
-    public org.bukkit.persistence.PersistentDataContainer getPersistentDataContainer() {
+    public PersistentDataContainer getPersistentDataContainer() {
         return DATA.computeIfAbsent(((long) world.rustId() << 32) | (id & 0xFFFFFFFFL),
-                k -> new dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer());
+                k -> new MagnetitePersistentDataContainer());
     }
 
     @Override
     public BossBar getBossBar() {
-        throw dev.magnetite.bridge.registry.Unimplemented.of("Raid.getBossBar");
+        throw Unimplemented.of("Raid.getBossBar");
     }
 
     @Override

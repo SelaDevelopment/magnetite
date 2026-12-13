@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.scheduler;
 
+import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.base.AbstractScheduler;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -40,7 +41,7 @@ public final class MagnetiteScheduler extends AbstractScheduler {
     /** Runs every task due at a tick. Server thread only. */
     public void heartbeat(long tick) {
         currentTick = tick;
-        dev.magnetite.bridge.ServerThread.runQueued();
+        ServerThread.runQueued();
         queue.runDue(tick, task -> {
             if (task.isCancelled()) {
                 return false;

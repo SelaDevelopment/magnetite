@@ -15,6 +15,7 @@ import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.math.BlockPosition;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -22,13 +23,20 @@ import java.util.concurrent.TimeUnit;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scheduler.BukkitWorker;
+import org.bukkit.util.RayTraceResult;
+import org.bukkit.util.Vector;
 
 /** A Paper plugin that registers Brigadier commands and uses a class from its loader library. */
 public final class PaperTestPlugin extends JavaPlugin implements Listener {
@@ -83,8 +91,8 @@ public final class PaperTestPlugin extends JavaPlugin implements Listener {
                             + ctx.getSource().getPlayerOrThrow().isTransferred())))
                     .then(Commands.literal("fake").executes(ctx -> {
                         Player p = ctx.getSource().getPlayerOrThrow();
-                        org.bukkit.Location at = p.getLocation().getBlock().getLocation().add(0, 5, 0);
-                        p.sendBlockChange(at, org.bukkit.Material.GOLD_BLOCK.createBlockData());
+                        Location at = p.getLocation().getBlock().getLocation().add(0, 5, 0);
+                        p.sendBlockChange(at, Material.GOLD_BLOCK.createBlockData());
                         return reply(ctx, "fake " + at.getBlockX() + " " + at.getBlockY() + " " + at.getBlockZ());
                     }))
                     .then(Commands.literal("select").executes(ctx -> reply(ctx, "select "
@@ -93,9 +101,9 @@ public final class PaperTestPlugin extends JavaPlugin implements Listener {
                             + Bukkit.dispatchCommand(Bukkit.getConsoleSender(), "time set 1000"))))
                     .then(Commands.literal("ray").executes(ctx -> {
                         Player p = ctx.getSource().getPlayerOrThrow();
-                        org.bukkit.util.RayTraceResult hit = p.getWorld().rayTraceBlocks(p.getLocation().add(0, 0.5, 0),
-                                new org.bukkit.util.Vector(0, -1, 0), 8);
-                        p.playSound(p.getLocation(), org.bukkit.Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
+                        RayTraceResult hit = p.getWorld().rayTraceBlocks(p.getLocation().add(0, 0.5, 0),
+                                new Vector(0, -1, 0), 8);
+                        p.playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1, 1);
                         return reply(ctx, "ray " + (hit == null || hit.getHitBlock() == null ? "none"
                                 : hit.getHitBlock().getType() + " " + hit.getHitBlockFace()));
                     }))
@@ -185,17 +193,17 @@ public final class PaperTestPlugin extends JavaPlugin implements Listener {
     // Stores a cookie, then reads it back once the client answers.
     private int cookie(CommandContext<CommandSourceStack> ctx) throws CommandSyntaxException {
         Player p = ctx.getSource().getPlayerOrThrow();
-        org.bukkit.NamespacedKey key = new org.bukkit.NamespacedKey(this, "test");
+        NamespacedKey key = new NamespacedKey(this, "test");
         p.storeCookie(key, new byte[] {1, 2, 3});
         p.retrieveCookie(key).whenComplete((value, error) -> p.sendMessage("cookie "
                 + (error != null ? "failed " + error : value == null ? "missing"
-                        : java.util.Arrays.toString(value).replace(" ", ""))));
+                        : Arrays.toString(value).replace(" ", ""))));
         return 1;
     }
 
     /** Records the reason of the last quit. */
     @EventHandler
-    public void onQuit(org.bukkit.event.player.PlayerQuitEvent event) {
+    public void onQuit(PlayerQuitEvent event) {
         lastQuit = event.getPlayer().getName() + " " + event.getReason();
     }
 

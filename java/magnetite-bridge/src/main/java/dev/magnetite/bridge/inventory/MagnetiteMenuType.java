@@ -4,6 +4,7 @@ import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.registry.RegistryElements;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
 import java.util.Set;
@@ -11,13 +12,17 @@ import java.util.function.Predicate;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
+import org.bukkit.FeatureFlag;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.NamespacedKey;
 import org.bukkit.Nameable;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.type.Chest;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
@@ -154,7 +159,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
     }
 
     @Override
-    public Set<org.bukkit.FeatureFlag> requiredFeatures() {
+    public Set<FeatureFlag> requiredFeatures() {
         return Set.of();
     }
 
@@ -264,7 +269,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
         // A menu whose items Java holds, like a detached block entity or a plain container.
         InventoryView detached(MagnetitePlayer p, Component shown) {
             int code = type.code;
-            org.bukkit.event.inventory.InventoryType t = MenuViews.typeOf(code);
+            InventoryType t = MenuViews.typeOf(code);
             int size = code >= 1 && code <= 6 ? code * 9 : code == 125 ? 27 : t.getDefaultSize();
             MagnetiteInventory inv = new MagnetiteInventory(null, t, size, shown);
             return MenuViews.typed(p, code, inv, null, shown, null, plan(MenuViews.Route.RECORD));
@@ -381,7 +386,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
         // True when the block at the location makes a menu of this type, like the type check of Paper.
         private boolean matches(Block block) {
             Material m = block.getType();
-            boolean onJukebox = block.getRelative(org.bukkit.block.BlockFace.DOWN).getType() == Material.JUKEBOX;
+            boolean onJukebox = block.getRelative(BlockFace.DOWN).getType() == Material.JUKEBOX;
             return switch (type.code) {
                 case 3 -> (m == Material.CHEST || m == Material.TRAPPED_CHEST) && !onJukebox || m == Material.BARREL;
                 case 125 -> (m == Material.CHEST || m == Material.TRAPPED_CHEST) && onJukebox;
@@ -409,7 +414,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
 
         private static @Nullable Inventory blockItems(MagnetitePlayer p, Block block,
                 @Nullable InventoryHolder holder) {
-            if (!(p.getWorld() instanceof dev.magnetite.bridge.world.MagnetiteWorld w)) {
+            if (!(p.getWorld() instanceof MagnetiteWorld w)) {
                 return null;
             }
             return BlockInventories.of(w.rustId(), block.getX(), block.getY(), block.getZ(), holder);
@@ -464,7 +469,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
                 m = title == null ? new PluginMerchant(Component.empty()) : new PluginMerchant(title);
             }
             Component fallback;
-            if (m instanceof org.bukkit.entity.Entity e) {
+            if (m instanceof Entity e) {
                 fallback = e.customName() != null ? e.customName() : Component.translatable(e.getType().translationKey());
             } else if (m instanceof PluginMerchant pm) {
                 fallback = pm.title();

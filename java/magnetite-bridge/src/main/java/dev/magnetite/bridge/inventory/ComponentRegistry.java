@@ -4,11 +4,14 @@ import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.registry.tag.Tag;
 import io.papermc.paper.registry.tag.TagKey;
 import java.util.Collection;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.NoSuchElementException;
+import java.util.Set;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.stream.Stream;
@@ -60,7 +63,7 @@ public final class ComponentRegistry implements Registry<DataComponentType> {
             LOGGER.log(Level.WARNING, "Could not read the data component types, using the Paper ones", e);
         }
         // The Paper types, for a table without the host call.
-        java.util.Set<String> paper = new java.util.LinkedHashSet<>(ComponentAdapters.valuedNames());
+        Set<String> paper = new LinkedHashSet<>(ComponentAdapters.valuedNames());
         paper.addAll(ComponentAdapters.NON_VALUED);
         for (String name : paper) {
             NamespacedKey key = NamespacedKey.fromString(name);
@@ -68,7 +71,7 @@ public final class ComponentRegistry implements Registry<DataComponentType> {
                 out.put(key, ComponentType.of(key, !ComponentAdapters.TRANSIENT.contains(name)));
             }
         }
-        return java.util.Collections.unmodifiableMap(out);
+        return Collections.unmodifiableMap(out);
     }
 
     /** Finds a type by its full component name. */

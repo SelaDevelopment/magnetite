@@ -8,11 +8,14 @@ import java.util.Arrays;
 import java.util.Iterator;
 import org.bukkit.Bukkit;
 import org.bukkit.event.inventory.InventoryType;
+import org.bukkit.inventory.BlastingRecipe;
 import org.bukkit.inventory.CookingRecipe;
+import org.bukkit.inventory.FurnaceRecipe;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.view.AnvilView;
 import org.jspecify.annotations.Nullable;
 
@@ -210,9 +213,9 @@ final class TypedInventories {
             return false;
         }
         Class<?> kind = switch (type) {
-            case BLAST_FURNACE -> org.bukkit.inventory.BlastingRecipe.class;
-            case SMOKER -> org.bukkit.inventory.SmokingRecipe.class;
-            default -> org.bukkit.inventory.FurnaceRecipe.class;
+            case BLAST_FURNACE -> BlastingRecipe.class;
+            case SMOKER -> SmokingRecipe.class;
+            default -> FurnaceRecipe.class;
         };
         Iterator<Recipe> it = Bukkit.recipeIterator();
         while (it.hasNext()) {

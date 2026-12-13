@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.entity;
 
+import com.destroystokyo.paper.ClientOption;
 import io.papermc.paper.connection.PlayerGameConnection;
 import java.net.InetSocketAddress;
 import java.net.SocketAddress;
@@ -67,7 +68,7 @@ record GameConnection(MagnetitePlayer player) implements PlayerGameConnection {
     }
 
     @Override
-    public <T> T getClientOption(com.destroystokyo.paper.ClientOption<T> type) {
+    public <T> T getClientOption(ClientOption<T> type) {
         return player.getClientOption(type);
     }
 

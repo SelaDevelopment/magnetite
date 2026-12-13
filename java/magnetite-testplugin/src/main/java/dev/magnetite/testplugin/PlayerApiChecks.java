@@ -3,6 +3,7 @@ package dev.magnetite.testplugin;
 import java.util.ArrayList;
 import java.util.List;
 import org.bukkit.Bukkit;
+import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.Statistic;
 import org.bukkit.World;
@@ -61,7 +62,7 @@ final class PlayerApiChecks {
             out.add("papi tickrate " + Bukkit.getServerTickManager().getTickRate());
             Recipe planks = Bukkit.getCraftingRecipe(new ItemStack[] {new ItemStack(Material.OAK_LOG), null, null, null},
                     w);
-            out.add("papi craft " + (planks instanceof org.bukkit.Keyed k ? k.getKey() : "none"));
+            out.add("papi craft " + (planks instanceof Keyed k ? k.getKey() : "none"));
             MapView map = Bukkit.createMap(w);
             out.add("papi map " + (Bukkit.getMap(map.getId()) == map) + " " + map.getScale());
         } catch (Throwable t) {

@@ -9,6 +9,7 @@ import io.papermc.paper.datapack.DatapackSource;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -83,7 +84,7 @@ public final class MagnetiteDatapackManager implements DatapackManager {
                     COMPATIBILITY[Math.clamp(compatibility, 0, COMPATIBILITY.length - 1)],
                     Collections.unmodifiableSet(flags), SOURCES[Math.clamp(source, 0, SOURCES.length - 1)], on));
         }
-        Map<String, Pack> byId = new java.util.HashMap<>();
+        Map<String, Pack> byId = new HashMap<>();
         for (Pack p : all) {
             byId.put(p.name, p);
         }

@@ -25,12 +25,14 @@ import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import net.kyori.adventure.key.Key;
+import net.minecraft.network.Connection;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -249,7 +251,7 @@ class PlayerChannelTest {
 
     @Test
     void noBindingWithoutAHookedConnection() {
-        assertEquals(null, PlayerChannels.of(java.util.UUID.randomUUID()));
+        assertEquals(null, PlayerChannels.of(UUID.randomUUID()));
     }
 
     @Test
@@ -294,7 +296,7 @@ class PlayerChannelTest {
             ConnectionHandler connection = channel.packetHandler();
             assertTrue(connection != null && channel.pipeline().get("packet_handler") == connection,
                 "the packet handler is the connection");
-            assertTrue(connection instanceof net.minecraft.network.Connection c && c.channel == channel,
+            assertTrue(connection instanceof Connection c && c.channel == channel,
                 "the connection holds the channel");
             assertTrue(PlayerChannels.connections().contains(connection));
             try (Arena arena = Arena.ofConfined()) {

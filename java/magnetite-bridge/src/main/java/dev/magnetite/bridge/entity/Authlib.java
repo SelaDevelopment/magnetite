@@ -1,5 +1,8 @@
 package dev.magnetite.bridge.entity;
 
+import java.util.logging.Logger;
+import org.bukkit.profile.PlayerProfile;
+
 /** Whether Mojang authlib is on the class path. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class Authlib {
@@ -19,7 +22,7 @@ public final class Authlib {
             Class.forName(GENUINE, false, loader);
             return true;
         } catch (ClassNotFoundException | LinkageError e) {
-            java.util.logging.Logger.getLogger("Minecraft").warning("Mojang authlib is not on the class path, so "
+            Logger.getLogger("Minecraft").warning("Mojang authlib is not on the class path, so "
                     + "CraftPlayer getProfile and the other authlib APIs throw until the server can download it "
                     + "on a later start.");
             return false;
@@ -32,7 +35,7 @@ public final class Authlib {
     }
 
     /** Returns the authlib GameProfile of a profile, as CraftPlayer getProfile hands out. */
-    public static Object gameProfile(org.bukkit.profile.PlayerProfile profile) {
+    public static Object gameProfile(PlayerProfile profile) {
         if (!PRESENT) {
             throw new UnsupportedOperationException("Mojang authlib is not on the class path, the server could not "
                     + "download it from libraries.minecraft.net. Use the PlayerProfile API instead.");

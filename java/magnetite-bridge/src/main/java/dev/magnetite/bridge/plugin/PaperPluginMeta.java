@@ -7,6 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Pattern;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -166,7 +167,7 @@ public final class PaperPluginMeta implements PluginMeta {
     PluginDescriptionFile toDescription() {
         return new PluginDescriptionFile(name, name, provides, main, "", getPluginDependencies(),
                 getPluginSoftDependencies(), getLoadBeforePlugins(), version, Map.of(), description, authors,
-                contributors, website, prefix, load, permissions, defaultPermission, java.util.Set.of(), apiVersion,
+                contributors, website, prefix, load, permissions, defaultPermission, Set.of(), apiVersion,
                 List.of());
     }
 

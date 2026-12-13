@@ -6,14 +6,21 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.mojang.brigadier.CommandDispatcher;
+import com.mojang.brigadier.StringReader;
+import com.mojang.brigadier.arguments.ArgumentType;
 import com.mojang.brigadier.arguments.IntegerArgumentType;
+import com.mojang.brigadier.arguments.LongArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import dev.magnetite.bridge.Wire;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import io.papermc.paper.command.brigadier.Commands;
+import java.lang.reflect.Array;
+import java.lang.reflect.Proxy;
 import java.util.ArrayList;
 import java.util.List;
+import org.bukkit.Location;
+import org.bukkit.command.CommandSender;
 import org.junit.jupiter.api.Test;
 
 /** Checks the client command tree encoding of plugin Brigadier nodes. */
@@ -120,7 +127,7 @@ class CommandTreeTest {
         dispatcher.register(Commands.literal("open").then(Commands.literal("secret").requires(s -> false)
                 .executes(c -> 1)).executes(c -> 1));
         dispatcher.register(Commands.literal("closed").requires(s -> false).executes(c -> 1));
-        CommandSourceStack source = new SourceStack(sender(), new org.bukkit.Location(null, 0, 0, 0), null);
+        CommandSourceStack source = new SourceStack(sender(), new Location(null, 0, 0, 0), null);
         List<Integer> roots = new ArrayList<>();
         List<Node> nodes = decode(CommandTree.encode(dispatcher.getRoot(), List.of("open", "closed"), source), roots);
         assertEquals(1, roots.size());
@@ -132,9 +139,9 @@ class CommandTreeTest {
 
     @Test
     void unknownTypesFallBackToStringsTheServerCompletes() {
-        CommandTree.Parser leaf = CommandTree.parser(new com.mojang.brigadier.arguments.ArgumentType<Object>() {
+        CommandTree.Parser leaf = CommandTree.parser(new ArgumentType<Object>() {
             @Override
-            public Object parse(com.mojang.brigadier.StringReader reader) {
+            public Object parse(StringReader reader) {
                 return reader.readUnquotedString();
             }
         }, false);
@@ -142,14 +149,14 @@ class CommandTreeTest {
         assertEquals(0, leaf.properties().length);
         assertTrue(leaf.askServer());
         assertArrayEquals(new byte[] {(byte) 3, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5},
-                CommandTree.parser(com.mojang.brigadier.arguments.LongArgumentType.longArg(0, 5), false)
+                CommandTree.parser(LongArgumentType.longArg(0, 5), false)
                         .properties());
     }
 
     // A sender with a name and nothing else, for the requirement checks.
-    private static org.bukkit.command.CommandSender sender() {
-        return (org.bukkit.command.CommandSender) java.lang.reflect.Proxy.newProxyInstance(
-                CommandTreeTest.class.getClassLoader(), new Class<?>[] {org.bukkit.command.CommandSender.class},
+    private static CommandSender sender() {
+        return (CommandSender) Proxy.newProxyInstance(
+                CommandTreeTest.class.getClassLoader(), new Class<?>[] {CommandSender.class},
                 (proxy, method, args) -> {
                     Class<?> r = method.getReturnType();
                     if (method.getName().equals("getName")) {
@@ -158,7 +165,7 @@ class CommandTreeTest {
                     if (!r.isPrimitive() || r == void.class) {
                         return null;
                     }
-                    return java.lang.reflect.Array.get(java.lang.reflect.Array.newInstance(r, 1), 0);
+                    return Array.get(Array.newInstance(r, 1), 0);
                 });
     }
 }

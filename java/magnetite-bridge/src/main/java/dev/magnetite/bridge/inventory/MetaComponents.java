@@ -14,6 +14,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -42,9 +43,11 @@ import org.bukkit.inventory.meta.MapMeta;
 import org.bukkit.inventory.meta.PotionMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.inventory.meta.WritableBookMeta;
+import org.bukkit.map.MapView;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
+import org.bukkit.profile.PlayerProfile;
 import org.jspecify.annotations.Nullable;
 
 /** Typed item meta views over raw item components. */
@@ -240,7 +243,7 @@ final class MetaComponents {
         putProfile(raw, ProfileComponent.write(id, name, props));
     }
 
-    private static void setProfile(Map<String, Object> raw, org.bukkit.profile.@Nullable PlayerProfile profile) {
+    private static void setProfile(Map<String, Object> raw, @Nullable PlayerProfile profile) {
         putProfile(raw, ProfileComponent.write(profile));
     }
 
@@ -273,7 +276,7 @@ final class MetaComponents {
                 return readProfile(raw);
             }
             case "setPlayerProfile", "setOwnerProfile" -> {
-                setProfile(raw, (org.bukkit.profile.PlayerProfile) a[0]);
+                setProfile(raw, (PlayerProfile) a[0]);
                 return null;
             }
             case "getOwningPlayer" -> {
@@ -996,7 +999,7 @@ final class MetaComponents {
         switch (n) {
             case "addEffect" -> {
                 List<FireworkEffect> list = explosions(raw);
-                list.add(java.util.Objects.requireNonNull((FireworkEffect) a[0]));
+                list.add(Objects.requireNonNull((FireworkEffect) a[0]));
                 writeFireworks(raw, power(raw), list);
                 return null;
             }
@@ -1096,7 +1099,7 @@ final class MetaComponents {
                 return raw.get("map_id") instanceof Number id ? Bukkit.getMap(id.intValue()) : null;
             }
             case "setMapView" -> {
-                org.bukkit.map.MapView view = (org.bukkit.map.MapView) a[0];
+                MapView view = (MapView) a[0];
                 if (view == null) {
                     raw.remove("map_id");
                 } else {

@@ -1,18 +1,44 @@
 package dev.magnetite.bridge.server;
 
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
+import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
+import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractUnsafeValues;
+import dev.magnetite.bridge.entity.EntityBytes;
+import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.ItemOps;
+import dev.magnetite.bridge.inventory.MagnetiteItemStack;
+import io.papermc.paper.entity.EntitySerializationFlag;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryKey;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.logging.Logger;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.event.DataComponentValue;
+import net.kyori.adventure.text.event.HoverEvent;
+import org.bukkit.Bukkit;
 import org.bukkit.Keyed;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.advancement.Advancement;
+import org.bukkit.block.data.BlockData;
+import org.bukkit.entity.Entity;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.material.MaterialData;
 import org.bukkit.plugin.InvalidPluginException;
 import org.bukkit.plugin.PluginDescriptionFile;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.potion.PotionType;
 import org.jspecify.annotations.Nullable;
 
 /** Unsafe values behind Bukkit getUnsafe, with legacy conversion mapping by name only. */
@@ -135,20 +161,20 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     // Items in their JSON and saved forms, through the Rust item code.
 
     @Override
-    public com.google.gson.JsonObject serializeItemAsJson(org.bukkit.inventory.ItemStack itemStack) {
+    public JsonObject serializeItemAsJson(ItemStack itemStack) {
         if (itemStack.isEmpty()) {
             throw new IllegalArgumentException("Cannot serialize empty ItemStack");
         }
-        String json = dev.magnetite.bridge.inventory.ItemOps.toJson(itemStack);
+        String json = ItemOps.toJson(itemStack);
         if (json == null) {
             throw new IllegalStateException("Could not serialize " + itemStack);
         }
-        return com.google.gson.JsonParser.parseString(json).getAsJsonObject();
+        return JsonParser.parseString(json).getAsJsonObject();
     }
 
     @Override
-    public org.bukkit.inventory.ItemStack deserializeItemFromJson(com.google.gson.JsonObject data) {
-        org.bukkit.inventory.ItemStack stack = dev.magnetite.bridge.inventory.ItemOps.fromJson(data.toString());
+    public ItemStack deserializeItemFromJson(JsonObject data) {
+        ItemStack stack = ItemOps.fromJson(data.toString());
         if (stack == null) {
             throw new IllegalArgumentException("Invalid item JSON " + data);
         }
@@ -156,15 +182,15 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     }
 
     @Override
-    public org.bukkit.inventory.ItemStack modifyItemStack(org.bukkit.inventory.ItemStack stack, String arguments) {
+    public ItemStack modifyItemStack(ItemStack stack, String arguments) {
         // Like Paper, the component argument patches the stack in place.
-        org.bukkit.inventory.ItemStack changed = dev.magnetite.bridge.inventory.ItemOps.modify(stack, arguments);
+        ItemStack changed = ItemOps.modify(stack, arguments);
         if (changed == null) {
-            java.util.logging.Logger.getLogger("Magnetite").warning("Could not parse item arguments " + arguments);
+            Logger.getLogger("Magnetite").warning("Could not parse item arguments " + arguments);
             return stack;
         }
-        if (stack instanceof dev.magnetite.bridge.inventory.MagnetiteItemStack own
-                && changed instanceof dev.magnetite.bridge.inventory.MagnetiteItemStack fresh) {
+        if (stack instanceof MagnetiteItemStack own
+                && changed instanceof MagnetiteItemStack fresh) {
             own.adopt(fresh);
         } else {
             stack.setItemMeta(changed.getItemMeta());
@@ -173,22 +199,22 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     }
 
     @Override
-    public org.bukkit.inventory.ItemStack deserializeStack(java.util.Map<String, Object> args) {
+    public ItemStack deserializeStack(Map<String, Object> args) {
         Object id = args.get("id");
         if (!(id instanceof String key) || key.isEmpty() || key.equals("minecraft:air")) {
-            return org.bukkit.inventory.ItemStack.empty();
+            return ItemStack.empty();
         }
         int count = args.get("count") instanceof Number n ? n.intValue() : 1;
-        dev.magnetite.bridge.Wire.Writer w = new dev.magnetite.bridge.Wire.Writer().i32(7).text(key).i32(count);
-        java.util.Map<?, ?> components = args.get("components") instanceof java.util.Map<?, ?> m ? m : java.util.Map.of();
+        Wire.Writer w = new Wire.Writer().i32(7).text(key).i32(count);
+        Map<?, ?> components = args.get("components") instanceof Map<?, ?> m ? m : Map.of();
         w.i32(components.size());
-        for (java.util.Map.Entry<?, ?> e : components.entrySet()) {
+        for (Map.Entry<?, ?> e : components.entrySet()) {
             w.text(String.valueOf(e.getKey())).text(String.valueOf(e.getValue()));
         }
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.ITEM,
+        HostCall.Result r = HostCall.call(HostCall.ITEM,
                 0, w.toBytes());
-        org.bukkit.inventory.ItemStack stack = r.ok()
-                ? dev.magnetite.bridge.inventory.ItemCodec.decode(r.reader().bytes()) : null;
+        ItemStack stack = r.ok()
+                ? ItemCodec.decode(r.reader().bytes()) : null;
         if (stack == null) {
             throw new IllegalArgumentException("Could not deserialize item " + args);
         }
@@ -196,14 +222,14 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     }
 
     @Override
-    public org.bukkit.inventory.ItemStack deserializeItemHover(net.kyori.adventure.text.event.HoverEvent.ShowItem item) {
-        java.util.Map<String, Object> args = new java.util.LinkedHashMap<>();
+    public ItemStack deserializeItemHover(HoverEvent.ShowItem item) {
+        Map<String, Object> args = new LinkedHashMap<>();
         args.put("id", item.item().asString());
         args.put("count", item.count());
-        java.util.Map<String, String> components = new java.util.LinkedHashMap<>();
-        for (java.util.Map.Entry<net.kyori.adventure.key.Key, net.kyori.adventure.text.event.DataComponentValue> e
+        Map<String, String> components = new LinkedHashMap<>();
+        for (Map.Entry<Key, DataComponentValue> e
                 : item.dataComponents().entrySet()) {
-            if (e.getValue() instanceof net.kyori.adventure.text.event.DataComponentValue.TagSerializable tag) {
+            if (e.getValue() instanceof DataComponentValue.TagSerializable tag) {
                 components.put(e.getKey().asString(), tag.asBinaryTag().string());
             }
         }
@@ -212,52 +238,52 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     }
 
     @Override
-    public org.bukkit.block.data.BlockData fromLegacy(Material material, byte data) {
+    public BlockData fromLegacy(Material material, byte data) {
         return fromLegacy(new MaterialData(material, data)).createBlockData();
     }
 
     @Override
-    public org.bukkit.potion.PotionType.InternalPotionData getInternalPotionData(NamespacedKey key) {
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.ITEM,
-                0, new dev.magnetite.bridge.Wire.Writer().i32(8).text(key.toString()).toBytes());
-        java.util.List<org.bukkit.potion.PotionEffect> effects = new java.util.ArrayList<>();
+    public PotionType.InternalPotionData getInternalPotionData(NamespacedKey key) {
+        HostCall.Result r = HostCall.call(HostCall.ITEM,
+                0, new Wire.Writer().i32(8).text(key.toString()).toBytes());
+        List<PotionEffect> effects = new ArrayList<>();
         boolean upgradeable = false;
         boolean extendable = false;
         if (r.ok()) {
-            dev.magnetite.bridge.Wire.Reader in = r.reader();
+            Wire.Reader in = r.reader();
             int n = in.i32();
             for (int i = 0; i < n; i++) {
                 NamespacedKey effect = NamespacedKey.fromString(in.text());
                 int amplifier = in.i32();
                 int duration = in.i32();
-                org.bukkit.potion.PotionEffectType type = effect == null ? null : org.bukkit.Registry.EFFECT.get(effect);
+                PotionEffectType type = effect == null ? null : Registry.EFFECT.get(effect);
                 if (type != null) {
-                    effects.add(new org.bukkit.potion.PotionEffect(type, duration, amplifier));
+                    effects.add(new PotionEffect(type, duration, amplifier));
                 }
             }
             upgradeable = in.i32() != 0;
             extendable = in.i32() != 0;
         }
-        return new PotionData(java.util.List.copyOf(effects), upgradeable, extendable);
+        return new PotionData(List.copyOf(effects), upgradeable, extendable);
     }
 
     /** The facts of a vanilla potion type, like CraftPotionType. */
-    private record PotionData(java.util.List<org.bukkit.potion.PotionEffect> effects, boolean upgradeable,
-            boolean extendable) implements org.bukkit.potion.PotionType.InternalPotionData {
+    private record PotionData(List<PotionEffect> effects, boolean upgradeable,
+            boolean extendable) implements PotionType.InternalPotionData {
 
         @Override
-        public org.bukkit.potion.@Nullable PotionEffectType getEffectType() {
+        public @Nullable PotionEffectType getEffectType() {
             return effects.isEmpty() ? null : effects.get(0).getType();
         }
 
         @Override
-        public java.util.List<org.bukkit.potion.PotionEffect> getPotionEffects() {
+        public List<PotionEffect> getPotionEffects() {
             return effects;
         }
 
         @Override
         public boolean isInstant() {
-            for (org.bukkit.potion.PotionEffect e : effects) {
+            for (PotionEffect e : effects) {
                 if (e.getType().isInstant()) {
                     return true;
                 }
@@ -284,32 +310,32 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     // Advancements plugins load, kept in the bukkit data pack when persisted.
 
     @Override
-    public org.bukkit.advancement.@Nullable Advancement loadAdvancement(net.kyori.adventure.key.Key key,
+    public @Nullable Advancement loadAdvancement(Key key,
             String advancement, boolean persist) {
-        java.util.List<org.bukkit.advancement.Advancement> loaded = loadAdvancements(java.util.Map.of(key, advancement),
+        List<Advancement> loaded = loadAdvancements(Map.of(key, advancement),
                 persist);
         return loaded.isEmpty() ? null : loaded.get(0);
     }
 
     @Override
-    public java.util.List<org.bukkit.advancement.Advancement> loadAdvancements(
-            java.util.Map<net.kyori.adventure.key.Key, String> advancements, boolean persist) {
-        dev.magnetite.bridge.Wire.Writer w = new dev.magnetite.bridge.Wire.Writer().i32(3).i32(persist ? 1 : 0)
+    public List<Advancement> loadAdvancements(
+            Map<Key, String> advancements, boolean persist) {
+        Wire.Writer w = new Wire.Writer().i32(3).i32(persist ? 1 : 0)
                 .i32(advancements.size());
-        for (java.util.Map.Entry<net.kyori.adventure.key.Key, String> e : advancements.entrySet()) {
+        for (Map.Entry<Key, String> e : advancements.entrySet()) {
             w.text(e.getKey().asString()).text(e.getValue());
         }
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                dev.magnetite.bridge.HostCall.SERVER, 0, w.toBytes());
-        java.util.List<org.bukkit.advancement.Advancement> out = new java.util.ArrayList<>();
+        HostCall.Result r = HostCall.call(
+                HostCall.SERVER, 0, w.toBytes());
+        List<Advancement> out = new ArrayList<>();
         if (!r.ok()) {
             return out;
         }
-        dev.magnetite.bridge.Wire.Reader in = r.reader();
+        Wire.Reader in = r.reader();
         int n = in.i32();
         for (int i = 0; i < n; i++) {
             NamespacedKey key = NamespacedKey.fromString(in.text());
-            org.bukkit.advancement.Advancement a = key == null ? null : org.bukkit.Bukkit.getAdvancement(key);
+            Advancement a = key == null ? null : Bukkit.getAdvancement(key);
             if (a != null) {
                 out.add(a);
             }
@@ -318,21 +344,21 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     }
 
     @Override
-    public byte[] serializeEntity(org.bukkit.entity.Entity entity,
-            io.papermc.paper.entity.EntitySerializationFlag... serializationFlags) {
-        return dev.magnetite.bridge.entity.EntityBytes.serialize(entity, serializationFlags, getDataVersion());
+    public byte[] serializeEntity(Entity entity,
+            EntitySerializationFlag... serializationFlags) {
+        return EntityBytes.serialize(entity, serializationFlags, getDataVersion());
     }
 
     @Override
-    public org.bukkit.entity.Entity deserializeEntity(byte[] data, World world, boolean preserveUUID,
+    public Entity deserializeEntity(byte[] data, World world, boolean preserveUUID,
             boolean preservePassengers) {
-        return dev.magnetite.bridge.entity.EntityBytes.deserialize(data, world, preserveUUID, preservePassengers);
+        return EntityBytes.deserialize(data, world, preserveUUID, preservePassengers);
     }
 
     @Override
     public boolean removeAdvancement(NamespacedKey key) {
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.SERVER,
-                0, new dev.magnetite.bridge.Wire.Writer().i32(4).text(key.toString()).toBytes());
+        HostCall.Result r = HostCall.call(HostCall.SERVER,
+                0, new Wire.Writer().i32(4).text(key.toString()).toBytes());
         return r.ok() && r.reader().i32() != 0;
     }
 }

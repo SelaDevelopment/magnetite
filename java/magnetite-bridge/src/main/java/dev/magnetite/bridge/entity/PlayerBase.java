@@ -4,6 +4,10 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractPlayer;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.item.SwingAnimation;
+import io.papermc.paper.entity.RemovalReason;
+import io.papermc.paper.math.Angle;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.ArrayList;
@@ -20,6 +24,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Predicate;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.key.Namespaced;
+import net.kyori.adventure.sound.Sound.Source;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer;
@@ -27,11 +32,14 @@ import net.kyori.adventure.util.TriState;
 import org.bukkit.Bukkit;
 import org.bukkit.Chunk;
 import org.bukkit.EntityEffect;
+import org.bukkit.GameMode;
+import org.bukkit.Input;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
+import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
 import org.bukkit.attribute.AttributeInstance;
@@ -39,6 +47,8 @@ import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityCategory;
+import org.bukkit.entity.EntitySnapshot;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
@@ -47,8 +57,12 @@ import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
+import org.bukkit.event.player.PlayerExpCooldownChangeEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
 import org.bukkit.util.BoundingBox;
 import org.jspecify.annotations.Nullable;
 
@@ -351,8 +365,8 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (BYPASSES_INVULNERABILITY.contains(type)) {
             return false;
         }
-        org.bukkit.GameMode mode = getGameMode();
-        return isInvulnerable() || mode == org.bukkit.GameMode.CREATIVE || mode == org.bukkit.GameMode.SPECTATOR;
+        GameMode mode = getGameMode();
+        return isInvulnerable() || mode == GameMode.CREATIVE || mode == GameMode.SPECTATOR;
     }
 
     // Health
@@ -585,7 +599,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     @Override
     public boolean hasNoPhysics() {
         // Like Player tick, spectators move without physics and everyone else with.
-        return noPhysics || getGameMode() == org.bukkit.GameMode.SPECTATOR;
+        return noPhysics || getGameMode() == GameMode.SPECTATOR;
     }
 
     @Override
@@ -638,7 +652,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     @SuppressWarnings("unchecked")
-    public <T> @Nullable T getData(io.papermc.paper.datacomponent.DataComponentType.Valued<T> type) {
+    public <T> @Nullable T getData(DataComponentType.Valued<T> type) {
         if (type.getKey().toString().equals("minecraft:custom_name")) {
             return (T) customName();
         }
@@ -646,14 +660,14 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
-    public <T> @Nullable T getDataOrDefault(io.papermc.paper.datacomponent.DataComponentType.Valued<? extends T> type,
+    public <T> @Nullable T getDataOrDefault(DataComponentType.Valued<? extends T> type,
             @Nullable T fallback) {
         T value = getData(type);
         return value != null ? value : fallback;
     }
 
     @Override
-    public boolean hasData(io.papermc.paper.datacomponent.DataComponentType type) {
+    public boolean hasData(DataComponentType type) {
         return type.getKey().toString().equals("minecraft:custom_name") && customName() != null;
     }
 
@@ -676,7 +690,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     public Component teamDisplayName() {
         // Like Player getDisplayName, the team of the main scoreboard decorates the name.
         Component name = Component.text(getName());
-        org.bukkit.scoreboard.Team team = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(getName());
+        Team team = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(getName());
         if (team == null) {
             return name;
         }
@@ -749,7 +763,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
-    public void setRotation(io.papermc.paper.math.Angle yaw, io.papermc.paper.math.Angle pitch) {
+    public void setRotation(Angle yaw, Angle pitch) {
         Location at = getLocation();
         float y = yaw.relative() ? at.getYaw() + yaw.degrees() : yaw.degrees();
         float p = pitch.relative() ? at.getPitch() + pitch.degrees() : pitch.degrees();
@@ -1029,10 +1043,10 @@ public abstract class PlayerBase extends AbstractPlayer {
             }
         }
         // Like Entity isAlliedTo, teammates on the main scoreboard are allies.
-        org.bukkit.scoreboard.Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
+        Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
         String otherEntry = other instanceof Player p ? p.getName() : other.getUniqueId().toString();
-        org.bukkit.scoreboard.Team mine = board.getEntryTeam(getName());
-        org.bukkit.scoreboard.Team theirs = board.getEntryTeam(otherEntry);
+        Team mine = board.getEntryTeam(getName());
+        Team theirs = board.getEntryTeam(otherEntry);
         return mine != null && theirs != null && mine.getName().equals(theirs.getName());
     }
 
@@ -1044,8 +1058,8 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
-    public net.kyori.adventure.sound.Sound.Source soundSource() {
-        return net.kyori.adventure.sound.Sound.Source.PLAYER;
+    public Source soundSource() {
+        return Source.PLAYER;
     }
 
     @Override
@@ -1144,8 +1158,8 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
-    public io.papermc.paper.entity.@Nullable RemovalReason getRemovalReason() {
-        return isOnline() ? null : io.papermc.paper.entity.RemovalReason.UNLOADED_WITH_PLAYER;
+    public @Nullable RemovalReason getRemovalReason() {
+        return isOnline() ? null : RemovalReason.UNLOADED_WITH_PLAYER;
     }
 
     @Override
@@ -1169,7 +1183,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
-    public org.bukkit.entity.@Nullable EntitySnapshot createSnapshot() {
+    public @Nullable EntitySnapshot createSnapshot() {
         // Players are never saved as entity data, like EntityType canSerialize.
         return null;
     }
@@ -1317,7 +1331,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
-    public void swingHand(EquipmentSlot hand, io.papermc.paper.datacomponent.item.SwingAnimation animation) {
+    public void swingHand(EquipmentSlot hand, SwingAnimation animation) {
         if (hand != EquipmentSlot.HAND && hand != EquipmentSlot.OFF_HAND) {
             throw new IllegalArgumentException("Expected a hand slot, got " + hand);
         }
@@ -1348,7 +1362,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     @Override
-    public void playPickupItemAnimation(org.bukkit.entity.Item item, int quantity) {
+    public void playPickupItemAnimation(Item item, int quantity) {
         act(PlayerHost.ACT_PICKUP_ANIMATION, item.getEntityId(), quantity);
     }
 
@@ -1426,7 +1440,7 @@ public abstract class PlayerBase extends AbstractPlayer {
     public boolean canCriticalAttack(Entity target) {
         // Like Player canCriticalAttack.
         return getFallDistance() > 0 && !isOnGround() && !isClimbing() && !isInWater()
-                && !hasPotionEffect(org.bukkit.potion.PotionEffectType.BLINDNESS) && !isInsideVehicle()
+                && !hasPotionEffect(PotionEffectType.BLINDNESS) && !isInsideVehicle()
                 && target instanceof LivingEntity && !isSprinting();
     }
 
@@ -1550,7 +1564,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         }
         // Like findRespawnPositionAndUseSpawnBlock, a bed or anchor must still be there.
         Material type = at.getBlock().getType();
-        boolean valid = org.bukkit.Tag.BEDS.isTagged(type) || type == Material.RESPAWN_ANCHOR;
+        boolean valid = Tag.BEDS.isTagged(type) || type == Material.RESPAWN_ANCHOR;
         return valid ? at.add(0.5, 0.5625, 0.5) : null;
     }
 
@@ -1615,7 +1629,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (location.getWorld() != getWorld()) {
             throw new IllegalArgumentException("Cannot sleep across worlds");
         }
-        if (!org.bukkit.Tag.BEDS.isTagged(location.getBlock().getType())) {
+        if (!Tag.BEDS.isTagged(location.getBlock().getType())) {
             return false;
         }
         act(PlayerHost.ACT_SLEEP, location.getBlockX(), location.getBlockY(), location.getBlockZ());
@@ -1660,9 +1674,9 @@ public abstract class PlayerBase extends AbstractPlayer {
     /** Sets the experience orb pickup cooldown. */
     public void setExpCooldown(int ticks) {
         // Like Paper, listeners hear the change with the plugin reason and may set another value.
-        org.bukkit.event.player.PlayerExpCooldownChangeEvent event = new org.bukkit.event.player
-                .PlayerExpCooldownChangeEvent((org.bukkit.entity.Player) this, ticks,
-                        org.bukkit.event.player.PlayerExpCooldownChangeEvent.ChangeReason.PLUGIN);
+        PlayerExpCooldownChangeEvent event = new org.bukkit.event.player
+                .PlayerExpCooldownChangeEvent((Player) this, ticks,
+                        PlayerExpCooldownChangeEvent.ChangeReason.PLUGIN);
         Bukkit.getPluginManager().callEvent(event);
         write(PlayerHost.XP_COOLDOWN, Math.max(0, event.getNewCooldown()));
     }
@@ -1761,7 +1775,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     /** Makes a spectator look through another entity, null for the own eyes. */
     public void setSpectatorTarget(@Nullable Entity entity) {
-        if (getGameMode() != org.bukkit.GameMode.SPECTATOR) {
+        if (getGameMode() != GameMode.SPECTATOR) {
             throw new IllegalArgumentException("Player must be in spectator mode");
         }
         write(PlayerHost.CAMERA, entity == null ? -1 : entity.getEntityId());
@@ -1778,12 +1792,12 @@ public abstract class PlayerBase extends AbstractPlayer {
     }
 
     /** The keys of the last input packet. */
-    public org.bukkit.Input getCurrentInput() {
+    public Input getCurrentInput() {
         int keys = intField(PlayerHost.INPUT);
         return new KeyInput(keys);
     }
 
-    private record KeyInput(int keys) implements org.bukkit.Input {
+    private record KeyInput(int keys) implements Input {
         @Override
         public boolean isForward() {
             return (keys & 1) != 0;

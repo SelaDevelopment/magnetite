@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Set;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.advancement.AdvancementProgress;
+import org.bukkit.advancement.AdvancementRequirement;
 import org.jspecify.annotations.Nullable;
 
 /** One player progress on one advancement, read live from Rust with awards queued and shown. */
@@ -47,11 +48,11 @@ public final class MagnetiteAdvancementProgress implements AdvancementProgress {
     @Override
     public boolean isDone() {
         Set<String> have = awarded().keySet();
-        List<org.bukkit.advancement.AdvancementRequirement> groups = advancement.getRequirements().getRequirements();
+        List<AdvancementRequirement> groups = advancement.getRequirements().getRequirements();
         if (groups.isEmpty()) {
             return have.containsAll(advancement.getCriteria());
         }
-        for (org.bukkit.advancement.AdvancementRequirement group : groups) {
+        for (AdvancementRequirement group : groups) {
             if (group.getRequiredCriteria().stream().noneMatch(have::contains)) {
                 return false;
             }

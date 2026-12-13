@@ -1,6 +1,7 @@
 package dev.magnetite.oracle.tools;
 
 import dev.magnetite.extractor.VanillaContext;
+import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
@@ -164,7 +165,7 @@ final class DumpUtil {
         ServerChunkCache cache = alloc(ServerChunkCache.class);
         ChunkMap map = alloc(ChunkMap.class);
         set(map, "worldGenContext", new WorldGenContext(level, generator, null, null, null, null));
-        set(map, "entityMap", new it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap<>());
+        set(map, "entityMap", new Int2ObjectOpenHashMap<>());
         set(cache, "chunkMap", map);
         Object getter = Proxy.newProxyInstance(DumpUtil.class.getClassLoader(), new Class<?>[] {LightChunkGetter.class},
             (proxy, method, a) -> method.getName().equals("getLevel") ? level : null);

@@ -4,16 +4,21 @@ import dev.magnetite.bridge.registry.GameData;
 import dev.magnetite.bridge.registry.Unimplemented;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
+import java.lang.reflect.ParameterizedType;
 import java.lang.reflect.Proxy;
+import java.lang.reflect.Type;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumSet;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import org.bukkit.Axis;
+import org.bukkit.Bukkit;
 import org.bukkit.Instrument;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -21,6 +26,8 @@ import org.bukkit.Note;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.Bisected;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.block.structure.Mirror;
+import org.bukkit.block.structure.StructureRotation;
 import org.jspecify.annotations.Nullable;
 
 /** Block data with real properties. */
@@ -340,7 +347,7 @@ public final class StateBlockData implements InvocationHandler {
                     return axes;
                 }
                 case "getShapes" -> {
-                    Set<Object> shapes = new java.util.LinkedHashSet<>();
+                    Set<Object> shapes = new LinkedHashSet<>();
                     for (String v : info.values(need("shape"))) {
                         shapes.add(Enum.valueOf((Class<Enum>) typeArgument(method), v.toUpperCase(Locale.ROOT)));
                     }
@@ -384,7 +391,7 @@ public final class StateBlockData implements InvocationHandler {
             String property = BlockStates.snake(name.substring(3));
             Class<?> type = types[0];
             if (name.equals("setRotation")) {
-                int at = java.util.Arrays.asList(ROTATIONS).indexOf(args[0]);
+                int at = Arrays.asList(ROTATIONS).indexOf(args[0]);
                 if (at < 0) {
                     throw new IllegalArgumentException("Illegal rotation " + args[0]);
                 }
@@ -410,8 +417,8 @@ public final class StateBlockData implements InvocationHandler {
     }
 
     private static Class<?> typeArgument(Method method) {
-        java.lang.reflect.Type t = method.getGenericReturnType();
-        if (t instanceof java.lang.reflect.ParameterizedType p
+        Type t = method.getGenericReturnType();
+        if (t instanceof ParameterizedType p
                 && p.getActualTypeArguments()[0] instanceof Class<?> c) {
             return c;
         }
@@ -483,7 +490,7 @@ public final class StateBlockData implements InvocationHandler {
                 return null;
             }
             case "rotate" -> {
-                int steps = switch ((org.bukkit.block.structure.StructureRotation) a[0]) {
+                int steps = switch ((StructureRotation) a[0]) {
                     case CLOCKWISE_90 -> 1;
                     case CLOCKWISE_180 -> 2;
                     case COUNTERCLOCKWISE_90 -> 3;
@@ -493,7 +500,7 @@ public final class StateBlockData implements InvocationHandler {
                 return null;
             }
             case "mirror" -> {
-                int mirror = switch ((org.bukkit.block.structure.Mirror) a[0]) {
+                int mirror = switch ((Mirror) a[0]) {
                     case LEFT_RIGHT -> 1;
                     case FRONT_BACK -> 2;
                     default -> 0;
@@ -503,7 +510,7 @@ public final class StateBlockData implements InvocationHandler {
             }
             case "createBlockState" -> {
                 return MagnetiteBlockState.detached(
-                        (MagnetiteWorld) org.bukkit.Bukkit.getWorlds().get(0), (BlockData) proxy);
+                        (MagnetiteWorld) Bukkit.getWorlds().get(0), (BlockData) proxy);
             }
             case "getSoundGroup" -> {
                 return BlockSounds.of(state);
@@ -539,7 +546,7 @@ public final class StateBlockData implements InvocationHandler {
     private static final String[] HORIZONTAL = {"north", "east", "south", "west"};
 
     private static String turn(String face, int steps) {
-        int i = java.util.Arrays.asList(HORIZONTAL).indexOf(face);
+        int i = Arrays.asList(HORIZONTAL).indexOf(face);
         return i < 0 ? face : HORIZONTAL[(i + steps) % 4];
     }
 

@@ -7,6 +7,10 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.world.BiomeRuns;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.io.File;
 import java.lang.foreign.Arena;
 import java.lang.foreign.FunctionDescriptor;
@@ -14,20 +18,28 @@ import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.Bukkit;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
+import org.bukkit.TreeType;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.generator.BiomeProvider;
+import org.bukkit.generator.BlockPopulator;
 import org.bukkit.generator.ChunkGenerator;
+import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
@@ -98,8 +110,8 @@ public final class GeneratorHost {
         @Override
         protected Boolean computeValue(Class<?> type) {
             try {
-                return type.getMethod("populate", World.class, Random.class, org.bukkit.Chunk.class)
-                        .getDeclaringClass() != org.bukkit.generator.BlockPopulator.class;
+                return type.getMethod("populate", World.class, Random.class, Chunk.class)
+                        .getDeclaringClass() != BlockPopulator.class;
             } catch (NoSuchMethodException e) {
                 return false;
             }
@@ -131,7 +143,7 @@ public final class GeneratorHost {
             return;
         }
         for (World w : Bukkit.getWorlds()) {
-            if (!(w instanceof dev.magnetite.bridge.world.MagnetiteWorld mw)) {
+            if (!(w instanceof MagnetiteWorld mw)) {
                 continue;
             }
             int id = mw.rustId();
@@ -157,7 +169,7 @@ public final class GeneratorHost {
     /** Tells whether some world has a block populator with the old whole chunk call. */
     public static boolean oldPopulators() {
         for (World w : Bukkit.getWorlds()) {
-            for (org.bukkit.generator.BlockPopulator p : w.getPopulators()) {
+            for (BlockPopulator p : w.getPopulators()) {
                 if (OLD_POPULATE.get(p.getClass())) {
                     return true;
                 }
@@ -168,13 +180,13 @@ public final class GeneratorHost {
 
     /** Runs the old whole chunk populator call on a just generated chunk, Server thread only. */
     @SuppressWarnings("deprecation")
-    public static void populateLoaded(World world, org.bukkit.Chunk chunk) {
-        List<org.bukkit.generator.BlockPopulator> list = List.copyOf(world.getPopulators());
+    public static void populateLoaded(World world, Chunk chunk) {
+        List<BlockPopulator> list = List.copyOf(world.getPopulators());
         if (list.isEmpty()) {
             return;
         }
         Random random = loadedRandom(world.getSeed(), chunk.getX(), chunk.getZ());
-        for (org.bukkit.generator.BlockPopulator p : list) {
+        for (BlockPopulator p : list) {
             try {
                 p.populate(world, random, chunk);
             } catch (RuntimeException e) {
@@ -316,11 +328,11 @@ public final class GeneratorHost {
         if (!WORLDS.containsKey(rustId)) {
             return false;
         }
-        java.util.Set<Long> chunks = new java.util.LinkedHashSet<>();
+        Set<Long> chunks = new LinkedHashSet<>();
         for (int i = 0; i + 2 < positions.length; i += 3) {
             chunks.add(((long) (positions[i] >> 4) << 32) | ((positions[i + 2] >> 4) & 0xffffffffL));
         }
-        java.util.List<Long> list = new java.util.ArrayList<>(chunks);
+        List<Long> list = new ArrayList<>(chunks);
         for (int from = 0; from < list.size(); from += LOAD_BATCH) {
             List<Long> batch = list.subList(from, Math.min(list.size(), from + LOAD_BATCH));
             Wire.Writer w = new Wire.Writer().i32(SUB_LOAD).i32(batch.size());
@@ -508,7 +520,7 @@ public final class GeneratorHost {
         if (!r.ok()) {
             throw new IllegalStateException("Could not read the biomes of the chunk, code " + r.code());
         }
-        dev.magnetite.bridge.world.BiomeRuns runs = dev.magnetite.bridge.world.BiomeRuns.read(r.reader());
+        BiomeRuns runs = BiomeRuns.read(r.reader());
         if (runs.height() != height) {
             throw new IllegalStateException("The biomes of the chunk are " + runs.height() + " blocks high");
         }
@@ -518,7 +530,7 @@ public final class GeneratorHost {
     // Sends the block biomes a step set back to the chunk Rust lent it.
     private static void writeBiomes(int rustId, int slot, int[] ids) {
         Wire.Writer w = new Wire.Writer().i32(SUB_BIOMES_WRITE).i32(slot);
-        dev.magnetite.bridge.world.BiomeRuns.write(w, ids);
+        BiomeRuns.write(w, ids);
         HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, w.toBytes());
         if (!r.ok()) {
             LOGGER.warning("Could not keep the biomes a generator set, code " + r.code());
@@ -544,22 +556,22 @@ public final class GeneratorHost {
                     int ty = in.i32();
                     int tz = in.i32();
                     String kind = in.text();
-                    Map<String, Object> data = dev.magnetite.bridge.nbt.Nbt.decodeCompound(in.bytes());
+                    Map<String, Object> data = Nbt.decodeCompound(in.bytes());
                     int slots = in.i32();
-                    org.bukkit.inventory.ItemStack[] items = null;
+                    ItemStack[] items = null;
                     if (slots >= 0) {
-                        items = new org.bukkit.inventory.ItemStack[slots];
+                        items = new ItemStack[slots];
                         for (int s = 0; s < slots; s++) {
-                            org.bukkit.inventory.ItemStack stack = dev.magnetite.bridge.inventory.ItemCodec.decode(
+                            ItemStack stack = ItemCodec.decode(
                                     in.bytes());
-                            items[s] = stack == null ? org.bukkit.inventory.ItemStack.empty() : stack;
+                            items[s] = stack == null ? ItemStack.empty() : stack;
                         }
                     }
                     out.tiles.put(RegionStore.key(tx, ty, tz), new Tile(kind, data, items));
                 }
                 int entities = in.i32();
                 for (int i = 0; i < entities; i++) {
-                    out.entities.add(new Saved(dev.magnetite.bridge.nbt.Nbt.decodeCompound(in.bytes())));
+                    out.entities.add(new Saved(Nbt.decodeCompound(in.bytes())));
                 }
                 return out;
             }
@@ -571,19 +583,19 @@ public final class GeneratorHost {
                 for (Map.Entry<Long, Tile> e : extras.tiles.entrySet()) {
                     int[] p = RegionStore.unkey(e.getKey());
                     Tile t = e.getValue();
-                    w.i32(p[0]).i32(p[1]).i32(p[2]).text(t.kind).bytes(dev.magnetite.bridge.nbt.Nbt.encode(t.data));
+                    w.i32(p[0]).i32(p[1]).i32(p[2]).text(t.kind).bytes(Nbt.encode(t.data));
                     if (t.items == null) {
                         w.i32(-1);
                     } else {
                         w.i32(t.items.length);
-                        for (org.bukkit.inventory.ItemStack s : t.items) {
-                            w.bytes(dev.magnetite.bridge.inventory.ItemCodec.encode(s));
+                        for (ItemStack s : t.items) {
+                            w.bytes(ItemCodec.encode(s));
                         }
                     }
                 }
                 w.i32(extras.entities.size());
                 for (Saved s : extras.entities) {
-                    w.bytes(dev.magnetite.bridge.nbt.Nbt.encode(equipped(s)));
+                    w.bytes(Nbt.encode(equipped(s)));
                 }
                 HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, w.toBytes());
                 if (!r.ok()) {
@@ -600,7 +612,7 @@ public final class GeneratorHost {
             }
 
             @Override
-            public java.util.@Nullable List<int[]> treeChanges(int x, int y, int z, String feature, long seed) {
+            public @Nullable List<int[]> treeChanges(int x, int y, int z, String feature, long seed) {
                 HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, new Wire.Writer().i32(SUB_TREE)
                         .i32(x).i32(y).i32(z).text(feature).i64(seed).i32(1).toBytes());
                 if (!r.ok()) {
@@ -608,7 +620,7 @@ public final class GeneratorHost {
                 }
                 Wire.Reader in = r.reader();
                 int n = in.i32();
-                java.util.List<int[]> out = new java.util.ArrayList<>(n);
+                List<int[]> out = new ArrayList<>(n);
                 for (int i = 0; i < n; i++) {
                     out.add(new int[] {in.i32(), in.i32(), in.i32(), in.i32()});
                 }
@@ -622,20 +634,20 @@ public final class GeneratorHost {
         if (s.equipment.isEmpty()) {
             return s.data;
         }
-        Map<String, Object> data = new java.util.LinkedHashMap<>(s.data);
+        Map<String, Object> data = new LinkedHashMap<>(s.data);
         Map<String, Object> equipment = data.get("equipment") instanceof Map<?, ?> m
-                ? new java.util.LinkedHashMap<>(castMap(m)) : dev.magnetite.bridge.nbt.Nbt.compound();
+                ? new LinkedHashMap<>(castMap(m)) : Nbt.compound();
         String[] names = {"mainhand", "offhand", "feet", "legs", "chest", "head"};
-        for (Map.Entry<Integer, org.bukkit.inventory.ItemStack> e : s.equipment.entrySet()) {
+        for (Map.Entry<Integer, ItemStack> e : s.equipment.entrySet()) {
             String slot = names[e.getKey()];
-            org.bukkit.inventory.ItemStack stack = e.getValue();
+            ItemStack stack = e.getValue();
             if (stack == null || stack.isEmpty()) {
                 equipment.remove(slot);
             } else {
-                Map<String, Object> item = dev.magnetite.bridge.nbt.Nbt.compound();
+                Map<String, Object> item = Nbt.compound();
                 item.put("id", stack.getType().getKey().toString());
                 item.put("count", stack.getAmount());
-                item.put("magnetite:item", dev.magnetite.bridge.inventory.ItemCodec.encode(stack));
+                item.put("magnetite:item", ItemCodec.encode(stack));
                 equipment.put(slot, item);
             }
         }
@@ -649,7 +661,7 @@ public final class GeneratorHost {
     }
 
     /** Returns the vanilla configured feature a tree type grows, without its namespace. */
-    public static String treeFeature(org.bukkit.TreeType type) {
+    public static String treeFeature(TreeType type) {
         return GenLimitedRegion.treeFeature(type);
     }
 }

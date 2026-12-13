@@ -6,6 +6,7 @@ import java.io.File;
 import java.text.DecimalFormat;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -21,6 +22,7 @@ import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.command.defaults.VersionCommand;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.util.permissions.DefaultPermissions;
 
@@ -233,8 +235,8 @@ final class BuiltInCommands {
 
     /** Reads the aliases section of commands.yml the way CraftBukkit does. */
     static Map<String, String[]> aliases(YamlConfiguration commands) {
-        Map<String, String[]> result = new java.util.LinkedHashMap<>();
-        org.bukkit.configuration.ConfigurationSection section = commands.getConfigurationSection("aliases");
+        Map<String, String[]> result = new LinkedHashMap<>();
+        ConfigurationSection section = commands.getConfigurationSection("aliases");
         if (section == null) {
             return result;
         }

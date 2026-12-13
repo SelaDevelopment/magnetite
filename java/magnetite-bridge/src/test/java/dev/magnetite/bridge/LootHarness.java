@@ -22,6 +22,7 @@ import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.List;
 import java.util.Random;
@@ -349,7 +350,7 @@ final class LootHarness {
         rolled = many;
         assertEquals(1200, chest.populateLoot(at(0, 64, 0).build()).size());
         assertEquals(2, rolls.size(), "Rust keeps the first answer for the second call");
-        assertTrue(java.util.Arrays.equals(rolls.get(0), rolls.get(1)));
+        assertTrue(Arrays.equals(rolls.get(0), rolls.get(1)));
     }
 
     private static Wire.Writer dbl(Wire.Writer w, double v) {
@@ -380,7 +381,7 @@ final class LootHarness {
             return null;
         });
         byte[] changed = fire(payload(12, STEVE, block, loot).toBytes(), 256);
-        Wire.Reader in = new Wire.Reader(java.util.Arrays.copyOfRange(changed, 1, changed.length));
+        Wire.Reader in = new Wire.Reader(Arrays.copyOfRange(changed, 1, changed.length));
         assertEquals(0, changed[0]);
         assertEquals(1, in.i32(), "the plugin took one stack out");
         assertEquals(Material.GOLD_BLOCK, ItemCodec.decode(in.bytes()).getType());

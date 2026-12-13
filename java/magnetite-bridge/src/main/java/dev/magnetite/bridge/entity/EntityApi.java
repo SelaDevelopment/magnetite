@@ -1,12 +1,19 @@
 package dev.magnetite.bridge.entity;
 
+import com.destroystokyo.paper.block.TargetBlockInfo;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.scheduler.MagnetiteEntityScheduler;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.entity.LookAnchor;
+import io.papermc.paper.entity.RemovalReason;
+import io.papermc.paper.math.Angle;
 import java.lang.reflect.Method;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Collections;
@@ -18,14 +25,19 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 import java.util.function.Predicate;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.key.Namespaced;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.util.TriState;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.Bukkit;
+import org.bukkit.Color;
 import org.bukkit.EntityEffect;
 import org.bukkit.FluidCollisionMode;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -39,15 +51,25 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.PistonMoveReaction;
 import org.bukkit.damage.DamageSource;
+import org.bukkit.entity.Ageable;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityCategory;
+import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.Ghast;
+import org.bukkit.entity.Hoglin;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Mob;
 import org.bukkit.entity.Monster;
+import org.bukkit.entity.Phantom;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Pose;
+import org.bukkit.entity.Projectile;
+import org.bukkit.entity.Rabbit;
+import org.bukkit.entity.Shulker;
+import org.bukkit.entity.Sittable;
+import org.bukkit.entity.Slime;
 import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
@@ -55,6 +77,7 @@ import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityRemoveEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.loot.LootTable;
 import org.bukkit.metadata.MetadataStoreBase;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.permissions.PermissibleBase;
@@ -62,6 +85,8 @@ import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionAttachment;
 import org.bukkit.permissions.ServerOperator;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.scoreboard.Team;
 import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
@@ -384,8 +409,8 @@ final class EntityApi {
             case "setRotation" -> {
                 float yaw;
                 float pitch;
-                if (arg instanceof io.papermc.paper.math.Angle y) {
-                    io.papermc.paper.math.Angle p = (io.papermc.paper.math.Angle) a[1];
+                if (arg instanceof Angle y) {
+                    Angle p = (Angle) a[1];
                     Location at = location();
                     yaw = y.relative() ? at.getYaw() + y.degrees() : y.degrees();
                     pitch = p.relative() ? at.getPitch() + p.degrees() : p.degrees();
@@ -401,7 +426,7 @@ final class EntityApi {
             }
             case "lookAt" -> {
                 if (count == 4 && arg instanceof Double) {
-                    lookAt((Double) arg, (Double) a[1], (Double) a[2], (io.papermc.paper.entity.LookAnchor) a[3]);
+                    lookAt((Double) arg, (Double) a[1], (Double) a[2], (LookAnchor) a[3]);
                     return null;
                 }
                 return SKIP;
@@ -579,7 +604,7 @@ final class EntityApi {
             }
             case "teamDisplayName" -> {
                 Component name = nameComponent(self(proxy));
-                org.bukkit.scoreboard.Team team = Bukkit.getScoreboardManager().getMainScoreboard()
+                Team team = Bukkit.getScoreboardManager().getMainScoreboard()
                         .getEntryTeam(owner.uuid().toString());
                 if (team == null) {
                     return name;
@@ -630,8 +655,8 @@ final class EntityApi {
                 if (self(proxy).isValid()) {
                     return null;
                 }
-                return self(proxy).isDead() ? io.papermc.paper.entity.RemovalReason.KILLED
-                        : io.papermc.paper.entity.RemovalReason.DISCARDED;
+                return self(proxy).isDead() ? RemovalReason.KILLED
+                        : RemovalReason.DISCARDED;
             }
             case "getRemoveEventCause" -> {
                 if (self(proxy).isValid()) {
@@ -651,7 +676,7 @@ final class EntityApi {
                         ? l.getEquipment().getItemInMainHand() : ItemStack.empty();
             }
             case "getAsString" -> {
-                org.bukkit.entity.EntitySnapshot snap = self(proxy).createSnapshot();
+                EntitySnapshot snap = self(proxy).createSnapshot();
                 return snap == null ? null : snap.getAsString();
             }
             case "collidesAt" -> {
@@ -739,9 +764,9 @@ final class EntityApi {
         act(EntityHost.ROTATE, EntityHost.bits(yaw), EntityHost.bits(pitch));
     }
 
-    private void lookAt(double x, double y, double z, io.papermc.paper.entity.LookAnchor anchor) {
+    private void lookAt(double x, double y, double z, LookAnchor anchor) {
         Location from = location();
-        double fromY = anchor == io.papermc.paper.entity.LookAnchor.EYES ? from.getY() + eyeHeight() : from.getY();
+        double fromY = anchor == LookAnchor.EYES ? from.getY() + eyeHeight() : from.getY();
         double dx = x - from.getX();
         double dy = y - fromY;
         double dz = z - from.getZ();
@@ -769,7 +794,7 @@ final class EntityApi {
 
     private boolean invulnerableTo(DamageSource source) {
         Entity by = source.getCausingEntity();
-        boolean creative = by instanceof Player p && p.getGameMode() == org.bukkit.GameMode.CREATIVE;
+        boolean creative = by instanceof Player p && p.getGameMode() == GameMode.CREATIVE;
         HostCall.Result r = id() < 0 ? null
                 : EntityHost.ask(EntityHost.query(id(), EntityHost.Q_INVULNERABLE_TO)
                         .text(source.getDamageType().getKey().toString()).i32(creative ? 1 : 0));
@@ -803,8 +828,8 @@ final class EntityApi {
         EntityType type = owner.type();
         if (type == EntityType.RABBIT) {
             try {
-                return ((org.bukkit.entity.Rabbit) proxy).getRabbitType()
-                        == org.bukkit.entity.Rabbit.Type.THE_KILLER_BUNNY ? SoundCategory.HOSTILE : SoundCategory.NEUTRAL;
+                return ((Rabbit) proxy).getRabbitType()
+                        == Rabbit.Type.THE_KILLER_BUNNY ? SoundCategory.HOSTILE : SoundCategory.NEUTRAL;
             } catch (UnsupportedOperationException e) {
                 return SoundCategory.NEUTRAL;
             }
@@ -824,7 +849,7 @@ final class EntityApi {
             case "drowned" -> splash ? "entity.hostile.splash" : "entity.drowned.swim";
             case "zombie_nautilus" -> splash ? "" : "entity.zombie_nautilus.swim";
             case "nautilus" -> splash ? ""
-                    : proxy instanceof org.bukkit.entity.Ageable ag && !ag.isAdult()
+                    : proxy instanceof Ageable ag && !ag.isAdult()
                             ? "entity.baby_nautilus.swim" : "entity.nautilus.swim";
             case "cod", "salmon", "pufferfish", "tropical_fish" -> splash ? "" : "entity.fish.swim";
             case "hoglin" -> splash ? "entity.hostile.splash" : "entity.hostile.swim";
@@ -898,10 +923,10 @@ final class EntityApi {
             }
         }
         // Like Entity isAlliedTo, teammates on the main scoreboard are allies.
-        org.bukkit.scoreboard.Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
+        Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
         String otherEntry = other instanceof Player p ? p.getName() : other.getUniqueId().toString();
-        org.bukkit.scoreboard.Team mine = board.getEntryTeam(owner.uuid().toString());
-        org.bukkit.scoreboard.Team theirs = board.getEntryTeam(otherEntry);
+        Team mine = board.getEntryTeam(owner.uuid().toString());
+        Team theirs = board.getEntryTeam(otherEntry);
         return mine != null && theirs != null && mine.getName().equals(theirs.getName());
     }
 
@@ -941,7 +966,7 @@ final class EntityApi {
     private @Nullable Object dataComponent(Object proxy, String n, Object[] a) {
         // Entities expose their custom name as a data component, like Entity get.
         Object type = a[0];
-        boolean name = type == io.papermc.paper.datacomponent.DataComponentTypes.CUSTOM_NAME;
+        boolean name = type == DataComponentTypes.CUSTOM_NAME;
         Component value = name ? self(proxy).customName() : null;
         return switch (n) {
             case "hasData" -> value != null;
@@ -982,7 +1007,7 @@ final class EntityApi {
                 }
                 EntityRegainHealthEvent.RegainReason reason = count > 1
                         ? (EntityRegainHealthEvent.RegainReason) a[1] : EntityRegainHealthEvent.RegainReason.CUSTOM;
-                act(PlayerHost.ACT_HEAL, reason.name().getBytes(java.nio.charset.StandardCharsets.UTF_8),
+                act(PlayerHost.ACT_HEAL, reason.name().getBytes(StandardCharsets.UTF_8),
                         EntityHost.bits(amount));
                 return null;
             }
@@ -1240,7 +1265,7 @@ final class EntityApi {
                     act(PlayerHost.ACT_DAMAGE_ITEM, slotIndex(slot), (Integer) a[1]);
                     return null;
                 }
-                return dev.magnetite.bridge.inventory.ItemOps.damage((ItemStack) arg, (Integer) a[1]);
+                return ItemOps.damage((ItemStack) arg, (Integer) a[1]);
             }
             case "hasActiveItem", "isHandRaised" -> {
                 return mob(EntityHost.USING_ITEM);
@@ -1332,9 +1357,9 @@ final class EntityApi {
             }
             case "getSoundPitch" -> {
                 // Like getVoicePitch, babies speak higher.
-                java.util.concurrent.ThreadLocalRandom rng = java.util.concurrent.ThreadLocalRandom.current();
+                ThreadLocalRandom rng = ThreadLocalRandom.current();
                 float spread = (rng.nextFloat() - rng.nextFloat()) * 0.2F;
-                boolean baby = self instanceof org.bukkit.entity.Ageable ag && !ag.isAdult();
+                boolean baby = self instanceof Ageable ag && !ag.isAdult();
                 return spread + (baby ? 1.5F : 1.0F);
             }
             case "setLeashHolder" -> {
@@ -1346,13 +1371,13 @@ final class EntityApi {
             }
             case "getTargetBlockFace" -> {
                 FluidCollisionMode fluids = a[1] instanceof FluidCollisionMode f ? f
-                        : Sight.fluid((com.destroystokyo.paper.block.TargetBlockInfo.FluidMode) a[1]);
+                        : Sight.fluid((TargetBlockInfo.FluidMode) a[1]);
                 return Sight.targetBlockFace(self, (Integer) arg, fluids);
             }
             case "getTargetBlock" -> {
                 if (arg instanceof Integer reach) {
                     return Sight.targetBlockExact(self, reach,
-                            Sight.fluid((com.destroystokyo.paper.block.TargetBlockInfo.FluidMode) a[1]));
+                            Sight.fluid((TargetBlockInfo.FluidMode) a[1]));
                 }
                 @SuppressWarnings("unchecked")
                 Set<Material> transparent = (Set<Material>) arg;
@@ -1360,7 +1385,7 @@ final class EntityApi {
             }
             case "getTargetBlockInfo" -> {
                 return Sight.targetBlockInfo(self, (Integer) arg,
-                        (com.destroystokyo.paper.block.TargetBlockInfo.FluidMode) a[1]);
+                        (TargetBlockInfo.FluidMode) a[1]);
             }
             case "getLineOfSight", "getLastTwoTargetBlocks" -> {
                 @SuppressWarnings("unchecked")
@@ -1387,19 +1412,19 @@ final class EntityApi {
             }
             case "launchProjectile" -> {
                 @SuppressWarnings("unchecked")
-                Class<? extends org.bukkit.entity.Projectile> type = (Class<? extends org.bukkit.entity.Projectile>) arg;
+                Class<? extends Projectile> type = (Class<? extends Projectile>) arg;
                 Vector velocity = count > 1 ? (Vector) a[1] : null;
                 @SuppressWarnings("unchecked")
-                java.util.function.Consumer<org.bukkit.entity.Projectile> function = count > 2
-                        ? (java.util.function.Consumer<org.bukkit.entity.Projectile>) a[2] : null;
+                Consumer<Projectile> function = count > 2
+                        ? (Consumer<Projectile>) a[2] : null;
                 return Launcher.launch(self, type, velocity, function);
             }
             case "getWaypointColor" -> {
                 int rgb = (Integer) waypoint()[0];
-                return rgb < 0 ? null : org.bukkit.Color.fromRGB(rgb & 0xFFFFFF);
+                return rgb < 0 ? null : Color.fromRGB(rgb & 0xFFFFFF);
             }
             case "setWaypointColor" -> {
-                org.bukkit.Color color = (org.bukkit.Color) arg;
+                Color color = (Color) arg;
                 waypoint(color == null ? -1 : color.asRGB(), (String) waypoint()[1]);
                 return null;
             }
@@ -1440,7 +1465,7 @@ final class EntityApi {
     }
 
     private void waypoint(int color, String style) {
-        act(EntityHost.WAYPOINT, style.getBytes(java.nio.charset.StandardCharsets.UTF_8), color);
+        act(EntityHost.WAYPOINT, style.getBytes(StandardCharsets.UTF_8), color);
     }
 
     private static int slotIndex(EquipmentSlot slot) {
@@ -1569,7 +1594,7 @@ final class EntityApi {
                     case "axolotl", "dolphin" -> 1;
                     case "slime", "magma_cube", "sulfur_cube" -> 0;
                     case "guardian", "elder_guardian", "shulker" -> 180;
-                    case "wolf" -> proxy instanceof org.bukkit.entity.Sittable s && s.isSitting() ? 20 : 40;
+                    case "wolf" -> proxy instanceof Sittable s && s.isSitting() ? 20 : 40;
                     default -> 40;
                 };
             }
@@ -1588,9 +1613,9 @@ final class EntityApi {
                     return v == 1;
                 }
                 // Like Mob shouldDespawnInPeaceful, monsters and a few hostile mobs go.
-                return proxy instanceof Monster || proxy instanceof org.bukkit.entity.Slime
-                        || proxy instanceof org.bukkit.entity.Ghast || proxy instanceof org.bukkit.entity.Phantom
-                        || proxy instanceof org.bukkit.entity.Shulker || proxy instanceof org.bukkit.entity.Hoglin;
+                return proxy instanceof Monster || proxy instanceof Slime
+                        || proxy instanceof Ghast || proxy instanceof Phantom
+                        || proxy instanceof Shulker || proxy instanceof Hoglin;
             }
             case "lookAt" -> {
                 double x;
@@ -1628,10 +1653,10 @@ final class EntityApi {
                 return k == null ? null : Bukkit.getLootTable(k);
             }
             case "setLootTable" -> {
-                org.bukkit.loot.LootTable table = (org.bukkit.loot.LootTable) arg;
+                LootTable table = (LootTable) arg;
                 long seed = count > 1 ? (Long) a[1] : field(EntityHost.LOOT_SEED);
                 byte[] key = table == null ? new byte[0]
-                        : table.getKey().toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                        : table.getKey().toString().getBytes(StandardCharsets.UTF_8);
                 act(EntityHost.LOOT_TABLE, key, table == null ? 0 : seed);
                 return null;
             }
@@ -1667,23 +1692,23 @@ final class EntityApi {
             case "spigot" -> {
                 return new Entity.Spigot() {
                     @Override
-                    public void sendMessage(net.md_5.bungee.api.chat.BaseComponent component) {
+                    public void sendMessage(BaseComponent component) {
                         // Entities ignore messages.
                     }
 
                     @Override
-                    public void sendMessage(net.md_5.bungee.api.chat.BaseComponent... components) {
+                    public void sendMessage(BaseComponent... components) {
                         // Entities ignore messages.
                     }
 
                     @Override
-                    public void sendMessage(@Nullable UUID sender, net.md_5.bungee.api.chat.BaseComponent component) {
+                    public void sendMessage(@Nullable UUID sender, BaseComponent component) {
                         // Entities ignore messages.
                     }
 
                     @Override
                     public void sendMessage(@Nullable UUID sender,
-                            net.md_5.bungee.api.chat.BaseComponent... components) {
+                            BaseComponent... components) {
                         // Entities ignore messages.
                     }
                 };

@@ -2,8 +2,10 @@ package dev.magnetite.bridge.world;
 
 import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.registry.GameData;
+import java.util.Arrays;
 import net.kyori.adventure.key.Key;
 import org.bukkit.ChunkSnapshot;
+import org.bukkit.HeightMap;
 import org.bukkit.Material;
 import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
@@ -73,7 +75,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
             } else {
                 for (int c = 0; c < 256; c++) {
                     int top = world.getHighestBlockYAt((x << 4) | (c & 15), (z << 4) | (c >> 4),
-                            org.bukkit.HeightMap.MOTION_BLOCKING);
+                            HeightMap.MOTION_BLOCKING);
                     heights[c] = top + 1 - minY;
                 }
             }
@@ -94,12 +96,12 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         byte[][] layers = new byte[sections * 2][];
         for (int i = 0; i < sections; i++) {
             byte[] sky = new byte[LAYER];
-            java.util.Arrays.fill(sky, (byte) 0xFF);
+            Arrays.fill(sky, (byte) 0xFF);
             layers[i * 2] = sky;
             layers[i * 2 + 1] = new byte[LAYER];
         }
         BiomeRuns runs = biome ? BiomeRuns.uniform(world.getMinHeight(), sections << 4,
-                WorldData.biomeId(org.bukkit.block.Biome.PLAINS)) : null;
+                WorldData.biomeId(Biome.PLAINS)) : null;
         return new MagnetiteChunkSnapshot(world, x, z, new int[sections * SECTION], layers, new int[256], runs);
     }
 

@@ -8,6 +8,7 @@ import com.destroystokyo.paper.entity.ai.VanillaGoal;
 import io.papermc.paper.datapack.Datapack;
 import io.papermc.paper.datapack.DatapackManager;
 import io.papermc.paper.datapack.DatapackSource;
+import io.papermc.paper.potion.PotionMix;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
@@ -69,10 +70,10 @@ final class ServerApiChecks {
         }
         try {
             PotionBrewer brewer = Bukkit.getPotionBrewer();
-            brewer.addPotionMix(new io.papermc.paper.potion.PotionMix(MIX, new ItemStack(Material.DIAMOND),
+            brewer.addPotionMix(new PotionMix(MIX, new ItemStack(Material.DIAMOND),
                     new RecipeChoice.MaterialChoice(Material.POTION), new RecipeChoice.MaterialChoice(Material.EMERALD)));
             NamespacedKey other = new NamespacedKey("magnetite_test", "gone_brew");
-            brewer.addPotionMix(new io.papermc.paper.potion.PotionMix(other, new ItemStack(Material.GOLD_INGOT),
+            brewer.addPotionMix(new PotionMix(other, new ItemStack(Material.GOLD_INGOT),
                     new RecipeChoice.MaterialChoice(Material.POTION), new RecipeChoice.MaterialChoice(Material.STICK)));
             brewer.removePotionMix(other);
             out.add("sapi brew " + (Bukkit.getRecipe(MIX) instanceof BrewingRecipe) + " " + (Bukkit.getRecipe(other) == null));

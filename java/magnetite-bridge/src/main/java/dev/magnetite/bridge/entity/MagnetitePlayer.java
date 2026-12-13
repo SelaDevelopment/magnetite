@@ -1,25 +1,49 @@
 package dev.magnetite.bridge.entity;
 
+import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.profile.PlayerProfile;
+import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.Abi;
+import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.command.SignedArguments;
+import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.MagnetiteInventory;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
 import dev.magnetite.bridge.inventory.MagnetitePlayerInventory;
+import dev.magnetite.bridge.inventory.MenuViews;
+import dev.magnetite.bridge.inventory.PluginMenu;
+import dev.magnetite.bridge.map.MapPusher;
+import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.scheduler.MagnetiteEntityScheduler;
 import dev.magnetite.bridge.scoreboard.MagnetiteScoreboard;
+import dev.magnetite.bridge.server.BungeeText;
+import dev.magnetite.bridge.server.MagnetiteAdvancementProgress;
+import dev.magnetite.bridge.server.MagnetiteServer;
+import dev.magnetite.bridge.server.MagnetiteUnsafe;
 import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.Effects;
+import dev.magnetite.bridge.world.MagnetiteWorld;
+import dev.magnetite.bridge.world.StateBlockData;
+import dev.magnetite.bridge.world.Worlds;
+import io.papermc.paper.connection.PlayerGameConnection;
+import io.papermc.paper.entity.LookAnchor;
+import io.papermc.paper.entity.PlayerPostEffects;
 import io.papermc.paper.entity.TeleportFlag;
+import io.papermc.paper.math.Position;
 import io.papermc.paper.threadedregions.scheduler.EntityScheduler;
+import io.papermc.paper.world.damagesource.CombatTracker;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.SocketAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
@@ -31,44 +55,75 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Consumer;
 import java.util.logging.Logger;
 import net.kyori.adventure.bossbar.BossBar;
+import net.kyori.adventure.chat.ChatType;
+import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.resource.ResourcePackRequest;
+import net.kyori.adventure.sound.Sound;
+import net.kyori.adventure.sound.SoundStop;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import net.kyori.adventure.title.Title;
 import net.kyori.adventure.title.TitlePart;
 import net.md_5.bungee.api.ChatMessageType;
 import net.md_5.bungee.api.chat.BaseComponent;
-import dev.magnetite.bridge.server.BungeeText;
 import org.bukkit.ChatColor;
+import org.bukkit.FluidCollisionMode;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.OfflinePlayer;
+import org.bukkit.Particle;
 import org.bukkit.Server;
-import org.bukkit.WorldBorder;
+import org.bukkit.ServerLinks;
+import org.bukkit.SoundCategory;
 import org.bukkit.World;
+import org.bukkit.WorldBorder;
+import org.bukkit.advancement.Advancement;
+import org.bukkit.advancement.AdvancementProgress;
+import org.bukkit.attribute.Attribute;
+import org.bukkit.attribute.AttributeInstance;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.damage.DamageSource;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
-import org.bukkit.inventory.InventoryView;
-import org.bukkit.inventory.Inventory;
-import org.bukkit.inventory.ItemStack;
-import org.bukkit.inventory.PlayerInventory;
-import org.bukkit.scoreboard.Scoreboard;
 import org.bukkit.event.player.PlayerGameModeChangeEvent;
 import org.bukkit.event.player.PlayerKickEvent;
+import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
 import org.bukkit.event.player.PlayerTeleportEvent.TeleportCause;
+import org.bukkit.inventory.EntityEquipment;
+import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryView;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.PlayerInventory;
 import org.bukkit.metadata.MetadataValue;
 import org.bukkit.permissions.PermissibleBase;
 import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionAttachment;
 import org.bukkit.permissions.PermissionAttachmentInfo;
+import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
+import org.bukkit.potion.PotionEffect;
+import org.bukkit.potion.PotionEffectType;
+import org.bukkit.scoreboard.Scoreboard;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
@@ -126,7 +181,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     private volatile @Nullable MagnetitePlayerInventory inventory;
     private volatile @Nullable MagnetiteInventory enderChest;
     // Built on first use from the saved BukkitValues.
-    private volatile dev.magnetite.bridge.persistence.@Nullable MagnetitePersistentDataContainer persistentData;
+    private volatile @Nullable MagnetitePersistentDataContainer persistentData;
 
     /** Wraps a Rust player. */
     public MagnetitePlayer(Server server, World world, int id, String name, UUID uuid, long startTick,
@@ -158,7 +213,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     public void invalidate() {
         // Like CraftPlayer on quit, the conversations end before the player goes.
         abandonAllConversations();
-        dev.magnetite.bridge.map.MapPusher.quit(this);
+        MapPusher.quit(this);
         online = false;
         scheduler.retire();
         permissible().clearPermissions();
@@ -200,16 +255,16 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     /** Queues a teleport without firing events, false when the player is gone. */
     public boolean teleportDirect(Location to) {
-        if (online && to.getWorld() instanceof dev.magnetite.bridge.world.MagnetiteWorld target
-                && target.rustId() != dev.magnetite.bridge.world.Worlds.playerWorld(id)
-                && dev.magnetite.bridge.HostCall.available()) {
-            dev.magnetite.bridge.Wire.Writer w = new dev.magnetite.bridge.Wire.Writer().i32(id);
+        if (online && to.getWorld() instanceof MagnetiteWorld target
+                && target.rustId() != Worlds.playerWorld(id)
+                && HostCall.available()) {
+            Wire.Writer w = new Wire.Writer().i32(id);
             for (double v : new double[] {to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch()}) {
                 w.i64(Double.doubleToLongBits(v));
             }
-            boolean ok = dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.PLAYER_TRAVEL,
+            boolean ok = HostCall.call(HostCall.PLAYER_TRAVEL,
                     target.rustId(), w.toBytes()).ok();
-            dev.magnetite.bridge.world.Worlds.changed(id);
+            Worlds.changed(id);
             return ok;
         }
         return online && Native.teleport(id, to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch());
@@ -248,10 +303,10 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public World getWorld() {
-        int dim = dev.magnetite.bridge.world.Worlds.playerWorld(id);
+        int dim = Worlds.playerWorld(id);
         if (dim != 0) {
             for (World w : server.getWorlds()) {
-                if (w instanceof dev.magnetite.bridge.world.MagnetiteWorld mw && mw.rustId() == dim) {
+                if (w instanceof MagnetiteWorld mw && mw.rustId() == dim) {
                     return w;
                 }
             }
@@ -360,14 +415,14 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public int getProtocolVersion() {
-        return dev.magnetite.bridge.server.MagnetiteUnsafe.PROTOCOL_VERSION;
+        return MagnetiteUnsafe.PROTOCOL_VERSION;
     }
 
     // Transfers and cookies, through the connection host call.
 
-    private dev.magnetite.bridge.HostCall.Result connection(int sub, Wire.Writer rest) {
+    private HostCall.Result connection(int sub, Wire.Writer rest) {
         Wire.Writer w = new Wire.Writer().i32(id).i32(sub).raw(rest.toBytes());
-        return dev.magnetite.bridge.HostCall.call(dev.magnetite.bridge.HostCall.CONNECTION, 0, w.toBytes());
+        return HostCall.call(HostCall.CONNECTION, 0, w.toBytes());
     }
 
     @Override
@@ -375,7 +430,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (!online) {
             return false;
         }
-        dev.magnetite.bridge.HostCall.Result r = connection(0, new Wire.Writer());
+        HostCall.Result r = connection(0, new Wire.Writer());
         return r.ok() && r.reader().i32() != 0;
     }
 
@@ -387,7 +442,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void storeCookie(org.bukkit.NamespacedKey key, byte[] value) {
+    public void storeCookie(NamespacedKey key, byte[] value) {
         if (value.length > 5120) {
             throw new IllegalArgumentException("Cookie value too large, must be smaller than 5120 bytes");
         }
@@ -398,7 +453,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     // Like Paper, a request waits for the client answer, which Rust collects for the next poll.
     @Override
-    public CompletableFuture<byte @Nullable []> retrieveCookie(org.bukkit.NamespacedKey key) {
+    public CompletableFuture<byte @Nullable []> retrieveCookie(NamespacedKey key) {
         String name = key.asString();
         CompletableFuture<byte @Nullable []> fresh = new CompletableFuture<>();
         CompletableFuture<byte @Nullable []> waiting = cookieWaits.putIfAbsent(name, fresh);
@@ -424,7 +479,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             cookieWaits.clear();
             return;
         }
-        dev.magnetite.bridge.HostCall.Result r = connection(4, new Wire.Writer());
+        HostCall.Result r = connection(4, new Wire.Writer());
         if (!r.ok()) {
             return;
         }
@@ -441,19 +496,19 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public org.bukkit.inventory.EntityEquipment getEquipment() {
+    public EntityEquipment getEquipment() {
         return new PlayerEquipment(this, getInventory());
     }
 
     @Override
-    public io.papermc.paper.connection.PlayerGameConnection getConnection() {
+    public PlayerGameConnection getConnection() {
         return new GameConnection(this);
     }
 
     @Override
     @SuppressWarnings("unchecked")
-    public <T> T getClientOption(com.destroystokyo.paper.ClientOption<T> option) {
-        if (option == com.destroystokyo.paper.ClientOption.LOCALE) {
+    public <T> T getClientOption(ClientOption<T> option) {
+        if (option == ClientOption.LOCALE) {
             return (T) getLocale();
         }
         T value = online ? ClientOptions.read(option, kind -> Native.clientInfo(id, kind)) : null;
@@ -461,7 +516,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             return value;
         }
         // Before the client sent its options the vanilla defaults apply, like ClientInformation.
-        Object fallback = option == com.destroystokyo.paper.ClientOption.VIEW_DISTANCE
+        Object fallback = option == ClientOption.VIEW_DISTANCE
                 ? Integer.valueOf(getClientViewDistance())
                 : ClientOptions.all(getLocale(), 2, 0, true, 0, 1, false, true, 0).get(option);
         return (T) fallback;
@@ -622,21 +677,21 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public org.bukkit.util.BoundingBox getBoundingBox() {
+    public BoundingBox getBoundingBox() {
         Location at = getLocation();
         double half = getWidth() / 2;
-        return new org.bukkit.util.BoundingBox(at.getX() - half, at.getY(), at.getZ() - half, at.getX() + half,
+        return new BoundingBox(at.getX() - half, at.getY(), at.getZ() - half, at.getX() + half,
                 at.getY() + getHeight(), at.getZ() + half);
     }
 
     @Override
-    public org.bukkit.block.BlockFace getFacing() {
+    public BlockFace getFacing() {
         int i = (int) Math.floor(getLocation().getYaw() / 90.0 + 0.5) & 3;
         return switch (i) {
-            case 0 -> org.bukkit.block.BlockFace.SOUTH;
-            case 1 -> org.bukkit.block.BlockFace.WEST;
-            case 2 -> org.bukkit.block.BlockFace.NORTH;
-            default -> org.bukkit.block.BlockFace.EAST;
+            case 0 -> BlockFace.SOUTH;
+            case 1 -> BlockFace.WEST;
+            case 2 -> BlockFace.NORTH;
+            default -> BlockFace.EAST;
         };
     }
 
@@ -644,14 +699,14 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public void setRotation(float yaw, float pitch) {
         Location at = getLocation();
-        at.setYaw(org.bukkit.Location.normalizeYaw(yaw));
-        at.setPitch(org.bukkit.Location.normalizePitch(pitch));
+        at.setYaw(Location.normalizeYaw(yaw));
+        at.setPitch(Location.normalizePitch(pitch));
         teleportDirect(at);
     }
 
     @Override
-    public void lookAt(double x, double y, double z, io.papermc.paper.entity.LookAnchor anchor) {
-        Location from = anchor == io.papermc.paper.entity.LookAnchor.EYES ? getEyeLocation() : getLocation();
+    public void lookAt(double x, double y, double z, LookAnchor anchor) {
+        Location from = anchor == LookAnchor.EYES ? getEyeLocation() : getLocation();
         double dx = x - from.getX();
         double dy = y - from.getY();
         double dz = z - from.getZ();
@@ -662,46 +717,46 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void lookAt(Entity entity, io.papermc.paper.entity.LookAnchor playerAnchor,
-            io.papermc.paper.entity.LookAnchor entityAnchor) {
-        Location target = entityAnchor == io.papermc.paper.entity.LookAnchor.EYES
-                && entity instanceof org.bukkit.entity.LivingEntity living ? living.getEyeLocation() : entity.getLocation();
+    public void lookAt(Entity entity, LookAnchor playerAnchor,
+            LookAnchor entityAnchor) {
+        Location target = entityAnchor == LookAnchor.EYES
+                && entity instanceof LivingEntity living ? living.getEyeLocation() : entity.getLocation();
         lookAt(target.getX(), target.getY(), target.getZ(), playerAnchor);
     }
 
     // Targets, through the world ray traces from the eyes.
 
     @Override
-    public org.bukkit.util.@Nullable RayTraceResult rayTraceBlocks(double maxDistance,
-            org.bukkit.FluidCollisionMode fluidCollisionMode) {
+    public @Nullable RayTraceResult rayTraceBlocks(double maxDistance,
+            FluidCollisionMode fluidCollisionMode) {
         return Sight.rayTraceBlocks(this, maxDistance, fluidCollisionMode);
     }
 
     @Override
-    public org.bukkit.block.@Nullable Block getTargetBlockExact(int maxDistance,
-            org.bukkit.FluidCollisionMode fluidCollisionMode) {
+    public @Nullable Block getTargetBlockExact(int maxDistance,
+            FluidCollisionMode fluidCollisionMode) {
         return Sight.targetBlockExact(this, maxDistance, fluidCollisionMode);
     }
 
     @Override
-    public org.bukkit.block.@Nullable BlockFace getTargetBlockFace(int maxDistance,
-            org.bukkit.FluidCollisionMode fluidMode) {
+    public @Nullable BlockFace getTargetBlockFace(int maxDistance,
+            FluidCollisionMode fluidMode) {
         return Sight.targetBlockFace(this, maxDistance, fluidMode);
     }
 
     @Override
-    public org.bukkit.block.Block getTargetBlock(@Nullable Set<org.bukkit.Material> transparent, int maxDistance) {
+    public Block getTargetBlock(@Nullable Set<Material> transparent, int maxDistance) {
         return Sight.targetBlock(this, transparent, maxDistance);
     }
 
     @Override
-    public List<org.bukkit.block.Block> getLineOfSight(@Nullable Set<org.bukkit.Material> transparent,
+    public List<Block> getLineOfSight(@Nullable Set<Material> transparent,
             int maxDistance) {
         return Sight.lineOfSight(this, transparent, maxDistance, 0);
     }
 
     @Override
-    public List<org.bukkit.block.Block> getLastTwoTargetBlocks(@Nullable Set<org.bukkit.Material> transparent,
+    public List<Block> getLastTwoTargetBlocks(@Nullable Set<Material> transparent,
             int maxDistance) {
         return Sight.lastTwoTargetBlocks(this, transparent, maxDistance);
     }
@@ -709,9 +764,9 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public @Nullable Entity getTargetEntity(int maxDistance, boolean ignoreBlocks) {
         Location eye = getEyeLocation();
-        org.bukkit.util.RayTraceResult hit = ignoreBlocks
+        RayTraceResult hit = ignoreBlocks
                 ? getWorld().rayTraceEntities(eye, eye.getDirection(), maxDistance, 0, e -> e != this)
-                : getWorld().rayTrace(eye, eye.getDirection(), maxDistance, org.bukkit.FluidCollisionMode.NEVER, true, 0,
+                : getWorld().rayTrace(eye, eye.getDirection(), maxDistance, FluidCollisionMode.NEVER, true, 0,
                         e -> e != this);
         return hit == null ? null : hit.getHitEntity();
     }
@@ -727,8 +782,8 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public java.util.List<Entity> getNearbyEntities(double x, double y, double z) {
-        java.util.List<Entity> out = new java.util.ArrayList<>(getWorld().getNearbyEntities(getLocation(), x, y, z));
+    public List<Entity> getNearbyEntities(double x, double y, double z) {
+        List<Entity> out = new ArrayList<>(getWorld().getNearbyEntities(getLocation(), x, y, z));
         out.remove(this);
         return out;
     }
@@ -744,39 +799,39 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public java.net.@Nullable SocketAddress getSocketAddress() {
+    public @Nullable SocketAddress getSocketAddress() {
         return getAddress();
     }
 
     // Sounds and particles go to this client only.
 
     private int worldId() {
-        return getWorld() instanceof dev.magnetite.bridge.world.MagnetiteWorld w ? w.rustId() : 0;
+        return getWorld() instanceof MagnetiteWorld w ? w.rustId() : 0;
     }
 
     private static long seed() {
-        return java.util.concurrent.ThreadLocalRandom.current().nextLong();
+        return ThreadLocalRandom.current().nextLong();
     }
 
     @Override
-    public void playSound(Location location, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Location location, org.bukkit.Sound sound, SoundCategory category, float volume,
             float pitch) {
         playSound(location, Effects.name(sound), category, volume, pitch, seed());
     }
 
     @Override
-    public void playSound(Location location, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+    public void playSound(Location location, String sound, SoundCategory category, float volume, float pitch) {
         playSound(location, sound, category, volume, pitch, seed());
     }
 
     @Override
-    public void playSound(Location location, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Location location, org.bukkit.Sound sound, SoundCategory category, float volume,
             float pitch, long seed) {
         playSound(location, Effects.name(sound), category, volume, pitch, seed);
     }
 
     @Override
-    public void playSound(Location location, String sound, org.bukkit.SoundCategory category, float volume, float pitch,
+    public void playSound(Location location, String sound, SoundCategory category, float volume, float pitch,
             long seed) {
         if (online) {
             Effects.sound(worldId(), id, sound, Effects.source(category), location.getX(), location.getY(),
@@ -785,24 +840,24 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void playSound(Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Entity entity, org.bukkit.Sound sound, SoundCategory category, float volume,
             float pitch) {
         playSound(entity, Effects.name(sound), category, volume, pitch, seed());
     }
 
     @Override
-    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch) {
+    public void playSound(Entity entity, String sound, SoundCategory category, float volume, float pitch) {
         playSound(entity, sound, category, volume, pitch, seed());
     }
 
     @Override
-    public void playSound(Entity entity, org.bukkit.Sound sound, org.bukkit.SoundCategory category, float volume,
+    public void playSound(Entity entity, org.bukkit.Sound sound, SoundCategory category, float volume,
             float pitch, long seed) {
         playSound(entity, Effects.name(sound), category, volume, pitch, seed);
     }
 
     @Override
-    public void playSound(Entity entity, String sound, org.bukkit.SoundCategory category, float volume, float pitch,
+    public void playSound(Entity entity, String sound, SoundCategory category, float volume, float pitch,
             long seed) {
         if (online) {
             Location at = entity.getLocation();
@@ -812,13 +867,13 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void playSound(net.kyori.adventure.sound.Sound sound) {
+    public void playSound(Sound sound) {
         Location at = getLocation();
         playSound(sound, at.getX(), at.getY(), at.getZ());
     }
 
     @Override
-    public void playSound(net.kyori.adventure.sound.Sound sound, double x, double y, double z) {
+    public void playSound(Sound sound, double x, double y, double z) {
         if (online) {
             Effects.sound(worldId(), id, sound.name().asString(), sound.source().ordinal(), x, y, z, sound.volume(),
                     sound.pitch(), sound.seed().orElse(seed()));
@@ -826,8 +881,8 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void playSound(net.kyori.adventure.sound.Sound sound, net.kyori.adventure.sound.Sound.Emitter emitter) {
-        Entity source = emitter == net.kyori.adventure.sound.Sound.Emitter.self() ? this
+    public void playSound(Sound sound, Sound.Emitter emitter) {
+        Entity source = emitter == Sound.Emitter.self() ? this
                 : emitter instanceof Entity e ? e : null;
         if (source == null || !online) {
             return;
@@ -848,17 +903,17 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void stopSound(org.bukkit.Sound sound, org.bukkit.@Nullable SoundCategory category) {
+    public void stopSound(org.bukkit.Sound sound, @Nullable SoundCategory category) {
         Effects.stop(id, Effects.name(sound), category == null ? Effects.ANY : Effects.source(category));
     }
 
     @Override
-    public void stopSound(String sound, org.bukkit.@Nullable SoundCategory category) {
+    public void stopSound(String sound, @Nullable SoundCategory category) {
         Effects.stop(id, sound, category == null ? Effects.ANY : Effects.source(category));
     }
 
     @Override
-    public void stopSound(org.bukkit.SoundCategory category) {
+    public void stopSound(SoundCategory category) {
         Effects.stop(id, "", Effects.source(category));
     }
 
@@ -868,16 +923,16 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void stopSound(net.kyori.adventure.sound.SoundStop stop) {
-        net.kyori.adventure.key.Key sound = stop.sound();
-        net.kyori.adventure.sound.Sound.Source source = stop.source();
+    public void stopSound(SoundStop stop) {
+        Key sound = stop.sound();
+        Sound.Source source = stop.source();
         Effects.stop(id, sound == null ? "" : sound.asString(), source == null ? Effects.ANY : source.ordinal());
     }
 
     @Override
-    public <T> void spawnParticle(org.bukkit.Particle particle, double x, double y, double z, int count,
+    public <T> void spawnParticle(Particle particle, double x, double y, double z, int count,
             double offsetX, double offsetY, double offsetZ, double speedX, double speedY, double speedZ,
-            @Nullable T data, boolean force, org.bukkit.Particle.RandomizationType randomizationType) {
+            @Nullable T data, boolean force, Particle.RandomizationType randomizationType) {
         if (online) {
             Effects.particle(worldId(), id, particle, x, y, z, count, new double[] {offsetX, offsetY, offsetZ},
                     new double[] {speedX, speedY, speedZ}, data, force, randomizationType.ordinal());
@@ -887,39 +942,39 @@ public final class MagnetitePlayer extends CraftPlayer {
     // Fake blocks only this client sees.
 
     @Override
-    public void sendBlockChange(Location loc, org.bukkit.block.data.BlockData block) {
+    public void sendBlockChange(Location loc, BlockData block) {
         Effects.blocks(id, new int[] {loc.getBlockX(), loc.getBlockY(), loc.getBlockZ(),
-            dev.magnetite.bridge.world.StateBlockData.stateOf(block)});
+            StateBlockData.stateOf(block)});
     }
 
     @Override
     @SuppressWarnings("deprecation")
-    public void sendBlockChange(Location loc, org.bukkit.Material material, byte data) {
+    public void sendBlockChange(Location loc, Material material, byte data) {
         sendBlockChange(loc, material.createBlockData());
     }
 
     @Override
-    public void sendBlockChanges(java.util.Collection<org.bukkit.block.BlockState> blocks) {
+    public void sendBlockChanges(Collection<BlockState> blocks) {
         int[] records = new int[blocks.size() * 4];
         int i = 0;
-        for (org.bukkit.block.BlockState state : blocks) {
+        for (BlockState state : blocks) {
             records[i++] = state.getX();
             records[i++] = state.getY();
             records[i++] = state.getZ();
-            records[i++] = dev.magnetite.bridge.world.StateBlockData.stateOf(state.getBlockData());
+            records[i++] = StateBlockData.stateOf(state.getBlockData());
         }
         Effects.blocks(id, records);
     }
 
     @Override
-    public void sendMultiBlockChange(Map<? extends io.papermc.paper.math.Position, org.bukkit.block.data.BlockData> changes) {
+    public void sendMultiBlockChange(Map<? extends Position, BlockData> changes) {
         int[] records = new int[changes.size() * 4];
         int i = 0;
-        for (Map.Entry<? extends io.papermc.paper.math.Position, org.bukkit.block.data.BlockData> e : changes.entrySet()) {
+        for (Map.Entry<? extends Position, BlockData> e : changes.entrySet()) {
             records[i++] = e.getKey().blockX();
             records[i++] = e.getKey().blockY();
             records[i++] = e.getKey().blockZ();
-            records[i++] = dev.magnetite.bridge.world.StateBlockData.stateOf(e.getValue());
+            records[i++] = StateBlockData.stateOf(e.getValue());
         }
         Effects.blocks(id, records);
     }
@@ -1039,7 +1094,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             return CompletableFuture.completedFuture(teleport(location, cause, flags));
         }
         Location target = location.clone();
-        if (server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite) {
+        if (server instanceof MagnetiteServer magnetite) {
             return magnetite.onServerThread(() -> teleport(target, cause, flags));
         }
         return CompletableFuture.failedFuture(new IllegalStateException("No Server thread to teleport on"));
@@ -1099,7 +1154,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     public void chat(String msg) {
         if (msg.startsWith("/")) {
             performCommand(msg.substring(1));
-        } else if (server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite) {
+        } else if (server instanceof MagnetiteServer magnetite) {
             magnetite.dispatcher().playerChat(id, msg);
         }
     }
@@ -1117,7 +1172,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         Component reason = message != null ? message : Component.translatable("multiplayer.disconnect.kicked");
         if (!ServerThread.isCurrent()) {
             // Paper kicks on the main thread, so a kick from elsewhere waits for it.
-            if (server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite) {
+            if (server instanceof MagnetiteServer magnetite) {
                 magnetite.onServerThread(() -> {
                     kick(reason, cause);
                     return null;
@@ -1126,7 +1181,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             return;
         }
         Component leave = Component.translatable("multiplayer.player.left",
-                net.kyori.adventure.text.format.NamedTextColor.YELLOW, Component.text(name));
+                NamedTextColor.YELLOW, Component.text(name));
         PlayerKickEvent event = new PlayerKickEvent(this, reason, leave, cause);
         server.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
@@ -1163,7 +1218,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (!online) {
             return;
         }
-        if (Native.pluginMessage(id, channel, message) == dev.magnetite.bridge.Abi.UNSUPPORTED && !warnedPluginMessage) {
+        if (Native.pluginMessage(id, channel, message) == Abi.UNSUPPORTED && !warnedPluginMessage) {
             warnedPluginMessage = true;
             LOGGER.warning("Plugin messages need a version 2 table, first from " + source.getName() + " on " + channel);
         }
@@ -1172,7 +1227,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public void updateCommands() {
         if (online) {
-            Native.setPlayerState(id, dev.magnetite.bridge.Abi.STATE_REFRESH_COMMANDS, 0);
+            Native.setPlayerState(id, Abi.STATE_REFRESH_COMMANDS, 0);
         }
     }
 
@@ -1316,7 +1371,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     private final PlayerPacks packs = new PlayerPacks(this);
 
     /** Records the client answer to a resource pack and runs its Adventure callback. */
-    public org.bukkit.event.player.PlayerResourcePackStatusEvent.@Nullable Status packAnswer(UUID pack, int action) {
+    public PlayerResourcePackStatusEvent.@Nullable Status packAnswer(UUID pack, int action) {
         return packs.answer(pack, action);
     }
 
@@ -1351,7 +1406,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void sendResourcePacks(net.kyori.adventure.resource.ResourcePackRequest request) {
+    public void sendResourcePacks(ResourcePackRequest request) {
         packs.send(request);
     }
 
@@ -1369,12 +1424,12 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public org.bukkit.event.player.PlayerResourcePackStatusEvent.@Nullable Status getResourcePackStatus() {
+    public PlayerResourcePackStatusEvent.@Nullable Status getResourcePackStatus() {
         return packs.status();
     }
 
     @Override
-    public void sendLinks(org.bukkit.ServerLinks links) {
+    public void sendLinks(ServerLinks links) {
         packs.links(links);
     }
 
@@ -1596,7 +1651,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             return bits;
         }
 
-        void send(int op, java.util.function.Consumer<Wire.Writer> data) {
+        void send(int op, Consumer<Wire.Writer> data) {
             if (!online) {
                 return;
             }
@@ -1976,13 +2031,13 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (reader.i32() < 1) {
             return ItemStack.empty();
         }
-        ItemStack stack = dev.magnetite.bridge.inventory.ItemCodec.decode(reader.bytes());
+        ItemStack stack = ItemCodec.decode(reader.bytes());
         return stack == null ? ItemStack.empty() : stack;
     }
 
     @Override
     public void setItemOnCursor(@Nullable ItemStack item) {
-        Native.inventoryWrite(id, Abi.CONTAINER_CURSOR, 0, dev.magnetite.bridge.inventory.ItemCodec.encode(item));
+        Native.inventoryWrite(id, Abi.CONTAINER_CURSOR, 0, ItemCodec.encode(item));
     }
 
     private volatile @Nullable InventoryView openView;
@@ -1991,7 +2046,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     public void viewChanged(@Nullable InventoryView view) {
         InventoryView old = openView;
         openView = view;
-        if (old != null && dev.magnetite.bridge.inventory.MenuViews.base(old.getTopInventory()) instanceof MagnetiteInventory inv
+        if (old != null && MenuViews.base(old.getTopInventory()) instanceof MagnetiteInventory inv
                 && inv.menu() != null) {
             inv.menu().closed(id);
         }
@@ -2000,8 +2055,8 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public InventoryView getOpenInventory() {
         InventoryView view = openView;
-        dev.magnetite.bridge.inventory.MenuViews.State state = online
-                ? dev.magnetite.bridge.inventory.MenuViews.state(id) : null;
+        MenuViews.State state = online
+                ? MenuViews.state(id) : null;
         if (state == null) {
             return view != null ? view : inventoryView();
         }
@@ -2020,9 +2075,9 @@ public final class MagnetitePlayer extends CraftPlayer {
             return known;
         }
         // A menu Rust opened without an open event seen by Java gets its typed view here.
-        dev.magnetite.bridge.inventory.MenuViews.Linked made = dev.magnetite.bridge.inventory.MenuViews.world(this,
+        MenuViews.Linked made = MenuViews.world(this,
                 state.code(), state.title().isEmpty() ? Component.empty()
-                        : dev.magnetite.bridge.server.Text.fromJson(state.title()), null, state);
+                        : Text.fromJson(state.title()), null, state);
         made.bind(state.window());
         openView = made;
         return made;
@@ -2039,7 +2094,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     /** The view whose open is still queued when it shows a menu of this code, else null. */
     public @Nullable MagnetiteInventoryView pendingView(int code) {
-        if (openView instanceof dev.magnetite.bridge.inventory.MenuViews.Linked linked && linked.code() == code
+        if (openView instanceof MenuViews.Linked linked && linked.code() == code
                 && linked.pending(server.getCurrentTick())) {
             return linked;
         }
@@ -2048,7 +2103,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     /** Closes the open menu when the validator of its built view fails, like Paper stillValidWithApi each tick. */
     public void tickMenu() {
-        if (openView instanceof dev.magnetite.bridge.inventory.MenuViews.Linked linked && linked.validator() != null
+        if (openView instanceof MenuViews.Linked linked && linked.validator() != null
                 && !linked.pending(server.getCurrentTick()) && !linked.stillValid()) {
             closeInventory(InventoryCloseEvent.Reason.CANT_USE);
         }
@@ -2056,7 +2111,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public @Nullable InventoryView openInventory(Inventory inventory) {
-        if (!(dev.magnetite.bridge.inventory.MenuViews.base(inventory) instanceof MagnetiteInventory plugin)
+        if (!(MenuViews.base(inventory) instanceof MagnetiteInventory plugin)
                 || plugin.menu() == null) {
             throw new UnsupportedOperationException("Only plugin made inventories can be opened");
         }
@@ -2066,9 +2121,9 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void openInventory(InventoryView view) {
-        com.google.common.base.Preconditions.checkArgument(this.equals(view.getPlayer()),
+        Preconditions.checkArgument(this.equals(view.getPlayer()),
                 "InventoryView must belong to the opening player");
-        if (view instanceof dev.magnetite.bridge.inventory.MenuViews.Linked linked) {
+        if (view instanceof MenuViews.Linked linked) {
             if (!linked.built()) {
                 throw new IllegalArgumentException("Only built views and plugin made inventories can be opened");
             }
@@ -2083,7 +2138,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     private @Nullable InventoryView open(InventoryView view, MagnetiteInventory plugin) {
-        int code = dev.magnetite.bridge.inventory.PluginMenu.code(plugin.getType(), plugin.getSize());
+        int code = PluginMenu.code(plugin.getType(), plugin.getSize());
         return openPluginView(view, plugin, code) ? view : null;
     }
 
@@ -2096,7 +2151,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
         Component title = event.titleOverride() != null ? event.titleOverride() : view.title();
         InventoryView previous = openView;
-        if (previous != null && dev.magnetite.bridge.inventory.MenuViews.base(previous.getTopInventory())
+        if (previous != null && MenuViews.base(previous.getTopInventory())
                 instanceof MagnetiteInventory old && old.menu() != null) {
             old.menu().closed(id);
         }
@@ -2104,7 +2159,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (view instanceof MagnetiteInventoryView v) {
             // Rust echoes the token with the menu, so the view knows its window.
             v.queuedAt(server.getCurrentTick());
-            Native.playerMenu(id, 10, new dev.magnetite.bridge.Wire.Writer().i32(v.token()).toBytes());
+            Native.playerMenu(id, 10, new Wire.Writer().i32(v.token()).toBytes());
         }
         plugin.openFor(id, Text.toJson(title), code);
         return true;
@@ -2216,7 +2271,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public void setOp(boolean value) {
         boolean was = isOp();
-        int level = server instanceof dev.magnetite.bridge.server.MagnetiteServer magnetite
+        int level = server instanceof MagnetiteServer magnetite
                 ? magnetite.config().integer("op-permission-level", 4) : 4;
         if (!online || Native.setOpLevel(id, value ? level : 0) != 0) {
             accounts.setOp(uuid, value);
@@ -2288,12 +2343,12 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public io.papermc.paper.world.damagesource.CombatTracker getCombatTracker() {
+    public CombatTracker getCombatTracker() {
         return new PlayerCombat(this);
     }
 
     @Override
-    public io.papermc.paper.entity.PlayerPostEffects postEffects() {
+    public PlayerPostEffects postEffects() {
         return new PlayerEffects(this);
     }
 
@@ -2367,23 +2422,23 @@ public final class MagnetitePlayer extends CraftPlayer {
     // Effects, attributes, damage and tags, through the entity host call
 
     @Override
-    public boolean addPotionEffect(org.bukkit.potion.PotionEffect effect) {
+    public boolean addPotionEffect(PotionEffect effect) {
         return EntityState.addEffect(id, effect);
     }
 
     @Override
     @SuppressWarnings("removal")
-    public boolean addPotionEffect(org.bukkit.potion.PotionEffect effect, boolean force) {
+    public boolean addPotionEffect(PotionEffect effect, boolean force) {
         return EntityState.addEffect(id, effect);
     }
 
     @Override
-    public boolean addPotionEffects(java.util.Collection<org.bukkit.potion.PotionEffect> effects) {
+    public boolean addPotionEffects(Collection<PotionEffect> effects) {
         return EntityState.addEffects(id, effects);
     }
 
     @Override
-    public void removePotionEffect(org.bukkit.potion.PotionEffectType type) {
+    public void removePotionEffect(PotionEffectType type) {
         EntityState.removeEffect(id, type);
     }
 
@@ -2393,22 +2448,22 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public java.util.Collection<org.bukkit.potion.PotionEffect> getActivePotionEffects() {
+    public Collection<PotionEffect> getActivePotionEffects() {
         return EntityState.effects(id);
     }
 
     @Override
-    public boolean hasPotionEffect(org.bukkit.potion.PotionEffectType type) {
+    public boolean hasPotionEffect(PotionEffectType type) {
         return EntityState.effect(id, type) != null;
     }
 
     @Override
-    public org.bukkit.potion.@Nullable PotionEffect getPotionEffect(org.bukkit.potion.PotionEffectType type) {
+    public @Nullable PotionEffect getPotionEffect(PotionEffectType type) {
         return EntityState.effect(id, type);
     }
 
     @Override
-    public org.bukkit.attribute.@Nullable AttributeInstance getAttribute(org.bukkit.attribute.Attribute attribute) {
+    public @Nullable AttributeInstance getAttribute(Attribute attribute) {
         return EntityState.attribute(id, attribute);
     }
 
@@ -2423,7 +2478,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public void damage(double amount, org.bukkit.damage.DamageSource source) {
+    public void damage(double amount, DamageSource source) {
         EntityState.damage(id, amount, source);
     }
 
@@ -2450,8 +2505,8 @@ public final class MagnetitePlayer extends CraftPlayer {
     // Persistent data, recipe book and advancements, through the player data host call
 
     @Override
-    public org.bukkit.persistence.PersistentDataContainer getPersistentDataContainer() {
-        dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer pdc = persistentData;
+    public PersistentDataContainer getPersistentDataContainer() {
+        MagnetitePersistentDataContainer pdc = persistentData;
         if (pdc == null) {
             synchronized (this) {
                 pdc = persistentData;
@@ -2465,46 +2520,46 @@ public final class MagnetitePlayer extends CraftPlayer {
     }
 
     @Override
-    public int discoverRecipes(java.util.Collection<org.bukkit.NamespacedKey> recipes) {
+    public int discoverRecipes(Collection<NamespacedKey> recipes) {
         return Math.max(0, PlayerData.recipes(id, true, recipes));
     }
 
     @Override
-    public int undiscoverRecipes(java.util.Collection<org.bukkit.NamespacedKey> recipes) {
+    public int undiscoverRecipes(Collection<NamespacedKey> recipes) {
         return Math.max(0, PlayerData.recipes(id, false, recipes));
     }
 
     @Override
-    public boolean discoverRecipe(org.bukkit.NamespacedKey recipe) {
+    public boolean discoverRecipe(NamespacedKey recipe) {
         return PlayerData.recipes(id, true, List.of(recipe)) != 0;
     }
 
     @Override
-    public boolean undiscoverRecipe(org.bukkit.NamespacedKey recipe) {
+    public boolean undiscoverRecipe(NamespacedKey recipe) {
         return PlayerData.recipes(id, false, List.of(recipe)) != 0;
     }
 
     @Override
-    public boolean hasDiscoveredRecipe(org.bukkit.NamespacedKey recipe) {
+    public boolean hasDiscoveredRecipe(NamespacedKey recipe) {
         return PlayerData.discovered(id).contains(recipe);
     }
 
     @Override
-    public Set<org.bukkit.NamespacedKey> getDiscoveredRecipes() {
+    public Set<NamespacedKey> getDiscoveredRecipes() {
         return PlayerData.discovered(id);
     }
 
     @Override
-    public org.bukkit.advancement.AdvancementProgress getAdvancementProgress(
-            org.bukkit.advancement.Advancement advancement) {
-        return new dev.magnetite.bridge.server.MagnetiteAdvancementProgress(id, advancement);
+    public AdvancementProgress getAdvancementProgress(
+            Advancement advancement) {
+        return new MagnetiteAdvancementProgress(id, advancement);
     }
 
     /** Sends a signed message, as signed chat when from a signed command argument. */
     @Override
-    public void sendMessage(net.kyori.adventure.chat.SignedMessage message,
-            net.kyori.adventure.chat.ChatType.Bound boundChatType) {
-        if (dev.magnetite.bridge.command.SignedArguments.send(message, boundChatType, id)) {
+    public void sendMessage(SignedMessage message,
+            ChatType.Bound boundChatType) {
+        if (SignedArguments.send(message, boundChatType, id)) {
             return;
         }
         Component content = message.unsignedContent() != null ? message.unsignedContent()

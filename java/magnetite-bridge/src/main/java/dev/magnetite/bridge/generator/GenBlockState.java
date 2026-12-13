@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.generator;
 
+import dev.magnetite.bridge.nbt.Nbt;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
@@ -9,7 +10,14 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.Barrel;
 import org.bukkit.block.BlockState;
+import org.bukkit.block.Chest;
+import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.Dispenser;
+import org.bukkit.block.Dropper;
+import org.bukkit.block.Hopper;
+import org.bukkit.block.ShulkerBox;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.EntityType;
 import org.bukkit.event.inventory.InventoryType;
@@ -70,7 +78,7 @@ final class GenBlockState implements InvocationHandler {
             return null;
         }
         if (t == null || !t.kind.equals(kind)) {
-            t = new RegionStore.Tile(kind, dev.magnetite.bridge.nbt.Nbt.compound(), null);
+            t = new RegionStore.Tile(kind, Nbt.compound(), null);
             tile = t;
         }
         Inventory inv = inventory;
@@ -88,15 +96,15 @@ final class GenBlockState implements InvocationHandler {
     private static Class<? extends BlockState> shape(Material material) {
         String n = material.getKey().getKey();
         if (n.endsWith("shulker_box")) {
-            return org.bukkit.block.ShulkerBox.class;
+            return ShulkerBox.class;
         }
         return switch (n) {
-            case "chest", "trapped_chest" -> org.bukkit.block.Chest.class;
-            case "barrel" -> org.bukkit.block.Barrel.class;
-            case "dispenser" -> org.bukkit.block.Dispenser.class;
-            case "dropper" -> org.bukkit.block.Dropper.class;
-            case "hopper" -> org.bukkit.block.Hopper.class;
-            case "spawner" -> org.bukkit.block.CreatureSpawner.class;
+            case "chest", "trapped_chest" -> Chest.class;
+            case "barrel" -> Barrel.class;
+            case "dispenser" -> Dispenser.class;
+            case "dropper" -> Dropper.class;
+            case "hopper" -> Hopper.class;
+            case "spawner" -> CreatureSpawner.class;
             default -> BlockState.class;
         };
     }
@@ -187,9 +195,9 @@ final class GenBlockState implements InvocationHandler {
             d.remove("SpawnData");
             return;
         }
-        Map<String, Object> entity = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> entity = Nbt.compound();
         entity.put("id", type.getKey().toString());
-        Map<String, Object> spawn = dev.magnetite.bridge.nbt.Nbt.compound();
+        Map<String, Object> spawn = Nbt.compound();
         spawn.put("entity", entity);
         d.put("SpawnData", spawn);
     }
@@ -246,7 +254,7 @@ final class GenBlockState implements InvocationHandler {
             case "copy" -> {
                 RegionStore.Tile t = tile();
                 RegionStore.Tile copy = t == null ? null : new RegionStore.Tile(t.kind,
-                        dev.magnetite.bridge.nbt.Nbt.decodeCompound(dev.magnetite.bridge.nbt.Nbt.encode(t.data)),
+                        Nbt.decodeCompound(Nbt.encode(t.data)),
                         t.items == null ? null : t.items.clone());
                 return of(region, x, y, z, state, copy);
             }

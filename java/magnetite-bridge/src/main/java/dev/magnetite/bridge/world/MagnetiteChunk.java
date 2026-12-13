@@ -1,8 +1,8 @@
 package dev.magnetite.bridge.world;
 
-import dev.magnetite.bridge.base.AbstractChunk;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.base.AbstractChunk;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import java.util.ArrayList;
@@ -10,6 +10,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Random;
 import java.util.function.Predicate;
 import org.bukkit.ChunkSnapshot;
 import org.bukkit.Location;
@@ -20,6 +21,8 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.bukkit.generator.structure.GeneratedStructure;
+import org.bukkit.generator.structure.Structure;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.plugin.Plugin;
 
@@ -65,13 +68,13 @@ public final class MagnetiteChunk extends AbstractChunk {
     // Like CraftChunk, the generated structures of the world that reach this chunk.
 
     @Override
-    public java.util.Collection<org.bukkit.generator.structure.GeneratedStructure> getStructures() {
+    public Collection<GeneratedStructure> getStructures() {
         return world.getStructures(x, z);
     }
 
     @Override
-    public java.util.Collection<org.bukkit.generator.structure.GeneratedStructure> getStructures(
-            org.bukkit.generator.structure.Structure structure) {
+    public Collection<GeneratedStructure> getStructures(
+            Structure structure) {
         return world.getStructures(x, z, structure);
     }
 
@@ -163,7 +166,7 @@ public final class MagnetiteChunk extends AbstractChunk {
     public boolean isSlimeChunk() {
         long seed = world.getSeed() + (long) (x * x * 4987142) + (long) (x * 5947611) + (long) (z * z) * 4392871L
                 + (long) (z * 389711) ^ 987234911L;
-        return new java.util.Random(seed).nextInt(10) == 0;
+        return new Random(seed).nextInt(10) == 0;
     }
 
     @Override

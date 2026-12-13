@@ -1,14 +1,22 @@
 package dev.magnetite.bridge.generator;
 
 import dev.magnetite.bridge.base.AbstractLimitedRegion;
+import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.world.MagnetiteFluidData;
+import dev.magnetite.bridge.world.StateBlockData;
+import io.papermc.paper.block.fluid.FluidData;
+import io.papermc.paper.world.MoonPhase;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
+import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.logging.Logger;
+import org.bukkit.FeatureFlag;
 import org.bukkit.HeightMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -22,6 +30,8 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.util.BoundingBox;
+import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
 /** The region a block populator may change, the chunk being decorated and one around it. */
@@ -274,7 +284,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
             RegionStore.Tile t = extras(chunkIndex(x, z)).tiles.get(RegionStore.key(x, y, z));
             if (t != null) {
                 tile = new RegionStore.Tile(t.kind,
-                        dev.magnetite.bridge.nbt.Nbt.decodeCompound(dev.magnetite.bridge.nbt.Nbt.encode(t.data)),
+                        Nbt.decodeCompound(Nbt.encode(t.data)),
                         t.items == null ? null : t.items.clone());
             }
         }
@@ -293,7 +303,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         RegionStore.Tile tile = own.tile();
         if (tile != null) {
             extras(chunkIndex(x, z)).tiles.put(RegionStore.key(x, y, z), new RegionStore.Tile(tile.kind,
-                    dev.magnetite.bridge.nbt.Nbt.decodeCompound(dev.magnetite.bridge.nbt.Nbt.encode(tile.data)),
+                    Nbt.decodeCompound(Nbt.encode(tile.data)),
                     tile.items == null ? null : tile.items.clone()));
         }
     }
@@ -303,7 +313,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
     public List<BlockState> getTileEntities() {
         open();
         List<BlockState> out = new ArrayList<>();
-        Map<Integer, Boolean> tiles = new java.util.HashMap<>();
+        Map<Integer, Boolean> tiles = new HashMap<>();
         int x0 = (centerX - 1) << 4;
         int z0 = (centerZ - 1) << 4;
         for (int i = 0; i < 9; i++) {
@@ -516,7 +526,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
                 continue;
             }
             BlockState state = getBlockState(c[0], c[1], c[2]);
-            BlockData data = dev.magnetite.bridge.world.StateBlockData.ofState(c[3]);
+            BlockData data = StateBlockData.ofState(c[3]);
             if (data == null) {
                 continue;
             }
@@ -660,23 +670,23 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
     }
 
     @Override
-    public java.util.Set<org.bukkit.FeatureFlag> getFeatureFlags() {
+    public Set<FeatureFlag> getFeatureFlags() {
         return world.getFeatureFlags();
     }
 
     @Override
-    public io.papermc.paper.world.MoonPhase getMoonPhase() {
+    public MoonPhase getMoonPhase() {
         return world.getMoonPhase();
     }
 
     @Override
-    public io.papermc.paper.block.fluid.FluidData getFluidData(int x, int y, int z) {
-        return dev.magnetite.bridge.world.MagnetiteFluidData.of(getBlockData(x, y, z));
+    public FluidData getFluidData(int x, int y, int z) {
+        return MagnetiteFluidData.of(getBlockData(x, y, z));
     }
 
     // The collision boxes of the region blocks a box overlaps, like hasCollisionsIn.
     @Override
-    public boolean hasCollisionsIn(org.bukkit.util.BoundingBox box) {
+    public boolean hasCollisionsIn(BoundingBox box) {
         for (int x = (int) Math.floor(box.getMinX()); x < Math.ceil(box.getMaxX()); x++) {
             for (int y = (int) Math.floor(box.getMinY()); y < Math.ceil(box.getMaxY()); y++) {
                 for (int z = (int) Math.floor(box.getMinZ()); z < Math.ceil(box.getMaxZ()); z++) {
@@ -684,7 +694,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
                         continue;
                     }
                     Location at = new Location(world, x, y, z);
-                    for (org.bukkit.util.BoundingBox shape : getBlockData(x, y, z).getCollisionShape(at)
+                    for (BoundingBox shape : getBlockData(x, y, z).getCollisionShape(at)
                             .getBoundingBoxes()) {
                         if (shape.clone().shift(x, y, z).overlaps(box)) {
                             return true;
@@ -699,8 +709,8 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
     // Walks the blocks the segment passes and tests their boxes, ignoring fluids.
     @Override
     public boolean lineOfSightExists(Location from, Location to) {
-        org.bukkit.util.Vector start = from.toVector();
-        org.bukkit.util.Vector dir = to.toVector().subtract(start);
+        Vector start = from.toVector();
+        Vector dir = to.toVector().subtract(start);
         double length = dir.length();
         if (length == 0) {
             return true;
@@ -724,7 +734,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         while (travelled <= length) {
             if (isInRegion(cell[0], cell[1], cell[2])) {
                 Location at = new Location(world, cell[0], cell[1], cell[2]);
-                for (org.bukkit.util.BoundingBox shape : getBlockData(cell[0], cell[1], cell[2])
+                for (BoundingBox shape : getBlockData(cell[0], cell[1], cell[2])
                         .getCollisionShape(at).getBoundingBoxes()) {
                     if (shape.clone().shift(cell[0], cell[1], cell[2]).rayTrace(start, dir, length) != null) {
                         return false;

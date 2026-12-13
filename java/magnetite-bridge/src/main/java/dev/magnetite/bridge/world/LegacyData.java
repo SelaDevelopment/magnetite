@@ -3,6 +3,7 @@ package dev.magnetite.bridge.world;
 import dev.magnetite.bridge.Wire;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.function.IntFunction;
 import org.bukkit.Material;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.material.MaterialData;
@@ -36,7 +37,7 @@ public final class LegacyData {
 
     /** Builds the maps from the raw tables of block keys with states and items with names. */
     static LegacyData build(Map<Integer, Integer> blocks, Map<Integer, String> items,
-            java.util.function.IntFunction<@Nullable String> blockKey) {
+            IntFunction<@Nullable String> blockKey) {
         LegacyData t = new LegacyData();
         for (Material m : Material.values()) {
             if (!m.isLegacy()) {

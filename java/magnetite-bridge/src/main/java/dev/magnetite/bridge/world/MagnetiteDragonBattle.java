@@ -4,6 +4,7 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.server.Text;
+import io.papermc.paper.math.Position;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumSet;
@@ -196,7 +197,7 @@ public final class MagnetiteDragonBattle implements DragonBattle {
     }
 
     @Override
-    public void spawnNewGateway(io.papermc.paper.math.Position position) {
+    public void spawnNewGateway(Position position) {
         call(new Wire.Writer().i32(GATEWAY_AT).i32(position.blockX()).i32(position.blockY()).i32(position.blockZ()));
     }
 

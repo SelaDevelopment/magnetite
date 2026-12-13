@@ -4,12 +4,15 @@ import dev.magnetite.extractor.VanillaContext;
 import java.io.ByteArrayOutputStream;
 import java.io.DataOutputStream;
 import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Random;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Supplier;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
@@ -37,6 +40,10 @@ import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterList;
 import net.minecraft.world.level.biome.MultiNoiseBiomeSourceParameterLists;
 import net.minecraft.world.level.biome.NoiseBiomeResolver;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.SlabBlock;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.SlabType;
 import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.DataLayer;
 import net.minecraft.world.level.chunk.LevelChunkSection;
@@ -57,10 +64,15 @@ import net.minecraft.world.level.levelgen.NoiseChunk;
 import net.minecraft.world.level.levelgen.NoiseGeneratorSettings;
 import net.minecraft.world.level.levelgen.NoiseSettings;
 import net.minecraft.world.level.levelgen.RandomState;
+import net.minecraft.world.level.levelgen.WorldOptions;
 import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 import net.minecraft.world.level.lighting.LevelLightEngine;
+import net.minecraft.world.level.lighting.LightEngine;
+import net.minecraft.world.level.material.Fluid;
+import net.minecraft.world.level.storage.LevelData;
+import net.minecraft.world.ticks.WorldGenTickAccess;
 
 /** Runs vanilla light on five by five decorated chunks, lighting the center square, and dumps it. */
 public final class LightDump {
@@ -174,8 +186,8 @@ public final class LightDump {
             .at(new BlockPos(cx * 16, 0, cz * 16)));
         DumpUtil.set(region, "dimensionType", dimensionType);
         DumpUtil.set(region, "generatingStep", step);
-        Object levelData = java.lang.reflect.Proxy.newProxyInstance(
-            LightDump.class.getClassLoader(), new Class<?>[] {net.minecraft.world.level.storage.LevelData.class},
+        Object levelData = Proxy.newProxyInstance(
+            LightDump.class.getClassLoader(), new Class<?>[] {LevelData.class},
             (proxy, method, a) -> {
                 Class<?> rt = method.getReturnType();
                 if (rt == long.class) {
@@ -190,15 +202,15 @@ public final class LightDump {
                 return null;
             });
         DumpUtil.set(region, "levelData", levelData);
-        DumpUtil.set(region, "subTickCount", new java.util.concurrent.atomic.AtomicLong());
-        DumpUtil.set(region, "blockTicks", new net.minecraft.world.ticks.WorldGenTickAccess<Block>(pos -> region.getChunk(pos).getBlockTicks()));
-        DumpUtil.set(region, "fluidTicks", new net.minecraft.world.ticks.WorldGenTickAccess<net.minecraft.world.level.material.Fluid>(
+        DumpUtil.set(region, "subTickCount", new AtomicLong());
+        DumpUtil.set(region, "blockTicks", new WorldGenTickAccess<Block>(pos -> region.getChunk(pos).getBlockTicks()));
+        DumpUtil.set(region, "fluidTicks", new WorldGenTickAccess<Fluid>(
             pos -> region.getChunk(pos).getFluidTicks()));
         DumpUtil.setInt(region, "centerChunkX", cx);
         DumpUtil.setInt(region, "centerChunkZ", cz);
         DumpUtil.setInt(region, "writeRadius", step.blockStateWriteRadius());
         StructureManager sm = DumpUtil.alloc(StructureManager.class);
-        DumpUtil.set(sm, "worldOptions", new net.minecraft.world.level.levelgen.WorldOptions(seed, false, false));
+        DumpUtil.set(sm, "worldOptions", new WorldOptions(seed, false, false));
         generator.applyBiomeDecoration(region, center, sm);
     }
 
@@ -287,7 +299,7 @@ public final class LightDump {
 
         // Two rounds of block edits in the center chunk, the second one undoing the first in reverse.
         ProtoChunk center = area.get(DumpUtil.chunkKey(cx0, cz0));
-        List<int[]> edits = makeEdits(new java.util.Random(seed * 31 + cx0 * 1_000_003L + cz0), center);
+        List<int[]> edits = makeEdits(new Random(seed * 31 + cx0 * 1_000_003L + cz0), center);
         List<int[]> undo = new ArrayList<>();
         out.writeInt(2);
         for (int round = 0; round < 2; round++) {
@@ -330,23 +342,23 @@ public final class LightDump {
     }
 
     // Random edits in a chunk, half near the surface and some high in the sky.
-    private static List<int[]> makeEdits(java.util.Random rnd, ProtoChunk c) {
-        net.minecraft.world.level.block.state.BlockState[] palette = {
-            net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.STONE.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.GLOWSTONE.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.TORCH.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.OAK_LEAVES.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.WATER.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.LAVA.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.SMOOTH_STONE_SLAB.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.SMOOTH_STONE_SLAB.defaultBlockState()
-                .setValue(net.minecraft.world.level.block.SlabBlock.TYPE, net.minecraft.world.level.block.state.properties.SlabType.TOP),
-            net.minecraft.world.level.block.Blocks.OAK_STAIRS.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.GLASS.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.SEA_LANTERN.defaultBlockState(),
-            net.minecraft.world.level.block.Blocks.ICE.defaultBlockState(),
+    private static List<int[]> makeEdits(Random rnd, ProtoChunk c) {
+        BlockState[] palette = {
+            Blocks.AIR.defaultBlockState(),
+            Blocks.AIR.defaultBlockState(),
+            Blocks.STONE.defaultBlockState(),
+            Blocks.GLOWSTONE.defaultBlockState(),
+            Blocks.TORCH.defaultBlockState(),
+            Blocks.OAK_LEAVES.defaultBlockState(),
+            Blocks.WATER.defaultBlockState(),
+            Blocks.LAVA.defaultBlockState(),
+            Blocks.SMOOTH_STONE_SLAB.defaultBlockState(),
+            Blocks.SMOOTH_STONE_SLAB.defaultBlockState()
+                .setValue(SlabBlock.TYPE, SlabType.TOP),
+            Blocks.OAK_STAIRS.defaultBlockState(),
+            Blocks.GLASS.defaultBlockState(),
+            Blocks.SEA_LANTERN.defaultBlockState(),
+            Blocks.ICE.defaultBlockState(),
         };
         int ox = c.getPos().x() * 16;
         int oz = c.getPos().z() * 16;
@@ -388,7 +400,7 @@ public final class LightDump {
         if (wasEmpty != isEmpty) {
             light.updateSectionStatus(SectionPos.of(pos), isEmpty);
         }
-        if (net.minecraft.world.level.lighting.LightEngine.hasDifferentLightProperties(old, state)) {
+        if (LightEngine.hasDifferentLightProperties(old, state)) {
             c.getSkyLightSources().update(c, e[0] & 15, e[1], e[2] & 15);
             light.checkBlock(pos);
         }

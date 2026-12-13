@@ -7,13 +7,19 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.destroystokyo.paper.SkinParts;
+import com.destroystokyo.paper.entity.villager.Reputation;
+import com.destroystokyo.paper.entity.villager.ReputationType;
+import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.Wire;
+import io.papermc.paper.datacomponent.item.ResolvableProfile;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
 import java.lang.invoke.MethodType;
+import java.lang.reflect.Array;
 import java.lang.reflect.Constructor;
 import java.lang.reflect.Field;
 import java.lang.reflect.InvocationTargetException;
@@ -21,38 +27,46 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Modifier;
 import java.lang.reflect.Proxy;
 import java.lang.reflect.UndeclaredThrowableException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.TreeSet;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import com.destroystokyo.paper.entity.villager.Reputation;
-import com.destroystokyo.paper.entity.villager.ReputationType;
+import net.kyori.adventure.text.Component;
 import net.kyori.adventure.util.TriState;
 import org.bukkit.DyeColor;
 import org.bukkit.block.BlockFace;
+import org.bukkit.boss.BarColor;
+import org.bukkit.boss.BarFlag;
+import org.bukkit.boss.BarStyle;
+import org.bukkit.boss.BossBar;
 import org.bukkit.entity.ArmorStand;
 import org.bukkit.entity.Bee;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Fox;
+import org.bukkit.entity.Frostbite;
 import org.bukkit.entity.Horse;
+import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Mannequin;
+import org.bukkit.entity.Mob;
 import org.bukkit.entity.Panda;
+import org.bukkit.entity.Pose;
 import org.bukkit.entity.Rabbit;
 import org.bukkit.entity.Shulker;
 import org.bukkit.entity.TropicalFish;
 import org.bukkit.entity.Villager;
+import org.bukkit.entity.Wither;
 import org.bukkit.entity.Zombie;
 import org.bukkit.entity.ZombieVillager;
 import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.entity.EntityType;
-import org.bukkit.entity.HumanEntity;
-import org.bukkit.entity.LivingEntity;
-import org.bukkit.entity.Mob;
+import org.bukkit.inventory.MainHand;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -190,7 +204,7 @@ class MobSpeciesTest {
             return (byte) 0;
         }
         if (c.isArray()) {
-            return java.lang.reflect.Array.newInstance(c.getComponentType(), 0);
+            return Array.newInstance(c.getComponentType(), 0);
         }
         return null;
     }
@@ -266,7 +280,7 @@ class MobSpeciesTest {
         }
         report.append("  total ").append(missing).append(" of ").append(total).append(NL);
         System.out.println(report);
-        java.nio.file.Files.writeString(java.nio.file.Path.of("build", "species-gaps.txt"), gaps.toString());
+        Files.writeString(Path.of("build", "species-gaps.txt"), gaps.toString());
         assertTrue(total > 0);
         // The most used species have every method.
         for (String done : List.of("Villager", "Merchant", "Zombie", "ZombieVillager", "Husk", "PigZombie",
@@ -367,7 +381,7 @@ class MobSpeciesTest {
         zombie.setConversionTime(300);
         assertTrue(zombie.isConverting());
         assertEquals(300, zombie.getConversionTime());
-        org.bukkit.entity.Frostbite frostbite = fresh(org.bukkit.entity.Frostbite.class);
+        Frostbite frostbite = fresh(Frostbite.class);
         frostbite.setConversionTime(150);
         assertEquals(150L, STATE.get(frostbite.getEntityId() + "/drowned_conversion"));
         assertTrue(frostbite.isConverting());
@@ -381,10 +395,10 @@ class MobSpeciesTest {
 
     @Test
     void mannequinsAndWitherBarsCrossTheHostAsJsonAndNumbers() throws Exception {
-        org.bukkit.entity.Mannequin m = fresh(org.bukkit.entity.Mannequin.class);
+        Mannequin m = fresh(Mannequin.class);
         UUID id = new UUID(3, 4);
-        m.setProfile(io.papermc.paper.datacomponent.item.ResolvableProfile.resolvableProfile().name("Alex").uuid(id)
-                .addProperty(new com.destroystokyo.paper.profile.ProfileProperty("textures", "abc", "sig")).build());
+        m.setProfile(ResolvableProfile.resolvableProfile().name("Alex").uuid(id)
+                .addProperty(new ProfileProperty("textures", "abc", "sig")).build());
         String json = (String) STATE.get(m.getEntityId() + "/profile");
         assertTrue(json.contains("\"name\":\"Alex\"") && json.contains(id.toString()), json);
         assertEquals("Alex", m.getProfile().name());
@@ -393,28 +407,28 @@ class MobSpeciesTest {
         m.setDescription(null);
         assertEquals("", STATE.get(m.getEntityId() + "/description"));
         assertNull(m.getDescription(), "a hidden label");
-        m.setDescription(net.kyori.adventure.text.Component.text("Shop"));
-        assertEquals(net.kyori.adventure.text.Component.text("Shop"), m.getDescription());
-        m.setMainHand(org.bukkit.inventory.MainHand.LEFT);
+        m.setDescription(Component.text("Shop"));
+        assertEquals(Component.text("Shop"), m.getDescription());
+        m.setMainHand(MainHand.LEFT);
         assertEquals(0L, STATE.get(m.getEntityId() + "/main_hand"));
-        assertEquals(org.bukkit.inventory.MainHand.LEFT, m.getMainHand());
-        com.destroystokyo.paper.SkinParts.Mutable parts = m.getSkinParts();
+        assertEquals(MainHand.LEFT, m.getMainHand());
+        SkinParts.Mutable parts = m.getSkinParts();
         assertEquals(0x7F, parts.getRaw(), "every layer shows when the host has none");
         parts.setHatsEnabled(false);
         m.setSkinParts(parts);
         assertEquals(0x3FL, STATE.get(m.getEntityId() + "/skin_parts"));
-        assertThrows(IllegalArgumentException.class, () -> m.setPose(org.bukkit.entity.Pose.DYING));
-        assertEquals(5, org.bukkit.entity.Mannequin.validPoses().size());
-        org.bukkit.entity.Wither wither = fresh(org.bukkit.entity.Wither.class);
-        org.bukkit.boss.BossBar bar = wither.getBossBar();
-        assertEquals(org.bukkit.boss.BarColor.PURPLE, bar.getColor(), "purple before the host knows");
-        bar.setColor(org.bukkit.boss.BarColor.GREEN);
-        bar.setStyle(org.bukkit.boss.BarStyle.SEGMENTED_20);
-        bar.addFlag(org.bukkit.boss.BarFlag.PLAY_BOSS_MUSIC);
+        assertThrows(IllegalArgumentException.class, () -> m.setPose(Pose.DYING));
+        assertEquals(5, Mannequin.validPoses().size());
+        Wither wither = fresh(Wither.class);
+        BossBar bar = wither.getBossBar();
+        assertEquals(BarColor.PURPLE, bar.getColor(), "purple before the host knows");
+        bar.setColor(BarColor.GREEN);
+        bar.setStyle(BarStyle.SEGMENTED_20);
+        bar.addFlag(BarFlag.PLAY_BOSS_MUSIC);
         assertEquals(3L, STATE.get(wither.getEntityId() + "/bar_color"));
         assertEquals(4L, STATE.get(wither.getEntityId() + "/bar_style"));
         assertEquals(1L | 2L, STATE.get(wither.getEntityId() + "/bar_flags"));
-        assertTrue(bar.hasFlag(org.bukkit.boss.BarFlag.DARKEN_SKY));
+        assertTrue(bar.hasFlag(BarFlag.DARKEN_SKY));
         assertThrows(IllegalArgumentException.class, () -> bar.setProgress(1.5));
         bar.setProgress(0.25);
         assertEquals(0.25, bar.getProgress());

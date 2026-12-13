@@ -4,6 +4,7 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.world.KeyLootTable;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.EnumMap;
@@ -391,6 +392,6 @@ final class ThingSpawner {
                 }
             }
         }
-        return new SpawnerEntry.Equipment(new dev.magnetite.bridge.world.KeyLootTable(key), chances);
+        return new SpawnerEntry.Equipment(new KeyLootTable(key), chances);
     }
 }

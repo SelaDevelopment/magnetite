@@ -7,6 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import java.lang.foreign.MemorySegment;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -14,6 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.BiFunction;
+import java.util.function.UnaryOperator;
 
 /** Stand in for the Rust host. */
 @SuppressWarnings("restricted")
@@ -429,7 +432,7 @@ final class FakeRust {
         if (world != 0) {
             return -1;
         }
-        List<Long> keys = new java.util.ArrayList<>();
+        List<Long> keys = new ArrayList<>();
         for (int x = -2; x <= 2; x++) {
             for (int z = -2; z <= 2; z++) {
                 keys.add(((long) x & 0xFFFFFFFFL) | ((long) z << 32));
@@ -555,9 +558,9 @@ final class FakeRust {
     /** Menu view answers by player, a closed menu when missing. */
     static final Map<Integer, byte[]> MENU_VIEWS = new ConcurrentHashMap<>();
     /** Answers the loot op, refused while unset. */
-    static volatile java.util.function.UnaryOperator<byte[]> loot = request -> null;
+    static volatile UnaryOperator<byte[]> loot = request -> null;
     /** Answers the ops that read and write containers, refused while unset. */
-    static volatile java.util.function.BiFunction<Integer, Wire.Reader, byte[]> containers = (op, request) -> null;
+    static volatile BiFunction<Integer, Wire.Reader, byte[]> containers = (op, request) -> null;
 
     static int playerMenu(int id, int op, MemorySegment data, int length) {
         MENU_OPS.add(new Object[] {id, op, bytes(data, length)});

@@ -1,8 +1,11 @@
 package dev.magnetite.oracle.tools;
 
+import com.google.common.hash.HashCode;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.JsonOps;
 import dev.magnetite.extractor.VanillaContext;
 import java.nio.file.Files;
@@ -264,7 +267,7 @@ public final class ComponentHashDump {
             var access = ctx.registries().compositeAccess();
             var jsonOps = access.createSerializationContext(JsonOps.INSTANCE);
             var hashOps = access.createSerializationContext(HashOps.CRC32C_INSTANCE);
-            var cases = new com.google.gson.JsonArray();
+            var cases = new JsonArray();
             for (String[] c : CASES) {
                 DataComponentType<?> type = BuiltInRegistries.DATA_COMPONENT_TYPE.getValue(Identifier.parse(c[0]));
                 JsonObject o = new JsonObject();
@@ -285,7 +288,7 @@ public final class ComponentHashDump {
     }
 
     private static <T> String encoded(
-            DataComponentType<T> type, JsonElement json, com.mojang.serialization.DynamicOps<JsonElement> jsonOps) {
+            DataComponentType<T> type, JsonElement json, DynamicOps<JsonElement> jsonOps) {
         T value = type.codecOrThrow().parse(jsonOps, json).getOrThrow();
         return type.codecOrThrow().encodeStart(jsonOps, value).getOrThrow().toString();
     }
@@ -293,8 +296,8 @@ public final class ComponentHashDump {
     private static <T> int hash(
             DataComponentType<T> type,
             JsonElement json,
-            com.mojang.serialization.DynamicOps<JsonElement> jsonOps,
-            com.mojang.serialization.DynamicOps<com.google.common.hash.HashCode> hashOps) {
+            DynamicOps<JsonElement> jsonOps,
+            DynamicOps<HashCode> hashOps) {
         T value = type.codecOrThrow().parse(jsonOps, json).getOrThrow();
         return type.codecOrThrow().encodeStart(hashOps, value).getOrThrow().asInt();
     }

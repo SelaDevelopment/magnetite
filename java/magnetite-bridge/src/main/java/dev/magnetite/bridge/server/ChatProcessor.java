@@ -25,6 +25,7 @@ import net.kyori.adventure.chat.SignedMessage;
 import net.kyori.adventure.identity.Identity;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
+import org.bukkit.event.HandlerList;
 import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerChatEvent;
 import org.jspecify.annotations.Nullable;
@@ -181,7 +182,7 @@ final class ChatProcessor {
         return out;
     }
 
-    private static boolean listens(org.bukkit.event.HandlerList handlers) {
+    private static boolean listens(HandlerList handlers) {
         return handlers.getRegisteredListeners().length > 0;
     }
 

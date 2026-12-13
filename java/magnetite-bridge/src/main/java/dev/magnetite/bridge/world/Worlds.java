@@ -2,8 +2,10 @@ package dev.magnetite.bridge.world;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
-import java.util.concurrent.ConcurrentHashMap;
+import dev.magnetite.bridge.Wire;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import org.bukkit.Raid;
 
 /** Which Rust world each player is in. Answers are cached for one tick. */
 public final class Worlds {
@@ -17,7 +19,7 @@ public final class Worlds {
     }
 
     /** Wraps a raid record an event sent. */
-    public static org.bukkit.Raid raid(MagnetiteWorld world, dev.magnetite.bridge.Wire.Reader in) {
+    public static Raid raid(MagnetiteWorld world, Wire.Reader in) {
         return MagnetiteRaid.fromRecord(world, in);
     }
 
@@ -31,7 +33,7 @@ public final class Worlds {
         if (known != null && known.tick() == tick) {
             return known.world();
         }
-        HostCall.Result r = HostCall.call(HostCall.PLAYER_WORLD, 0, new dev.magnetite.bridge.Wire.Writer().i32(player).toBytes());
+        HostCall.Result r = HostCall.call(HostCall.PLAYER_WORLD, 0, new Wire.Writer().i32(player).toBytes());
         int world = r.ok() ? r.reader().i32() : 0;
         CACHE.put(player, new Entry(tick, world));
         return world;

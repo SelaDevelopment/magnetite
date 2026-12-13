@@ -10,10 +10,14 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
 import dev.magnetite.bridge.inventory.MagnetiteMenuType;
 import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
+import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
+import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
@@ -27,6 +31,7 @@ import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicBoolean;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -199,7 +204,7 @@ final class MenuViewHarness {
             assertEquals("Discs", plain(jukebox.title()));
             InventoryView chest = MenuType.GENERIC_9X2.create(steve, (Component) null);
             assertEquals(18, chest.getTopInventory().getSize());
-            assertEquals("container.chest", ((net.kyori.adventure.text.TranslatableComponent) chest.title()).key());
+            assertEquals("container.chest", ((TranslatableComponent) chest.title()).key());
             return null;
         });
     }
@@ -222,7 +227,7 @@ final class MenuViewHarness {
         });
         List<Object[]> ops = opsSince(mark);
         assertEquals(10, op(ops.get(0)), "the token goes first");
-        assertEquals(furnace instanceof dev.magnetite.bridge.inventory.MagnetiteInventoryView v ? v.token() : -1,
+        assertEquals(furnace instanceof MagnetiteInventoryView v ? v.token() : -1,
                 body(ops.get(0)).i32());
         assertEquals(0, op(ops.get(1)), "a detached furnace opens as a plugin menu");
         Wire.Reader open = body(ops.get(1));
@@ -231,7 +236,7 @@ final class MenuViewHarness {
         assertEquals(3, open.i32());
         open.bytes();
         assertNotNull(ItemCodec.decode(open.bytes()), "the fuel goes with the menu");
-        int token = ((dev.magnetite.bridge.inventory.MagnetiteInventoryView) furnace).token();
+        int token = ((MagnetiteInventoryView) furnace).token();
         assertEquals(8, op(ops.get(2)), "fields set before the open follow it");
         Wire.Reader field = body(ops.get(2));
         assertEquals(-token, field.i32());
@@ -262,7 +267,7 @@ final class MenuViewHarness {
             assertSame(view, steve.getOpenInventory(), "a queued open shows at once");
             return view;
         });
-        int token = ((dev.magnetite.bridge.inventory.MagnetiteInventoryView) anvil).token();
+        int token = ((MagnetiteInventoryView) anvil).token();
         List<Object[]> ops = opsSince(mark);
         assertEquals(10, op(ops.get(0)));
         assertEquals(3, op(ops.get(1)), "an anvil opens as a station at its place");
@@ -341,7 +346,7 @@ final class MenuViewHarness {
         assertEquals(1, record.i32());
         assertEquals(0, record.i32());
         assertEquals(1, record.i32(), "the offers go with the open");
-        int token = ((dev.magnetite.bridge.inventory.MagnetiteInventoryView) view).token();
+        int token = ((MagnetiteInventoryView) view).token();
         FakeRust.MENU_VIEWS.put(STEVE, state(8, token, 126, new int[0], new int[] {0, 1, 0}));
         byte[] result = ItemCodec.encode(new ItemStack(Material.GOLD_BLOCK));
         fire(141, new Wire.Writer().i32(STEVE).i32(8).i32(0).bytes(result));
@@ -369,7 +374,7 @@ final class MenuViewHarness {
             steve.openInventory(v);
             return v;
         });
-        int token = ((dev.magnetite.bridge.inventory.MagnetiteInventoryView) view).token();
+        int token = ((MagnetiteInventoryView) view).token();
         FakeRust.MENU_VIEWS.put(STEVE, state(9, token, 3, new int[0], new int[0]));
         int mark = FakeRust.MENU_OPS.size();
         server.run(() -> {
@@ -418,15 +423,15 @@ final class MenuViewHarness {
         AtomicBoolean keep = new AtomicBoolean(true);
         server.run(() -> {
             Bukkit.getPluginManager().registerEvent(
-                    io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent.class, owner,
+                    PlayerAdvancementCriterionRevokeEvent.class, owner,
                     EventPriority.NORMAL, (l, e) -> {
-                        var event = (io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent) e;
+                        var event = (PlayerAdvancementCriterionRevokeEvent) e;
                         heard.add("criterion " + event.getAdvancement().getKey() + " " + event.getCriterion());
                         event.setCancelled(keep.get());
                     }, plugin);
-            Bukkit.getPluginManager().registerEvent(io.papermc.paper.event.player.PlayerAdvancementRevokeEvent.class,
+            Bukkit.getPluginManager().registerEvent(PlayerAdvancementRevokeEvent.class,
                     owner, EventPriority.NORMAL, (l, e) -> heard.add("advancement "
-                            + ((io.papermc.paper.event.player.PlayerAdvancementRevokeEvent) e).getAdvancement().getKey()),
+                            + ((PlayerAdvancementRevokeEvent) e).getAdvancement().getKey()),
                     plugin);
             return null;
         });
@@ -450,9 +455,9 @@ final class MenuViewHarness {
         AtomicBoolean stop = new AtomicBoolean(true);
         server.run(() -> {
             Bukkit.getPluginManager().registerEvent(
-                    com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent.class, owner,
+                    PlayerAdvancementCriterionGrantEvent.class, owner,
                     EventPriority.NORMAL, (l, e) -> {
-                        var event = (com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent) e;
+                        var event = (PlayerAdvancementCriterionGrantEvent) e;
                         heard.add(event.getPlayer().getName() + " " + event.getAdvancement().getKey() + " "
                                 + event.getCriterion());
                         event.setCancelled(stop.get());

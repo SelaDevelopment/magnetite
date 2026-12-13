@@ -1,18 +1,33 @@
 package dev.magnetite.bridge.inventory;
 
+import com.google.common.base.Preconditions;
+import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.registry.Unimplemented;
+import dev.magnetite.bridge.server.MagnetiteUnsafe;
 import io.papermc.paper.datacomponent.DataComponentType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.Repairable;
 import io.papermc.paper.inventory.tooltip.TooltipContext;
 import io.papermc.paper.persistence.PersistentDataContainerView;
+import io.papermc.paper.registry.RegistryKey;
+import io.papermc.paper.registry.TypedKey;
+import java.io.ByteArrayOutputStream;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Collections;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
+import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
 import org.bukkit.enchantments.Enchantment;
@@ -118,10 +133,10 @@ public final class MagnetiteItemStack extends ItemStack {
         ItemMeta current = meta;
         if (current == null) {
             byte[] tail = wireTail();
-            if (tail != null && tail.length > wireIdLength + 2 && dev.magnetite.bridge.HostCall.available()) {
-                dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                        dev.magnetite.bridge.HostCall.ITEM_META_GET, 0,
-                        new dev.magnetite.bridge.Wire.Writer().bytes(fullBytes(tail)).toBytes());
+            if (tail != null && tail.length > wireIdLength + 2 && HostCall.available()) {
+                HostCall.Result r = HostCall.call(
+                        HostCall.ITEM_META_GET, 0,
+                        new Wire.Writer().bytes(fullBytes(tail)).toBytes());
                 if (r.ok()) {
                     current = ItemMetaHandler.fromRecord(metaTypeOf(type), r.reader());
                 }
@@ -136,7 +151,7 @@ public final class MagnetiteItemStack extends ItemStack {
 
     // Count then tail, the codec bytes of the stack.
     private byte[] fullBytes(byte[] tail) {
-        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
         int rest = amount;
         while ((rest & ~0x7F) != 0) {
             out.write((rest & 0x7F) | 0x80);
@@ -155,14 +170,14 @@ public final class MagnetiteItemStack extends ItemStack {
     /** Encodes the stack with its changed meta, through Rust. */
     byte @Nullable [] encodeWithMeta(byte[] plain) {
         ItemMetaHandler handler = ItemMetaHandler.of(meta);
-        if (handler == null || !dev.magnetite.bridge.HostCall.available()) {
+        if (handler == null || !HostCall.available()) {
             return null;
         }
         byte[] tail = wireTail();
         byte[] base = tail != null ? fullBytes(tail) : plain;
-        byte[] input = new dev.magnetite.bridge.Wire.Writer().bytes(base).raw(handler.toRecord()).toBytes();
-        dev.magnetite.bridge.HostCall.Result r = dev.magnetite.bridge.HostCall.call(
-                dev.magnetite.bridge.HostCall.ITEM_META_SET, 0, input);
+        byte[] input = new Wire.Writer().bytes(base).raw(handler.toRecord()).toBytes();
+        HostCall.Result r = HostCall.call(
+                HostCall.ITEM_META_SET, 0, input);
         if (!r.ok()) {
             return null;
         }
@@ -373,7 +388,7 @@ public final class MagnetiteItemStack extends ItemStack {
     @Override
     public Map<String, Object> serialize() {
         Map<String, Object> out = new LinkedHashMap<>();
-        out.put("DataVersion", dev.magnetite.bridge.server.MagnetiteUnsafe.DATA_VERSION);
+        out.put("DataVersion", MagnetiteUnsafe.DATA_VERSION);
         out.put("id", type.getKey().toString());
         out.put("count", amount);
         if (hasItemMeta()) {
@@ -444,7 +459,7 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public <T> void setData(DataComponentType.Valued<T> type, T value) {
-        com.google.common.base.Preconditions.checkArgument(value != null, "value cannot be null");
+        Preconditions.checkArgument(value != null, "value cannot be null");
         if (isEmpty()) {
             return;
         }
@@ -455,7 +470,7 @@ public final class MagnetiteItemStack extends ItemStack {
     @Override
     public void setData(DataComponentType.NonValued type) {
         if (!isEmpty()) {
-            patch(ComponentStore.SET, type, dev.magnetite.bridge.nbt.Nbt.compound());
+            patch(ComponentStore.SET, type, Nbt.compound());
         }
     }
 
@@ -466,14 +481,14 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public Set<DataComponentType> getDataTypes() {
-        Set<DataComponentType> out = new java.util.LinkedHashSet<>();
+        Set<DataComponentType> out = new LinkedHashSet<>();
         for (String name : components0().shown().keySet()) {
             ComponentType t = ComponentRegistry.get().byName(name);
             if (t != null) {
                 out.add(t);
             }
         }
-        return java.util.Collections.unmodifiableSet(out);
+        return Collections.unmodifiableSet(out);
     }
 
     @Override
@@ -503,7 +518,7 @@ public final class MagnetiteItemStack extends ItemStack {
     public void copyDataFrom(ItemStack source, Predicate<DataComponentType> filter) {
         // Like applyComponents with the patch of the source, set entries set and removed ones removed.
         ComponentStore.Snapshot from = componentsOf(source);
-        List<ComponentStore.Change> changes = new java.util.ArrayList<>();
+        List<ComponentStore.Change> changes = new ArrayList<>();
         for (String name : from.patched()) {
             ComponentType t = ComponentRegistry.get().byName(name);
             if (t != null && filter.test(t)) {
@@ -531,11 +546,11 @@ public final class MagnetiteItemStack extends ItemStack {
             return false;
         }
         // The item types match, so only the patches need comparing, the excluded types skipped.
-        Set<String> skip = new java.util.HashSet<>();
+        Set<String> skip = new HashSet<>();
         exclude.forEach(t -> skip.add(nameOf(t)));
         ComponentStore.Snapshot mine = components0();
         ComponentStore.Snapshot theirs = componentsOf(item);
-        Set<String> names = new java.util.HashSet<>(mine.patched());
+        Set<String> names = new HashSet<>(mine.patched());
         names.addAll(mine.removed());
         names.addAll(theirs.patched());
         names.addAll(theirs.removed());
@@ -548,8 +563,8 @@ public final class MagnetiteItemStack extends ItemStack {
             }
             Object a = mine.patched().contains(name) ? mine.shown().get(name) : null;
             Object b = theirs.patched().contains(name) ? theirs.shown().get(name) : null;
-            if (!java.util.Arrays.equals(a == null ? null : dev.magnetite.bridge.nbt.Nbt.encode(a),
-                    b == null ? null : dev.magnetite.bridge.nbt.Nbt.encode(b))) {
+            if (!Arrays.equals(a == null ? null : Nbt.encode(a),
+                    b == null ? null : Nbt.encode(b))) {
                 return false;
             }
         }
@@ -559,14 +574,14 @@ public final class MagnetiteItemStack extends ItemStack {
     @Override
     public boolean isRepairableBy(ItemStack repairMaterial) {
         // Like Item isValidRepairItem, the repairable component lists the repair items.
-        io.papermc.paper.datacomponent.item.Repairable repairable =
-                getData(io.papermc.paper.datacomponent.DataComponentTypes.REPAIRABLE);
+        Repairable repairable =
+                getData(DataComponentTypes.REPAIRABLE);
         if (repairable == null || repairMaterial.isEmpty()) {
             return false;
         }
-        net.kyori.adventure.key.Key key = net.kyori.adventure.key.Key.key(repairMaterial.getType().getKey().toString());
-        return repairable.types().contains(io.papermc.paper.registry.TypedKey.create(
-                io.papermc.paper.registry.RegistryKey.ITEM, key));
+        Key key = Key.key(repairMaterial.getType().getKey().toString());
+        return repairable.types().contains(TypedKey.create(
+                RegistryKey.ITEM, key));
     }
 
     @Override

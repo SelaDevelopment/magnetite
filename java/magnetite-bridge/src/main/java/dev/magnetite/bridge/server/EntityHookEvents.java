@@ -3,6 +3,7 @@ package dev.magnetite.bridge.server;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -10,19 +11,23 @@ import java.util.Map;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.World;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.entity.AbstractCubeMob;
 import org.bukkit.entity.AbstractVillager;
+import org.bukkit.entity.AnimalTamer;
 import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ThrownPotion;
+import org.bukkit.event.Event;
 import org.bukkit.event.entity.AreaEffectCloudApplyEvent;
 import org.bukkit.event.entity.EntityAirChangeEvent;
-import org.bukkit.event.entity.EntityBreedEvent;
 import org.bukkit.event.entity.EntityBreakDoorEvent;
+import org.bukkit.event.entity.EntityBreedEvent;
 import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityCombustByBlockEvent;
 import org.bukkit.event.entity.EntityCombustByEntityEvent;
@@ -53,6 +58,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
+import org.bukkit.projectiles.ProjectileSource;
 import org.jspecify.annotations.Nullable;
 
 /** Entity events 113 to 131, payloads after the world index as the ABI document lists them. */
@@ -90,7 +96,7 @@ final class EntityHookEvents {
         };
     }
 
-    private static void call(EventIn e, org.bukkit.event.Event event) {
+    private static void call(EventIn e, Event event) {
         e.server.plugins().callEvent(event);
     }
 
@@ -172,7 +178,7 @@ final class EntityHookEvents {
         if (projectile == null) {
             return NONE;
         }
-        if (shooter instanceof org.bukkit.projectiles.ProjectileSource source && projectile instanceof Projectile p) {
+        if (shooter instanceof ProjectileSource source && projectile instanceof Projectile p) {
             try {
                 p.setShooter(source);
             } catch (UnsupportedOperationException ignored) {
@@ -230,8 +236,8 @@ final class EntityHookEvents {
             EventIn.dbl(out, v);
         }
         if (across) {
-            org.bukkit.World world = now.getWorld() != null ? now.getWorld() : to.getWorld();
-            out.i32(world instanceof dev.magnetite.bridge.world.MagnetiteWorld w ? w.rustId() : e.dim);
+            World world = now.getWorld() != null ? now.getWorld() : to.getWorld();
+            out.i32(world instanceof MagnetiteWorld w ? w.rustId() : e.dim);
         }
         return out.toBytes();
     }
@@ -362,7 +368,7 @@ final class EntityHookEvents {
         if (sub == 1) {
             Entity animal = e.entity();
             Entity owner = e.byId(e.i32());
-            if (!(animal instanceof LivingEntity living) || !(owner instanceof org.bukkit.entity.AnimalTamer tamer)) {
+            if (!(animal instanceof LivingEntity living) || !(owner instanceof AnimalTamer tamer)) {
                 return NONE;
             }
             EntityTameEvent event = new EntityTameEvent(living, tamer);
@@ -513,7 +519,7 @@ final class EntityHookEvents {
         Entity entity = e.entity();
         if (sub == 1) {
             int count = e.i32();
-            if (!(entity instanceof org.bukkit.entity.AbstractCubeMob cube)) {
+            if (!(entity instanceof AbstractCubeMob cube)) {
                 return NONE;
             }
             SlimeSplitEvent event = new SlimeSplitEvent(cube, count);

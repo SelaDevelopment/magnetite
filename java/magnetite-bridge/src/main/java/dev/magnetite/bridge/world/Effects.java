@@ -6,6 +6,7 @@ import dev.magnetite.bridge.inventory.ItemCodec;
 import java.util.Locale;
 import org.bukkit.Color;
 import org.bukkit.Particle;
+import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.bukkit.SoundCategory;
 import org.bukkit.block.data.BlockData;
@@ -25,7 +26,7 @@ public final class Effects {
 
     /** Returns the namespaced name of a sound. */
     public static String name(Sound sound) {
-        return org.bukkit.Registry.SOUNDS.getKeyOrThrow(sound).asString();
+        return Registry.SOUNDS.getKeyOrThrow(sound).asString();
     }
 
     /** Returns the vanilla sound source id of a category. */

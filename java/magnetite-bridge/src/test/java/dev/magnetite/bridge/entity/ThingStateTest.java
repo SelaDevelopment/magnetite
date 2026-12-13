@@ -35,8 +35,9 @@ import org.bukkit.Rotation;
 import org.bukkit.block.BlockFace;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.AreaEffectCloud;
-import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Arrow;
+import org.bukkit.entity.Boat;
+import org.bukkit.entity.Cushion;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -354,7 +355,7 @@ class ThingStateTest {
         cart.setDerailedVelocityMod(new Vector(0.25, 0.5, 0.25));
         assertEquals("0.25,0.5,0.25", state(cart, "derailed"));
         // Boats take leads, an untied boat has nothing to drop.
-        org.bukkit.entity.Boat boat = (org.bukkit.entity.Boat) thing(EntityType.OAK_BOAT);
+        Boat boat = (Boat) thing(EntityType.OAK_BOAT);
         assertFalse(boat.setLeashHolder(null));
         HopperMinecart hopper = thing(HopperMinecart.class);
         assertThrows(UnsupportedOperationException.class, hopper::getPickupCooldown);

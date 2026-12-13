@@ -6,12 +6,17 @@ import com.google.gson.JsonObject;
 import com.mojang.serialization.JsonOps;
 import java.lang.reflect.Field;
 import java.nio.file.Path;
+import net.minecraft.core.Direction;
 import net.minecraft.core.component.TypedDataComponent;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.RegistryOps;
+import net.minecraft.util.valueproviders.IntProvider;
 import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.StandingAndWallBlockItem;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.DropExperienceBlock;
+import net.minecraft.world.level.block.DropExperienceEntityBlock;
 
 /** Dumps the default data components of every item with the vanilla codecs. */
 public final class ItemComponentsExtractor {
@@ -44,16 +49,16 @@ public final class ItemComponentsExtractor {
     // Experience ranges of blocks that drop experience when mined.
     private static void writeBlockXp(Path out) throws Exception {
         JsonObject root = new JsonObject();
-        Field range = net.minecraft.world.level.block.DropExperienceBlock.class.getDeclaredField("xpRange");
+        Field range = DropExperienceBlock.class.getDeclaredField("xpRange");
         range.setAccessible(true);
-        Field entityRange = net.minecraft.world.level.block.DropExperienceEntityBlock.class.getDeclaredField("xpRange");
+        Field entityRange = DropExperienceEntityBlock.class.getDeclaredField("xpRange");
         entityRange.setAccessible(true);
         for (var block : BuiltInRegistries.BLOCK) {
-            net.minecraft.util.valueproviders.IntProvider p = null;
-            if (block instanceof net.minecraft.world.level.block.DropExperienceBlock) {
-                p = (net.minecraft.util.valueproviders.IntProvider) range.get(block);
-            } else if (block instanceof net.minecraft.world.level.block.DropExperienceEntityBlock) {
-                p = (net.minecraft.util.valueproviders.IntProvider) entityRange.get(block);
+            IntProvider p = null;
+            if (block instanceof DropExperienceBlock) {
+                p = (IntProvider) range.get(block);
+            } else if (block instanceof DropExperienceEntityBlock) {
+                p = (IntProvider) entityRange.get(block);
             }
             if (p != null) {
                 JsonObject o = new JsonObject();
@@ -82,10 +87,10 @@ public final class ItemComponentsExtractor {
             if (item instanceof StandingAndWallBlockItem) {
                 Field wall = StandingAndWallBlockItem.class.getDeclaredField("wallBlock");
                 wall.setAccessible(true);
-                o.addProperty("wall_block", BuiltInRegistries.BLOCK.getKey((net.minecraft.world.level.block.Block) wall.get(item)).toString());
+                o.addProperty("wall_block", BuiltInRegistries.BLOCK.getKey((Block) wall.get(item)).toString());
                 Field dir = StandingAndWallBlockItem.class.getDeclaredField("attachmentDirection");
                 dir.setAccessible(true);
-                o.addProperty("attachment", ((net.minecraft.core.Direction) dir.get(item)).getName());
+                o.addProperty("attachment", ((Direction) dir.get(item)).getName());
             }
             root.add(BuiltInRegistries.ITEM.getKey(item).toString(), o);
         }

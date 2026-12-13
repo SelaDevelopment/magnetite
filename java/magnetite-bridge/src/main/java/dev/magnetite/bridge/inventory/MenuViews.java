@@ -6,29 +6,37 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.server.Text;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.function.Predicate;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
+import org.bukkit.block.Block;
 import org.bukkit.block.banner.PatternType;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.enchantments.EnchantmentOffer;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
+import org.bukkit.entity.Villager;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.BeaconInventory;
 import org.bukkit.inventory.BrewerInventory;
+import org.bukkit.inventory.CartographyInventory;
 import org.bukkit.inventory.CrafterInventory;
+import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.inventory.EnchantingInventory;
 import org.bukkit.inventory.FurnaceInventory;
+import org.bukkit.inventory.GrindstoneInventory;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
@@ -40,6 +48,7 @@ import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantInventory;
 import org.bukkit.inventory.MerchantRecipe;
 import org.bukkit.inventory.Recipe;
+import org.bukkit.inventory.SmithingInventory;
 import org.bukkit.inventory.StonecutterInventory;
 import org.bukkit.inventory.StonecuttingRecipe;
 import org.bukkit.inventory.view.AnvilView;
@@ -253,15 +262,15 @@ public final class MenuViews {
     static Class<? extends Inventory> inventoryClass(int code) {
         return switch (code) {
             case 110, 111, 112 -> FurnaceInventory.class;
-            case 113 -> org.bukkit.inventory.CraftingInventory.class;
+            case 113 -> CraftingInventory.class;
             case 114 -> AnvilInventory.class;
             case 115 -> EnchantingInventory.class;
             case 116 -> BrewerInventory.class;
             case 117 -> BeaconInventory.class;
-            case 118 -> org.bukkit.inventory.GrindstoneInventory.class;
+            case 118 -> GrindstoneInventory.class;
             case 119 -> LoomInventory.class;
-            case 120 -> org.bukkit.inventory.CartographyInventory.class;
-            case 121 -> org.bukkit.inventory.SmithingInventory.class;
+            case 120 -> CartographyInventory.class;
+            case 121 -> SmithingInventory.class;
             case 122 -> StonecutterInventory.class;
             case 123 -> LecternInventory.class;
             case 124 -> CrafterInventory.class;
@@ -426,15 +435,15 @@ public final class MenuViews {
                     handOver(p, OP_STATION, w);
                 }
                 case BLOCK -> {
-                    Location at = java.util.Objects.requireNonNull(plan.location);
+                    Location at = Objects.requireNonNull(plan.location);
                     Wire.Writer w = new Wire.Writer().i32(at.getBlockX()).i32(at.getBlockY()).i32(at.getBlockZ())
                             .i32(plan.reach ? 1 : 0).i32(plan.single ? 1 : 0).text(titleJson());
                     handOver(p, OP_OPEN_BLOCK, w);
                 }
                 case MERCHANT -> {
-                    Merchant m = java.util.Objects.requireNonNull(plan.merchant);
+                    Merchant m = Objects.requireNonNull(plan.merchant);
                     handOver(p, OP_MERCHANT, merchantRecord(Text.toJson(title()), m));
-                    if (m instanceof dev.magnetite.bridge.entity.PluginMerchant pm) {
+                    if (m instanceof PluginMerchant pm) {
                         pm.trader(p);
                     }
                 }
@@ -478,8 +487,8 @@ public final class MenuViews {
 
     // Level, experience and offers of a merchant.
     static Wire.Writer offers(Wire.Writer w, Merchant merchant) {
-        int level = merchant instanceof org.bukkit.entity.Villager v ? v.getVillagerLevel() : 1;
-        int xp = merchant instanceof org.bukkit.entity.Villager v ? v.getVillagerExperience() : 0;
+        int level = merchant instanceof Villager v ? v.getVillagerLevel() : 1;
+        int xp = merchant instanceof Villager v ? v.getVillagerExperience() : 0;
         w.i32(level).i32(xp);
         List<MerchantRecipe> recipes = merchant.getRecipes();
         w.i32(recipes.size());
@@ -775,7 +784,7 @@ public final class MenuViews {
             EnchantmentOffer[] out = new EnchantmentOffer[3];
             for (int i = 0; i < 3; i++) {
                 String key = s.text(i);
-                Enchantment e = key.isEmpty() ? null : Registry.ENCHANTMENT.get(java.util.Objects.requireNonNull(NamespacedKey.fromString(key)));
+                Enchantment e = key.isEmpty() ? null : Registry.ENCHANTMENT.get(Objects.requireNonNull(NamespacedKey.fromString(key)));
                 out[i] = e == null ? null : new EnchantmentOffer(e, s.value(2 + i * 3, 0), s.value(3 + i * 3, 0));
             }
             return out;
@@ -1053,13 +1062,13 @@ public final class MenuViews {
         Inventory plain = null;
         InventoryHolder holder = null;
         if (state != null && state.blockMode() == 1) {
-            org.bukkit.block.Block b = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
+            Block b = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
             holder = b.getState() instanceof InventoryHolder h ? h : null;
-            if (p.getWorld() instanceof dev.magnetite.bridge.world.MagnetiteWorld w) {
+            if (p.getWorld() instanceof MagnetiteWorld w) {
                 plain = BlockInventories.of(w.rustId(), state.x(), state.y(), state.z(), holder);
             }
         } else if (state != null && state.blockMode() == 2) {
-            org.bukkit.block.Block b = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
+            Block b = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
             holder = b.getState() instanceof InventoryHolder h ? h : null;
         }
         MenuSlots slots = new MenuSlots();

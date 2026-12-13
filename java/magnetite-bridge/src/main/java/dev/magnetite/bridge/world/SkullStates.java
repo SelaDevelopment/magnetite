@@ -16,6 +16,7 @@ import org.bukkit.block.BlockFace;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Directional;
 import org.bukkit.block.data.Rotatable;
+import org.bukkit.profile.PlayerProfile;
 import org.jspecify.annotations.Nullable;
 
 /** The Skull methods of a head block state, like Paper CraftSkull. */
@@ -51,11 +52,11 @@ final class SkullStates {
             }
             case "setPlayerProfile" -> {
                 put(tile, ProfileComponent.write(Objects.requireNonNull(
-                        (org.bukkit.profile.PlayerProfile) a[0], "profile")));
+                        (PlayerProfile) a[0], "profile")));
                 return null;
             }
             case "setOwnerProfile" -> {
-                put(tile, ProfileComponent.write((org.bukkit.profile.PlayerProfile) a[0]));
+                put(tile, ProfileComponent.write((PlayerProfile) a[0]));
                 return null;
             }
             case "getOwningPlayer" -> {
