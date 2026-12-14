@@ -135,7 +135,7 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
         } catch (IOException e) {
             throw new ClassNotFoundException(name, e);
         }
-        byte[] defined = rewriter.rewrite(bytes);
+        byte[] defined = rewriter.rewrite(bytes, this);
         int dot = name.lastIndexOf('.');
         if (dot > 0) {
             String pkg = name.substring(0, dot);
