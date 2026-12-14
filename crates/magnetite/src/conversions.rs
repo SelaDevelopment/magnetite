@@ -102,7 +102,7 @@ impl Game {
 
     // A conversion of a living mob by its own counters or by shears.
     fn convert_alive(&mut self, id: i32, how: Conversion) {
-        let difficulty = crate::survival::rules::difficulty();
+        let difficulty = self.world.difficulty as u8;
         let Some(pos) = self.entities.get(id).map(|e| e.pos) else {
             return;
         };
@@ -147,7 +147,7 @@ impl Game {
 
     // A zombie killed a villager, which turns into a zombie villager on normal and hard.
     fn infect(&mut self, villager: i32, zombie: i32) {
-        let difficulty = crate::survival::rules::difficulty();
+        let difficulty = self.world.difficulty as u8;
         let (gear, zombie_at) = match self.entities.get_mut(zombie) {
             Some(z) => {
                 let infects = difficulty == 3 || difficulty == 2 && !z.rng.next_bool();
@@ -182,7 +182,7 @@ impl Game {
 
     // Lightning struck a mob with its own thunderHit, villagers, mooshrooms, creepers.
     fn struck(&mut self, id: i32, bolt: i32, uuid: Uuid, pos: Vec3) {
-        let difficulty = crate::survival::rules::difficulty();
+        let difficulty = self.world.difficulty as u8;
         let Some(e) = self.entities.get_mut(id) else {
             return;
         };
