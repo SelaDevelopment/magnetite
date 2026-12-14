@@ -14,6 +14,8 @@ pub struct Reader {
     sock: OwnedReadHalf,
     dec: FrameDecoder,
     cipher: Option<Cfb8>,
+    // The packet id that starts compression and its threshold.
+    starts: Option<(i32, usize)>,
     hook: Option<HookedRead>,
 }
 
@@ -47,6 +49,7 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
             sock: r,
             dec: FrameDecoder::default(),
             cipher: None,
+            starts: None,
             hook: None,
         },
         Writer {
@@ -58,15 +61,28 @@ pub fn split(stream: TcpStream) -> (Reader, Writer) {
     )
 }
 
+// The next buffered packet. Compression starts here when this packet is the one that starts it.
+fn take(dec: &mut FrameDecoder, starts: &mut Option<(i32, usize)>) -> io::Result<Option<Vec<u8>>> {
+    let packet = dec.next_packet()?;
+    if let (Some(p), Some((id, threshold))) = (&packet, *starts)
+        && read_varint(&mut p.as_slice()).is_ok_and(|n| n == id)
+    {
+        dec.set_threshold(Some(threshold));
+        *starts = None;
+    }
+    Ok(packet)
+}
+
 // Reads until at least one whole frame is buffered, then packs every buffered frame.
 async fn read_frames(
     sock: &mut OwnedReadHalf,
     dec: &mut FrameDecoder,
     cipher: &mut Option<Cfb8>,
+    starts: &mut Option<(i32, usize)>,
     batch: &mut Vec<u8>,
 ) -> io::Result<()> {
     loop {
-        while let Some(p) = dec.next_packet()? {
+        while let Some(p) = take(dec, starts)? {
             pipe::pack(batch, &p);
         }
         if !batch.is_empty() {
@@ -107,7 +123,7 @@ impl Reader {
     pub async fn next(&mut self) -> io::Result<(i32, Vec<u8>)> {
         let Some(hook) = &mut self.hook else {
             loop {
-                if let Some(p) = self.dec.next_packet()? {
+                if let Some(p) = take(&mut self.dec, &mut self.starts)? {
                     let mut r = p.as_slice();
                     let id = read_varint(&mut r)?;
                     return Ok((id, r.to_vec()));
@@ -128,7 +144,7 @@ impl Reader {
                         return Err(io::ErrorKind::ConnectionAborted.into());
                     }
                 },
-                got = read_frames(&mut self.sock, &mut self.dec, &mut self.cipher, &mut hook.batch) => {
+                got = read_frames(&mut self.sock, &mut self.dec, &mut self.cipher, &mut self.starts, &mut hook.batch) => {
                     if let Err(e) = got {
                         hook.wire.close();
                         return Err(e);
@@ -154,6 +170,11 @@ impl Reader {
     /// Enables compression.
     pub fn set_threshold(&mut self, t: Option<usize>) {
         self.dec.set_threshold(t);
+    }
+
+    /// Enables compression right after the next packet with this id, as later ones may come with it.
+    pub(crate) fn compress_after(&mut self, id: i32, threshold: usize) {
+        self.starts = Some((id, threshold));
     }
 
     // Routes the frames this reader decodes through the plugin pipeline of the wire.

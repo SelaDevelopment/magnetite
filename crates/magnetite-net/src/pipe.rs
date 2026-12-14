@@ -454,6 +454,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn compression_starts_between_packets_that_arrive_together() {
+        for hook in [false, true] {
+            let ((mut sr, _sw), (_cr, mut cw)) = pair(hook, false).await;
+            sr.compress_after(3, 4);
+            // The last two frames hold their uncompressed length first, zero for a short one.
+            cw.push_raw(&[2, 8]);
+            cw.push_raw(&[3]);
+            cw.push_raw(&[0, 6, 1]);
+            cw.push_raw(&[0, 3, 5]);
+            cw.flush().await.unwrap();
+            let bump = i32::from(hook);
+            for (id, body) in [(2, vec![8]), (3, vec![]), (6, vec![1]), (3, vec![5])] {
+                assert_eq!(sr.next().await.unwrap(), (id + bump, body));
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn a_handler_fault_ends_the_read_with_its_cause() {
         let ((mut sr, mut sw), (mut cr, mut cw)) = pair(true, true).await;
         cw.push_raw(&[5]);

@@ -613,6 +613,8 @@ async fn login_phase(
             threshold: t as i32,
         })
         .await?;
+        // The client compresses from its acknowledgement on, before this side has handled it.
+        r.compress_after(login::serverbound::LOGIN_ACKNOWLEDGED, t);
     }
     w.send(&LoginFinished {
         profile: profile.clone(),
@@ -628,9 +630,8 @@ async fn login_phase(
     if id != login::serverbound::LOGIN_ACKNOWLEDGED {
         return Err(unexpected_login(id));
     }
-    // Compression starts with the first packet after the acknowledgement in both directions.
+    // The server compresses from the first packet after the acknowledgement.
     if threshold.is_some() {
-        r.set_threshold(threshold);
         w.set_threshold(threshold);
     }
     Ok((profile, key, addr))
@@ -1899,11 +1900,15 @@ mod tests {
     }
 
     async fn listen() -> (Arc<Net>, SocketAddr) {
+        listen_compressed(None).await
+    }
+
+    async fn listen_compressed(compression_threshold: Option<usize>) -> (Arc<Net>, SocketAddr) {
         let net = Net::new(
             crate::NetConfig {
                 bind: "127.0.0.1:0".parse().unwrap(),
                 online_mode: false,
-                compression_threshold: None,
+                compression_threshold,
                 motd: Component::text("Hi"),
                 max_players: 20,
                 code_of_conduct: None,
@@ -1970,13 +1975,19 @@ mod tests {
         })
         .await
         .unwrap();
+        let mut threshold = None;
         loop {
-            let (id, _) = r.next().await.unwrap();
-            if id == lcb::LOGIN_FINISHED {
-                w.send(&LoginAcknowledged).await.unwrap();
+            let (id, body) = r.next().await.unwrap();
+            if id == lcb::SETUP_COMPRESSION {
+                threshold = Some(read_varint(&mut body.as_slice()).unwrap() as usize);
+            } else if id == lcb::LOGIN_FINISHED {
                 break;
             }
         }
+        // The settings leave together with the acknowledgement, already compressed.
+        w.push(&LoginAcknowledged);
+        r.set_threshold(threshold);
+        w.set_threshold(threshold);
         let mut info = default_info();
         info.language = language.into();
         w.send(&info).await.unwrap();
@@ -2056,6 +2067,49 @@ mod tests {
             if event == crate::PipeEvent::Close {
                 crate::pipe::emit(id, crate::pipe::EMIT_CLOSED, 0, &[]);
             }
+        }
+    }
+
+    // A pipeline that passes every frame on as it is.
+    struct Pass;
+
+    impl crate::Pipelines for Pass {
+        fn open(&self, id: u64, _: SocketAddr, _: SocketAddr) -> bool {
+            crate::pipe::emit(id, crate::pipe::EMIT_OPENED, 1, &[]);
+            true
+        }
+
+        fn inbound(&self, id: u64, batch: &[u8]) {
+            crate::pipe::emit(id, crate::pipe::EMIT_TO_SERVER, 0, batch);
+        }
+
+        fn outbound(&self, id: u64, batch: &[u8]) {
+            crate::pipe::emit(id, crate::pipe::EMIT_TO_CLIENT, 0, batch);
+        }
+
+        fn event(&self, id: u64, event: crate::PipeEvent) {
+            use crate::PipeEvent as E;
+            let (kind, value) = match event {
+                E::Close => (crate::pipe::EMIT_CLOSED, 0),
+                E::Compression(t) => (crate::pipe::EMIT_COMPRESSION, t.map_or(-1, |t| t as i64)),
+                E::Encryption => (crate::pipe::EMIT_ENCRYPTION, 0),
+                E::Play => return,
+            };
+            crate::pipe::emit(id, kind, value, &[]);
+        }
+    }
+
+    #[tokio::test]
+    async fn players_join_with_compression_on_hooked_and_direct_connections() {
+        for hooked in [false, true] {
+            let (net, addr) = listen_compressed(Some(8)).await;
+            if hooked {
+                net.set_pipelines(Arc::new(Pass));
+            }
+            let (seen, _r, _w) = configure_halves(addr, "he_il", &[]).await;
+            assert!(seen.finished, "hooked {hooked} {seen:?}");
+            let link = joined(&net).await;
+            assert_eq!(link.pipe_id() != 0, hooked);
         }
     }
 
