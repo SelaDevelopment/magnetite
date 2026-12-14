@@ -46,9 +46,9 @@ public final class Text {
         return LegacyComponentSerializer.legacySection().deserialize(legacy);
     }
 
-    /** Renders a component as legacy section sign text. */
+    /** Renders a component as legacy section sign text, hex colors with their six digits. */
     public static String toLegacy(Component component) {
-        return LegacyComponentSerializer.legacySection().serialize(component);
+        return HEX.serialize(component);
     }
 
     /** Parses a JSON component. */
@@ -67,7 +67,7 @@ public final class Text {
     }
 
     // Section sign codes with hex colors, which the Rust console turns into terminal colors.
-    private static final LegacyComponentSerializer CONSOLE = LegacyComponentSerializer.builder()
+    private static final LegacyComponentSerializer HEX = LegacyComponentSerializer.builder()
             .character(LegacyComponentSerializer.SECTION_CHAR)
             .hexColors()
             .useUnusualXRepeatedCharacterHexFormat()
@@ -75,6 +75,6 @@ public final class Text {
 
     /** Renders a component for the console, keeping its colors as section sign codes. */
     public static String toConsole(Component component) {
-        return CONSOLE.serialize(component);
+        return HEX.serialize(component);
     }
 }
