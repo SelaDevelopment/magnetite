@@ -415,6 +415,7 @@ impl GameHost {
             crate::plugin_packets::PACKET_SEND => self.plugin_packet_send(&mut r)?,
             crate::plugin_packets::REGISTRY_DATA => self.plugin_registry_data(&mut r, &mut w)?,
             crate::plugin_packets::PACKETS_WAIT => crate::plugin_packets::note_waiting(),
+            crate::plugin_packets::PACKETS_FORGET => self.kept_frames.lock().clear(),
             crate::plugin_packets::ENTITY_DATA => self.plugin_entity_data(&mut r, &mut w)?,
             crate::memory::JAVA_MEMORY => self.java_memory_report(&mut r)?,
             crate::pipelines::PLAYER_PIPELINE => self.player_pipeline(&mut r, &mut w)?,

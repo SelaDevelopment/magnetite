@@ -5,6 +5,7 @@ use magnetite_data::packets::play::clientbound as cb;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::packets::play::SetEntityData;
 use magnetite_protocol::{Packet, read_varint};
+use std::collections::HashMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -19,6 +20,17 @@ pub(crate) const ENTITY_DATA: i32 = 164;
 
 /// Host call that says packets wait for the Server thread.
 pub(crate) const PACKETS_WAIT: i32 = 165;
+
+/// Host call that drops the frames kept for further players.
+pub(crate) const PACKETS_FORGET: i32 = 166;
+
+/// Frames of packets that go to several players, by the key Java gave each packet.
+pub(crate) type KeptFrames = HashMap<i64, Arc<[Arc<Vec<u8>>]>>;
+
+// The frame count that stands for the frames kept under the key.
+const KEPT: i32 = -1;
+// The answer when no frames are kept under the key.
+const NOT_KEPT: i32 = -4;
 
 // Set by the first packet that waits, so servers without such plugins sleep through the idle time.
 static WATCHED: AtomicBool = AtomicBool::new(false);
@@ -52,30 +64,46 @@ pub(crate) fn sendable(frame: &[u8]) -> bool {
     }
 }
 
-impl GameHost {
-    /// Sends frames to a player. Minus one and nothing sent when a frame is not sendable.
-    pub(crate) fn plugin_packet_send(&self, r: &mut WireReader<'_>) -> Result<(), i32> {
-        let id = r.int().ok_or(-1)?;
-        let n = r.int().ok_or(-1)?;
-        if !(0..=MAX_FRAMES).contains(&n) {
+// Reads the frames of one call and refuses all of them when one is not sendable.
+fn read_frames(r: &mut WireReader<'_>, n: i32) -> Result<Arc<[Arc<Vec<u8>>]>, i32> {
+    if !(0..=MAX_FRAMES).contains(&n) {
+        return Err(-1);
+    }
+    let mut out = Vec::with_capacity(n as usize);
+    for _ in 0..n {
+        let frame = r.bytes().ok_or(-1)?;
+        if !sendable(frame) {
             return Err(-1);
         }
-        let mut out: Vec<Arc<Vec<u8>>> = Vec::with_capacity(n as usize);
-        for _ in 0..n {
-            let frame = r.bytes().ok_or(-1)?;
-            if !sendable(frame) {
-                return Err(-1);
+        out.push(Arc::new(frame.to_vec()));
+    }
+    Ok(out.into())
+}
+
+impl GameHost {
+    /// Sends frames to a player and keeps them when they have a key. Minus one and nothing sent when a frame is not sendable.
+    pub(crate) fn plugin_packet_send(&self, r: &mut WireReader<'_>) -> Result<(), i32> {
+        let id = r.int().ok_or(-1)?;
+        let key = r.long().ok_or(-1)?;
+        let n = r.int().ok_or(-1)?;
+        let frames = if n == KEPT {
+            let kept = self.kept_frames.lock();
+            kept.get(&key).cloned().ok_or(NOT_KEPT)?
+        } else {
+            let frames = read_frames(r, n)?;
+            if key != 0 {
+                self.kept_frames.lock().insert(key, frames.clone());
             }
-            out.push(Arc::new(frame.to_vec()));
-        }
+            frames
+        };
         // A player who left gets nothing.
         let Some(player) = self.player(id) else {
             return Ok(());
         };
-        match out.len() {
-            0 => {}
-            1 => player.link.send_raw(out.swap_remove(0)),
-            _ => player.link.send_batch(&Arc::from(out)),
+        match &*frames {
+            [] => {}
+            [one] => player.link.send_raw(one.clone()),
+            _ => player.link.send_batch(&frames),
         }
         Ok(())
     }
@@ -122,8 +150,36 @@ impl GameHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use magnetite_command::Lists;
     use magnetite_protocol::packets::play::{BundleDelimiter, StartConfiguration, TabList};
     use magnetite_text::Component;
+    use parking_lot::Mutex;
+    use std::sync::atomic::AtomicI32;
+
+    #[test]
+    fn frames_with_a_key_are_kept_until_they_are_forgotten() {
+        let dir = std::env::temp_dir().join(format!("magnetite-kept-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let lists = Lists::load(&dir, false, 4);
+        let host = GameHost::new(Arc::new(Mutex::new(lists)), Arc::new(AtomicI32::new(1)));
+        let send = |key: i64, frame: Option<&[u8]>| {
+            let mut w = WireWriter::new();
+            w.int(1).long(key).int(frame.map_or(KEPT, |_| 1));
+            if let Some(frame) = frame {
+                w.bytes(frame);
+            }
+            host.plugin_packet_send(&mut WireReader::new(&w.finish()))
+        };
+        let frame = BundleDelimiter.to_bytes();
+        assert_eq!(send(0, Some(&frame)), Ok(()));
+        assert!(host.kept_frames.lock().is_empty());
+        assert_eq!(send(7, None), Err(NOT_KEPT));
+        assert_eq!(send(7, Some(&frame)), Ok(()));
+        assert_eq!(send(7, None), Ok(()));
+        host.kept_frames.lock().clear();
+        assert_eq!(send(7, None), Err(NOT_KEPT));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn only_play_frames_that_stay_in_play_are_sendable() {

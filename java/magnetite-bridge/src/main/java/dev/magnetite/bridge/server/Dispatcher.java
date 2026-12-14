@@ -20,6 +20,7 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.UpcallHandler;
+import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.command.BrigadierCommand;
 import dev.magnetite.bridge.command.ComponentMessages;
@@ -33,6 +34,7 @@ import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.map.MapPusher;
 import dev.magnetite.bridge.net.PlayerChannels;
+import dev.magnetite.bridge.vanilla.PacketSender;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.foreign.MemorySegment;
 import java.net.InetAddress;
@@ -121,6 +123,9 @@ public final class Dispatcher implements UpcallHandler {
         EntityApis.tickSchedulers(tick);
         // Maps with plugin renderers draw for the players holding them.
         MapPusher.tick(tick, server.players().online());
+        if (VanillaMode.ready()) {
+            PacketSender.tick();
+        }
         // Trades in plugin merchant menus count on their recipes.
         PluginMerchant.tick();
         JavaMemoryReport.tick(tick);

@@ -305,6 +305,8 @@ pub(crate) struct GameHost {
     pub command_roots: OnceLock<Vec<magnetite_command::RootCommand>>,
     /// What the Java side last said it holds, for the memory command.
     pub java_memory: Mutex<Option<magnetite_command::JavaMemory>>,
+    /// Packets plugins send to several players within this tick.
+    pub kept_frames: Mutex<crate::plugin_packets::KeptFrames>,
 }
 
 impl GameHost {
@@ -357,6 +359,7 @@ impl GameHost {
             tab_dirty: Mutex::default(),
             command_roots: OnceLock::new(),
             java_memory: Mutex::default(),
+            kept_frames: Mutex::default(),
         }
     }
 

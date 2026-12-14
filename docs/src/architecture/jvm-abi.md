@@ -205,7 +205,8 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 163 | Java memory | the memory figures of the JVM | none |
 | 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
 | 165 | Packets wait | none | none, Rust then runs up_run_tasks with a negative tick before the next tick |
-| 160 | Send frames | player, count, then each packet as its id and body, at most 4098 | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration |
+| 160 | Send frames | player, a key or 0, count, then each packet as its id and body, at most 4098. Count minus one sends the frames kept under the key | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration, minus four when no frames are kept under the key |
+| 166 | Forget frames | none | none, drops the frames kept by op 160, called once per tick |
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
 | 147 | Profile fetch | UUID as two longs | found flag, then name, UUID, a count and per property its name, value, signature flag and signature. Fetches signed textures from the session server, may block the caller, and caches the account |
@@ -391,7 +392,7 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 | 73 | ToggleFlight | player, flying | none |
 | 74 | Animation | player, off hand flag | none |
 | 75 | ItemDamage | player, item, damage, original damage | damage |
-| 76 | ItemBreak | player, item | none |
+| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion |
 | 77 | ItemMend | player, item, slot, orb, orb xyz, repair, consumed | repair |
 | 78 | AdvancementDone | player, key, message JSON | bit 2 with a new message JSON |
 | 79 | StatisticIncrement | player, type, key, old, new | none |
