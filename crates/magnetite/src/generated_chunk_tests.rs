@@ -358,7 +358,16 @@ fn chunks_of_26_3_load_upgrade_and_blend_with_new_land() {
         let c = Content::of(g, p);
         assert_eq!(c.entities.len(), 1, "one saved cow and no first animals");
         assert_eq!(c.entities[0].0, "minecraft:cow");
-        assert_eq!(c.data_of("minecraft:chest").len(), 1);
+        // A dungeon of the new land may reach in with a chest of its own.
+        let saved = Tag::from("minecraft:chests/igloo_chest");
+        let chests = c.data_of("minecraft:chest").into_iter();
+        let saved = chests.filter(|d| d.get("LootTable") == Some(&saved));
+        assert_eq!(saved.count(), 1, "the saved chest stays once");
+        // Veins of the neighbours end before the middle, so ore there means the chunk got its features twice.
+        let (coal, old) = (state("minecraft:coal_ore"), chunk(g, p));
+        let middle = (0..OLD_TOP).flat_map(|y| (6..10).map(move |i| (y, i)));
+        let ores = middle.filter(|&(y, i)| (6..10).any(|z| old.block(i, y, z) == coal));
+        assert_eq!(ores.count(), 0, "features of {p:?} placed again");
         held.push((p, c));
     }
     held.push((NEW, Content::of(g, NEW)));

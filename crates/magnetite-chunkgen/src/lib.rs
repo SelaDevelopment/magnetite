@@ -1175,14 +1175,27 @@ impl ChunkGen {
             }
             // A saved chunk is read before anything is generated for it.
             if storage.is_some() && !s.probed.contains(&w) {
-                if s.probing.insert(w) {
-                    self.spawn_probe(w);
+                // Generation state in memory is newer than the save, so the save is not read again.
+                let held = !s.disk_full.contains(&w)
+                    && (s.terrain.contains_key(&w) || s.unlit.contains_key(&w));
+                if !held {
+                    if s.probing.insert(w) {
+                        self.spawn_probe(w);
+                    }
+                    continue;
                 }
-                continue;
+                if matches!(s.terrain.get(&w), Some(Slot::Pending)) {
+                    continue;
+                }
+                s.probed.insert(w);
             }
             // Light needs the eight neighbours final, so their squares are decorated too.
             for center in square(w, 2) {
                 if s.decorated.contains(&center) || s.decorating.contains(&center) {
+                    continue;
+                }
+                // The disk check of a chunk also brings its terrain, so no second job reads it.
+                if s.probing.contains(&center) {
                     continue;
                 }
                 // Saved state tells whether the chunk was decorated, so it is read before its neighbours.
@@ -1199,6 +1212,7 @@ impl ChunkGen {
                     match s.terrain.get(&t) {
                         Some(Slot::Ready(_)) => {}
                         Some(_) => ready = false,
+                        None if s.probing.contains(&t) => ready = false,
                         None => {
                             ready = false;
                             s.terrain.insert(t, Slot::Pending);
@@ -1378,7 +1392,9 @@ impl ChunkGen {
                         noise_biomes: noise,
                         post: p.post_processing,
                     };
-                    Disk::Proto(PackedTerrain::pack(&t), stage == Stage::Decorated, mask)
+                    // A full chunk of an older version has its features, only its neighbours still add theirs.
+                    let decorated = matches!(stage, Stage::Decorated | Stage::Full);
+                    Disk::Proto(PackedTerrain::pack(&t), decorated, mask)
                 }
                 Err(e) => {
                     tracing::warn!(
@@ -2845,6 +2861,44 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn a_chunk_finished_beside_another_is_not_replaced_by_its_older_save() {
+        let (world, storage) = test_world("older-save");
+        // The first session saves the chunk with the writes of one neighbour but without its own decoration.
+        let first = pipeline(&storage);
+        wait_for(&first, &[ChunkPos::new(-2, 0)]);
+        first.finish();
+        let beside = ChunkPos::new(1, 0);
+        assert!(storage.exists(beside) && !first.decorated().contains(&beside));
+
+        let idle = |g: &ChunkGen| {
+            let start = Instant::now();
+            while g.is_busy() {
+                assert!(start.elapsed() < Duration::from_secs(120), "pipeline busy");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        let blocks = |c: &Chunk| -> Vec<u32> {
+            let all = c.sections.iter();
+            all.flat_map(|s| (0..4096).map(|i| s.blocks.get(i)))
+                .collect()
+        };
+        let g = pipeline(&storage);
+        wait_for(&g, &[ChunkPos::new(0, 0)]);
+        idle(&g);
+        let made = blocks(&g.inner.state.lock().unlit[&beside]);
+        let got = wait_for(&g, &[beside]);
+        idle(&g);
+        assert!(blocks(&got[&beside]) == made, "other blocks than made");
+        {
+            let s = g.inner.state.lock();
+            assert!(!s.unlit.contains_key(&beside) && !s.terrain.contains_key(&beside));
+        }
+        g.finish();
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
     }
 
     #[test]
