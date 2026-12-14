@@ -19,7 +19,7 @@ public final class MagnetiteBlocksAttacksTypes implements BlocksAttacksBridge {
     record DamageFunction(float threshold, float base, float factor) implements ItemDamageFunction {
         @Override
         public int damageToApply(float damage) {
-            // Like ItemDamageFunction apply, damage under the threshold wears nothing.
+            // Damage under the threshold wears nothing.
             return damage < threshold ? 0 : (int) Math.floor(base + factor * damage);
         }
     }

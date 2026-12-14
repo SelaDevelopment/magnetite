@@ -1,4 +1,4 @@
-// Wind charges, llama spit, shulker bullets, evoker fangs and cushions, like their vanilla classes.
+// Wind charges, llama spit, shulker bullets, evoker fangs and cushions.
 
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::ext::{Ext, in_entity_tag, make};
@@ -166,7 +166,7 @@ pub fn new_wind_charge(
     with_owner(e, owner, by_player)
 }
 
-/// Wind charge a player throws along the view, like WindChargeItem use.
+/// Wind charge a player throws along the view.
 pub fn throw_wind_charge(
     id: i32,
     feet: Vec3,
@@ -187,7 +187,7 @@ pub fn throw_wind_charge(
     new_wind_charge(id, pos, vel, Some(owner), true, false, rng)
 }
 
-/// Llama spit at the mouth of a llama, aimed and fired like vanilla Llama spit.
+/// Llama spit at the mouth of a llama, aimed and fired.
 pub fn new_llama_spit(
     id: i32,
     llama: &Entity<impl Sized>,
@@ -195,7 +195,7 @@ pub fn new_llama_spit(
     target_height: f64,
     mut rng: Rng,
 ) -> Entity<Infallible> {
-    let w = (llama.kind.width + 1.0) as f64 * 0.5;
+    let w = (llama.size().width + 1.0) as f64 * 0.5;
     let r = (llama.body_yaw * mth::DEG_TO_RAD) as f64;
     let pos = Vec3::new(
         llama.pos.x - w * mth::sin(r) as f64,
@@ -221,7 +221,7 @@ pub fn new_llama_spit(
     with_owner(e, Some(llama.id), false)
 }
 
-/// Shulker bullet leaving the center of its owner toward a target, like the vanilla constructor.
+/// Shulker bullet leaving the center of its owner toward a target.
 pub fn new_shulker_bullet(
     id: i32,
     owner: i32,
@@ -258,7 +258,7 @@ pub fn new_shulker_bullet(
     with_owner(e, Some(owner), false)
 }
 
-/// Evoker fangs at a point with a warmup, like the vanilla constructor.
+/// Evoker fangs at a point with a warmup.
 pub fn new_fangs(
     id: i32,
     pos: Vec3,
@@ -296,30 +296,6 @@ enum Hit {
         at: Vec3,
         who: NearEntity,
     },
-}
-
-// Living entities and the other kinds vanilla lets projectiles hit.
-fn pickable(kind: u32) -> bool {
-    let Some(info) = entities::by_id(kind) else {
-        return false;
-    };
-    if info.is_living() || crate::fireball::redirectable(kind) {
-        return true;
-    }
-    let n = info.name.strip_prefix("minecraft:").unwrap_or(info.name);
-    n.ends_with("_boat")
-        || n.ends_with("_raft")
-        || n.ends_with("minecart")
-        || matches!(
-            n,
-            "item_frame"
-                | "glow_item_frame"
-                | "painting"
-                | "leash_knot"
-                | "end_crystal"
-                | "shulker_bullet"
-                | "interaction"
-        )
 }
 
 /// First block box a segment enters, with the face normal it crossed and the block cell.
@@ -392,7 +368,7 @@ fn particles(name: &str, at: Vec3, count: i32, spread: f32, speed: f32, fx: &mut
     });
 }
 
-// Box of a projectile, wind charges sit lower like their makeBoundingBox.
+// Box of a projectile, wind charges sit lower than others.
 fn shot_box<P>(e: &Entity<P>, at: Vec3) -> Aabb {
     let b = Aabb::of_entity(at, e.kind.width, e.kind.height);
     if matches!(
@@ -444,7 +420,7 @@ impl<P> Entity<P> {
             .map_or((None, false), |t| (t.owner, t.owner_is_player))
     }
 
-    // Owner box check like vanilla checkLeftOwner, done once the owner is clear.
+    // Owner box check, done once the owner is clear.
     fn check_left_owner(&self, level: &impl Level, shot: &mut ShotData) {
         if shot.left_owner {
             return;
@@ -467,7 +443,7 @@ impl<P> Entity<P> {
         shot.left_owner = !mine.intersects(&Aabb::of_entity(p.pos, w, h));
     }
 
-    // Hit along this tick's movement, like ProjectileUtil getHitResultOnMoveVector.
+    // Hit along this tick's movement.
     fn missile_hit(
         &self,
         level: &impl Level,
@@ -493,19 +469,16 @@ impl<P> Entity<P> {
         let (owner, _) = self.owner_info();
         let mut best: Option<(f64, NearEntity)> = None;
         for n in near {
-            if n.id == self.id || !n.alive || !pickable(n.kind) || skip(&n) {
+            if n.id == self.id || !n.alive || !crate::fireball::hittable(n.kind) || skip(&n) {
                 continue;
             }
             if n.is_player && !n.attackable {
                 continue;
             }
-            if !shot.left_owner && Some(n.id) == owner {
+            if crate::fireball::skips(level, owner.filter(|_| !shot.left_owner), &n) {
                 continue;
             }
-            let Some(info) = entities::by_id(n.kind) else {
-                continue;
-            };
-            let b = Aabb::of_entity(n.pos, info.width, info.height).inflate(margin, margin, margin);
+            let b = n.bbox().inflate(margin, margin, margin);
             // Spit flies on through what it hits, so a projectile counts only when entered.
             let t = if crate::fireball::redirectable(n.kind) {
                 crate::physics::clip_entering(from, to, &b)
@@ -558,7 +531,7 @@ impl<P> Entity<P> {
         self.head_yaw = self.yaw;
     }
 
-    // Block reaction and the landing game event of a block hit, like Projectile onHit.
+    // Block reaction and the landing game event of a block hit.
     fn missile_block_event(
         &self,
         level: &impl Level,
@@ -570,6 +543,7 @@ impl<P> Entity<P> {
         fx.push(Effect::BlockHit {
             hit: at,
             dir: self.vel.normalize(),
+            speed: self.vel.length(),
             kind: self.kind.name,
             owner,
             projectile: self.id,
@@ -639,7 +613,7 @@ impl<P> Entity<P> {
         if !w.breeze && w.no_deflect > 0 {
             return false;
         }
-        // A deflection by an attack restores the acceleration, like onDeflection.
+        // A deflection by an attack restores the acceleration.
         w.accel = 0.1;
         self.vel = look;
         self.needs_sync = true;
@@ -670,7 +644,7 @@ impl<P> Entity<P> {
             self.remove(fx);
             return;
         }
-        self.update_fluids(level);
+        self.base_fluids(level);
         if w.accel != 0.0 && self.vel.length_sqr() > 0.0 {
             self.vel = self.vel + self.vel.normalize() * w.accel;
         }
@@ -727,6 +701,7 @@ impl<P> Entity<P> {
     }
 
     fn tick_spit(&mut self, level: &impl Level, s: &mut ShotData, fx: &mut Vec<Effect>) {
+        self.base_fluids(level);
         self.check_left_owner(level, s);
         let movement = self.vel;
         let hit = self
@@ -766,7 +741,6 @@ impl<P> Entity<P> {
                 }
             }
         }
-        self.update_fluids(level);
         if !any_air || self.in_water {
             self.remove(fx);
             return;
@@ -813,7 +787,7 @@ impl<P> Entity<P> {
         Some((p.pos, h))
     }
 
-    // Picks the next axis step toward the target, like selectNextMoveDirection.
+    // Picks the next axis step toward the target.
     fn next_bullet_dir(
         &mut self,
         b: &mut BulletData,
@@ -897,6 +871,7 @@ impl<P> Entity<P> {
             self.remove(fx);
             return;
         }
+        self.base_fluids(level);
         self.check_left_owner(level, &mut b.shot);
         let target = self.bullet_target(level, b);
         match target {
@@ -1023,7 +998,7 @@ impl<P> Entity<P> {
                 if !info.is_living()
                     || !n.alive
                     || Some(n.id) == owner
-                    || !Aabb::of_entity(n.pos, info.width, info.height).intersects(&area)
+                    || !n.bbox().intersects(&area)
                 {
                     continue;
                 }
@@ -1031,7 +1006,7 @@ impl<P> Entity<P> {
                     continue;
                 }
                 let src = match owner {
-                    None => DamageSource::plain("minecraft:magic"),
+                    None => DamageSource::plain("minecraft:magic").shown_as(self.id),
                     Some(o) => {
                         if in_entity_tag(n.kind, "minecraft:illager_friends") {
                             continue;
@@ -1109,7 +1084,7 @@ fn step(p: [i32; 3], d: u8) -> [i32; 3] {
     [p[0] + s[0], p[1] + s[1], p[2] + s[2]]
 }
 
-// A block whose collision top is a full face, like entityCanStandOn.
+// A block whose collision top is a full face.
 fn stand_on(state: u32) -> bool {
     blocks::collision_boxes(state)
         .iter()
@@ -1202,7 +1177,7 @@ pub fn cushion_color(item: &str) -> Option<u8> {
     DYES.iter().position(|d| *d == dye).map(|i| i as u8)
 }
 
-// A cushion rests on a shape right below it, like Cushion hasAnchorBelow.
+// A cushion rests on a shape right below it.
 fn cushion_anchored(level: &impl BlockView, b: &Aabb) -> bool {
     let anchor = Aabb::new(
         Vec3::new(b.min.x, b.min.y - 0.015625 - 0.125, b.min.z),
@@ -1233,7 +1208,7 @@ fn cushion_anchored(level: &impl BlockView, b: &Aabb) -> bool {
     false
 }
 
-/// True when a cushion fits at a point, like Cushion canBePlacedAt.
+/// True when a cushion fits at a point.
 pub fn cushion_fits(level: &impl BlockView, at: Vec3) -> bool {
     let b = Aabb::of_entity(at, 1.0, 0.25);
     cushion_anchored(level, &b)
@@ -1258,7 +1233,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Breaks with a puff of wool and drops its item, like Cushion dropItem.
+    // Breaks with a puff of wool and drops its item.
     fn break_cushion(&mut self, color: u8, fx: &mut Vec<Effect>) {
         self.missile_sound(
             "minecraft:entity.cushion.break",
@@ -1421,6 +1396,7 @@ mod tests {
         NearEntity {
             id,
             kind: entities::by_name("minecraft:cow").unwrap().id,
+            size: crate::Size::of_id(entities::by_name("minecraft:cow").unwrap().id),
             pos,
             alive: true,
             attackable: true,
@@ -1552,6 +1528,7 @@ mod tests {
                 cow_at(7, Vec3::new(3.5, 0.0, 0.5)),
                 NearEntity {
                     kind: llama.id,
+                    size: crate::Size::of_id(llama.id),
                     ..cow_at(2, Vec3::new(-20.0, 0.0, 0.0))
                 },
             ],

@@ -96,7 +96,7 @@ fn leak(s: &str) -> &'static str {
     Box::leak(s.to_owned().into_boxed_str())
 }
 
-// Every string a condition mentions, as written and with the namespace dropped.
+// Every string a condition mentions.
 fn words(v: &Value, out: &mut BTreeSet<String>) {
     match v {
         Value::String(s) => {

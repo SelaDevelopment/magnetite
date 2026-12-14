@@ -53,7 +53,7 @@ impl Me {
         self.mode == GameMode::Spectator
     }
 
-    /// True for a creative operator with the gamemaster level, like canUseGameMasterBlocks.
+    /// True for a creative operator with the gamemaster level.
     pub fn game_master(&self, shared: &Shared<'_>) -> bool {
         self.creative() && shared.lists.lock().level(self.uuid) >= 2
     }
@@ -63,7 +63,7 @@ impl Me {
         if self.creative() { REACH + 0.5 } else { REACH }
     }
 
-    /// True when a block is within reach plus the extra leeway, like isWithinBlockInteractionRange.
+    /// True when a block is within reach plus the extra leeway.
     pub fn in_reach(&self, pos: Pos, extra: f64) -> bool {
         let r = self.reach() + extra;
         let d2: f64 = pos
@@ -218,7 +218,7 @@ pub(super) fn may_interact(ctx: &crate::packets::PlayerCtx<'_, '_, '_>, pos: Pos
     !ctx.shared.world.outside_border(pos) && !under_spawn_protection(ctx, pos)
 }
 
-/// True when a non operator touches a block near spawn while operators exist, like isUnderSpawnProtection.
+/// True when a non operator touches a block near spawn while operators exist.
 pub(super) fn under_spawn_protection(
     ctx: &crate::packets::PlayerCtx<'_, '_, '_>,
     pos: Pos,

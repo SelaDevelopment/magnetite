@@ -1,4 +1,4 @@
-// Goals, steering and swimming of drowned, like the vanilla Drowned.
+// Goals, steering and swimming of drowned.
 
 use super::control::{self, Op, rotlerp};
 use super::grief::{MoveTo, Walk};
@@ -26,21 +26,21 @@ fn reduced(ticks: i32) -> i32 {
     (ticks + 1) / 2
 }
 
-/// Goals of a drowned beyond fighting, like its inner goal classes.
+/// Goals of a drowned beyond fighting.
 pub(crate) enum DrownedGoal {
-    /// Heads for nearby water by day, like DrownedGoToWaterGoal.
+    /// Heads for nearby water by day.
     GoToWater {
         /// The water block it walks to.
         wanted: Vec3,
     },
-    /// Walks ashore at night, like DrownedGoToBeachGoal.
+    /// Walks ashore at night.
     GoToBeach(MoveTo),
-    /// Swims up to the surface at night, like DrownedSwimUpGoal.
+    /// Swims up to the surface at night.
     SwimUp {
         /// No way up was found.
         stuck: bool,
     },
-    /// Strolls on land and in water, like RandomStrollGoal.
+    /// Strolls on land and in water.
     Stroll {
         /// Where it goes.
         wanted: Vec3,
@@ -85,12 +85,12 @@ impl DrownedGoal {
     }
 }
 
-/// True by day where the sun moves, like Level isBrightOutside.
+/// True by day where the sun moves.
 pub(crate) fn bright_outside(dim: u8, level: &impl Level) -> bool {
     level.is_day() && !magnetite_data::dims::type_of(dim).fixed_time
 }
 
-/// True when a drowned may hunt an entity, by day only one in the water, like okTarget.
+/// True when a drowned may hunt an entity, by day only one in the water.
 pub(crate) fn ok_target(dim: u8, level: &impl Level, target: i32) -> bool {
     !bright_outside(dim, level) || level.in_water(target)
 }
@@ -103,14 +103,14 @@ pub(crate) fn may_attack<P>(e: &Entity<P>, level: &impl Level) -> bool {
             .is_some_and(|t| ok_target(e.dim, level, t))
 }
 
-// Two blocks of air above a full top face, like DrownedGoToBeachGoal isValidTarget.
+// Two blocks of air above a full top face.
 fn beach_valid(level: &impl Level, p: [i32; 3]) -> bool {
     blocks::is_air_state(level.block(p[0], p[1] + 1, p[2]))
         && blocks::is_air_state(level.block(p[0], p[1] + 2, p[2]))
         && super::spells::sturdy_top(level.block(p[0], p[1], p[2]))
 }
 
-// One of ten random blocks around that holds water, like getWaterPos.
+// One of ten random blocks around that holds water.
 fn water_near<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
     let at = containing(e.pos.to_array());
     for _ in 0..10 {
@@ -126,7 +126,7 @@ fn water_near<P>(e: &mut Entity<P>, level: &impl Level) -> Option<Vec3> {
     None
 }
 
-// Deep in the water at night, like DrownedSwimUpGoal canUse.
+// Deep in the water at night.
 fn may_swim_up<P>(e: &Entity<P>, level: &impl Level) -> bool {
     e.in_water && e.pos.y < f64::from(level.sea_level() - 2) && !bright_outside(e.dim, level)
 }
@@ -234,7 +234,7 @@ pub(crate) fn tick<P>(g: &mut DrownedGoal, e: &mut Entity<P>, level: &impl Level
     }
 }
 
-// Within two blocks of where the path leads, like closeToNextPos.
+// Within two blocks of where the path leads.
 fn close_to_next_pos<P>(e: &mut Entity<P>) -> bool {
     let pos = e.pos;
     e.m().nav.wanted().is_some_and(|p| {
@@ -243,7 +243,7 @@ fn close_to_next_pos<P>(e: &mut Entity<P>) -> bool {
     })
 }
 
-/// Drowned steering, swimming freely toward land or prey, like DrownedMoveControl.
+/// Drowned steering, swimming freely toward land or prey.
 pub(crate) fn move_tick<P>(e: &mut Entity<P>, level: &impl Level) {
     if !e.in_water || !e.drowned_wants_to_swim(level) {
         if !e.on_ground {
@@ -287,7 +287,7 @@ fn set_speed<P>(e: &mut Entity<P>, speed: f32) {
 }
 
 impl<P> Entity<P> {
-    /// True while a drowned looks for the surface, like isSearchingForLand.
+    /// True while a drowned looks for the surface.
     pub(crate) fn searching_for_land(&self) -> bool {
         self.mob()
             .and_then(|m| m.x.behaviour.as_deref())
@@ -302,7 +302,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True while a drowned swims freely, toward land or prey in the water, like wantsToSwim.
+    /// True while a drowned swims freely, toward land or prey in the water.
     pub(crate) fn drowned_wants_to_swim(&self, level: &impl Level) -> bool {
         self.searching_for_land()
             || self
@@ -311,7 +311,7 @@ impl<P> Entity<P> {
                 .is_some_and(|t| level.in_water(t))
     }
 
-    /// True when a drowned glides under water instead of walking through it, like travelInWater.
+    /// True when a drowned glides under water instead of walking through it.
     pub(crate) fn drowned_swims(&self, level: &impl Level) -> bool {
         self.in_water
             && self.kind.name == "minecraft:drowned"
@@ -319,7 +319,12 @@ impl<P> Entity<P> {
             && self.eyes_in_water(level)
     }
 
-    /// Shows the swimming pose while a drowned swims freely, like Drowned updateSwimming.
+    /// True for a drowned that swims freely.
+    pub(crate) fn drowned_swimming(&self) -> bool {
+        self.kind.name == "minecraft:drowned" && self.shared_flag(SWIMMING)
+    }
+
+    /// Shows the swimming pose while a drowned swims freely.
     pub(crate) fn drowned_update_swimming(&mut self, level: &impl Level) {
         if self.kind.name == "minecraft:drowned" {
             let on = !self.m().x.no_ai && self.drowned_swims(level);

@@ -1,4 +1,4 @@
-// Command blocks with redstone edge, condition and comparator output, like vanilla CommandBlock.
+// Command blocks with redstone edge, condition and comparator output.
 
 use super::simple::{Facing, FacingBlock};
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
@@ -11,7 +11,7 @@ use magnetite_world::BlockEntity;
 /// Block entity type of the three command blocks.
 pub const COMMAND_BLOCK: &str = "minecraft:command_block";
 
-/// How a command block runs, like CommandBlockEntity Mode.
+/// How a command block runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandMode {
     /// A chain block, run by the block behind it.
@@ -70,7 +70,7 @@ fn flag(data: &Compound, key: &str, default: bool) -> bool {
         .map_or(default, |v| v != 0)
 }
 
-/// Successes of the last run, like getSuccessCount.
+/// Successes of the last run.
 pub fn command_success(be: &BlockEntity) -> i32 {
     be.data
         .get("SuccessCount")
@@ -112,14 +112,14 @@ fn set_flag(level: &mut dyn Level, pos: Pos, key: &str, on: bool) {
     }
 }
 
-/// Sets the success count quietly, like setSuccessCount.
+/// Sets the success count quietly.
 pub fn set_command_success(level: &mut dyn Level, pos: Pos, n: i32) {
     if let Some(be) = level.block_entity_quiet(pos) {
         be.data.insert("SuccessCount".into(), Tag::Int(n));
     }
 }
 
-/// Stores whether the condition holds like markConditionMet. A conditional block needs a success.
+/// Stores whether the condition holds. A conditional block needs a success.
 pub fn mark_condition_met(level: &mut dyn Level, pos: Pos) -> bool {
     let s = level.block(pos);
     let met = if command_conditional(s) {
@@ -135,7 +135,7 @@ pub fn mark_condition_met(level: &mut dyn Level, pos: Pos) -> bool {
     met
 }
 
-/// Marks the condition and ticks the block after one game tick, like scheduleTick.
+/// Marks the condition and ticks the block after one game tick.
 pub fn schedule_command_block(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     if command_mode(s).is_none() {
@@ -145,7 +145,7 @@ pub fn schedule_command_block(level: &mut dyn Level, pos: Pos) {
     level.schedule_tick(pos, state::block_id(s), 1, 0);
 }
 
-/// Sets the automatic flag and starts a block that just turned automatic, like setAutomatic.
+/// Sets the automatic flag and starts a block that just turned automatic.
 pub fn set_command_auto(level: &mut dyn Level, pos: Pos, auto: bool) {
     let Some((powered, was, _)) = command_flags(level, pos) else {
         return;
@@ -157,7 +157,7 @@ pub fn set_command_auto(level: &mut dyn Level, pos: Pos, auto: bool) {
     }
 }
 
-/// A new mode starts a repeating block that is powered or automatic, like onModeSwitch.
+/// A new mode starts a repeating block that is powered or automatic.
 pub fn command_mode_switched(level: &mut dyn Level, pos: Pos) {
     let Some((powered, auto, _)) = command_flags(level, pos) else {
         return;
@@ -237,7 +237,7 @@ impl Behaviour for CommandBlock {
         pos: Pos,
         ctx: &mut UseContext,
     ) -> UseResult {
-        // Only an operator in creative may edit, like canUseGameMasterBlocks.
+        // Only an operator in creative may edit.
         if !ctx.creative || command_flags(level, pos).is_none() {
             return UseResult::Pass;
         }
@@ -246,7 +246,7 @@ impl Behaviour for CommandBlock {
     }
 }
 
-/// Mob spawner blocks, whose block entity ticks in the game, like SpawnerBlock.
+/// Mob spawner blocks, whose block entity ticks in the game.
 pub struct SpawnerBlock;
 
 impl Behaviour for SpawnerBlock {
@@ -255,7 +255,7 @@ impl Behaviour for SpawnerBlock {
     }
 
     fn triggered_event(&self, _l: &mut dyn Level, _s: u32, _p: Pos, b0: u8, _b1: u8) -> bool {
-        // Event one tells clients to restart the delay, like onEventTriggered.
+        // Event one tells clients to restart the delay.
         b0 == 1
     }
 }

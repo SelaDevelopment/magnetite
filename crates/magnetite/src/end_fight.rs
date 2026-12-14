@@ -1,4 +1,4 @@
-// The dragon fight of an end world like vanilla EnderDragonFight, with its boss bar and portal.
+// The dragon fight of an end world, with its boss bar and portal.
 
 use crate::dimension::{END, chunk_of};
 use crate::game::{Game, GameEntity};
@@ -17,18 +17,18 @@ use uuid::Uuid;
 const GATEWAY_SPAWN_Y: i32 = 75;
 const GATEWAY_COUNT: usize = 20;
 const DRAGON_SPAWN_Y: i32 = 128;
-// Players this far from the arena center see the bar, like the vanilla valid player test.
+// Players this far from the arena center see the bar.
 const ARENA_RANGE: f64 = 192.0;
 
 // End worlds where an end crystal was placed, so the fight looks for a respawn.
 static POKED: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
 
-/// Asks the fight of a world to look for respawn crystals, like EndCrystalItem tryRespawn.
+/// Asks the fight of a world to look for respawn crystals.
 pub(crate) fn poke(dim: u8) {
     POKED[dim as usize].store(true, Ordering::Relaxed);
 }
 
-/// A step of the respawn sequence, like DragonRespawnStage.
+/// A step of the respawn sequence.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Stage {
     Start,
@@ -72,7 +72,7 @@ impl Stage {
     }
 }
 
-/// The boss bar of the fight, like the vanilla ServerBossEvent of the dragon.
+/// The boss bar of the fight.
 pub(crate) struct Bar {
     pub id: Uuid,
     pub name: Component,
@@ -125,7 +125,7 @@ pub(crate) struct Fight {
     dirty: bool,
 }
 
-// The fight is saved data of its end world like vanilla, older worlds kept a file of their own.
+// The fight is saved data of its end world, older worlds kept a file of their own.
 fn file(game: &Game) -> std::path::PathBuf {
     game.store
         .root
@@ -167,7 +167,7 @@ fn uuid_tag(u: Uuid) -> Tag {
     Tag::IntArray((0..4).map(|i| (v >> (96 - 32 * i)) as u32 as i32).collect())
 }
 
-// Gateway numbers left to open, zero to nineteen shuffled with the seed like vanilla init.
+// Gateway numbers left to open, zero to nineteen shuffled with the seed.
 fn shuffled(seed: i64) -> Vec<i32> {
     use magnetite_worldgen::random::{LegacyRandomSource, RandomSource};
     let mut v: Vec<i32> = (0..GATEWAY_COUNT as i32).collect();
@@ -279,7 +279,7 @@ impl Game {
         f
     }
 
-    // Writes the fight like vanilla saved data.
+    // Writes the fight.
     fn save_fight(&self, f: &Fight) {
         let mut tag = Compound::new();
         tag.insert("data".into(), Tag::Compound(f.write()));
@@ -311,7 +311,7 @@ impl Game {
         Some(r)
     }
 
-    /// Ticks the dragon fight of the active world, like EnderDragonFight tick.
+    /// Ticks the dragon fight of the active world.
     pub(crate) fn end_tick(&mut self) {
         if !fight_here(self) {
             return;
@@ -331,7 +331,7 @@ impl Game {
             self.sync_bar(f);
             return;
         }
-        // Like the dragon ticket, the arena center stays loaded while players are there.
+        // The arena center stays loaded while players are there.
         let until = self.tick + 40;
         self.dims
             .cur
@@ -482,7 +482,7 @@ impl Game {
         found
     }
 
-    // The bar follows the health and the name of the fight dragon, like updateDragon.
+    // The bar follows the health and the name of the fight dragon.
     fn update_dragon(&mut self, f: &mut Fight) {
         let Some(id) = self.fight_dragon(f) else {
             return;
@@ -505,7 +505,7 @@ impl Game {
         }
     }
 
-    // Works out the state of an older world, like scanState.
+    // Works out the state of an older world.
     fn scan_fight(&mut self, f: &mut Fight) {
         let active_portal = self.has_active_exit_portal(f);
         if active_portal {
@@ -555,7 +555,7 @@ impl Game {
         }
     }
 
-    // A new dragon in its holding pattern above the arena, like createNewDragon.
+    // A new dragon in its holding pattern above the arena.
     fn create_dragon(&mut self, f: &mut Fight) -> Option<i32> {
         self.ensure_chunk(ChunkPos::new(0, 0));
         let at = Vec3::new(0.0, f64::from(DRAGON_SPAWN_Y), 0.0);
@@ -578,7 +578,7 @@ impl Game {
         Some(id)
     }
 
-    // True when an end portal block is in the podium ring, like hasActiveExitPortal.
+    // True when an end portal block is in the podium ring.
     fn has_active_exit_portal(&mut self, f: &mut Fight) -> bool {
         let Some(o) = self.find_exit_portal(f) else {
             return false;
@@ -587,7 +587,7 @@ impl Game {
         (-3..=3).any(|dx| (-3..=3).any(|dz| self.bs([o[0] + dx, o[1], o[2] + dz]) == portal))
     }
 
-    // The bedrock pillar and rim of the podium at a center block, like the exit portal pattern.
+    // The bedrock pillar and rim of the podium at a center block.
     fn podium_at(&self, o: [i32; 3]) -> bool {
         let bedrock = magnetite_block::state::default_of("minecraft:bedrock");
         let at = |dx: i32, dy: i32, dz: i32| self.bs([o[0] + dx, o[1] + dy, o[2] + dz]) == bedrock;
@@ -625,7 +625,7 @@ impl Game {
         None
     }
 
-    // Places the podium at its spot, finding the spot the first time, like spawnExitPortal.
+    // Places the podium at its spot, finding the spot the first time.
     fn spawn_exit_portal(&mut self, f: &mut Fight, active: bool) {
         for dx in -1..=1 {
             for dz in -1..=1 {
@@ -650,7 +650,7 @@ impl Game {
         self.place_podium(o, active);
     }
 
-    // Opens the next gateway on the ring around the island, like spawnNewGateway.
+    // Opens the next gateway on the ring around the island.
     fn spawn_next_gateway(&mut self, f: &mut Fight) -> bool {
         let Some(n) = f.gateways.pop() else {
             return false;
@@ -671,7 +671,7 @@ impl Game {
         self.spawn_gateway(o, None);
     }
 
-    /// The fight dragon died, the portal opens and a gateway appears, like setDragonKilled.
+    /// The fight dragon died, the portal opens and a gateway appears.
     pub(crate) fn fight_dragon_died(&mut self) {
         self.with_fight(|g, f| {
             if f.dragon_uuid.is_none() {
@@ -749,7 +749,7 @@ impl Game {
             .collect()
     }
 
-    /// Crystals on top of the spikes, like the healing crystals of the fight.
+    /// Crystals on top of the spikes.
     pub(crate) fn spike_crystals(&self) -> Vec<i32> {
         let seed = self.world_seed(self.dims.active);
         let (min, max) = magnetite_data::dims::y_range(self.dims.active);
@@ -780,7 +780,7 @@ impl Game {
             .collect()
     }
 
-    // Looks for a crystal on each side of the portal and starts the respawn, like tryRespawn.
+    // Looks for a crystal on each side of the portal and starts the respawn.
     fn try_respawn(&mut self, f: &mut Fight) {
         if !f.dragon_killed || f.stage.is_some() {
             return;
@@ -809,7 +809,7 @@ impl Game {
         self.respawn_dragon(f, crystals);
     }
 
-    /// Starts the respawn sequence with these crystals, like respawnDragon.
+    /// Starts the respawn sequence with these crystals.
     pub(crate) fn respawn_dragon(&mut self, f: &mut Fight, crystals: Vec<Uuid>) {
         if !f.dragon_killed || f.stage.is_some() {
             return;
@@ -867,7 +867,7 @@ impl Game {
         }
     }
 
-    /// Frees the spike crystals of their beams and invulnerability, like resetSpikeCrystals.
+    /// Frees the spike crystals of their beams and invulnerability.
     pub(crate) fn reset_spike_crystals(&mut self) {
         let ids = self.spike_crystals();
         for &id in &ids {
@@ -884,7 +884,7 @@ impl Game {
         f.dirty = true;
     }
 
-    /// Moves the sequence to a stage, like setRespawnStage. The end stage brings the dragon.
+    /// Moves the sequence to a stage. The end stage brings the dragon.
     pub(crate) fn set_stage(&mut self, f: &mut Fight, stage: Stage) {
         f.respawn_time = 0;
         if stage == Stage::End {
@@ -897,7 +897,7 @@ impl Game {
         f.dirty = true;
     }
 
-    // One tick of a respawn stage, like DragonRespawnStage tick.
+    // One tick of a respawn stage.
     fn stage_tick(&mut self, f: &mut Fight, stage: Stage, crystals: &[i32], time: i32) {
         let above = [0, DRAGON_SPAWN_Y, 0];
         match stage {
@@ -954,6 +954,7 @@ impl Game {
                                     "minecraft:explosion",
                                 ),
                                 interaction: magnetite_entity::ExplosionInteraction::None,
+                                block: None,
                             };
                             self.explode_checked(ex, None, true);
                         }
@@ -971,7 +972,7 @@ impl Game {
         }
     }
 
-    // Clears a spike, blows it up and builds it again with a guarded crystal, like a pillar beam.
+    // Clears a spike, blows it up and builds it again with a guarded crystal.
     fn rebuild_spike(&mut self, cx: i32, cz: i32, r: i32, h: i32, guarded: bool) {
         for x in (cx - 10)..=(cx + 10) {
             for z in (cz - 10)..=(cz + 10) {
@@ -997,12 +998,13 @@ impl Game {
             by_player: false,
             damage_kind: magnetite_entity::DamageSource::kind_of("minecraft:explosion"),
             interaction: magnetite_entity::ExplosionInteraction::Block,
+            block: None,
         };
         self.explode_checked(ex, None, false);
         self.place_spike(cx, cz, r, h, guarded);
     }
 
-    // Builds a spike with a crystal aiming at the arena center, like EndSpikeFeature placeSpike.
+    // Builds a spike with a crystal aiming at the arena center.
     fn place_spike(&mut self, cx: i32, cz: i32, r: i32, h: i32, guarded: bool) {
         let obsidian = magnetite_block::state::default_of("minecraft:obsidian");
         let bars = magnetite_block::state::default_of("minecraft:iron_bars");
@@ -1068,7 +1070,7 @@ impl Game {
 }
 
 impl Game {
-    /// Builds the podium around its center block with the exit portal open or closed, like vanilla.
+    /// Builds the podium around its center block with the exit portal open or closed.
     pub(crate) fn place_podium(&mut self, o: [i32; 3], active: bool) {
         for dx in -1..=1 {
             for dz in -1..=1 {
@@ -1171,9 +1173,6 @@ impl Game {
 
     /// Where a gateway sends entities, opening the return gateway out on the islands first.
     pub(crate) fn gateway_exit(&mut self, gate: [i32; 3]) -> Option<[f64; 3]> {
-        if !fight_here(self) {
-            return None;
-        }
         let saved = self.chunks.get_mut(&chunk_of(gate)).and_then(|c| {
             c.inner_mut()
                 .block_entity(gate[0] & 15, gate[1], gate[2] & 15)
@@ -1182,7 +1181,24 @@ impl Game {
         if let Some(Tag::IntArray(a)) = saved.as_ref().and_then(|b| b.data.get("exit_portal"))
             && a.len() == 3
         {
-            return Some([a[0] as f64 + 0.5, a[1] as f64, a[2] as f64 + 0.5]);
+            let exact = saved
+                .as_ref()
+                .and_then(|b| b.data.get("ExactTeleport"))
+                .and_then(Tag::as_i64)
+                .is_some_and(|v| v != 0);
+            let mut at = [a[0], a[1], a[2]];
+            if !exact {
+                at = self.gateway_landing(at);
+            }
+            return Some([
+                f64::from(at[0]) + 0.5,
+                f64::from(at[1]),
+                f64::from(at[2]) + 0.5,
+            ]);
+        }
+        // Only the end looks for an exit of its own.
+        if !fight_here(self) {
+            return None;
         }
         // Walk out from the gateway toward the outer islands until there is end stone.
         let (dx, dz) = (gate[0] as f64, gate[2] as f64);
@@ -1233,6 +1249,41 @@ impl Game {
                 .insert("exit_portal".into(), Tag::IntArray(exit.to_vec()));
         }
         Some([exit[0] as f64 + 0.5, exit[1] as f64, exit[2] as f64 + 0.5])
+    }
+}
+
+impl Game {
+    // The place on top of the highest full block around an exit.
+    fn gateway_landing(&mut self, exit: [i32; 3]) -> [i32; 3] {
+        let around = [exit[0], exit[1] + 2, exit[2]];
+        for cx in ((around[0] - 5) >> 4)..=((around[0] + 5) >> 4) {
+            for cz in ((around[2] - 5) >> 4)..=((around[2] + 5) >> 4) {
+                self.ensure_chunk(ChunkPos::new(cx, cz));
+            }
+        }
+        let ty = magnetite_data::dims::type_of(self.dims.active);
+        let (min, max) = (ty.min_y, ty.min_y + ty.height);
+        let bedrock = magnetite_block::state::default_of("minecraft:bedrock");
+        let mut tallest: Option<[i32; 3]> = None;
+        for dx in -5..=5 {
+            for dz in -5..=5 {
+                if dx == 0 && dz == 0 {
+                    continue;
+                }
+                let low = tallest.map_or(min, |t| t[1]);
+                let top = (low + 1..max).rev().find(|&y| {
+                    let s = self.bs([around[0] + dx, y, around[2] + dz]);
+                    s != bedrock
+                        && magnetite_data::blocks::collision_boxes(s)
+                            == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
+                });
+                if let Some(y) = top {
+                    tallest = Some([around[0] + dx, y, around[2] + dz]);
+                }
+            }
+        }
+        let t = tallest.unwrap_or(around);
+        [t[0], t[1] + 1, t[2]]
     }
 }
 
@@ -1361,7 +1412,7 @@ impl Game {
                 f.dirty = true;
             }
             kind::RESPAWN => {
-                // Like the Paper respawnDragon, a living dragon or a running respawn blocks it.
+                // A living dragon or a running respawn blocks it.
                 if !f.previously_killed || !f.dragon_killed || f.stage.is_some() {
                     w.int(0);
                     return Ok(());

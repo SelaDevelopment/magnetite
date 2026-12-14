@@ -1,4 +1,4 @@
-// Unit tests of picking sweet berries and glow berries, like vanilla useWithoutItem.
+// Unit tests of picking sweet berries and glow berries.
 
 use crate::behaviour::{UseContext, UseResult, behaviour};
 use crate::level::{Dir, Level, Pos};

@@ -1,4 +1,4 @@
-// Slot sources, slot collections and item providers like the vanilla world item slot package.
+// Slot sources, slot collections and item providers.
 
 use magnetite_nbt::{Compound, Tag};
 use serde_json::Value;
@@ -28,14 +28,14 @@ pub fn pack_source(id: &str) -> Option<Value> {
         .cloned()
 }
 
-/// Numbers of the slots behind a slot range name, like SlotRanges.
+/// Numbers of the slots behind a slot range name.
 pub fn slot_range(name: &str) -> Option<Vec<i32>> {
     let range = |prefix: &str, offset: i32, size: i32| -> Option<Vec<i32>> {
         let rest = name.strip_prefix(prefix)?;
         if rest == "*" {
             return Some((offset..offset + size).collect());
         }
-        // Only plain decimal numbers name a slot, like the names SlotRanges lists.
+        // Only plain decimal numbers name a slot.
         if rest.is_empty() || (rest.len() > 1 && rest.starts_with('0')) {
             return None;
         }
@@ -67,7 +67,7 @@ pub fn slot_range(name: &str) -> Option<Vec<i32>> {
         .or_else(|| range("player.crafting.", 500, 4))
 }
 
-/// Every slot range name in vanilla order, like SlotRanges allNames.
+/// Every slot range name in vanilla order.
 pub fn slot_range_names() -> Vec<String> {
     let mut v = vec!["contents".to_owned()];
     let range = |v: &mut Vec<String>, prefix: &str, size: usize| {
@@ -113,9 +113,9 @@ pub enum SlotOwner {
 
 /// Live slots a slot source reads and writes.
 pub trait SlotStore {
-    /// Stack in a numbered slot in saved form, none when the owner has no such slot, like getSlot.
+    /// Stack in a numbered slot in saved form, none when the owner has no such slot.
     fn get(&self, owner: SlotOwner, slot: i32) -> Option<Compound>;
-    /// Puts a stack into a numbered slot, false when the slot refuses it, like SlotAccess set.
+    /// Puts a stack into a numbered slot, false when the slot refuses it.
     fn set(&mut self, owner: SlotOwner, slot: i32, item: &Compound) -> bool;
     /// The owner a slot range source names, such as this or container.
     fn owner(&self, source: &str) -> Option<SlotOwner>;
@@ -152,16 +152,16 @@ impl Contents {
     }
 }
 
-/// A slot source definition, like the vanilla SlotSource types.
+/// A slot source definition.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SlotSource {
-    /// Slots of every term in turn, like group.
+    /// Slots of every term in turn.
     Group(Vec<SlotSource>),
-    /// Slots whose item passes an item predicate, like filtered.
+    /// Slots whose item passes an item predicate.
     Filtered(Box<SlotSource>, Value),
-    /// The first slots only, like limit_slots.
+    /// The first slots only.
     Limit(Box<SlotSource>, usize),
-    /// Numbered slots of an entity or container, like slot_range.
+    /// Numbered slots of an entity or container.
     Range {
         /// Context parameter that owns the slots.
         source: String,
@@ -170,9 +170,9 @@ pub enum SlotSource {
         /// Slot numbers.
         slots: Vec<i32>,
     },
-    /// Items inside the container component of each item, like contents.
+    /// Items inside the container component of each item.
     Contents(Box<SlotSource>, Contents),
-    /// No slots, like empty.
+    /// No slots.
     Empty,
     /// A slot source registered under an id.
     Named(String),
@@ -186,7 +186,7 @@ fn full(id: &str) -> String {
     }
 }
 
-// Context parameters a slot range may read, like the source codec of RangeSlotSource.
+// Context parameters a slot range may read.
 const SOURCES: [&str; 8] = [
     "this",
     "attacker",
@@ -199,7 +199,7 @@ const SOURCES: [&str; 8] = [
 ];
 
 impl SlotSource {
-    /// Decodes a slot source, a typed object or an inline list of terms, like SlotSources DIRECT_CODEC.
+    /// Decodes a slot source, a typed object or an inline list of terms.
     pub fn parse(v: &Value) -> Result<SlotSource, String> {
         match v {
             Value::Array(list) => Ok(SlotSource::Group(Self::terms(list)?)),
@@ -208,7 +208,7 @@ impl SlotSource {
         }
     }
 
-    /// A registered id or a direct definition, like SlotSources CODEC.
+    /// A registered id or a direct definition.
     pub fn holder(v: &Value) -> Result<SlotSource, String> {
         match v {
             Value::String(id) => Ok(SlotSource::Named(full(id))),
@@ -216,7 +216,7 @@ impl SlotSource {
         }
     }
 
-    // A holder set of typed sources, like SlotSources LIST_CODEC.
+    // A holder set of typed sources.
     fn terms(list: &[Value]) -> Result<Vec<SlotSource>, String> {
         list.iter()
             .map(|t| match t {
@@ -324,7 +324,7 @@ impl SlotSource {
         }
     }
 
-    /// The slots the source reaches right now, like SlotSource provide.
+    /// The slots the source reaches right now.
     pub fn provide(&self, store: &dyn SlotStore) -> Coll {
         self.provide_at(store, 0)
     }
@@ -363,7 +363,7 @@ impl SlotSource {
     }
 }
 
-/// Slots a source reached, like SlotCollection.
+/// Slots a source reached.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Coll {
     /// No slots.
@@ -421,7 +421,7 @@ impl Coll {
         }
     }
 
-    /// Copies of the items in the slots, like itemCopies.
+    /// Copies of the items in the slots.
     pub fn copies(&self, store: &dyn SlotStore) -> Vec<Compound> {
         match self {
             Coll::Empty => Vec::new(),
@@ -444,7 +444,7 @@ impl Coll {
         }
     }
 
-    /// Number of slots, like size.
+    /// Number of slots.
     pub fn size(&self, store: &dyn SlotStore) -> usize {
         match self {
             Coll::Empty => 0,
@@ -460,7 +460,7 @@ impl Coll {
         }
     }
 
-    /// Puts provided items into the slots and counts the changed ones, like replaceSlotItems.
+    /// Puts provided items into the slots and counts the changed ones.
     pub fn replace(&self, store: &mut dyn SlotStore, items: &mut Provider, sel: &mut Sel) -> i32 {
         match self {
             Coll::Empty => 0,
@@ -506,7 +506,7 @@ impl Coll {
         }
     }
 
-    /// Hands every selected slot to a consumer, like modifySlots.
+    /// Hands every selected slot to a consumer.
     pub fn modify(
         &self,
         store: &mut dyn SlotStore,
@@ -557,7 +557,7 @@ impl Coll {
     }
 }
 
-/// One slot handed to a consumer, like SlotAccess.
+/// One slot handed to a consumer.
 pub trait SlotAccess {
     /// The stack in the slot.
     fn get(&self) -> Compound;
@@ -599,7 +599,7 @@ enum Layer {
     Limit(usize, usize),
 }
 
-/// Slot selection with filters and limits, counting what got through, like TrackingSlotSelector.
+/// Slot selection with filters and limits, counting what got through.
 #[derive(Debug, Default)]
 pub struct Sel {
     layers: Vec<Layer>,
@@ -629,7 +629,7 @@ impl Sel {
     }
 }
 
-/// Items handed out to slots, like ItemProvider.
+/// Items handed out to slots.
 #[derive(Debug, Clone)]
 pub struct Provider {
     items: Vec<Compound>,
@@ -639,7 +639,7 @@ pub struct Provider {
 }
 
 impl Provider {
-    /// Each item once, like ItemProvider of.
+    /// Each item once.
     pub fn of(items: Vec<Compound>) -> Self {
         Provider {
             items,
@@ -649,7 +649,7 @@ impl Provider {
         }
     }
 
-    /// The items over and over, like ItemProvider cycle.
+    /// The items over and over.
     pub fn cycle(items: Vec<Compound>) -> Self {
         Provider {
             cycle: true,
@@ -657,7 +657,7 @@ impl Provider {
         }
     }
 
-    /// Each item once and then empty stacks forever, like orElseProvide with an empty stack.
+    /// Each item once and then empty stacks forever.
     pub fn or_empty(items: Vec<Compound>) -> Self {
         Provider {
             fallback: Some(false),
@@ -678,7 +678,7 @@ impl Provider {
         self.fallback.is_some() || self.inner_has_next()
     }
 
-    /// Starts over, like restart.
+    /// Starts over.
     pub fn restart(&mut self) {
         self.pos = 0;
         if self.fallback.is_some() {
@@ -706,7 +706,7 @@ impl Provider {
         }
     }
 
-    /// The next item, like next.
+    /// The next item.
     pub fn take(&mut self) -> Compound {
         if self.using_fallback() {
             return Compound::new();
@@ -723,7 +723,7 @@ impl Provider {
         self.inner_at()
     }
 
-    // Moves to the next non empty item, like findNextNonEmpty.
+    // Moves to the next non empty item.
     fn find_non_empty(&mut self) -> bool {
         if self.fallback == Some(true) {
             return false;
@@ -771,7 +771,7 @@ fn component<'a>(c: &'a Compound, key: &str) -> Option<&'a Tag> {
     }
 }
 
-// A fraction kept in lowest terms, like the bundle weights.
+// A fraction kept in lowest terms.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Frac(i64, i64);
 
@@ -813,7 +813,7 @@ impl Frac {
     }
 }
 
-// Weight of one item in a bundle, like BundleContents getWeight.
+// Weight of one item in a bundle.
 fn bundle_weight(c: &Compound) -> Frac {
     if let Some(Tag::List(inner)) = component(c, "minecraft:bundle_contents") {
         let nested = inner
@@ -830,7 +830,7 @@ fn bundle_weight(c: &Compound) -> Frac {
     Frac::new(1, i64::from(max_stack(c)))
 }
 
-// Shulker boxes stay out of bundles, like canItemBeInBundle.
+// Shulker boxes stay out of bundles.
 fn fits_in_bundle(c: &Compound) -> bool {
     !is_empty(c)
         && !c
@@ -843,7 +843,7 @@ fn same_item(a: &Compound, b: &Compound) -> bool {
     a.get("id") == b.get("id") && a.get("components") == b.get("components")
 }
 
-/// The items of a container component as a changeable list, like ContainerComponent Mutable.
+/// The items of a container component as a changeable list.
 struct Mutable {
     kind: Contents,
     items: Vec<Compound>,
@@ -896,7 +896,7 @@ impl Mutable {
         })
     }
 
-    // Writes the component back into the stack, like toImmutable and set.
+    // Writes the component back into the stack.
     fn write(mut self, stack: &mut Compound) {
         self.merge();
         let list: Vec<Tag> = match self.kind {
@@ -932,7 +932,7 @@ impl Mutable {
         comps.insert(self.kind.key().into(), Tag::List(list));
     }
 
-    // Joins equal stacks after bundle changes, like mergeIdenticalStacks.
+    // Joins equal stacks after bundle changes.
     fn merge(&mut self) {
         if self.kind != Contents::Bundle || !self.flatten {
             return;
@@ -1028,7 +1028,7 @@ impl Mutable {
         }
     }
 
-    // Replaces items and grows the list, like GrowableMutableContainer replaceSlotItems.
+    // Replaces items and grows the list.
     fn replace(&mut self, items: &mut Provider, sel: &mut Sel) -> i32 {
         self.merge();
         let mut done = 0;

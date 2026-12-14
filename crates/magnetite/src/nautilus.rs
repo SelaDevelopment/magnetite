@@ -19,7 +19,7 @@ fn selected(p: &GameEntity) -> (usize, bool) {
         .map_or((0, false), |s| (s.inventory.selected, s.creative))
 }
 
-// Gives a stack to a player and drops what does not fit, like Inventory add and drop.
+// Gives a stack to a player and drops what does not fit.
 fn give_or_drop(p: &mut GameEntity, stack: ItemStack, fx: &mut Vec<Effect>) {
     let left = crate::containers::give(p, stack);
     if !left.is_empty() {
@@ -35,7 +35,7 @@ fn give_or_drop(p: &mut GameEntity, stack: ItemStack, fx: &mut Vec<Effect>) {
     }
 }
 
-// Eats one of the held food, a bucket of fish leaves its water, like usePlayerItem.
+// Eats one of the held food, a bucket of fish leaves its water.
 fn use_food(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
     let (slot, creative) = selected(p);
     if !nautilus_bucket_food(held) {
@@ -50,7 +50,7 @@ fn use_food(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
         return;
     };
     let water = ItemStack::new(water as i32, 1);
-    // Like createFilledResult, creative players keep the bucket and get one water bucket.
+    // Creative players keep the bucket and get one water bucket.
     if creative {
         let has = p
             .player()
@@ -70,7 +70,7 @@ fn use_food(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
     }
 }
 
-// Health a food heals a nautilus, twice its nutrition, like TamableAnimal feed.
+// Health a food heals a nautilus, twice its nutrition.
 fn heal_of(held: &ItemStack) -> f32 {
     magnetite_entity::item_info::default_component(held, "food")
         .and_then(|f| f.get("nutrition"))
@@ -78,7 +78,7 @@ fn heal_of(held: &ItemStack) -> f32 {
         .map_or(1.0, |n| 2.0 * n as f32)
 }
 
-// One in three tries tames the nautilus, like tryToTame.
+// One in three tries tames the nautilus.
 fn try_tame(p: &mut GameEntity, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     if e.rng.next_int(3) == 0 && !crate::mobs::tame_cancelled(e, p.id) {
         if e.tame(p.id) {
@@ -100,7 +100,7 @@ fn try_tame(p: &mut GameEntity, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     e.nautilus_eat_sound(fx);
 }
 
-// Breeding food and growing babies, like Animal mobInteract.
+// Breeding food and growing babies.
 fn animal_feed(
     p: &mut GameEntity,
     e: &mut GameEntity,
@@ -132,7 +132,6 @@ fn animal_feed(
     );
     if age < 0 && !locked {
         use_food(p, held, fx);
-        // Like getSpeedUpSecondsWhenFeeding and ageUp.
         let seconds = ((-age / 20) as f32 * 0.1) as i32;
         e.apply_age((age + seconds * 20).min(0));
         e.nautilus_eat_sound(fx);
@@ -149,7 +148,7 @@ pub(crate) fn click(
     sneaking: bool,
     fx: &mut Vec<Effect>,
 ) -> bool {
-    // Any interaction keeps the nautilus around, like AbstractNautilus interact.
+    // Any interaction keeps the nautilus around.
     if let Some(m) = e.mob_mut() {
         m.x.persistent = true;
     }
@@ -189,7 +188,7 @@ pub(crate) fn click(
         }
         return true;
     }
-    // A ride on a nautilus someone already rides still counts, like doPlayerRide.
+    // A ride on a nautilus someone already rides still counts.
     if tame && !sneaking && !food {
         return true;
     }
@@ -218,7 +217,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(v) = (unsafe { ctx.shared.entities.get_unchecked(vid) }) else {
         return;
     };
-    // Only the controlling rider of a saddled nautilus dashes, like getControlledVehicle.
+    // Only the controlling rider of a saddled nautilus dashes.
     if !v.is_nautilus() || !v.player_rider || v.passengers.first() != Some(&ctx.id) {
         return;
     }

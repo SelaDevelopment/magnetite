@@ -1,4 +1,4 @@
-// Where and when each mob type may spawn, like SpawnPlacements and the spawn rules of each type.
+// Where and when each mob type may spawn.
 
 use super::{Count, biome_tagged, block_tagged};
 use magnetite_data::blocks::{self, Fluid};
@@ -16,6 +16,8 @@ pub(crate) enum Reason {
     ChunkGen,
     /// A mob spawner block or minecart.
     Spawner,
+    /// A mob a structure placed.
+    Structure,
 }
 
 /// World facts the spawn rules read.
@@ -47,17 +49,17 @@ pub(crate) trait SpawnLevel {
     fn block_light(&self, p: [i32; 3]) -> i32;
     /// Sky light the time of day takes away.
     fn darken(&self) -> i32;
-    /// Full resolution biome at a block, like getBiome.
+    /// Full resolution biome at a block.
     fn biome(&self, p: [i32; 3]) -> Option<u32>;
-    /// Height above the highest non air block of a column, like the world surface heightmap.
+    /// Height above the highest non air block of a column.
     fn surface(&self, x: i32, z: i32) -> i32;
     /// World facts.
     fn facts(&self) -> &Facts;
     /// A survival or adventure player is closer than a range.
     fn survival_player_near(&self, at: Vec3, range: f64) -> bool;
-    /// An entity that blocks building overlaps a box, like isUnobstructed.
+    /// An entity that blocks building overlaps a box.
     fn occupied(&self, b: &Aabb) -> bool;
-    /// A block collision box overlaps a box, like noCollision.
+    /// A block collision box overlaps a box.
     fn collides(&self, b: &Aabb) -> bool;
     /// A piece of a structure the filter accepts holds a block.
     fn in_structure(&self, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -> bool;
@@ -65,7 +67,7 @@ pub(crate) trait SpawnLevel {
     fn inhabited(&self, p: [i32; 3]) -> i64;
 }
 
-/// Where a type may stand when it spawns, like SpawnPlacementTypes.
+/// Where a type may stand when it spawns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Placement {
     Ground,
@@ -74,7 +76,7 @@ pub(crate) enum Placement {
     Anywhere,
 }
 
-/// The spawn predicate of a type, like the functions SpawnPlacements registers.
+/// The spawn predicate of a type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Rule {
     Mob,
@@ -162,7 +164,7 @@ fn data(kind: &EntityTypeInfo) -> Option<(Placement, Rule)> {
     })
 }
 
-/// Where a type spawns, no restrictions for unregistered types, like getPlacementType.
+/// Where a type spawns, no restrictions for unregistered types.
 pub(crate) fn placement(kind: &EntityTypeInfo) -> Placement {
     data(kind).map_or(Placement::Anywhere, |d| d.0)
 }
@@ -172,7 +174,7 @@ pub(crate) fn leaves_heightmap(kind: &EntityTypeInfo) -> bool {
     matches!(short(kind), "ocelot" | "parrot")
 }
 
-// Types the builder keeps out of peaceful, like notInPeaceful.
+// Types the builder keeps out of peaceful.
 fn allowed_in_peaceful(kind: &EntityTypeInfo) -> bool {
     magnetite_entity::mob::allowed_in_peaceful(short(kind))
 }
@@ -182,7 +184,7 @@ pub(crate) fn spawns_far(kind: &EntityTypeInfo) -> bool {
     matches!(kind.category, "creature" | "misc") || matches!(short(kind), "pillager" | "shulker")
 }
 
-/// Distance beyond which mobs of a category may vanish, like getDespawnDistance.
+/// Distance beyond which mobs of a category may vanish.
 pub(crate) fn despawn_distance(category: &str) -> f64 {
     if category == "water_ambient" {
         64.0
@@ -191,7 +193,7 @@ pub(crate) fn despawn_distance(category: &str) -> f64 {
     }
 }
 
-/// True when a mob of the type may vanish far from players, like removeWhenFarAway at spawn.
+/// True when a mob of the type may vanish far from players.
 pub(crate) fn removed_far(kind: &EntityTypeInfo) -> bool {
     match short(kind) {
         "camel_husk" | "zombie_horse" | "hoglin" | "nautilus" | "zombie_nautilus" | "axolotl" => {
@@ -210,12 +212,12 @@ fn block_name(state: u32) -> &'static str {
         .map_or("", |b| b.name.strip_prefix("minecraft:").unwrap_or(b.name))
 }
 
-/// A state whose collision fills the whole block, like isCollisionShapeFullBlock.
+/// A state whose collision fills the whole block.
 pub(crate) fn full_block(state: u32) -> bool {
     blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
 }
 
-/// A floor a type may spawn on, like isValidSpawn with the vanilla block exceptions.
+/// A floor a type may spawn on.
 pub(crate) fn valid_spawn(state: u32, kind: &EntityTypeInfo) -> bool {
     let n = block_name(state);
     if n.ends_with("_leaves") {
@@ -237,7 +239,7 @@ pub(crate) fn valid_spawn(state: u32, kind: &EntityTypeInfo) -> bool {
     }
 }
 
-// Blocks that burn whatever stands in them, like NodeEvaluator isBurningBlock.
+// Blocks that burn whatever stands in them.
 fn burning(state: u32) -> bool {
     let n = block_name(state);
     matches!(
@@ -246,7 +248,7 @@ fn burning(state: u32) -> bool {
     ) || (n.ends_with("campfire") && blocks::light_emission(state) > 0)
 }
 
-// Blocks that hurt a type standing in them, like EntityType isBlockDangerous.
+// Blocks that hurt a type standing in them.
 fn dangerous(state: u32, kind: &EntityTypeInfo) -> bool {
     let immune = match short(kind) {
         "fox" => Some("minecraft:fox_immune_to"),
@@ -269,7 +271,7 @@ fn dangerous(state: u32, kind: &EntityTypeInfo) -> bool {
     )
 }
 
-/// A block a mob may stand in, like isValidEmptySpawnBlock.
+/// A block a mob may stand in.
 pub(crate) fn empty_spawn_block(state: u32, kind: &EntityTypeInfo) -> bool {
     !full_block(state)
         && !magnetite_block::behaviour(state).is_signal_source(state)
@@ -278,7 +280,7 @@ pub(crate) fn empty_spawn_block(state: u32, kind: &EntityTypeInfo) -> bool {
         && !dangerous(state, kind)
 }
 
-/// A floor walkers may stand inside, like isPathfindable for land.
+/// A floor walkers may stand inside.
 pub(crate) fn pathfindable_land(state: u32) -> bool {
     use magnetite_data::block_data::is_a;
     const NEVER: &[&str] = &[
@@ -354,7 +356,7 @@ pub(crate) fn pathfindable_land(state: u32) -> bool {
     !full_block(state)
 }
 
-/// Light at a block with the sky darkened, like getMaxLocalRawBrightness.
+/// Light at a block with the sky darkened.
 pub(crate) fn brightness(l: &impl SpawnLevel, p: [i32; 3], darken: i32) -> i32 {
     if !(-30_000_000..30_000_000).contains(&p[0]) || !(-30_000_000..30_000_000).contains(&p[2]) {
         return 15;
@@ -362,7 +364,7 @@ pub(crate) fn brightness(l: &impl SpawnLevel, p: [i32; 3], darken: i32) -> i32 {
     (l.sky(p) - darken).max(l.block_light(p))
 }
 
-// Brighter than eight without the time of day, like isBrightEnoughToSpawn.
+// Brighter than eight without the time of day.
 fn bright(l: &impl SpawnLevel, p: [i32; 3]) -> bool {
     (l.sky(p)).max(l.block_light(p)) > 8
 }
@@ -387,7 +389,7 @@ fn water_block(state: u32) -> bool {
     block_name(state) == "water"
 }
 
-/// True when a block lies inside the world border, like isWithinBounds.
+/// True when a block lies inside the world border.
 pub(crate) fn in_border(f: &Facts, p: [i32; 3]) -> bool {
     let (c, size) = f.border;
     if size <= 0.0 {
@@ -398,7 +400,7 @@ pub(crate) fn in_border(f: &Facts, p: [i32; 3]) -> bool {
     x >= c[0] - half && x < c[0] + half && z >= c[1] - half && z < c[1] + half
 }
 
-/// True when a type may stand at a block, like isSpawnPositionOk.
+/// True when a type may stand at a block.
 pub(crate) fn position_ok(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3]) -> bool {
     let place = placement(kind);
     if place == Placement::Anywhere {
@@ -428,7 +430,7 @@ fn monster_light(dim: u8) -> (i32, Count) {
     (limit, test)
 }
 
-/// Dark enough for a monster, like isDarkEnoughToSpawn.
+/// Dark enough for a monster.
 pub(crate) fn dark_enough(l: &impl SpawnLevel, p: [i32; 3], rng: &mut Rng) -> bool {
     if l.sky(p) > rng.next_int(32) {
         return false;
@@ -449,7 +451,7 @@ fn animal_rule(l: &impl SpawnLevel, p: [i32; 3]) -> bool {
     block_tagged(l.state(below(p)), "minecraft:animals_spawnable_on") && bright(l, p)
 }
 
-// Sea and the sky above the water, like canSeeSkyFromBelowWater.
+// Sea and the sky above the water.
 fn sky_from_below_water(l: &impl SpawnLevel, p: [i32; 3]) -> bool {
     let sea = l.facts().sea;
     if p[1] >= sea {
@@ -477,7 +479,7 @@ fn surface_water(l: &impl SpawnLevel, p: [i32; 3], deep: i32, shallow: i32) -> b
         && water_block(l.state(above(p)))
 }
 
-/// The slime chunk test of a world seed, like seedSlimeChunk.
+/// The slime chunk test of a world seed.
 pub(crate) fn slime_chunk(seed: i64, cx: i32, cz: i32) -> bool {
     let a = i64::from(cx.wrapping_mul(cx).wrapping_mul(4_987_142));
     let b = i64::from(cx.wrapping_mul(5_947_611));
@@ -492,7 +494,7 @@ pub(crate) fn slime_chunk(seed: i64, cx: i32, cz: i32) -> bool {
     Rng::new(mixed as u64).next_int(10) == 0
 }
 
-/// Moon brightness of each phase, like MOON_BRIGHTNESS_PER_PHASE.
+/// Moon brightness of each phase.
 pub(crate) const MOON_BRIGHTNESS: [f32; 8] = [1.0, 0.75, 0.5, 0.25, 0.0, 0.25, 0.5, 0.75];
 
 // Timelines of a dimension type with their tags resolved.
@@ -570,7 +572,7 @@ fn has_moon(dim: u8) -> bool {
     moon
 }
 
-/// Moon phase index of a dimension, full moon where no moon timeline runs, like MOON_PHASE.
+/// Moon phase index of a dimension, full moon where no moon timeline runs.
 pub(crate) fn moon_phase(dim: u8, day_time: i64) -> usize {
     const NAMES: [&str; 8] = [
         "full_moon",
@@ -594,7 +596,7 @@ pub(crate) fn moon_phase(dim: u8, day_time: i64) -> usize {
         .unwrap_or(0)
 }
 
-/// Chance of a surface slime, like the surface slime spawn chance attribute.
+/// Chance of a surface slime.
 pub(crate) fn surface_slime_chance(dim: u8, day_time: i64) -> f32 {
     let ty = &magnetite_data::dims::type_of(dim).json;
     let base = ty["attributes"]["minecraft:gameplay/surface_slime_spawn_chance"]
@@ -612,7 +614,7 @@ pub(crate) fn surface_slime_chance(dim: u8, day_time: i64) -> f32 {
     base.max(moon)
 }
 
-/// Regional difficulty multiplier, like DifficultyInstance getSpecialMultiplier.
+/// Regional difficulty multiplier.
 pub(crate) fn special_multiplier(l: &impl SpawnLevel, p: [i32; 3]) -> f32 {
     let f = l.facts();
     let moon = MOON_BRIGHTNESS[moon_phase(f.dim, f.day_time)];
@@ -626,7 +628,7 @@ pub(crate) fn special_multiplier(l: &impl SpawnLevel, p: [i32; 3]) -> f32 {
     }
 }
 
-/// Effective difficulty of a spot, like DifficultyInstance calculateDifficulty.
+/// Effective difficulty of a spot.
 pub(crate) fn effective_difficulty(base: u8, total: i64, local: i64, moon: f32) -> f32 {
     if base == 0 {
         return 0.0;
@@ -644,7 +646,7 @@ pub(crate) fn effective_difficulty(base: u8, total: i64, local: i64, moon: f32) 
     f32::from(base) * scale
 }
 
-/// The spawn predicate of a type, like SpawnPlacements checkSpawnRules.
+/// The spawn predicate of a type.
 pub(crate) fn rules_ok(
     l: &impl SpawnLevel,
     kind: &EntityTypeInfo,
@@ -751,7 +753,7 @@ pub(crate) fn rules_ok_as(
         Rule::Slime if spawner => !peaceful,
         Rule::Slime => slime_rule(l, kind, p, rng),
         Rule::Stray => {
-            // Like checkColdVariantSpawnRules, cold underground biomes skip the sky check.
+            // Cold underground biomes skip the sky check.
             let underground = l
                 .biome(p)
                 .is_some_and(|b| biome_tagged(b, "minecraft:spawns_cold_variants_underground"));
@@ -781,7 +783,7 @@ fn bright_raw(l: &impl SpawnLevel, p: [i32; 3]) -> i32 {
     l.sky(p).max(l.block_light(p))
 }
 
-// Surface slimes in swamps by the moon and slimes deep in slime chunks, like checkSlimeSpawnRules.
+// Surface slimes in swamps by the moon and slimes deep in slime chunks.
 fn slime_rule(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3], rng: &mut Rng) -> bool {
     let f = *l.facts();
     if f.difficulty == 0 {
@@ -838,7 +840,7 @@ fn monster_class(kind: &EntityTypeInfo) -> bool {
         )
 }
 
-// Light rule of walkers, like getLightLevelDependentMagicValue.
+// Light rule of walkers.
 fn light_value(l: &impl SpawnLevel, p: [i32; 3]) -> f32 {
     let ambient = magnetite_data::dims::type_of(l.facts().dim).json["ambient_light"]
         .as_f64()
@@ -848,7 +850,7 @@ fn light_value(l: &impl SpawnLevel, p: [i32; 3]) -> f32 {
     curved + ambient * (1.0 - curved)
 }
 
-// Walk target value at a block, like getWalkTargetValue, none for mobs that never path.
+// Walk target value at a block, none for mobs that never path.
 fn walk_target(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3]) -> Option<f32> {
     let under = block_name(l.state(below(p)));
     let cost = || light_value(l, p) - 0.5;
@@ -890,12 +892,12 @@ fn walk_target(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3]) -> Optio
     })
 }
 
-/// The rules a created mob checks at its block, like Mob checkSpawnRules.
+/// The rules a created mob checks at its block.
 pub(crate) fn mob_ok(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3]) -> bool {
     walk_target(l, kind, p).is_none_or(|v| v >= 0.0)
 }
 
-// Any fluid in the blocks a box touches, like containsAnyLiquid.
+// Any fluid in the blocks a box touches.
 fn any_liquid(l: &impl SpawnLevel, b: &Aabb) -> bool {
     let (x0, x1) = (mth::floor(b.min.x), mth::floor(b.max.x));
     let (y0, y1) = (mth::floor(b.min.y), mth::floor(b.max.y));
@@ -905,7 +907,7 @@ fn any_liquid(l: &impl SpawnLevel, b: &Aabb) -> bool {
     })
 }
 
-/// Nothing blocks a created mob at its spot, like checkSpawnObstruction.
+/// Nothing blocks a created mob at its spot.
 pub(crate) fn obstruction_ok(l: &impl SpawnLevel, kind: &EntityTypeInfo, at: Vec3) -> bool {
     let b = Aabb::of_entity(at, kind.width, kind.height);
     let free = || !l.occupied(&b);
@@ -927,7 +929,7 @@ pub(crate) fn obstruction_ok(l: &impl SpawnLevel, kind: &EntityTypeInfo, at: Vec
     }
 }
 
-/// Spawn box of a type, scaled for cube mobs, like getSpawnAABB.
+/// Spawn box of a type, scaled for cube mobs.
 pub(crate) fn spawn_box(kind: &EntityTypeInfo, at: Vec3) -> Aabb {
     let scale = match short(kind) {
         "slime" | "magma_cube" => 4.0,

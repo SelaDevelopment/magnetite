@@ -1,4 +1,4 @@
-// Mob gear and riding rules of happy ghasts, wolves and copper golems, like vanilla.
+// Mob gear and riding rules of happy ghasts, wolves and copper golems.
 
 use crate::game::Game;
 use magnetite_block::Level as _;
@@ -10,7 +10,7 @@ fn peek(game: &Game, id: i32) -> Option<&crate::game::GameEntity> {
     unsafe { game.entities.get_shared(id) }
 }
 
-// A player not riding a happy ghast stands on top of one, like vanilla scanPlayerAboveGhast.
+// A player not riding a happy ghast stands on top of one.
 fn player_above(game: &Game, ghast: i32) -> bool {
     let Some(g) = peek(game, ghast) else {
         return false;
@@ -74,7 +74,7 @@ pub(crate) fn ghast_unboarded(game: &mut Game, vehicle: i32) {
     game.apply_effects(fx);
 }
 
-/// Bred sniffers drop an egg with a plop, like vanilla Sniffer spawnChildFromBreeding.
+/// Bred sniffers drop an egg with a plop.
 pub(crate) fn lay_sniffer_egg(game: &mut Game, pos: Vec3) {
     let Some(egg) = magnetite_data::registries::ITEM.id("sniffer_egg") else {
         return;
@@ -104,7 +104,7 @@ fn chest_kind(state: u32) -> bool {
         || magnetite_entity::mob::copper_golem::is_destination(state)
 }
 
-// Reads a chest and its other half through block and data readers, like ChestBlock getContainer.
+// Reads a chest and its other half through block and data readers.
 fn facts_with(
     dim: u8,
     pos: [i32; 3],
@@ -172,7 +172,7 @@ pub(crate) fn container_at(
     })
 }
 
-/// Chests in loaded lease chunks around a block, like the chunk walk of getTransportTarget.
+/// Chests in loaded lease chunks around a block.
 pub(crate) fn containers_near(
     lease: &magnetite_lattice::TileLease<'_>,
     dim: u8,
@@ -228,7 +228,7 @@ pub(crate) fn mob_work(game: &mut Game, w: magnetite_entity::mob::copper_golem::
     }
 }
 
-// A copper golem near an iron golem gets the offered poppy, like OfferFlowerGoal stop.
+// A copper golem near an iron golem gets the offered poppy.
 fn gift_flower(game: &mut Game, golem: i32, target: i32) {
     use magnetite_entity::mob::equip::SADDLE;
     let Some(area) = peek(game, golem)
@@ -251,14 +251,14 @@ fn gift_flower(game: &mut Game, golem: i32, target: i32) {
     if !accepts || !e.is_alive() || !e.equipment(SADDLE).is_empty() || !area.intersects(&e.bbox()) {
         return;
     }
-    // The antenna slot always drops on death, like setGuaranteedDrop.
+    // The antenna slot always drops on death.
     e.set_equipment(
         SADDLE,
         magnetite_protocol::types::ItemStack::new(poppy as i32, 1),
     );
 }
 
-// Moves items between a chest and the hand of a golem, like pickUpItems and putDownItem.
+// Moves items between a chest and the hand of a golem.
 fn chest_transfer(game: &mut Game, golem: i32, pos: [i32; 3], take: bool) {
     use magnetite_entity::mob::copper_golem::{put_into, take_from};
     use magnetite_entity::mob::equip::MAINHAND;
@@ -309,7 +309,7 @@ fn chest_transfer(game: &mut Game, golem: i32, pos: [i32; 3], take: bool) {
     };
     if let Some(e) = game.entities.get_mut(golem) {
         e.set_equipment(MAINHAND, hand);
-        // Carried items always drop, like setGuaranteedDrop.
+        // Carried items always drop.
         if let Some(m) = e.mob_mut() {
             m.x.equip.drop[MAINHAND] = 2.0;
         }
@@ -325,7 +325,7 @@ fn sound_at(game: &mut Game, name: &str, category: i32, pos: Vec3, volume: f32, 
     }
 }
 
-// A fully oxidized golem becomes a statue block, like CopperGolem turnToStatue.
+// A fully oxidized golem becomes a statue block.
 fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
     let Some(e) = game.entities.get(golem).filter(|e| e.is_alive()) else {
         return;
@@ -444,7 +444,7 @@ pub(crate) fn try_copper_golem(game: &mut Game, pos: [i32; 3]) -> bool {
             magnetite_block::update_neighbors_at(l, p, 0);
         }
         if let Some(s) = magnetite_data::blocks::default_state(&chest) {
-            // The chest joins a free copper chest beside it, like getFromCopperBlock.
+            // The chest joins a free copper chest beside it.
             let dir =
                 magnetite_block::Dir::from_name(facing).unwrap_or(magnetite_block::Dir::North);
             let s = magnetite_block::blocks::chest_state_at(l, below, s, dir);
@@ -471,7 +471,7 @@ pub(crate) enum Held {
     Keep,
     /// One item is used up unless the player is creative.
     Consume,
-    /// The stack becomes this one, like a worn tool.
+    /// The stack becomes this one.
     Replace(magnetite_protocol::types::ItemStack),
 }
 
@@ -479,7 +479,7 @@ fn item_named(stack: &magnetite_protocol::types::ItemStack, name: &str) -> bool 
     !stack.is_empty() && magnetite_data::registries::ITEM.name(stack.item as u32) == Some(name)
 }
 
-// One point of wear on the used tool, none in creative, like hurtAndBreak.
+// One point of wear on the used tool, none in creative.
 fn worn(
     e: &mut crate::game::GameEntity,
     held: &magnetite_protocol::types::ItemStack,
@@ -512,7 +512,7 @@ fn block_pos(e: &crate::game::GameEntity) -> [i32; 3] {
 // Vanilla EquipmentSlot VALUES order by the slot numbers of the mob equipment.
 const SHEAR_ORDER: [usize; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
 
-// Shears take off a piece of gear that allows it, like Mob attemptToShearEquipment.
+// Shears take off a piece of gear that allows it.
 fn shear_gear(
     p: &crate::game::GameEntity,
     e: &mut crate::game::GameEntity,
@@ -564,9 +564,7 @@ fn shear_gear(
             Some(p.id),
         );
         let n = e.max_passengers().max(1);
-        let sum = (0..n).fold(Vec3::ZERO, |acc, i| {
-            acc + e.passenger_attachment(magnetite_entity::player_type(), i)
-        });
+        let sum = (0..n).fold(Vec3::ZERO, |acc, i| acc + e.seat(i));
         let at = e.pos + sum * (1.0 / n as f64);
         let it = magnetite_entity::new_item(
             0,
@@ -591,7 +589,7 @@ fn shear_gear(
     None
 }
 
-// Wax, scrape and the carried item of a copper golem, like CopperGolem mobInteract.
+// Wax, scrape and the carried item of a copper golem.
 fn golem_click(
     p: &crate::game::GameEntity,
     e: &mut crate::game::GameEntity,
@@ -606,7 +604,7 @@ fn golem_click(
         if carried.is_empty() {
             return None;
         }
-        // The golem tosses what it carries to the player, like BehaviorUtils throwItem.
+        // The golem tosses what it carries to the player.
         let from = Vec3::new(e.pos.x, e.pos.y + e.eye_height() - 0.3, e.pos.z);
         let mut it =
             magnetite_entity::new_item(0, from, carried, None, 10, magnetite_entity::entity_rng());
@@ -653,7 +651,7 @@ fn golem_click(
             pos,
             data: 0,
         }));
-        // The wax sound comes from the middle of the block, like playSound at a block.
+        // The wax sound comes from the middle of the block.
         let at = Vec3::new(
             f64::from(pos[0]) + 0.5,
             f64::from(pos[1]) + 0.5,
@@ -699,7 +697,7 @@ fn golem_click(
     None
 }
 
-// Wolf armor goes on by hand and scutes mend it, like Wolf mobInteract.
+// Wolf armor goes on by hand and scutes mend it.
 fn wolf_click(
     p: &crate::game::GameEntity,
     e: &mut crate::game::GameEntity,
@@ -741,7 +739,7 @@ fn wolf_click(
         return Some(Held::Consume);
     }
     if e.repair_wolf_armor(held, fx) {
-        // Mending always takes the scute, like the shrink of vanilla.
+        // Mending always takes the scute.
         let mut left = held.clone();
         left.count -= 1;
         return Some(Held::Replace(left));

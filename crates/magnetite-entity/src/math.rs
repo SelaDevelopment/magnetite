@@ -228,7 +228,7 @@ pub struct Rng {
     s0: u64,
     s1: u64,
     legacy: bool,
-    // Second value of the polar gaussian method, like MarsagliaPolarGaussian.
+    // Second value of the polar gaussian method.
     gauss: Option<f64>,
 }
 
@@ -246,7 +246,7 @@ fn stafford13(mut z: u64) -> u64 {
 }
 
 impl Rng {
-    /// Legacy random source of a seed, like vanilla RandomSource.create.
+    /// Legacy random source of a seed.
     pub fn new(seed: u64) -> Self {
         Self {
             s0: (seed ^ LEGACY_MULT) & LEGACY_MASK,
@@ -256,13 +256,13 @@ impl Rng {
         }
     }
 
-    /// Xoroshiro random source of a seed, like vanilla XoroshiroRandomSource.
+    /// Xoroshiro random source of a seed.
     pub fn xoroshiro(seed: i64) -> Self {
         let lo = seed as u64 ^ SILVER;
         Self::from_state(stafford13(lo), stafford13(lo.wrapping_add(GOLDEN)))
     }
 
-    /// Xoroshiro random source with a raw state, as random sequences keep it.
+    /// Xoroshiro random source with a raw state.
     pub fn from_state(s0: u64, s1: u64) -> Self {
         let (s0, s1) = if s0 | s1 == 0 {
             (GOLDEN, SILVER)
@@ -345,7 +345,7 @@ impl Rng {
         (m >> 32) as i32
     }
 
-    /// Integer in an inclusive range like Mth.nextInt, the minimum when the range is empty.
+    /// Integer in an inclusive range, the minimum when the range is empty.
     pub fn int_between(&mut self, min: i32, max: i32) -> i32 {
         if min >= max {
             min
@@ -383,7 +383,7 @@ impl Rng {
         }
     }
 
-    /// Normal distribution with mean zero and deviation one, by the polar method like vanilla.
+    /// Normal distribution with mean zero and deviation one, by the polar method.
     pub fn next_gaussian(&mut self) -> f64 {
         if let Some(g) = self.gauss.take() {
             return g;
@@ -400,7 +400,7 @@ impl Rng {
         }
     }
 
-    /// Triangular distribution around a mode, like RandomSource.triangle.
+    /// Triangular distribution around a mode.
     pub fn triangle(&mut self, mode: f64, deviation: f64) -> f64 {
         mode + deviation * (self.next_double() - self.next_double())
     }
@@ -410,7 +410,7 @@ impl Rng {
 pub mod mth {
     use super::OnceLock;
 
-    /// Degrees to radians as a float, like vanilla.
+    /// Degrees to radians as a float.
     pub const DEG_TO_RAD: f32 = 0.017_453_292;
 
     const SIN_SCALE: f64 = 10430.378350470453;
@@ -430,7 +430,7 @@ pub mod mth {
         })
     }
 
-    /// Table sine like vanilla, rounded to the nearest entry and odd around zero.
+    /// Table sine, rounded to the nearest entry and odd around zero.
     pub fn sin(v: f64) -> f32 {
         if v >= 0.0 {
             table()[((v * SIN_SCALE + 0.5) as i64 & 65535) as usize]
@@ -439,7 +439,7 @@ pub mod mth {
         }
     }
 
-    /// Table cosine like vanilla, rounded to the nearest entry and even around zero.
+    /// Table cosine, rounded to the nearest entry and even around zero.
     pub fn cos(v: f64) -> f32 {
         table()[((v.abs() * SIN_SCALE + 16384.0 + 0.5) as i64 & 65535) as usize]
     }
@@ -477,7 +477,7 @@ pub mod mth {
         (b - a).abs() < 1.0e-5
     }
 
-    /// Look direction of a yaw and pitch, like vanilla calculateViewVector.
+    /// Look direction of a yaw and pitch.
     pub fn view_vector(yaw: f32, pitch: f32) -> super::Vec3 {
         let f = (pitch * DEG_TO_RAD) as f64;
         let g = (-yaw * DEG_TO_RAD) as f64;

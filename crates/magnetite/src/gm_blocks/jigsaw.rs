@@ -12,7 +12,7 @@ use magnetite_worldgen::structure::template::parse_id;
 
 const KIND: &str = "minecraft:jigsaw";
 
-/// Full name of an identifier like readIdentifier, none when it is not one.
+/// Full name of an identifier, none when it is not one.
 pub(crate) fn identifier(s: &str) -> Option<String> {
     let (ns, path) = parse_id(s)?;
     Some(format!("{ns}:{path}"))
@@ -27,7 +27,7 @@ pub(crate) fn apply_settings(data: &mut Compound, p: &SetJigsawBlock) -> bool {
     ) else {
         return false;
     };
-    // Unknown joint names read as aligned, like JointType CODEC byName.
+    // Unknown joint names read as aligned.
     let joint = if p.joint == "rollable" {
         "rollable"
     } else {
@@ -43,7 +43,7 @@ pub(crate) fn apply_settings(data: &mut Compound, p: &SetJigsawBlock) -> bool {
     true
 }
 
-/// Applies a jigsaw block packet like handleSetJigsawBlock.
+/// Applies a jigsaw block packet.
 pub(super) fn set(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = SetJigsawBlock::decode(&mut &body[..]) else {
         return;
@@ -60,7 +60,7 @@ pub(super) fn set(game: &mut Game, player: i32, body: &[u8]) {
     }
 }
 
-/// The block in front of a jigsaw block, where its pool starts, like JigsawBlockEntity generate.
+/// The block in front of a jigsaw block, where its pool starts.
 pub(crate) fn start_of(state: u32, pos: Pos) -> Pos {
     let front = magnetite_block::state::prop(state, "orientation")
         .and_then(|o| o.split('_').next())
@@ -69,7 +69,7 @@ pub(crate) fn start_of(state: u32, pos: Pos) -> Pos {
     offset(pos, front)
 }
 
-/// Generates the pool of a jigsaw block like handleJigsawGenerate.
+/// Generates the pool of a jigsaw block.
 pub(super) fn generate(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = JigsawGenerate::decode(&mut &body[..]) else {
         return;
@@ -115,7 +115,7 @@ pub(crate) fn generator(game: &Game) -> Option<&'static WorldGenerator> {
     .ok()
 }
 
-/// Assembles a pool at a position like generateJigsaw and places it into loaded chunks.
+/// Assembles a pool at a position.
 pub(crate) fn generate_at(
     game: &mut Game,
     pool: &str,

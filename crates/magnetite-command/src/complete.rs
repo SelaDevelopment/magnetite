@@ -19,7 +19,7 @@ pub struct Suggestion {
     pub tooltip: Option<String>,
 }
 
-/// Suggestions merged to one shared range, sorted like Brigadier.
+/// Suggestions merged to one shared range, sorted.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
     /// Start byte offset.
@@ -30,7 +30,7 @@ pub struct Found {
     pub list: Vec<Suggestion>,
 }
 
-/// Collects suggestions from one start offset, like the Brigadier SuggestionsBuilder.
+/// Collects suggestions from one start offset.
 pub struct Builder<'a> {
     /// Whole input up to the cursor.
     pub input: &'a str,
@@ -248,7 +248,7 @@ pub fn merge(input: &str, all: Vec<Suggestion>) -> Found {
     Found { start, end, list }
 }
 
-/// The packet form of merged suggestions, offsets in UTF-16 units, at most a thousand like vanilla.
+/// The packet form of merged suggestions, offsets in UTF-16 units, at most a thousand.
 pub fn to_packet(line: &str, found: &Found) -> Suggestions {
     let units = |b: usize| line[..b.min(line.len())].encode_utf16().count();
     let start = units(found.start);
@@ -555,7 +555,7 @@ fn ident_char(c: char) -> bool {
     c.is_ascii_digit() || c.is_ascii_lowercase() || matches!(c, '_' | ':' | '/' | '.' | '-')
 }
 
-/// Whether text is a valid identifier the way Identifier.parse accepts it.
+/// Whether text is a valid identifier.
 pub fn valid_identifier(raw: &str) -> bool {
     let (ns, path) = raw.split_once(':').unwrap_or(("minecraft", raw));
     let ns_ok =
@@ -628,7 +628,7 @@ fn snbt_value(r: &mut Sr) -> bool {
     }
 }
 
-// Reads up to a space outside brackets and quotes, like the extent of an nbt path.
+// Reads up to a space outside brackets and quotes.
 fn token(r: &mut Sr) -> bool {
     let start = r.pos;
     while let Some(c) = r.peek() {
@@ -699,7 +699,7 @@ pub fn display_slots() -> Vec<String> {
     v
 }
 
-/// Names of every slot range and of single slots, like SlotRanges.
+/// Names of every slot range and of single slots.
 pub fn slot_names(single_only: bool) -> Vec<String> {
     let mut v = vec!["contents".to_owned()];
     let range = |v: &mut Vec<String>, prefix: &str, size: usize| {
@@ -848,7 +848,7 @@ fn arg_end(env: &Env, parser: &ArgumentParser, pos: usize) -> Option<usize> {
         ArgumentParser::Contextual { kind, .. } => {
             let start = r.pos;
             let word = r.read_while(|c| c != ' ');
-            // A slot source may be a bare slot range such as container.*, like SlotSourceArgument.
+            // A slot source may be a bare slot range such as container.*.
             if *kind == ContextKind::SlotSource
                 && magnetite_entity::slot_source::slot_range(word).is_some()
             {
@@ -868,7 +868,7 @@ fn arg_end(env: &Env, parser: &ArgumentParser, pos: usize) -> Option<usize> {
     ok.then_some(r.pos)
 }
 
-// Wildcard match with star and question mark, like the resource selector.
+// Wildcard match with star and question mark.
 fn glob(pattern: &str, id: &str) -> bool {
     let p: Vec<char> = pattern.chars().collect();
     let s: Vec<char> = id.chars().collect();
@@ -985,7 +985,7 @@ pub struct Sel {
     pub is_self: bool,
 }
 
-/// Where the selector parser stopped, deciding what it suggests, like EntitySelectorParser.
+/// Where the selector parser stopped, deciding what it suggests.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SelState {
     /// Nothing typed yet, names and selectors.
@@ -1212,7 +1212,7 @@ fn options(r: &mut Sr, st: &mut SelState, used: &mut Vec<String>, sel: &mut Sel)
     }
 }
 
-/// Whether coordinates parse like the vanilla validator of coordinate suggestions.
+/// Whether coordinates parse.
 pub fn coords_valid(text: &str, n: usize, int: bool) -> bool {
     coords(&mut Sr { s: text, pos: 0 }, n, int)
 }
@@ -1227,7 +1227,7 @@ fn path<'a>(tree: &'a Tree, ctx: &Ctx, upto: usize) -> Vec<&'a str> {
     out
 }
 
-/// Completes a command line like the vanilla suggestion request, with plugin nodes via a hook.
+/// Completes a command line, with plugin nodes via a hook.
 pub fn complete(
     server: &mut dyn Server,
     source: &Source,

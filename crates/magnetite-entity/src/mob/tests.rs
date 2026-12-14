@@ -70,7 +70,7 @@ fn zombie_paths_around_a_wall_and_attacks() {
     z.mob_mut().unwrap().x.target = Some(99);
     let mut fx = Vec::new();
     run(&mut z, &a, 600, &mut fx);
-    // The game deals the swing with the held weapon, like Mob doHurtTarget.
+    // The game deals the swing with the held weapon.
     let hits = fx
         .iter()
         .filter(|f| {

@@ -57,7 +57,7 @@ public final class BiomeRuns {
         return height;
     }
 
-    /** Returns the biome id of a block, y clamped to the column like vanilla. */
+    /** Returns the biome id of a block, y clamped to the column. */
     public int get(int x, int y, int z) {
         int i = index(minY, x, Math.clamp(y, minY, minY + height - 1), z);
         int at = Arrays.binarySearch(ends, i + 1);

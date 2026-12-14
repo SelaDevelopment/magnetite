@@ -84,7 +84,7 @@ pub(crate) fn tick(game: &mut Game) {
     }
 }
 
-// Phantoms appear above players who went too long without sleeping, like vanilla PhantomSpawner.
+// Phantoms appear above players who went too long without sleeping.
 fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
     for (player, pos, since_rest) in players(game) {
         let sees_sky = (pos[1]..pos[1] + 64).all(|y| empty(game, [pos[0], y, pos[2]]));
@@ -108,7 +108,7 @@ fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
                 "minecraft:phantom",
                 [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5],
             );
-            // Paper remembers the player a phantom came for, like setSpawningEntity.
+            // Paper remembers the player a phantom came for.
             if let (Some(u), Some(e)) = (uuid, id.and_then(|id| game.entities.get_mut(id))) {
                 let (hi, lo) = u.as_u64_pair();
                 let ints = vec![(hi >> 32) as i32, hi as i32, (lo >> 32) as i32, lo as i32];
@@ -156,7 +156,7 @@ fn spawn_patrol(game: &mut Game, rng: &mut Rng, difficulty: i32) {
                 f64::from(pos[2] - dz * 6),
             ));
         }
-        // The patrol captain leads and wears the ominous banner, like setPatrolLeader.
+        // The patrol captain leads and wears the ominous banner.
         if i == 0
             && let Some(e) = id.and_then(|id| game.entities.get_mut(id))
         {

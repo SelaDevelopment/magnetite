@@ -89,6 +89,7 @@ pub(crate) mod bit {
     pub const SNEAKING: i64 = 1 << 24;
     pub const SPRINTING: i64 = 1 << 25;
     pub const WON_GAME: i64 = 1 << 26;
+    pub const FIXED_POSE: i64 = 1 << 27;
 }
 
 /// Sub operations of the player entity host call.
@@ -151,7 +152,7 @@ pub(crate) struct PluginPlayer {
     pub max_air: i32,
     pub max_no_damage: i32,
     pub freeze_locked: bool,
-    /// Minus one unset, zero off and one on, like a TriState.
+    /// Minus one unset, zero off and one on.
     pub visual_fire: i8,
     /// Saturated and unsaturated regeneration ticks, then starvation ticks.
     pub regen: [i32; 3],
@@ -167,7 +168,7 @@ pub(crate) struct PluginPlayer {
     pub health_scale: Option<f64>,
     /// Simulation distance a plugin sent the client.
     pub sim_distance: Option<i32>,
-    /// Movement keys of the last input packet, like the vanilla Input flags.
+    /// Movement keys of the last input packet.
     pub input: u8,
     /// Saved data of the entities on the left and right shoulder.
     pub shoulders: [Option<Compound>; 2],
@@ -214,7 +215,7 @@ impl Default for PluginPlayer {
 pub(crate) enum Action {
     Drop(bool),
     Break([i32; 3]),
-    Sleep([i32; 3]),
+    Sleep([i32; 3], bool),
     UseStart(u8),
     UseStop,
     UseComplete,
@@ -304,17 +305,17 @@ fn meta_int(e: &GameEntity, index: u8) -> i32 {
     }
 }
 
-/// True when a player cannot be hurt by a source without the bypass tag, like Entity isInvulnerable.
+/// True when a player cannot be hurt by a source without the bypass tag.
 pub(crate) fn invulnerable(e: &GameEntity) -> bool {
     plugin(e).is_some_and(|p| p.invulnerable)
 }
 
-/// Ticks of immunity after a full hit, like Paper invulnerableDuration.
+/// Ticks of immunity after a full hit.
 pub(crate) fn max_no_damage(e: &GameEntity) -> i32 {
     plugin(e).map_or(20, |p| p.max_no_damage)
 }
 
-/// Air supply the player refills to, like getMaxAirSupply.
+/// Air supply the player refills to.
 pub(crate) fn max_air(e: &GameEntity) -> i32 {
     plugin(e).map_or(300, |p| p.max_air)
 }
@@ -363,8 +364,8 @@ pub(crate) fn health_scale(e: &GameEntity) -> Option<f64> {
     plugin(e).and_then(|p| p.health_scale)
 }
 
-/// The player that counts as the killer, like getKiller with lastHurtByPlayer.
-fn killer(e: &GameEntity, tick: u64) -> i32 {
+/// The player that counts as the killer or minus one.
+pub(crate) fn killer(e: &GameEntity, tick: u64) -> i32 {
     // Vanilla remembers the last player that hurt for a hundred ticks.
     const MEMORY: u64 = 100;
     let set = plugin(e)
@@ -376,8 +377,11 @@ fn killer(e: &GameEntity, tick: u64) -> i32 {
             .iter()
             .rev()
             .filter(|c| tick.saturating_sub(c.tick) <= MEMORY)
-            .find(|c| c.src.by_player)
-            .and_then(|c| c.src.attacker.map(|a| (a, c.tick)))
+            .find(|c| c.src.by_player || c.src.note.tamer.is_some())
+            .and_then(|c| {
+                let player = c.src.note.tamer.or(c.src.attacker);
+                player.map(|a| (a, c.tick))
+            })
     });
     match (set, hit) {
         (Some(a), Some(b)) => {
@@ -408,7 +412,7 @@ impl magnetite_entity::BlockView for MainView {
     }
 }
 
-// Where the player stands, the eye block, rain and climbing, like the vanilla checks.
+// Where the player stands, the eye block, rain and climbing.
 pub(crate) fn environment(g: &Game, e: &GameEntity) -> i64 {
     use magnetite_block::state as bs;
     use magnetite_data::blocks::{self, Fluid};
@@ -439,7 +443,7 @@ pub(crate) fn environment(g: &Game, e: &GameEntity) -> i64 {
     if climbable && !crate::survival::is_spectator(e) {
         out |= bit::CLIMBING;
     }
-    // Like Level isRainingAt, rain counts once the rain level passes a fifth.
+    // Rain counts once the rain level passes a fifth.
     let raining = g.world.weather.is_raining() && crate::dimension::has_weather(e.dim);
     if raining {
         let open = |y0: i32| {
@@ -448,7 +452,7 @@ pub(crate) fn environment(g: &Game, e: &GameEntity) -> i64 {
                 !blocks::is_solid(s) && blocks::fluid(s) == Fluid::None
             })
         };
-        if open(feet_y + 1) || open(mth::floor(e.pos.y + f64::from(e.kind.height)) + 1) {
+        if open(feet_y + 1) || open(mth::floor(e.pos.y + f64::from(e.size().height)) + 1) {
             out |= bit::IN_RAIN;
         }
     }
@@ -504,6 +508,10 @@ fn record_of(g: &Game, e: &GameEntity) -> Option<[i64; rec::LEN]> {
         (host & crate::host::flag::SNEAKING != 0, bit::SNEAKING),
         (p.sprinting, bit::SPRINTING),
         (p.travel.won_game, bit::WON_GAME),
+        (
+            e.plugin_state().is_some_and(|p| p.fixed_pose),
+            bit::FIXED_POSE,
+        ),
     ] {
         if on {
             flags |= b;
@@ -854,7 +862,7 @@ impl GameHost {
                     w.str(&kind).bytes(&bytes);
                     return Ok(());
                 }
-                // Like Player respawnEntityOnShoulder, the entity comes back where the player is.
+                // The entity comes back where the player is.
                 let dim = self.player_dims.read().get(&id).copied().unwrap_or(0);
                 let at = self.positions.read().get(&id).copied().ok_or(-1)?;
                 let rider = self
@@ -1096,7 +1104,7 @@ impl Game {
                 return;
             }
             rec::VIEW_DISTANCE => {
-                // Like Paper setViewDistance, this player sees and loads this far.
+                // This player sees and loads this far.
                 let d = v.clamp(2, 32) as i32;
                 if let Some(view) = self.views.get_mut(&id) {
                     view.set_server_view(d);
@@ -1232,12 +1240,13 @@ impl Game {
                 if let Some(p) = plugin_mut(e) {
                     p.killer = (v >= 0).then_some((int, tick));
                 }
-                // A cleared killer also forgets the players that hurt, like lastHurtByPlayer null.
+                // A cleared killer also forgets the players that hurt.
                 if v < 0
                     && let Some(st) = state(e)
                 {
                     for c in &mut st.combat {
                         c.src.by_player = false;
+                        c.src.note.tamer = None;
                     }
                 }
             }
@@ -1305,11 +1314,7 @@ impl Game {
                 }
             }
             rec::FALL_DISTANCE => e.fall_distance = dval(v).max(0.0),
-            rec::POSE => set_meta(
-                e,
-                entity::DATA_POSE.index,
-                MetaValue::Pose(int.clamp(0, 18)),
-            ),
+            rec::POSE => crate::player_pose::set_pose(e, int.clamp(0, 18)),
             _ => {}
         }
     }
@@ -1326,9 +1331,7 @@ impl Game {
                 }
             }
             act::WAKE => {
-                if let Some(e) = self.entities.get_mut(id) {
-                    crate::survival::wake(e);
-                }
+                self.with_dim(self.dim_of(id), |g| crate::survival::wake_up(g, id));
             }
             act::KNOCKBACK => {
                 if let Some(e) = self.entities.get_mut(id) {
@@ -1415,7 +1418,9 @@ impl Game {
                 let a = match kind {
                     act::DROP => Action::Drop(arg(0) != 0),
                     act::BREAK => Action::Break([arg(0) as i32, arg(1) as i32, arg(2) as i32]),
-                    act::SLEEP => Action::Sleep([arg(0) as i32, arg(1) as i32, arg(2) as i32]),
+                    act::SLEEP => {
+                        Action::Sleep([arg(0) as i32, arg(1) as i32, arg(2) as i32], arg(3) != 0)
+                    }
                     act::USE_START => Action::UseStart(arg(0) as u8),
                     act::USE_STOP => Action::UseStop,
                     act::OPEN_SIGN => {
@@ -1431,7 +1436,7 @@ impl Game {
         }
     }
 
-    // Reads the saved data of a player onto the live player, like Paper loadData.
+    // Reads the saved data of a player onto the live player.
     fn plugin_load_player(&mut self, id: i32) {
         let Some(uuid) = self.entities.get(id).map(|e| e.uuid) else {
             return;
@@ -1457,7 +1462,7 @@ impl Game {
         }
     }
 
-    // A full player attack on an entity without the reach check, like Player attack.
+    // A full player attack on an entity without the reach check.
     fn plugin_attack(&mut self, id: i32, target: i32) {
         if id == target || self.entities.get(target).is_none() {
             return;
@@ -1547,7 +1552,8 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
             e.no_gravity = on;
             set_meta(e, entity::DATA_NO_GRAVITY.index, MetaValue::Boolean(on));
         }
-        bit::GLIDING => set_flag_bit(e, 7, on),
+        bit::FIXED_POSE => e.plugin_state_mut().fixed_pose = on,
+        bit::GLIDING => crate::player_pose::set_gliding(e, on),
         bit::SWIMMING => set_flag_bit(e, 4, on),
         bit::RIPTIDE => {
             let cur = match e.meta.get(living_entity::DATA_LIVING_ENTITY_FLAGS.index) {
@@ -1629,7 +1635,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(p) = plugin_mut(e) else {
         return;
     };
-    // Moving or turning counts as an action, like resetLastActionTime.
+    // Moving or turning counts as an action.
     if p.last_spot != spot {
         p.last_spot = spot;
         p.idle_since = tick;
@@ -1637,7 +1643,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let actions = std::mem::take(&mut p.actions);
     let mut arrows_next = None;
     let mut stingers_next = None;
-    // Like LivingEntity tick, one arrow falls out after twenty times thirty minus the count.
+    // One arrow falls out after twenty times thirty minus the count.
     if arrows > 0 {
         if p.arrow_timer <= 0 {
             p.arrow_timer = 20 * (30 - arrows);
@@ -1676,7 +1682,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
             Action::Break(pos) => {
                 crate::interact::plugin_break(ctx, pos);
             }
-            Action::Sleep(pos) => crate::survival::sleep(ctx, pos),
+            Action::Sleep(pos, force) => crate::survival::sleep(ctx, pos, force),
             Action::UseStart(hand) => crate::interact::plugin_use_start(ctx, hand),
             Action::UseStop => crate::interact::plugin_use_stop(ctx),
             Action::UseComplete => crate::interact::plugin_use_complete(ctx),
@@ -1685,7 +1691,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     }
 }
 
-// Puts saved entity data on a shoulder, a parrot shows its variant there, like setShoulderEntityLeft.
+// Puts saved entity data on a shoulder, a parrot shows its variant there.
 fn set_shoulder(e: &mut GameEntity, side: usize, tag: Option<Compound>) {
     let variant = tag.as_ref().and_then(|t| {
         (t.get("id").and_then(Tag::as_str) == Some("minecraft:parrot"))
@@ -1704,7 +1710,7 @@ fn set_shoulder(e: &mut GameEntity, side: usize, tag: Option<Compound>) {
 
 /// The state a respawned player starts with, the Bukkit side keeps only its health scale.
 pub(crate) fn respawned(old: &PluginPlayer) -> PluginPlayer {
-    // Like the CraftBukkit player that lives on, the plugin distances stay.
+    // The plugin distances stay.
     PluginPlayer {
         health_scale: old.health_scale,
         sim_distance: old.sim_distance,
@@ -1726,7 +1732,7 @@ impl Game {
             })
     }
 
-    /// Distinct chunk and simulation distance pairs, as Paper keeps one per player.
+    /// Distinct chunk and simulation distance pairs.
     pub(crate) fn player_sim_centers(&self) -> Vec<(magnetite_world::ChunkPos, i32)> {
         let mut out: Vec<(magnetite_world::ChunkPos, i32)> = self
             .world_views()

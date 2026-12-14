@@ -11,7 +11,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
 import org.jspecify.annotations.Nullable;
 
-/** Blocks, light, heightmap and biomes of a chunk copied at once, thread safe like Craft. */
+/** Blocks, light, heightmap and biomes of a chunk copied at once, thread safe. */
 @SuppressWarnings({"deprecation", "removal"})
 final class MagnetiteChunkSnapshot implements ChunkSnapshot {
 
@@ -49,7 +49,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         this.captured = world.getFullTime();
     }
 
-    /** Copies a chunk, reading blocks in one bulk call like CraftChunk getChunkSnapshot. */
+    /** Copies a chunk, reading blocks in one bulk call. */
     static MagnetiteChunkSnapshot of(MagnetiteWorld world, int x, int z, boolean maxBlockY, boolean biome,
             boolean light) {
         int minY = world.getMinHeight();
@@ -90,7 +90,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         return new MagnetiteChunkSnapshot(world, x, z, states, layers, heights, runs);
     }
 
-    /** Makes the snapshot of an empty chunk like CraftChunk, air under full sky light. */
+    /** Makes the snapshot of an empty chunk, air under full sky light. */
     static MagnetiteChunkSnapshot empty(MagnetiteWorld world, int x, int z, boolean biome) {
         int sections = (world.getMaxHeight() - world.getMinHeight()) >> 4;
         byte[][] layers = new byte[sections * 2][];
@@ -176,7 +176,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         return nibble(1, bx, by, bz);
     }
 
-    // Like CraftChunkSnapshot, the first free y of the motion blocking heightmap.
+    // The first free y of the motion blocking heightmap.
     @Override
     public int getHighestBlockYAt(int bx, int bz) {
         int[] h = heights;

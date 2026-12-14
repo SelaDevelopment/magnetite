@@ -1,4 +1,4 @@
-// Lodestone compasses lose their target when the lodestone is gone, like LodestoneTracker.tick.
+// Lodestone compasses lose their target when the lodestone is gone.
 
 use crate::game::Game;
 use magnetite_inventory::stack;

@@ -1,4 +1,4 @@
-// Numbered item slots of container block entities, like getItem and setItem of the vanilla Container block entities.
+// Numbered item slots of container block entities.
 
 use super::attached::in_item_tag;
 use super::containers::set_the_item;
@@ -10,7 +10,7 @@ use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
-/// Slots of a container block entity type, none when the type is no container, like getContainerSize.
+/// Slots of a container block entity type, none when the type is no container.
 pub fn item_container_size(kind: &str) -> Option<usize> {
     Some(match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "chest" | "trapped_chest" | "copper_chest" | "barrel" | "shulker_box" => 27,
@@ -28,11 +28,12 @@ fn single_key(kind: &str) -> Option<&'static str> {
     match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "decorated_pot" => Some("item"),
         "jukebox" => Some("RecordItem"),
+        "lectern" => Some("Book"),
         _ => None,
     }
 }
 
-// Largest stack a slot takes, like getMaxStackSize of the container and the item.
+// Largest stack a slot takes.
 fn container_max(kind: &str) -> i32 {
     match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "chiseled_bookshelf" | "jukebox" => 1,
@@ -40,9 +41,17 @@ fn container_max(kind: &str) -> i32 {
     }
 }
 
-/// Stack in a slot of a container block entity, none past its size, like Container getItem.
+/// Stack in a slot of a container block entity, none past its size.
 pub fn container_slot(be: &BlockEntity, slot: usize) -> Option<ItemStack> {
     if slot >= item_container_size(&be.kind)? {
+        return None;
+    }
+    plugin_slot(be, slot)
+}
+
+/// Stack in a slot as plugins number them, the same slots plus the book of a lectern.
+pub fn plugin_slot(be: &BlockEntity, slot: usize) -> Option<ItemStack> {
+    if slot >= slot_count(&be.kind)? {
         return None;
     }
     if let Some(key) = single_key(&be.kind) {
@@ -63,6 +72,27 @@ pub fn container_slot(be: &BlockEntity, slot: usize) -> Option<ItemStack> {
         _ => None,
     };
     Some(found.unwrap_or_else(ItemStack::empty))
+}
+
+/// Slots plugins see in a block entity type, the containers plus the book of a lectern.
+pub fn slot_count(kind: &str) -> Option<usize> {
+    if kind == "minecraft:lectern" {
+        return Some(1);
+    }
+    item_container_size(kind)
+}
+
+/// Writes a stack into the data of a container block entity without any effect on its block.
+pub fn put_container_slot(be: &mut BlockEntity, slot: usize, item: &ItemStack) {
+    let Some(key) = single_key(&be.kind) else {
+        write_slot(be, slot, item);
+        return;
+    };
+    if item.is_empty() {
+        be.data.shift_remove(key);
+    } else {
+        be.data.insert(key.into(), Tag::Compound(item_to_nbt(item)));
+    }
 }
 
 // Writes one slot into the item list of a block entity.
@@ -100,7 +130,7 @@ pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: It
     let Some(kind) = level.block_entity(pos).map(|b| b.kind.clone()) else {
         return false;
     };
-    let Some(size) = item_container_size(&kind) else {
+    let Some(size) = slot_count(&kind) else {
         return false;
     };
     if slot >= size {
@@ -119,16 +149,26 @@ pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: It
         }
         "decorated_pot" => {
             if let Some(be) = level.block_entity_mut(pos) {
-                if item.is_empty() {
-                    be.data.shift_remove("item");
-                } else {
-                    be.data
-                        .insert("item".into(), Tag::Compound(item_to_nbt(&item)));
-                }
+                put_container_slot(be, slot, &item);
+            }
+        }
+        "lectern" => {
+            let full = !item.is_empty();
+            if let Some(be) = level.block_entity_mut(pos) {
+                put_container_slot(be, slot, &item);
+                be.data.insert("Page".into(), Tag::Int(0));
+            }
+            // The block shows the book.
+            let s = level.block(pos);
+            let new = with_flag(with_flag(s, "powered", false), "has_book", full);
+            if new != s {
+                crate::update::set_block(level, pos, new, crate::flags::ALL);
+                let below = crate::level::offset(pos, crate::level::Dir::Down);
+                crate::update::update_neighbors_at(level, below, state::block_id(s));
             }
         }
         "chiseled_bookshelf" => {
-            // Only books go in, any other stack leaves the slot alone, like ChiseledBookShelfBlockEntity setItem.
+            // Only books go in, any other stack leaves the slot alone.
             let book =
                 !item.is_empty() && in_item_tag(item_name(&item), "minecraft:bookshelf_books");
             if !book && !item.is_empty() {
@@ -160,7 +200,7 @@ pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: It
             let old = container_slot(be, slot).unwrap_or_else(ItemStack::empty);
             let same = !item.is_empty() && magnetite_inventory::stack::same_stack(&old, &item);
             write_slot(be, slot, &item);
-            // A new input restarts the cook timer, like AbstractFurnaceBlockEntity setItem.
+            // A new input restarts the cook timer.
             if slot == 0 && !same {
                 let station = match short.as_str() {
                     "furnace" => 0,
@@ -174,7 +214,7 @@ pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: It
         }
         "crafter" => {
             if let Some(be) = level.block_entity_mut(pos) {
-                // A filled slot is no longer disabled, like CrafterBlockEntity setItem.
+                // A filled slot is no longer disabled.
                 if let Some(Tag::IntArray(off)) = be.data.get_mut("disabled_slots") {
                     off.retain(|&s| s != slot as i32);
                 }

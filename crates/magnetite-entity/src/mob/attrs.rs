@@ -105,6 +105,10 @@ impl<P> Entity<P> {
         let Some(v) = m.attrs.as_ref().map(|a| a.value(name)) else {
             return;
         };
+        if name == "scale" {
+            self.scale = v as f32;
+            return;
+        }
         match name {
             "max_health" => {
                 m.max_health = v as f32;
@@ -265,7 +269,7 @@ impl<P> Entity<P> {
             if let Some(b) = base {
                 self.set_mob_attribute_base(&name, b);
             }
-            // Saved modifiers come back permanent, like AttributeInstance apply.
+            // Saved modifiers come back permanent.
             for m in mods {
                 self.add_mob_permanent_modifier(&name, m);
             }

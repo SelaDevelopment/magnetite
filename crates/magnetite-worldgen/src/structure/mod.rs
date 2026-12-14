@@ -105,7 +105,7 @@ impl Piece {
     }
 }
 
-/// Collects pieces like the vanilla pieces builder.
+/// Collects pieces.
 #[derive(Default)]
 pub struct PiecesBuilder {
     /// The pieces in order.
@@ -478,7 +478,7 @@ impl<'a> StructureGenerator<'a> {
         }
     }
 
-    /// Like new, with starts of its own for a world whose saved chunks may bring theirs.
+    /// Makes one with starts of its own for a world whose saved chunks may bring theirs.
     pub fn for_world(gen_: &'a WorldGenerator) -> Self {
         Self {
             starts: Default::default(),
@@ -715,7 +715,7 @@ impl<'a> StructureGenerator<'a> {
         if !saved.rerun {
             return list;
         }
-        // A set with a saved start makes no new one, like vanilla.
+        // A set with a saved start makes no new one.
         let has: Vec<usize> = list.iter().map(|s| s.index).collect();
         let mut fresh = self.starts_without(pos, &|set| {
             set.structures.iter().any(|s| has.contains(&s.0))
@@ -732,7 +732,7 @@ impl<'a> StructureGenerator<'a> {
         placement::locate(self, structure, near, radius)
     }
 
-    /// Like locate, a start counts only when the check accepts its chunk.
+    /// Locates a structure, a start counts only when the check accepts its chunk.
     pub fn locate_with(
         &self,
         structure: &str,

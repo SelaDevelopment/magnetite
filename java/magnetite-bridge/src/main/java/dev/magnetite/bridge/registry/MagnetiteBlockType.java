@@ -167,7 +167,7 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
         return fact(LevelCalls.COLLISION, isSolid());
     }
 
-    // Like Paper, a block occludes when its default state conducts redstone like a full block.
+    // A block occludes when its default state conducts redstone like a full block.
     @Override
     public boolean isOccluding() {
         return fact(LevelCalls.OCCLUDING,

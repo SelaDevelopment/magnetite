@@ -70,3 +70,9 @@ pub(crate) fn damage_info(kind: i32) -> DamageInfo {
             death_type: "default".into(),
         })
 }
+
+/// Facts of a damage type by registry name, with or without the namespace.
+pub(crate) fn damage_info_named(name: &str) -> Option<DamageInfo> {
+    let short = name.strip_prefix("minecraft:").unwrap_or(name);
+    table().iter().find(|d| d.name == short).cloned()
+}

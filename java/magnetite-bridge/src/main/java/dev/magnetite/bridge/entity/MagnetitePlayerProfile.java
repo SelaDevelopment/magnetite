@@ -4,18 +4,23 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.magnetite.bridge.base.AbstractPlayerProfile;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import org.bukkit.Bukkit;
+import org.bukkit.configuration.serialization.SerializableAs;
+import org.bukkit.profile.PlayerTextures;
 import org.jspecify.annotations.Nullable;
 
-/** A game profile like Paper, names resolved by the Rust name cache, no texture fetch. */
+/** A game profile, names resolved by the Rust name cache. */
+@SerializableAs("PlayerProfile")
 @SuppressWarnings({"deprecation", "removal"})
 public class MagnetitePlayerProfile extends AbstractPlayerProfile {
 
@@ -28,7 +33,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         this(id, name, true);
     }
 
-    /** Creates a profile that may lack id and name when from saved data, like a texture head. */
+    /** Creates a profile that may lack id and name when from saved data. */
     protected MagnetitePlayerProfile(@Nullable UUID id, @Nullable String name, boolean check) {
         if (check && id == null && name == null) {
             throw new IllegalArgumentException("Name and ID cannot both be null");
@@ -99,6 +104,26 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
     }
 
     @Override
+    public PlayerTextures getTextures() {
+        return new MagnetitePlayerTextures(this);
+    }
+
+    @Override
+    public void setTextures(@Nullable PlayerTextures textures) {
+        MagnetitePlayerTextures own = new MagnetitePlayerTextures(this);
+        if (textures == null) {
+            own.clear();
+        } else {
+            own.copyFrom(textures);
+        }
+    }
+
+    /** Returns a property by name, or null. */
+    synchronized @Nullable ProfileProperty property(String name) {
+        return properties.get(name);
+    }
+
+    @Override
     public synchronized Set<ProfileProperty> getProperties() {
         return new LinkedHashSet<>(properties.values());
     }
@@ -150,7 +175,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         return completeFromCache(false, onlineMode);
     }
 
-    // Like Paper a name gets its account from the name cache, offline mode the offline UUID.
+    // A name gets its account from the name cache, offline mode the offline UUID.
     @Override
     public boolean completeFromCache(boolean lookupUUID, boolean onlineMode) {
         String currentName = name;
@@ -191,7 +216,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         return complete(textures, proxyOnlineMode());
     }
 
-    // Like Paper the session server fills in signed textures and the account is cached.
+    // The session server fills in signed textures and the account is cached.
     @Override
     public boolean complete(boolean textures, boolean onlineMode) {
         if (isComplete() && (!textures || hasProperty("textures"))) {
@@ -218,7 +243,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
 
     @Override
     public CompletableFuture<PlayerProfile> update() {
-        // Like Paper a copy completes off the calling thread, since a lookup may block.
+        // A copy completes off the calling thread, since a lookup may block.
         return CompletableFuture.supplyAsync(() -> {
             PlayerProfile copy = clone();
             copy.complete(true);
@@ -244,7 +269,36 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         if (currentName != null) {
             out.put("name", currentName);
         }
+        if (!properties.isEmpty()) {
+            List<Map<String, Object>> saved = new ArrayList<>();
+            for (ProfileProperty property : properties.values()) {
+                Map<String, Object> entry = new LinkedHashMap<>();
+                entry.put("name", property.getName());
+                entry.put("value", property.getValue());
+                if (property.getSignature() != null) {
+                    entry.put("signature", property.getSignature());
+                }
+                saved.add(entry);
+            }
+            out.put("properties", saved);
+        }
         return out;
+    }
+
+    /** Reads a profile from a configuration file. */
+    public static MagnetitePlayerProfile deserialize(Map<String, Object> saved) {
+        UUID id = saved.get("uniqueId") instanceof String s ? UUID.fromString(s) : null;
+        MagnetitePlayerProfile profile = create(id, saved.get("name") instanceof String s ? s : null);
+        if (saved.get("properties") instanceof List<?> list) {
+            for (Object o : list) {
+                if (o instanceof Map<?, ?> p && p.get("name") instanceof String key
+                        && p.get("value") instanceof String value) {
+                    String signature = p.get("signature") instanceof String s ? s : null;
+                    profile.setProperty(new ProfileProperty(key, value, signature));
+                }
+            }
+        }
+        return profile;
     }
 
     @Override

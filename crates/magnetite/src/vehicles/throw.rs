@@ -43,7 +43,7 @@ pub(crate) fn use_in_air(
                 true,
                 entity_rng(),
             );
-            // A cancelled launch keeps the potion and makes no sound, like Paper.
+            // A cancelled launch keeps the potion and makes no sound.
             if crate::spawn_hooks::launch_now(&e) {
                 crate::player_events::resync_hands(ctx.player);
                 return Some(false);

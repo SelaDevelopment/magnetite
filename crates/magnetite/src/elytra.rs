@@ -1,8 +1,9 @@
-// Elytra gliding, like Player.tryToStartFallFlying, LivingEntity.canGlide and updateFallFlying.
+// Elytra gliding.
 
 use crate::game::GameEntity;
+use crate::player_pose::{gliding, set_gliding};
 use magnetite_inventory::stack as istack;
-use magnetite_protocol::types::{ItemStack, MetaValue};
+use magnetite_protocol::types::ItemStack;
 
 // Inventory slot and equipment slot name of every equipment slot a player has.
 fn player_slots(e: &GameEntity) -> Vec<(usize, &'static str)> {
@@ -17,7 +18,7 @@ fn player_slots(e: &GameEntity) -> Vec<(usize, &'static str)> {
     ]
 }
 
-// A glider worn in its own slot that a use would not break, like canGlideUsing.
+// A glider worn in its own slot that a use would not break.
 fn glides_with(item: &ItemStack, slot: &str) -> bool {
     if item.is_empty() || !istack::has(item, "glider") {
         return false;
@@ -32,7 +33,7 @@ fn glides_with(item: &ItemStack, slot: &str) -> bool {
     worn && !breaks
 }
 
-/// True when the player may glide now, like canGlide.
+/// True when the player may glide now.
 pub(crate) fn can_glide(e: &GameEntity) -> bool {
     let Some(p) = e.player() else {
         return false;
@@ -45,17 +46,13 @@ pub(crate) fn can_glide(e: &GameEntity) -> bool {
         .any(|(i, slot)| glides_with(&p.inventory.slots[i], slot))
 }
 
-fn gliding(e: &GameEntity) -> bool {
-    matches!(e.meta.get(0), Some(MetaValue::Byte(b)) if *b as u8 & 0x80 != 0)
-}
-
-/// The start fall flying command, like tryToStartFallFlying or else stopFallFlying.
+/// The start fall flying command.
 pub(crate) fn try_start(e: &mut GameEntity) {
     let start = !gliding(e) && can_glide(e) && !e.in_water && !e.in_lava;
-    crate::survival::set_flag_bit(e, 7, start);
+    set_gliding(e, start);
 }
 
-/// One tick of gliding, it stops without a glider and wears the glider, like updateFallFlying.
+/// One tick of gliding, it stops without a glider and wears the glider.
 pub(crate) fn tick(e: &mut GameEntity) {
     if !gliding(e) {
         if let Some(p) = e.player_mut() {
@@ -64,7 +61,7 @@ pub(crate) fn tick(e: &mut GameEntity) {
         return;
     }
     if !can_glide(e) {
-        crate::survival::set_flag_bit(e, 7, false);
+        set_gliding(e, false);
         return;
     }
     let ticks = e.player().map_or(0, |p| p.actions.glide) + 1;

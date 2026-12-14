@@ -188,7 +188,7 @@ fn damage_event(player: i32, stack: &ItemStack, damage: i32, original: i32) -> O
     Some(a.int().unwrap_or(damage))
 }
 
-// Applies wear like applyDamage, with the break event of a single item. True when it broke.
+// Applies wear, with the break event of a single item. True when it broke.
 fn apply_wear(player: i32, stack: &mut ItemStack, change: i32, shrink_one: bool) -> bool {
     if change == 0 {
         return false;
@@ -203,7 +203,7 @@ fn apply_wear(player: i32, stack: &mut ItemStack, change: i32, shrink_one: bool)
             p.int(player).item(stack);
         });
     }
-    // The hurt variant keeps the item id with no count, like the wear it stands in for.
+    // The hurt variant keeps the item id with no count.
     if shrink_one {
         stack.count -= 1;
         if stack.count <= 0 {

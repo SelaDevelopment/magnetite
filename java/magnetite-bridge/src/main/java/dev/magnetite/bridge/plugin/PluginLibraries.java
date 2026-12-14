@@ -21,7 +21,7 @@ import org.eclipse.aether.spi.connector.RepositoryConnectorFactory;
 import org.eclipse.aether.spi.connector.transport.TransporterFactory;
 import org.eclipse.aether.transport.http.HttpTransporterFactory;
 
-/** Resolves the libraries a plugin.yml lists from Maven Central, like Paper does. */
+/** Resolves the libraries a plugin.yml lists from Maven Central. */
 @SuppressWarnings("deprecation")
 final class PluginLibraries {
 

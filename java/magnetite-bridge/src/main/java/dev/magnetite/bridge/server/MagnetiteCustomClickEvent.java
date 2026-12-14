@@ -19,7 +19,7 @@ final class MagnetiteCustomClickEvent extends PlayerCustomClickEvent {
             byte @Nullable [] nbt) {
         super(identifier, connection);
         this.tag = snbt == null ? null : BinaryTagHolder.binaryTagHolder(snbt);
-        // Like Paper only a compound payload, which dialogs send, has a response view.
+        // Only a compound payload, which dialogs send, has a response view.
         this.view = tag != null && nbt != null && Nbt.decode(nbt) instanceof Map<?, ?> map
                 ? new ResponseView(tag, map) : null;
     }
@@ -34,7 +34,7 @@ final class MagnetiteCustomClickEvent extends PlayerCustomClickEvent {
         return view;
     }
 
-    // Reads values like the vanilla CompoundTag getters, numbers give booleans and floats.
+    // Reads values, numbers give booleans and floats.
     private record ResponseView(BinaryTagHolder payload, Map<?, ?> values) implements DialogResponseView {
 
         @Override

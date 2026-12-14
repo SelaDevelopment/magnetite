@@ -146,7 +146,7 @@ pub fn hit_listening() -> bool {
     hooks::listening(ids::PROJECTILE_HIT)
 }
 
-/// A projectile hit an entity or a block. True when cancelled, which it ignores like Paper.
+/// A projectile hit an entity or a block. True when cancelled, which it ignores.
 pub fn hit<P>(
     e: &Entity<P>,
     victim: Option<i32>,

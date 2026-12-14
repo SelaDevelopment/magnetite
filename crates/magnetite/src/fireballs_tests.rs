@@ -255,7 +255,7 @@ fn shoot_tnt(
     let hit = Vec3::new(at[0] as f64, at[1] as f64 + 0.5, at[2] as f64 + 0.5);
     s.game.projectile_block_hit(
         hit,
-        Vec3::new(1.0, 0.0, 0.0),
+        (Vec3::new(1.0, 0.0, 0.0), 1.0),
         "minecraft:arrow",
         owner,
         arrow,
@@ -339,15 +339,20 @@ fn a_ghast_fireball_primes_tnt_for_the_ghast() {
     );
     let hit = Vec3::new(5.0, y as f64 + 0.5, 4.5);
     let dir = Vec3::new(-1.0, 0.0, 0.0);
-    s.game
-        .projectile_block_hit(hit, dir, "minecraft:wither_skull", Some(ghast), skull);
+    s.game.projectile_block_hit(
+        hit,
+        (dir, 1.0),
+        "minecraft:wither_skull",
+        Some(ghast),
+        skull,
+    );
     assert_eq!(
         magnetite_block::state::name(s.game.bs(at)),
         "minecraft:tnt",
         "a wither skull never burns"
     );
     s.game
-        .projectile_block_hit(hit, dir, "minecraft:fireball", Some(ghast), ball);
+        .projectile_block_hit(hit, (dir, 1.0), "minecraft:fireball", Some(ghast), ball);
     assert_eq!(magnetite_block::state::name(s.game.bs(at)), "minecraft:air");
     let uuid = s.game.entities.get(ghast).map(|e| e.uuid);
     let owner = s.game.entities.ids().into_iter().find_map(|id| {

@@ -173,7 +173,7 @@ impl JRandom {
     }
 }
 
-/// Cost of one table row for the item, like EnchantmentHelper.getEnchantmentCost.
+/// Cost of one table row for the item.
 pub fn row_cost(rng: &mut JRandom, row: i32, power: i32, s: &ItemStack) -> i32 {
     if enchantability(s) <= 0 {
         return 0;
@@ -221,12 +221,12 @@ fn pick(rng: &mut JRandom, list: &[(i32, i32, i32)]) -> Option<usize> {
     None
 }
 
-/// Enchantments the table offers for a row, like selectEnchantment.
+/// Enchantments the table offers for a row.
 pub fn select(rng: &mut JRandom, s: &ItemStack, cost: i32) -> Vec<EnchantmentLevel> {
     select_from(rng, s, cost, None)
 }
 
-/// Like select over a set of enchantment ids, using the table set when none is given.
+/// Selects from a set of enchantment ids, using the table set when none is given.
 pub fn select_from(
     rng: &mut JRandom,
     s: &ItemStack,

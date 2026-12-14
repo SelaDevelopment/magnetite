@@ -15,13 +15,13 @@ fn reply(game: &Game, player: i32, transaction_id: i32, tag: Option<Compound>) {
     }
 }
 
-// Drops the fields only this server keeps, so the copy reads like vanilla data.
+// Drops the fields only this server keeps.
 fn vanilla(mut c: Compound) -> Compound {
     c.retain(|k, _| !k.starts_with("mm_"));
     c
 }
 
-/// Answers a block entity query like handleBlockEntityTagQuery, with no data for no entity.
+/// Answers a block entity query, with no data for no entity.
 pub(super) fn block_entity(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = BlockEntityTagQuery::decode(&mut &body[..]) else {
         return;
@@ -38,7 +38,7 @@ pub(super) fn block_entity(game: &mut Game, player: i32, body: &[u8]) {
     reply(game, player, p.transaction_id, tag);
 }
 
-/// Answers an entity query like handleEntityTagQuery, nothing when the entity is not here.
+/// Answers an entity query, nothing when the entity is not here.
 pub(super) fn entity(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = EntityTagQuery::decode(&mut &body[..]) else {
         return;
@@ -52,7 +52,7 @@ pub(super) fn entity(game: &mut Game, player: i32, body: &[u8]) {
     if e.dim != game.dims.active {
         return;
     }
-    // Like saveWithoutId, riders included and the type left out.
+    // Riders included and the type left out.
     let tag = if e.is_player() {
         crate::storage::player_to_nbt(e)
     } else {

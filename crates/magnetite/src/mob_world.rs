@@ -1,12 +1,13 @@
-// Village sieges, cats and the skeleton horse trap like VillageSiege and CatSpawner.
+// Village sieges, cats and the skeleton horse trap.
 
 use crate::blocks::ChunkAccess;
 use crate::game::Game;
-use crate::spawning::rules::{Facts, SpawnLevel};
-use magnetite_entity::{Aabb, BlockView, Rng, Vec3, mth};
+use crate::spawning::groups::{self, Ctx, Group, NewMob};
+use crate::spawning::rules::{Facts, Reason, SpawnLevel};
+use magnetite_entity::{Aabb, BlockView, Effect, Rng, Vec3, mth};
 use magnetite_world::{Chunk, ChunkPos};
 
-/// Ticks between cat spawn attempts, like vanilla CatSpawner TICK_DELAY.
+/// Ticks between cat spawn attempts.
 const CAT_TICK_DELAY: i32 = 1200;
 /// Zombies of one siege.
 const SIEGE_ZOMBIES: i32 = 20;
@@ -122,7 +123,7 @@ impl SpawnLevel for GameSpawn<'_> {
     }
 }
 
-// Height above the highest non air block of a column, like the world surface heightmap.
+// Height above the highest non air block of a column.
 fn world_surface(game: &Game, x: i32, z: i32) -> i32 {
     let (min_y, max_y) = magnetite_data::dims::y_range(game.dims.active);
     (min_y..=max_y)
@@ -172,7 +173,7 @@ fn players(game: &Game) -> Vec<Seen> {
     out
 }
 
-/// Sections from a block to the nearest occupied village point, like isCloseToVillage.
+/// Sections from a block to the nearest occupied village point.
 pub(crate) fn close_to_village(game: &Game, pos: [i32; 3], sections: i32) -> bool {
     if sections > 6 {
         return false;
@@ -183,7 +184,7 @@ pub(crate) fn close_to_village(game: &Game, pos: [i32; 3], sections: i32) -> boo
     !out.is_empty()
 }
 
-// A piece of an accepted structure holds a block, like getStructureWithPieceAt.
+// A piece of an accepted structure holds a block.
 fn structure_piece_at(game: &Game, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -> bool {
     use magnetite_nbt::Tag;
     let get = |c: ChunkPos| game.chunks.chunk(c);
@@ -232,6 +233,26 @@ fn structure_piece_at(game: &Game, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -
     false
 }
 
+/// Rolls the looks and gear of a mob a structure placed and returns what comes with it.
+pub(crate) fn finalize_structure_mob(game: &Game, mob: &mut NewMob) -> Vec<Effect> {
+    let Some(m) = mob.mob_mut() else {
+        return Vec::new();
+    };
+    m.x.equip.done = false;
+    let level = GameSpawn::new(game);
+    let reserve = || game.entities.reserve_id();
+    let mut rng = magnetite_entity::entity_rng();
+    let mut cx = Ctx {
+        level: &level,
+        reason: Reason::Structure,
+        rng: &mut rng,
+        reserve: &reserve,
+        out: Vec::new(),
+    };
+    groups::finalize(mob, &mut Group::None, &mut cx);
+    cx.out
+}
+
 /// Runs the cat spawner and the village siege once per tick.
 pub(crate) fn tick(game: &mut Game) {
     if game.dims.active != 0 {
@@ -247,7 +268,7 @@ pub(crate) fn tick(game: &mut Game) {
     tick_siege(game, monsters);
 }
 
-// Cats near villages and swamp huts, like vanilla CatSpawner.
+// Cats near villages and swamp huts.
 fn tick_cats(game: &mut Game) {
     let s = &mut game.spawners.village;
     s.cat_tick -= 1;
@@ -255,7 +276,7 @@ fn tick_cats(game: &mut Game) {
         return;
     }
     s.cat_tick = CAT_TICK_DELAY;
-    // Any living player, spectators too, like getRandomPlayer.
+    // Any living player, spectators too.
     let list: Vec<Vec3> = players(game)
         .into_iter()
         .filter(|p| !p.dead)
@@ -274,7 +295,7 @@ fn tick_cats(game: &mut Game) {
     try_cat(game, p);
 }
 
-/// One cat attempt at a spot, like the body of CatSpawner tick.
+/// One cat attempt at a spot.
 pub(crate) fn try_cat(game: &mut Game, p: [i32; 3]) -> bool {
     let loaded = (-10..=10).step_by(10).all(|dx| {
         (-10..=10).step_by(10).all(|dz| {
@@ -357,10 +378,10 @@ fn spawn_cat(game: &mut Game, p: [i32; 3], persistent: bool) -> bool {
     true
 }
 
-// Zombies storm a village at midnight one night in ten, like vanilla VillageSiege.
+// Zombies storm a village at midnight one night in ten.
 fn tick_siege(game: &mut Game, monsters: bool) {
     let w = game.world_info();
-    // The overworld clock rolls the siege at its midnight marker, like ROLL_VILLAGE_SIEGE.
+    // The overworld clock rolls the siege at its midnight marker.
     let bright = w.sky_darken < 4;
     if bright || !monsters {
         let s = &mut game.spawners.village;
@@ -396,7 +417,7 @@ fn tick_siege(game: &mut Game, monsters: bool) {
     }
 }
 
-/// Finds a village a player stands in and a spot thirty two blocks out, like tryToSetupSiege.
+/// Finds a village a player stands in and a spot thirty two blocks out.
 pub(crate) fn set_up_siege(game: &mut Game) -> bool {
     for at in players(game)
         .into_iter()
@@ -438,7 +459,7 @@ fn biome_without_siege(game: &Game, p: [i32; 3]) -> bool {
     })
 }
 
-// A dark village spot a zombie may spawn at near the siege point, like findRandomSpawnPos.
+// A dark village spot a zombie may spawn at near the siege point.
 fn siege_spot(game: &mut Game, around: [i32; 3]) -> Option<Vec3> {
     let zombie = magnetite_data::entities::by_name("minecraft:zombie")?;
     let tick = game.tick;
@@ -486,7 +507,7 @@ fn siege_zombie(game: &mut Game) {
     }
 }
 
-/// Effective difficulty of a block, like getCurrentDifficultyAt.
+/// Effective difficulty of a block.
 pub(crate) fn effective_difficulty(dim: u8, day_time: i64, inhabited: i64) -> f32 {
     let moon =
         crate::spawning::rules::MOON_BRIGHTNESS[crate::spawning::rules::moon_phase(dim, day_time)];
@@ -498,7 +519,7 @@ pub(crate) fn effective_difficulty(dim: u8, day_time: i64, inhabited: i64) -> f3
     )
 }
 
-/// True when a natural strike leaves a skeleton trap, like the roll of tickThunder.
+/// True when a natural strike leaves a skeleton trap.
 pub(crate) fn trap_roll(spawn_mobs: bool, difficulty: f32, roll: f64, below: u32) -> bool {
     spawn_mobs
         && roll < f64::from(difficulty) * 0.01
@@ -526,7 +547,7 @@ impl magnetite_entity::item_fn::FnEnv for Env<'_> {
     }
 }
 
-// Mob spawn enchantments by cost with difficulty, like EnchantmentsByCostWithDifficulty.
+// Mob spawn enchantments by cost with difficulty.
 fn enchant_spawn_gear(
     stack: &mut magnetite_protocol::types::ItemStack,
     special: f32,
@@ -552,10 +573,10 @@ fn enchant_spawn_gear(
     }
 }
 
-/// Ticks the trap riders take no damage, like LIGHTNING_INVULNERABLE_TICKS.
+/// Ticks the trap riders take no damage.
 pub(crate) const TRAP_INVULNERABLE_TICKS: i32 = 60;
 
-// One armored skeleton horseman of a trap, like SkeletonTrapGoal createSkeleton.
+// One armored skeleton horseman of a trap.
 fn trap_skeleton(game: &mut Game, at: Vec3, special: f32, rng: &mut Rng) -> Option<i32> {
     use magnetite_entity::mob::equip::{HEAD, MAINHAND};
     let id = game.summon("minecraft:skeleton", at.to_array())?;
@@ -592,7 +613,7 @@ fn ride(game: &mut Game, passenger: i32, vehicle: i32) {
     )]);
 }
 
-/// A trap horse calls down a visual strike and four skeleton horsemen, like SkeletonTrapGoal.
+/// A trap horse calls down a visual strike and four skeleton horsemen.
 pub(crate) fn spring_trap(game: &mut Game, horse: i32) {
     let Some(h) = game.entities.get(horse).filter(|e| e.is_alive()) else {
         return;
@@ -655,7 +676,7 @@ pub(crate) fn tame_trap_horse(e: &mut crate::game::GameEntity) {
     }
 }
 
-/// A lightning bolt that only flashes, like setVisualOnly.
+/// A lightning bolt that only flashes.
 pub(crate) fn spawn_visual_bolt(game: &mut Game, at: Vec3) {
     let id = game.entities.reserve_id();
     let Some(mut bolt) = magnetite_entity::new_static(
@@ -670,7 +691,7 @@ pub(crate) fn spawn_visual_bolt(game: &mut Game, at: Vec3) {
         magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY.into(),
         magnetite_nbt::Tag::from(true),
     );
-    // Like the trap goal of Paper, a cancelled strike only loses the flash.
+    // A cancelled strike only loses the flash.
     if !game.strike_allowed(
         id,
         at.to_array(),
@@ -681,7 +702,7 @@ pub(crate) fn spawn_visual_bolt(game: &mut Game, at: Vec3) {
     game.add_entity(magnetite_entity::spawned(bolt));
 }
 
-/// A trap skeleton horse at the corner of the struck block, like the horse of tickThunder.
+/// A trap skeleton horse at the corner of the struck block.
 pub(crate) fn spawn_trap_horse(game: &mut Game, bolt: [f64; 3]) {
     let at = [bolt[0].floor(), bolt[1].floor(), bolt[2].floor()];
     let Some(id) = game.summon("minecraft:skeleton_horse", at) else {

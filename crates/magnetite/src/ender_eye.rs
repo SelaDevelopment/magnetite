@@ -1,4 +1,4 @@
-// Thrown eyes of ender, like vanilla EnderEyeItem. The stronghold search runs on a helper thread.
+// Thrown eyes of ender. The stronghold search runs on a helper thread.
 
 use crate::game::Game;
 use crate::view::Outgoing;
@@ -67,7 +67,7 @@ fn search(rx: Receiver<Job>, found: Arc<SegQueue<Found>>) {
         let target = match memo.iter().find(|m| m.0 == key) {
             Some(m) => m.1,
             None => {
-                // The locate position sits at height zero, like vanilla getLocatePos.
+                // The locate position sits at height zero.
                 let t = crate::cmd_host::locate_structure_in(job.generator, LOCATED, job.origin)
                     .map(|(p, _)| [p[0], 0, p[2]]);
                 if memo.len() >= MEMO {
@@ -147,7 +147,7 @@ impl Game {
             .push(Outgoing::EventExcept(at, Arc::new(packet.to_bytes()), 0));
     }
 
-    // Throws the eye toward the found stronghold, like the rest of vanilla EnderEyeItem use.
+    // Throws the eye toward the found stronghold.
     fn launch_eye(&mut self, f: &Found) {
         let Some(target) = f.target else {
             return;
@@ -162,20 +162,14 @@ impl Game {
         let Some(slot) = hand_slot(e, f.hand) else {
             return;
         };
-        let (held, creative, sneaking) = match e.player() {
-            Some(p) => (
-                p.inventory.slots[slot].clone(),
-                p.creative,
-                p.host.flags.load(std::sync::atomic::Ordering::Relaxed)
-                    & crate::host::flag::SNEAKING
-                    != 0,
-            ),
+        let (held, creative) = match e.player() {
+            Some(p) => (p.inventory.slots[slot].clone(), p.creative),
             None => return,
         };
         if !is_eye(&held) {
             return;
         }
-        let height = if sneaking { 1.5 } else { e.kind.height as f64 };
+        let height = f64::from(e.size().height);
         let feet = e.pos;
         let at = Vec3::new(feet.x, feet.y + height * 0.5, feet.z);
         let id = self.entities.reserve_id();
@@ -212,7 +206,7 @@ impl Game {
             crate::mobs::set_slot(e, slot, left);
         }
         crate::stats::item(e, crate::stats::Kind::Used, held.item, 1);
-        // The server decides this use, so the thrower sees the swing too, like SUCCESS_SERVER.
+        // The server decides this use, so the thrower sees the swing too.
         let swing = crate::combat::swing_packet(f.player, f.hand, &held, false);
         crate::survival::send_self(e, &swing);
         fx.push(Effect::Tracking {

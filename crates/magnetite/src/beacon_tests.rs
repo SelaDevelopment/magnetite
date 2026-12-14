@@ -148,7 +148,7 @@ fn beacons_pulse_in_their_own_world_with_its_blocks_and_height() {
             g.set_blocks_with_light(&[([pos[0], 400, pos[2]], 0)]);
             assert_eq!(tick_at(g, pos, 160), Some((tall, 1, 512.0)));
             assert_eq!(levels(g, pos), Some(1));
-            // A blocked beam keeps the last levels, like vanilla.
+            // A blocked beam keeps the last levels.
             g.set_blocks_with_light(&[([pos[0], 447, pos[2]], obsidian)]);
             assert_eq!(tick_at(g, pos, 240), None);
             assert_eq!(levels(g, pos), Some(1));

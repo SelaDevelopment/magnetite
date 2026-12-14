@@ -30,7 +30,7 @@ impl BlockView for Reader<'_> {
     }
 }
 
-// Block reads where one cell reads as water, like the respawn anchor damage calculator.
+// Block reads where one cell reads as water.
 struct Shielded<'a>(Reader<'a>, [i32; 3]);
 
 impl BlockView for Shielded<'_> {
@@ -52,7 +52,7 @@ pub(crate) fn block_resistance(state: u32) -> Option<f32> {
     Some(if fluid { r.max(100.0) } else { r })
 }
 
-/// Blocks the rays of an explosion reach, like calculateExplodedPositions, up to the build limits.
+/// Blocks the rays of an explosion reach, up to the build limits.
 pub(crate) fn exploded_positions(
     view: &impl BlockView,
     bounds: (i32, i32),
@@ -111,7 +111,7 @@ pub(crate) fn exploded_positions_with(
     out
 }
 
-/// Share of an entity box that sees the explosion center, like vanilla getSeenPercent.
+/// Share of an entity box that sees the explosion center.
 pub(crate) fn seen_percent(view: &impl BlockView, center: Vec3, b: &Aabb) -> f32 {
     let size = b.max - b.min;
     let (dx, dy, dz) = (
@@ -165,7 +165,7 @@ impl Game {
         self.explode_shielded(ex, None);
     }
 
-    /// An explosion whose rays treat one cell as water, like a respawn anchor next to water.
+    /// An explosion whose rays treat one cell as water.
     pub(crate) fn explode_shielded(&mut self, ex: Explosion, shield: Option<[i32; 3]>) {
         self.explode_checked(ex, shield, false);
     }
@@ -179,7 +179,7 @@ impl Game {
     ) -> bool {
         use magnetite_command::rules::id as rule;
         let rules = &self.world.cmd.rules;
-        // Decay keeps only some drops, like the explosion drop decay rules.
+        // Decay keeps only some drops.
         let (interacts, decay) = match ex.interaction {
             ExplosionInteraction::None | ExplosionInteraction::Trigger => (false, false),
             ExplosionInteraction::Block => (true, rules.bool(rule::BLOCK_EXPLOSION_DROP_DECAY)),
@@ -201,7 +201,7 @@ impl Game {
         }
         ex.breaks_blocks &= interacts;
         let tnt_chains = rules.bool(rule::TNT_EXPLODES);
-        // Like vanilla ServerExplosion explode, listeners hear it before any block breaks.
+        // Listeners hear it before any block breaks.
         self.queue_game_event(
             magnetite_entity::gameevent::Emission::new(
                 magnetite_entity::gameevent::GameEvent::Explode,
@@ -266,7 +266,7 @@ impl Game {
         true
     }
 
-    /// Breaks and lights blocks an explosion reached in shuffled order, like interactWithBlocks.
+    /// Breaks and lights blocks an explosion reached in shuffled order.
     pub(crate) fn blow_blocks(
         &mut self,
         ex: &Explosion,
@@ -276,12 +276,12 @@ impl Game {
     ) {
         if ex.breaks_blocks || ex.fire {
             let (fire, breaks) = (ex.fire, ex.breaks_blocks);
-            // The living entity behind the blast takes the blame, like getIndirectSourceEntity.
+            // The living entity behind the blast takes the blame.
             let blamed = self.explosion_cause(ex);
             let cause_uuid = blamed
                 .and_then(|id| self.entities.get(id))
                 .map(|e| e.uuid.as_u128());
-            // The direct source lights the fires, like the ignite call of createFire.
+            // The direct source lights the fires.
             let igniter = ex.source.and_then(|id| {
                 let e = self.entities.get(id)?;
                 Some((id, e.kind.name, [e.pos.x, e.pos.y, e.pos.z]))
@@ -299,7 +299,7 @@ impl Game {
                         }
                         let mut tag = Compound::new();
                         tag.insert("fuse".into(), Tag::Short((10 + lvl.next_int(20)) as i16));
-                        // Tnt lit by a blast belongs to whoever caused it, like wasExploded.
+                        // Tnt lit by a blast belongs to whoever caused it.
                         if let Some(u) = cause_uuid {
                             let ints = [96, 64, 32, 0].map(|s| (u >> s) as u32 as i32);
                             tag.insert("owner".into(), Tag::IntArray(ints.to_vec()));
@@ -318,7 +318,7 @@ impl Game {
                     let be = lvl.block_entity(p).cloned();
                     let none = magnetite_protocol::types::ItemStack::empty();
                     magnetite_block::blocks::spawn_after_break(lvl, state, p, &none);
-                    // The table itself decays its drops by the radius, like onExplosionHit.
+                    // The table itself decays its drops by the radius.
                     let params = magnetite_block::loot::LootParams {
                         entity: ex.direct_source(),
                         explosion_radius: (keep_chance < 1.0).then(|| 1.0 / keep_chance),
@@ -357,7 +357,7 @@ impl Game {
         }
     }
 
-    // The living entity that caused an explosion, like Explosion getIndirectSourceEntity.
+    // The living entity that caused an explosion.
     fn explosion_cause(&self, ex: &Explosion) -> Option<i32> {
         ex.source.filter(|&id| {
             self.entities
@@ -388,6 +388,7 @@ impl Game {
             for p in blocks {
                 w.int(p[0]).int(p[1]).int(p[2]);
             }
+            w.int(ex.block.map_or(-1, |(_, state)| state as i32));
         })
     }
 
@@ -411,6 +412,9 @@ impl Game {
         };
         let mut src = DamageSource::explosion(kind, ex.source, ex.by_player, ex.pos);
         src.direct = ex.direct;
+        if let Some((pos, state)) = ex.block {
+            src = src.by_gone_block(pos, state);
+        }
         let dealers = crate::plugin_events::dealers(&self.entities, &src);
         let tick = self.tick;
         let mut players = Vec::new();
@@ -448,7 +452,7 @@ impl Game {
                     e.hurt(&src, amount, tick, &mut fx);
                 });
             }
-            // Blast protection and other modifiers count, like getAttributeValue.
+            // Blast protection and other modifiers count.
             let resist = match &e.body {
                 magnetite_entity::Body::Player(p) => {
                     p.survival.attrs.value("explosion_knockback_resistance")
@@ -460,7 +464,7 @@ impl Game {
             };
             let power = damage * (1.0 - resist);
             let push = dir * power;
-            // Passengers stay in their seat, like isPushedByExplosions.
+            // Passengers stay in their seat.
             let pushed = e.vehicle.is_none();
             if is_player {
                 if !creative {

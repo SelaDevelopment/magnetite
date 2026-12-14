@@ -112,7 +112,7 @@ fn seed(x: i32, y: i32, z: i32) -> i64 {
     s >> 16
 }
 
-/// The random offset of a state at a block, like the offset function of its block properties.
+/// The random offset of a state at a block.
 pub(crate) fn offset(kind: u8, max_h: f32, max_v: f32, x: i32, z: i32) -> [f64; 3] {
     if kind & 3 == 0 {
         return [0.0; 3];

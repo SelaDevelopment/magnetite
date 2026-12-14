@@ -100,7 +100,7 @@ impl Table {
         }
         let mut out = self.open.clone();
         for a in &self.by_arg {
-            // Like the checks, only the first value of a name counts and a missing one fails.
+            // Only the first value of a name counts and a missing one fails.
             match ev.args.iter().find(|(n, _)| *n == a.key).map(|(_, v)| v) {
                 None => {}
                 Some(Arg::Str(s)) => {

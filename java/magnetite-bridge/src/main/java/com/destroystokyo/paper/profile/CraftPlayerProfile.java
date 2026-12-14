@@ -4,9 +4,11 @@ import com.mojang.authlib.GameProfile;
 import dev.magnetite.bridge.entity.AuthlibProfiles;
 import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
 import java.util.UUID;
+import org.bukkit.configuration.serialization.SerializableAs;
 import org.jspecify.annotations.Nullable;
 
 /** The profile class Paper hands out, with its authlib handle. */
+@SerializableAs("PlayerProfile")
 public class CraftPlayerProfile extends MagnetitePlayerProfile {
 
     /** Creates a profile. */

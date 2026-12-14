@@ -1,4 +1,4 @@
-// Command blocks and minecarts on the main thread, like CommandBlock tick and performCommand.
+// Command blocks and minecarts on the main thread.
 
 use crate::blocks::{BlockOut, GameLevel, WorldInfo};
 use crate::game::Game;
@@ -27,13 +27,13 @@ use std::rc::Rc;
 pub(crate) enum Work {
     /// The scheduled tick of a command block.
     Tick(Pos),
-    /// A player set a command block, like handleSetCommandBlock.
+    /// A player set a command block.
     Edit(i32, SetCommandBlock),
-    /// A player set a command block minecart, like handleSetCommandMinecart.
+    /// A player set a command block minecart.
     EditCart(i32, SetCommandMinecart),
 }
 
-/// The command part of a command block or minecart under the vanilla keys, like BaseCommandBlock.
+/// The command part of a command block or minecart under the vanilla keys.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct BaseCommand {
     /// The command line.
@@ -55,7 +55,7 @@ fn flag(c: &Compound, key: &str, default: bool) -> bool {
 }
 
 impl BaseCommand {
-    /// The command from saved data, like BaseCommandBlock load.
+    /// The command from saved data.
     pub fn load(c: &Compound) -> BaseCommand {
         let track = flag(c, "TrackOutput", true);
         let update = flag(c, "UpdateLastExecution", true);
@@ -83,7 +83,7 @@ impl BaseCommand {
         }
     }
 
-    /// Writes the vanilla keys, like BaseCommandBlock save. A custom name stays as it is.
+    /// Writes the vanilla keys. A custom name stays as it is.
     pub fn save(&self, c: &mut Compound) {
         c.insert("Command".into(), Tag::String(self.command.clone()));
         c.insert("SuccessCount".into(), Tag::Int(self.success));
@@ -105,7 +105,7 @@ impl BaseCommand {
         }
     }
 
-    /// A new command, which resets the success count, like setCommand.
+    /// A new command, which resets the success count.
     fn set_command(&mut self, command: &str, track: bool) {
         self.command = command.to_owned();
         self.success = 0;
@@ -184,7 +184,7 @@ fn set_success(game: &mut Game, pos: Pos, n: i32) {
     }
 }
 
-// Yaw of a facing, like Direction toYRot, up and down give the east value.
+// Yaw of a facing, up and down give the east value.
 fn yaw(d: Dir) -> f32 {
     match d {
         Dir::South => 0.0,
@@ -203,7 +203,7 @@ pub(crate) fn apply(game: &mut Game, w: Work) {
     }
 }
 
-/// The scheduled tick of a command block, like CommandBlock tick.
+/// The scheduled tick of a command block.
 pub(crate) fn tick(game: &mut Game, pos: Pos) {
     let state = state_at(game, pos);
     let Some(mode) = cb::command_mode(state) else {
@@ -244,7 +244,7 @@ pub(crate) fn tick(game: &mut Game, pos: Pos) {
     });
 }
 
-// Runs the block, then the chain in front of it, like CommandBlock execute.
+// Runs the block, then the chain in front of it.
 fn execute(game: &mut Game, info: WorldInfo, pos: Pos, state: u32, command_set: bool) {
     if command_set {
         perform_block(game, pos);
@@ -254,7 +254,7 @@ fn execute(game: &mut Game, info: WorldInfo, pos: Pos, state: u32, command_set: 
     execute_chain(game, info, pos, cb::command_facing(state));
 }
 
-// Chain blocks in a row run one after another in the same tick, like executeChain.
+// Chain blocks in a row run one after another in the same tick.
 fn execute_chain(game: &mut Game, info: WorldInfo, from: Pos, dir: Dir) {
     let max = game.world.cmd.rules.int(rule::MAX_COMMAND_SEQUENCE_LENGTH);
     let (mut left, mut pos, mut dir) = (max, from, dir);
@@ -295,7 +295,7 @@ fn execute_chain(game: &mut Game, info: WorldInfo, from: Pos, dir: Dir) {
     }
 }
 
-// Hours, minutes and seconds of the local time of the server, like ZonedDateTime now.
+// Hours, minutes and seconds of the local time of the server.
 fn local_clock() -> [u32; 3] {
     let t = crate::logs::local_now();
     [t.hour, t.minute, t.second]
@@ -310,14 +310,14 @@ fn output(track: bool) -> Rc<RefCell<BlockOutput>> {
     }))
 }
 
-// The plain text of a saved custom name, the at sign without one, like getName.
+// The plain text of a saved custom name, the at sign without one.
 fn name_of(d: &Compound) -> String {
     d.get("CustomName")
         .map(|t| magnetite_command::util::component_from_nbt(t).plain_text())
         .unwrap_or_else(|| "@".to_owned())
 }
 
-// Runs the command of a block once a game tick at most, like BaseCommandBlock performCommand.
+// Runs the command of a block once a game tick at most.
 fn perform_block(game: &mut Game, pos: Pos) -> bool {
     let now = game.world.game_time;
     let Some(d) = data(game, pos) else {
@@ -370,7 +370,7 @@ fn perform_block(game: &mut Game, pos: Pos) -> bool {
     true
 }
 
-/// A command block minecart on a powered activator rail runs its command, like activateMinecart.
+/// A command block minecart on a powered activator rail runs its command.
 pub(crate) fn perform_cart(game: &mut Game, cart: i32) {
     let now = game.world.game_time;
     let Some(e) = game.entities.get(cart) else {
@@ -425,7 +425,7 @@ pub(crate) fn perform_cart(game: &mut Game, cart: i32) {
     }
     base.last_execution = if base.update_last_execution { now } else { -1 };
     save_cart(game, cart, &base);
-    // Like onUpdated, which only messages call.
+    // Which only messages call.
     if said && let Some(e) = game.entities.get_mut(cart) {
         e.sync_command_cart();
     }
@@ -437,7 +437,7 @@ fn save_cart(game: &mut Game, cart: i32, base: &BaseCommand) {
     }
 }
 
-// Runs a line for a command block sender, native then Java plugins, then vanilla like Paper.
+// Runs a line for a command block sender, native then Java plugins, then vanilla.
 fn run(
     game: &mut Game,
     sender: Sender,
@@ -489,7 +489,7 @@ fn run(
     game.run_block_command(source, &line, out.clone())
 }
 
-/// A loaded block entity starts a command block that turned automatic, like setAutomatic.
+/// A loaded block entity starts a command block that turned automatic.
 pub(crate) fn loaded(game: &mut Game, pos: Pos, old: &Compound) {
     let state = state_at(game, pos);
     let Some(mode) = cb::command_mode(state) else {
@@ -506,7 +506,7 @@ pub(crate) fn loaded(game: &mut Game, pos: Pos, old: &Compound) {
     }
 }
 
-// True for an operator in creative, like canUseGameMasterBlocks.
+// True for an operator in creative.
 fn game_master(game: &mut Game, player: i32) -> bool {
     let Some(e) = game.entities.get(player) else {
         return false;
@@ -536,7 +536,7 @@ fn set_message(game: &Game, player: i32, command: &str) {
     tell(game, player, tr(key, vec![text(command)]));
 }
 
-// A player set a command block, like handleSetCommandBlock.
+// A player set a command block.
 fn edit(game: &mut Game, player: i32, p: SetCommandBlock) {
     if !game_master(game, player) {
         tell(game, player, tr("advMode.notAllowed", vec![]));
@@ -561,7 +561,7 @@ fn edit(game: &mut Game, player: i32, p: SetCommandBlock) {
     if let Some(target) = target.filter(|t| *t != state) {
         with(game, info, |l| {
             magnetite_block::set_block(l, pos, target, magnetite_block::flags::CLIENTS);
-            // The block keeps its block entity, like the vanilla handler puts it back.
+            // The block keeps its block entity.
             l.set_block_entity(
                 pos,
                 BlockEntity {
@@ -583,7 +583,7 @@ fn edit(game: &mut Game, player: i32, p: SetCommandBlock) {
     set_message(game, player, &p.command);
 }
 
-// A player set a command block minecart, like handleSetCommandMinecart.
+// A player set a command block minecart.
 fn edit_cart(game: &mut Game, player: i32, p: SetCommandMinecart) {
     if !game_master(game, player) {
         tell(game, player, tr("advMode.notAllowed", vec![]));
@@ -625,7 +625,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     }
 }
 
-/// Sends the full data of a command block to a creative operator, like openCommandBlock.
+/// Sends the full data of a command block to a creative operator.
 pub(crate) fn open_editor(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
     let Some(p) = ctx.player.player() else {
         return;
@@ -646,7 +646,7 @@ pub(crate) fn open_editor(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
     let Some(kind) = magnetite_data::registries::BLOCK_ENTITY_TYPE.id(COMMAND_BLOCK) else {
         return;
     };
-    // Only what the block entity saves, like saveCustomOnly.
+    // Only what the block entity saves.
     let mut tag = Compound::new();
     if let Some(name) = be.data.get("CustomName") {
         tag.insert("CustomName".into(), name.clone());

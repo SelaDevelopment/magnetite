@@ -1,8 +1,9 @@
-// Work blocks ask of the game, like opening menus, sleeping and giving items.
+// Work blocks ask of the game.
 
 use super::player;
 use crate::packets::PlayerCtx;
 use magnetite_block::UseAction;
+use magnetite_entity::{Effect, GameOp};
 use magnetite_protocol::types::ItemStack;
 
 /// Runs the actions a block interaction collected.
@@ -11,7 +12,11 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
         match a {
             UseAction::OpenMenu { pos } => crate::containers::open_block(ctx, pos),
             UseAction::EditSign { pos, front } => super::sign::open_editor(ctx, pos, front),
-            UseAction::Sleep { pos } => crate::survival::sleep(ctx, pos),
+            UseAction::Sleep { pos } => crate::survival::sleep(ctx, pos, false),
+            UseAction::BedTaken { pos } => ctx.out.effects.push(Effect::Game(GameOp::BedTaken {
+                player: ctx.id,
+                bed: pos,
+            })),
             UseAction::SetSpawn { pos } => crate::survival::set_spawn(ctx, pos),
             UseAction::Give(item) => give(ctx, item),
             UseAction::Experience(n) => {
@@ -41,7 +46,7 @@ pub(super) fn run(ctx: &mut PlayerCtx<'_, '_, '_>, actions: Vec<UseAction>) {
     }
 }
 
-// Swaps the hotbar with a powered shelf chain, like ShelfBlock swapHotbar.
+// Swaps the hotbar with a powered shelf chain.
 fn shelf_swap(ctx: &mut PlayerCtx<'_, '_, '_>, pos: magnetite_block::Pos) {
     let Some(p) = ctx.player.player() else {
         return;

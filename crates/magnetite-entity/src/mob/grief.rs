@@ -1,4 +1,4 @@
-// Mobs that change blocks like the vanilla enderman, silverfish, rabbit and fox goals.
+// Mobs that change blocks.
 
 use super::nav;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
@@ -15,7 +15,7 @@ use std::sync::OnceLock;
 /// Block work of mobs that the game carries out after the entity stage.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Grief {
-    /// An enderman picks up a block it reached, like EndermanTakeBlockGoal.
+    /// An enderman picks up a block it reached.
     Take {
         /// Enderman id.
         enderman: i32,
@@ -24,14 +24,14 @@ pub enum Grief {
         /// State the block must still hold.
         state: u32,
     },
-    /// An enderman tries to put its block down at a spot it picked, like EndermanLeaveBlockGoal.
+    /// An enderman tries to put its block down at a spot it picked.
     Place {
         /// Enderman id.
         enderman: i32,
         /// Block position.
         pos: [i32; 3],
     },
-    /// A silverfish hides in a block, like SilverfishMergeWithStoneGoal.
+    /// A silverfish hides in a block.
     Merge {
         /// Silverfish id.
         silverfish: i32,
@@ -40,7 +40,7 @@ pub enum Grief {
         /// Host state the block must still hold.
         host: u32,
     },
-    /// A hurt silverfish wakes the silverfish hiding around it, like SilverfishWakeUpFriendsGoal.
+    /// A hurt silverfish wakes the silverfish hiding around it.
     Wake {
         /// Silverfish id.
         silverfish: i32,
@@ -54,28 +54,28 @@ pub enum Grief {
         /// The younger crop or air.
         to: u32,
     },
-    /// A fox picks the berries of a bush or a cave vine, like FoxEatBerriesGoal.
+    /// A fox picks the berries of a bush or a cave vine.
     Berries {
         /// Fox id.
         fox: i32,
         /// Bush or vine position.
         pos: [i32; 3],
     },
-    /// An end crystal lights the air it stands in, like EndCrystal tick.
+    /// An end crystal lights the air it stands in.
     Kindle {
         /// Crystal id.
         crystal: i32,
         /// Block position.
         pos: [i32; 3],
     },
-    /// A zombie breaks the turtle eggs it trampled, like RemoveBlockGoal removeBlock.
+    /// A zombie breaks the turtle eggs it trampled.
     RemoveBlock {
         /// Block position.
         pos: [i32; 3],
         /// State the block must still hold.
         from: u32,
     },
-    /// A zombie breaks a wooden door, like BreakDoorGoal.
+    /// A zombie breaks a wooden door.
     BreakDoor {
         /// Zombie id.
         mob: i32,
@@ -163,23 +163,23 @@ fn moved(state: u32, from: &BlockInfo, to: &BlockInfo) -> u32 {
     }
 }
 
-/// True for a block a silverfish may hide in, like InfestedBlock isCompatibleHostBlock.
+/// True for a block a silverfish may hide in.
 pub fn is_infestable(state: u32) -> bool {
     pairs().iter().any(|p| within(state, p.host))
 }
 
-/// True for an infested block, like an instance of InfestedBlock.
+/// True for an infested block.
 pub fn is_infested(state: u32) -> bool {
     pairs().iter().any(|p| within(state, p.infested))
 }
 
-/// The infested block of a host with the same properties, like infestedStateByHost.
+/// The infested block of a host with the same properties.
 pub fn infested_by_host(state: u32) -> Option<u32> {
     let p = pairs().iter().find(|p| within(state, p.host))?;
     Some(moved(state, p.host, p.infested))
 }
 
-/// The host block of an infested block with the same properties, like hostStateByInfested.
+/// The host block of an infested block with the same properties.
 pub fn host_by_infested(state: u32) -> Option<u32> {
     let p = pairs().iter().find(|p| within(state, p.infested))?;
     Some(moved(state, p.infested, p.host))
@@ -193,7 +193,7 @@ pub fn carried_block<P>(e: &Entity<P>) -> u32 {
     }
 }
 
-/// Sets the block an enderman carries, zero for none, like setCarriedBlock.
+/// Sets the block an enderman carries, zero for none.
 pub fn set_carried_block<P>(e: &mut Entity<P>, state: u32) {
     e.meta.set(
         enderman::DATA_CARRY_STATE.index,
@@ -201,7 +201,7 @@ pub fn set_carried_block<P>(e: &mut Entity<P>, state: u32) {
     );
 }
 
-// Blocks whose outline is empty although they are not air, like liquids.
+// Blocks whose outline is empty although they are not air.
 fn no_outline(state: u32) -> bool {
     blocks::block_of_state(state).is_some_and(|b| {
         matches!(
@@ -236,7 +236,7 @@ fn ray_hits(level: &impl Level, p: [i32; 3], from: Vec3, to: Vec3) -> bool {
     })
 }
 
-/// The block a ray meets first like Level clip. A miss ends in the block holding its end.
+/// The block a ray meets first. A miss ends in the block holding its end.
 pub(crate) fn clip_block(level: &impl Level, from: Vec3, to: Vec3) -> [i32; 3] {
     let miss = containing(to.to_array());
     if from == to {
@@ -294,7 +294,7 @@ pub(crate) fn clip_block(level: &impl Level, from: Vec3, to: Vec3) -> [i32; 3] {
     miss
 }
 
-/// Walking to a block, like vanilla MoveToBlockGoal.
+/// Walking to a block.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct MoveTo {
     next_start: i32,
@@ -440,25 +440,25 @@ impl MoveTo {
     }
 }
 
-/// The block changing goals, like the vanilla goal classes they are named after.
+/// The block changing goals.
 pub(crate) enum GriefGoal {
-    /// An enderman puts its block down, like EndermanLeaveBlockGoal.
+    /// An enderman puts its block down.
     LeaveBlock,
-    /// An enderman picks a block up, like EndermanTakeBlockGoal.
+    /// An enderman picks a block up.
     TakeBlock,
-    /// A silverfish hides in a block or strolls, like SilverfishMergeWithStoneGoal.
+    /// A silverfish hides in a block or strolls.
     Merge {
         /// Host block it hides in, none while it strolls.
         merge: Option<[i32; 3]>,
         /// Stroll target.
         wanted: Vec3,
     },
-    /// A hurt silverfish wakes others, like SilverfishWakeUpFriendsGoal.
+    /// A hurt silverfish wakes others.
     WakeFriends {
         /// Ticks until it calls.
         look_for_friends: i32,
     },
-    /// A rabbit eats ripe carrots, like RaidGardenGoal.
+    /// A rabbit eats ripe carrots.
     RaidGarden {
         /// The walk to the farmland.
         walk: MoveTo,
@@ -466,19 +466,19 @@ pub(crate) enum GriefGoal {
         wants: bool,
         /// The search found ripe carrots.
         can_raid: bool,
-        /// Ticks until the rabbit wants more carrots, like moreCarrotTicks.
+        /// Ticks until the rabbit wants more carrots.
         more_carrots: i32,
         /// Ticks the rabbit had lived when the carrot count was last brought up to date.
         counted: u32,
     },
-    /// A fox picks berries off a bush or vine, like FoxEatBerriesGoal.
+    /// A fox picks berries off a bush or vine.
     EatBerries {
         /// The walk to the bush.
         walk: MoveTo,
         /// Ticks spent waiting next to it.
         waited: i32,
     },
-    /// A zombie tramples turtle eggs, like ZombieAttackTurtleEggGoal.
+    /// A zombie tramples turtle eggs.
     BreakEggs {
         /// The walk to the eggs.
         walk: MoveTo,
@@ -583,7 +583,7 @@ impl GriefGoal {
         )
     }
 
-    /// A silverfish was hurt, it calls its friends soon, like notifyHurt.
+    /// A silverfish was hurt, it calls its friends soon.
     pub(crate) fn notify_hurt(&mut self) {
         if let GriefGoal::WakeFriends { look_for_friends } = self
             && *look_for_friends == 0
@@ -593,7 +593,7 @@ impl GriefGoal {
     }
 }
 
-// Ripe carrots on farmland for a hungry rabbit that found none yet, like RaidGardenGoal.
+// Ripe carrots on farmland for a hungry rabbit that found none yet.
 fn garden_valid(level: &impl Level, p: [i32; 3], wants: bool, can_raid: &mut bool) -> bool {
     let s = level.block(p[0], p[1], p[2]);
     if !super::control::in_block_tag(s, "minecraft:supports_crops") || !wants || *can_raid {
@@ -646,12 +646,12 @@ fn with_prop(state: u32, key: &str, value: &str) -> u32 {
     state
 }
 
-/// True for a block that still holds berries, like CaveVines hasGlowBerries.
+/// True for a block that still holds berries.
 pub fn has_glow_berries(state: u32) -> bool {
     prop(state, "berries") == Some("true")
 }
 
-// A ripe sweet berry bush or a vine with berries, like FoxEatBerriesGoal isValidTarget.
+// A ripe sweet berry bush or a vine with berries.
 fn berries_valid(level: &impl Level, p: [i32; 3]) -> bool {
     let s = level.block(p[0], p[1], p[2]);
     let ripe = is_block(s, "minecraft:sweet_berry_bush")
@@ -704,7 +704,7 @@ pub(crate) fn can_use<P>(g: &mut GriefGoal, e: &mut Entity<P>, level: &impl Leve
                 }
             }
             *merge = None;
-            // Otherwise a random stroll, like RandomStrollGoal with an interval of ten.
+            // Otherwise a random stroll.
             if e.m().no_action_time >= 100 || e.rng.next_int(reduced(10)) != 0 {
                 return false;
             }
@@ -745,7 +745,7 @@ pub(crate) fn can_use<P>(g: &mut GriefGoal, e: &mut Entity<P>, level: &impl Leve
                 walk.next_start -= 1;
                 return false;
             }
-            // A found nest is searched again soon, a miss waits like MoveToBlockGoal.
+            // A found nest is searched again soon, a miss waits.
             if walk.find(e, &EGG_WALK, |p| egg_valid(level, p)) {
                 walk.next_start = reduced(20);
                 true
@@ -778,14 +778,14 @@ pub(crate) fn can_continue<P>(g: &mut GriefGoal, e: &mut Entity<P>, level: &impl
     }
 }
 
-// A turtle egg with air twice above it, like the RemoveBlockGoal isValidTarget.
+// A turtle egg with air twice above it.
 fn egg_valid(level: &impl Level, p: [i32; 3]) -> bool {
     is_block(level.block(p[0], p[1], p[2]), "minecraft:turtle_egg")
         && blocks::is_air_state(level.block(p[0], p[1] + 1, p[2]))
         && blocks::is_air_state(level.block(p[0], p[1] + 2, p[2]))
 }
 
-// The turtle egg the mob stands on or beside, like RemoveBlockGoal getPosWithBlock.
+// The turtle egg the mob stands on or beside.
 fn egg_near(level: &impl Level, p: [i32; 3]) -> Option<[i32; 3]> {
     let spots = [
         p,
@@ -863,7 +863,7 @@ pub(crate) fn start<P>(
 pub(crate) fn stop<P>(g: &mut GriefGoal, e: &mut Entity<P>) {
     match g {
         GriefGoal::Merge { .. } => e.m().nav.stop(),
-        // The trampler lands softly once done, like RemoveBlockGoal stop.
+        // The trampler lands softly once done.
         GriefGoal::BreakEggs { .. } => e.fall_distance = 1.0,
         _ => {}
     }
@@ -913,7 +913,7 @@ pub(crate) fn tick<P>(
                 } else {
                     with_prop(state, "age", &(age - 1).to_string())
                 };
-                // Like Paper, a cancelled change keeps the crop and the goal as they are.
+                // A cancelled change keeps the crop and the goal as they are.
                 if listening_change_block() && change_block(Who::of(e), crop, to) {
                     return;
                 }
@@ -967,7 +967,7 @@ pub(crate) fn tick<P>(
 const HOSTILE: i32 = 5;
 const BLOCKS: i32 = 4;
 
-// A zombie bobs on the eggs it reached and breaks them after three seconds, like RemoveBlockGoal tick.
+// A zombie bobs on the eggs it reached and breaks them after three seconds.
 fn break_eggs_tick<P>(
     walk: &mut MoveTo,
     reached: &mut i32,
@@ -1081,7 +1081,7 @@ fn egg_particles(
     });
 }
 
-// A sound at a block for everyone around, like the level playSound of the goal.
+// A sound at a block for everyone around.
 fn egg_sound<P>(
     e: &mut Entity<P>,
     name: &str,
@@ -1145,7 +1145,7 @@ fn leave_tick<P>(e: &mut Entity<P>, fx: &mut Vec<Effect>) {
 }
 
 impl<P> Entity<P> {
-    /// A silverfish hurt by an entity or by magic calls its friends, like hurtServer.
+    /// A silverfish hurt by an entity or by magic calls its friends.
     pub(crate) fn silverfish_hurt_note(&mut self, src: &DamageSource) {
         if src.attacker.is_some() || src.is("minecraft:always_triggers_silverfish") {
             self.m().goals.notify_hurt();
@@ -1196,14 +1196,14 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Writes the carrot count of a rabbit, like Rabbit addAdditionalSaveData.
+    /// Writes the carrot count of a rabbit.
     pub(crate) fn save_grief(&self, tag: &mut Compound) {
         if let Some(ticks) = self.more_carrot_ticks() {
             tag.insert("MoreCarrotTicks".into(), Tag::Int(ticks));
         }
     }
 
-    /// Reads the carrot count of a rabbit, like Rabbit readAdditionalSaveData.
+    /// Reads the carrot count of a rabbit.
     pub(crate) fn load_grief(&mut self, tag: &Compound) {
         let ticks = tag
             .get("MoreCarrotTicks")
@@ -1212,7 +1212,7 @@ impl<P> Entity<P> {
         self.set_more_carrot_ticks(ticks as i32);
     }
 
-    /// A dying enderman adds its carried block to the drops like dropCustomDeathLoot.
+    /// A dying enderman adds its carried block to the drops.
     pub(crate) fn enderman_death_drop(&self, drops: &mut Vec<ItemStack>) {
         let state = carried_block(self);
         if state == 0

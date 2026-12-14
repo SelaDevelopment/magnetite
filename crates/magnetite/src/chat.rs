@@ -111,7 +111,7 @@ impl Game {
         let message = signed.unwrap_or_else(|| Verified::unsigned(msg));
         let bound = BoundChatType {
             chat_type: Holder::Reference(chat_type_id()),
-            name: Component::text(sender.profile.name.clone()),
+            name: crate::names::player_name(&self.world.cmd.scoreboard, &sender),
             target_name: None,
         };
         tracing::info!("[chat] <{}> {msg}", sender.profile.name);

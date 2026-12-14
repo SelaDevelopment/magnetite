@@ -1,5 +1,6 @@
 // Trial spawner mob tracking, waves and rewards on a small in memory level.
 
+use super::super::util::item_name;
 use super::*;
 use crate::state::default_of;
 use std::cell::Cell;
@@ -141,7 +142,7 @@ impl World {
             .unwrap_or(0)
     }
 
-    // Tracked mobs with the ids remembered for them, as the spawner saved them.
+    // Tracked mobs with the ids remembered for them.
     fn tracking(&mut self, mobs: &[(u128, i32)], ticked: bool) {
         let now = self.time;
         let d = self.data();
@@ -364,7 +365,7 @@ fn mobs_that_leave_die_unload_or_change_dimension_stop_counting() {
     w.tick();
     // The spawner still counts the mob 42 blocks off diagonally and the one 47 blocks out.
     assert_eq!(w.current(), [10, 11]);
-    // Losing mobs delays the next spawn, like tickServer.
+    // Losing mobs delays the next spawn.
     assert_eq!(w.long("next_mob_spawns_at"), 1001 + 20);
     // A spawner that ticked last tick looks each mob up by id, it never scans.
     assert_eq!((w.lookups.get(), w.scans.get()), (6, 0));
@@ -423,7 +424,7 @@ fn spawned_mobs_are_tracked_under_the_id_they_get() {
             break;
         }
     }
-    // Three at once for one player, like the zombie config.
+    // Three at once for one player.
     assert_eq!(spawned, 3);
     assert_eq!(w.scans.get(), 0, "spawned mobs never need a scan");
     assert_eq!(w.long("total_mobs_spawned"), 3);
@@ -492,7 +493,7 @@ fn becoming_ominous_burns_the_old_wave() {
     assert!(w.current().is_empty());
     assert!(w.ents.iter().all(|e| e.id != m), "the mob was discarded");
     assert!(w.events.contains(&(3012, 0)));
-    // It dropped the gear it keeps before it went, like dropPreservedEquipment.
+    // It dropped the gear it keeps before it went.
     assert_eq!(w.preserved, [m]);
     // The ominous zombie config waits twenty ticks.
     assert_eq!(w.long("next_mob_spawns_at"), 1015 + 20);
@@ -633,7 +634,7 @@ fn ominous_item_drops_follow_the_world_seed_and_area() {
     assert!(!here.is_empty());
     // The whole thirty by twenty by thirty cell drops the same.
     assert_eq!(at(&mut w, 42, [29, 19, 29]), here);
-    // Like vanilla, the seed is the world seed plus the packed cell.
+    // The seed is the world seed plus the packed cell.
     let cell = as_long([1, -1, 0]);
     let want: Vec<(ItemStack, i32)> = roll_loot_seeded(
         table,

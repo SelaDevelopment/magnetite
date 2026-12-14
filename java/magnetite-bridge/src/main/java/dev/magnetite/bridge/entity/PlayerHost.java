@@ -152,6 +152,8 @@ public final class PlayerHost {
     public static final long SPRINTING = 1L << 25;
     /** Flag, the credits are on screen. */
     public static final long WON_GAME = 1L << 26;
+    /** The pose stays until a plugin changes it. */
+    public static final long FIXED_POSE = 1L << 27;
 
     static final int READ = 0;
     static final int WRITE = 1;

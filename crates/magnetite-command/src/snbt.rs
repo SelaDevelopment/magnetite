@@ -281,10 +281,10 @@ pub fn share_parser() {
     magnetite_entity::item_sub::set_snbt_parser(|s| parse_compound(s).ok());
 }
 
-/// Partial compare like vanilla, a pattern matches when all its entries are in the value.
+/// Partial compare, a pattern matches when all its entries are in the value.
 pub use magnetite_entity::item_sub::nbt_matches as matches;
 
-/// Recursive merge of a compound into another, like vanilla CompoundTag merge.
+/// Recursive merge of a compound into another.
 pub fn merge(into: &mut Compound, other: &Compound) {
     for (k, v) in other {
         match (v, into.get_mut(k)) {

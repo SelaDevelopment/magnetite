@@ -236,7 +236,7 @@ pub fn hanging_break(h: Ref<'_>, cause: &str, remover: Option<Ref<'_>>, damage: 
     })
 }
 
-/// A hanging entity damaged by a source. True when a listener kept it, like hurtServer.
+/// A hanging entity damaged by a source. True when a listener kept it.
 pub fn hanging_hurt(h: Ref<'_>, src: &DamageSource) -> bool {
     if !hooks::listening(ids::HANGING) {
         return false;

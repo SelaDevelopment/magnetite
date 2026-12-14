@@ -28,6 +28,8 @@ pub enum Content {
     },
     /// Key binding name.
     Keybind(String),
+    /// Score, selector, NBT or sprite contents, their fields kept as they came.
+    Other(Box<Compound>),
 }
 
 impl Default for Content {
@@ -50,10 +52,100 @@ pub struct Style {
     pub font: Option<String>,
     /// Shift-click insertion text.
     pub insertion: Option<String>,
-    /// Text shown on hover.
-    pub hover_text: Option<Box<Component>>,
+    /// Color of the shadow with its alpha in the top byte.
+    pub shadow_color: Option<i32>,
+    /// What hovering the text shows.
+    pub hover: Option<Box<HoverEvent>>,
     /// What clicking the text does, boxed since most text has none.
     pub click: Option<Box<ClickEvent>>,
+}
+
+/// What hovering text shows.
+#[derive(Debug, Clone, PartialEq)]
+pub enum HoverEvent {
+    /// A text box.
+    Text(Component),
+    /// An item or an entity, its action and fields kept as they came.
+    Other(Compound),
+}
+
+// The keys of a component that are not its content.
+const STYLE_KEYS: &[&str] = &[
+    "color",
+    "shadow_color",
+    "bold",
+    "italic",
+    "underlined",
+    "strikethrough",
+    "obfuscated",
+    "font",
+    "insertion",
+    "hover_event",
+    "hoverEvent",
+    "click_event",
+    "clickEvent",
+    "extra",
+];
+
+// The keys that tell the contents kept as they came.
+const OTHER_KEYS: &[&str] = &["score", "selector", "nbt", "sprite", "player"];
+
+impl HoverEvent {
+    // Reads a hover event in either form, the older one with its fields in contents or value.
+    fn from_nbt(c: &Compound) -> Option<Self> {
+        let action = c.get("action")?.as_str()?;
+        let inner = c.get("contents").or_else(|| c.get("value"));
+        if action == "show_text" {
+            return inner.map(|t| Self::Text(Component::from_nbt(t)));
+        }
+        let mut out = match inner.and_then(Tag::as_compound) {
+            // The older entity form has the UUID as id and the kind as type.
+            Some(old) if action == "show_entity" => {
+                let mut e = Compound::new();
+                e.insert("id".into(), old.get("type")?.clone());
+                e.insert("uuid".into(), old.get("id")?.clone());
+                if let Some(name) = old.get("name") {
+                    e.insert("name".into(), name.clone());
+                }
+                e
+            }
+            Some(old) => old.clone(),
+            None => c.clone(),
+        };
+        let known = match action {
+            "show_item" => magnetite_data::registries::ITEM.id(&full(out.get("id")?.as_str()?)),
+            "show_entity" => {
+                out.get("uuid")?;
+                magnetite_data::registries::ENTITY_TYPE.id(&full(out.get("id")?.as_str()?))
+            }
+            _ => None,
+        };
+        // Clients drop out on an id they do not know, so such a hover is left away.
+        known?;
+        out.insert("action".into(), Tag::String(action.to_owned()));
+        Some(Self::Other(out))
+    }
+
+    fn to_nbt(&self) -> Tag {
+        match self {
+            Self::Text(t) => {
+                let mut e = Compound::new();
+                e.insert("action".into(), Tag::String("show_text".into()));
+                e.insert("value".into(), t.to_nbt());
+                Tag::Compound(e)
+            }
+            Self::Other(c) => Tag::Compound(c.clone()),
+        }
+    }
+}
+
+// An id with the default namespace written out.
+fn full(id: &str) -> String {
+    if id.contains(':') {
+        id.to_owned()
+    } else {
+        format!("minecraft:{id}")
+    }
 }
 
 /// What clicking text does, in the form clients since 1.21.5 read.
@@ -207,7 +299,7 @@ fn identifier(id: &str) -> bool {
     ok(ns, false) && ok(path, true)
 }
 
-/// JSON as NBT, like converting with JsonOps into NbtOps.
+/// JSON as NBT.
 pub fn json_to_nbt(v: &Value) -> Tag {
     match v {
         Value::Null => Tag::Compound(Compound::new()),
@@ -225,6 +317,46 @@ pub fn json_to_nbt(v: &Value) -> Tag {
                 .collect::<Compound>(),
         ),
     }
+}
+
+/// NBT as JSON. A byte of zero or one is a boolean.
+pub fn nbt_to_json(t: &Tag) -> Value {
+    match t {
+        Tag::Byte(v @ (0 | 1)) => Value::Bool(*v == 1),
+        Tag::Byte(v) => json!(v),
+        Tag::Short(v) => json!(v),
+        Tag::Int(v) => json!(v),
+        Tag::Long(v) => json!(v),
+        Tag::Float(v) => json!(v),
+        Tag::Double(v) => json!(v),
+        Tag::String(s) => json!(s),
+        Tag::List(l) => Value::Array(l.iter().map(nbt_to_json).collect()),
+        Tag::Compound(c) => {
+            Value::Object(c.iter().map(|(k, v)| (k.clone(), nbt_to_json(v))).collect())
+        }
+        Tag::ByteArray(a) => json!(a),
+        Tag::IntArray(a) => json!(a),
+        Tag::LongArray(a) => json!(a),
+    }
+}
+
+// A shadow color, an int or its red, green, blue and alpha from zero to one.
+fn shadow_color(t: &Tag) -> Option<i32> {
+    let Tag::List(parts) = t else {
+        return t.as_i64().map(|v| v as i32);
+    };
+    let [r, g, b, a] = parts.as_slice() else {
+        return None;
+    };
+    let part = |t: &Tag| {
+        let v = match t {
+            Tag::Double(v) => *v,
+            Tag::Float(v) => f64::from(*v),
+            other => other.as_i64()? as f64,
+        };
+        Some((v * 255.0).floor() as i32 & 0xFF)
+    };
+    Some(part(a)? << 24 | part(r)? << 16 | part(g)? << 8 | part(b)?)
 }
 
 impl Style {
@@ -359,6 +491,7 @@ impl Component {
                 s.push_str(fallback.as_deref().unwrap_or(key))
             }
             Content::Keybind(k) => s.push_str(k),
+            Content::Other(_) => {}
         }
         self.extra.iter().for_each(|c| c.collect_plain(s));
     }
@@ -439,10 +572,14 @@ impl Component {
             Content::Keybind(k) => {
                 c.insert("keybind".into(), Tag::String(k.clone()));
             }
+            Content::Other(fields) => c.clone_from(fields),
         }
         let s = &self.style;
         if let Some(col) = s.color {
             c.insert("color".into(), Tag::String(col.wire()));
+        }
+        if let Some(v) = s.shadow_color {
+            c.insert("shadow_color".into(), Tag::Int(v));
         }
         for (k, v) in [
             ("bold", s.bold),
@@ -461,11 +598,8 @@ impl Component {
         if let Some(i) = &s.insertion {
             c.insert("insertion".into(), Tag::String(i.clone()));
         }
-        if let Some(h) = &s.hover_text {
-            let mut e = Compound::new();
-            e.insert("action".into(), Tag::String("show_text".into()));
-            e.insert("value".into(), h.to_nbt());
-            c.insert("hover_event".into(), Tag::Compound(e));
+        if let Some(h) = &s.hover {
+            c.insert("hover_event".into(), h.to_nbt());
         }
         if let Some(click) = &s.click {
             c.insert("click_event".into(), click.to_nbt());
@@ -481,71 +615,78 @@ impl Component {
 
     /// Parses JSON text such as plugins send. Unknown keys are ignored.
     pub fn from_json(v: &Value) -> Self {
-        match v {
-            Value::String(s) => Component::text(s.clone()),
-            Value::Array(items) => {
-                let mut it = items.iter().map(Component::from_json);
+        Component::from_nbt(&json_to_nbt(v))
+    }
+
+    /// Reads text from its NBT form.
+    pub fn from_nbt(tag: &Tag) -> Self {
+        let m = match tag {
+            Tag::String(s) => return Component::text(s.clone()),
+            Tag::List(items) => {
+                let mut it = items.iter().map(Component::from_nbt);
                 let mut root = it.next().unwrap_or_default();
                 root.extra.extend(it);
-                root
+                return root;
             }
-            Value::Object(m) => {
-                let s = |k: &str| m.get(k).and_then(Value::as_str).map(str::to_owned);
-                let b = |k: &str| m.get(k).and_then(Value::as_bool);
-                let content = if let Some(key) = s("translate") {
-                    let args = m
-                        .get("with")
-                        .and_then(Value::as_array)
-                        .map(|a| a.iter().map(Component::from_json).collect())
-                        .unwrap_or_default();
-                    Content::Translate {
-                        key,
-                        args,
-                        fallback: s("fallback"),
-                    }
-                } else if let Some(k) = s("keybind") {
-                    Content::Keybind(k)
-                } else {
-                    Content::Text(s("text").unwrap_or_default())
-                };
-                let color = s("color").and_then(|c| match c.strip_prefix('#') {
-                    Some(hex) => u32::from_str_radix(hex, 16).ok().map(Color::Rgb),
-                    None => NamedColor::from_name(&c).map(Color::Named),
-                });
-                Component {
-                    content,
-                    style: Style {
-                        color,
-                        bold: b("bold"),
-                        italic: b("italic"),
-                        underlined: b("underlined"),
-                        strikethrough: b("strikethrough"),
-                        obfuscated: b("obfuscated"),
-                        font: s("font"),
-                        insertion: s("insertion"),
-                        // The older form names it hoverEvent with contents or value.
-                        hover_text: m
-                            .get("hover_event")
-                            .or_else(|| m.get("hoverEvent"))
-                            .filter(|h| {
-                                h.get("action").and_then(Value::as_str) == Some("show_text")
-                            })
-                            .and_then(|h| h.get("value").or_else(|| h.get("contents")))
-                            .map(|v| Box::new(Component::from_json(v))),
-                        click: m
-                            .get("click_event")
-                            .or_else(|| m.get("clickEvent"))
-                            .and_then(ClickEvent::from_json)
-                            .map(Box::new),
-                    },
-                    extra: m
-                        .get("extra")
-                        .and_then(Value::as_array)
-                        .map(|a| a.iter().map(Component::from_json).collect())
-                        .unwrap_or_default(),
-                }
+            Tag::Compound(m) => m,
+            other => return Component::text(nbt_to_json(other).to_string()),
+        };
+        // A list of mixed kinds wraps its plain members like this.
+        if let (1, Some(inner)) = (m.len(), m.get("")) {
+            return Component::from_nbt(inner);
+        }
+        let s = |k: &str| m.get(k).and_then(Tag::as_str).map(str::to_owned);
+        let b = |k: &str| m.get(k).and_then(Tag::as_i64).map(|v| v != 0);
+        let list = |k: &str| match m.get(k) {
+            Some(Tag::List(l)) => l.iter().map(Component::from_nbt).collect(),
+            _ => Vec::new(),
+        };
+        let content = if let Some(t) = s("text") {
+            Content::Text(t)
+        } else if let Some(key) = s("translate") {
+            Content::Translate {
+                key,
+                args: list("with"),
+                fallback: s("fallback"),
             }
-            other => Component::text(other.to_string()),
+        } else if let Some(k) = s("keybind") {
+            Content::Keybind(k)
+        } else if OTHER_KEYS.iter().any(|k| m.contains_key(*k)) {
+            let fields = m
+                .iter()
+                .filter(|(k, _)| !STYLE_KEYS.contains(&k.as_str()))
+                .map(|(k, v)| (k.clone(), v.clone()));
+            Content::Other(Box::new(fields.collect()))
+        } else {
+            Content::default()
+        };
+        let color = s("color").and_then(|c| match c.strip_prefix('#') {
+            Some(hex) => u32::from_str_radix(hex, 16).ok().map(Color::Rgb),
+            None => NamedColor::from_name(&c).map(Color::Named),
+        });
+        // The older form names the events hoverEvent and clickEvent.
+        let event = |new: &str, old: &str| m.get(new).or_else(|| m.get(old));
+        Component {
+            content,
+            style: Style {
+                color,
+                bold: b("bold"),
+                italic: b("italic"),
+                underlined: b("underlined"),
+                strikethrough: b("strikethrough"),
+                obfuscated: b("obfuscated"),
+                font: s("font"),
+                insertion: s("insertion"),
+                shadow_color: m.get("shadow_color").and_then(shadow_color),
+                hover: event("hover_event", "hoverEvent")
+                    .and_then(Tag::as_compound)
+                    .and_then(HoverEvent::from_nbt)
+                    .map(Box::new),
+                click: event("click_event", "clickEvent")
+                    .and_then(|t| ClickEvent::from_json(&nbt_to_json(t)))
+                    .map(Box::new),
+            },
+            extra: list("extra"),
         }
     }
 
@@ -556,73 +697,7 @@ impl Component {
 
     /// JSON form, used by the status response and login disconnect.
     pub fn to_json(&self) -> Value {
-        if self.is_plain()
-            && let Content::Text(t) = &self.content
-        {
-            return Value::String(t.clone());
-        }
-        let mut m = Map::new();
-        match &self.content {
-            Content::Text(t) => {
-                m.insert("text".into(), json!(t));
-            }
-            Content::Translate {
-                key,
-                args,
-                fallback,
-            } => {
-                m.insert("translate".into(), json!(key));
-                if let Some(f) = fallback {
-                    m.insert("fallback".into(), json!(f));
-                }
-                if !args.is_empty() {
-                    m.insert(
-                        "with".into(),
-                        Value::Array(args.iter().map(Component::to_json).collect()),
-                    );
-                }
-            }
-            Content::Keybind(k) => {
-                m.insert("keybind".into(), json!(k));
-            }
-        }
-        let s = &self.style;
-        if let Some(col) = s.color {
-            m.insert("color".into(), json!(col.wire()));
-        }
-        for (k, v) in [
-            ("bold", s.bold),
-            ("italic", s.italic),
-            ("underlined", s.underlined),
-            ("strikethrough", s.strikethrough),
-            ("obfuscated", s.obfuscated),
-        ] {
-            if let Some(v) = v {
-                m.insert(k.into(), json!(v));
-            }
-        }
-        if let Some(f) = &s.font {
-            m.insert("font".into(), json!(f));
-        }
-        if let Some(i) = &s.insertion {
-            m.insert("insertion".into(), json!(i));
-        }
-        if let Some(h) = &s.hover_text {
-            m.insert(
-                "hover_event".into(),
-                json!({"action": "show_text", "value": h.to_json()}),
-            );
-        }
-        if let Some(click) = &s.click {
-            m.insert("click_event".into(), click.to_json());
-        }
-        if !self.extra.is_empty() {
-            m.insert(
-                "extra".into(),
-                Value::Array(self.extra.iter().map(Component::to_json).collect()),
-            );
-        }
-        Value::Object(m)
+        nbt_to_json(&self.to_nbt())
     }
 }
 
@@ -718,9 +793,45 @@ mod tests {
             r#"{"text":"x","hoverEvent":{"action":"show_text","contents":"tip"}}"#,
         );
         assert_eq!(
-            hover.style.hover_text,
-            Some(Box::new(Component::text("tip")))
+            hover.style.hover,
+            Some(Box::new(HoverEvent::Text(Component::text("tip"))))
         );
+    }
+
+    #[test]
+    fn every_part_of_text_survives_both_forms() {
+        for text in [
+            r##"{"text":"a","color":"#12AB3F","bold":false,"italic":true,"font":"minecraft:alt","insertion":"i","shadow_color":-1}"##,
+            r#"{"translate":"chat.type.text","with":["p",{"text":"q","color":"red"}],"fallback":"f"}"#,
+            r#"{"score":{"name":"p","objective":"o"},"color":"gold"}"#,
+            r#"{"selector":"@a","separator":", "}"#,
+            r#"{"nbt":"Health","entity":"@s","interpret":true}"#,
+            r#"{"sprite":"item/stone","atlas":"minecraft:items"}"#,
+            r#"{"text":"a","hover_event":{"id":"minecraft:stone","count":3,"components":{"minecraft:damage":2},"action":"show_item"}}"#,
+            r#"{"text":"a","hover_event":{"id":"minecraft:pig","uuid":"00000000-0000-0001-0000-000000000002","action":"show_entity"},"extra":["b",{"text":"c","underlined":true}]}"#,
+        ] {
+            let v: Value = serde_json::from_str(text).unwrap();
+            let c = Component::from_json(&v);
+            assert_eq!(c.to_json(), v, "{text}");
+            assert_eq!(Component::from_nbt(&c.to_nbt()), c, "{text}");
+        }
+    }
+
+    #[test]
+    fn older_item_and_entity_hovers_read_like_new_ones() {
+        let old = Component::from_json_str(
+            r#"{"text":"a","hoverEvent":{"action":"show_entity","contents":{"type":"minecraft:pig","id":"00000000-0000-0001-0000-000000000002"}}}"#,
+        );
+        let new = Component::from_json_str(
+            r#"{"text":"a","hover_event":{"action":"show_entity","id":"minecraft:pig","uuid":"00000000-0000-0001-0000-000000000002"}}"#,
+        );
+        assert_eq!(old.to_json(), new.to_json());
+        let unknown = Component::from_json_str(
+            r#"{"text":"a","hover_event":{"action":"show_item","id":"other:thing"}}"#,
+        );
+        assert_eq!(unknown, Component::text("a"));
+        let floats = Component::from_json_str(r#"{"text":"a","shadow_color":[1.0,0.0,0.0,0.5]}"#);
+        assert_eq!(floats.style.shadow_color, Some(0x7FFF_0000));
     }
 
     #[test]

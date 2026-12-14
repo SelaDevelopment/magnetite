@@ -1,7 +1,6 @@
-// Camels and camel husks sit, stand up and dash, like vanilla Camel and CamelAi.
+// Camels and camel husks sit, stand up and dash.
 
 use crate::entity::{Effect, Entity, Level};
-use crate::math::Aabb;
 use magnetite_data::entity_data::{camel, entity};
 use magnetite_protocol::types::MetaValue;
 
@@ -13,11 +12,9 @@ const STAND_TICKS: i64 = 52;
 const MIN_POSE_TICKS: i64 = 20 * 20;
 /// Ticks one idle behaviour of the camel brain runs before another is picked.
 const IDLE_BEHAVIOUR: i32 = 60;
-/// Pose ids like vanilla Pose.
+/// Pose ids.
 const STANDING: i32 = 0;
 const SITTING: i32 = 10;
-/// Height of an adult camel when sitting.
-const SITTING_HEIGHT: f32 = 2.375 - 1.43;
 
 /// Sitting and dashing state of a camel, the pose time lives in its synched data.
 #[derive(Debug, Clone, Default)]
@@ -125,7 +122,7 @@ impl<P> Entity<P> {
         self.set_pose_tick((now - STAND_TICKS - 1).max(0));
     }
 
-    /// The rider started a jump, which a camel turns into a dash, like vanilla handleStartJump.
+    /// The rider started a jump, which a camel turns into a dash.
     pub fn camel_start_jump(&mut self, data: i32, now: i64, fx: &mut Vec<Effect>) -> bool {
         if !self.camel_saddled() || self.camel_refuses_to_move(now) || data <= 0 {
             return false;
@@ -137,21 +134,21 @@ impl<P> Entity<P> {
         true
     }
 
-    /// The rider pressed forward, which stands a sitting camel up, like vanilla tickRidden.
+    /// The rider pressed forward, which stands a sitting camel up.
     pub fn camel_forward(&mut self, now: i64, fx: &mut Vec<Effect>) {
         if self.camel_sitting() && !self.in_pose_transition(now) {
             self.stand_up(now, fx);
         }
     }
 
-    // Room for the other pose above the camel, like wouldNotSuffocateAtTargetPose.
+    // Room for the other pose above the camel.
     fn can_change_pose(&self, level: &impl Level) -> bool {
-        let height = if self.camel_sitting() {
-            self.kind.height
+        let other = if self.camel_sitting() {
+            STANDING
         } else {
-            SITTING_HEIGHT
+            SITTING
         };
-        let b = Aabb::of_entity(self.pos, self.kind.width, height).deflate(1.0e-7);
+        let b = self.size_in(other).at(self.pos).deflate(1.0e-7);
         self.no_collision(level, &b)
     }
 
@@ -160,10 +157,10 @@ impl<P> Entity<P> {
         let now = level.game_time();
         if !std::mem::replace(&mut self.camel().started, true) {
             if self.meta.get(camel::LAST_POSE_CHANGE_TICK.index).is_none() {
-                // A new camel stands fully, like vanilla finalizeSpawn.
+                // A new camel stands fully.
                 self.set_pose_tick((now - STAND_TICKS - 1).max(0));
             } else if self.camel_sitting() {
-                // A loaded camel that sat keeps sitting, like vanilla readAdditionalSaveData.
+                // A loaded camel that sat keeps sitting.
                 self.meta
                     .set(entity::DATA_POSE.index, MetaValue::Pose(SITTING));
             }
@@ -172,7 +169,7 @@ impl<P> Entity<P> {
             .mob()
             .and_then(|m| m.x.camel.as_ref())
             .is_some_and(|c| c.dashing && c.dash_since < now);
-        // The server never runs the rider jump, so the dash flag lives one tick like vanilla.
+        // The server never runs the rider jump, so the dash flag lives one tick.
         if dashing && (self.on_ground || self.in_water || self.in_lava || self.vehicle.is_some()) {
             self.set_dashing(false);
         }

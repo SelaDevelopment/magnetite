@@ -54,11 +54,6 @@ fn state_pos(s: &PubState) -> Vec3 {
     Vec3::new(s.x, s.y, s.z)
 }
 
-fn state_box(s: &PubState) -> Option<Aabb> {
-    let kind = entities::by_id(s.kind)?;
-    Some(Aabb::of_entity(state_pos(s), kind.width, kind.height))
-}
-
 /// The world as an entity sees it during a stage, limited to one lease.
 pub(crate) struct LeaseView<'a, 'l> {
     pub lease: &'a TileLease<'l>,
@@ -85,7 +80,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         }
     }
 
-    /// The view with a level random, like the random of GameLevel in the block stage.
+    /// The view with a level random.
     pub fn with_rng(mut self, rng: &'a std::cell::RefCell<magnetite_entity::Rng>) -> Self {
         self.rng = Some(rng);
         self
@@ -111,11 +106,30 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         self.entities.published(id).map(|p| p.read())
     }
 
+    // The lowest vehicle under an entity, itself when it rides nothing.
+    fn ride_root(&self, id: i32) -> i32 {
+        let mut at = id;
+        for _ in 0..32 {
+            let covered = self
+                .state(at)
+                .is_some_and(|s| self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)));
+            if !covered {
+                break;
+            }
+            // Safe because entities in covered chunks are only read in this stage.
+            match unsafe { self.entities.get_shared(at) }.and_then(|e| e.vehicle) {
+                Some(v) => at = v,
+                None => break,
+            }
+        }
+        at
+    }
+
     fn near_player(&self, id: i32, s: &PubState) -> NearPlayer {
         NearPlayer {
             id,
             pos: state_pos(s),
-            eye_height: player_type().eye_height as f64,
+            eye_height: f64::from(s.size.eye),
             attackable: self.attackable(id, s),
         }
     }
@@ -163,6 +177,19 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             c.light.sky_at(lx, y, lz) as i32,
             c.light.block_at(lx, y, lz) as i32,
         ))
+    }
+
+    // True where a true or false environment attribute holds at a position.
+    fn attribute_holds(&self, attr: usize, pos: Vec3) -> bool {
+        let biome_at = |p: [i32; 3]| {
+            let c = self
+                .lease
+                .chunk(ChunkPos::new(p[0] >> 4, p[2] >> 4))
+                .ok()??;
+            crate::spawning::original::chunk_biome(c, p)
+        };
+        let at = pos.to_array();
+        crate::environment::flag_at(self.world.dim, attr, at, self.world.day_time, &biome_at)
     }
 }
 
@@ -249,6 +276,10 @@ impl Level for LeaseView<'_, '_> {
         self.world.rules.is_none_or(|r| r.mob_drops)
     }
 
+    fn universal_anger(&self) -> bool {
+        self.world.rules.is_some_and(|r| r.universal_anger)
+    }
+
     fn villager(&self, id: i32) -> Option<magnetite_entity::mob::brain::VillagerFacts> {
         let s = self.state(id)?;
         if !s.alive || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
@@ -286,7 +317,7 @@ impl Level for LeaseView<'_, '_> {
         crate::mob_gear::container_at(self.lease, self.world.dim, pos)
     }
 
-    fn hive_bees(&self, pos: [i32; 3]) -> Option<usize> {
+    fn hive_full(&self, pos: [i32; 3]) -> Option<bool> {
         let c = self
             .lease
             .chunk(ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
@@ -295,10 +326,7 @@ impl Level for LeaseView<'_, '_> {
         let be = c
             .block_entities
             .get(&magnetite_world::local_key(pos[0], pos[1], pos[2]))?;
-        Some(match be.data.get("bees") {
-            Some(magnetite_nbt::Tag::List(l)) => l.len(),
-            _ => 0,
-        })
+        Some(crate::hives::bees_of(be).len() >= crate::hives::most_bees(be))
     }
 
     fn game_time(&self) -> i64 {
@@ -360,6 +388,24 @@ impl Level for LeaseView<'_, '_> {
         e.item().map(|d| d.stack.clone())
     }
 
+    fn seen_item(&self, id: i32) -> Option<magnetite_entity::SeenItem> {
+        let s = self.state(id)?;
+        if s.kind != item_type().id
+            || !s.alive
+            || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z))
+        {
+            return None;
+        }
+        // Safe because entities in covered chunks are only read in this stage.
+        let e = unsafe { self.entities.get_shared(id) }?;
+        e.item().map(|d| magnetite_entity::SeenItem {
+            pos: state_pos(&s),
+            stack: d.stack.clone(),
+            waits: d.pickup_delay > 0,
+            in_water: e.in_water,
+        })
+    }
+
     fn wears_gold(&self, id: i32) -> bool {
         // Safe because players in covered chunks are not changed during the entity stage.
         unsafe { self.entities.get_shared(id) }
@@ -396,11 +442,10 @@ impl Level for LeaseView<'_, '_> {
         if !s.alive || !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
             return None;
         }
-        let kind = entities::by_id(s.kind)?;
         Some(NearPlayer {
             id,
             pos: state_pos(&s),
-            eye_height: kind.eye_height as f64,
+            eye_height: f64::from(s.size.eye),
             attackable: true,
         })
     }
@@ -482,6 +527,7 @@ impl Level for LeaseView<'_, '_> {
             out.push(NearEntity {
                 id,
                 kind: s.kind,
+                size: s.size,
                 pos: state_pos(&s),
                 alive: s.alive,
                 attackable: !is_player || self.attackable(id, &s),
@@ -535,7 +581,7 @@ impl Level for LeaseView<'_, '_> {
     }
 
     fn brightness(&self, x: i32, y: i32, z: i32) -> f32 {
-        // An unloaded block reads as dark, like Entity.getLightLevelDependentMagicValue.
+        // An unloaded block reads as dark.
         let Some((sky, block)) = self.chunk_light(x, y, z) else {
             return 0.0;
         };
@@ -549,20 +595,16 @@ impl Level for LeaseView<'_, '_> {
 
     fn monsters_burn(&self, pos: Vec3) -> bool {
         static ATTR: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-        let Some(attr) =
-            *ATTR.get_or_init(|| crate::environment::attribute_index("gameplay/monsters_burn"))
-        else {
-            return self.is_day();
-        };
-        let biome_at = |p: [i32; 3]| {
-            let c = self
-                .lease
-                .chunk(ChunkPos::new(p[0] >> 4, p[2] >> 4))
-                .ok()??;
-            crate::spawning::original::chunk_biome(c, p)
-        };
-        let at = pos.to_array();
-        crate::environment::flag_at(self.world.dim, attr, at, self.world.day_time, &biome_at)
+        let attr =
+            *ATTR.get_or_init(|| crate::environment::attribute_index("gameplay/monsters_burn"));
+        attr.map_or_else(|| self.is_day(), |a| self.attribute_holds(a, pos))
+    }
+
+    fn snow_golems_melt(&self, pos: Vec3) -> bool {
+        static ATTR: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
+        let attr =
+            *ATTR.get_or_init(|| crate::environment::attribute_index("gameplay/snow_golem_melts"));
+        attr.is_some_and(|a| self.attribute_holds(a, pos))
     }
 
     fn rain_at(&self, x: i32, y: i32, z: i32) -> bool {
@@ -613,6 +655,21 @@ impl Level for LeaseView<'_, '_> {
 
     fn kind_of(&self, id: i32) -> Option<u32> {
         self.state(id).map(|s| s.kind)
+    }
+
+    fn place_of(&self, id: i32) -> Option<(Vec3, u32)> {
+        self.state(id).map(|s| (state_pos(&s), s.kind))
+    }
+
+    fn same_ride(&self, a: i32, b: i32) -> bool {
+        a == b || self.ride_root(a) == self.ride_root(b)
+    }
+
+    fn untouchable(&self, id: i32) -> bool {
+        self.state(id)
+            .is_some_and(|s| self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)))
+            // Safe because entities in covered chunks are only read in this stage.
+            && unsafe { self.entities.get_shared(id) }.is_some_and(|e| e.is_marker())
     }
 
     fn find_uuid(&self, near: Vec3, uuid: uuid::Uuid) -> Option<i32> {
@@ -805,7 +862,7 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let _tile = crate::loot_world::enter(shared, lease);
     let mut out = TileOut::new(4, lease.tile());
     let tick = shared.tick;
-    // The level random as this tile sees it this tick, like the block stage random.
+    // The level random as this tile sees it this tick.
     let tile = lease.tile();
     let seed = ((tile.x as u64) << 32 ^ (tile.z as u32 as u64)).wrapping_mul(0x2545_f491_4f6c_dd1d);
     let rng = std::cell::RefCell::new(magnetite_entity::Rng::new(
@@ -821,7 +878,7 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         if !shared.sim.contains(&cpos) {
             continue;
         }
-        // Like tickSpawningChunk, a chunk near a player for spawning was inhabited one more tick.
+        // A chunk near a player for spawning was inhabited one more tick.
         if shared.spawn.chunk_active(cpos)
             && let Ok(Some(c)) = lease.chunk_mut(cpos)
         {
@@ -926,10 +983,7 @@ fn merge_neighbours(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &
         let Some(s) = view.state(other) else {
             continue;
         };
-        if s.kind != item_type().id
-            || !s.alive
-            || !state_box(&s).is_some_and(|b| b.intersects(&area))
-        {
+        if s.kind != item_type().id || !s.alive || !s.bbox().intersects(&area) {
             continue;
         }
         if !view.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
@@ -950,7 +1004,7 @@ fn merge_neighbours(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &
     }
 }
 
-// Players collect items inside their grown box, like vanilla ItemEntity playerTouch.
+// Players collect items inside their grown box.
 fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     let Some(item) = e.item() else {
         return;
@@ -973,8 +1027,7 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Ef
         {
             continue;
         }
-        let pbox = Aabb::of_entity(state_pos(&s), player.width, player.height);
-        if !pickup_area(pbox).intersects(&item_box) {
+        if !pickup_area(s.bbox()).intersects(&item_box) {
             continue;
         }
         // Safe because the player is in this lease and is not the item being ticked.
@@ -1048,7 +1101,7 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Ef
     }
 }
 
-/// Melee attack on a known target with the vanilla server reach check, like handleAttack.
+/// Melee attack on a known target with the vanilla server reach check.
 pub(crate) fn attack_target(
     lease: &TileLease<'_>,
     shared: &Shared<'_>,
@@ -1064,8 +1117,7 @@ pub(crate) fn attack_target(
         return;
     };
     let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
-    let in_reach = state_box(&s)
-        .is_some_and(|b| b.distance_sqr(eye) < PLAYER_ATTACK_RANGE * PLAYER_ATTACK_RANGE);
+    let in_reach = s.bbox().distance_sqr(eye) < PLAYER_ATTACK_RANGE * PLAYER_ATTACK_RANGE;
     if !in_reach || !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
         return;
     }
@@ -1090,7 +1142,7 @@ pub(crate) fn attack_target(
     });
 }
 
-/// Collision context of an entity with the boots a player wears, like CollisionContext of.
+/// Collision context of an entity with the boots a player wears.
 pub(crate) fn shaper_of(e: &crate::game::GameEntity) -> magnetite_entity::Shaper {
     let mut s = e.shaper();
     if let Some(p) = e.player() {

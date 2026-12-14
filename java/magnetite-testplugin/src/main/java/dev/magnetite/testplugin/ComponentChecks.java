@@ -9,22 +9,32 @@ import io.papermc.paper.datacomponent.item.ItemLore;
 import io.papermc.paper.datacomponent.item.Tool;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.logging.Level;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TranslatableComponent;
+import net.kyori.adventure.text.event.HoverEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.InvalidConfigurationException;
+import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** The Paper data component API behind mt components. */
+@SuppressWarnings("deprecation")
 final class ComponentChecks {
 
     private ComponentChecks() {
@@ -32,6 +42,60 @@ final class ComponentChecks {
 
     private static String plain(Component c) {
         return PlainTextComponentSerializer.plainText().serialize(c);
+    }
+
+    // A plain item given a name, lore and enchantments through its meta.
+    private static ItemStack named() {
+        ItemStack stack = ItemStack.of(Material.PAPER, 2);
+        stack.editMeta(m -> {
+            m.displayName(Component.text("Ticket", NamedTextColor.GOLD).append(Component.text(" one")));
+            m.lore(List.of(Component.text("admits one")));
+            m.addEnchant(Enchantment.UNBREAKING, 2, true);
+            m.addEnchant(Enchantment.SHARPNESS, 1, true);
+            m.getPersistentDataContainer().set(new NamespacedKey("magnetite", "seat"), PersistentDataType.INTEGER, 7);
+        });
+        return stack;
+    }
+
+    // Saving stacks as bytes and into configuration files, and what they are called.
+    private static List<String> saving(Player p, ItemStack sword) throws InvalidConfigurationException {
+        List<String> out = new ArrayList<>();
+        ItemStack back = ItemStack.deserializeBytes(sword.serializeAsBytes());
+        out.add("dc bytes " + back.equals(sword) + " " + plain(back.getData(DataComponentTypes.CUSTOM_NAME)));
+        ItemStack[] many = ItemStack.deserializeItemsFromBytes(
+                ItemStack.serializeItemsAsBytes(new ItemStack[] {sword, null, named()}));
+        out.add("dc many " + many.length + " " + many[0].equals(sword) + " " + many[1].isEmpty() + " "
+                + many[2].equals(named()));
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("item", named());
+        config.set("plain", ItemStack.of(Material.STONE, 5));
+        String text = config.saveToString();
+        YamlConfiguration loaded = new YamlConfiguration();
+        loaded.loadFromString(text);
+        out.add("dc yaml " + named().equals(loaded.getItemStack("item")) + " "
+                + ItemStack.of(Material.STONE, 5).equals(loaded.getItemStack("plain")) + " "
+                + text.contains("==: org.bukkit.inventory.ItemStack") + " " + text.contains("color:"));
+        out.add("dc saved " + ((Map<?, ?>) sword.serialize().get("components")).get("minecraft:damage"));
+        try {
+            ItemStack.empty().serializeAsBytes();
+            out.add("dc empty saved");
+        } catch (IllegalArgumentException e) {
+            out.add("dc empty refused");
+        }
+        Component shown = Component.text("dc hover").hoverEvent(named().asHoverEvent());
+        p.sendMessage(shown);
+        ItemStack hovered = Bukkit.getItemFactory().createItemStack("stone");
+        if (shown.hoverEvent().value() instanceof HoverEvent.ShowItem item) {
+            hovered = Bukkit.getUnsafe().deserializeItemHover(item);
+        }
+        out.add("dc hovered " + named().equals(hovered));
+        out.add("dc names " + plain(sword.effectiveName()) + " "
+                + ((TranslatableComponent) ItemStack.of(Material.STONE).effectiveName()).key());
+        out.add("dc use " + ItemStack.of(Material.BOW).getMaxItemUseDuration(p) + " "
+                + ItemStack.of(Material.APPLE).getMaxItemUseDuration(p) + " "
+                + ItemStack.of(Material.GOAT_HORN).getMaxItemUseDuration(p) + " "
+                + ItemStack.of(Material.STICK).getMaxItemUseDuration(p));
+        return out;
     }
 
     /** Runs the checks. */
@@ -99,7 +163,9 @@ final class ComponentChecks {
             out.add("dc player " + p.hasData(DataComponentTypes.CUSTOM_NAME) + " "
                     + p.getDataOrDefault(DataComponentTypes.CUSTOM_NAME, Component.text("none")).equals(
                             Component.text("none")));
+            out.addAll(saving(p, sword));
             p.getInventory().setItem(0, sword);
+            p.getInventory().setItem(1, named());
         } catch (Throwable t) {
             out.add("dc failed " + t);
             plugin.getLogger().log(Level.WARNING, "component checks failed", t);
@@ -113,6 +179,14 @@ final class ComponentChecks {
                 sender.sendMessage("dc held " + held.getData(DataComponentTypes.DAMAGE) + " "
                         + plain(held.getData(DataComponentTypes.CUSTOM_NAME)) + " "
                         + held.hasData(DataComponentTypes.UNBREAKABLE));
+                // A stack from the server is the same item as one a plugin makes again.
+                ItemStack mine = named();
+                ItemStack theirs = p.getInventory().getItem(1);
+                ItemStack other = named();
+                other.editMeta(m -> m.displayName(Component.text("Other")));
+                sender.sendMessage("dc similar " + mine.isSimilar(theirs) + " " + theirs.isSimilar(named()) + " "
+                        + theirs.equals(mine) + " " + (theirs.hashCode() == named().hashCode()) + " "
+                        + theirs.isSimilar(other) + " " + p.getInventory().containsAtLeast(named(), 2));
             } catch (Throwable t) {
                 sender.sendMessage("dc failed " + t);
             }

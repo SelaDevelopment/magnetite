@@ -11,7 +11,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.junit.jupiter.api.Test;
 
-/** Clickable links in messages, from legacy text like CraftBukkit and from MiniMessage. */
+/** Clickable links in messages, from legacy text. */
 class TextLinksTest {
 
     // The text and link of every linked part.

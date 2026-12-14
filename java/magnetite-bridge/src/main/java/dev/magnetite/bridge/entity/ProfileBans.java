@@ -38,7 +38,7 @@ final class ProfileBans extends AccountBans<PlayerProfile> implements ProfileBan
         return id.toString();
     }
 
-    // A name target goes through the name cache like the Paper getProfile, which may block.
+    // A name target goes through the name cache, which may block.
     @Override
     @Nullable String key(String target) {
         UUID id = OfflinePlayerStore.parseUuid(target);

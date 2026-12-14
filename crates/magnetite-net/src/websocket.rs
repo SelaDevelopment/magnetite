@@ -9,7 +9,7 @@ use tokio::io::{AsyncRead, AsyncReadExt};
 pub const SUBPROTOCOL: &str = "minecraft-v1";
 const SUBPROTOCOL_PREFIX: &str = "minecraft-v1,";
 const BEARER_PREFIX: &str = "Bearer ";
-/// Largest frame payload and largest message after continuations, like the vanilla pipeline.
+/// Largest frame payload and largest message after continuations.
 pub const MAX_MESSAGE: usize = 65536;
 // Request line and header limits of the netty HTTP decoder.
 const MAX_HEAD: usize = 4096 + 8192;
@@ -67,7 +67,7 @@ impl Request {
             .map(|(_, v)| v.as_str())
     }
 
-    // Whether a header lists a comma separated token, like netty containsValue with ignoreCase.
+    // Whether a header lists a comma separated token.
     fn has_token(&self, name: &str, token: &str) -> bool {
         self.headers
             .iter()
@@ -439,7 +439,7 @@ impl Auth {
         }
     }
 
-    /// Compares a key in time that depends only on its length, like MessageDigest.isEqual.
+    /// Compares a key in time that depends only on its length.
     pub fn valid_key(&self, supplied: &str) -> bool {
         let (a, b) = (supplied.as_bytes(), self.secret.as_bytes());
         if a.is_empty() || b.is_empty() {

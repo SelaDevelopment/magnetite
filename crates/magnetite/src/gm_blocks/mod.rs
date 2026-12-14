@@ -18,7 +18,7 @@ use magnetite_protocol::packets::play::SystemChat;
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
 
-/// Permission level of the gamemaster commands, like Permissions COMMANDS_GAMEMASTER.
+/// Permission level of the gamemaster commands.
 const GAMEMASTER: u8 = 2;
 
 /// Work for the commit phase, where the whole world of the active dimension is at hand.
@@ -141,7 +141,7 @@ fn block_at(game: &Game, pos: Pos) -> u32 {
     unsafe { cell.get() }.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize)
 }
 
-/// Sends the client data of a block entity again, like sendBlockUpdated.
+/// Sends the client data of a block entity again.
 fn resend(game: &mut Game, pos: Pos) {
     game.with_level(|level| {
         use magnetite_block::Level;
@@ -149,7 +149,7 @@ fn resend(game: &mut Game, pos: Pos) {
     });
 }
 
-/// Sets the state of a block like setBlock with flag two when it still is that block.
+/// Sets the state of a block.
 fn set_state(game: &mut Game, pos: Pos, block: &str, prop: &str, value: &str) {
     game.with_level(|level| {
         use magnetite_block::Level;
@@ -161,7 +161,7 @@ fn set_state(game: &mut Game, pos: Pos, block: &str, prop: &str, value: &str) {
     });
 }
 
-/// True for the blocks only a creative operator uses, like vanilla GameMasterBlock.
+/// True for the blocks only a creative operator uses.
 pub(crate) fn is_game_master_block(state: u32) -> bool {
     matches!(
         magnetite_block::state::name(state),

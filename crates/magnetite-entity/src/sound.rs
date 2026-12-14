@@ -11,6 +11,8 @@ pub const NEUTRAL: i32 = 6;
 pub const AMBIENT: i32 = 8;
 /// Sound source for players.
 pub const PLAYERS: i32 = 7;
+/// Sound source id of records and horns.
+pub const RECORDS: i32 = 2;
 
 /// Registry id of a sound event, with or without the namespace.
 pub fn sound_id(name: &str) -> Option<i32> {

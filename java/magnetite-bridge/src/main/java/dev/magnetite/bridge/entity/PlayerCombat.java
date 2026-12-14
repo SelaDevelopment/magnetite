@@ -24,7 +24,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** The combat tracker of a player like CraftCombatTracker, read and changed through op 139. */
+/** The combat tracker of a player, read and changed through op 139. */
 final class PlayerCombat implements CombatTracker {
 
     private static final int COMBAT = 1;

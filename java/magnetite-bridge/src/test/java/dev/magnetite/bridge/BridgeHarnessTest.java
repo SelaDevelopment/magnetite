@@ -395,7 +395,7 @@ class BridgeHarnessTest {
         assertEquals(List.of("\u00023", "ping"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001mt p")));
         assertEquals(List.of("\u00023", "announce", "async", "bench", "block", "count", "gui", "op", "ping", "timer", "title",
                 "tp"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001mt ")));
-        // Like Brigadier, a completion equal to the typed word is left out.
+        // A completion equal to the typed word is left out.
         assertEquals(List.of("\u00023"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001mt ping")));
         assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001nosuchcommand x")),
                 "an unknown label goes back to Rust");
@@ -1291,7 +1291,7 @@ class BridgeHarnessTest {
     @Test
     @Order(6)
     void exactRecipeChoicesTravelWithTheirComponents() throws Exception {
-        // One stone with an opaque component, as Rust hands stacks out.
+        // One stone with an opaque component.
         byte[] named = {1, 1, 1, 0, 9, 9, 9};
         ItemStack key = ItemCodec.decode(named);
         assertNotNull(key);

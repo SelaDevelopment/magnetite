@@ -170,7 +170,7 @@ public final class HostCall {
     /** Reads the Rust name cache of usercache.json without a lookup, see NameCache. */
     public static final int PROFILE_CACHE = 145;
 
-    /** Resolves a name like the vanilla name cache, which may wait for the profile service. */
+    /** Resolves a name, which may wait for the profile service. */
     public static final int PROFILE_LOOKUP = 146;
 
     /** Fetches the signed profile of a UUID from the session server, see NameCache. */
@@ -180,6 +180,8 @@ public final class HostCall {
     public static final int MENU_VIEW = 148;
     /** Rolls a loot table, see KeyLootTable. */
     public static final int LOOT = 149;
+    /** What block entities do at once, such as a bell that rings, see TileAccess. */
+    public static final int TILE_ACT = 151;
 
     private static final int FIRST_CAPACITY = 4096;
 

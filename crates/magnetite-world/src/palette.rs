@@ -46,7 +46,7 @@ impl Kind {
     }
 }
 
-/// Palette plus packed indices, encoded like vanilla.
+/// Palette plus packed indices, encoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PalettedContainer {
     kind: Kind,
@@ -66,7 +66,7 @@ impl PalettedContainer {
         }
     }
 
-    /// Container holding one value with room for a requested bit count, like a vanilla recreate.
+    /// Container holding one value with room for a requested bit count.
     pub fn with_bits(kind: Kind, value: u32, requested: u8) -> Self {
         let bits = kind.storage_bits(requested);
         if bits == 0 {
@@ -253,7 +253,7 @@ impl PalettedContainer {
         self.index_for(value)
     }
 
-    // Rebuilds storage, adding palette entries in storage order like vanilla.
+    // Rebuilds storage, adding palette entries in storage order.
     fn resize(&mut self, requested: u8) {
         let bits = self.kind.storage_bits(requested);
         let values: Vec<u32> = (0..self.kind.entries()).map(|i| self.get(i)).collect();

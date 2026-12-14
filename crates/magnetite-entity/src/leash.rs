@@ -1,4 +1,4 @@
-// Leads, the pull of a leashed entity towards its holder, like vanilla Leashable.
+// Leads, the pull of a leashed entity towards its holder.
 
 use crate::entity::{Effect, Entity};
 use crate::math::Vec3;
@@ -24,16 +24,16 @@ pub struct Holder {
     pub id: i32,
     /// The holder ties four leads to the corners of quad leashed entities.
     pub quad: bool,
-    /// Holder movement of the last tick, zero for mobs without AI, like getHolderMovement.
+    /// Holder movement of the last tick, zero for mobs without AI.
     pub motion: Vec3,
 }
 
-/// Kinds that hold four leads at their corners, like vanilla supportQuadLeashAsHolder.
+/// Kinds that hold four leads at their corners.
 pub fn quad_leash_holder(kind: &str) -> bool {
     matches!(kind, "minecraft:happy_ghast" | "minecraft:ghast")
 }
 
-// Points the leads pull at, in box units, like the vanilla attachment point lists.
+// Points the leads pull at, in box units.
 const ENTITY_POINT: [[f64; 3]; 1] = [[0.0, 0.5, 0.5]];
 const LEASHER_POINT: [[f64; 3]; 1] = [[0.0, 0.5, 0.0]];
 const QUAD_POINTS: [[f64; 3]; 4] = [
@@ -93,7 +93,7 @@ impl<P> Entity<P> {
         fx.push(Effect::Vehicle(VehicleOp::KnotCheck { knot: holder }));
     }
 
-    /// True for entities a quad holder ties by four leads, like vanilla supportQuadLeash.
+    /// True for entities a quad holder ties by four leads.
     pub fn supports_quad_leash(&self) -> bool {
         let n = self.kind.name;
         matches!(
@@ -110,7 +110,7 @@ impl<P> Entity<P> {
             || n.ends_with("_raft")
     }
 
-    // Slack and snap distances of the lead, like leashElasticDistance and leashSnapDistance.
+    // Slack and snap distances of the lead.
     fn leash_distances(&self) -> (f64, f64) {
         if quad_leash_holder(self.kind.name) {
             (10.0, 16.0)
@@ -119,7 +119,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of a leash like Leashable tickLeash. It snaps when too far and pulls past slack.
+    /// One tick of a leash. It snaps when too far and pulls past slack.
     pub fn tick_leash(&mut self, holder: Option<Holder>, fx: &mut Vec<Effect>) {
         let Some(h) = holder else {
             self.unleash(true, fx);
@@ -131,7 +131,7 @@ impl<P> Entity<P> {
         let theirs = h.pos + Vec3::new(0.0, h.height as f64 * 0.5, 0.0);
         let dist = (mine - theirs).length();
         self.nautilus_leashed_to(h.pos);
-        // A quad holder shows four leads while it holds one, like notifyLeashHolder.
+        // A quad holder shows four leads while it holds one.
         let quad = h.quad && self.supports_quad_leash();
         if quad {
             fx.push(Effect::Game(crate::entity::GameOp::MobWork(
@@ -155,7 +155,7 @@ impl<P> Entity<P> {
             return;
         }
         if dist > slack - h.width as f64 - w && self.leash_pull(&h, quad, slack, w, ht) {
-            // An elastic pull caps the fall, like onElasticLeashPull.
+            // An elastic pull caps the fall.
             if self.vel.y > -0.5 && self.fall_distance > 1.0 {
                 self.fall_distance = 1.0;
             }

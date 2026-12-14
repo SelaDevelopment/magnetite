@@ -1,4 +1,4 @@
-// Ominous item spawners that drop or shoot an item above a trial, like vanilla OminousItemSpawner.
+// Ominous item spawners that drop or shoot an item above a trial.
 
 use crate::dispense;
 use crate::entity::{Effect, Entity, GameOp, Level};
@@ -51,7 +51,7 @@ fn triangle(rng: &mut Rng, center: f64, spread: f64) -> f64 {
 }
 
 impl<P> Entity<P> {
-    /// One tick of an item spawner, like vanilla tickServer.
+    /// One tick of an item spawner.
     pub(crate) fn tick_item_spawner(
         &mut self,
         _level: &impl Level,
@@ -154,7 +154,7 @@ pub(crate) fn load(id: i32, pos: Vec3, tag: &Compound) -> Entity<Infallible> {
         .and_then(Tag::as_compound)
         .and_then(crate::item_nbt::item_from_nbt)
         .unwrap_or_else(ItemStack::empty);
-    // A missing time means at once, like vanilla getLongOr.
+    // A missing time means at once.
     let after = tag
         .get("spawn_item_after_ticks")
         .and_then(Tag::as_i64)

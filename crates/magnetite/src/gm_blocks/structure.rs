@@ -1,4 +1,4 @@
-// Structure blocks, saving, loading and scanning templates like vanilla StructureBlockEntity.
+// Structure blocks, saving, loading and scanning templates.
 
 use super::{
     be_data, block_at, can_use_game_master_blocks, chunk_of, live, put_be_data, resend, set_state,
@@ -19,7 +19,7 @@ use std::sync::Arc;
 pub(crate) const MAX_OFFSET: i32 = 48;
 /// Largest structure a block saves on each axis.
 pub(crate) const MAX_SIZE: i32 = 48;
-// Horizontal reach of the corner search, like SCAN_CORNER_BLOCKS_RANGE.
+// Horizontal reach of the corner search.
 const SCAN_RANGE: i32 = 80;
 
 const KIND: &str = "minecraft:structure_block";
@@ -54,7 +54,7 @@ impl Mode {
     }
 }
 
-/// What a structure block packet asks for, like StructureBlockEntity UpdateType.
+/// What a structure block packet asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Update {
     Data,
@@ -81,12 +81,12 @@ fn mirror_name(m: Mirror) -> &'static str {
     }
 }
 
-/// Rotation from its protocol id, wrapping like Rotation STREAM_CODEC.
+/// Rotation from its protocol id, wrapping.
 pub(crate) fn rotation_of_id(id: i32) -> Rotation {
     Rotation::ALL[id.rem_euclid(4) as usize]
 }
 
-/// Name a structure block keeps, like setStructureName, none for empty or invalid names.
+/// Name a structure block keeps, none for empty or invalid names.
 pub(crate) fn parse_name(s: &str) -> Option<String> {
     if s.is_empty() {
         return None;
@@ -95,7 +95,7 @@ pub(crate) fn parse_name(s: &str) -> Option<String> {
     Some(format!("{ns}:{path}"))
 }
 
-// Number of any width like getIntOr, the default when missing.
+// Number of any width, the default when missing.
 fn num(c: &Compound, k: &str) -> Option<f64> {
     match c.get(k)? {
         Tag::Float(f) => Some(f64::from(*f)),
@@ -125,7 +125,7 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// Reads saved data like loadAdditional, clamping offsets and sizes.
+    /// Reads saved data, clamping offsets and sizes.
     pub fn read(c: &Compound) -> Settings {
         let int = |k: &str, d: i32| num(c, k).map_or(d, |v| v as i32);
         let flag = |k: &str, d: bool| num(c, k).map_or(d, |v| v != 0.0);
@@ -170,7 +170,7 @@ impl Settings {
         }
     }
 
-    /// Writes every field like saveAdditional, other keys of the data stay.
+    /// Writes every field, other keys of the data stay.
     pub fn write(&self, c: &mut Compound) {
         let s = |v: &str| Tag::String(v.to_owned());
         c.insert("name".into(), s(self.name.as_deref().unwrap_or("")));
@@ -225,14 +225,14 @@ fn store(game: &mut Game, pos: Pos, s: &Settings, send: bool) {
     put_be_data(game, pos, KIND, data, send);
 }
 
-/// Like setMode, the block state follows the mode with flag two.
+/// The block state follows the mode with flag two.
 fn set_mode(game: &mut Game, pos: Pos, s: &mut Settings, mode: Mode) {
     s.mode = mode;
     store(game, pos, s, false);
     set_state(game, pos, KIND, "mode", &mode.name().to_ascii_lowercase());
 }
 
-/// Applies a structure block packet like handleSetStructureBlock.
+/// Applies a structure block packet.
 pub(super) fn packet(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = SetStructureBlock::decode(&mut &body[..]) else {
         return;
@@ -272,7 +272,7 @@ pub(super) fn packet(game: &mut Game, player: i32, body: &[u8]) {
     s.strict = p.flags & 8 != 0;
     s.show_air = p.flags & 2 != 0;
     s.show_bounding_box = p.flags & 4 != 0;
-    // Like Mth clamp, a NaN goes through.
+    // A NaN goes through.
     s.integrity = p.integrity.clamp(0.0, 1.0);
     s.seed = p.seed;
     set_mode(game, pos, &mut s, mode);
@@ -318,7 +318,7 @@ pub(super) fn packet(game: &mut Game, player: i32, body: &[u8]) {
     resend(game, pos);
 }
 
-/// The author of a placed structure block is the player who placed it, like createdBy.
+/// The author of a placed structure block is the player who placed it.
 pub(super) fn author(game: &mut Game, pos: Pos, player: i32) {
     let Some(name) = game.views.get(&player).map(|v| v.link.profile.name.clone()) else {
         return;
@@ -330,7 +330,7 @@ pub(super) fn author(game: &mut Game, pos: Pos, player: i32) {
     store(game, pos, &s, true);
 }
 
-/// A rising redstone edge runs the mode of the block, like StructureBlock trigger.
+/// A rising redstone edge runs the mode of the block.
 pub(super) fn trigger(game: &mut Game, pos: Pos) {
     let Some(mut s) = read_at(game, pos) else {
         return;
@@ -353,7 +353,7 @@ pub(super) fn trigger(game: &mut Game, pos: Pos) {
     }
 }
 
-/// Saves the area of a block like saveStructure, into memory and on disk when asked.
+/// Saves the area of a block, into memory and on disk when asked.
 fn save(game: &mut Game, pos: Pos, s: &Settings, disk: bool) -> bool {
     let Some(name) = &s.name else {
         return false;
@@ -370,7 +370,7 @@ fn save(game: &mut Game, pos: Pos, s: &Settings, disk: bool) -> bool {
     )
 }
 
-/// Fills the named template from an area like saveStructure, leaving out voids and listed blocks.
+/// Fills the named template from an area, leaving out voids and listed blocks.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn save_area(
     game: &mut Game,
@@ -382,7 +382,7 @@ pub(crate) fn save_area(
     disk: bool,
     ignore: &[&str],
 ) -> bool {
-    // Like fillFromWorld, an area without volume leaves the template as it was.
+    // An area without volume leaves the template as it was.
     let mut t = if size.iter().all(|&v| v >= 1) {
         capture(game, origin, size, entities, ignore)
     } else {
@@ -396,7 +396,7 @@ pub(crate) fn save_area(
     !disk || Template::save_in(&game.store.root.join("generated"), name)
 }
 
-/// Reads blocks and entities of an area into a template, like fillFromWorld.
+/// Reads blocks and entities of an area into a template.
 pub(crate) fn capture(
     game: &mut Game,
     origin: Pos,
@@ -450,7 +450,7 @@ pub(crate) fn capture(
     Template::from_blocks((size[0], size[1], size[2]), blocks, list, String::new())
 }
 
-// Entities in the area but players, like fillEntityList. Riders are saved inside their vehicle.
+// Entities in the area but players. Riders are saved inside their vehicle.
 fn entity_list(game: &mut Game, min: Pos, max: Pos) -> Vec<TemplateEntity> {
     let lo = min.map(f64::from);
     let hi = max.map(|v| f64::from(v + 1));
@@ -474,7 +474,7 @@ fn entity_list(game: &mut Game, min: Pos, max: Pos) -> Vec<TemplateEntity> {
         } else {
             game.entity_tree_nbt(r.id).unwrap_or_default()
         };
-        // A painting keeps the block it hangs on, like Painting getPos.
+        // A painting keeps the block it hangs on.
         if e.kind.name == "minecraft:painting"
             && let Some(Tag::IntArray(b)) = nbt.get("block_pos")
             && b.len() == 3
@@ -494,7 +494,7 @@ fn loadable(s: &Settings) -> bool {
     s.mode == Mode::Load && s.name.as_deref().and_then(Template::load).is_some()
 }
 
-/// Places the template when its size matches, else takes its size, like placeStructureIfSameSize.
+/// Places the template when its size matches, else takes its size.
 fn place_if_same_size(game: &mut Game, pos: Pos, s: &mut Settings) -> bool {
     let Some(t) = s.name.as_deref().and_then(Template::load) else {
         return false;
@@ -514,7 +514,7 @@ fn load_info(s: &mut Settings, t: &Template) {
     s.size = [t.size.0, t.size.1, t.size.2];
 }
 
-/// Places a template at the area of the block, like placeStructure.
+/// Places a template at the area of the block.
 fn place(game: &mut Game, pos: Pos, s: &mut Settings, t: &Template, send: bool) {
     load_info(s, t);
     store(game, pos, s, send);
@@ -534,7 +534,7 @@ fn place(game: &mut Game, pos: Pos, s: &mut Settings, t: &Template, send: bool) 
     live::place(game, t, s.origin(pos), &placement);
 }
 
-/// Area spanned by corner blocks of the same name, like detectSize.
+/// Area spanned by corner blocks of the same name.
 fn detect_size(game: &mut Game, pos: Pos, s: &mut Settings) -> bool {
     if s.mode != Mode::Save {
         return false;
@@ -552,7 +552,7 @@ fn detect_size(game: &mut Game, pos: Pos, s: &mut Settings) -> bool {
     true
 }
 
-/// Box around the corner blocks of a name near a block, like getEnclosingBoundingBox.
+/// Box around the corner blocks of a name near a block.
 pub(crate) fn enclosing_box(game: &Game, at: Pos, name: Option<&str>) -> Option<(Pos, Pos)> {
     let (x0, x1) = (at[0] - SCAN_RANGE, at[0] + SCAN_RANGE);
     let (z0, z1) = (at[2] - SCAN_RANGE, at[2] + SCAN_RANGE);

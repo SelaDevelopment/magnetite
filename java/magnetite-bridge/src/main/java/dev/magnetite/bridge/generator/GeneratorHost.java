@@ -92,6 +92,8 @@ public final class GeneratorHost {
     static final int SUB_BIOMES_READ = 9;
     /** Host call sub operation, writes the block biomes of a chunk the running step has. */
     static final int SUB_BIOMES_WRITE = 10;
+    /** Schedules a block or fluid tick in the region being populated. */
+    static final int SUB_SCHEDULE = 11;
 
     // Chunks Rust loads per host call, its limit for one sync load.
     private static final int LOAD_BATCH = 16;
@@ -196,7 +198,7 @@ public final class GeneratorHost {
         }
     }
 
-    /** The random the old populator call gets, seeded like the Paper chunk load. */
+    /** The random the old populator call gets, seeded. */
     static Random loadedRandom(long seed, int x, int z) {
         Random random = new Random(seed);
         long xRand = random.nextLong() / 2L * 2L + 1L;
@@ -270,7 +272,7 @@ public final class GeneratorHost {
         return r.reader().i32() != 0;
     }
 
-    /** Reads the generator and biome provider bukkit.yml names for a main world, like Paper. */
+    /** Reads the generator and biome provider bukkit.yml names for a main world. */
     public static @Nullable WorldGeneration configured(World world, File bukkitYml) {
         if (!bukkitYml.isFile()) {
             return null;
@@ -323,7 +325,7 @@ public final class GeneratorHost {
         }
     }
 
-    /** Loads chunks of block positions in a plugin generator world, as Rust cannot in a read. */
+    /** Loads chunks of block positions in a plugin generator world. */
     public static boolean loadChunks(int rustId, int[] positions) {
         if (!WORLDS.containsKey(rustId)) {
             return false;
@@ -362,7 +364,7 @@ public final class GeneratorHost {
         return s;
     }
 
-    // Plugins see worker threads named like the Paper ones, with the bridge as context loader.
+    // Plugins see worker threads named, with the bridge as context loader.
     private static void adoptThread() {
         if (!NAMED.get()) {
             Thread t = Thread.currentThread();
@@ -542,38 +544,13 @@ public final class GeneratorHost {
         return new RegionStore() {
             @Override
             public Extras read(int chunkX, int chunkZ) {
-                Extras out = new Extras();
                 HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId,
                         new Wire.Writer().i32(SUB_REGION_READ).i32(1).i32(chunkX).i32(chunkZ).toBytes());
                 if (!r.ok()) {
                     throw new IllegalStateException(
                             "Could not read what chunk " + chunkX + " " + chunkZ + " holds, code " + r.code());
                 }
-                Wire.Reader in = r.reader();
-                int tiles = in.i32();
-                for (int i = 0; i < tiles; i++) {
-                    int tx = in.i32();
-                    int ty = in.i32();
-                    int tz = in.i32();
-                    String kind = in.text();
-                    Map<String, Object> data = Nbt.decodeCompound(in.bytes());
-                    int slots = in.i32();
-                    ItemStack[] items = null;
-                    if (slots >= 0) {
-                        items = new ItemStack[slots];
-                        for (int s = 0; s < slots; s++) {
-                            ItemStack stack = ItemCodec.decode(
-                                    in.bytes());
-                            items[s] = stack == null ? ItemStack.empty() : stack;
-                        }
-                    }
-                    out.tiles.put(RegionStore.key(tx, ty, tz), new Tile(kind, data, items));
-                }
-                int entities = in.i32();
-                for (int i = 0; i < entities; i++) {
-                    out.entities.add(new Saved(Nbt.decodeCompound(in.bytes())));
-                }
-                return out;
+                return extras(r.reader());
             }
 
             @Override
@@ -605,14 +582,18 @@ public final class GeneratorHost {
             }
 
             @Override
-            public int tree(int x, int y, int z, String feature, long seed) {
+            public @Nullable Growth tree(int x, int y, int z, String feature, long seed) {
                 HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, new Wire.Writer().i32(SUB_TREE)
                         .i32(x).i32(y).i32(z).text(feature).i64(seed).toBytes());
-                return r.ok() ? r.reader().i32() : -1;
+                if (!r.ok()) {
+                    return null;
+                }
+                Wire.Reader in = r.reader();
+                return new Growth(in.i32(), List.of(), held(in));
             }
 
             @Override
-            public @Nullable List<int[]> treeChanges(int x, int y, int z, String feature, long seed) {
+            public @Nullable Growth treeChanges(int x, int y, int z, String feature, long seed) {
                 HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, new Wire.Writer().i32(SUB_TREE)
                         .i32(x).i32(y).i32(z).text(feature).i64(seed).i32(1).toBytes());
                 if (!r.ok()) {
@@ -624,12 +605,57 @@ public final class GeneratorHost {
                 for (int i = 0; i < n; i++) {
                     out.add(new int[] {in.i32(), in.i32(), in.i32(), in.i32()});
                 }
-                return out;
+                return new Growth(0, out, held(in));
+            }
+
+            @Override
+            public void schedule(boolean fluid, int x, int y, int z, int state) {
+                HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, new Wire.Writer().i32(SUB_SCHEDULE)
+                        .i32(fluid ? 1 : 0).i32(x).i32(y).i32(z).i32(state).toBytes());
+                if (!r.ok()) {
+                    LOGGER.warning("Could not schedule a tick at " + x + " " + y + " " + z + ", code " + r.code());
+                }
             }
         };
     }
 
-    // Saved data with the equipment slots set in Java, as the vanilla equipment compound.
+    // Block entities and entities of one chunk as Rust writes them.
+    private static RegionStore.Extras extras(Wire.Reader in) {
+        RegionStore.Extras out = new RegionStore.Extras();
+        int tiles = in.i32();
+        for (int i = 0; i < tiles; i++) {
+            long key = RegionStore.key(in.i32(), in.i32(), in.i32());
+            String kind = in.text();
+            Map<String, Object> data = Nbt.decodeCompound(in.bytes());
+            int slots = in.i32();
+            ItemStack[] items = null;
+            if (slots >= 0) {
+                items = new ItemStack[slots];
+                for (int s = 0; s < slots; s++) {
+                    ItemStack stack = ItemCodec.decode(in.bytes());
+                    items[s] = stack == null ? ItemStack.empty() : stack;
+                }
+            }
+            out.tiles.put(key, new RegionStore.Tile(kind, data, items));
+        }
+        int entities = in.i32();
+        for (int i = 0; i < entities; i++) {
+            out.entities.add(new RegionStore.Saved(Nbt.decodeCompound(in.bytes())));
+        }
+        return out;
+    }
+
+    // What came with a grown feature, chunk by chunk.
+    private static List<RegionStore.Held> held(Wire.Reader in) {
+        int n = in.i32();
+        List<RegionStore.Held> out = new ArrayList<>(n);
+        for (int i = 0; i < n; i++) {
+            out.add(new RegionStore.Held(in.i32(), in.i32(), extras(in)));
+        }
+        return out;
+    }
+
+    // Saved data with the equipment slots set in Java.
     private static Map<String, Object> equipped(RegionStore.Saved s) {
         if (s.equipment.isEmpty()) {
             return s.data;

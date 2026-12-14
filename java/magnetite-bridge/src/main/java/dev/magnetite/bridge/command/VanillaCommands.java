@@ -27,7 +27,7 @@ public final class VanillaCommands {
     /** One top level command. */
     public record Root(String label, int gate, int level, String permission) {
 
-        /** Tells whether a sender may use the command, like the requirement Paper puts on it. */
+        /** Tells whether a sender may use the command. */
         public boolean allowed(Permissible sender, int opLevel) {
             return switch (gate) {
                 case GATE_VANILLA -> level == 0 ? sender.hasPermission(permission)
@@ -71,7 +71,7 @@ public final class VanillaCommands {
         roots = List.copyOf(list);
     }
 
-    /** Registers the vanilla permissions like CraftBukkit, with level zero commands open to all. */
+    /** Registers the vanilla permissions, with level zero commands open to all. */
     public static void registerPermissions() {
         Permission parent = DefaultPermissions.registerPermission("minecraft",
                 "Gives the user the ability to use all vanilla utilities and commands");

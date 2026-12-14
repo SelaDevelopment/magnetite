@@ -6,7 +6,9 @@ use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::entity_events::{
     EffectCause, EffectFacts, Who, action, cause, listening_effect, potion_effect,
 };
-use magnetite_entity::{ADD_MULTIPLIED_TOTAL, ADD_VALUE, DamageSource, Effect, Modifier};
+use magnetite_entity::{
+    ADD_MULTIPLIED_TOTAL, ADD_VALUE, DamageSource, Effect, Modifier, hit_cause,
+};
 use magnetite_protocol::packets::play::{RemoveMobEffect, UpdateMobEffect};
 
 /// One running effect on a player.
@@ -76,7 +78,7 @@ fn modifiers(name: &str) -> &'static [(&'static str, f64, u8)] {
     }
 }
 
-// Particle list and ambience flag shown around a player, like vanilla updateInvisibilityStatus.
+// Particle list and ambience flag shown around a player.
 fn sync_particles(e: &mut GameEntity) {
     use magnetite_data::entity_data::living_entity as le;
     use magnetite_protocol::types::MetaValue;
@@ -105,7 +107,7 @@ fn sync_particles(e: &mut GameEntity) {
     );
 }
 
-// The omens play a sound when they first appear, like vanilla MobEffect onEffectAdded.
+// The omens play a sound when they first appear.
 fn added_sound(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
     let Some(sound) = magnetite_entity::added_sound(name) else {
         return;
@@ -187,7 +189,7 @@ pub(crate) fn dig_speed_factor(e: &GameEntity) -> f32 {
 
 /// Sets the invisible and glowing flags from the effects and the plugin set flags.
 pub(crate) fn sync_flags(e: &mut GameEntity) {
-    // Like Paper persistentInvisibility and the vanilla glowing tag, plugin flags hold alone.
+    // Plugin flags hold alone.
     let (always_invisible, always_glowing) = crate::plugin_player::persistent_flags(e);
     let (invisible, glowing) = {
         let Some(st) = state(e) else {
@@ -217,7 +219,7 @@ fn facts(f: &ActiveEffect) -> EffectFacts {
     }
 }
 
-// Combines a new effect into a running one of the same type, like MobEffectInstance update.
+// Combines a new effect into a running one of the same type.
 fn merge(old: &mut ActiveEffect, new: &ActiveEffect) {
     if new.amplifier > old.amplifier {
         old.amplifier = new.amplifier;
@@ -230,7 +232,7 @@ fn merge(old: &mut ActiveEffect, new: &ActiveEffect) {
     old.icon = new.icon;
 }
 
-// The potion event before an effect is added, like Paper addEffect. False when cancelled.
+// The potion event before an effect is added. False when cancelled.
 fn may_add(e: &GameEntity, new: &ActiveEffect, why: EffectCause) -> bool {
     if !listening_effect() {
         return true;
@@ -279,7 +281,7 @@ fn may_remove(e: &GameEntity, id: i32, how: &str, why: EffectCause) -> bool {
     potion_effect(Who::of(e), how, why, Some(&f), None, false).is_some()
 }
 
-/// Adds or combines an effect like vanilla addEffect. Returns false when nothing changed.
+/// Adds or combines an effect. Returns false when nothing changed.
 pub(crate) fn add_effect(
     e: &mut GameEntity,
     new: ActiveEffect,
@@ -299,7 +301,7 @@ pub(crate) fn add_effect(
         }
         return true;
     }
-    // Players shrug off effects by the immunity tags too, like the final canBeAffected.
+    // Players shrug off effects by the immunity tags too.
     if state(e).is_none() || !e.can_be_affected(new.id) || !may_add(e, &new, why) {
         return false;
     }
@@ -388,7 +390,7 @@ fn take_effect(e: &mut GameEntity, id: i32) -> bool {
     true
 }
 
-/// Removes every effect listeners let go, like removeAllEffects, returning how many went.
+/// Removes every effect listeners let go, returning how many went.
 pub(crate) fn clear_effects(e: &mut GameEntity, why: EffectCause) -> usize {
     let ids: Vec<i32> =
         state(e).map_or_else(Vec::new, |s| s.effects.iter().map(|f| f.id).collect());
@@ -401,7 +403,7 @@ pub(crate) fn clear_effects(e: &mut GameEntity, why: EffectCause) -> usize {
     gone
 }
 
-// Whether the effect acts on this tick, like vanilla shouldApplyEffectTickThisTick.
+// Whether the effect acts on this tick.
 fn interval_hit(duration: i32, base: i32, amp: i32) -> bool {
     let interval = base >> amp.min(30);
     if interval > 0 {
@@ -433,7 +435,7 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
                 if interval_hit(f.duration, 25, amp)
                     && state(e).is_some_and(|s| s.health > 1.0) =>
             {
-                let src = DamageSource::named("magic");
+                let src = DamageSource::named("magic").with_cause(hit_cause::POISON);
                 damage::hurt_simple(e, &src, 1.0, tick, fx);
             }
             "wither" if interval_hit(f.duration, 40, amp) => {
@@ -472,20 +474,17 @@ fn is_dead_now(e: &GameEntity) -> bool {
 /// Game mode, eyes and omens of a player for trial spawners, none for other entities.
 pub(crate) fn player_facts(e: &GameEntity) -> Option<magnetite_block::PlayerFacts> {
     let p = e.player()?;
-    let sneaking =
-        p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & crate::host::flag::SNEAKING != 0;
-    let eye = if sneaking { 1.27 } else { e.eye_height() };
     Some(magnetite_block::PlayerFacts {
         uuid: e.uuid.as_u128(),
         creative: p.creative,
         spectator: super::is_spectator(e),
-        eye: [e.pos.x, e.pos.y + eye, e.pos.z],
+        eye: [e.pos.x, e.pos.y + e.eye_height(), e.pos.z],
         trial_omen: has_effect(e, "trial_omen"),
         bad_omen: effect_of(e, "bad_omen").map(|f| f.amplifier),
     })
 }
 
-/// Turns bad omen into trial omen lasting fifteen minutes per level, like vanilla trial spawners.
+/// Turns bad omen into trial omen lasting fifteen minutes per level.
 pub(crate) fn trial_omen(game: &mut crate::game::Game, id: i32) {
     let tick = game.tick;
     let Some(e) = game.entities.get_mut(id) else {

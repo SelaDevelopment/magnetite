@@ -36,7 +36,7 @@ pub enum Throwable {
     EnderPearl,
     /// Bottle o enchanting.
     ExperienceBottle,
-    /// Ice ball that hurts by its speed, like IceBall.
+    /// Ice ball that hurts by its speed.
     IceBall,
 }
 
@@ -116,9 +116,9 @@ pub enum ThingKind {
         damage: f32,
         /// Wither skull.
         skull: bool,
-        /// Speed gained along the flight each tick, like accelerationPower.
+        /// Speed gained along the flight each tick.
         accel: f64,
-        /// Entity that last turned it back, it cannot turn it again, like lastDeflectedBy.
+        /// Entity that last turned it back, it cannot turn it again.
         deflected_by: Option<i32>,
     },
     /// Armor stand, item frame, painting and other fixtures without behaviour.
@@ -150,34 +150,36 @@ pub struct Thing {
     pub api: ThingApi,
 }
 
-/// Projectile state the Bukkit API reads and writes, like fields vanilla keeps on the entity.
+/// Projectile state the Bukkit API reads and writes.
 #[derive(Debug, Clone, Default)]
 pub struct ThingApi {
     /// Left the owner, set by a plugin, else known from the age.
     pub left_owner: Option<bool>,
-    /// The shoot game event went out, like Projectile hasBeenShot.
+    /// The shoot game event went out.
     pub shot: bool,
     /// Entity a plugin made the projectile hit on its next move.
     pub forced_hit: Option<NearEntity>,
-    /// Item an arrow gives back when picked up, like pickupItemStack.
+    /// Item an arrow gives back when picked up.
     pub item: Option<magnetite_protocol::types::ItemStack>,
-    /// Sound of an arrow hitting a block, like AbstractArrow soundEvent.
+    /// Sound of an arrow hitting a block.
     pub hit_sound: Option<String>,
-    /// Glowing ticks a spectral arrow gives, like SpectralArrow duration.
+    /// Glowing ticks a spectral arrow gives.
     pub glow_ticks: Option<i32>,
-    /// The explosion sets fires, like the incendiary flag of Bukkit explosives.
+    /// The explosion sets fires.
     pub incendiary: Option<bool>,
-    /// Extra flashes of a lightning bolt before it goes, like LightningBolt flashes.
+    /// Entities a piercing arrow met, which it passes from then on.
+    pub struck: Vec<i32>,
+    /// Extra flashes of a lightning bolt before it goes.
     pub flashes: i32,
 }
 
 impl Thing {
-    /// True once the projectile may hit its owner, like Projectile leftOwner.
+    /// True once the projectile may hit its owner.
     pub fn left_owner(&self) -> bool {
         self.api.left_owner.unwrap_or(self.age > OWNER_GRACE)
     }
 
-    /// The block hit sound of an arrow of a type, like getHitGroundSoundEvent.
+    /// The block hit sound of an arrow of a type.
     pub fn hit_sound_of(&self, type_name: &str) -> String {
         match &self.api.hit_sound {
             Some(s) => s.clone(),
@@ -186,7 +188,7 @@ impl Thing {
         }
     }
 
-    /// The item an arrow of a type gives back, the plugin item first, like getPickupItem.
+    /// The item an arrow of a type gives back, the plugin item first.
     pub fn arrow_item(&self, type_name: &str) -> magnetite_protocol::types::ItemStack {
         if let Some(i) = &self.api.item {
             return i.clone();
@@ -206,6 +208,17 @@ impl Thing {
         };
         let id = magnetite_data::registries::ITEM.id(name).unwrap_or(0);
         magnetite_protocol::types::ItemStack::new(id as i32, 1)
+    }
+
+    /// True for an arrow that sticks in a block.
+    pub(crate) fn stuck_in_ground(&self) -> bool {
+        matches!(
+            self.kind,
+            ThingKind::Arrow {
+                in_ground: true,
+                ..
+            }
+        )
     }
 
     pub(crate) fn gravity(&self) -> f64 {
@@ -251,7 +264,7 @@ fn set_rotation(e: &mut Entity<Infallible>, v: Vec3) {
     e.head_yaw = e.yaw;
 }
 
-/// Velocity of a shot like vanilla Projectile shoot, with random spread.
+/// Velocity of a shot, with random spread.
 pub fn shot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> Vec3 {
     let d = dir.normalize();
     let spread = 0.0075 * uncertainty as f64;
@@ -263,7 +276,7 @@ pub fn shot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> 
     v * power as f64
 }
 
-/// Arrow, spectral arrow or trident fired from a position, like vanilla shoot.
+/// Arrow, spectral arrow or trident fired from a position.
 #[allow(clippy::too_many_arguments)]
 pub fn shoot_arrow(
     id: i32,
@@ -328,7 +341,7 @@ pub fn throw_item(
     throw_item_along(id, what, (pos, dir), (power, 1.0), owner, by_player, rng)
 }
 
-/// A thrown item shot from a point along a direction with a power and spread, like spawnProjectileUsingShoot.
+/// A thrown item shot from a point along a direction with a power and spread.
 pub fn throw_item_along(
     id: i32,
     what: Throwable,
@@ -352,7 +365,7 @@ pub fn throw_item_along(
     finish(e, owner, by_player, ThingKind::Thrown(what))
 }
 
-/// The item a thrown entity carries, its plain item until one is set, like ThrowableItemProjectile getItem.
+/// The item a thrown entity carries, its plain item until one is set.
 pub fn thrown_item<P>(e: &Entity<P>, what: Throwable) -> ItemStack {
     match e.meta.get(throwable_item_projectile::DATA_ITEM_STACK.index) {
         Some(MetaValue::ItemStack(s)) if !s.is_empty() => s.clone(),
@@ -365,7 +378,7 @@ pub fn thrown_item<P>(e: &Entity<P>, what: Throwable) -> ItemStack {
     }
 }
 
-/// Sets one of a stack as the item a thrown entity carries and shows, like ThrowableItemProjectile setItem.
+/// Sets one of a stack as the item a thrown entity carries and shows.
 pub fn set_thrown_item<P>(e: &mut Entity<P>, stack: &ItemStack) {
     let mut one = stack.clone();
     one.count = 1;
@@ -476,7 +489,7 @@ impl<P> Entity<P> {
         self.thing_mut().expect("thing entity")
     }
 
-    fn sound_at(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
+    pub(crate) fn sound_at(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
         let seed = self.rng.next_long();
         if let Some(packet) = sound_packet(name, NEUTRAL, self.pos, volume, pitch, seed) {
             fx.push(Effect::Sound {
@@ -491,7 +504,7 @@ impl<P> Entity<P> {
         self.find_hit_with(level, to, grace, 0.3, false)
     }
 
-    // Like find_hit with a margin around entities. Entering counts only boxes entered by a face.
+    // Finds a hit with a margin around entities. Entering counts only boxes entered by a face.
     pub(crate) fn find_hit_with(
         &mut self,
         level: &impl Level,
@@ -511,7 +524,7 @@ impl<P> Entity<P> {
             Vec3::new(from.x.max(to.x), from.y.max(to.y), from.z.max(to.z)),
         )
         .inflate(1.0, 1.0, 1.0);
-        // A trident that dealt its hit finds no more entities, like ThrownTrident findHitEntity.
+        // A trident that dealt its hit finds no more entities.
         let dealt = matches!(
             self.thing().map(|t| &t.kind),
             Some(ThingKind::Arrow {
@@ -524,13 +537,20 @@ impl<P> Entity<P> {
             level.entities_near(&area, &mut near);
         }
         let owner = self.thing().and_then(|t| t.owner);
-        // A player arrow passes through players its owner may not harm, like canHitEntity.
+        // A player arrow passes through players its owner may not harm.
         let player_arrow = self
             .thing()
             .is_some_and(|t| t.owner_is_player && matches!(t.kind, ThingKind::Arrow { .. }));
         let mut best: Option<(f64, NearEntity)> = None;
         for n in near {
-            if n.id == self.id || !n.alive || (grace && Some(n.id) == owner) {
+            if n.id == self.id || !n.alive {
+                continue;
+            }
+            if self.thing().is_some_and(|t| t.api.struck.contains(&n.id)) {
+                continue;
+            }
+            // Neither the shooter nor its mount is hit at first.
+            if crate::fireball::skips(level, owner.filter(|_| grace), &n) {
                 continue;
             }
             if player_arrow
@@ -540,13 +560,10 @@ impl<P> Entity<P> {
             {
                 continue;
             }
-            let Some(info) = entities::by_id(n.kind) else {
-                continue;
-            };
             if !crate::fireball::hittable(n.kind) || (n.is_player && !n.attackable) {
                 continue;
             }
-            let b = Aabb::of_entity(n.pos, info.width, info.height).inflate(margin, margin, margin);
+            let b = n.bbox().inflate(margin, margin, margin);
             // A projectile that bounced off another starts on its box, so boxes count when entered.
             let t = if entering || crate::fireball::redirectable(n.kind) {
                 clip_entering(from, to, &b)
@@ -601,7 +618,6 @@ impl<P> Entity<P> {
     }
 
     fn tick_tnt(&mut self, level: &impl Level, fuse: i32, power: f32, fx: &mut Vec<Effect>) {
-        self.update_fluids(level);
         self.apply_gravity();
         self.move_self(level, self.vel, 0.0, false);
         self.vel = self.vel * 0.98;
@@ -615,7 +631,7 @@ impl<P> Entity<P> {
         self.meta
             .set(primed_tnt::DATA_FUSE_ID.index, MetaValue::Int(fuse));
         if fuse <= 0 {
-            // Like Paper, a cancelled prime event still uses up the tnt.
+            // A cancelled prime event still uses up the tnt.
             let incendiary = self.thing().and_then(|t| t.api.incendiary) == Some(true);
             let Some((power, fire)) = crate::life_events::prime_entity(self, power, incendiary)
             else {
@@ -634,17 +650,22 @@ impl<P> Entity<P> {
                 by_player,
                 damage_kind: DamageSource::kind_of("minecraft:explosion"),
                 interaction: crate::entity::ExplosionInteraction::Tnt,
+                block: None,
             }));
             self.remove(fx);
         } else {
+            self.base_fluids(level);
             self.needs_sync = self.needs_sync || self.vel.length_sqr() > 0.0001;
         }
     }
 
-    fn drag_and_gravity(&mut self, drag: f64, water_drag: f64, gravity: f64) {
-        let d = if self.in_water { water_drag } else { drag };
-        self.vel = self.vel * d;
-        self.vel.y -= gravity;
+    /// Gravity and then drag before a thrown item moves.
+    pub(crate) fn thrown_inertia(&mut self, gravity: f64) {
+        if !self.no_gravity {
+            self.vel.y -= gravity;
+        }
+        let drag = if self.in_water { 0.8f32 } else { 0.99f32 };
+        self.vel = self.vel * f64::from(drag);
     }
 
     pub(crate) fn point_along_velocity(&mut self) {
@@ -701,14 +722,21 @@ impl<P> Entity<P> {
             }
             return;
         }
-        self.update_fluids(level);
+        self.arrow_flight(level, fx);
+        if !self.removed {
+            self.base_fluids(level);
+        }
+    }
+
+    // One move of a flying arrow with what it hits on the way.
+    fn arrow_flight(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let to = self.pos + self.vel;
         let grace = self.thing().is_some_and(|t| !t.left_owner());
         match self.find_hit(level, to, grace) {
             Some(Hit::Entity(t, n)) => {
                 let hit_pos = self.pos + (to - self.pos) * t;
                 self.pos = hit_pos;
-                // A cancelled hit leaves the arrow at the spot and flying, like Paper.
+                // A cancelled hit leaves the arrow at the spot and flying.
                 if crate::projectile_hooks::hit(self, Some(n.id), || None) {
                     self.arrow_inertia();
                     return;
@@ -738,6 +766,7 @@ impl<P> Entity<P> {
                 fx.push(Effect::BlockHit {
                     hit: self.pos + delta * t,
                     dir: delta.normalize(),
+                    speed: delta.length(),
                     kind: self.kind.name,
                     owner: self.thing().and_then(|t| t.owner),
                     projectile: self.id,
@@ -764,7 +793,7 @@ impl<P> Entity<P> {
         self.arrow_inertia();
     }
 
-    // Water and rain put out a burning arrow for good, like AbstractArrow tick with clearFire.
+    // Water and rain put out a burning arrow for good.
     fn douse_arrow(&mut self, level: &impl Level) {
         if !self.projectile_burning() {
             return;
@@ -788,16 +817,22 @@ impl<P> Entity<P> {
     }
 
     // Drag and gravity after an arrow moved.
-    fn arrow_inertia(&mut self) {
-        let drag = if self.in_water { 0.6 } else { 0.99 };
-        self.vel = self.vel * drag;
+    pub(crate) fn arrow_inertia(&mut self) {
+        // A trident glides through water.
+        let trident = self.kind.name == "minecraft:trident";
+        let drag = if self.in_water && !trident {
+            0.6f32
+        } else {
+            0.99f32
+        };
+        self.vel = self.vel * f64::from(drag);
         if !self.no_gravity {
             self.vel.y -= 0.05;
         }
     }
 
-    // An arrow whose hit hurt nothing turns back slowly and drops near a stop, like onHitEntity.
-    fn arrow_bounce(&mut self, fx: &mut Vec<Effect>) {
+    // An arrow whose hit hurt nothing turns back slowly and drops near a stop.
+    pub(crate) fn arrow_bounce(&mut self, fx: &mut Vec<Effect>) {
         let Some(ThingKind::Arrow {
             trident,
             pierce,
@@ -896,7 +931,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn arrow_hit_sound(&self) -> String {
+    pub(crate) fn arrow_hit_sound(&self) -> String {
         self.thing()
             .map_or_else(String::new, |t| t.hit_sound_of(self.kind.name))
     }
@@ -910,7 +945,7 @@ impl<P> Entity<P> {
         self.on_ground = v;
     }
 
-    // Sends a projectile back with a turn, like ProjectileDeflection REVERSE.
+    // Sends a projectile back with a turn.
     pub(crate) fn reverse(&mut self, power: Vec3) {
         let rot = 170.0 + self.rng.next_float() * 20.0;
         self.vel = self
@@ -922,7 +957,7 @@ impl<P> Entity<P> {
         self.sync_velocity = true;
     }
 
-    // A breeze turns projectiles back, like Breeze deflection with the reverse rule.
+    // A breeze turns projectiles back.
     pub(crate) fn deflected_by(&mut self, n: &NearEntity, fx: &mut Vec<Effect>) -> bool {
         if !crate::ext::in_entity_tag(n.kind, "minecraft:deflects_projectiles") {
             return false;
@@ -941,138 +976,21 @@ impl<P> Entity<P> {
         if self.deflected_by(&n, fx) {
             return;
         }
-        let (owner, by_player, base, crit, trident, punch, pierce, flame, loyalty) =
-            match self.thing() {
-                Some(Thing {
-                    owner,
-                    owner_is_player,
-                    kind:
-                        ThingKind::Arrow {
-                            base_damage,
-                            crit,
-                            trident,
-                            punch,
-                            pierce,
-                            flame,
-                            loyalty,
-                            ..
-                        },
-                    ..
-                }) => (
-                    *owner,
-                    *owner_is_player,
-                    *base_damage,
-                    *crit,
-                    *trident,
-                    *punch,
-                    *pierce,
-                    *flame,
-                    *loyalty,
-                ),
-                _ => return,
-            };
-        let speed = self.vel.length();
-        let mut damage = (speed * base).clamp(0.0, i32::MAX as f64).ceil() as i64;
-        if crit {
-            damage += self.rng.next_int((damage / 2 + 2) as i32) as i64;
-        }
-        let name = if trident {
-            "minecraft:trident"
-        } else {
-            "minecraft:arrow"
-        };
-        let src = DamageSource::projectile(name, owner, by_player, self.pos).dealt_by(self.id);
-        fx.push(Effect::Hurt {
-            target: n.id,
-            src,
-            amount: damage as f32,
-        });
-        // A spectral arrow makes a living target glow, like SpectralArrow doPostHurtEffects.
-        if self.kind.name == "minecraft:spectral_arrow"
-            && entities::by_id(n.kind).is_some_and(|k| k.is_living())
-            && let Some(glowing) = magnetite_data::registries::MOB_EFFECT.id("glowing")
+        // Primed tnt and falling blocks take no harm, so the arrow bounces off.
+        if entities::by_id(n.kind)
+            .is_some_and(|k| matches!(k.name, "minecraft:tnt" | "minecraft:falling_block"))
         {
-            let ticks = self.thing().and_then(|t| t.api.glow_ticks).unwrap_or(200);
-            fx.push(Effect::MobEffect(crate::potion::EffectApply {
-                target: n.id,
-                spec: crate::potion::EffectSpec {
-                    effect: glowing as i32,
-                    amplifier: 0,
-                    duration: ticks,
-                    ambient: false,
-                    visible: true,
-                    icon: true,
-                },
-                scale: 1.0,
-                source: owner,
-                origin: Some(self.id),
-                cause: crate::entity_events::cause::ARROW,
-            }));
-        }
-        if let (true, Some(owner)) = (by_player, owner) {
-            fx.push(Effect::ArrowHit {
-                arrow: self.id,
-                owner,
-                victim: n.id,
-            });
-        }
-        let sound = if trident {
-            "minecraft:item.trident.hit"
-        } else {
-            "minecraft:entity.arrow.hit"
-        };
-        let pitch = 1.2 / (self.rng.next_float() * 0.2 + 0.9);
-        self.sound_at(sound, 1.0, pitch, fx);
-        if flame && let Some(seconds) = crate::entity_events::combust_by(self, &n, 5.0) {
-            fx.push(Effect::Ignite {
-                target: n.id,
-                seconds,
-            });
-        }
-        if trident && let Some(owner) = owner.filter(|_| by_player) {
-            let channeling = matches!(
-                self.thing().map(|t| &t.kind),
-                Some(ThingKind::Arrow { weapon: Some(w), .. })
-                    if crate::item_info::enchantment_level(w, "channeling") > 0
-            );
-            if channeling {
-                fx.push(Effect::Game(GameOp::Channel {
-                    pos: self.pos,
-                    owner,
-                }));
-            }
-        }
-        if trident && loyalty > 0 {
-            // A loyal trident bounces off and flies back to its thrower.
-            if let ThingKind::Arrow { dealt, .. } = &mut self.t().kind {
-                *dealt = true;
-            }
-            self.vel = self.vel.multiply(-0.01, -0.1, -0.01);
-            self.needs_sync = true;
-            self.sync_velocity = true;
-            return;
-        }
-        if punch > 0 {
-            let h = Vec3::new(self.vel.x, 0.0, self.vel.z);
-            if h.length_sqr() > 0.0 {
-                let k = h.normalize() * (punch as f64 * 0.6);
-                fx.push(Effect::Push {
-                    target: n.id,
-                    vel: Vec3::new(k.x, 0.1, k.z),
-                });
-            }
-        }
-        if pierce > 0 {
-            if let ThingKind::Arrow { pierce: p, .. } = &mut self.t().kind {
-                *p -= 1;
+            self.arrow_bounce(fx);
+            if !self.removed {
+                self.arrow_inertia();
             }
             return;
         }
-        self.remove(fx);
+        self.strikes(&n, fx);
     }
 
     fn tick_thrown(&mut self, level: &impl Level, what: Throwable, fx: &mut Vec<Effect>) {
-        self.update_fluids(level);
+        self.thrown_inertia(self.gravity_of());
         let to = self.pos + self.vel;
         let grace = self.thing().is_some_and(|t| !t.left_owner());
         let from = self.pos;
@@ -1085,14 +1003,9 @@ impl<P> Entity<P> {
             None => false,
         };
         if cancelled && let Some(Hit::Entity(t, _) | Hit::Block(t)) = hit {
-            // A cancelled hit stops the move at the spot and the item flies on, like Paper.
+            // A cancelled hit stops the move at the spot and the item flies on.
             self.pos = from + (to - from) * t;
-            let gravity = if self.no_gravity {
-                0.0
-            } else {
-                self.gravity_of()
-            };
-            self.drag_and_gravity(0.99, 0.8, gravity);
+            self.base_fluids(level);
             return;
         }
         match hit {
@@ -1108,10 +1021,11 @@ impl<P> Entity<P> {
             Some(Hit::Block(t)) => {
                 let delta = to - self.pos;
                 self.land_event(level, self.pos + delta * t, delta, fx);
-                // Targets and other blocks react to every projectile, like vanilla onHitBlock.
+                // Targets and other blocks react to every projectile.
                 fx.push(Effect::BlockHit {
                     hit: self.pos + delta * t,
                     dir: delta.normalize(),
+                    speed: delta.length(),
                     kind: self.kind.name,
                     owner: self.thing().and_then(|t| t.owner),
                     projectile: self.id,
@@ -1122,12 +1036,7 @@ impl<P> Entity<P> {
             None => {
                 self.pos = to;
                 self.point_along_velocity();
-                let gravity = if self.no_gravity {
-                    0.0
-                } else {
-                    self.gravity_of()
-                };
-                self.drag_and_gravity(0.99, 0.8, gravity);
+                self.base_fluids(level);
             }
         }
     }
@@ -1147,7 +1056,7 @@ impl<P> Entity<P> {
                         DamageSource::projectile("minecraft:thrown", owner, by_player, self.pos)
                             .dealt_by(self.id);
                     let amount = ball_damage(what, &n, self.vel);
-                    // A hurting ball runs the enchantments of its own item, like ThrowableBallProjectile onHitEntity.
+                    // A hurting ball runs the enchantments of its own item.
                     if amount > 0.0 {
                         fx.push(Effect::ItemHit(Box::new(crate::entity::ItemHit {
                             target: n.id,
@@ -1164,7 +1073,7 @@ impl<P> Entity<P> {
                         });
                     }
                 }
-                // Item particles on every client, like ThrowableBallProjectile onHit.
+                // Item particles on every client.
                 self.broadcast_event(3, fx);
                 if what == Throwable::IceBall && !self.is_silent() {
                     let pitch = 0.4 / (self.rng.next_float() * 0.4 + 0.8);
@@ -1206,7 +1115,8 @@ impl<P> Entity<P> {
                         pos: self.pos,
                     });
                     let src =
-                        DamageSource::projectile("minecraft:ender_pearl", None, false, self.pos);
+                        DamageSource::projectile("minecraft:ender_pearl", None, false, self.pos)
+                            .shown_as(self.id);
                     fx.push(Effect::Hurt {
                         target: o,
                         src,
@@ -1228,7 +1138,7 @@ impl<P> Entity<P> {
 pub fn ball_damage(what: Throwable, hit: &NearEntity, vel: Vec3) -> f32 {
     match what {
         Throwable::IceBall => {
-            // Like Mth ceil of the speed times the base damage.
+            // The speed times the base damage, rounded up.
             let pow = vel.length() as f32;
             (pow * 1.3).clamp(0.0, 2.147_483_6e9).ceil()
         }
@@ -1238,7 +1148,7 @@ pub fn ball_damage(what: Throwable, hit: &NearEntity, vel: Vec3) -> f32 {
 }
 
 impl<P> Entity<P> {
-    // The first tick of a projectile tells listeners it was shot, like vanilla Projectile tick.
+    // The first tick of a projectile tells listeners it was shot.
     fn shot_event(&mut self, fx: &mut Vec<Effect>) {
         let Some(t) = self.thing() else {
             return;
@@ -1269,7 +1179,7 @@ impl<P> Entity<P> {
         )));
     }
 
-    // A projectile hit a block, the event sits at the block center, like vanilla onHit.
+    // A projectile hit a block, the event sits at the block center.
     pub(crate) fn land_event(
         &self,
         level: &impl Level,
@@ -1315,7 +1225,7 @@ pub fn new_static(id: i32, name: &str, pos: Vec3, rng: Rng) -> Option<Entity<Inf
 impl<P> Entity<P> {
     fn tick_lightning(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let age = self.thing().map_or(0, |t| t.age);
-        // A visual only bolt flashes and rumbles but hits nothing, like setVisualOnly.
+        // A visual only bolt flashes and rumbles but hits nothing.
         if age == 1 && self.lightning_visual_only() {
             self.sound_at("minecraft:entity.lightning_bolt.thunder", 10000.0, 0.8, fx);
             self.sound_at("minecraft:entity.lightning_bolt.impact", 2.0, 0.5, fx);
@@ -1354,13 +1264,14 @@ impl<P> Entity<P> {
                     continue;
                 }
                 let src =
-                    DamageSource::projectile("minecraft:lightning_bolt", None, false, self.pos);
+                    DamageSource::projectile("minecraft:lightning_bolt", None, false, self.pos)
+                        .shown_as(self.id);
                 fx.push(Effect::Hurt {
                     target: n.id,
                     src,
                     amount: 5.0,
                 });
-                // Like vanilla, struck entities burn for eight seconds.
+                // Struck entities burn for eight seconds.
                 if let Some(seconds) = crate::entity_events::combust_by(self, n, 8.0) {
                     fx.push(Effect::Ignite {
                         target: n.id,
@@ -1388,7 +1299,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Damage to a fixture or crystal, like vanilla hurtServer of those entities.
+    /// Damage to a fixture or crystal.
     pub(crate) fn hurt_thing(
         &mut self,
         src: &DamageSource,
@@ -1404,12 +1315,12 @@ impl<P> Entity<P> {
         }
         match self.thing().map(|t| &t.kind) {
             Some(ThingKind::Crystal) if src.is("minecraft:is_explosion") => {
-                // An explosion only breaks a crystal, like vanilla hurtServer.
+                // An explosion only breaks a crystal.
                 self.remove(fx);
                 true
             }
             Some(ThingKind::Crystal) => {
-                // Like Paper, a cancelled prime event keeps the crystal whole.
+                // A cancelled prime event keeps the crystal whole.
                 let Some((power, fire)) = crate::life_events::prime_entity(self, 6.0, false) else {
                     return false;
                 };
@@ -1423,6 +1334,7 @@ impl<P> Entity<P> {
                     by_player: src.by_player,
                     damage_kind: DamageSource::kind_of("minecraft:explosion"),
                     interaction: crate::entity::ExplosionInteraction::Block,
+                    block: None,
                 }));
                 self.remove(fx);
                 true
@@ -1479,7 +1391,7 @@ pub(crate) fn thing_from_nbt(
         return new_static(id, name, pos, crate::entity::entity_rng());
     }
     let get = |k: &str| tag.get(k).and_then(|t| t.as_i64());
-    // An arrow without saved pickup rules stays where it lands, like vanilla.
+    // An arrow without saved pickup rules stays where it lands.
     let pickup = match get("pickup") {
         Some(1) => Pickup::Yes,
         Some(2) => Pickup::CreativeOnly,
@@ -1553,6 +1465,7 @@ mod tests {
         let t = Target(NearEntity {
             id: 7,
             kind: cow.id,
+            size: crate::Size::of_id(cow.id),
             pos: Vec3::new(10.5, 0.0, 0.5),
             alive: true,
             attackable: true,
@@ -1577,16 +1490,16 @@ mod tests {
         let mut fx = Vec::new();
         for _ in 0..20 {
             a.tick_thing(&w, &mut fx);
-            if a.removed {
+            if fx.iter().any(|f| matches!(f, Effect::Strike(_))) {
                 break;
             }
         }
-        assert!(a.removed);
+        assert!(!a.removed, "the target decides first");
         let hurt = fx.iter().find_map(|f| match f {
-            Effect::Hurt { target, amount, .. } => Some((*target, *amount)),
+            Effect::Strike(s) => Some((s.target, s.speed * s.base)),
             _ => None,
         });
-        let (target, amount) = hurt.expect("a hurt effect");
+        let (target, amount) = hurt.expect("a hit");
         assert_eq!(target, 7);
         assert!(amount >= 5.0, "damage {amount}");
     }
@@ -1600,6 +1513,7 @@ mod tests {
         let near = NearEntity {
             id: 7,
             kind: cow.id,
+            size: crate::Size::of_id(cow.id),
             pos: Vec3::new(10.5, 0.0, 0.5),
             alive: true,
             attackable: true,
@@ -1626,7 +1540,7 @@ mod tests {
             a.tick_thing(&w, &mut fx);
         }
         assert!(!a.removed);
-        assert!(!fx.iter().any(|f| matches!(f, Effect::Hurt { .. })));
+        assert!(!fx.iter().any(|f| matches!(f, Effect::Strike(_))));
         assert!(a.vel.x > 0.0, "it still flies");
         let fired = fake::fired();
         let (kind, payload) = fired.first().expect("a hit event");

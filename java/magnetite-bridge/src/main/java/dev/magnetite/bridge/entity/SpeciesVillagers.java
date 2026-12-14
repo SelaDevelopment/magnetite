@@ -128,7 +128,7 @@ final class SpeciesVillagers {
         on(AbstractVillager.class, "resetOffers", 0, (id, s, a) -> MobState.act(id, "reset_offers", null));
     }
 
-    // Gossip records as uuid,kind,value by player, like the vanilla gossip container.
+    // Gossip records as uuid,kind,value by player.
     private static Map<UUID, Reputation> reputations(int id) {
         Map<UUID, Reputation> out = new LinkedHashMap<>();
         for (String rec : text(id, "gossips").split(";")) {

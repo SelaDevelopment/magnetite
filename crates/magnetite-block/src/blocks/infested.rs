@@ -1,4 +1,4 @@
-// Infested blocks let a silverfish out when they break, like InfestedBlock spawnAfterBreak.
+// Infested blocks let a silverfish out when they break.
 
 use crate::level::{Level, Pos};
 use magnetite_nbt::Compound;
@@ -6,22 +6,10 @@ use magnetite_protocol::types::{ItemStack, Particle, ParticleOptions};
 
 // True when an enchantment of the tool keeps the silverfish in, via prevents_infested_spawns.
 fn keeps_silverfish_in(tool: &ItemStack) -> bool {
-    let Some(reg) = magnetite_data::network::registry("minecraft:enchantment") else {
-        return false;
-    };
-    magnetite_entity::item_info::enchantments(tool)
-        .iter()
-        .filter_map(|(name, _)| reg.id_of(&format!("minecraft:{name}")))
-        .any(|id| {
-            crate::items::stack::in_tag(
-                "minecraft:enchantment",
-                "minecraft:prevents_infested_spawns",
-                id as i32,
-            )
-        })
+    crate::items::stack::has_enchant_tag(tool, "minecraft:prevents_infested_spawns")
 }
 
-/// Lets the silverfish out of a broken infested block like spawnAfterBreak. Mobs pass no tool.
+/// Lets the silverfish out of a broken infested block. Mobs pass no tool.
 pub fn spawn_after_break(level: &mut dyn Level, state: u32, pos: Pos, tool: &ItemStack) {
     if !magnetite_entity::mob::grief::is_infested(state)
         || level.rule("block_drops") == 0

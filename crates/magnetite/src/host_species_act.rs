@@ -1,4 +1,4 @@
-// Species actions plugins start, like Creeper explode or Villager restock, and merchant trades.
+// Species actions plugins start, and merchant trades.
 
 use super::Val;
 use crate::game::{Game, GameEntity};
@@ -62,7 +62,7 @@ fn set_villager_level(e: &mut GameEntity, level: i32) {
     }
 }
 
-// Adds offers of the current level, like the Paper updateTrades. False when no trades exist there.
+// Adds offers of the current level. False when no trades exist there.
 fn add_trades(e: &mut GameEntity, amount: usize) -> Option<bool> {
     let (prof, level) = {
         let t = e.mob()?.x.trading.as_deref()?;
@@ -89,7 +89,6 @@ fn add_trades(e: &mut GameEntity, amount: usize) -> Option<bool> {
     Some(true)
 }
 
-// Like MerchantOffer updateDemand.
 fn update_demand(e: &mut GameEntity) -> Option<()> {
     for o in &mut e.mob_mut()?.x.trading.as_deref_mut()?.offers {
         o.demand += o.uses - (o.max_uses - o.uses);
@@ -97,7 +96,7 @@ fn update_demand(e: &mut GameEntity) -> Option<()> {
     Some(())
 }
 
-// Turns a villager into a zombie villager keeping trades and gossip, like Paper zombify.
+// Turns a villager into a zombie villager keeping trades and gossip.
 fn zombify(g: &mut Game, id: i32) -> Option<i32> {
     let difficulty = crate::survival::rules::difficulty();
     let e = g.entities.get_mut(id)?;
@@ -124,13 +123,13 @@ fn zombify(g: &mut Game, id: i32) -> Option<i32> {
     Some(made)
 }
 
-// A copy of an allay, like Paper duplicateAllay, both wait the vanilla cooldown.
+// A copy of an allay, both wait the vanilla cooldown.
 fn duplicate(g: &mut Game, id: i32) -> Option<i32> {
     let twin = g.entities.get_mut(id)?.duplicate_allay()?;
     Some(g.add_entity(magnetite_entity::spawned(twin)))
 }
 
-// True for an entity a warden may be angry at, like Warden canTargetEntity.
+// True for an entity a warden may be angry at.
 fn warden_can_target(g: &Game, id: i32) -> bool {
     g.ent(id).is_some_and(|t| {
         let living = magnetite_data::entities::by_name(t.kind.name).is_some_and(|k| k.is_living());
@@ -167,7 +166,7 @@ pub(super) fn warden_read(g: &Game, e: &GameEntity, key: &str) -> Option<Val> {
     })
 }
 
-// Changes the anger of a warden at an entity, like CraftWarden increaseAnger and setAnger.
+// Changes the anger of a warden at an entity.
 fn warden_anger(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
     let (target, amount) = match action {
         "clear_anger" => (v.int()?, 0),
@@ -193,7 +192,7 @@ fn warden_anger(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
 
 /// Runs one action, none when the entity cannot do it.
 pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
-    // An entity or target a plugin spawned in this window joins the world first, like Paper.
+    // An entity or target a plugin spawned in this window joins the world first.
     let target = match action {
         "ranged_attack" | "ram" | "teleport_towards" => v.int(),
         _ => None,
@@ -230,7 +229,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
         }
         "add_anger" | "set_anger" | "clear_anger" => warden_anger(g, id, action, v)?,
         "disturb" => {
-            // Like WardenAi setDisturbanceLocation, only inside the world border.
+            // Only inside the world border.
             let pos = super::table::pos_of(v)??;
             let angry = g
                 .ent(id)
@@ -249,7 +248,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             }
         }
         "ranged_attack" => {
-            // Like the Paper RangedEntity rangedAttack, the mob fires once at a living entity.
+            // The mob fires once at a living entity.
             let t = g.ent(v.int()?)?;
             if t.id == id || !t.is_alive() {
                 return None;
@@ -271,7 +270,6 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             Val::None
         }
         "can_dig" | "dig_spot" => {
-            // Like CraftSniffer canDig and findPossibleDigLocation.
             let level = HostLevel {
                 reader: crate::explosion::Reader(&g.chunks),
                 tick,
@@ -287,7 +285,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             }
         }
         "ignite" => {
-            // Like the Paper SulfurCube ignite, true once the fuse burns.
+            // True once the fuse burns.
             let e = g.entities.get_mut(id)?;
             if kind(e) != "sulfur_cube" {
                 return None;
@@ -302,7 +300,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             yes(g.ent(id).is_some_and(|e| e.sulfur_primed()))
         }
         "ram" => {
-            // Like the Paper Goat ram, the goat goes for a living entity.
+            // The goat goes for a living entity.
             let target = v.int()?;
             if target == id || g.ent(target).is_none_or(|t| !t.is_alive()) {
                 return None;
@@ -354,7 +352,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     Val::None
                 }
                 ("restock", "villager") => {
-                    // Like Villager restock, demand first, then the uses start over.
+                    // Demand first, then the uses start over.
                     update_demand(e)?;
                     let m = e.mob_mut()?;
                     for o in &mut m.x.trading.as_deref_mut()?.offers {
@@ -373,12 +371,12 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                 }
                 ("add_trades", "villager") => {
                     let n = usize::try_from(v.int()?).ok().filter(|n| *n > 0)?;
-                    // Offers that were never shown come first, like vanilla getOffers.
+                    // Offers that were never shown come first.
                     e.trade_offers();
                     yes(add_trades(e, n)?)
                 }
                 ("increase_level", "villager") => {
-                    // Like Paper increaseLevel, each level up adds the trades of the new level.
+                    // Each level up adds the trades of the new level.
                     let n = v.int().filter(|n| *n > 0)?;
                     let target = villager_level(e) + n;
                     if !(1..=5).contains(&target) {
@@ -407,7 +405,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     Val::None
                 }
                 ("shear", _) => {
-                    // Like the Paper shear, with the sound in the given category.
+                    // With the sound in the given category.
                     let source = v.int().filter(|s| (0..=10).contains(s))?;
                     if !matches!(
                         name,
@@ -447,7 +445,7 @@ fn cost_of(s: &ItemStack) -> Option<ItemCost> {
     })
 }
 
-/// Writes offers like the Java MerchantRecipe codec, see SpeciesVillagers.
+/// Writes offers, see SpeciesVillagers.
 fn write_offers(w: &mut WireWriter, offers: &[MerchantOffer]) {
     w.int(offers.len() as i32);
     for o in offers {
@@ -477,7 +475,7 @@ fn read_offers(r: &mut WireReader<'_>) -> Option<Vec<MerchantOffer>> {
         let (uses, max_uses, _reward, xp) = (r.int()?, r.int()?, r.int()?, r.int()?);
         let mult = f64::from_bits(r.long()? as u64) as f32;
         let (demand, special) = (r.int()?, r.int()?);
-        // Like the vanilla offer, a recipe needs a result and a first cost.
+        // A recipe needs a result and a first cost.
         let Some(cost_a) = costs.first().and_then(cost_of) else {
             continue;
         };
@@ -509,7 +507,7 @@ impl crate::host::GameHost {
         // Actions need the world, so they run only where the entity table may change.
         let (out, recs) = crate::world_access::game_mut(|g| {
             let out = act(g, id, &action, &v)?;
-            // The mob and the one the action made are read again at once, like Paper sees them.
+            // The mob and the one the action made are read again at once.
             let made = match (action.as_str(), &out) {
                 ("zombify" | "duplicate", Val::Long(n)) => i32::try_from(*n).ok(),
                 _ => None,
@@ -530,7 +528,7 @@ impl crate::host::GameHost {
                     ops.mobs.insert(x, r);
                 }
                 None => {
-                    ops.mobs.remove(&x);
+                    ops.mobs.remove(x);
                 }
             }
         }

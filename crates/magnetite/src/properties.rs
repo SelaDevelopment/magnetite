@@ -85,7 +85,7 @@ const RENAMED: &[(&str, &str)] = &[
 /// Characters of a management server secret.
 const SECRET_CHARS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
 
-/// A random 40 character secret like vanilla SecurityConfig.
+/// A random 40 character secret.
 pub fn generate_secret() -> String {
     let mut seed = uuid::Uuid::new_v4().as_u128() ^ uuid::Uuid::new_v4().as_u128().rotate_left(64);
     (0..40)
@@ -250,7 +250,7 @@ impl Properties {
         std::fs::write(path, props.to_text())
     }
 
-    /// Writes the file like vanilla, keys sorted.
+    /// Writes the file, keys sorted.
     pub fn to_text(&self) -> String {
         let mut sorted: Vec<&(String, String)> = self.entries.iter().collect();
         sorted.sort_by(|a, b| a.0.cmp(&b.0));

@@ -43,10 +43,10 @@ pub enum Phase {
 const PURPLE: i32 = 5;
 /// The darken screen bit of the bar flags.
 const DARKEN: u8 = 1;
-/// The level event of a wither shot, like WITHER_SHOOT.
+/// The level event of a wither shot.
 const WITHER_SHOOT: i32 = 1024;
 
-/// The boss bar a wither keeps, like the vanilla ServerBossEvent of WitherBoss.
+/// The boss bar a wither keeps.
 #[derive(Debug, Clone)]
 pub struct BossBar {
     /// Bar id on the wire.
@@ -61,7 +61,7 @@ pub struct BossBar {
     pub flags: u8,
     /// Filled share from zero to one.
     pub progress: f32,
-    /// Shown at all, like the Bukkit visible switch.
+    /// Shown at all.
     pub visible: bool,
     /// Ids of the players that see the bar.
     pub players: BTreeSet<i32>,
@@ -119,7 +119,7 @@ impl Boss {
             invul,
             skull_cd: [40, 50, 60],
             break_ticks: 0,
-            // A charging wither starts with an empty bar, like makeInvulnerable.
+            // A charging wither starts with an empty bar.
             bar: BossBar::wither(if invul > 0 { 0.0 } else { 1.0 }),
         }
     }
@@ -155,7 +155,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Switches the dragon to a phase, like the vanilla phase manager setPhase.
+    /// Switches the dragon to a phase.
     pub fn set_phase(&mut self, phase: Phase) {
         self.boss().phase = phase;
         self.boss().timer = 0;
@@ -465,7 +465,7 @@ impl<P> Entity<P> {
             let spawn = crate::entity_events::regain::WITHER_SPAWN;
             self.heal_mob(max / WITHER_CHARGE as f32, spawn);
             self.m().x.fly_to = None;
-            // Like Paper, a cancelled prime event skips the blast but not the sound.
+            // A cancelled prime event skips the blast but not the sound.
             if left == 0
                 && let Some((power, fire)) = crate::life_events::prime_entity(self, 7.0, false)
             {
@@ -479,6 +479,7 @@ impl<P> Entity<P> {
                     by_player: false,
                     damage_kind: DamageSource::kind_of("minecraft:explosion"),
                     interaction: crate::entity::ExplosionInteraction::Mob,
+                    block: None,
                 }));
             }
             if left == 0 {
@@ -551,7 +552,7 @@ impl<P> Entity<P> {
         self.boss().bar.progress = progress;
     }
 
-    // Where a head of the wither sits, like WitherBoss getHeadX, getHeadY and getHeadZ.
+    // Where a head of the wither sits.
     fn wither_head(&self, head: usize) -> Vec3 {
         let scale = self.mob_attribute("scale").map_or(1.0, |(_, v)| v);
         let height = if head == 0 { 3.0 } else { 2.2 };
@@ -567,7 +568,7 @@ impl<P> Entity<P> {
         )
     }
 
-    /// Fires a wither skull from one head at a point, like WitherBoss performRangedAttack.
+    /// Fires a wither skull from one head at a point.
     pub(crate) fn wither_shoot(
         &mut self,
         head: usize,
@@ -596,7 +597,7 @@ impl<P> Entity<P> {
             false,
             crate::entity::entity_rng(),
         );
-        // The skull takes the rotation of the wither, like the hurting projectile owner constructor.
+        // The skull takes the rotation of the wither.
         skull.yaw = self.yaw;
         skull.pitch = self.pitch;
         if dangerous {
@@ -608,7 +609,7 @@ impl<P> Entity<P> {
         fx.push(Effect::Spawn(Box::new(skull)));
     }
 
-    /// The ranged attack plugins start, the center head fires, like performRangedAttack with power.
+    /// The ranged attack plugins start, the center head fires.
     pub(crate) fn wither_ranged(&mut self, t: &crate::entity::NearPlayer, fx: &mut Vec<Effect>) {
         let at = Vec3::new(t.pos.x, t.pos.y + t.eye_height * 0.5, t.pos.z);
         let dangerous = self.rng.next_float() < 0.001;

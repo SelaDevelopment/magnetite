@@ -16,6 +16,8 @@ pub enum Action {
         damage: &'static str,
         /// Damage before armor.
         amount: f32,
+        /// The block that hurts.
+        pos: Pos,
     },
     /// Adds velocity.
     Push {
@@ -33,7 +35,7 @@ pub enum Action {
         /// The burning block.
         pos: Pos,
     },
-    /// Slows the next move by factors, like cobwebs.
+    /// Slows the next move by factors.
     Stick {
         /// Entity.
         id: i32,
@@ -52,7 +54,7 @@ pub struct Touch<'a> {
     pub moved: bool,
     /// Already burning.
     pub on_fire: bool,
-    /// Stepping carefully, like a sneaking player.
+    /// Stepping carefully.
     pub careful: bool,
 }
 
@@ -94,7 +96,7 @@ pub fn is_land_block(state: u32) -> bool {
     table().get(state as usize).is_some_and(|f| f & LAND != 0)
 }
 
-/// An entity overlaps a block, like entityInside.
+/// An entity overlaps a block.
 pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<Action>) {
     let id = t.entity.id;
     if t.entity.spectator {
@@ -106,6 +108,7 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             id,
             damage: "cactus",
             amount: 1.0,
+            pos,
         }),
         "sweet_berry_bush" if state::int(s, "age") > 0 && t.entity.kind != "minecraft:fox" => {
             out.push(Action::Stick {
@@ -117,6 +120,7 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
                     id,
                     damage: "sweet_berry_bush",
                     amount: 1.0,
+                    pos,
                 });
             }
         }
@@ -124,7 +128,7 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
             id,
             mult: [0.25, 0.05, 0.25],
         }),
-        // Frostbites wade through powder snow, like Frostbite makeStuckInBlock.
+        // Frostbites wade through powder snow.
         "powder_snow" if t.entity.kind != "minecraft:frostbite" => out.push(Action::Stick {
             id,
             mult: [0.9, 1.5, 0.9],
@@ -142,13 +146,15 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
                 id,
                 damage: "in_fire",
                 amount: if soul { 2.0 } else { 1.0 },
+                pos,
             });
         }
         "campfire" | "soul_campfire" if t.entity.living && state::flag(s, "lit") => {
             out.push(Action::Hurt {
                 id,
-                damage: "in_fire",
+                damage: "campfire",
                 amount: if n.starts_with("soul") { 2.0 } else { 1.0 },
+                pos,
             });
         }
         "lava" => {
@@ -161,6 +167,7 @@ pub fn touch(level: &mut dyn Level, s: u32, pos: Pos, t: &Touch, out: &mut Vec<A
                 id,
                 damage: "lava",
                 amount: 4.0,
+                pos,
             });
         }
         "bubble_column" => {
@@ -189,53 +196,15 @@ fn is_clear_above(level: &dyn Level, pos: Pos) -> bool {
         && magnetite_data::blocks::fluid(above) == magnetite_data::blocks::Fluid::None
 }
 
-/// An entity stands on a block, like stepOn.
-pub fn step_on(s: u32, t: &Touch, out: &mut Vec<Action>) {
+/// An entity stands on a block.
+pub fn step_on(s: u32, pos: Pos, t: &Touch, out: &mut Vec<Action>) {
     if state::is(s, "magma_block") && t.entity.living && !t.entity.spectator && !t.careful {
         out.push(Action::Hurt {
             id: t.entity.id,
             damage: "hot_floor",
             amount: 1.0,
+            pos,
         });
-    }
-}
-
-/// Factor applied to fall damage when landing on a block, like the fallOn variants.
-pub fn fall_multiplier(state: u32, sneaking: bool) -> f32 {
-    let n = name(state);
-    let n = n.strip_prefix("minecraft:").unwrap_or(n);
-    match n {
-        "hay_block" | "honey_block" => 0.2,
-        "slime_block" if !sneaking => 0.0,
-        "pointed_dripstone" | "icicle"
-            if state::prop(state, "vertical_direction") == Some("up")
-                && state::prop(state, "thickness") == Some("tip") =>
-        {
-            2.0
-        }
-        _ if n.ends_with("_bed") => 0.5,
-        _ => 1.0,
-    }
-}
-
-/// Extra fall distance counted when landing on a block, a stalagmite tip adds two blocks.
-pub fn fall_distance_bonus(state: u32) -> f64 {
-    if fall_multiplier(state, false) == 2.0 {
-        2.0
-    } else {
-        0.0
-    }
-}
-
-/// Vertical bounce of a block, the factor the downward speed turns into, none when it does not bounce.
-pub fn bounce_factor(state: u32, sneaking: bool, living: bool) -> Option<f64> {
-    let n = name(state);
-    let n = n.strip_prefix("minecraft:").unwrap_or(n);
-    let d = if living { 1.0 } else { 0.8 };
-    match n {
-        "slime_block" if !sneaking => Some(d),
-        _ if n.ends_with("_bed") && !sneaking => Some(0.66 * d),
-        _ => None,
     }
 }
 
@@ -285,31 +254,6 @@ mod tests {
         let mut out = Vec::new();
         touch(&mut l, s, [0, 1, 0], &t, &mut out);
         out
-    }
-
-    #[test]
-    fn fall_variants() {
-        let d = crate::state::default_of;
-        assert_eq!(fall_multiplier(d("minecraft:hay_block"), false), 0.2);
-        assert_eq!(fall_multiplier(d("minecraft:red_bed"), false), 0.5);
-        assert_eq!(fall_multiplier(d("minecraft:slime_block"), false), 0.0);
-        assert_eq!(fall_multiplier(d("minecraft:slime_block"), true), 1.0);
-        assert_eq!(fall_multiplier(d("minecraft:stone"), false), 1.0);
-        // An upward icicle tip hurts like a stalagmite, like IcicleBlock fallOn.
-        let tip = |n: &str, dir: &str| {
-            let s = crate::state::with(d(n), "vertical_direction", dir);
-            crate::state::with(s, "thickness", "tip")
-        };
-        assert_eq!(fall_multiplier(tip("minecraft:icicle", "up"), false), 2.0);
-        assert_eq!(fall_multiplier(tip("minecraft:icicle", "down"), false), 1.0);
-        assert_eq!(
-            fall_multiplier(tip("minecraft:sulfur_spike", "up"), false),
-            1.0
-        );
-        assert_eq!(
-            bounce_factor(d("minecraft:slime_block"), false, true),
-            Some(1.0)
-        );
     }
 
     #[test]
@@ -371,10 +315,10 @@ mod tests {
             careful: false,
         };
         let mut out = Vec::new();
-        step_on(s, &t, &mut out);
+        step_on(s, [0, 0, 0], &t, &mut out);
         assert_eq!(out.len(), 1);
         t.careful = true;
-        step_on(s, &t, &mut out);
+        step_on(s, [0, 0, 0], &t, &mut out);
         assert_eq!(out.len(), 1, "sneaking is safe on magma");
     }
 

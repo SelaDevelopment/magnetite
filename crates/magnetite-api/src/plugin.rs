@@ -53,7 +53,7 @@ pub struct PluginDescriptor {
     pub version: &'static str,
     /// One line description.
     pub description: &'static str,
-    /// Authors, separated by commas or by colons as Cargo writes them.
+    /// Authors, separated by commas or by colons.
     pub authors: &'static str,
     /// Plugins that must load first.
     pub depend: &'static [&'static str],

@@ -11,7 +11,7 @@ use magnetite_text::{Component, NamedColor};
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Commands Magnetite adds next to vanilla ones. Like Spigot tps, any operator may use them.
+/// Commands Magnetite adds next to vanilla ones. Any operator may use them.
 const EXTRA: &[(&str, u8, &str, &str)] = &[
     ("tps", 1, "bukkit.command.tps", "spigot"),
     ("memory", 1, "magnetite.command.memory", "magnetite"),
@@ -27,7 +27,7 @@ impl From<Component> for CommandError {
     }
 }
 
-/// How a top level command is allowed while plugins run, like Paper.
+/// How a top level command is allowed while plugins run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Gate {
     /// A vanilla command and its level. Level zero ones need a permission everyone has by default.
@@ -173,7 +173,7 @@ fn mark(base: &Tree, b: usize, other: &Tree, o: usize, seen: &mut [bool]) {
     }
 }
 
-// The node a redirect chain ends at, the way Paper flattens its namespaced aliases.
+// The node a redirect chain ends at.
 fn flatten(tree: &Tree, mut node: usize) -> usize {
     while let Some(r) = tree.nodes[node].redirect {
         if r as usize == tree.root || r as usize == node {
@@ -433,7 +433,7 @@ impl Dispatcher {
         t
     }
 
-    /// Like execute for a full source, so a bad line reaches the output the source has.
+    /// Runs a line for a full source, so a bad line reaches the output the source has.
     pub fn execute_as(
         &self,
         server: &mut dyn Server,
@@ -492,7 +492,7 @@ impl Dispatcher {
         self.run_parsed(server, crate::exec::ExecSource::new(source.clone()), parsed)
     }
 
-    /// Suggestions for a command line, like the vanilla answer to a suggestion request.
+    /// Suggestions for a command line.
     pub fn suggest(&self, server: &mut dyn Server, source: &Source, line: &str) -> Suggestions {
         self.suggest_in(server, source, line, self.tree(source.level))
     }
@@ -635,7 +635,7 @@ impl<'a> Ctx<'a> {
         self.walk.has(self.tree, literal)
     }
 
-    /// A block position argument checked like vanilla getLoadedBlockPos in the source dimension.
+    /// A block position argument checked.
     pub fn loaded_pos(&self, name: &str) -> Result<[i32; 3], CommandError> {
         let p = crate::args::block_pos(
             self.arg(name).unwrap_or(""),

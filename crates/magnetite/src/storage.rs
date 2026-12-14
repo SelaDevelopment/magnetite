@@ -25,7 +25,7 @@ const FORCED_LEVEL: i32 = 31;
 pub(crate) const AUTOSAVE_TICKS: u64 = 6000;
 /// Ticks one automatic save is spread over.
 const SPREAD_TICKS: usize = 600;
-// Player files an automatic save builds per tick, like the player save limit of Paper.
+// Player files an automatic save builds per tick.
 const PLAYER_SAVES_PER_TICK: usize = 64;
 const LEVEL_VERSION: i32 = 19133;
 
@@ -392,6 +392,29 @@ fn epoch_millis() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_millis() as i64)
+}
+
+// True for a folder that still has the chunks of the layout before dimensions had their own folders.
+fn old_layout(root: &Path) -> bool {
+    let has_regions = |dir: PathBuf| {
+        std::fs::read_dir(dir).is_ok_and(|mut d| {
+            d.any(|f| f.is_ok_and(|f| f.path().extension().is_some_and(|e| e == "mca")))
+        })
+    };
+    has_regions(root.join("region"))
+        && !has_regions(root.join("dimensions/minecraft/overworld/region"))
+}
+
+/// Refuses a world no server of a recent version upgraded, which would look empty here.
+pub(crate) fn check_world(config: &crate::Config) -> anyhow::Result<()> {
+    let root = config.server_dir.join(&config.level_name);
+    anyhow::ensure!(
+        !old_layout(&root),
+        "The world {} was saved by an older Minecraft version. Make a backup, start it once with the vanilla {} server and --forceUpgrade, then start Magnetite again.",
+        root.display(),
+        magnetite_data::version::VERSION_NAME
+    );
+    Ok(())
 }
 
 impl WorldStore {
@@ -914,7 +937,8 @@ pub(crate) fn player_to_nbt(e: &GameEntity) -> Option<Compound> {
     Some(tag)
 }
 
-fn uuid_tag(id: &uuid::Uuid) -> Tag {
+/// A uuid saved as four ints.
+pub(crate) fn uuid_tag(id: &uuid::Uuid) -> Tag {
     let b = id.as_u128();
     Tag::IntArray(vec![
         (b >> 96) as i32,
@@ -924,7 +948,8 @@ fn uuid_tag(id: &uuid::Uuid) -> Tag {
     ])
 }
 
-fn read_uuid(t: &Tag) -> Option<uuid::Uuid> {
+/// The uuid of four saved ints.
+pub(crate) fn read_uuid(t: &Tag) -> Option<uuid::Uuid> {
     match t {
         Tag::IntArray(v) if v.len() == 4 => Some(uuid::Uuid::from_u128(
             v.iter()
@@ -1126,7 +1151,7 @@ pub(crate) fn read_tags(tag: &Compound) -> std::collections::BTreeSet<String> {
     }
 }
 
-/// Noise biomes a flat world gives a chunk that was never saved, its one biome like the vanilla flat generator.
+/// Noise biomes a flat world gives a chunk that was never saved, its one biome.
 pub(crate) fn flat_noise(
     generator: &magnetite_world::FlatGenerator,
     dim: u8,
@@ -1146,11 +1171,13 @@ pub(crate) fn load_or_generate(
         &dyn Fn(ChunkPos) -> Option<Vec<u32>>,
     ),
 ) -> (magnetite_world::Chunk, Vec<Compound>) {
-    if let Ok(Some(tag)) = chunks.load_raw(pos)
-        && stage_of(&tag) == Some(Stage::Full)
-    {
+    let saved = chunks.load_raw(pos).ok().flatten();
+    if let Some(tag) = saved.as_ref().filter(|t| magnetite_anvil::is_ancient(t)) {
+        chunks.set_aside(pos, tag);
+    }
+    if let Some(tag) = saved.filter(|t| stage_of(t) == Some(Stage::Full)) {
         let (min_y, height) = magnetite_data::dims::height_of(dim);
-        // Chunks saved before block biomes read their neighbours like the vanilla biomes step, the held ones first.
+        // Chunks saved before block biomes read their neighbours, the held ones first.
         let neighbour = |p: ChunkPos| {
             chunks
                 .neighbour_noise_biomes(p, min_y, height)
@@ -1165,7 +1192,10 @@ pub(crate) fn load_or_generate(
                 chunks.set_loaded_biomes(pos, Some(c.column_biomes()));
                 return (c, chunks.load_entities(pos).unwrap_or_default());
             }
-            Err(e) => tracing::warn!("chunk {} {} is corrupt, making it again: {e}", pos.x, pos.z),
+            Err(e) => {
+                tracing::warn!("chunk {} {} is corrupt, making it again: {e}", pos.x, pos.z);
+                chunks.set_aside(pos, &tag);
+            }
         }
     }
     let c = make();
@@ -1221,9 +1251,20 @@ impl Game {
         vehicle: Option<i32>,
         knots: &mut Vec<[i32; 3]>,
     ) -> Option<i32> {
+        use magnetite_worldgen::structure::level::FRESH_KEY;
+        let fresh = tag.contains_key(FRESH_KEY).then(|| {
+            let mut t = tag.clone();
+            t.shift_remove(FRESH_KEY);
+            t
+        });
+        let tag = fresh.as_ref().unwrap_or(tag);
         let id = self.entities.reserve_id();
         let mut e = entity_from_tag(tag, id)?;
         resolve_cloud_potion(&mut e, tag);
+        let company = match fresh {
+            Some(_) => crate::mob_world::finalize_structure_mob(self, &mut e),
+            None => Vec::new(),
+        };
         if let Some(magnetite_entity::LeashSave::Knot(p)) = e.leash_save {
             knots.push(p);
         }
@@ -1248,6 +1289,7 @@ impl Game {
                 self.spawn_saved_entity(p, Some(id), knots);
             }
         }
+        self.apply_effects(company);
         Some(id)
     }
 
@@ -1435,7 +1477,7 @@ impl Game {
         self.dims.active
     }
 
-    // The vehicle stack a player rides with exactly one player aboard, like vanilla RootVehicle.
+    // The vehicle stack a player rides with exactly one player aboard.
     fn put_root_vehicle(&self, e: &GameEntity, tag: &mut Compound) {
         let Some(vehicle) = e.vehicle else {
             return;
@@ -1497,7 +1539,7 @@ impl Game {
             }
             let (owner, uuid) = e.thing().map_or((None, None), |t| (t.owner, t.owner_uuid));
             let online = owner.filter(|o| self.views.contains_key(o));
-            // Like vanilla, a pearl finds its owner by uuid anywhere among the online players.
+            // A pearl finds its owner by uuid anywhere among the online players.
             match (online, uuid) {
                 (Some(_), _) => {}
                 (None, Some(u)) if tick.is_multiple_of(20) => {
@@ -1708,7 +1750,7 @@ impl Game {
             if unsafe { self.entities.get_shared(id) }.is_none_or(|e| e.vehicle.is_some()) {
                 continue;
             }
-            // A mount and the pearls of an online player are saved with the player, like vanilla.
+            // A mount and the pearls of an online player are saved with the player.
             if !unloading && self.saved_with_player(id) {
                 continue;
             }
@@ -1751,7 +1793,7 @@ impl Game {
         self.save_chunk_entities(pos, false);
     }
 
-    /// Notes changed block biomes of held chunks, which biome upgrades of saved neighbours read like vanilla.
+    /// Notes changed block biomes of held chunks, which biome upgrades of saved neighbours read.
     pub(crate) fn biomes_changed<'a>(&self, touched: impl IntoIterator<Item = &'a ChunkPos>) {
         for pos in touched {
             if let Some(c) = self.chunks.get(pos) {
@@ -1776,6 +1818,36 @@ impl Game {
         }
     }
 
+    /// Saves changed chunks at the edge of the world, ahead of generation beside them that reads their blocks.
+    pub(crate) fn sync_edge_chunks(&mut self, wanted: &[ChunkPos]) {
+        let Some(cg) = self.chunkgen.clone() else {
+            return;
+        };
+        let mut near: Vec<ChunkPos> = wanted
+            .iter()
+            .flat_map(|c| {
+                (-2..=2).flat_map(move |x| (-2..=2).map(move |z| ChunkPos::new(c.x + x, c.z + z)))
+            })
+            .collect();
+        near.sort_unstable_by_key(|p| (p.x, p.z));
+        near.dedup();
+        near.retain(|p| {
+            let cell = self.chunks.get_mut(p);
+            cell.is_some_and(|c| c.inner_mut().unsaved)
+        });
+        if near.is_empty() {
+            return;
+        }
+        let edge = cg.beside_missing(near);
+        if edge.is_empty() {
+            return;
+        }
+        self.land_ores();
+        for p in edge {
+            self.save_loaded_chunk(p);
+        }
+    }
+
     /// Copies the blocks of changed chunks from before blending, ahead of generation that may read them.
     pub(crate) fn sync_old_chunks(&mut self) {
         for (pos, edits) in self.store.chunks.held_old_list() {
@@ -1790,7 +1862,7 @@ impl Game {
         }
     }
 
-    // Puts the heights blending found for a held old chunk into its save data, which alone saves nothing like vanilla.
+    // Puts the heights blending found for a held old chunk into its save data, which alone saves nothing.
     fn keep_blend_heights(&mut self, pos: ChunkPos) {
         let Some(h) = self.chunkgen.as_ref().and_then(|cg| cg.blend_heights(pos)) else {
             return;
@@ -1857,7 +1929,7 @@ impl Game {
 
     /// Queues everything that is not saved yet for a full save.
     pub(crate) fn save_everything(&mut self, flush: bool) -> bool {
-        // Like ServerLevel save of Paper, each world fires its save event before it saves.
+        // Each world fires its save event before it saves.
         crate::plugin_events::world_save(self.dims.active);
         self.management_save(false);
         let ids: Vec<i32> = self.views.keys().copied().collect();
@@ -1946,7 +2018,7 @@ impl Game {
                 self.world.cmd.forceloaded = forced.clone();
                 self.dims.cur.forced = forced;
             }
-            // Worlds with forced chunks load at startup and stay loaded, like vanilla.
+            // Worlds with forced chunks load at startup and stay loaded.
             let others: Vec<u8> = self
                 .worlds
                 .defs
@@ -1971,7 +2043,7 @@ impl Game {
             } else {
                 self.save_portal_index();
             }
-            // Like Paper, every world fires its own save event.
+            // Every world fires its own save event.
             crate::plugin_events::world_save(self.dims.active);
             self.store
                 .write_chunk_tickets(self.dims.active, &self.dims.cur.forced);
@@ -2087,7 +2159,7 @@ mod tests {
             ),
             (7, 999, 321, true, true)
         );
-        // The sky starts where the flags point, like prepareWeather.
+        // The sky starts where the flags point.
         assert_eq!((wd.rain_level, wd.thunder_level), (1.0, 1.0));
         assert_eq!(wd.shown(), magnetite_command::Weather::Thunder);
         assert_eq!(back.difficulty, Difficulty::Hard);
@@ -2098,6 +2170,29 @@ mod tests {
             Some(&Tag::Int(7))
         );
         drop(again);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_world_of_an_older_layout_is_refused() {
+        let dir = std::env::temp_dir().join(format!("magnetite-layout-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let config = crate::Config {
+            server_dir: dir.clone(),
+            ..Default::default()
+        };
+        let world = dir.join(&config.level_name);
+        assert!(check_world(&config).is_ok(), "a new world");
+        let region = |at: &str| {
+            let folder = world.join(at);
+            std::fs::create_dir_all(&folder).expect("folder");
+            std::fs::write(folder.join("r.0.0.mca"), []).expect("file");
+        };
+        region("region");
+        let told = check_world(&config).expect_err("an old world").to_string();
+        assert!(told.contains("--forceUpgrade"), "{told}");
+        region("dimensions/minecraft/overworld/region");
+        assert!(check_world(&config).is_ok(), "an upgraded world");
         let _ = std::fs::remove_dir_all(dir);
     }
 }

@@ -1,4 +1,4 @@
-// Mobs that turn into other mobs like Mob convertTo. The game swaps them in the commit phase.
+// Mobs that turn into other mobs. The game swaps them in the commit phase.
 
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::entity_events::{EffectCause, cause};
@@ -32,9 +32,9 @@ const NAUSEA_TICKS: i32 = 200;
 /// Why a mob changes, which decides what it turns into.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Conversion {
-    /// A zombie drowned or a husk or frostbite soaked, like the drowning tracker.
+    /// A zombie drowned or a husk or frostbite soaked.
     Drowned,
-    /// A skeleton, zombie, husk or drowned froze in powder snow, like the freezing tracker.
+    /// A skeleton, zombie, husk or drowned froze in powder snow.
     Frozen,
     /// A piglin, piglin brute or hoglin stayed too long where piglins zombify.
     Zombified,
@@ -142,7 +142,7 @@ fn tracker_of(name: &str) -> Option<&'static Tracker> {
     }
 }
 
-// The freezing tracker of zombies that turn in powder snow, like convertsWhenFreezing.
+// The freezing tracker of zombies that turn in powder snow.
 fn frost_tracker_of(name: &str) -> Option<&'static Tracker> {
     matches!(name, "zombie" | "husk" | "drowned").then_some(&ZOMBIE_FREEZING)
 }
@@ -253,7 +253,7 @@ impl<P> Entity<P> {
         self.meta_flag(entity::DATA_SILENT.index)
     }
 
-    /// Counts the conversions of a mob, like zombie trackers, zombification and tadpole growth.
+    /// Counts the conversions of a mob.
     pub(crate) fn tick_conversion(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(name) = self
             .mob()
@@ -267,7 +267,7 @@ impl<P> Entity<P> {
         }
         match name {
             "zombie" | "husk" | "drowned" | "frostbite" => {
-                // Like Zombie tick, the drowning tracker runs before the freezing one.
+                // The drowning tracker runs before the freezing one.
                 let mut converts = false;
                 if let Some(t) = tracker_of(name) {
                     let wet = self.in_water && self.eyes_in_water(level);
@@ -291,7 +291,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // One tick of a conversion tracker, like ConversionTracker tick. True when it converts.
+    // One tick of a conversion tracker. True when it converts.
     fn tick_tracker(&mut self, afflicted: bool, t: &Tracker, fx: &mut Vec<Effect>) -> bool {
         if self.mob().is_none_or(|m| m.x.no_ai) {
             return false;
@@ -330,7 +330,7 @@ impl<P> Entity<P> {
         converts
     }
 
-    /// True when armor in the freeze immune wearables tag is worn, like isWearingFreezeImmuneWearables.
+    /// True when armor in the freeze immune wearables tag is worn.
     pub fn wears_freeze_immune(&self) -> bool {
         [
             super::equip::FEET,
@@ -353,7 +353,7 @@ impl<P> Entity<P> {
         powder_snow().contains(&level.block(x, y, z))
     }
 
-    // Piglins and hoglins zombify where the dimension lets them, like customServerAiStep.
+    // Piglins and hoglins zombify where the dimension lets them.
     fn tick_zombify(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(m) = self.mob() else {
             return;
@@ -443,7 +443,7 @@ impl<P> Entity<P> {
         counts.then_some(m.x.convert.as_deref()?.time)
     }
 
-    /// Sets the time affliction_time reads, like setInWaterTime. False for other mobs.
+    /// Sets the time affliction_time reads. False for other mobs.
     pub fn set_affliction_time(&mut self, ticks: i32) -> bool {
         if self.affliction_time().is_none() {
             return false;
@@ -472,7 +472,7 @@ impl<P> Entity<P> {
         (m.x.name == "tadpole").then(|| m.x.convert.as_ref().map_or(0, |s| s.time))
     }
 
-    /// Sets the age of a tadpole, which grows into a frog once old enough, like Tadpole setAge.
+    /// Sets the age of a tadpole, which grows into a frog once old enough.
     pub fn set_tadpole_age(&mut self, age: i32, fx: &mut Vec<Effect>) {
         if self.kind.name != "minecraft:tadpole" {
             return;
@@ -490,7 +490,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A player feeds a tadpole frog food, true when it eats, like Tadpole mobInteract.
+    /// A player feeds a tadpole frog food, true when it eats.
     pub fn feed_tadpole(&mut self, food: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         let frog_food = magnetite_data::network::tags()
             .get("minecraft:item")
@@ -502,14 +502,14 @@ impl<P> Entity<P> {
         let Some(age) = self.tadpole_age() else {
             return false;
         };
-        // Like getSpeedUpSecondsWhenFeeding, a tenth of the time left in whole seconds.
+        // A tenth of the time left in whole seconds.
         let left = (FROG_AGE - age).max(0);
         let seconds = ((left / 20) as f32 * 0.1) as i32;
         self.set_tadpole_age(age.saturating_add(seconds * 20), fx);
         true
     }
 
-    /// A villager a zombie killed may turn into a zombie villager like Zombie killedEntity.
+    /// A villager a zombie killed may turn into a zombie villager.
     pub(super) fn zombie_kill(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) -> bool {
         if self.kind.name != "minecraft:villager" {
             return false;
@@ -529,7 +529,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// A villager the zombie did not infect after all drops its loot, like a plain death.
+    /// A villager the zombie did not infect after all drops its loot.
     pub fn uninfected(&mut self, fx: &mut Vec<Effect>) {
         if let Some((src, _)) = self.mob().and_then(|m| m.last_damage) {
             self.drop_loot(&src, fx);
@@ -672,7 +672,6 @@ impl<P> Entity<P> {
             }
             (Conversion::Infection { .. }, _) => self.infect_into(&mut to, difficulty),
             (Conversion::Lightning { .. }, "zombified_piglin") => {
-                // Like populateDefaultEquipmentSlots of the zombified piglin.
                 let weapon = if to.rng.next_int(20) == 0 {
                     "golden_spear"
                 } else {
@@ -690,7 +689,7 @@ impl<P> Entity<P> {
         Some(to)
     }
 
-    // The villager life a zombie villager keeps, like convertVillagerToZombieVillager.
+    // The villager life a zombie villager keeps.
     fn infect_into(&self, to: &mut Entity<Infallible>, difficulty: u8) {
         let finalized = self.meta_flag(villager::DATA_VILLAGER_DATA_FINALIZED.index);
         if let Some(d) = self.meta.get(villager::DATA_VILLAGER_DATA.index).cloned() {
@@ -724,7 +723,7 @@ impl<P> Entity<P> {
         reroll_hand(to);
     }
 
-    /// A plugin stopped a conversion, which starts over like the Paper fixes against repeats.
+    /// A plugin stopped a conversion, which starts over.
     pub fn conversion_cancelled(&mut self, how: Conversion) {
         match how {
             Conversion::Drowned | Conversion::Frozen => {
@@ -754,19 +753,12 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A piglin about to zombify stops admiring and drops the gold it took, like cancelAdmiring.
-    pub fn stop_admiring(&mut self) -> Option<ItemStack> {
-        let m = self.mob_mut()?;
-        m.x.barter.take()?;
-        Some(item("gold_ingot"))
-    }
-
-    /// A villager struck into a witch gives up its points of interest, like releaseAllPois.
+    /// A villager struck into a witch gives up its points of interest.
     pub fn release_pois(&mut self, fx: &mut Vec<Effect>) {
         self.villager_died(fx);
     }
 
-    /// A zombie villager whose cure a plugin stopped no longer cures, like Paper time of minus one.
+    /// A zombie villager whose cure a plugin stopped no longer cures.
     pub fn stop_curing(&mut self) {
         if let Some(z) = self.zv_mut() {
             z.conversion = -1;
@@ -808,7 +800,7 @@ impl<P> Entity<P> {
         replaces
     }
 
-    /// Lightning struck a mooshroom, which changes color once per bolt, like its thunderHit.
+    /// Lightning struck a mooshroom, which changes color once per bolt.
     pub fn mooshroom_struck(&mut self, bolt: Uuid, fx: &mut Vec<Effect>) {
         let Some(s) = self.convert_state() else {
             return;
@@ -824,7 +816,7 @@ impl<P> Entity<P> {
         self.play_sound("minecraft:entity.mooshroom.convert", 2.0, 1.0, fx);
     }
 
-    /// Lightning charges a creeper, like its thunderHit.
+    /// Lightning charges a creeper.
     pub fn charge_creeper(&mut self) {
         let Some(m) = self.mob_mut() else {
             return;
@@ -834,7 +826,7 @@ impl<P> Entity<P> {
             .set(creeper::DATA_IS_POWERED.index, MetaValue::Boolean(true));
     }
 
-    /// Writes the conversion counters, like the vanilla addAdditionalSaveData of each type.
+    /// Writes the conversion counters.
     pub(crate) fn save_conversion(&self, tag: &mut Compound) {
         let Some(m) = self.mob() else {
             return;
@@ -842,7 +834,6 @@ impl<P> Entity<P> {
         let s = m.x.convert.as_deref();
         let time = s.map_or(0, |s| s.time);
         let name = m.x.name;
-        // Like ConversionTracker addAdditionalSaveData of each tracker the type runs.
         for t in [tracker_of(name), frost_tracker_of(name)]
             .into_iter()
             .flatten()
@@ -874,7 +865,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Reads what save_conversion wrote, like the vanilla readAdditionalSaveData of each type.
+    /// Reads what save_conversion wrote.
     pub(crate) fn load_conversion(&mut self, tag: &Compound) {
         let Some(name) = self
             .mob()

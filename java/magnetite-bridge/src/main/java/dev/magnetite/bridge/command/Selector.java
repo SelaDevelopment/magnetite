@@ -26,7 +26,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.scoreboard.Team;
 import org.jspecify.annotations.Nullable;
 
-/** A parsed entity selector, a player name or an entity UUID, like vanilla EntitySelectorParser. */
+/** A parsed entity selector, a player name or an entity UUID. */
 public final class Selector {
 
     static final SimpleCommandExceptionType INVALID = simple("argument.entity.invalid");
@@ -315,7 +315,13 @@ public final class Selector {
     /** Finds the matching entities for a sender, players included. */
     public List<Entity> find(CommandSender sender, Location origin, @Nullable Entity executor)
             throws CommandSyntaxException {
-        if (usesSelector && !sender.hasPermission("minecraft.command.selector")) {
+        return find(sender, origin, executor, false);
+    }
+
+    /** Finds the matching entities, where bypassing permissions lets a selector through without the permission. */
+    public List<Entity> find(CommandSender sender, Location origin, @Nullable Entity executor,
+            boolean bypassPermissions) throws CommandSyntaxException {
+        if (usesSelector && !bypassPermissions && !sender.hasPermission("minecraft.command.selector")) {
             throw NOT_ALLOWED.create();
         }
         if (playerName != null) {

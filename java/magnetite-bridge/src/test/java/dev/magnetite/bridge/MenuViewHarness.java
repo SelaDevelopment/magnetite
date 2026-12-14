@@ -150,7 +150,7 @@ final class MenuViewHarness {
         return w.toBytes();
     }
 
-    // Ops Steve sent since a mark, as op and reader.
+    // Ops Steve sent since a mark.
     private static List<Object[]> opsSince(int mark) {
         List<Object[]> out = new ArrayList<>();
         List<Object[]> all = FakeRust.MENU_OPS;

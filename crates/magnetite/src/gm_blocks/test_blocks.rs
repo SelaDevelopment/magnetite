@@ -20,12 +20,12 @@ use serde_json::Value;
 const TEST: &str = "minecraft:test_block";
 const INSTANCE: &str = "minecraft:test_instance_block";
 
-/// Applies a test block packet like handleSetTestBlock.
+/// Applies a test block packet.
 pub(super) fn set(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = SetTestBlock::decode(&mut &body[..]) else {
         return;
     };
-    // Unknown mode ids read as the first mode, like TestBlockMode BY_ID.
+    // Unknown mode ids read as the first mode.
     let mode = usize::try_from(p.mode)
         .ok()
         .and_then(|i| TEST_MODES.get(i))
@@ -44,7 +44,7 @@ pub(super) fn set(game: &mut Game, player: i32, body: &[u8]) {
     set_state(game, pos, TEST, "mode", mode);
 }
 
-/// A powered log block writes its message to the server log, like TestBlockEntity log.
+/// A powered log block writes its message to the server log.
 pub(super) fn log(game: &mut Game, pos: Pos) {
     let Some(data) = be_data(game, pos, TEST) else {
         return;
@@ -128,7 +128,7 @@ impl TestDef {
         tr(key, vec![value.color(NamedColor::Blue)]).append(Component::text("\n"))
     }
 
-    /// Text that describes the test, like GameTestInstance describe.
+    /// Text that describes the test.
     pub fn describe(&self) -> Component {
         let type_key = if self.kind == "minecraft:block_based" {
             "test_instance.type.block_based"
@@ -158,7 +158,7 @@ impl TestDef {
     }
 }
 
-/// The data of a test instance block, like TestInstanceBlockEntity Data.
+/// The data of a test instance block.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Instance {
     pub test: Option<String>,
@@ -234,7 +234,7 @@ impl Instance {
         }
     }
 
-    /// Writes the data compound like the Data codec.
+    /// Writes the data compound.
     pub fn write(&self, c: &mut Compound) {
         let mut d = Compound::new();
         if let Some(t) = &self.test {
@@ -263,19 +263,19 @@ impl Instance {
         self.test.as_deref().and_then(TestDef::load)
     }
 
-    /// Rotation of the test turned by the rotation of the block, like getRotation.
+    /// Rotation of the test turned by the rotation of the block.
     pub fn rotation(&self, def: Option<&TestDef>) -> Rotation {
         def.map_or(Rotation::None, |d| d.rotation)
             .then(self.rotation)
     }
 
-    /// Corner of the structure, like getStructurePos.
+    /// Corner of the structure.
     pub fn structure_pos(&self, at: Pos, def: Option<&TestDef>) -> Pos {
         let p = def.map_or(0, |d| d.padding);
         [at[0] + p, at[1] + p + 1, at[2] + p + 1]
     }
 
-    /// Size after the rotation, like getTransformedSize.
+    /// Size after the rotation.
     pub fn transformed_size(&self, def: Option<&TestDef>) -> [i32; 3] {
         match self.rotation(def) {
             Rotation::Cw90 | Rotation::Ccw90 => [self.size[2], self.size[1], self.size[0]],
@@ -283,7 +283,7 @@ impl Instance {
         }
     }
 
-    /// Structure box as lowest and highest block, like getStructureBoundingBox.
+    /// Structure box as lowest and highest block.
     pub fn structure_box(&self, at: Pos, def: Option<&TestDef>) -> (Pos, Pos) {
         let a = self.structure_pos(at, def);
         let s = self.transformed_size(def);
@@ -294,7 +294,7 @@ impl Instance {
         )
     }
 
-    /// Corner the rotated template starts at, like getStartCorner.
+    /// Corner the rotated template starts at.
     pub fn start_corner(&self, at: Pos, def: Option<&TestDef>) -> Pos {
         let nw = self.structure_pos(at, def);
         let s = self.size;
@@ -306,7 +306,7 @@ impl Instance {
         }
     }
 
-    /// Positions of the barrier shell around the structure, like processStructureBoundary.
+    /// Positions of the barrier shell around the structure.
     pub fn boundary(&self, at: Pos, def: Option<&TestDef>) -> Vec<Pos> {
         let (lo, hi) = self.structure_box(at, def);
         let ceiling = !def.is_some_and(|d| d.sky_access);
@@ -355,7 +355,7 @@ fn store(game: &mut Game, pos: Pos, inst: &Instance, errors: bool) {
     put_be_data(game, pos, INSTANCE, data, true);
 }
 
-/// Applies a test instance block packet like handleTestInstanceBlockAction.
+/// Applies a test instance block packet.
 pub(super) fn action(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = TestInstanceBlockAction::decode(&mut &body[..]) else {
         return;
@@ -367,7 +367,7 @@ pub(super) fn action(game: &mut Game, player: i32, body: &[u8]) {
     let Some(inst) = Instance::of_packet(&p.data) else {
         return;
     };
-    // Unknown action ids read as init, like Action BY_ID.
+    // Unknown action ids read as init.
     let action = if (0..=6).contains(&p.action) {
         p.action
     } else {
@@ -411,7 +411,7 @@ fn read(game: &Game, pos: Pos) -> Option<Instance> {
     be_data(game, pos, INSTANCE).map(|d| Instance::read(&d))
 }
 
-/// Takes away the barriers, places the structure again and clears the status, like resetTest.
+/// Takes away the barriers, places the structure again and clears the status.
 fn reset(game: &mut Game, pos: Pos, player: i32) {
     let Some(mut inst) = read(game, pos) else {
         return;
@@ -432,7 +432,7 @@ fn reset(game: &mut Game, pos: Pos, player: i32) {
     }
 }
 
-/// Clears barriers from the shell around the structure, like removeBarriers.
+/// Clears barriers from the shell around the structure.
 pub(crate) fn remove_barriers(game: &mut Game, pos: Pos, inst: &Instance) {
     let def = inst.def();
     let shell = inst.boundary(pos, def.as_ref());
@@ -447,7 +447,7 @@ pub(crate) fn remove_barriers(game: &mut Game, pos: Pos, inst: &Instance) {
     });
 }
 
-/// Places the test structure like placeStructure, false without a test or template.
+/// Places the test structure, false without a test or template.
 pub(crate) fn place_structure(game: &mut Game, pos: Pos, inst: &Instance) -> bool {
     let Some(def) = inst.def() else {
         return false;
@@ -456,7 +456,7 @@ pub(crate) fn place_structure(game: &mut Game, pos: Pos, inst: &Instance) -> boo
         return false;
     };
     let (lo, hi) = inst.structure_box(pos, Some(&def));
-    // Like forceLoadChunks, the chunks of the structure stay loaded for good.
+    // The chunks of the structure stay loaded for good.
     for cx in (lo[0] >> 4)..=(hi[0] >> 4) {
         for cz in (lo[2] >> 4)..=(hi[2] >> 4) {
             game.dims.cur.forced.insert([cx, cz]);
@@ -484,7 +484,7 @@ pub(crate) fn place_structure(game: &mut Game, pos: Pos, inst: &Instance) -> boo
     true
 }
 
-/// Empties a box for a test, like StructureUtils clearSpaceForStructure and removeEntities.
+/// Empties a box for a test.
 fn clear_space(game: &mut Game, lo: Pos, hi: Pos) {
     let ground = lo[1] - 1;
     let stone = magnetite_block::state::default_of("minecraft:stone");
@@ -523,7 +523,7 @@ fn clear_space(game: &mut Game, lo: Pos, hi: Pos) {
     }
 }
 
-/// Saves the structure of a test, like saveTest, and gives the template name.
+/// Saves the structure of a test, and gives the template name.
 fn save(game: &mut Game, pos: Pos, player: i32) -> Option<String> {
     let inst = read(game, pos)?;
     let def = inst.def();
@@ -552,7 +552,7 @@ fn save(game: &mut Game, pos: Pos, player: i32) -> Option<String> {
     Some(name)
 }
 
-/// Saves the test, then exports it, which is off outside the test tools like exportTest.
+/// Saves the test, then exports it, which is off outside the test tools.
 fn export(game: &mut Game, pos: Pos, player: i32) {
     if save(game, pos, player).is_some() {
         tell(
@@ -563,7 +563,7 @@ fn export(game: &mut Game, pos: Pos, player: i32) {
     }
 }
 
-/// Prepares a test run like runTest, the GameTest runner itself is not part of this server.
+/// Prepares a test run, the GameTest runner itself is not part of this server.
 fn run(game: &mut Game, pos: Pos, player: i32) {
     let Some(inst) = read(game, pos) else {
         return;

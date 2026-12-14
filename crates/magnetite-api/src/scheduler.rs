@@ -364,7 +364,7 @@ macro_rules! scheduler_debug {
     };
 }
 
-/// Runs tasks in P3 inside the tile owning a chunk, like the Paper region scheduler.
+/// Runs tasks in P3 inside the tile owning a chunk.
 #[derive(Clone)]
 pub struct TileScheduler(Submitter);
 
@@ -424,7 +424,7 @@ impl TileScheduler {
 
 scheduler_debug!(TileScheduler);
 
-/// Runs tasks in P4 in the tile of an entity, like the Paper entity scheduler, or the retired callback if it is gone.
+/// Runs tasks in P4 in the tile of an entity, or the retired callback if it is gone.
 #[derive(Clone)]
 pub struct EntityScheduler(Submitter);
 
@@ -535,7 +535,7 @@ macro_rules! tick_scheduler {
 }
 
 tick_scheduler!(
-    /// Runs tasks in P1 like the Paper global region scheduler. Only world level state is live.
+    /// Runs tasks in P1. Only world level state is live.
     GlobalScheduler,
     TaskTarget::Global
 );

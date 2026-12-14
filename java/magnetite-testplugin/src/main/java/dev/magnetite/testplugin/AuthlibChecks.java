@@ -6,6 +6,7 @@ import com.google.common.collect.ImmutableMultimap;
 import com.google.common.collect.Multimap;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.net.URI;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.List;
@@ -17,10 +18,12 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Skull;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.bukkit.plugin.java.JavaPlugin;
+import org.bukkit.profile.PlayerTextures;
 
 /** Authlib objects used by reflection like plugins without a server dependency. */
 @SuppressWarnings("deprecation")
@@ -64,6 +67,7 @@ final class AuthlibChecks {
             PlayerProfile copy = (PlayerProfile) paper.getClass().getMethod("asBukkitCopy", profileClass)
                     .invoke(null, custom);
             out.add("auth copy " + has(copy, TEXTURES));
+            out.addAll(textureChecks(paper));
             // The profile field of skull meta.
             ItemStack head = new ItemStack(Material.PLAYER_HEAD);
             SkullMeta meta = (SkullMeta) head.getItemMeta();
@@ -130,6 +134,39 @@ final class AuthlibChecks {
             report(sender, later);
             sender.sendMessage("auth done");
         }, 5);
+    }
+
+    // Reads and changes the skin and cape of a profile, then saves it to a configuration file.
+    private static List<String> textureChecks(PlayerProfile signed) throws Exception {
+        List<String> out = new ArrayList<>();
+        PlayerProfile profile = Bukkit.createProfile(HEAD, "Skins");
+        PlayerTextures empty = profile.getTextures();
+        out.add("auth skin empty " + empty.isEmpty() + " " + empty.getSkin() + " " + empty.isSigned());
+        profile.setProperty(new ProfileProperty("textures", TEXTURES));
+        PlayerTextures textures = profile.getTextures();
+        out.add("auth skin " + textures.getSkin() + " " + textures.getSkinModel() + " " + textures.getCape());
+        String host = "http://textures.minecraft.net/texture/";
+        textures.setSkin(URI.create(host + "abc").toURL(), PlayerTextures.SkinModel.SLIM);
+        textures.setCape(URI.create(host + "def").toURL());
+        profile.setTextures(textures);
+        PlayerTextures changed = profile.getTextures();
+        out.add("auth skin changed " + changed.getSkin() + " " + changed.getSkinModel() + " " + changed.getCape());
+        try {
+            changed.setSkin(URI.create("http://example.com/texture/abc").toURL());
+            out.add("auth skin other host taken");
+        } catch (IllegalArgumentException e) {
+            out.add("auth skin other host refused");
+        }
+        out.add("auth skin signed " + signed.getTextures().isSigned());
+        YamlConfiguration file = new YamlConfiguration();
+        file.set("owner", profile);
+        YamlConfiguration loaded = new YamlConfiguration();
+        loaded.loadFromString(file.saveToString());
+        out.add("auth skin saved " + profile.equals(loaded.get("owner")) + " "
+                + file.saveToString().contains("==: PlayerProfile"));
+        profile.getTextures().clear();
+        out.add("auth skin cleared " + profile.getTextures().isEmpty() + " " + profile.getProperties().size());
+        return out;
     }
 
     private static void report(CommandSender sender, List<String> lines) {

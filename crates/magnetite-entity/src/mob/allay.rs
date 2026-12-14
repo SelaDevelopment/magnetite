@@ -55,7 +55,7 @@ impl<P> Entity<P> {
     }
 
     fn set_dancing(&mut self, on: bool) {
-        // A panicking allay does not start dancing, like vanilla setDancing.
+        // A panicking allay does not start dancing.
         if on && self.m().hurt_time > 0 {
             return;
         }
@@ -72,7 +72,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// A jukebox nearby started or stopped playing, like vanilla setJukeboxPlaying.
+    /// A jukebox nearby started or stopped playing.
     pub fn allay_jukebox(&mut self, jukebox: [i32; 3], playing: bool) {
         if playing {
             if !self.allay_dancing() {
@@ -88,7 +88,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when the allay listens to a note block at a position, like canReceiveVibration.
+    /// True when the allay listens to a note block at a position.
     pub fn allay_listens(&self, note: [i32; 3]) -> bool {
         if self.mob().is_none_or(|m| m.x.no_ai) {
             return false;
@@ -101,7 +101,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The allay heard a note block, like vanilla AllayAi hearNoteblock.
+    /// The allay heard a note block.
     pub fn allay_hears_note(&mut self, note: [i32; 3]) {
         let a = self.allay();
         match a.note_block {
@@ -114,7 +114,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A player gives a dancing allay an amethyst shard, which duplicates it like vanilla.
+    /// A player gives a dancing allay an amethyst shard, which duplicates it.
     pub fn allay_duplicate(&mut self, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         let can = self
             .allay_state()
@@ -149,7 +149,7 @@ impl<P> Entity<P> {
         Some(twin)
     }
 
-    /// An allay takes the item a player gives it, as the item to look for.
+    /// An allay takes the item a player gives it.
     pub fn allay_accept(&mut self, player: i32, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         if !self.equipment(super::equip::MAINHAND).is_empty() {
             return false;
@@ -162,7 +162,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Healing, dance end and cooldowns of an allay, like vanilla Allay aiStep.
+    /// Healing, dance end and cooldowns of an allay.
     pub(crate) fn tick_allay(&mut self, level: &impl Level) {
         if self.age.is_multiple_of(10) {
             self.heal_mob(1.0, crate::entity_events::regain::CUSTOM);
@@ -274,7 +274,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Saves the allay fields, like vanilla addAdditionalSaveData.
+    /// Saves the allay fields.
     pub(crate) fn save_allay(&self, tag: &mut magnetite_nbt::Compound) {
         let cd = self.allay_state().map_or(0, |a| a.duplication_cooldown);
         tag.insert("DuplicationCooldown".into(), magnetite_nbt::Tag::Long(cd));

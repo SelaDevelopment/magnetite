@@ -8,7 +8,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
-/// Facts of a roll beside its random that loot conditions may test, like the vanilla loot params.
+/// Facts of a roll beside its random that loot conditions may test.
 #[derive(Default, Clone, Copy)]
 pub struct LootContext<'a> {
     /// A player dealt the killing blow recently.
@@ -23,7 +23,7 @@ pub struct LootContext<'a> {
     pub slots: Option<&'a dyn LootSlots>,
 }
 
-/// Numbered slots a slots entry may read, like the slot providers among the loot params.
+/// Numbered slots a slots entry may read.
 pub trait LootSlots {
     /// Stack in a numbered slot in saved form, none when the owner has no such slot.
     fn slot(
@@ -115,13 +115,13 @@ pub trait LootEnv {
     }
     /// Items of a dynamic entry, such as the contents of a block entity.
     fn dynamic(&mut self, _name: &str, _out: &mut Vec<ItemStack>) {}
-    /// Non empty stacks the slot source of a slots entry reaches, like SlotLoot.
+    /// Non empty stacks the slot source of a slots entry reaches.
     fn slots(&mut self, _source: &Value, _out: &mut Vec<ItemStack>) {}
     /// Name of the player the roll is for, for player heads.
     fn player_name(&self) -> Option<String> {
         None
     }
-    /// Enchant functions may add a trade cost to the item, as when villagers make their offers.
+    /// Enchant functions may add a trade cost to the item.
     fn additional_cost(&self) -> bool {
         false
     }
@@ -237,7 +237,7 @@ fn inputs(o: &serde_json::Map<String, Value>) -> Vec<&Value> {
     }
 }
 
-// Picks from a weighted distribution like WeightedList.
+// Picks from a weighted distribution.
 fn weighted<'v>(env: &mut dyn LootEnv, o: &'v serde_json::Map<String, Value>) -> Option<&'v Value> {
     let list = o.get("distribution")?.as_array()?;
     let weight = |e: &Value| e.get("weight").and_then(Value::as_i64).unwrap_or(1) as i32;
@@ -286,7 +286,7 @@ fn selected<'v>(
     o.get("default")
 }
 
-// An int provider like ContextIntProvider getIntUnsafe, none for an arithmetic error.
+// An int provider, none for an arithmetic error.
 fn int_of(env: &mut dyn LootEnv, v: &Value, depth: u32) -> Option<i32> {
     if depth > MAX_DEPTH {
         return Some(0);
@@ -406,7 +406,7 @@ fn int_of(env: &mut dyn LootEnv, v: &Value, depth: u32) -> Option<i32> {
     })
 }
 
-// A float provider like ContextFloatProvider getFloatUnsafe, none for an arithmetic error.
+// A float provider, none for an arithmetic error.
 fn float_of(env: &mut dyn LootEnv, v: &Value, depth: u32) -> Option<f32> {
     if depth > MAX_DEPTH {
         return Some(0.0);
@@ -511,17 +511,17 @@ fn float_of(env: &mut dyn LootEnv, v: &Value, depth: u32) -> Option<f32> {
     })
 }
 
-/// Whole value of an int provider, zero after an arithmetic error like getInt.
+/// Whole value of an int provider, zero after an arithmetic error.
 pub fn int_value(env: &mut dyn LootEnv, v: &Value) -> i32 {
     int_of(env, v, 0).unwrap_or(0)
 }
 
-/// Value of a float provider, zero when not finite like getFloat.
+/// Value of a float provider, zero when not finite.
 pub fn float_value(env: &mut dyn LootEnv, v: &Value) -> f32 {
     float_of(env, v, 0).filter(|f| f.is_finite()).unwrap_or(0.0)
 }
 
-/// A level based value of an enchantment, like LevelBasedValue calculate.
+/// A level based value of an enchantment.
 pub fn level_value(v: &Value, level: i32) -> f32 {
     let Some(o) = v.as_object() else {
         return v.as_f64().unwrap_or(0.0) as f32;
@@ -553,7 +553,7 @@ pub fn level_value(v: &Value, level: i32) -> f32 {
     }
 }
 
-/// Tests a loot condition, a predicate id or a list of them, like LootItemCondition test.
+/// Tests a loot condition, a predicate id or a list of them.
 pub fn test(env: &mut dyn LootEnv, c: &Value, depth: u32) -> bool {
     if depth > MAX_DEPTH {
         return false;
@@ -732,7 +732,7 @@ fn entry_weight(env: &dyn LootEnv, e: &Value) -> i32 {
     ((weight + quality * env.luck()).floor() as i32).max(0)
 }
 
-// Adds the picks of an entry like LootPoolEntryContainer expand, false when it does not apply.
+// Adds the picks of an entry, false when it does not apply.
 fn expand<'v>(
     env: &mut dyn LootEnv,
     e: &'v Value,
@@ -864,7 +864,7 @@ fn emit(env: &mut dyn LootEnv, mut s: ItemStack, mods: &[&Value], out: &mut Vec<
     out.push(s);
 }
 
-// One roll of a pool like LootPool addRandomItem.
+// One roll of a pool.
 fn roll_once(
     env: &mut dyn LootEnv,
     pool: &Value,
@@ -931,7 +931,7 @@ fn table_into(
     }
 }
 
-/// Rolls a table into raw stacks like vanilla getRandomItemsRaw, unsplit and maybe empty.
+/// Rolls a table into raw stacks, unsplit and maybe empty.
 pub fn roll_table_raw(env: &mut dyn LootEnv, table: &Value, out: &mut Vec<ItemStack>) {
     table_into(env, table, &[], out, 0);
 }
@@ -943,7 +943,7 @@ fn max_stack(s: &ItemStack) -> i32 {
     }
 }
 
-/// Splits stacks above their stack limit like the vanilla stack splitter and drops empty ones.
+/// Splits stacks above their stack limit.
 pub fn split_stacks(items: Vec<ItemStack>) -> Vec<ItemStack> {
     let mut out = Vec::with_capacity(items.len());
     for mut s in items {
@@ -962,7 +962,7 @@ pub fn split_stacks(items: Vec<ItemStack>) -> Vec<ItemStack> {
     out
 }
 
-// The count like vanilla getCount, zero for an empty stack or one at or below zero.
+// The count, zero for an empty stack or one at or below zero.
 fn count_of(s: &ItemStack) -> i32 {
     if s.item == 0 || s.count <= 0 {
         0
@@ -1190,7 +1190,7 @@ pub fn set_sequence_hook(hook: Option<Arc<SequenceHook>>) {
     *sequence_hook().write().unwrap_or_else(|e| e.into_inner()) = hook;
 }
 
-/// Runs a roll with the random sequence a table names, like vanilla, false when it did not run.
+/// Runs a roll with the random sequence a table names, false when it did not run.
 pub fn roll_with_sequence(table: &Value, roll: &mut dyn FnMut(&mut Rng)) -> bool {
     let Some(seq) = table.get("random_sequence").and_then(Value::as_str) else {
         return false;
@@ -1264,7 +1264,7 @@ impl LootEnv for MobEnv<'_, '_> {
                     Some("attacking_player") => kill.and_then(|k| k.player.as_ref()),
                     _ => None,
                 };
-                // No predicate holds for anyone, a predicate needs the entity, like vanilla.
+                // No predicate holds for anyone, a predicate needs the entity.
                 c.get("predicate")
                     .is_none_or(|p| who.is_some_and(|e| e.matches(p)))
             }
@@ -1311,7 +1311,7 @@ impl LootEnv for MobEnv<'_, '_> {
     }
 }
 
-/// Items a slot source reaches in a store, empty stacks left out, like SlotLoot createItemStack.
+/// Items a slot source reaches in a store, empty stacks left out.
 pub fn slot_items(
     store: &dyn crate::slot_source::SlotStore,
     source: &Value,
@@ -1372,7 +1372,7 @@ impl crate::slot_source::SlotStore for LootStore<'_> {
     }
 }
 
-// A location check at the origin with its offsets, like LocationCheck test.
+// A location check at the origin with its offsets.
 pub(crate) fn location_check(ctx: &LootContext<'_>, c: &Value) -> bool {
     let Some(o) = ctx.origin else {
         return false;
@@ -1387,7 +1387,7 @@ pub(crate) fn location_check(ctx: &LootContext<'_>, c: &Value) -> bool {
         .is_none_or(|p| location_matches(ctx.world, p, at))
 }
 
-// A location predicate at a point, like LocationPredicate matches, parts it cannot test fail.
+// A location predicate at a point, parts it cannot test fail.
 fn location_matches(world: Option<&dyn LootWorld>, p: &Value, at: [f64; 3]) -> bool {
     p.as_object().is_none_or(|p| {
         p.iter()
@@ -1415,7 +1415,7 @@ fn location_part(
     })
 }
 
-// A double range of a predicate, a plain number or min and max, like MinMaxBounds Doubles.
+// A double range of a predicate, a plain number or min and max.
 fn float_bounds(r: Option<&Value>, v: f64) -> bool {
     match r {
         None | Some(Value::Null) => true,
@@ -1469,7 +1469,7 @@ pub struct LootEntity {
     pub player: Option<(&'static str, i32)>,
 }
 
-/// Movement flags of an entity, like the vanilla flags predicate reads them.
+/// Movement flags of an entity.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct MoveFlags {
     /// Standing on the ground.
@@ -1485,7 +1485,7 @@ pub struct MoveFlags {
     pub fall_flying: bool,
 }
 
-/// The kill behind an entity loot roll, like the damage source and attacker parameters.
+/// The kill behind an entity loot roll.
 #[derive(Debug, Clone, Default)]
 pub struct LootAttack {
     /// Damage type id with its namespace, such as the magic of the loot command.
@@ -1527,7 +1527,7 @@ impl LootEntity {
     }
 }
 
-// Whether a vanilla equipment slot belongs to a slot group like EquipmentSlotGroup test.
+// Whether a vanilla equipment slot belongs to a slot group.
 fn in_slot_group(group: &str, slot: &str) -> bool {
     match short(group) {
         "any" => true,
@@ -1545,7 +1545,7 @@ impl LootEntity {
             .map(|(_, i)| i)
     }
 
-    /// Best level of an enchantment over the slots it works in, like getEnchantmentLevel.
+    /// Best level of an enchantment over the slots it works in.
     pub fn enchant_level(&self, ench: &str) -> i32 {
         let Some(def) = cached_file(&format!("enchantment/{}.json", short(ench))) else {
             return 0;
@@ -1563,7 +1563,7 @@ impl LootEntity {
             .unwrap_or(0)
     }
 
-    /// Tests an entity predicate like EntityPredicate matches, parts it cannot test fail.
+    /// Tests an entity predicate, parts it cannot test fail.
     pub fn matches(&self, pred: &Value) -> bool {
         pred.as_object()
             .is_none_or(|p| p.iter().all(|(k, v)| self.part(short(k), v) == Some(true)))
@@ -1632,7 +1632,7 @@ impl LootEntity {
         })
     }
 
-    // The movement predicate on the last movement in blocks per second, like MovementPredicate.
+    // The movement predicate on the last movement in blocks per second.
     fn movement_matches(&self, v: &Value) -> bool {
         let [x, y, z] = self.movement.map(|m| m * 20.0);
         let sqr = |r: Option<&Value>, s: f64| match r {
@@ -1656,7 +1656,7 @@ impl LootEntity {
             && float_bounds(v.get("fall_distance"), self.fall_distance)
     }
 
-    // The flags predicate, baby and fall flying only count for living entities like vanilla.
+    // The flags predicate, baby and fall flying only count for living entities.
     fn flags_match(&self, f: &serde_json::Map<String, Value>) -> bool {
         let m = self.moving;
         f.iter().all(|(flag, want)| {
@@ -1689,7 +1689,7 @@ fn holder_names(v: &Value) -> Vec<&str> {
     }
 }
 
-/// A block predicate on a state, like BlockPredicate matches without block entity data.
+/// A block predicate on a state.
 pub fn block_matches(p: &Value, state: u32) -> bool {
     let Some(info) = magnetite_data::blocks::block_of_state(state) else {
         return false;
@@ -1800,7 +1800,7 @@ fn level_in(r: Option<&Value>, level: i64) -> bool {
     }
 }
 
-// Every enchantment predicate finds a match, like EnchantmentPredicate containedIn.
+// Every enchantment predicate finds a match.
 fn enchantments_match(v: &Value, have: &[(String, i64)]) -> bool {
     let Some(list) = v.as_array() else {
         return false;
@@ -1819,7 +1819,7 @@ fn enchantments_match(v: &Value, have: &[(String, i64)]) -> bool {
 }
 
 impl LootAttack {
-    // A damage source predicate, like DamageSourcePredicate matches.
+    // A damage source predicate.
     pub(crate) fn damage_matches(&self, pred: Option<&Value>) -> bool {
         let Some(p) = pred.and_then(Value::as_object) else {
             return true;
@@ -1872,7 +1872,7 @@ fn smelting() -> &'static HashMap<String, (String, i32)> {
     })
 }
 
-// Smelts the stack like SmeltItemFunction, unchanged without a recipe.
+// Smelts the stack, unchanged without a recipe.
 fn smelt(s: &mut ItemStack, f: &Value) {
     if s.is_empty() {
         return;
@@ -1930,7 +1930,7 @@ thread_local! {
         const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Runs a hit with the gear of the attacker known, so the loot of a kill sees it like vanilla.
+/// Runs a hit with the gear of the attacker known, so the loot of a kill sees it.
 pub fn with_killer_gear<R>(gear: KillerGear, hit: impl FnOnce() -> R) -> R {
     with_killers(vec![gear], hit)
 }
@@ -1948,7 +1948,7 @@ pub fn killer_gear(attacker: i32) -> Option<KillerGear> {
     KILLERS.with_borrow(|k| k.iter().find(|g| g.entity.id == attacker).cloned())
 }
 
-/// The kill behind a death, like the damage source and attacker parameters of vanilla.
+/// The kill behind a death.
 pub fn kill_attack(src: &crate::entity::DamageSource, gear: Option<&KillerGear>) -> LootAttack {
     let source = gear.map(|g| g.entity.clone());
     // A projectile hits directly with itself, which has no gear and is not its shooter.
@@ -2029,7 +2029,7 @@ fn roll_entity(
     split_stacks(out)
 }
 
-/// Rolls an equipment table and fits each stack to a vanilla slot index like EquipmentUser equip.
+/// Rolls an equipment table and fits each stack to a vanilla slot index.
 pub fn roll_equipment(
     table: &str,
     ctx: &LootContext<'_>,
@@ -2049,7 +2049,7 @@ pub fn roll_equipment(
         let Some(slot) = slot.filter(|i| out.iter().all(|(o, _)| o != i)) else {
             continue;
         };
-        // Armor, body and saddle slots take one item, like EquipmentSlot limit.
+        // Armor, body and saddle slots take one item.
         if slot >= 2 {
             s.count = s.count.min(1);
         }
@@ -2118,7 +2118,7 @@ pub fn roll_loot_seeded(id: &str, ctx: &LootContext<'_>, rng: &mut Rng) -> Vec<I
     split_stacks(out)
 }
 
-/// Fills free container slots like vanilla LootTable fill, returning the slot of each stack.
+/// Fills free container slots, returning the slot of each stack.
 pub fn fill_loot(
     id: &str,
     ctx: &LootContext<'_>,
@@ -2168,7 +2168,7 @@ impl SlotDraws for Rng {
     }
 }
 
-/// Shuffles a list like vanilla Util shuffle.
+/// Shuffles a list.
 pub fn shuffle<T>(list: &mut [T], r: &mut impl SlotDraws) {
     for i in (2..=list.len()).rev() {
         let j = r.next_int(i as i32) as usize;
@@ -2183,7 +2183,7 @@ pub fn place_in_slots(
     r: &mut impl SlotDraws,
 ) -> Vec<(usize, ItemStack)> {
     shuffle(&mut slots, r);
-    // Like shuffleAndSplitItems, larger stacks split while free slots remain.
+    // Larger stacks split while free slots remain.
     let mut split: Vec<ItemStack> = Vec::new();
     items.retain(|s| {
         if s.is_empty() {
@@ -2419,7 +2419,7 @@ mod kill_tests {
             );
             assert_eq!(names(&a), names(&b), "seed {seed}");
         }
-        // Looting only works from the main hand, like its enchantment slots say.
+        // Looting only works from the main hand.
         let off = holder("minecraft:player", "offhand", sword);
         assert_eq!(off.enchant_level("looting"), 0);
         assert_eq!(killer.enchant_level("minecraft:looting"), 3);

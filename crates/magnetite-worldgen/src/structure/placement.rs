@@ -183,7 +183,7 @@ pub fn ring_positions(sg: &StructureGenerator) -> Vec<ChunkPos> {
     out
 }
 
-// Biome search on a square, picking a random match like vanilla.
+// Biome search on a square, picking a random match.
 fn find_preferred(
     sg: &StructureGenerator,
     ox: i32,
@@ -216,7 +216,7 @@ fn has_start(sg: &StructureGenerator, structure: usize, cx: i32, cz: i32) -> boo
         .any(|s| s.index == structure)
 }
 
-/// Nearest generated start of a structure, as the locate position in blocks.
+/// Nearest generated start of a structure.
 pub fn locate(
     sg: &StructureGenerator,
     structure: &str,

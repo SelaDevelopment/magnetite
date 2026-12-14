@@ -19,7 +19,7 @@ fn of<P: Packet + Decode>(list: &[Arc<Vec<u8>>]) -> Vec<P> {
         .collect()
 }
 
-// Right clicks the top face of a block with an empty hand, like a client, then runs a tick.
+// Right clicks the top face of a block with an empty hand, then runs a tick.
 fn click(s: &mut TestServer, pid: i32, at: [i32; 3]) {
     let p = UseItemOn {
         hand: 0,

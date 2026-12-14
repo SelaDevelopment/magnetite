@@ -1,4 +1,4 @@
-// Particles shown around living entities with mob effects, like vanilla MobEffect particles.
+// Particles shown around living entities with mob effects.
 
 use crate::entity::Entity;
 use magnetite_data::entity_data::living_entity as le;
@@ -56,7 +56,7 @@ pub fn effect_color(name: &str) -> i32 {
     }
 }
 
-/// Particle of one running effect, like vanilla MobEffectInstance getParticleOptions.
+/// Particle of one running effect.
 pub fn effect_particle(effect: i32, ambient: bool) -> Option<Particle> {
     let name = MOB_EFFECT.name(effect as u32)?;
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -75,7 +75,7 @@ pub fn effect_particle(effect: i32, ambient: bool) -> Option<Particle> {
     })
 }
 
-/// Sound an effect plays where it lands, like MobEffect withSoundOnAdded, by name without the namespace.
+/// Sound an effect plays where it lands, by name without the namespace.
 pub fn added_sound(name: &str) -> Option<String> {
     matches!(name, "bad_omen" | "trial_omen" | "raid_omen" | "freezing")
         .then(|| format!("minecraft:event.mob_effect.{name}"))
@@ -104,7 +104,7 @@ impl<P> Entity<P> {
         let invisible = MOB_EFFECT
             .id("minecraft:invisibility")
             .is_some_and(|i| self.mob_effects.iter().any(|f| f.effect == i as i32));
-        // The saved Glowing tag keeps the outline on, like hasGlowingTag in isCurrentlyGlowing.
+        // The saved Glowing tag keeps the outline on.
         let tagged = matches!(
             self.nbt_rest.as_ref().and_then(|r| r.get("Glowing")),
             Some(magnetite_nbt::Tag::Byte(1))
@@ -128,7 +128,7 @@ impl<P> Entity<P> {
         self.set_shared_flag(6, glowing);
     }
 
-    /// Plays the sound of an effect that just landed on a mob unless it is silent, like onEffectAdded.
+    /// Plays the sound of an effect that just landed on a mob unless it is silent.
     pub fn play_effect_added(&mut self, effect: i32, fx: &mut Vec<crate::entity::Effect>) {
         let Some(name) = MOB_EFFECT.name(effect as u32) else {
             return;

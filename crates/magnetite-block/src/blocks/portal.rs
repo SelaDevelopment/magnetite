@@ -153,7 +153,7 @@ pub fn light_portal(level: &mut dyn Level, pos: Pos) -> bool {
 /// Nether portal blocks.
 pub struct NetherPortal;
 
-// True when a zombified piglin may spawn on top of the state, like isValidSpawn.
+// True when a zombified piglin may spawn on top of the state.
 fn piglin_floor(s: u32) -> bool {
     let n = state::name(s);
     let n = n.strip_prefix("minecraft:").unwrap_or(n);
@@ -184,7 +184,7 @@ fn piglin_floor(s: u32) -> bool {
     }
 }
 
-/// Portal ticks in the overworld may spawn a zombified piglin below, like randomTick.
+/// Portal ticks in the overworld may spawn a zombified piglin below.
 pub fn portal_random_tick(level: &mut dyn Level, mut pos: Pos) {
     let difficulty = level.rule("difficulty");
     if level.rule("spawn_mobs") == 0

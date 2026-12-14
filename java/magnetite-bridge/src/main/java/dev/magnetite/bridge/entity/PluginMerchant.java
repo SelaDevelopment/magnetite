@@ -14,7 +14,7 @@ import org.bukkit.inventory.Merchant;
 import org.bukkit.inventory.MerchantRecipe;
 import org.jspecify.annotations.Nullable;
 
-/** A plugin merchant like CraftMerchantCustom that trades with one player at a time. */
+/** A plugin merchant. */
 public final class PluginMerchant implements Merchant {
 
     // Server call sub operation that hands over the trades of plugin merchant menus.
@@ -82,7 +82,7 @@ public final class PluginMerchant implements Merchant {
             if (open) {
                 merchant.seenOpen = true;
             } else if (merchant.seenOpen) {
-                // Like the custom merchant after the menu closed, nobody trades any more.
+                // Nobody trades any more.
                 TRADING.remove(player, merchant);
                 Player p = merchant.trader;
                 if (p != null && p.getEntityId() == player) {
@@ -92,7 +92,7 @@ public final class PluginMerchant implements Merchant {
         }
     }
 
-    /** Counts one trade of an offer like MerchantOffer increaseUses, honoring listener limits. */
+    /** Counts one trade of an offer, honoring listener limits. */
     void traded(int offer, boolean counts, int max) {
         synchronized (recipes) {
             if (offer < 0 || offer >= recipes.size()) {

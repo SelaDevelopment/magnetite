@@ -30,6 +30,7 @@ fn spawn(level: &mut Level<'_, '_>, id: &str, pos: Pos) {
         id: id.into(),
         pos,
         nbt: None,
+        fresh: false,
     });
 }
 
@@ -127,7 +128,8 @@ fn marker(
                 be.set_loot(table, random.next_long());
                 level.out.put_block_entity(be);
             } else if meta == "drowned" {
-                spawn(level, "minecraft:drowned", pos);
+                let drowned = EntitySpawn::mob("minecraft:drowned", pos);
+                level.out.entities.push(drowned);
                 let s = if pos.1 > level.sea_level() {
                     0
                 } else {
@@ -200,7 +202,7 @@ fn mansion_marker(
         _ => return,
     };
     for id in mobs {
-        spawn(level, id, pos);
+        level.out.entities.push(EntitySpawn::mob(id, pos));
         level.set(pos.0, pos.1, pos.2, 0);
     }
 }
@@ -255,6 +257,7 @@ pub fn place_template_piece(
         waterlogging: !tp.liquid_ignore,
         known_shape: false,
         ignore_entities: matches!(tp.special, Special::EndCity(_)),
+        finalize_entities: false,
     };
     let mut cb = *chunk_box;
     match &tp.special {

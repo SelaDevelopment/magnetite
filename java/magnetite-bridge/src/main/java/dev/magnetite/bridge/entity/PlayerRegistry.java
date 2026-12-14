@@ -85,7 +85,7 @@ public final class PlayerRegistry {
         return null;
     }
 
-    /** Returns the closest player whose name starts with a prefix, like CraftServer. */
+    /** Returns the closest player whose name starts with a prefix. */
     public @Nullable MagnetitePlayer getByPrefix(String name) {
         MagnetitePlayer found = getExact(name);
         if (found != null) {

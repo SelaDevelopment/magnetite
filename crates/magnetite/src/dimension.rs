@@ -52,14 +52,16 @@ pub(crate) struct Extra {
     pub portals: HashMap<ChunkPos, Vec<[i32; 3]>>,
     /// Chunks that stay loaded, from the forceload command.
     pub forced: BTreeSet<[i32; 2]>,
-    /// Ender pearl tickets by chunk with the tick they run out, like vanilla.
+    /// Ender pearl tickets by chunk with the tick they run out.
     pub pearl_tickets: HashMap<ChunkPos, u64>,
-    /// Plugin chunk tickets by chunk with the plugins holding them, like Paper plugin tickets.
+    /// Plugin chunk tickets by chunk with the plugins holding them.
     pub plugin_tickets: BTreeMap<ChunkPos, BTreeSet<String>>,
     /// Points of interest of the loaded chunks.
     pub pois: crate::poi::PoiIndex,
     /// The dragon fight of an end world once it ticked.
     pub fight: Option<Box<crate::end_fight::Fight>>,
+    /// Sleeping players at the last tick.
+    pub sleepers: crate::survival::SleepStatus,
 }
 
 /// A world that is not the active one.
@@ -86,7 +88,7 @@ pub(crate) enum PortalKind {
     Gateway,
 }
 
-/// Portal progress of one entity, like the vanilla PortalProcessor plus the cooldown.
+/// Portal progress of one entity.
 pub(crate) struct Proc {
     kind: PortalKind,
     time: i32,
@@ -193,8 +195,8 @@ fn ids() -> &'static BlockIds {
 
 // Finds the portal block an entity touches, the first in scan order.
 fn touching_portal(e: &GameEntity, bs: impl Fn([i32; 3]) -> u32) -> Option<(PortalKind, [i32; 3])> {
-    let k = e.kind;
-    let (hw, h) = (k.width as f64 / 2.0 - 1.0e-5, k.height as f64);
+    let size = e.size();
+    let (hw, h) = (f64::from(size.width) / 2.0 - 1.0e-5, f64::from(size.height));
     let (x0, x1) = ((e.pos.x - hw).floor() as i32, (e.pos.x + hw).floor() as i32);
     let (z0, z1) = ((e.pos.z - hw).floor() as i32, (e.pos.z + hw).floor() as i32);
     let (y0, y1) = (
@@ -269,7 +271,7 @@ fn logical_height(dim: u8) -> i32 {
     magnetite_data::dims::type_of(dim).logical_height
 }
 
-/// Spiral of column offsets around the origin, like BlockPos.spiralAround east then south.
+/// Spiral of column offsets around the origin.
 fn spiral(radius: i32) -> Vec<[i32; 2]> {
     let dirs = [[1, 0], [0, 1], [-1, 0], [0, -1]];
     let legs = 4 * radius;
@@ -295,7 +297,7 @@ fn spiral(radius: i32) -> Vec<[i32; 2]> {
     out
 }
 
-/// Largest rectangle of matching blocks around a block, like BlockUtil.getLargestRectangleAround.
+/// Largest rectangle of matching blocks around a block.
 fn largest_rectangle(
     center: [i32; 3],
     axis: usize,
@@ -359,7 +361,7 @@ fn largest_rectangle(
     (corner, size1, size2)
 }
 
-// Largest rectangle under a histogram, like BlockUtil.getMaxRectangleLocation.
+// Largest rectangle under a histogram.
 fn max_rectangle(columns: &[i32]) -> ((i32, i32), i32) {
     let (mut max_start, mut max_end, mut max_height) = (0i32, 0i32, 0i32);
     let mut stack: Vec<usize> = vec![0];
@@ -668,6 +670,7 @@ impl Game {
             && !all.is_empty()
         {
             self.sync_old_chunks();
+            self.sync_edge_chunks(&all);
             cg.request_all(all.iter().copied());
         }
         for p in all {
@@ -675,7 +678,7 @@ impl Game {
         }
     }
 
-    /// Closest portal block to a position inside a square, like PortalForcer.
+    /// Closest portal block to a position inside a square.
     fn find_portal(&mut self, near: [i32; 3], radius: i32) -> Option<[i32; 3]> {
         loop {
             let (x0, x1) = ((near[0] - radius) >> 4, (near[0] + radius) >> 4);
@@ -753,7 +756,7 @@ impl Game {
         true
     }
 
-    /// Builds a portal like PortalForcer.createPortal, returns the min corner.
+    /// Builds a portal, returns the min corner.
     fn create_portal(&mut self, origin: [i32; 3], axis: usize) -> Option<[i32; 3]> {
         use magnetite_block::{flags, set_block};
         let dir = if axis == 0 { [1, 0] } else { [0, 1] };
@@ -870,10 +873,8 @@ impl Game {
         let to = if from == NETHER { OVERWORLD } else { NETHER };
         let e = self.ent(id)?;
         let pos = [e.pos.x, e.pos.y, e.pos.z];
-        let (width, height) = {
-            let k = e.kind;
-            (k.width as f64, k.height as f64)
-        };
+        let size = e.size();
+        let (width, height) = (f64::from(size.width), f64::from(size.height));
         let entry_state = self.bs(entry);
         let (entry_axis, source) = if magnetite_block::state::has(entry_state, "axis") {
             let a = axis_of(entry_state);
@@ -903,7 +904,6 @@ impl Game {
             }
             None => [0.5, 0.0, 0.0],
         };
-        // Like DimensionType.getTeleportationScale.
         let scale = magnetite_data::dims::type_of(from).coordinate_scale
             / magnetite_data::dims::type_of(to).coordinate_scale;
         const LIMIT: f64 = 29_999_872.0;
@@ -984,7 +984,7 @@ impl Game {
         })
     }
 
-    /// Dimension, position, angle and whether the saved point was invalid, like the respawn point rules.
+    /// Dimension, position, angle and whether the saved point was invalid.
     pub(crate) fn respawn_target(&mut self, id: i32) -> (u8, [f64; 3], f32, bool) {
         let spawn = self
             .entities
@@ -1061,12 +1061,12 @@ impl Game {
         }
     }
 
-    /// Portal cooldown ticks left for an entity, like getPortalCooldown.
+    /// Portal cooldown ticks left for an entity.
     pub(crate) fn portal_cooldown(&self, id: i32) -> i32 {
         self.dims.procs.get(&id).map_or(0, |p| p.cooldown)
     }
 
-    /// Starts a portal cooldown for an entity, like setPortalCooldown.
+    /// Starts a portal cooldown for an entity.
     pub(crate) fn set_portal_cooldown(&mut self, id: i32, ticks: i32) {
         let p = self.dims.procs.entry(id).or_insert(Proc {
             kind: PortalKind::Nether,
@@ -1191,7 +1191,7 @@ impl Game {
             }),
         };
         self.enter(from);
-        // A non player entity asks the teleport event at a gateway like Paper, keeping rotation.
+        // A non player entity asks the teleport event at a gateway, keeping rotation.
         let arrival = match arrival {
             Some(mut a) if kind == PortalKind::Gateway && !self.views.contains_key(&id) => {
                 let here = [a.pos[0], a.pos[1], a.pos[2], 0.0, 0.0];
@@ -1601,7 +1601,7 @@ impl Game {
                     crate::game::players_stage(lease, &shared)
                 });
             }
-            // Player events reach listeners before the world stage, like the main world.
+            // Player events reach listeners before the world stage.
             self.flush_player_events();
             {
                 let shared = crate::game::Shared {

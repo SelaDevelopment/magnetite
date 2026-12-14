@@ -139,7 +139,7 @@ fn java_hash(bytes: &[u8]) -> i32 {
     })
 }
 
-// Bytes from java.util.Random seeded like vanilla seeds the stream vectors.
+// Bytes from java.util.Random seeded.
 fn java_random_bytes<const N: usize>(seed: i32) -> [u8; N] {
     const MULTIPLIER: i64 = 0x5_DEEC_E66D;
     const MASK: i64 = (1 << 48) - 1;
@@ -171,7 +171,7 @@ fn base32_hex(bytes: &[u8]) -> String {
     out
 }
 
-/// Offline UUID, the same as Java nameUUIDFromBytes.
+/// Offline UUID.
 pub fn offline_uuid(name: &str) -> Uuid {
     name_uuid(format!("OfflinePlayer:{name}").as_bytes())
 }
@@ -210,7 +210,7 @@ pub async fn has_joined(
     }
     let resp = http.get(url).query(&query).send().await?;
     let status = resp.status();
-    // Like authlib, no content or a client error means not joined, anything else is an outage.
+    // No content or a client error means not joined, anything else is an outage.
     if status == reqwest::StatusCode::NO_CONTENT || status.is_client_error() {
         return Ok(None);
     }

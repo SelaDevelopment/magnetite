@@ -10,7 +10,7 @@ fn mix_stafford13(mut z: u64) -> u64 {
     z ^ (z >> 31)
 }
 
-// The two halves of a seed before mixing, as vanilla upgrades a legacy seed.
+// The two halves of a seed before mixing.
 fn upgrade_unmixed(seed: i64) -> (u64, u64) {
     let lo = seed as u64 ^ SILVER;
     (lo, lo.wrapping_add(GOLDEN))
@@ -32,7 +32,7 @@ pub struct Xoroshiro {
 }
 
 impl Xoroshiro {
-    /// Source with raw state, an all zero state is replaced like vanilla does.
+    /// Source with raw state, an all zero state is replaced.
     pub fn from_state(lo: i64, hi: i64) -> Self {
         if lo | hi == 0 {
             return Self {
@@ -46,7 +46,7 @@ impl Xoroshiro {
         }
     }
 
-    /// Source seeded from a long seed like vanilla.
+    /// Source seeded from a long seed.
     pub fn from_seed(seed: i64) -> Self {
         let (lo, hi) = upgrade_unmixed(seed);
         Self::from_state(mix_stafford13(lo) as i64, mix_stafford13(hi) as i64)
@@ -72,7 +72,7 @@ impl Xoroshiro {
         self.next_long() as i32
     }
 
-    /// Uniform value from zero up to a positive bound, without bias like vanilla.
+    /// Uniform value from zero up to a positive bound, without bias.
     pub fn next_int_below(&mut self, bound: i32) -> i32 {
         let bound = i64::from(bound.max(1));
         let mut bits = i64::from(self.next_int() as u32);
@@ -184,7 +184,7 @@ impl RandomSequences {
         self.sequences.insert(key.to_owned(), s);
     }
 
-    /// Saved form like the vanilla random_sequences data.
+    /// Saved form.
     pub fn to_nbt(&self) -> Compound {
         let mut c = Compound::new();
         c.insert("salt".into(), Tag::Int(self.salt));

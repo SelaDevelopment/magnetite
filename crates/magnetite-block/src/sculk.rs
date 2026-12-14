@@ -14,14 +14,14 @@ use magnetite_world::BlockEntity;
 /// Work the game does for sculk blocks, it needs players and spawning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SculkCall {
-    /// A shrieker heard or felt a player, like vanilla tryShriek.
+    /// A shrieker heard or felt a player.
     Shriek {
         /// Shrieker position.
         pos: Pos,
         /// Player behind the vibration.
         player: i32,
     },
-    /// A shrieker finished a shriek or broke mid shriek, like vanilla tryRespond.
+    /// A shrieker finished a shriek or broke mid shriek.
     Respond {
         /// Shrieker position.
         pos: Pos,
@@ -63,6 +63,18 @@ pub fn listener_radius(kind: &str) -> Option<i32> {
         "minecraft:calibrated_sculk_sensor" => Some(16),
         "minecraft:sculk_shrieker" | "minecraft:sculk_catalyst" => Some(8),
         _ => None,
+    }
+}
+
+/// Listener radius of a block entity, a range a plugin set on a sensor goes first.
+pub fn listener_range(be: &BlockEntity) -> Option<i32> {
+    let usual = listener_radius(&be.kind)?;
+    if !be.kind.ends_with("sculk_sensor") {
+        return Some(usual);
+    }
+    match be.data.get("Paper.ListenerRange").and_then(Tag::as_i64) {
+        Some(r) if r > 0 => Some(r as i32),
+        _ => Some(usual),
     }
 }
 
@@ -201,7 +213,7 @@ fn tick_shrieker(level: &mut dyn Level, pos: Pos) {
     }
 }
 
-/// Starts a shriek once the game decided to, like vanilla shriek.
+/// Starts a shriek once the game decided to.
 pub fn shriek(level: &mut dyn Level, pos: Pos, warning: i32, player: Option<i32>) {
     let s = level.block(pos);
     if !state::is(s, "minecraft:sculk_shrieker") {
@@ -219,7 +231,7 @@ pub fn shriek(level: &mut dyn Level, pos: Pos, warning: i32, player: Option<i32>
     );
 }
 
-/// Clears the warning level of a shrieker before a new attempt, like vanilla tryShriek.
+/// Clears the warning level of a shrieker before a new attempt.
 pub fn reset_warning(level: &mut dyn Level, pos: Pos) {
     if let Some(be) = level.block_entity_quiet(pos) {
         be.data.insert("warning_level".into(), Tag::Int(0));
@@ -275,24 +287,21 @@ pub struct Bloom {
     pub took_xp: bool,
 }
 
-/// A catalyst hears a death, like vanilla CatalystListener handleGameEvent.
-pub fn catalyst_hear(level: &mut dyn Level, pos: Pos, e: &Emission) -> Option<Bloom> {
-    if e.event != GameEvent::EntityDie {
-        return None;
-    }
-    let src = e.source.filter(|s| s.living)?;
+/// Blooms a catalyst and spreads a charge from a block, false when no catalyst is there.
+pub fn catalyst_bloom(level: &mut dyn Level, pos: Pos, from: Pos, charge: i32) -> bool {
     let s = level.block(pos);
     if !state::is(s, "minecraft:sculk_catalyst") {
-        return None;
+        return false;
     }
-    let mut out = Bloom::default();
-    if src.xp_reward > 0 {
-        let at = containing([e.pos[0], e.pos[1] + 0.5, e.pos[2]]);
-        let mut cursors = read_cursors(level, pos);
-        add_cursors(&mut cursors, at, src.xp_reward);
-        write_cursors(level, pos, &cursors);
-        out.took_xp = true;
-    }
+    let mut cursors = read_cursors(level, pos);
+    add_cursors(&mut cursors, from, charge);
+    write_cursors(level, pos, &cursors);
+    show_bloom(level, pos, s);
+    true
+}
+
+// The blooming state with its souls and sound.
+fn show_bloom(level: &mut dyn Level, pos: Pos, s: u32) {
     set_block(level, pos, state::with_flag(s, "bloom", true), 3);
     level.schedule_tick(pos, block_id(s), 8, 0);
     level.particles(
@@ -313,6 +322,27 @@ pub fn catalyst_hear(level: &mut dyn Level, pos: Pos, e: &Emission) -> Option<Bl
         2.0,
         pitch,
     );
+}
+
+/// A catalyst hears a death.
+pub fn catalyst_hear(level: &mut dyn Level, pos: Pos, e: &Emission) -> Option<Bloom> {
+    if e.event != GameEvent::EntityDie {
+        return None;
+    }
+    let src = e.source.filter(|s| s.living)?;
+    let s = level.block(pos);
+    if !state::is(s, "minecraft:sculk_catalyst") {
+        return None;
+    }
+    let mut out = Bloom::default();
+    if src.xp_reward > 0 {
+        let at = containing([e.pos[0], e.pos[1] + 0.5, e.pos[2]]);
+        let mut cursors = read_cursors(level, pos);
+        add_cursors(&mut cursors, at, src.xp_reward);
+        write_cursors(level, pos, &cursors);
+        out.took_xp = true;
+    }
+    show_bloom(level, pos, s);
     Some(out)
 }
 
@@ -328,7 +358,7 @@ impl Behaviour for Catalyst {
     }
 }
 
-// The sculk spreader of a catalyst, like vanilla SculkSpreader createLevelSpreader.
+// The sculk spreader of a catalyst.
 
 const GROWTH_COST: i32 = 10;
 const NO_GROWTH_RADIUS: i32 = 4;
@@ -803,7 +833,7 @@ fn use_charge(level: &mut dyn Level, k: Kind, c: &Cursor, origin: Pos) -> i32 {
                 if level.next_int(GROWTH_COST) < charge {
                     let gp = offset(c.pos, Dir::Up);
                     let gs = growth_state(level, gp);
-                    // Like Paper, the growth spreads from the cursor and is silent when cancelled.
+                    // The growth spreads from the cursor and is silent when cancelled.
                     if crate::plugin::spread_if(level, gp, c.pos, gs, 3) {
                         let sound = if state::is(gs, "minecraft:sculk_shrieker") {
                             "minecraft:block.sculk_shrieker.place"

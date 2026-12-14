@@ -4,9 +4,11 @@ use super::attached::{default_entity, in_item_tag};
 use super::containers::{drop_items, saved_items};
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
+use crate::items::stack::has_enchant_tag;
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, flag, int, with, with_flag, with_int};
 use magnetite_nbt::{Compound, Tag};
+use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
 fn drop_saved(level: &mut dyn Level, pos: Pos) {
@@ -312,6 +314,25 @@ impl Behaviour for ChiseledBookshelf {
     }
 }
 
+// Cracks a pot without telling anyone, so it drops its sherds.
+fn crack(level: &mut dyn Level, state: u32, pos: Pos) -> u32 {
+    let cracked = with_flag(state, "cracked", true);
+    let fl = flags::INVISIBLE | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
+    crate::update::set_block(level, pos, cracked, fl);
+    cracked
+}
+
+/// The state a player breaks, a pot hit with a tool cracks first.
+pub fn cracked_by(level: &mut dyn Level, state: u32, pos: Pos, tool: &ItemStack) -> u32 {
+    if state::name(state) != "minecraft:decorated_pot"
+        || !in_item_tag(item_name(tool), "minecraft:breaks_decorated_pots")
+        || has_enchant_tag(tool, "minecraft:prevents_decorated_pot_shattering")
+    {
+        return state;
+    }
+    crack(level, state, pos)
+}
+
 /// Decorated pots hold one stack.
 pub struct DecoratedPot;
 
@@ -346,9 +367,8 @@ impl Behaviour for DecoratedPot {
         shot: &crate::Shot<'_>,
     ) {
         // A pot that is shot cracks first, so it drops its sherds.
-        if shot.may_interact && shot.may_break {
-            let fl = flags::INVISIBLE | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
-            crate::update::set_block(level, pos, with_flag(state, "cracked", true), fl);
+        if shot.breaks(pos, state) {
+            crack(level, state, pos);
             crate::update::destroy_block_by(level, pos, true, shot.id, flags::LIMIT);
         }
     }
@@ -442,7 +462,7 @@ impl Behaviour for DecoratedPot {
 /// Respawn anchors charge with glowstone and set the spawn point.
 pub struct RespawnAnchor;
 
-// Water next to an anchor that would flow into its cell, like isWaterThatWouldFlow.
+// Water next to an anchor that would flow into its cell.
 fn water_would_flow(level: &dyn Level, pos: Pos) -> bool {
     use crate::ticking::{FluidKind, fluid_at};
     let Some(f) = fluid_at(level, pos).filter(|f| f.kind == FluidKind::Water) else {
@@ -455,8 +475,9 @@ fn water_would_flow(level: &dyn Level, pos: Pos) -> bool {
         && fluid_at(level, offset(pos, Dir::Down)).is_none_or(|b| b.kind != FluidKind::Water)
 }
 
-// An anchor used outside the nether blows up, like RespawnAnchorBlock.explode.
+// An anchor used outside the nether blows up.
 fn anchor_explode(level: &mut dyn Level, pos: Pos) {
+    let state = level.block(pos);
     crate::update::remove_block(level, pos, false);
     let near = Dir::PLANE
         .iter()
@@ -469,7 +490,8 @@ fn anchor_explode(level: &mut dyn Level, pos: Pos) {
         pos[2] as f64 + 0.5,
     ];
     let shield = (near || above).then_some(pos);
-    level.explode(c, 5.0, true, "minecraft:bad_respawn_point", shield);
+    let kind = "minecraft:bad_respawn_point";
+    level.explode(c, 5.0, true, kind, shield, (pos, state));
 }
 
 impl Behaviour for RespawnAnchor {

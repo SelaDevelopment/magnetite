@@ -17,7 +17,7 @@ import org.bukkit.util.BlockIterator;
 import org.bukkit.util.RayTraceResult;
 import org.jspecify.annotations.Nullable;
 
-/** What a living entity sees through world ray traces from its eyes, like CraftLivingEntity. */
+/** What a living entity sees through world ray traces from its eyes. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class Sight {
 
@@ -52,7 +52,7 @@ public final class Sight {
         };
     }
 
-    /** The block and face hit along the view, like Paper getTargetBlockInfo. */
+    /** The block and face hit along the view. */
     public static @Nullable TargetBlockInfo targetBlockInfo(LivingEntity self,
             int maxDistance, TargetBlockInfo.FluidMode mode) {
         RayTraceResult hit = rayTraceBlocks(self, maxDistance, fluid(mode));
@@ -62,7 +62,7 @@ public final class Sight {
         return new TargetBlockInfo(hit.getHitBlock(), hit.getHitBlockFace());
     }
 
-    /** The blocks along the view up to a solid one like CraftLivingEntity getLineOfSight. */
+    /** The blocks along the view up to a solid one. */
     public static List<Block> lineOfSight(LivingEntity self, @Nullable Set<Material> transparent, int maxDistance,
             int keep) {
         int distance = maxDistance <= 0 || maxDistance > 120 ? 120 : maxDistance;

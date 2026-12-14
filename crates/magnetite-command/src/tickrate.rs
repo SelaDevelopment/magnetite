@@ -2,7 +2,7 @@ use crate::outbox::Outbox;
 use magnetite_protocol::packets::play::{TickingState, TickingStep};
 use std::time::Instant;
 
-/// Tick rate, freeze, step and sprint state, like vanilla ServerTickRateManager.
+/// Tick rate, freeze, step and sprint state.
 #[derive(Debug, Clone)]
 pub struct TickState {
     /// Target ticks per second.

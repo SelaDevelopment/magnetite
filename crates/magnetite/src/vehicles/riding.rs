@@ -100,7 +100,7 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool) {
         }
         cur = peek(game, c).and_then(|e| e.vehicle);
     }
-    // Like startRiding of Paper, a living rider asks the enter event first.
+    // A living rider asks the enter event first.
     if alive && vehicle_events::enter(ridden, rider) {
         return;
     }
@@ -149,7 +149,7 @@ fn ride_event(
     game.queue_game_event(magnetite_entity::gameevent::Emission::new(event, at).by(Some(src)));
 }
 
-// Collision free box test for a rider's feet position, shaped for the rider like canDismountTo.
+// Collision free box test for a rider's feet position, shaped for the rider.
 fn can_stand(view: &View<'_>, at: Vec3, size: (f32, f32), s: &magnetite_entity::Shaper) -> bool {
     magnetite_entity::collect_boxes_for(view, &Aabb::of_entity(at, size.0, size.1), s).is_empty()
 }
@@ -161,7 +161,7 @@ fn top_of(view: &View<'_>, x: i32, y: i32, z: i32) -> Option<f64> {
         .reduce(f64::max)
 }
 
-// Height of the floor in a cell, like vanilla getBlockFloorHeight, infinite when there is none.
+// Height of the floor in a cell, infinite when there is none.
 fn floor_height(view: &View<'_>, x: i32, y: i32, z: i32) -> f64 {
     match top_of(view, x, y, z) {
         Some(t) => t,
@@ -181,7 +181,7 @@ fn forward_step(yaw: f32, flipped: bool) -> [i32; 2] {
     DIRS[(facing + 1) & 3]
 }
 
-/// Where a rider lands when it leaves a vehicle, like vanilla getDismountLocationForPassenger.
+/// Where a rider lands when it leaves a vehicle.
 fn dismount_pos(
     game: &mut Game,
     vehicle: i32,
@@ -190,7 +190,7 @@ fn dismount_pos(
 ) -> Option<Vec3> {
     let v = peek(game, vehicle)?;
     let top = Vec3::new(v.pos.x, v.bbox().max.y, v.pos.z);
-    let (vpos, vw, vyaw) = (v.pos, v.kind.width, v.yaw);
+    let (vpos, vw, vyaw) = (v.pos, v.size().width, v.yaw);
     let boat = matches!(v.ext(), Some(magnetite_entity::Ext::Boat(_)));
     let cart = matches!(v.ext(), Some(magnetite_entity::Ext::Cart(_)));
     let flipped = match v.ext() {
@@ -264,9 +264,10 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     let Some(vehicle) = p.vehicle else {
         return true;
     };
-    let size = (p.kind.width, p.kind.height, p.yaw);
+    let size = p.size();
+    let size = (size.width, size.height, p.yaw);
     let rider = crate::entities::shaper_of(p);
-    // A vehicle that is gone cannot keep its rider, like stopRiding with suppressed cancels.
+    // A vehicle that is gone cannot keep its rider.
     if living(p)
         && let Some(v) = peek(game, vehicle)
         && vehicle_events::exit(Ref::of(v), Ref::of(p), !v.removed)
@@ -360,8 +361,30 @@ pub(crate) fn tick(game: &mut Game) {
         for pid in leave {
             dismount(game, pid);
         }
+        steer(game, vid);
         position_riders(game, vid);
         send_passengers(game, vid);
+    }
+}
+
+// A mob in the front seat leads a mob it rides.
+fn steer(game: &mut Game, vid: i32) {
+    let Some(v) = peek(game, vid).filter(|v| v.mob().is_some()) else {
+        return;
+    };
+    let rider = v.passengers.first().copied().filter(|&r| {
+        v.can_be_led()
+            && peek(game, r).is_some_and(|p| {
+                p.mob().is_some() && magnetite_entity::mob::steer::leads(p.kind, v.kind)
+            })
+    });
+    if let Some(v) = game.entities.get_mut(vid) {
+        v.set_led(rider.is_some());
+    }
+    if let Some(r) = rider
+        && let Some((rider, mount)) = game.entities.get_pair(r, vid)
+    {
+        rider.steer(mount);
     }
 }
 
@@ -373,7 +396,7 @@ fn position_riders(game: &mut Game, vid: i32) {
     let mut spots = Vec::new();
     for (i, &pid) in list.iter().enumerate() {
         if let Some(p) = peek(game, pid) {
-            spots.push((pid, v.rider_position(p.kind, i), v.yaw, p.is_player()));
+            spots.push((pid, v.rider_position(p, i), v.yaw, p.is_player()));
         }
     }
     let boat = matches!(v.ext(), Some(magnetite_entity::Ext::Boat(_)));
@@ -384,7 +407,7 @@ fn position_riders(game: &mut Game, vid: i32) {
             p.vel = Vec3::ZERO;
             p.fall_distance = 0.0;
             if boat && !player {
-                // Animals in a full boat face sideways, like vanilla.
+                // Animals in a full boat face sideways.
                 let side = if p.kind.category == "creature" && full {
                     if pid % 2 == 0 { 90.0 } else { 270.0 }
                 } else {
@@ -432,7 +455,7 @@ fn release_all(game: &mut Game, vid: i32) {
         .filter(|&i| peek(game, i).is_some_and(|e| e.vehicle == Some(vid)))
         .collect();
     for id in ids {
-        // A removed vehicle still names itself in the exit event of each rider, like Paper.
+        // A removed vehicle still names itself in the exit event of each rider.
         if let (Some(v), Some(p)) = (peek(game, vid), peek(game, id))
             && living(p)
         {
@@ -449,7 +472,7 @@ fn is_furnace(e: &GameEntity) -> bool {
     matches!(e.ext(), Some(magnetite_entity::Ext::Cart(c)) if c.kind == magnetite_entity::CartKind::Furnace)
 }
 
-// One minecart pushed by another, like vanilla AbstractMinecart push and pushOtherMinecart.
+// One minecart pushed by another.
 fn cart_push(game: &mut Game, this: i32, other: i32) {
     let (Some(a), Some(b)) = (peek(game, this), peek(game, other)) else {
         return;
@@ -470,7 +493,7 @@ fn cart_push(game: &mut Game, this: i32, other: i32) {
     let rad = ayaw * 0.017_453_292;
     let (fx, fz) = (f64::from(rad.cos()), f64::from(rad.sin()));
     let dot = ((xo / len) * fx + (zo / len) * fz).abs();
-    // Only carts lined up along the facing push each other, like vanilla pushOtherMinecart.
+    // Only carts lined up along the facing push each other.
     if dot < 0.800_000_011_920_929 {
         return;
     }

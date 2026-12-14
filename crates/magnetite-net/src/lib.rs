@@ -84,7 +84,7 @@ pub struct NetConfig {
     pub command_spam_seconds: u32,
 }
 
-/// Reads a 64 by 64 png as a server list icon data URI, like vanilla.
+/// Reads a 64 by 64 png as a server list icon data URI.
 pub fn load_icon(path: &std::path::Path) -> Option<String> {
     use base64::Engine;
     let bytes = std::fs::read(path).ok()?;
@@ -197,7 +197,7 @@ impl Live {
         *self.conduct.write() = texts;
     }
 
-    /// The code of conduct for a language like vanilla, then en_us, then any.
+    /// The code of conduct for a language, then en_us, then any.
     pub fn code_of_conduct(&self, language: &str) -> Option<String> {
         let map = self.conduct.read();
         map.get(&language.to_lowercase())
@@ -210,7 +210,7 @@ impl Live {
             .cloned()
     }
 
-    /// An address for the log, or IP hidden when log-ips is off, like vanilla.
+    /// An address for the log, or IP hidden when log-ips is off.
     pub fn loggable(&self, addr: SocketAddr) -> String {
         if self.log_ips.load(Ordering::Relaxed) {
             format!("/{addr}")
@@ -228,7 +228,7 @@ pub trait StatusSource: Send + Sync {
 
 /// What the game lends the network layer for chat checks.
 pub trait ChatHooks: Send + Sync {
-    /// Name and text of the arguments of a command line that vanilla signs, like message arguments.
+    /// Name and text of the arguments of a command line that vanilla signs.
     fn signable_arguments(&self, _command: &str) -> Vec<(String, String)> {
         Vec::new()
     }
@@ -297,9 +297,9 @@ pub struct Link {
     closed: AtomicBool,
     /// Last keep alive id the client answered.
     pub keepalive_ack: AtomicI64,
-    /// Smoothed round trip time in milliseconds, from keep alive answers like vanilla.
+    /// Smoothed round trip time in milliseconds, from keep alive answers.
     pub latency: AtomicI32,
-    /// Chunks per tick the client asked for, as f32 bits.
+    /// Chunks per tick the client asked for.
     pub chunk_rate: AtomicU32,
     /// Remote address.
     pub addr: SocketAddr,
@@ -331,7 +331,7 @@ pub struct Link {
     pub cookie_wait: parking_lot::Mutex<Vec<String>>,
     /// Answers to those requests, the key and the payload when the client had one.
     pub cookies: parking_lot::Mutex<Vec<(String, Option<Vec<u8>>)>>,
-    /// Set by the game while the credits show, which pauses the idle kick like vanilla.
+    /// Set by the game while the credits show, which pauses the idle kick.
     pub won_game: AtomicBool,
     tap: Option<Arc<dyn PacketTap>>,
     late: late::LateState,
@@ -435,7 +435,7 @@ impl Link {
         self.late.hook(pipes, self.is_closed())
     }
 
-    /// The compression threshold and whether the connection is encrypted, as of play.
+    /// The compression threshold and whether the connection is encrypted.
     pub fn codec(&self) -> (Option<usize>, bool) {
         self.late.codec()
     }
@@ -684,7 +684,7 @@ impl Net {
         self.service_keys.get().map(Vec::as_slice)
     }
 
-    /// True when players without a chat key may not chat, like vanilla.
+    /// True when players without a chat key may not chat.
     pub fn enforce_secure_chat(&self) -> bool {
         self.config.enforce_secure_profile && self.service_keys.get().is_some()
     }

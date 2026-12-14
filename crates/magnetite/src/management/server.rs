@@ -12,7 +12,7 @@ use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, watch};
 
-/// The first address of a host, IPv4 first like Java.
+/// The first address of a host, IPv4 first.
 pub(super) async fn resolve(host: &str, port: u16) -> std::io::Result<SocketAddr> {
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let host = if host.is_empty() { "localhost" } else { host };
@@ -167,7 +167,7 @@ async fn write(mut wr: OwnedWriteHalf, mut rx: mpsc::UnboundedReceiver<Out>) {
     let _ = wr.shutdown().await;
 }
 
-/// Answers one text message like vanilla channelRead0, an error closes the connection.
+/// Answers one text message, an error closes the connection.
 pub(super) async fn handle(
     text: &str,
     shared: &Shared,

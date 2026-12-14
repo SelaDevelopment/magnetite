@@ -5,7 +5,7 @@ use magnetite_entity::mob::fish_bucket::{fish_bucket, pickup_sound};
 use magnetite_entity::{Effect, Vec3};
 use magnetite_protocol::types::ItemStack;
 
-/// A player uses a water bucket on a mob, like bucketMobPickup. None leaves the click to others.
+/// A player uses a water bucket on a mob. None leaves the click to others.
 pub(crate) fn click(
     p: &mut GameEntity,
     e: &mut GameEntity,
@@ -36,7 +36,7 @@ pub(crate) fn click(
     ) {
         fx.push(Effect::Sound { pos: e.pos, packet });
     }
-    // Like createFilledResult without the creative limit, the water bucket stays only in creative.
+    // The water bucket stays only in creative.
     let (selected, creative) = p
         .player()
         .map_or((0, false), |s| (s.inventory.selected, s.creative));

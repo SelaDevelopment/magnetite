@@ -1,4 +1,4 @@
-// Entity attributes with modifiers, like vanilla AttributeMap, and their update packet.
+// Entity attributes with modifiers, and their update packet.
 
 use magnetite_data::registries::ATTRIBUTE;
 use magnetite_nbt::{Compound, Tag};
@@ -24,7 +24,7 @@ pub struct Modifier {
 }
 
 impl Modifier {
-    /// The modifier as vanilla saves it, with id, amount and operation name.
+    /// The modifier, with id, amount and operation name.
     pub fn to_nbt(&self) -> Compound {
         let op = match self.op {
             ADD_VALUE => "add_value",
@@ -107,7 +107,7 @@ pub fn attribute_id(name: &str) -> Option<i32> {
 pub struct Attributes {
     list: Vec<Attribute>,
     dirty: Vec<&'static str>,
-    /// Attribute and modifier id of each modifier the save keeps, like vanilla permanent ones.
+    /// Attribute and modifier id of each modifier the save keeps.
     permanent: Vec<(&'static str, String)>,
 }
 
@@ -214,7 +214,7 @@ impl Attributes {
         self.find(name).map_or(0.0, |a| a.base)
     }
 
-    /// Final value with modifiers, like vanilla AttributeInstance getValue.
+    /// Final value with modifiers.
     pub fn value(&self, name: &str) -> f64 {
         let Some(a) = self.find(name) else {
             return 0.0;
@@ -276,7 +276,7 @@ impl Attributes {
         true
     }
 
-    /// Adds or replaces a modifier the save keeps, like vanilla addPermanentModifier.
+    /// Adds or replaces a modifier the save keeps.
     pub fn add_permanent_modifier(&mut self, name: &str, m: Modifier) -> bool {
         let Some(n) = self.find(name).map(|a| a.name) else {
             return false;

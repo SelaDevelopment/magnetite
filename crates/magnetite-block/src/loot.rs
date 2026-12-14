@@ -77,7 +77,7 @@ pub fn roll_path(
     };
     let mut cx = Cx::new(level, state, pos, params, &table);
     let mut out = Vec::new();
-    // Tables naming a random sequence roll with it like vanilla, the others with the level random.
+    // Tables naming a random sequence roll with it, the others with the level random.
     let sequenced = roll_with_sequence(&table, &mut |r| {
         cx.rng = Some(r.clone());
         roll_table_raw(&mut cx, &table, &mut out);
@@ -91,7 +91,7 @@ pub fn roll_path(
     split_stacks(out)
 }
 
-/// Rolls a table by its path with a given random only, like a context with an explicit random.
+/// Rolls a table by its path with a given random only.
 pub fn roll_path_with(
     level: &mut dyn Level,
     path: &str,
@@ -255,7 +255,7 @@ impl LootEnv for Cx<'_, '_> {
             "entity_properties" => {
                 let roles = self.roles();
                 let who = roles.iter().find(|(name, _)| c["entity"] == *name);
-                // No predicate holds for anyone, a predicate needs the entity, like vanilla.
+                // No predicate holds for anyone, a predicate needs the entity.
                 c.get("predicate")
                     .is_none_or(|p| who.is_some_and(|(_, g)| g.entity.matches(p)))
             }
@@ -307,7 +307,7 @@ impl LootEnv for Cx<'_, '_> {
     }
 }
 
-// The block state properties onto the stack, like CopyBlockState.
+// The block state properties onto the stack.
 fn copy_state(state: u32, f: &Value, s: &mut ItemStack) {
     let props: Vec<(String, String)> = f["properties"]
         .as_array()
@@ -401,7 +401,7 @@ fn copy_components(cx: &mut Cx<'_, '_>, f: &Value, s: &mut ItemStack) {
     apply_components(s, comps);
 }
 
-/// A data component kept in the saved data of a block entity, like its implicit components.
+/// A data component kept in the saved data of a block entity.
 pub fn saved_component(be: &BlockEntity, name: &str) -> Option<Tag> {
     match name.strip_prefix("minecraft:").unwrap_or(name) {
         "custom_name" => be.data.get("CustomName").cloned(),
@@ -424,7 +424,7 @@ pub fn saved_component(be: &BlockEntity, name: &str) -> Option<Tag> {
     }
 }
 
-/// Puts saved components on a stack, like applyComponents.
+/// Puts saved components on a stack.
 pub fn apply_components(s: &mut ItemStack, comps: Compound) {
     let mut c = Compound::new();
     c.insert(

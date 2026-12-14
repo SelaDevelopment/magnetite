@@ -339,7 +339,7 @@ fn station_menus_open_like_the_block_menus() {
     let (mut s, id) = joined("pp-menu");
     let mut w = WireWriter::new();
     w.int(200).str("").int(0).int(64).int(0).int(0);
-    // The menu record a plugin sends, as the plugin sync hands it to the player.
+    // The menu record a plugin sends.
     let p = s
         .game
         .entities

@@ -57,7 +57,7 @@ pub(super) fn flint_and_steel(
     if !crate::ticking::fire_can_be_placed_at(level, at) {
         return UseResult::Fail;
     }
-    // Like Paper, a cancelled ignite still wears the flint and steel.
+    // A cancelled ignite still wears the flint and steel.
     if ignite_cancelled(at, crate::plugin::cause::FLINT_AND_STEEL, ctx) {
         hurt_held(level, ctx, 1);
         return UseResult::Pass;
@@ -97,7 +97,7 @@ pub(super) fn fire_charge(
     } else {
         let at = offset(pos, ctx.face);
         if crate::ticking::fire_can_be_placed_at(level, at) {
-            // Like Paper, a cancelled ignite still uses up the charge.
+            // A cancelled ignite still uses up the charge.
             if ignite_cancelled(at, crate::plugin::cause::FIREBALL, ctx) {
                 consume_held(ctx, 1);
                 return UseResult::Pass;

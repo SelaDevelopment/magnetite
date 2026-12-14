@@ -158,7 +158,7 @@ fn name(s: &ItemStack) -> &'static str {
         .unwrap_or("")
 }
 
-// Puts a disc in by hand, like a player clicking the jukebox.
+// Puts a disc in by hand.
 fn insert(r: &mut Rig, d: ItemStack) -> UseResult {
     let s = r.block(JUKEBOX);
     behaviour(s).use_item_on(r, s, JUKEBOX, &mut use_ctx(d))
@@ -259,7 +259,7 @@ fn next_position_wraps_and_skips_other_items() {
     assert_eq!(next_playlist_position(&items, -1), Some(1));
     assert_eq!(next_playlist_position(&items, 1), Some(4));
     assert_eq!(next_playlist_position(&items, 4), Some(1));
-    // Out of range starts clamp like Math.clamp.
+    // Out of range starts clamp.
     assert_eq!(next_playlist_position(&items, -7), Some(1));
     assert_eq!(next_playlist_position(&items, 99), Some(1));
     assert_eq!(next_playlist_position(&[], 0), None);

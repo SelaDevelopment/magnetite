@@ -413,7 +413,7 @@ fn upkeep_sends_what_redoing_every_pair_sends() {
     assert!(sent > 10_000, "only {sent} packets");
 }
 
-// Locator bar tracking packets one player got, as operation and waypoint uuid.
+// Locator bar tracking packets one player got.
 fn tracked_waypoints(s: &mut TestServer, i: usize) -> Vec<(i32, uuid::Uuid)> {
     use magnetite_protocol::packets::play::{TrackedWaypoint, WaypointId};
     use magnetite_protocol::{Decode, Packet};

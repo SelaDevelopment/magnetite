@@ -122,7 +122,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         setBlockData(data, true);
     }
 
-    // Like CraftBlock, the legacy data value of the flattening table.
+    // The legacy data value of the flattening table.
     @Override
     @SuppressWarnings("deprecation")
     public byte getData() {
@@ -136,6 +136,12 @@ public final class MagnetiteBlock extends AbstractBlock {
 
     int rustWorld() {
         return world.rustId();
+    }
+
+    /** The snapshot of the state this block had before it was gone. */
+    public BlockState lostState(int state) {
+        BlockData data = StateBlockData.ofState(state);
+        return data == null ? getState() : MagnetiteBlockState.lost(this, data);
     }
 
     @Override
@@ -161,7 +167,7 @@ public final class MagnetiteBlock extends AbstractBlock {
     @Override
     public Collection<ItemStack> getDrops(
             @Nullable ItemStack tool, @Nullable Entity entity) {
-        // Like Paper, a given tool must be right for the block, no tool rolls the loot as is.
+        // A given tool must be right for the block, no tool rolls the loot as is.
         if (tool != null) {
             int state = stateId();
             if (state >= 0 && !LevelCalls.preferredTool(state, tool)) {
@@ -302,7 +308,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         return light != null ? light : new int[3];
     }
 
-    // Like vanilla getMaxLocalRawBrightness, sky light dimmed by the time and weather.
+    // Sky light dimmed by the time and weather.
     @Override
     public byte getLightLevel() {
         int[] light = light();
@@ -329,7 +335,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         world.setBiome(x, y, z, bio);
     }
 
-    // Redstone power, read through Rust like the CraftBlock checks.
+    // Redstone power, read through Rust.
 
     private int[] power(BlockFace face) {
         return LevelCalls.power(world, x, y, z, LevelCalls.face(face));
@@ -387,7 +393,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         return state >= 0 && LevelCalls.preferredTool(state, tool);
     }
 
-    // Like Paper, a tool is valid when the block drops something with it.
+    // A tool is valid when the block drops something with it.
     @Override
     public boolean isValidTool(ItemStack tool) {
         return !getDrops(tool).isEmpty();
@@ -404,7 +410,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         return isSolid();
     }
 
-    // Like Paper, a block burns when lava can set it alight.
+    // A block burns when lava can set it alight.
     @Override
     public boolean isBurnable() {
         LevelCalls.Facts f = LevelCalls.facts(getType().getKey());
@@ -443,7 +449,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         LevelCalls.act(world, LevelCalls.ACT_FLUID_TICK, x, y, z, 1);
     }
 
-    // Climate of the biome stored for this block like CraftBlock.
+    // Climate of the biome stored for this block.
 
     @Override
     public double getTemperature() {
@@ -466,7 +472,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         return getBlockData().getSoundGroup();
     }
 
-    // Metadata, kept per world like CraftBukkit's block metadata store.
+    // Metadata, kept per world.
 
     @Override
     public void setMetadata(String metadataKey, MetadataValue newMetadataValue) {

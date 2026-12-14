@@ -52,6 +52,11 @@ pub(crate) fn data_version(tag: &Compound) -> i32 {
     tag.get("DataVersion").and_then(Tag::as_i64).unwrap_or(0) as i32
 }
 
+/// True for a chunk of 1.17 or older, whose layout no fixer here knows.
+pub fn is_ancient(tag: &Compound) -> bool {
+    tag.contains_key("Level")
+}
+
 /// True when a saved chunk needs the fixers before it reads in the current layout.
 pub(crate) fn is_old(tag: &Compound) -> bool {
     data_version(tag) < FLUID_RENAME_VERSION
@@ -169,7 +174,7 @@ fn merge_terrain(tag: &mut Compound) {
     }
 }
 
-// Moves section biomes to noise biomes and sends chunks with biomes back to rebuild them, like vanilla.
+// Moves section biomes to noise biomes and sends chunks with biomes back to rebuild them.
 fn move_noise_biomes(tag: &mut Compound) {
     if let Some(Tag::List(sections)) = tag.get_mut("sections") {
         for s in sections {

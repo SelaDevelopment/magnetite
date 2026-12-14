@@ -64,7 +64,7 @@ final class ComponentStore {
         try {
             return HostCall.available();
         } catch (IllegalStateException unbound) {
-            // No native table is bound yet, as in plain unit tests.
+            // No native table is bound yet.
             return false;
         }
     }

@@ -57,7 +57,7 @@ fn mirror(i: i32) -> Mirror {
     }
 }
 
-// A template name as vanilla accepts it, the minecraft namespace for a bare path.
+// A template name, the minecraft namespace for a bare path.
 fn valid_name(name: &str) -> Result<&str, i32> {
     magnetite_worldgen::structure::template::parse_id(name)
         .map(|_| name)
@@ -125,7 +125,7 @@ impl Request {
             known_shape: false,
             integrity: None,
             seed: self.seed,
-            // Like Paper, a plugin placement only tells the clients.
+            // A plugin placement only tells the clients.
             flags: magnetite_block::flags::CLIENTS,
         }
     }

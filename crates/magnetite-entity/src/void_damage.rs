@@ -1,4 +1,4 @@
-// Void damage settings per world, like the fields Paper keeps on each world for plugins.
+// Void damage settings per world.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -47,7 +47,7 @@ pub fn reset(dim: u8) {
     OFFSET[dim as usize].store(DEFAULT_OFFSET.to_bits(), Ordering::Relaxed);
 }
 
-/// True when an entity at this height is in the void of its world, like Paper checkBelowWorld.
+/// True when an entity at this height is in the void of its world.
 pub fn below_world(dim: u8, y: f64) -> bool {
     let (on, _, offset) = settings(dim);
     on && y < f64::from(magnetite_data::dims::type_of(dim).min_y) + offset

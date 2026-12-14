@@ -138,27 +138,6 @@ pub(crate) fn listens(e: &GameEntity, trigger: &str) -> bool {
     e.player().is_some_and(|p| p.adv.listen.contains(trigger))
 }
 
-/// Fires the kill triggers of a player for a melee kill.
-pub(crate) fn killed_by_player(p: &mut GameEntity, id: i32, victim: &GameEntity) {
-    let blow = || DmgF {
-        kind: "minecraft:player_attack".into(),
-        source: Some(id),
-        direct: Some(id),
-        ..Default::default()
-    };
-    for trigger in [
-        "minecraft:player_killed_entity",
-        "minecraft:kill_mob_near_sculk_catalyst",
-    ] {
-        fire(p, trigger, || {
-            vec![
-                ("entity", Arg::Entity(EntF::of(victim))),
-                ("killing_blow", Arg::Dmg(blow())),
-            ]
-        });
-    }
-}
-
 /// Tracks the way into the nether and fires nether_travel on the way back.
 pub(crate) fn nether_travel(e: &mut GameEntity, from: u8, to: u8, root: [f64; 3]) {
     let Some(p) = e.player_mut() else { return };
@@ -439,7 +418,7 @@ pub(crate) fn biome_in(game: &Game, world: u8, pos: [i32; 3]) -> Option<String> 
     crate::world_tick::biome_at(chunks, pos).map(|b| b.name.clone())
 }
 
-/// Structure starts a chunk holds references to, like vanilla, so a check never searches the area.
+/// Structure starts a chunk holds references to, so a check never searches the area.
 pub(crate) fn referenced_starts(game: &Game, world: u8, pos: [i32; 3]) -> StartList {
     use magnetite_worldgen::structure::StructureGenerator;
     let Some((_, Some(cg))) = game.peek_world_gen(world) else {
@@ -788,7 +767,7 @@ impl Game {
         for a_id in reg.auto.clone() {
             self.adv_award_inner(id, &a_id, None);
         }
-        // Like vanilla the tick and location triggers run at once for a new player.
+        // The tick and location triggers run at once for a new player.
         if let Some(a) = self.adv_state(id) {
             for t in ["minecraft:tick", "minecraft:location"] {
                 if a.listen.contains(t) {
@@ -1006,7 +985,7 @@ impl Game {
             if !st.progress.grant(a, c, now_ms()) {
                 continue;
             }
-            // Plugins may refuse the criterion, like PlayerAdvancements award in Paper.
+            // Plugins may refuse the criterion.
             let refused = !c.is_empty() && crate::player_events::advancement_grant(id, adv_id, c);
             // A listener may change this very state, so it is looked up again.
             let Some(st) = self.adv_state(id) else {
@@ -1053,7 +1032,7 @@ impl Game {
                 continue;
             }
             let undone = before && !st.progress.is_done(a);
-            // Plugins may keep the criterion, like PlayerAdvancements revoke in Paper.
+            // Plugins may keep the criterion.
             let kept = crate::player_events::advancement_revoke(id, adv_id, &c, undone);
             st = match self.adv_state(id) {
                 Some(st) => st,
@@ -1077,7 +1056,7 @@ impl Game {
         true
     }
 
-    // Rewards and the chat announcement of a finished advancement, the done event first like Paper.
+    // Rewards and the chat announcement of a finished advancement, the done event first.
     fn adv_complete(&mut self, id: i32, a: &adv::Advancement) {
         let mut message = None;
         if a.display.as_ref().is_some_and(|d| d.announce_to_chat)
@@ -1164,7 +1143,7 @@ impl Game {
         let mut added = Vec::new();
         let mut removed = Vec::new();
         let roots = std::mem::take(&mut st.roots);
-        // While nothing is shown, a tree with nothing done stays empty, as for a new player.
+        // While nothing is shown, a tree with nothing done stays empty.
         let lively = if st.visible.is_empty() {
             lively_roots(&st.progress, reg)
         } else {

@@ -491,7 +491,7 @@ final class ThingState {
                 return flag(id, "from_crossbow");
             }
             case "setShotFromCrossbow" -> {
-                // A function of the firing weapon now, so it does nothing like Paper.
+                // A function of the firing weapon now, so it does nothing.
                 return null;
             }
             case "getItem", "getItemStack" -> {
@@ -527,7 +527,7 @@ final class ThingState {
                     return SKIP;
                 }
                 set(id, "owner", idOf(arg));
-                // A player owner may pick a disallowed arrow up again, like AbstractArrow setOwner.
+                // A player owner may pick a disallowed arrow up again.
                 if ((Boolean) a[1] && arg instanceof Player && num(id, "pickup", 1) == 0) {
                     set(id, "pickup", 1);
                 }
@@ -553,7 +553,7 @@ final class ThingState {
         return out;
     }
 
-    // Tipped arrows keep their potion in the pickup item, like vanilla Arrow.
+    // Tipped arrows keep their potion in the pickup item.
     @SuppressWarnings("removal")
     private static @Nullable Object tipped(int id, String n, @Nullable Object arg, Object[] a) {
         switch (n) {
@@ -737,7 +737,7 @@ final class ThingState {
                 ItemStack s = item(id, "firework_item");
                 s.setItemMeta(meta);
                 set(id, "firework_item", s);
-                // The flight time follows the new power, like CraftFirework setFireworkMeta.
+                // The flight time follows the new power.
                 ThreadLocalRandom r = ThreadLocalRandom.current();
                 return put(id, "lifetime", 10 * (1 + meta.getPower()) + r.nextInt(6) + r.nextInt(7));
             }
@@ -783,7 +783,7 @@ final class ThingState {
                 return num(id, "lifetime", 0);
             }
             case "detonate" -> {
-                // The rocket bursts on its next tick, like CraftFirework detonate.
+                // The rocket bursts on its next tick.
                 return put(id, "lifetime", 0);
             }
             case "isDetonated" -> {
@@ -981,7 +981,7 @@ final class ThingState {
                 if (chance != -1) {
                     return chance;
                 }
-                // The weather default, like CraftFishHook getBiteChance.
+                // The weather default.
                 Location at = ((Entity) proxy).getLocation();
                 boolean rain = at.getWorld() != null && at.getWorld().hasStorm()
                         && at.getWorld().getHighestBlockYAt(at) <= at.getBlockY();

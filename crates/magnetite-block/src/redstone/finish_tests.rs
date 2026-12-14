@@ -472,7 +472,8 @@ fn respawn_anchor_explodes_outside_the_nether() {
             5.0,
             true,
             "minecraft:bad_respawn_point",
-            None
+            None,
+            ([0, 1, 0], s)
         )]
     );
     assert!(l.spawned.is_empty(), "no primed tnt stands in for it");
@@ -489,9 +490,8 @@ fn respawn_anchor_explodes_outside_the_nether() {
 }
 
 #[test]
-fn bed_explodes_outside_the_overworld() {
+fn a_used_bed_names_its_head_and_both_halves_explode() {
     let mut l = world();
-    l.dim = Some("minecraft:the_nether");
     l.put(
         [0, 1, 0],
         "red_bed",
@@ -503,10 +503,21 @@ fn bed_explodes_outside_the_overworld() {
         &[("part", "head"), ("facing", "east")],
     );
     let s = l.block([0, 1, 0]);
-    crate::behaviour(s).use_without_item(&mut l, s, [0, 1, 0], &mut use_ctx());
+    let mut ctx = use_ctx();
+    crate::behaviour(s).use_without_item(&mut l, s, [0, 1, 0], &mut ctx);
+    assert!(matches!(
+        ctx.actions[..],
+        [crate::UseAction::Sleep { pos: [1, 1, 0] }]
+    ));
+    assert!(l.explosions.is_empty(), "the game decides by the dimension");
+    let head = l.block([1, 1, 0]);
+    crate::blocks::blow_up_bed(&mut l, [1, 1, 0], head);
     assert_eq!(l.name([0, 1, 0]), "minecraft:air");
     assert_eq!(l.name([1, 1, 0]), "minecraft:air");
     assert_eq!(l.explosions.len(), 1);
     assert_eq!(l.explosions[0].0, [1.5, 1.5, 0.5]);
     assert_eq!(l.explosions[0].3, "minecraft:bad_respawn_point");
+    let (pos, state) = l.explosions[0].5;
+    assert_eq!(pos, [1, 1, 0]);
+    assert_eq!(crate::state::prop(state, "part"), Some("head"));
 }

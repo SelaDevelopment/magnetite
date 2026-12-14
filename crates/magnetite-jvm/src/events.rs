@@ -239,8 +239,14 @@ pub const ADVANCEMENT_REVOKE: u8 = 142;
 pub const ADVANCEMENT_GRANT: u8 = 143;
 /// A loot table rolled the items of a container.
 pub const LOOT_GENERATE: u8 = 144;
+/// A sleeping player is about to get up.
+pub const BED_LEAVE: u8 = 145;
+/// A player could not fall asleep in a bed.
+pub const BED_FAIL: u8 = 146;
+/// A player glides, swims or takes another pose.
+pub const POSE: u8 = 147;
 /// First id after the game events.
-pub const END: u8 = 145;
+pub const END: u8 = 148;
 
 /// Result flag, the listener cancelled the event.
 pub const CANCELLED: u8 = 1;

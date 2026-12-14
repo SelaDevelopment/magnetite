@@ -18,7 +18,7 @@ pub use chunk::{
 pub use io::{IoWorker, Savable};
 pub use region::{Compression, RegionFile};
 pub use storage::{RegionStorage, set_sync_writes};
-pub use upgrade::upgrade_chunk;
+pub use upgrade::{is_ancient, upgrade_chunk};
 
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::{ChunkPos, ColumnBiomes};
@@ -28,7 +28,7 @@ use std::io::Result;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
-// Regions whose old chunk bits are kept, like the region cache of the vanilla blender.
+// Regions whose old chunk bits are kept.
 const OLD_REGION_CACHE: usize = 1024;
 
 // One bit per chunk of a region.
@@ -62,10 +62,12 @@ fn bit_of(x: i32, z: i32) -> usize {
 
 type ScanCell = Arc<OnceLock<RegionScan>>;
 
-/// Saved data of one dimension, chunks and entities in separate region folders like vanilla.
+/// Saved data of one dimension, chunks and entities in separate region folders.
 pub struct ChunkStorage {
     region: IoWorker,
     entities: IoWorker,
+    // Copies of chunks nothing here can read, kept when new ones take their place.
+    unread: RegionStorage,
     // Regions scanned for chunks of older versions and saved structures.
     scans: Mutex<HashMap<(i32, i32), ScanCell>>,
     // Block biomes of the chunks the game holds, which may be newer than the saved ones.
@@ -86,6 +88,7 @@ impl ChunkStorage {
                 RegionStorage::new(dimension_dir.join("entities"), compression),
                 "entities",
             ),
+            unread: RegionStorage::new(dimension_dir.join("unreadable_chunks"), compression),
             scans: Mutex::new(HashMap::new()),
             loaded: Mutex::new(HashMap::new()),
             held_old: Mutex::new(HashMap::new()),
@@ -156,7 +159,7 @@ impl ChunkStorage {
         saved_structures(&self.load_raw(pos).ok()??)
     }
 
-    /// True when a chunk in the square range around a position was saved by a version before blending, like vanilla.
+    /// True when a chunk in the square range around a position was saved by a version before blending.
     pub fn is_old_chunk_around(&self, pos: ChunkPos, range: i32) -> bool {
         let (x0, x1, z0, z1) = (pos.x - range, pos.x + range, pos.z - range, pos.z + range);
         for rx in x0 >> 5..=x1 >> 5 {
@@ -262,6 +265,19 @@ impl ChunkStorage {
         self.region.load(pos.x, pos.z)
     }
 
+    /// Keeps a copy of a chunk nothing here can read, before a new one takes its place.
+    pub fn set_aside(&self, pos: ChunkPos, tag: &Compound) {
+        let dir = self.unread.dir().display();
+        let (x, z) = (pos.x, pos.z);
+        if self.unread.contains(x, z) {
+            return;
+        }
+        match self.unread.write(x, z, Some(tag)) {
+            Ok(()) => tracing::warn!("the saved chunk {x} {z} is kept in {dir}"),
+            Err(e) => tracing::error!("the saved chunk {x} {z} could not be kept in {dir}: {e}"),
+        }
+    }
+
     /// Queues the entities of a chunk, or removes the file entry for none.
     pub fn save_entities(&self, pos: ChunkPos, entities: Vec<Compound>) {
         if entities.is_empty() {
@@ -353,6 +369,26 @@ mod tests {
                 .is_none()
         );
         storage.close();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn unreadable_chunks_are_kept_once_in_their_own_folder() {
+        let dir = std::env::temp_dir().join(format!("magnetite-unread-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let storage = ChunkStorage::open(&dir, Compression::Zlib);
+        let mut old = Compound::new();
+        old.insert("DataVersion".into(), Tag::Int(2730));
+        old.insert("Level".into(), Tag::Compound(Compound::new()));
+        assert!(is_ancient(&old));
+        assert!(!is_ancient(&Compound::new()));
+        let pos = ChunkPos::new(-3, 40);
+        storage.set_aside(pos, &old);
+        storage.set_aside(pos, &Compound::new());
+        storage.close();
+        let kept = RegionStorage::new(dir.join("unreadable_chunks"), Compression::Zlib);
+        assert_eq!(kept.read(-3, 40).expect("a region"), Some(old));
+        assert!(!storage.exists(pos));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -312,7 +312,7 @@ pub fn height_of(id: u8) -> (i32, i32) {
     (t.min_y, t.height)
 }
 
-/// Checks min_y, height and logical_height like the vanilla dimension type does.
+/// Checks min_y, height and logical_height.
 pub fn check_height(min_y: i32, height: i32, logical_height: i32) -> Result<(), String> {
     if height < 16 {
         return Err("height has to be at least 16".into());

@@ -19,7 +19,7 @@ import org.bukkit.entity.Raider;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.jspecify.annotations.Nullable;
 
-/** A raid of a world like the CraftBukkit raid, where every getter reads the live raid again. */
+/** A raid of a world, where every getter reads the live raid again. */
 final class MagnetiteRaid implements Raid {
 
     private static final int LIST = 0;
@@ -93,7 +93,7 @@ final class MagnetiteRaid implements Raid {
         return out;
     }
 
-    /** Finds the closest active raid whose center is nearer than a radius, like vanilla. */
+    /** Finds the closest active raid whose center is nearer than a radius. */
     static @Nullable Raid nearest(MagnetiteWorld world, Location at, int radius) {
         Rec best = null;
         double closest = (double) radius * radius;
@@ -181,7 +181,7 @@ final class MagnetiteRaid implements Raid {
         return rec().spawned();
     }
 
-    // Like CraftBukkit, a raid with an omen level above one has the extra wave.
+    // A raid with an omen level above one has the extra wave.
     @Override
     public int getTotalGroups() {
         Rec r = rec();

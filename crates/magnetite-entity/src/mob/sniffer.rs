@@ -1,4 +1,4 @@
-// Sniffer scenting, sniffing, searching and digging, like vanilla Sniffer and SnifferAi.
+// Sniffer scenting, sniffing, searching and digging.
 
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Vec3, mth};
@@ -20,7 +20,7 @@ pub const DIGGING: i32 = 5;
 /// Getting up after digging.
 pub const RISING: i32 = 6;
 
-/// Ticks between successful digs, like vanilla SNIFFING_COOLDOWN_TICKS.
+/// Ticks between successful digs.
 const SNIFF_COOLDOWN: i32 = 9600;
 /// Ticks from the start of a dig until the seed drops.
 const DROP_SEED_OFFSET: u32 = 120;
@@ -28,10 +28,6 @@ const DROP_SEED_OFFSET: u32 = 120;
 const EXPLORED_LIMIT: usize = 20;
 /// Tempt range attribute of animals.
 const TEMPT_RANGE: f64 = 10.0;
-/// How much lower the box of a digging sniffer is, like DIGGING_BB_HEIGHT_OFFSET.
-const DIGGING_HEIGHT_OFFSET: f32 = 0.4;
-/// Eye height of a digging sniffer.
-const DIGGING_EYE: f32 = 0.81;
 
 /// Memories and running behaviours of a sniffer brain.
 #[derive(Debug, Clone, Default)]
@@ -96,22 +92,11 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Dimensions of a sniffer, lower while digging and halved for babies like vanilla.
-    pub fn sniffer_dims(&self) -> (f32, f32, f32) {
-        let (h, eye) = if self.sniffer_state() == DIGGING {
-            (self.kind.height - DIGGING_HEIGHT_OFFSET, DIGGING_EYE)
-        } else {
-            (self.kind.height, self.kind.eye_height)
-        };
-        let s = if self.mob().is_some_and(|m| m.x.age < 0) {
-            0.5
-        } else {
-            1.0
-        };
-        (self.kind.width * s, h * s, eye * s)
+    pub(crate) fn sniffer_digs(&self) -> bool {
+        self.sniffer_state() == DIGGING
     }
 
-    // Switches the state with its sound, like vanilla transitionTo.
+    // Switches the state with its sound.
     fn sniffer_transition(&mut self, state: i32, fx: &mut Vec<Effect>) {
         match state {
             FEELING_HAPPY => self.play_sound("minecraft:entity.sniffer.happy", 1.0, 1.0, fx),
@@ -133,7 +118,7 @@ impl<P> Entity<P> {
             .set(DATA_STATE.index, MetaValue::SnifferState(state));
     }
 
-    // Forgets digging and the sniffed spot, like vanilla resetSniffing.
+    // Forgets digging and the sniffed spot.
     fn reset_sniffing(&mut self, fx: &mut Vec<Effect>) {
         let b = self.sniffer();
         b.digging = false;
@@ -155,7 +140,7 @@ impl<P> Entity<P> {
         self.mob().is_some_and(|m| m.x.love > 0)
     }
 
-    /// True when it may sniff, like vanilla canSniff.
+    /// True when it may sniff.
     fn can_sniff(&mut self) -> bool {
         !self.sniffer_tempted()
             && !self.sniffer_panicking()
@@ -166,7 +151,7 @@ impl<P> Entity<P> {
             && self.leash.is_none()
     }
 
-    // The block in front of its nose, like vanilla getHeadBlock.
+    // The block in front of its nose.
     fn head_block(&self) -> [i32; 3] {
         let r = f64::from(self.yaw * mth::DEG_TO_RAD);
         let x = self.pos.x - r.sin() * 2.25;
@@ -178,7 +163,7 @@ impl<P> Entity<P> {
         ]
     }
 
-    // A diggable block it has not dug and can walk to, like vanilla canDig of a position.
+    // A diggable block it has not dug and can walk to.
     fn diggable(&self, level: &impl Level, p: [i32; 3]) -> bool {
         super::control::in_block_tag(
             level.block(p[0], p[1], p[2]),
@@ -196,7 +181,7 @@ impl<P> Entity<P> {
             )
     }
 
-    /// True when it may dig where its nose is, like vanilla canDig.
+    /// True when it may dig where its nose is.
     fn can_dig(&mut self, level: &impl Level) -> bool {
         let head = self.head_block();
         !self.sniffer_panicking()
@@ -208,12 +193,12 @@ impl<P> Entity<P> {
             && self.diggable(level, [head[0], head[1] - 1, head[2]])
     }
 
-    /// True when a sniffer may dig where its nose is, like vanilla canDig. False for other mobs.
+    /// True when a sniffer may dig where its nose is. False for other mobs.
     pub fn sniffer_can_dig(&mut self, level: &impl Level) -> bool {
         self.kind.name == "minecraft:sniffer" && self.mob().is_some() && self.can_dig(level)
     }
 
-    /// A spot near by a sniffer may dig, like vanilla calculateDigPosition. None for other mobs.
+    /// A spot near by a sniffer may dig. None for other mobs.
     pub fn sniffer_dig_spot(&mut self, level: &impl Level) -> Option<[i32; 3]> {
         if self.kind.name != "minecraft:sniffer" || self.mob().is_none() {
             return None;
@@ -221,7 +206,7 @@ impl<P> Entity<P> {
         self.dig_position(level)
     }
 
-    // A dig spot near by, like vanilla calculateDigPosition.
+    // A dig spot near by.
     fn dig_position(&mut self, level: &impl Level) -> Option<[i32; 3]> {
         for idx in 0..5 {
             let Some(p) = super::nav::random_pos(self, level, 10 + 2 * idx, 3, true) else {
@@ -244,7 +229,7 @@ impl<P> Entity<P> {
         b.explored.insert(0, (here, dim));
     }
 
-    // Stops the running behaviour, like the stop of each vanilla behaviour.
+    // Stops the running behaviour.
     fn stop_running(&mut self, timed_out: bool, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some((run, _)) = self.sniffer().running.take() else {
             return;
@@ -326,7 +311,7 @@ impl<P> Entity<P> {
                 b.temptation_cooldown -= 1;
             }
         }
-        // Panic and love reset the sniffing, like AnimalPanic and AnimalMakeLove in SnifferAi.
+        // Panic and love reset the sniffing.
         if self.sniffer_panicking() || self.in_love() && self.m().x.age == 0 {
             if self.sniffer().running.is_some()
                 || self.sniffer().digging
@@ -341,7 +326,7 @@ impl<P> Entity<P> {
             return true;
         }
         self.sniffer_look(level);
-        // The walk target is gone once it arrives, like MoveToTargetSink.
+        // The walk target is gone once it arrives.
         if self.sniffer().walk_target.is_some() && self.m().nav.is_done() {
             self.sniffer().walk_target = None;
         }
@@ -377,7 +362,7 @@ impl<P> Entity<P> {
         self.sniffer_activity(level, fx)
     }
 
-    // Picks the next behaviour of the dig, sniff or idle activity, like updateActivity.
+    // Picks the next behaviour of the dig, sniff or idle activity.
     fn sniffer_activity(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         let (digging, walk, target, cooldown, happy) = {
             let b = self.sniffer();
@@ -410,7 +395,7 @@ impl<P> Entity<P> {
             self.start_running(Running::Happy, 40, 100, fx);
             return true;
         }
-        // Run one of the idle choices by weight, like the vanilla RunOne, not while walking.
+        // Run one of the idle choices by weight, not while walking.
         if !self.m().nav.is_done() {
             return false;
         }
@@ -457,7 +442,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Keeps looking at the look target for a while, like LookAtTargetSink.
+    // Keeps looking at the look target for a while.
     fn sniffer_look(&mut self, level: &impl Level) {
         let Some((id, left)) = self.sniffer().look else {
             return;
@@ -472,7 +457,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Follows a player holding torchflower seeds, like FollowTemptation.
+    // Follows a player holding torchflower seeds.
     fn sniffer_temptation(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.sniffer().temptation_cooldown > 0 {
             return;
@@ -541,7 +526,7 @@ impl<P> Entity<P> {
         self.play_sound("minecraft:entity.sniffer.drop_seed", 1.0, 1.0, fx);
     }
 
-    /// The sniffer is idle when it dies, like vanilla die.
+    /// The sniffer is idle when it dies.
     pub(crate) fn sniffer_died(&mut self) {
         if self.sniffer_brain().is_some() {
             self.meta
@@ -554,7 +539,7 @@ impl<P> Entity<P> {
         matches!(self.sniffer_state(), DIGGING | SEARCHING) && self.sniffer_brain().is_some()
     }
 
-    /// True in a state where it may breed, like vanilla canMate.
+    /// True in a state where it may breed.
     pub fn sniffer_can_mate(&self) -> bool {
         matches!(self.sniffer_state(), IDLING | SCENTING | FEELING_HAPPY)
     }

@@ -1,6 +1,6 @@
 use magnetite_protocol::types::{DataValue, MetaValue};
 
-/// Synched entity data with dirty tracking, like vanilla SynchedEntityData.
+/// Synched entity data with dirty tracking.
 #[derive(Debug, Clone, Default)]
 pub struct Meta {
     values: Vec<DataValue>,

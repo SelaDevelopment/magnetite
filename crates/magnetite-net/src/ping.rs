@@ -1,4 +1,4 @@
-// The server list answer and the plugin hook that may change it, like the Paper ping event.
+// The server list answer and the plugin hook that may change it.
 
 use serde_json::json;
 use std::net::SocketAddr;

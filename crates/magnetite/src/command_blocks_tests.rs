@@ -25,7 +25,7 @@ fn state(name: &str, facing: &str, conditional: bool) -> u32 {
     magnetite_block::state::with(s, "conditional", if conditional { "true" } else { "false" })
 }
 
-// A command block with a command, like setting it from its screen.
+// A command block with a command.
 fn place(s: &mut TestServer, at: Pos, st: u32, command: &str) {
     s.game.with_level(|l| {
         magnetite_block::set_block(l, at, st, magnetite_block::flags::ALL);
@@ -250,7 +250,7 @@ fn a_repeating_block_from_setblock_data_runs_every_tick_with_its_output() {
         "it ran again the next tick"
     );
     let out = second.last_output.expect("last output").plain_text();
-    // The stamp is the local time of the server, like ZonedDateTime now.
+    // The stamp is the local time of the server.
     let stamp = |t: &str| -> Option<i64> {
         let t = t.strip_prefix('[')?.get(..8)?;
         let mut parts = t.split(':').map(|p| p.parse::<i64>().ok());
@@ -400,7 +400,7 @@ fn searge_says_its_name() {
     );
 }
 
-// Right clicks the top face of a block with the main hand, like a client, then runs a tick.
+// Right clicks the top face of a block with the main hand, then runs a tick.
 fn click(s: &mut TestServer, pid: i32, at: Pos) {
     let p = UseItemOn {
         hand: 0,

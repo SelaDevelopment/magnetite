@@ -70,7 +70,7 @@ fn play_empty(level: &mut dyn Level, pos: Pos, content: Content) {
     level.sound(center(pos), name, 1.0, 1.0);
 }
 
-/// Puts the fluid of a filled bucket into the world like vanilla emptyContents.
+/// Puts the fluid of a filled bucket into the world.
 pub fn empty_contents(
     level: &mut dyn Level,
     content: Content,
@@ -145,7 +145,7 @@ fn empty_contents_by(
             return false;
         }
         Content::Empty => return false,
-        // A bucket without fluid only makes its sound, like MobBucketItem emptyContents.
+        // A bucket without fluid only makes its sound.
         Content::Mob(_) => {
             if vetoed(pos) {
                 return false;
@@ -193,7 +193,7 @@ fn empty_contents_by(
     true
 }
 
-// The bucket a pickup would give without changing the block, like the Paper dummy pickup.
+// The bucket a pickup would give without changing the block.
 fn pickup_result(level: &dyn Level, pos: Pos) -> Option<ItemStack> {
     let s = level.block(pos);
     if crate::ticking::fluid::is_liquid_block(s) {
@@ -215,7 +215,7 @@ fn pickup_result(level: &dyn Level, pos: Pos) -> Option<ItemStack> {
     (accepts_water(s) && state::flag(s, "waterlogged")).then(|| item("water_bucket"))
 }
 
-/// Takes the fluid or powder snow at a position into a bucket like BucketPickup, none if nothing.
+/// Takes the fluid or powder snow at a position into a bucket, none if nothing.
 pub fn pickup(level: &mut dyn Level, pos: Pos) -> Option<(ItemStack, &'static str)> {
     let s = level.block(pos);
     if crate::ticking::fluid::is_liquid_block(s) {
@@ -248,7 +248,7 @@ pub fn pickup(level: &mut dyn Level, pos: Pos) -> Option<(ItemStack, &'static st
     None
 }
 
-// Replaces one bucket of the held stack with the result, like ItemUtils.createFilledResult.
+// Replaces one bucket of the held stack with the result.
 fn swap_held(ctx: &mut UseContext, result: ItemStack) {
     if ctx.creative {
         // Creative keeps the stack, a filled bucket is added when it was a fill.
@@ -268,7 +268,7 @@ fn swap_held(ctx: &mut UseContext, result: ItemStack) {
     }
 }
 
-/// Lets out the fish, axolotl or tadpole a water bucket holds like MobBucketItem spawn.
+/// Lets out the fish, axolotl or tadpole a water bucket holds.
 pub fn spawn_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack) {
     let data = {
         let mut roll = |bound: i32| level.next_int(bound);
@@ -281,7 +281,7 @@ pub fn spawn_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack
     );
 }
 
-/// Lets out the mob a fluidless bucket holds with the state the bucket kept, like MobBucketItem spawn.
+/// Lets out the mob a fluidless bucket holds with the state the bucket kept.
 pub fn spawn_bucket_mob(level: &mut dyn Level, name: &str, pos: Pos, bucket: &ItemStack) {
     let data = magnetite_entity::mob::sulfur_bucket::sulfur_bucket_spawn_data(bucket);
     level.spawn_entity(
@@ -358,7 +358,7 @@ pub fn raycast(level: &dyn Level, ctx: &UseContext, source_only: bool) -> Option
     None
 }
 
-/// Uses a bucket held in the air, aimed with the player's view like vanilla Item.use.
+/// Uses a bucket held in the air, aimed with the player's view.
 pub fn use_item(level: &mut dyn Level, ctx: &mut UseContext) -> UseResult {
     let Some(content) = content_of(ctx.item.item) else {
         return UseResult::Pass;

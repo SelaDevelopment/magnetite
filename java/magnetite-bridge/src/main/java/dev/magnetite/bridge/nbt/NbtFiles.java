@@ -41,7 +41,7 @@ public final class NbtFiles {
         return bytes.toByteArray();
     }
 
-    /** Reads a gzip file with a named root compound, like readCompressed. */
+    /** Reads a gzip file with a named root compound. */
     public static byte[] readCompressed(InputStream in) throws IOException {
         try (DataInputStream data = new DataInputStream(new GZIPInputStream(in))) {
             int id = data.readUnsignedByte();

@@ -27,5 +27,5 @@ pub use recipe::{
 };
 pub use workstations::{
     anvil_rename, cost_a, enchant_apply, enchant_list, merchant_active, merchant_changed,
-    merchant_select,
+    merchant_select, table_offers,
 };

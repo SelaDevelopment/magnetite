@@ -37,7 +37,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Routes frames through real channels the way Rust does, with a recording sink. */
+/** Routes frames through real channels, with a recording sink. */
 class PlayerChannelTest {
 
     private static final Key KEY = Key.key("test", "injector");
@@ -116,7 +116,7 @@ class PlayerChannelTest {
         AtomicReference<List<String>> names = new AtomicReference<>();
         ChannelInitializeListenerHolder.addListener(KEY, ch -> names.set(ch.pipeline().names()));
         long id = open(false);
-        // The initializer and the Netty tail also show up in the names, like on Paper.
+        // The initializer and the Netty tail also show up in the names.
         assertEquals(PlayerChannel.INITIAL_NAMES,
                 names.get().stream().filter(PlayerChannel.VANILLA_NAMES::contains).toList());
         assertEquals(null, PlayerChannels.get(id));
@@ -124,7 +124,7 @@ class PlayerChannelTest {
 
     @Test
     void viaStyleCodecsTransformBothDirections() throws InterruptedException {
-        // Like packet libraries, the codecs sit before decoder and before outbound_config at init time.
+        // The codecs sit before decoder and before outbound_config at init time.
         ChannelInitializeListenerHolder.addListener(KEY, ch -> {
             ch.pipeline().addBefore("outbound_config", "via-encoder", new MessageToMessageEncoder<ByteBuf>() {
                 @Override
@@ -244,7 +244,7 @@ class PlayerChannelTest {
             assertEquals(FrameSink.TO_CLIENT, out.kind(), "the second frame of the batch was not read");
             assertArrayEquals(new byte[] {29}, out.frames().get(0));
         }
-        // A second fault closes at once, like vanilla.
+        // A second fault closes at once.
         seen.get().pipeline().fireExceptionCaught(new IllegalStateException("again"));
         assertEquals(FrameSink.CLOSED, next(id).kind());
     }
@@ -270,7 +270,7 @@ class PlayerChannelTest {
 
     @Test
     void listeningPipelineHandlersSeeEveryConnection() throws InterruptedException {
-        // Like packet libraries, a handler on the listening channel hooks each child.
+        // A handler on the listening channel hooks each child.
         Channel server = PlayerChannels.listen(LOCAL).channel();
         server.pipeline().addFirst("plugin_server", new ChannelInboundHandlerAdapter() {
             @Override

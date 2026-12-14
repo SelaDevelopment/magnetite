@@ -34,6 +34,7 @@ impl Raid {
             raider: NearEntity {
                 id: RAIDER,
                 kind: kind.id,
+                size: crate::Size::of_id(kind.id),
                 pos: Vec3::new(4.5, 0.0, 0.5),
                 alive: true,
                 attackable: true,

@@ -1,4 +1,4 @@
-// The creaking, frozen while watched, bound to its creaking heart, like Creaking and CreakingAi.
+// The creaking, frozen while watched, bound to its creaking heart.
 
 use super::nav;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
@@ -10,7 +10,7 @@ use magnetite_protocol::types::{BlockPos, MetaValue};
 
 const ATTACK_INTERVAL: i32 = 40;
 const ACTIVATION_RANGE_SQ: f64 = 144.0;
-/// Death ticks a creaking twitches before it crumbles, like TWITCH_DEATH_DURATION.
+/// Death ticks a creaking twitches before it crumbles.
 const TWITCH_DEATH_TICKS: i32 = 45;
 
 /// State of a creaking brain.
@@ -46,7 +46,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Binds a creaking to a heart, like setTransient.
+    /// Binds a creaking to a heart.
     pub fn set_creaking_home(&mut self, pos: [i32; 3]) {
         self.meta.set(
             creaking::HOME_POS.index,
@@ -97,7 +97,7 @@ impl<P> Entity<P> {
         Some(true)
     }
 
-    // A player looks at the creaking, like isLookingAtMe at the eye, body and feet heights.
+    // A player looks at the creaking.
     fn watched_by(&self, level: &impl Level, p: &NearPlayer) -> bool {
         let Some((yaw, pitch)) = level.look_of(p.id) else {
             return false;
@@ -172,7 +172,7 @@ impl<P> Entity<P> {
             .set(creaking::IS_ACTIVE.index, MetaValue::Boolean(false));
     }
 
-    /// One creaking tick before its brain, the heart check and freezing, like tick and aiStep.
+    /// One creaking tick before its brain, the heart check and freezing.
     pub(crate) fn creaking_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if let Some(home) = self.creaking_home()
             && level.heart_protector(home) != Some(self.uuid)
@@ -234,7 +234,7 @@ impl<P> Entity<P> {
             let to = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
             p.attackable && self.clip(level, eye, to).is_none()
         });
-        // A target no longer seen and attackable is dropped, like StopAttackingIfTargetInvalid.
+        // A target no longer seen and attackable is dropped.
         let Some(p) = target else {
             let unknown = crate::entity_events::reason::UNKNOWN;
             if crate::entity_events::target(self, level, Some(t), None, unknown).is_some() {
@@ -284,7 +284,7 @@ impl<P> Entity<P> {
                 .look
                 .set_look_at(Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z));
         }
-        // Stroll, walk to the looked at player or wait, like the idle RunOne.
+        // Stroll, walk to the looked at player or wait.
         if self.creaking().walk.is_some() {
             return;
         }
@@ -336,14 +336,14 @@ impl<P> Entity<P> {
         }
     }
 
-    // Crumbles away at once into wood and heart bits, like Creaking tearDown.
+    // Crumbles away at once into wood and heart bits.
     fn creaking_tear_down(&mut self, fx: &mut Vec<Effect>) {
         let b = self.bbox();
         let center = (b.min + b.max) * 0.5;
         let spread = (b.max - b.min) * 0.3;
         let wood = magnetite_data::blocks::default_state("pale_oak_wood").unwrap_or(0);
         crumble(wood, center, spread, 100, fx);
-        // An awake heart, like the second particle burst of tearDown.
+        // An awake heart.
         let heart = magnetite_data::blocks::by_name("creaking_heart")
             .and_then(|b| b.state_with(&[("creaking_heart_state", "awake")]))
             .unwrap_or(0);
@@ -352,7 +352,7 @@ impl<P> Entity<P> {
         self.remove(fx);
     }
 
-    /// True while a heart bound creaking twitches to death, like isTearingDown.
+    /// True while a heart bound creaking twitches to death.
     pub fn creaking_tearing_down(&self) -> bool {
         self.kind.name == "minecraft:creaking"
             && self.creaking_home().is_some()
@@ -368,9 +368,10 @@ impl<P> Entity<P> {
         {
             return false;
         }
-        // A player cause takes the blame for the loot, like blameSourceForDamage.
+        // A player cause takes the blame for the loot.
         if src.by_player {
             self.m().hurt_by_player_time = 100;
+            self.m().last_hurt_by_player = src.attacker;
         }
         self.die(src, fx);
         self.creaking_sound("minecraft:entity.creaking.twitch", fx);
@@ -380,7 +381,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// One death tick of a twitching creaking, it crumbles after the twitch, like tickDeath.
+    /// One death tick of a twitching creaking, it crumbles after the twitch.
     pub fn creaking_twitch_tick(&mut self, fx: &mut Vec<Effect>) {
         let m = self.m();
         m.death_time += 1;
@@ -389,7 +390,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when the eyes of a player sit inside a creaking for a few checks, like playerIsStuckInYou.
+    /// True when the eyes of a player sit inside a creaking for a few checks.
     fn creaking_player_stuck(&mut self, level: &impl Level) -> bool {
         let b = self.bbox();
         let inside = level.nearest_player(self.pos, 4.0).is_some_and(|p| {

@@ -14,7 +14,7 @@ import org.bukkit.block.data.Waterlogged;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** The fluid of a block like the Paper fluid data, with height and flow read from the world. */
+/** The fluid of a block, with height and flow read from the world. */
 public final class MagnetiteFluidData implements FluidData {
 
     // Kind of the block query that reads a fluid.
@@ -65,7 +65,7 @@ public final class MagnetiteFluidData implements FluidData {
                 : new MagnetiteFluidData(fluid(r.type()), r.amount(), r.source());
     }
 
-    /** Makes the fluid of block data that is not in a world, like a generator region holds. */
+    /** Makes the fluid of block data that is not in a world. */
     public static FluidData of(BlockData data) {
         Material m = data.getMaterial();
         if (data instanceof Waterlogged w && w.isWaterlogged()

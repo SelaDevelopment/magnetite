@@ -1,4 +1,4 @@
-// A rider's jump makes a camel dash and forward stands a sitting one up, like handlePlayerCommand.
+// A rider's jump makes a camel dash and forward stands a sitting one up.
 
 use crate::packets::PlayerCtx;
 use magnetite_data::packets::play::serverbound as sb;

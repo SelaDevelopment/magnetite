@@ -6,6 +6,8 @@ import org.bukkit.Location;
 import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
 /** A damage source built by plugins that only carries data, since Rust applies damage. */
@@ -47,12 +49,17 @@ public record MagnetiteDamageSource(DamageType type, @Nullable Entity causing, @
 
     @Override
     public float getFoodExhaustion() {
-        return 0.1f;
+        return type.getExhaustion();
     }
 
     @Override
     public boolean scalesWithDifficulty() {
-        return false;
+        return switch (type.getDamageScaling()) {
+            case NEVER -> false;
+            case ALWAYS -> true;
+            case WHEN_CAUSED_BY_LIVING_NON_PLAYER ->
+                causing instanceof LivingEntity && !(causing instanceof Player);
+        };
     }
 
     @Override

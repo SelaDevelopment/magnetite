@@ -108,7 +108,7 @@ fn night_monsters_keep_their_distance_and_their_rules() {
     for tick in 1000..1040 {
         day.extend(natural(&mut s, pid, tick));
     }
-    // Slimes of slime chunks come at any light below forty, like on vanilla superflat worlds.
+    // Slimes of slime chunks come at any light below forty.
     let lit: Vec<&str> = day
         .iter()
         .filter(|m| m.kind.category == "monster")

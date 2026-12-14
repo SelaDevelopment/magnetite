@@ -15,6 +15,7 @@ pub(super) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
         "turtle_egg" => Some(&TURTLE),
         "sniffer_egg" => Some(&SNIFFER),
         "frogspawn" => Some(&FROGSPAWN),
+        "amethyst_block" => Some(&AMETHYST),
         "budding_amethyst" => Some(&BUDDING),
         "amethyst_cluster"
         | "small_amethyst_bud"
@@ -114,7 +115,7 @@ impl Behaviour for TurtleEgg {
             return;
         }
         let hatch = int(state, "hatch");
-        // Like Paper, a crack is a grow event and a hatch a fade event, asked before the sound.
+        // A crack is a grow event and a hatch a fade event, asked before the sound.
         if hatch < 2 {
             let cracked = with_int(state, "hatch", hatch + 1);
             let Some(cracked) = crate::plugin::change(kinds::BLOCK_GROW, pos, cracked) else {
@@ -176,7 +177,7 @@ impl Behaviour for SnifferEgg {
 
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
         let hatch = int(state, "hatch");
-        // Like Paper, a cancelled crack or hatch tries again after a new delay.
+        // A cancelled crack or hatch tries again after a new delay.
         if hatch < 2 {
             let cracked = with_int(state, "hatch", hatch + 1);
             let Some(cracked) = crate::plugin::change(kinds::BLOCK_GROW, pos, cracked) else {
@@ -258,6 +259,34 @@ impl Behaviour for Frogspawn {
 
 // Amethyst.
 
+struct Amethyst;
+static AMETHYST: Amethyst = Amethyst;
+
+impl Behaviour for Amethyst {
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        _state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        _shot: &crate::Shot<'_>,
+    ) {
+        chime(level, pos);
+    }
+}
+
+// The sound amethyst makes when shot.
+fn chime(level: &mut dyn Level, pos: Pos) {
+    let pitch = 0.5 + level.next_float() * 1.2;
+    level.sound(
+        center(pos),
+        "minecraft:block.amethyst_block.chime",
+        1.0,
+        pitch,
+    );
+}
+
 struct Budding;
 static BUDDING: Budding = Budding;
 
@@ -266,6 +295,18 @@ fn cluster_can_grow_at(state: u32) -> bool {
 }
 
 impl Behaviour for Budding {
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        _state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        _shot: &crate::Shot<'_>,
+    ) {
+        chime(level, pos);
+    }
+
     fn is_randomly_ticking(&self, _state: u32) -> bool {
         true
     }
@@ -295,7 +336,7 @@ impl Behaviour for Budding {
     }
 }
 
-// Amethyst buds, clusters and ice crystals, like AbstractCrystalClusterBlock.
+// Amethyst buds, clusters and ice crystals.
 struct Cluster;
 static CLUSTER: Cluster = Cluster;
 
@@ -311,6 +352,20 @@ fn cluster_survives(level: &dyn Level, state: u32, pos: Pos) -> bool {
 }
 
 impl Behaviour for Cluster {
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        _shot: &crate::Shot<'_>,
+    ) {
+        if !state::is(state, "ice_crystal") {
+            chime(level, pos);
+        }
+    }
+
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let s = with_flag(
             default,

@@ -37,9 +37,9 @@ pub struct MobState {
     pub ignited: bool,
     /// Charged creeper.
     pub powered: bool,
-    /// Ticks a creeper swells before it blows, like maxSwell and the Fuse tag.
+    /// Ticks a creeper swells before it blows.
     pub max_swell: i32,
-    /// Blast power of a creeper before charging, like explosionRadius.
+    /// Blast power of a creeper before charging.
     pub blast_radius: i32,
     /// Growing age, negative for babies and positive during the breeding cooldown.
     pub age: i32,
@@ -49,8 +49,8 @@ pub struct MobState {
     pub persistent: bool,
     /// Plugin choice of burning in daylight, none to follow the burn_in_daylight tag.
     pub sun_sensitive: Option<bool>,
-    /// Tamed or leashed owner uuid is not tracked yet.
-    pub angry_until: u64,
+    /// Anger of neutral mobs that keep one.
+    pub anger: Option<Box<super::anger::Anger>>,
     /// Cube mob size, one for everything else.
     pub size: i32,
     /// Melee damage.
@@ -79,8 +79,16 @@ pub struct MobState {
     pub bee: Option<Box<super::bee::BeeState>>,
     /// Point a raider walks toward while its raid runs.
     pub raid_goal: Option<crate::math::Vec3>,
-    /// Ticks until a piglin that took gold hands over its barter, and for whom.
-    pub barter: Option<(i32, i32)>,
+    /// A mob in the front seat leads this mob.
+    pub led: bool,
+    /// Leads the mob it rides.
+    pub leads: bool,
+    /// The wave a raider fights in has no leader.
+    pub leaderless: bool,
+    /// What a piglin remembers about items.
+    pub piglin: Option<Box<super::piglin::PiglinState>>,
+    /// Ticks since a fox ate or took an item.
+    pub eaten: i32,
     /// Worn and held items.
     pub equip: super::equip::Equipment,
     /// Boss state of the dragon and wither.
@@ -95,7 +103,7 @@ pub struct MobState {
     pub horse: Option<Box<super::mount::HorseState>>,
     /// Chest items of a donkey, mule or llama.
     pub mount_items: Vec<magnetite_protocol::types::ItemStack>,
-    /// Inventory of a piglin, pillager or wandering trader, like InventoryCarrier.
+    /// Inventory of a piglin, pillager or wandering trader.
     pub carried: Vec<magnetite_protocol::types::ItemStack>,
     /// Tick a steering rider last moved the mob, zero when never.
     pub driven: u64,
@@ -144,7 +152,7 @@ impl MobState {
             love: 0,
             persistent: false,
             sun_sensitive: None,
-            angry_until: 0,
+            anger: super::anger::state_for(name),
             size: 1,
             attack: 2.0,
             fly_mode: 0,
@@ -159,8 +167,12 @@ impl MobState {
             play_dead: 0,
             bee: None,
             raid_goal: None,
-            barter: None,
-            equip: Default::default(),
+            led: false,
+            leads: false,
+            leaderless: false,
+            piglin: (name == "piglin").then(Box::default),
+            eaten: 0,
+            equip: super::equip::Equipment::of(name),
             boss: None,
             camel: None,
             allay: None,
@@ -291,7 +303,7 @@ pub fn can_breed(name: &str) -> bool {
     )
 }
 
-/// Base experience of a kill, like vanilla getBaseExperienceReward.
+/// Base experience of a kill.
 pub fn base_xp(species: Species, name: &str, baby: bool, rng: &mut Rng) -> i32 {
     match species {
         Species::Cow | Species::Pig | Species::Sheep | Species::Chicken | Species::Animal => {
@@ -332,7 +344,7 @@ pub fn base_xp(species: Species, name: &str, baby: bool, rng: &mut Rng) -> i32 {
 }
 
 impl<P> Entity<P> {
-    /// Splits experience into orbs like vanilla ExperienceOrb award.
+    /// Splits experience into orbs.
     pub(crate) fn award_xp(&mut self, mut amount: i32, fx: &mut Vec<Effect>) {
         while amount > 0 {
             let v = orb_value(amount);
@@ -348,7 +360,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The baby flag of a mob that never grows up, like zombies and piglins.
+    // The baby flag of a mob that never grows up.
     fn baby_slot(&self) -> Option<u8> {
         let name = self
             .kind
@@ -397,7 +409,7 @@ impl<P> Entity<P> {
             let m = self.m();
             (m.x.age, m.x.love)
         };
-        // Only ageable mobs grow up, like AgeableMob.aiStep, and a locked baby stays one.
+        // Only ageable mobs grow up, and a locked baby stays one.
         let locked = matches!(
             self.meta.get(ageable_mob::AGE_LOCKED.index),
             Some(MetaValue::Boolean(true))
@@ -417,7 +429,6 @@ impl<P> Entity<P> {
         self.tick_fire(level, tick, fx);
         self.tick_freezing(level, tick, fx);
         self.tick_air(level, fx);
-        self.tick_barter(level, fx);
         self.tick_special(level, fx);
         self.tick_conversion(level, fx);
     }
@@ -512,7 +523,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Players near a fighting axolotl get a short regeneration, like vanilla.
+    /// Players near a fighting axolotl get a short regeneration.
     pub(crate) fn help_regeneration(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(regen) = magnetite_data::registries::MOB_EFFECT.id("regeneration") else {
             return;
@@ -562,38 +573,6 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A piglin accepts a gold ingot and trades after a short admiring time.
-    pub fn start_barter(&mut self, player: i32) {
-        self.m().x.barter = Some((120, player));
-    }
-
-    fn tick_barter(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        let Some((left, who)) = self.m().x.barter else {
-            return;
-        };
-        if left > 0 {
-            self.m().x.barter = Some((left - 1, who));
-            return;
-        }
-        self.m().x.barter = None;
-        let this = self.loot_entity();
-        let ctx = crate::loot::LootContext {
-            this: Some(&this),
-            origin: Some(self.pos.to_array()),
-            ..Default::default()
-        };
-        let to = level.player(who).map_or(self.pos, |p| p.pos);
-        let from = self.pos + crate::math::Vec3::new(0.0, 1.0, 0.0);
-        for stack in crate::loot::roll_loot("gameplay/piglin_bartering", &ctx, &mut self.rng) {
-            let mut it =
-                crate::item::new_item(0, from, stack, None, 10, crate::entity::entity_rng());
-            let d = to - from;
-            it.vel = crate::math::Vec3::new(d.x * 0.1, d.y * 0.1 + 0.2, d.z * 0.1);
-            self.drop_by(it, fx);
-        }
-        self.play_sound("minecraft:entity.piglin.celebrate", 1.0, 1.0, fx);
-    }
-
     fn tick_fire(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
         let alive = self.is_alive();
         if !alive {
@@ -603,14 +582,15 @@ impl<P> Entity<P> {
             self.burn_undead(level, fx);
         }
         if self.in_lava && !self.kind.fire_immune {
-            // Like Paper lavaHurt, only a mob that does not burn yet asks plugins.
+            let at = self.lava_contact(level);
+            // Only a mob that does not burn yet asks plugins.
             if self.m().x.fire_ticks <= 0 {
-                let at = crate::gameevent::containing(self.pos.to_array());
                 self.combust_mob(300, crate::entity_events::Burner::Block(at));
             } else {
                 self.ignite(300);
             }
-            self.hurt(&DamageSource::plain("minecraft:lava"), 4.0, tick, fx);
+            let lava = DamageSource::plain("minecraft:lava").by_block(at);
+            self.hurt(&lava, 4.0, tick, fx);
         }
         let fire = self.m().x.fire_ticks;
         if fire > 0 {
@@ -636,12 +616,12 @@ impl<P> Entity<P> {
         })
     }
 
-    // A sunlit mob wears down its sun blocker or catches fire, like Mob burnUndead.
+    // A sunlit mob wears down its sun blocker or catches fire.
     fn burn_undead(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.sun_burn_tick(level) {
             return;
         }
-        // Mounts shade themselves with body armor, like their sunProtectionSlot.
+        // Mounts shade themselves with body armor.
         let slot = match self.kind.name {
             "minecraft:zombie_horse" | "minecraft:zombie_nautilus" => super::equip::BODY,
             _ => super::equip::HEAD,
@@ -665,7 +645,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // True on a tick the sun may burn the mob, bright and open to the sky while dry, like isSunBurnTick.
+    // True on a tick the sun may burn the mob, bright and open to the sky while dry.
     fn sun_burn_tick(&mut self, level: &impl Level) -> bool {
         if !level.monsters_burn(self.pos) {
             return false;
@@ -688,7 +668,7 @@ impl<P> Entity<P> {
             && level.sees_sky(eye[0], eye[1], eye[2])
     }
 
-    /// Sets the mob on fire for ticks scaled by its burning time, like igniteForTicks.
+    /// Sets the mob on fire for ticks scaled by its burning time.
     pub fn ignite(&mut self, ticks: i32) {
         if self.kind.fire_immune {
             return;
@@ -738,11 +718,12 @@ impl DamageSource {
             bypasses_cooldown: false,
             creative: false,
             direct: None,
+            note: Default::default(),
         }
     }
 }
 
-/// Baby of two parents in love, spawned at the first parent, like vanilla getBreedOffspring.
+/// Baby of two parents in love, spawned at the first parent.
 pub fn breed_child<P>(a: &Entity<P>, b: &Entity<P>) -> Option<Entity<std::convert::Infallible>> {
     let (ma, mb) = (a.mob()?, b.mob()?);
     if a.kind.id != b.kind.id || !can_breed(ma.x.name) || mb.x.name != ma.x.name {
@@ -760,7 +741,7 @@ pub fn breed_child<P>(a: &Entity<P>, b: &Entity<P>) -> Option<Entity<std::conver
             );
         }
     }
-    // The baby of a tamed nautilus is born tamed by the same owner, like getBreedOffspring.
+    // The baby of a tamed nautilus is born tamed by the same owner.
     if ma.x.name == "nautilus"
         && let Some(owner) = a.owner_uuid()
     {
@@ -791,7 +772,7 @@ impl<P> Entity<P> {
 }
 
 impl<P> Entity<P> {
-    /// Steering for flying and swimming mobs, like vanilla FlyingMoveControl and water control.
+    /// Steering for flying and swimming mobs.
     pub(crate) fn fly_move(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
         let mode = self.m().x.fly_mode;
         let alive = self.is_alive();
@@ -841,7 +822,7 @@ impl<P> Entity<P> {
         self.needs_sync = self.needs_sync || speed > 0.05;
     }
 
-    /// Splits a dead cube mob into smaller ones, like vanilla Slime remove.
+    /// Splits a dead cube mob into smaller ones.
     pub(crate) fn split_cube(&mut self, fx: &mut Vec<Effect>) {
         let (size, dead) = {
             let m = self.m();
@@ -931,7 +912,7 @@ impl<P> Entity<P> {
             return false;
         }
         self.m().x.owner = Some(owner);
-        // A tamed nautilus stays near its home instead of following, like NautilusAi.
+        // A tamed nautilus stays near its home instead of following.
         if name.ends_with("nautilus") {
             self.set_tamable_flag(4, true);
             return true;

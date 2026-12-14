@@ -32,7 +32,7 @@ fn data(bucket: &ItemStack) -> Compound {
 #[test]
 fn a_tropical_fish_comes_back_with_its_pattern_colors_and_name() {
     let mut f = mob("tropical_fish");
-    // Betty, red on white, like a common variant.
+    // Betty, red on white.
     let variant = 0x401 | (14 << 16);
     f.meta.set(
         tropical_fish::DATA_ID_TYPE_VARIANT.index,

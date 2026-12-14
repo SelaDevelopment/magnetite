@@ -1,4 +1,4 @@
-// Generation in dimensions taller or shorter than the overworld, with the noise range like vanilla.
+// Generation in dimensions taller or shorter than the overworld, with the noise range.
 
 use magnetite_world::ChunkPos;
 use magnetite_worldgen::biome::BiomeSource;
@@ -45,7 +45,7 @@ fn a_tall_world_with_overworld_noise_keeps_terrain_in_the_noise_range() {
     let bedrock = state("minecraft:bedrock");
     for (x, z) in [(0, 0), (7, 9), (15, 15)] {
         let col = column(&c, x, z);
-        // Like WorldGenerationContext the noise starts at the higher of both bottoms.
+        // The noise starts at the higher of both bottoms.
         assert!(col[..64].iter().all(|&s| s == 0), "air below the noise");
         assert_eq!(col[64], bedrock, "bedrock floor at y -64");
         assert!(col[448..].iter().all(|&s| s == 0), "air above the noise");

@@ -39,7 +39,7 @@ import org.bukkit.help.IndexHelpTopic;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Help topics like the CraftBukkit help map, extended by help.yml in the server folder. */
+/** Help topics, extended by help.yml in the server folder. */
 @SuppressWarnings("deprecation")
 public final class MagnetiteHelpMap extends AbstractHelpMap {
 
@@ -161,7 +161,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         return ChatColor.translateAlternateColorCodes(ALT_COLOR_CODE, text == null ? "" : text);
     }
 
-    /** Builds the command topics like CraftBukkit once plugins are enabled, keeping old topics. */
+    /** Builds the command topics, keeping old topics. */
     public synchronized void initializeCommands(CommandMap map, Collection<? extends Command> vanilla) {
         Set<String> ignored = new HashSet<>(getIgnoredPlugins());
         if (ignored.contains("All")) {
@@ -269,7 +269,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         return false;
     }
 
-    /** Stand ins for the vanilla commands Rust runs, so help lists them like Paper wrappers. */
+    /** Stand ins for the vanilla commands Rust runs, so help lists them. */
     static List<Command> vanillaCommands(CommandMap map) {
         List<Command> out = new ArrayList<>();
         for (VanillaCommands.Root root : VanillaCommands.roots()) {
@@ -328,7 +328,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         }
     }
 
-    // An alias that shows the topic of its command, like CraftBukkit's.
+    // An alias that shows the topic of its command.
     private static final class AliasTopic extends HelpTopic {
 
         private final String aliasFor;

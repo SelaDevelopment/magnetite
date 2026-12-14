@@ -87,7 +87,7 @@ fn neighbor_updates_and_game_events_reach_subscribed_operators() {
             _ => None,
         })
         .collect();
-    // Like vanilla, the six neighbours of the changed block are what the updater touches.
+    // The six neighbours of the changed block are what the updater touches.
     assert!(touched.contains(&[at[0], at[1] + 1, at[2]]), "{touched:?}");
     assert!(touched.contains(&[at[0] - 1, at[1], at[2]]), "{touched:?}");
     assert!(got::<DebugEvent>(&mut s, 1).is_empty(), "not an operator");

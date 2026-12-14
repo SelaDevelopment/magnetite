@@ -686,7 +686,7 @@ fn note(st: &mut RowState, id: i32, bits: u8) {
     }
 }
 
-// Updates the connection of a receiver to a source it sees and sends the change, like vanilla.
+// Updates the connection of a receiver to a source it sees and sends the change.
 fn redo(r: &Recv<'_>, row: &mut Row, s: &Source, out: &mut Burst) -> u8 {
     let dist = distance(s.pos, r.pos);
     let limit = s.range.min(r.receive);

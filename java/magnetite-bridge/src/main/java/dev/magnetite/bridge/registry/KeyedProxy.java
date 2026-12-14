@@ -10,6 +10,7 @@ import java.util.Locale;
 import net.kyori.adventure.key.Key;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
+import org.bukkit.damage.DamageType;
 import org.jspecify.annotations.Nullable;
 
 /** Registry entry built as a dynamic proxy, where default methods run and others throw. */
@@ -108,6 +109,12 @@ final class KeyedProxy implements InvocationHandler {
             }
             if (name.equals("isEnabledByFeature")) {
                 return true;
+            }
+        }
+        if (count == 0 && type == DamageType.class) {
+            Object answer = DamageTypeFacts.answer(key, name);
+            if (answer != null) {
+                return answer;
             }
         }
         if (method.isDefault()) {

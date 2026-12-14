@@ -7,6 +7,8 @@ use magnetite_entity::{Effect, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_text::Component;
+use std::collections::HashMap;
+use std::sync::atomic::Ordering;
 use uuid::Uuid;
 
 const DATA_CUSTOM_NAME: u8 = 2;
@@ -115,6 +117,45 @@ impl MobRec {
     }
 }
 
+/// Records of the non player entities, found by id and by unique id.
+#[derive(Default)]
+pub(crate) struct Mirror {
+    recs: HashMap<i32, MobRec>,
+    // Filled by the first search by unique id.
+    ids: Option<HashMap<Uuid, i32>>,
+}
+
+impl From<HashMap<i32, MobRec>> for Mirror {
+    fn from(recs: HashMap<i32, MobRec>) -> Self {
+        Self { recs, ids: None }
+    }
+}
+
+impl Mirror {
+    pub fn insert(&mut self, id: i32, rec: MobRec) {
+        if let Some(ids) = &mut self.ids {
+            ids.insert(rec.uuid, id);
+        }
+        self.recs.insert(id, rec);
+    }
+
+    pub fn remove(&mut self, id: i32) {
+        self.recs.remove(&id);
+    }
+
+    pub fn get(&self, id: i32) -> Option<&MobRec> {
+        self.recs.get(&id)
+    }
+
+    fn find(&mut self, uuid: Uuid) -> Option<&MobRec> {
+        let recs = &self.recs;
+        let ids = self
+            .ids
+            .get_or_insert_with(|| recs.iter().map(|(&id, r)| (r.uuid, id)).collect());
+        self.recs.get(ids.get(&uuid)?).filter(|r| r.uuid == uuid)
+    }
+}
+
 /// A change to a non player entity, applied in the main window.
 pub(crate) enum MobWrite {
     Health(f32),
@@ -147,7 +188,7 @@ impl crate::host::GameHost {
                     mobs.insert(e.id, MobRec::of(e));
                 }
             }
-            ops.mobs = mobs;
+            ops.mobs = mobs.into();
             ops.mobs_tick = tick;
         }
     }
@@ -156,7 +197,7 @@ impl crate::host::GameHost {
     pub(crate) fn mob_list(&self, dim: u8, w: &mut WireWriter) {
         self.refresh_mobs();
         let ops = self.ops.lock();
-        let mut recs: Vec<&MobRec> = ops.mobs.values().filter(|m| m.dim == dim).collect();
+        let mut recs: Vec<&MobRec> = ops.mobs.recs.values().filter(|m| m.dim == dim).collect();
         recs.sort_by_key(|m| m.id);
         w.int(recs.len() as i32);
         for m in recs {
@@ -164,11 +205,20 @@ impl crate::host::GameHost {
         }
     }
 
-    /// Op 16, one entity by id.
-    pub(crate) fn mob_get(&self, id: i32, w: &mut WireWriter) -> Result<(), i32> {
+    /// Op 16, one entity by id, or by unique id when that follows a negative id.
+    pub(crate) fn mob_get(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
+        let id = r.int().ok_or(-1)?;
+        let uuid = match r.long().zip(r.long()) {
+            Some((hi, lo)) if id < 0 => Some(Uuid::from_u64_pair(hi as u64, lo as u64)),
+            _ => None,
+        };
         self.refresh_mobs();
-        let ops = self.ops.lock();
-        ops.mobs.get(&id).ok_or(-1)?.write(w);
+        let mut ops = self.ops.lock();
+        let rec = match uuid {
+            Some(uuid) => ops.mobs.find(uuid),
+            None => ops.mobs.get(id),
+        };
+        rec.ok_or(-1)?.write(w);
         Ok(())
     }
 
@@ -185,7 +235,7 @@ impl crate::host::GameHost {
             r.double().ok_or(-1)?,
             r.double().ok_or(-1)?,
         ];
-        // Saved data may follow, as network NBT in the vanilla entity format.
+        // Saved data may follow.
         let tag = match r.bytes() {
             Some(mut b) => match magnetite_nbt::read_network(&mut b) {
                 Ok(Some(magnetite_nbt::Tag::Compound(c))) => c,
@@ -193,19 +243,17 @@ impl crate::host::GameHost {
             },
             None => Default::default(),
         };
-        let id = self
-            .entity_ids
-            .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let id = self.entity_ids.fetch_add(1, Ordering::Relaxed);
         let mut e: GameEntity = magnetite_entity::spawned(
             magnetite_entity::nbt::entity_from_nbt(&kind, Vec3::from_array(pos), &tag, id)
                 .ok_or(-1)?,
         );
         e.dim = dim;
-        // Like a Paper spawn, a fresh mob rolls its gear before the plugin can change it.
+        // A fresh mob rolls its gear before the plugin can change it.
         e.finalize_equipment(crate::survival::rules::difficulty());
         let rec = MobRec::of(&e);
         rec.write(w);
-        // Like vanilla, passengers load after their vehicle and ride it at once.
+        // Passengers load after their vehicle and ride it at once.
         let tags: Vec<magnetite_nbt::Compound> = match tag.get("Passengers") {
             Some(magnetite_nbt::Tag::List(l)) => {
                 l.iter().filter_map(|t| t.as_compound().cloned()).collect()
@@ -230,7 +278,7 @@ impl crate::host::GameHost {
         let id = r.int().ok_or(-1)?;
         let kind = r.int().ok_or(-1)?;
         let mut ops = self.ops.lock();
-        let rec = ops.mobs.get_mut(&id).ok_or(-1)?;
+        let rec = ops.mobs.recs.get_mut(&id).ok_or(-1)?;
         let w = match kind {
             write::HEALTH => {
                 let h = r.double().ok_or(-1)? as f32;
@@ -298,9 +346,25 @@ impl crate::host::GameHost {
 }
 
 impl Game {
+    /// Lets plugins find the entities that joined from an id on, before the next tick lists them.
+    pub(crate) fn show_entities_since(&self, next: i32) {
+        if self.host.entity_ids.load(Ordering::Relaxed) == next {
+            return;
+        }
+        let mut ops = self.host.ops.lock();
+        for id in self.entities.ids().into_iter().filter(|&id| id >= next) {
+            // Safe because the main window runs with no stage touching entities.
+            if let Some(e) = unsafe { self.entities.get_shared(id) }
+                && !e.is_player()
+            {
+                ops.mobs.insert(id, MobRec::of(e));
+            }
+        }
+    }
+
     /// Records of every non player entity.
-    pub(crate) fn mob_records(&self) -> std::collections::HashMap<i32, MobRec> {
-        let mut out = std::collections::HashMap::new();
+    pub(crate) fn mob_records(&self) -> HashMap<i32, MobRec> {
+        let mut out = HashMap::new();
         for id in self.entities.ids() {
             // Safe because the callers run in the commit and main phases with no stage running.
             let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
@@ -321,7 +385,7 @@ impl Game {
         }
         let mobs = self.mob_records();
         let mut ops = self.host.ops.lock();
-        ops.mobs = mobs;
+        ops.mobs = mobs.into();
         ops.mobs_tick = self.tick + 1;
     }
 
@@ -378,7 +442,7 @@ impl Game {
                 let mut fx = Vec::new();
                 if let Some(e) = self.entities.get_mut(id) {
                     e.apply_age(age);
-                    // A turtle grown up this way sheds its scute at once, like ageBoundaryReached.
+                    // A turtle grown up this way sheds its scute at once.
                     e.turtle_scute_now(drops, &mut fx);
                 }
                 self.apply_effects(fx);

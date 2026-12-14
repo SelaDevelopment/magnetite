@@ -7,6 +7,7 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractUnsafeValues;
 import dev.magnetite.bridge.entity.EntityBytes;
+import dev.magnetite.bridge.inventory.HoverComponents;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.inventory.MagnetiteItemStack;
@@ -31,6 +32,7 @@ import org.bukkit.Registry;
 import org.bukkit.World;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.block.data.BlockData;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.material.MaterialData;
@@ -183,7 +185,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
 
     @Override
     public ItemStack modifyItemStack(ItemStack stack, String arguments) {
-        // Like Paper, the component argument patches the stack in place.
+        // The component argument patches the stack in place.
         ItemStack changed = ItemOps.modify(stack, arguments);
         if (changed == null) {
             Logger.getLogger("Magnetite").warning("Could not parse item arguments " + arguments);
@@ -205,16 +207,12 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
             return ItemStack.empty();
         }
         int count = args.get("count") instanceof Number n ? n.intValue() : 1;
-        Wire.Writer w = new Wire.Writer().i32(7).text(key).i32(count);
-        Map<?, ?> components = args.get("components") instanceof Map<?, ?> m ? m : Map.of();
-        w.i32(components.size());
-        for (Map.Entry<?, ?> e : components.entrySet()) {
-            w.text(String.valueOf(e.getKey())).text(String.valueOf(e.getValue()));
-        }
-        HostCall.Result r = HostCall.call(HostCall.ITEM,
-                0, w.toBytes());
-        ItemStack stack = r.ok()
-                ? ItemCodec.decode(r.reader().bytes()) : null;
+        Map<?, ?> components = switch (args.get("components")) {
+            case Map<?, ?> m -> m;
+            case ConfigurationSection s -> s.getValues(false);
+            case null, default -> Map.of();
+        };
+        ItemStack stack = ItemOps.fromSaved(key, count, components);
         if (stack == null) {
             throw new IllegalArgumentException("Could not deserialize item " + args);
         }
@@ -229,8 +227,10 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         Map<String, String> components = new LinkedHashMap<>();
         for (Map.Entry<Key, DataComponentValue> e
                 : item.dataComponents().entrySet()) {
-            if (e.getValue() instanceof DataComponentValue.TagSerializable tag) {
-                components.put(e.getKey().asString(), tag.asBinaryTag().string());
+            String text = HoverComponents.text(e.getValue());
+            if (text != null) {
+                boolean removed = e.getValue() instanceof DataComponentValue.Removed;
+                components.put((removed ? "!" : "") + e.getKey().asString(), text);
             }
         }
         args.put("components", components);
@@ -267,7 +267,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         return new PotionData(List.copyOf(effects), upgradeable, extendable);
     }
 
-    /** The facts of a vanilla potion type, like CraftPotionType. */
+    /** The facts of a vanilla potion type. */
     private record PotionData(List<PotionEffect> effects, boolean upgradeable,
             boolean extendable) implements PotionType.InternalPotionData {
 

@@ -100,7 +100,7 @@ final class PluginScanner {
 
     private @Nullable Candidate read(File file) {
         try (JarFile jar = new JarFile(file)) {
-            // Like Paper, paper-plugin.yml wins when a jar has both.
+            // Paper-plugin.yml wins when a jar has both.
             ZipEntry paperEntry = jar.getEntry("paper-plugin.yml");
             if (paperEntry != null) {
                 byte[] bytes;

@@ -1,8 +1,11 @@
-// Damage to players, armor math, absorption, totems and knockback, like vanilla hurtServer.
+// Damage to players, armor math, absorption, totems and knockback.
 
 use super::{CombatEntry, effects, food, info, is_dead, is_invulnerable_mode, rules, state};
 use crate::game::GameEntity;
+use crate::names::{display_name, renamed_item};
 use magnetite_command::GameMode;
+use magnetite_command::score::Scoreboard;
+use magnetite_entity::loot::{KillerGear, with_killers};
 use magnetite_entity::{DamageSource, Effect, Store, Vec3, item_info, sound_packet};
 use magnetite_protocol::packets::play::{
     DamageEvent, EntityEvent, HurtAnimation, SetPlayerInventory,
@@ -20,10 +23,50 @@ pub(crate) struct Hit {
     pub src: DamageSource,
     /// Damage before armor.
     pub amount: f32,
-    /// Display name of the attacker for death messages.
-    pub attacker: Option<Component>,
+    /// Who death messages name, the attacker or the thing that dealt the hit.
+    pub attacker: Option<Striker>,
     /// Server tick.
     pub tick: u64,
+}
+
+/// The entity behind a hit as death messages tell it.
+#[derive(Debug, Clone)]
+pub(crate) struct Striker {
+    /// Display name.
+    pub name: Component,
+    /// Name of its weapon when that was renamed.
+    pub weapon: Option<Component>,
+    /// False for a thing nobody stands behind, such as an arrow of a dispenser.
+    pub causer: bool,
+}
+
+impl Striker {
+    /// The entity that caused a hit with what it holds.
+    pub(crate) fn causing(teams: Option<&Scoreboard>, e: &GameEntity) -> Self {
+        let held = (e.is_player() || e.mob().is_some()).then(|| crate::combat::main_hand(e));
+        Self {
+            name: display_name(teams, e),
+            weapon: held.as_ref().and_then(renamed_item),
+            causer: true,
+        }
+    }
+
+    /// Who to name for a hit, none when nothing is left of who dealt it.
+    pub(crate) fn behind(
+        teams: &Scoreboard,
+        entities: &mut Store<GameEntity>,
+        src: &DamageSource,
+    ) -> Option<Self> {
+        if let Some(e) = src.attacker.and_then(|id| entities.get(id)) {
+            return Some(Self::causing(Some(teams), e));
+        }
+        let thing = entities.get(src.direct?)?;
+        Some(Self {
+            name: display_name(Some(teams), thing),
+            weapon: None,
+            causer: false,
+        })
+    }
 }
 
 fn names() -> &'static RwLock<HashMap<i32, String>> {
@@ -31,7 +74,7 @@ fn names() -> &'static RwLock<HashMap<i32, String>> {
     N.get_or_init(|| RwLock::new(HashMap::new()))
 }
 
-/// Remembers a player name by entity id for death messages.
+/// Remembers a player name by entity id.
 pub(crate) fn remember_name(id: i32, name: &str) {
     names().write().insert(id, name.to_owned());
 }
@@ -41,20 +84,7 @@ pub(crate) fn remembered_name(id: i32) -> Option<String> {
     names().read().get(&id).cloned()
 }
 
-/// Display name of an entity for death messages.
-pub(crate) fn name_of(entities: &Store<GameEntity>, id: i32) -> Option<Component> {
-    if let Some(n) = names().read().get(&id) {
-        return Some(Component::text(n.clone()));
-    }
-    let kind = entities.published(id)?.read().kind;
-    let t = magnetite_data::entities::by_id(kind)?;
-    Some(Component::translate(
-        format!("entity.{}", t.name.replace(':', ".")),
-        vec![],
-    ))
-}
-
-/// Restores health up to the maximum, like LivingEntity heal with the regain event.
+/// Restores health up to the maximum.
 pub(crate) fn heal(e: &mut GameEntity, amount: f32, reason: &str, fast: bool) {
     if !state(e).is_some_and(|st| st.health > 0.0) {
         return;
@@ -310,7 +340,7 @@ fn hurt_sound(info: &info::DamageInfo) -> &'static str {
     }
 }
 
-/// Damages a player like vanilla hurtServer. Returns true when the hit counted.
+/// Damages a player. Returns true when the hit counted.
 pub(crate) fn hurt(e: &mut GameEntity, hit: Hit, fx: &mut Vec<Effect>) -> bool {
     hurt_blocking(e, hit, fx, &mut false)
 }
@@ -330,7 +360,7 @@ pub(crate) fn hurt_blocking(
     if is_invulnerable_mode(e) && !bypass_inv {
         return false;
     }
-    // The entity invulnerable flag a plugin set, like isInvulnerableToBase.
+    // The entity invulnerable flag a plugin set.
     if crate::plugin_player::invulnerable(e) && !bypass_inv {
         return false;
     }
@@ -384,9 +414,7 @@ pub(crate) fn hurt_blocking(
         }
     }
     // Sleeping players wake up when hurt.
-    if state(e).is_some_and(|s| s.sleeping.is_some()) {
-        super::sleep::wake(e);
-    }
+    super::sleep::wake(e, fx);
     if src.is("minecraft:damages_helmet") {
         let has_helmet = e
             .player()
@@ -396,7 +424,7 @@ pub(crate) fn hurt_blocking(
         }
     }
     let (cool, last) = state(e).map_or((0, 0.0), |s| (s.invul, s.last_hurt));
-    // Like Paper invulnerableDuration, half the immunity blocks weaker hits.
+    // Half the immunity blocks weaker hits.
     let immunity = crate::plugin_player::max_no_damage(e);
     let mut full = true;
     let dealt;
@@ -448,7 +476,7 @@ pub(crate) fn hurt_blocking(
     if dealt > 0.0
         && let Some(st) = state(e)
     {
-        // Like recordDamage, a stale combat ends before the hit counts.
+        // A stale combat ends before the hit counts.
         super::recheck_combat(st, age, true);
         let by_entity = src.attacker.is_some();
         st.combat.push(CombatEntry {
@@ -505,7 +533,7 @@ pub(crate) fn hurt_blocking(
     true
 }
 
-/// Pushes a player away from a direction, like vanilla knockback, and tells the client.
+/// Pushes a player away from a direction, and tells the client.
 pub(crate) fn knockback(e: &mut GameEntity, power: f64, dx: f64, dz: f64, send: bool) {
     let resist = state(e).map_or(0.0, |s| s.attrs.value("knockback_resistance"));
     let power = power * (1.0 - resist);
@@ -542,34 +570,53 @@ pub(crate) fn mode_of(e: &GameEntity) -> GameMode {
 
 /// Applies hits an entity tick queued for players, in the commit phase.
 pub(crate) fn apply_queued(
-    entities: &mut Store<GameEntity>,
+    who: (&mut Store<GameEntity>, &Scoreboard),
     id: i32,
     src: DamageSource,
     amount: f32,
     tick: u64,
     level_rng: &mut magnetite_entity::Rng,
 ) -> Vec<Effect> {
-    apply_queued_hit(entities, id, src, amount, tick, level_rng).0
+    apply_queued_hit(who, id, src, amount, tick, level_rng).0
 }
 
-/// Same as apply_queued, also true when the player took the hit, like hurtServer.
-pub(crate) fn apply_queued_hit(
+// Everyone behind a hit with their gear, none while no loot table for players reads it.
+fn gear_behind(
     entities: &mut Store<GameEntity>,
+    id: i32,
+    src: &DamageSource,
+    tick: u64,
+) -> Option<Vec<KillerGear>> {
+    magnetite_entity::pack_loot_table(super::death::PLAYER_TABLE)?;
+    let last = entities
+        .get(id)
+        .map(|e| crate::plugin_player::killer(e, tick));
+    let gear = [src.attacker, src.direct, last]
+        .into_iter()
+        .flatten()
+        .filter(|&a| a != id)
+        .filter_map(|a| entities.get(a).map(crate::cmd_host::killer_gear))
+        .collect();
+    Some(gear)
+}
+
+/// Same as apply_queued, also true when the player took the hit.
+pub(crate) fn apply_queued_hit(
+    (entities, teams): (&mut Store<GameEntity>, &Scoreboard),
     id: i32,
     src: DamageSource,
     amount: f32,
     tick: u64,
     level_rng: &mut magnetite_entity::Rng,
 ) -> (Vec<Effect>, bool) {
-    let attacker = src.attacker.and_then(|a| {
-        let ents: &Store<GameEntity> = entities;
-        name_of(ents, a)
-    });
+    let src = crate::kills::with_tamer(entities, src);
+    let attacker = Striker::behind(teams, entities, &src);
     let mut fx = Vec::new();
     let mut blocked = false;
     let mut hurt = false;
     let mut defender = None;
     let dealers = crate::plugin_events::dealers(entities, &src);
+    let gear = gear_behind(entities, id, &src, tick);
     if let Some(e) = entities.get_mut(id) {
         let hit = Hit {
             src,
@@ -578,7 +625,11 @@ pub(crate) fn apply_queued_hit(
             tick,
         };
         hurt = crate::plugin_events::with_dealers(dealers, || {
-            hurt_blocking(e, hit, &mut fx, &mut blocked)
+            let run = || hurt_blocking(e, hit, &mut fx, &mut blocked);
+            match gear {
+                Some(g) => with_killers(g, run),
+                None => run(),
+            }
         });
         let resist = state(e).map_or(0.0, |s| s.attrs.value("knockback_resistance"));
         defender = Some((e.pos, resist));
@@ -603,7 +654,7 @@ pub(crate) fn apply_queued_hit(
             .get_mut(at)
             .and_then(|a| a.shield_blocked(pos, resist, level_rng, &mut fx))
     } else if hurt && src.kind == DamageSource::kind_of("minecraft:mob_attack") {
-        // An adult hoglin or zoglin throws the player it hit, like vanilla hurtAndThrowTarget.
+        // An adult hoglin or zoglin throws the player it hit.
         entities
             .get(at)
             .and_then(|a| a.hoglin_throw(pos, resist, level_rng))
@@ -618,8 +669,8 @@ pub(crate) fn apply_queued_hit(
     (fx, hurt)
 }
 
-// Adds velocity to a player and tells its client, like vanilla push with a velocity sync.
-fn push_player(e: &mut GameEntity, v: Vec3) {
+// Adds velocity to a player and tells its client.
+pub(crate) fn push_player(e: &mut GameEntity, v: Vec3) {
     e.vel = e.vel + v;
     crate::player_events::send_motion(e);
 }
@@ -629,7 +680,7 @@ pub(crate) fn knockback_from(e: &mut GameEntity, power: f64, dx: f64, dz: f64) {
     knockback(e, power, dx, dz, true);
 }
 
-// A raised shield facing the source blocks the hit and wears, like vanilla blocks attacks.
+// A raised shield facing the source blocks the hit and wears.
 fn shield_blocks(e: &mut GameEntity, src: &DamageSource, damage: f32, tick: u64) -> bool {
     if src.is("minecraft:bypasses_shield") || !crate::interact::is_blocking(e, tick) {
         return false;

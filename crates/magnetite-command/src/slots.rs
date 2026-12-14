@@ -1,4 +1,4 @@
-// Slot source arguments of the item and execute commands, like SlotSourceArgument.
+// Slot source arguments of the item and execute commands.
 
 use crate::dispatch::CommandError;
 use crate::lang::{text, tr};
@@ -8,7 +8,7 @@ use magnetite_entity::slot_source::{SlotOwner, SlotSource, SlotStore, slot_range
 use magnetite_nbt::Compound;
 use serde_json::Value;
 
-/// A parsed slot source argument with the name errors show, like SlotResult.
+/// A parsed slot source argument with the name errors show.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SlotArg {
     /// The slot source.
@@ -29,7 +29,7 @@ pub fn parse(server: &dyn Server, raw: &str) -> Result<SlotArg, CommandError> {
             name: Some(raw.into()),
         });
     }
-    // Anything that reads as an identifier is a registry id, like the grammar of ResourceOrIdArgument.
+    // Anything that reads as an identifier is a registry id.
     if raw.starts_with(['{', '[', '"', '\'']) {
         let tag = crate::snbt::parse(raw)
             .map_err(|e| failed("argument.resource_or_id.failed_to_parse", text(&e)))?;
@@ -51,7 +51,7 @@ pub fn parse(server: &dyn Server, raw: &str) -> Result<SlotArg, CommandError> {
     })
 }
 
-/// Checks the source reads only what a command gives, like validateAndGet with the command slot source set.
+/// Checks the source reads only what a command gives.
 pub fn validate(server: &dyn Server, arg: &SlotArg) -> Result<(), CommandError> {
     let named = |id: &str| server.cmd().library.json("slot_source", id).cloned();
     let mut params = Vec::new();
@@ -110,7 +110,7 @@ impl SlotStore for CmdStore<'_> {
     }
 }
 
-/// Copies of the stacks a slot source reaches in each owner, empty slots included, like itemCopies.
+/// Copies of the stacks a slot source reaches in each owner, empty slots included.
 pub fn copies(
     server: &mut dyn Server,
     this: Option<i32>,
@@ -132,7 +132,7 @@ pub fn copies(
     items
 }
 
-/// Number of slots a slot source reaches in each owner, like size.
+/// Number of slots a slot source reaches in each owner.
 pub fn count(
     server: &mut dyn Server,
     this: Option<i32>,

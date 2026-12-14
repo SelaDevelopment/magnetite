@@ -1,9 +1,10 @@
-// A mob's melee hit with its held weapon and its enchantments, like Mob doHurtTarget.
+// A mob's melee hit with its held weapon and its enchantments.
 
 use super::attack::{self, Arena};
 use super::spear::Stab;
 use super::weapon;
 use crate::game::Game;
+use magnetite_data::entity_data::living_entity;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
 use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gear};
 use magnetite_entity::{Aabb, DamageSource, Effect, Rng, Vec3, VehicleOp};
@@ -69,7 +70,7 @@ impl Blow {
         enchant_fx::modify_value(effect, &self.weapon, ctx, base, &mut self.rng)
     }
 
-    // Half the enchanted attack knockback, like getKnockback.
+    // Half the enchanted attack knockback.
     fn knockback(&mut self, game: &mut Game) -> f32 {
         let base = game.entities.get(self.attacker).map_or(0.0, |a| {
             a.mob_attribute("attack_knockback")
@@ -89,16 +90,24 @@ impl Blow {
         };
         let tick = game.tick;
         let entities = &mut game.entities;
+        let teams = &game.world.cmd.scoreboard;
         let (fx, hurt) = crate::mobs::level_random(&game.world.cmd, |r| {
             with_killer_gear(gear, || {
-                crate::survival::damage::apply_queued_hit(entities, target, src, damage, tick, r)
+                crate::survival::damage::apply_queued_hit(
+                    (entities, teams),
+                    target,
+                    src,
+                    damage,
+                    tick,
+                    r,
+                )
             })
         });
         game.apply_effects(fx);
         hurt
     }
 
-    // Pushes a living victim along the look of the attacker, like causeExtraKnockback.
+    // Pushes a living victim along the look of the attacker.
     fn push(&self, game: &mut Game, power: f32) {
         if power <= 0.0 || !self.living {
             return;
@@ -113,7 +122,7 @@ impl Blow {
         }
     }
 
-    // What the enchantments of the weapon and armor do after a hit, like doPostAttackEffects.
+    // What the enchantments of the weapon and armor do after a hit.
     fn after_hit(&mut self, game: &mut Game) -> Vec<Effect> {
         let attacker = game
             .entities
@@ -154,7 +163,7 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
             smash(game, attacker, target, fall);
         }
         let mut fx = blow.after_hit(game);
-        // A frostbite hit chills what it hurt, like Frostbite doHurtTarget.
+        // A frostbite hit chills what it hurt.
         let frostbite = game
             .entities
             .get(attacker)
@@ -163,6 +172,19 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
             fx.extend(magnetite_entity::mob::frostbite::melee_freeze(
                 attacker, target,
             ));
+        }
+        let bee = game
+            .entities
+            .get(attacker)
+            .is_some_and(|a| a.kind.name == "minecraft:bee");
+        if bee {
+            let difficulty = game.world.difficulty as u8;
+            if blow.living {
+                super::strike::stick(game, target, living_entity::DATA_STINGER_COUNT_ID.index);
+            }
+            if let Some(a) = game.entities.get_mut(attacker) {
+                a.lose_sting(target, blow.living, difficulty, &mut fx);
+            }
         }
         game.apply_effects(fx);
     }
@@ -188,7 +210,7 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
     publish(game, attacker);
 }
 
-/// A charging mob runs its spear into an entity, like LivingEntity stabAttack, true when it did something.
+/// A charging mob runs its spear into an entity, true when it did something.
 pub(super) fn stab(game: &mut Game, attacker: i32, target: i32, s: &Stab) -> bool {
     let Some(mut blow) = Blow::new(game, attacker, target, s.damage) else {
         return false;
@@ -226,7 +248,7 @@ fn publish(game: &mut Game, id: i32) {
     }
 }
 
-// The smash of a mob's falling mace, like MaceItem hurtEnemy.
+// The smash of a mob's falling mace.
 fn smash(game: &mut Game, attacker: i32, target: i32, fall: f64) {
     let mut fx = Vec::new();
     {

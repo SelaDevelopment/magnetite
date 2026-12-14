@@ -160,7 +160,7 @@ fn ban_expiry_and_limit_bypass_in_process() {
         text.ends_with("Your ban will be removed on 2099-01-02 at 03:04:05 UTC"),
         "{text}"
     );
-    // An offset turns into UTC, and a new end replaces the ban like vanilla set.
+    // An offset turns into UTC, and a new end replaces the ban.
     let bans = result(
         g,
         "bans/set",

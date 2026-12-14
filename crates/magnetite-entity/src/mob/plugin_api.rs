@@ -8,17 +8,17 @@ use magnetite_nbt::Tag;
 /// Plugin facing entity state that vanilla lacks or keeps elsewhere.
 #[derive(Debug, Clone)]
 pub struct PluginState {
-    /// Saved with its chunk, like the Bukkit persist flag.
+    /// Saved with its chunk.
     pub persist: bool,
-    /// Collides with other entities, like the Bukkit collides flag.
+    /// Collides with other entities.
     pub collidable: bool,
-    /// Moves through blocks, like Entity noPhysics.
+    /// Moves through blocks.
     pub no_physics: bool,
-    /// Minus one unset, zero off and one on, like the Paper visual fire.
+    /// Minus one unset, zero off and one on.
     pub visual_fire: i8,
     /// Freeze ticks stay as they are.
     pub freeze_locked: bool,
-    /// Ticks of immunity after a full hit, like the Paper invulnerableDuration.
+    /// Ticks of immunity after a full hit.
     pub max_no_damage: i32,
     /// The pose stays as a plugin set it.
     pub fixed_pose: bool,
@@ -95,19 +95,19 @@ impl<P> Entity<P> {
         self.plugin.as_ref().is_none_or(|p| p.persist)
     }
 
-    /// True unless a plugin made the mob unaware, like Mob aware.
+    /// True unless a plugin made the mob unaware.
     pub fn plugin_aware(&self) -> bool {
         self.kept(AWARE)
             .and_then(Tag::as_i64)
             .is_none_or(|v| v != 0)
     }
 
-    /// Makes the mob think and move on its own or not, saved like CraftBukkit.
+    /// Makes the mob think and move on its own or not, saved.
     pub fn set_plugin_aware(&mut self, aware: bool) {
         self.set_kept(AWARE, (!aware).then(|| Tag::from(false)));
     }
 
-    /// Air of a full breath a plugin chose, like the Bukkit maxAirTicks.
+    /// Air of a full breath a plugin chose.
     pub fn plugin_max_air(&self) -> Option<i32> {
         self.kept(MAX_AIR)
             .and_then(Tag::as_i64)
@@ -133,7 +133,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Absorption hearts of a living entity, like getAbsorptionAmount.
+    /// Absorption hearts of a living entity.
     pub fn absorption(&self) -> f32 {
         match self.kept(ABSORPTION) {
             Some(Tag::Float(f)) => f.max(0.0),
@@ -142,7 +142,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sets the absorption, clamped to the max absorption attribute like setAbsorptionAmount.
+    /// Sets the absorption, clamped to the max absorption attribute.
     pub fn set_absorption(&mut self, amount: f32) {
         let max = self
             .mob_attribute("max_absorption")
@@ -195,7 +195,7 @@ impl<P> Entity<P> {
         self.set_kept(LOOT_SEED, (seed != 0).then_some(Tag::Long(seed)));
     }
 
-    /// Ticks the mob stays immune after a hit, like invulnerableTime.
+    /// Ticks the mob stays immune after a hit.
     pub fn no_damage_ticks(&self) -> i32 {
         self.mob().map_or(0, |m| m.damage_cooldown)
     }
@@ -207,7 +207,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The damage of the last hit, like lastHurt.
+    /// The damage of the last hit.
     pub fn last_hurt_amount(&self) -> f32 {
         self.mob().map_or(0.0, |m| m.last_hurt)
     }
@@ -219,7 +219,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The player that counts as the killer, like getKiller.
+    /// The player that counts as the killer.
     pub fn killer(&self) -> Option<i32> {
         let m = self.mob()?;
         if m.hurt_by_player_time > 0 {
@@ -229,7 +229,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sets the killer for the next hundred ticks, like the Paper setKiller.
+    /// Sets the killer for the next hundred ticks.
     pub fn set_killer(&mut self, player: Option<i32>) {
         if let Some(m) = self.mob_mut() {
             m.last_hurt_by_player = player;
@@ -242,7 +242,7 @@ impl<P> Entity<P> {
         self.mob().is_some_and(|m| m.jumping)
     }
 
-    /// Makes the mob jump or stop jumping, like setJumping.
+    /// Makes the mob jump or stop jumping.
     pub fn set_mob_jumping(&mut self, on: bool) {
         if let Some(m) = self.mob_mut() {
             m.jumping = on;
@@ -250,12 +250,12 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Forward and sideways movement input, like zza and xxa.
+    /// Forward and sideways movement input.
     pub fn mob_movement(&self) -> (f32, f32) {
         self.mob().map_or((0.0, 0.0), |m| (m.zza, m.xxa))
     }
 
-    /// Ticks since the mob last acted, like noActionTime.
+    /// Ticks since the mob last acted.
     pub fn no_action_ticks(&self) -> i32 {
         self.mob().map_or(0, |m| m.no_action_time)
     }
@@ -278,12 +278,12 @@ impl<P> Entity<P> {
         })
     }
 
-    /// Volume of the voice of the mob, like getSoundVolume.
+    /// Volume of the voice of the mob.
     pub fn mob_sound_volume(&self) -> f32 {
         self.mob().map_or(1.0, |m| m.species.sound_volume())
     }
 
-    /// Experience a player kill gives, like getBaseExperienceReward without the random part.
+    /// Experience a player kill gives.
     pub fn mob_xp_reward(&mut self) -> i32 {
         let Some((species, name)) = self.mob().map(|m| (m.species, m.x.name)) else {
             return 0;
@@ -298,14 +298,14 @@ impl<P> Entity<P> {
             .map_or_else(|| self.mob().map_or(0.0, |m| m.x.attack), |(_, v)| v as f32)
     }
 
-    /// Raises or lowers the arms of an attacking mob, like setAggressive.
+    /// Raises or lowers the arms of an attacking mob.
     pub fn set_mob_aggressive(&mut self, on: bool) {
         if self.mob().is_some() {
             self.set_aggressive(on);
         }
     }
 
-    /// Turns the head toward a point at a speed, like LookControl setLookAt.
+    /// Turns the head toward a point at a speed.
     pub fn plugin_look_at(&mut self, at: Vec3, yaw_speed: f32, pitch_speed: f32) {
         if let Some(m) = self.mob_mut() {
             m.look.set_look_at(at);
@@ -314,13 +314,13 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Plans a path to a point without walking it, like PathNavigation createPath.
+    /// Plans a path to a point without walking it.
     pub fn plugin_find_path(&mut self, level: &impl Level, to: Vec3) -> Option<Vec<[i32; 3]>> {
         self.mob()?;
         nav::plan(self, level, to)
     }
 
-    /// Walks a path at a speed, like PathNavigation moveTo with a path.
+    /// Walks a path at a speed.
     pub fn plugin_follow_path(&mut self, path: Vec<[i32; 3]>, speed: f64) -> bool {
         if self.mob().is_none() || path.is_empty() {
             return false;

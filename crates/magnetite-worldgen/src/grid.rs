@@ -80,7 +80,7 @@ impl BlockGrid {
         }
     }
 
-    /// Marks a position for post processing like ProtoChunk.markPosForPostProcessing.
+    /// Marks a position for post processing.
     pub fn mark(&mut self, x: i32, y: i32, z: i32) {
         if self.contains_y(y) {
             self.post.push([x, y, z]);

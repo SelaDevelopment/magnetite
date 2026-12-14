@@ -156,7 +156,7 @@ final class BuiltInCommands {
             return true;
         }
 
-        /** Restarts the server like Spigot, through the script when there is one. */
+        /** Restarts the server, through the script when there is one. */
         static void restart(MagnetiteServer server) {
             Logger logger = server.getLogger();
             YamlConfiguration spigot = YamlConfiguration.loadConfiguration(
@@ -233,7 +233,7 @@ final class BuiltInCommands {
         }
     }
 
-    /** Reads the aliases section of commands.yml the way CraftBukkit does. */
+    /** Reads the aliases section of commands.yml. */
     static Map<String, String[]> aliases(YamlConfiguration commands) {
         Map<String, String[]> result = new LinkedHashMap<>();
         ConfigurationSection section = commands.getConfigurationSection("aliases");

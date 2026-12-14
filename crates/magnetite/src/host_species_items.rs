@@ -75,7 +75,7 @@ pub(super) fn set_slot(e: &mut GameEntity, slot: usize, stack: ItemStack) -> Opt
     Some(())
 }
 
-// A sulfur cube swallows a stack, like the Paper swallow. An empty stack spits the old one out.
+// A sulfur cube swallows a stack. An empty stack spits the old one out.
 fn swallow(e: &mut GameEntity, stack: &ItemStack, fx: &mut Vec<magnetite_entity::Effect>) -> bool {
     if !stack.is_empty() {
         return e.sulfur_swallow(stack, fx);
@@ -84,7 +84,7 @@ fn swallow(e: &mut GameEntity, stack: &ItemStack, fx: &mut Vec<magnetite_entity:
     if old.is_empty() || e.mob().is_none_or(|m| m.x.age < 0) {
         return false;
     }
-    let h = f64::from(e.kind.height) * 0.5;
+    let h = f64::from(e.size().height) * 0.5;
     crate::dispense_entity::drop_at(e, old, h, fx);
     e.set_equipment(BODY, ItemStack::empty());
     true

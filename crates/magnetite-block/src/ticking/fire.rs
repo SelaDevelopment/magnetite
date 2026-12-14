@@ -36,7 +36,7 @@ fn wood_rest(short: &str) -> Option<&str> {
         .find_map(|w| s.strip_prefix(w)?.strip_prefix('_'))
 }
 
-// Ignite and burn odds of a block by short name, like the vanilla bootstrap.
+// Ignite and burn odds of a block by short name.
 fn odds_of(short: &str) -> (i32, i32) {
     let stripped = short.starts_with("stripped_");
     if let Some(rest) = wood_rest(short) {
@@ -85,7 +85,7 @@ fn odds_of(short: &str) -> (i32, i32) {
     }
 }
 
-// True when a block is ignited by lava, like the vanilla block property.
+// True when a block is ignited by lava.
 fn lava_of(short: &str) -> bool {
     if let Some(rest) = wood_rest(short) {
         let bamboo = short.contains("bamboo");
@@ -244,7 +244,7 @@ fn remove(level: &mut dyn Level, pos: Pos) {
     crate::update::set_block(level, pos, air(), 3);
 }
 
-// A fire going out by itself, which plugins may stop like the Paper fade event.
+// A fire going out by itself, which plugins may stop.
 fn extinguish(level: &mut dyn Level, pos: Pos) {
     if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, air()).is_some() {
         remove(level, pos);

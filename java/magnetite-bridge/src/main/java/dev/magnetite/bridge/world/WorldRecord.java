@@ -18,7 +18,7 @@ public record WorldRecord(int id, String name, NamespacedKey key, World.Environm
     public static final int FLAG_CEILING = 2;
     /** Water evaporates. */
     public static final int FLAG_ULTRAWARM = 4;
-    /** The world is natural, like the overworld. */
+    /** The world is natural. */
     public static final int FLAG_NATURAL = 8;
     /** Respawn anchors work. */
     public static final int FLAG_ANCHOR = 16;

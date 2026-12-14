@@ -64,7 +64,7 @@ fn topper(r: &mut Region, pos: Pos) -> u32 {
     ids().air.def
 }
 
-/// Places the carpet layer and its topper like vanilla.
+/// Places the carpet layer and its topper.
 pub fn place_pale_moss_carpet(r: &mut Region, pos: Pos) {
     let simple = ids().pale_moss_carpet.def;
     let adjusted = updated_state(r, simple, pos);

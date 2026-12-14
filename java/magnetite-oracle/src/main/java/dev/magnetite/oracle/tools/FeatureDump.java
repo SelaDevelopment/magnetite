@@ -204,7 +204,7 @@ public final class FeatureDump {
         StructureStart start) {
     }
 
-    // Starts of every structure chunk in a square, selected like the vanilla structure start status.
+    // Starts of every structure chunk in a square, selected.
     private static void computeStarts(int minX, int minZ, int maxX, int maxZ) throws Exception {
         var state = ChunkGeneratorStructureState.createForNormal(
             rs, seed, new ChunkPos(0, 0), biomeSource, access.lookupOrThrow(Registries.STRUCTURE_SET));
@@ -290,7 +290,7 @@ public final class FeatureDump {
         return out;
     }
 
-    // Same logic as Beardifier.forStructuresInChunk over the computed starts.
+    // Terrain shaping of the computed starts in one chunk.
     private static Beardifier beardifierFor(int cx, int cz) {
         var chunkPos = new ChunkPos(cx, cz);
         List<Beardifier.Rigid> rigids = new ArrayList<>();
@@ -393,7 +393,7 @@ public final class FeatureDump {
         return (qx, qy, qz) -> terrainBiomesOnly(qx >> 2, qz >> 2).getNoiseBiomeChunk().getNoiseBiome(qx, qy, qz);
     }
 
-    // Builds a fresh terrain chunk with biomes, noise, surface and carvers like the vanilla terrain status.
+    // Builds a fresh terrain chunk with biomes, noise, surface and carvers.
     private static ProtoChunk buildTerrain(int cx, int cz) throws Exception {
         LevelHeightAccessor accessor = LevelHeightAccessor.create(dimMinY, dimHeight);
         ProtoChunk chunk = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, accessor, containers, null);

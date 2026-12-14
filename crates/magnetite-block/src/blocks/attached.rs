@@ -599,7 +599,7 @@ fn extinguish(level: &mut dyn Level, state: u32, pos: Pos) {
     crate::game_event(level, crate::GameEvent::BlockChange, pos, None, None);
 }
 
-/// A wind burst puts out a lit candle or candle cake, like AbstractCandleBlock onExplosionHit.
+/// A wind burst puts out a lit candle or candle cake.
 pub fn wind_extinguish(level: &mut dyn Level, pos: Pos) -> bool {
     let s = level.block(pos);
     let candle = magnetite_data::block_data::is_a(s, "AbstractCandleBlock");
@@ -667,6 +667,31 @@ impl Behaviour for Candle {
         }
         UseResult::TryEmptyHand
     }
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        shot: &crate::Shot<'_>,
+    ) {
+        if !flag(state, "waterlogged") {
+            light_candle(level, state, pos, shot);
+        }
+    }
+}
+
+// A burning projectile lights a candle or candle cake.
+fn light_candle(level: &mut dyn Level, state: u32, pos: Pos, shot: &crate::Shot<'_>) {
+    if shot.burning && !flag(state, "lit") && shot.lights(pos) {
+        set_lit(level, state, pos);
+    }
+}
+
+fn set_lit(level: &mut dyn Level, state: u32, pos: Pos) {
+    let fl = crate::level::flags::ALL | crate::level::flags::IMMEDIATE;
+    crate::update::set_block(level, pos, with_flag(state, "lit", true), fl);
 }
 
 fn eat_cake(level: &mut dyn Level, pos: Pos, state: u32, ctx: &mut UseContext) -> UseResult {
@@ -754,6 +779,17 @@ impl Behaviour for Cake {
 pub struct CandleCake;
 
 impl Behaviour for CandleCake {
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        shot: &crate::Shot<'_>,
+    ) {
+        light_candle(level, state, pos, shot);
+    }
     fn can_survive(&self, level: &dyn Level, _s: u32, pos: Pos) -> bool {
         magnetite_data::blocks::is_solid(level.block(offset(pos, Dir::Down)))
     }
@@ -797,7 +833,7 @@ impl Behaviour for CandleCake {
     ) -> UseResult {
         let cake = block_default("minecraft:cake");
         let r = eat_cake(level, pos, cake, ctx);
-        // The candle drops and the cake is gone like vanilla dropResources then removal.
+        // The candle drops and the cake is gone.
         let be = level.block_entity(pos).cloned();
         for item in crate::registry::drops(level, state, pos, be.as_ref()) {
             crate::registry::pop_resource(level, pos, item);
@@ -810,6 +846,20 @@ impl Behaviour for CandleCake {
 pub struct Campfire;
 
 impl Behaviour for Campfire {
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        shot: &crate::Shot<'_>,
+    ) {
+        let dark = !flag(state, "lit") && !flag(state, "waterlogged");
+        if shot.burning && shot.may_interact && dark && shot.lights(pos) {
+            set_lit(level, state, pos);
+        }
+    }
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let wet = water_at(level, ctx.pos);
         let below = level.block(offset(ctx.pos, Dir::Down));
@@ -877,6 +927,18 @@ pub struct Lectern;
 
 fn update_below(level: &mut dyn Level, pos: Pos, state: u32) {
     crate::update::update_neighbors_at(level, offset(pos, Dir::Down), state::block_id(state));
+}
+
+/// Pulses a lectern whose page changed.
+pub fn lectern_turned(level: &mut dyn Level, pos: Pos) {
+    let s = level.block(pos);
+    if !state::is(s, "minecraft:lectern") {
+        return;
+    }
+    set(level, pos, with_flag(s, "powered", true));
+    update_below(level, pos, s);
+    level.schedule_tick(pos, state::block_id(s), 2, 0);
+    level.level_event(1043, pos, 0);
 }
 
 fn lectern_pages(be: &BlockEntity) -> i32 {

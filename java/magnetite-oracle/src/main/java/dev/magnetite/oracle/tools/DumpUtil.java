@@ -212,14 +212,14 @@ final class DumpUtil {
         throw new IllegalStateException("material rule ends without a block " + rule);
     }
 
-    /** Opens the noise chunk of a chunk like the vanilla generator, with the given Beardifier and no blending. */
+    /** Opens the noise chunk of a chunk, with the given Beardifier and no blending. */
     static NoiseChunk noiseChunk(NoiseGeneratorSettings settings, RandomState rs, Aquifer.FluidPicker fluidPicker, DensityVolume volume,
             Beardifier beard) {
         ContextMap fields = ContextMap.builder().set(Beardifier.CONTEXT_KEY, beard).build();
         return new NoiseChunk(rs, volume, fields, settings.noiseRouter().finalDensity(), settings.aquifers().orElse(null), fluidPicker);
     }
 
-    /** Writes the bare noise columns into a chunk, solid cells as the given block, like the old doFill. */
+    /** Writes the bare noise columns into a chunk, solid cells as the given block. */
     static void fillNoise(ChunkAccess chunk, NoiseChunk nc, BlockState solid) {
         DensityVolume volume = nc.volume();
         for (int z = 0; z < volume.sizeZ(); z++) {

@@ -4,7 +4,7 @@ use crate::util::{err, failed, num};
 
 type R = Result<i32, CommandError>;
 
-// Whether a registry entry exists in the data files, like a registry lookup of its id.
+// Whether a registry entry exists in the data files.
 fn registry_has(dir: &str, id: &str) -> bool {
     let key = id.strip_prefix("minecraft:").unwrap_or(id);
     magnetite_data::files::data(&format!("{dir}/{key}.json")).is_some()
@@ -16,7 +16,7 @@ pub fn place(c: &mut Ctx) -> R {
     let kind = lits.get(1).copied().unwrap_or("feature");
     let origin = c.source.pos;
     let id_of = |c: &Ctx, a: &str| crate::state::normalize(c.arg(a).unwrap_or(""));
-    // Features, structures and pools resolve before the position, templates after it, like vanilla.
+    // Features, structures and pools resolve before the position, templates after it.
     let known = match kind {
         "feature" => {
             let id = id_of(c, "feature");
@@ -41,7 +41,7 @@ pub fn place(c: &mut Ctx) -> R {
             text(id_of(c, arg)),
         ));
     }
-    // A given position is checked like getLoadedBlockPos, the source position is taken as is.
+    // A given position is checked, the source position is taken as is.
     let given = ["pos", "position"].into_iter().find(|a| c.arg(a).is_some());
     let pos = match given {
         Some(a) => c.loaded_pos(a)?,

@@ -163,7 +163,7 @@ fn pause_when_empty_counts_seconds() {
     assert!(!s.game.paused_for_empty(false));
     s.game.config.pause_when_empty_seconds = 0;
     assert!(!s.game.paused_for_empty(false));
-    // A player resets the count, like vanilla emptyTicks.
+    // A player resets the count.
     s.game.config.pause_when_empty_seconds = 1;
     let _ = join(&mut s, 1);
     assert!(!s.game.paused_for_empty(false));
@@ -339,7 +339,7 @@ fn enforced_whitelist_kicks_unlisted_players() {
         uuid: listed.uuid(),
         name: listed.profile.name.clone(),
     });
-    // Turning the whitelist on without enforcement keeps everyone, like vanilla.
+    // Turning the whitelist on without enforcement keeps everyone.
     s.game.config.enforce_whitelist = false;
     s.game.console_line("whitelist on");
     assert!(ids.iter().all(|id| !s.game.views[id].link.is_closed()));
@@ -650,7 +650,7 @@ fn peaceful_removes_hostile_mobs_and_keeps_the_rest() {
     }
     assert_eq!(living(&mut s, "minecraft:zombie"), 0, "the zombie is gone");
     assert_eq!(living(&mut s, golem), 1, "the golem stays");
-    // Monsters cannot be summoned in peaceful, like vanilla.
+    // Monsters cannot be summoned in peaceful.
     s.game.run_command(None, "summon minecraft:zombie ~ ~ ~");
     s.tick();
     assert_eq!(living(&mut s, "minecraft:zombie"), 0, "the summon fails");

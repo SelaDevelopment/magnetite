@@ -73,7 +73,7 @@ fn a_skeleton_in_powder_snow_freezes_after_four_hundred_and_forty_one_ticks() {
     let w = column("powder_snow", 2);
     let mut s = mob("skeleton");
     assert_eq!(ticks_to_convert(&mut s, &w, 1000), Some(441));
-    // No AI, no conversion, like the tracker.
+    // No AI, no conversion.
     let mut s = mob("skeleton");
     s.m().x.no_ai = true;
     assert_eq!(ticks_to_convert(&mut s, &w, 1000), None);
@@ -100,7 +100,7 @@ fn zombies_freeze_in_powder_snow_and_frostbites_soak_back() {
     let mut f = mob("frostbite");
     f.in_water = true;
     assert_eq!(ticks_to_convert(&mut f, &water, 2000), Some(901));
-    // Leather boots keep the cold out, like isWearingFreezeImmuneWearables.
+    // Leather boots keep the cold out.
     let mut z = mob("zombie");
     let boots = ItemStack::new(
         magnetite_data::registries::ITEM
@@ -326,6 +326,7 @@ fn lightning_changes_mooshrooms_once_per_bolt_and_charges_creepers() {
     let near = |name: &str| NearEntity {
         id: 9,
         kind: magnetite_data::entities::by_name(name).unwrap().id,
+        size: crate::Size::of_id(magnetite_data::entities::by_name(name).unwrap().id),
         pos: Vec3::ZERO,
         alive: true,
         attackable: true,

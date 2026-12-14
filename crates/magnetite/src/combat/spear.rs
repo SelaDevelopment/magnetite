@@ -1,4 +1,4 @@
-// Spears, the stab of a piercing weapon and the charged hits of a kinetic weapon, like vanilla.
+// Spears, the stab of a piercing weapon and the charged hits of a kinetic weapon.
 
 use super::attack::{self, Arena};
 use super::weapon;
@@ -11,7 +11,7 @@ use magnetite_protocol::packets::play::SwingAnimation;
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use serde_json::Value;
 
-/// Reach of a weapon, like AttackRange.
+/// Reach of a weapon.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Reach {
     min: f32,
@@ -102,7 +102,7 @@ fn root_vehicle(a: &Arena<'_>, e: &GameEntity, busy: i32) -> i32 {
     root
 }
 
-// True for entities a spear may hit, like PiercingWeapon canHitEntity.
+// True for entities a spear may hit.
 fn can_hit(a: &Arena<'_>, jabber: &GameEntity, target: &GameEntity) -> bool {
     if target.removed || !target.is_alive() || crate::survival::is_spectator(target) {
         return false;
@@ -116,13 +116,13 @@ fn can_hit(a: &Arena<'_>, jabber: &GameEntity, target: &GameEntity) -> bool {
         && root_vehicle(a, jabber, jabber.id) != root_vehicle(a, target, jabber.id)
 }
 
-// How far an entity moved over the last tick, like getKnownSpeed.
+// How far an entity moved over the last tick.
 fn known_movement(e: &GameEntity) -> Vec3 {
     e.player()
         .map_or(e.pos - e.old_pos, |p| p.survival.melee.known_movement)
 }
 
-// The movement a charge counts for an entity, the bottom of its stack for a rider, like getMotion.
+// The movement a charge counts for an entity, the bottom of its stack for a rider.
 fn motion(a: &Arena<'_>, e: &GameEntity, busy: i32) -> Vec3 {
     let root = if e.is_player() {
         e.id
@@ -145,7 +145,7 @@ pub(super) fn sits_fast(e: &GameEntity) -> bool {
     )
 }
 
-/// Entities along the look of an attacker within its weapon reach, like getHitEntitiesAlong.
+/// Entities along the look of an attacker within its weapon reach.
 pub(crate) fn hits_along(a: &Arena<'_>, e: &GameEntity, r: &Reach) -> Vec<i32> {
     let look = mth::view_vector(e.head_yaw, e.pitch);
     let eye = e.pos + Vec3::new(0.0, e.eye_height(), 0.0);
@@ -226,7 +226,7 @@ pub(crate) struct Stab {
     pub slot: &'static str,
 }
 
-/// One stab of a held weapon on an entity, like Player stabAttack, true when it did something.
+/// One stab of a held weapon on an entity, true when it did something.
 pub(crate) fn stab_attack(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -269,7 +269,7 @@ fn stab_victim(
             .unwrap_or_default(),
         None => super::main_hand(p),
     };
-    // Enchanted damage and knockback read the main hand, like getWeaponItem.
+    // Enchanted damage and knockback read the main hand.
     let main = super::main_hand(p);
     let mut rng = Rng::new(victim.rng.next_long() as u64);
     let src = weapon::damage_source(&weapon, p);
@@ -297,20 +297,10 @@ fn stab_victim(
     let total = if s.damages { base + magic } else { 0.0 };
     let old_health = attack::health_of(victim);
     let old_vel = victim.vel;
-    let was_alive = attack::alive(victim);
     let living = attack::is_living(victim);
     let hurt = s.damages
         && super::allies::can_harm(a, p, victim)
-        && attack::hurt_victim(
-            a.entities,
-            a.tick,
-            attack::gear_of(p, &me),
-            victim,
-            src,
-            total,
-            fx,
-        )
-        .0;
+        && attack::hurt_victim((a.entities, a.tick), (p, &me), victim, src, total, fx).0;
     if s.knocks {
         let kb = attack::attribute(p, "attack_knockback") as f32;
         let kb = enchant_fx::modify_value("knockback", &main, ctx, kb, &mut rng) / 2.0;
@@ -336,7 +326,6 @@ fn stab_victim(
     attack::item_attack(a, p, victim, held, (&them, &melee), &mut rng, fx);
     attack::hearts(p, victim, &src, old_health, fx);
     crate::survival::add_exhaustion(p, 0.1);
-    attack::credit_kill(p, victim, was_alive);
     true
 }
 
@@ -348,7 +337,7 @@ fn sound_of(item: &ItemStack, component: &str, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-// A sound at the player, for everyone near or only for the others, like playSound.
+// A sound at the player, for everyone near or only for the others.
 fn sound(p: &GameEntity, name: &str, others_only: bool, fx: &mut Vec<Effect>) {
     let seed = p.age as i64;
     let at = p.pos;
@@ -363,7 +352,7 @@ fn sound(p: &GameEntity, name: &str, others_only: bool, fx: &mut Vec<Effect>) {
     }
 }
 
-/// The stab of a piercing weapon in the main hand, like PiercingWeapon attack.
+/// The stab of a piercing weapon in the main hand.
 pub(crate) fn stab(a: &Arena<'_>, p: &mut GameEntity, fx: &mut Vec<Effect>) {
     if crate::survival::is_spectator(p) || crate::survival::is_dead(p) {
         return;
@@ -414,7 +403,7 @@ pub(crate) fn stab(a: &Arena<'_>, p: &mut GameEntity, fx: &mut Vec<Effect>) {
     swing(p, &held, fx);
 }
 
-// The swing animation of the held item for players watching, like swingAndResetAttackStrength.
+// The swing animation of the held item for players watching.
 fn swing(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
     let anim = item_info::default_component(held, "attack_animation");
     let kind = match anim.and_then(|v| v.get("type")).and_then(Value::as_str) {
@@ -438,7 +427,7 @@ fn swing(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
     super::reset_strength(p);
 }
 
-/// A kinetic weapon condition, like KineticWeapon Condition.
+/// A kinetic weapon condition.
 pub(super) fn condition_holds(
     c: Option<(i32, f32, f32)>,
     used: i32,
@@ -463,7 +452,7 @@ pub(crate) fn start_charge(p: &mut GameEntity, item: &ItemStack, fx: &mut Vec<Ef
     }
 }
 
-/// One tick of a charging kinetic weapon, like KineticWeapon damageEntities.
+/// One tick of a charging kinetic weapon.
 pub(crate) fn charge_tick(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -538,7 +527,7 @@ pub(crate) fn charge_tick(
     }
 }
 
-/// One tick of the spear a mob holds out, like KineticWeapon damageEntities for a mob.
+/// One tick of the spear a mob holds out.
 pub(crate) fn mob_charge(game: &mut Game, mob: i32, used: i32) {
     let mut affected = false;
     for (target, s) in charge_hits(game, mob, used) {

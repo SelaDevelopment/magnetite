@@ -4,14 +4,14 @@ use serde::Deserialize;
 use std::time::Duration;
 use uuid::Uuid;
 
-/// The profile by name endpoint the services discovery names as getByName, as authlib uses it.
+/// The profile by name endpoint the services discovery names as getByName.
 pub const PROFILE_BY_NAME_URL: &str = "https://api.mojang.com/users/profiles/minecraft/{name}";
 
 /// The session server profile endpoint the services discovery names as getProfileById.
 pub const PROFILE_BY_ID_URL: &str =
     "https://sessionserver.mojang.com/session/minecraft/profile/{profileId}";
 
-/// Connect and read timeout of each request, like the authlib MinecraftClient.
+/// Connect and read timeout of each request.
 const TIMEOUT: Duration = Duration::from_millis(5000);
 
 #[derive(Deserialize)]
@@ -76,7 +76,7 @@ impl ProfileRepository {
         self
     }
 
-    /// The account of a UUID with signed properties, like fetchProfile. None if missing or failed.
+    /// The account of a UUID with signed properties. None if missing or failed.
     pub async fn fetch_profile(&self, id: Uuid) -> Option<GameProfile> {
         match self.fetch_by_id(id).await {
             Ok(found) => found,
@@ -91,7 +91,7 @@ impl ProfileRepository {
         let base = self
             .session_url
             .replace("{profileId}", &id.simple().to_string());
-        // Signed properties, like concatenateURL with unsigned set to false.
+        // Signed properties.
         let join = if base.contains('?') { '&' } else { '?' };
         let url = format!("{base}{join}unsigned=false");
         let resp = self.http.get(&url).send().await?;
@@ -141,7 +141,7 @@ impl ProfileRepository {
     }
 
     async fn fetch(&self, name: &str) -> anyhow::Result<Option<(Uuid, String)>> {
-        // Like normalizeName the name goes in lower case, put in as it is.
+        // Put in as it is.
         let url = self.url.replace("{name}", &name.to_lowercase());
         let resp = self.http.get(&url).send().await?;
         let status = resp.status();
@@ -248,7 +248,7 @@ mod tests {
         assert_eq!(repo.find_profile_by_name("down").await, None);
         let heads = seen.lock().expect("log").clone();
         assert_eq!(heads.len(), 5);
-        // The name goes in lower case, as a plain GET with nothing about the server.
+        // The name goes in lower case.
         assert!(heads[0].starts_with("GET /users/profiles/minecraft/itsrishon HTTP/1.1\r\n"));
         for h in &heads {
             let lower = h.to_ascii_lowercase();

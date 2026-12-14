@@ -8,14 +8,14 @@ use crate::update::set_block;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
 
-/// Ticks between hydration steps, like vanilla HYDRATION_TICK_DELAY.
+/// Ticks between hydration steps.
 pub const HYDRATION_TICK_DELAY: i32 = 5000;
 /// Hydration level at which a ghastling hatches.
 pub const MAX_HYDRATION: i32 = 3;
 /// Statue poses in vanilla order.
 pub const POSES: [&str; 4] = ["standing", "sitting", "running", "star"];
 
-/// Yaw a horizontal facing looks along, like vanilla Direction toYRot.
+/// Yaw a horizontal facing looks along.
 pub fn facing_yaw(state: u32) -> f32 {
     match state::prop(state, "facing") {
         Some("west") => 90.0,
@@ -43,7 +43,7 @@ fn facing_opposite(level: &dyn Level, ctx: &PlaceContext, default: u32) -> u32 {
 pub struct DriedGhast;
 
 impl DriedGhast {
-    // The block goes and a baby happy ghast takes its place, like vanilla spawnGhastling.
+    // The block goes and a baby happy ghast takes its place.
     fn spawn_ghastling(level: &mut dyn Level, state: u32, pos: Pos) {
         crate::update::remove_block(level, pos, false);
         let yaw = facing_yaw(state);
@@ -125,7 +125,7 @@ impl Behaviour for DriedGhast {
     }
 }
 
-/// Plays the sound of a dried ghast that water just flowed into, like its placeLiquid.
+/// Plays the sound of a dried ghast that water just flowed into.
 pub fn dried_ghast_soaked(level: &mut dyn Level, state: u32, pos: Pos) {
     if state::name(state) == "minecraft:dried_ghast" {
         level.sound(center(pos), "block.dried_ghast.place_in_water", 1.0, 1.0);
@@ -153,14 +153,14 @@ fn is_item(item: i32, name: &str) -> bool {
     magnetite_data::registries::ITEM.name(item as u32) == Some(name)
 }
 
-/// The next statue pose, wrapping around, like vanilla Pose getNextPose.
+/// The next statue pose, wrapping around.
 pub fn next_pose(pose: &str) -> &'static str {
     let i = POSES.iter().position(|p| *p == pose).unwrap_or(0);
     POSES[(i + 1) % POSES.len()]
 }
 
 impl Statue {
-    // A click cycles the pose, like vanilla updatePose.
+    // A click cycles the pose.
     fn update_pose(level: &mut dyn Level, state: u32, pos: Pos, player: i32) {
         level.sound(center(pos), "entity.copper_golem_become_statue", 1.0, 1.0);
         let pose = state::prop(state, "copper_golem_pose").unwrap_or("standing");
@@ -175,7 +175,7 @@ impl Statue {
         );
     }
 
-    // An axe brings an unoxidised statue back to life, like removeStatue.
+    // An axe brings an unoxidised statue back to life.
     fn revive(level: &mut dyn Level, state: u32, pos: Pos) {
         let mut data = Compound::new();
         let yaw = facing_yaw(state);

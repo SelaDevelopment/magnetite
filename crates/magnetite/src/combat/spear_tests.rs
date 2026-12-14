@@ -159,7 +159,7 @@ fn kinetic_conditions_need_time_speed_and_relative_speed() {
     assert!(condition_holds(c, 50, 11.0, 0.0, 1.0));
     assert!(!condition_holds(c, 51, 11.0, 0.0, 1.0), "past its duration");
     assert!(!condition_holds(c, 10, 10.9, 0.0, 1.0), "too slow");
-    // Mobs need a fifth of the speed, like the action factor.
+    // Mobs need a fifth of the speed.
     assert!(condition_holds(c, 10, 2.2, 0.0, 0.2));
     let d = Some((225, 0.0, 4.6));
     assert!(condition_holds(d, 0, 0.0, 4.6, 1.0));

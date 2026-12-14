@@ -1,4 +1,4 @@
-// Post processing of generated chunks once they start ticking, like vanilla LevelChunk.postProcessGeneration.
+// Post processing of generated chunks once they start ticking.
 
 use crate::game::Game;
 use magnetite_block::ticking::fluid::{fluid_of, is_liquid_block, tick as fluid_tick};
@@ -10,7 +10,7 @@ const WRITE_FLAGS: u32 =
     flags::INVISIBLE | flags::KNOWN_SHAPE | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
 
 impl Game {
-    /// Post processes chunks around new ones that now have all eight neighbours, like vanilla when a chunk starts ticking.
+    /// Post processes chunks around new ones that now have all eight neighbours.
     pub(crate) fn post_process_ready(&mut self, added: &[ChunkPos]) {
         let mut ready: Vec<ChunkPos> = Vec::new();
         for p in added {
@@ -40,7 +40,7 @@ impl Game {
             })
     }
 
-    // Runs and clears the marks of one chunk, section by section like vanilla.
+    // Runs and clears the marks of one chunk, section by section.
     fn post_process(&mut self, c: ChunkPos) {
         let Some(cell) = self.chunks.get_mut(&c) else {
             return;

@@ -140,7 +140,7 @@ public final class PlayerChannels {
             return true;
         }
         try {
-            // Like an accepted socket, the child channel passes the server pipeline unregistered.
+            // The child channel passes the server pipeline unregistered.
             server.eventLoop().execute(() -> server.pipeline().fireChannelRead(channel));
         } catch (RejectedExecutionException e) {
             return false;

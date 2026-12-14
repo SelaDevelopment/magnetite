@@ -49,7 +49,7 @@ fn rain_turns_to_thunder_on_its_own_and_the_sky_follows_slowly() {
         "the rain timer flipped the flag"
     );
     assert!(!s.game.world.weather.thundering);
-    // A new rain duration is drawn on the next tick, like RAIN_DURATION.
+    // A new rain duration is drawn on the next tick.
     s.tick();
     let rain_time = s.game.world.weather.rain_time;
     assert!((12000..=24000).contains(&rain_time), "{rain_time}");
@@ -168,7 +168,7 @@ fn players_joining_in_the_rain_get_the_vanilla_weather_packets() {
         .collect();
     let at = got.iter().position(|e| e.0 == 1).expect("start raining");
     assert_eq!(got[at + 1], (7, 1.0));
-    // The thunder level goes out weighed by the rain, like getThunderLevel.
+    // The thunder level goes out weighed by the rain.
     assert_eq!(got[at + 2].0, 8);
     assert!((got[at + 2].1 - 0.5).abs() < 0.05, "{got:?}");
 }

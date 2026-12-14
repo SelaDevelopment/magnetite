@@ -43,7 +43,7 @@ fn spawner_op_checks_players_restarts_timers_and_saves_items() {
         assert!(!queued);
         WireReader::new(&out).int() == Some(1)
     };
-    // Like isNearPlayer, the distance to the spawner centre is below the range.
+    // The distance to the spawner centre is below the range.
     assert!(active(&s, [at[0] + 3, at[1], at[2]], 16));
     assert!(!active(&s, [at[0] + 40, at[1], at[2]], 16));
     assert!(
@@ -235,7 +235,7 @@ fn block_queries_read_power_placement_tools_suffocation_and_climate() {
     };
     // A redstone block powers the stone weakly, so it is indirectly powered at full strength.
     assert_eq!(power(&mut s, 6), [0, 1, 0, 1, 15]);
-    // Like CraftBlock a face counts the signal the stone itself sends there, which is none.
+    // Which is none.
     assert_eq!(power(&mut s, 5), [0, 1, 0, 0, 0]);
     assert_eq!(power(&mut s, 4), [0, 1, 0, 0, 0]);
 

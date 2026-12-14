@@ -8,14 +8,15 @@ use magnetite_block::{Level, UseContext, UseResult};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
 use magnetite_entity::{
-    Effect, Pickup, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info, mth, player_hooks,
-    shoot_arrow, sound_packet, throw_item,
+    Effect, PLAYERS, Pickup, RECORDS, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info,
+    mth, player_hooks, shoot_arrow, sound_packet, throw_item,
 };
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::EntityHand;
 use magnetite_protocol::packets::play::UseItem;
-use magnetite_protocol::types::{ComponentValue, ItemStack, ItemStackTemplate, MetaValue};
-use serde_json::Value;
+use magnetite_protocol::types::{
+    ComponentValue, Holder, ItemStack, ItemStackTemplate, MetaValue, SoundEvent,
+};
 
 /// What the held item does while it is in use.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,13 +33,13 @@ pub(crate) enum Kind {
     Shield,
     /// Brush working on a block.
     Brush,
-    /// Anything that only plays an animation, like a spyglass.
+    /// Anything that only plays an animation.
     Other,
-    /// A spear held out in a charge, like a kinetic weapon in use.
+    /// A spear held out in a charge.
     Kinetic,
 }
 
-/// An item the player is using, like the vanilla using item state.
+/// An item the player is using.
 #[derive(Debug, Clone)]
 pub(crate) struct Using {
     /// Hand holding the item, zero main and one off.
@@ -175,7 +176,7 @@ fn brush_tick(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using, elapsed: i32, 
     }
 }
 
-/// Starts using the item in a hand for a plugin, like LivingEntity startUsingItem.
+/// Starts using the item in a hand for a plugin.
 pub(super) fn plugin_start(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
     let item = player::held(ctx.player, hand);
     let using = ctx
@@ -199,7 +200,7 @@ pub(super) fn plugin_start(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
     set_flags(ctx.player, true, hand);
 }
 
-/// Finishes the item in use for a plugin, like LivingEntity completeUsingItem.
+/// Finishes the item in use for a plugin.
 pub(super) fn plugin_complete(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(u) = ctx.player.player().and_then(|p| p.actions.using.clone()) else {
         return;
@@ -223,6 +224,33 @@ pub(super) fn stop(e: &mut GameEntity) {
     if had {
         set_flags(e, false, 0);
     }
+}
+
+// Whether an item is drunk and the sound of it, none when it is eaten in silence.
+fn munching(item: &ItemStack) -> (bool, Option<String>) {
+    const DRINK: i32 = 2;
+    if let Some(ComponentValue::Consumable(c)) = stack::patched(item, "minecraft:consumable") {
+        return (c.animation == DRINK, c.sound.as_ref().and_then(sound_name));
+    }
+    let v = stack::default_component(item, "minecraft:consumable");
+    let text = |key: &str| v.as_ref().and_then(|v| v[key].as_str());
+    let sound = text("sound").unwrap_or("minecraft:entity.generic.eat");
+    (text("animation") == Some("drink"), Some(sound.to_owned()))
+}
+
+// The bite or sip others hear while a player consumes an item.
+fn munch(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, item: &ItemStack) {
+    let (drink, Some(sound)) = munching(item) else {
+        return;
+    };
+    let mut rng = entity_rng();
+    let (volume, pitch) = if drink {
+        (0.5, 0.9 + rng.next_float() * 0.1)
+    } else {
+        let volume = if rng.next_bool() { 0.5 } else { 1.0 };
+        (volume, rng.triangle(1.0, 0.2) as f32)
+    };
+    play_others(ctx, m, (&sound, PLAYERS), volume, pitch);
 }
 
 fn consumable_ticks(item: &ItemStack) -> Option<i32> {
@@ -252,7 +280,18 @@ fn use_kind(item: &ItemStack) -> Option<(Kind, i32)> {
     }
 }
 
-/// Disables the raised shield for some ticks, like BlocksAttacks disable after an axe hit.
+/// Ticks an item can be used for, zero for one that only clicks.
+pub(crate) fn use_ticks(item: &ItemStack) -> i32 {
+    let class = item_components::info(item.item).map_or("", |i| i.class.as_str());
+    match class {
+        "BrushItem" | "BundleItem" => 200,
+        "EnderEyeItem" => 0,
+        "InstrumentItem" => horn_of(item).map_or(0, |h| (h.seconds * 20.0).floor() as i32),
+        _ => use_kind(item).map_or(0, |(_, t)| t),
+    }
+}
+
+/// Disables the raised shield for some ticks.
 pub(crate) fn disable_shield(e: &mut GameEntity, tick: u64, ticks: i32) {
     let slots = e.player().map(|p| [p.inventory.selected, 40]);
     let Some(slots) = slots else { return };
@@ -377,7 +416,7 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
     match class {
         "BucketItem" | "MobBucketItem" => return bucket(ctx, m, hand, item),
         "SpawnEggItem" => return super::place::spawn_egg_on_water(ctx, m, hand, item),
-        "InstrumentItem" => return goat_horn(ctx, m, item),
+        "InstrumentItem" => return goat_horn(ctx, m, hand, item),
         "EmptyMapItem" => return empty_map(ctx, m, hand, item),
         "PlaceOnFluidBlockItem" => return super::place::place_on_water(ctx, m, hand, item),
         "SnowballItem" | "EggItem" | "EnderpearlItem" | "ExperienceBottleItem" | "IceBallItem" => {
@@ -434,13 +473,13 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
     UseResult::Consume
 }
 
-// Items whose use makes vibrations, like vanilla causeUseVibration with use effects.
+// Items whose use makes vibrations.
 fn use_vibrations(item: &ItemStack) -> bool {
     stack::default_component(item, "minecraft:use_effects")
         .is_some_and(|v| v["interact_vibrations"].as_bool().unwrap_or(true))
 }
 
-// Using an empty map makes a filled map around the player, like EmptyMapItem.
+// Using an empty map makes a filled map around the player.
 fn empty_map(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemStack) -> UseResult {
     if m.spectator() {
         return UseResult::Pass;
@@ -620,9 +659,9 @@ fn throw(
         true,
         entity_rng(),
     );
-    // The projectile carries one of the thrown stack with its components, like spawnProjectileFromRotation.
+    // The projectile carries one of the thrown stack with its components.
     magnetite_entity::set_thrown_item(&mut e, &item);
-    // A cancelled launch keeps the item and makes no sound, like Paper.
+    // A cancelled launch keeps the item and makes no sound.
     if crate::spawn_hooks::launch_now(&e) {
         crate::player_events::resync_hands(ctx.player);
         return UseResult::Fail;
@@ -651,7 +690,7 @@ fn throw(
     UseResult::Success
 }
 
-// A wind charge flies off along the view, like WindChargeItem use.
+// A wind charge flies off along the view.
 fn wind_charge(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     m: &Me,
@@ -687,7 +726,7 @@ fn wind_charge(
     UseResult::Success
 }
 
-// A carrot or warped fungus on a stick boosts the pig or strider it steers, like FoodOnAStickItem.
+// A carrot or warped fungus on a stick boosts the pig or strider it steers.
 fn food_on_a_stick(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     hand: u8,
@@ -779,18 +818,89 @@ fn ender_eye(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack)
 }
 
 // Goat horns play one of eight calls and then rest for seven seconds.
-fn goat_horn(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, item: ItemStack) -> UseResult {
-    let variant = ctx.player.rng.next_int(8);
-    play(
-        ctx,
-        m,
-        &format!("minecraft:item.goat_horn.sound.{variant}"),
-        16.0,
-        1.0,
+fn sound_name(sound: &SoundEvent) -> Option<String> {
+    match sound {
+        Holder::Reference(id) => magnetite_data::registries::SOUND_EVENT
+            .name(*id as u32)
+            .map(str::to_owned),
+        Holder::Direct(s) => Some(s.id.clone()),
+    }
+}
+
+// What a horn plays, how long, how far and what it wears the horn.
+struct Horn {
+    sound: String,
+    seconds: f32,
+    range: f32,
+    wear: i32,
+}
+
+fn horn_of(item: &ItemStack) -> Option<Horn> {
+    if stack::removed(item, "minecraft:instrument") {
+        return None;
+    }
+    let name = match stack::patched(item, "minecraft:instrument") {
+        Some(ComponentValue::Instrument(Holder::Direct(d))) => {
+            let sound = sound_name(&d.sound)?;
+            return Some(Horn {
+                sound,
+                seconds: d.use_duration,
+                range: d.range,
+                wear: d.durability_damage,
+            });
+        }
+        Some(ComponentValue::Instrument(Holder::Reference(id))) => {
+            let reg = magnetite_data::network::registry("minecraft:instrument")?;
+            reg.entries.get(*id as usize)?.id.clone()
+        }
+        _ => stack::default_component(item, "minecraft:instrument")?
+            .as_str()?
+            .to_owned(),
+    };
+    let short = name.strip_prefix("minecraft:").unwrap_or(&name);
+    let json = magnetite_data::files::data_json(&format!("instrument/{short}.json"))?;
+    let number = |key: &str| json[key].as_f64().unwrap_or(0.0) as f32;
+    Some(Horn {
+        sound: json["sound_event"].as_str()?.to_owned(),
+        seconds: number("use_duration"),
+        range: number("range"),
+        wear: json["durability_damage"].as_i64().unwrap_or(0) as i32,
+    })
+}
+
+// Blowing a horn plays its own instrument and rests the item that long.
+fn goat_horn(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) -> UseResult {
+    let Some(horn) = horn_of(&item) else {
+        return UseResult::Fail;
+    };
+    let ticks = (horn.seconds * 20.0).floor() as i32;
+    let loud = horn.range / 16.0;
+    play_others(ctx, m, (&horn.sound, RECORDS), loud, 1.0);
+    let at = ctx.player.pos.to_array();
+    crate::gameevents::emit(
+        &mut ctx.out.effects,
+        magnetite_entity::gameevent::GameEvent::InstrumentPlay,
+        at,
+        Some(ctx.id),
     );
+    let tick = ctx.shared.tick;
     if let Some(p) = ctx.player.player_mut() {
-        let until = ctx.shared.tick + 140;
-        p.actions.cooldowns.push((item.item, until));
+        if ticks > 0 {
+            p.actions.cooldowns.push((item.item, tick + ticks as u64));
+        }
+        p.actions.using = Some(Using {
+            hand,
+            item,
+            start: tick,
+            duration: ticks,
+            kind: Kind::Other,
+        });
+    }
+    set_flags(ctx.player, true, hand);
+    if horn.wear > 0 {
+        let slot = if hand == 1 { "offhand" } else { "mainhand" };
+        let mut rng = entity_rng();
+        crate::combat::wear_slot(ctx.player, slot, horn.wear, &mut rng, &mut ctx.out.effects);
     }
     UseResult::Consume
 }
@@ -868,7 +978,7 @@ fn shoot_bow_event(
     )
 }
 
-// Fires an arrow or three with Multishot. The shoot bow event runs per arrow like Paper.
+// Fires an arrow or three with Multishot. The shoot bow event runs per arrow.
 fn spawn_arrow(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     m: &Me,
@@ -907,36 +1017,15 @@ fn spawn_arrow(
             crit,
             entity_rng(),
         );
-        if let Some(Thing {
-            kind:
-                ThingKind::Arrow {
-                    base_damage,
-                    punch,
-                    pierce,
-                    flame,
-                    loyalty,
-                    weapon: held,
-                    killed,
-                    ..
-                },
-            ..
-        }) = e.thing_mut()
-        {
-            *held = Some(Box::new(weapon.clone()));
-            if stack::enchant_level(weapon, "minecraft:piercing") > 0 {
-                *killed = Some(Vec::new());
+        if let Some(t) = e.thing_mut() {
+            t.fire_from(weapon);
+            if let Some(s) = shot {
+                t.shot_as(s.ammo);
             }
-            *flame = stack::enchant_level(weapon, "minecraft:flame") > 0;
-            *loyalty = stack::enchant_level(weapon, "minecraft:loyalty");
-            let pw = stack::enchant_level(weapon, "minecraft:power");
-            if pw > 0 {
-                *base_damage += pw as f64 * 0.5 + 0.5;
-            }
-            *punch = stack::enchant_level(weapon, "minecraft:punch");
-            *pierce = stack::enchant_level(weapon, "minecraft:piercing");
         }
+        e.show_flame();
         if let Some(s) = shot {
-            // A cancel stops this arrow and the ones after it, the ammo stays, like Paper.
+            // A cancel stops this arrow and the ones after it, the ammo stays.
             let Some(consume) = shoot_bow_event(m, weapon, s, &e, s.consume && i == 0) else {
                 if i == 0 {
                     return None;
@@ -957,7 +1046,7 @@ fn spawn_arrow(
                 }
             }
         }
-        // A cancelled launch acts like a cancelled shot and keeps the ammo, like Paper.
+        // A cancelled launch acts like a cancelled shot and keeps the ammo.
         if crate::spawn_hooks::launch_now(&e) {
             if i == 0 {
                 crate::player_events::resync_hands(ctx.player);
@@ -974,6 +1063,26 @@ fn play(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, name: &str, volume: f32, pitch:
     let at = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
     if let Some(packet) = sound_packet(name, 7, at, volume, pitch, ctx.shared.tick as i64) {
         ctx.out.effects.push(Effect::Sound { pos: at, packet });
+    }
+}
+
+// Plays a sound for everyone but the player, whose client plays it on its own.
+fn play_others(
+    ctx: &mut PlayerCtx<'_, '_, '_>,
+    m: &Me,
+    (name, source): (&str, i32),
+    volume: f32,
+    pitch: f32,
+) {
+    let pos = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
+    let seed = ctx.shared.tick as i64;
+    if let Some(packet) = sound_packet(name, source, pos, volume, pitch, seed) {
+        let player = ctx.id;
+        ctx.out.effects.push(Effect::SoundExcept {
+            pos,
+            packet,
+            player,
+        });
     }
 }
 
@@ -1056,7 +1165,7 @@ fn shoot_crossbow(
             Some((dir, 1.6)),
             entity_rng(),
         );
-        // A cancelled shot or launch keeps the crossbow charged, like Paper.
+        // A cancelled shot or launch keeps the crossbow charged.
         if shoot_bow_event(m, &item, &shot, &e, true).is_none()
             || crate::spawn_hooks::launch_now(&e)
         {
@@ -1081,7 +1190,7 @@ fn shoot_crossbow(
             consume: true,
         };
         let arrow = ArrowShot {
-            name: "minecraft:arrow",
+            name: arrow_entity(&ammo),
             power: 3.15,
             crit: true,
             pickup: Pickup::Yes,
@@ -1174,7 +1283,7 @@ fn release_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, bow: ItemStack
         },
     };
     let fired = spawn_arrow(ctx, m, fired_arrow, &bow, Some(&shot));
-    // A cancelled shot uses no arrow, makes no sound and spares the bow, like Paper.
+    // A cancelled shot uses no arrow, makes no sound and spares the bow.
     let Some(used) = fired else {
         return;
     };
@@ -1236,11 +1345,11 @@ fn release_trident(
     if elapsed < 10 {
         return;
     }
-    // Riptide needs water or rain and no vehicle, like isInWaterOrRain.
+    // Riptide needs water or rain and no vehicle.
     if riptide > 0 && !(in_water_or_rain(ctx) && ctx.player.vehicle.is_none()) {
         return;
     }
-    // A trident one use from breaking does nothing, like nextDamageWillBreak.
+    // A trident one use from breaking does nothing.
     if stack::is_damageable(&item) && stack::damage(&item) >= stack::max_damage(&item) - 1 {
         return;
     }
@@ -1279,7 +1388,7 @@ fn release_trident(
     }
 }
 
-// Durability loss that stops one short of breaking, like hurtWithoutBreaking.
+// Durability loss that stops one short of breaking.
 fn hurt_without_breaking(ctx: &mut PlayerCtx<'_, '_, '_>, item: &mut ItemStack) {
     let before = stack::damage(item);
     let max = stack::max_damage(item);
@@ -1292,8 +1401,8 @@ fn hurt_without_breaking(ctx: &mut PlayerCtx<'_, '_, '_>, item: &mut ItemStack) 
     }
 }
 
-// Water at the player or rain at the feet or the head block, like isInWaterOrRain.
-fn in_water_or_rain(ctx: &mut PlayerCtx<'_, '_, '_>) -> bool {
+/// Water at the player or rain at the feet or the head block.
+pub(crate) fn in_water_or_rain(ctx: &mut PlayerCtx<'_, '_, '_>) -> bool {
     if ctx.player.in_water {
         return true;
     }
@@ -1313,7 +1422,7 @@ fn finish(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using) {
         crate::player_events::resync_hands(ctx.player);
         return;
     };
-    // Like Paper an item a listener set is eaten instead and its rest stays in the hand.
+    // An item a listener set is eaten instead and its rest stays in the hand.
     let mut item = verdict.item.unwrap_or(held);
     let before = item.clone();
     let at = ctx.player.pos.to_array();
@@ -1326,23 +1435,23 @@ fn finish(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, u: &Using) {
         );
     }
     crate::survival::consume(ctx, &before);
-    let drink = stack::default_component(&before, "minecraft:consumable")
-        .and_then(|v| v["animation"].as_str())
-        == Some("drink");
+    let (drink, sound) = munching(&before);
     let event = if drink {
         magnetite_entity::gameevent::GameEvent::Drink
     } else {
         magnetite_entity::gameevent::GameEvent::Eat
     };
     crate::gameevents::emit(&mut ctx.out.effects, event, at, Some(ctx.id));
-    let sound = match stack::default_component(&before, "minecraft:consumable") {
-        Some(Value::Object(o)) => o
-            .get("sound")
-            .and_then(Value::as_str)
-            .unwrap_or("minecraft:entity.generic.eat"),
-        _ => "minecraft:entity.generic.eat",
-    };
-    play(ctx, m, sound, 0.5, 1.0);
+    munch(ctx, m, &before);
+    if item_info::food(&before).is_some() {
+        let mut rng = entity_rng();
+        if let Some(s) = sound {
+            let pitch = rng.triangle(1.0, 0.4) as f32;
+            play_others(ctx, m, (&s, PLAYERS), 1.0, pitch);
+        }
+        let burp = ("minecraft:entity.player.burp", PLAYERS);
+        play_others(ctx, m, burp, 0.5, 0.9 + rng.next_float() * 0.1);
+    }
     if !m.creative() {
         item.count -= 1;
     }
@@ -1416,21 +1525,22 @@ pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
         return;
     }
     if u.kind != Kind::Consume {
+        if elapsed >= u.duration {
+            stop(ctx.player);
+        }
         return;
     }
-    if elapsed > 0 && elapsed % 4 == 0 && elapsed < u.duration {
-        let drink = stack::default_component(&held, "minecraft:consumable")
-            .and_then(|v| v["animation"].as_str())
-            == Some("drink");
-        let sound = if drink {
-            "minecraft:entity.generic.drink"
-        } else {
-            "minecraft:entity.generic.eat"
-        };
-        play(ctx, &m, sound, 0.5, 1.0);
+    // The first bites make no sound.
+    let quiet = (u.duration as f32 * 0.21875) as i32;
+    if elapsed > quiet && elapsed < u.duration && (u.duration - elapsed) % 4 == 0 {
+        munch(ctx, &m, &held);
     }
     if elapsed >= u.duration {
         stop(ctx.player);
         finish(ctx, &m, &u);
     }
 }
+
+#[cfg(test)]
+#[path = "using_tests.rs"]
+mod using_tests;

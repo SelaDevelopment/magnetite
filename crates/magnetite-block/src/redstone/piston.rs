@@ -53,7 +53,7 @@ fn is_moving(s: u32) -> bool {
     state::is(s, "minecraft:moving_piston")
 }
 
-/// True when a piston can move the block, like vanilla isPushable.
+/// True when a piston can move the block.
 pub fn is_pushable(
     level: &dyn Level,
     pos: Pos,
@@ -108,7 +108,7 @@ fn can_stick(a: u32, b: u32) -> bool {
     is_sticky_block(a) || is_sticky_block(b)
 }
 
-/// Finds the blocks a piston moves, like vanilla PistonStructureResolver.
+/// Finds the blocks a piston moves.
 pub struct Resolver<'a> {
     level: &'a dyn Level,
     piston: Pos,
@@ -410,7 +410,6 @@ fn last_ticked(level: &dyn Level, pos: Pos) -> i64 {
         .unwrap_or(-1)
 }
 
-// Like vanilla Block.updateFromNeighbourShapes.
 fn update_from_neighbour_shapes(level: &mut dyn Level, s: u32, pos: Pos) -> u32 {
     let mut new = s;
     for d in Dir::SHAPE_ORDER {
@@ -504,7 +503,7 @@ fn move_entities(level: &mut dyn Level, pos: Pos, m: &Moving3, new_progress: f32
     };
     let ext = extended_progress(m, m.progress) as f64;
     let step = m.dir.step();
-    // Boxes moved by the position and the current progress, like moveByPositionAndProgress.
+    // Boxes moved by the position and the current progress.
     let moved = |b: [f64; 6]| {
         let mut o = [0.0; 6];
         for i in 0..3 {

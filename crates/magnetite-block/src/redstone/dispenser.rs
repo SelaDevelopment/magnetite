@@ -1,4 +1,4 @@
-// Dispensers and droppers running the dispense behaviours their items name, like DispenseBehavior.
+// Dispensers and droppers running the dispense behaviours their items name.
 
 mod kinds;
 
@@ -17,7 +17,7 @@ use magnetite_world::BlockEntity;
 use std::cell::Cell;
 
 thread_local! {
-    // Set once a dispense asked plugins, so fallbacks do not ask again, like the Paper flag.
+    // Set once a dispense asked plugins, so fallbacks do not ask again.
     static ASKED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -60,7 +60,7 @@ fn doubles(v: [f64; 3]) -> Tag {
     Tag::List(v.iter().map(|&d| Tag::Double(d)).collect())
 }
 
-// Where a dispensed item appears and how it flies, like the start of spawnItem.
+// Where a dispensed item appears and how it flies.
 fn item_launch(level: &mut dyn Level, accuracy: i32, dir: Dir, mut p: [f64; 3]) -> [[f64; 3]; 2] {
     p[1] -= if dir.axis() == "y" { 0.125 } else { 0.15625 };
     let pow = level.next_double() * 0.1 + 0.2;
@@ -119,7 +119,7 @@ fn ask(pos: Pos, me: &Cont, slot: usize, v: [f64; 3]) -> Option<(ItemStack, [f64
     crate::plugin::dispense(pos, &one, v).filter(|(item, _)| !item.is_empty())
 }
 
-/// What one dispense behaviour did, like DispenseResult.
+/// What one dispense behaviour did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Outcome {
     /// It acted and the slot holds what is left.
@@ -130,13 +130,13 @@ enum Outcome {
     Stop,
 }
 
-// True when a swapped item only drops, so it spawns without its own behaviour like Paper.
+// True when a swapped item only drops, so it spawns without its own behaviour.
 fn drops_plainly(item: &ItemStack) -> bool {
     let plain = magnetite_entity::dispense::registry_entry("minecraft:default").unwrap_or_default();
     of_stack(item) == plain
 }
 
-// Dispenses a swapped item with its own behaviour and keeps the dispensed stack, like Paper.
+// Dispenses a swapped item with its own behaviour and keeps the dispensed stack.
 fn chain(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize, item: ItemStack) {
     let original = std::mem::replace(&mut me.items[slot], item);
     dispense(level, pos, s, me, slot);
@@ -185,7 +185,7 @@ fn step_vec(dir: Dir) -> [f64; 3] {
     [st[0] as f64, st[1] as f64, st[2] as f64]
 }
 
-// True when a living entity stands in a block, the target of equipment like dispenseEquipment.
+// True when a living entity stands in a block, the target of equipment.
 fn living_ahead(level: &dyn Level, target: Pos) -> bool {
     let min = target_vec(target);
     let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
@@ -206,7 +206,7 @@ fn item_of(name: &str) -> ItemStack {
     ItemStack::new(ITEM.id(name).unwrap_or(0) as i32, 1)
 }
 
-// Velocity of a shot along an aim, like Projectile.shoot.
+// Velocity of a shot along an aim.
 fn shoot(level: &mut dyn Level, aim: [f64; 3], power: f64, uncertainty: f64) -> [f64; 3] {
     let len = (aim[0] * aim[0] + aim[1] * aim[1] + aim[2] * aim[2]).sqrt();
     let unit = if len < 1.0e-5 {
@@ -222,7 +222,7 @@ fn shoot(level: &mut dyn Level, aim: [f64; 3], power: f64, uncertainty: f64) -> 
     v
 }
 
-// Shrinks the dispensed stack and keeps a remainder, like consumeWithRemainder.
+// Shrinks the dispensed stack and keeps a remainder.
 fn consume_with_remainder(
     level: &mut dyn Level,
     pos: Pos,
@@ -254,7 +254,7 @@ fn hurt_tool(level: &mut dyn Level, me: &mut Cont, slot: usize, amount: i32) {
     crate::items::stack::hurt(&mut me.items[slot], amount, &mut |b| level.next_int(b));
 }
 
-// Drops one item like DropItemDispenseBehavior, with plugin hooks.
+// Drops one item, with plugin hooks.
 fn drop_one(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize) {
     let dir = facing(s);
     let one = one_of(me, slot);
@@ -299,14 +299,14 @@ fn front_edge(pos: Pos, dir: Dir) -> [f64; 3] {
     dispense_position(pos, dir, 0.5, [0.0; 3])
 }
 
-// The animation of a behaviour that stopped the list, like playAnimation.
+// The animation of a behaviour that stopped the list.
 fn animate(level: &mut dyn Level, pos: Pos, dir: Dir, kind: &Kind) {
     if !matches!(kind, Kind::InsertIntoContainer) {
         level.level_event(2000, pos, dir.id() as i32);
     }
 }
 
-// The sound of a behaviour that succeeded, like playSuccessSound.
+// The sound of a behaviour that succeeded.
 fn success_sound(level: &mut dyn Level, pos: Pos, dir: Dir, kind: &Kind) {
     match kind {
         Kind::InsertIntoContainer => {}
@@ -326,7 +326,7 @@ fn success_sound(level: &mut dyn Level, pos: Pos, dir: Dir, kind: &Kind) {
     }
 }
 
-// The sound of a behaviour that stopped the list without acting, like playFailureSound.
+// The sound of a behaviour that stopped the list without acting.
 fn failure_sound(level: &mut dyn Level, pos: Pos, kind: &Kind) {
     if !matches!(kind, Kind::InsertIntoContainer) {
         level.level_event(1001, pos, 0);
@@ -405,6 +405,21 @@ fn dispense_from(level: &mut dyn Level, s: u32, pos: Pos, dropper: bool) {
     }
     me.touch();
     me.store(level);
+}
+
+/// Makes the dispenser or dropper at a position give one item now, false for another block.
+pub fn dispense_now(level: &mut dyn Level, pos: Pos, dropper: bool) -> bool {
+    let s = level.block(pos);
+    let wanted = if dropper {
+        "minecraft:dropper"
+    } else {
+        "minecraft:dispenser"
+    };
+    let found = state::is(s, wanted);
+    if found {
+        dispense_from(level, s, pos, dropper);
+    }
+    found
 }
 
 impl Behaviour for Dispenser {

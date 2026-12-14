@@ -1,4 +1,4 @@
-// Owners kept as uuids and found again by uuid when needed, like vanilla EntityReference.
+// Owners kept as uuids and found again by uuid when needed.
 
 use crate::entity::{Entity, Level, player_type};
 use crate::mob::nbt::is_tamable;

@@ -1,4 +1,4 @@
-// Firework rockets, like vanilla FireworkRocketEntity.
+// Firework rockets.
 
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
@@ -108,6 +108,7 @@ impl<P> Entity<P> {
         d: &mut FireworkData,
         fx: &mut Vec<Effect>,
     ) {
+        self.base_fluids(view);
         self.old_pos = self.pos;
         let (owner, by_player) = self
             .thing()
@@ -146,16 +147,16 @@ impl<P> Entity<P> {
             let mut struck: Option<(f64, crate::entity::NearEntity)> = None;
             let grace = d.life < 5;
             for n in near {
-                if n.id == self.id || !n.alive || (grace && Some(n.id) == owner) {
+                if n.id == self.id
+                    || !n.alive
+                    || crate::fireball::skips(view, owner.filter(|_| grace), &n)
+                {
                     continue;
                 }
-                let Some(info) = entities::by_id(n.kind) else {
-                    continue;
-                };
                 if !crate::fireball::hittable(n.kind) || (n.is_player && !n.attackable) {
                     continue;
                 }
-                let b = Aabb::of_entity(n.pos, info.width, info.height).inflate(0.3, 0.3, 0.3);
+                let b = n.bbox().inflate(0.3, 0.3, 0.3);
                 if let Some(t) = clip_box(self.pos, to, &b)
                     && struck.as_ref().is_none_or(|(c, _)| t < *c)
                 {
@@ -166,7 +167,7 @@ impl<P> Entity<P> {
             self.move_self(view, movement, 0.0, false);
             self.vel = movement;
             self.needs_sync = true;
-            // A cancelled hit is ignored and the rocket flies on, like Paper.
+            // A cancelled hit is ignored and the rocket flies on.
             let cancelled = match (&block, &struck) {
                 (_, Some((_, n))) => crate::projectile_hooks::hit(self, Some(n.id), || None),
                 (Some(_), None) => crate::projectile_hooks::hit(self, None, || {

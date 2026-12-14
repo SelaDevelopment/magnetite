@@ -18,7 +18,7 @@ fn server(name: &str) -> TestServer {
     s
 }
 
-// Runs plugin code in the main window, with the game bound like the Server thread does.
+// Runs plugin code in the main window, with the game bound.
 fn main_window<R>(s: &TestServer, f: impl FnOnce() -> R) -> R {
     crate::world_access::open(&s.game.chunks);
     crate::world_access::bind(&s.game);
@@ -132,7 +132,7 @@ fn arrows_answer_and_keep_plugin_state() {
         "an arrow with no owner stays, like vanilla"
     );
     set(&s, arrow, "damage", Prop::Double(4.5)).expect("damage");
-    // The pierce level stays in a byte, like setPierceLevel.
+    // The pierce level stays in a byte.
     set(&s, arrow, "pierce", Prop::Long(300)).expect("pierce");
     set(&s, arrow, "crit", Prop::Long(1)).expect("crit");
     set(&s, arrow, "pickup", Prop::Long(2)).expect("pickup");
@@ -195,7 +195,7 @@ fn arrows_answer_and_keep_plugin_state() {
         Some(-1),
         "an unknown potion is refused"
     );
-    // An unowned arrow may hit the cow, like canHitEntity.
+    // An unowned arrow may hit the cow.
     assert_eq!(
         long(get_with(&s, arrow, "can_hit", Prop::Long(i64::from(cow)))),
         1
@@ -308,7 +308,7 @@ fn items_orbs_and_falling_blocks_keep_plugin_state() {
         set(&s, item, "item_owner", Prop::Text("not a uuid".into())).err(),
         Some(-1)
     );
-    // An item hurt down to nothing goes away, like ItemEntity hurt.
+    // An item hurt down to nothing goes away.
     set(&s, item, "item_health", Prop::Long(0)).expect("health");
     assert!(s.game.ent(item).is_none_or(|e| e.removed));
 

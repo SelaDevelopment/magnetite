@@ -35,7 +35,7 @@ pub struct BobberData {
     luck: i32,
     lure: i32,
     stuck: bool,
-    /// Fishing timers and limits plugins tune, like the Paper fields of FishingHook.
+    /// Fishing timers and limits plugins tune.
     pub api: FishingApi,
 }
 
@@ -76,7 +76,7 @@ impl Default for FishingApi {
 }
 
 impl BobberData {
-    /// Ticks before a fish swims up, like timeUntilLured.
+    /// Ticks before a fish swims up.
     pub fn wait_time(&self) -> i32 {
         self.until_lured
     }
@@ -86,7 +86,7 @@ impl BobberData {
         self.until_lured = ticks;
     }
 
-    /// Ticks before the fish bites, like timeUntilHooked.
+    /// Ticks before the fish bites.
     pub fn bite_time(&self) -> i32 {
         self.until_hooked
     }
@@ -151,6 +151,11 @@ pub fn new_bobber(
     e
 }
 
+// Dropped items, which a bobber reels in too.
+fn is_item(kind: u32) -> bool {
+    magnetite_data::entities::by_id(kind).is_some_and(|k| k.name == "minecraft:item")
+}
+
 impl<P> Entity<P> {
     fn bobber(&mut self) -> Option<&mut BobberData> {
         match &mut self.thing_mut()?.kind {
@@ -182,7 +187,7 @@ impl<P> Entity<P> {
             return;
         }
         let state = self.bobber().map_or(BobberState::Flying, |b| b.state);
-        self.update_fluids(level);
+        self.base_fluids(level);
         match state {
             BobberState::Hooked(id) => {
                 let Some(t) = level.living(id) else {
@@ -221,19 +226,19 @@ impl<P> Entity<P> {
         let hit = near.iter().find(|n| {
             n.alive
                 && n.id != owner
+                && n.id != self.id
                 && age > 3
-                && magnetite_data::entities::by_id(n.kind).is_some_and(|k| {
-                    k.is_living() || matches!(k.name, "minecraft:boat" | "minecraft:chest_boat")
-                })
+                && (crate::fireball::hittable(n.kind) || is_item(n.kind))
+                && !level.untouchable(n.id)
         });
-        // A cancelled hit leaves the bobber flying, like Paper.
+        // A cancelled hit leaves the bobber flying.
         if let Some(n) = hit
             && !crate::projectile_hooks::hit(self, Some(n.id), || None)
         {
             self.set_bobber_state(BobberState::Hooked(n.id));
             return;
         }
-        // A block in the way is a hit too like FishingHook. A cancel skips the hit only.
+        // A block in the way is a hit too. A cancel skips the hit only.
         if hit.is_none() && crate::projectile_hooks::hit_listening() {
             let from = self.pos;
             if let Some(b) = crate::projectile_hooks::block_hit(level, from, from + self.vel) {
@@ -301,7 +306,7 @@ impl<P> Entity<P> {
         player_hooks::fish(owner, &step).cancelled
     }
 
-    // Bite timers like vanilla FishingHook catchingFish, with the Paper fish steps.
+    // Bite timers, with the Paper fish steps.
     fn catch_fish(
         &mut self,
         level: &impl Level,
@@ -367,7 +372,7 @@ impl<P> Entity<P> {
                 b.until_lured = left;
             }
             if left <= 0 {
-                // A cancelled lure waits again like a fresh cast, like Paper.
+                // A cancelled lure waits again like a fresh cast.
                 if self.fish_step(owner, player_hooks::fish_state::LURED) {
                     let t = self.lured_wait(&api, lure);
                     if let Some(b) = self.bobber() {
@@ -388,7 +393,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // A fresh wait less the lure time, never down to zero, like Paper catchingFish.
+    // A fresh wait less the lure time, never down to zero.
     fn lured_wait(&mut self, api: &FishingApi, lure: i32) -> i32 {
         let t = self.rng.int_between(api.wait.0, api.wait.1);
         let speed = lure * 100;
@@ -400,7 +405,7 @@ impl<P> Entity<P> {
         t - cut
     }
 
-    /// Clears the bite timers, like FishingHook resetTimeUntilLured.
+    /// Clears the bite timers.
     pub fn reset_fishing(&mut self) {
         if let Some(b) = self.bobber() {
             b.nibble = 0;
@@ -411,7 +416,7 @@ impl<P> Entity<P> {
             .set(fishing_hook::DATA_BITING.index, MetaValue::Boolean(false));
     }
 
-    /// Hooks an entity or lets it go, like FishingHook setHookedEntity.
+    /// Hooks an entity or lets it go.
     pub fn hook_entity(&mut self, target: Option<i32>) {
         self.set_bobber_state(match target {
             Some(id) => BobberState::Hooked(id),
@@ -500,7 +505,7 @@ impl<P> Entity<P> {
         wear
     }
 
-    // Picks junk, fish or treasure by weight and luck, like the fishing loot table.
+    // Picks junk, fish or treasure by weight and luck.
     fn fishing_table(&mut self, luck: i32) -> &'static str {
         let w = |base: f32, q: f32| (base + q * luck as f32).max(0.0);
         let (junk, fish, treasure) = (w(10.0, -2.0), w(85.0, -1.0), w(5.0, 2.0));

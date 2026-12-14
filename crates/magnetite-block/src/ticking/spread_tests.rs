@@ -390,7 +390,7 @@ fn ice_crystal_behaves_like_an_amethyst_cluster() {
     assert_eq!(prop(placed, "facing"), Some("east"));
     assert!(flag(placed, "waterlogged"));
     assert!(b.can_survive(&l, placed, [1, 1, 0]));
-    // Flowing water leaves the crystal dry, like isSourceOfType.
+    // Flowing water leaves the crystal dry.
     l.put_state(
         [1, 1, 0],
         with_int(default_of("minecraft:water"), "level", 2),

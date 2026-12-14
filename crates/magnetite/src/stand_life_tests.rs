@@ -179,7 +179,7 @@ fn pistons_skip_stands_a_plugin_keeps_in_place() {
     assert!((kx - 5.5).abs() < 1.0e-9, "the held stand stayed at {kx}");
 }
 
-// Right clicks the top of a block with the main hand, like a client.
+// Right clicks the top of a block with the main hand.
 fn click(s: &mut TestServer, pid: i32, at: [i32; 3]) {
     let p = UseItemOn {
         hand: 0,
@@ -230,7 +230,7 @@ fn spawn_eggs_give_mannequins_their_profile_and_data() {
         p.awaiting_teleport = None;
     }
     let ground = y - 1;
-    // A profile component on an egg that spawns a mannequin, like applyImplicitComponents.
+    // A profile component on an egg that spawns a mannequin.
     s.game.run_command(
         None,
         "item replace entity p0 weapon.mainhand with minecraft:pig_spawn_egg[entity_data={id:\"minecraft:mannequin\"},profile={name:\"Steve\"},custom_name=\"Shopkeeper\"]",
@@ -250,12 +250,12 @@ fn spawn_eggs_give_mannequins_their_profile_and_data() {
         }
     });
     assert_eq!(named.as_deref(), Some("Shopkeeper"));
-    // Entity data merges over the new mannequin after the components, like updateCustomEntityTag.
+    // Entity data merges over the new mannequin after the components.
     s.game.run_command(
         None,
         "item replace entity p0 weapon.mainhand with minecraft:pig_spawn_egg[entity_data={id:\"minecraft:mannequin\",profile:{name:\"Alex\"},immovable:1b,hide_description:1b},profile={name:\"Steve\"}]",
     );
-    // Within reach of the player at the spawn, like the block interaction range.
+    // Within reach of the player at the spawn.
     click(&mut s, pid, [-3, ground, 3]);
     let second = mannequin_at(&s, -3, 3).expect("the second egg made a mannequin");
     assert_eq!(profile_name(&s, second).as_deref(), Some("Alex"));

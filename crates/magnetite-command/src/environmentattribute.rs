@@ -4,10 +4,10 @@ use crate::server::AttributeLayers;
 
 type R = Result<i32, CommandError>;
 
-/// Registry the attribute argument reads, like Registries.ENVIRONMENT_ATTRIBUTE.
+/// Registry the attribute argument reads.
 const REGISTRY: &str = "minecraft:environment_attribute";
 
-/// Prints an environment attribute and each of its layers, like EnvironmentAttributeCommand.
+/// Prints an environment attribute and each of its layers.
 pub fn environmentattribute(c: &mut Ctx) -> R {
     let raw = c.arg("attribute").unwrap_or("");
     if !crate::complete::valid_identifier(raw) {

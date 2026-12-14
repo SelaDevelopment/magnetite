@@ -31,7 +31,7 @@ pub(crate) struct Burst {
     pub custom: Option<BurstSpec>,
 }
 
-/// Radius, knockback, sound and particles of an enchantment explosion, like ExplodeEffect.
+/// Radius, knockback, sound and particles of an enchantment explosion.
 #[derive(Debug, Clone)]
 pub(crate) struct BurstSpec {
     pub radius: f32,
@@ -73,7 +73,7 @@ fn creative_flying(e: &GameEntity) -> bool {
     })
 }
 
-// Entities a wind burst leaves alone, like their ignoreExplosion and push overrides.
+// Entities a wind burst leaves alone.
 fn ignores_wind(e: &GameEntity, destroys: bool) -> bool {
     if e.warden_hidden() || e.kind.name == "minecraft:creaking" && !e.creaking_can_move() {
         return true;
@@ -91,7 +91,7 @@ fn ignores_wind(e: &GameEntity, destroys: bool) -> bool {
     }
 }
 
-/// A player hit on a wind charge or fireball. True when it took the hit, like deflectProjectile.
+/// A player hit on a wind charge or fireball. True when it took the hit.
 pub(crate) fn player_hit(
     p: &GameEntity,
     victim: &mut GameEntity,
@@ -118,7 +118,7 @@ pub(crate) fn player_hit(
     true
 }
 
-/// True when a breeze shrugs off damage a breeze caused, like Breeze isInvulnerableTo.
+/// True when a breeze shrugs off damage a breeze caused.
 pub(crate) fn breeze_immune(game: &Game, target: i32, src: &DamageSource) -> bool {
     let Some(breeze) = magnetite_data::entities::by_name("minecraft:breeze") else {
         return false;
@@ -135,7 +135,7 @@ fn redirectable(e: &GameEntity) -> bool {
 }
 
 impl Game {
-    /// Carries out a wind burst, like ServerExplosion with the wind charge damage calculator.
+    /// Carries out a wind burst.
     pub(crate) fn wind_burst(&mut self, b: Burst) {
         let radius = match &b.custom {
             Some(c) => c.radius,
@@ -196,7 +196,7 @@ impl Game {
         self.send_burst(&b, radius, cells.len(), knock);
     }
 
-    // Breaks and lights blocks for a destroying enchantment explosion, like ServerExplosion.
+    // Breaks and lights blocks for a destroying enchantment explosion.
     fn burst_blocks(
         &mut self,
         b: &Burst,
@@ -231,6 +231,7 @@ impl Game {
             by_player: c.damage.is_some_and(|d| d.by_player),
             damage_kind: c.damage.map_or(0, |d| d.kind),
             interaction: c.interaction,
+            block: None,
         };
         let keep = if decay { 1.0 / radius } else { 1.0 };
         self.blow_blocks(&ex, cells, keep, tnt_chains);
@@ -296,7 +297,7 @@ impl Game {
             } else {
                 seen_percent(&Reader(&self.chunks), b.pos, &e.bbox()) as f64
             };
-            // Damage first, like hurtEntities with getEntityDamageAmount.
+            // Damage first.
             if let Some(src) = damage
                 && !e.player().is_some_and(|p| p.creative)
             {

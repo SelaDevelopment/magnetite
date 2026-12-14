@@ -2,7 +2,7 @@
 
 use crate::entity::{DamageSource, Effect, Entity, Explosion, Level};
 use crate::ext::{Ext, make, prop};
-use crate::math::{Aabb, Rng, Vec3, mth};
+use crate::math::{Rng, Vec3, mth};
 use crate::physics::BlockView;
 use crate::ride::VehicleOp;
 use magnetite_data::blocks;
@@ -68,9 +68,9 @@ pub struct CartData {
     pub power: f32,
     /// Hopper cart collects items.
     pub enabled: bool,
-    /// Command of a command block cart under the vanilla keys, like BaseCommandBlock.
+    /// Command of a command block cart under the vanilla keys.
     pub command_block: Compound,
-    /// Spawner of a spawner cart under the vanilla keys, like BaseSpawner.
+    /// Spawner of a spawner cart under the vanilla keys.
     pub spawner: Compound,
     /// Tick of the last activator rail use.
     pub last_activated: i32,
@@ -78,7 +78,7 @@ pub struct CartData {
     pub api: CartApi,
 }
 
-/// Minecart movement fields of the Bukkit API, like the CraftBukkit minecart fields.
+/// Minecart movement fields of the Bukkit API.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CartApi {
     /// Top speed on rails out of water, halved in water.
@@ -89,7 +89,7 @@ pub struct CartApi {
     pub derailed: Vec3,
     /// Velocity factors in the air off rails.
     pub flying: Vec3,
-    /// Tnt cart push speed factor of the explosion power, like explosionSpeedFactor.
+    /// Tnt cart push speed factor of the explosion power.
     pub speed_factor: f32,
 }
 
@@ -105,7 +105,7 @@ impl Default for CartApi {
     }
 }
 
-/// Saved keys of the command of a command block, like BaseCommandBlock save.
+/// Saved keys of the command of a command block.
 pub const COMMAND_KEYS: [&str; 6] = [
     "Command",
     "SuccessCount",
@@ -115,7 +115,7 @@ pub const COMMAND_KEYS: [&str; 6] = [
     "LastExecution",
 ];
 
-/// Saved keys of a mob spawner, like BaseSpawner save.
+/// Saved keys of a mob spawner.
 pub const SPAWNER_KEYS: [&str; 9] = [
     "Delay",
     "MinSpawnDelay",
@@ -148,7 +148,7 @@ fn text_of(t: &Tag) -> Component {
 }
 
 impl<P> Entity<P> {
-    /// Shows the command and last output of a command block cart, like onUpdated.
+    /// Shows the command and last output of a command block cart.
     pub fn sync_command_cart(&mut self) {
         let Some(Ext::Cart(c)) = self.ext() else {
             return;
@@ -273,7 +273,7 @@ fn block_name(state: u32) -> &'static str {
     blocks::block_of_state(state).map_or("", |b| b.name)
 }
 
-// Entry and exit offsets of a rail shape, like vanilla EXITS.
+// Entry and exit offsets of a rail shape.
 fn exits(shape: &str) -> (V3, V3) {
     const W: V3 = [-1, 0, 0];
     const E: V3 = [1, 0, 0];
@@ -310,7 +310,7 @@ impl<P> Entity<P> {
         [x, y, z]
     }
 
-    // Point on the rail under a position, like vanilla OldMinecartBehavior getPos.
+    // Point on the rail under a position.
     fn rail_point(&self, view: &impl BlockView, x: f64, y: f64, z: f64) -> Option<Vec3> {
         let (xt, mut yt, zt) = (mth::floor(x), mth::floor(y), mth::floor(z));
         if is_rail(view.block(xt, yt - 1, zt)) {
@@ -599,7 +599,7 @@ impl<P> Entity<P> {
         } else {
             self.come_off_track(view, data);
         }
-        // Rolling on rails makes step events, like vanilla Entity move for minecarts.
+        // Rolling on rails makes step events.
         let moved = self.pos - self.old_pos;
         self.movement_events(view, moved, fx);
         self.pitch = 0.0;
@@ -618,7 +618,7 @@ impl<P> Entity<P> {
         self.yaw %= 360.0;
         self.head_yaw = self.yaw;
         self.cart_crowd(view, data, fx);
-        self.update_fluids(view);
+        self.base_fluids(view);
         self.needs_sync = self.needs_sync || self.vel.length_sqr() > 1.0e-4;
         self.tick_cart_kind(view, data, fx);
     }
@@ -638,9 +638,7 @@ impl<P> Entity<P> {
                 continue;
             };
             let cart = info.name.ends_with("minecart");
-            if !(info.is_living() || cart)
-                || !Aabb::of_entity(n.pos, info.width, info.height).intersects(&area)
-            {
+            if !(info.is_living() || cart) || !n.bbox().intersects(&area) {
                 continue;
             }
             let golem = info.name == "minecraft:iron_golem";
@@ -715,7 +713,7 @@ impl<P> Entity<P> {
         self.play_sound_at("minecraft:entity.tnt.primed", 1.0, 1.0, fx);
     }
 
-    /// The offset of the drawn block when no custom block is set, like getDefaultDisplayOffset.
+    /// The offset of the drawn block when no custom block is set.
     pub fn default_display_offset(&self) -> i32 {
         match self.ext() {
             Some(Ext::Cart(c)) if c.kind == CartKind::Hopper => 1,
@@ -723,7 +721,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Writes the custom drawn block and its offset, like AbstractMinecart save.
+    /// Writes the custom drawn block and its offset.
     pub(crate) fn save_cart_display(&self, tag: &mut Compound) {
         if !matches!(self.ext(), Some(Ext::Cart(_))) {
             return;
@@ -740,7 +738,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Reads the custom drawn block and its offset, like AbstractMinecart load.
+    /// Reads the custom drawn block and its offset.
     pub(crate) fn load_cart_display(&mut self, tag: &Compound) {
         if !matches!(self.ext(), Some(Ext::Cart(_))) {
             return;
@@ -757,7 +755,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Lights a tnt minecart, like MinecartTNT primeFuse. False for other entities.
+    /// Lights a tnt minecart. False for other entities.
     pub fn prime_minecart(&mut self, fx: &mut Vec<Effect>) -> bool {
         self.with_ext(|e, x| match x {
             Ext::Cart(c) if c.kind == CartKind::Tnt => {
@@ -769,7 +767,7 @@ impl<P> Entity<P> {
         .unwrap_or(false)
     }
 
-    /// Blows a tnt minecart up at a squared speed, like MinecartTNT explode. False for others.
+    /// Blows a tnt minecart up at a squared speed. False for others.
     pub fn explode_minecart(&mut self, speed_sqr: f64, fx: &mut Vec<Effect>) -> bool {
         self.with_ext(|e, x| match x {
             Ext::Cart(c) if c.kind == CartKind::Tnt => {
@@ -827,7 +825,7 @@ impl<P> Entity<P> {
         let speed = speed_sqr.sqrt().min(5.0);
         let factor = f64::from(data.api.speed_factor);
         let power = data.power + (factor * self.rng.next_double() * 1.5 * speed) as f32;
-        // Like Paper, a cancelled prime event puts the fuse out and keeps the cart.
+        // A cancelled prime event puts the fuse out and keeps the cart.
         let Some((power, fire)) = crate::life_events::prime_entity(self, power, false) else {
             data.fuse = -1;
             return;
@@ -842,6 +840,7 @@ impl<P> Entity<P> {
             by_player: false,
             damage_kind: DamageSource::kind_of("minecraft:explosion"),
             interaction: crate::entity::ExplosionInteraction::Tnt,
+            block: None,
         }));
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
         self.discard(fx);
@@ -866,7 +865,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Damage to a minecart, like vanilla VehicleEntity hurtServer.
+    /// Damage to a minecart.
     pub(crate) fn hurt_cart(
         &mut self,
         data: &mut CartData,

@@ -80,7 +80,7 @@ impl BlockEntity {
         }
     }
 
-    /// The data without the id and the position, as a running world keeps it.
+    /// The data without the id and the position.
     pub fn data(&self) -> Compound {
         let mut data = self.nbt.clone();
         for key in ["id", "x", "y", "z"] {
@@ -117,7 +117,7 @@ impl BlockEntity {
         self.nbt.insert("LootTableSeed".into(), Tag::Long(seed));
     }
 
-    /// Sets the spawned entity of a spawner. A fresh spawner has no potentials, like setEntityId.
+    /// Sets the spawned entity of a spawner. A fresh spawner has no potentials.
     pub fn set_spawner_entity(&mut self, entity: &str) {
         let mut e = Compound::new();
         e.insert("id".into(), Tag::String(entity.into()));
@@ -129,6 +129,9 @@ impl BlockEntity {
     }
 }
 
+/// Marks the saved form of a mob whose looks and gear are still to be rolled.
+pub const FRESH_KEY: &str = "magnetite:fresh";
+
 /// An entity a structure asks to spawn.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EntitySpawn {
@@ -138,13 +141,30 @@ pub struct EntitySpawn {
     pub pos: Pos,
     /// Extra data from a template or marker.
     pub nbt: Option<Compound>,
+    /// Looks and gear are rolled when the mob joins the world.
+    pub fresh: bool,
 }
 
 impl EntitySpawn {
+    /// A mob that stays for good and rolls its looks and gear.
+    pub fn mob(id: &str, pos: Pos) -> Self {
+        let mut nbt = Compound::new();
+        nbt.insert("PersistenceRequired".into(), Tag::from(true));
+        Self {
+            id: id.into(),
+            pos,
+            nbt: Some(nbt),
+            fresh: true,
+        }
+    }
+
     /// Saved form of the entity, standing in the middle of its block when its data holds no position.
     pub fn to_nbt(&self) -> Compound {
         let mut c = self.nbt.clone().unwrap_or_default();
         c.insert("id".into(), Tag::String(self.id.clone()));
+        if self.fresh {
+            c.insert(FRESH_KEY.into(), Tag::from(true));
+        }
         let (x, y, z) = self.pos;
         c.entry("Pos".into()).or_insert_with(|| {
             let at = [f64::from(x) + 0.5, f64::from(y), f64::from(z) + 0.5];
@@ -276,7 +296,7 @@ impl<'a, 'g> Level<'a, 'g> {
         ((x >> 4) - (self.bx >> 4)).abs() <= 1 && ((z >> 4) - (self.bz >> 4)).abs() <= 1
     }
 
-    /// Like set but keeps the block entity, for state updates of the same block.
+    /// Sets a block and keeps the block entity, for state updates of the same block.
     pub fn update_state(&mut self, x: i32, y: i32, z: i32, s: u32) -> bool {
         let ok = self.write(x, y, z, s, false);
         if ok {
@@ -294,7 +314,7 @@ impl<'a, 'g> Level<'a, 'g> {
         ok
     }
 
-    /// Like set with the vanilla known shape flag, which asks for no post processing.
+    /// Sets a block and asks for no post processing.
     pub fn set_known_shape(&mut self, x: i32, y: i32, z: i32, s: u32) -> bool {
         self.write(x, y, z, s, true)
     }
@@ -320,7 +340,7 @@ impl<'a, 'g> Level<'a, 'g> {
         }
     }
 
-    // Marks what a written state asks for, like WorldGenRegion.setBlock without the known shape flag.
+    // Marks what a written state asks for.
     fn mark_written(&mut self, x: i32, y: i32, z: i32, s: u32) {
         match crate::feature::post_process_kind(s) {
             1 => self.mark(x, y, z),

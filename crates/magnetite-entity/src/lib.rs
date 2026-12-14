@@ -2,6 +2,7 @@ mod attributes;
 mod boat;
 mod bobber;
 mod cart;
+mod currents;
 mod damage_source;
 pub mod dispense;
 mod display;
@@ -24,6 +25,7 @@ pub mod item_info;
 mod item_nbt;
 mod item_spawner;
 pub mod item_sub;
+mod landing;
 mod leash;
 pub mod life_events;
 pub mod loot;
@@ -44,9 +46,11 @@ pub mod projectile_hooks;
 mod ride;
 mod seqlock;
 mod sight;
+pub mod size;
 pub mod slot_source;
 mod sound;
 mod stand;
+mod strike;
 mod thing;
 pub mod vehicle_events;
 pub mod void_damage;
@@ -58,6 +62,7 @@ pub use attributes::{
 pub use boat::{BoatApi, BoatData, BoatStatus, new_boat};
 pub use bobber::{BobberData, BobberState, FishingApi, new_bobber};
 pub use cart::{CartApi, CartData, CartKind, new_minecart};
+pub use damage_source::{HitNote, hit_cause};
 pub use display::decompose as display_decompose;
 pub use effect_fx::{added_sound, effect_color, effect_particle, effect_particles};
 pub use entity::ContainerFacts;
@@ -65,9 +70,9 @@ pub use entity::ExplosionInteraction;
 pub use entity::ItemHit;
 pub use entity::LeashSave;
 pub use entity::{
-    Body, DamageSource, Effect, Entity, Explosion, GameOp, HurtFacts, HurtHooks, Level, NearEntity,
-    NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, TArg, entity_rng, player_type,
-    set_hurt_hooks, spawned,
+    Body, DamageSource, Effect, Entity, Explosion, GameOp, HurtFacts, HurtHooks, Kill, Level,
+    NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PoiHit, RaidFacts, SeenItem, TArg, entity_rng,
+    is_living_kind, player_type, set_hurt_hooks, spawned,
 };
 pub use entity_slots::{PartySlots, SlotSnapshot, worn_slot};
 pub use ext::Ext;
@@ -83,6 +88,7 @@ pub use hanging::{
 pub use item::{Inventory, ItemData, LIFETIME, new_item, pickup_area, try_merge};
 pub use item_info::Json;
 pub use item_nbt::{item_from_nbt, item_to_nbt, text_from_tag};
+pub use landing::{Landing, landing};
 pub use leash::{Holder, link_packet, quad_leash_holder};
 pub use loot::{
     LootContext, SequenceHook, pack_loot_table, roll_loot, roll_loot_seeded, roll_with_sequence,
@@ -106,11 +112,13 @@ pub use potion::{
     CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, new_cloud,
     set_potion_table, throw_potion,
 };
-pub use ride::{VehicleOp, vehicle_attachment};
+pub use ride::VehicleOp;
 pub use seqlock::{EntityPub, PubState};
 pub use sight::{visibility_percent, worn_visibility};
-pub use sound::{AMBIENT, NEUTRAL, PLAYERS, sound_id, sound_packet};
+pub use size::{Size, baby_size, player_size, pose};
+pub use sound::{AMBIENT, NEUTRAL, PLAYERS, RECORDS, sound_id, sound_packet};
 pub use stand::{StandUse, new_stand, slot_for_item};
+pub use strike::Strike;
 pub use thing::{
     Pickup, Thing, ThingApi, ThingKind, Throwable, new_fireball, new_static, new_tnt,
     set_thrown_item, shoot_arrow, shot_velocity, throw_item, thrown_item,
@@ -244,6 +252,14 @@ impl<T> Store<T> {
     pub fn get_mut(&mut self, id: i32) -> Option<&mut T> {
         let s = *self.index.get(&id)?;
         self.slots[s as usize].data.get_mut().as_mut()
+    }
+
+    /// Exclusive access to two entities at once, none when one is gone or both are the same.
+    pub fn get_pair(&mut self, a: i32, b: i32) -> Option<(&mut T, &mut T)> {
+        let at = |id| self.index.get(&id).map(|s| *s as usize);
+        let (a, b) = (at(a)?, at(b)?);
+        let [a, b] = self.slots.get_disjoint_mut([a, b]).ok()?;
+        Some((a.data.get_mut().as_mut()?, b.data.get_mut().as_mut()?))
     }
 
     /// # Safety

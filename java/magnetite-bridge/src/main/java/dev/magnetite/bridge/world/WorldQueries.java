@@ -163,12 +163,12 @@ public final class WorldQueries {
         return new Shape(moves, List.copyOf(boxes));
     }
 
-    // A block box of vanilla, both corners inclusive, as a Bukkit box.
+    // A block box of vanilla, both corners inclusive.
     private static BoundingBox box(int[] b) {
         return new BoundingBox(b[0], b[1], b[2], b[3] + 1, b[4] + 1, b[5] + 1);
     }
 
-    /** A generated structure start, like CraftGeneratedStructure. */
+    /** A generated structure start. */
     @SuppressWarnings("deprecation")
     static final class Generated implements GeneratedStructure {
         private final Structure structure;

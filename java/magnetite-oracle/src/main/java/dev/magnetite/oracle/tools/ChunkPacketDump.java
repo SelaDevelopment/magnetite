@@ -209,7 +209,7 @@ public final class ChunkPacketDump {
         return ByteBufUtil.getBytes(out);
     }
 
-    /** Sections after the chunk save codecs wrote and read them back, like a chunk loaded from disk. */
+    /** Sections after the chunk save codecs wrote and read them back. */
     private static LevelChunkSection[] reload(LevelChunkSection[] sections) {
         var blockCodec = containers.blockStatesContainerCodec();
         var biomeCodec = containers.biomeContainerCodec();

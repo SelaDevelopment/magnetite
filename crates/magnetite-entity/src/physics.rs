@@ -18,7 +18,7 @@ pub(crate) struct Collider {
     pub block: [i32; 3],
 }
 
-/// What a colliding entity changes about block shapes, like vanilla EntityCollisionContext.
+/// What a colliding entity changes about block shapes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shaper {
     /// An entity stands behind the shapes, false for the empty context.
@@ -27,9 +27,9 @@ pub struct Shaper {
     pub kind: u32,
     /// Bottom of the entity, its feet height.
     pub bottom: f64,
-    /// Sneaking, which sinks through scaffolding and powder snow, like isDescending.
+    /// Sneaking, which sinks through scaffolding and powder snow.
     pub descending: bool,
-    /// Placement checks pass through scaffolding and powder snow, like isPlacement.
+    /// Placement checks pass through scaffolding and powder snow.
     pub placement: bool,
     /// Distance fallen so far.
     pub fall_distance: f64,
@@ -37,12 +37,12 @@ pub struct Shaper {
     pub boots: bool,
     /// Falling blocks always land on powder snow.
     pub falling_block: bool,
-    /// Lava sources hold it up, like a strider that can stand on lava.
+    /// Lava sources hold it up.
     pub lava_walker: bool,
 }
 
 impl Shaper {
-    /// The empty context of collisions without an entity, like CollisionContext empty.
+    /// The empty context of collisions without an entity.
     pub const NONE: Shaper = Shaper {
         entity: false,
         kind: u32::MAX,
@@ -55,12 +55,12 @@ impl Shaper {
         lava_walker: false,
     };
 
-    // True when the feet are above a shape top in a block, like isAbove.
+    // True when the feet are above a shape top in a block.
     fn above(&self, y: i32, top: f64) -> bool {
         self.bottom > f64::from(y) + top - 9.999999747378752e-6
     }
 
-    /// True when powder snow holds the entity up, like canEntityWalkOnPowderSnow.
+    /// True when powder snow holds the entity up.
     pub fn snow_walker(&self) -> bool {
         self.boots || crate::ext::in_entity_tag(self.kind, "minecraft:powder_snow_walkable_mobs")
     }
@@ -94,7 +94,7 @@ const SNOW_FALLING: [f64; 6] = [0.0, 0.0, 0.0, 1.0, 0.8999999761581421, 1.0];
 const SCAFFOLD_BOTTOM: [f64; 6] = [0.0, 0.0, 0.0, 1.0, 0.125, 1.0];
 const LAVA_STAND: [f64; 6] = [0.0, 0.0, 0.0, 1.0, 0.5, 1.0];
 
-/// Collision boxes of a state for an entity, like getCollisionShape with an entity context.
+/// Collision boxes of a state for an entity.
 pub fn shaped_boxes(
     view: &impl BlockView,
     state: u32,
@@ -106,7 +106,7 @@ pub fn shaped_boxes(
     }
     let sp = special();
     if sp.snow.contains(&state) {
-        // Powder snow, like PowderSnowBlock getCollisionShape.
+        // Powder snow.
         if s.placement {
             return &[];
         }
@@ -121,7 +121,7 @@ pub fn shaped_boxes(
         };
     }
     if sp.scaffolding.contains(&state) {
-        // Scaffolding holds what stands on top and its bottom rim, like ScaffoldingBlock getCollisionShape.
+        // Scaffolding holds what stands on top and its bottom rim.
         if s.placement {
             return &[];
         }
@@ -137,7 +137,7 @@ pub fn shaped_boxes(
         };
     }
     if state == sp.lava_source && s.lava_walker && s.above(pos[1], 0.5) {
-        // A lava source holds a strider when no lava sits above, like LiquidBlock getCollisionShape.
+        // A lava source holds a strider when no lava sits above.
         let above = view.block(pos[0], pos[1] + 1, pos[2]);
         if blocks::fluid(above) != Fluid::Lava {
             return std::slice::from_ref(&LAVA_STAND);
@@ -152,7 +152,7 @@ fn may_change(state: u32) -> bool {
     sp.snow.contains(&state) || sp.scaffolding.contains(&state) || state == sp.lava_source
 }
 
-/// Collision boxes of blocks that overlap an area for an entity, like BlockCollisions with its context.
+/// Collision boxes of blocks that overlap an area for an entity.
 pub(crate) fn colliders_for(view: &impl BlockView, area: &Aabb, s: &Shaper) -> Vec<Collider> {
     let x0 = mth::floor(area.min.x - EPS) - 1;
     let x1 = mth::floor(area.max.x + EPS) + 1;
@@ -211,7 +211,7 @@ pub fn collect_boxes_for(view: &impl BlockView, area: &Aabb, s: &Shaper) -> Vec<
         .collect()
 }
 
-// Distance an axis move can travel before hitting one box, like VoxelShape collide.
+// Distance an axis move can travel before hitting one box.
 fn collide_box(axis: Axis, s: &Aabb, moving: &Aabb, dist: f64) -> f64 {
     if dist.abs() < EPS {
         return 0.0;
@@ -287,7 +287,7 @@ fn step_heights(bbox: &Aabb, boxes: &[Aabb], max_step: f32, skip: f32) -> Vec<f3
     out
 }
 
-/// Movement of a box after collision with blocks, with step up, like vanilla Entity collide.
+/// Movement of a box after collision with blocks, with step up.
 pub fn move_box(
     view: &impl BlockView,
     aabb: Aabb,
@@ -344,7 +344,7 @@ pub fn move_box_for(
     step
 }
 
-/// Block supporting an entity, the one closest to its position, like vanilla.
+/// Block supporting an entity, the one closest to its position.
 pub(crate) fn supporting_block(
     view: &impl BlockView,
     area: &Aabb,
@@ -373,13 +373,11 @@ pub(crate) fn supporting_block(
     best.map(|(b, _)| b)
 }
 
-/// Height of fluid above the bottom of a box, or None when not touching it.
-pub(crate) fn fluid_height(view: &impl BlockView, aabb: &Aabb, kind: Fluid) -> Option<f64> {
-    let b = aabb.deflate(0.001);
+/// Height above some feet of the fluid a box touches, none when it is dry.
+pub(crate) fn fluid_height(view: &impl BlockView, b: &Aabb, feet: f64, kind: Fluid) -> Option<f64> {
     let (x0, x1) = (mth::floor(b.min.x), b.max.x.ceil() as i32);
     let (y0, y1) = (mth::floor(b.min.y), b.max.y.ceil() as i32);
     let (z0, z1) = (mth::floor(b.min.z), b.max.z.ceil() as i32);
-    let mut touching = false;
     let mut max = 0.0f64;
     for x in x0..x1 {
         for y in y0..y1 {
@@ -395,13 +393,12 @@ pub(crate) fn fluid_height(view: &impl BlockView, aabb: &Aabb, kind: Fluid) -> O
                 };
                 let h = y as f64 + own as f64;
                 if h >= b.min.y {
-                    touching = true;
-                    max = max.max(h - b.min.y);
+                    max = max.max(h - feet);
                 }
             }
         }
     }
-    touching.then_some(max)
+    (max > 0.0).then_some(max)
 }
 
 /// Fraction along a segment where it enters a box, or None when it misses.
@@ -465,7 +462,7 @@ pub fn clip_blocks(view: &impl BlockView, from: Vec3, to: Vec3) -> Option<f64> {
     clip_blocks_for(view, from, to, &Shaper::NONE)
 }
 
-/// Fraction along a segment where it first hits a block shaped for an entity, like a collider ClipContext.
+/// Fraction along a segment where it first hits a block shaped for an entity.
 pub fn clip_blocks_for(view: &impl BlockView, from: Vec3, to: Vec3, s: &Shaper) -> Option<f64> {
     let area = Aabb::new(
         Vec3::new(from.x.min(to.x), from.y.min(to.y), from.z.min(to.z)),
@@ -714,8 +711,8 @@ pub(crate) mod tests {
         let water = blocks::default_state("water").unwrap();
         w.blocks.insert([0, 0, 0], water);
         let b = Aabb::of_entity(Vec3::new(0.5, 0.0, 0.5), 0.6, 1.8);
-        let h = fluid_height(&w, &b, Fluid::Water).unwrap();
-        assert!((h - (8.0f32 / 9.0) as f64 + 0.001).abs() < 1e-6);
-        assert!(fluid_height(&w, &b, Fluid::Lava).is_none());
+        let h = fluid_height(&w, &b, b.min.y, Fluid::Water).unwrap();
+        assert!((h - f64::from(8.0f32 / 9.0)).abs() < 1e-6);
+        assert!(fluid_height(&w, &b, b.min.y, Fluid::Lava).is_none());
     }
 }

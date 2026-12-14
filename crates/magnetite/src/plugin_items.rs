@@ -27,6 +27,10 @@ pub(crate) mod sub {
     pub const PROTOTYPE: i32 = 12;
     pub const STACKS_TO_NBT: i32 = 13;
     pub const NBT_TO_STACKS: i32 = 14;
+    pub const TO_SAVED: i32 = 15;
+    pub const USE_TICKS: i32 = 16;
+    pub const SNBT_TO_JSON: i32 = 18;
+    pub const ENCHANT_OFFERS: i32 = 17;
 }
 
 /// Kinds of one change in a component patch call.
@@ -36,7 +40,7 @@ pub(crate) mod change {
     pub const RESET: i32 = 2;
 }
 
-// Component types with no saved form, like the vanilla types without a codec.
+// Component types with no saved form.
 const TRANSIENT: &[&str] = &[
     "creative_slot_lock",
     "additional_trade_cost",
@@ -185,7 +189,7 @@ fn reset_component(s: &mut ItemStack, kind: i32) {
     s.components.removed.retain(|&k| k != kind);
 }
 
-// Applies component changes like PatchedDataComponentMap set and remove.
+// Applies component changes.
 fn patch_components(s: &mut ItemStack, r: &mut WireReader<'_>) -> Result<(), i32> {
     let n = r.int().ok_or(-1)?.clamp(0, 4096);
     for _ in 0..n {
@@ -225,7 +229,7 @@ fn patch_components(s: &mut ItemStack, r: &mut WireReader<'_>) -> Result<(), i32
     Ok(())
 }
 
-/// Saved data as JSON, like converting with NbtOps into JsonOps.
+/// Saved data as JSON.
 pub(crate) fn nbt_to_json(t: &Tag) -> Value {
     match t {
         Tag::Byte(v) => Value::from(*v),
@@ -247,12 +251,12 @@ pub(crate) fn nbt_to_json(t: &Tag) -> Value {
     }
 }
 
-/// JSON as saved data, like converting with JsonOps into NbtOps.
+/// JSON as saved data.
 pub(crate) fn json_to_nbt(v: &Value) -> Tag {
     magnetite_text::json_to_nbt(v)
 }
 
-// Applies a component argument such as [custom_name="x",!food] onto a stack, like modifyItemStack.
+// Applies a component argument such as [custom_name="x",!food] onto a stack.
 fn modify(stack: &ItemStack, args: &str) -> Result<ItemStack, i32> {
     let key = stack::item_name(stack.item);
     let parsed =
@@ -307,7 +311,7 @@ impl GameHost {
                 w.int(magnetite_block::blocks::compost_chance(id).unwrap_or(-1));
             }
             sub::DAMAGE => {
-                // Wears a stack like hurtAndBreak without an owner, unbreaking included.
+                // Wears a stack, unbreaking included.
                 let mut s = parse_item(r.bytes().ok_or(-1)?);
                 let amount = r.int().ok_or(-1)?;
                 if amount > 0 && magnetite_entity::enchant_fx::damageable(&s) {
@@ -319,7 +323,7 @@ impl GameHost {
                 item(w, &s);
             }
             sub::ENCHANT => {
-                // Like EnchantmentHelper enchantItem, a book turns into an enchanted book.
+                // A book turns into an enchanted book.
                 let s = parse_item(r.bytes().ok_or(-1)?);
                 let levels = r.int().ok_or(-1)?;
                 let treasure = r.int().ok_or(-1)? != 0;
@@ -371,7 +375,7 @@ impl GameHost {
                     return Err(-1);
                 };
                 tag.shift_remove("DataVersion");
-                // Like ItemStack CODEC, count may be left out for one.
+                // Count may be left out for one.
                 if !tag.contains_key("count") {
                     tag.insert("count".into(), Tag::Int(1));
                 }
@@ -384,7 +388,7 @@ impl GameHost {
                 item(w, &modify(&s, &args)?);
             }
             sub::CRAFT => {
-                // A crafting grid, three wide for nine cells and two for four, like the menus.
+                // A crafting grid, three wide for nine cells and two for four.
                 let n = r.int().ok_or(-1)?.clamp(0, 9) as usize;
                 let mut cells = Vec::with_capacity(n);
                 for _ in 0..n {
@@ -430,6 +434,42 @@ impl GameHost {
                 }
                 let s = magnetite_entity::item_from_nbt(&tag).ok_or(-1)?;
                 item(w, &s);
+            }
+            sub::TO_SAVED => {
+                // The form read above, an id, a count and each component as SNBT text.
+                let s = parse_item(r.bytes().ok_or(-1)?);
+                let tag = magnetite_entity::item_to_nbt(&s);
+                w.str(tag.get("id").and_then(Tag::as_str).ok_or(-1)?);
+                w.int(s.count);
+                let none = Compound::new();
+                let comps = tag.get("components").and_then(Tag::as_compound);
+                let comps = comps.unwrap_or(&none);
+                w.int(comps.len() as i32);
+                for (key, value) in comps {
+                    w.str(key).str(&value.to_string());
+                }
+            }
+            sub::ENCHANT_OFFERS => {
+                // The offer rows of an enchanting table, a row without one has cost zero.
+                let s = parse_item(r.bytes().ok_or(-1)?);
+                let seed = r.int().ok_or(-1)?;
+                let power = r.int().ok_or(-1)?;
+                let rows = r.int().ok_or(-1)?.clamp(0, 64) as usize;
+                let (costs, clue, level) = magnetite_inventory::table_offers(&s, seed, power, rows);
+                w.int(rows as i32);
+                for i in 0..rows {
+                    let name = enchant::get(clue[i]).map_or("", |e| e.name.as_str());
+                    w.int(costs[i]).str(name).int(level[i]);
+                }
+            }
+            sub::SNBT_TO_JSON => {
+                let tag = magnetite_command::snbt::parse(r.str().ok_or(-1)?).map_err(|_| -1)?;
+                w.str(&nbt_to_json(&tag).to_string());
+            }
+            sub::USE_TICKS => {
+                // Ticks the item can be used for, none for a click.
+                let s = parse_item(r.bytes().ok_or(-1)?);
+                w.int(crate::interact::use_ticks(&s));
             }
             sub::POTION => {
                 // The effects of a potion type with whether stronger and longer kinds exist.
@@ -480,7 +520,7 @@ impl GameHost {
                 }
             }
             sub::STACKS_TO_NBT => {
-                // Saved forms of stacks, like ItemStack CODEC with NbtOps, empty for an empty stack.
+                // Saved forms of stacks, empty for an empty stack.
                 let n = r.int().ok_or(-1)?.clamp(0, 4096);
                 w.int(n);
                 for _ in 0..n {
@@ -493,7 +533,7 @@ impl GameHost {
                 }
             }
             sub::NBT_TO_STACKS => {
-                // Stacks from saved forms, a bare item id included like ItemStackTemplate CODEC.
+                // Stacks from saved forms, a bare item id included.
                 let n = r.int().ok_or(-1)?.clamp(0, 4096);
                 w.int(n);
                 for _ in 0..n {
@@ -596,6 +636,40 @@ mod tests {
     }
 
     #[test]
+    fn items_survive_the_configuration_form() {
+        let kit = modify(
+            &stack::make("minecraft:paper", 2),
+            "[custom_name={text:\"Ticket\",color:\"gold\",extra:[\" one\",{text:\"!\",bold:true}]},\
+             lore=[\"a: 'b' \\\\ \\\"c\\\"\"],enchantments={\"minecraft:unbreaking\":2},\
+             custom_data={PublicBukkitValues:{\"a:b\":7,\"c:d\":[L;1L,2L]}},max_stack_size=16]",
+        )
+        .expect("components");
+        let out = call(sub::TO_SAVED, |w| {
+            w.bytes(&encoded(&kit));
+        });
+        let mut r = WireReader::new(&out);
+        let id = r.str().expect("id").to_owned();
+        let count = r.int().expect("count");
+        let n = r.int().expect("components");
+        assert_eq!((id.as_str(), count, n), ("minecraft:paper", 2, 5));
+        let saved: Vec<(String, String)> = (0..n)
+            .map(|_| (r.str().unwrap().to_owned(), r.str().unwrap().to_owned()))
+            .collect();
+        assert!(
+            saved.iter().any(|(_, v)| v.contains("gold")),
+            "the colour is kept in {saved:?}"
+        );
+        let back = call(sub::FROM_SAVED, |w| {
+            w.str(&id).int(count).int(n);
+            for (k, v) in &saved {
+                w.str(k).str(v);
+            }
+        });
+        let again = parse_item(WireReader::new(&back).bytes().expect("item"));
+        assert_eq!(again, kit);
+    }
+
+    #[test]
     fn a_grid_crafts_planks_and_keeps_the_bucket() {
         let log = stack::make("minecraft:oak_log", 1);
         let out = call(sub::CRAFT, |w| {
@@ -689,7 +763,7 @@ mod tests {
             ],
         );
         assert_eq!(s.components.added.len(), 2);
-        // Setting the default value again clears the entry, like PatchedDataComponentMap set.
+        // Setting the default value again clears the entry.
         let s = patched(&s, &[(change::SET, "minecraft:food", Some(food(4)))]);
         assert_eq!(s.components.added.len(), 1);
         // Removing a default marks it removed, removing a patch only component drops it.

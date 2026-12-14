@@ -1,4 +1,4 @@
-// Environment attributes of a world and their layers, like the vanilla environment attribute system.
+// Environment attributes of a world and their layers.
 
 #[path = "environment_values.rs"]
 mod values;
@@ -27,9 +27,9 @@ pub(crate) struct Moment {
 /// Biome network id at a block position, none where no biome is known.
 pub(crate) type BiomeAt<'a> = &'a dyn Fn([i32; 3]) -> Option<u32>;
 
-/// Sky light lost to time and weather, like Level.skyDarken. Rain and thunder if weather exists.
+/// Sky light lost to time and weather. Rain and thunder if weather exists.
 pub(crate) fn sky_darken(dim: u8, day_time: i64, rain_level: f32, thunder_level: f32) -> i32 {
-    // Thunder is weighed by the rain, like Level.getThunderLevel.
+    // Thunder is weighed by the rain.
     let at = Moment {
         ticks: day_time,
         weather: Some((rain_level, thunder_level * rain_level)),
@@ -40,7 +40,7 @@ pub(crate) fn sky_darken(dim: u8, day_time: i64, rain_level: f32, thunder_level:
     }
 }
 
-/// The sun angle in radians, zero at noon, like the vanilla sun_angle attribute.
+/// The sun angle in radians, zero at noon.
 pub(crate) fn sun_angle(dim: u8, day_time: i64) -> f32 {
     let at = Moment {
         ticks: day_time,
@@ -57,7 +57,7 @@ pub(crate) fn attribute_index(id: &str) -> Option<usize> {
     values::index_of(id)
 }
 
-/// The value of an attribute without positional layers, like getDimensionValue.
+/// The value of an attribute without positional layers.
 pub(crate) fn dimension_value(dim: u8, attr: usize, at: Moment) -> Val {
     let dl = dim_layers(dim);
     let mut v = dl.base[attr].clone();
@@ -70,7 +70,7 @@ pub(crate) fn dimension_value(dim: u8, attr: usize, at: Moment) -> Val {
     values::sanitize(attr, v)
 }
 
-/// A true or false attribute at a position without weather, like EnvironmentAttributeSystem.getValue.
+/// A true or false attribute at a position without weather.
 pub(crate) fn flag_at(
     dim: u8,
     attr: usize,
@@ -85,7 +85,7 @@ pub(crate) fn flag_at(
     matches!(value_at(dim, attr, pos, at, biome_at), Val::Bool(true))
 }
 
-/// The value of an attribute at a position, like EnvironmentAttributeSystem.getValue.
+/// The value of an attribute at a position.
 fn value_at(dim: u8, attr: usize, pos: [f64; 3], at: Moment, biome_at: BiomeAt<'_>) -> Val {
     let dl = dim_layers(dim);
     let bl = biome_layers();
@@ -108,7 +108,7 @@ fn value_at(dim: u8, attr: usize, pos: [f64; 3], at: Moment, biome_at: BiomeAt<'
     values::sanitize(attr, v)
 }
 
-/// Tests an environment attribute check, like EnvironmentAttributeCheck, with the default value where no place is known.
+/// Tests an environment attribute check, with the default value where no place is known.
 pub(crate) fn check_holds(
     check: &Value,
     pos: Option<[f64; 3]>,
@@ -129,7 +129,7 @@ pub(crate) fn check_holds(
     want == have
 }
 
-/// One layer of an attribute value, like EnvironmentAttributeLayerValues.LayerValue.
+/// One layer of an attribute value.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LayerValue {
     /// Position among the layers, none for the base value.
@@ -142,7 +142,7 @@ pub(crate) struct LayerValue {
     pub(crate) value: Val,
 }
 
-/// Every layer of an attribute and the value they make, like EnvironmentAttributeLayerValues.
+/// Every layer of an attribute and the value they make.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LayerValues {
     /// The base value first, then each layer in order.
@@ -172,7 +172,7 @@ impl LayerValues {
     }
 }
 
-/// Every layer of an attribute at a position, like EnvironmentAttributeDebugger.getValuePerLayer.
+/// Every layer of an attribute at a position.
 pub(crate) fn value_per_layer(
     dim: u8,
     attr: usize,
@@ -183,7 +183,7 @@ pub(crate) fn value_per_layer(
     let a = &ATTRS[attr];
     let dl = dim_layers(dim);
     let bl = biome_layers();
-    // Constant dimension layers are folded into the base value, like a release build.
+    // Constant dimension layers are folded into the base value.
     let mut v = dl.base[attr].clone();
     let mut layers = vec![LayerValue {
         index: None,
@@ -201,7 +201,7 @@ pub(crate) fn value_per_layer(
     };
     if bl.provided[attr] {
         let mut modifier = None;
-        // Attributes that ignore position skip the biome, like getValuePerLayer without a position.
+        // Attributes that ignore position skip the biome.
         if a.positional {
             let here = biome_at(pos.map(|c| c.floor() as i32));
             if a.blended {
@@ -238,7 +238,7 @@ pub(crate) fn value_per_layer(
 
 // The layers a dimension type gives every attribute, read once.
 struct DimLayers {
-    // Defaults with the dimension entries applied, like the folded constant layers.
+    // Defaults with the dimension entries applied.
     base: Vec<Val>,
     // Timeline tracks of each attribute in timeline order.
     tracks: Vec<Vec<Track>>,
@@ -309,7 +309,7 @@ fn biome_layers() -> &'static BiomeLayers {
             .map(|id| {
                 let mut out: Vec<Option<Entry>> = vec![None; ATTRS.len()];
                 for (k, json) in table.info(id).attributes.as_object().into_iter().flatten() {
-                    // Biomes only hold positional attributes, like CODEC_ONLY_POSITIONAL.
+                    // Biomes only hold positional attributes.
                     let Some(i) = attribute_index(k).filter(|i| ATTRS[*i].positional) else {
                         continue;
                     };
@@ -323,7 +323,7 @@ fn biome_layers() -> &'static BiomeLayers {
     })
 }
 
-// Biome weights around a position in first seen order, like SpatialAttributeInterpolator.sampleBiomes.
+// Biome weights around a position in first seen order.
 fn sample_biomes(pos: [f64; 3], biome_at: BiomeAt<'_>) -> Vec<(u32, f64)> {
     const KERNEL: [f64; 7] = [0.0, 1.0, 4.0, 6.0, 4.0, 1.0, 0.0];
     let p = pos.map(|c| c * 0.25 - 0.5);
@@ -354,7 +354,7 @@ fn sample_biomes(pos: [f64; 3], biome_at: BiomeAt<'_>) -> Vec<(u32, f64)> {
     out
 }
 
-// The biome values blended by weight, like SpatialAttributeInterpolator.applyAttributeLayer.
+// The biome values blended by weight.
 fn blend_biomes(attr: usize, base: &Val, weights: &[(u32, f64)], bl: &BiomeLayers) -> Val {
     let source = |b: u32| match bl.entry(b, attr) {
         Some(e) => e.apply(base),
@@ -379,7 +379,7 @@ fn blend_biomes(attr: usize, base: &Val, weights: &[(u32, f64)], bl: &BiomeLayer
     }
 }
 
-// Rain and thunder entries of each attribute, like WeatherAttributes RAIN and THUNDER.
+// Rain and thunder entries of each attribute.
 fn weather_entries(attr: usize) -> Option<&'static (Entry, Entry)> {
     static W: OnceLock<Vec<Option<(Entry, Entry)>>> = OnceLock::new();
     W.get_or_init(|| {
@@ -448,7 +448,7 @@ fn weather_entries(attr: usize) -> Option<&'static (Entry, Entry)> {
     .as_ref()
 }
 
-// Rain and then thunder blended in by their levels, like WeatherAttributes.addLayer.
+// Rain and then thunder blended in by their levels.
 fn weather(attr: usize, mut v: Val, rain: f32, thunder: f32) -> Val {
     let Some((wet, storm)) = weather_entries(attr) else {
         return v;
@@ -465,7 +465,7 @@ fn weather(attr: usize, mut v: Val, rain: f32, thunder: f32) -> Val {
     v
 }
 
-// One track of a timeline, sampled like AttributeTrackSampler.
+// One track of a timeline, sampled.
 struct Track {
     op: Op,
     period: Option<i64>,
@@ -533,7 +533,7 @@ impl Track {
         })
     }
 
-    // The argument at a clock time, like KeyframeTrackSampler.sample.
+    // The argument at a clock time.
     fn sample(&self, ticks: i64) -> Val {
         let t = self.period.map_or(ticks, |p| ticks.rem_euclid(p));
         let last = self.segments.len() - 1;
@@ -606,7 +606,7 @@ fn gradient(c: [f32; 3], t: f32) -> f32 {
     (3.0 * c[0] * t + 2.0 * c[1]) * t + c[2]
 }
 
-// Newton steps first, then bisection, like the vanilla bezier easing.
+// Newton steps first, then bisection.
 fn solve_t(c: [f32; 3], x: f32) -> f32 {
     let mut t = x;
     for _ in 0..4 {

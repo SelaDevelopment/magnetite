@@ -26,7 +26,7 @@ pub(crate) async fn is_legacy_ping(stream: &TcpStream) -> io::Result<bool> {
 pub(crate) struct Asked {
     /// Only the beta form, which takes the message, the online count and the most players.
     pub beta: bool,
-    /// Protocol of a 1.6 client, 127 like vanilla otherwise.
+    /// Protocol of a 1.6 client, 127.
     pub protocol: i32,
     /// Host a 1.6 client typed, empty otherwise.
     pub host: String,
@@ -113,7 +113,7 @@ fn strip_codes(s: &str) -> String {
     out
 }
 
-/// Section coded text of a text component in JSON, like the legacy serializer of Paper.
+/// Section coded text of a text component in JSON.
 pub(crate) fn legacy_text(json: &str) -> String {
     let mut out = String::new();
     match serde_json::from_str::<serde_json::Value>(json) {

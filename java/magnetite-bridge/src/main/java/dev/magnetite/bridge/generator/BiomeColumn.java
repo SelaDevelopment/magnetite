@@ -48,7 +48,7 @@ final class BiomeColumn {
         return changed;
     }
 
-    // Like vanilla, y outside the column reads and writes the nearest block of it.
+    // Y outside the column reads and writes the nearest block of it.
     private int index(int x, int y, int z) {
         int cy = Math.clamp(y, minY, minY + height - 1) - minY;
         return (cy * 16 + (z & 15)) * 16 + (x & 15);

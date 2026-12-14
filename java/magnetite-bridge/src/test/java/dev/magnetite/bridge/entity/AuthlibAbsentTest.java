@@ -24,7 +24,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.junit.jupiter.api.Test;
 
-/** The server without Mojang authlib, as after a failed download. */
+/** The server without Mojang authlib. */
 class AuthlibAbsentTest {
 
     private static final String TEXTURES = "eyJ0ZXh0dXJlcyI6e319";
@@ -52,7 +52,7 @@ class AuthlibAbsentTest {
         assertDoesNotThrow(() -> CraftPlayer.class.getDeclaredMethods());
         assertDoesNotThrow(() -> MagnetitePlayer.class.getMethods());
         assertDoesNotThrow(() -> CraftPlayer.class.getMethod("getHandle"));
-        // Like Paper, getProfile returns the authlib type, and reflection still works without authlib.
+        // GetProfile returns the authlib type, and reflection still works without authlib.
         assertEquals("com.mojang.authlib.GameProfile",
                 CraftPlayer.class.getMethod("getProfile").getReturnType().getName());
     }

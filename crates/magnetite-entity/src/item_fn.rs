@@ -12,7 +12,7 @@ pub trait FnEnv {
     fn next_int(&mut self, bound: i32) -> i32;
     /// Value of a number provider.
     fn number(&mut self, v: &Value) -> f64;
-    /// Whole value of a number provider, like the int providers.
+    /// Whole value of a number provider.
     fn int(&mut self, v: &Value) -> i32 {
         self.number(v) as i32
     }
@@ -84,7 +84,7 @@ fn comp<'a>(item: &'a Compound, key: &str) -> Option<&'a Tag> {
     }
 }
 
-// Sets a component, a value equal to the item default leaves the patch like vanilla.
+// Sets a component, a value equal to the item default leaves the patch.
 fn set_comp(item: &mut Compound, key: &str, t: Tag) {
     let key = full(key);
     let default = magnetite_data::registries::ITEM
@@ -100,7 +100,7 @@ fn set_comp(item: &mut Compound, key: &str, t: Tag) {
     }
 }
 
-// Takes a component away, a default one is marked as removed, like applyPatch.
+// Takes a component away, a default one is marked as removed.
 fn remove_comp(item: &mut Compound, key: &str) {
     let key = full(key);
     let default = magnetite_data::registries::ITEM
@@ -338,12 +338,12 @@ fn enchantments() -> std::sync::Arc<Vec<Ench>> {
 }
 
 impl Ench {
-    // Like Enchantment canEnchant, the item is a supported item.
+    // The item is a supported item.
     fn supports(&self, item: &str) -> bool {
         self.supported.iter().any(|i| i == item)
     }
 
-    // Like Enchantment isPrimaryItem, supported and a primary item when that list exists.
+    // Supported and a primary item when that list exists.
     fn primary_for(&self, item: &str) -> bool {
         self.supports(item)
             && self
@@ -367,7 +367,7 @@ fn enchant_key(item: &Compound) -> &'static str {
     }
 }
 
-// Raises an enchantment to a level like ItemStack enchant, a book becomes an enchanted book.
+// Raises an enchantment to a level, a book becomes an enchanted book.
 fn add_enchant(item: &mut Compound, id: &str, level: i32) {
     if id_of(item) == "minecraft:book" {
         item.insert("id".into(), Tag::String("minecraft:enchanted_book".into()));
@@ -411,7 +411,7 @@ fn weighted_pick(env: &mut dyn FnEnv, list: &[(usize, i32)], pool: &[&Ench]) -> 
     None
 }
 
-// Enchants the item like EnchantmentHelper enchantItem with a cost in levels.
+// Enchants the item.
 fn enchant_levels(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     let mut power = int(env, f.get("levels"));
     let cost = power;
@@ -469,7 +469,7 @@ fn enchant_levels(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     }
 }
 
-// Whether an enchant function adds a trade cost here, like its include additional cost component flag.
+// Whether an enchant function adds a trade cost here.
 fn adds_cost(env: &dyn FnEnv, f: &Value) -> bool {
     f.get("include_additional_cost_component")
         .and_then(Value::as_bool)
@@ -496,7 +496,7 @@ fn enchantability(item: &Compound) -> Option<i32> {
     v.get("value").unwrap_or(v).as_i64().map(|v| v as i32)
 }
 
-// Enchants with one random enchantment like EnchantRandomlyFunction.
+// Enchants with one random enchantment.
 fn enchant_randomly(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     let item_id = id_of(item);
     let check = item_id != "minecraft:book"
@@ -698,7 +698,7 @@ fn current(item: &Compound, key: &str) -> Option<Tag> {
         .map(json_to_nbt)
 }
 
-// Like SetAttributesFunction, the slot is drawn before the amount and same id modifiers replace.
+// The slot is drawn before the amount and same id modifiers replace.
 fn set_attributes(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     let replace = f.get("replace").and_then(Value::as_bool).unwrap_or(true);
     let mut list = if replace {
@@ -939,7 +939,7 @@ const DYE_COLORS: [i32; 16] = [
     0x001D_1D21,
 ];
 
-// Mixes dyes into a color like DyedItemColor applyDyes, the current color counts as one dye.
+// Mixes dyes into a color, the current color counts as one dye.
 fn mix_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     let (mut r, mut g, mut b, mut intensity, mut n) = (0i32, 0i32, 0i32, 0i32, 0i32);
     for c in current.into_iter().chain(dyes.iter().copied()) {
@@ -961,7 +961,7 @@ fn mix_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     (scale(r) << 16) | (scale(g) << 8) | scale(b)
 }
 
-// Like SetRandomDyesFunction, the result is a copy of one item.
+// The result is a copy of one item.
 fn random_dyes(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     let rolls = int(env, f.get("number_of_dyes"));
     if rolls <= 0 {
@@ -1385,7 +1385,7 @@ mod tests {
         assert!(comp(&s, "minecraft:damage").and_then(Tag::as_i64).unwrap() > 0);
     }
 
-    // An environment that allows the trade cost component, like a villager trade.
+    // An environment that allows the trade cost component.
     struct Trade(Env);
 
     impl FnEnv for Trade {
@@ -1538,7 +1538,7 @@ mod tests {
             ]}),
             &mut s,
         );
-        // A single slot still draws, like Util getRandom on a one item list.
+        // A single slot still draws.
         assert_eq!(
             log.0,
             ["int1", "number", "int3", "number", "int2", "number"]

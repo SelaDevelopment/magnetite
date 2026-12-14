@@ -178,7 +178,7 @@ impl Dir {
     }
 }
 
-/// Shuffles a slice like the vanilla Util shuffle.
+/// Shuffles a slice.
 pub fn shuffle<T, R: RandomSource>(list: &mut [T], r: &mut R) {
     let mut i = list.len();
     while i > 1 {

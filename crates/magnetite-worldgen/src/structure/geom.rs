@@ -23,7 +23,7 @@ pub struct BoundingBox {
 }
 
 impl BoundingBox {
-    /// Box from bounds, swapping inverted ones like vanilla.
+    /// Box from bounds, swapping inverted ones.
     pub fn new(x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32) -> Self {
         Self {
             min_x: x0.min(x1),
@@ -45,7 +45,7 @@ impl BoundingBox {
         Self::new(a.0, a.1, a.2, b.0, b.1, b.2)
     }
 
-    /// Box with an orientation like vanilla orientBox.
+    /// Box with an orientation.
     #[allow(clippy::too_many_arguments)]
     pub fn orient(
         foot_x: i32,
@@ -196,7 +196,7 @@ impl BoundingBox {
         self.max_z - self.min_z + 1
     }
 
-    /// Center block like vanilla.
+    /// Center block.
     pub fn center(&self) -> Pos {
         (
             self.min_x + (self.max_x - self.min_x + 1) / 2,
@@ -428,7 +428,7 @@ pub enum Mirror {
     FrontBack,
 }
 
-/// In place shuffle like vanilla.
+/// In place shuffle.
 pub fn shuffle<T>(list: &mut [T], r: &mut impl RandomSource) {
     let mut i = list.len();
     while i > 1 {

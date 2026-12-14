@@ -81,6 +81,7 @@ fn near(name: &str, id: i32, pos: Vec3) -> NearEntity {
     NearEntity {
         id,
         kind: kind.id,
+        size: crate::Size::of_id(kind.id),
         pos,
         alive: true,
         attackable: true,
@@ -209,7 +210,7 @@ fn a_wet_wolf_shakes_dry_and_rain_stops_the_shake() {
     w.rain = true;
     run(&mut e, &w, 3, &mut fx);
     assert!(e.shake_state().unwrap().wet, "rain wets the fur");
-    // Like vanilla, each tick in the rain starts a shake that the rain cancels at once.
+    // Each tick in the rain starts a shake that the rain cancels at once.
     assert!(has_event(&fx, e.id, 8) && has_event(&fx, e.id, 56));
     assert!(
         !heard(&fx, "minecraft:entity.wolf.shake"),
@@ -481,7 +482,7 @@ fn a_turtle_with_eggs_lays_them_on_its_home_beach() {
         "a turtle with eggs takes no more love"
     );
     let mut fx = Vec::new();
-    // The go home goal keeps nudging it about the beach, like vanilla, so this takes a while.
+    // The go home goal keeps nudging it about the beach, so this takes a while.
     let mut laid = None;
     for _ in 0..3000 {
         run(&mut e, &w, 1, &mut fx);
@@ -526,7 +527,7 @@ fn a_turtle_with_eggs_walks_back_home() {
     run(&mut e, &w, 1, &mut fx);
     assert!(e.home_state().unwrap().going_home, "eggs send it home");
     let mut best = start;
-    // Ashore a turtle crawls at about a third of a block a second, like vanilla.
+    // Ashore a turtle crawls at about a third of a block a second.
     for _ in 0..4800 {
         run(&mut e, &w, 1, &mut fx);
         best = best.min(e.pos.distance_sqr(home).sqrt());
@@ -716,7 +717,7 @@ fn a_ravager_breaks_leaves_it_walks_into_when_mobs_may_grief() {
         vec![[1, 0, 0], [1, 2, 1]],
         "only leaves break"
     );
-    // The ravager is the source of the block destroy event, like destroyBlock with a breaker.
+    // The ravager is the source of the block destroy event.
     assert!(fx.iter().all(|f| match f {
         Effect::Game(GameOp::DestroyBlock { by, .. }) => *by == Some(e.id),
         _ => true,

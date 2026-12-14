@@ -100,7 +100,7 @@ final class WorldHookEvents {
         };
     }
 
-    // A container fill between its roll and its placement, with the loot to place as the answer, like LootTable fill.
+    // A container fill between its roll and its placement, with the loot to place as the answer.
     private static byte[] lootGenerate(EventIn e) {
         NamespacedKey key = NamespacedKey.fromString(e.text());
         int fill = e.i32();

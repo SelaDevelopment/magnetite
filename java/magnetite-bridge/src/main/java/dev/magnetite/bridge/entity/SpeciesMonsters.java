@@ -242,14 +242,14 @@ final class SpeciesMonsters {
         integer(Skeleton.class, "inPowderedSnowTime", null, "powder_snow_time", 0);
     }
 
-    // Like vanilla AbstractPiglin and Hoglin isConverting, outside a piglin safe world.
+    // Outside a piglin safe world.
     private static boolean zombifying(int id, Object self) {
         World w = ((Entity) self).getWorld();
         return w.getEnvironment() != World.Environment.NETHER && !flag(id, "immune_zombification")
                 && ((Mob) self).hasAI();
     }
 
-    // The extra barter or interest items, which the piglin saves like the CraftBukkit lists.
+    // The extra barter or interest items, which the piglin saves.
     private static Set<Material> materials(int id, String key) {
         Set<Material> set = EnumSet.noneOf(Material.class);
         for (String k : text(id, key + "_list").split(",")) {
@@ -342,7 +342,7 @@ final class SpeciesMonsters {
             }
             return put(id, "patrol_target", b == null ? "" : b.getX() + "," + b.getY() + "," + b.getZ());
         });
-        // How long a raider strayed from its raid is not saved, like vanilla ticksOutsideRaid.
+        // How long a raider strayed from its raid is not saved.
         on(r, "getTicksOutsideRaid", 0, (id, s, a) -> local(id, "ticks_outside_raid", 0));
         on(r, "setTicksOutsideRaid", 1, (id, s, a) -> {
             if ((Integer) a[0] < 0) {
@@ -390,7 +390,7 @@ final class SpeciesMonsters {
                 throw new IllegalArgumentException("must be potion, air, or null");
             }
             ((LivingEntity) s).getEquipment().setItemInMainHand(empty ? null : potion);
-            // A potion takes thirty two ticks to drink, like the potion use duration.
+            // A potion takes thirty two ticks to drink.
             put(id, "drink_ticks", empty ? 0 : 32);
             return put(id, "drinking", !empty);
         });
@@ -403,7 +403,7 @@ final class SpeciesMonsters {
         return ((Entity) entity).getEntityId();
     }
 
-    // The anger management of a warden, changed straight like CraftWarden.
+    // The anger management of a warden, changed straight.
     private static void warden() {
         Class<?> w = Warden.class;
         on(w, "getAnger", 1, (id, s, a) -> num(id, "anger_at:" + angerTarget(a[0]), 0));
@@ -444,9 +444,9 @@ final class SpeciesMonsters {
         });
         on(v, "getLimitedLifetimeTicks", 0, (id, s, a) -> Math.max(0, num(id, "life_ticks", 0)));
         on(v, "setLimitedLifetimeTicks", 1, (id, s, a) -> put(id, "life_ticks", Math.max(0, (Integer) a[0])));
-        // Like CraftVex setLifeTicks, a negative time takes the limit away.
+        // A negative time takes the limit away.
         on(v, "setLifeTicks", 1, (id, s, a) -> put(id, "life_ticks", Math.max(-1, (Integer) a[0])));
-        // The owner of a summoned vex is not saved, like vanilla.
+        // The owner of a summoned vex is not saved.
         on(v, "getOwner", 0, (id, s, a) -> MobState.entity(((Number) local(id, "owner", -1)).longValue())
                 instanceof Mob m ? m : null);
         on(v, "setOwner", 1, (id, s, a) -> putLocal(id, "owner", a[0] == null ? null : ((Entity) a[0]).getEntityId()));
@@ -544,14 +544,13 @@ final class SpeciesMonsters {
             return l.getHealth() <= l.getMaxHealth() / 2;
         });
         on(w, "enterInvulnerabilityPhase", 0, (id, s, a) -> {
-            // Like WitherBoss makeInvulnerable.
             LivingEntity l = (LivingEntity) s;
             put(id, "invul", 220);
             put(id, "bar_progress", 0.0);
             l.setHealth(l.getMaxHealth() / 3);
             return null;
         });
-        // Like CraftWither, the bar is the one the wither keeps.
+        // The bar is the one the wither keeps.
         on(w, "getBossBar", 0, (id, s, a) -> new WitherBossBar(id));
         on(w, "canTravelThroughPortals", 0, (id, s, a) -> local(id, "portals", false));
         on(w, "setCanTravelThroughPortals", 1, (id, s, a) -> putLocal(id, "portals", a[0]));
@@ -567,7 +566,7 @@ final class SpeciesMonsters {
         on(d, "setPhase", 1, (id, s, a) -> put(id, "phase", ((EnderDragon.Phase) Objects.requireNonNull(a[0])).ordinal()));
         integer(d, "getDeathAnimationTicks", null, "death_ticks", 0);
         on(d, "getDragonBattle", 0, (id, s, a) -> ((Entity) s).getWorld().getEnderDragonBattle());
-        // Like CraftEnderDragon, the bar is the one of the dragon fight.
+        // The bar is the one of the dragon fight.
         on(d, "getBossBar", 0, (id, s, a) -> {
             DragonBattle battle = ((Entity) s).getWorld().getEnderDragonBattle();
             return battle == null ? null : battle.getBossBar();
@@ -579,7 +578,7 @@ final class SpeciesMonsters {
             if (p != null) {
                 return new Location(world, p[0], p[1], p[2]);
             }
-            // Like vanilla, the podium sits on the heightmap at the fight origin.
+            // The podium sits on the heightmap at the fight origin.
             int y = world.getHighestBlockYAt(0, 0, HeightMap.MOTION_BLOCKING_NO_LEAVES) + 1;
             return new Location(world, 0, y, 0);
         });

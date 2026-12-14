@@ -10,7 +10,7 @@ use crate::text::Component;
 use crate::tick::Affinity;
 use crate::world::{BlockPos, Location, Vec3, WorldId};
 
-/// Return value of a command that succeeded once, as in Brigadier.
+/// Return value of a command that succeeded once.
 pub const SINGLE_SUCCESS: i32 = 1;
 
 /// Result of running a command. The number is the Brigadier success count.
@@ -248,7 +248,7 @@ pub enum NodeKind {
     },
 }
 
-/// One node of a command tree, built like Brigadier.
+/// One node of a command tree, built.
 #[derive(Clone)]
 pub struct CommandNode {
     kind: NodeKind,

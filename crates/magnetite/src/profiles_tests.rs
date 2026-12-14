@@ -280,7 +280,7 @@ fn unknown_names_fail_once_the_service_answers() {
     command(&s, id, "whitelist add seventeen_letters");
     s.tick();
     assert_eq!(chat(&mut s), ["That player does not exist"]);
-    // A miss is not cached, so the next line asks again like vanilla.
+    // A miss is not cached, so the next line asks again.
     command(&s, id, "ban NoSuchPlayer");
     let mut seen = Vec::new();
     tick_until(&mut s, &mut seen, |c| !c.is_empty());
@@ -452,7 +452,7 @@ fn plugin_fetches_get_signed_textures_and_cache_the_account() {
     assert_eq!(r.int(), Some(1));
     assert_eq!((r.str(), r.str()), (Some("textures"), Some(TEXTURES)));
     assert_eq!((r.int(), r.str()), (Some(1), Some("c2lnbmVk")));
-    // Like the Paper complete the account goes in the name cache.
+    // The account goes in the name cache.
     let profiles = s.game.host.profiles.get().expect("resolver");
     assert_eq!(profiles.cached("itsrishon"), Some(rishon()));
     let out = fetch(Uuid::from_u128(5));

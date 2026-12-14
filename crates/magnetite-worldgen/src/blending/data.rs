@@ -3,7 +3,7 @@
 use crate::feature::block_states::{self, StateRange, block};
 use std::sync::OnceLock;
 
-/// Marks a column or cell without a value, the largest float like vanilla.
+/// Marks a column or cell without a value, the largest float.
 pub const NO_VALUE: f32 = f32::MAX;
 
 const INSIDE_MAX: i32 = 3;
@@ -225,7 +225,7 @@ impl BlendingData {
         self.cell_min() + 1
     }
 
-    /// Samples the edge columns that face new chunks, once per loaded chunk like vanilla.
+    /// Samples the edge columns that face new chunks, once per loaded chunk.
     pub fn calculate(&mut self, chunk: &dyn OldChunk, new_sides: u8) {
         if self.calculated {
             return;

@@ -1,4 +1,4 @@
-// Happy ghasts and ghastlings, like vanilla HappyGhast, HappyGhastAi and the ghast move control.
+// Happy ghasts and ghastlings.
 
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Aabb, Vec3, mth};
@@ -6,10 +6,6 @@ use magnetite_data::entity_data::happy_ghast::{IS_LEASH_HOLDER, STAYS_STILL};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::MetaValue;
 
-/// Size of a ghastling against an adult, like vanilla BABY_SCALE.
-pub const BABY_SCALE: f32 = 0.2375;
-/// Eye height of a ghastling.
-pub const BABY_EYE: f64 = 0.46875;
 /// Still ticks after a rider leaves or a player stands on top.
 const MAX_STILL_TIMEOUT: i32 = 10;
 /// Ticks after loading before the still countdown runs.
@@ -24,14 +20,14 @@ const SENSE_RANGE: f64 = 16.0;
 /// Still timeout, home, goals and the ghastling brain of a happy ghast.
 #[derive(Debug, Clone, Default)]
 pub struct GhastState {
-    /// Ticks the ghast keeps still, like vanilla serverStillTimeout.
+    /// Ticks the ghast keeps still.
     pub still_timeout: i32,
     leash_holder_time: i32,
     float_duration: i32,
     // Point the move control steers to with its speed modifier.
     wanted: Option<(Vec3, f64)>,
     yya: f32,
-    /// Home block and radius, like the vanilla mob home.
+    /// Home block and radius.
     pub home: Option<([i32; 3], i32)>,
     tempt: Option<i32>,
     calm_down: i32,
@@ -157,7 +153,7 @@ impl<P> Entity<P> {
         !self.equipment(super::equip::BODY).is_empty()
     }
 
-    /// True while the ghast keeps still, like vanilla isOnStillTimeout.
+    /// True while the ghast keeps still.
     pub fn happy_ghast_still(&self) -> bool {
         self.ghast_state().is_some_and(|g| g.still_timeout > 0)
             || matches!(
@@ -210,7 +206,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A rider got on, like vanilla addPassenger. The harness goggles go down for the first one.
+    /// A rider got on. The harness goggles go down for the first one.
     pub fn happy_ghast_boarded(&mut self, first: bool, player_on_top: bool, fx: &mut Vec<Effect>) {
         if first {
             self.play_sound(
@@ -227,7 +223,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A rider got off, like vanilla removePassenger. The ghast holds still and forgets its home.
+    /// A rider got off. The ghast holds still and forgets its home.
     pub fn happy_ghast_unboarded(&mut self, fx: &mut Vec<Effect>) {
         self.set_still_timeout(MAX_STILL_TIMEOUT, fx);
         if self.passengers.is_empty() {
@@ -241,7 +237,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Grows up or turns baby, the ghast forgets its goals and brain, like ageBoundaryReached.
+    /// Grows up or turns baby, the ghast forgets its goals and brain.
     pub(crate) fn happy_ghast_age_boundary(&mut self) {
         let baby = self.is_baby();
         let g = self.ghast();
@@ -255,7 +251,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Players above the ghast who are not riding one, like vanilla scanPlayerAboveGhast.
+    // Players above the ghast who are not riding one.
     fn player_above(&self, level: &impl Level) -> bool {
         let b = self.bbox();
         let area = Aabb::new(
@@ -311,17 +307,17 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Notes a quad leash tied to this ghast, like vanilla notifyLeashHolder.
+    /// Notes a quad leash tied to this ghast.
     pub fn happy_ghast_hold_leash(&mut self) {
         self.ghast().leash_holder_time = 5;
     }
 
-    /// A lead pulled the ghast, it stops flying to its goal, like the setWait of onElasticLeashPull.
+    /// A lead pulled the ghast, it stops flying to its goal.
     pub(crate) fn happy_ghast_wait(&mut self) {
         self.ghast().wanted = None;
     }
 
-    // The home follows the ghast while it roams free, like vanilla checkRestriction.
+    // The home follows the ghast while it roams free.
     fn check_restriction(&mut self) {
         if self.leash.is_some() || self.is_vehicle() {
             return;
@@ -369,7 +365,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Float, tempt and float around goals of the adult, like vanilla registerGoals.
+    // Float, tempt and float around goals of the adult.
     fn adult_goals(&mut self, level: &impl Level, full: bool) {
         let still = self.happy_ghast_still();
         // The float goal keeps it above water unless it stands still.
@@ -433,7 +429,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // A point near the ground within the home, like RandomFloatAroundGoal getSuitableFlyToPosition.
+    // A point near the ground within the home.
     fn fly_to_position(&mut self, level: &impl Level, distance: i32) -> Vec3 {
         let center = self.pos;
         let mut result = None;
@@ -454,7 +450,7 @@ impl<P> Entity<P> {
         let b = block_of(p);
         let ty = magnetite_data::dims::type_of(self.dim);
         let (min, max) = (ty.min_y, ty.max_y());
-        // Over open air the point goes as far down instead of up, like the heightmap check.
+        // Over open air the point goes as far down instead of up.
         let blocking = |y: i32| {
             let s = level.block(b[0], y, b[2]);
             magnetite_data::blocks::is_solid(s)
@@ -505,7 +501,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The box at the goal and along the way must be free, like GhastMoveControl canReach.
+    // The box at the goal and along the way must be free.
     fn can_reach(&self, level: &impl Level, travel: Vec3) -> bool {
         let here = self.bbox();
         let there = here.move_by(travel);
@@ -609,7 +605,7 @@ impl<P> Entity<P> {
         self.continuous_heal(level);
     }
 
-    // Heals a point every thirty seconds, or every second in clouds or rain, like continuousHeal.
+    // Heals a point every thirty seconds, or every second in clouds or rain.
     fn continuous_heal(&mut self, level: &impl Level) {
         let Some(m) = self.mob() else {
             return;
@@ -624,7 +620,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Inside the cloud layer of a world that draws clouds, like vanilla isInClouds.
+    // Inside the cloud layer of a world that draws clouds.
     fn in_clouds(&self) -> bool {
         let ty = magnetite_data::dims::type_of(self.dim);
         let color = ty
@@ -649,7 +645,7 @@ impl<P> Entity<P> {
         self.pos.y + height >= bottom && self.pos.y <= bottom + 4.0
     }
 
-    // The ghastling brain, panic, temptation, following and strolling, like HappyGhastAi.
+    // The ghastling brain, panic, temptation, following and strolling.
     fn ghastling_brain(&mut self, level: &impl Level) {
         {
             let b = &mut self.ghast().baby;
@@ -792,7 +788,7 @@ impl<P> Entity<P> {
             .map(|n| (n.id, n.pos, f64::from(self.kind.eye_height)))
     }
 
-    // An empty block near the ghastling, like AirAndWaterRandomPos.
+    // An empty block near the ghastling.
     fn air_pos(&mut self, level: &impl Level, h: i32, v: i32) -> Option<Vec3> {
         for _ in 0..10 {
             let dx = self.rng.next_int(2 * h + 1) - h;
@@ -818,7 +814,7 @@ impl<P> Entity<P> {
         None
     }
 
-    // Walks toward the walk target and looks at the look target, like MoveToTargetSink.
+    // Walks toward the walk target and looks at the look target.
     fn ghastling_walk(&mut self, level: &impl Level) {
         if let Some(id) = self.ghast().baby.look {
             match level.player(id).or_else(|| level.living(id)) {
@@ -851,7 +847,7 @@ impl<P> Entity<P> {
         self.ghast().wanted = Some((w.to, w.speed));
     }
 
-    /// Writes the still timeout and home, like vanilla addAdditionalSaveData.
+    /// Writes the still timeout and home.
     pub(crate) fn save_happy_ghast(&self, tag: &mut Compound) {
         let Some(g) = self.ghast_state() else {
             return;
@@ -881,7 +877,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// The angle off the nearest right angle, like vanilla Mth wrapDegrees90.
+/// The angle off the nearest right angle.
 pub fn wrap_degrees_90(angle: f32) -> f32 {
     let mut a = angle % 90.0;
     if a >= 45.0 {
@@ -893,7 +889,7 @@ pub fn wrap_degrees_90(angle: f32) -> f32 {
     a
 }
 
-// An air block with something solid within reach on some side, like isGoodTarget.
+// An air block with something solid within reach on some side.
 fn good_target(level: &impl Level, p: Vec3, distance: i32) -> bool {
     if distance <= 0 {
         return true;

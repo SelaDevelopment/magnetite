@@ -18,12 +18,11 @@ import dev.magnetite.bridge.inventory.PluginMenu;
 import dev.magnetite.bridge.world.MagnetiteBlock;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import dev.magnetite.bridge.world.Worlds;
-import io.papermc.paper.block.bed.BedEnterAction;
-import io.papermc.paper.block.bed.BedEnterProblem;
 import io.papermc.paper.block.bed.BedRuleResult;
 import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
 import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
 import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
+import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
@@ -43,17 +42,19 @@ import org.bukkit.World;
 import org.bukkit.advancement.Advancement;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
+import org.bukkit.block.BlockState;
 import org.bukkit.block.CreatureSpawner;
 import org.bukkit.block.sign.Side;
 import org.bukkit.command.CommandSender;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
+import org.bukkit.entity.FallingBlock;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Pose;
 import org.bukkit.entity.Projectile;
-import org.bukkit.entity.TNTPrimed;
-import org.bukkit.entity.ThrownPotion;
+import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.block.BlockBreakEvent;
@@ -70,12 +71,16 @@ import org.bukkit.event.block.CrafterCraftEvent;
 import org.bukkit.event.block.LeavesDecayEvent;
 import org.bukkit.event.block.SignChangeEvent;
 import org.bukkit.event.entity.CreatureSpawnEvent;
+import org.bukkit.event.entity.EntityDamageByBlockEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityPoseChangeEvent;
 import org.bukkit.event.entity.EntitySpawnEvent;
+import org.bukkit.event.entity.EntityToggleGlideEvent;
+import org.bukkit.event.entity.EntityToggleSwimEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
@@ -91,6 +96,7 @@ import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
+import org.bukkit.event.player.PlayerBedLeaveEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerDropItemEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -172,6 +178,9 @@ final class GameEvents {
                 case MOB_DAMAGE -> mobDamage(in);
                 case ENTITY_DEATH -> mobDeath(in);
                 case BED_ENTER -> bedEnter(in);
+                case BED_LEAVE -> bedLeave(in);
+                case BED_FAIL -> bedFail(in);
+                case POSE -> pose(in);
                 case CHANGED_WORLD -> changedWorld(in);
                 case PORTAL -> portal(in);
                 case WORLD_SAVE -> worldSave(in);
@@ -223,7 +232,7 @@ final class GameEvents {
     private static final Set<String> BLOCKED_FROM_BLOCKS = Set.of(
             "stop", "kick", "op", "deop", "ban", "ban-ip", "pardon", "pardon-ip", "reload");
 
-    // World, block, sender, line and minecart id. The server command event fires first like Paper.
+    // World, block, sender, line and minecart id. The server command event fires first.
     private byte[] blockCommand(Wire.Reader in) {
         int dim = in.i32();
         int x = in.i32();
@@ -542,32 +551,60 @@ final class GameEvents {
                 : MagnetiteMob.ref(id, type, server.world(), at);
     }
 
-    // Attacker, the entity that dealt the hit and the damage type, the source an event carries.
-    private MagnetiteDamageSource damageSource(Wire.Reader in) {
+    /** A hit with its source and the facts that only its event carries. */
+    private record Hit(MagnetiteDamageSource source, @Nullable Entity damager,
+            EntityDamageEvent.@Nullable DamageCause cause, @Nullable MagnetiteBlock block,
+            @Nullable BlockState lost) {
+
+        String type() {
+            return source.type().getKey().getKey();
+        }
+
+        // A lost block only shows as the snapshot it left.
+        EntityDamageEvent event(Entity victim, double amount) {
+            if (damager != null) {
+                return new EntityDamageByEntityEvent(damager, victim,
+                        cause != null ? cause : DamageCauses.byEntity(type(), damager), source, amount);
+            }
+            if (block != null || DamageCauses.alwaysBlock(type())) {
+                return new EntityDamageByBlockEvent(lost == null ? block : null, lost, victim,
+                        cause != null ? cause : DamageCauses.byBlock(type()), source, amount);
+            }
+            return new EntityDamageEvent(victim, cause != null ? cause : DamageCauses.alone(type()),
+                    source, amount);
+        }
+    }
+
+    // Attacker, the entity that dealt it, damage type, event damager, cause, block and place.
+    private Hit hit(Wire.Reader in) {
         Entity causing = dealer(in);
         Entity direct = dealer(in);
         if (causing != null && direct != null && causing.getEntityId() == direct.getEntityId()) {
             direct = causing;
         }
-        return new MagnetiteDamageSource(WorldHookEvents.damageType(in.text()), causing, direct, null,
-                Pointers.empty());
-    }
-
-    // Like Paper, the damager is the entity that dealt the hit, the arrow and not its shooter.
-    private static EntityDamageEvent damageEvent(Entity victim,
-            MagnetiteDamageSource source, double amount) {
-        Entity damager = source.direct();
-        String type = source.type().getKey().getKey();
-        return damager == null
-                ? new EntityDamageEvent(victim, cause(type), source, amount)
-                : new EntityDamageByEntityEvent(damager, victim, dealtCause(type, damager),
-                        source, amount);
+        // A falling block is also the cause of its hit.
+        if (direct instanceof FallingBlock) {
+            causing = direct;
+        }
+        DamageType type = WorldHookEvents.damageType(in.text());
+        Entity shown = dealer(in);
+        String cause = in.text();
+        int kind = in.i32();
+        MagnetiteWorld world = server.world(in.i32());
+        MagnetiteBlock block = kind == 0 ? null
+                : new MagnetiteBlock(world, in.i32(), in.i32(), in.i32());
+        BlockState lost = kind == 2 && block != null ? block.lostState(in.i32()) : null;
+        Location at = in.i32() == 0 ? null : new Location(world, Double.longBitsToDouble(in.i64()),
+                Double.longBitsToDouble(in.i64()), Double.longBitsToDouble(in.i64()));
+        return new Hit(new MagnetiteDamageSource(type, causing, direct, at, Pointers.empty()),
+                shown != null ? shown : direct,
+                cause.isEmpty() ? null : EntityDamageEvent.DamageCause.valueOf(cause), block, lost);
     }
 
     // Calls the event of a hit, a projectile that dealt it knows its shooter meanwhile.
-    private void callHit(Event event, MagnetiteDamageSource source) {
-        if (source.direct() instanceof Projectile shot) {
-            MagnetiteMob.duringShot(shot, source.causing(),
+    private void callHit(Event event, Hit hit) {
+        if (hit.source().direct() instanceof Projectile shot) {
+            MagnetiteMob.duringShot(shot, hit.source().causing(),
                     () -> server.plugins().callEvent(event));
         } else {
             server.plugins().callEvent(event);
@@ -577,14 +614,14 @@ final class GameEvents {
     // Mob, hit source, damage. Result cancel then the final damage.
     private byte[] mobDamage(Wire.Reader in) {
         LivingEntity victim = mob(in, false);
-        MagnetiteDamageSource source = damageSource(in);
+        Hit hit = hit(in);
         double amount = Double.longBitsToDouble(in.i64());
         if (victim == null) {
             return NONE;
         }
-        EntityDamageEvent event = damageEvent(victim, source, amount);
-        callHit(event, source);
-        // Like Paper, a hit that goes through becomes the last damage cause.
+        EntityDamageEvent event = hit.event(victim, amount);
+        callHit(event, hit);
+        // A hit that goes through becomes the last damage cause.
         if (!event.isCancelled()) {
             victim.setLastDamageCause(event);
         }
@@ -595,7 +632,7 @@ final class GameEvents {
     // Mob, hit source, experience, drops. Result the experience and drops to use.
     private byte[] mobDeath(Wire.Reader in) {
         LivingEntity victim = mob(in, true);
-        MagnetiteDamageSource source = damageSource(in);
+        Hit hit = hit(in);
         int exp = in.i32();
         int n = in.i32();
         List<ItemStack> drops = new ArrayList<>();
@@ -609,8 +646,8 @@ final class GameEvents {
             return NONE;
         }
         EntityDeathEvent event =
-                new EntityDeathEvent(victim, source, drops, exp);
-        callHit(event, source);
+                new EntityDeathEvent(victim, hit.source(), drops, exp);
+        callHit(event, hit);
         Wire.Writer out = new Wire.Writer().raw(NONE_FLAG).i32(event.getDroppedExp()).i32(event.getDrops().size());
         for (ItemStack stack : event.getDrops()) {
             out.bytes(ItemCodec.encode(stack));
@@ -634,6 +671,7 @@ final class GameEvents {
         for (int i = 0; i < n; i++) {
             blocks.add(block(in.i32(), in.i32(), in.i32()));
         }
+        int lost = in.i32();
         World world = server.world(dim);
         Location at = new Location(world, x, y, z);
         Entity source = null;
@@ -651,9 +689,9 @@ final class GameEvents {
             yield = event.getYield();
             blocks = event.blockList();
         } else {
-            Block origin = block((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
+            MagnetiteBlock origin = block((int) Math.floor(x), (int) Math.floor(y), (int) Math.floor(z));
             BlockExplodeEvent event = new BlockExplodeEvent(origin,
-                    origin.getState(), blocks, yield, ExplosionResult.DESTROY);
+                    lost < 0 ? origin.getState() : origin.lostState(lost), blocks, yield, ExplosionResult.DESTROY);
             server.plugins().callEvent(event);
             cancelled = event.isCancelled();
             yield = event.getYield();
@@ -702,7 +740,7 @@ final class GameEvents {
         if (entity == null) {
             return NONE;
         }
-        // A spawner asks the spawner event first, like CraftEventFactory callSpawnerSpawnEvent.
+        // A spawner asks the spawner event first.
         if (in.hasMore()) {
             int x = in.i32();
             int y = in.i32();
@@ -728,7 +766,7 @@ final class GameEvents {
         return flags(event.isCancelled());
     }
 
-    // Type, world, position and spawner. Result bit 2 skips the other tries like Paper BaseSpawner.
+    // Type, world, position and spawner. Result bit 2 skips the other tries.
     private byte[] preSpawnerSpawn(Wire.Reader in) {
         String type = in.text();
         int dim = in.i32();
@@ -869,31 +907,61 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        BedEnterAction action = new BedEnterAction() {
-            @Override
-            public BedRuleResult canSleep() {
-                return BedRuleResult.ALLOWED;
-            }
-
-            @Override
-            public BedRuleResult canSetSpawn() {
-                return BedRuleResult.ALLOWED;
-            }
-
-            @Override
-            public @Nullable BedEnterProblem problem() {
-                return null;
-            }
-
-            @Override
-            public @Nullable Component errorMessage() {
-                return null;
-            }
-        };
-        PlayerBedEnterEvent event = new PlayerBedEnterEvent(p, bed,
-                PlayerBedEnterEvent.BedEnterResult.OK, action);
+        BedTry attempt = BedTry.read(in);
+        PlayerBedEnterEvent event = new PlayerBedEnterEvent(p, bed, attempt.result(), attempt);
         server.plugins().callEvent(event);
-        return flags(event.useBed() == Event.Result.DENY);
+        return switch (event.useBed()) {
+            case DENY -> flags(true);
+            case ALLOW -> new byte[] {2};
+            case DEFAULT -> NONE;
+        };
+    }
+
+    // Player, bed position, what went wrong and whether the bed explodes.
+    private byte[] bedFail(Wire.Reader in) {
+        MagnetitePlayer p = player(in.i32());
+        Block bed = block(in.i32(), in.i32(), in.i32());
+        BedTry attempt = BedTry.read(in);
+        boolean explodes = in.i32() != 0;
+        if (p == null) {
+            return NONE;
+        }
+        PlayerBedFailEnterEvent event = new PlayerBedFailEnterEvent(
+                p, attempt.failReason(), bed, explodes, attempt.errorMessage(), attempt);
+        server.plugins().callEvent(event);
+        int bits = (event.isCancelled() ? CANCELLED : 0) | (event.getWillExplode() ? 2 : 0);
+        Component message = event.getMessage();
+        return new Wire.Writer().raw(new byte[] {(byte) bits})
+                .text(message == null ? "" : Text.toJson(message)).toBytes();
+    }
+
+    // Player and the bed it gets out of.
+    private byte[] bedLeave(Wire.Reader in) {
+        MagnetitePlayer p = player(in.i32());
+        Block bed = block(in.i32(), in.i32(), in.i32());
+        if (p == null) {
+            return NONE;
+        }
+        PlayerBedLeaveEvent event = new PlayerBedLeaveEvent(p, bed, true);
+        server.plugins().callEvent(event);
+        return flags(event.isCancelled());
+    }
+
+    // Player, what changed and its new value.
+    private byte[] pose(Wire.Reader in) {
+        MagnetitePlayer p = player(in.i32());
+        int what = in.i32();
+        int value = in.i32();
+        if (p == null) {
+            return NONE;
+        }
+        Event event = switch (what) {
+            case 0 -> new EntityToggleGlideEvent(p, value != 0);
+            case 1 -> new EntityToggleSwimEvent(p, value != 0);
+            default -> new EntityPoseChangeEvent(p, Pose.values()[value]);
+        };
+        server.plugins().callEvent(event);
+        return flags(event instanceof Cancellable c && c.isCancelled());
     }
 
     // Player and the world it left.
@@ -963,7 +1031,7 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    // Player and client options, which Rust stores afterwards like Paper updateOptions.
+    // Player and client options, which Rust stores afterwards.
     private byte[] clientOptions(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         String locale = in.text();
@@ -992,7 +1060,7 @@ final class GameEvents {
         return new Location(world, x, y, z, yaw, pitch);
     }
 
-    // Like Paper, a data pack reload runs COMMANDS again with the reload cause.
+    // A data pack reload runs COMMANDS again with the reload cause.
     private byte[] dataReload() {
         server.commands().reload();
         server.plugins().callEvent(new ServerResourcesReloadedEvent(
@@ -1000,7 +1068,7 @@ final class GameEvents {
         return NONE;
     }
 
-    // Like Paper, each world fires its own save event.
+    // Each world fires its own save event.
     private byte[] worldSave(Wire.Reader in) {
         World world = server.world(in.hasMore() ? in.i32() : 0);
         server.plugins().callEvent(new WorldSaveEvent(world));
@@ -1021,7 +1089,7 @@ final class GameEvents {
         return NONE;
     }
 
-    // Like Paper, a chunk generated just now runs the old block populators, then the event.
+    // A chunk generated just now runs the old block populators, then the event.
     private byte[] populate(Wire.Reader in) {
         World world = server.world(in.i32());
         Chunk chunk = world.getChunkAt(in.i32(), in.i32());
@@ -1092,67 +1160,16 @@ final class GameEvents {
         return flags(event.isCancelled());
     }
 
-    private static EntityDamageEvent.DamageCause cause(String type) {
-        String n = type.replace("minecraft:", "");
-        return switch (n) {
-            case "fall" -> EntityDamageEvent.DamageCause.FALL;
-            case "in_fire", "on_fire" -> EntityDamageEvent.DamageCause.FIRE;
-            case "lava" -> EntityDamageEvent.DamageCause.LAVA;
-            case "drown" -> EntityDamageEvent.DamageCause.DROWNING;
-            case "starve" -> EntityDamageEvent.DamageCause.STARVATION;
-            case "cactus", "sweet_berry_bush", "stalagmite" -> EntityDamageEvent.DamageCause.CONTACT;
-            case "out_of_world", "generic_kill" -> EntityDamageEvent.DamageCause.VOID;
-            case "player_attack", "mob_attack" -> EntityDamageEvent.DamageCause.ENTITY_ATTACK;
-            case "magic", "indirect_magic" -> EntityDamageEvent.DamageCause.MAGIC;
-            case "wither" -> EntityDamageEvent.DamageCause.WITHER;
-            case "explosion", "player_explosion", "bad_respawn_point" ->
-                EntityDamageEvent.DamageCause.BLOCK_EXPLOSION;
-            case "arrow", "trident" -> EntityDamageEvent.DamageCause.PROJECTILE;
-            default -> EntityDamageEvent.DamageCause.CUSTOM;
-        };
-    }
-
-    // The cause of a hit an entity dealt, by the damage type and what the entity is, like Paper.
-    private static EntityDamageEvent.DamageCause dealtCause(String type,
-            Entity damager) {
-        switch (type) {
-            case "explosion", "player_explosion", "bad_respawn_point", "fireworks" -> {
-                return damager instanceof TNTPrimed
-                        ? EntityDamageEvent.DamageCause.BLOCK_EXPLOSION
-                        : EntityDamageEvent.DamageCause.ENTITY_EXPLOSION;
-            }
-            default -> {
-            }
-        }
-        if (damager instanceof ThrownPotion) {
-            return EntityDamageEvent.DamageCause.MAGIC;
-        }
-        if (damager instanceof Projectile) {
-            return EntityDamageEvent.DamageCause.PROJECTILE;
-        }
-        return switch (type) {
-            case "thorns" -> EntityDamageEvent.DamageCause.THORNS;
-            case "sonic_boom" -> EntityDamageEvent.DamageCause.SONIC_BOOM;
-            case "falling_stalactite", "falling_block", "falling_anvil" ->
-                EntityDamageEvent.DamageCause.FALLING_BLOCK;
-            case "lightning_bolt" -> EntityDamageEvent.DamageCause.LIGHTNING;
-            case "fall" -> EntityDamageEvent.DamageCause.FALL;
-            case "dragon_breath" -> EntityDamageEvent.DamageCause.DRAGON_BREATH;
-            case "magic" -> EntityDamageEvent.DamageCause.MAGIC;
-            default -> EntityDamageEvent.DamageCause.ENTITY_ATTACK;
-        };
-    }
-
     // Victim, hit source, damage bits. Result cancel then final damage bits.
     private byte[] entityDamage(Wire.Reader in) {
         MagnetitePlayer victim = player(in.i32());
-        MagnetiteDamageSource source = damageSource(in);
+        Hit hit = hit(in);
         double amount = Double.longBitsToDouble(in.i64());
         if (victim == null) {
             return NONE;
         }
-        EntityDamageEvent event = damageEvent(victim, source, amount);
-        callHit(event, source);
+        EntityDamageEvent event = hit.event(victim, amount);
+        callHit(event, hit);
         if (!event.isCancelled()) {
             victim.setLastDamageCause(event);
         }
@@ -1160,9 +1177,10 @@ final class GameEvents {
                 .i64(Double.doubleToLongBits(event.getFinalDamage())).toBytes();
     }
 
-    // Player, message, experience, keep flag and drops. Result bits keep inventory and level.
+    // Player, hit source, message, experience, keep flag and drops. Result bits keep inventory and level.
     private byte[] death(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
+        Hit hit = hit(in);
         String message = in.text();
         int exp = in.i32();
         boolean keep = in.i32() != 0;
@@ -1178,10 +1196,8 @@ final class GameEvents {
             return NONE;
         }
         Component msg = message.isEmpty() ? null : Text.fromJson(message);
-        PlayerDeathEvent event = new PlayerDeathEvent(p,
-                new MagnetiteDamageSource(DamageType.GENERIC, null, null, null, Pointers.empty()), drops, exp, msg,
-                keep);
-        server.plugins().callEvent(event);
+        PlayerDeathEvent event = new PlayerDeathEvent(p, hit.source(), drops, exp, msg, keep);
+        callHit(event, hit);
         int bits = 0;
         if (event.getKeepInventory()) {
             bits |= 2;
@@ -1245,7 +1261,7 @@ final class GameEvents {
             inv.menu().receive(own);
             return open;
         }
-        // The typed view of the open menu, like the view of the open container in Paper.
+        // The typed view of the open menu.
         if (open instanceof MenuViews.Linked linked && linked.code() == code) {
             return linked;
         }
@@ -1355,7 +1371,7 @@ final class GameEvents {
             return NONE;
         }
         Component shownTitle = title.isEmpty() ? Component.empty() : Text.fromJson(title);
-        // A view a plugin built and opened through Rust is the view of its open event, like Paper.
+        // A view a plugin built and opened through Rust is the view of its open event.
         InventoryView pending = p.pendingView(code);
         InventoryView shown;
         if (pending != null) {
@@ -1385,7 +1401,7 @@ final class GameEvents {
         return flags(false);
     }
 
-    // Player, advancement, criterion and whether the revoke undoes the advancement, like PlayerAdvancements revoke.
+    // Player, advancement, criterion and whether the revoke undoes the advancement.
     private byte[] advancementRevoke(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         NamespacedKey key = NamespacedKey.fromString(in.text());
@@ -1407,7 +1423,7 @@ final class GameEvents {
         return flags(false);
     }
 
-    // Player, advancement and criterion, fired after the grant, like PlayerAdvancements award in Paper.
+    // Player, advancement and criterion, fired after the grant.
     private byte[] advancementGrant(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         NamespacedKey key = NamespacedKey.fromString(in.text());
@@ -1422,7 +1438,7 @@ final class GameEvents {
         return flags(event.isCancelled());
     }
 
-    // Player, window, active offer or minus one and the result, like Paper callTradeResultUpdateEvent.
+    // Player, window, active offer or minus one and the result.
     private byte[] tradeResult(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         in.i32();

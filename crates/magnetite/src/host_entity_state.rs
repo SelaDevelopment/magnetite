@@ -3,7 +3,7 @@
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
 use crate::host_ops::NOT_NOW;
-use crate::survival::CombatEntry;
+use crate::survival::{CombatEntry, Striker};
 use crate::world_access;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
@@ -21,7 +21,7 @@ mod kind {
     pub const SNBT: i32 = 8;
 }
 
-/// Flag bits of a serialize request, like EntitySerializationFlag.
+/// Flag bits of a serialize request.
 mod flag {
     pub const PASSENGERS: i32 = 1;
     pub const FORCE: i32 = 2;
@@ -37,7 +37,7 @@ mod refuse {
     pub const FAILED: i32 = 4;
 }
 
-// Entity types vanilla never saves, like the noSave builder flag.
+// Entity types vanilla never saves.
 const NO_SAVE: &[&str] = &[
     "minecraft:leash_knot",
     "minecraft:lightning_bolt",
@@ -134,7 +134,7 @@ impl GameHost {
                 let e = g.entities.get_mut(id)?;
                 let age = e.age;
                 let st = crate::survival::state(e)?;
-                // Like resetCombatState, the start and the last damage stay.
+                // The start and the last damage stay.
                 st.combat.clear();
                 st.tracker.taking_damage = false;
                 st.tracker.in_combat = false;
@@ -175,7 +175,7 @@ impl GameHost {
                 .ok_or(NOT_NOW)?
                 .ok_or(-1)?,
             kind::SNBT => {
-                // Like TagParser parseCompoundFully, the whole text must be one compound.
+                // The whole text must be one compound.
                 let text = r.str().ok_or(-1)?;
                 let tag = magnetite_command::snbt::parse_compound(text).map_err(|_| -1)?;
                 let mut bytes = Vec::new();
@@ -188,7 +188,7 @@ impl GameHost {
     }
 }
 
-// Checks one entity of a serialize request, like the Paper preconditions.
+// Checks one entity of a serialize request.
 fn refusal(e: &GameEntity, flags: i32) -> i32 {
     let persistent = e.plugin_state().is_none_or(|p| p.persist);
     let valid = !e.removed && !e.dead && e.is_alive();
@@ -230,7 +230,7 @@ fn serialize_queued(g: &Game, id: i32, flags: i32) -> Option<(i32, Option<Compou
     Some((0, Some(out)))
 }
 
-// The saved form of an entity with its id and passengers if asked, like Paper serializeEntity.
+// The saved form of an entity with its id and passengers if asked.
 fn serialize(g: &Game, id: i32, flags: i32) -> Option<(i32, Option<Compound>)> {
     let Some(e) = g.ent(id) else {
         return serialize_queued(g, id, flags);
@@ -307,7 +307,6 @@ impl Game {
             .int(duration as i32)
             .int(t.last_damage as i32);
         let entries = st.combat.clone();
-        let name = st.name.clone();
         w.int(entries.len() as i32);
         for c in &entries {
             w.str(&damage_key(c.src.kind))
@@ -318,22 +317,25 @@ impl Game {
         }
         let fall = crate::survival::death::most_significant_fall(&entries).map_or(-1, |i| i as i32);
         w.int(fall);
-        // Like calculateFallLocationType, the place the player stands in now.
+        // The place the player stands in now.
         w.str(if water && alive { "water" } else { "" });
-        let message = crate::survival::death::death_message(&name, &entries);
+        let victim = crate::names::display_name(Some(&self.world.cmd.scoreboard), self.ent(id)?);
+        let message = crate::survival::death::death_message(&victim, &entries, self.tick);
         w.str(&message.to_json().to_string());
         Some(())
     }
 
-    // Replaces the entries, or records one like recordDamage.
+    // Replaces the entries, or records one.
     fn set_tracker(&mut self, id: i32, list: Vec<EntryIn>, record: bool) -> Option<()> {
         let tick = self.tick;
-        let names: Vec<Option<magnetite_text::Component>> = list
+        let teams = &self.world.cmd.scoreboard;
+        let names: Vec<Option<Striker>> = list
             .iter()
             .map(|en| {
-                (en.attacker >= 0)
-                    .then(|| self.ent(en.attacker).map(crate::commands::entity_name))
-                    .flatten()
+                let by = (en.attacker >= 0)
+                    .then(|| self.ent(en.attacker))
+                    .flatten()?;
+                Some(Striker::causing(Some(teams), by))
             })
             .collect();
         let e = self.entities.get_mut(id)?;
@@ -411,7 +413,7 @@ impl Game {
         Some(true)
     }
 
-    // Sends the post effects of a player now, like sendPostEffects.
+    // Sends the post effects of a player now.
     fn send_post_effects(&mut self, id: i32) -> Option<()> {
         let uuid = self.ent(id)?.uuid;
         let effects = self
@@ -462,7 +464,7 @@ mod tests {
             s.tick();
         }
         let id = *s.game.views.keys().next().expect("p0");
-        // Like parseCompoundFully, trailing text fails the whole parse.
+        // Trailing text fails the whole parse.
         let out = call(&mut s, |w| {
             w.int(kind::SNBT)
                 .int(-1)

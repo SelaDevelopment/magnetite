@@ -14,7 +14,7 @@ import java.util.logging.Logger;
 /** Sends java.util.logging records to the Rust log downcall. */
 public final class NativeLogHandler extends Handler {
 
-    /** Name of the server logger, the same as on Paper. */
+    /** Name of the server logger. */
     public static final String SERVER_LOGGER = "Minecraft";
 
     private static final Set<String> UNPREFIXED = Set.of("", "global", SERVER_LOGGER);

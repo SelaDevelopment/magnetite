@@ -1321,7 +1321,7 @@ fn remaining_component_kinds_match_vanilla() {
     assert!(bad.is_empty(), "mismatched {bad:?}");
 }
 
-// A dispense behavior id hashes as its plain string, the same as an item model id.
+// A dispense behavior id hashes as its plain string.
 #[test]
 fn dispense_behavior_hashes_as_its_codec_value() {
     let kind = r::DATA_COMPONENT_TYPE

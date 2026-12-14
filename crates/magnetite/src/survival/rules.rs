@@ -12,6 +12,7 @@ static FIRE: AtomicBool = AtomicBool::new(true);
 static FREEZE: AtomicBool = AtomicBool::new(true);
 static SHOW_DEATH: AtomicBool = AtomicBool::new(true);
 static PVP: AtomicBool = AtomicBool::new(true);
+static MOB_DROPS: AtomicBool = AtomicBool::new(true);
 static SLEEP_PERCENT: AtomicI32 = AtomicI32::new(100);
 
 /// Sets the world difficulty, zero peaceful to three hard.
@@ -64,9 +65,14 @@ pub(crate) fn show_death_messages() -> bool {
     SHOW_DEATH.load(Relaxed)
 }
 
-/// Players may hurt other players, like the pvp game rule.
+/// Players may hurt other players.
 pub(crate) fn pvp() -> bool {
     PVP.load(Relaxed)
+}
+
+/// Mobs and players drop what their loot tables give.
+pub(crate) fn mob_drops() -> bool {
+    MOB_DROPS.load(Relaxed)
 }
 
 /// Percent of players that must sleep to skip the night.
@@ -98,6 +104,7 @@ pub(crate) fn set_rule(name: &str, value: &str) -> bool {
         "freeze_damage" | "freezeDamage" => flag(&FREEZE),
         "show_death_messages" | "showDeathMessages" => flag(&SHOW_DEATH),
         "pvp" => flag(&PVP),
+        "mob_drops" | "doMobLoot" => flag(&MOB_DROPS),
         "players_sleeping_percentage" | "playersSleepingPercentage" => match value.parse::<i32>() {
             Ok(n) => {
                 SLEEP_PERCENT.store(n, Relaxed);

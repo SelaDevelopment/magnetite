@@ -36,7 +36,7 @@ fn should_spread(level: &mut dyn Level, kind: Kind, pos: Pos) -> bool {
             } else {
                 dflt!("minecraft:cobblestone")
             };
-            // Like Paper, the block form event may stop the block, the liquid then stays.
+            // The block form event may stop the block, the liquid then stays.
             let form = crate::plugin::kinds::BLOCK_FORM;
             if crate::plugin::set_if(level, form, pos, to, crate::level::flags::ALL) {
                 level.level_event(1501, pos, 0);

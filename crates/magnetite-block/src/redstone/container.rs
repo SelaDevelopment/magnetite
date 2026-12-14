@@ -129,7 +129,7 @@ impl Cont {
         })
     }
 
-    // A composter as a container, like ComposterBlock.getContainer.
+    // A composter as a container.
     fn composter(level: &dyn Level, pos: Pos) -> Option<Cont> {
         let s = level.block(pos);
         if !state::is(s, "minecraft:composter") {
@@ -154,7 +154,7 @@ impl Cont {
         })
     }
 
-    // Composts what was put in or empties a taken composter, like the composter setChanged.
+    // Composts what was put in or empties a taken composter.
     fn store_composter(&mut self, level: &mut dyn Level, pos: Pos, s: u32) {
         let lvl = state::int(s, "level");
         if lvl == 8 {
@@ -228,7 +228,7 @@ impl Cont {
         }
     }
 
-    /// Slots reachable from a side, like vanilla getSlotsForFace.
+    /// Slots reachable from a side.
     pub fn slots_for_face(&self, dir: Dir) -> Vec<usize> {
         let k = self.kind.strip_prefix("minecraft:").unwrap_or(&self.kind);
         match (k, dir) {
@@ -257,7 +257,7 @@ impl Cont {
         )
     }
 
-    /// True when an item may be put into a slot through a side, like canPlaceItem.
+    /// True when an item may be put into a slot through a side.
     pub fn can_place(&self, slot: usize, item: &ItemStack, dir: Option<Dir>) -> bool {
         let k = self.kind.strip_prefix("minecraft:").unwrap_or(&self.kind);
         let name = item_name(item.item);
@@ -267,7 +267,7 @@ impl Cont {
                 1 => is_fuel(&name),
                 _ => true,
             },
-            // Like the brewing stand canPlaceItem, plugin brewing choices included.
+            // Plugin brewing choices count too.
             "brewing_stand" => match slot {
                 3 => magnetite_inventory::recipes().accepts_reagent(item),
                 4 => magnetite_inventory::stack::has(item, "brewing_fuel"),
@@ -321,7 +321,7 @@ impl Cont {
         self.items.iter().all(|s| s.count <= 0)
     }
 
-    /// Adds as much of a stack as fits, giving back the rest, like vanilla addItem.
+    /// Adds as much of a stack as fits, giving back the rest.
     pub fn add_item(&mut self, mut stack: ItemStack, dir: Option<Dir>) -> ItemStack {
         let slots = match dir {
             Some(d) if self.worldly() => self.slots_for_face(d),
@@ -379,7 +379,7 @@ impl Cont {
         one
     }
 
-    /// Redstone signal from how full the container is, like getRedstoneSignalFromContainer.
+    /// Redstone signal from how full the container is.
     pub fn signal(&self) -> i32 {
         let mut total = 0.0f32;
         let mut count = 0;

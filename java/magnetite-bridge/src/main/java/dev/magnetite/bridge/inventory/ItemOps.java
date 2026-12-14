@@ -2,8 +2,12 @@ package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.server.MagnetiteUnsafe;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
@@ -16,6 +20,12 @@ public final class ItemOps {
     private static final int FROM_JSON = 4;
     private static final int MODIFY = 5;
     private static final int CRAFT = 6;
+    private static final int FROM_SAVED = 7;
+    private static final int STACKS_TO_NBT = 13;
+    private static final int NBT_TO_STACKS = 14;
+    private static final int TO_SAVED = 15;
+    private static final int USE_TICKS = 16;
+    private static final int SNBT_TO_JSON = 18;
 
     private ItemOps() {
     }
@@ -29,7 +39,7 @@ public final class ItemOps {
         return s;
     }
 
-    /** Wears a stack like hurtAndBreak, unbreaking included. */
+    /** Wears a stack, unbreaking included. */
     public static ItemStack damage(ItemStack stack, int amount) {
         HostCall.Result r = call(new Wire.Writer().i32(DAMAGE).bytes(ItemCodec.encode(stack)).i32(amount));
         if (!r.ok()) {
@@ -39,7 +49,7 @@ public final class ItemOps {
         return out == null ? ItemStack.empty() : out;
     }
 
-    /** Enchants a stack like EnchantmentHelper enchantItem. */
+    /** Enchants a stack. */
     public static ItemStack enchant(ItemStack stack, int levels, boolean treasure, List<String> set, long seed) {
         Wire.Writer w = new Wire.Writer().i32(ENCHANT).bytes(ItemCodec.encode(stack)).i32(levels)
                 .i32(treasure ? 1 : 0).i64(seed).i32(set.size());
@@ -51,16 +61,106 @@ public final class ItemOps {
         return out == null ? stack.clone() : out;
     }
 
-    /** The JSON form of a stack, like ItemStack CODEC with JsonOps. */
+    /** The JSON form of a stack. */
     public static @Nullable String toJson(ItemStack stack) {
         HostCall.Result r = call(new Wire.Writer().i32(TO_JSON).bytes(ItemCodec.encode(stack)));
         return r.ok() ? r.reader().text() : null;
+    }
+
+    /** NBT text as JSON. */
+    static String snbtToJson(String text) {
+        HostCall.Result r = call(new Wire.Writer().i32(SNBT_TO_JSON).text(text));
+        if (!r.ok()) {
+            throw new IllegalArgumentException("Not NBT text, " + text);
+        }
+        return r.reader().text();
     }
 
     /** A stack from its JSON form. */
     public static @Nullable ItemStack fromJson(String json) {
         HostCall.Result r = call(new Wire.Writer().i32(FROM_JSON).text(json));
         return r.ok() ? decode(r.reader().bytes()) : null;
+    }
+
+    /** A stack as a map for configuration files, each component as SNBT text. */
+    static Map<String, Object> toSaved(ItemStack stack) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (stack.isEmpty()) {
+            out.put("id", "minecraft:air");
+        } else {
+            HostCall.Result r = call(new Wire.Writer().i32(TO_SAVED).bytes(ItemCodec.encode(stack)));
+            if (!r.ok()) {
+                throw new IllegalStateException("Could not save " + stack.getType());
+            }
+            Wire.Reader in = r.reader();
+            out.put("id", in.text());
+            out.put("count", in.i32());
+            Map<String, Object> components = new LinkedHashMap<>();
+            for (int n = in.i32(); n > 0; n--) {
+                components.put(in.text(), in.text());
+            }
+            if (!components.isEmpty()) {
+                out.put("components", components);
+            }
+        }
+        out.put("DataVersion", MagnetiteUnsafe.DATA_VERSION);
+        out.put("schema_version", 1);
+        return out;
+    }
+
+    /** A stack from its configuration map, or null when it is not readable. */
+    public static @Nullable ItemStack fromSaved(String id, int count, Map<?, ?> components) {
+        Wire.Writer w = new Wire.Writer().i32(FROM_SAVED).text(id).i32(count).i32(components.size());
+        for (Map.Entry<?, ?> e : components.entrySet()) {
+            w.text(String.valueOf(e.getKey())).text(String.valueOf(e.getValue()));
+        }
+        HostCall.Result r = call(w);
+        return r.ok() ? decode(r.reader().bytes()) : null;
+    }
+
+    /** The compressed NBT of a stack with its data version. */
+    static byte[] toBytes(ItemStack stack) {
+        if (stack.isEmpty()) {
+            throw new IllegalArgumentException("Empty item cannot be serialized");
+        }
+        HostCall.Result r = call(new Wire.Writer().i32(STACKS_TO_NBT).i32(1).bytes(ItemCodec.encode(stack)));
+        if (!r.ok()) {
+            throw new IllegalStateException("Could not save " + stack.getType());
+        }
+        Wire.Reader in = r.reader();
+        in.i32();
+        Map<String, Object> tag = Nbt.decodeCompound(in.bytes());
+        tag.put("DataVersion", MagnetiteUnsafe.DATA_VERSION);
+        return Nbt.compress(tag);
+    }
+
+    /** A stack from its compressed NBT. */
+    public static ItemStack fromBytes(byte[] data) {
+        Map<String, Object> tag = Nbt.decompress(data);
+        int version = tag.remove("DataVersion") instanceof Number n ? n.intValue() : 0;
+        if (version > MagnetiteUnsafe.DATA_VERSION) {
+            throw new IllegalArgumentException("The item was saved by a newer version, data version " + version);
+        }
+        if ("minecraft:air".equals(tag.getOrDefault("id", "minecraft:air"))) {
+            return ItemStack.empty();
+        }
+        HostCall.Result r = call(new Wire.Writer().i32(NBT_TO_STACKS).i32(1).bytes(Nbt.encode(tag)));
+        ItemStack out = null;
+        if (r.ok()) {
+            Wire.Reader in = r.reader();
+            in.i32();
+            out = decode(in.bytes());
+        }
+        if (out == null) {
+            throw new IllegalArgumentException("Could not read the saved item " + tag.get("id"));
+        }
+        return out;
+    }
+
+    /** Ticks a stack can be used for, zero for an item that only clicks. */
+    static int useTicks(ItemStack stack) {
+        HostCall.Result r = call(new Wire.Writer().i32(USE_TICKS).bytes(ItemCodec.encode(stack)));
+        return r.ok() ? r.reader().i32() : 0;
     }
 
     /** Applies a component argument onto a stack. */

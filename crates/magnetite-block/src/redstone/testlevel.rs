@@ -17,7 +17,7 @@ struct Tick {
 }
 
 /// An explosion by center, power, fire, damage type and shield.
-pub type Blast = ([f64; 3], f32, bool, &'static str, Option<Pos>);
+pub type Blast = ([f64; 3], f32, bool, &'static str, Option<Pos>, (Pos, u32));
 
 /// A small world that runs scheduled ticks, block events and block entity ticks.
 #[derive(Default)]
@@ -46,7 +46,7 @@ pub struct TestLevel {
     pub rules: HashMap<String, i32>,
     /// Piston steps that would move entities.
     pub pushes: Vec<crate::level::PistonPush>,
-    /// Explosions by center, power, fire, damage type and shield.
+    /// Explosions by center, power, fire, damage type, shield and lost block.
     pub explosions: Vec<Blast>,
     /// Fluid ticks asked for.
     pub fluid_ticks: Vec<Pos>,
@@ -336,8 +336,10 @@ impl Level for TestLevel {
         fire: bool,
         damage: &'static str,
         shield: Option<Pos>,
+        gone: (Pos, u32),
     ) {
-        self.explosions.push((at, power, fire, damage, shield));
+        self.explosions
+            .push((at, power, fire, damage, shield, gone));
     }
 
     fn entities_in_box(&self, min: [f64; 3], max: [f64; 3]) -> Vec<crate::level::EntityRef> {

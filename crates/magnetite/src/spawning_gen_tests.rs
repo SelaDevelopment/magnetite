@@ -140,7 +140,7 @@ fn grassy_plains_start_with_animals_on_the_grass() {
     let mut total = 0;
     for seed in 0..40 {
         let placed = place(&c, "minecraft:plains", seed);
-        // The same seed places the same mobs, like the decoration seed.
+        // The same seed places the same mobs.
         let again = place(&c, "minecraft:plains", seed);
         assert_eq!(placed.len(), again.len());
         for p in &placed {
@@ -241,7 +241,7 @@ fn a_new_chunk_of_a_noise_world_gets_its_animals_by_the_rules() {
             .count()
     };
     let start = mobs(&mut s);
-    // The flat test world spawns nothing, like the flat generator.
+    // The flat test world spawns nothing.
     s.game.spawn_original_mobs(pos);
     assert_eq!(mobs(&mut s), start);
     let def = s.game.worlds.get_mut(dim).expect("world");

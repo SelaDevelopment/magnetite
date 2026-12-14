@@ -27,7 +27,7 @@ pub(crate) enum Schema {
 }
 
 impl Schema {
-    /// The schema as JSON, a single type is written bare like the vanilla compact list.
+    /// The schema as JSON, a single type is written bare.
     pub fn json(&self) -> Value {
         match self {
             Schema::Bool => json!({"type": "boolean"}),
@@ -799,7 +799,7 @@ fn by_name(game: &Game, name: &str) -> Option<(i32, Arc<Link>)> {
         .find(|(_, l)| l.profile.name.eq_ignore_ascii_case(name))
 }
 
-// An online player by id, or by name when there is no id, like vanilla getPlayer.
+// An online player by id, or by name when there is no id.
 fn find_online(game: &Game, p: &PlayerRef) -> Option<(i32, Arc<Link>)> {
     match (&p.id, &p.name) {
         (Some(id), _) => by_uuid(game, *id),
@@ -808,7 +808,7 @@ fn find_online(game: &Game, p: &PlayerRef) -> Option<(i32, Arc<Link>)> {
     }
 }
 
-/// Resolves a player like vanilla getUser, an id or a name, from the cache or the services.
+/// Resolves a player, an id or a name, from the cache or the services.
 fn resolve(game: &Game, p: &PlayerRef) -> Option<Profile> {
     match (p.id, &p.name) {
         (Some(id), _) => game.user_by_id(id),
@@ -833,7 +833,7 @@ pub(crate) fn version_json() -> Value {
     })
 }
 
-/// The server state, players are left out when there are none like the vanilla default.
+/// The server state, players are left out when there are none.
 pub(crate) fn status_json(started: bool, players: Vec<Value>) -> Value {
     let mut m = serde_json::Map::new();
     m.insert("started".into(), json!(started));
@@ -853,7 +853,7 @@ pub(crate) fn status(game: &Game) -> Value {
     status_json(true, players)
 }
 
-// Sends a system message unless the player hides chat, like vanilla acceptsSystemMessages.
+// Sends a system message unless the player hides chat.
 fn tell(link: &Link, message: &Component, overlay: bool) {
     let hidden = link
         .chat_visibility
@@ -883,7 +883,7 @@ fn allowlist(game: &mut Game, _: u32) -> Out {
     ))
 }
 
-// Adds or replaces an allowlist entry, like vanilla UserWhiteList add.
+// Adds or replaces an allowlist entry.
 fn allow(lists: &mut Lists, p: Profile, caller: u32) {
     log(
         caller,
@@ -969,7 +969,7 @@ fn bans(game: &mut Game, _: u32) -> Out {
     Ok(players_json(l.bans.iter().filter_map(dto::user_ban_json)))
 }
 
-// A user ban to store, reason and source filled in like vanilla toUserBan.
+// A user ban to store, reason and source filled in.
 fn user_ban(p: Profile, b: &dto::UserBanIn) -> Ban {
     Ban {
         profile: Some(p),
@@ -990,7 +990,7 @@ fn same_ban(a: &Ban, b: &Ban) -> bool {
         && a.expires == b.expires
 }
 
-// Adds or replaces a ban, like vanilla BanList add.
+// Adds or replaces a ban.
 fn add_ban(lists: &mut Lists, b: Ban, caller: u32) {
     let existing = match (&b.profile, &b.ip) {
         (Some(p), _) => {
@@ -1277,7 +1277,7 @@ fn operators(game: &mut Game, _: u32) -> Out {
     })))
 }
 
-// Ops a player with a level or the default one, like PlayerList op. The bypass stays unless given.
+// Ops a player with a level or the default one. The bypass stays unless given.
 fn op(game: &Game, p: Profile, level: Option<u8>, bypass: Option<bool>, caller: u32) {
     log(caller, format_args!("Op '{}'", name_and_id(&p)));
     let uuid = p.uuid;
@@ -1795,7 +1795,7 @@ fn set_entity_range(game: &mut Game, p: &Value, caller: u32) -> Out {
             game.config.entity_broadcast_range_percentage
         ),
     );
-    // The property keeps the raw value and reads back clamped, like vanilla.
+    // The property keeps the raw value and reads back clamped.
     game.persist("entity-broadcast-range-percentage", &pct.to_string());
     game.config.entity_broadcast_range_percentage = pct.clamp(10, 1000);
     entity_range(game, caller)

@@ -45,10 +45,10 @@ pub struct Env {
     pub block: Option<Rc<std::cell::RefCell<BlockOutput>>>,
 }
 
-/// What a command block keeps of the messages of its commands, like its command source.
+/// What a command block keeps of the messages of its commands.
 #[derive(Debug, Default)]
 pub struct BlockOutput {
-    /// The block keeps messages and may tell operators, like trackOutput. Otherwise nothing goes out.
+    /// The block keeps messages and may tell operators. Otherwise nothing goes out.
     pub track: bool,
     /// The last message with its time, none until one came.
     pub last: Option<Component>,
@@ -59,7 +59,7 @@ pub struct BlockOutput {
 }
 
 impl BlockOutput {
-    /// Keeps a message with the time of day, like sendSystemMessage of a command block source.
+    /// Keeps a message with the time of day.
     pub fn record(&mut self, msg: Component) {
         if !self.track {
             return;
@@ -84,7 +84,7 @@ impl BlockOutput {
     }
 }
 
-/// The function trace of the debug command, written like the vanilla tracer.
+/// The function trace of the debug command, written.
 #[derive(Default)]
 pub struct Tracer {
     /// Text written so far.
@@ -643,7 +643,7 @@ impl<'a> Runner<'a> {
                         }
                         return;
                     }
-                    // Like vanilla, a function trace refuses to run under return run.
+                    // A function trace refuses to run under return run.
                     "debug" if mods.ret && p.walk.has(tree, "function") => {
                         let mut s = cur.swap_remove(0);
                         s.cb = chain(s.cb.take(), frame.ret.clone());
@@ -1145,7 +1145,7 @@ impl<'a> Runner<'a> {
     }
 
     fn cond(&mut self, p: &Parsed, i: usize, s: &ExecSource) -> Result<Outcome, CommandError> {
-        // Conditions read the dimension execute in chose, like the commands they guard.
+        // Conditions read the dimension execute in chose.
         let wanted = s.env.dim.to_string();
         let here = self.server.current_dimension();
         let switch = wanted != here && self.server.enter_dimension(&wanted);
@@ -1276,7 +1276,7 @@ impl<'a> Runner<'a> {
         };
         crate::slots::validate(&*self.server, &arg)?;
         let this = s.src.player;
-        // Items counts the stacks that pass the predicate, slots counts the slots, like countItems and countSlots.
+        // Items counts the stacks that pass the predicate, slots counts the slots.
         Ok(match pred {
             None => crate::slots::count(&mut *self.server, this, &arg, &owners) as i32,
             Some(p) => crate::slots::copies(&mut *self.server, this, &arg, &owners)
@@ -1288,7 +1288,7 @@ impl<'a> Runner<'a> {
     }
 
     fn load_predicate(&self, name: &str) -> Result<serde_json::Value, CommandError> {
-        // An inline predicate is snbt, like ResourceOrIdArgument.
+        // An inline predicate is snbt.
         if name.starts_with('{') || name.starts_with('[') {
             return crate::snbt::parse(name)
                 .map(|t| crate::util::definition_json(&t))

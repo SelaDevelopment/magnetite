@@ -7,7 +7,7 @@ use magnetite_protocol::types::recipe::{
 };
 
 fn slot_display(i: &Ingredient) -> SlotDisplay {
-    // Like Paper, the book shows each exact stack with its components.
+    // The book shows each exact stack with its components.
     if !i.exact.is_empty() {
         return SlotDisplay::Composite(
             i.exact

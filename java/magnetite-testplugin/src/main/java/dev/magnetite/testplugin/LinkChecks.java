@@ -68,7 +68,7 @@ final class LinkChecks {
         Bukkit.getScheduler().runTaskLater(plugin, () -> {
             try {
                 sender.sendMessage("link sim " + p.getSimulationDistance());
-                // Like CraftPlayer the client gets the snapshot, the block keeps its text.
+                // The client gets the snapshot, the block keeps its text.
                 Sign sign = (Sign) block.getState();
                 sign.getSide(Side.FRONT).line(0, Component.text("Snap"));
                 Location at = block.getLocation();

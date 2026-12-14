@@ -160,7 +160,7 @@ public final class MagnetiteMob implements InvocationHandler {
         return 0;
     }
 
-    /** Wraps an entity from a record Rust wrote, as the spawn call answers. */
+    /** Wraps an entity from a record Rust wrote. */
     public static @Nullable Entity wrap(Wire.Reader in) {
         return make(Rec.read(in), false);
     }
@@ -168,6 +168,13 @@ public final class MagnetiteMob implements InvocationHandler {
     /** Wraps an entity by id, or null when Rust does not know it. */
     public static @Nullable Entity byId(int id) {
         HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
+        return r.ok() ? make(Rec.read(r.reader()), false) : null;
+    }
+
+    /** Wraps the entity with a unique id, or null when no loaded one that is not a player has it. */
+    public static @Nullable Entity byUuid(UUID uuid) {
+        HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(-1)
+                .i64(uuid.getMostSignificantBits()).i64(uuid.getLeastSignificantBits()).toBytes());
         return r.ok() ? make(Rec.read(r.reader()), false) : null;
     }
 
@@ -343,7 +350,7 @@ public final class MagnetiteMob implements InvocationHandler {
         }
     }
 
-    // The drop chance of a slot, like Mob getEquipmentDropChance.
+    // The drop chance of a slot.
     private float dropChance(int slot) {
         if (slot < 0 || id < 0) {
             return 0F;
@@ -623,7 +630,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return MagnetiteEntitySnapshot.of(id, type);
             }
             case "copy" -> {
-                // Like Paper, the copy spawns with all the data, at the entity or at a location.
+                // The copy spawns with all the data, at the entity or at a location.
                 EntitySnapshot copy = MagnetiteEntitySnapshot.of(id, type);
                 if (copy == null) {
                     throw new IllegalArgumentException("Cannot copy " + type);
@@ -634,7 +641,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return rec().has(FLAG_GROUND);
             }
             case "getFireTicks" -> {
-                // The live fire ticks, so a plugin sees what it just set, like Paper.
+                // The live fire ticks, so a plugin sees what it just set.
                 Object live = id >= 0 ? MobState.get(id, "fire_ticks") : null;
                 return live instanceof Number n ? n.intValue() : rec().fire();
             }

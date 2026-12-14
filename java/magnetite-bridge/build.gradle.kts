@@ -227,7 +227,7 @@ val vanillaAbsentJar by tasks.registering(Jar::class) {
     from(vanillaAbsent.output)
 }
 
-// The server jar without its signature, like the one servers install, for the vanilla tests.
+// The server jar without its signature, for the vanilla tests.
 val vanillaUnsigned by tasks.registering(Zip::class) {
     archiveFileName.set("server-unsigned.jar")
     destinationDirectory.set(layout.buildDirectory.dir("vanilla"))
@@ -257,7 +257,7 @@ tasks.named<Test>("test") {
     useJUnitPlatform {
         excludeTags("vanilla")
     }
-    // Like a server without Mojang's server jar, the markers come first.
+    // The markers come first.
     classpath = files(vanillaAbsent.output) + classpath
     val pluginJar: FileCollection = testPlugin
     val testClasspath: FileCollection = files(vanillaAbsent.output) + sourceSets.named("test").get().runtimeClasspath
@@ -276,7 +276,7 @@ tasks.named<Test>("test") {
     }
 }
 
-// Tests with Mojang's server jar behind the bridge, like a server whose operator accepted the EULA.
+// Tests with Mojang's server jar behind the bridge.
 val testVanilla by tasks.registering(Test::class) {
     group = "verification"
     description = "Runs the tests tagged vanilla with Mojang's server jar on the class path."

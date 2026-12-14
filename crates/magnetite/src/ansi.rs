@@ -68,7 +68,7 @@ pub(crate) fn strip(line: &str) -> String {
     out
 }
 
-/// The ANSI escape of a color or format code, the sixteen colors like Paper's console.
+/// The ANSI escape of a color or format code, the sixteen colors.
 fn escape(code: char) -> &'static str {
     match code {
         '0' => "\x1b[0;30m",
@@ -96,7 +96,7 @@ fn escape(code: char) -> &'static str {
     }
 }
 
-/// The color a whole line starts in, yellow for warnings and red for errors like Paper.
+/// The color a whole line starts in, yellow for warnings and red for errors.
 fn base(level: Level) -> &'static str {
     match level {
         Level::ERROR => "\x1b[31;1m",

@@ -28,7 +28,7 @@ struct Contact {
 }
 
 impl Game {
-    // True when spawn protection covers a block for a player, like isUnderSpawnProtection.
+    // True when spawn protection covers a block for a player.
     fn spawn_protected(&self, uuid: uuid::Uuid, pos: Pos) -> bool {
         let radius = self.config.spawn_protection;
         if radius <= 0 || self.dims.active != magnetite_data::dims::OVERWORLD {
@@ -87,12 +87,12 @@ impl Game {
                 spectator: false,
                 ignores_triggers: false,
             };
-            let hw = kind.width as f64 / 2.0 - 1.0e-5;
+            let hw = f64::from(s.size.width) / 2.0 - 1.0e-5;
             let (x0, x1) = ((s.x - hw).floor() as i32, (s.x + hw).floor() as i32);
             let (z0, z1) = ((s.z - hw).floor() as i32, (s.z + hw).floor() as i32);
             let (y0, y1) = (
                 (s.y + 1.0e-5).floor() as i32,
-                (s.y + kind.height as f64 - 1.0e-5).floor() as i32,
+                (s.y + f64::from(s.size.height) - 1.0e-5).floor() as i32,
             );
             for x in x0..=x1 {
                 for y in y0..=y1 {
@@ -179,7 +179,7 @@ impl Game {
                     on_fire: false,
                     careful: c.careful,
                 };
-                effects::step_on(c.state, &t, &mut out);
+                effects::step_on(c.state, c.pos, &t, &mut out);
             }
             for (pos, st, dist, by) in &lands {
                 effects::landed(level, *st, *pos, *dist, Some(by));
@@ -191,13 +191,16 @@ impl Game {
         });
         for a in actions {
             match a {
-                Action::Hurt { id, damage, amount } => {
-                    self.hurt_entity(id, DamageSource::named(damage), amount)
-                }
+                Action::Hurt {
+                    id,
+                    damage,
+                    amount,
+                    pos,
+                } => self.hurt_entity(id, DamageSource::named(damage).by_block(pos), amount),
                 Action::Push { id, vel } => self.push_entity(id, Vec3::new(vel[0], vel[1], vel[2])),
                 Action::Ignite { id, ticks, pos } => {
                     let lava = magnetite_block::state::is(self.bs(pos), "minecraft:lava");
-                    // An armor stand burns too, like fireIgnite and lavaIgnite.
+                    // An armor stand burns too.
                     if let Some(e) = self.entities.get_mut(id)
                         && let Some(fire) = e.stand_fire()
                     {
@@ -210,7 +213,7 @@ impl Game {
                     } else if let Some(e) = self.entities.get_mut(id)
                         && matches!(e.body, Body::Mob(_))
                     {
-                        // Like Paper, fire asks plugins each time and lava only if not burning.
+                        // Fire asks plugins each time and lava only if not burning.
                         if lava && e.mob().is_some_and(|m| m.x.fire_ticks > 0) {
                             e.ignite(ticks);
                         } else {

@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.jspecify.annotations.Nullable;
 
-/** Skull meta as a real class, so plugins reflect on its profile field like on CraftBukkit. */
+/** Skull meta as a real class, so plugins can reflect on its profile field. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class CraftMetaSkull extends ForwardingSkullMeta implements Forwarding {
 

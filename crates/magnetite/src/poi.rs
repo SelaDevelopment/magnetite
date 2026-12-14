@@ -1,4 +1,4 @@
-// Points of interest of loaded chunks, like the vanilla PoiManager, saved when chunks unload.
+// Points of interest of loaded chunks, saved when chunks unload.
 
 use magnetite_anvil::{IoWorker, RegionStorage};
 use magnetite_data::poi::{self, PoiType};
@@ -66,7 +66,7 @@ fn saved_tickets(tag: &Compound) -> HashMap<([i32; 3], String), i32> {
     out
 }
 
-// Saved form of the records of one chunk, like a vanilla poi region entry.
+// Saved form of the records of one chunk.
 fn chunk_tag(records: &[PoiRecord]) -> Compound {
     let mut sections: BTreeMap<i32, Vec<Tag>> = BTreeMap::new();
     for r in records {
@@ -170,7 +170,7 @@ impl PoiIndex {
                 },
             );
         }
-        // Records that do not match the saved ones are written again, like the consistency check.
+        // Records that do not match the saved ones are written again.
         if kept != found.len() || kept != saved.len() {
             self.dirty.insert(pos);
         }
@@ -278,17 +278,17 @@ impl PoiIndex {
         }
     }
 
-    /// Claims one ticket of the record at a block, like PoiManager take.
+    /// Claims one ticket of the record at a block.
     pub(crate) fn take(&mut self, pos: [i32; 3]) -> bool {
         self.tickets(pos, -1)
     }
 
-    /// Gives back one ticket of the record at a block, like PoiManager release.
+    /// Gives back one ticket of the record at a block.
     pub(crate) fn release(&mut self, pos: [i32; 3]) -> bool {
         self.tickets(pos, 1)
     }
 
-    /// Village points a villager claimed within a radius, as find searches them.
+    /// Village points a villager claimed within a radius.
     pub(crate) fn village_points(&self, center: [i32; 3], radius: i32, out: &mut Vec<[i32; 3]>) {
         out.extend(
             self.in_range(is_village, center, radius)
@@ -318,7 +318,7 @@ impl PoiIndex {
         }
     }
 
-    /// The closest record of a matching type within a radius, as findClosestWithType searches.
+    /// The closest record of a matching type within a radius.
     pub(crate) fn find_closest(
         &self,
         wanted: impl Fn(&PoiType) -> bool,

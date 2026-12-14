@@ -1,4 +1,4 @@
-// Thrown eyes of ender that fly toward a stronghold, like vanilla EyeOfEnder.
+// Thrown eyes of ender that fly toward a stronghold.
 
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::ext::{Ext, make};
@@ -62,7 +62,7 @@ pub fn new_eye(id: i32, pos: Vec3, item: &ItemStack, rng: Rng) -> Entity<Infalli
     e
 }
 
-// Steering toward the target, like vanilla updateDeltaMovement.
+// Steering toward the target.
 fn steer(old: Vec3, pos: Vec3, target: Vec3) -> Vec3 {
     let flat = Vec3::new(target.x - pos.x, 0.0, target.z - pos.z);
     let len = flat.length();
@@ -78,7 +78,7 @@ fn steer(old: Vec3, pos: Vec3, target: Vec3) -> Vec3 {
 }
 
 impl<P> Entity<P> {
-    /// Aims an eye at a structure position, like vanilla signalTo.
+    /// Aims an eye at a structure position.
     pub fn signal_eye(&mut self, target: Vec3) {
         let pos = self.pos;
         let d = target - pos;
@@ -101,7 +101,8 @@ impl<P> Entity<P> {
     }
 
     /// One tick of an eye of ender.
-    pub(crate) fn tick_eye(&mut self, _level: &impl Level, d: &mut EyeData, fx: &mut Vec<Effect>) {
+    pub(crate) fn tick_eye(&mut self, level: &impl Level, d: &mut EyeData, fx: &mut Vec<Effect>) {
+        self.base_fluids(level);
         self.old_pos = self.pos;
         let next = self.pos + self.vel;
         if let Some(t) = d.target {
@@ -153,7 +154,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// An eye from saved data, which keeps only its item like vanilla.
+/// An eye from saved data, which keeps only its item.
 pub(crate) fn load_eye(id: i32, pos: Vec3, item: Option<ItemStack>) -> Entity<Infallible> {
     new_eye(
         id,

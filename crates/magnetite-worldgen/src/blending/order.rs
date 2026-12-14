@@ -53,7 +53,7 @@ pub(crate) fn visit_order(keys: &[i64]) -> Vec<usize> {
         .collect()
 }
 
-/// The packed key of a chunk position like vanilla.
+/// The packed key of a chunk position.
 pub(crate) fn chunk_key(x: i32, z: i32) -> i64 {
     (x as u32 as u64 | (z as u32 as u64) << 32) as i64
 }

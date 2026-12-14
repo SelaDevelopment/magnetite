@@ -65,7 +65,7 @@ impl Timing {
             s.last_server.store(server, Ordering::Relaxed);
             s.last_inline
                 .store(s.inline.swap(0, Ordering::Relaxed), Ordering::Relaxed);
-            // Twenty tick moving average, like the tick time of the server.
+            // Twenty tick moving average.
             let avg = s.avg_server.load(Ordering::Relaxed);
             let next = (avg as f64 * 0.95 + server as f64 * 0.05) as u64;
             s.avg_server.store(next, Ordering::Relaxed);

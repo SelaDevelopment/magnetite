@@ -362,7 +362,7 @@ public final class StructurePlaceDump {
             });
     }
 
-    // Same as StructureStart.placeInChunk but feature elements are skipped, the Rust side has no features here.
+    // Feature elements are skipped, the Rust side has no features here.
     private static void placeStart(StructureStart start, WorldGenLevel level, StructureManager manager, WorldgenRandom random, BoundingBox chunkBB, ChunkPos chunkPos) {
         List<StructurePiece> pieces = start.getPieces();
         if (pieces.isEmpty()) {
@@ -497,7 +497,7 @@ public final class StructurePlaceDump {
         return out;
     }
 
-    // Same logic as Beardifier.forStructuresInChunk over an explicit start list.
+    // Terrain shaping of a given start list in one chunk.
     private static Beardifier beardifierFor(ChunkPos chunkPos, List<Started> refs) {
         List<Beardifier.Rigid> rigids = new ArrayList<>();
         List<JigsawJunction> junctions = new ArrayList<>();
@@ -783,7 +783,7 @@ public final class StructurePlaceDump {
                     return settings.seaLevel();
                 case "getBiome":
                     if (c == 3) {
-                        // Chunks store upscaled block biomes and clamp the height like vanilla.
+                        // Chunks store upscaled block biomes and clamp the height.
                         int y = Math.clamp((Integer) a[1], dimMinY, dimMinY + dimHeight - 1);
                         return biomeManager.getBiome((Integer) a[0], y, (Integer) a[2]);
                     }

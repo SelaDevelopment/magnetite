@@ -68,7 +68,7 @@ pub(crate) fn move_tick<P>(e: &mut Entity<P>, level: &impl Level) {
     walk_tick(e, level);
 }
 
-/// Steering of mobs that walk, like the plain vanilla MoveControl.
+/// Steering of mobs that walk.
 pub(crate) fn walk_tick<P>(e: &mut Entity<P>, level: &impl Level) {
     let mc = e.m().move_ctl.clone();
     let base_speed = e.m().movement_speed();
@@ -97,7 +97,7 @@ pub(crate) fn walk_tick<P>(e: &mut Entity<P>, level: &impl Level) {
             let boxes = blocks::collision_boxes(state);
             let top = boxes.iter().map(|b| b[4]).fold(f64::MIN, f64::max);
             let step = e.m().step_height() as f64;
-            let width = (e.kind.width).max(1.0) as f64;
+            let width = e.size().width.max(1.0) as f64;
             let blocked_here = !boxes.is_empty()
                 && e.pos.y < top + p[1] as f64
                 && !in_block_tag(state, "minecraft:doors")

@@ -1,4 +1,4 @@
-// Dispensers acting on entities, like the vanilla shears, equipment, chest and brush behaviours.
+// Dispensers acting on entities.
 
 use crate::game::{Game, GameEntity};
 use magnetite_block::{EntityUse, Pos};
@@ -101,7 +101,7 @@ const HORSES: &[&str] = &[
     "camel_husk",
 ];
 
-// Slot rules of a mob, like canUseSlot and canDispenserEquipIntoSlot.
+// Slot rules of a mob.
 fn mob_takes(e: &GameEntity, slot: usize) -> bool {
     let Some(m) = e.mob() else {
         return false;
@@ -145,7 +145,7 @@ fn player_slot(slot: usize) -> Option<usize> {
     }
 }
 
-// Slot a dispenser puts the item into on an entity, like canEquipWithDispenser.
+// Slot a dispenser puts the item into on an entity.
 fn equip_slot(e: &GameEntity, item: &ItemStack) -> Option<usize> {
     if !e.is_alive() || spectator(e) || !allowed(item, e) {
         return None;
@@ -166,7 +166,7 @@ fn equip_slot(e: &GameEntity, item: &ItemStack) -> Option<usize> {
     mob_takes(e, slot).then_some(slot)
 }
 
-/// True when a shearable mob is ready, like readyForShearing.
+/// True when a shearable mob is ready.
 pub(crate) fn ready_for_shearing(e: &GameEntity) -> bool {
     if !e.is_alive() {
         return false;
@@ -192,7 +192,7 @@ pub(crate) fn ready_for_shearing(e: &GameEntity) -> bool {
     }
 }
 
-// A sulfur cube that would swallow the item, like SulfurCube.equipItem.
+// A sulfur cube that would swallow the item.
 fn swallows(e: &GameEntity, item: &ItemStack) -> bool {
     let body = e.equipment(equip::BODY);
     mob_name(e) == "sulfur_cube"
@@ -201,7 +201,7 @@ fn swallows(e: &GameEntity, item: &ItemStack) -> bool {
         && (body.is_empty() || body.item != item.item)
 }
 
-// A sulfur cube holding something explosive and not lit yet, like canExplode.
+// A sulfur cube holding something explosive and not lit yet.
 fn explosive(e: &GameEntity) -> bool {
     let body = e.equipment(equip::BODY);
     let lit = matches!(
@@ -295,7 +295,7 @@ pub(crate) fn loot(e: &mut GameEntity, table: &str) -> Vec<ItemStack> {
     roll_loot(table, &ctx, &mut rng)
 }
 
-// One particle at a point for the players around it, like sendParticles with no spread.
+// One particle at a point for the players around it.
 pub(crate) fn particle(name: &str, at: Vec3, fx: &mut Vec<Effect>) {
     use magnetite_protocol::Packet;
     let kind = magnetite_data::registries::PARTICLE_TYPE
@@ -357,7 +357,7 @@ const DYES: [&str; 16] = [
     "black",
 ];
 
-/// Shears a ready mob, like the shear methods of sheep, mooshrooms, snow golems and bogged.
+/// Shears a ready mob.
 pub(crate) fn shear(e: &mut GameEntity, source: i32, fx: &mut Vec<Effect>) {
     match mob_name(e) {
         "sheep" => {
@@ -406,7 +406,7 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, fx: &mut Vec<Effect>) {
         }
         "bogged" => {
             sound(e, "minecraft:entity.bogged.shear", source, fx);
-            let h = e.kind.height as f64;
+            let h = f64::from(e.size().height);
             for stack in loot(e, "shearing/bogged") {
                 drop_at(e, stack, h, fx);
             }
@@ -431,7 +431,7 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, fx: &mut Vec<Effect>) {
     }
 }
 
-/// Sound of a stack going into an equipment slot, the mob saddle sounds first, like getEquipSound.
+/// Sound of a stack going into an equipment slot, the mob saddle sounds first.
 pub(crate) fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
     if slot == equip::SADDLE {
         match mob_name(e) {
@@ -524,7 +524,7 @@ impl Game {
                     } else {
                         "minecraft:entity.donkey.chest"
                     };
-                    // The dispenser plays it as a block sound with a random pitch, like EquipChestBehavior.
+                    // The dispenser plays it as a block sound with a random pitch.
                     let pitch = (e.rng.next_float() - e.rng.next_float()) * 0.2 + 1.0;
                     let seed = e.rng.next_long();
                     if let Some(packet) = sound_packet(snd, 4, e.pos, 1.0, pitch, seed) {
@@ -558,14 +558,14 @@ impl Game {
     }
 }
 
-/// Keeps the fuse in the saved data, like the sulfur cube fuse field.
+/// Keeps the fuse in the saved data.
 pub(crate) fn save_fuse(e: &mut GameEntity, left: i32) {
     e.nbt_rest
         .get_or_insert_with(Default::default)
         .insert("fuse".into(), magnetite_nbt::Tag::Int(left));
 }
 
-/// Lights the fuse again of a sulfur cube loaded with one, like reading the fuse field.
+/// Lights the fuse again of a sulfur cube loaded with one.
 pub(crate) fn resume_fuse(game: &mut Game, id: i32) {
     let Some(e) = game.entities.get(id) else {
         return;
@@ -584,7 +584,7 @@ pub(crate) fn resume_fuse(game: &mut Game, id: i32) {
     }
 }
 
-/// Counts down lit sulfur cubes and blows them up, like the sulfur cube tickFuse.
+/// Counts down lit sulfur cubes and blows them up.
 pub(crate) fn tick_fuses(game: &mut Game) {
     if game.sulfur_fuses.is_empty() {
         return;
@@ -625,6 +625,7 @@ pub(crate) fn tick_fuses(game: &mut Game) {
                 by_player: false,
                 damage_kind: magnetite_entity::DamageSource::kind_of("minecraft:explosion"),
                 interaction,
+                block: None,
             });
         }
     }

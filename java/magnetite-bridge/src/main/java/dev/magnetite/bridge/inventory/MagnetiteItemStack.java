@@ -2,14 +2,15 @@ package dev.magnetite.bridge.inventory;
 
 import com.google.common.base.Preconditions;
 import dev.magnetite.bridge.HostCall;
+import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
-import dev.magnetite.bridge.registry.Unimplemented;
-import dev.magnetite.bridge.server.MagnetiteUnsafe;
+import dev.magnetite.bridge.vanilla.Items;
 import io.papermc.paper.datacomponent.DataComponentType;
 import io.papermc.paper.datacomponent.DataComponentTypes;
 import io.papermc.paper.datacomponent.item.Repairable;
+import io.papermc.paper.datacomponent.item.WrittenBookContent;
 import io.papermc.paper.inventory.tooltip.TooltipContext;
 import io.papermc.paper.persistence.PersistentDataContainerView;
 import io.papermc.paper.registry.RegistryKey;
@@ -19,7 +20,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
 import java.util.HashSet;
-import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +30,7 @@ import java.util.function.Predicate;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Material;
+import org.bukkit.configuration.serialization.DelegateDeserialization;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
@@ -41,8 +42,9 @@ import org.bukkit.material.MaterialData;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.jspecify.annotations.Nullable;
 
-/** The item stack behind every paper-api ItemStack, like CraftItemStack. */
+/** The item stack behind every paper-api ItemStack. */
 @SuppressWarnings({"deprecation", "removal"})
+@DelegateDeserialization(ItemStack.class)
 public final class MagnetiteItemStack extends ItemStack {
 
     private static final byte[] NO_COMPONENTS = {0, 0};
@@ -223,7 +225,7 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public int getMaxStackSize() {
-        // A stack with its own components may change its size, like ItemStack getMaxStackSize.
+        // A stack with its own components may change its size.
         if ((wireTail() != null || metaDirty()) && ComponentStore.available()
                 && components0().shown().get("minecraft:max_stack_size") instanceof Number size) {
             return size.intValue();
@@ -329,15 +331,30 @@ public final class MagnetiteItemStack extends ItemStack {
         if (stack.getType() != type) {
             return false;
         }
-        byte[] theirs = stack instanceof MagnetiteItemStack other ? other.components() : NO_COMPONENTS;
+        ItemStack raw = ItemCodec.unwrap(stack);
+        if (raw instanceof MagnetiteItemStack other && ComponentStore.available()) {
+            // Encoding settles changed meta, after which equal bytes are the same components.
+            settle();
+            other.settle();
+            return Arrays.equals(components(), other.components()) || matchesWithoutData(other, Set.of(), true);
+        }
+        // Without Rust the components stay unread bytes that must match.
+        byte[] theirs = raw instanceof MagnetiteItemStack other ? other.components() : NO_COMPONENTS;
         if (!Arrays.equals(components(), theirs)) {
             return false;
         }
         boolean mine = hasItemMeta();
-        if (mine != stack.hasItemMeta()) {
+        if (mine != raw.hasItemMeta()) {
             return false;
         }
-        return !mine || Objects.equals(meta, stack.getItemMeta());
+        return !mine || Objects.equals(meta, raw.getItemMeta());
+    }
+
+    // Writes changed meta into the codec bytes, so they hold all the stack is.
+    private void settle() {
+        if (metaDirty() && !isEmpty()) {
+            ItemCodec.encode(this);
+        }
     }
 
     @Override
@@ -347,7 +364,19 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public int hashCode() {
-        return Objects.hash(type, amount, hasItemMeta() ? meta : null);
+        if (!ComponentStore.available()) {
+            return Objects.hash(type, amount, hasItemMeta() ? meta : null);
+        }
+        settle();
+        int data = 0;
+        if (!isEmpty() && components().length > NO_COMPONENTS.length) {
+            ComponentStore.Snapshot held = components0();
+            for (String name : held.patched()) {
+                data += name.hashCode() ^ Nbt.hash(held.shown().get(name));
+            }
+            data += held.removed().hashCode();
+        }
+        return Objects.hash(type, amount, data);
     }
 
     @Override
@@ -375,26 +404,25 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public Component effectiveName() {
-        ItemMeta current = meta;
-        if (current != null && current.hasDisplayName()) {
-            Component name = current.displayName();
-            if (name != null) {
-                return name;
-            }
+        if (isEmpty() || !ComponentStore.available()) {
+            return Component.translatable(translationKey());
         }
-        return Component.translatable(translationKey());
+        // A custom name, then a book title, then the item name.
+        Component custom = getData(DataComponentTypes.CUSTOM_NAME);
+        if (custom != null) {
+            return custom;
+        }
+        WrittenBookContent book = getData(DataComponentTypes.WRITTEN_BOOK_CONTENT);
+        if (book != null && !book.title().raw().isBlank()) {
+            return Component.text(book.title().raw());
+        }
+        Component name = getData(DataComponentTypes.ITEM_NAME);
+        return name == null ? Component.translatable(translationKey()) : name;
     }
 
     @Override
     public Map<String, Object> serialize() {
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("DataVersion", MagnetiteUnsafe.DATA_VERSION);
-        out.put("id", type.getKey().toString());
-        out.put("count", amount);
-        if (hasItemMeta()) {
-            out.put("meta", meta().serialize());
-        }
-        return out;
+        return ItemOps.toSaved(this);
     }
 
     // Data components, read from and written to the Rust item through its codec bytes.
@@ -516,7 +544,7 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public void copyDataFrom(ItemStack source, Predicate<DataComponentType> filter) {
-        // Like applyComponents with the patch of the source, set entries set and removed ones removed.
+        // Set entries set and removed ones removed.
         ComponentStore.Snapshot from = componentsOf(source);
         List<ComponentStore.Change> changes = new ArrayList<>();
         for (String name : from.patched()) {
@@ -563,8 +591,7 @@ public final class MagnetiteItemStack extends ItemStack {
             }
             Object a = mine.patched().contains(name) ? mine.shown().get(name) : null;
             Object b = theirs.patched().contains(name) ? theirs.shown().get(name) : null;
-            if (!Arrays.equals(a == null ? null : Nbt.encode(a),
-                    b == null ? null : Nbt.encode(b))) {
+            if (!Nbt.same(a, b)) {
                 return false;
             }
         }
@@ -573,7 +600,7 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public boolean isRepairableBy(ItemStack repairMaterial) {
-        // Like Item isValidRepairItem, the repairable component lists the repair items.
+        // The repairable component lists the repair items.
         Repairable repairable =
                 getData(DataComponentTypes.REPAIRABLE);
         if (repairable == null || repairMaterial.isEmpty()) {
@@ -586,16 +613,19 @@ public final class MagnetiteItemStack extends ItemStack {
 
     @Override
     public int getMaxItemUseDuration(LivingEntity entity) {
-        throw Unimplemented.of("ItemStack.getMaxItemUseDuration");
+        return isEmpty() ? 0 : ItemOps.useTicks(this);
     }
 
     @Override
     public List<Component> computeTooltipLines(TooltipContext tooltipContext, @Nullable Player player) {
-        throw Unimplemented.of("ItemStack.computeTooltipLines");
+        if (!VanillaMode.ready()) {
+            throw new UnsupportedOperationException(VanillaMode.ABSENT);
+        }
+        return Items.tooltip(this, tooltipContext);
     }
 
     @Override
     public byte[] serializeAsBytes() {
-        throw Unimplemented.of("ItemStack.serializeAsBytes");
+        return ItemOps.toBytes(this);
     }
 }

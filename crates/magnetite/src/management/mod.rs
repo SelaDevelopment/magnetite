@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 use tokio::sync::{mpsc, oneshot, watch};
 
-/// Seconds between server activity notifications, like vanilla ServerActivityMonitor.
+/// Seconds between server activity notifications.
 const ACTIVITY_SECONDS: u64 = 30;
 /// Ticks between list checks for changes made outside the management server.
 const LIST_CHECK_TICKS: u64 = 20;
@@ -146,7 +146,7 @@ impl Watch {
         }
     }
 
-    // Removals come first, then additions and changes, like the order of a set call.
+    // Removals come first, then additions and changes.
     fn lists(&mut self, lists: &Lists, out: &mut Vec<(&'static str, Value)>) {
         let ops = operators(lists);
         if self.ops != ops {
@@ -386,7 +386,7 @@ impl Game {
     pub(crate) fn management_call(&mut self, c: Call) {
         self.management_watch();
         let result = methods::run(self, c.method, c.param.as_ref(), c.caller);
-        // Notifications of the call go out before its answer, like vanilla.
+        // Notifications of the call go out before its answer.
         self.management_changes(true);
         let _ = c.reply.send(result);
     }
@@ -422,7 +422,7 @@ impl Game {
         }
     }
 
-    /// Tells clients a player joined or left, and reports login activity like vanilla.
+    /// Tells clients a player joined or left, and reports login activity.
     pub(crate) fn management_player(&mut self, profile: &GameProfile, joined: bool) {
         let Some(m) = self.admin.management.as_mut() else {
             return;

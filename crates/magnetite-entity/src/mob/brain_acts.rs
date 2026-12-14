@@ -1,4 +1,4 @@
-// Villager sensors and behaviours by activity, like vanilla VillagerGoalPackages.
+// Villager sensors and behaviours by activity.
 
 use super::brain::*;
 use super::brain_work::is_farmland;
@@ -41,7 +41,7 @@ pub(super) enum Pick {
     ClosestVillage,
 }
 
-// Orders entries by weight like vanilla ShufflingList shuffle.
+// Orders entries by weight.
 fn shuffled<T: Copy>(rng: &mut crate::math::Rng, list: &[(T, i32)]) -> Vec<T> {
     let mut keyed: Vec<(f64, T)> = list
         .iter()
@@ -55,7 +55,7 @@ pub(super) fn solid_render(level: &impl Level, p: [i32; 3]) -> bool {
     magnetite_data::blocks::is_solid_render(level.block(p[0], p[1], p[2]))
 }
 
-// Blocks a path avoids, like a non zero pathfinding malus.
+// Blocks a path avoids.
 pub(super) fn has_malus(level: &impl Level, p: [i32; 3]) -> bool {
     let s = level.block(p[0], p[1], p[2]);
     !magnetite_data::blocks::collision_boxes(s).is_empty()
@@ -88,7 +88,7 @@ fn village_dist(list: &[[i32; 3]], s: [i32; 3]) -> i32 {
 }
 
 impl<P> Entity<P> {
-    /// One brain tick of a villager, like vanilla Villager customServerAiStep.
+    /// One brain tick of a villager.
     pub(crate) fn villager_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(mut b) = self.m().x.villager.take() else {
             return;
@@ -108,7 +108,7 @@ impl<P> Entity<P> {
         fx: &mut Vec<Effect>,
     ) {
         let now = level.game_time();
-        // A sleeper whose bed is gone gets up, like LivingEntity checkBedExists.
+        // A sleeper whose bed is gone gets up.
         let bed_gone = b
             .sleeping
             .is_some_and(|p| bed_free(level.block(p[0], p[1], p[2])).is_none());
@@ -153,7 +153,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Stops every running behaviour and picks the scheduled activity, like refreshBrain.
+    // Stops every running behaviour and picks the scheduled activity.
     pub(crate) fn refresh_brain(
         &mut self,
         b: &mut VillagerBrain,
@@ -176,7 +176,7 @@ impl<P> Entity<P> {
         if b.love.take().is_some() {
             b.breed = None;
         }
-        // A new brain has fresh gift timers and no running celebration, like refreshBrain.
+        // A new brain has fresh gift timers and no running celebration.
         if b.gifts.iter().any(|g| g.run.is_some()) {
             b.interaction = None;
         }
@@ -192,7 +192,7 @@ impl<P> Entity<P> {
         b.update_schedule(level.day_time(), now, self.dim);
     }
 
-    // Gives back a claimed point when it still has the remembered type, like releasePoi.
+    // Gives back a claimed point when it still has the remembered type.
     pub(super) fn release_slot(
         &mut self,
         b: &mut VillagerBrain,
@@ -299,7 +299,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Living entities within the follow range, nearest first, like NearestLivingEntitySensor.
+    // Living entities within the follow range, nearest first.
     pub(super) fn sense_living(&mut self, b: &mut VillagerBrain, level: &impl Level) {
         let range = self.m().follow_range;
         let area = self.bbox().inflate(range, range, range);
@@ -311,14 +311,11 @@ impl<P> Entity<P> {
             if n.id == self.id || !n.alive || !crate::entity::is_living_kind(n.kind) {
                 continue;
             }
-            let Some(info) = magnetite_data::entities::by_id(n.kind) else {
-                continue;
-            };
-            if !Aabb::of_entity(n.pos, info.width, info.height).intersects(&area) {
+            if !n.bbox().intersects(&area) {
                 continue;
             }
             let d2 = n.pos.distance_sqr(self.pos);
-            let to = n.pos + Vec3::new(0.0, info.eye_height as f64, 0.0);
+            let to = n.pos + Vec3::new(0.0, f64::from(n.size.eye), 0.0);
             // Sneaking or invisible targets are seen closer. Spectators are seen by no one.
             let seen = (range * level.visibility(n.id, self.kind.id)).max(2.0);
             let visible = d2 <= seen * seen
@@ -337,7 +334,7 @@ impl<P> Entity<P> {
             .sort_by(|x, y| x.pos.distance_sqr(me).total_cmp(&y.pos.distance_sqr(me)));
     }
 
-    /// True when a villager wants an item, like vanilla Villager wantsToPickUp.
+    /// True when a villager wants an item.
     pub fn villager_wants(&self, stack: &ItemStack) -> bool {
         let Some(b) = self.villager_brain() else {
             return false;
@@ -367,7 +364,7 @@ impl<P> Entity<P> {
         stack.count - left.count.max(0)
     }
 
-    // Nearest wanted item in sight, like NearestItemSensor.
+    // Nearest wanted item in sight.
     pub(super) fn sense_items(&mut self, b: &mut VillagerBrain, level: &impl Level) {
         let mut items = Vec::new();
         level.items_near(&self.bbox().inflate(32.0, 16.0, 32.0), &mut items);
@@ -401,7 +398,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Closest reachable bed for a baby, like NearestBedSensor.
+    // Closest reachable bed for a baby.
     pub(super) fn sense_bed(&mut self, b: &mut VillagerBrain, level: &impl Level, now: i64) {
         let last = now + i64::from(self.rng.next_int(20));
         let mut hits = Vec::new();
@@ -519,7 +516,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Opens doors on the path and shuts the ones passed, like InteractWithDoor.
+    // Opens doors on the path and shuts the ones passed.
     pub(super) fn interact_with_doors(
         &mut self,
         b: &mut VillagerBrain,
@@ -557,7 +554,7 @@ impl<P> Entity<P> {
         self.close_doors(b, level, Some(from), Some(to), fx);
     }
 
-    // Shuts remembered doors left behind, like closeDoorsThatIHaveOpenedOrPassedThrough.
+    // Shuts remembered doors left behind.
     pub(super) fn close_doors(
         &mut self,
         b: &mut VillagerBrain,
@@ -597,7 +594,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Looks at the look target until it times out, like LookAtTargetSink.
+    // Looks at the look target until it times out.
     pub(super) fn look_sink(&mut self, b: &mut VillagerBrain, level: &impl Level, now: i64) {
         let Some(t) = b.look else {
             b.look_end = 0;
@@ -626,7 +623,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Starts panicking when hurt or near a hostile, like VillagerPanicTrigger.
+    // Starts panicking when hurt or near a hostile.
     pub(super) fn panic_trigger(&mut self, b: &mut VillagerBrain, now: i64, fx: &mut Vec<Effect>) {
         let scared = b.hurt || b.hostile.is_some();
         if !b.panicking {
@@ -652,7 +649,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Forgets a claimed point that changed type or a bed someone else took, like ValidateNearbyPoi.
+    // Forgets a claimed point that changed type or a bed someone else took.
     pub(super) fn validate_poi(
         &mut self,
         b: &mut VillagerBrain,
@@ -703,7 +700,7 @@ impl<P> Entity<P> {
         })
     }
 
-    // The villager with more experience keeps a shared workstation, like PoiCompetitorScan.
+    // The villager with more experience keeps a shared workstation.
     pub(super) fn competitor_scan(
         &mut self,
         b: &mut VillagerBrain,
@@ -753,7 +750,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Finds and claims a free point of interest it can walk to, like AcquirePoi.
+    // Finds and claims a free point of interest it can walk to.
     pub(super) fn acquire_poi(
         &mut self,
         b: &mut VillagerBrain,
@@ -839,7 +836,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Walks to the workstation it means to claim, like GoToPotentialJobSite.
+    // Walks to the workstation it means to claim.
     pub(super) fn go_to_job(
         &mut self,
         b: &mut VillagerBrain,
@@ -874,7 +871,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // An unemployed villager hands its workstation to one that needs it, like YieldJobSite.
+    // An unemployed villager hands its workstation to one that needs it.
     pub(super) fn yield_job(
         &mut self,
         b: &mut VillagerBrain,
@@ -897,7 +894,7 @@ impl<P> Entity<P> {
             .filter(|s| s.kind == v && s.id != self.id)
             .map(|s| (s.id, s.pos))
             .collect();
-        let height = (self.kind.height as f64).ceil() as i32;
+        let height = nav::tall(self);
         for (id, at) in others {
             let Some(f) = level.villager(id) else {
                 continue;
@@ -932,7 +929,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Random land position near the mob, like vanilla LandRandomPos getPos.
+    // Random land position near the mob.
     pub(crate) fn land_pos(&mut self, level: &impl Level, h: i32, v: i32) -> Option<Vec3> {
         // Every attempt draws, the first good spot wins since all weigh the same.
         let mut found = None;
@@ -970,7 +967,7 @@ impl<P> Entity<P> {
         Some(bottom_center(p))
     }
 
-    // An offset within an angle of a direction, like generateRandomDirectionWithinRadians.
+    // An offset within an angle of a direction.
     pub(super) fn offset_toward(
         &mut self,
         h: i32,
@@ -990,7 +987,7 @@ impl<P> Entity<P> {
         Some([mth::floor(xt), yt, mth::floor(zt)])
     }
 
-    // Random position toward a point, like DefaultRandomPos getPosTowards.
+    // Random position toward a point.
     pub(crate) fn pos_towards(
         &mut self,
         level: &impl Level,
@@ -1018,7 +1015,7 @@ impl<P> Entity<P> {
         found
     }
 
-    // Random land position away from a point, like LandRandomPos getPosAway.
+    // Random land position away from a point.
     pub(super) fn pos_away(
         &mut self,
         level: &impl Level,
@@ -1039,7 +1036,7 @@ impl<P> Entity<P> {
         found
     }
 
-    // Starts, follows and ends the walk to the walk target, like MoveToTargetSink.
+    // Starts, follows and ends the walk to the walk target.
     pub(super) fn tick_sink(&mut self, b: &mut VillagerBrain, level: &impl Level, now: i64) {
         let me = self.my_block();
         if !b.sink.running {
@@ -1104,7 +1101,7 @@ impl<P> Entity<P> {
         b.walk = None;
     }
 
-    // A path to the walk target or a step toward it, like tryComputePath.
+    // A path to the walk target or a step toward it.
     pub(super) fn sink_path(
         &mut self,
         b: &mut VillagerBrain,
@@ -1127,7 +1124,7 @@ impl<P> Entity<P> {
         (path.len() > 1).then_some(path)
     }
 
-    // Picks look targets or idles, like the vanilla look run one groups.
+    // Picks look targets or idles.
     pub(super) fn look_around(&mut self, b: &mut VillagerBrain, now: i64, full: bool) {
         if now < b.look_busy {
             return;
@@ -1182,7 +1179,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Sets a walk target to a remembered point, like SetWalkTargetFromBlockMemory.
+    // Sets a walk target to a remembered point.
     pub(super) fn walk_to_memory(
         &mut self,
         b: &mut VillagerBrain,
@@ -1224,7 +1221,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Strolls near the village, like VillageBoundRandomStroll.
+    // Strolls near the village.
     pub(super) fn village_stroll(
         &mut self,
         b: &mut VillagerBrain,
@@ -1280,7 +1277,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Picks a nearby entity of a type to walk to, like InteractWith.
+    // Picks a nearby entity of a type to walk to.
     pub(super) fn interact_with(
         &mut self,
         b: &mut VillagerBrain,
@@ -1340,7 +1337,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Runs one weighted child at a time, like vanilla RunOne.
+    // Runs one weighted child at a time.
     pub(super) fn run_one(
         &mut self,
         b: &mut VillagerBrain,
@@ -1432,7 +1429,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Strolls around a remembered point, like StrollAroundPoi.
+    // Strolls around a remembered point.
     pub(super) fn stroll_around(
         &mut self,
         b: &mut VillagerBrain,

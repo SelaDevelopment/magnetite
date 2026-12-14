@@ -15,7 +15,7 @@ use magnetite_protocol::types::{
 };
 use serde_json::Value;
 
-/// Effects of a vanilla potion by name, as name, amplifier and ticks.
+/// Effects of a vanilla potion by name.
 pub(crate) fn potion_effects(name: &str) -> &'static [(&'static str, i32, i32)] {
     match name {
         "night_vision" => &[("night_vision", 0, 3600)],
@@ -202,7 +202,7 @@ fn apply(e: &mut GameEntity, f: Fx, why: EffectCause, tick: u64, fx: &mut Vec<Ef
                 }
             }
         }
-        // Like Paper, clearing every effect has the milk cause.
+        // Clearing every effect has the milk cause.
         Fx::ClearAll => {
             effects::clear_effects(e, EffectCause::of(cause::MILK));
         }
@@ -220,7 +220,7 @@ fn passable(view: &impl BlockView, x: i32, y: i32, z: i32) -> bool {
     !blocks::is_solid(s) && blocks::fluid(s) == blocks::Fluid::None
 }
 
-// Finds a spot like vanilla randomTeleport, dropping to the ground below the random height.
+// Finds a spot, dropping to the ground below the random height.
 fn find_teleport(view: &impl BlockView, e: &mut GameEntity, diameter: f32) -> Option<Vec3> {
     let ty = magnetite_data::dims::type_of(e.dim);
     let (min_y, top) = (ty.min_y, ty.min_y + ty.logical_height - 1);
@@ -246,7 +246,7 @@ fn find_teleport(view: &impl BlockView, e: &mut GameEntity, diameter: f32) -> Op
 
 fn teleport_to(ctx: &mut PlayerCtx<'_, '_, '_>, to: Vec3) -> bool {
     let id = ctx.id;
-    // PlayerTeleportEvent runs on the Server thread through lease lending, like Paper.
+    // PlayerTeleportEvent runs on the Server thread through lease lending.
     let dim = ctx.shared.world.dim;
     let (yaw, pitch) = (f64::from(ctx.player.yaw), f64::from(ctx.player.pitch));
     let at = ctx.player.pos;

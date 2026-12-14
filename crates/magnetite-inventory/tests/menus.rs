@@ -260,7 +260,7 @@ fn beacon_takes_one_payment() {
     let mut m = menu(Kind::Beacon);
     m.inv[0] = make("minecraft:iron_ingot", 5);
     m.click(1 + 27, 0, 1);
-    // A stack of several shifts to the main inventory, like vanilla.
+    // A stack of several shifts to the main inventory.
     assert!(m.own[0].is_empty());
     assert_eq!(m.inv[9].count, 5);
     m.inv[1] = make("minecraft:iron_ingot", 1);
@@ -406,7 +406,7 @@ fn jukebox_menu_is_a_chest_with_the_playlist_slot() {
         .collect();
     assert_eq!(data, vec![(0, -1)]);
     m.out.clear();
-    // A new position goes out once, like broadcastChanges.
+    // A new position goes out once.
     m.data[0] = 4;
     m.broadcast_changes();
     m.broadcast_changes();

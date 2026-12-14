@@ -1,4 +1,4 @@
-// Numbered item slots of entities, like the getSlot overrides of vanilla entities.
+// Numbered item slots of entities.
 
 use crate::entity::{Body, Effect, Entity};
 use crate::ext::Ext;
@@ -9,7 +9,7 @@ use magnetite_data::entity_data::{abstract_chested_horse, fireball};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
-// Equipment index behind a numbered slot, like LivingEntity getEquipmentSlot.
+// Equipment index behind a numbered slot.
 fn equipment_index(slot: i32) -> Option<usize> {
     Some(match slot {
         98 => equip::MAINHAND,
@@ -34,7 +34,7 @@ pub fn worn_slot(stack: &ItemStack) -> Option<&'static str> {
     crate::sight::equip_slot(stack)
 }
 
-// Mobs that keep picked up items in an inventory, with its size, like InventoryCarrier.
+// Mobs that keep picked up items in an inventory, with its size.
 fn carried_size(name: &str) -> Option<usize> {
     match name {
         "minecraft:piglin" | "minecraft:wandering_trader" => Some(8),
@@ -43,7 +43,7 @@ fn carried_size(name: &str) -> Option<usize> {
     }
 }
 
-// Donkeys, mules and llamas, which carry a chest in slot 499 like AbstractChestedHorse.
+// Donkeys, mules and llamas, which carry a chest in slot 499.
 fn chested(name: &str) -> bool {
     matches!(
         name,
@@ -67,7 +67,7 @@ fn stack_of(name: &str) -> ItemStack {
         .map_or_else(ItemStack::empty, |i| ItemStack::new(i as i32, 1))
 }
 
-// Stack cut to what a simple container slot holds, like SimpleContainer setItem.
+// Stack cut to what a simple container slot holds.
 fn limited(mut s: ItemStack) -> ItemStack {
     if !s.is_empty() {
         s.count = s
@@ -78,7 +78,7 @@ fn limited(mut s: ItemStack) -> ItemStack {
 }
 
 impl<P> Entity<P> {
-    /// Whether an entity may use an equipment slot by index, like canUseSlot.
+    /// Whether an entity may use an equipment slot by index.
     fn can_use_slot(&self, index: usize) -> bool {
         let short = self
             .kind
@@ -103,8 +103,8 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Equipment slot an item goes to on this entity, the main hand when it is not worn, like getEquipmentSlotForItem.
-    fn slot_for_item(&self, stack: &ItemStack) -> usize {
+    /// Equipment slot an item goes to on this entity, the main hand when it is not worn.
+    pub(crate) fn slot_for_item(&self, stack: &ItemStack) -> usize {
         crate::sight::equip_slot(stack)
             .and_then(|n| NAMES.iter().position(|s| *s == n))
             .filter(|&i| self.can_use_slot(i))
@@ -130,6 +130,33 @@ impl<P> Entity<P> {
         Some(v)
     }
 
+    /// True when the inventory has room for some of a stack.
+    pub(crate) fn carries_more(&self, stack: &ItemStack) -> bool {
+        let max = magnetite_data::items::max_stack_size(stack.item).min(99);
+        self.carried_items().is_some_and(|v| {
+            v.iter().any(|s| {
+                s.is_empty()
+                    || s.item == stack.item && s.components == stack.components && s.count < max
+            })
+        })
+    }
+
+    /// Adds a stack to the inventory and returns what does not fit.
+    pub(crate) fn carry_more(&mut self, stack: ItemStack) -> ItemStack {
+        let Some(mut items) = self.carried_items() else {
+            return stack;
+        };
+        let left = if stack.is_empty() {
+            stack
+        } else {
+            add_to(&mut items, stack)
+        };
+        if let Some(m) = self.mob_mut() {
+            m.x.carried = items;
+        }
+        left
+    }
+
     /// Sets one slot of that inventory, false when the mob has no such slot.
     pub fn set_carried_item(&mut self, slot: usize, item: ItemStack) -> bool {
         let Some(mut v) = self.carried_items() else {
@@ -143,7 +170,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Stack in a numbered slot, none when the entity has no such slot, like getSlot. Players are left to the game.
+    /// Stack in a numbered slot, none when the entity has no such slot. Players are left to the game.
     pub fn slot_item(&self, slot: i32) -> Option<ItemStack> {
         match &self.body {
             Body::Player(_) | Body::Orb(_) | Body::Falling(_) => None,
@@ -211,7 +238,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Puts a stack in a numbered slot, false when the slot refuses it or is missing, like SlotAccess set.
+    /// Puts a stack in a numbered slot, false when the slot refuses it or is missing.
     pub fn set_slot_item(&mut self, slot: i32, item: ItemStack, fx: &mut Vec<Effect>) -> bool {
         if self.slot_item(slot).is_none() {
             return false;
@@ -235,7 +262,7 @@ impl<P> Entity<P> {
         match held {
             Held::Arrow => {
                 if let Some(t) = self.thing_mut() {
-                    // An empty stack brings back the default pickup item, like setPickupItemStack.
+                    // An empty stack brings back the default pickup item.
                     t.api.item = (!item.is_empty()).then_some(item);
                 }
                 return true;
@@ -297,7 +324,7 @@ impl<P> Entity<P> {
         let Some(index) = equipment_index(slot) else {
             return false;
         };
-        // Worn slots only take items that go there, like createEquipmentSlotAccess.
+        // Worn slots only take items that go there.
         let checked = !matches!(index, equip::HEAD | equip::MAINHAND | equip::OFFHAND);
         if checked && !item.is_empty() && self.slot_for_item(&item) != index {
             return false;
@@ -312,7 +339,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Adds or removes the chest of a donkey, mule or llama, like AbstractChestedHorse getSlot 499.
+    // Adds or removes the chest of a donkey, mule or llama.
     fn set_chest_slot(&mut self, item: &ItemStack) -> bool {
         let chest = stack_of("minecraft:chest");
         let want = if item.is_empty() {
@@ -336,7 +363,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Item a fireball shows, the fire charge unless set, like Fireball getItem.
+    /// Item a fireball shows, the fire charge unless set.
     pub fn fireball_item(&self) -> ItemStack {
         match self.meta.get(fireball::DATA_ITEM_STACK.index) {
             Some(MetaValue::ItemStack(s)) if !s.is_empty() => s.clone(),
@@ -344,7 +371,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Writes the inventory of a piglin, pillager or wandering trader, like writeInventoryToTag.
+    /// Writes the inventory of a piglin, pillager or wandering trader.
     pub(crate) fn save_carried(&self, tag: &mut Compound) {
         let Some(items) = self.carried_items() else {
             return;
@@ -357,7 +384,7 @@ impl<P> Entity<P> {
         tag.insert("Inventory".into(), Tag::List(list));
     }
 
-    /// Reads the inventory saved by save_carried, merging stacks like SimpleContainer addItem.
+    /// Reads the inventory saved by save_carried, merging stacks.
     pub(crate) fn load_carried(&mut self, tag: &Compound) {
         let Some(size) = carried_size(self.kind.name) else {
             return;
@@ -377,7 +404,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Drops the inventory of a piglin on death, like Piglin dropCustomDeathLoot.
+    /// Drops the inventory of a piglin on death.
     pub(crate) fn drop_carried(&mut self, out: &mut Vec<ItemStack>) {
         if self.kind.name != "minecraft:piglin" {
             return;
@@ -424,7 +451,7 @@ impl crate::loot::LootSlots for PartySlots {
 }
 
 impl<P> Entity<P> {
-    /// Copies every numbered slot the entity has, like the slot provider of its loot.
+    /// Copies every numbered slot the entity has.
     pub fn slot_snapshot(&self) -> SlotSnapshot {
         SlotSnapshot::of(self.id, |n| self.slot_item(n))
     }
@@ -444,12 +471,12 @@ impl crate::loot::LootSlots for SlotSnapshot {
     }
 }
 
-// Adds a stack to a list, topping up equal stacks first, like SimpleContainer addItem.
-fn add_to(items: &mut [ItemStack], mut stack: ItemStack) {
+// Adds a stack to a list, topping up equal stacks first.
+fn add_to(items: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
     let max = magnetite_data::items::max_stack_size(stack.item).min(99);
     for s in items.iter_mut() {
         if stack.count <= 0 {
-            return;
+            return ItemStack::empty();
         }
         if !s.is_empty() && s.item == stack.item && s.components == stack.components {
             let n = (max - s.count).min(stack.count).max(0);
@@ -460,7 +487,12 @@ fn add_to(items: &mut [ItemStack], mut stack: ItemStack) {
     if let Some(s) = items.iter_mut().find(|s| s.is_empty())
         && stack.count > 0
     {
-        *s = stack;
+        *s = std::mem::replace(&mut stack, ItemStack::empty());
+    }
+    if stack.count > 0 {
+        stack
+    } else {
+        ItemStack::empty()
     }
 }
 

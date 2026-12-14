@@ -400,7 +400,7 @@ public final class MenuViews {
             return plan.validator;
         }
 
-        /** Tells whether the menu stays open for its validator, like Paper stillValidWithApi. */
+        /** Tells whether the menu stays open for its validator. */
         public boolean stillValid() {
             Predicate<? super HumanEntity> v = plan.validator;
             if (v == null) {
@@ -418,7 +418,7 @@ public final class MenuViews {
             return plan.route != Route.OPEN;
         }
 
-        /** Opens this view for its player like Paper openInventory with a built view. */
+        /** Opens this view for its player. */
         public void openFor(MagnetitePlayer p) {
             bind(0);
             queued = -1;
@@ -474,7 +474,7 @@ public final class MenuViews {
             replay();
         }
 
-        /** Asks Rust to resend the offers of the trading menu, like Paper MerchantView updateRecipes. */
+        /** Asks Rust to resend the offers of the trading menu. */
         void sendOffers(Merchant m) {
             send(OP_OFFERS, offers(new Wire.Writer(), m));
         }
@@ -511,7 +511,7 @@ public final class MenuViews {
 
     // Typed views
 
-    /** Anvil view, like CraftAnvilView. */
+    /** Anvil view. */
     public static final class Anvil extends Linked implements AnvilView {
         private @Nullable String rename;
         private int itemCount;
@@ -584,7 +584,7 @@ public final class MenuViews {
         }
     }
 
-    /** Beacon view, like CraftBeaconView. */
+    /** Beacon view. */
     public static final class Beacon extends Linked implements BeaconView {
         private int primary;
         private int secondary;
@@ -628,7 +628,7 @@ public final class MenuViews {
             field(F_SECONDARY, F_SECONDARY, new Wire.Writer().i32(secondary));
         }
 
-        // Beacon menus send an effect as its id plus one, like BeaconMenu encodeEffect.
+        // Beacon menus send an effect as its id plus one.
         private static @Nullable PotionEffectType effect(int id) {
             if (id <= 0) {
                 return null;
@@ -642,7 +642,7 @@ public final class MenuViews {
         }
     }
 
-    /** Brewing stand view, like CraftBrewingStandView. */
+    /** Brewing stand view. */
     public static final class Brewing extends Linked implements BrewingStandView {
         private final int[] data = {0, 0, 400};
 
@@ -699,7 +699,7 @@ public final class MenuViews {
         }
     }
 
-    /** Crafter view, like CraftCrafterView. */
+    /** Crafter view. */
     public static final class Crafter extends Linked implements CrafterView {
         private int disabled;
 
@@ -749,7 +749,7 @@ public final class MenuViews {
         }
     }
 
-    /** Enchanting table view, like CraftEnchantmentView. */
+    /** Enchanting table view. */
     public static final class Enchanting extends Linked implements EnchantmentView {
         private int seed;
         private final @Nullable EnchantmentOffer[] offers = new EnchantmentOffer[3];
@@ -807,7 +807,7 @@ public final class MenuViews {
         }
     }
 
-    /** Furnace view, like CraftFurnaceView. */
+    /** Furnace view. */
     public static final class Furnace extends Linked implements FurnaceView {
         private final int[] data = new int[4];
 
@@ -830,7 +830,6 @@ public final class MenuViews {
             return (FurnaceInventory) super.getTopInventory();
         }
 
-        // Like AbstractFurnaceMenu getBurnProgress.
         @Override
         public float getCookTime() {
             int progress = datum(2);
@@ -838,7 +837,6 @@ public final class MenuViews {
             return total != 0 && progress != 0 ? Math.clamp(progress / (float) total, 0f, 1f) : 0f;
         }
 
-        // Like AbstractFurnaceMenu getLitProgress.
         @Override
         public float getBurnTime() {
             int duration = datum(1);
@@ -866,7 +864,7 @@ public final class MenuViews {
         }
     }
 
-    /** Jukebox menu view, like CraftJukeboxView. */
+    /** Jukebox menu view. */
     public static final class Jukebox extends Linked implements JukeboxView {
 
         Jukebox(HumanEntity player, Inventory top, Component title, Plan plan) {
@@ -879,7 +877,7 @@ public final class MenuViews {
         }
     }
 
-    /** Lectern view, like CraftLecternView. */
+    /** Lectern view. */
     public static final class Lectern extends Linked implements LecternView {
         private int page;
 
@@ -906,7 +904,7 @@ public final class MenuViews {
         }
     }
 
-    /** Loom view, like CraftLoomView. */
+    /** Loom view. */
     public static final class Loom extends Linked implements LoomView {
 
         Loom(HumanEntity player, Inventory top, Component title, Plan plan) {
@@ -941,7 +939,7 @@ public final class MenuViews {
         }
     }
 
-    /** Trading view, like CraftMerchantView. */
+    /** Trading view. */
     public static final class Trading extends Linked implements MerchantView {
         private final @Nullable Merchant merchant;
 
@@ -971,7 +969,7 @@ public final class MenuViews {
             throw new IllegalStateException("The merchant of this trading menu is gone");
         }
 
-        /** Index of the selected trade, like MerchantInventory getSelectedRecipeIndex. */
+        /** Index of the selected trade. */
         int selected() {
             State s = live();
             return s == null ? 0 : s.value(0, 0);
@@ -986,7 +984,7 @@ public final class MenuViews {
         }
     }
 
-    /** Stonecutter view, like CraftStonecutterView. */
+    /** Stonecutter view. */
     public static final class Stonecutter extends Linked implements StonecutterView {
 
         Stonecutter(HumanEntity player, Inventory top, Component title, Plan plan) {

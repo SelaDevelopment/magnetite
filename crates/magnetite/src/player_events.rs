@@ -5,7 +5,7 @@ use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::WireWriter;
 use magnetite_protocol::types::ItemStack;
 
-/// Which entity use events fire, like the old interact at and interact packets.
+/// Which entity use events fire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UseMode {
     /// The at event and then the plain event, for every entity but armor stands.
@@ -90,6 +90,28 @@ pub(crate) fn exp_cooldown(id: i32, cooldown: i32, reason: i32) -> i32 {
 pub(crate) fn toggle_flight(id: i32, flying: bool) -> bool {
     fire(ev::TOGGLE_FLIGHT, |w| {
         w.int(id).int(i32::from(flying));
+    })
+    .is_some_and(|v| v.cancelled())
+}
+
+/// A player about to start or stop gliding. True when cancelled.
+pub(crate) fn glide_change(id: i32, on: bool) -> bool {
+    pose_event(id, 0, i32::from(on))
+}
+
+/// A player about to start or stop swimming. True when cancelled.
+pub(crate) fn swim_change(id: i32, on: bool) -> bool {
+    pose_event(id, 1, i32::from(on))
+}
+
+/// A player takes another pose.
+pub(crate) fn pose_change(id: i32, pose: i32) {
+    pose_event(id, 2, pose);
+}
+
+fn pose_event(id: i32, what: i32, value: i32) -> bool {
+    fire(ev::POSE, |w| {
+        w.int(id).int(what).int(value);
     })
     .is_some_and(|v| v.cancelled())
 }
@@ -313,7 +335,7 @@ pub(crate) fn recipe_discover(id: i32, key: &str) -> Option<bool> {
     Some(!v.has(2))
 }
 
-/// Client settings about to apply, like updateOptions. Hands are 0 left and 1 right.
+/// Client settings about to apply. Hands are 0 left and 1 right.
 pub(crate) fn client_info(
     e: &crate::game::GameEntity,
     info: &magnetite_protocol::packets::config::ClientInformation,
@@ -472,7 +494,7 @@ pub(crate) struct AnvilFacts {
     pub cost: i32,
     pub repair_count: i32,
     pub rename: String,
-    /// Cost that is too expensive, like the Paper anvil view.
+    /// Cost that is too expensive.
     pub max_cost: i32,
     /// Enchantments may go past their maximum level.
     pub bypass: bool,

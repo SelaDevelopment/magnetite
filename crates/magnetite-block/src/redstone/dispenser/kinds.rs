@@ -19,7 +19,7 @@ use magnetite_entity::dispense::{Kind, Shoot, projectile_data, projectile_entity
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack, VarInt};
 
-// Where one dispense acts, like BlockSource with the block in front.
+// Where one dispense acts.
 struct At {
     pos: Pos,
     s: u32,
@@ -27,7 +27,7 @@ struct At {
     target: Pos,
 }
 
-/// Runs one behaviour on a slot and says how it went, like DispenseBehavior.execute.
+/// Runs one behaviour on a slot and says how it went.
 pub(super) fn execute(
     level: &mut dyn Level,
     pos: Pos,
@@ -95,7 +95,7 @@ fn rotation(dir: Dir) -> Compound {
     data
 }
 
-// The entity type a stack names in its entity data, like TypedEntityData.getType.
+// The entity type a stack names in its entity data.
 fn entity_type(item: &ItemStack) -> Option<&'static str> {
     match crate::items::stack::patched(item, "minecraft:entity_data") {
         Some(ComponentValue::TypedData(d)) => u32::try_from(d.kind)
@@ -109,7 +109,7 @@ fn entity_type(item: &ItemStack) -> Option<&'static str> {
     }
 }
 
-// True when a block pattern of one aisle is found around a position, like BlockPattern.find.
+// True when a block pattern of one aisle is found around a position.
 fn pattern_found(
     level: &dyn Level,
     origin: Pos,
@@ -156,7 +156,7 @@ fn pattern_found(
     false
 }
 
-// True when a carved pumpkin at a position would finish a golem, like canSpawnGolem.
+// True when a carved pumpkin at a position would finish a golem.
 fn can_spawn_golem(level: &dyn Level, pos: Pos) -> bool {
     let snow = |c: char, s: u32| c == ' ' || state::is(s, "minecraft:snow_block");
     let iron = |c: char, s: u32| match c {
@@ -170,7 +170,7 @@ fn can_spawn_golem(level: &dyn Level, pos: Pos) -> bool {
         || pattern_found(level, pos, &[" ", "#"], &copper)
 }
 
-// True when a wither skull at a position would finish a wither, like canSpawnMob.
+// True when a wither skull at a position would finish a wither.
 fn can_spawn_wither(level: &dyn Level, pos: Pos) -> bool {
     let min_y = level.dim_type().min_y;
     if pos[1] < min_y + 2 || level.rule("difficulty") == 0 {
@@ -184,7 +184,7 @@ fn can_spawn_wither(level: &dyn Level, pos: Pos) -> bool {
     pattern_found(level, pos, &["   ", "###", "~#~"], &base)
 }
 
-// Skull rotation for a dispenser facing, like RotationSegment.convertToSegment.
+// Skull rotation for a dispenser facing.
 fn rotation_segment(dir: Dir) -> i32 {
     match dir {
         Dir::South => 0,
@@ -213,7 +213,7 @@ fn can_pickup(s: u32) -> bool {
         || state::has(s, "waterlogged") && state::flag(s, "waterlogged")
 }
 
-// True for blocks a flint and steel lights, like the canLight checks.
+// True for blocks a flint and steel lights.
 fn can_light(s: u32) -> bool {
     if !state::has(s, "lit") || state::flag(s, "lit") || state::flag(s, "waterlogged") {
         return false;
@@ -223,7 +223,7 @@ fn can_light(s: u32) -> bool {
         || state::name(s).ends_with("candle_cake")
 }
 
-// Resets a full beehive, like releaseBeesAndResetHoneyLevel.
+// Resets a full beehive.
 fn reset_hive(level: &mut dyn Level, target: Pos, ts: u32) {
     set_block(level, target, state::with_int(ts, "honey_level", 0), 3);
     level.release_bees(target, None);
@@ -235,7 +235,7 @@ fn full_hive(ts: u32) -> bool {
         && state::int(ts, "honey_level") >= 5
 }
 
-// True for a stack holding a potion of water, like PotionContents.is water.
+// True for a stack holding a potion of water.
 fn holds_water(item: &ItemStack) -> bool {
     let water = magnetite_data::registries::POTION
         .id("minecraft:water")
@@ -320,7 +320,7 @@ fn convert_to_mud(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) ->
     Outcome::Success
 }
 
-// Empties a filled bucket in front, like DispensibleContainerItem.emptyContents.
+// Empties a filled bucket in front.
 fn empty_contents(level: &mut dyn Level, target: Pos, item: &ItemStack, content: Content) -> bool {
     if let Content::Mob(mob) = content {
         level.sound(
@@ -338,7 +338,7 @@ fn empty_contents(level: &mut dyn Level, target: Pos, item: &ItemStack, content:
     };
     let placed = bucket::empty_contents(level, content, target, false, None);
     if placed && let Some(mob) = mob {
-        // Like MobBucketItem checkExtraContent, the mob comes back with what the bucket kept.
+        // The mob comes back with what the bucket kept.
         bucket::spawn_mob(level, mob, target, item);
         crate::game_event(level, crate::GameEvent::EntityPlace, target, None, None);
     }
@@ -374,7 +374,7 @@ fn equip(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome 
 }
 
 fn equip_chest(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
-    // Only a chest fits the chest slot of a horse, like its slot access.
+    // Only a chest fits the chest slot of a horse.
     if !is_item(&me.items[slot], "minecraft:chest") {
         return Outcome::Failure;
     }
@@ -448,7 +448,7 @@ fn fill_bucket(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Ou
 
 fn grow_plant(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
     let target = at.target;
-    // Like Paper, a cancelled fertilize event still uses up the bone meal.
+    // A cancelled fertilize event still uses up the bone meal.
     let grew = crate::ticking::fertilize(level, target, -1, |l| {
         crate::ticking::bonemeal(l, target) || crate::items::grow_water_plant(l, target, Dir::Up)
     }) != crate::ticking::Fertilized::No;
@@ -468,10 +468,10 @@ fn ignite(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome
     let target = at.target;
     let ts = level.block(target);
     let lit = if level.use_on_entity(target, &item, EntityUse::Ignite) {
-        // An explosive sulfur cube was lit, like tryIgniteExplosiveEntities.
+        // An explosive sulfur cube was lit.
         true
     } else if crate::ticking::fire_can_be_placed_at(level, target) {
-        // Like Paper, a cancelled ignite still wears the flint and steel.
+        // A cancelled ignite still wears the flint and steel.
         let cause = crate::plugin::cause::FLINT_AND_STEEL;
         if !crate::plugin::ignite(target, cause, Some(at.pos), None) {
             let fire = crate::ticking::fire_state(level, target);
@@ -592,7 +592,7 @@ fn place_minecart(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) ->
     Outcome::Success
 }
 
-// Entities that stop a block placing, like Entity.blocksBuilding.
+// Entities that stop a block placing.
 fn blocks_building(kind: &magnetite_data::entities::EntityTypeInfo) -> bool {
     if kind.category != "misc" {
         return true;
@@ -606,7 +606,7 @@ fn blocks_building(kind: &magnetite_data::entities::EntityTypeInfo) -> bool {
         || n.ends_with("minecart")
 }
 
-// True when an entity stands where a block would collide, like Level.isUnobstructed.
+// True when an entity stands where a block would collide.
 fn obstructed(level: &dyn Level, state: u32, pos: Pos) -> bool {
     let p = target_vec(pos);
     let boxes: Vec<[f64; 6]> = magnetite_data::blocks::collision_boxes(state)
@@ -652,7 +652,7 @@ fn obstructed(level: &dyn Level, state: u32, pos: Pos) -> bool {
     })
 }
 
-// Standing or wall variant of a block item, like StandingAndWallBlockItem.
+// Standing or wall variant of a block item.
 fn standing_or_wall(
     level: &dyn Level,
     ctx: &PlaceContext,
@@ -679,7 +679,7 @@ fn standing_or_wall(
     None
 }
 
-// Places the block of a block item in front, like BlockItem.place with a DirectionalPlaceContext.
+// Places the block of a block item in front.
 fn place_block(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
     let Some(info) = magnetite_data::item_components::info(me.items[slot].item) else {
         return Outcome::Failure;
@@ -742,7 +742,7 @@ fn place_block(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Ou
         return Outcome::Failure;
     };
     let buildable = survives && !obstructed(&*level, state, target);
-    // The block item place check asks plugins with no player, like BlockItem.canPlace.
+    // The block item place check asks plugins with no player.
     if !crate::plugin::can_build(target, -1, state, buildable, 0) {
         return Outcome::Failure;
     }
@@ -802,7 +802,7 @@ fn shear(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome 
     Outcome::Success
 }
 
-// Spawns the projectile an item flies as, like asProjectile then shoot.
+// Spawns the projectile an item flies as.
 fn projectile(
     level: &mut dyn Level,
     at: &At,
@@ -818,7 +818,7 @@ fn projectile(
         f64::from(shot.power),
         f64::from(shot.uncertainty),
     );
-    // A fire charge flies off slowly along the spread direction, like FireChargeItem asProjectile.
+    // A fire charge flies off slowly along the spread direction.
     if kind == "minecraft:small_fireball" {
         let len = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
         if len >= 1.0e-5 {
@@ -835,11 +835,11 @@ fn shoot_projectile(
     slot: usize,
     shot: &Shoot,
 ) -> Outcome {
-    // Only items that fly as an entity shoot, like the ProjectileItem check.
+    // Only items that fly as an entity shoot.
     let Some(kind) = projectile_entity(&me.items[slot]) else {
         return Outcome::Failure;
     };
-    // Plugins see the facing as the velocity and may aim the shot elsewhere, like Paper.
+    // Plugins see the facing as the velocity and may aim the shot elsewhere.
     let Some((aim, item, same)) = gate(level, at.pos, at.s, me, slot, step_vec(at.dir)) else {
         return Outcome::Success;
     };
@@ -896,7 +896,7 @@ fn spawn_wither(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> O
         return Outcome::Success;
     }
     let target = at.target;
-    // Only a wither skeleton skull finishes a wither, like canSpawnMob.
+    // Only a wither skeleton skull finishes a wither.
     let skull = is_item(&me.items[slot], "minecraft:wither_skeleton_skull");
     if !skull || !state::is_air(level.block(target)) || !can_spawn_wither(level, target) {
         return Outcome::Failure;

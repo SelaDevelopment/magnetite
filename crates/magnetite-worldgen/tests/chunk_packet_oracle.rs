@@ -205,7 +205,7 @@ fn layout(b: &[u8], sections: usize) -> Layout {
     }
 }
 
-// A terrain chunk written in index order like generate_terrain, or column by column from the top like the vanilla fill.
+// A terrain chunk written in index order like generate_terrain, or column by column from the top.
 fn chunk_from(pos: ChunkPos, t: &TerrainChunk, min_y: i32, height: i32, columns: bool) -> Chunk {
     let mut c = Chunk::with_height(pos, 0, min_y, height);
     for (s, b) in c.sections.iter_mut().zip(&t.biomes.sections) {

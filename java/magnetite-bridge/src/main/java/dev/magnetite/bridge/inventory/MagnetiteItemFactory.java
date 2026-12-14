@@ -105,7 +105,7 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
         if (components < 0) {
             return plain;
         }
-        // Like ItemParser, the component argument patches the new stack.
+        // The component argument patches the new stack.
         ItemStack parsed = ItemOps.modify(plain, input.strip().substring(components));
         if (parsed == null) {
             throw new IllegalArgumentException("Could not parse ItemStack: " + input);
@@ -205,6 +205,7 @@ public final class MagnetiteItemFactory extends AbstractItemFactory {
     @Override
     public HoverEvent<HoverEvent.ShowItem> asHoverEvent(ItemStack item, UnaryOperator<HoverEvent.ShowItem> op) {
         Key key = item.getType().getKey();
-        return HoverEvent.showItem(op.apply(HoverEvent.ShowItem.showItem(key, item.getAmount())));
+        return HoverEvent.showItem(op.apply(
+                HoverEvent.ShowItem.showItem(key, item.getAmount()).dataComponents(HoverComponents.of(item))));
     }
 }

@@ -1,4 +1,4 @@
-// Enchantment effect components like EnchantmentHelper. Entity effects go to the game.
+// Enchantment effect components. Entity effects go to the game.
 
 use crate::item_info;
 use crate::loot::{self, LootAttack, LootContext, LootEntity, LootEnv, LootWorld};
@@ -8,7 +8,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Equipment slots in vanilla order, like EquipmentSlot VALUES.
+/// Equipment slots in vanilla order.
 pub const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
@@ -57,7 +57,7 @@ pub fn effects<'v>(def: &'v Value, component: &str) -> &'v [Value] {
         .map_or(&[], Vec::as_slice)
 }
 
-/// True if an enchantment works in a slot, like matchingSlot with the slot groups.
+/// True if an enchantment works in a slot.
 pub fn works_in(def: &Value, slot: &str) -> bool {
     let groups = match def.get("slots") {
         Some(Value::Array(a)) => a.iter().filter_map(Value::as_str).collect(),
@@ -80,7 +80,7 @@ pub fn has_component(stack: &ItemStack, component: &str) -> bool {
             .any(|(n, _)| definition(&n).is_some_and(|d| !effects(&d, component).is_empty()))
 }
 
-/// What the conditions of an enchantment effect may read, like the enchanted loot contexts.
+/// What the conditions of an enchantment effect may read.
 #[derive(Default, Clone, Copy)]
 pub struct EnchantContext<'a> {
     /// The this entity, the victim of a hit or the one wearing the item.
@@ -172,7 +172,7 @@ pub fn requirements_hold(
         .is_none_or(|r| loot::test(&mut Env { ctx, level, rng }, r, 0))
 }
 
-/// Runs a value effect such as add or multiply, like EnchantmentValueEffect process.
+/// Runs a value effect such as add or multiply.
 pub fn process(effect: &Value, level: i32, value: f32, rng: &mut Rng) -> f32 {
     let lv = |k: &str| loot::level_value(effect.get(k).unwrap_or(&Value::Null), level);
     let kind = effect.get("type").and_then(Value::as_str).map_or("", short);
@@ -264,7 +264,7 @@ pub fn modify_worn_value(
     value
 }
 
-/// True when a worn enchantment makes the wearer immune to a hit, like isImmuneToDamage.
+/// True when a worn enchantment makes the wearer immune to a hit.
 pub fn immune(
     equipment: &[(&'static str, ItemStack)],
     ctx: EnchantContext<'_>,
@@ -284,7 +284,7 @@ pub fn immune(
     })
 }
 
-/// Durability an item loses after its enchantments, like processDurabilityChange.
+/// Durability an item loses after its enchantments.
 pub fn durability_change(item: &ItemStack, amount: i32, rng: &mut Rng) -> i32 {
     if amount <= 0 {
         return amount;
@@ -296,14 +296,14 @@ pub fn durability_change(item: &ItemStack, amount: i32, rng: &mut Rng) -> i32 {
     modify_value("item_damage", item, ctx, amount as f32, rng) as i32
 }
 
-/// True when an item wears out, like isDamageableItem.
+/// True when an item wears out.
 pub fn damageable(item: &ItemStack) -> bool {
     !item.is_empty()
         && item_info::max_damage(item) > 0
         && item_info::patched(item, "unbreakable").is_none()
 }
 
-/// Wears an item after unbreaking like hurtAndBreak. True when it broke, leaving the stack empty.
+/// Wears an item after unbreaking. True when it broke, leaving the stack empty.
 pub fn wear(item: &mut ItemStack, amount: i32, rng: &mut Rng) -> bool {
     if !damageable(item) {
         return false;
@@ -324,7 +324,7 @@ pub fn wear(item: &mut ItemStack, amount: i32, rng: &mut Rng) -> bool {
     false
 }
 
-/// True for a worn out item that stays in its slot, like isBroken.
+/// True for a worn out item that stays in its slot.
 pub fn broken(item: &ItemStack) -> bool {
     damageable(item) && item_info::damage(item) >= item_info::max_damage(item)
 }
@@ -342,7 +342,7 @@ pub fn set_damage(item: &mut ItemStack, damage: i32) {
     });
 }
 
-/// Who an entity effect of a hit lands on, like EnchantmentTarget.
+/// Who an entity effect of a hit lands on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Target {
     /// The entity behind the damage.
@@ -454,7 +454,7 @@ fn post_attack_item(s: &Side<'_>, hit: &HitParties<'_>, rng: &mut Rng, out: &mut
     }
 }
 
-/// Post attack effects of a hit, victim gear first then weapon, like vanilla.
+/// Post attack effects of a hit, victim gear first then weapon.
 pub fn post_attack(hit: &HitParties<'_>, weapon: Option<&ItemStack>, rng: &mut Rng) -> Vec<Fired> {
     let mut out = Vec::new();
     if hit.victim.living {
@@ -485,7 +485,7 @@ pub fn post_attack(hit: &HitParties<'_>, weapon: Option<&ItemStack>, rng: &mut R
     out
 }
 
-/// Plain entity effects of one component on an item in a slot, like tick and doPostPiercingAttack.
+/// Plain entity effects of one component on an item in a slot.
 pub fn entity_effects(
     component: &str,
     item: &ItemStack,
@@ -522,7 +522,7 @@ pub fn entity_effects(
     out
 }
 
-/// One attribute modifier an enchantment adds, like EnchantmentAttributeEffect getModifier.
+/// One attribute modifier an enchantment adds.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttrMod {
     /// Attribute name without the namespace.
@@ -557,7 +557,7 @@ fn attr_mod(effect: &Value, level: i32, slot: &str) -> Option<AttrMod> {
     })
 }
 
-/// Attribute modifiers the enchantments of an item add in a slot, like forEachModifier.
+/// Attribute modifiers the enchantments of an item add in a slot.
 pub fn attribute_mods(item: &ItemStack, slot: &str) -> Vec<AttrMod> {
     let mut out = Vec::new();
     if item.is_empty() {
@@ -630,7 +630,7 @@ pub struct Wearer<'a> {
     pub pos: Vec3,
 }
 
-// A location effect turned on or changed block, like onChangedBlock, or off, like onDeactivated.
+// A location effect turned on or changed block, or off.
 fn location_effect(
     effect: &Value,
     level: i32,
@@ -671,7 +671,7 @@ fn location_effect(
     }
 }
 
-/// Runs the location changed effects of one item in a slot like runLocationChangedEffects.
+/// Runs the location changed effects of one item in a slot.
 pub fn location_changed(
     item: &ItemStack,
     w: Wearer<'_>,
@@ -737,7 +737,7 @@ fn stop_one(
     });
 }
 
-/// Turns off the active location effects of a slot, like stopLocationBasedEffects.
+/// Turns off the active location effects of a slot.
 pub fn stop_location(w: Wearer<'_>, active: &mut Vec<ActiveEffect>, out: &mut Vec<LocationOut>) {
     let names: Vec<String> = active
         .iter()
@@ -797,7 +797,7 @@ impl<P> crate::entity::Entity<P> {
         (self.loot_entity(), loot::kill_attack(src, gear.as_ref()))
     }
 
-    /// Protection points of a mob's enchanted gear against a hit, like getDamageProtection.
+    /// Protection points of a mob's enchanted gear against a hit.
     pub fn enchant_protection(&mut self, src: &crate::entity::DamageSource) -> f32 {
         if !self.enchanted_gear() {
             return 0.0;
@@ -812,7 +812,7 @@ impl<P> crate::entity::Entity<P> {
         modify_worn_value("damage_protection", &who.equipment, ctx, 0.0, &mut self.rng)
     }
 
-    /// True when a mob's enchanted gear makes it immune to a hit, like isImmuneToDamage.
+    /// True when a mob's enchanted gear makes it immune to a hit.
     pub fn enchant_immune(&mut self, src: &crate::entity::DamageSource) -> bool {
         if !self.enchanted_gear() {
             return false;

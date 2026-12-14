@@ -231,7 +231,7 @@ impl Game {
             None => self.console_source(),
         };
         let dispatcher = self.dispatcher.clone();
-        // With plugins the player permissions pick the vanilla commands, like Paper.
+        // With plugins the player permissions pick the vanilla commands.
         let tree = player.and_then(|id| self.exec_tree(id, source.level));
         let mut host = Host {
             game: self,
@@ -291,7 +291,7 @@ impl Game {
         self.flush_command_outbox();
     }
 
-    /// Runs a command as an entity from its own position with level two, like a command block minecart.
+    /// Runs a command as an entity from its own position with level two.
     pub(crate) fn run_entity_command(&mut self, id: i32, line: &str) {
         let Some(e) = self.entities.get(id) else {
             return;
@@ -353,7 +353,7 @@ impl Game {
     pub(crate) fn console_suggest(&mut self, text: &str) -> (usize, Vec<String>) {
         // Completion works on chat lines, so the console line gets the slash it lacks.
         let line = format!("/{text}");
-        // Like Paper the async event goes first, then vanilla and Java plugin commands merged.
+        // The async event goes first, then vanilla and Java plugin commands merged.
         let found = match self.plugin_async_suggest(-1, &line) {
             Some(found) => found,
             None => {
@@ -385,7 +385,7 @@ impl Game {
         (start.saturating_sub(1).min(text.len()), s.list)
     }
 
-    /// Answers a tab completion request like Paper, async event first, then vanilla with plugins.
+    /// Answers a tab completion request, async event first, then vanilla with plugins.
     pub(crate) fn suggest(&mut self, id: i32, txn: i32, text: &str) {
         let found = match self.plugin_async_suggest(id, text) {
             Some(found) => found,
@@ -508,7 +508,7 @@ impl Game {
         // Commands, plugins and the management server all change the difficulty through the world.
         crate::survival::rules::set_difficulty(self.world.difficulty as u8);
         let bits = std::mem::take(&mut self.world.changed);
-        // Players with a plugin time keep it, like CraftBukkit player time.
+        // Players with a plugin time keep it.
         let own_time = self.host.player_ops.lock().time.clone();
         if bits & changed::TIME != 0 {
             let p = self.time_packet();
@@ -615,7 +615,7 @@ impl Game {
     }
 }
 
-/// Name of an entity, its custom name or else what its kind is called, like getName.
+/// Name of an entity, its custom name or else what its kind is called.
 pub(crate) fn entity_name(e: &GameEntity) -> Component {
     use magnetite_data::{blocks, entity_data, registries};
     use magnetite_entity::Body;
@@ -735,7 +735,7 @@ impl Server for Host<'_> {
     }
 
     fn console(&mut self, line: String) {
-        // RCON gets the replies of its command, joined like vanilla RconConsoleSource.
+        // RCON gets the replies of its command, joined.
         if let Some(out) = &mut self.game.admin.capture {
             out.push_str(&line);
             return;
@@ -853,7 +853,7 @@ impl Server for Host<'_> {
     }
 
     fn set_block(&mut self, pos: [i32; 3], state: u32) -> bool {
-        // Like vanilla setblock, with block entities and neighbour updates.
+        // With block entities and neighbour updates.
         self.game
             .with_level(|level| magnetite_block::command_set_block(level, pos, state, false))
     }
@@ -1185,7 +1185,7 @@ impl Server for Host<'_> {
 
     fn reload_datapacks(&mut self) {
         self.game.world.cmd.loaded = false;
-        // The template manager forgets every template on a reload, like onResourceManagerReload.
+        // The template manager forgets every template on a reload.
         magnetite_worldgen::structure::template::Template::clear_cache();
     }
 
@@ -1341,7 +1341,7 @@ impl Game {
             magnetite_command::advancement::set_registry(
                 magnetite_command::advancement::Registry::vanilla_with(&extra),
             );
-            // Advancements plugins loaded without saving them go with a reload, like Paper.
+            // Advancements plugins loaded without saving them go with a reload.
             self.host.clear_plugin_advancements();
             magnetite_entity::set_pack_loot_tables(
                 lib.json
@@ -1397,6 +1397,7 @@ impl Game {
                 });
             }
         }
+        self.settle_scores();
         self.flush_command_outbox();
     }
 

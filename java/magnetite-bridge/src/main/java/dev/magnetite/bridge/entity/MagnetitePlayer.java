@@ -211,7 +211,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     /** Marks the player offline, retires entity tasks and drops permission subscriptions. */
     public void invalidate() {
-        // Like CraftPlayer on quit, the conversations end before the player goes.
+        // The conversations end before the player goes.
         abandonAllConversations();
         MapPusher.quit(this);
         online = false;
@@ -451,7 +451,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
-    // Like Paper, a request waits for the client answer, which Rust collects for the next poll.
+    // A request waits for the client answer, which Rust collects for the next poll.
     @Override
     public CompletableFuture<byte @Nullable []> retrieveCookie(NamespacedKey key) {
         String name = key.asString();
@@ -515,7 +515,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (value != null) {
             return value;
         }
-        // Before the client sent its options the vanilla defaults apply, like ClientInformation.
+        // Before the client sent its options the vanilla defaults apply.
         Object fallback = option == ClientOption.VIEW_DISTANCE
                 ? Integer.valueOf(getClientViewDistance())
                 : ClientOptions.all(getLocale(), 2, 0, true, 0, 1, false, true, 0).get(option);
@@ -695,7 +695,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         };
     }
 
-    // Like Paper, a rotation change is a teleport without events.
+    // A rotation change is a teleport without events.
     @Override
     public void setRotation(float yaw, float pitch) {
         Location at = getLocation();
@@ -979,7 +979,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         Effects.blocks(id, records);
     }
 
-    // Experience math, like vanilla Player.
+    // Experience math.
 
     private static int pointsFor(int level) {
         if (level >= 30) {
@@ -1059,7 +1059,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public boolean teleport(Location location, TeleportCause cause, TeleportFlag... flags) {
         Objects.requireNonNull(location, "location");
-        // Like Paper, a blocking teleport belongs to the Server thread, teleportAsync is for others.
+        // A blocking teleport belongs to the Server thread, teleportAsync is for others.
         if (!ServerThread.isCurrent()) {
             throw new IllegalStateException("Asynchronous player teleport!");
         }
@@ -1111,7 +1111,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void sendMessage(String message) {
-        // Like CraftPlayer, a modal conversation keeps other messages away.
+        // A modal conversation keeps other messages away.
         if (!isConversingModaly()) {
             sendMessage(Text.fromLegacyMessage(message));
         }
@@ -1136,7 +1136,7 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void sendRawMessage(String message) {
-        // Like CraftChatMessage fromString, legacy colour codes become styles and links clickable.
+        // Legacy colour codes become styles and links clickable.
         sendMessage(Text.fromLegacyMessage(message));
     }
 
@@ -1366,7 +1366,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         listFooter(footer);
     }
 
-    // Resource packs, server links and report details, like CraftPlayer
+    // Resource packs, server links and report details
 
     private final PlayerPacks packs = new PlayerPacks(this);
 
@@ -2062,7 +2062,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
         MagnetiteInventoryView known = view instanceof MagnetiteInventoryView v ? v : null;
         if (state.window() == 0) {
-            // A view whose open is still queued shows as open, like Paper opens at once.
+            // A view whose open is still queued shows as open.
             if (known != null && known.pending(server.getCurrentTick())) {
                 return known;
             }
@@ -2101,7 +2101,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return null;
     }
 
-    /** Closes the open menu when the validator of its built view fails, like Paper stillValidWithApi each tick. */
+    /** Closes the open menu when the validator of its built view fails. */
     public void tickMenu() {
         if (openView instanceof MenuViews.Linked linked && linked.validator() != null
                 && !linked.pending(server.getCurrentTick()) && !linked.stillValid()) {
@@ -2327,7 +2327,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         permissible().removeAttachment(attachment);
     }
 
-    /** Recalculates the permissions and asks Rust to send the command tree again, like Paper. */
+    /** Recalculates the permissions and asks Rust to send the command tree again. */
     @Override
     public void recalculatePermissions() {
         PermissibleBase current = perm;
@@ -2555,7 +2555,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return new MagnetiteAdvancementProgress(id, advancement);
     }
 
-    /** Sends a signed message, as signed chat when from a signed command argument. */
+    /** Sends a signed message. */
     @Override
     public void sendMessage(SignedMessage message,
             ChatType.Bound boundChatType) {

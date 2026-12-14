@@ -50,7 +50,7 @@ fn state_flags() -> &'static StateFlags {
             for s in 0..b.state_count {
                 let id = b.first_state + s;
                 air[id as usize] = is_air;
-                // Kelp, seagrass and bubble columns hold water too, like the vanilla fluid state.
+                // Kelp, seagrass and bubble columns hold water too.
                 fluid[id as usize] =
                     magnetite_data::blocks::fluid(id) != magnetite_data::blocks::Fluid::None;
             }

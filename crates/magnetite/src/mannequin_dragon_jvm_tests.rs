@@ -36,7 +36,7 @@ fn look(s: &mut TestServer, seen: &mut Seen) {
     }
 }
 
-// Right clicks the top of a block with the main hand, like a client.
+// Right clicks the top of a block with the main hand.
 fn use_on_ground(s: &mut TestServer, pid: i32, at: [i32; 3]) {
     let p = magnetite_protocol::packets::play::UseItemOn {
         hand: 0,
@@ -129,7 +129,7 @@ fn plugins_use_mannequins_boss_bars_goals_and_the_dragon_fight() {
     while start.elapsed() < Duration::from_secs(150) && !seen.lines.iter().any(|l| l == "md done") {
         s.tick();
         look(&mut s, &mut seen);
-        // Once the plugin handed over the egg the player uses it on the ground, like a client.
+        // Once the plugin handed over the egg the player uses it on the ground.
         if !used && seen.lines.iter().any(|l| l.starts_with("md egg")) {
             used = true;
             use_on_ground(&mut s, id, [-3, y - 1, 3]);

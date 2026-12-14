@@ -2,7 +2,7 @@ use serde_json::Value;
 
 type Res<T> = Result<T, String>;
 
-/// Density function definitions of a noise router, as data pack JSON.
+/// Density function definitions of a noise router.
 #[derive(Debug, Clone)]
 pub struct RouterJson {
     pub temperature: Value,

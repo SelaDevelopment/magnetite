@@ -22,7 +22,7 @@ import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Sender of a command block like CraftBlockCommandSender, an operator whose output Rust keeps. */
+/** Sender of a command block, an operator whose output Rust keeps. */
 @SuppressWarnings("deprecation")
 final class MagnetiteBlockSender implements BlockCommandSender {
 
@@ -64,7 +64,7 @@ final class MagnetiteBlockSender implements BlockCommandSender {
         return said;
     }
 
-    /** Makes a command block minecart the sender like CraftMinecartCommand. */
+    /** Makes a command block minecart the sender. */
     CommandSender asMinecart(int id) {
         if (!(MagnetiteMob.byId(id) instanceof CommandMinecart cart)) {
             return this;

@@ -34,6 +34,26 @@ pub(crate) fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
     SLOTS.iter().find(|s| **s == slot).copied()
 }
 
+/// True when an entity type may wear or hold a stack in a slot by its equippable component.
+pub(crate) fn fits(stack: &ItemStack, slot: &str, kind: u32) -> bool {
+    let Some(own) = equip_slot(stack) else {
+        return slot == "mainhand";
+    };
+    if own != slot {
+        return false;
+    }
+    if let Some(ComponentValue::Equippable(e)) = patched(stack, "equippable") {
+        return match &e.allowed_entities {
+            None => true,
+            Some(HolderIdSet::Tag(t)) => crate::ext::in_entity_tag(kind, t.trim_start_matches('#')),
+            Some(HolderIdSet::Ids(ids)) => ids.iter().any(|&i| i as u32 == kind),
+        };
+    }
+    default_component(stack, "equippable")
+        .and_then(|v| v.get("allowed_entities"))
+        .is_none_or(|v| json_names(v, kind))
+}
+
 /// The visibility factor a stack worn in a slot gives a looker type. None when it does not apply.
 pub fn worn_visibility(stack: &ItemStack, slot: &str, looker: u32) -> Option<f64> {
     if stack.is_empty() || equip_slot(stack) != Some(slot) {
@@ -54,7 +74,7 @@ pub fn worn_visibility(stack: &ItemStack, slot: &str, looker: u32) -> Option<f64
     names.then_some(f64::from(vis as f32))
 }
 
-/// How far a looker type sees an entity like getVisibilityPercent. Gear lists worn stacks by slot.
+/// How far a looker type sees an entity. Gear lists worn stacks by slot.
 pub fn visibility_percent(
     sneaking: bool,
     invisible: bool,

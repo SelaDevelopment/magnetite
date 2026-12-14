@@ -167,7 +167,7 @@ pub(crate) struct Game {
     pub(crate) outbox: Vec<Outgoing>,
     /// Synched data sent to new trackers, per entity.
     pub(crate) pairing: HashMap<i32, Arc<Vec<DataValue>>, magnetite_entity::IdBuild>,
-    /// Broadcast state per entity, like vanilla ServerEntity.
+    /// Broadcast state per entity.
     pub(crate) trackers: HashMap<i32, EntityTracker, magnetite_entity::IdBuild>,
     /// Which entities each chunk held, per dimension, for tracking.
     pub(crate) members: HashMap<u8, crate::view::Members>,
@@ -197,6 +197,8 @@ pub(crate) struct Game {
     pub(crate) raids: crate::raids::Raids,
     /// Boss bars of dragons and withers.
     pub(crate) boss_bars: crate::bosses::BossBars,
+    /// What scoreboard objectives follow of the players.
+    pub(crate) following: crate::scores::Following,
     /// Timers of the phantom and patrol spawners.
     pub(crate) spawners: crate::spawners::Spawners,
     /// Lit sulfur cubes with the ticks left on their fuse.
@@ -262,7 +264,7 @@ impl Game {
                 world.spawn[2] as f64 + 0.5,
             ];
         }
-        // The max-world-size key caps every border like vanilla setAbsoluteMaxSize.
+        // The max-world-size key caps every border.
         world.cmd.border.absolute_max = config.max_world_size;
         magnetite_command::function::set_function_permission_level(
             config.function_permission_level,
@@ -411,6 +413,7 @@ impl Game {
             })),
             raids: crate::raids::Raids::load(&store.root),
             boss_bars: Default::default(),
+            following: Default::default(),
             spawners: Default::default(),
             sulfur_fuses: Vec::new(),
             ridden: HashMap::new(),
@@ -639,7 +642,7 @@ impl Game {
         }
     }
 
-    // While paused only connections, console and remote commands run, like vanilla tickConnection.
+    // While paused only connections, console and remote commands run.
     pub(crate) fn paused_tick(&mut self) {
         while let Some(join) = self.net.joins.pop() {
             self.join(join);
@@ -901,6 +904,7 @@ impl Game {
             && let Some(cg) = self.chunkgen.clone()
         {
             self.sync_old_chunks();
+            self.sync_edge_chunks(&[pos]);
             // Rare path for teleports and spawns into unknown land, it waits for generation.
             let chunk = cg.generate_now(pos);
             let fresh = chunk.generated;
@@ -1028,6 +1032,7 @@ impl Game {
             if !requests.is_empty() || cg.is_busy() {
                 self.sync_old_chunks();
             }
+            self.sync_edge_chunks(&requests);
             cg.request_all(requests);
             // Finished chunks arrive in bursts, so a tick takes the nearest while time is spare.
             let started = Instant::now();
@@ -1051,7 +1056,7 @@ impl Game {
                 self.light_added(&added);
                 self.spawn_saved_entities(saved);
                 for (&p, new) in added.iter().zip(fresh) {
-                    // A chunk the generator just made gets its first animals, like the spawn step.
+                    // A chunk the generator just made gets its first animals.
                     if new {
                         self.spawn_original_mobs(p);
                     }
@@ -1109,7 +1114,7 @@ impl Game {
         }
         c.lap(Part::Unload);
 
-        // Only chunks within simulation distance of a player or a forced chunk tick, like Paper.
+        // Only chunks within simulation distance of a player or a forced chunk tick.
         let players = self.player_sim_centers();
         let dim = self.dims.active;
         if self.sim_dim != dim {
@@ -1148,7 +1153,7 @@ impl Game {
                 self.load_requests.lock().insert(p);
             }
         }
-        // A pearl or plugin ticket loads its chunk and two rings around it, like vanilla level 31.
+        // A pearl or plugin ticket loads its chunk and two rings around it.
         let tickets = self.dims.cur.pearl_tickets.keys();
         for c in tickets.chain(self.dims.cur.plugin_tickets.keys()) {
             for dx in -2..=2 {
@@ -1230,6 +1235,7 @@ impl Game {
                 self.entities.reserve_id();
             }
         }
+        crate::combat::tint_arrow(&mut e);
         self.mob_spawn.added(e.kind);
         e.finalize_equipment(crate::survival::rules::difficulty());
         e.spawn_tick = self.tick;
@@ -1313,8 +1319,10 @@ impl Game {
                     ) => {}
                 Effect::HurtPlayer { id, src, amount } => {
                     let tick = self.tick;
+                    let teams = &self.world.cmd.scoreboard;
                     let more = crate::mobs::level_random(&self.world.cmd, |r| {
-                        crate::survival::hurt_queued(&mut self.entities, id, src, amount, tick, r)
+                        let who = (&mut self.entities, teams);
+                        crate::survival::hurt_queued(who, id, src, amount, tick, r)
                     });
                     self.apply_effects(more);
                 }
@@ -1323,6 +1331,7 @@ impl Game {
                         v.link.send_raw(bytes.clone());
                     }
                 }
+                Effect::Killed(k) => self.credit_kill(*k),
                 Effect::Respawn(id) => crate::survival::respawn_player(self, id),
                 Effect::Spawn(e) => {
                     self.add_entity(spawned(*e));
@@ -1341,10 +1350,11 @@ impl Game {
                 Effect::BlockHit {
                     hit,
                     dir,
+                    speed,
                     kind,
                     owner,
                     projectile,
-                } => self.projectile_block_hit(hit, dir, kind, owner, projectile),
+                } => self.projectile_block_hit(hit, (dir, speed), kind, owner, projectile),
                 Effect::Teleport { target, pos } => self.effect_teleport(target, pos),
                 Effect::ArrowHit {
                     arrow,
@@ -1356,18 +1366,24 @@ impl Game {
                     trigger,
                     args,
                 } => self.adv_trigger(player, trigger, args),
-                Effect::Ignite { target, seconds } => {
-                    crate::vehicles::potions::ignite(self, target, seconds)
-                }
+                Effect::Ignite { target, seconds } => crate::combat::ignite(self, target, seconds),
                 Effect::Vehicle(op) => crate::vehicles::apply(self, op),
                 Effect::MobEffect(e) => crate::vehicles::potions::apply_effect(self, e),
                 Effect::Splash(h) => crate::vehicles::potions::splash(self, *h),
                 Effect::Tracking { id, packet } => self.outbox.push(Outgoing::Tracking(id, packet)),
                 Effect::Sound { pos, packet } => self.outbox.push(Outgoing::Sound(pos, packet)),
+                Effect::SoundExcept {
+                    pos,
+                    packet,
+                    player,
+                } => self.outbox.push(Outgoing::SoundExcept(pos, packet, player)),
                 Effect::GameEvent(e) => self.queue_game_event(*e),
                 Effect::Enchanted(f) => crate::combat::apply_fired(self, *f),
                 Effect::ItemHit(h) => crate::combat::item_hit(self, *h),
-                Effect::AlertOthers { target, mobs } => self.alert_others(target, mobs),
+                Effect::Strike(s) => crate::combat::strike(self, *s),
+                Effect::AlertOthers { from, target, mobs } => {
+                    self.alert_others(from, target, mobs);
+                }
             }
         }
     }
@@ -1406,7 +1422,7 @@ impl Game {
         // Saved data is read before the spawn packets, which depend on it.
         let saved = self.store.read_player(link.uuid());
         self.host.load_pdc(link.uuid(), saved.as_ref());
-        // A forced game mode wins over the saved one, like vanilla calculateGameModeForNewPlayer.
+        // A forced game mode wins over the saved one.
         let mode = self.forced_game_mode().unwrap_or_else(|| {
             saved
                 .as_ref()
@@ -1492,6 +1508,7 @@ impl Game {
         }
         // The joining client knows none of its own data, skin layers included.
         crate::survival::resend_self_meta(&mut e);
+        self.follow_player(&mut e);
         self.add_entity(e);
         if let Some(t) = &saved {
             self.restore_player_links(id, t);
@@ -1522,7 +1539,7 @@ impl Game {
                     .as_ref()
                     .map_or(-1, crate::storage::saved_previous_mode),
                 is_flat: self.chunkgen.is_none() && !self.generator.is_debug(),
-                // The recovery compass points at the saved death spot, like the vanilla login.
+                // The recovery compass points at the saved death spot.
                 last_death: self
                     .entities
                     .get(id)
@@ -1595,7 +1612,7 @@ impl Game {
         }
         let java_owns_message = self.bridge.as_ref().is_some_and(|b| b.has(EventKind::Join));
         if !java_owns_message {
-            // A player whose cached name differs joins as renamed, like placeNewPlayer.
+            // A player whose cached name differs joins as renamed.
             let text = match &former {
                 Some(old) => format!(
                     "{} (formerly known as {old}) joined the game",
@@ -1652,6 +1669,7 @@ impl Game {
         };
         self.view_uuids.remove(&view.link.uuid());
         self.enter(view.dim);
+        crate::survival::wake_up(self, id);
         let released = self
             .entities
             .get_mut(id)
@@ -1768,7 +1786,7 @@ impl Game {
                 }
             }
         }
-        // Like vanilla, everyone gets the ping of everyone every 601 ticks.
+        // Everyone gets the ping of everyone every 601 ticks.
         if self.tick > 0 && self.tick.is_multiple_of(601) && !self.views.is_empty() {
             let entries = self
                 .views
@@ -1954,7 +1972,7 @@ impl Game {
         }
         let id = self.entities.reserve_id();
         let e = if info.name == "minecraft:item" {
-            // A summoned item without data is empty and vanishes on its first tick, like vanilla.
+            // A summoned item without data is empty and vanishes on its first tick.
             new_item(id, p, ItemStack::empty(), Some(Vec3::ZERO), 0, entity_rng())
         } else {
             new_mob(id, info, p, entity_rng()).or_else(|| {
@@ -2124,6 +2142,13 @@ impl Game {
         let mut out = Vec::with_capacity(made.len());
         for (snap, fresh) in made {
             if let Some(m) = fresh {
+                if let Some(p) = self
+                    .views
+                    .get(&snap.id)
+                    .and_then(|_| self.host.player(snap.id))
+                {
+                    *p.meta.lock() = m.clone();
+                }
                 self.pairing.insert(snap.id, m);
             }
             out.push(snap);
@@ -2195,8 +2220,8 @@ struct Input {
     interacts: Vec<EntityUse>,
     /// Packets for other subsystems, by id with the raw body.
     packets: RawPackets,
-    /// Equip sounds of stacks put on through the creative inventory.
-    sounds: Vec<Effect>,
+    /// What the packets cause at once, such as equip sounds or getting out of bed.
+    effects: Vec<Effect>,
 }
 
 // P2 work for one tile applies each player's packets.
@@ -2228,7 +2253,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             let mut input = handle_packets(shared, id, p);
             ids.push(id);
             packets.push((id, std::mem::take(&mut input.packets)));
-            out.effects.append(&mut input.sounds);
+            out.effects.append(&mut input.effects);
             attacks.extend(input.attacks.iter().map(|&t| (id, t)));
             interacts.extend(input.interacts.iter().map(|&t| (id, t)));
             if let Some(mut to) = input.target {
@@ -2362,7 +2387,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 note(p);
                 continue;
             }
-            // A stand that passed gets the plain event before the item use, like the old second packet.
+            // A stand that passed gets the plain event before the item use.
             if stand
                 && crate::player_events::interact_entity(
                     id,
@@ -2444,7 +2469,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
         attacks: Vec::new(),
         interacts: Vec::new(),
         packets: Vec::new(),
-        sounds: Vec::new(),
+        effects: Vec::new(),
     };
     let Some(link) = e.player().map(|p| p.link.clone()) else {
         return input;
@@ -2471,12 +2496,13 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
                 e.on_ground = m.on_ground;
                 if m.on_ground {
-                    crate::survival::set_flag_bit(e, 7, false);
+                    crate::player_pose::set_gliding(e, false);
                 }
                 if let Some(p) = e.player() {
                     p.host.set_flag(flag::ON_GROUND, m.on_ground);
                 }
-                if m.pos.is_some() && e.vehicle.is_none() {
+                let asleep = e.player().is_some_and(|p| p.survival.sleeping.is_some());
+                if m.pos.is_some() && e.vehicle.is_none() && !asleep {
                     input.target = m.pos;
                 }
             }
@@ -2533,7 +2559,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     crate::elytra::try_start(e);
                 }
                 if action == 0 {
-                    crate::survival::wake(e);
+                    crate::survival::wake(e, &mut input.effects);
                 }
             }
             play::Inbound::PlayerInput(keys) => {
@@ -2586,7 +2612,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 if let Some(p) = e.player()
                     && p.host.flags.load(Ordering::Relaxed) & flag::ALLOW_FLIGHT != 0
                 {
-                    // A cancelled toggle tells the client its abilities again, like Paper.
+                    // A cancelled toggle tells the client its abilities again.
                     let was = p.host.flags.load(Ordering::Relaxed) & flag::FLYING != 0;
                     if was != a.flying && crate::player_events::toggle_flight(id, a.flying) {
                         p.link.send(&p.host.abilities());
@@ -2622,7 +2648,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     p.host.inventory.lock()[slot] = c.item.0;
                     let seed = shared.tick as i64;
                     input
-                        .sounds
+                        .effects
                         .extend(crate::player_equip::equip_sound(e, slot, &old, seed));
                 }
             }

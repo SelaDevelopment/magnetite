@@ -135,7 +135,7 @@ impl Dir {
         self.clockwise().opposite()
     }
 
-    /// Horizontal direction a yaw faces, like vanilla Direction.fromYRot.
+    /// Horizontal direction a yaw faces.
     pub fn from_yaw(yaw: f32) -> Dir {
         let i = ((yaw as f64 / 90.0 + 0.5).floor() as i32) & 3;
         Self::HORIZONTAL[i as usize]
@@ -181,7 +181,7 @@ pub mod flags {
     pub const SKIP_ON_PLACE: u32 = 512;
     /// Neighbours and clients.
     pub const ALL: u32 = NEIGHBORS | CLIENTS;
-    /// Like vanilla UPDATE_ALL_IMMEDIATE.
+    /// Tells neighbors and clients at once.
     pub const ALL_IMMEDIATE: u32 = ALL | IMMEDIATE;
     /// Depth limit of chained shape updates.
     pub const LIMIT: i32 = 512;
@@ -204,7 +204,7 @@ pub struct EntityRef {
     pub ignores_triggers: bool,
 }
 
-/// An entity a block keeps track of by uuid, as the world sees it now.
+/// An entity a block keeps track of by uuid.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TrackedEntity {
     /// Entity id.
@@ -237,21 +237,21 @@ pub struct PlayerFacts {
 /// What a dispenser asks of the entities in the cell in front of it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EntityUse {
-    /// Cuts leads or shears a shearable mob, like ShearsDispenseItemBehavior.
+    /// Cuts leads or shears a shearable mob.
     Shear,
-    /// Puts the item on a living entity that may wear it, like EquipmentDispenseItemBehavior.
+    /// Puts the item on a living entity that may wear it.
     Equip,
     /// Gives a chest to a tamed donkey, mule or llama.
     Chest,
     /// Brushes a scute off an armadillo.
     Brush,
-    /// Feeds an item to a sulfur cube, like SulfurCubeBlockDispenseItemBehavior.
+    /// Feeds an item to a sulfur cube.
     Swallow,
     /// Lights a sulfur cube that swallowed something explosive.
     Ignite,
 }
 
-/// One piston step that moves entities, like PistonMovingBlockEntity moveCollidedEntities.
+/// One piston step that moves entities.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PistonPush {
     /// Moving block position.
@@ -308,7 +308,7 @@ pub trait Level {
     }
     /// Called once when a chain hits the limit, with the first skipped position.
     fn neighbor_chain_cut(&mut self, _first_skipped: Pos) {}
-    /// True when an operator watches neighbor updates, like the vanilla debug listener.
+    /// True when an operator watches neighbor updates.
     fn watches_neighbor_updates(&self) -> bool {
         false
     }
@@ -336,7 +336,7 @@ pub trait Level {
     fn sound(&mut self, pos: [f64; 3], sound: &str, volume: f32, pitch: f32);
     /// Drops an item entity.
     fn spawn_item(&mut self, pos: [f64; 3], item: ItemStack);
-    /// Spawns an entity by type name with saved data, like falling blocks or primed tnt.
+    /// Spawns an entity by type name with saved data.
     fn spawn_entity(&mut self, kind: &str, pos: [f64; 3], data: magnetite_nbt::Compound);
     /// Queues an advancement trigger. A negative player id targets players near a point.
     fn trigger(
@@ -408,17 +408,17 @@ pub trait Level {
     fn loot_party(&self, _id: i32) -> Option<magnetite_entity::loot::KillerGear> {
         None
     }
-    /// Turns the bad omen of a player into trial omen, like a trial spawner that sees them.
+    /// Turns the bad omen of a player into trial omen.
     fn trial_omen(&mut self, _player: i32) {}
     /// Living entities in a box with their uuids, for trial spawners tracking their mobs.
     fn entity_uuids_in_box(&self, _min: [f64; 3], _max: [f64; 3]) -> Vec<(u128, EntityRef)> {
         Vec::new()
     }
-    /// The entity with a uuid under an id it had before, like getEntity. None once it is gone.
+    /// The entity with a uuid under an id it had before. None once it is gone.
     fn tracked_entity(&self, _id: i32, _uuid: u128) -> Option<TrackedEntity> {
         None
     }
-    /// Loaded entities of this world with these uuids, like vanilla getEntity, in one pass.
+    /// Loaded entities of this world with these uuids, in one pass.
     fn find_uuids(&self, uuids: &[u128]) -> Vec<Option<TrackedEntity>> {
         vec![None; uuids.len()]
     }
@@ -434,13 +434,13 @@ pub trait Level {
     }
     /// Puts items on a mob this stage spawned, by vanilla slot index, after its own spawn gear.
     fn equip_entity(&mut self, _id: i32, _gear: Gear) {}
-    /// Drops the gear a mob keeps on death, like vanilla dropPreservedEquipment.
+    /// Drops the gear a mob keeps on death.
     fn drop_preserved_equipment(&mut self, _id: i32) {}
     /// Seed of the world.
     fn world_seed(&self) -> i64 {
         0
     }
-    /// Removes an entity without drops, like vanilla discard.
+    /// Removes an entity without drops.
     fn discard_entity(&mut self, _id: i32) {}
     /// Makes the creaking of a broken heart twitch to death, blamed on the cause when known.
     fn creaking_twitch(&mut self, _id: i32, _cause: Option<i32>, _explosion: bool) {}
@@ -480,7 +480,7 @@ pub trait Level {
     fn use_on_entity(&mut self, _pos: Pos, _item: &ItemStack, _how: EntityUse) -> bool {
         false
     }
-    /// A block explosion with a damage type. A shielded cell resists like water.
+    /// The explosion of a block that is gone by now. A shielded cell resists like water.
     fn explode(
         &mut self,
         _at: [f64; 3],
@@ -488,6 +488,7 @@ pub trait Level {
         _fire: bool,
         _damage: &'static str,
         _shield: Option<Pos>,
+        _gone: (Pos, u32),
     ) {
     }
     /// Sky light at a position without time of day darkening.
@@ -526,11 +527,11 @@ pub trait Level {
     fn block_entity_quiet(&mut self, pos: Pos) -> Option<&mut BlockEntity> {
         self.block_entity_mut(pos)
     }
-    /// Work for the game from a sculk block, like a shrieker that heard a player.
+    /// Work for the game from a sculk block.
     fn sculk(&mut self, _call: crate::sculk::SculkCall) {}
-    /// Work for the game from a game master block, like a powered structure block.
+    /// Work for the game from a game master block.
     fn master(&mut self, _call: crate::blocks::MasterCall) {}
-    /// Lifts entities out of a block that grew taller, like vanilla pushEntitiesUp.
+    /// Lifts entities out of a block that grew taller.
     fn push_entities_up(&mut self, _pos: Pos, _old: u32, _new: u32) {}
     /// Runs the scheduled tick of a command block where commands may run, on the main thread.
     fn run_command_block(&mut self, _pos: Pos) {}

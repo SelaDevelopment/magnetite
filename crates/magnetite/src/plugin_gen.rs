@@ -1,4 +1,4 @@
-// Plugin chunk generators, biome providers and block populators, like Paper.
+// Plugin chunk generators, biome providers and block populators.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -17,10 +17,11 @@ use magnetite_world::{
 use magnetite_worldgen::biome::{BiomeSource, PluginBiomes, PluginSource};
 use magnetite_worldgen::generator::{PluginHooks, WorldGenerator};
 use magnetite_worldgen::settings::NoiseGeneratorSettings;
+use magnetite_worldgen::shape::GenTick;
 use magnetite_worldgen::{Grown, HeightmapKind};
 use parking_lot::Mutex;
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -111,7 +112,7 @@ pub(crate) fn generates(dim: u8) -> bool {
     PLUGIN_WORLDS.get(dim) || POPULATED.get(dim)
 }
 
-/// True when the plugin generator wants the first vanilla mobs, like shouldGenerateMobs.
+/// True when the plugin generator wants the first vanilla mobs.
 pub(crate) fn generates_mobs(dim: u8, pos: ChunkPos) -> bool {
     match call(UP_PLAN, dim, pos.x, pos.z, NONE, NONE) {
         Some(bits) if bits >= 0 => bits & PLAN_MOBS != 0,
@@ -176,8 +177,8 @@ impl Square {
 
 thread_local! {
     static SQUARE: Cell<Option<Square>> = const { Cell::new(None) };
-    // What the populator on this thread grew so far, without its blocks.
-    static GROWN: RefCell<Vec<Grown>> = const { RefCell::new(Vec::new()) };
+    // Ticks the populator on this thread asked for so far.
+    static TICKS: RefCell<Vec<GenTick>> = const { RefCell::new(Vec::new()) };
     // Block biomes of the chunk whose terrain steps this worker runs in Java.
     static COLUMN: Cell<Option<(u8, *mut ColumnBiomes)>> = const { Cell::new(None) };
     // Plan bits of the chunk whose terrain this worker builds, for flat and debug bases.
@@ -241,7 +242,7 @@ impl Stages for JavaStages {
                 carvers: false,
                 decorations: false,
             },
-            // Like Paper, a debug world with a plugin generator keeps only the plains features.
+            // A debug world with a plugin generator keeps only the plains features.
             Base::Debug => Plan {
                 noise: false,
                 surface: false,
@@ -334,25 +335,9 @@ impl Stages for JavaStages {
             (meta.as_mut_ptr().cast(), meta.len() as i32),
         );
         SQUARE.with(|s| s.set(None));
-        // Java wrote the contents back whole, so what grew into the square joins them afterwards.
-        let mut ticks = Vec::new();
-        for g in GROWN.take() {
-            ticks.extend(g.ticks);
-            for b in g.block_entities {
-                if let Some(i) = square.slot(ChunkPos::new(b.pos.0 >> 4, b.pos.2 >> 4)) {
-                    content[i].put_block_entity(b.nbt);
-                }
-            }
-            for e in g.entities {
-                if let Some(i) = square.slot(ChunkPos::new(e.pos.0 >> 4, e.pos.2 >> 4)) {
-                    content[i].entities.push(e.to_nbt());
-                }
-            }
-        }
-        let mask = match r {
-            Some(m) if m > 0 => (m as u32) & 0x1ff,
-            _ => return Grown::default(),
-        };
+        // A populator may only ask for ticks, so they count without any change too.
+        let ticks = TICKS.take();
+        let mask = r.map_or(0, |m| if m > 0 { m as u32 & 0x1ff } else { 0 });
         for i in (0..9).filter(|i| mask & (1 << i) != 0) {
             for v in states[i].iter_mut() {
                 *v = valid_state(*v);
@@ -515,7 +500,7 @@ fn flat_states(layers: &[(String, i32)], min_y: i32, max_y: i32) -> Result<Vec<u
     Ok(states)
 }
 
-/// Chunk sources of a world with plugin flags, like the Paper custom generator.
+/// Chunk sources of a world with plugin flags.
 pub(crate) fn build(
     def: &WorldDef,
     base: &Gen,
@@ -535,7 +520,7 @@ pub(crate) fn build(
             Base::Noise,
             def.structures,
         ),
-        // Like Paper, a debug world ignores a biome provider without a generator.
+        // A debug world ignores a biome provider without a generator.
         Gen::Debug if flags & GENERATOR == 0 => {
             tracing::warn!(
                 "{} has a plugin biome provider on a DEBUG world, which keeps its vanilla biomes",
@@ -628,6 +613,7 @@ mod sub {
     pub const TREE: i32 = 8;
     pub const BIOMES_READ: i32 = 9;
     pub const BIOMES_WRITE: i32 = 10;
+    pub const SCHEDULE: i32 = 11;
 }
 
 /// Writes the block biomes of sections as runs in block order from the lowest, a length then a biome each.
@@ -919,15 +905,33 @@ pub(crate) fn host_op(
             let seed = r.long().ok_or(-1)?;
             // A captured tree comes back as changed blocks and leaves the square as it was.
             if r.int().unwrap_or(0) != 0 {
-                let changes = grow_captured(dim, origin, &feature, seed)?;
+                let (changes, grown) = grow_captured(dim, origin, &feature, seed)?;
                 w.int(changes.len() as i32);
                 for (p, s) in changes {
                     w.int(p[0]).int(p[1]).int(p[2]).int(s as i32);
                 }
+                write_grown(w, grown);
                 return Ok(());
             }
-            let mask = grow(dim, origin, &feature, seed)?;
-            w.int(mask as i32);
+            let grown = grow(dim, origin, &feature, seed)?;
+            w.int(grown.changed as i32);
+            write_grown(w, grown);
+        }
+        sub::SCHEDULE => {
+            let dim = u8::try_from(world).map_err(|_| -1)?;
+            SQUARE
+                .with(Cell::get)
+                .filter(|s| s.world == dim)
+                .ok_or(NOT_NOW)?;
+            let fluid = r.int().ok_or(-1)? != 0;
+            let pos = [r.int().ok_or(-1)?, r.int().ok_or(-1)?, r.int().ok_or(-1)?];
+            let state = valid_state(r.int().ok_or(-1)? as u32);
+            let tick = if fluid {
+                GenTick::fluid(pos, state)
+            } else {
+                Some(GenTick::block(pos, state))
+            };
+            TICKS.with_borrow_mut(|all| all.extend(tick));
         }
         sub::BIOMES_READ => {
             let dim = u8::try_from(world).map_err(|_| -1)?;
@@ -948,13 +952,34 @@ pub(crate) fn host_op(
     Ok(())
 }
 
-// Grows a configured feature on a copy of the square and returns the changed blocks.
+// Sends the block entities and entities that came with a grown feature, chunk by chunk.
+fn write_grown(w: &mut WireWriter, grown: Grown) {
+    let mut held: BTreeMap<(i32, i32), ProtoContent> = BTreeMap::new();
+    for b in grown.block_entities {
+        let at = held.entry((b.pos.0 >> 4, b.pos.2 >> 4)).or_default();
+        at.put_block_entity(b.nbt);
+    }
+    for e in grown.entities {
+        let at = held.entry((e.pos.0 >> 4, e.pos.2 >> 4)).or_default();
+        at.entities.push(e.to_nbt());
+    }
+    w.int(held.len() as i32);
+    for ((x, z), content) in held {
+        w.int(x).int(z);
+        write_content(w, &content, ChunkPos::new(x, z));
+    }
+}
+
+// The blocks a feature changed, each with its place.
+type ChangedBlocks = Vec<([i32; 3], u32)>;
+
+// Grows a configured feature on a copy of the square and returns the changed blocks with the rest.
 fn grow_captured(
     dim: u8,
     origin: (i32, i32, i32),
     feature: &str,
     seed: i64,
-) -> Result<Vec<([i32; 3], u32)>, i32> {
+) -> Result<(ChangedBlocks, Grown), i32> {
     let sq = SQUARE
         .with(Cell::get)
         .filter(|s| s.world == dim)
@@ -972,7 +997,8 @@ fn grow_captured(
         )
     };
     let mut copy: Vec<Vec<u32>> = states.to_vec();
-    g.place_feature_in(sq.center, &mut copy, biomes, feature, origin, seed)
+    let grown = g
+        .place_feature_in(sq.center, &mut copy, biomes, feature, origin, seed)
         .ok_or(-1)?;
     let min_y = g.min_y().max(g.random_state().settings().min_y);
     let mut out = Vec::new();
@@ -986,11 +1012,11 @@ fn grow_captured(
             }
         }
     }
-    Ok(out)
+    Ok((out, grown))
 }
 
 // Grows a configured feature into the square the populator on this thread works on.
-fn grow(dim: u8, origin: (i32, i32, i32), feature: &str, seed: i64) -> Result<u32, i32> {
+fn grow(dim: u8, origin: (i32, i32, i32), feature: &str, seed: i64) -> Result<Grown, i32> {
     let sq = SQUARE
         .with(Cell::get)
         .filter(|s| s.world == dim)
@@ -1010,9 +1036,8 @@ fn grow(dim: u8, origin: (i32, i32, i32), feature: &str, seed: i64) -> Result<u3
     let mut grown = g
         .place_feature_in(sq.center, states, biomes, feature, origin, seed)
         .ok_or(-1)?;
-    let changed = std::mem::take(&mut grown.changed);
-    GROWN.with_borrow_mut(|all| all.push(grown));
-    Ok(changed)
+    TICKS.with_borrow_mut(|all| all.append(&mut grown.ticks));
+    Ok(grown)
 }
 
 impl Game {

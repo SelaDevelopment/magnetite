@@ -208,7 +208,7 @@ public final class OfflinePlayerStore {
         return cached.id();
     }
 
-    /** Resolves a name like Paper, where a miss asks the profile service and blocks. */
+    /** Resolves a name, where a miss asks the profile service and blocks. */
     public NameCache.@Nullable Account resolve(String name) {
         NameCache.Account found = NameCache.lookup(name);
         if (found != null) {
@@ -264,7 +264,7 @@ public final class OfflinePlayerStore {
             reason == null ? "" : reason, formatDate(new Date()), FOREVER};
     }
 
-    /** Formats a date like the vanilla json files, null for forever. */
+    /** Formats a date, null for forever. */
     static String formatDate(@Nullable Date date) {
         return date == null ? FOREVER : DATES.format(ZonedDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault()));
     }

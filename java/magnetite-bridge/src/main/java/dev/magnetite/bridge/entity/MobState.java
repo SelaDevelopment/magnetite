@@ -44,7 +44,7 @@ final class MobState {
 
     private static final Map<String, List<Entry>> CALLS = new HashMap<>();
 
-    // Paper state that no save keeps, by entity id, like the Paper only fields of the mobs.
+    // Paper state that no save keeps, by entity id.
     private static final Map<Integer, Map<String, Object>> LOCAL = new ConcurrentHashMap<>();
 
     /** The projectile an event is about with its shooter. */

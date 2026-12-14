@@ -133,7 +133,7 @@ impl magnetite_entity::item_fn::FnEnv for ModifierEnv<'_> {
     }
 }
 
-/// Applies an item modifier to a stack in saved form and cuts it to its max stack size, like applyModifier.
+/// Applies an item modifier to a stack in saved form and cuts it to its max stack size.
 pub fn apply_modifier(
     server: &dyn Server,
     source: &Source,
@@ -157,7 +157,7 @@ pub fn apply_modifier(
 }
 
 fn load_modifier(c: &Ctx, raw: &str) -> Result<serde_json::Value, CommandError> {
-    // An inline modifier is snbt, like ResourceOrIdArgument.
+    // An inline modifier is snbt.
     if raw.starts_with('{') || raw.starts_with('[') {
         return crate::snbt::parse(raw)
             .map(|t| crate::util::definition_json(&t))
@@ -195,7 +195,7 @@ impl Access {
     }
 }
 
-// The target or source of the item command, like the ArgProvider of an ItemAccessor.
+// The target or source of the item command.
 fn access(c: &Ctx, lit: &str, arg: &str) -> Result<Access, CommandError> {
     if lit == "block" {
         return Ok(Access::Block(c.loaded_pos(arg)?));
@@ -208,7 +208,7 @@ fn access(c: &Ctx, lit: &str, arg: &str) -> Result<Access, CommandError> {
     ))
 }
 
-// Fails unless a block is a container, like BlockItemAccessor getContainer.
+// Fails unless a block is a container.
 fn container(c: &Ctx, a: &Access, key: &str) -> Result<(), CommandError> {
     match a {
         Access::Block(p) if !c.server.is_container(*p) => {
@@ -226,7 +226,7 @@ fn no_slot(key: &str, arg: &SlotArg) -> CommandError {
     }
 }
 
-// Cuts a stack down to its max stack size, like limitSize.
+// Cuts a stack down to its max stack size.
 fn limit(item: &mut Compound) {
     if item.is_empty() {
         return;
@@ -255,7 +255,7 @@ pub fn item(c: &mut Ctx) -> R {
         let mut sel = Sel::default();
         let mut counts = Vec::new();
         for owner in target.owners() {
-            // Each slot gets a modified copy and counts when it takes it, like CountingModifier.
+            // Each slot gets a modified copy and counts when it takes it.
             let mut store = CmdStore {
                 server: &mut *c.server,
                 container: owner,
@@ -292,7 +292,7 @@ pub fn item(c: &mut Ctx) -> R {
                     apply_modifier(&*c.server, c.source, &m, it);
                 }
             }
-            // Replace and fill need a source slot, override takes none as empty, like requireNonEmptySlotSource.
+            // Replace and fill need a source slot, override takes none as empty.
             if items.is_empty() && mode != "override" {
                 return Err(no_slot("commands.item.source.no_such_slot", src));
             }
@@ -335,7 +335,7 @@ pub fn item(c: &mut Ctx) -> R {
     feedback(c, &target, &counts, "replace", known.as_ref())
 }
 
-// Success message and result of the item command, like CommandResponseTracker with non zero elements.
+// Success message and result of the item command.
 fn feedback(
     c: &mut Ctx,
     target: &Access,

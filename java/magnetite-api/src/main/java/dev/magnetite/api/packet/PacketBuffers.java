@@ -4,7 +4,7 @@ import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
-/** Readers and writers for common protocol field types. Big-endian, like the protocol. */
+/** Readers and writers for common protocol field types. Big-endian. */
 public final class PacketBuffers {
 
     private PacketBuffers() {

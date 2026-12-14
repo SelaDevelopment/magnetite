@@ -6,7 +6,7 @@ use magnetite_data::entity_data::{abstract_chested_horse, llama};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
-/// Mobs with a mount inventory menu, like AbstractHorse and AbstractNautilus.
+/// Mobs with a mount inventory menu.
 pub const MOUNTS: [&str; 11] = [
     "horse",
     "donkey",
@@ -30,7 +30,7 @@ impl<P> Entity<P> {
         )
     }
 
-    /// Chest columns of a mount, like getInventoryColumns, none for other mobs.
+    /// Chest columns of a mount, none for other mobs.
     pub fn mount_columns(&self) -> Option<usize> {
         let name = self.mob()?.x.name;
         if !MOUNTS.contains(&name) {
@@ -49,7 +49,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// Items of the mount chest sized to its columns, like createInventory.
+    /// Items of the mount chest sized to its columns.
     pub fn mount_items(&self) -> Vec<ItemStack> {
         let size = self.mount_columns().unwrap_or(0) * 3;
         let mut items = self
@@ -66,7 +66,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Writes the chest items when a chest is carried, like AbstractChestedHorse.
+    /// Writes the chest items when a chest is carried.
     pub(crate) fn save_mount_items(&self, tag: &mut Compound) {
         if !self.has_chest() {
             return;
@@ -105,7 +105,7 @@ impl<P> Entity<P> {
         self.set_mount_items(items);
     }
 
-    /// Drops the chest and its items on death, like dropEquipment of chested horses.
+    /// Drops the chest and its items on death.
     pub(crate) fn drop_mount_items(&mut self, out: &mut Vec<ItemStack>) {
         if !self.has_chest() {
             return;

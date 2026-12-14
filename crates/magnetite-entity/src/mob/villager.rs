@@ -36,15 +36,15 @@ pub struct Trading {
     pub despawn_delay: i32,
     /// Block a wandering trader walks to.
     pub wander_target: Option<[i32; 3]>,
-    /// Player with the trading screen open, like vanilla tradingPlayer.
+    /// Player with the trading screen open.
     pub trading_player: Option<i32>,
-    /// Block and radius a wandering trader stays near, like the mob home restriction.
+    /// Block and radius a wandering trader stays near.
     pub home: Option<([i32; 3], i32)>,
     /// Ticks left of the drink a wandering trader holds, zero when it drinks nothing.
     pub using: i32,
 }
 
-/// Kinds of gossip with weight and maximum, like vanilla GossipType.
+/// Kinds of gossip with weight and maximum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GossipType {
     /// Major negative, from killing villagers.
@@ -120,7 +120,7 @@ impl GossipType {
     }
 }
 
-/// Gossip values per player and type, like vanilla GossipContainer.
+/// Gossip values per player and type.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gossips {
     /// Target, type and value, values below two are dropped.
@@ -128,7 +128,7 @@ pub struct Gossips {
 }
 
 impl Gossips {
-    /// Adds gossip about a player, capped at the type maximum like vanilla add.
+    /// Adds gossip about a player, capped at the type maximum.
     pub fn add(&mut self, target: uuid::Uuid, kind: GossipType, amount: i32) {
         match self
             .entries
@@ -149,7 +149,7 @@ impl Gossips {
         self.entries.retain(|e| e.2 >= 2);
     }
 
-    /// Gossip fades by a day of decay, like vanilla decay.
+    /// Gossip fades by a day of decay.
     pub fn decay(&mut self) {
         for e in &mut self.entries {
             e.2 -= e.1.decay_per_day();
@@ -157,7 +157,7 @@ impl Gossips {
         self.entries.retain(|e| e.2 >= 2);
     }
 
-    /// Picks up to a number of gossips from another villager, like vanilla transferFrom.
+    /// Picks up to a number of gossips from another villager.
     pub fn transfer_from(&mut self, source: &Gossips, rng: &mut Rng, count: usize) {
         if source.entries.is_empty() {
             return;
@@ -196,7 +196,7 @@ impl Gossips {
         }
     }
 
-    /// Weighted sum of all gossip about a player, like vanilla getReputation.
+    /// Weighted sum of all gossip about a player.
     pub fn reputation(&self, target: uuid::Uuid) -> i32 {
         self.entries
             .iter()
@@ -262,7 +262,7 @@ impl Gossips {
     }
 }
 
-/// Offers for one player with reputation and hero discounts, like vanilla updateSpecialPrices.
+/// Offers for one player with reputation and hero discounts.
 pub fn special_prices(
     offers: &[MerchantOffer],
     reputation: i32,
@@ -380,7 +380,7 @@ fn offer_of(id: &str) -> Option<MerchantOffer> {
     })
 }
 
-/// Offers a profession adds at a level, picked like vanilla trade sets.
+/// Offers a profession adds at a level, picked.
 pub fn level_offers(profession: &str, level: i32, rng: &mut Rng) -> Vec<MerchantOffer> {
     let Some(set) = data_json(&format!("trade_set/{profession}/level_{level}.json")) else {
         return Vec::new();
@@ -429,7 +429,7 @@ impl<P> Entity<P> {
             (t.profession.clone(), t.offers.is_empty(), t.level)
         };
         if empty {
-            // Missing offers come from the current level, like vanilla updateTrades.
+            // Missing offers come from the current level.
             let mut rng = Rng::new(self.rng.next_long() as u64);
             let offers = self.acquired(level_offers(&prof, level.max(1), &mut rng));
             self.m().x.trading.as_mut()?.offers = offers;
@@ -438,7 +438,7 @@ impl<P> Entity<P> {
         Some((t.offers.clone(), t.level, t.xp))
     }
 
-    /// The drink, trade check and departure of a wandering trader, like vanilla maybeDespawn.
+    /// The drink, trade check and departure of a wandering trader.
     pub(crate) fn tick_trader(
         &mut self,
         level: &impl crate::entity::Level,
@@ -467,7 +467,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Keeps a wandering trader near a block, like vanilla setHomeTo.
+    /// Keeps a wandering trader near a block.
     pub fn set_trader_home(&mut self, home: Option<([i32; 3], i32)>) {
         if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
             t.home = home;
@@ -479,7 +479,7 @@ impl<P> Entity<P> {
         self.mob()?.x.trading.as_deref()?.trading_player
     }
 
-    /// The ambient sound of a merchant while it trades, like the isTrading getAmbientSound.
+    /// The ambient sound of a merchant while it trades.
     pub(crate) fn trade_ambient(&self) -> Option<&'static str> {
         self.trading_player()?;
         Some(match self.mob()?.x.name {
@@ -488,7 +488,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// Starts or ends trading with a player, like vanilla setTradingPlayer.
+    /// Starts or ends trading with a player.
     pub fn set_trading_player(&mut self, player: Option<i32>) {
         if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
             t.trading_player = player;
@@ -509,7 +509,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Gossip fading once a day and the head shake counting down, like vanilla Villager tick.
+    /// Gossip fading once a day and the head shake counting down.
     pub(crate) fn tick_villager(&mut self, level: &impl crate::entity::Level) {
         self.check_trading_player(level);
         let now = level.game_time();
@@ -552,7 +552,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Offers the acquire trade event lets in, like Paper addOffersFromItemListings.
+    // Offers the acquire trade event lets in.
     fn acquired(&self, offers: Vec<MerchantOffer>) -> Vec<MerchantOffer> {
         if offers.is_empty() || !crate::life_events::listening_trade() {
             return offers;

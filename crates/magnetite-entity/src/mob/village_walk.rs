@@ -1,4 +1,4 @@
-// Walks of zombies through villages and the doors they break, like the vanilla goals.
+// Walks of zombies through villages and the doors they break.
 
 use super::goals::swing_for_attack;
 use super::grief::{Grief, prop};
@@ -35,7 +35,7 @@ fn section(p: [i32; 3]) -> [i32; 3] {
     [p[0] >> 4, p[1] >> 4, p[2] >> 4]
 }
 
-/// Walks from one claimed point of a village to the next at night, like MoveThroughVillageGoal.
+/// Walks from one claimed point of a village to the next at night.
 #[derive(Debug, Default)]
 pub(crate) struct VillageWalk {
     // The point it walks to.
@@ -104,14 +104,14 @@ impl VillageWalk {
             return false;
         };
         self.poi = poi;
-        // A mob in the air plans no path, like canUpdatePath.
+        // A mob in the air plans no path.
         if !(e.on_ground || e.in_water || e.in_lava || e.vehicle.is_some()) {
             return false;
         }
         let breaks = e.breaks_doors();
         e.m().nav.opens_doors = breaks;
         let mut path = path_to(e, level, poi);
-        // Like vanilla, every later path of the mob may lead through closed doors.
+        // Every later path of the mob may lead through closed doors.
         e.m().nav.opens_doors = true;
         let door = path
             .iter()
@@ -126,7 +126,7 @@ impl VillageWalk {
 
     /// Vanilla canContinueToUse, until it is close to the point.
     pub(crate) fn can_continue<P>(&self, e: &mut Entity<P>) -> bool {
-        let reach = f64::from(e.kind.width) + 4.0;
+        let reach = f64::from(e.size().width) + 4.0;
         !e.m().nav.is_done() && !near_center(self.poi, e.pos, reach)
     }
 
@@ -149,7 +149,7 @@ fn path_to<P>(e: &mut Entity<P>, level: &impl Level, to: [i32; 3]) -> Vec<[i32; 
     nav::plan(e, level, random_pos::bottom_center(to)).unwrap_or_else(|| vec![here])
 }
 
-/// Breaks a wooden door in its way on hard difficulty, like BreakDoorGoal.
+/// Breaks a wooden door in its way on hard difficulty.
 #[derive(Debug)]
 pub(crate) struct BreakDoor {
     // Upper half of the door.
@@ -248,7 +248,7 @@ impl BreakDoor {
         }
     }
 
-    // The crack stage of the door for the players around, like destroyBlockProgress.
+    // The crack stage of the door for the players around.
     fn cracks<P>(&self, e: &Entity<P>, stage: i32, fx: &mut Vec<Effect>) {
         let [x, y, z] = self.door;
         let packet = BlockDestruction {
@@ -263,7 +263,7 @@ impl BreakDoor {
     }
 }
 
-/// True for zombies that walk on the ground and so may break doors, like setCanBreakDoors.
+/// True for zombies that walk on the ground and so may break doors.
 pub(crate) fn may_break_doors(name: &str) -> bool {
     matches!(
         name,
@@ -272,7 +272,7 @@ pub(crate) fn may_break_doors(name: &str) -> bool {
 }
 
 impl<P> Entity<P> {
-    /// True for a zombie that breaks doors, like canBreakDoors.
+    /// True for a zombie that breaks doors.
     pub fn breaks_doors(&self) -> bool {
         self.kept(BREAKS_DOORS)
             .and_then(Tag::as_i64)
@@ -280,7 +280,7 @@ impl<P> Entity<P> {
             && self.mob().is_some_and(|m| may_break_doors(m.x.name))
     }
 
-    /// Lets a zombie break doors or not, like setCanBreakDoors.
+    /// Lets a zombie break doors or not.
     pub fn set_breaks_doors(&mut self, on: bool) {
         if self.mob().is_some_and(|m| may_break_doors(m.x.name)) {
             self.set_kept(BREAKS_DOORS, on.then(|| Tag::from(true)));

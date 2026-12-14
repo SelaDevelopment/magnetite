@@ -100,7 +100,7 @@ pub struct StagePlan {
 /// A plugin terrain hook, given step bits, states from the dimension minimum and the block biomes.
 pub type TerrainHook<'a> = dyn FnMut(u32, &mut [u32], &mut ColumnBiomes) + 'a;
 
-/// Plugin terrain steps a hook runs, as bits.
+/// Plugin terrain steps a hook runs.
 pub mod steps {
     /// The step after the noise stage.
     pub const NOISE: u32 = 1;
@@ -121,7 +121,7 @@ pub struct TerrainBlocks {
 }
 
 impl TerrainBlocks {
-    /// Block states by y, then z, then x from min_y with heightmaps found from them, like vanilla primes them for a loaded chunk.
+    /// Block states by y, then z, then x from min_y with heightmaps found from them.
     pub fn from_states(min_y: i32, states: Vec<u32>) -> TerrainBlocks {
         let height = (states.len() / 256) as i32;
         let motion = &crate::grid::BlockSets::get().motion_in_heightmap;
@@ -154,7 +154,7 @@ pub struct TerrainChunk {
     pub blocks: TerrainBlocks,
     /// Block biomes upscaled from the noise biomes around the chunk.
     pub biomes: Arc<ColumnBiomes>,
-    /// Noise biomes of the chunk by quart y, then z, then x, kept until it is decorated like vanilla.
+    /// Noise biomes of the chunk by quart y, then z, then x, kept until it is decorated.
     pub noise_biomes: Option<Arc<Vec<u32>>>,
     /// Block positions to post process once the chunk ticks, in the order vanilla marks them.
     pub post: Vec<[i32; 3]>,
@@ -208,7 +208,7 @@ pub struct Grown {
     pub entities: Vec<crate::structure::level::EntitySpawn>,
 }
 
-/// Answers a plugin chunk generator gives before the vanilla ones, like Paper, from many threads.
+/// Answers a plugin chunk generator gives before the vanilla ones, from many threads.
 pub trait PluginHooks: Send + Sync {
     /// The first free y of a column, none keeps the vanilla height.
     fn base_height(&self, x: i32, z: i32, kind: HeightmapKind) -> Option<i32>;
@@ -556,7 +556,7 @@ impl WorldGenerator {
         self.generate_terrain_blocks_with(pos, stage, true)
     }
 
-    /// Like generate_terrain_blocks, with or without structure terrain adaptation.
+    /// Generates terrain blocks with or without structure terrain adaptation.
     pub fn generate_terrain_blocks_with(
         &self,
         pos: ChunkPos,
@@ -835,7 +835,7 @@ impl WorldGenerator {
         }
     }
 
-    /// Noise column at a position with solid cells unresolved, like the vanilla base column.
+    /// Noise column at a position with solid cells unresolved.
     pub(crate) fn base_column(&self, x: i32, z: i32) -> NoiseColumn {
         let (lo, height) = self.noise_range();
         let volume = DensityVolume::unit(1, height.max(0), 1, x, lo, z);
@@ -866,7 +866,7 @@ impl WorldGenerator {
         self.terrain_chunk_with(pos, true)
     }
 
-    /// Like terrain_chunk, with or without structure terrain adaptation.
+    /// Generates a terrain chunk with or without structure terrain adaptation.
     pub fn terrain_chunk_with(&self, pos: ChunkPos, adapt: bool) -> TerrainChunk {
         let sg = adapt.then(|| StructureGenerator::new(self));
         self.terrain_chunk_from(pos, sg.as_ref(), self.terrain_input(pos))
@@ -1168,7 +1168,7 @@ impl WorldGenerator {
         self.generate_full_with(pos, Some(&sg))
     }
 
-    /// Like generate_full with an optional shared structure generator.
+    /// Generates a full chunk with an optional shared structure generator.
     pub fn generate_full_with(
         &self,
         pos: ChunkPos,
@@ -1191,7 +1191,7 @@ impl Drop for DecoratedRegion {
 }
 
 impl DecoratedRegion {
-    /// Like chunk, but moves the block states out, so the offset must not be read again.
+    /// Moves the block states of a chunk out, so the offset must not be read again.
     pub fn take_chunk(&mut self, gen_: &WorldGenerator, dx: i32, dz: i32) -> Chunk {
         let i = ((dz + 1) * 3 + (dx + 1)) as usize;
         let pos = ChunkPos::new(self.center.x + dx, self.center.z + dz);
@@ -1268,7 +1268,7 @@ impl DecoratedRegion {
         (&mut self.states, &mut self.biomes)
     }
 
-    /// Block biomes of a chunk at an offset, as plugin populators left them.
+    /// Block biomes of a chunk at an offset.
     pub fn biomes(&self, dx: i32, dz: i32) -> &Arc<ColumnBiomes> {
         &self.biomes[((dz + 1) * 3 + (dx + 1)) as usize]
     }

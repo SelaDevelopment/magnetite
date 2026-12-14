@@ -23,7 +23,7 @@ impl Game {
         }
     }
 
-    // Tells the source the recording stopped, then saves the zip report like vanilla.
+    // Tells the source the recording stopped, then saves the zip report.
     fn finish_perf(&mut self, r: &Recording) {
         self.perf_message(r.source, perf_stopped(r));
         let system = self.system_report();

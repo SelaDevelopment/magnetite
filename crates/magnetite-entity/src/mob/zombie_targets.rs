@@ -1,4 +1,4 @@
-// Target goals of zombies and their kinds beyond players, like the targetSelector of Zombie and its subclasses.
+// Target goals of mobs that strike back and of zombies that hunt more than players.
 
 use crate::entity::{Effect, Entity, Level, NearEntity, NearPlayer};
 use crate::entity_events::reason;
@@ -12,11 +12,11 @@ fn reduced(ticks: i32) -> i32 {
 /// Entity classes a zombie hunts besides players.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Prey {
-    /// Villagers and wandering traders, like AbstractVillager.
+    /// Villagers and wandering traders.
     Villager,
     /// Iron golems.
     IronGolem,
-    /// Baby turtles out of the water, like Turtle BABY_ON_LAND_SELECTOR.
+    /// Baby turtles out of the water.
     BabyTurtle,
     /// Axolotls, hunted by drowned.
     Axolotl,
@@ -36,16 +36,14 @@ impl Prey {
 
 /// Target goals zombies run besides the player one.
 pub(crate) enum ZombieTarget {
-    /// Strikes back at whatever hurt it and calls its kind, like HurtByTargetGoal with setAlertOthers.
+    /// Strikes back at whatever hurt it and calls its kind.
     Revenge {
-        /// Damage from drowned is ignored, like the drowned goal.
-        ignore_drowned: bool,
-        /// Tick of the hurt the goal last answered, like its timestamp.
+        /// Tick of the hurt the goal last answered.
         timestamp: u64,
         /// Checks without sight of the target.
         unseen: i32,
     },
-    /// Hunts the nearest entity of a class, like NearestAttackableTargetGoal.
+    /// Hunts the nearest entity of a class.
     Nearest {
         /// Class of the hunted entities.
         prey: Prey,
@@ -62,9 +60,8 @@ pub(crate) enum ZombieTarget {
 
 impl ZombieTarget {
     /// A fresh revenge goal.
-    pub(crate) fn revenge(ignore_drowned: bool) -> Self {
+    pub(crate) fn revenge() -> Self {
         ZombieTarget::Revenge {
-            ignore_drowned,
             timestamp: u64::MAX,
             unseen: 0,
         }
@@ -82,9 +79,15 @@ impl ZombieTarget {
     }
 
     /// The Paper VanillaGoal key name of the goal.
-    pub(crate) fn paper_key(&self) -> &'static str {
+    pub(crate) fn paper_key(&self, mob: &str) -> &'static str {
         match self {
-            ZombieTarget::Revenge { .. } => "hurt_by",
+            ZombieTarget::Revenge { .. } => match mob {
+                "polar_bear" => "polar_bear_hurt_by",
+                "panda" => "panda_hurt_by",
+                "llama" | "trader_llama" => "llama_hurt_by",
+                "bee" => "bee_hurt_by_other",
+                _ => "hurt_by",
+            },
             ZombieTarget::Nearest { .. } => "nearest_attackable",
         }
     }
@@ -98,7 +101,7 @@ impl ZombieTarget {
     }
 }
 
-/// Mob types one zombie type wakes when hurt, its class and subclasses without zombified piglins.
+/// Mob types a hurt mob calls for help.
 pub(crate) fn alerted_kinds(name: &str) -> &'static [&'static str] {
     match name {
         "zombie" => &[
@@ -113,7 +116,39 @@ pub(crate) fn alerted_kinds(name: &str) -> &'static [&'static str] {
         "zombie_villager" => &["minecraft:zombie_villager"],
         "frostbite" => &["minecraft:frostbite"],
         "zombified_piglin" => &["minecraft:zombified_piglin"],
+        "bee" => &["minecraft:bee"],
+        "wolf" => &["minecraft:wolf"],
+        "blaze" => &["minecraft:blaze"],
+        "endermite" => &["minecraft:endermite"],
+        "silverfish" => &["minecraft:silverfish"],
+        "evoker" => &["minecraft:evoker"],
+        "illusioner" => &["minecraft:illusioner"],
+        "pillager" => &["minecraft:pillager"],
+        "vindicator" => &["minecraft:vindicator"],
+        "ravager" => &["minecraft:ravager"],
+        "shulker" => &["minecraft:shulker"],
+        "vex" => &["minecraft:vex"],
         _ => &[],
+    }
+}
+
+// True when a mob of this type lets the hit of such an attacker pass.
+fn forgives(name: &str, attacker: &str) -> bool {
+    match name {
+        "drowned" => attacker == "minecraft:drowned",
+        "shulker" => attacker == "minecraft:shulker",
+        "evoker" | "illusioner" | "pillager" | "vindicator" | "ravager" | "vex" | "witch" => {
+            matches!(
+                attacker,
+                "minecraft:evoker"
+                    | "minecraft:illusioner"
+                    | "minecraft:pillager"
+                    | "minecraft:vindicator"
+                    | "minecraft:ravager"
+                    | "minecraft:witch"
+            )
+        }
+        _ => false,
     }
 }
 
@@ -130,8 +165,9 @@ fn as_target(n: &NearEntity) -> NearPlayer {
     }
 }
 
-// A ray between the eyes must not hit a block, like Sensing hasLineOfSight.
-fn sees<P>(e: &Entity<P>, level: &impl Level, t: &NearPlayer) -> bool {
+// A ray between the eyes must not hit a block.
+/// True with a free line of sight to a target within 128 blocks.
+pub(super) fn sees<P>(e: &Entity<P>, level: &impl Level, t: &NearPlayer) -> bool {
     let from = Vec3::new(e.pos.x, e.pos.y + e.eye_height(), e.pos.z);
     let to = Vec3::new(t.pos.x, t.pos.y + t.eye_height, t.pos.z);
     from.distance_sqr(to) <= 128.0 * 128.0 && e.clip(level, from, to).is_none()
@@ -148,24 +184,27 @@ fn live_target<P>(e: &mut Entity<P>, level: &impl Level) -> Option<NearPlayer> {
 /// Vanilla canUse of a zombie target goal.
 pub(crate) fn can_use<P>(g: &mut ZombieTarget, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
-        ZombieTarget::Revenge {
-            ignore_drowned,
-            timestamp,
-            ..
-        } => {
+        ZombieTarget::Revenge { timestamp, .. } => {
             let Some((src, at)) = e.m().last_damage else {
                 return false;
             };
-            // The last attacker is forgotten after a hundred ticks, like LivingEntity baseTick.
+            // The last attacker is forgotten after a hundred ticks.
             if at == *timestamp || level.tick().saturating_sub(at) > 100 {
                 return false;
             }
             let Some(id) = src.attacker.filter(|&id| id != e.id) else {
                 return false;
             };
-            if *ignore_drowned
-                && level.kind_of(id).map(crate::entity::kind_name) == Some("minecraft:drowned")
-            {
+            if level.player(id).is_some() && level.universal_anger() {
+                return false;
+            }
+            let kind = level.kind_of(id).map(crate::entity::kind_name);
+            if kind.is_some_and(|k| forgives(e.m().x.name, k)) {
+                return false;
+            }
+            // A pet never turns on its owner.
+            let owner = e.owner_uuid();
+            if owner.is_some() && owner == level.uuid_of(id) {
                 return false;
             }
             level
@@ -188,7 +227,7 @@ pub(crate) fn can_use<P>(g: &mut ZombieTarget, e: &mut Entity<P>, level: &impl L
     }
 }
 
-// The nearest entity of a class that passes the combat conditions, like findTarget.
+// The nearest entity of a class that passes the combat conditions.
 fn nearest<P>(e: &mut Entity<P>, level: &impl Level, prey: Prey) -> Option<i32> {
     let range = e.m().follow_range;
     let area = e.bbox().inflate(range, range, range);
@@ -232,12 +271,27 @@ fn in_area(n: &NearEntity, area: &Aabb) -> bool {
 
 /// Vanilla canContinueToUse of a zombie target goal, the TargetGoal checks.
 pub(crate) fn can_continue<P>(g: &mut ZombieTarget, e: &mut Entity<P>, level: &impl Level) -> bool {
-    let (must_see, unseen, memory) = match g {
-        ZombieTarget::Revenge { unseen, .. } => (true, unseen, 300),
+    match g {
+        ZombieTarget::Revenge { unseen, .. } => {
+            // A llama that spat calms down.
+            if std::mem::take(&mut e.m().x.did_spit) {
+                return false;
+            }
+            keeps_target(e, level, Some(unseen), 300)
+        }
         ZombieTarget::Nearest {
             must_see, unseen, ..
-        } => (*must_see, unseen, 60),
-    };
+        } => keeps_target(e, level, must_see.then_some(unseen), 60),
+    }
+}
+
+/// True while the target lives in range, and was seen lately when sight is needed.
+pub(super) fn keeps_target<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    unseen: Option<&mut i32>,
+    memory: i32,
+) -> bool {
     let Some(t) = live_target(e, level) else {
         return false;
     };
@@ -245,7 +299,7 @@ pub(crate) fn can_continue<P>(g: &mut ZombieTarget, e: &mut Entity<P>, level: &i
     if t.pos.distance_sqr(e.pos) > range * range {
         return false;
     }
-    if must_see {
+    if let Some(unseen) = unseen {
         if sees(e, level, &t) {
             *unseen = 0;
         } else {
@@ -278,7 +332,11 @@ pub(crate) fn start<P>(
                 return;
             };
             e.set_target(level, Some(attacker), reason::TARGET_ATTACKED_ENTITY);
-            alert_others(e, level, attacker, fx);
+            // Bees only call for help against an attacker they see.
+            let seen = level.player(attacker).or_else(|| level.living(attacker));
+            if e.m().x.name != "bee" || seen.is_some_and(|t| sees(e, level, &t)) {
+                alert_others(e, level, attacker, fx);
+            }
         }
         ZombieTarget::Nearest { unseen, found, .. } => {
             *unseen = 0;
@@ -289,8 +347,13 @@ pub(crate) fn start<P>(
     }
 }
 
-// Mobs of the same class around without a target take on the attacker, like HurtByTargetGoal alertOthers.
-fn alert_others<P>(e: &mut Entity<P>, level: &impl Level, attacker: i32, fx: &mut Vec<Effect>) {
+/// Mobs of the same class around without a target take on the attacker.
+pub(super) fn alert_others<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    attacker: i32,
+    fx: &mut Vec<Effect>,
+) {
     let kinds = alerted_kinds(e.m().x.name);
     if kinds.is_empty() {
         return;
@@ -313,6 +376,7 @@ fn alert_others<P>(e: &mut Entity<P>, level: &impl Level, attacker: i32, fx: &mu
         .collect();
     if !mobs.is_empty() {
         fx.push(Effect::AlertOthers {
+            from: e.id,
             target: attacker,
             mobs,
         });

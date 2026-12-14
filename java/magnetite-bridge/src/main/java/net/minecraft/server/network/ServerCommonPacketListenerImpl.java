@@ -14,7 +14,7 @@ import org.jspecify.annotations.Nullable;
 /** The packet listener parts every phase after login shares, the connection and sending. */
 public abstract class ServerCommonPacketListenerImpl implements PacketListener {
 
-    /** The connection of the player. Public like on Paper, plugins read it directly. */
+    /** The connection of the player. Public because plugins read it directly. */
     public final Connection connection;
 
     /** Creates the listener. */

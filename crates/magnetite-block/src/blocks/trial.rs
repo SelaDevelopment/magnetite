@@ -1,7 +1,6 @@
 // Trial spawners and vaults of trial chambers.
 
 use super::attached::default_entity;
-use super::util::item_name;
 use crate::behaviour::{Behaviour, UseContext, UseResult};
 use crate::level::{EntityRef, Gear, Level, PlayerFacts, Pos, TrackedEntity, center};
 use crate::state;
@@ -14,7 +13,7 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Ticks between the item spawners of an ominous spawner, like ticksBetweenItemSpawners.
+/// Ticks between the item spawners of an ominous spawner.
 const ITEM_SPAWNER_TICKS: i64 = 160;
 
 /// Farthest a tracked mob may stray, a block distance like MAX_MOB_TRACKING_DISTANCE.
@@ -31,7 +30,7 @@ const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
 
-// A number of any width, like the numeric codecs read it.
+// A number of any width.
 fn num(t: Option<&Tag>) -> Option<f64> {
     match t? {
         Tag::Float(f) => Some(f64::from(*f)),
@@ -53,7 +52,7 @@ fn weighted(t: Option<&Tag>) -> Vec<(&Tag, i32)> {
         .collect()
 }
 
-// Settings of one spawner mode, like TrialSpawnerConfig with its defaults.
+// Settings of one spawner mode.
 struct Config {
     spawn_range: i32,
     total: f32,
@@ -109,15 +108,7 @@ impl Config {
             .lock()
             .unwrap_or_else(|e| e.into_inner());
         map.entry(id.to_owned())
-            .or_insert_with(|| {
-                let path = id.strip_prefix("minecraft:").unwrap_or(id);
-                let file = format!("trial_spawner/{path}.json");
-                let c = match magnetite_data::files::data_json(&file).map(|v| json_to_nbt(&v)) {
-                    Some(Tag::Compound(c)) => c,
-                    _ => Compound::new(),
-                };
-                Arc::new(Config::of(&c))
-            })
+            .or_insert_with(|| Arc::new(Config::of(&trial_config(id))))
             .clone()
     }
 
@@ -129,7 +120,7 @@ impl Config {
         (self.simultaneous + self.simultaneous_per_player * extra as f32).floor() as usize
     }
 
-    // This config written inline with one entry to spawn, like withSpawning, leaving out defaults.
+    // This config written inline with one entry to spawn, leaving out defaults.
     fn with_spawning(&self, entry: &Compound) -> Compound {
         let mut c = Compound::new();
         if self.spawn_range != 4 {
@@ -192,10 +183,20 @@ impl Config {
     }
 }
 
+/// A trial spawner config of the registry in its saved form, empty when there is none.
+pub fn trial_config(id: &str) -> Compound {
+    let path = id.strip_prefix("minecraft:").unwrap_or(id);
+    let file = format!("trial_spawner/{path}.json");
+    match magnetite_data::files::data_json(&file).map(|v| json_to_nbt(&v)) {
+        Some(Tag::Compound(c)) => c,
+        _ => Compound::new(),
+    }
+}
+
 /// Block entity type of trial spawners.
 pub const TRIAL_SPAWNER: &str = "minecraft:trial_spawner";
 
-/// Points a trial spawner at one entry like overrideEntityToSpawn. False if not a spawner.
+/// Points a trial spawner at one entry. False if not a spawner.
 pub fn override_trial_spawner(level: &mut dyn Level, pos: Pos, entry: &Compound) -> bool {
     let Some(be) = level
         .block_entity(pos)
@@ -221,7 +222,7 @@ pub fn override_trial_spawner(level: &mut dyn Level, pos: Pos, entry: &Compound)
     true
 }
 
-// Both modes of a spawner with its cooldown and range, like TrialSpawner FullConfig.
+// Both modes of a spawner with its cooldown and range.
 struct FullConfig {
     normal: Arc<Config>,
     ominous: Arc<Config>,
@@ -231,7 +232,7 @@ struct FullConfig {
 
 impl FullConfig {
     fn of(be: &BlockEntity) -> FullConfig {
-        // A config is a registry id or written inline, like a holder codec.
+        // A config is a registry id or written inline.
         let config = |key: &str| match be.data.get(key) {
             Some(Tag::String(id)) => Config::named(id),
             Some(Tag::Compound(c)) => Arc::new(Config::of(c)),
@@ -331,7 +332,7 @@ fn light_range(t: Option<&Tag>) -> (i32, i32) {
     range.unwrap_or((0, 15))
 }
 
-// True when the light at a block fits the custom spawn rules, like CustomSpawnRules isValidPosition.
+// True when the light at a block fits the custom spawn rules.
 fn custom_rules_hold(level: &dyn Level, rules: &Compound, at: Pos) -> bool {
     let (b0, b1) = light_range(rules.get("block_light_limit"));
     let (s0, s1) = light_range(rules.get("sky_light_limit"));
@@ -340,7 +341,7 @@ fn custom_rules_hold(level: &dyn Level, rules: &Compound, at: Pos) -> bool {
     (b0..=b1).contains(&block) && (s0..=s1).contains(&sky)
 }
 
-// The gear of an equipment table on a spawned mob, like Mob equip with its drop chances.
+// The gear of an equipment table on a spawned mob.
 fn equip_from_table(level: &mut dyn Level, id: i32, table: &Compound) {
     let Some(name) = table.get("loot_table").and_then(Tag::as_str) else {
         return;
@@ -359,7 +360,7 @@ fn equip_from_table(level: &mut dyn Level, id: i32, table: &Compound) {
     }
 }
 
-// The state of a spawner, like TrialSpawnerStateData under its vanilla keys.
+// The state of a spawner.
 struct Data {
     players: Vec<u128>,
     mobs: Vec<(u128, i32)>,
@@ -368,7 +369,7 @@ struct Data {
     total: i64,
     spawn_data: Option<Compound>,
     ejecting: Option<String>,
-    // Clients must see the new data, like markUpdated.
+    // Clients must see the new data.
     updated: bool,
 }
 
@@ -447,7 +448,6 @@ impl Data {
         d.insert(TICKED.into(), Tag::Long(now));
     }
 
-    // Like resetStatistics.
     fn reset_statistics(&mut self) {
         self.players.clear();
         self.total = 0;
@@ -455,14 +455,13 @@ impl Data {
         self.cooldown_end = 0;
     }
 
-    // Like reset.
     fn reset(&mut self) {
         self.mobs.clear();
         self.spawn_data = None;
         self.reset_statistics();
     }
 
-    // The mob the spawner shows and spawns next, picked when missing like getOrCreateNextSpawnData.
+    // The mob the spawner shows and spawns next, picked when missing.
     fn next_spawn_data(&mut self, level: &mut dyn Level, cfg: &Config) -> &Compound {
         if self.spawn_data.is_none() {
             let data = pick(&cfg.potentials, level).cloned().unwrap_or_else(|| {
@@ -483,13 +482,12 @@ impl Data {
         }
     }
 
-    // Like hasMobToSpawn.
     fn has_mob_to_spawn(&mut self, level: &mut dyn Level, cfg: &Config) -> bool {
         let named = Data::entity_id(self.next_spawn_data(level, cfg)).is_some();
         named || !cfg.potentials.is_empty()
     }
 
-    // Drops mobs that are gone, dead, in another world or too far, like shouldMobBeUntracked.
+    // Drops mobs that are gone, dead, in another world or too far.
     fn untrack(&mut self, level: &dyn Level, pos: Pos, fresh: bool) -> (bool, Vec<TrackedEntity>) {
         let lookup: Vec<u128> = self
             .mobs
@@ -525,7 +523,7 @@ impl Data {
     }
 }
 
-// Squared distance of the block an entity stands in to a block, like distSqr of block positions.
+// Squared distance of the block an entity stands in to a block.
 fn block_dist_sqr(at: [f64; 3], pos: Pos) -> i64 {
     (0..3)
         .map(|i| (at[i].floor() as i64 - pos[i] as i64).pow(2))
@@ -544,14 +542,14 @@ fn set_state(level: &mut dyn Level, pos: Pos, name: &str) {
     }
 }
 
-/// Packed block position like vanilla BlockPos asLong, for the detection throttle.
+/// Packed block position, for the detection throttle.
 fn as_long(pos: Pos) -> i64 {
     ((pos[0] as i64 & 0x3ff_ffff) << 38)
         | (pos[1] as i64 & 0xfff)
         | ((pos[2] as i64 & 0x3ff_ffff) << 12)
 }
 
-// True when the ray from the eyes hits the spawner before any other block, like inLineOfSight.
+// True when the ray from the eyes hits the spawner before any other block.
 fn in_sight(level: &dyn Level, spawner: Pos, from: [f64; 3]) -> bool {
     let to = center(spawner);
     let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
@@ -617,7 +615,7 @@ fn ray_hits_block(state: u32, cell: Pos, from: [f64; 3], d: [f64; 3]) -> bool {
         })
 }
 
-// Players a spawner detects, like vanilla PlayerDetector NO_CREATIVE_PLAYERS.
+// Players a spawner detects.
 fn detect(level: &dyn Level, pos: Pos, range: f64, sight: bool) -> Vec<(i32, PlayerFacts)> {
     let c = center(pos);
     let r = range + 1.0;
@@ -639,7 +637,7 @@ fn detect(level: &dyn Level, pos: Pos, range: f64, sight: bool) -> Vec<(i32, Pla
         .collect()
 }
 
-// The player that makes a spawner ominous, trial omen first, like findPlayerWithOminousEffect.
+// The player that makes a spawner ominous, trial omen first.
 fn ominous_player(seen: &[(i32, PlayerFacts)]) -> Option<(i32, PlayerFacts)> {
     seen.iter()
         .find(|(_, f)| f.trial_omen)
@@ -659,14 +657,13 @@ struct Tick<'a> {
 }
 
 impl Tick<'_> {
-    // Like canSpawnInLevel.
     fn can_spawn(level: &dyn Level) -> bool {
         level.rule("spawner_blocks_work") != 0
             && level.rule("difficulty") != 0
             && level.rule("spawn_mobs") != 0
     }
 
-    // Like tryDetectPlayers, once a second.
+    // Once a second.
     fn detect_players(&mut self, level: &mut dyn Level) {
         if (as_long(self.pos) + self.now) % 20 != 0 {
             return;
@@ -712,7 +709,7 @@ impl Tick<'_> {
         }
     }
 
-    // Like applyOminous, the old wave burns and each mob first drops preserved gear.
+    // The old wave burns and each mob first drops preserved gear.
     fn apply_ominous(&mut self, level: &mut dyn Level) {
         let lit = state::with(level.block(self.pos), "ominous", "true");
         crate::update::set_block(level, self.pos, lit, crate::level::flags::ALL);
@@ -734,7 +731,7 @@ impl Tick<'_> {
         self.data.cooldown_end = self.now + ITEM_SPAWNER_TICKS;
     }
 
-    // Like TrialSpawnerState tickAndGetNext, returns the next state.
+    // Returns the next state.
     fn next(&mut self, level: &mut dyn Level) -> &'static str {
         let ominous = self.ominous;
         match self.state {
@@ -823,7 +820,7 @@ impl Tick<'_> {
 
     // The active state, waves of mobs until the total is spawned and all of them are gone.
     fn active(&mut self, level: &mut dyn Level) -> &'static str {
-        // The mode at the start of the tick sets the wave numbers, like the vanilla config local.
+        // The mode at the start of the tick sets the wave numbers.
         let was_ominous = self.ominous;
         if !Tick::can_spawn(level) {
             self.data.reset_statistics();
@@ -864,7 +861,7 @@ impl Tick<'_> {
         "active"
     }
 
-    // Like spawnMob, one try a tick. A spawn a plugin cancels counts for nothing.
+    // One try a tick. A spawn a plugin cancels counts for nothing.
     fn spawn_mob(&mut self, level: &mut dyn Level) -> Option<(u128, i32)> {
         let cfg = self.full.active(self.ominous);
         let range = f64::from(cfg.spawn_range);
@@ -933,7 +930,7 @@ impl Tick<'_> {
         Some((u, id))
     }
 
-    // An item spawner above a detected player or tracked mob, like spawnOminousOminousItemSpawner.
+    // An item spawner above a detected player or tracked mob.
     fn item_spawner(&mut self, level: &mut dyn Level) {
         let table = self.full.ominous.items_when_ominous.clone();
         let items = dispensing(level, &table, self.pos);
@@ -1009,7 +1006,7 @@ impl Tick<'_> {
     }
 }
 
-// A block collision box overlaps the box, like noCollision.
+// A block collision box overlaps the box.
 fn collides(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
     let (x0, y0, z0) = (
         lo[0].floor() as i32 - 1,
@@ -1037,7 +1034,7 @@ fn collides(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
     false
 }
 
-// Any fluid in the box, like containsAnyLiquid.
+// Any fluid in the box.
 fn wet(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
     for x in lo[0].floor() as i32..hi[0].ceil() as i32 {
         for y in lo[1].floor() as i32..hi[1].ceil() as i32 {
@@ -1053,7 +1050,7 @@ fn wet(level: &dyn Level, lo: [f64; 3], hi: [f64; 3]) -> bool {
     false
 }
 
-/// One tick of a trial spawner block entity, like vanilla TrialSpawner tickServer.
+/// One tick of a trial spawner block entity.
 pub fn tick_trial_spawner(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     let Some(be) = level.block_entity(pos).cloned() else {
@@ -1064,7 +1061,7 @@ pub fn tick_trial_spawner(level: &mut dyn Level, pos: Pos) {
     let cur = state::prop(s, "trial_spawner_state").unwrap_or("inactive");
     let full = FullConfig::of(&be);
     let mut data = Data::load(&be);
-    // A spawner that missed a tick, as after loading, finds its mobs by uuid again.
+    // A spawner that missed a tick, finds its mobs by uuid again.
     let fresh = be.data.get(TICKED).and_then(Tag::as_i64) != Some(now - 1);
     let (lost, mobs) = data.untrack(level, pos, fresh);
     if lost {
@@ -1124,7 +1121,7 @@ fn roll(level: &mut dyn Level, table: &str) -> Vec<ItemStack> {
     roll_loot(table, &LootContext::default(), &mut Rng::new(seed))
 }
 
-// Like ejectReward, the items leave upward from above the spawner.
+// The items leave upward from above the spawner.
 fn eject(level: &mut dyn Level, pos: Pos, table: &str) {
     let drops = roll(level, table);
     if drops.is_empty() {
@@ -1141,7 +1138,7 @@ fn eject(level: &mut dyn Level, pos: Pos, table: &str) {
     level.level_event(3014, pos, 0);
 }
 
-// First block with a collision box from a point straight up, like a visual clip.
+// First block with a collision box from a point straight up.
 fn clip_up(level: &dyn Level, from: [f64; 3], to_y: f64) -> Pos {
     let x = from[0].floor() as i32;
     let z = from[2].floor() as i32;
@@ -1157,6 +1154,35 @@ fn clip_up(level: &dyn Level, from: [f64; 3], to_y: f64) -> Pos {
         }
     }
     [x, y1, z]
+}
+
+// Players a vault remembers at most.
+const MAX_REWARDED: usize = 128;
+
+// Key and loot table of a vault, the saved config goes before the usual ones of its kind.
+fn vault_config(be: &BlockEntity, ominous: bool) -> (ItemStack, String) {
+    let config = be.data.get("config").and_then(Tag::as_compound);
+    let (key, table) = if ominous {
+        (
+            "minecraft:ominous_trial_key",
+            "minecraft:chests/trial_chambers/reward_ominous",
+        )
+    } else {
+        (
+            "minecraft:trial_key",
+            "minecraft:chests/trial_chambers/reward",
+        )
+    };
+    let key = config
+        .and_then(|c| c.get("key_item"))
+        .and_then(Tag::as_compound)
+        .and_then(magnetite_entity::item_from_nbt)
+        .unwrap_or_else(|| magnetite_inventory::stack::make(key, 1));
+    let table = config
+        .and_then(|c| c.get("loot_table"))
+        .and_then(Tag::as_str)
+        .unwrap_or(table);
+    (key, table.to_owned())
 }
 
 /// Vaults give loot once per player for a trial key.
@@ -1183,28 +1209,34 @@ impl Behaviour for Vault {
         ctx: &mut UseContext,
     ) -> UseResult {
         let ominous = state::prop(state, "ominous") == Some("true");
-        let (key, table) = if ominous {
-            (
-                "minecraft:ominous_trial_key",
-                "minecraft:chests/trial_chambers/reward_ominous",
-            )
-        } else {
-            (
-                "minecraft:trial_key",
-                "minecraft:chests/trial_chambers/reward",
-            )
-        };
-        if item_name(&ctx.item) != key {
-            return UseResult::TryEmptyHand;
-        }
         let Some(be) = level.block_entity(pos).cloned() else {
             return UseResult::TryEmptyHand;
         };
-        let mut rewarded: Vec<i32> = match be.data.get("mm_rewarded") {
-            Some(Tag::IntArray(a)) => a.clone(),
+        let (key, table) = vault_config(&be, ominous);
+        let fits =
+            magnetite_inventory::stack::same_stack(&ctx.item, &key) && ctx.item.count >= key.count;
+        if key.is_empty() || !fits {
+            return UseResult::TryEmptyHand;
+        }
+        let mut server = be
+            .data
+            .get("server_data")
+            .and_then(Tag::as_compound)
+            .cloned()
+            .unwrap_or_default();
+        let mut rewarded = match server.shift_remove("rewarded_players") {
+            Some(Tag::List(l)) => l,
             _ => Vec::new(),
         };
-        if rewarded.contains(&ctx.player) {
+        let uuid = level
+            .player_facts(ctx.player)
+            .map_or(ctx.player as u128, |f| f.uuid);
+        let who = Tag::IntArray(
+            [96, 64, 32, 0]
+                .map(|shift| (uuid >> shift) as u32 as i32)
+                .to_vec(),
+        );
+        if rewarded.contains(&who) {
             level.sound(
                 center(pos),
                 "minecraft:block.vault.reject_rewarded_player",
@@ -1213,16 +1245,19 @@ impl Behaviour for Vault {
             );
             return UseResult::Success;
         }
-        rewarded.push(ctx.player);
+        rewarded.push(who);
+        if rewarded.len() > MAX_REWARDED {
+            rewarded.remove(0);
+        }
+        server.insert("rewarded_players".into(), Tag::List(rewarded));
         if let Some(be) = level.block_entity_mut(pos) {
-            be.data
-                .insert("mm_rewarded".into(), Tag::IntArray(rewarded));
+            be.data.insert("server_data".into(), Tag::Compound(server));
         }
         if !ctx.creative {
-            ctx.item.count -= 1;
+            ctx.item.count -= key.count;
         }
         let c = center(pos);
-        for stack in roll(level, table) {
+        for stack in roll(level, &table) {
             level.spawn_item([c[0], c[1] + 0.9, c[2]], stack);
         }
         level.sound(c, "minecraft:block.vault.eject_item", 1.0, 1.0);

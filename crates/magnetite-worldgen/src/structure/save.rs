@@ -57,7 +57,7 @@ fn projection(p: Projection) -> Tag {
     })
 }
 
-// JSON data such as an inline processor list, as NBT.
+// JSON data such as an inline processor list.
 fn json_tag(v: &Value) -> Tag {
     match v {
         Value::Null => Tag::Compound(Compound::new()),

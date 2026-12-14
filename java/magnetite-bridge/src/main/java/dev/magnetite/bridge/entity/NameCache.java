@@ -18,7 +18,7 @@ public final class NameCache {
     private static final int LIST = 2;
     private static final int FORMER_NAME = 3;
 
-    /** Runs profile updates off the calling thread, like the Paper profile executor. */
+    /** Runs profile updates off the calling thread. */
     static final ExecutorService EXECUTOR = Executors.newCachedThreadPool(task -> {
         Thread thread = new Thread(task, "Magnetite Profile Lookup");
         thread.setDaemon(true);
@@ -53,7 +53,7 @@ public final class NameCache {
         return new Account(new UUID(in.i64(), in.i64()), name);
     }
 
-    /** The cached account of a name, expired or not, like the Paper getIfCached, never waiting. */
+    /** The cached account of a name, expired or not, never waiting. */
     public static @Nullable Account cached(String name) {
         if (!available()) {
             return null;
@@ -128,7 +128,7 @@ public final class NameCache {
         return in.i32() == 0 ? null : in.text();
     }
 
-    /** Resolves a name like vanilla, where a miss asks the profile service and blocks. */
+    /** Resolves a name, where a miss asks the profile service and blocks. */
     public static @Nullable Account lookup(String name) {
         if (!available()) {
             return null;

@@ -24,10 +24,10 @@ import org.bukkit.inventory.MainHand;
 import org.bukkit.profile.PlayerTextures;
 import org.jspecify.annotations.Nullable;
 
-/** The Paper Mannequin methods like CraftMannequin, with the profile as vanilla codec JSON. */
+/** The Paper Mannequin methods, with the profile as vanilla codec JSON. */
 public final class SpeciesMannequin {
 
-    /** The poses a mannequin may hold, like Mannequin VALID_POSES. */
+    /** The poses a mannequin may hold. */
     public static final Set<Pose> VALID_POSES = Set.of(Pose.STANDING, Pose.SNEAKING, Pose.SWIMMING,
             Pose.FALL_FLYING, Pose.SLEEPING);
 
@@ -59,7 +59,7 @@ public final class SpeciesMannequin {
             String json = text(id, "description");
             return json.isEmpty() ? null : Text.fromJson(json);
         });
-        // A null label hides it, like CraftMannequin setDescription.
+        // A null label hides it.
         on(c, "setDescription", 1,
                 (id, s, a) -> put(id, "description", a[0] == null ? "" : Text.toJson((Component) a[0])));
         on(c, "getMainHand", 0, (id, s, a) -> num(id, "main_hand", 1) == 0 ? MainHand.LEFT : MainHand.RIGHT);
@@ -78,12 +78,12 @@ public final class SpeciesMannequin {
         });
     }
 
-    /** The empty profile, like Mannequin DEFAULT_PROFILE. */
+    /** The empty profile. */
     public static ResolvableProfile defaultProfile() {
         return ResolvableProfile.resolvableProfile().build();
     }
 
-    /** The label a mannequin shows by default, like Mannequin DEFAULT_DESCRIPTION. */
+    /** The label a mannequin shows by default. */
     public static Component defaultDescription() {
         return Component.translatable(DEFAULT_DESCRIPTION);
     }

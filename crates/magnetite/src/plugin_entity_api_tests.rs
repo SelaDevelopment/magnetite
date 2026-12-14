@@ -94,6 +94,7 @@ fn plugins_use_the_common_entity_api_on_mobs() {
         "entityapi yaw 90 10",
         "entityapi drop 1.0",
         "entityapi loot minecraft:empty",
+        "entityapi by id true true true true",
         "entityapi pdc hi",
         "entityapi meta 7",
         "entityapi box 1.95 0.60 1.74",

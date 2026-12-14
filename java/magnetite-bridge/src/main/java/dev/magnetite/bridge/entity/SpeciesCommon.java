@@ -198,7 +198,7 @@ final class SpeciesCommon {
         return e;
     }
 
-    // Disabled slots like CraftArmorStand, each slot locks all three ways.
+    // Disabled slots, each slot locks all three ways.
     private static @Nullable Object disable(int id, Set<EquipmentSlot> slots) {
         int disabled = 0;
         for (EquipmentSlot slot : slots) {
@@ -310,14 +310,14 @@ final class SpeciesCommon {
         return (int) num(id, "age", 0);
     }
 
-    /** True for the mobs that never grow up nor breed, like zombies, piglins and zoglins. */
+    /** True for the mobs that never grow up nor breed. */
     static boolean neverGrows(Object self) {
         return self instanceof Zombie || self instanceof PiglinAbstract
                 || self instanceof Zoglin;
     }
 
     private static void breeding() {
-        // Like CraftAgeable, a mob can breed when its age is zero. Zombies and piglins never do.
+        // A mob can breed when its age is zero. Zombies and piglins never do.
         for (Class<?> c : new Class<?>[] {Ageable.class, Breedable.class}) {
             on(c, "canBreed", 0, (id, s, a) -> !neverGrows(s) && age(id) == 0);
             on(c, "setBreed", 1, (id, s, a) -> {
@@ -342,7 +342,7 @@ final class SpeciesCommon {
                 return put(id, "collar_color", ((DyeColor) a[0]).ordinal());
             });
         }
-        // The growing age, minus one for a baby zombie or piglin like CraftZombie.
+        // The growing age, minus one for a baby zombie or piglin.
         on(Ageable.class, "getAge", 0, (id, s, a) -> num(id, "age", 0));
         on(Ageable.class, "setAge", 1, (id, s, a) -> put(id, "age", a[0]));
         on(Animals.class, "getLoveModeTicks", 0, (id, s, a) -> num(id, "love_ticks", 0));

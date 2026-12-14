@@ -24,7 +24,7 @@ fn full(id: &str) -> String {
     }
 }
 
-/// Custom data as a compound, where its codec also takes snbt text, like CustomData CODEC.
+/// Custom data as a compound, where its codec also takes snbt text.
 pub fn custom_data(t: &Tag) -> Tag {
     match t {
         Tag::String(s) => PARSER
@@ -35,7 +35,7 @@ pub fn custom_data(t: &Tag) -> Tag {
     }
 }
 
-/// Partial compare, a pattern matches when all its entries are in the value, like compareNbt.
+/// Partial compare, a pattern matches when all its entries are in the value.
 pub fn nbt_matches(pattern: &Tag, actual: Option<&Tag>) -> bool {
     let Some(actual) = actual else {
         return false;
@@ -88,7 +88,7 @@ pub fn component_is(item: &Compound, id: &str, want: &Tag) -> bool {
     }
 }
 
-// Whether a number fits a range given as a number or a min and max object, like MinMaxBounds.
+// Whether a number fits a range given as a number or a min and max object.
 fn in_range(r: &Value, n: f64) -> bool {
     match r {
         Value::Object(o) => {
@@ -131,7 +131,7 @@ fn in_set(kind: &str, set: &Value, id: &str) -> bool {
     names.contains(&full(id))
 }
 
-// A collection predicate with its contains, count and size parts, like CollectionPredicate.
+// A collection predicate with its contains, count and size parts.
 fn collection<T>(p: &Value, values: &[T], test: impl Fn(&Value, &T) -> bool) -> bool {
     let contains = p
         .get("contains")
@@ -179,7 +179,7 @@ struct Effect {
     visible: bool,
 }
 
-// The potion and every effect of potion contents, the potion effects first like getAllEffects.
+// The potion and every effect of potion contents, the potion effects first.
 fn potion_effects(c: &Tag) -> (Option<String>, Vec<Effect>) {
     let (potion, custom) = match c {
         Tag::String(s) => (Some(full(s)), &[][..]),
@@ -214,7 +214,7 @@ fn potion_effects(c: &Tag) -> (Option<String>, Vec<Effect>) {
     (potion, all)
 }
 
-// A mob effects predicate on one effect, its own effect must be listed, like MobEffectsPredicate test.
+// A mob effects predicate on one effect, its own effect must be listed.
 fn effect_matches(p: &Value, e: &Effect) -> bool {
     let Some(map) = p.as_object() else {
         return false;
@@ -229,7 +229,7 @@ fn effect_matches(p: &Value, e: &Effect) -> bool {
         })
 }
 
-// A firework explosion predicate on a saved explosion, like FireworkPredicate.
+// A firework explosion predicate on a saved explosion.
 fn explosion(p: &Value, e: &Compound) -> bool {
     p.get("shape")
         .and_then(Value::as_str)
@@ -238,7 +238,7 @@ fn explosion(p: &Value, e: &Compound) -> bool {
         && flag_is(p.get("has_trail"), tag_flag(e, "has_trail", false))
 }
 
-// An attribute modifier entry predicate on a saved entry, like EntryPredicate.
+// An attribute modifier entry predicate on a saved entry.
 fn modifier(p: &Value, e: &Compound) -> bool {
     let s = |k: &str| e.get(k).and_then(Tag::as_str).unwrap_or("");
     let slot = e.get("slot").and_then(Tag::as_str).unwrap_or("any");
@@ -293,9 +293,9 @@ fn items_of(tags: &[Tag]) -> Vec<&Compound> {
         .collect()
 }
 
-/// Whether a stack passes a component predicate, false when it lacks the component, like SingleComponentItemPredicate.
+/// Whether a stack passes a component predicate, false when it lacks the component.
 pub(crate) fn test(kind: &str, v: &Value, item: &Compound) -> bool {
-    // Missing custom data reads as an empty compound, like NbtPredicate.
+    // Missing custom data reads as an empty compound.
     if kind == "custom_data" {
         let have = component(item, kind).unwrap_or_else(|| Tag::Compound(Compound::new()));
         return nbt_matches(&custom_data(&json_to_nbt(v)), Some(&custom_data(&have)));

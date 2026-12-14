@@ -179,7 +179,7 @@ fn parse_argument(parser: &ArgumentParser, r: &mut Reader) -> bool {
         ArgumentParser::Coords { kind, .. } => coords(r, kind.dims()),
         ArgumentParser::Plain(p) => match p {
             PlainParser::Bool => matches!(r.unquoted(), "true" | "false"),
-            // Like GameProfileArgument a name runs to the next space.
+            // A name runs to the next space.
             PlainParser::GameProfile if r.peek() != Some('@') => {
                 let mut any = false;
                 while r.peek().is_some_and(|c| c != ' ') {

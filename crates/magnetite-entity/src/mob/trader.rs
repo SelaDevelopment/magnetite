@@ -26,7 +26,7 @@ const USING: i8 = 1;
 // Living flag bit of an item used in the off hand.
 const OFF_HAND: i8 = 2;
 
-/// Mobs a wandering trader flees with how close they may come, like its AvoidEntityGoal list.
+/// Mobs a wandering trader flees with how close they may come.
 pub(crate) const THREATS: [(&[&str], f64); 7] = [
     (
         &[
@@ -49,28 +49,28 @@ pub(crate) const THREATS: [(&[&str], f64); 7] = [
 /// Goals of a wandering trader with their running state.
 #[derive(Debug, Clone)]
 pub(crate) enum TraderGoal {
-    /// Drinks invisibility at night or milk by day, like UseItemGoal.
+    /// Drinks invisibility at night or milk by day.
     Drink { milk: bool },
-    /// Stands still for the trading player, like TradeWithPlayerGoal.
+    /// Stands still for the trading player.
     Trade,
-    /// Runs from a threat, like AvoidEntityGoal.
+    /// Runs from a threat.
     Avoid {
         threat: usize,
         path: Option<Vec<[i32; 3]>>,
     },
-    /// Runs when hurt, like PanicGoal.
+    /// Runs when hurt.
     Panic { to: Vec3 },
-    /// Looks at the trading player, like LookAtTradingPlayerGoal.
+    /// Looks at the trading player.
     LookAtTrader { target: Option<i32>, time: i32 },
-    /// Walks to its wander target, like WanderToPositionGoal.
+    /// Walks to its wander target.
     Wander,
-    /// Walks back toward its home, like MoveTowardsRestrictionGoal.
+    /// Walks back toward its home.
     Restrict { to: Vec3 },
-    /// Strolls about, like WaterAvoidingRandomStrollGoal.
+    /// Strolls about.
     Stroll { to: Vec3 },
-    /// Looks at a close player, like InteractGoal.
+    /// Looks at a close player.
     Interact { target: Option<i32>, time: i32 },
-    /// Looks at a mob now and then, like LookAtPlayerGoal for mobs.
+    /// Looks at a mob now and then.
     LookAtMob { target: Option<i32>, time: i32 },
 }
 
@@ -105,7 +105,7 @@ fn item(name: &str) -> i32 {
         .map_or(-1, |i| i as i32)
 }
 
-// Blocks in rings of growing manhattan distance, like BlockPos withinBoxByManhattanDistance.
+// Blocks in rings of growing manhattan distance.
 fn by_manhattan(o: [i32; 3], rx: i32, ry: i32, rz: i32) -> Vec<[i32; 3]> {
     let max_depth = rx + ry + rz;
     let mut out = Vec::new();
@@ -143,12 +143,12 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True while the mob drinks the item in its hand, like isUsingItem.
+    /// True while the mob drinks the item in its hand.
     pub fn using_item(&self) -> bool {
         self.living_flags() & USING != 0
     }
 
-    /// True when the shared flags hide the entity, like isInvisible.
+    /// True when the shared flags hide the entity.
     pub fn invisible(&self) -> bool {
         matches!(
             self.meta.get(base::DATA_SHARED_FLAGS_ID.index),
@@ -177,7 +177,7 @@ impl<P> Entity<P> {
         self.mob_mut()?.x.trading.as_deref_mut()
     }
 
-    // Puts a drink in hand and starts drinking it, like UseItemGoal start and startUsingItem.
+    // Puts a drink in hand and starts drinking it.
     fn start_drink(&mut self, milk: bool, fx: &mut Vec<Effect>) {
         self.set_equipment(super::equip::MAINHAND, drink_stack(milk));
         if !self.show_using(true) {
@@ -189,7 +189,7 @@ impl<P> Entity<P> {
         self.game_event(GameEvent::ItemInteractStart, fx);
     }
 
-    // Ends drinking, like stopUsingItem.
+    // Ends drinking.
     fn stop_drinking(&mut self, fx: &mut Vec<Effect>) {
         if let Some(t) = self.trader_state() {
             t.using = 0;
@@ -199,7 +199,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The gulp of a drink, like Consumable emitParticlesAndSounds for a trader.
+    // The gulp of a drink.
     fn drink_sound(&mut self, milk: bool, fx: &mut Vec<Effect>) {
         // The eat volume and pitch are drawn even for drinks.
         let _eat_volume = self.rng.next_bool();
@@ -213,7 +213,7 @@ impl<P> Entity<P> {
         self.play_sound(sound, 0.5, pitch, fx);
     }
 
-    /// One tick of the drink in hand, like LivingEntity updatingUsingItem.
+    /// One tick of the drink in hand.
     pub(crate) fn tick_drink(&mut self, fx: &mut Vec<Effect>) {
         if !self.using_item() {
             return;
@@ -237,7 +237,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Drinks up, like Consumable onConsume and completeUsingItem.
+    // Drinks up.
     fn finish_drink(&mut self, milk: bool, fx: &mut Vec<Effect>) {
         use crate::entity_events::{EffectCause, cause};
         self.drink_sound(milk, fx);
@@ -268,19 +268,19 @@ impl<P> Entity<P> {
         self.mob()?.x.trading.as_deref()?.home
     }
 
-    // True when a block is inside the home radius, like isWithinHome.
+    // True when a block is inside the home radius.
     fn within_home(&self, p: [i32; 3]) -> bool {
         self.trader_home()
             .is_none_or(|(h, r)| dist_sqr(h, p) < i64::from(r) * i64::from(r))
     }
 
-    // True when the home is near enough to limit random spots, like GoalUtils mobRestricted.
+    // True when the home is near enough to limit random spots.
     fn home_limits(&self, h: f64) -> bool {
         self.trader_home()
             .is_some_and(|(c, r)| near_center(c, self.pos, f64::from(r) + h + 1.0))
     }
 
-    // A block at an offset from the mob, pulled toward its home, like RandomPos.
+    // A block at an offset from the mob, pulled toward its home.
     fn toward_home(&mut self, h: f64, d: [i32; 3]) -> [i32; 3] {
         let (mut xt, mut zt) = (f64::from(d[0]), f64::from(d[2]));
         if let Some((c, _)) = self.trader_home()
@@ -348,7 +348,7 @@ impl<P> Entity<P> {
         (!water && !has_malus(level, p)).then_some(p)
     }
 
-    // Three random offsets, like RandomPos generateRandomDirection.
+    // Three random offsets.
     fn random_offset(&mut self, h: i32, v: i32) -> [i32; 3] {
         let x = self.rng.next_int(2 * h + 1) - h;
         let y = self.rng.next_int(2 * v + 1) - v;
@@ -356,7 +356,7 @@ impl<P> Entity<P> {
         [x, y, z]
     }
 
-    // A random spot, like DefaultRandomPos getPos. Every try draws and the first spot wins.
+    // A random spot. Every try draws and the first spot wins.
     fn trader_spot(&mut self, level: &impl Level, h: i32, v: i32) -> Option<Vec3> {
         let restrict = self.home_limits(f64::from(h));
         let mut found = None;
@@ -368,7 +368,7 @@ impl<P> Entity<P> {
         found.map(bottom_center)
     }
 
-    // A random land spot, like LandRandomPos getPos.
+    // A random land spot.
     fn trader_land(&mut self, level: &impl Level, h: i32, v: i32) -> Option<Vec3> {
         let restrict = self.home_limits(f64::from(h));
         let mut found = None;
@@ -380,7 +380,7 @@ impl<P> Entity<P> {
         found.map(bottom_center)
     }
 
-    // A spot within a quarter turn of a direction, like DefaultRandomPos getPosTowards.
+    // A spot within a quarter turn of a direction.
     fn trader_spot_toward(
         &mut self,
         level: &impl Level,
@@ -400,7 +400,7 @@ impl<P> Entity<P> {
         found.map(bottom_center)
     }
 
-    // True when a ray between the eyes hits no block, like hasLineOfSight.
+    // True when a ray between the eyes hits no block.
     fn sees(&self, level: &impl Level, n: &NearEntity) -> bool {
         let eye = self.pos + Vec3::new(0.0, self.eye_height(), 0.0);
         let h = magnetite_data::entities::by_id(n.kind).map_or(0.0, |k| k.eye_height as f64);
@@ -408,7 +408,7 @@ impl<P> Entity<P> {
             .is_none()
     }
 
-    // The nearest entity in an area passing a test and the targeting rules, like getNearestEntity.
+    // The nearest entity in an area passing a test and the targeting rules.
     fn nearest_seen(
         &self,
         level: &impl Level,
@@ -425,7 +425,7 @@ impl<P> Entity<P> {
             self.pos
         };
         let me = self.pos;
-        // Sneaking, invisible or disguised mobs are seen closer, like TargetingConditions.
+        // Sneaking, invisible or disguised mobs are seen closer.
         let seen = |n: &NearEntity| (range * level.visibility(n.id, self.kind.id)).max(2.0);
         found
             .into_iter()
@@ -444,7 +444,7 @@ impl<P> Entity<P> {
             })
     }
 
-    // A path away from the nearest threat of a kind, like AvoidEntityGoal canUse.
+    // A path away from the nearest threat of a kind.
     pub(super) fn flee_path(&mut self, level: &impl Level, threat: usize) -> Option<Vec<[i32; 3]>> {
         let (names, dist) = THREATS[threat];
         let area = self.bbox().inflate(dist, 3.0, dist);
@@ -460,7 +460,7 @@ impl<P> Entity<P> {
         nav::plan(self, level, to)
     }
 
-    // Where a hurt trader runs, water when it burns, like PanicGoal canUse.
+    // Where a hurt trader runs, water when it burns.
     fn panic_spot(&mut self, level: &impl Level) -> Option<Vec3> {
         let now = level.tick();
         let scared = self.m().last_damage.is_some_and(|(src, at)| {
@@ -483,7 +483,7 @@ impl<P> Entity<P> {
         self.trader_spot(level, 5, 4)
     }
 
-    // True while the trading player is close and the trader stands calm, like TradeWithPlayerGoal.
+    // True while the trading player is close and the trader stands calm.
     fn trade_holds(&self, level: &impl Level) -> bool {
         let calm = self.is_alive()
             && !self.in_water
@@ -503,7 +503,7 @@ impl<P> Entity<P> {
             .is_some_and(|w| !near_center(w, self.pos, d))
     }
 
-    // A random walk target, like WaterAvoidingRandomStrollGoal getPosition.
+    // A random walk target.
     fn stroll_spot(&mut self, level: &impl Level) -> Option<Vec3> {
         if self.in_water {
             return self
@@ -517,12 +517,12 @@ impl<P> Entity<P> {
         }
     }
 
-    // Dark outside in a world with a day, like isDarkOutside.
+    // Dark outside in a world with a day.
     fn dark_outside(&self, level: &impl Level) -> bool {
         self.dim == 0 && !level.is_day()
     }
 
-    // Bright outside in a world with a day, like isBrightOutside.
+    // Bright outside in a world with a day.
     fn bright_outside(&self, level: &impl Level) -> bool {
         self.dim == 0 && level.is_day()
     }

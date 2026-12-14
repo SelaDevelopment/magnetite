@@ -1,4 +1,4 @@
-// Rolls the loot table of a container block on first access, like RandomizableContainerBlockEntity.
+// Rolls the loot table of a container block on first access.
 
 use crate::blocks::container_slot;
 use crate::level::{Dir, Level, Pos, offset};
@@ -38,7 +38,7 @@ fn loot_slots(kind: &str) -> Option<usize> {
     })
 }
 
-/// Fills a container whose loot table was not rolled yet and names the table, like unpackLootTable.
+/// Fills a container whose loot table was not rolled yet and names the table.
 pub fn unpack(level: &mut dyn Level, pos: Pos, who: Option<&KillerGear>) -> Option<String> {
     if !level.block_entity(pos)?.data.contains_key("LootTable") {
         return None;
@@ -99,13 +99,13 @@ fn unpack_whole(level: &mut dyn Level, pos: Pos) {
     }
 }
 
-/// Container at a position with its loot rolled first, like the slot access of vanilla containers.
+/// Container at a position with its loot rolled first.
 pub fn opened(level: &mut dyn Level, pos: Pos) -> Option<Cont> {
     unpack_whole(level, pos);
     Cont::at(level, pos)
 }
 
-/// Container at a position with only the half that holds a slot rolled, like the slots of a double chest.
+/// Container at a position with only the half that holds a slot rolled.
 pub fn opened_at(level: &mut dyn Level, pos: Pos, slot: usize) -> Option<Cont> {
     if let Some(half) = Cont::at(level, pos)?.half_of(slot) {
         unpack(level, half, None);

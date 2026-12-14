@@ -23,7 +23,7 @@ use crate::{
     write_bytes, write_varint,
 };
 use magnetite_nbt::Tag;
-use magnetite_text::{Component, Content};
+use magnetite_text::Component;
 use uuid::Uuid;
 
 /// A VarInt value.
@@ -444,45 +444,9 @@ pub struct PosMoveRot {
     pub pitch: f32,
 }
 
-/// Lossy component decode used by the test client.
 impl Decode for Component {
     fn decode(r: &mut &[u8]) -> DecodeResult<Self> {
-        fn conv(t: &Tag) -> Component {
-            match t {
-                Tag::String(s) => Component::text(s.clone()),
-                Tag::Int(v) => Component::text(v.to_string()),
-                Tag::Long(v) => Component::text(v.to_string()),
-                Tag::Double(v) => Component::text(v.to_string()),
-                Tag::Compound(c) => {
-                    let mut out = Component::default();
-                    if let Some(Tag::String(s)) = c.get("text") {
-                        out.content = Content::Text(s.clone());
-                    } else if let Some(Tag::String(k)) = c.get("translate") {
-                        let args = match c.get("with") {
-                            Some(Tag::List(l)) => l.iter().map(conv).collect(),
-                            _ => vec![],
-                        };
-                        let fallback = match c.get("fallback") {
-                            Some(Tag::String(f)) => Some(f.clone()),
-                            _ => None,
-                        };
-                        out.content = Content::Translate {
-                            key: k.clone(),
-                            args,
-                            fallback,
-                        };
-                    } else if let Some(inner) = c.get("") {
-                        return conv(inner);
-                    }
-                    if let Some(Tag::List(l)) = c.get("extra") {
-                        out.extra = l.iter().map(conv).collect();
-                    }
-                    out
-                }
-                _ => Component::default(),
-            }
-        }
-        Ok(conv(&Tag::decode(r)?))
+        Ok(Component::from_nbt(&Tag::decode(r)?))
     }
 }
 

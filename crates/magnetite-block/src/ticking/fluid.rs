@@ -16,7 +16,7 @@ pub enum Kind {
     Lava,
 }
 
-/// The fluid held by a block state, like vanilla FluidState.
+/// The fluid held by a block state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FluidState {
     /// Water or lava.
@@ -203,7 +203,7 @@ fn can_convert_to_source(f: Kind, level: &dyn Level) -> bool {
     }
 }
 
-/// Blocks that take fluid into their own state, like waterloggable blocks.
+/// Blocks that take fluid into their own state.
 fn is_container(state: u32) -> bool {
     state::has(state, "waterlogged")
         || super::util::is_any(state, &["kelp", "kelp_plant", "seagrass", "tall_seagrass"])
@@ -225,7 +225,7 @@ fn can_hold_specific(state: u32, kind: Option<Kind>) -> bool {
     }
 }
 
-// Whether the fluid may pass between two neighbouring blocks, like canPassThroughWall.
+// Whether the fluid may pass between two neighbouring blocks.
 fn pass_wall(source: u32, target: u32, dir: Dir) -> bool {
     let (ts, ss) = (collision_boxes(target), collision_boxes(source));
     if full_collision(target) || full_collision(source) {
@@ -255,7 +255,7 @@ fn is_water_hole(kind: Kind, top: u32, bottom: u32) -> bool {
     can_hold_any(bottom) && can_hold_specific(bottom, Some(kind))
 }
 
-/// The fluid a position would hold from its neighbours, like getNewLiquid.
+/// The fluid a position would hold from its neighbours.
 pub fn new_liquid(level: &dyn Level, kind: Kind, pos: Pos, state: u32) -> Option<FluidState> {
     let mut highest = 0;
     let mut sources = 0;
@@ -303,7 +303,7 @@ fn can_be_replaced_with(
     }
 }
 
-// Places fluid into a block, like spreadTo.
+// Places fluid into a block.
 fn spread_to(
     level: &mut dyn Level,
     kind: Kind,
@@ -493,7 +493,7 @@ fn spread(level: &mut dyn Level, f: FluidState, pos: Pos, state: u32) {
     }
 }
 
-/// Runs a scheduled fluid tick of a fluid type at a position, like FlowingFluid.tick.
+/// Runs a scheduled fluid tick of a fluid type at a position.
 pub fn tick(level: &mut dyn Level, pos: Pos, type_id: u32) {
     let mut state = level.block(pos);
     let Some(mut f) = fluid_of(state) else {
@@ -514,7 +514,7 @@ pub fn tick(level: &mut dyn Level, pos: Pos, type_id: u32) {
         {
             delay *= 4;
         }
-        // Like Paper, the fluid level change event may cancel the step or change the block.
+        // The fluid level change event may cancel the step or change the block.
         let level_kind = crate::plugin::kinds::FLUID_LEVEL;
         match new {
             None => {
@@ -539,12 +539,12 @@ pub fn tick(level: &mut dyn Level, pos: Pos, type_id: u32) {
     spread(level, f, pos, state);
 }
 
-/// Direction of the flow at a position as a horizontal vector, like getFlow.
+/// Direction of the flow at a position as a horizontal vector.
 pub fn flow_vector(level: &dyn Level, pos: Pos) -> [f64; 3] {
     flow_at(&|p| level.block(p), pos)
 }
 
-/// Direction of the flow at a position over any block reader, like getFlow.
+/// Direction of the flow at a position over any block reader.
 pub fn flow_at(block: &dyn Fn(Pos) -> u32, pos: Pos) -> [f64; 3] {
     let fluid = |p: Pos| fluid_of(block(p));
     let Some(me) = fluid(pos) else {
@@ -603,7 +603,7 @@ pub fn flow_at(block: &dyn Fn(Pos) -> u32, pos: Pos) -> [f64; 3] {
     norm(flow)
 }
 
-// Like FlowingFluid isSolidFace for the state at a position.
+// True when a state at a position has a solid face.
 fn solid_face_of(s: u32, kind: Kind, dir: Dir) -> bool {
     if fluid_of(s).is_some_and(|f| f.kind == kind) {
         return false;

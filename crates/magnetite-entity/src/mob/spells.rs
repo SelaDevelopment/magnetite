@@ -8,7 +8,7 @@ use magnetite_data::entity_data::{shulker, spellcaster_illager, witch};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
-/// Spell ids like vanilla IllagerSpell.
+/// Spell ids.
 pub(crate) const SUMMON_VEX: u8 = 1;
 /// Evoker fangs.
 pub(crate) const FANGS: u8 = 2;
@@ -74,7 +74,7 @@ impl<P> Entity<P> {
         self.caster().spell_ticks
     }
 
-    /// Shows a spell with the arm pose, like setIsCastingSpell.
+    /// Shows a spell with the arm pose.
     pub(crate) fn set_spell(&mut self, spell: u8) {
         self.caster().spell = spell;
         self.meta.set(
@@ -83,7 +83,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// Starts a spell like SpellcasterUseSpellGoal start, returns the warmup.
+    /// Starts a spell, returns the warmup.
     pub(crate) fn start_spell(&mut self, spell: u8) -> i32 {
         let (casting, prepare) = match spell {
             SUMMON_VEX => (100, "minecraft:entity.evoker.prepare_summon"),
@@ -125,7 +125,7 @@ impl<P> Entity<P> {
         self.caster().wololo = None;
     }
 
-    /// Casts a spell when its warmup ends, like performSpellCasting.
+    /// Casts a spell when its warmup ends.
     pub(crate) fn cast_spell(&mut self, spell: u8, level: &impl Level, fx: &mut Vec<Effect>) {
         match spell {
             FANGS => {
@@ -148,7 +148,7 @@ impl<P> Entity<P> {
         self.play_sound("minecraft:entity.evoker.cast_spell", 1.0, 1.0, fx);
     }
 
-    // Lines or rings of fangs toward the target, like EvokerAttackSpellGoal.
+    // Lines or rings of fangs toward the target.
     fn cast_fangs(&mut self, t: &NearPlayer, level: &impl Level, fx: &mut Vec<Effect>) {
         let min_y = t.pos.y.min(self.pos.y);
         let max_y = t.pos.y.max(self.pos.y) + 1.0;
@@ -191,7 +191,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // One fang on the first sturdy top between two heights, like createSpellEntity.
+    // One fang on the first sturdy top between two heights.
     fn fang_at(
         &mut self,
         (x, z): (f64, f64),
@@ -230,7 +230,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Three vexes around the evoker with a limited life, like EvokerSummonSpellGoal.
+    // Three vexes around the evoker with a limited life.
     fn summon_vexes(&mut self, fx: &mut Vec<Effect>) {
         let Some(kind) = magnetite_data::entities::by_name("minecraft:vex") else {
             return;
@@ -282,7 +282,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Fires at a target, like performRangedAttack. False for mobs that have no ranged attack.
+    /// Fires at a target. False for mobs that have no ranged attack.
     pub fn ranged_attack(
         &mut self,
         t: &NearPlayer,
@@ -300,13 +300,13 @@ impl<P> Entity<P> {
             "drowned" => self.throw_trident_at(t, level, fx),
             "frostbite" => self.throw_ice_ball_at(t, level, fx),
             "skeleton" | "stray" | "bogged" | "parched" | "wither_skeleton" | "pillager"
-            | "piglin" | "illusioner" => self.shoot_arrow_at(t, fx),
+            | "piglin" | "illusioner" => self.shoot_arrow_at(t, level, fx),
             _ => return false,
         }
         true
     }
 
-    // Llama spit, then the llama calms down, like Llama spit and didSpit.
+    // Llama spit, then the llama calms down.
     fn spit_at(&mut self, t: &NearPlayer, level: &impl Level, fx: &mut Vec<Effect>) {
         let h = level
             .kind_of(t.id)
@@ -319,12 +319,12 @@ impl<P> Entity<P> {
         self.m().x.did_spit = true;
     }
 
-    // A splash potion chosen for the target, like Witch performRangedAttack.
+    // A splash potion chosen for the target.
     fn throw_potion_at(&mut self, t: &NearPlayer, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.witch_drinking() {
             return;
         }
-        // The aim leads where the target moves next, like performRangedAttack.
+        // The aim leads where the target moves next.
         let lead = level.velocity_of(t.id).unwrap_or(Vec3::ZERO);
         let dx = t.pos.x + lead.x - self.pos.x;
         let dy = t.pos.y + t.eye_height - 1.100000023841858 - self.pos.y;
@@ -360,7 +360,7 @@ impl<P> Entity<P> {
         let dir = Vec3::new(dx, dy + dist * 0.2, dz);
         let mut rng = crate::entity::entity_rng();
         let power = if dist <= 2.0 { 0.45 } else { 0.75 };
-        // Harder worlds throw straighter, like rangedAttackUncertainty.
+        // Harder worlds throw straighter.
         let spread = (14 - 4 * i32::from(level.difficulty())) as f32;
         let vel = crate::missile::shoot_velocity(&mut rng, dir, power, spread);
         let h = vel.horizontal_distance_sqr().sqrt();
@@ -392,9 +392,9 @@ impl<P> Entity<P> {
         )
     }
 
-    /// A witch drinks a potion that helps it, like Witch aiStep.
+    /// A witch drinks a potion that helps it.
     pub(crate) fn witch_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        // The heal cooldown runs every tick, like decrementCooldown in Witch aiStep.
+        // The heal cooldown runs every tick.
         let c = &mut self.caster().heal_cooldown;
         *c = (*c - 1).max(0);
         if self.witch_drinking() {
@@ -476,7 +476,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Opens or closes a shulker shell, like setRawPeekAmount.
+    /// Opens or closes a shulker shell.
     pub(crate) fn set_peek(&mut self, amount: i32, fx: &mut Vec<Effect>) {
         let cur = match self.meta.get(shulker::DATA_PEEK_ID.index) {
             Some(MetaValue::Byte(b)) => *b as i32,
@@ -495,7 +495,7 @@ impl<P> Entity<P> {
             .set(shulker::DATA_PEEK_ID.index, MetaValue::Byte(amount as i8));
     }
 
-    /// Fires a shulker bullet at a target, like ShulkerAttackGoal tick.
+    /// Fires a shulker bullet at a target.
     pub(crate) fn shulker_shoot(
         &mut self,
         t: &NearPlayer,
@@ -533,7 +533,7 @@ impl<P> Entity<P> {
 }
 
 impl super::Mob {
-    // Witches stand still while they drink, like SPEED_MODIFIER_DRINKING.
+    // Witches stand still while they drink.
     fn set_drink_slowdown(&mut self, on: bool) {
         self.set_cube_speed(if on { 0.0 } else { 0.25 });
     }
@@ -554,7 +554,7 @@ fn potion_of(stack: &ItemStack) -> Option<String> {
     }
 }
 
-// Top face full enough to stand fangs on, like isFaceSturdy up.
+// Top face full enough to stand fangs on.
 pub(crate) fn sturdy_top(state: u32) -> bool {
     magnetite_data::blocks::collision_boxes(state)
         .iter()
@@ -668,10 +668,10 @@ fn target_of<P>(e: &mut Entity<P>, level: &impl Level) -> Option<NearPlayer> {
         .filter(|p| p.attackable)
 }
 
-/// Least range a target stays visible within, like MIN_VISIBILITY_DISTANCE_FOR_INVISIBLE_TARGET.
+/// Least range a target stays visible within.
 const MIN_VISIBILITY: f64 = 2.0;
 
-// A witch in a running raid, like Raider hasActiveRaid.
+// A witch in a running raid.
 fn in_active_raid<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
     if e.m().x.raid_goal.is_none() {
         return false;
@@ -684,7 +684,7 @@ fn in_active_raid<P>(e: &mut Entity<P>, level: &impl Level) -> bool {
     level.raid_at(at).is_some_and(|r| r.active)
 }
 
-// Nearest raider other than a witch it sees within its follow range, like findTarget.
+// Nearest raider other than a witch it sees within its follow range.
 fn healable_raider<P>(e: &mut Entity<P>, level: &impl Level) -> Option<i32> {
     let range = e.m().follow_range;
     let witch = e.kind.id;
@@ -701,7 +701,7 @@ fn healable_raider<P>(e: &mut Entity<P>, level: &impl Level) -> Option<i32> {
         {
             continue;
         }
-        // An invisible raider without armor is seen only up close, like getVisibilityPercent.
+        // An invisible raider without armor is seen only up close.
         let seen = if level.has_effect(n.id, "invisibility") {
             0.7 * 0.1
         } else {
@@ -731,7 +731,7 @@ fn sees<P>(e: &Entity<P>, level: &impl Level, p: &NearPlayer) -> bool {
     e.clip(level, from, to).is_none()
 }
 
-// A walk target away from a threat, like DefaultRandomPos getPosAway.
+// A walk target away from a threat.
 fn pos_away<P>(e: &mut Entity<P>, level: &impl Level, from: Vec3) -> Option<Vec3> {
     let mine = from.distance_sqr(e.pos);
     for _ in 0..10 {
@@ -831,7 +831,6 @@ pub(crate) fn can_continue<P>(g: &mut SpellGoal, e: &mut Entity<P>, level: &impl
             target_of(e, level).is_some_and(|t| e.should_throw_at(&t, level, true))
         }
         SpellGoal::HealRaiders { unseen, .. } => {
-            // Like TargetGoal canContinueToUse with the memory of sixty ticks.
             let Some(t) = target_of(e, level) else {
                 return false;
             };
@@ -999,7 +998,7 @@ pub(crate) fn tick<P>(
             let d2 = e.pos.distance_sqr(t.pos);
             let seen = sees(e, level, &t);
             *see_time = if seen { *see_time + 1 } else { 0 };
-            // It keeps walking at the target while it throws, like stopWhenInRange false.
+            // It keeps walking at the target while it throws.
             if e.m().nav.is_done() || e.age.is_multiple_of(10) {
                 super::nav::move_to(e, level, t.pos, *speed);
             }

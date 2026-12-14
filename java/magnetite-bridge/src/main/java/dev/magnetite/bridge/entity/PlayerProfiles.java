@@ -40,7 +40,7 @@ final class PlayerProfiles {
         return w;
     }
 
-    /** Reads profile properties written like writeProperties. */
+    /** Reads profile properties written. */
     static List<ProfileProperty> readProperties(Wire.Reader in) {
         int n = in.i32();
         List<ProfileProperty> out = new ArrayList<>(Math.max(n, 0));
@@ -62,7 +62,7 @@ final class PlayerProfiles {
         return profile;
     }
 
-    /** The profile of an online player with the properties clients see, like CraftPlayer. */
+    /** The profile of an online player with the properties clients see. */
     static PlayerProfile live(int id, UUID uuid, String name) {
         if (HostCall.available()) {
             HostCall.Result r = HostCall.call(HostCall.PLAYER_LINK, 0, request(id, GET).toBytes());
@@ -82,7 +82,7 @@ final class PlayerProfiles {
         return HostCall.call(HostCall.PLAYER_LINK, 0, w.toBytes()).ok();
     }
 
-    /** The proxy address of the PROXY protocol header of a connection like Paper, or null. */
+    /** The proxy address of the PROXY protocol header of a connection, or null. */
     static @Nullable InetSocketAddress haproxy(int id) {
         if (!HostCall.available()) {
             return null;

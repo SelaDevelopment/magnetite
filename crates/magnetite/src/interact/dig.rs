@@ -1,4 +1,4 @@
-// Digging, like vanilla ServerPlayerGameMode, break progress, timing, drops and tool wear.
+// Digging, break progress, timing, drops and tool wear.
 
 use super::player::{self, Me, bpos, me, set_hand, tracking};
 use crate::game::GameEntity;
@@ -14,7 +14,7 @@ use magnetite_entity::{Effect, Vec3, sound_packet};
 use magnetite_protocol::packets::play::{BlockDestruction, EntityEvent};
 use magnetite_protocol::types::{ComponentValue, HolderIdSet, ItemStack};
 
-/// Break progress of one player, like the fields of ServerPlayerGameMode.
+/// Break progress of one player.
 #[derive(Debug)]
 pub(crate) struct Dig {
     destroying: bool,
@@ -61,7 +61,7 @@ pub(super) fn listed(held: &ItemStack, component: &str, state: u32) -> bool {
     })
 }
 
-/// True when the game mode forbids changing the block, like blockActionRestricted.
+/// True when the game mode forbids changing the block.
 pub(super) fn restricted(me: &Me, held: &ItemStack, state: u32) -> bool {
     match me.mode {
         GameMode::Spectator => true,
@@ -100,7 +100,7 @@ fn destroy_speed(level: &dyn Level, p: &GameEntity, me: &Me, held: &ItemStack, s
     speed
 }
 
-/// True when the tool gets drops from the block, like hasCorrectToolForDrops.
+/// True when the tool gets drops from the block.
 pub(super) fn correct_tool(held: &ItemStack, state: u32) -> bool {
     !block_data::requires_tool(state)
         || stack::tool(held).is_some_and(|t| t.correct_for_drops(block_id(state)))
@@ -191,7 +191,7 @@ fn refuse(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
 }
 
 fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
-    // Spawn protection says why without resending the block, like handleBlockBreakAction.
+    // Spawn protection says why without resending the block.
     if player::under_spawn_protection(ctx, pos) {
         super::place::spawn_protection_message(ctx.player, pos);
         return;
@@ -357,7 +357,7 @@ fn push_break_event(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, state: Option<u32
     }
 }
 
-/// Breaks a block like ServerPlayerGameMode destroyBlock, true when the player may.
+/// Breaks a block, true when the player may.
 pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let Some(m) = me(ctx.player) else {
         return false;
@@ -432,6 +432,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             Some(m.id),
             Some(state),
         );
+        let state = magnetite_block::blocks::cracked_by(&mut level, state, pos, &held);
         let fire = matches!(name(state), "minecraft:fire" | "minecraft:soul_fire");
         let changed = set_block(&mut level, pos, remainder(state), flags::ALL);
         if !fire {
@@ -538,7 +539,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     true
 }
 
-/// Per tick work of the digging state, like ServerPlayerGameMode tick.
+/// Per tick work of the digging state.
 pub(super) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(d) = dig(ctx.player) else {
         return;

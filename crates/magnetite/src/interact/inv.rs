@@ -6,7 +6,7 @@ use magnetite_block::Level;
 use magnetite_block::items::{blockentity, stack};
 use magnetite_data::registries::{BLOCK_ENTITY_TYPE, ITEM};
 use magnetite_data::{block_data, entities};
-use magnetite_entity::{Aabb, Effect, Vec3, entity_rng, new_item};
+use magnetite_entity::{Effect, Vec3, entity_rng, new_item};
 use magnetite_inventory::menu::OFFHAND;
 use magnetite_nbt::Tag;
 use magnetite_protocol::Decode;
@@ -45,7 +45,7 @@ pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand:
     ctx.out.effects.push(Effect::Spawn(Box::new(drop)));
 }
 
-/// Drops one item or the whole selected stack, like Player drop.
+/// Drops one item or the whole selected stack.
 pub(super) fn drop_selected(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     let Some(m) = me(ctx.player) else {
         return;
@@ -98,7 +98,7 @@ fn enchanted(s: &ItemStack) -> bool {
     )
 }
 
-// Hotbar slot to put a picked item in, like getSuitableHotbarSlot.
+// Hotbar slot to put a picked item in.
 fn suitable_hotbar_slot(slots: &[ItemStack], selected: usize) -> usize {
     for i in 0..9 {
         let idx = (selected + i) % 9;
@@ -115,7 +115,7 @@ fn suitable_hotbar_slot(slots: &[ItemStack], selected: usize) -> usize {
     selected
 }
 
-// Selects or fetches a picked item, like tryPickItem.
+// Selects or fetches a picked item.
 fn try_pick(ctx: &mut PlayerCtx<'_, '_, '_>, picked: ItemStack) {
     let Some(p) = ctx.player.player_mut() else {
         return;
@@ -244,9 +244,8 @@ pub(super) fn pick_entity(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(kind) = entities::by_id(s.kind) else {
         return;
     };
-    let b = Aabb::of_entity(Vec3::new(s.x, s.y, s.z), kind.width, kind.height);
     let eye = Vec3::new(m.eye[0], m.eye[1], m.eye[2]);
-    if !s.alive || b.distance_sqr(eye) >= 36.0 {
+    if !s.alive || s.bbox().distance_sqr(eye) >= 36.0 {
         return;
     }
     let picked = pick_result(ctx, pkt.id, kind.name, ChunkPos::new(s.chunk_x, s.chunk_z));

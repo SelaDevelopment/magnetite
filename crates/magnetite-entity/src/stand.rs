@@ -38,9 +38,9 @@ pub struct StandData {
     pub last_hit: i32,
     /// Health, twenty for a new stand, fire burns it away at half a point.
     pub health: f32,
-    /// Fire ticks left, like remainingFireTicks.
+    /// Fire ticks left.
     pub fire: i32,
-    /// False while a plugin keeps the stand in place, like the Paper canMove switch no save keeps.
+    /// False while a plugin keeps the stand in place.
     pub moves: bool,
 }
 
@@ -125,7 +125,7 @@ impl<P> Entity<P> {
         self.stand()?.equipment.get(slot).cloned()
     }
 
-    /// True when a stand slot is locked or is a hand of a stand without arms, like ArmorStand isDisabled.
+    /// True when a stand slot is locked or is a hand of a stand without arms.
     pub(crate) fn stand_slot_locked(&self, slot: usize) -> bool {
         self.stand()
             .is_some_and(|s| slot < s.equipment.len() && self.slot_disabled(s, slot))
@@ -158,7 +158,7 @@ impl<P> Entity<P> {
         })
     }
 
-    // Slot under a click height, like vanilla getClickedSlot.
+    // Slot under a click height.
     fn clicked_slot(&self, s: &StandData, y: f64) -> usize {
         let small = self.stand_flags() & SMALL != 0;
         let has = |i: usize| !s.equipment[i].is_empty();
@@ -235,7 +235,7 @@ impl<P> Entity<P> {
         out
     }
 
-    /// Damage to a stand, like vanilla ArmorStand hurtServer.
+    /// Damage to a stand.
     pub(crate) fn hurt_stand(
         &mut self,
         s: &mut StandData,
@@ -250,7 +250,7 @@ impl<P> Entity<P> {
             self.discard(fx);
             return false;
         }
-        // An invulnerable stand only breaks for creative players, like isInvulnerableTo.
+        // An invulnerable stand only breaks for creative players.
         let invulnerable = self
             .nbt_rest
             .as_ref()
@@ -290,7 +290,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Burns or hurts a stand, which breaks at half a point of health, like causeDamage.
+    // Burns or hurts a stand, which breaks at half a point of health.
     fn stand_damage(&mut self, s: &mut StandData, amount: f32, fx: &mut Vec<Effect>) {
         s.health -= amount;
         if s.health <= 0.5 {
@@ -298,7 +298,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Sets a stand on fire for some ticks, like igniteForTicks.
+    // Sets a stand on fire for some ticks.
     fn ignite_stand(&mut self, s: &mut StandData, ticks: i32) {
         if s.fire < ticks {
             s.fire = ticks;
@@ -306,7 +306,7 @@ impl<P> Entity<P> {
         self.set_shared_flag(0, s.fire > 0);
     }
 
-    /// Sets a stand on fire for some ticks, like igniteForTicks. False for other entities.
+    /// Sets a stand on fire for some ticks. False for other entities.
     pub fn stand_ignite(&mut self, ticks: i32) -> bool {
         self.with_ext(|e, x| match x {
             Ext::Stand(s) => {
@@ -323,7 +323,7 @@ impl<P> Entity<P> {
         self.stand().map(|s| s.fire)
     }
 
-    /// Sets the fire ticks of a stand, like setRemainingFireTicks. False for other entities.
+    /// Sets the fire ticks of a stand. False for other entities.
     pub fn set_stand_fire(&mut self, ticks: i32) -> bool {
         let Some(Ext::Stand(s)) = self.ext_mut() else {
             return false;
@@ -343,7 +343,7 @@ impl<P> Entity<P> {
         self.stand().is_none_or(|s| s.moves)
     }
 
-    /// Lets a stand move or keeps it in place, like the Paper setCanMove. False for others.
+    /// Lets a stand move or keeps it in place. False for others.
     pub fn set_stand_moves(&mut self, on: bool) -> bool {
         let Some(Ext::Stand(s)) = self.ext_mut() else {
             return false;
@@ -388,7 +388,7 @@ impl<P> Entity<P> {
         self.stand().map_or(0, |s| s.disabled)
     }
 
-    /// Puts an item into a stand slot and tells trackers, like a dispenser equipping it.
+    /// Puts an item into a stand slot and tells trackers.
     pub fn stand_put(&mut self, slot: usize, item: ItemStack, fx: &mut Vec<Effect>) {
         if let Some(Ext::Stand(s)) = self.ext_mut()
             && slot < s.equipment.len()
@@ -398,7 +398,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// False once a plugin stopped the stand from ticking, like the Paper canTick switch.
+    /// False once a plugin stopped the stand from ticking.
     pub fn stand_ticks(&self) -> bool {
         self.nbt_rest
             .as_ref()
@@ -407,7 +407,16 @@ impl<P> Entity<P> {
             != Some(0)
     }
 
-    // Markers and stands without gravity never move, like ArmorStand hasPhysics.
+    /// True for a marker armor stand, which nothing hits.
+    pub fn is_marker(&self) -> bool {
+        self.stand().is_some() && self.stand_flags() & MARKER != 0
+    }
+
+    pub(crate) fn is_small(&self) -> bool {
+        self.stand().is_some() && self.stand_flags() & SMALL != 0
+    }
+
+    // Markers and stands without gravity never move.
     fn stand_physics(&self) -> bool {
         let flags = match self.meta.get(armor_stand::DATA_CLIENT_FLAGS.index) {
             Some(MetaValue::Byte(b)) => *b,
@@ -420,15 +429,13 @@ impl<P> Entity<P> {
         flags & MARKER == 0 && !no_gravity
     }
 
-    /// One armor stand tick like ArmorStand tick. A stand a plugin stopped does nothing.
+    /// One armor stand tick. A stand a plugin stopped does nothing.
     pub(crate) fn tick_stand(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.stand_ticks() {
             return;
         }
-        self.update_fluids(level);
-        // Water and lava currents push the stand, like updateFluidInteraction.
-        self.stand_currents(level);
-        // Fire burns a point every second out of lava, like baseTick.
+        self.base_fluids(level);
+        // Fire burns a point every second out of lava.
         let fire = self.stand().map_or(0, |s| s.fire);
         if fire > 0 {
             if fire % 20 == 0 && !self.in_lava {
@@ -447,7 +454,7 @@ impl<P> Entity<P> {
         if self.stand_physics() && self.vehicle.is_none() {
             self.stand_travel(level);
         }
-        // Water and rain put the fire out, like the water extinguish effect and isInRain.
+        // Water and rain put the fire out.
         let top = self.bbox().max.y;
         let (x, z) = (
             crate::math::mth::floor(self.pos.x),
@@ -462,9 +469,9 @@ impl<P> Entity<P> {
         }
     }
 
-    // Like LivingEntity travel with no input, the moves the Paper canMove switch may stop.
+    // The moves the Paper canMove switch may stop.
     fn stand_travel(&mut self, level: &impl Level) {
-        // Tiny speeds stop, like aiStep.
+        // Tiny speeds stop.
         let v = self.vel;
         let small = |c: f64| if c.abs() < 0.003 { 0.0 } else { c };
         self.vel = Vec3::new(small(v.x), small(v.y), small(v.z));
@@ -488,40 +495,14 @@ impl<P> Entity<P> {
         }
     }
 
-    // Moves by the velocity, unless a plugin keeps the stand in place like the Paper move override.
+    // Moves by the velocity, unless a plugin keeps the stand in place.
     fn stand_move(&mut self, level: &impl Level) {
         if self.stand_moves() {
             self.move_self(level, self.vel, STEP, true);
         }
     }
 
-    // Adds the push of flowing water and lava, like EntityFluidInteraction applyCurrentTo.
-    fn stand_currents(&mut self, level: &impl Level) {
-        let lava_scale = if level.fast_lava() {
-            0.007
-        } else {
-            0.0023333333333333335
-        };
-        for (kind, scale) in [
-            (blocks::Fluid::Water, 0.014),
-            (blocks::Fluid::Lava, lava_scale),
-        ] {
-            let Some(current) = current_of(level, &self.bbox(), kind) else {
-                continue;
-            };
-            let old = self.vel;
-            let mut impulse = current * scale;
-            if old.x.abs() < 0.003
-                && old.z.abs() < 0.003
-                && impulse.length() < 0.0045000000000000005
-            {
-                impulse = impulse.normalize() * 0.0045000000000000005;
-            }
-            self.vel = self.vel + impulse;
-        }
-    }
-
-    // Like LivingEntity travelInWater and travelInLava with no input.
+    // Movement in water or lava with no input.
     fn stand_travel_in_fluid(&mut self, level: &impl Level) {
         let falling = self.vel.y <= 0.0;
         let old_y = self.pos.y;
@@ -564,51 +545,14 @@ impl<P> Entity<P> {
     }
 }
 
-// The summed flow of one fluid in a box made a unit push, like EntityFluidInteraction.
-fn current_of(level: &impl Level, b: &crate::math::Aabb, kind: blocks::Fluid) -> Option<Vec3> {
-    use crate::math::mth;
-    let area = b.deflate(0.001);
-    let (x0, x1) = (mth::floor(area.min.x), area.max.x.ceil() as i32 - 1);
-    let (y0, y1) = (mth::floor(area.min.y), area.max.y.ceil() as i32 - 1);
-    let (z0, z1) = (mth::floor(area.min.z), area.max.z.ceil() as i32 - 1);
-    let (mut height, mut sum, mut count) = (0.0f64, Vec3::ZERO, 0);
-    for x in x0..=x1 {
-        for y in y0..=y1 {
-            for z in z0..=z1 {
-                let state = level.block(x, y, z);
-                if blocks::fluid(state) != kind {
-                    continue;
-                }
-                let own = if blocks::fluid(level.block(x, y + 1, z)) == kind {
-                    1.0
-                } else {
-                    f64::from(blocks::fluid_own_height(state))
-                };
-                let top = f64::from(y) + own;
-                if top < area.min.y {
-                    continue;
-                }
-                height = height.max(top - b.min.y);
-                let mut flow = level.fluid_flow(x, y, z);
-                if height < 0.4 {
-                    flow = flow * height;
-                }
-                sum = sum + flow;
-                count += 1;
-            }
-        }
-    }
-    (count != 0 && sum.length_sqr() >= 9.999999747378752E-6).then(|| sum.normalize())
-}
-
 /// The saved field of the Paper canTick switch.
 const CAN_TICK: &str = "Paper.CanTickOverride";
-/// Gravity of a living entity, like the gravity attribute default.
+/// Gravity of a living entity.
 const GRAVITY: f64 = 0.08;
-/// Step height of a living entity, like the step height attribute default.
+/// Step height of a living entity.
 const STEP: f32 = 0.6;
 
-// Puts a stack on or takes one off a slot like swapItem. Some of none when the gate stopped it.
+// Puts a stack on or takes one off a slot. Some of none when the gate stopped it.
 fn swap(
     s: &mut StandData,
     slot: usize,

@@ -44,21 +44,21 @@ import org.bukkit.inventory.view.builder.LocationInventoryViewBuilder;
 import org.bukkit.inventory.view.builder.MerchantInventoryViewBuilder;
 import org.jspecify.annotations.Nullable;
 
-/** Menu type registry entry with its view builder, like CraftMenuType and CraftMenus. */
+/** Menu type registry entry with its view builder. */
 @SuppressWarnings({"rawtypes", "unchecked", "deprecation"})
 public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, InventoryViewBuilder<InventoryView>> {
 
-    /** How the builder of a menu type finds its menu, like the Paper builder classes. */
+    /** How the builder of a menu type finds its menu. */
     enum Kind {
-        /** A plain menu, like CraftStandardInventoryViewBuilder. */
+        /** A plain menu. */
         STANDARD,
-        /** The block entity at the location or a detached one, like CraftBlockEntityInventoryViewBuilder. */
+        /** The block entity at the location or a detached one. */
         BLOCK_ENTITY,
-        /** The double chest at the location or a plain menu, like CraftDoubleChestInventoryViewBuilder. */
+        /** The double chest at the location or a plain menu. */
         DOUBLE_CHEST,
-        /** The menu a block gives at a place, like CraftAccessLocationInventoryViewBuilder. */
+        /** The menu a block gives at a place. */
         ACCESS,
-        /** A trading menu, like CraftMerchantInventoryViewBuilder. */
+        /** A trading menu. */
         MERCHANT
     }
 
@@ -214,7 +214,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
 
     // Builders
 
-    /** Builder values shared by every menu type, like CraftAbstractInventoryViewBuilder. */
+    /** Builder values shared by every menu type. */
     abstract static class Base<B extends InventoryViewBuilder<InventoryView>> implements InventoryViewBuilder<InventoryView> {
         final MagnetiteMenuType type;
         boolean checkReachable;
@@ -266,7 +266,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
             return (MagnetitePlayer) player;
         }
 
-        // A menu whose items Java holds, like a detached block entity or a plain container.
+        // A menu whose items Java holds.
         InventoryView detached(MagnetitePlayer p, Component shown) {
             int code = type.code;
             InventoryType t = MenuViews.typeOf(code);
@@ -357,7 +357,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
             if (type.kind == Kind.ACCESS) {
                 MenuViews.Plan plan = plan(MenuViews.Route.STATION);
                 plan.stationCode = type.station;
-                // Without a location the menu works at the block the player stands in, like Paper.
+                // Without a location the menu works at the block the player stands in.
                 plan.location = location != null ? location.clone() : p.getLocation();
                 return linked(p, titleOr(fallback), plan, null, null, null);
             }
@@ -383,7 +383,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
             return detached(p, titleOr(fallback));
         }
 
-        // True when the block at the location makes a menu of this type, like the type check of Paper.
+        // True when the block at the location makes a menu of this type.
         private boolean matches(Block block) {
             Material m = block.getType();
             boolean onJukebox = block.getRelative(BlockFace.DOWN).getType() == Material.JUKEBOX;

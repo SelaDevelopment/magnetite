@@ -36,7 +36,7 @@ fn copied_light_matches_full_relight() {
     let g = FlatGenerator::default();
     let uniform = Uniform::new(g.generate(ChunkPos::new(0, 0)).sections, g.min_y());
     for center in [ChunkPos::new(0, 0), ChunkPos::new(-37, 1000)] {
-        // Every chunk of an eleven wide square lit at once, like vanilla with all loaded.
+        // Every chunk of an eleven wide square lit at once.
         let mut chunks: Vec<Chunk> = square(center, 5)
             .into_iter()
             .map(|p| g.generate(p))

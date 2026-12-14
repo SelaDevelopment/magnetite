@@ -157,6 +157,10 @@ impl TestServer {
     pub fn ingest(&mut self) {
         self.game.tick += 1;
         let _ = self.game.ingest();
+        // One round lets in only part of a crowd when the PC is busy.
+        while !self.game.net.joins.is_empty() {
+            let _ = self.game.ingest();
+        }
     }
 
     /// Runs one whole game tick.

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 
-/// Entries the file keeps, the most recently used ones, like GAMEPROFILES_MRU_LIMIT.
+/// Entries the file keeps, the most recently used ones.
 pub const MRU_LIMIT: usize = 1000;
 
 /// What a name of a game profile argument stands for.
@@ -18,7 +18,7 @@ pub enum NameLookup {
     Unknown,
 }
 
-// One cached account. Both maps share the access counter like the Java object they hold.
+// One cached account. Both maps share the access counter.
 #[derive(Debug, Clone)]
 struct Info {
     profile: Profile,
@@ -32,7 +32,7 @@ impl Info {
     }
 }
 
-/// The name to UUID cache in usercache.json, like vanilla CachedUserNameToIdResolver.
+/// The name to UUID cache in usercache.json.
 #[derive(Debug)]
 pub struct UserCache {
     path: PathBuf,
@@ -41,12 +41,12 @@ pub struct UserCache {
     ops: u64,
 }
 
-/// Whether a name may belong to an account, like StringUtil isValidPlayerName.
+/// Whether a name may belong to an account.
 pub fn valid_player_name(name: &str) -> bool {
     name.encode_utf16().count() <= 16 && !name.chars().any(|c| c <= ' ' || c >= '\u{7f}')
 }
 
-/// The key of a name in the cache, the lower case form like toLowerCase with the root locale.
+/// The key of a name in the cache, the lower case form.
 pub fn name_key(name: &str) -> String {
     name.to_lowercase()
 }
@@ -60,7 +60,7 @@ fn days_in_month(y: i64, m: i64) -> i64 {
     }
 }
 
-/// The moment one calendar month later, the day kept or cut to the month end like Calendar add.
+/// The moment one calendar month later, the day kept or cut to the month end.
 pub fn one_month_later(ms: i64) -> i64 {
     let ((y, m, d), time, milli) = utc_parts(ms);
     let (y, m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
@@ -138,7 +138,7 @@ impl UserCache {
         &self.path
     }
 
-    /// Adds an account that expires a month from now, like add. The caller saves.
+    /// Adds an account that expires a month from now. The caller saves.
     pub fn add(&mut self, profile: Profile, now_ms: i64) {
         self.insert(profile, one_month_later(now_ms));
     }
@@ -158,14 +158,14 @@ impl UserCache {
         (Some(info.profile), false)
     }
 
-    /// The cached account of a name even when expired, like the Paper getIfCached.
+    /// The cached account of a name even when expired.
     pub fn get_if_cached(&mut self, name: &str) -> Option<Profile> {
         let info = self.by_name.get(&name_key(name))?.clone();
         info.last_access.store(self.next_op(), Ordering::Relaxed);
         Some(info.profile)
     }
 
-    /// The cached account of a UUID, like get by id.
+    /// The cached account of a UUID.
     pub fn by_id(&mut self, id: Uuid) -> Option<Profile> {
         let info = self.by_id.get(&id)?.clone();
         info.last_access.store(self.next_op(), Ordering::Relaxed);
@@ -185,7 +185,7 @@ impl UserCache {
         self.top().into_iter().map(|i| i.profile.clone()).collect()
     }
 
-    /// The file text, a compact array of uuid, name and expiresOn like Gson writes it.
+    /// The file text, a compact array of uuid, name and expiresOn.
     pub fn to_json(&self) -> String {
         let quote = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
         let items: Vec<String> = self

@@ -8,7 +8,7 @@ use magnetite_command::rules::id::{MOB_GRIEFING, PROJECTILES_CAN_BREAK_BLOCKS};
 use magnetite_entity::{DamageSource, Effect, EffectApply, EffectSpec, GameOp, Vec3, mth};
 use uuid::Uuid;
 
-/// Seconds of wither a skull hit gives by difficulty, like WitherSkull onHitEntity.
+/// Seconds of wither a skull hit gives by difficulty.
 pub(crate) fn wither_seconds(difficulty: u8) -> i32 {
     match difficulty {
         2 => 10,
@@ -72,7 +72,7 @@ impl Game {
         }
     }
 
-    /// Turns a ghast fireball or wind charge hit along its owner's view, like onRedirectProjectile.
+    /// Turns a ghast fireball or wind charge hit along its owner's view.
     pub(crate) fn redirect_projectile(
         &mut self,
         target: i32,
@@ -89,7 +89,7 @@ impl Game {
         }
     }
 
-    /// A wither skull hit an entity, like onHitEntity. A living target withers by difficulty.
+    /// A wither skull hit an entity. A living target withers by difficulty.
     pub(crate) fn skull_hit(&mut self, hit: SkullHit, difficulty: u8) {
         let owner = hit
             .owner
@@ -98,10 +98,14 @@ impl Game {
             owner.filter(|&o| self.entities.get(o).is_some_and(|e| e.kind.is_living()));
         let (src, amount) = match living_owner {
             Some(o) => (
-                DamageSource::projectile("minecraft:wither_skull", Some(o), hit.by_player, hit.pos),
+                DamageSource::projectile("minecraft:wither_skull", Some(o), hit.by_player, hit.pos)
+                    .dealt_by(hit.skull),
                 8.0,
             ),
-            None => (DamageSource::named("minecraft:magic"), 5.0),
+            None => (
+                DamageSource::named("minecraft:magic").shown_as(hit.skull),
+                5.0,
+            ),
         };
         if !self.hurt_reporting(hit.target, src, amount) {
             return;
@@ -109,7 +113,7 @@ impl Game {
         let target = self.entities.get(hit.target);
         let killed = !target.is_some_and(alive);
         let living = target.is_some_and(|e| e.kind.is_living());
-        // The wither and its skeletons shrug off the effect, like their canBeAffected.
+        // The wither and its skeletons shrug off the effect.
         let immune = target.is_some_and(|e| {
             matches!(
                 e.kind.name,
@@ -145,7 +149,7 @@ impl Game {
         })]);
     }
 
-    // Hurts an entity and tells whether the hit landed, players included, like hurtServer.
+    // Hurts an entity and tells whether the hit landed, players included.
     fn hurt_reporting(&mut self, target: i32, src: DamageSource, amount: f32) -> bool {
         if !self.entities.get(target).is_some_and(|e| e.is_player()) {
             return self.hurt_entity_hit(target, src, amount);
@@ -157,7 +161,7 @@ impl Game {
         let tick = self.tick;
         let (more, hurt) = crate::mobs::level_random(&self.world.cmd, |r| {
             crate::survival::damage::apply_queued_hit(
-                &mut self.entities,
+                (&mut self.entities, scoreboard),
                 target,
                 src,
                 amount,
@@ -169,7 +173,7 @@ impl Game {
         hurt
     }
 
-    // Heals a living entity that still has health, like LivingEntity heal.
+    // Heals a living entity that still has health.
     fn heal_entity(&mut self, id: i32, amount: f32) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
@@ -182,7 +186,7 @@ impl Game {
         }
     }
 
-    /// Sets fire in a still empty block, like SmallFireball onHitBlock, unless a plugin cancels.
+    /// Sets fire in a still empty block, unless a plugin cancels.
     pub(crate) fn kindle(&mut self, pos: [i32; 3], by: Option<i32>) {
         if !magnetite_data::blocks::is_air_state(self.bs(pos)) {
             return;
@@ -265,7 +269,7 @@ impl Game {
             Some(_) => self.world.cmd.rules.bool(MOB_GRIEFING),
             None => true,
         };
-        // The owner may break blocks, like ownerCanBreakBlock without a can break list.
+        // The owner may break blocks.
         let breaker = match o {
             Some((_, _, _, Some(mode))) => mode != GameMode::Adventure,
             Some(_) => self.world.cmd.rules.bool(MOB_GRIEFING),
@@ -276,7 +280,6 @@ impl Game {
             && magnetite_data::entities::by_name(kind)
                 .is_some_and(|k| in_entity_tag(k.id, "minecraft:impact_projectiles"));
         Shot {
-            kind,
             id: Some(projectile),
             owner: o
                 .filter(|o| o.2)
@@ -285,10 +288,11 @@ impl Game {
             may_interact,
             adventure: matches!(o, Some((_, _, _, Some(GameMode::Adventure)))),
             may_break,
+            ..Shot::of(kind)
         }
     }
 
-    // A player may change a block outside spawn protection and inside the border, like mayInteract.
+    // A player may change a block outside spawn protection and inside the border.
     fn player_may_interact(&self, uuid: Uuid, pos: [i32; 3]) -> bool {
         let w = self.world_info();
         if w.outside_border(pos) {

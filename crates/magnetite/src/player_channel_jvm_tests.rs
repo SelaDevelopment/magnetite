@@ -206,6 +206,25 @@ fn test_plugin_walks_from_the_player_to_its_connection_with_minecraft_classes() 
             "missing {want:?} in {lines:#?}"
         );
     }
+    let lines = nms(&mut s, &mut rx, "mt nmsitems");
+    for want in [
+        "nms copy net.minecraft.world.item.ItemStack 2 Ticket one true",
+        "nms back true true true",
+        "nms mirror 5 Changed false true",
+        "nms shared 3 2 false",
+        "nms slot true true",
+        "nms type STONE 3",
+        "nms none true true",
+        "nms tooltip Ticket one true",
+        "nms data 20.0 127 true",
+        "nms set 5",
+        "nms later 9.0 5",
+    ] {
+        assert!(
+            lines.iter().any(|l| l == want),
+            "missing {want:?} in {lines:#?}"
+        );
+    }
 
     if let Some(bridge) = s.game.bridge {
         bridge.shutdown();

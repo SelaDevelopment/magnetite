@@ -12,7 +12,7 @@ use magnetite_world::{ChunkPos, ScheduledTick};
 use magnetite_worldgen::biome::{BiomeInfo, BiomeTable};
 use std::sync::OnceLock;
 
-/// Most scheduled ticks one tile runs in a game tick, like vanilla.
+/// Most scheduled ticks one tile runs in a game tick.
 const MAX_TICKS: usize = 65536;
 
 /// Block entity kinds the container module ticks.
@@ -261,6 +261,8 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 magnetite_block::blocks::tick_jukebox(&mut level, pos);
             } else if kind == "minecraft:creaking_heart" {
                 magnetite_block::blocks::tick_creaking_heart(&mut level, pos);
+            } else if kind == crate::conduit::KIND {
+                crate::conduit::tick(&mut level, shared.world.dim, pos, &mut fx);
             } else if !magnetite_block::redstone::tick_block_entity(&mut level, pos, &kind) {
                 crate::containers::tick_block_entity(&mut level, pos, &kind);
             }
@@ -274,7 +276,7 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     }
 }
 
-// Precipitation, thunder and random ticks of one chunk, like vanilla tickChunk.
+// Precipitation, thunder and random ticks of one chunk.
 fn tick_chunk<A: ChunkAccess>(
     level: &mut GameLevel<'_, A>,
     rng: &mut PosRng,
@@ -289,7 +291,7 @@ fn tick_chunk<A: ChunkAccess>(
         let y = level.motion_blocking_y(p[0], p[2]);
         let target = [p[0], y, p[2]];
         if level.is_raining_at(target) {
-            // The strike may leave a skeleton horse trap, like tickThunder.
+            // The strike may leave a skeleton horse trap.
             let d = crate::mob_world::effective_difficulty(
                 shared.world.dim,
                 shared.world.day_time,
@@ -366,19 +368,22 @@ pub(crate) fn finish_falling(
         } => {
             let seed = shared.tick ^ ((e.id as u64) << 20);
             let landing = {
-                let mut level = GameLevel::new(lease, shared.world, seed, &mut out.blocks);
+                let mut level = GameLevel::new(lease, shared.world, seed, &mut out.blocks)
+                    .with_entities(shared.entities);
                 if let Some((per, max)) = hurt {
                     let fall_int = (fall_distance - 1.0).ceil() as i32;
                     if fall_int >= 0 {
                         let damage = ((fall_int as f32 * per).floor()).min(max as f32);
                         let anvil = magnetite_block::ticking::in_tag(state, "minecraft:anvil");
                         let src = if anvil {
-                            "anvil"
+                            "falling_anvil"
                         } else if magnetite_block::ticking::in_tag(state, "minecraft:speleothems") {
                             "falling_stalactite"
                         } else {
                             "falling_block"
                         };
+                        let mut source = magnetite_entity::DamageSource::named(src).dealt_by(e.id);
+                        source.source_pos = Some(e.pos);
                         let b = e.bbox();
                         let min = [b.min.x, b.min.y, b.min.z];
                         let max_p = [b.max.x, b.max.y, b.max.z];
@@ -386,7 +391,7 @@ pub(crate) fn finish_falling(
                             if victim.living && !victim.spectator && damage > 0.0 {
                                 out.effects.push(magnetite_entity::Effect::Hurt {
                                     target: victim.id,
-                                    src: magnetite_entity::DamageSource::named(src),
+                                    src: source,
                                     amount: damage,
                                 });
                             }

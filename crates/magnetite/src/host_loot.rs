@@ -77,7 +77,7 @@ fn fresh() -> Rng {
     Rng::new(nanos)
 }
 
-// Rolls a table with a plugin context, like CraftLootTable populateLoot before the empty stacks go.
+// Rolls a table with a plugin context.
 fn roll(
     g: Option<&Game>,
     dim: u8,
@@ -142,7 +142,7 @@ fn roll(
     split_stacks(out)
 }
 
-// Spreads stacks over free slots with the random the table rolled with, like the end of LootTable fill.
+// Spreads stacks over free slots with the random the table rolled with.
 fn place(table: &str, r: &mut WireReader, w: &mut WireWriter) -> Option<()> {
     let random = JavaRandom::at(r.long()?);
     let mut free = Vec::new();
@@ -168,7 +168,7 @@ fn place(table: &str, r: &mut WireReader, w: &mut WireWriter) -> Option<()> {
     Some(())
 }
 
-// The context keys of the param set a table names, required ones first, like getParamSet.
+// The context keys of the param set a table names, required ones first.
 fn keys(table: &str, w: &mut WireWriter) -> Result<(), i32> {
     use magnetite_data::loot_params;
     if !loot_params::known() {

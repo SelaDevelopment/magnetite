@@ -1,5 +1,6 @@
 mod air;
 mod allay;
+pub mod anger;
 mod armadillo;
 mod attrs;
 mod bee;
@@ -28,6 +29,7 @@ mod hoglin;
 pub mod horse_trap;
 pub mod kinds;
 mod living;
+mod loot_goals;
 mod mannequin;
 mod mount;
 mod mount_inv;
@@ -36,6 +38,8 @@ mod nav;
 pub mod nbt;
 pub mod parrot;
 mod persist;
+pub mod pickup;
+pub mod piglin;
 mod plugin_api;
 mod random_pos;
 mod ravager;
@@ -43,6 +47,7 @@ pub mod sniffer;
 pub mod spear;
 mod spells;
 pub mod state;
+pub mod steer;
 pub mod sulfur;
 pub mod sulfur_bucket;
 mod teleport;
@@ -164,9 +169,9 @@ pub struct Mob {
     /// Ticks of the red hurt tint left.
     pub hurt_time: i32,
     damage_cooldown: i32,
-    /// Ticks the mob takes no damage, like the vanilla invulnerableTime of SkeletonTrapGoal.
+    /// Ticks the mob takes no damage.
     pub invulnerable_time: i32,
-    /// Never takes damage but from sources that bypass invulnerability, like the Invulnerable tag.
+    /// Never takes damage but from sources that bypass invulnerability.
     pub invulnerable: bool,
     last_hurt: f32,
     dead: bool,
@@ -212,7 +217,7 @@ impl Mob {
         self.goals.add_plugin(id, priority, flags)
     }
 
-    /// Makes a goat ram a living entity like the Paper Goat ram. False for mobs without a ram goal.
+    /// Makes a goat ram a living entity. False for mobs without a ram goal.
     pub fn ram(&mut self, victim: i32) -> bool {
         self.goals.ram(victim)
     }
@@ -307,7 +312,7 @@ fn sounds_of(species: Species, name: &str, variant: Option<&str>) -> Sounds {
     }
 }
 
-// Random sound variant like vanilla pickRandomSoundVariant, with its registry id.
+// Random sound variant, with its registry id.
 fn pick_sound_variant(registry: &str, rng: &mut Rng) -> Option<(u32, String)> {
     let reg = magnetite_data::network::registry(registry)?;
     if reg.entries.is_empty() {
@@ -321,7 +326,7 @@ fn default_variant_id(registry: &str) -> Option<u32> {
     magnetite_data::network::registry(registry)?.id_of("minecraft:classic")
 }
 
-// Sheep wool color like vanilla SheepColorSpawnRules for temperate biomes.
+// Sheep wool color.
 fn temperate_sheep_color(rng: &mut Rng) -> u8 {
     const WHITE: u8 = 0;
     const PINK: u8 = 6;
@@ -642,13 +647,13 @@ impl<P> Entity<P> {
         self.m().x.swell = swell;
     }
 
-    /// Blows the creeper up at once, like vanilla explodeCreeper.
+    /// Blows the creeper up at once.
     pub fn creeper_explode(&mut self, fx: &mut Vec<Effect>) {
         let Some((powered, radius)) = self.mob().map(|m| (m.x.powered, m.x.blast_radius)) else {
             return;
         };
         let power = radius as f32 * if powered { 2.0 } else { 1.0 };
-        // Like Paper, a cancelled prime event cools the creeper down and puts it out.
+        // A cancelled prime event cools the creeper down and puts it out.
         let Some((power, fire)) = crate::life_events::prime_entity(self, power, false) else {
             self.m().x.swell = 0;
             self.m().x.ignited = false;
@@ -666,14 +671,15 @@ impl<P> Entity<P> {
             by_player: false,
             damage_kind: DamageSource::kind_of("minecraft:explosion"),
             interaction: crate::entity::ExplosionInteraction::Mob,
+            block: None,
         }));
         self.m().dead = true;
         self.remove(fx);
     }
 
-    // Monsters far from every player vanish, like vanilla checkDespawn.
+    // Monsters far from every player vanish.
     fn check_despawn(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        // Peaceful removes the types kept out of it at once, like vanilla.
+        // Peaceful removes the types kept out of it at once.
         if level.difficulty() == 0 && self.despawns_in_peaceful() {
             self.remove(fx);
             return;
@@ -718,49 +724,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Fires an arrow at a player, like vanilla performRangedAttack of a skeleton.
-    pub(crate) fn shoot_arrow_at(&mut self, t: &crate::entity::NearPlayer, fx: &mut Vec<Effect>) {
-        let pos = Vec3::new(self.pos.x, self.pos.y + self.eye_height() - 0.1, self.pos.z);
-        let dx = t.pos.x - pos.x;
-        let dz = t.pos.z - pos.z;
-        let dy = t.pos.y + 0.6 - pos.y;
-        let h = (dx * dx + dz * dz).sqrt();
-        let arrow = crate::thing::shoot_arrow(
-            0,
-            "minecraft:arrow",
-            pos,
-            Vec3::new(dx, dy + h * 0.2, dz),
-            1.6,
-            6.0,
-            Some(self.id),
-            false,
-            crate::thing::Pickup::Yes,
-            false,
-            crate::entity::entity_rng(),
-        );
-        // A cancelled shot takes the arrow away and makes no sound, like Paper.
-        if crate::projectile_hooks::shoot_bow_listening() {
-            let bow = self.equipment(equip::MAINHAND);
-            let crossbow = crate::item_info::item_name(bow.item) == "crossbow";
-            let ammo = magnetite_data::registries::ITEM
-                .id("arrow")
-                .map_or_else(magnetite_protocol::types::ItemStack::empty, |a| {
-                    magnetite_protocol::types::ItemStack::new(a as i32, 1)
-                });
-            let me = crate::projectile_hooks::Named::of(self);
-            let shot = crate::projectile_hooks::Named::of(&arrow);
-            let force = if crossbow { 1.0 } else { 0.8 };
-            if crate::projectile_hooks::shoot_bow(me, &bow, &ammo, shot, 0, force, true).is_none() {
-                return;
-            }
-        }
-        fx.push(Effect::Spawn(Box::new(arrow)));
-        let name = format!("minecraft:entity.{}.shoot", self.m().x.name);
-        let pitch = 1.0 / (self.rng.next_float() * 0.4 + 0.8);
-        self.play_sound(&name, 1.0, pitch, fx);
-    }
-
-    /// Throws a trident at a target like Drowned performRangedAttack, making a new one if unarmed.
+    /// Throws a trident at a target, a new one when it holds none.
     pub(crate) fn throw_trident_at(
         &mut self,
         t: &crate::entity::NearPlayer,
@@ -785,7 +749,7 @@ impl<P> Entity<P> {
         let dy = t.pos.y + height * 0.3333333333333333 - from.y;
         let dz = t.pos.z - self.pos.z;
         let dist = (dx * dx + dz * dz).sqrt();
-        // Harder worlds throw straighter, like rangedAttackUncertainty.
+        // Harder worlds throw straighter.
         let spread = (14 - 4 * i32::from(level.difficulty())) as f32;
         let mut trident = crate::thing::shoot_arrow(
             0,
@@ -815,7 +779,7 @@ impl<P> Entity<P> {
         self.play_sound("minecraft:entity.drowned.shoot", 1.0, pitch, fx);
     }
 
-    /// Throws a snowball at a target, like the vanilla snow golem.
+    /// Throws a snowball at a target.
     pub(crate) fn throw_snowball_at(
         &mut self,
         t: &crate::entity::NearPlayer,
@@ -842,18 +806,24 @@ impl<P> Entity<P> {
         self.play_sound("minecraft:entity.snow_golem.shoot", 1.0, 0.4, fx);
     }
 
-    /// Fluid depth that lets the mob jump out, like vanilla getFluidJumpThreshold.
+    /// Fluid depth that lets the mob jump out.
     pub(crate) fn fluid_jump_threshold(&self) -> f64 {
         if self.eye_height() < 0.4 { 0.0 } else { 0.4 }
     }
 
-    /// One mob tick like vanilla LivingEntity tick with the mob AI.
+    /// One mob tick.
     pub fn tick_mob(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let tick = level.tick();
         self.age += 1;
+        self.make_room(level);
+        self.shed_darts();
         self.old_pos = self.pos;
         self.note_loot_world(level);
-        self.update_fluids(level);
+        if self.driven(tick) {
+            self.update_fluids(level);
+        } else {
+            self.base_fluids(level);
+        }
         self.drowned_update_swimming(level);
         if crate::void_damage::below_world(self.dim, self.pos.y) {
             let amount = crate::void_damage::amount(self.dim);
@@ -877,7 +847,7 @@ impl<P> Entity<P> {
             } else {
                 -AMBIENT_INTERVAL
             };
-            // A trading merchant talks shop and a rolled up armadillo keeps quiet, like vanilla.
+            // A trading merchant talks shop and a rolled up armadillo keeps quiet.
             if let Some(trade) = self.trade_ambient() {
                 let pitch = self.voice_pitch();
                 self.play_sound(trade, 1.0, pitch, fx);
@@ -885,6 +855,12 @@ impl<P> Entity<P> {
                 let sound = self.parrot_ambient_sound(level);
                 let pitch = self.voice_pitch();
                 self.play_sound(&sound, 1.0, pitch, fx);
+            } else if self.admiring() {
+                let pitch = self.voice_pitch();
+                self.play_sound("minecraft:entity.piglin.admiring_item", 1.0, pitch, fx);
+            } else if self.kind.name == "minecraft:zombified_piglin" && self.raging(level) {
+                let pitch = self.voice_pitch();
+                self.play_sound("minecraft:entity.zombified_piglin.angry", 1.0, pitch, fx);
             } else if !self.armadillo_scared() && !self.sniffer_quiet() {
                 self.make_sound(|s| &s.ambient, fx);
             }
@@ -1096,8 +1072,15 @@ impl<P> Entity<P> {
             if self.m().x.name == "copper_golem" {
                 self.copper_golem_ai(level, fx);
             }
+            match self.m().x.name {
+                "piglin" => self.piglin_tick(level, fx),
+                "fox" => self.fox_tick(fx),
+                "panda" => self.panda_tick(fx),
+                _ => {}
+            }
             self.sync_door_goal();
             let mut goals = std::mem::take(&mut self.m().goals);
+            goals.set_led(self.m().x.led);
             let id_tick = self.age as i64 + self.id as i64;
             if id_tick % 2 != 0 && self.age > 1 {
                 goals.tick_running(self, level, false, fx);
@@ -1117,8 +1100,14 @@ impl<P> Entity<P> {
         if matches!(self.m().x.name, "enderman" | "shulker") {
             self.teleport_tick(level, fx);
         }
-        nav::tick(self, level);
-        control::move_tick(self, level);
+        let leads = self.leads_mount();
+        if !leads {
+            nav::tick(self, level);
+        }
+        self.anger_tick(level, fx);
+        if !leads {
+            control::move_tick(self, level);
+        }
         control::look_tick(self);
         let m = self.m();
         m.jumping = m.jump_requested;
@@ -1180,7 +1169,7 @@ mod tests;
 /// Saved key of the Paper override for despawning in peaceful.
 pub const PEACEFUL_OVERRIDE: &str = "Paper.DespawnInPeacefulOverride";
 
-/// True unless the vanilla builder keeps the type out of peaceful, like notInPeaceful.
+/// True unless the vanilla builder keeps the type out of peaceful.
 pub fn allowed_in_peaceful(name: &str) -> bool {
     !matches!(
         name.strip_prefix("minecraft:").unwrap_or(name),

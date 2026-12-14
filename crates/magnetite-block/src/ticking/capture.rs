@@ -1,4 +1,4 @@
-// A level that keeps block writes apart like Paper captured states, so an event sees all changes.
+// A level that keeps block writes apart, so an event sees all changes.
 
 use crate::level::{
     Dir, EntityRef, EntityUse, Gear, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
@@ -290,8 +290,9 @@ impl Level for Capture<'_> {
         fire: bool,
         damage: &'static str,
         shield: Option<Pos>,
+        gone: (Pos, u32),
     ) {
-        self.inner.explode(at, power, fire, damage, shield);
+        self.inner.explode(at, power, fire, damage, shield, gone);
     }
 
     fn sky_light(&self, pos: Pos) -> i32 {

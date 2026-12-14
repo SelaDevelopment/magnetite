@@ -687,7 +687,7 @@ impl Config {
 fn game_mode_name(v: &str) -> &str {
     const NAMES: [&str; 4] = ["survival", "creative", "adventure", "spectator"];
     match v.parse::<i32>() {
-        // Unknown ids fall back to survival like vanilla.
+        // Unknown ids fall back to survival.
         Ok(id) => usize::try_from(id)
             .ok()
             .and_then(|i| NAMES.get(i))
@@ -701,13 +701,13 @@ fn game_mode_name(v: &str) -> &str {
 fn difficulty_name(v: &str) -> &str {
     const NAMES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
     match v.parse::<i32>() {
-        // Ids wrap around like vanilla.
+        // Ids wrap around.
         Ok(id) => NAMES[id.rem_euclid(4) as usize],
         Err(_) => v,
     }
 }
 
-/// The server resource pack like vanilla getServerPackInfo, none without a url or with a bad id.
+/// The server resource pack, none without a url or with a bad id.
 pub(crate) fn server_pack(
     id: &str,
     url: &str,

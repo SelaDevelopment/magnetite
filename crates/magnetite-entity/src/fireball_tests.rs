@@ -73,6 +73,7 @@ fn near(name: &str, id: i32, pos: Vec3) -> NearEntity {
     NearEntity {
         id,
         kind: entities::by_name(name).unwrap().id,
+        size: crate::Size::of_id(entities::by_name(name).unwrap().id),
         pos,
         alive: true,
         attackable: true,

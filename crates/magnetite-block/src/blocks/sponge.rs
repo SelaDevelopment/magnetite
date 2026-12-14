@@ -1,4 +1,4 @@
-// Sponge and wet sponge, like vanilla SpongeBlock and WetSpongeBlock, with the Paper absorb event.
+// Sponge and wet sponge, with the Paper absorb event.
 
 use crate::behaviour::{Behaviour, behaviour};
 use crate::level::{Dir, Level, Pos, center, flags, offset};
@@ -36,7 +36,7 @@ fn water_plant(s: u32) -> bool {
     is_any(s, &["kelp", "kelp_plant", "seagrass", "tall_seagrass"])
 }
 
-// How a block soaks, none when the sponge skips it. Bucket pickups come first like vanilla.
+// How a block soaks, none when the sponge skips it. Bucket pickups come first.
 fn soak(s: u32) -> Option<Soak> {
     if !is_water(s) {
         return None;
@@ -73,7 +73,7 @@ fn soak(s: u32) -> Option<Soak> {
     })
 }
 
-// Breadth first over the six directions like BlockPos.breadthFirstTraversal.
+// Breadth first over the six directions.
 fn traverse(start: Pos, mut visit: impl FnMut(Pos) -> bool) -> usize {
     let mut queue = VecDeque::from([(start, 0)]);
     let mut seen = HashSet::new();
@@ -93,7 +93,7 @@ fn traverse(start: Pos, mut visit: impl FnMut(Pos) -> bool) -> usize {
     count
 }
 
-// Applies one soak right away, like the vanilla search does while it walks.
+// Applies one soak right away.
 fn apply(level: &mut dyn Level, pos: Pos, old: u32, k: Soak) {
     if k.drops {
         drop_resources(level, pos, old);

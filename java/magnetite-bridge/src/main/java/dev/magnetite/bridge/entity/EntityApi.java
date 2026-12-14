@@ -118,7 +118,7 @@ final class EntityApi {
             return entity.getUniqueId() + ":" + key;
         }
     };
-    // Like CraftEntity, every entity shares one never operator permissible, made on first use.
+    // Every entity shares one never operator permissible, made on first use.
     private static final class Perms {
         static final PermissibleBase BASE = new PermissibleBase(new ServerOperator() {
             @Override
@@ -715,7 +715,7 @@ final class EntityApi {
                 }
                 EntityDamageEvent event = (EntityDamageEvent) arg;
                 LAST_CAUSE.put(id(), event);
-                // The hit also goes to the combat tracker, like recordDamage.
+                // The hit also goes to the combat tracker.
                 if (proxy instanceof LivingEntity living && id() >= 0) {
                     COMBAT.computeIfAbsent(id(), k -> new MobCombat()).record(living, event.getDamageSource(),
                             (float) event.getFinalDamage());
@@ -813,7 +813,7 @@ final class EntityApi {
         if (!(proxy instanceof LivingEntity living)) {
             return 0.98F;
         }
-        // Like LivingEntity getAirDrag, flyers that move in every direction keep less.
+        // Flyers that move in every direction keep less.
         EntityType type = owner.type();
         boolean omni = type == EntityType.BEE || type == EntityType.PARROT;
         float base = omni ? 0.91F : 0.98F;
@@ -824,7 +824,7 @@ final class EntityApi {
     }
 
     private SoundCategory soundCategory(Object proxy) {
-        // Like getSoundSource, monsters and a few others are hostile.
+        // Monsters and a few others are hostile.
         EntityType type = owner.type();
         if (type == EntityType.RABBIT) {
             try {
@@ -888,7 +888,7 @@ final class EntityApi {
         } else {
             HIDDEN_BY_DEFAULT.add(uuid);
         }
-        // Like CraftEntity, every online player resets to the new default.
+        // Every online player resets to the new default.
         Plugin any = Bukkit.getPluginManager().getPlugins().length > 0 ? Bukkit.getPluginManager().getPlugins()[0]
                 : null;
         if (any == null) {
@@ -904,7 +904,7 @@ final class EntityApi {
     }
 
     private MagnetiteEntityScheduler scheduler() {
-        // Like the Paper entity scheduler, a delay counts scheduler ticks from the last one that ran.
+        // A delay counts scheduler ticks from the last one that ran.
         long start = ranTick == Long.MIN_VALUE ? Native.currentTick() : ranTick;
         return SCHEDULERS.computeIfAbsent(id(), k -> new MagnetiteEntityScheduler(start));
     }
@@ -922,7 +922,7 @@ final class EntityApi {
                 }
             }
         }
-        // Like Entity isAlliedTo, teammates on the main scoreboard are allies.
+        // Teammates on the main scoreboard are allies.
         Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
         String otherEntry = other instanceof Player p ? p.getName() : other.getUniqueId().toString();
         Team mine = board.getEntryTeam(owner.uuid().toString());
@@ -936,7 +936,7 @@ final class EntityApi {
     }
 
     private ItemStack pickItem(Object proxy) {
-        // Like Mob getPickResult, the spawn egg of the type, and the item of an armor stand.
+        // The spawn egg of the type, and the item of an armor stand.
         if (proxy instanceof ArmorStand) {
             return new ItemStack(Material.ARMOR_STAND);
         }
@@ -945,7 +945,7 @@ final class EntityApi {
     }
 
     private boolean ticking() {
-        // Like isPositionEntityTicking, a player within the simulation distance keeps it ticking.
+        // A player within the simulation distance keeps it ticking.
         Location at = location();
         World w = at.getWorld();
         if (w == null || !w.isChunkLoaded(at.getBlockX() >> 4, at.getBlockZ() >> 4)) {
@@ -964,7 +964,7 @@ final class EntityApi {
     }
 
     private @Nullable Object dataComponent(Object proxy, String n, Object[] a) {
-        // Entities expose their custom name as a data component, like Entity get.
+        // Entities expose their custom name as a data component.
         Object type = a[0];
         boolean name = type == DataComponentTypes.CUSTOM_NAME;
         Component value = name ? self(proxy).customName() : null;
@@ -994,7 +994,7 @@ final class EntityApi {
                 if (!(amount >= 0) || !Double.isFinite(amount)) {
                     throw new IllegalArgumentException("amount < 0 or non finite");
                 }
-                // Clamped to the max absorption like LivingEntity setAbsorptionAmount, queued attribute writes included.
+                // Clamped to the max absorption, queued attribute writes included.
                 AttributeInstance max = self.getAttribute(Attribute.MAX_ABSORPTION);
                 double cap = max == null ? 0 : Math.max(0, max.getValue());
                 write(PlayerHost.ABSORPTION, EntityHost.bits(Math.min(amount, cap)));
@@ -1037,7 +1037,7 @@ final class EntityApi {
                 return null;
             }
             case "registerAttribute" -> {
-                // Every attribute of the type is always there, like the vanilla attribute supplier.
+                // Every attribute of the type is always there.
                 if (self.getAttribute((Attribute) arg) == null) {
                     throw new IllegalArgumentException(owner.type() + " cannot hold " + ((Attribute) arg).getKey());
                 }
@@ -1356,7 +1356,7 @@ final class EntityApi {
                 return facts().volume();
             }
             case "getSoundPitch" -> {
-                // Like getVoicePitch, babies speak higher.
+                // Babies speak higher.
                 ThreadLocalRandom rng = ThreadLocalRandom.current();
                 float spread = (rng.nextFloat() - rng.nextFloat()) * 0.2F;
                 boolean baby = self instanceof Ageable ag && !ag.isAdult();
@@ -1481,7 +1481,7 @@ final class EntityApi {
     }
 
     private boolean canUseSlot(EquipmentSlot slot) {
-        // Like canUseSlot, a body slot on animals that wear armor and a saddle on rideable ones.
+        // A body slot on animals that wear armor and a saddle on rideable ones.
         String key = owner.type().getKey().getKey();
         return switch (slot) {
             case BODY -> switch (key) {
@@ -1498,7 +1498,7 @@ final class EntityApi {
         };
     }
 
-    private static SpawnCategory spawnCategory(String category) {
+    static SpawnCategory spawnCategory(String category) {
         return switch (category) {
             case "monster" -> SpawnCategory.MONSTER;
             case "creature" -> SpawnCategory.ANIMAL;
@@ -1512,7 +1512,7 @@ final class EntityApi {
     }
 
     private boolean setLeashHolder(LivingEntity self, @Nullable Entity holder) {
-        // Like CraftLivingEntity setLeashHolder, only mobs take a lead and never withers.
+        // Only mobs take a lead and never withers.
         if (!(self instanceof Mob) || owner.type() == EntityType.WITHER) {
             return false;
         }
@@ -1612,7 +1612,7 @@ final class EntityApi {
                 if (v >= 0) {
                     return v == 1;
                 }
-                // Like Mob shouldDespawnInPeaceful, monsters and a few hostile mobs go.
+                // Monsters and a few hostile mobs go.
                 return proxy instanceof Monster || proxy instanceof Slime
                         || proxy instanceof Ghast || proxy instanceof Phantom
                         || proxy instanceof Shulker || proxy instanceof Hoglin;
@@ -1673,14 +1673,14 @@ final class EntityApi {
         }
     }
 
-    // Command sender, permissions and operator status, like CraftEntity.
+    // Command sender, permissions and operator status.
 
     @SuppressWarnings("deprecation")
     private @Nullable Object senderMethods(Object proxy, String n, Object[] a) {
         Object arg = a.length > 0 ? a[0] : null;
         switch (n) {
             case "sendMessage", "sendRawMessage" -> {
-                // Entities ignore messages, like Entity sendSystemMessage.
+                // Entities ignore messages.
                 return null;
             }
             case "getServer" -> {

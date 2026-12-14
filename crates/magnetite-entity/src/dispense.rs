@@ -6,7 +6,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use serde_json::Value;
 
-/// A random float source, like a FloatProvider in vanilla.
+/// A random float source.
 #[derive(Debug, Clone, PartialEq)]
 pub enum FloatProvider {
     /// Always the same value.
@@ -82,7 +82,7 @@ impl FloatProvider {
         })
     }
 
-    /// Draws a value like the vanilla sample methods.
+    /// Draws a value.
     pub fn sample(&self, r: &mut dyn Draw) -> f32 {
         match *self {
             FloatProvider::Constant(c) => c,
@@ -100,7 +100,7 @@ impl FloatProvider {
     }
 }
 
-/// The sound a shot plays, like the DispenseSound of vanilla.
+/// The sound a shot plays.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DispenseSound {
     /// Sound event name.
@@ -134,7 +134,7 @@ impl DispenseSound {
     }
 }
 
-/// Settings of a projectile shot, like ShootProjectileDispenseBehavior.
+/// Settings of a projectile shot.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Shoot {
     /// Added to the spawn point.
@@ -150,7 +150,7 @@ pub struct Shoot {
 }
 
 impl Shoot {
-    /// The shot of items without one, like ShootProjectileDispenseBehavior DEFAULT.
+    /// The shot of items without one.
     pub const DEFAULT: Shoot = Shoot {
         offset: [0.0, 0.1, 0.0],
         scale: 0.699999988079071,
@@ -184,7 +184,7 @@ impl Shoot {
     }
 }
 
-/// One dispense behaviour of a list, like the vanilla dispense behaviour types.
+/// One dispense behaviour of a list.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Kind {
     /// Brushes a scute off an armadillo.
@@ -316,7 +316,7 @@ pub fn of_stack(stack: &ItemStack) -> Vec<Kind> {
     }
 }
 
-/// The first shot of a stack, the default shot when it has none, like the ominous item spawner.
+/// The first shot of a stack, the default shot when it has none.
 pub fn first_shot(stack: &ItemStack) -> Shoot {
     of_stack(stack)
         .into_iter()
@@ -327,7 +327,7 @@ pub fn first_shot(stack: &ItemStack) -> Shoot {
         .unwrap_or(Shoot::DEFAULT)
 }
 
-/// Entity type an item flies as, like ProjectileItem asProjectile, none for other items.
+/// Entity type an item flies as, none for other items.
 pub fn projectile_entity(stack: &ItemStack) -> Option<&'static str> {
     let name = magnetite_data::registries::ITEM.name(u32::try_from(stack.item).ok()?)?;
     Some(match short(name) {
@@ -357,7 +357,7 @@ pub fn projectile_data(kind: &str, stack: &ItemStack, motion: [f64; 3]) -> Compo
         Tag::List(motion.iter().map(|&d| Tag::Double(d)).collect()),
     );
     match kind {
-        // Arrows from items may be picked up again and keep the item, like asProjectile.
+        // Arrows from items may be picked up again and keep the item.
         "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident" => {
             data.insert("pickup".into(), Tag::Byte(1));
             data.insert("item".into(), Tag::Compound(item_to_nbt(&one)));
@@ -366,11 +366,11 @@ pub fn projectile_data(kind: &str, stack: &ItemStack, motion: [f64; 3]) -> Compo
             data.insert("Item".into(), Tag::Compound(item_to_nbt(&one)));
         }
     }
-    // A shot wind charge does not speed up, like WindChargeItem asProjectile.
+    // A shot wind charge does not speed up.
     if kind == "minecraft:wind_charge" {
         data.insert("acceleration_power".into(), Tag::Double(0.0));
     }
-    // A shot rocket flies straight, like FireworkRocketItem asProjectile.
+    // A shot rocket flies straight.
     if kind == "minecraft:firework_rocket" {
         data.insert("ShotAtAngle".into(), Tag::from(true));
     }

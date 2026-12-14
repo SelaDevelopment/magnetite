@@ -15,7 +15,7 @@ final class ConnectionEvents {
     private ConnectionEvents() {
     }
 
-    // Player, pack id and vanilla action. Like Paper the Adventure callback runs before the event.
+    // Player, pack id and vanilla action. The Adventure callback runs before the event.
     static byte[] packStatus(MagnetiteServer server, Wire.Reader in) {
         int id = in.i32();
         UUID pack = new UUID(in.i64(), in.i64());

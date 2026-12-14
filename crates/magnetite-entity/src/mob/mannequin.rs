@@ -1,4 +1,4 @@
-// Mannequins, player shaped living entities without a mind, like Mannequin and Avatar.
+// Mannequins, player shaped living entities without a mind.
 
 use crate::entity::Entity;
 use magnetite_data::entity_data::{avatar, entity, mannequin};
@@ -8,12 +8,12 @@ use magnetite_protocol::types::{
 };
 use magnetite_text::Component;
 
-/// The label a mannequin shows under its name, like DEFAULT_DESCRIPTION.
+/// The label a mannequin shows under its name.
 pub const DEFAULT_DESCRIPTION: &str = "entity.minecraft.mannequin.label";
 
-/// Every skin layer shown, like ALL_LAYERS.
+/// Every skin layer shown.
 const ALL_LAYERS: i8 = 0x7f;
-/// Skin layer names with their bits, like PlayerModelPart.
+/// Skin layer names with their bits.
 const LAYERS: [(&str, i8); 7] = [
     ("cape", 1),
     ("jacket", 2),
@@ -23,7 +23,7 @@ const LAYERS: [(&str, i8); 7] = [
     ("right_pants_leg", 32),
     ("hat", 64),
 ];
-/// Poses a mannequin may hold, like VALID_POSES.
+/// Poses a mannequin may hold.
 pub const POSES: [(&str, i32); 5] = [
     ("standing", 0),
     ("fall_flying", 1),
@@ -119,7 +119,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The profile of a mannequin, the empty one when none was set, like DEFAULT_PROFILE.
+    /// The profile of a mannequin, the empty one when none was set.
     pub fn mannequin_profile(&self) -> ResolvableProfile {
         match self.meta.get(mannequin::DATA_PROFILE.index) {
             Some(MetaValue::ResolvableProfile(p)) => p.clone(),
@@ -142,7 +142,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Writes the profile, layers, hand, pose, lock and label of a mannequin like vanilla.
+    /// Writes the profile, layers, hand, pose, lock and label of a mannequin.
     pub(crate) fn save_mannequin(&self, tag: &mut Compound) {
         if let Some(p) = crate::item_nbt::profile_to_nbt(&self.mannequin_profile()) {
             tag.insert("profile".into(), p);
@@ -169,7 +169,7 @@ impl<P> Entity<P> {
             Some(MetaValue::Pose(p)) => *p,
             _ => 0,
         };
-        // A pose a mannequin may not hold is left out, like a failed POSE_CODEC store.
+        // A pose a mannequin may not hold is left out.
         if let Some((name, _)) = POSES.iter().find(|(_, id)| *id == pose) {
             tag.insert("pose".into(), Tag::from(*name));
         }

@@ -24,7 +24,7 @@ fn block_name(state: u32) -> &'static str {
     magnetite_data::blocks::block_of_state(state).map_or("minecraft:air", |b| b.name)
 }
 
-// Blocks a summoned golem may stand on, like SpawnUtil LEGACY_IRON_GOLEM.
+// Blocks a summoned golem may stand on.
 fn golem_floor(state: u32, above: u32) -> bool {
     let name = block_name(state);
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -51,7 +51,7 @@ fn golem_floor(state: u32, above: u32) -> bool {
     !denied && open && (magnetite_data::blocks::is_solid(state) || short == "powder_snow")
 }
 
-// A block a spawning mob fits in, like NaturalSpawner isValidEmptySpawnBlock.
+// A block a spawning mob fits in.
 fn empty_spawn_block(state: u32, check_fluid: bool) -> bool {
     let boxes = magnetite_data::blocks::collision_boxes(state);
     let full = boxes.iter().any(|b| {
@@ -61,7 +61,7 @@ fn empty_spawn_block(state: u32, check_fluid: bool) -> bool {
     !full && (!check_fluid || !fluid)
 }
 
-/// True while a trading screen may stay open, like AbstractVillager stillValid.
+/// True while a trading screen may stay open.
 pub(crate) fn still_trading(
     ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>,
     merchant: i32,
@@ -79,7 +79,7 @@ pub(crate) fn still_trading(
     if e.removed || !e.is_alive() || e.trading_player() != Some(ctx.id) {
         return false;
     }
-    // The entity interaction range plus four, like isWithinEntityInteractionRange.
+    // The entity interaction range plus four.
     let range = crate::survival::state(ctx.player)
         .map_or(3.0, |st| st.attrs.value("entity_interaction_range"))
         + 4.0;
@@ -153,7 +153,7 @@ impl Game {
         self.apply_effects(vec![Effect::Tracking { id, packet }]);
     }
 
-    // Claims a ticket for a villager memory when one is still free, like PoiManager take.
+    // Claims a ticket for a villager memory when one is still free.
     fn poi_take(&mut self, villager: i32, pos: [i32; 3], memory: u8, event: bool) {
         let alive = self
             .entities
@@ -206,7 +206,7 @@ impl Game {
         out
     }
 
-    /// A bell rang, villagers that heard it go hide, like BellBlockEntity updateEntities.
+    /// A bell rang, villagers that heard it go hide.
     pub(crate) fn bell_heard(&mut self, pos: [i32; 3]) {
         let now = self.world.game_time;
         let c = Vec3::new(
@@ -224,7 +224,7 @@ impl Game {
         }
     }
 
-    // Two villagers eat and make a baby that gets the bed, like VillagerMakeLove tryToGiveBirth.
+    // Two villagers eat and make a baby that gets the bed.
     fn villager_breed(&mut self, a: i32, b: i32, bed: Option<[i32; 3]>) {
         if a == b {
             return;
@@ -319,7 +319,7 @@ impl Game {
         self.entity_event(id, 12);
     }
 
-    /// Villagers around one agree on an iron golem and summon it, like spawnGolemIfNeeded.
+    /// Villagers around one agree on an iron golem and summon it.
     pub(crate) fn summon_golem(&mut self, villager: i32, needed: usize) {
         let now = self.world.game_time;
         let Some(v) = self.entities.get(villager) else {
@@ -352,7 +352,7 @@ impl Game {
         }
     }
 
-    // Tries spots around a block for an iron golem, like SpawnUtil trySpawnMob.
+    // Tries spots around a block for an iron golem.
     fn spawn_golem(&mut self, start: [i32; 3]) -> bool {
         let Some(kind) = magnetite_data::entities::by_name("minecraft:iron_golem") else {
             return false;
@@ -433,7 +433,7 @@ mod tests {
     use magnetite_world::ChunkPos;
     use std::sync::Mutex;
 
-    // Runs work on the tile of a player with a lease, like the player stage.
+    // Runs work on the tile of a player with a lease.
     fn on_tile(s: &mut TestServer, pid: i32, f: &(dyn Fn(&mut TileLease<'_>, &Shared<'_>) + Sync)) {
         let world = s.game.world_info();
         let g = &mut s.game;

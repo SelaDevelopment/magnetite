@@ -96,7 +96,7 @@ public final class ServerRecipes {
         return HostCall.call(HostCall.RECIPE, 0, w.toBytes());
     }
 
-    /** Adds a recipe like Bukkit addRecipe, false when its key exists or kind is unsupported. */
+    /** Adds a recipe, false when its key exists or kind is unsupported. */
     public static boolean add(@Nullable Recipe recipe) {
         if (!(recipe instanceof Keyed keyed)) {
             return false;
@@ -120,7 +120,7 @@ public final class ServerRecipes {
         return !PREDICATES.isEmpty();
     }
 
-    /** Tests a stack against a predicate choice, like the Paper ingredient test. */
+    /** Tests a stack against a predicate choice. */
     public static boolean testPredicate(int id, ItemStack stack) {
         RecipeChoice.PredicateChoice choice = PREDICATES.get(id);
         if (choice == null || stack.isEmpty()) {
@@ -215,7 +215,7 @@ public final class ServerRecipes {
         };
     }
 
-    /** Removes every recipe, like Bukkit clearRecipes. */
+    /** Removes every recipe. */
     public static void clear() {
         call(new Wire.Writer().i32(CLEAR));
     }
@@ -324,7 +324,7 @@ public final class ServerRecipes {
                         keys.add(String.valueOf(e.getKey()), i);
                     }
                 }
-                // Pattern cells whose key has no ingredient stay blank, like Bukkit.
+                // Pattern cells whose key has no ingredient stay blank.
                 JsonArray clean = new JsonArray();
                 for (String row : s.getShape()) {
                     StringBuilder b = new StringBuilder();
@@ -402,7 +402,7 @@ public final class ServerRecipes {
                 o.addProperty(COPY, s.willCopyDataComponents());
             }
             case BrewingRecipe b -> {
-                // Like vanilla BrewingRecipe, the choices go in the potion ingredient item field.
+                // The choices go in the potion ingredient item field.
                 o.addProperty("type", "minecraft:brewing");
                 JsonObject input = new JsonObject();
                 JsonObject reagent = new JsonObject();

@@ -1,4 +1,4 @@
-// Turtle home beach, eggs and the trip home, like vanilla Turtle and its goals.
+// Turtle home beach, eggs and the trip home.
 
 use super::control::{Op, rotlerp};
 use super::nav;
@@ -16,7 +16,7 @@ const SEA_LEVEL: i32 = 63;
 /// Sound source of blocks.
 const BLOCKS: i32 = 4;
 
-/// Home beach and travel of a turtle, like the vanilla Turtle fields.
+/// Home beach and travel of a turtle.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Home {
     /// Beach block where it hatched or spawned.
@@ -66,7 +66,7 @@ fn on_sand(level: &impl Level, p: [i32; 3]) -> bool {
     is_sand(level, [p[0], p[1] - 1, p[2]])
 }
 
-/// Walking to a block, like vanilla MoveToBlockGoal.
+/// Walking to a block.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct MoveToBlock {
     next_start: i32,
@@ -76,7 +76,7 @@ pub(crate) struct MoveToBlock {
     reached: bool,
 }
 
-/// The turtle goals, like the vanilla Turtle inner goal classes.
+/// The turtle goals.
 pub(crate) enum TurtleGoal {
     /// Lays eggs on sand near home.
     LayEgg(MoveToBlock),
@@ -164,7 +164,7 @@ fn find_block<P>(e: &Entity<P>, g: &TurtleGoal, level: &impl Level) -> Option<[i
     None
 }
 
-// Path cost a turtle sees in a block, water and danger, like vanilla hasMalus for turtles.
+// Path cost a turtle sees in a block, water and danger.
 fn has_malus(level: &impl Level, p: [i32; 3]) -> bool {
     let s = level.block(p[0], p[1], p[2]);
     !blocks::collision_boxes(s).is_empty()
@@ -260,17 +260,17 @@ impl<P> Entity<P> {
         self.meta.set(LAYING_EGG.index, MetaValue::Boolean(on));
     }
 
-    /// A bred turtle carries eggs home instead of having a baby, like vanilla TurtleBreedGoal.
+    /// A bred turtle carries eggs home instead of having a baby.
     pub fn turtle_bred(&mut self) {
         self.set_has_egg(true);
     }
 
-    /// True when a turtle may stroll on land, like vanilla TurtleRandomStrollGoal.
+    /// True when a turtle may stroll on land.
     pub(crate) fn turtle_may_stroll(&self) -> bool {
         !self.in_water && !self.home_state().is_some_and(|h| h.going_home) && !self.has_egg()
     }
 
-    /// A turtle that grew up owes a scute, like vanilla Turtle ageBoundaryReached.
+    /// A turtle that grew up owes a scute.
     pub(crate) fn turtle_age_boundary(&mut self) {
         let adult = self.mob().is_some_and(|m| m.x.age >= 0);
         if let Some(h) = self.home_mut() {
@@ -283,7 +283,7 @@ impl<P> Entity<P> {
         self.turtle_scute_now(level.mob_drops(), fx);
     }
 
-    /// Drops the scute a turtle owes at once, as when feeding grew it up, like ageBoundaryReached.
+    /// Drops the scute a turtle owes at once.
     pub fn turtle_scute_now(&mut self, mob_drops: bool, fx: &mut Vec<Effect>) {
         let owed = self
             .home_mut()
@@ -293,7 +293,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when a swimming turtle sinks, like the end of vanilla Turtle travelInWater.
+    /// True when a swimming turtle sinks.
     pub(crate) fn turtle_sinks(&self) -> bool {
         let near_home = self
             .home_state()
@@ -301,7 +301,7 @@ impl<P> Entity<P> {
         self.mob().is_some_and(|m| m.x.target.is_none()) && !near_home
     }
 
-    // Digging dust while laying eggs on sand, like the end of vanilla Turtle aiStep.
+    // Digging dust while laying eggs on sand.
     pub(crate) fn turtle_digging(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let counter = self.home_state().map_or(0, |h| h.lay_counter);
         if !self.is_alive() || !self.laying_egg() || counter < 1 || counter % 5 != 0 {
@@ -326,7 +326,7 @@ fn set_speed<P>(e: &mut Entity<P>, speed: f32) {
     m.zza = speed;
 }
 
-/// Turtle steering, slow ashore and swimming up and down, like vanilla TurtleMoveControl.
+/// Turtle steering, slow ashore and swimming up and down.
 pub(crate) fn move_tick<P>(e: &mut Entity<P>) {
     let far = e
         .home_state()
@@ -579,7 +579,7 @@ fn lay_egg_tick<P>(m: MoveToBlock, e: &mut Entity<P>, level: &impl Level, fx: &m
         let eggs = e.rng.next_int(4) + 1;
         let state = blocks::by_name("turtle_egg")
             .and_then(|b| b.state_with(&[("eggs", &eggs.to_string()), ("hatch", "0")]));
-        // Like Paper, a turtle needs leave to lay, and without it lays nothing and makes no sound.
+        // A turtle needs leave to lay, and without it lays nothing and makes no sound.
         let who = crate::entity_events::Who::of(e);
         let allowed = state.filter(|&s| !crate::entity_events::change_block(who, egg, s));
         if allowed.is_some()

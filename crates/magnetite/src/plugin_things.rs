@@ -9,6 +9,7 @@ use magnetite_data::entity_data::{
     fireball as fb, interaction as it, primed_tnt, throwable_item_projectile as thrown,
     thrown_trident, wither_skull,
 };
+use magnetite_entity::item_info::{potion_contents, set_potion_contents};
 use magnetite_entity::{
     BobberState, Body, CartKind, EffectSpec, Ext, Missile, NearEntity, Pickup, ThingKind, Vec3,
 };
@@ -16,9 +17,9 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{BlockPos, ItemStack, MetaValue, Particle, ParticleOptions};
 use uuid::Uuid;
 
-/// Item age meaning never despawn, like ItemEntity INFINITE_LIFETIME.
+/// Item age meaning never despawn.
 pub(crate) const NO_AGE: i32 = -32768;
-/// Pickup delay meaning never, like ItemEntity INFINITE_PICKUP_DELAY.
+/// Pickup delay meaning never.
 pub(crate) const NEVER: i32 = 32767;
 /// Minecart synched data of the damage, the drawn block, its offset and the furnace fuel.
 pub(crate) const CART_DAMAGE: u8 = 10;
@@ -212,7 +213,7 @@ pub(crate) fn block_default(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).unwrap_or(0)
 }
 
-/// The effects of a base potion by name, like Potion getEffects.
+/// The effects of a base potion by name.
 pub(crate) fn potion_table(name: &str) -> Vec<EffectSpec> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     crate::survival::consume::potion_effects(short)
@@ -241,40 +242,6 @@ pub(crate) fn potion_of(item: &ItemStack) -> Option<String> {
                 .map(|n| format!("minecraft:{}", n.strip_prefix("minecraft:").unwrap_or(n)))
         }
         _ => None,
-    }
-}
-
-/// The potion contents of an item, empty when it has none.
-pub(crate) fn contents_of(item: &ItemStack) -> magnetite_protocol::types::PotionContents {
-    use magnetite_protocol::types::ComponentValue;
-    match magnetite_entity::item_info::patched(item, "potion_contents") {
-        Some(ComponentValue::PotionContents(pc)) => pc.clone(),
-        _ => magnetite_protocol::types::PotionContents {
-            potion: None,
-            custom_color: None,
-            custom_effects: Vec::new(),
-            custom_name: None,
-        },
-    }
-}
-
-/// Replaces the potion contents of an item, dropping the component when nothing is left.
-pub(crate) fn set_contents(item: &mut ItemStack, pc: magnetite_protocol::types::PotionContents) {
-    use magnetite_protocol::types::{ComponentValue, TypedComponent};
-    let Some(kind) = magnetite_data::registries::DATA_COMPONENT_TYPE.id("potion_contents") else {
-        return;
-    };
-    let kind = kind as i32;
-    item.components.added.retain(|c| c.kind != kind);
-    let empty = pc.potion.is_none()
-        && pc.custom_color.is_none()
-        && pc.custom_effects.is_empty()
-        && pc.custom_name.is_none();
-    if !empty {
-        item.components.added.push(TypedComponent {
-            kind,
-            value: ComponentValue::PotionContents(pc),
-        });
     }
 }
 
@@ -350,6 +317,7 @@ impl Other {
             near: NearEntity {
                 id: e.id,
                 kind: e.kind.id,
+                size: e.size(),
                 pos: e.pos,
                 alive: e.is_alive(),
                 attackable: !creative,
@@ -466,7 +434,7 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
             "arrow_item" => Prop::Item(t.arrow_item(e.kind.name)),
             "arrow_potion" => Prop::Text(potion_of(&t.arrow_item(e.kind.name)).unwrap_or_default()),
             "arrow_effects" => {
-                let pc = contents_of(&t.arrow_item(e.kind.name));
+                let pc = potion_contents(&t.arrow_item(e.kind.name));
                 Prop::Text(text_of_effects(&custom_effects(&pc)))
             }
             "arrow_color" => long(meta_int(e, tipped::ID_EFFECT_COLOR.index, -1)),
@@ -566,7 +534,7 @@ fn read_thing(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop
     }
 }
 
-// Displays and interactions keep their state in the synched data, like vanilla.
+// Displays and interactions keep their state in the synched data.
 fn read_static(e: &GameEntity, key: &str) -> Option<Prop> {
     let name = short(e);
     if name == "interaction" {
@@ -679,7 +647,7 @@ fn interaction_action(e: &GameEntity, key: &str) -> Option<String> {
     Some(format!("{},{}", Uuid::from_u128(n), time))
 }
 
-// Like Projectile canHitEntity, with the arrow rule for players its owner may not harm.
+// With the arrow rule for players its owner may not harm.
 fn can_hit(game: &Game, e: &GameEntity, target: i32) -> bool {
     let Some(t) = e.thing() else {
         return false;
@@ -1008,10 +976,10 @@ fn apply_thing(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<Pro
 
 fn apply_arrow(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
     let name = e.kind.name;
-    // The potion of a tipped arrow lives in the item it gives back, like vanilla Arrow.
+    // The potion of a tipped arrow lives in the item it gives back.
     if matches!(key, "arrow_potion" | "arrow_effects" | "arrow_color") {
         let mut item = e.thing()?.arrow_item(name);
-        let mut pc = contents_of(&item);
+        let mut pc = potion_contents(&item);
         match key {
             "arrow_potion" => {
                 let p = v.text()?;
@@ -1044,7 +1012,7 @@ fn apply_arrow(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
                 pc.custom_color = (c != -1).then_some(c);
             }
         }
-        set_contents(&mut item, pc);
+        set_potion_contents(&mut item, pc);
         return apply_arrow(e, "arrow_item", &Prop::Item(item));
     }
     match key {
@@ -1167,7 +1135,7 @@ fn apply_fireball(e: &mut GameEntity, key: &str, v: &Prop, skull: bool) -> Optio
             }
         }
         "accel" => set_accel(e, v.double()?),
-        // A new direction keeps the speed and the push, like CraftFireball setDirection.
+        // A new direction keeps the speed and the push.
         "direction" => {
             let d = vec_of(v)?;
             if d.length_sqr() == 0.0 {
@@ -1180,7 +1148,7 @@ fn apply_fireball(e: &mut GameEntity, key: &str, v: &Prop, skull: bool) -> Optio
             e.needs_sync = true;
             e.sync_velocity = true;
         }
-        // The push sets the flight direction and its own length, like assignDirectionalMovement.
+        // The push sets the flight direction and its own length.
         "acceleration" => {
             let a = vec_of(v)?;
             let len = a.length();
@@ -1295,7 +1263,7 @@ fn apply_static(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
             );
             (dd::DATA_RIGHT_ROTATION_ID.index, q(10))
         }
-        // A matrix splits into the four parts, like the Transformation of a matrix.
+        // A matrix splits into the four parts.
         "matrix" => {
             let n = numbers(v.text()?)?;
             let m: [f64; 16] = n.try_into().ok()?;
@@ -1580,7 +1548,7 @@ mod tests;
 #[path = "plugin_things_jvm_tests.rs"]
 mod jvm_tests;
 
-/// The default display block of a minecart kind, like getDefaultDisplayBlockState.
+/// The default display block of a minecart kind.
 pub(crate) fn default_cart_block(kind: CartKind, fuel: bool) -> u32 {
     match kind {
         CartKind::Rideable => 0,

@@ -26,7 +26,7 @@ pub(crate) fn set_active(dim: u8) {
     ACTIVE.with(|a| a.set(dim));
 }
 
-/// The dimension swapped into the game, as this thread last saw it.
+/// The dimension swapped into the game.
 pub(crate) fn active() -> u8 {
     ACTIVE.with(Cell::get)
 }
@@ -77,7 +77,7 @@ pub(crate) fn game_mut<R>(f: impl FnOnce(&mut crate::game::Game) -> R) -> Option
 
 /// Loads chunks of a world plugin code reads, true when it could. Only the main window loads.
 pub(crate) fn load_chunks(dim: u8, chunks: &[ChunkPos]) -> bool {
-    // Like a Paper sync load, kept small so one read never stalls the tick for long.
+    // Kept small so one read never stalls the tick for long.
     const MOST: usize = 16;
     game_mut(|g| {
         g.with_dim(dim, |g| {

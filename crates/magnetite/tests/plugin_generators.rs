@@ -153,6 +153,29 @@ fn plugin_generators_make_and_save_chunks() {
     );
     assert_eq!(c.block(1, 200, 1), state("minecraft:gold_block"));
     assert_eq!(c.block(12, 161, 12), state("minecraft:oak_log"));
+    // The nest of the grown birch kept its bees beside what the populator stored on it.
+    let nest = c
+        .block_entities
+        .values()
+        .find(|b| b.kind == "minecraft:beehive")
+        .expect("the nest of the birch");
+    let Some(magnetite_nbt::Tag::List(bees)) = nest.data.get("bees") else {
+        panic!("no bees in {:?}", nest.data);
+    };
+    assert!(!bees.is_empty());
+    assert!(nest.data.get("PublicBukkitValues").is_some());
+    // The updates wait for the chunk to tick, with the block and the fluid that were there.
+    let base = [at.x * 16, at.z * 16];
+    let sand = magnetite_data::registries::BLOCK.id("sand").unwrap();
+    let waits = |list: &[magnetite_world::ScheduledTick], p: [i32; 3]| {
+        let found = list.iter().find(|t| t.pos == p);
+        found.map(|t| t.kind)
+    };
+    assert_eq!(
+        waits(&c.block_ticks, [base[0] + 2, 155, base[1] + 6]),
+        Some(sand)
+    );
+    assert!(waits(&c.fluid_ticks, [base[0] + 6, 155, base[1] + 2]).is_some());
     let desert = magnetite_world::biome_id("minecraft:desert");
     // Populator biomes are per block, so two blocks of one quart cell keep different biomes.
     assert_eq!(c.biome(4, 100, 4), desert);

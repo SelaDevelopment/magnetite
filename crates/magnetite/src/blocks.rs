@@ -33,6 +33,8 @@ pub(crate) struct BlockRules {
     pub entity_drops: bool,
     /// Mobs drop loot and experience.
     pub mob_drops: bool,
+    /// Angry neutral mobs go for every player.
+    pub universal_anger: bool,
     /// Blocks drop items.
     pub block_drops: bool,
     /// Tnt may be primed and explode.
@@ -59,6 +61,7 @@ impl BlockRules {
             "mob_griefing" => self.mob_griefing as i32,
             "entity_drops" => self.entity_drops as i32,
             "mob_drops" => self.mob_drops as i32,
+            "universal_anger" => self.universal_anger as i32,
             "block_drops" => self.block_drops as i32,
             "tnt_explodes" => self.tnt_explodes as i32,
             "spawn_mobs" => self.spawn_mobs as i32,
@@ -167,7 +170,7 @@ pub(crate) struct BlockOut {
     pub pushes: Vec<magnetite_block::PistonPush>,
     /// Dispenser uses on entities by id with the item.
     pub entity_uses: Vec<(i32, magnetite_block::EntityUse, ItemStack)>,
-    /// Block explosions by center, power, fire, damage type and a water shielded cell.
+    /// Block explosions by center, power, fire, damage type, water shielded cell and lost block.
     pub explosions: Vec<BlockExplosion>,
     /// Hives emptied of honey whose bees leave, with the player who took it.
     pub bee_releases: Vec<(Pos, Option<i32>)>,
@@ -194,7 +197,7 @@ pub(crate) struct BlockOut {
 }
 
 /// A block explosion by center, power, fire, damage type and a water shielded cell.
-pub(crate) type BlockExplosion = ([f64; 3], f32, bool, &'static str, Option<Pos>);
+pub(crate) type BlockExplosion = ([f64; 3], f32, bool, &'static str, Option<Pos>, (Pos, u32));
 
 /// One advancement trigger a block asked for.
 pub(crate) type BlockTrigger = (
@@ -273,7 +276,7 @@ fn barrier() -> u32 {
     *S.get_or_init(|| default_state("barrier").expect("barrier block"))
 }
 
-/// True when rain falls on a block, like vanilla precipitationAt giving rain.
+/// True when rain falls on a block.
 pub(crate) fn rain_falls<A: ChunkAccess>(chunks: &A, raining: bool, pos: Pos, sea: i32) -> bool {
     // Open sky, nothing motion blocking above, and a biome warm and wet enough.
     let Some(c) = chunks.chunk(chunk_of(pos)) else {
@@ -514,6 +517,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn remove_block_entity(&mut self, pos: Pos) -> Option<BlockEntity> {
+        crate::containers::drop_lid(self.dimension(), pos);
         self.chunks
             .chunk_mut(chunk_of(pos))?
             .remove_block_entity(pos[0] & 15, pos[1], pos[2] & 15)
@@ -794,7 +798,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn increased_fire_burnout(&self, pos: Pos) -> bool {
-        // The dimension type layer, then the biome layer, like the vanilla attribute system.
+        // The dimension type layer, then the biome layer.
         const NAME: &str = "minecraft:gameplay/increased_fire_burnout";
         let dim = magnetite_data::dims::type_of(self.info.dim).attribute(NAME);
         let below = magnetite_data::biomes::apply_flag(dim, false);
@@ -875,11 +879,11 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
             let Some(kind) = magnetite_data::entities::by_id(s.kind) else {
                 continue;
             };
-            let hw = kind.width as f64 / 2.0;
+            let hw = f64::from(s.size.width) / 2.0;
             let inside = s.alive
                 && s.x + hw >= min[0]
                 && s.x - hw <= max[0]
-                && s.y + kind.height as f64 >= min[1]
+                && s.y + f64::from(s.size.height) >= min[1]
                 && s.y <= max[1]
                 && s.z + hw >= min[2]
                 && s.z - hw <= max[2];
@@ -1045,8 +1049,11 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         fire: bool,
         damage: &'static str,
         shield: Option<Pos>,
+        gone: (Pos, u32),
     ) {
-        self.out.explosions.push((at, power, fire, damage, shield));
+        self.out
+            .explosions
+            .push((at, power, fire, damage, shield, gone));
     }
 
     fn will_tick_this_tick(&self, pos: Pos, block: u32) -> bool {
@@ -1098,7 +1105,7 @@ struct HookScan {
 }
 
 impl Game {
-    /// Sea level of the active world, like Level getSeaLevel.
+    /// Sea level of the active world.
     pub(crate) fn sea_level(&self) -> i32 {
         match &self.chunkgen {
             Some(cg) => cg.sea_level(),
@@ -1110,7 +1117,7 @@ impl Game {
     /// World facts for block code this tick.
     pub(crate) fn world_info(&self) -> WorldInfo {
         crate::loot_world::note(self.sky());
-        // Only worlds open to the sky have weather, like Level.canHaveWeather.
+        // Only worlds open to the sky have weather.
         let overworld = crate::dimension::has_weather(self.dims.active);
         let w = self.world.weather;
         let raining = overworld && w.is_raining();
@@ -1120,7 +1127,7 @@ impl Game {
         } else {
             (0.0, 0.0)
         };
-        // Sky darkening and the sun follow the dimension timelines, like the vanilla attributes.
+        // Sky darkening and the sun follow the dimension timelines.
         let dim = self.dims.active;
         let sky_darken =
             crate::environment::sky_darken(dim, self.world.day_time, rain_level, thunder_level);
@@ -1139,6 +1146,7 @@ impl Game {
                 mob_griefing: r.bool(rule::MOB_GRIEFING),
                 entity_drops: r.bool(rule::ENTITY_DROPS),
                 mob_drops: r.bool(rule::MOB_DROPS),
+                universal_anger: r.bool(rule::UNIVERSAL_ANGER),
                 block_drops: r.bool(rule::BLOCK_DROPS),
                 tnt_explodes: r.bool(rule::TNT_EXPLODES),
                 spawn_mobs: r.bool(rule::SPAWN_MOBS),
@@ -1323,7 +1331,7 @@ impl Game {
         for (id, how, item) in &out.entity_uses {
             self.dispense_on_entity(*id, *how, item);
         }
-        for &(at, power, fire, damage, shield) in &out.explosions {
+        for &(at, power, fire, damage, shield, gone) in &out.explosions {
             let ex = magnetite_entity::Explosion {
                 pos: Vec3::new(at[0], at[1], at[2]),
                 power,
@@ -1334,12 +1342,13 @@ impl Game {
                 by_player: false,
                 damage_kind: magnetite_entity::DamageSource::kind_of(damage),
                 interaction: magnetite_entity::ExplosionInteraction::Block,
+                block: Some(gone),
             };
             self.explode_shielded(ex, shield);
         }
     }
 
-    /// Runs queued block events like vanilla runBlockEvents, events they cause run after them.
+    /// Runs queued block events, events they cause run after them.
     pub(crate) fn run_block_events(&mut self, events: Vec<(Pos, u32, u8, u8)>) {
         let mut queue: std::collections::VecDeque<_> = events.into();
         let mut budget = 65_536;
@@ -1387,7 +1396,7 @@ impl Game {
     pub(crate) fn projectile_block_hit(
         &mut self,
         hit: Vec3,
-        dir: Vec3,
+        (dir, speed): (Vec3, f64),
         kind: &str,
         owner: Option<i32>,
         projectile: i32,
@@ -1418,7 +1427,11 @@ impl Game {
             (_, true) => Dir::North,
             (_, false) => Dir::South,
         };
-        let shot = self.block_shot(kind, owner, projectile, p);
+        let shot = magnetite_block::Shot {
+            speed,
+            at: h,
+            ..self.block_shot(kind, owner, projectile, p)
+        };
         let power = self.with_level(|level| {
             let s = level.block(p);
             magnetite_block::behaviour(s).projectile_hit(level, s, p, h, face, &shot);
@@ -1526,7 +1539,7 @@ impl Game {
         });
     }
 
-    // Puts block given gear on a mob after its own spawn gear, like Mob equip after finalizeSpawn.
+    // Puts block given gear on a mob after its own spawn gear.
     fn equip_spawned(&mut self, id: i32, gear: magnetite_block::Gear) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
@@ -1542,7 +1555,7 @@ impl Game {
         }
     }
 
-    // Drops the gear a mob keeps on death, a drop chance above one, like dropPreservedEquipment.
+    // Drops the gear a mob keeps on death, a drop chance above one.
     fn drop_preserved(&mut self, id: i32) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
@@ -1593,7 +1606,7 @@ impl Game {
             );
         }
         let visual = data.contains_key(magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY);
-        // Like strikeLightning of Paper, a cancelled storm bolt never strikes, so no rod powers.
+        // A cancelled storm bolt never strikes, so no rod powers.
         let bolt_id = bolt.then(|| {
             if reserved > 0 {
                 reserved
@@ -1632,7 +1645,7 @@ impl Game {
             bolt_id.unwrap_or_else(|| self.entities.reserve_id())
         };
         let id = match magnetite_entity::nbt::entity_from_nbt(kind, at, &data, id) {
-            // A dispensed boat or minecart asks the create event, like addFreshEntity.
+            // A dispensed boat or minecart asks the create event.
             Some(e)
                 if matches!(
                     e.ext(),
@@ -1659,7 +1672,7 @@ impl Game {
         }
     }
 
-    /// Nearest lightning rod within 128 blocks that is the top block of its column, like findLightningRod.
+    /// Nearest lightning rod within 128 blocks that is the top block of its column.
     fn find_lightning_rod(&self, near: Pos) -> Option<Pos> {
         let is_rod = |st: u32| magnetite_block::state::name(st).ends_with("lightning_rod");
         let (cx, cz) = (near[0] >> 4, near[2] >> 4);
@@ -1705,7 +1718,7 @@ impl Game {
         best.map(|(_, p)| p)
     }
 
-    /// Places a configured feature, like a tree from a sapling.
+    /// Places a configured feature.
     pub(crate) fn place_feature(&mut self, feature: &str, pos: Pos) -> bool {
         let seed = self.world.seed ^ self.tick as i64;
         let Some(grown) =
@@ -1725,7 +1738,7 @@ impl Game {
         true
     }
 
-    /// Places a feature block code grew, after the structure grow and fertilize events, like Paper.
+    /// Places a feature block code grew, after the structure grow and fertilize events.
     fn grow_feature(&mut self, feature: &str, pos: Pos, by: magnetite_block::plugin::Grower) {
         if !magnetite_block::plugin::grow_listening(feature, by) {
             self.place_feature(feature, pos);

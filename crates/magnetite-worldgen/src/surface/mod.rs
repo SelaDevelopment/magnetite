@@ -227,7 +227,7 @@ impl SurfaceSystem {
         self.fill_chunk_with(sampler, noise, (grid, biomes, mask), None);
     }
 
-    /// Like fill_chunk, with a block that stands in for the material rules and extensions when given.
+    /// Fills a chunk, with a block that stands in for the material rules and extensions when given.
     pub fn fill_chunk_with(
         &self,
         sampler: &mut SamplerContext,

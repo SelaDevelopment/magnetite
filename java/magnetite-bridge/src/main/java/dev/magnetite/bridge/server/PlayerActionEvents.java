@@ -890,7 +890,7 @@ final class PlayerActionEvents {
         if (e instanceof AbstractVillager villager) {
             event = new PlayerTradeEvent(p, villager, recipe, reward, increase);
         } else if (PluginMerchant.tradingWith(p) instanceof Merchant m) {
-            // Like Paper, a plugin merchant asks the purchase event, which rewards no experience.
+            // A plugin merchant asks the purchase event, which rewards no experience.
             event = new PlayerPurchaseEvent(p, m, recipe, false, increase);
         } else {
             return NONE;

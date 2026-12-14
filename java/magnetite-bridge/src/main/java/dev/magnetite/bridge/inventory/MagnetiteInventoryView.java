@@ -140,7 +140,7 @@ public class MagnetiteInventoryView implements InventoryView {
         if (rawSlot < n) {
             return rawSlot;
         }
-        // The bottom part lists main rows first, then the hotbar, like the client menu.
+        // The bottom part lists main rows first, then the hotbar.
         int i = rawSlot - n;
         return i < 27 ? i + 9 : i - 27;
     }

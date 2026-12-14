@@ -102,7 +102,7 @@ pub(crate) fn own_time(world: &SetTime, time: (i64, bool)) -> SetTime {
             .iter()
             .map(|c| ClockUpdate {
                 clock: c.clock,
-                // Like CraftBukkit getPlayerTime, relative time adds to the world clock.
+                // Relative time adds to the world clock.
                 total_ticks: if relative {
                     c.total_ticks + ticks
                 } else {
@@ -228,7 +228,7 @@ impl GameHost {
                 });
             }
             sub::BLOCK_ENTITY => {
-                // Like CraftBlockEntityState getUpdatePacket, from the snapshot data.
+                // From the snapshot data.
                 let at = pos(r)?;
                 let kind = text(r)?;
                 let magnetite_nbt::Tag::Compound(data) = nbt(r.bytes().ok_or(-1)?)? else {
@@ -308,7 +308,7 @@ impl GameHost {
                 });
             }
             sub::BOOK => {
-                // Like Paper openBook, the book sits in the main hand while the screen opens.
+                // The book sits in the main hand while the screen opens.
                 let book = crate::plugin_events::parse_item(r.bytes().ok_or(-1)?);
                 let held = p.held.load(std::sync::atomic::Ordering::Relaxed);
                 let slot = 36 + held as i16;

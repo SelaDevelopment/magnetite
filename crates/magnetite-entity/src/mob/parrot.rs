@@ -1,4 +1,4 @@
-// Parrots copying the voices of mobs nearby, like Parrot imitateNearbyMobs and getAmbient.
+// Parrots copying the voices of mobs nearby.
 
 use crate::entity::{Effect, Entity, Level, NearEntity};
 use crate::math::{Aabb, Rng, Vec3};
@@ -59,12 +59,12 @@ pub fn imitation_of(kind: &str) -> Option<String> {
         .map(|(_, v)| format!("minecraft:entity.parrot.imitate.{v}"))
 }
 
-/// Parrot voice pitch, like Parrot getPitch.
+/// Parrot voice pitch.
 pub fn parrot_pitch(rng: &mut Rng) -> f32 {
     (rng.next_float() - rng.next_float()) * 0.2 + 1.0
 }
 
-/// The ambient sound of a parrot, now and then a mob voice outside peaceful, like Parrot getAmbient.
+/// The ambient sound of a parrot, now and then a mob voice outside peaceful.
 pub fn parrot_ambient(difficulty: u8, rng: &mut Rng) -> String {
     if difficulty != 0 && rng.next_int(1000) == 0 {
         let i = rng.next_int(VOICES.len() as i32) as usize;
@@ -73,7 +73,7 @@ pub fn parrot_ambient(difficulty: u8, rng: &mut Rng) -> String {
     "minecraft:entity.parrot.ambient".to_owned()
 }
 
-/// Plays the voice of a random mob near a body at its position, true when one was heard, like imitateNearbyMobs.
+/// Plays the voice of a random mob near a body at its position, true when one was heard.
 pub fn imitate_nearby_mobs(
     level: &impl Level,
     alive_and_loud: bool,
@@ -91,7 +91,7 @@ pub fn imitate_nearby_mobs(
     level.entities_near(&area, &mut near);
     let voices: Vec<(NearEntity, String)> = near
         .into_iter()
-        .filter(|n| touches(n, &area) && !level.silent(n.id))
+        .filter(|n| n.bbox().intersects(&area) && !level.silent(n.id))
         .filter_map(|n| {
             let kind = magnetite_data::entities::by_id(n.kind)?;
             Some((n, imitation_of(kind.name)?))
@@ -109,25 +109,8 @@ pub fn imitate_nearby_mobs(
     true
 }
 
-// True when the body of an entity found nearby reaches into an area.
-fn touches(n: &NearEntity, area: &Aabb) -> bool {
-    let Some(k) = magnetite_data::entities::by_id(n.kind) else {
-        return false;
-    };
-    let half = f64::from(k.width) / 2.0;
-    let body = Aabb::new(
-        Vec3::new(n.pos.x - half, n.pos.y, n.pos.z - half),
-        Vec3::new(
-            n.pos.x + half,
-            n.pos.y + f64::from(k.height),
-            n.pos.z + half,
-        ),
-    );
-    body.intersects(area)
-}
-
 impl<P> Entity<P> {
-    // A parrot copies a mob nearby now and then with the level random, like the start of Parrot aiStep.
+    // A parrot copies a mob nearby now and then with the level random.
     pub(super) fn parrot_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let loud = self.is_alive() && !self.is_silent();
         let (body, pos) = (self.bbox(), self.pos);
@@ -142,7 +125,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The ambient sound of a parrot drawn with the level random, like Parrot getAmbientSound.
+    // The ambient sound of a parrot drawn with the level random.
     pub(super) fn parrot_ambient_sound(&mut self, level: &impl Level) -> String {
         let difficulty = level.difficulty();
         match level.level_rng() {
@@ -192,6 +175,7 @@ mod tests {
         NearEntity {
             id,
             kind: magnetite_data::entities::by_name(kind).unwrap().id,
+            size: crate::Size::of_id(magnetite_data::entities::by_name(kind).unwrap().id),
             pos: Vec3::new(x, 0.0, 0.0),
             alive: true,
             attackable: true,

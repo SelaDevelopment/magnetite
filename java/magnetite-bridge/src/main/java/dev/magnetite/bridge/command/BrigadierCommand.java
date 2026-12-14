@@ -10,7 +10,7 @@ import org.bukkit.command.PluginIdentifiableCommand;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** One root label of the Brigadier dispatcher in the Bukkit command map, like Paper does. */
+/** One root label of the Brigadier dispatcher in the Bukkit command map. */
 public final class BrigadierCommand extends Command implements PluginIdentifiableCommand {
 
     private final MagnetiteCommands commands;

@@ -86,7 +86,7 @@ fn provide(level: &dyn Level, pos: Pos, old: u32, v: &Value) -> Option<u32> {
     }
 }
 
-// Shape updates of a new state against its neighbours, like Block.updateFromNeighbourShapes.
+// Shape updates of a new state against its neighbours.
 fn update_from_neighbours(level: &mut dyn Level, pos: Pos, mut s: u32) -> u32 {
     for dir in Dir::UPDATE_ORDER {
         let npos = offset(pos, dir);
@@ -145,7 +145,7 @@ pub(crate) struct User<'a> {
     pub item: &'a mut ItemStack,
 }
 
-// Runs a transformer on a block like BlockTransformer.transformBlock, true when it changed it.
+// Runs a transformer on a block, true when it changed it.
 pub(crate) fn transform(
     level: &mut dyn Level,
     old: u32,

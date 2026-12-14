@@ -1,4 +1,4 @@
-// The entity behind a broken block in its loot, as the this parameter and through its slots.
+// The entity behind a broken block in its loot.
 
 use super::*;
 use crate::ticking::testlevel::TestLevel;
@@ -82,6 +82,111 @@ fn a_shot_breaks_a_chorus_flower_and_drops_it() {
     l.put(AT, "minecraft:chorus_flower");
     crate::update::destroy_block_by(&mut l, AT, true, None, flags::LIMIT);
     assert_eq!(dropped(&l), []);
+}
+
+// Shoots a block with some of its properties set, then gives its state and the level.
+fn shot_at(name: &str, props: &[(&str, &str)], shot: Shot<'_>) -> (u32, TestLevel) {
+    let mut l = TestLevel::new();
+    l.put([0, 0, 0], "minecraft:stone");
+    let s = magnetite_data::blocks::by_name(name).and_then(|b| b.state_with(props));
+    let s = s.expect("a state");
+    l.put_state(AT, s);
+    crate::behaviour(s).projectile_hit(&mut l, s, AT, [0.5, 1.5, 0.0], Dir::North, &shot);
+    (l.block(AT), l)
+}
+
+#[test]
+fn burning_shots_light_candles_and_campfires() {
+    let cold = Shot::of("minecraft:arrow");
+    let hot = Shot {
+        burning: true,
+        ..cold
+    };
+    let lit = |name: &str, wet: &str, shot: Shot<'_>| {
+        let dark = [("lit", "false"), ("waterlogged", wet)];
+        let props = if name.ends_with("_cake") {
+            &dark[..1]
+        } else {
+            &dark[..]
+        };
+        crate::state::flag(shot_at(name, props, shot).0, "lit")
+    };
+    for name in [
+        "candle",
+        "red_candle",
+        "candle_cake",
+        "campfire",
+        "soul_campfire",
+    ] {
+        let name = format!("minecraft:{name}");
+        assert!(lit(&name, "false", hot), "{name}");
+        assert!(!lit(&name, "false", cold), "{name}");
+    }
+    assert!(!lit("minecraft:candle", "true", hot));
+    assert!(!lit("minecraft:campfire", "true", hot));
+    // Only campfires care whether the shooter may change the block.
+    let barred = Shot {
+        may_interact: false,
+        ..hot
+    };
+    assert!(!lit("minecraft:campfire", "false", barred));
+    assert!(lit("minecraft:candle", "false", barred));
+}
+
+#[test]
+fn amethyst_chimes_when_shot() {
+    let heard = |name: &str| {
+        let (_, l) = shot_at(name, &[], Shot::of("minecraft:snowball"));
+        l.sounds.iter().any(|s| s.contains("amethyst_block.chime"))
+    };
+    for name in [
+        "amethyst_block",
+        "budding_amethyst",
+        "amethyst_cluster",
+        "small_amethyst_bud",
+    ] {
+        assert!(heard(&format!("minecraft:{name}")), "{name}");
+    }
+    assert!(!heard("minecraft:ice_crystal"));
+}
+
+#[test]
+fn only_a_fast_trident_breaks_dripstone() {
+    let broken = |kind: &str, speed: f64, may_break: bool| {
+        let shot = Shot {
+            speed,
+            may_break,
+            ..Shot::of(kind)
+        };
+        crate::state::is_air(shot_at("minecraft:pointed_dripstone", &[], shot).0)
+    };
+    assert!(broken("minecraft:trident", 2.0, true));
+    assert!(!broken("minecraft:trident", 0.5, true));
+    assert!(!broken("minecraft:trident", 2.0, false));
+    assert!(!broken("minecraft:arrow", 2.0, true));
+}
+
+#[test]
+fn a_tool_cracks_a_pot_unless_it_has_silk_touch() {
+    let pot = crate::state::default_of("minecraft:decorated_pot");
+    let cracked = |tool: &ItemStack| {
+        let mut l = TestLevel::new();
+        l.put_state(AT, pot);
+        crate::state::flag(crate::blocks::cracked_by(&mut l, pot, AT, tool), "cracked")
+    };
+    let item = |name: &str| stack::stack_of(name, 1);
+    assert!(cracked(&item("minecraft:iron_pickaxe")));
+    assert!(!cracked(&item("minecraft:stick")));
+    assert!(!cracked(&ItemStack::empty()));
+    let mut silk = item("minecraft:iron_pickaxe");
+    let touch = magnetite_data::network::registry("minecraft:enchantment")
+        .and_then(|r| r.id_of("minecraft:silk_touch"));
+    let list = vec![magnetite_protocol::types::EnchantmentLevel {
+        enchantment: touch.expect("silk touch") as i32,
+        level: 1,
+    }];
+    magnetite_inventory::stack::set_enchantments(&mut silk, list, false);
+    assert!(!cracked(&silk));
 }
 
 #[test]

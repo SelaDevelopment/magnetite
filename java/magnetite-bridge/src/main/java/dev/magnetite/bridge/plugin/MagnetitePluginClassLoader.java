@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.plugin;
 
+import dev.magnetite.bridge.VanillaMode;
 import io.papermc.paper.plugin.configuration.PluginMeta;
 import io.papermc.paper.plugin.provider.classloader.ConfiguredPluginClassLoader;
 import io.papermc.paper.plugin.provider.classloader.PluginClassLoaderGroup;
@@ -33,6 +34,8 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
     static {
         ClassLoader.registerAsParallelCapable();
     }
+
+    private static final String STACK_CLASS = "org.bukkit.craftbukkit.inventory.CraftItemStack";
 
     /** Finds the loaders of other plugins. */
     interface Loaders {
@@ -164,6 +167,10 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
     @Override
     public Class<?> loadClass(String name, boolean resolve, boolean checkGlobal, boolean checkLibraries)
             throws ClassNotFoundException {
+        // This class speaks Minecraft classes, so plugins do not find it while those are absent.
+        if (name.equals(STACK_CLASS) && !VanillaMode.ready()) {
+            throw new ClassNotFoundException(name);
+        }
         try {
             Class<?> result = super.loadClass(name, resolve);
             // Server classes found for another plugin are left to that plugin's own parent.

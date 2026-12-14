@@ -19,6 +19,8 @@ pub(crate) mod sub {
     pub const MAP_EXPLORER: i32 = 9;
     pub const MAP_FRAMES: i32 = 10;
     pub const MERCHANT_TRADES: i32 = 11;
+    pub const ENTITY_TYPE: i32 = 12;
+    pub const DAMAGE_TYPE: i32 = 13;
 }
 
 /// Map fields of a map write.
@@ -100,7 +102,7 @@ fn explorer(
     crate::plugin_events::item(w, &stack);
 }
 
-// Writes the bukkit data pack description once, like CraftServer does for its pack.
+// Writes the bukkit data pack description once.
 fn ensure_pack(root: &std::path::Path) -> std::io::Result<()> {
     let meta = root.join("datapacks/bukkit/pack.mcmeta");
     if meta.exists() {
@@ -288,6 +290,33 @@ impl GameHost {
                     }
                 }
             }
+            sub::ENTITY_TYPE => {
+                // Spawn category and default attributes of an entity type, by registry name.
+                let Some(info) = magnetite_data::entities::by_name(&text(r)?) else {
+                    w.int(0);
+                    return Ok(());
+                };
+                w.int(1).str(info.category).int(i32::from(info.is_living()));
+                let attributes = magnetite_entity::Attributes::of_defaults(info.attributes);
+                w.int(attributes.all().len() as i32);
+                for a in attributes.all() {
+                    w.str(&format!("minecraft:{}", a.name))
+                        .double(a.base)
+                        .double(attributes.value(a.name));
+                }
+            }
+            sub::DAMAGE_TYPE => {
+                // The data of a damage type, none for a name the registry lacks.
+                let Some(info) = crate::survival::info::damage_info_named(&text(r)?) else {
+                    w.int(0);
+                    return Ok(());
+                };
+                w.int(1)
+                    .str(&info.effects)
+                    .str(&info.scaling)
+                    .str(&info.death_type)
+                    .double(f64::from(info.exhaustion));
+            }
             _ => return Err(-1),
         }
         Ok(())
@@ -302,7 +331,7 @@ impl GameHost {
         ops.maps.clone()
     }
 
-    // Map data for MapView, like MapItemSavedData under CraftMapView.
+    // Map data for MapView.
     fn plugin_map(
         &self,
         op: i32,
@@ -311,7 +340,7 @@ impl GameHost {
         w: &mut WireWriter,
     ) -> Result<(), i32> {
         if op == sub::MAP_CREATE {
-            // Like CraftServer createMap, a fresh map at the origin with scale three.
+            // A fresh map at the origin with scale three.
             let dim = text(r)?;
             let id = maps
                 .lock()
@@ -370,7 +399,7 @@ impl GameHost {
         Ok(())
     }
 
-    // Loads advancements next to the data pack ones, like CraftMagicNumbers loadAdvancement.
+    // Loads advancements next to the data pack ones.
     fn load_advancements(
         &self,
         g: &Game,
@@ -498,7 +527,7 @@ impl Game {
             }
         }
         if resources {
-            // Like Server updateResources, tags and recipes go out again to everyone.
+            // Tags and recipes go out again to everyone.
             let links: Vec<_> = self.views.values().map(|v| v.link.clone()).collect();
             for link in links {
                 self.send_pack_tags(&link);

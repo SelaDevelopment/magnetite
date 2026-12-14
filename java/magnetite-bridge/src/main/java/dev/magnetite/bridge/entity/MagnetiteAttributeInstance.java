@@ -160,7 +160,7 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
                 .i32(transientOnly ? 1 : 0);
     }
 
-    // Permanent modifiers stay in the player data like Paper addModifier, transient ones do not.
+    // Permanent modifiers stay in the player data, transient ones do not.
     private void add(AttributeModifier modifier, boolean transientOnly) {
         if (getModifier(modifier.getKey()) != null) {
             throw new IllegalArgumentException("Modifier is already applied on this attribute!");

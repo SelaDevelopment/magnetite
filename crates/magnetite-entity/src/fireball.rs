@@ -1,4 +1,4 @@
-// Fireballs, small fireballs, dragon fireballs and wither skulls, like AbstractHurtingProjectile.
+// Fireballs, small fireballs, dragon fireballs and wither skulls.
 
 use crate::entity::{
     DamageSource, Effect, Entity, Explosion, ExplosionInteraction, GameOp, Level, NearEntity,
@@ -13,9 +13,9 @@ use magnetite_protocol::types::{MetaValue, Particle, ParticleOptions};
 use std::sync::OnceLock;
 use uuid::Uuid;
 
-/// Acceleration of a new fireball and of one a hit turned, like INITAL_ACCELERATION_POWER.
+/// Acceleration of a new fireball and of one a hit turned.
 pub const START_ACCEL: f64 = 0.1;
-/// Share of the acceleration a fireball keeps when something turns it back, like DEFLECTION_SCALE.
+/// Share of the acceleration a fireball keeps when something turns it back.
 const DEFLECTION_SCALE: f64 = 0.5;
 
 /// True for the projectiles a hit turns around, the redirectable_projectile tag.
@@ -31,9 +31,33 @@ pub(crate) fn redirectable(kind: u32) -> bool {
     .contains(&(kind as i32))
 }
 
-/// True for the types a projectile hits, living ones and redirectable projectiles.
+/// True for the types a projectile hits.
 pub fn hittable(kind: u32) -> bool {
-    crate::entity::is_living_kind(kind) || redirectable(kind)
+    if crate::entity::is_living_kind(kind) || redirectable(kind) {
+        return true;
+    }
+    let Some(info) = magnetite_data::entities::by_id(kind) else {
+        return false;
+    };
+    let n = info.name.strip_prefix("minecraft:").unwrap_or(info.name);
+    crate::currents::is_boat(n)
+        || n.ends_with("minecart")
+        || matches!(
+            n,
+            "item_frame"
+                | "glow_item_frame"
+                | "painting"
+                | "leash_knot"
+                | "end_crystal"
+                | "shulker_bullet"
+                | "tnt"
+                | "falling_block"
+        )
+}
+
+/// True for an entity a projectile flies past, a marker or the shooter it has not left with its mount.
+pub(crate) fn skips(level: &impl Level, shooter: Option<i32>, n: &NearEntity) -> bool {
+    shooter.is_some_and(|o| level.same_ride(o, n.id)) || level.untouchable(n.id)
 }
 
 // Living entities that are mobs, which mob griefing governs, players and stands are not.
@@ -85,7 +109,7 @@ impl<P> Entity<P> {
         )
     }
 
-    /// True when a projectile burns like isOnFire. Wither skulls never do.
+    /// True when a projectile burns. Wither skulls never do.
     pub fn projectile_burning(&self) -> bool {
         if self.kind.name == "minecraft:wither_skull" {
             return false;
@@ -103,7 +127,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Speeds up along the flight and slows by the drag before the move, like applyInertia.
+    // Speeds up along the flight and slows by the drag before the move.
     fn fireball_inertia(&mut self, accel: f64, skull: bool) {
         let inertia = if self.in_water {
             0.8f32
@@ -115,7 +139,7 @@ impl<P> Entity<P> {
         self.vel = (self.vel + self.vel.normalize() * accel) * f64::from(inertia);
     }
 
-    /// One tick of a fireball like AbstractHurtingProjectile tick. Only a missing chunk ends it.
+    /// One tick of a fireball. Only a missing chunk ends it.
     pub(crate) fn tick_fireball(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some((power, damage, skull, accel, last)) = self.fireball_kind() else {
             return;
@@ -128,7 +152,7 @@ impl<P> Entity<P> {
         let from = self.pos;
         let to = from + self.vel;
         let age = self.thing().map_or(0, |t| t.age);
-        // Entities grow a margin over the first ticks, like ProjectileUtil computeMargin.
+        // Entities grow a margin over the first ticks.
         let margin = f64::from(((age - 2) as f32 / 20.0).clamp(0.0, 0.3));
         let grace = !self.thing().is_some_and(|t| t.left_owner());
         let hit = self.find_hit_with(level, to, grace, margin, true);
@@ -137,11 +161,11 @@ impl<P> Entity<P> {
             Some(Hit::Block(t) | Hit::Entity(t, _)) => from + (to - from) * *t,
             None => to,
         };
-        self.update_fluids(level);
+        self.base_fluids(level);
         let Some(hit) = hit else {
             return;
         };
-        // A cancelled hit leaves the fireball at the spot, flying on like Paper.
+        // A cancelled hit leaves the fireball at the spot, flying on.
         let cancelled = match &hit {
             Hit::Entity(_, n) => crate::projectile_hooks::hit(self, Some(n.id), || None),
             Hit::Block(_) => crate::projectile_hooks::hit(self, None, || {
@@ -168,7 +192,7 @@ impl<P> Entity<P> {
         self.fireball_hit(level, hit, (from, to), kind, fx);
     }
 
-    // What a fireball does where it lands, like the onHit overrides of each kind.
+    // What a fireball does where it lands.
     fn fireball_hit(
         &mut self,
         level: &impl Level,
@@ -183,11 +207,12 @@ impl<P> Entity<P> {
         let small = !k.skull && k.power == 0.0;
         match &hit {
             Hit::Block(_) => {
-                // The block hears the hit first, like Projectile onHitBlock.
+                // The block hears the hit first.
                 let dir = path.1 - path.0;
                 fx.push(Effect::BlockHit {
                     hit: self.pos,
                     dir: dir.normalize(),
+                    speed: dir.length(),
                     kind: self.kind.name,
                     owner,
                     projectile: self.id,
@@ -246,7 +271,7 @@ impl<P> Entity<P> {
                 });
             }
         }
-        // Like Paper, the prime event sees the fire a mob fireball sets. A cancel still uses it up.
+        // The prime event sees the fire a mob fireball sets. A cancel still uses it up.
         let fire = self
             .thing()
             .and_then(|t| t.api.incendiary)
@@ -267,6 +292,7 @@ impl<P> Entity<P> {
                 by_player,
                 damage_kind: DamageSource::kind_of("minecraft:explosion"),
                 interaction: ExplosionInteraction::Mob,
+                block: None,
             }));
         }
         self.remove(fx);
@@ -301,7 +327,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // A lingering cloud of harming where a dragon fireball lands, like DragonFireball onHit.
+    // A lingering cloud of harming where a dragon fireball lands.
     fn dragon_breath_cloud(
         &mut self,
         level: &impl Level,
@@ -374,7 +400,7 @@ impl<P> Entity<P> {
         fx.push(Effect::Spawn(Box::new(cloud)));
     }
 
-    /// Asks the game to turn a redirectable projectile this one hit, like onRedirectProjectile.
+    /// Asks the game to turn a redirectable projectile this one hit.
     pub(crate) fn redirect_hit(&self, target: &NearEntity, fx: &mut Vec<Effect>) -> bool {
         if !redirectable(target.kind) {
             return false;
@@ -391,7 +417,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Turns a ghast fireball or wind charge that was hit, like deflect. False when it cannot turn.
+    /// Turns a ghast fireball or wind charge that was hit. False when it cannot turn.
     pub fn redirect_projectile(
         &mut self,
         owner: Option<i32>,

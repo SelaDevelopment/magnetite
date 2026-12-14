@@ -48,10 +48,10 @@ public final class Launcher {
 
 
     /** The entity type a projectile class spawns as, and how it leaves the player. */
-    private record Launch(String key, int kind, float pitchOffset, float power) {
+    record Launch(String key, int kind, float pitchOffset, float power) {
     }
 
-    private static @Nullable Launch launchOf(Class<?> type) {
+    static @Nullable Launch launchOf(Class<?> type) {
         Object[][] table = {
             {Snowball.class, "minecraft:snowball", 0, 0F, 1.5F},
             {IceBall.class, "minecraft:ice_ball", 0, 0F, 1.5F},
@@ -82,7 +82,7 @@ public final class Launcher {
     }
 
     // Projectile shoot, a direction with a triangle spread of the inaccuracy, scaled by the speed.
-    private static Vector shoot(Vector dir, float power, float inaccuracy) {
+    static Vector shoot(Vector dir, float power, float inaccuracy) {
         ThreadLocalRandom rng = ThreadLocalRandom.current();
         double spread = 0.0172275 * inaccuracy;
         Vector v = dir.clone().normalize();
@@ -91,7 +91,7 @@ public final class Launcher {
         return v.multiply(power);
     }
 
-    /** Launches a projectile from the eyes of a living entity like CraftLivingEntity. */
+    /** Launches a projectile from the eyes of a living entity. */
     @SuppressWarnings("unchecked")
     public static <T extends Projectile> T launch(LivingEntity self, Class<? extends T> projectile,
             @Nullable Vector velocity, @Nullable Consumer<? super T> function) {
@@ -106,7 +106,7 @@ public final class Launcher {
         float pitch = eye.getPitch();
         switch (launch.kind()) {
             case 0 -> {
-                // Like shootFromRotation, the view with the roll, then the movement of the thrower.
+                // The view with the roll, then the movement of the thrower.
                 at.subtract(0, 0.1, 0);
                 double p = Math.toRadians(pitch + launch.pitchOffset());
                 double y = Math.toRadians(yaw);
@@ -143,7 +143,7 @@ public final class Launcher {
         }
         if (self instanceof Player
                 && (launch.key().equals("minecraft:arrow") || launch.key().equals("minecraft:spectral_arrow"))) {
-            // Like a player shot arrow, the arrow may be picked up again.
+            // The arrow may be picked up again.
             nbt.put("pickup", (byte) 1);
         }
         Entity spawned = MagnetiteMob.spawn(at, launch.key(), Nbt.encode(nbt));
@@ -164,7 +164,7 @@ public final class Launcher {
     }
 
     // An item in its saved form, the JSON form turned into NBT values.
-    private static @Nullable Object itemNbt(ItemStack stack) {
+    static @Nullable Object itemNbt(ItemStack stack) {
         String json = ItemOps.toJson(stack);
         if (json == null) {
             return null;

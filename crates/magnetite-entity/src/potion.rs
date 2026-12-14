@@ -1,5 +1,6 @@
 // Thrown potions and area effect clouds.
 
+use crate::damage_source::hit_cause;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -109,11 +110,11 @@ pub struct CloudData {
     pub radius_per_tick: f32,
     /// Effects the cloud applies before the duration scale, those of the base potion first.
     pub effects: Vec<EffectSpec>,
-    /// Base potion name, like the potion of PotionContents.
+    /// Base potion name.
     pub potion: Option<String>,
     /// How many leading effects come from the base potion.
     pub base: usize,
-    /// Factor on the effect durations, like potionDurationScale.
+    /// Factor on the effect durations.
     pub scale: f32,
     /// Particle color.
     pub color: i32,
@@ -125,7 +126,7 @@ pub struct CloudData {
     pub particle: i32,
 }
 
-/// False when an entity type shrugs off an effect by its immunity tag, players included, like canBeAffected.
+/// False when an entity type shrugs off an effect by its immunity tag, players included.
 pub fn kind_can_be_affected(kind: u32, effect: i32) -> bool {
     let name = magnetite_data::registries::MOB_EFFECT
         .name(effect as u32)
@@ -151,7 +152,7 @@ fn cloud_reaches(at: Vec3, c: &CloudData, n: &crate::entity::NearEntity, radius:
     let Some(kind) = entities::by_id(n.kind).filter(|k| k.is_living()) else {
         return false;
     };
-    // Armor stands take no potions and a victim must take one of the effects, like AreaEffectCloud.
+    // Armor stands take no potions and a victim must take one of the effects.
     if kind.name == "minecraft:armor_stand"
         || !c
             .effects
@@ -237,7 +238,7 @@ pub fn new_cloud(id: i32, pos: Vec3, data: CloudData, rng: Rng) -> Entity<Infall
 }
 
 impl<P> Entity<P> {
-    /// Adds a mob effect or combines it with a running one, like vanilla addEffect.
+    /// Adds a mob effect or combines it with a running one.
     pub fn add_mob_effect(&mut self, new: EffectSpec) {
         if !self.can_be_affected(new.effect) {
             return;
@@ -256,12 +257,12 @@ impl<P> Entity<P> {
         self.sync_mob_effects();
     }
 
-    /// False for an effect the type shrugs off by its immunity tag, like canBeAffected.
+    /// False for an effect the type shrugs off by its immunity tag.
     pub fn can_be_affected(&self, effect: i32) -> bool {
         kind_can_be_affected(self.kind.id, effect)
     }
 
-    // Speed and slowness scale the movement speed, like their attribute modifiers.
+    // Speed and slowness scale the movement speed.
     pub(crate) fn apply_speed_effects(&mut self) {
         if self.mob().is_none() {
             return;
@@ -308,7 +309,7 @@ impl<P> Entity<P> {
                 "minecraft:poison"
                     if interval(25) && self.mob().is_some_and(|m| m.health > 1.0) =>
                 {
-                    let src = DamageSource::named("magic");
+                    let src = DamageSource::named("magic").with_cause(hit_cause::POISON);
                     self.hurt(&src, 1.0, tick, fx);
                 }
                 "minecraft:wither" if interval(40) => {
@@ -329,7 +330,7 @@ impl<P> Entity<P> {
         self.apply_speed_effects();
     }
 
-    /// Restores mob health up to its maximum, like LivingEntity heal with the regain event.
+    /// Restores mob health up to its maximum.
     pub fn heal_mob(&mut self, amount: f32, reason: &str) {
         let Some(m) = self.mob() else { return };
         if m.health <= 0.0 {
@@ -360,7 +361,7 @@ impl<P> Entity<P> {
             self.remove(fx);
             return;
         }
-        self.update_fluids(view);
+        self.thrown_inertia(0.05);
         let to = self.pos + self.vel;
         let (owner, by_player) = self
             .thing()
@@ -385,16 +386,16 @@ impl<P> Entity<P> {
         view.entities_near(&area, &mut near);
         let mut best: Option<(f64, crate::entity::NearEntity)> = None;
         for n in near {
-            if n.id == self.id || !n.alive || (grace && Some(n.id) == owner) {
+            if n.id == self.id
+                || !n.alive
+                || crate::fireball::skips(view, owner.filter(|_| grace), &n)
+            {
                 continue;
             }
-            let Some(info) = entities::by_id(n.kind) else {
-                continue;
-            };
             if !crate::fireball::hittable(n.kind) || (n.is_player && !n.attackable) {
                 continue;
             }
-            let b = Aabb::of_entity(n.pos, info.width, info.height).inflate(0.3, 0.3, 0.3);
+            let b = n.bbox().inflate(0.3, 0.3, 0.3);
             if let Some(t) = clip_box(self.pos, to, &b)
                 && best.as_ref().is_none_or(|(bt, _)| t < *bt)
             {
@@ -421,11 +422,7 @@ impl<P> Entity<P> {
                 + mth::wrap_degrees(
                     (self.vel.y.atan2(h) * 57.295_776_367_187_5) as f32 - self.pitch,
                 ) * 0.2;
-            let drag = if self.in_water { 0.8 } else { 0.99 };
-            self.vel = self.vel * drag;
-            if !self.no_gravity {
-                self.vel.y -= 0.05;
-            }
+            self.base_fluids(view);
             return;
         };
         let from = self.pos;
@@ -436,12 +433,9 @@ impl<P> Entity<P> {
             }),
         };
         if cancelled {
-            // A cancelled hit stops the move at the spot and the potion flies on, like Paper.
+            // A cancelled hit stops the move at the spot and the potion flies on.
             self.pos = from + (to - from) * t;
-            self.vel = self.vel * if self.in_water { 0.8 } else { 0.99 };
-            if !self.no_gravity {
-                self.vel.y -= 0.05;
-            }
+            self.base_fluids(view);
             return;
         }
         // The splash events name the block a potion broke on.
@@ -512,7 +506,7 @@ impl<P> Entity<P> {
         let area = Aabb::new(self.pos, self.pos).inflate(radius as f64, 0.5, radius as f64);
         let mut near = Vec::new();
         view.entities_near(&area, &mut near);
-        // With a listener the entities are picked first and plugins may trim them, like Paper.
+        // With a listener the entities are picked first and plugins may trim them.
         let asked = !near.is_empty() && crate::projectile_hooks::splash_listening();
         if asked {
             let at = self.pos;
@@ -547,7 +541,7 @@ impl<P> Entity<P> {
             c.victims.push((n.id, age + c.reapply_delay));
             for spec in &c.effects {
                 let mut spec = spec.clone();
-                // Durations scale but stay at least a tick, like withScaledDuration.
+                // Durations scale but stay at least a tick.
                 if spec.duration > 0 {
                     spec.duration = ((spec.duration as f32 * c.scale).floor() as i32).max(1);
                 }

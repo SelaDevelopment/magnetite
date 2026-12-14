@@ -156,7 +156,7 @@ public final class LightDump {
         });
     }
 
-    // Biomes, then noise, surface and carvers like the vanilla terrain status.
+    // Biomes, then noise, surface and carvers.
     private static ProtoChunk buildTerrain(int cx, int cz) throws Exception {
         LevelHeightAccessor accessor = LevelHeightAccessor.create(MIN_Y, HEIGHT);
         ProtoChunk chunk = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, accessor, containers, null);

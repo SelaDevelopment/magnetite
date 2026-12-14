@@ -43,7 +43,7 @@ struct Suspect {
     player: bool,
 }
 
-/// Anger per suspect, like vanilla AngerManagement.
+/// Anger per suspect.
 #[derive(Debug, Clone, Default, PartialEq)]
 struct Anger {
     suspects: Vec<Suspect>,
@@ -100,7 +100,7 @@ impl Anger {
     }
 }
 
-/// State of a warden brain, like the vanilla memories and running behaviours.
+/// State of a warden brain.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct WardenBrain {
     anger: Anger,
@@ -252,7 +252,7 @@ impl<P> Entity<P> {
             .is_some_and(|b| matches!(b.pose, DIGGING | EMERGING))
     }
 
-    /// A summoned warden climbs out of the ground, like vanilla finalizeSpawn for a triggered spawn.
+    /// A summoned warden climbs out of the ground.
     pub fn warden_emerge(&mut self, fx: &mut Vec<Effect>) {
         if self.kind.name != "minecraft:warden" {
             return;
@@ -282,7 +282,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The living suspect the warden is angry at, like vanilla getEntityAngryAt.
+    // The living suspect the warden is angry at.
     fn angry_at(&self, level: &impl Level) -> Option<NearPlayer> {
         if self.active_anger() < ANGRY {
             return None;
@@ -339,7 +339,7 @@ impl<P> Entity<P> {
         self.warden_disturb(pos, angry);
     }
 
-    // Like StartAttacking with the target event, roar memory and cooldown follow plugins.
+    // Roar memory and cooldown follow plugins.
     fn set_attack_target(&mut self, level: &impl Level, target: i32) {
         let old = self.brain_ref().and_then(|b| b.attack_target);
         let reason = crate::entity_events::closest(level, target);
@@ -379,7 +379,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Hears a game event, like vanilla VibrationSystem Listener with the warden user.
+    /// Hears a game event.
     pub(crate) fn warden_hear(&mut self, e: &Emission, time: i64, view: &impl BlockView) -> bool {
         self.warden_init();
         let dest = self.listener_pos();
@@ -447,7 +447,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Sensor pass every twenty ticks, like vanilla WardenEntitySensor.
+    // Sensor pass every twenty ticks.
     fn warden_sense(&mut self, level: &impl Level) {
         if (self.age as i64 + self.id as i64) % 20 != 0 {
             return;
@@ -501,7 +501,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of the warden brain, like vanilla Warden customServerAiStep with WardenAi.
+    /// One tick of the warden brain.
     pub(crate) fn warden_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.warden_init();
         if self.m().x.persistent {
@@ -542,7 +542,7 @@ impl<P> Entity<P> {
     }
 
     fn tick_anger(&mut self, level: &impl Level) {
-        // Saved anger finds its entities again, like vanilla convertFromUuids every other pass.
+        // Saved anger finds its entities again.
         let pos = self.pos;
         let b = self.warden_brain();
         b.anger.conversion -= 1;
@@ -795,7 +795,7 @@ impl<P> Entity<P> {
             if valid.is_none() {
                 self.warden_brain().anger.clear(t);
             }
-            // Like StopAttackingIfTargetInvalid, a cancelled event keeps the target.
+            // A cancelled event keeps the target.
             let unknown = crate::entity_events::reason::UNKNOWN;
             if crate::entity_events::target(self, level, Some(t), None, unknown).is_some() {
                 self.warden_brain().attack_target = None;
@@ -1036,6 +1036,7 @@ mod tests {
             out.push(NearEntity {
                 id: self.player.id,
                 kind: crate::entity::player_type().id,
+                size: crate::Size::of_id(crate::entity::player_type().id),
                 pos: self.player.pos,
                 alive: true,
                 attackable: true,

@@ -201,7 +201,7 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
         if (online != null) {
             return online.getPersistentDataContainer();
         }
-        // Like Paper, an offline player shows the persistent data saved in its player file.
+        // An offline player shows the persistent data saved in its player file.
         MagnetitePersistentDataContainer pdc =
                 new MagnetitePersistentDataContainer();
         HostCall.Result r = HostCall.call(
@@ -315,7 +315,7 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
         Statistics.take(target(), statistic, null, entityType, amount);
     }
 
-    // Bans like CraftOfflinePlayer, without a kick.
+    // Bans, without a kick.
 
     @SuppressWarnings("unchecked")
     private <E extends BanEntry<? super PlayerProfile>> @Nullable E profileBan(@Nullable String reason,

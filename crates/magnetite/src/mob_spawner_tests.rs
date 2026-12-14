@@ -126,7 +126,7 @@ fn saved_spawners_keep_the_vanilla_keys() {
     BaseSpawner::load(&out).save(&mut again);
     assert_eq!(again, out);
 
-    // A generated spawner has its entity and no potentials, like setEntityId on a new one.
+    // A generated spawner has its entity and no potentials.
     let mut generated = Compound::new();
     generated.insert("SpawnData".into(), entry("minecraft:skeleton"));
     generated.insert("SpawnPotentials".into(), Tag::List(Vec::new()));
@@ -209,7 +209,7 @@ fn an_egg_changes_the_entry_in_use() {
         sp.next_data().and_then(SpawnData::id),
         Some("minecraft:cow")
     );
-    // The potential the entry came from changed with it, like the shared Java object.
+    // The potential the entry came from changed with it.
     assert_eq!(sp.potentials[0].0.id(), Some("minecraft:cow"));
     let mut extra = Compound::new();
     extra.insert("NoAI".into(), Tag::Byte(1));

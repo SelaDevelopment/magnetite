@@ -1,4 +1,4 @@
-// Game event dispatch like vanilla GameEventDispatcher, delivered on the tick thread.
+// Game event dispatch, delivered on the tick thread.
 
 use crate::blocks::BlockOut;
 use crate::game::{Game, GameEntity};
@@ -56,7 +56,7 @@ fn listens(kind: &str) -> bool {
     magnetite_entity::gameevent::entity_listener_radius(kind).is_some()
 }
 
-/// Warden spawn tracker of a player, like vanilla WardenSpawnTracker.
+/// Warden spawn tracker of a player.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct WardenTracker {
     since: i32,
@@ -112,7 +112,7 @@ pub(crate) struct PlayerSculk {
     worn: Option<[i32; 5]>,
 }
 
-/// Ticks the warden spawn tracker of a player, like vanilla ServerPlayer tick.
+/// Ticks the warden spawn tracker of a player.
 pub(crate) fn player_tick(e: &mut GameEntity) {
     if let Some(p) = e.player_mut() {
         p.survival.warden.tracker.tick();
@@ -139,7 +139,7 @@ pub(crate) fn warden_set(e: &mut GameEntity, field: u8, value: i32) {
     }
 }
 
-/// Equip and unequip events when armor or the off hand change, like vanilla onEquipItem.
+/// Equip and unequip events when armor or the off hand change.
 pub(crate) fn equip_events(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     const SLOTS: [(usize, &str); 5] = [
         (36, "feet"),
@@ -229,7 +229,7 @@ pub(crate) fn source_of(e: &GameEntity) -> Source {
     s
 }
 
-/// Step and hit ground events of a player move, like vanilla Player move with its emission.
+/// Step and hit ground events of a player move.
 pub(crate) fn player_moved(
     e: &mut GameEntity,
     view: &impl magnetite_entity::BlockView,
@@ -259,7 +259,7 @@ pub(crate) fn player_moved(
                 .with_state(Some(state)),
         )));
     }
-    // Elytra flight makes a glide event every ten ticks, like vanilla updateFallFlying.
+    // Elytra flight makes a glide event every ten ticks.
     let gliding = matches!(e.meta.get(0), Some(magnetite_protocol::types::MetaValue::Byte(b)) if *b as u8 & 0x80 != 0);
     if gliding && !e.on_ground {
         e.walk.glide += 1;
@@ -298,7 +298,7 @@ pub(crate) fn emit(fx: &mut Vec<Effect>, event: GameEvent, at: [f64; 3], by: Opt
     )));
 }
 
-// Sections a radius around a block covers, like the vanilla dispatcher.
+// Sections a radius around a block covers.
 fn section_span(c: Pos, r: i32) -> ([i32; 3], [i32; 3]) {
     (
         [(c[0] - r) >> 4, (c[1] - r) >> 4, (c[2] - r) >> 4],
@@ -563,7 +563,7 @@ impl Game {
                     // Safe because delivery runs on the tick thread outside the stages.
                     let chunk = unsafe { cell.get() };
                     for (key, be) in chunk.block_entities.range(k0..=k1) {
-                        let Some(radius) = sculk::listener_radius(&be.kind) else {
+                        let Some(radius) = sculk::listener_range(be) else {
                             continue;
                         };
                         let pos = chunk.key_pos(*key);
@@ -595,7 +595,7 @@ impl Game {
                 }
             }
         }
-        // Like vanilla, operators see the event once a listener was in range.
+        // Operators see the event once a listener was in range.
         if !blocks.is_empty() || !catalysts.is_empty() || !mobs.is_empty() {
             self.debug_game_event(e.event.id() as i32, e.pos);
         }
@@ -685,7 +685,7 @@ impl Game {
             })
     }
 
-    /// A shrieker heard or felt a player, like vanilla tryShriek.
+    /// A shrieker heard or felt a player.
     pub(crate) fn try_shriek(&mut self, pos: Pos, player: i32) {
         let s = self.shrieker_state(pos);
         if !magnetite_block::state::is(s, "minecraft:sculk_shrieker")
@@ -771,7 +771,7 @@ impl Game {
         Some(t.level)
     }
 
-    /// A shriek ended, a warden may come, like vanilla tryRespond.
+    /// A shriek ended, a warden may come.
     pub(crate) fn try_respond(&mut self, pos: Pos, warning: i32) {
         if !self.can_respond(pos) || warning <= 0 {
             return;
@@ -797,7 +797,7 @@ impl Game {
         self.darkness_around(center(pos), None, 40.0);
     }
 
-    /// Darkness for survival players near a point, like vanilla Warden applyDarknessAround.
+    /// Darkness for survival players near a point.
     pub(crate) fn darkness_around(&mut self, at: [f64; 3], source: Option<i32>, radius: f64) {
         let Some(darkness) = magnetite_data::registries::MOB_EFFECT.id("darkness") else {
             return;
@@ -895,7 +895,7 @@ impl Game {
             if !found {
                 continue;
             }
-            // The warden needs room, like checkSpawnObstruction.
+            // The warden needs room.
             let w = kind.width as f64 / 2.0;
             let at = [p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5];
             let mut clear = true;
@@ -978,7 +978,7 @@ fn listener_block(state: u32) -> bool {
 }
 
 // Blocks of the whole active world for occlusion checks of entity listeners.
-struct MapView<'a> {
+pub(crate) struct MapView<'a> {
     chunks: &'a magnetite_lattice::ChunkMap,
     dim: u8,
 }
@@ -997,6 +997,16 @@ impl magnetite_entity::BlockView for MapView<'_> {
     }
 }
 
+impl crate::game::Game {
+    /// Runs code that reads blocks of the active world outside the stages.
+    pub(crate) fn view_blocks<R>(&self, f: impl FnOnce(&MapView<'_>) -> R) -> R {
+        f(&MapView {
+            chunks: &self.chunks,
+            dim: self.dims.active,
+        })
+    }
+}
+
 fn kind_name(kind: &str) -> &'static str {
     match kind {
         "minecraft:sculk_sensor" => "minecraft:sculk_sensor",
@@ -1006,7 +1016,7 @@ fn kind_name(kind: &str) -> &'static str {
     }
 }
 
-/// A sensor or shrieker under an entity, like vanilla stepOn of both blocks.
+/// A sensor or shrieker under an entity.
 pub(crate) fn step_on(level: &mut dyn Level, pos: Pos, s: &Source, at: [f64; 3], warden: bool) {
     let st = level.block(pos);
     if magnetite_block::state::is(st, "minecraft:sculk_shrieker") {

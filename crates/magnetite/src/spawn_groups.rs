@@ -1,4 +1,4 @@
-// The data a spawn group shares and the finalize step of each mob, like finalizeSpawn.
+// The data a spawn group shares and the finalize step of each mob.
 
 use super::biome_tagged;
 use super::rules::{self, Reason, SpawnLevel, short};
@@ -15,7 +15,7 @@ use std::sync::{Arc, OnceLock};
 /// A mob made by a spawner before it joins the world.
 pub(crate) type NewMob = magnetite_entity::Entity<Infallible>;
 
-/// Baby odds a group shares, like AgeableMobGroupData.
+/// Baby odds a group shares.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Ageable {
     /// Members finalized so far.
@@ -36,7 +36,7 @@ impl Ageable {
     }
 }
 
-/// Zombie group state, like ZombieGroupData.
+/// Zombie group state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Zombies {
     /// Every member is a baby.
@@ -45,7 +45,7 @@ pub(crate) struct Zombies {
     pub jockey: bool,
 }
 
-/// Data one spawn group shares, like SpawnGroupData.
+/// Data one spawn group shares.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) enum Group {
     /// The first member is still to come.
@@ -138,7 +138,7 @@ pub(crate) fn ageable(kind: &EntityTypeInfo) -> bool {
         )
 }
 
-// Makes an ageable mob a baby, like setAge with the baby start age.
+// Makes an ageable mob a baby.
 fn make_baby(mob: &mut NewMob) {
     let age = if mob.kind.name == "minecraft:sniffer" {
         -48000
@@ -148,7 +148,7 @@ fn make_baby(mob: &mut NewMob) {
     mob.apply_age(age);
 }
 
-// Baby odds of later members, like AgeableMob finalizeSpawn.
+// Baby odds of later members.
 fn ageable_step(mob: &mut NewMob, group: &mut Group, rng: &mut Rng) {
     if *group == Group::None {
         *group = Group::Ageable(Ageable::new(true, 0.05));
@@ -163,7 +163,7 @@ fn ageable_step(mob: &mut NewMob, group: &mut Group, rng: &mut Rng) {
     }
 }
 
-// The follow range bonus draw and the main hand, like Mob finalizeSpawn.
+// The follow range bonus draw and the main hand.
 fn mob_step(mob: &mut NewMob, rng: &mut Rng) {
     rng.triangle(0.0, 0.11485000000000001);
     let left = rng.next_float() < 0.05;
@@ -176,7 +176,7 @@ fn mob_step(mob: &mut NewMob, rng: &mut Rng) {
     mob.meta.set(index, MetaValue::Byte(flags));
 }
 
-// Random horse health, speed and jump, like randomizeAttributes of each horse.
+// Random horse health, speed and jump.
 fn randomize_horse(mob: &mut NewMob, rng: &mut Rng) {
     let mut health = || 15.0 + rng.next_int(8) as f64 + rng.next_int(9) as f64;
     match short(mob.kind) {
@@ -230,7 +230,7 @@ fn set_health(mob: &mut NewMob, max: f64) {
     );
 }
 
-// Default group odds and the random stats of every horse, like AbstractHorse finalizeSpawn.
+// Default group odds and the random stats of every horse.
 fn horse_step(mob: &mut NewMob, group: &mut Group, rng: &mut Rng) {
     if *group == Group::None {
         *group = Group::Ageable(Ageable::new(true, 0.2));
@@ -238,7 +238,7 @@ fn horse_step(mob: &mut NewMob, group: &mut Group, rng: &mut Rng) {
     randomize_horse(mob, rng);
 }
 
-// Spawn conditions of one variant entry, like PriorityProvider selectors.
+// Spawn conditions of one variant entry.
 #[derive(Clone, Debug)]
 enum Cond {
     Always,
@@ -353,7 +353,7 @@ fn cond_holds(l: &impl SpawnLevel, c: &Cond, p: [i32; 3]) -> bool {
     }
 }
 
-/// The variant a registry gives a spot by its spawn conditions, like selectVariantToSpawn.
+/// The variant a registry gives a spot by its spawn conditions.
 pub(crate) fn select_variant(
     l: &impl SpawnLevel,
     registry: &str,
@@ -380,13 +380,13 @@ pub(crate) fn select_variant(
     Some(picked[rng.next_int(picked.len() as i32) as usize])
 }
 
-// A random entry of a registry, like Registry getRandom.
+// A random entry of a registry.
 fn random_entry(registry: &str, rng: &mut Rng) -> Option<u32> {
     let n = magnetite_data::network::registry(registry)?.entries.len();
     (n > 0).then(|| rng.next_int(n as i32) as u32)
 }
 
-// Wool color by the biome climate, like SheepColorSpawnRules.
+// Wool color by the biome climate.
 fn sheep_color(l: &impl SpawnLevel, p: [i32; 3], rng: &mut Rng) -> u8 {
     const WHITE: u8 = 0;
     const PINK: u8 = 6;
@@ -416,7 +416,7 @@ fn sheep_color(l: &impl SpawnLevel, p: [i32; 3], rng: &mut Rng) -> u8 {
     }
 }
 
-// Rabbit type by the biome, like getRandomRabbitVariant.
+// Rabbit type by the biome.
 fn rabbit_variant(l: &impl SpawnLevel, p: [i32; 3], rng: &mut Rng) -> i32 {
     let r = rng.next_int(100);
     let biome = l.biome(p);
@@ -433,7 +433,7 @@ fn rabbit_variant(l: &impl SpawnLevel, p: [i32; 3], rng: &mut Rng) -> i32 {
     }
 }
 
-// Packed tropical fish patterns of the common variants, like COMMON_VARIANTS.
+// Packed tropical fish patterns of the common variants.
 const TROPICAL_COMMON: [(i32, i32, i32); 22] = [
     (0x101, 1, 7),
     (0x001, 7, 7),
@@ -494,7 +494,7 @@ fn mount<L: SpawnLevel>(mut passenger: NewMob, vehicle: i32, cx: &mut Ctx<'_, L>
     }));
 }
 
-// Zombie babies, chicken jockeys and door breaking odds, like Zombie finalizeSpawn.
+// Zombie babies, chicken jockeys and door breaking odds.
 fn zombie_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     mob_step(mob, cx.rng);
     let special = rules::special_multiplier(cx.level, block_pos(mob.pos));
@@ -535,7 +535,7 @@ fn zombie_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
     cx.rng.next_float();
 }
 
-/// Finalizes a new mob of a spawn group, like finalizeSpawn, and updates the group data.
+/// Finalizes a new mob of a spawn group, and updates the group data.
 pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     let p = block_pos(mob.pos);
     let name = short(mob.kind);
@@ -797,7 +797,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             school_step(mob, group, cx);
         }
         "spider" => spider_step(mob, group, cx),
-        // Cave spiders skip the whole finalize chain, like CaveSpider finalizeSpawn.
+        // Cave spiders skip the whole finalize chain.
         "cave_spider" => {}
         "slime" | "magma_cube" => {
             if *group == Group::None {
@@ -813,7 +813,9 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
         }
         "piglin" => {
             // Babies carry no gear, adults get theirs when they join the world.
-            if cx.rng.next_float() < 0.2 {
+            if cx.reason == Reason::Structure {
+                mob.finalize_bastion_piglin();
+            } else if cx.rng.next_float() < 0.2 {
                 mob.meta
                     .set(data::piglin::DATA_BABY_ID.index, MetaValue::Boolean(true));
                 if let Some(m) = mob.mob_mut() {
@@ -853,7 +855,7 @@ fn panda_gene(rng: &mut Rng) -> i8 {
     }
 }
 
-// Riders and the group odds of striders, like Strider finalizeSpawn.
+// Riders and the group odds of striders.
 fn strider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     if mob.mob().is_some_and(|m| m.x.age < 0) {
         return;
@@ -894,7 +896,7 @@ fn strider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx
     }
 }
 
-// The camel husk a natural husk may ride with a parched, like Husk finalizeSpawn.
+// The camel husk a natural husk may ride with a parched.
 fn husk_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     if cx.reason != Reason::Natural {
         return;
@@ -936,7 +938,7 @@ fn husk_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     }
 }
 
-// The nautilus shell and the zombie nautilus a trident drowned may ride, like Drowned finalizeSpawn.
+// The nautilus shell and the zombie nautilus a trident drowned may ride.
 fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     if mob.equipment(OFFHAND).is_empty() && cx.rng.next_float() < 0.03 {
         mob.set_equipment(OFFHAND, stack("nautilus_shell"));
@@ -945,7 +947,8 @@ fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
         }
     }
     let trident = mob.mob().is_some_and(|m| m.x.trident && m.x.age >= 0);
-    if cx.reason != Reason::Natural || !trident || cx.rng.next_float() >= 0.5 {
+    let wild = matches!(cx.reason, Reason::Natural | Reason::Structure);
+    if !wild || !trident || cx.rng.next_float() >= 0.5 {
         return;
     }
     let p = block_pos(mob.pos);
@@ -964,6 +967,9 @@ fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
     let Some(mut nautilus) = rider("minecraft:zombie_nautilus", mob.pos, mob.yaw, cx) else {
         return;
     };
+    if let Some(m) = nautilus.mob_mut() {
+        m.x.persistent = cx.reason == Reason::Structure;
+    }
     let mut g = Group::None;
     let saved = std::mem::take(&mut cx.out);
     finalize(&mut nautilus, &mut g, cx);
@@ -981,7 +987,7 @@ fn drowned_step<L: SpawnLevel>(mob: &mut NewMob, cx: &mut Ctx<'_, L>) {
 // The school and tropical patterns of fish. Fish follow no leader yet.
 fn school_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     if short(mob.kind) == "salmon" {
-        // Salmon pick their size with their own random, like Salmon finalizeSpawn.
+        // Salmon pick their size with their own random.
         let r = mob.rng.next_int(95);
         let size = if r < 30 {
             0
@@ -1022,12 +1028,12 @@ fn school_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
     );
 }
 
-/// True when a tropical fish of the group swims alone, like isMaxGroupSizeReached.
+/// True when a tropical fish of the group swims alone.
 pub(crate) fn lone_fish(kind: &EntityTypeInfo, group: &Group) -> bool {
     short(kind) == "tropical_fish" && matches!(group, Group::School)
 }
 
-// Skeleton jockeys and the effect a hard spider group shares, like Spider finalizeSpawn.
+// Skeleton jockeys and the effect a hard spider group shares.
 fn spider_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     mob_step(mob, cx.rng);
     if cx.rng.next_int(100) == 0 {

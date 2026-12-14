@@ -17,7 +17,7 @@ public record InlineSound(Key location, @Nullable Float fixedRange) implements S
         return fixedRange;
     }
 
-    // Like on Paper, a sound outside the registry has no key of its own.
+    // A sound outside the registry has no key of its own.
     @Override
     public NamespacedKey getKey() {
         throw new IllegalStateException("The inline sound " + location.asString() + " is not registered");

@@ -7,7 +7,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.jspecify.annotations.Nullable;
 
-/** A player equipment backed by its inventory, drop chance calls throw like Paper. */
+/** A player equipment backed by its inventory, drop chance calls throw. */
 @SuppressWarnings("deprecation")
 record PlayerEquipment(MagnetitePlayer player, PlayerInventory inventory) implements EntityEquipment {
 
@@ -140,7 +140,7 @@ record PlayerEquipment(MagnetitePlayer player, PlayerInventory inventory) implem
         inventory.setArmorContents(items);
     }
 
-    // Like CraftBukkit, clearing equipment clears the armor and both hands.
+    // Clearing equipment clears the armor and both hands.
     @Override
     public void clear() {
         for (EquipmentSlot slot : new EquipmentSlot[] {EquipmentSlot.HAND, EquipmentSlot.OFF_HAND,

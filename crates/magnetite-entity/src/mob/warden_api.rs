@@ -1,4 +1,4 @@
-// Anger and disturbance of a warden as Paper methods change them, like CraftWarden, with no sound.
+// Anger and disturbance of a warden as Paper methods change them, with no sound.
 
 use super::{ANGRY, expiry};
 use crate::entity::Entity;
@@ -9,7 +9,7 @@ impl<P> Entity<P> {
         self.kind.name == "minecraft:warden" && self.mob().is_some()
     }
 
-    /// Anger at one entity, none for other mobs, like AngerManagement getActiveAnger.
+    /// Anger at one entity, none for other mobs.
     pub fn warden_anger(&self, id: i32) -> Option<i32> {
         self.is_warden()
             .then(|| self.brain_ref().map_or(0, |b| b.anger.of(id)))
@@ -21,7 +21,7 @@ impl<P> Entity<P> {
             .then(|| self.brain_ref().map_or(0, |b| b.anger.highest))
     }
 
-    /// Adds anger at an entity up to the most, like increaseAnger. False for other mobs.
+    /// Adds anger at an entity up to the most. False for other mobs.
     pub fn warden_add_anger(&mut self, id: i32, uuid: Uuid, player: bool, amount: i32) -> bool {
         if !self.is_warden() {
             return false;
@@ -30,7 +30,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Forgets the anger at an entity, like Warden clearAnger. False for other mobs.
+    /// Forgets the anger at an entity. False for other mobs.
     pub fn warden_clear_anger(&mut self, id: i32) -> bool {
         if !self.is_warden() {
             return false;

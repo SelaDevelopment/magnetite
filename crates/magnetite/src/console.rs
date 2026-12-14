@@ -37,7 +37,7 @@ pub(crate) fn ask(queue: &SegQueue<Completion>, line: &str) -> (usize, Vec<Strin
         .unwrap_or((line.len(), Vec::new()))
 }
 
-/// The line editor helper that completes commands like the vanilla command suggestions.
+/// The line editor helper that completes commands.
 struct ConsoleHelper {
     queue: CompletionQueue,
 }
@@ -85,7 +85,7 @@ fn plain_terminal(var: impl Fn(&str) -> Option<String>) -> bool {
     var("P_SERVER_UUID").is_some() || var("TERM").as_deref() == Some("dumb")
 }
 
-// Plain lines from stdin, like the vanilla console thread.
+// Plain lines from stdin.
 fn plain(lines: &SegQueue<String>) {
     let mut line = String::new();
     loop {

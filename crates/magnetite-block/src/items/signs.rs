@@ -6,7 +6,7 @@ use crate::level::{Dir, Level, Pos};
 use crate::state;
 use magnetite_nbt::{Compound, Tag};
 
-/// Rotation of a sign front in degrees, like vanilla getYRotationDegrees.
+/// Rotation of a sign front in degrees.
 pub fn front_yaw(s: u32) -> f32 {
     if state::has(s, "rotation") {
         return state::int(s, "rotation") as f32 * 22.5;

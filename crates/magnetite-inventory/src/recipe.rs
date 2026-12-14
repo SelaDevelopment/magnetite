@@ -102,7 +102,7 @@ impl Ingredient {
     }
 }
 
-/// Decodes a stack from hex item codec bytes, as plugins send exact stacks.
+/// Decodes a stack from hex item codec bytes.
 pub fn decode_hex(hex: &str) -> Option<ItemStack> {
     use magnetite_protocol::Decode;
     let bytes: Option<Vec<u8>> = (0..hex.len())
@@ -300,7 +300,7 @@ pub struct Recipe {
 /// Key of the recipe JSON flag that turns off copying the smithing base components.
 pub const COPY_KEY: &str = "magnetite:copy_components";
 
-/// One brewing recipe, like vanilla BrewingRecipe.
+/// One brewing recipe.
 #[derive(Debug, Clone)]
 pub struct Brew {
     /// Recipe id.
@@ -312,7 +312,7 @@ pub struct Brew {
     pub reagent: Ingredient,
     /// The brewed stack.
     pub output: ItemStack,
-    /// A plugin added it, so it is tried first like the Paper custom mixes.
+    /// A plugin added it, so it is tried first.
     pub plugin: bool,
 }
 
@@ -320,7 +320,7 @@ pub struct Brew {
 const PLUGIN_KEY: &str = "magnetite:plugin";
 
 impl Brew {
-    /// True when the bottle and the reagent fit, like BrewingRecipe matches.
+    /// True when the bottle and the reagent fit.
     pub fn matches(&self, bottle: &ItemStack, reagent: &ItemStack) -> bool {
         self.input.test(bottle)
             && self
@@ -406,7 +406,7 @@ static LAYERS: std::sync::Mutex<Layers> = std::sync::Mutex::new(Layers {
     cleared: false,
 });
 
-/// Merges data pack recipes by id over vanilla ones like a Paper reload. Old sets stay allocated.
+/// Merges data pack recipes by id over vanilla ones. Old sets stay allocated.
 pub fn set_pack_recipes(pack: Vec<(String, Value)>) {
     let mut layers = LAYERS
         .lock()
@@ -423,9 +423,9 @@ pub enum PluginRecipe {
     Set(String, Value),
     /// Removes the recipe with this id, vanilla ones included.
     Remove(String),
-    /// Removes every recipe, like Bukkit clearRecipes.
+    /// Removes every recipe.
     Clear,
-    /// Drops every plugin change, like Bukkit resetRecipes.
+    /// Drops every plugin change.
     Reset,
 }
 
@@ -463,7 +463,7 @@ fn is_brewing(v: &Value) -> bool {
     ty.strip_prefix("minecraft:").unwrap_or(ty) == "brewing"
 }
 
-/// Drops every brewing change plugins made, like Paper resetPotionMixes. Other recipes stay.
+/// Drops every brewing change plugins made. Other recipes stay.
 pub fn reset_plugin_brewing() {
     let mut layers = LAYERS
         .lock()
@@ -870,7 +870,7 @@ fn shapeless_matches(ings: &[Ingredient], items: &[&ItemStack]) -> bool {
     go(ings, items, &mut vec![false; items.len()], 0)
 }
 
-/// The result item with the components of the input then the result, like vanilla.
+/// The result item with the components of the input then the result.
 pub fn keep_components(result: &ItemStack, input: &ItemStack) -> ItemStack {
     let mut out = input.clone();
     out.item = result.item;
@@ -946,7 +946,7 @@ impl Recipes {
             .find(|r| matches!(&r.kind, Kind::Cooking { ingredient, .. } if ingredient.test(input)))
     }
 
-    /// True when a cooking recipe of the station takes the item type, like the input property set.
+    /// True when a cooking recipe of the station takes the item type.
     pub fn cook_input(&self, station: Cook, item: i32) -> bool {
         self.cooking.get(&station).is_some_and(|list| {
             list.iter().any(|&i| {
@@ -988,7 +988,7 @@ impl Recipes {
             })
     }
 
-    /// Brewing recipe of a bottle and a reagent, plugin recipes first like Paper custom mixes.
+    /// Brewing recipe of a bottle and a reagent, plugin recipes first.
     pub fn brew_recipe(&self, bottle: &ItemStack, reagent: &ItemStack) -> Option<&Brew> {
         if bottle.is_empty() || reagent.is_empty() {
             return None;
@@ -1027,7 +1027,7 @@ impl Recipes {
             })
     }
 
-    /// True when the stack may go in a bottle slot, like PotionIngredient isPotionInput.
+    /// True when the stack may go in a bottle slot.
     pub fn accepts_brew_input(&self, s: &ItemStack) -> bool {
         !s.is_empty()
             && (stack::in_tag(s.item, "minecraft:brewing_potion_inputs")
@@ -1314,7 +1314,7 @@ mod tests {
                     .is_some()
             );
             assert!(set.cook(station, &plain).is_none());
-            // Slot rules go by item type, like the property sets the client has.
+            // Slot rules go by item type.
             assert!(set.cook_input(station, plain.item));
         }
         assert!(!set.cook_input(Cook::Blasting, plain.item));

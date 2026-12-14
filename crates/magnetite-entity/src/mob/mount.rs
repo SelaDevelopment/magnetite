@@ -1,4 +1,4 @@
-// Saddled and harnessed mounts a player steers, and horses tamed by riding them, like vanilla.
+// Saddled and harnessed mounts a player steers, and horses tamed by riding them.
 
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::math::Vec3;
@@ -89,7 +89,7 @@ impl<P> Entity<P> {
             .set(abstract_horse::DATA_ID_FLAGS.index, MetaValue::Byte(new));
     }
 
-    /// True for a tamed horse, donkey or mule, camels always count as tamed like vanilla.
+    /// True for a tamed horse, donkey or mule, camels always count as tamed.
     pub fn horse_tamed(&self) -> bool {
         self.is_camel() || self.horse_flags() & FLAG_TAME != 0
     }
@@ -99,7 +99,7 @@ impl<P> Entity<P> {
         self.mob()?.x.horse.as_ref()?.owner
     }
 
-    /// Marks a horse tamed by a player, like vanilla tameWithName.
+    /// Marks a horse tamed by a player.
     pub fn tame_horse(&mut self, owner: Uuid, fx: &mut Vec<Effect>) {
         self.horse().owner = Some(owner);
         self.set_horse_flag(FLAG_TAME, true);
@@ -146,7 +146,7 @@ impl<P> Entity<P> {
                         .iter()
                         .any(|i| item_is(i, "minecraft:warped_fungus_on_a_stick"))
             }
-            // A ghast that holds still for boarding takes no steering, like getControllingPassenger.
+            // A ghast that holds still for boarding takes no steering.
             "happy_ghast" => {
                 harness(&self.equipment(super::equip::BODY)) && !self.happy_ghast_still()
             }
@@ -157,7 +157,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Starts a speed boost of a ridden pig or strider, false while one runs, like vanilla boost.
+    /// Starts a speed boost of a ridden pig or strider, false while one runs.
     pub fn steer_boost(&mut self) -> bool {
         let index = match self.mob().map(|m| m.x.name) {
             Some("pig") => magnetite_data::entity_data::pig::DATA_BOOST_TIME.index,
@@ -173,7 +173,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // The boost runs out while the rider steers, like vanilla tickBoost.
+    // The boost runs out while the rider steers.
     pub(crate) fn tick_boost(&mut self, tick: u64) {
         if !self.driven(tick) {
             return;
@@ -224,7 +224,7 @@ impl<P> Entity<P> {
                     MountUse::Pass
                 }
             }
-            // A tamed nautilus carries one rider, like doPlayerRide and canAddPassenger.
+            // A tamed nautilus carries one rider.
             "nautilus" | "zombie_nautilus" => {
                 if free && !baby && !food && !sneaking && self.nautilus_tame() {
                     MountUse::Ride
@@ -247,7 +247,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Rears and neighs, like vanilla makeMad.
+    /// Rears and neighs.
     pub fn make_horse_mad(&mut self, fx: &mut Vec<Effect>) {
         if self.horse_flags() & FLAG_STANDING != 0 {
             return;
@@ -262,7 +262,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Rearing countdown and taming rides of horses, like vanilla RunAroundLikeCrazyGoal.
+    /// Rearing countdown and taming rides of horses.
     pub(crate) fn tick_horse(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.tick_horse_trap(level, fx);
         if self.removed {
@@ -293,7 +293,7 @@ impl<P> Entity<P> {
         }
         let rider = self.passengers[0];
         let temper = self.horse_temper();
-        // Like Paper, a cancelled tame event makes the horse buck like a failed try.
+        // A cancelled tame event makes the horse buck like a failed try.
         if self.rng.next_int(MAX_TEMPER) < temper
             && !(crate::life_events::listening_breed_tame()
                 && crate::life_events::tame(crate::entity_events::Who::of(self), rider))

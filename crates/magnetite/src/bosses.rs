@@ -8,7 +8,7 @@ use magnetite_text::Component;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
-// The block a broken block leaves, the fluid it held or air, like createLegacyBlock.
+// The block a broken block leaves, the fluid it held or air.
 fn fluid_left(state: u32) -> u32 {
     use magnetite_data::blocks::{Fluid, fluid};
     let name = match fluid(state) {
@@ -43,6 +43,12 @@ impl Game {
             GameOp::VillagerGossip { villager, target } => self.villager_gossip(villager, target),
             GameOp::LevelEvent { event, pos, data } => self.entity_level_event(event, pos, data),
             GameOp::Wololo { sheep } => self.wololo(sheep),
+            GameOp::RaidLeader { mob } => self.raids.lead(mob),
+            GameOp::UniversalAnger { mob } => self.universal_anger(mob),
+            GameOp::PlayerDied { uuid, pos } => self.forgive_dead_player(uuid, pos),
+            GameOp::LieDown { player, bed } => self.lie_down(player, bed),
+            GameOp::LeaveBed { player, bed } => self.leave_bed(player, bed),
+            GameOp::BedTaken { player, bed } => self.bed_taken(player, bed),
             GameOp::CreakingHurt { heart } => self.with_level(|lvl| {
                 magnetite_block::blocks::creaking_hurt(lvl, heart);
             }),
@@ -96,13 +102,21 @@ impl Game {
         }
     }
 
-    /// Mobs still without a target take on the attacker, like HurtByTargetGoal alertOther.
-    pub(crate) fn alert_others(&mut self, target: i32, mobs: Vec<i32>) {
+    /// Mobs still without a target take on the attacker.
+    pub(crate) fn alert_others(&mut self, from: i32, target: i32, mobs: Vec<i32>) {
         use magnetite_entity::entity_events::{listening_target, reason, target_who};
-        let Some(t) = self.entities.get(target).filter(|t| t.is_alive()) else {
+        let Some(t) = self.ent(target).filter(|t| t.is_alive()) else {
             return;
         };
         let attacker = Who::of(t);
+        let teams = Some(&self.world.cmd.scoreboard);
+        // Pets only come to the help of pets of the same owner.
+        let owner = self.ent(from).and_then(|f| f.owner_uuid());
+        let friend = |id: &i32| {
+            self.ent(*id)
+                .is_none_or(|m| m.owner_uuid() != owner || crate::combat::allied(teams, m, t))
+        };
+        let mobs: Vec<i32> = mobs.into_iter().filter(|id| !friend(id)).collect();
         for id in mobs {
             let Some(m) = self.entities.get_mut(id) else {
                 continue;
@@ -121,6 +135,29 @@ impl Game {
             };
             if let Some(x) = m.mob_mut() {
                 x.x.target = next;
+            }
+        }
+    }
+
+    // A neutral mob forgets its target and turns on every player.
+    fn universal_anger(&mut self, mob: i32) {
+        let now = self.world.game_time;
+        if let Some(m) = self.entities.get_mut(mob).filter(|m| m.is_alive()) {
+            m.refresh_universal_anger(now);
+        }
+    }
+
+    // Neutral mobs around a dead player calm down when the rule says so.
+    fn forgive_dead_player(&mut self, uuid: uuid::Uuid, pos: Vec3) {
+        let rule = magnetite_command::rules::id::FORGIVE_DEAD_PLAYERS;
+        if !self.world.cmd.rules.bool(rule) {
+            return;
+        }
+        let corner = Vec3::new(pos.x.floor(), pos.y.floor(), pos.z.floor());
+        let area = Aabb::new(corner, corner + Vec3::new(1.0, 1.0, 1.0)).inflate(32.0, 10.0, 32.0);
+        for id in self.ids_in(&area) {
+            if let Some(m) = self.entities.get_mut(id) {
+                m.forgive(uuid);
             }
         }
     }
@@ -180,7 +217,7 @@ impl Game {
         }
     }
 
-    // A mob breaks a block with its drops when it is still there, like vanilla destroyBlock.
+    // A mob breaks a block with its drops when it is still there.
     fn changer(&mut self, by: Option<i32>) -> Option<Who<'static>> {
         if !magnetite_entity::entity_events::listening_change_block() {
             return None;
@@ -192,7 +229,7 @@ impl Game {
         if self.bs(pos) != from {
             return;
         }
-        // Like Paper, the block becomes the fluid it held, which plugins may forbid.
+        // The block becomes the fluid it held, which plugins may forbid.
         if let Some(who) = self.changer(by)
             && magnetite_entity::entity_events::change_block(who, pos, fluid_left(from))
         {
@@ -241,7 +278,7 @@ impl Game {
     }
 
     fn dragon_killed(&mut self, pos: Vec3) {
-        // Like the first kill of a fight, other dragons give the small reward.
+        // Other dragons give the small reward.
         let first = self
             .with_fight(|_, f| !f.previously_killed)
             .unwrap_or(false);
@@ -285,7 +322,7 @@ impl BossBars {
     }
 }
 
-/// Sends the boss bars of the withers on, like ServerBossEvent with startSeenByPlayer.
+/// Sends the boss bars of the withers on.
 pub(crate) fn tick(game: &mut Game) {
     if game.boss_bars.withers.is_empty() {
         return;

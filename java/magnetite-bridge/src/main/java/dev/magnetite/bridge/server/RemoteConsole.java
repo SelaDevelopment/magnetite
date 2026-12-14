@@ -17,7 +17,7 @@ import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Sender of an RCON command like CraftRemoteConsoleCommandSender, whose reply goes to Rust. */
+/** Sender of an RCON command, whose reply goes to Rust. */
 @SuppressWarnings("deprecation")
 final class RemoteConsole implements RemoteConsoleCommandSender {
 
@@ -80,13 +80,13 @@ final class RemoteConsole implements RemoteConsoleCommandSender {
         return address;
     }
 
-    // Like Paper every text message ends with a line break, to keep plugin output readable.
+    // To keep plugin output readable.
     @Override
     public void sendMessage(String message) {
         HostCall.call(HostCall.REMOTE_CONSOLE, 0, new Wire.Writer().i32(OUTPUT).text(message + "\n").toBytes());
     }
 
-    // Like Paper a component reaches the reply as plain text with no line break.
+    // A component reaches the reply as plain text with no line break.
     @Override
     public void sendMessage(Component message) {
         HostCall.call(HostCall.REMOTE_CONSOLE, 0, new Wire.Writer().i32(OUTPUT).text(Text.toPlain(message)).toBytes());

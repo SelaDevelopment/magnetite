@@ -58,7 +58,7 @@ import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
-/** Generates new overworld chunks beside chunks of another seed that keep blending data, like terrain next to an old world. */
+/** Generates new overworld chunks beside chunks of another seed that keep blending data. */
 public final class BlendDump {
     private BlendDump() {}
 
@@ -189,7 +189,7 @@ public final class BlendDump {
             c.setPersistedStatus(ChunkStatus.BIOMES);
         }
 
-        /** The terrain step like the vanilla generator, with blending fields and the carver filter. */
+        /** The terrain step, with blending fields and the carver filter. */
         void terrain(ProtoChunk chunk, RandomState rs, Blender blender, WorldGenRegion carverRegion) throws ReflectiveOperationException {
             ChunkPos pos = chunk.getPos();
             DensityVolume volume = new DensityVolume(16, HEIGHT, 16, pos.getMinBlockX(), MIN_Y, pos.getMinBlockZ());

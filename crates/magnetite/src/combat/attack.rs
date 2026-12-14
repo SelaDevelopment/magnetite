@@ -1,11 +1,11 @@
-// The player melee attack, one path for mobs, players and other entities, like Player attack.
+// The player melee attack, one path for mobs, players and other entities.
 
 use super::weapon;
 use crate::game::GameEntity;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
 use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gear};
 use magnetite_entity::{
-    Aabb, BlockView, DamageSource, Effect, GameOp, Rng, Store, Vec3, mth, sound_packet,
+    Aabb, BlockView, DamageSource, Effect, GameOp, Rng, Store, Vec3, hit_cause, mth, sound_packet,
 };
 use magnetite_protocol::packets::play::{Animate, LevelParticles};
 use magnetite_protocol::types::{ItemStack, MetaValue, Particle, ParticleOptions};
@@ -39,7 +39,7 @@ fn play(at: Vec3, name: &str, seed: i64, fx: &mut Vec<Effect>) {
     }
 }
 
-/// Sends particles to players near a point, like sendParticles.
+/// Sends particles to players near a point.
 pub(crate) fn particles(name: &str, at: Vec3, count: i32, spread: Vec3, speed: f32) -> Effect {
     let packet = LevelParticles {
         particle: Particle::named(name, ParticleOptions::None),
@@ -117,20 +117,18 @@ pub(crate) fn gear_of(e: &GameEntity, me: &LootEntity) -> KillerGear {
 
 /// Hurts a victim with the attacker gear known, returns whether it counted and was blocked.
 pub(crate) fn hurt_victim(
-    entities: &Store<GameEntity>,
-    tick: u64,
-    gear: KillerGear,
+    (entities, tick): (&Store<GameEntity>, u64),
+    (by, me): (&GameEntity, &LootEntity),
     victim: &mut GameEntity,
     src: DamageSource,
     amount: f32,
     fx: &mut Vec<Effect>,
 ) -> (bool, bool) {
+    let gear = gear_of(by, me);
     let dealers = crate::plugin_events::dealers(entities, &src);
     if victim.is_player() {
         let hit = crate::survival::Hit {
-            attacker: src
-                .attacker
-                .and_then(|a| crate::survival::name_of(entities, a)),
+            attacker: Some(crate::survival::Striker::causing(None, by)),
             src,
             amount,
             tick,
@@ -151,7 +149,7 @@ pub(crate) fn hurt_victim(
     )
 }
 
-/// Knockback a living victim takes away from an attacker's facing, like LivingEntity knockback.
+/// Knockback a living victim takes away from an attacker's facing.
 pub(crate) fn push_back(victim: &mut GameEntity, power: f64, yaw: f32) {
     let r = f64::from(yaw * mth::DEG_TO_RAD);
     let (sin, cos) = (f64::from(mth::sin(r)), f64::from(mth::cos(r)));
@@ -162,7 +160,7 @@ pub(crate) fn push_back(victim: &mut GameEntity, power: f64, yaw: f32) {
     }
 }
 
-/// Extra knockback of a hit and the attacker slowing down, like causeExtraKnockback.
+/// Extra knockback of a hit and the attacker slowing down.
 pub(super) fn extra_knockback(p: &mut GameEntity, victim: &mut GameEntity, k: f32, living: bool) {
     if k <= 0.0 {
         return;
@@ -182,7 +180,7 @@ pub(super) fn extra_knockback(p: &mut GameEntity, victim: &mut GameEntity, k: f3
     crate::survival::set_flag_bit(p, 3, false);
 }
 
-// True on a ladder, vine or a ladder topped by an open trapdoor, like onClimbable.
+// True on a ladder, vine or a ladder topped by an open trapdoor.
 fn climbing(a: &Arena<'_>, p: &GameEntity) -> bool {
     use magnetite_block::state;
     if crate::survival::is_spectator(p) {
@@ -208,7 +206,7 @@ fn climbing(a: &Arena<'_>, p: &GameEntity) -> bool {
     state::is(below, "minecraft:ladder") && state::prop(below, "facing") == state::prop(b, "facing")
 }
 
-/// A riptide spin hit, the trident in use with the spin damage, like autoSpinAttackDmg.
+/// A riptide spin hit, the trident in use with the spin damage.
 pub(crate) struct SpinHit {
     /// Damage in place of the attack damage attribute.
     pub damage: f32,
@@ -226,7 +224,7 @@ struct Swing {
     ground: bool,
 }
 
-/// A player's melee hit on an entity like Player attack, false when it did nothing.
+/// A player's melee hit on an entity, false when it did nothing.
 pub(crate) fn player_attack(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -315,17 +313,15 @@ pub(crate) fn player_attack(
         let sweep = swing.full && !crit && !knock_attack && swing.ground && sweeps(p, &weapon);
         let old_health = health_of(victim);
         let old_vel = victim.vel;
-        let was_alive = alive(victim);
-        let gear = gear_of(p, &me);
         victim.sulfur_aim_from(p);
         let (hurt, blocked) = if !super::allies::can_harm(a, p, victim) {
             (false, false)
         } else if victim.mob().is_none() && !victim.is_player() && victim.ext().is_some() {
             (crate::vehicles::attack(a.tick, p, victim, total, fx), false)
         } else {
-            hurt_victim(a.entities, a.tick, gear, victim, src, total, fx)
+            hurt_victim((a.entities, a.tick), (p, &me), victim, src, total, fx)
         };
-        // Only the weapon in the active hand disables, like getSecondsToDisableBlocking.
+        // Only the weapon in the active hand disables.
         let active = p.player().is_none_or(|s| s.actions.using_hand().is_none());
         if blocked && active {
             let secs = weapon::weapon(&weapon).map_or(0.0, |w| w.disable_seconds);
@@ -365,7 +361,6 @@ pub(crate) fn player_attack(
             item_attack(a, p, victim, held, (&them, &attack), &mut rng, fx);
             hearts(p, victim, &src, old_health, fx);
             crate::survival::add_exhaustion(p, 0.1);
-            credit_kill(p, victim, was_alive);
         } else {
             play(p.pos, "minecraft:entity.player.attack.nodamage", seed, fx);
         }
@@ -375,7 +370,7 @@ pub(crate) fn player_attack(
     hit
 }
 
-/// Damage dealt statistics, the trigger and the damage indicator hearts, like damageStatsAndHearts.
+/// Damage dealt statistics, the trigger and the damage indicator hearts.
 pub(super) fn hearts(
     p: &mut GameEntity,
     victim: &GameEntity,
@@ -415,30 +410,7 @@ fn publish(a: &Arena<'_>, e: &GameEntity) {
     }
 }
 
-/// True while a mob or player has not died.
-pub(super) fn alive(e: &GameEntity) -> bool {
-    if e.is_player() {
-        !crate::survival::is_dead(e)
-    } else {
-        e.is_alive()
-    }
-}
-
-/// Kill statistics and advancements of a player's killing blow.
-pub(super) fn credit_kill(p: &mut GameEntity, victim: &GameEntity, was_alive: bool) {
-    if !was_alive || alive(victim) {
-        return;
-    }
-    crate::stats::killed(p, victim.kind.name);
-    crate::advancements::killed_by_player(p, p.id, victim);
-    if !victim.is_player()
-        && let Some(sim) = p.player_mut()
-    {
-        sim.stats.kills.push((victim.id, victim.pos));
-    }
-}
-
-// True when the held item sweeps at the player's speed, like isSweepAttack after the checks.
+// True when the held item sweeps at the player's speed.
 fn sweeps(p: &GameEntity, weapon: &ItemStack) -> bool {
     let moved = p
         .player()
@@ -458,7 +430,7 @@ struct SweepHit {
     strength: f32,
 }
 
-// The sweep around a full strength sword hit, like doSweepAttack.
+// The sweep around a full strength sword hit.
 fn sweep_attack(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -476,6 +448,7 @@ fn sweep_attack(
     );
     let ratio = attribute(p, "sweeping_damage_ratio") as f32;
     let damage = 1.0 + ratio * s.base;
+    let swept = s.src.with_cause(hit_cause::SWEEP);
     let area = s.target_box.inflate(1.0, 0.25, 1.0);
     for id in (a.near)(&area) {
         if !a.may_touch(id, &[p.id, s.target]) {
@@ -490,7 +463,7 @@ fn sweep_attack(
             || !other.bbox().intersects(&area)
             || p.pos.distance_sqr(other.pos) >= 9.0
             || crate::survival::is_spectator(other)
-            || super::allies::allied(a, p, other)
+            || super::allies::allied(a.teams, p, other)
         {
             continue;
         }
@@ -504,8 +477,7 @@ fn sweep_attack(
         };
         let amount = enchant_fx::modify_value("damage", weapon, ctx, damage, rng) * s.strength;
         let before = health_of(other);
-        let was_alive = alive(other);
-        let (hurt, _) = hurt_victim(a.entities, a.tick, gear_of(p, me), other, s.src, amount, fx);
+        let (hurt, _) = hurt_victim((a.entities, a.tick), (p, me), other, swept, amount, fx);
         if hurt {
             push_back(other, 0.4000000059604645, p.yaw);
             let hit = HitParties {
@@ -522,7 +494,6 @@ fn sweep_attack(
             if lost > 0.0 {
                 hurt_entity_trigger(p, other, &s.src, lost);
             }
-            credit_kill(p, other, was_alive);
         }
         publish(a, other);
     }
@@ -559,7 +530,7 @@ struct Landed {
     seed: i64,
 }
 
-// Sounds and sparks of a hit that landed, like attackVisualEffects.
+// Sounds and sparks of a hit that landed.
 fn visuals(p: &GameEntity, l: &Landed, fx: &mut Vec<Effect>) {
     let Landed {
         target,
@@ -586,7 +557,7 @@ fn visuals(p: &GameEntity, l: &Landed, fx: &mut Vec<Effect>) {
     }
 }
 
-/// What the weapon does to the victim after a hit, like itemAttackInteraction.
+/// What the weapon does to the victim after a hit.
 pub(super) fn item_attack(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -631,7 +602,7 @@ pub(super) fn item_attack(
     }
 }
 
-/// The smash of a falling mace, like MaceItem hurtEnemy.
+/// The smash of a falling mace.
 pub(super) fn smash(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -686,7 +657,7 @@ pub(super) fn smash(
             || pet
             || !other.bbox().intersects(&area)
             || victim.pos.distance_sqr(other.pos) > 3.5 * 3.5
-            || super::allies::allied(a, p, other)
+            || super::allies::allied(a.teams, p, other)
         {
             continue;
         }
@@ -704,7 +675,7 @@ pub(super) fn smash(
     }
 }
 
-/// Block particles where a player lands after smashing a grounded victim, like checkFallDamage.
+/// Block particles where a player lands after smashing a grounded victim.
 pub(crate) fn smash_landing(
     p: &mut GameEntity,
     view: &impl BlockView,
@@ -746,7 +717,7 @@ pub(crate) fn smash_landing(
     });
 }
 
-/// Effects of a weapon after any attack, like doPostPiercingAttackEffects.
+/// Effects of a weapon after any attack.
 pub(super) fn post_piercing(
     p: &GameEntity,
     weapon: &ItemStack,

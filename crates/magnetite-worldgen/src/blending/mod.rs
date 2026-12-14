@@ -1,4 +1,4 @@
-// Blends new terrain into chunks that an older version generated, like the vanilla blender.
+// Blends new terrain into chunks that an older version generated.
 
 mod data;
 mod order;
@@ -34,7 +34,7 @@ pub trait BlendSource {
     fn old_sections(&self, pos: ChunkPos) -> Option<(i32, i32)>;
 }
 
-// The box an old chunk generated, as seen from the chunk being carved.
+// The box an old chunk generated.
 struct OldBox {
     offset_x: f64,
     offset_z: f64,
@@ -431,7 +431,7 @@ impl Sampler for BlendDensitySampler {
     }
 }
 
-/// A chunk that may keep blending data, as border ticks read it.
+/// A chunk that may keep blending data.
 pub trait BorderChunk {
     /// Block state at chunk local x and z and a world y.
     fn block(&self, x: i32, y: i32, z: i32) -> u32;
@@ -439,7 +439,7 @@ pub trait BorderChunk {
     fn motion_blocking(&self, x: i32, z: i32) -> i32;
 }
 
-/// Block states of a chunk by y, then z, then x from its lowest y, as border ticks read them.
+/// Block states of a chunk by y, then z, then x from its lowest y.
 pub struct StatesChunk<'a> {
     /// The block states.
     pub states: &'a [u32],
@@ -471,7 +471,7 @@ impl BorderChunk for StatesChunk<'_> {
     }
 }
 
-/// Positions of an old chunk whose leaves and fluids get a shape update once it is full, like vanilla, with the old neighbours north, east, south and west.
+/// Positions of an old chunk whose leaves and fluids get a shape update once it is full, with the old neighbours north, east, south and west.
 pub fn border_ticks(
     chunk: &dyn BorderChunk,
     data: &BlendingData,
@@ -494,7 +494,7 @@ pub fn border_ticks(
             }
         }
     }
-    // Neighbours in the order north, east, south and west, like the vanilla horizontal directions.
+    // Neighbours in the order north, east, south and west.
     for (i, (min_x, max_x, min_z, max_z)) in [
         (0, 15, 0, 0),
         (15, 15, 0, 15),

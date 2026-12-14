@@ -1,4 +1,4 @@
-// Shelf side chains and hotbar swaps, like ShelfBlock and SideChainPartBlock.
+// Shelf side chains and hotbar swaps.
 
 use super::util::in_tag;
 use crate::level::{Dir, Level, Pos, offset};
@@ -19,7 +19,7 @@ fn part(s: u32) -> &'static str {
     state::prop(s, "side_chain").unwrap_or("unconnected")
 }
 
-// Powered wooden shelves join chains, like isConnectable.
+// Powered wooden shelves join chains.
 fn connectable(s: u32) -> bool {
     in_tag(s, "minecraft:wooden_shelves") && state::flag(s, "powered")
 }
@@ -52,7 +52,7 @@ fn disconnected_left(p: &str) -> &'static str {
     }
 }
 
-// The chain part of a shelf facing the same way, none for anything else, like Neighbors.
+// The chain part of a shelf facing the same way, none for anything else.
 fn neighbor(level: &dyn Level, pos: Pos, f: Dir) -> Option<&'static str> {
     let s = level.block(pos);
     (connectable(s) && facing(s) == f).then(|| part(s))
@@ -70,7 +70,7 @@ fn set_part(level: &mut dyn Level, pos: Pos, p: &str) {
     }
 }
 
-/// Shelves chained to one, left to right, like getAllBlocksConnectedTo.
+/// Shelves chained to one, left to right.
 pub fn connected(level: &dyn Level, pos: Pos) -> Vec<Pos> {
     let s = level.block(pos);
     if !connectable(s) {
@@ -102,7 +102,7 @@ pub fn connected(level: &dyn Level, pos: Pos) -> Vec<Pos> {
     out
 }
 
-/// Joins a newly powered shelf with its neighbours, like updateSelfAndNeighborsOnPoweringUp.
+/// Joins a newly powered shelf with its neighbours.
 pub fn powering_up(level: &mut dyn Level, pos: Pos, s: u32, old: u32) {
     if !connectable(s) {
         return;
@@ -136,7 +136,7 @@ pub fn powering_up(level: &mut dyn Level, pos: Pos, s: u32, old: u32) {
     set_part(level, pos, me);
 }
 
-/// Unhooks the neighbours of a shelf that lost power or went away, like updateNeighborsAfterPoweringDown.
+/// Unhooks the neighbours of a shelf that lost power or went away.
 pub fn powering_down(level: &mut dyn Level, pos: Pos, s: u32) {
     let f = facing(s);
     let (lp, rp) = (
@@ -185,7 +185,7 @@ fn write(level: &mut dyn Level, pos: Pos, items: &[ItemStack; 3]) {
     crate::update::update_neighbour_for_output_signal(level, pos, id);
 }
 
-/// Swaps a powered shelf chain with the end of the hotbar, like swapHotbar, true when anything moved.
+/// Swaps a powered shelf chain with the end of the hotbar, true when anything moved.
 pub fn swap_hotbar(level: &mut dyn Level, pos: Pos, hotbar: &mut [ItemStack]) -> bool {
     let chain = connected(level, pos);
     let mut any = false;

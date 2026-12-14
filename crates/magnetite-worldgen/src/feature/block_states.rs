@@ -254,7 +254,7 @@ pub enum FluidWant {
     Range(Option<String>, Option<String>),
 }
 
-/// Reads the state object of a fluid predicate, like StatePropertiesPredicate.
+/// Reads the state object of a fluid predicate.
 pub fn fluid_wants(v: &serde_json::Value) -> Vec<(String, FluidWant)> {
     let Some(map) = v.as_object() else {
         return Vec::new();
@@ -274,7 +274,7 @@ pub fn fluid_wants(v: &serde_json::Value) -> Vec<(String, FluidWant)> {
         .collect()
 }
 
-/// Whether the fluid of a state has every wanted property, like StatePropertiesPredicate on a FluidState.
+/// Whether the fluid of a state has every wanted property.
 pub fn fluid_matches(state: u32, wants: &[(String, FluidWant)]) -> bool {
     wants.iter().all(|(name, want)| {
         let Some(have) = blocks::fluid_property(state, name) else {

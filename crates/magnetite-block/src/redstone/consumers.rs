@@ -8,7 +8,8 @@ use crate::state::{self, block_id};
 use crate::update::{remove_block, set_block};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
-use std::sync::OnceLock;
+use std::collections::HashMap;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 
 fn dir_of(s: u32, key: &str) -> Dir {
     state::prop(s, key)
@@ -152,7 +153,7 @@ impl Behaviour for Note {
     fn triggered_event(&self, level: &mut dyn Level, s: u32, pos: Pos, _b0: u8, _b1: u8) -> bool {
         let mut inst = state::prop(s, "instrument").unwrap_or("harp");
         let mut note = state::int(s, "note");
-        // Plugins hear the note here like Paper, may cancel it or change what plays.
+        // Plugins hear the note here, may cancel it or change what plays.
         let asked;
         if crate::plugin::listening(crate::plugin::kinds::NOTE_PLAY) {
             let Some(answer) = crate::plugin::note_play(pos, inst, note) else {
@@ -192,7 +193,7 @@ fn uuid_ints(uuid: u128) -> Tag {
     )
 }
 
-// Primed tnt that remembers who lit it, like the PrimedTnt owner.
+// Primed tnt that remembers who lit it.
 fn spawn_owned_tnt(level: &mut dyn Level, pos: Pos, fuse: i16, owner: Option<u128>) {
     let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
     let mut data = Compound::new();
@@ -204,12 +205,12 @@ fn spawn_owned_tnt(level: &mut dyn Level, pos: Pos, fuse: i16, owner: Option<u12
     level.sound(at, "minecraft:entity.tnt.primed", 1.0, 1.0);
 }
 
-/// Primes the tnt block at a position without removing it, like vanilla prime.
+/// Primes the tnt block at a position without removing it.
 pub fn prime_tnt(level: &mut dyn Level, pos: Pos) -> bool {
     prime_tnt_by(level, pos, None)
 }
 
-/// Primes the tnt block for an entity that lit it, which owns the blast, like vanilla prime.
+/// Primes the tnt block for an entity that lit it, which owns the blast.
 pub fn prime_tnt_by(level: &mut dyn Level, pos: Pos, by: Option<(i32, u128)>) -> bool {
     if level.rule("tnt_explodes") == 0 {
         return false;
@@ -307,7 +308,7 @@ impl Behaviour for Tnt {
         _face: Dir,
         shot: &Shot<'_>,
     ) {
-        // A burning projectile lights it for its living owner like onProjectileHit.
+        // A burning projectile lights it for its living owner.
         if !shot.burning || !shot.may_interact || shot.adventure {
             return;
         }
@@ -342,7 +343,34 @@ pub fn ring_bell(level: &mut dyn Level, pos: Pos, dir: Option<Dir>) -> bool {
     level.block_event(pos, block_id(s), 1, dir.id() as u8);
     level.sound(center(pos), "minecraft:block.bell.use", 2.0, 1.0);
     crate::game_event(level, crate::GameEvent::BlockChange, pos, None, None);
+    let now = level.game_time();
+    let mut rung = rung_bells();
+    rung.retain(|_, at| (0..BELL_SHAKE).contains(&(now - *at)));
+    rung.insert((level.dimension().to_owned(), pos), now);
     true
+}
+
+/// Ticks a bell shakes after a ring.
+const BELL_SHAKE: i64 = 50;
+
+// Game time of the last ring of every bell that still shakes.
+type Rung = HashMap<(String, Pos), i64>;
+
+fn rung_bells() -> MutexGuard<'static, Rung> {
+    static R: OnceLock<Mutex<Rung>> = OnceLock::new();
+    R.get_or_init(Default::default)
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Ticks the bell at a position has shaken since its last ring, none while it hangs still.
+pub fn bell_shaking(level: &dyn Level, pos: Pos) -> Option<i32> {
+    if !state::is(level.block(pos), "minecraft:bell") {
+        return None;
+    }
+    let at = *rung_bells().get(&(level.dimension().to_owned(), pos))?;
+    let ticks = level.game_time() - at;
+    (0..BELL_SHAKE).contains(&ticks).then_some(ticks as i32)
 }
 
 fn proper_hit(s: u32, face: Dir, click_y: f64) -> bool {
@@ -729,7 +757,7 @@ fn light_ore(level: &mut dyn Level, s: u32, pos: Pos) {
     }
 }
 
-/// An entity stepped on redstone ore, lights it like vanilla stepOn.
+/// An entity stepped on redstone ore, lights it.
 pub fn step_on_ore(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     if state::name(s).ends_with("redstone_ore") {

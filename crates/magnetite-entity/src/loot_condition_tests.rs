@@ -174,7 +174,7 @@ fn flags_follow_the_vanilla_living_rules() {
         ..mob("player")
     };
     assert!(glider.matches(&pred(serde_json::json!({"is_flying": true}))));
-    // An unknown part never holds, like a predicate this server cannot test.
+    // An unknown part never holds.
     assert!(!mob("zombie").matches(&serde_json::json!({"minecraft:team": {}})));
 }
 

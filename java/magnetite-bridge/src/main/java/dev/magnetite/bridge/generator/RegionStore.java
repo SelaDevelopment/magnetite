@@ -51,12 +51,24 @@ interface RegionStore {
     /** Replaces what a chunk holds. */
     void write(int chunkX, int chunkZ, Extras extras);
 
+    /** What came with the blocks of a grown feature in one chunk, such as the bees of a nest. */
+    record Held(int chunkX, int chunkZ, Extras extras) {
+    }
+
+    /** A grown feature, with one bit per changed chunk or with its blocks when it was captured. */
+    record Growth(int mask, List<int[]> blocks, List<Held> held) {
+    }
+
     /** Grows a vanilla configured feature such as a tree into the region being populated. */
-    int tree(int x, int y, int z, String feature, long seed);
+    @Nullable Growth tree(int x, int y, int z, String feature, long seed);
 
     /** Grows a vanilla configured feature on a copy of the region and returns what it changed. */
-    default @Nullable List<int[]> treeChanges(int x, int y, int z, String feature, long seed) {
+    default @Nullable Growth treeChanges(int x, int y, int z, String feature, long seed) {
         return null;
+    }
+
+    /** Schedules a tick of the block or the fluid a state holds, due when the chunk starts ticking. */
+    default void schedule(boolean fluid, int x, int y, int z, int state) {
     }
 
     /** Packs a block position. */
@@ -90,8 +102,8 @@ interface RegionStore {
             }
 
             @Override
-            public int tree(int x, int y, int z, String feature, long seed) {
-                return -1;
+            public @Nullable Growth tree(int x, int y, int z, String feature, long seed) {
+                return null;
             }
         };
     }

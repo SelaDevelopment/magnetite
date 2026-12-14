@@ -144,7 +144,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (lines != null && lines.size() > 4) {
             throw new IllegalArgumentException("Must have at most 4 lines");
         }
-        // The block entity type follows the block the client shows there, like a hanging sign.
+        // The block entity type follows the block the client shows there.
         String kind = Tag.ALL_HANGING_SIGNS.isTagged(loc.getBlock().getType())
                 ? "minecraft:hanging_sign" : "minecraft:sign";
         Wire.Writer w = pos(new Wire.Writer(), loc).text(kind);
@@ -161,7 +161,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (progress < 0 || progress > 1) {
             throw new IllegalArgumentException("progress must be between 0.0 and 1.0 (inclusive)");
         }
-        // Like CraftPlayer, ten stages and nought clears the cracks.
+        // Ten stages and nought clears the cracks.
         int stage = progress == 0 ? -1 : (int) (9 * progress);
         client(PlayerHost.C_BLOCK_DAMAGE, pos(new Wire.Writer().i32(sourceId), loc).i32(stage));
     }
@@ -175,7 +175,7 @@ public abstract class PlayerApi extends PlayerBase {
     public void sendBlockUpdate(Location loc, TileState tileState) {
         Objects.requireNonNull(loc, "Location can not be null");
         Objects.requireNonNull(tileState, "TileState can not be null");
-        // Like CraftPlayer, the update tag of the snapshot the plugin holds, changes included.
+        // The update tag of the snapshot the plugin holds, changes included.
         TileSnapshot snapshot = TileSnapshot.of(tileState);
         if (snapshot == null) {
             return;
@@ -222,7 +222,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void sendHurtAnimation(float yaw) {
-        // Like CraftPlayer, the plugin yaw is relative to the player, the packet adds ninety.
+        // The plugin yaw is relative to the player, the packet adds ninety.
         client(PlayerHost.C_HURT, dbl(new Wire.Writer().i32(id()), yaw - 90));
     }
 
@@ -291,7 +291,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void showWinScreen() {
-        // Like Paper, the credits roll and the client asks to respawn when they end.
+        // The credits roll and the client asks to respawn when they end.
         setHasSeenWinScreen(true);
         if (isOnline()) {
             PlayerHost.flag(id(), PlayerHost.WON_GAME, true);
@@ -481,7 +481,7 @@ public abstract class PlayerApi extends PlayerBase {
     @Override
     public long getPlayerTime() {
         long world = getWorld().getTime();
-        // Like CraftPlayer, relative time adds to the world clock and fixed time stands alone.
+        // Relative time adds to the world clock and fixed time stands alone.
         return !ownTime ? world : playerTimeRelative ? world + playerTime : playerTime;
     }
 
@@ -794,7 +794,7 @@ public abstract class PlayerApi extends PlayerBase {
                 kickPlayer);
     }
 
-    // Conversations, like the CraftBukkit conversation tracker
+    // Conversations
 
     @Override
     public boolean isConversing() {
@@ -870,7 +870,7 @@ public abstract class PlayerApi extends PlayerBase {
         }
     }
 
-    /** Abandons every conversation, as when the player leaves. */
+    /** Abandons every conversation. */
     public void abandonAllConversations() {
         List<Conversation> all;
         synchronized (conversations) {
@@ -905,7 +905,7 @@ public abstract class PlayerApi extends PlayerBase {
         return true;
     }
 
-    /** Throws a stack from the player like Player drop, with the vanilla throw velocity. */
+    /** Throws a stack from the player, with the vanilla throw velocity. */
     private @Nullable Item throwStack(ItemStack stack, boolean throwRandomly,
             @Nullable Consumer<Item> operation) {
         if (stack.isEmpty()) {
@@ -1060,11 +1060,11 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public @Nullable InetSocketAddress getHAProxyAddress() {
-        // Like Paper, the proxy address of the PROXY header, none without the proxy protocol.
+        // The proxy address of the PROXY header, none without the proxy protocol.
         return isOnline() ? PlayerProfiles.haproxy(id()) : null;
     }
 
-    /** The profile with the properties clients see, like CraftPlayer getPlayerProfile. */
+    /** The profile with the properties clients see. */
     protected PlayerProfile liveProfile(UUID uuid, String name) {
         return isOnline() ? PlayerProfiles.live(id(), uuid, name) : MagnetitePlayerProfile.of(uuid, name);
     }
@@ -1072,7 +1072,7 @@ public abstract class PlayerApi extends PlayerBase {
     @Override
     public void setPlayerProfile(PlayerProfile profile) {
         Objects.requireNonNull(profile, "profile");
-        // Like Paper the player keeps its name and UUID while every client sees the new skin.
+        // The player keeps its name and UUID while every client sees the new skin.
         if (isOnline()) {
             PlayerProfiles.set(id(), profile);
         }
@@ -1134,7 +1134,7 @@ public abstract class PlayerApi extends PlayerBase {
         return Sight.targetEntityInfo(this, maxDistance, ignoreBlocks);
     }
 
-    // Projectiles, like CraftLivingEntity launchProjectile
+    // Projectiles
 
     @Override
     public <T extends Projectile> T launchProjectile(Class<? extends T> projectile,
@@ -1142,7 +1142,7 @@ public abstract class PlayerApi extends PlayerBase {
         return Launcher.launch(this, projectile, velocity, function);
     }
 
-    // Mending, like ExperienceOrb repairPlayerItems
+    // Mending
 
     @Override
     public int applyMending(int amount) {
@@ -1191,7 +1191,7 @@ public abstract class PlayerApi extends PlayerBase {
         }
     }
 
-    // Locator bar icon, like the waypoint modify command
+    // Locator bar icon
 
     private Object[] waypoint() {
         if (!isOnline()) {
@@ -1234,7 +1234,7 @@ public abstract class PlayerApi extends PlayerBase {
         waypoint((Integer) waypoint()[0], style);
     }
 
-    // Shoulder entities, kept as saved entity data like the vanilla player
+    // Shoulder entities, kept as saved entity data
 
     private @Nullable Entity shoulder(int side) {
         if (!isOnline()) {
@@ -1249,7 +1249,7 @@ public abstract class PlayerApi extends PlayerBase {
         if (kind.isEmpty()) {
             return null;
         }
-        // Like EntityType create, an entity made from the data that is not in the world.
+        // An entity made from the data that is not in the world.
         Location at = getLocation();
         return MagnetiteMob.embryo(kind, getWorld(), new double[] {at.getX(), at.getY(), at.getZ()});
     }
@@ -1335,7 +1335,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public <T> void setMemory(MemoryKey<T> memoryKey, @Nullable T memoryValue) {
-        // The player brain ignores memories it does not register, like Brain setMemory.
+        // The player brain ignores memories it does not register.
     }
 
     @Override

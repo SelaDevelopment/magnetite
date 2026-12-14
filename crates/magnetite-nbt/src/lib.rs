@@ -29,7 +29,7 @@ pub enum Tag {
     ByteArray(Vec<i8>),
     /// TAG_String.
     String(String),
-    /// TAG_List; mixed element types are wrapped like vanilla does.
+    /// TAG_List; mixed element types are wrapped.
     List(Vec<Tag>),
     /// TAG_Compound.
     Compound(Compound),

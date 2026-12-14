@@ -1,5 +1,6 @@
-// Air supply of mobs, drowning with respiration and drying out on land, like LivingEntity baseTick.
+// Air supply of mobs, drowning with respiration and drying out on land.
 
+use crate::damage_source::hit_cause;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::math::mth;
 use crate::physics::BlockView;
@@ -7,7 +8,7 @@ use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::entity as base;
 use magnetite_protocol::types::MetaValue;
 
-/// Air of a full breath, like Entity TOTAL_AIR_SUPPLY.
+/// Air of a full breath.
 const TOTAL_AIR: i32 = 300;
 
 // How a mob type handles its air beyond the living rule.
@@ -15,13 +16,13 @@ const TOTAL_AIR: i32 = 300;
 enum Breath {
     // Drowns under water unless it may breathe there.
     Lungs,
-    // Fish, tadpoles and squids dry out of water, like WaterAnimal and AgeableWaterCreature.
+    // Fish, tadpoles and squids dry out of water.
     Gills,
-    // Dries out away from water and rain unless it has no AI, like Axolotl.
+    // Dries out away from water and rain unless it has no AI.
     Axolotl,
-    // Dries out of water unless it has no AI, like Nautilus.
+    // Dries out of water unless it has no AI.
     Nautilus,
-    // Never loses air, like IronGolem decreaseAirSupply.
+    // Never loses air.
     Golem,
     // Keeps its air while dolphins have no goal that brings them up to breathe.
     Dolphin,
@@ -45,7 +46,7 @@ fn breath(name: &str) -> Breath {
 }
 
 impl<P> Entity<P> {
-    /// Ticks of air left, like getAirSupply.
+    /// Ticks of air left.
     pub fn air_supply(&self) -> i32 {
         match self.meta.get(base::DATA_AIR_SUPPLY_ID.index) {
             Some(MetaValue::Int(a)) => *a,
@@ -57,7 +58,7 @@ impl<P> Entity<P> {
         if air == self.air_supply() {
             return;
         }
-        // Like Paper setAirSupply, plugins hear each change and a cancel keeps the old supply.
+        // Plugins hear each change and a cancel keeps the old supply.
         let air = if crate::life_events::listening_air() {
             match crate::life_events::air(crate::entity_events::Who::of(self), air) {
                 Some(a) => a,
@@ -70,7 +71,7 @@ impl<P> Entity<P> {
             .set(base::DATA_AIR_SUPPLY_ID.index, MetaValue::Int(air));
     }
 
-    /// Ticks of air a full breath gives, like getMaxAirSupply.
+    /// Ticks of air a full breath gives.
     pub fn max_air_supply(&self) -> i32 {
         if let Some(air) = self.plugin_max_air() {
             return air;
@@ -82,7 +83,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when the eyes are in water, like isEyeInFluid with the camera height of the fluid.
+    /// True when the eyes are in water.
     pub fn eyes_in_water(&self, view: &impl BlockView) -> bool {
         let eye = self.pos.y + self.eye_height();
         let (x, z) = (mth::floor(self.pos.x), mth::floor(self.pos.z));
@@ -115,7 +116,7 @@ impl<P> Entity<P> {
         blocks::block_of_state(at).is_none_or(|b| b.name != "minecraft:bubble_column")
     }
 
-    // One less air or the same with respiration, like decreaseAirSupply with the oxygen bonus.
+    // One less air or the same with respiration.
     fn decrease_air(&mut self, air: i32) -> i32 {
         let bonus = self.mob_attribute("oxygen_bonus").map_or(0.0, |(_, v)| v);
         if bonus > 0.0 && self.rng.next_double() >= 1.0 / (bonus + 1.0) {
@@ -132,7 +133,7 @@ impl<P> Entity<P> {
         (air + 4).min(self.max_air_supply())
     }
 
-    /// One tick of the air supply like LivingEntity baseTick, then water creature air.
+    /// One tick of the air supply, then water creature air.
     pub(crate) fn tick_air(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
@@ -183,7 +184,8 @@ impl<P> Entity<P> {
             self.set_air_supply(before - 1);
             if self.air_supply() <= -20 {
                 self.set_air_supply(0);
-                self.hurt(&DamageSource::plain(damage), 2.0, level.tick(), fx);
+                let dry = DamageSource::plain(damage).with_cause(hit_cause::DRYOUT);
+                self.hurt(&dry, 2.0, level.tick(), fx);
             }
         } else {
             let full = if kind == Breath::Axolotl {
@@ -195,7 +197,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Effects that let air come back under water, like shouldEffectsRefillAirsupply.
+    // Effects that let air come back under water.
     fn effects_refill_air(&self) -> bool {
         !self.has_mob_effect("breath_of_the_nautilus")
             || self.has_mob_effect("water_breathing")
@@ -203,7 +205,7 @@ impl<P> Entity<P> {
     }
 }
 
-// A block whose bottom face is fully covered, like isFaceSturdy toward down.
+// A block whose bottom face is fully covered.
 fn sturdy_bottom(state: u32) -> bool {
     blocks::collision_boxes(state)
         .iter()

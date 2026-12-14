@@ -121,7 +121,7 @@ fn write_list(out: &mut Vec<u8>, items: &[Tag]) {
         out.extend_from_slice(&(items.len() as i32).to_be_bytes());
         items.iter().for_each(|t| write_payload(out, t));
     } else {
-        // Mixed lists wrap each element in a compound with an empty key, like vanilla.
+        // Mixed lists wrap each element in a compound with an empty key.
         out.push(id::COMPOUND);
         out.extend_from_slice(&(items.len() as i32).to_be_bytes());
         for t in items {

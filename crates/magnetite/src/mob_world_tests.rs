@@ -5,6 +5,7 @@ use magnetite_command::rules::{Value, id as rule};
 use magnetite_entity::{DamageSource, Vec3};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::ChunkPos;
+use magnetite_worldgen::structure::level::{EntitySpawn, FRESH_KEY};
 
 fn state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).expect("block")
@@ -241,7 +242,7 @@ fn a_trap_horse_springs_four_invulnerable_horsemen() {
     for &h in &horses {
         let e = s.game.entities.get_mut(h).expect("horse");
         assert_eq!(e.passengers.len(), 1, "every horse has its rider");
-        // Only the three new horses are made persistent, like createHorse.
+        // Only the three new horses are made persistent.
         let m = e.mob().expect("mob");
         if h != trap {
             assert!(m.x.persistent);
@@ -391,4 +392,87 @@ fn a_lodestone_compass_forgets_a_missing_lodestone() {
             tracked: true,
         }))
     );
+}
+
+// Places mobs the way a structure does and returns their ids.
+fn placed(s: &mut TestServer, spawn: &EntitySpawn, count: usize) -> Vec<i32> {
+    let (x, _, z) = spawn.pos;
+    let tags = vec![spawn.to_nbt(); count];
+    let chunk = ChunkPos::new(x >> 4, z >> 4);
+    s.game.spawn_saved_entities(vec![(chunk, tags)]);
+    of_kind(s, &spawn.id)
+}
+
+fn hand(s: &mut TestServer, id: i32) -> &'static str {
+    let e = s.game.entities.get(id).expect("mob");
+    let held = e.equipment(0);
+    if held.is_empty() {
+        return "";
+    }
+    magnetite_entity::item_info::item_name(held.item)
+}
+
+#[test]
+fn structure_mobs_come_with_gear_and_stay() {
+    let (mut s, id, _) = world("mw-structure");
+    let p = player_block(&mut s, id);
+    let at = (p[0] + 3, p[1], p[2]);
+    let ids = placed(&mut s, &EntitySpawn::mob("minecraft:vindicator", at), 1);
+    assert_eq!(hand(&mut s, ids[0]), "iron_axe");
+    let e = s.game.entities.get(ids[0]).expect("mob");
+    assert!(e.mob().expect("mob").x.persistent);
+    let saved = magnetite_entity::nbt::entity_to_nbt(e).expect("saved");
+    assert!(!saved.contains_key(FRESH_KEY), "it is rolled once");
+
+    // Templates hold full saves, whose gear is rolled all the same.
+    let template = |kind: &str, weapon: Option<&str>| {
+        let mut spawn = EntitySpawn::mob(kind, at);
+        let nbt = spawn.nbt.get_or_insert_default();
+        nbt.insert("Health".into(), Tag::Float(16.0));
+        if let Some(w) = weapon {
+            let mut item = Compound::new();
+            item.insert("id".into(), Tag::String(w.into()));
+            item.insert("count".into(), Tag::Int(1));
+            let mut gear = Compound::new();
+            gear.insert("mainhand".into(), Tag::Compound(item));
+            nbt.insert("equipment".into(), Tag::Compound(gear));
+        }
+        spawn
+    };
+    let ids = placed(&mut s, &template("minecraft:piglin_brute", None), 1);
+    assert_eq!(hand(&mut s, ids[0]), "golden_axe");
+    let crossbow = template("minecraft:piglin", Some("minecraft:crossbow"));
+    let ids = placed(&mut s, &crossbow, 60);
+    assert_eq!(ids.len(), 60);
+    let mut helmets = 0;
+    for id in ids {
+        assert_eq!(hand(&mut s, id), "crossbow");
+        let e = s.game.entities.get(id).expect("mob");
+        assert!(!e.is_young(), "bastions hold no babies");
+        helmets += usize::from(!e.equipment(5).is_empty());
+    }
+    assert!((1..30).contains(&helmets), "{helmets} of 60 wear a helmet");
+}
+
+#[test]
+fn structure_horses_differ_and_saved_ones_do_not_change() {
+    let (mut s, id, _) = world("mw-horses");
+    let p = player_block(&mut s, id);
+    let at = (p[0] + 3, p[1], p[2]);
+    let health = |s: &mut TestServer, ids: &[i32]| -> Vec<i32> {
+        let full = |&id: &i32| s.game.entities.get(id)?.mob().map(|m| m.max_health as i32);
+        let mut all: Vec<i32> = ids.iter().filter_map(full).collect();
+        all.sort_unstable();
+        all.dedup();
+        all
+    };
+    let mut horse = EntitySpawn::mob("minecraft:horse", at);
+    let ids = placed(&mut s, &horse, 20);
+    assert!(health(&mut s, &ids).len() > 3);
+    for id in ids {
+        s.game.remove_entity(id);
+    }
+    horse.fresh = false;
+    let ids = placed(&mut s, &horse, 20);
+    assert_eq!(health(&mut s, &ids).len(), 1);
 }

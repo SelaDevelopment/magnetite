@@ -4,13 +4,17 @@ package net.minecraft.server.level;
 import static net.kyori.adventure.text.Component.text;
 
 import com.mojang.authlib.GameProfile;
+import dev.magnetite.bridge.vanilla.SyncedData;
 import dev.magnetite.bridge.vanilla.VanillaRuntime;
 import io.papermc.paper.adventure.PaperAdventure;
+import java.util.List;
 import java.util.UUID;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.RemoteChatSession;
+import net.minecraft.network.syncher.EntityDataAccessor;
+import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
@@ -32,6 +36,7 @@ public class ServerPlayer extends Player {
     /** The game packet listener, which holds the connection. Set before plugins see the player. */
     public ServerGamePacketListenerImpl connection;
     private CraftPlayer bukkit;
+    private @Nullable SyncedData synced;
 
     // Never runs, the bridge allocates players without a constructor.
     private ServerPlayer() {
@@ -45,9 +50,35 @@ public class ServerPlayer extends Player {
         this.connection = listener;
     }
 
-    /** Returns the Bukkit player, like Paper. */
+    /** Returns the Bukkit player. */
     public CraftPlayer getBukkitEntity() {
         return bukkit;
+    }
+
+    /** Returns the synched data as clients have it, with what plugins set since on top. */
+    @Override
+    public SynchedEntityData getEntityData() {
+        synchronized (this) {
+            SyncedData known = synced;
+            if (known == null) {
+                SynchedEntityData.Builder builder = new SynchedEntityData.Builder(this);
+                SyncedData.defineShared(builder, getMaxAirSupply());
+                defineSynchedData(builder);
+                known = new SyncedData(builder.build());
+                synced = known;
+            }
+            return known.refresh(getId());
+        }
+    }
+
+    @Override
+    public void onSyncedDataUpdated(EntityDataAccessor<?> accessor) {
+        // Rust owns what a change means.
+    }
+
+    @Override
+    public void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> updatedItems) {
+        // Rust owns what a change means.
     }
 
     @Override

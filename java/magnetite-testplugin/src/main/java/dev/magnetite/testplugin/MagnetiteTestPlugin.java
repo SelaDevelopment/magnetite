@@ -136,7 +136,7 @@ public final class MagnetiteTestPlugin extends JavaPlugin implements Listener, C
     /** Blocks the word blocked and reformats everything else. */
     @EventHandler
     public void onChat(AsyncPlayerChatEvent event) {
-        // Like Paper, chat runs on an async chat thread.
+        // Chat runs on an async chat thread.
         if (Bukkit.isPrimaryThread() || !event.isAsynchronous()) {
             getLogger().severe("THREAD VIOLATION in chat on " + Thread.currentThread().getName());
         }
@@ -223,8 +223,16 @@ public final class MagnetiteTestPlugin extends JavaPlugin implements Listener, C
             LinkChecks.run(this, sender, args);
         } else if (sub.equals("hooks")) {
             HookChecks.run(this, sender, args);
+        } else if (sub.equals("harm")) {
+            HarmChecks.run(this, sender, args);
+        } else if (sub.equals("states") && args.length > 1) {
+            StateChecks.run(sender, args);
+        } else if (sub.equals("internalapi")) {
+            InternalApiChecks.run(this, sender);
         } else if (sub.equals("loot")) {
             LootChecks.run(this, sender, args);
+        } else if (sub.equals("nmsitems")) {
+            NmsItemChecks.run(this, sender);
         } else if (sub.equals("nms")) {
             NmsChecks.run(sender, args);
         } else if (sub.equals("gui") && sender instanceof Player player) {

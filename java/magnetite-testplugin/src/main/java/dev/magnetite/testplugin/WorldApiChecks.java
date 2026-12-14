@@ -231,7 +231,7 @@ final class WorldApiChecks {
         try {
             out.add("chunk pdc " + world.getChunkAt(2, 2).getPersistentDataContainer().get(key,
                     PersistentDataType.STRING));
-            // The chunk is near the player, so like vanilla it keeps counting from the set time.
+            // The chunk is near the player, so.
             long inhabited = world.getChunkAt(2, 2).getInhabitedTime();
             out.add("inhabited " + (inhabited >= 4321 && inhabited < 4400));
             out.add("exploded " + world.getBlockAt(60, -60, 60).getType());

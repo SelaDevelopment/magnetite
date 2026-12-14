@@ -604,7 +604,7 @@ fn apply_firework(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<
 
 fn apply_eye(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
     if key == "eye_signal" {
-        // Aims like signalTo, so a far target turns into a point twelve blocks away.
+        // Aims, so a far target turns into a point twelve blocks away.
         e.signal_eye(vec_of(v)?);
         return Some(Prop::None);
     }
@@ -709,7 +709,7 @@ impl<V: BlockView> BlockView for One<'_, V> {
     }
 }
 
-// Blocks an arrow in the ground touches, like the collisions of its box grown a little.
+// Blocks an arrow in the ground touches.
 fn attached_blocks(game: &mut Game, id: i32) -> Option<Prop> {
     let e = game.ent(id)?;
     let in_ground = matches!(
@@ -864,7 +864,7 @@ pub(crate) fn act(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Optio
         "facing" => set_facing(game, id, v),
         "art" => set_art(game, id, v),
         "item_health" if v.int().is_some_and(|h| h <= 0) => {
-            // A destroyed item vanishes, like ItemEntity hurt down to nothing.
+            // A destroyed item vanishes.
             game.ent(id)?.item()?;
             game.apply_effects(vec![Effect::Remove(id)]);
             Some(Prop::None)
@@ -938,7 +938,7 @@ fn splash(game: &mut Game, id: i32) -> Option<Prop> {
     Some(Prop::None)
 }
 
-// Pulls the hooked entity towards the angler, like FishingHook pullEntity.
+// Pulls the hooked entity towards the angler.
 fn pull(game: &mut Game, id: i32) -> Option<Prop> {
     let e = game.ent(id)?;
     let hooked = match e.thing().map(|t| &t.kind) {

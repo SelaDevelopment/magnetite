@@ -202,7 +202,7 @@ pub fn set_function_permission_level(level: u8) {
     FUNCTION_LEVEL.store(level.min(4), std::sync::atomic::Ordering::Relaxed);
 }
 
-// Walks a command against the tree of the function permission level, as when a function loads.
+// Walks a command against the tree of the function permission level.
 fn compile(cmd: &str) -> Result<Walk, String> {
     let level = FUNCTION_LEVEL.load(std::sync::atomic::Ordering::Relaxed);
     let tree = crate::dispatch::level_tree(level);

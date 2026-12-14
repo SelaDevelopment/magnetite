@@ -391,7 +391,7 @@ impl Behaviour for Cactus {
                 set_if(level, BLOCK_GROW, above, flower, flags::ALL);
             }
         } else if age == 15 && height < 3 {
-            // Like Paper, a cancelled grow event keeps the age.
+            // A cancelled grow event keeps the age.
             if set_if(
                 level,
                 BLOCK_GROW,
@@ -578,7 +578,7 @@ fn grow_bamboo(level: &mut dyn Level, st: u32, pos: Pos, height: i32) {
         "age",
         age,
     );
-    // Like Paper, the leaves below only move when the spread event allows the new block.
+    // The leaves below only move when the spread event allows the new block.
     let Some(s) = spread(up(pos), pos, with_int(s, "stage", stage)) else {
         return;
     };
@@ -740,13 +740,13 @@ impl Behaviour for ChorusFlower {
     fn projectile_hit(
         &self,
         level: &mut dyn Level,
-        _st: u32,
+        st: u32,
         pos: Pos,
         _hit: [f64; 3],
         _face: Dir,
         shot: &crate::Shot<'_>,
     ) {
-        if shot.may_interact && shot.may_break {
+        if shot.breaks(pos, st) {
             crate::update::destroy_block_by(level, pos, true, shot.id, flags::LIMIT);
         }
     }

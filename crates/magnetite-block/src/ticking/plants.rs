@@ -66,7 +66,7 @@ pub(super) fn water_tick(level: &mut dyn Level, pos: Pos) {
     level.schedule_fluid_tick(pos, f.type_id(), d);
 }
 
-// Random horizontal direction like Plane.HORIZONTAL.getRandomDirection.
+// Random horizontal direction.
 pub(super) fn random_horizontal(level: &mut dyn Level) -> Dir {
     Dir::PLANE[level.next_int(4) as usize]
 }

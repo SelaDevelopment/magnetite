@@ -1,4 +1,4 @@
-// Positions within a box ordered by manhattan distance like vanilla.
+// Positions within a box ordered by manhattan distance.
 
 use super::pos::{Pos, p};
 

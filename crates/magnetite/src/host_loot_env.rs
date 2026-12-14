@@ -113,7 +113,7 @@ pub(crate) struct JavaRandom(usize);
 pub(crate) mod kind {
     /// Int below the bound.
     pub const BOUNDED: i32 = 0;
-    /// Float from zero up to one, as its bits.
+    /// Float from zero up to one.
     pub const FLOAT: i32 = 1;
     /// Fair coin.
     pub const BOOL: i32 = 2;
@@ -121,9 +121,9 @@ pub(crate) mod kind {
     pub const INT: i32 = 3;
     /// Any long.
     pub const LONG: i32 = 4;
-    /// Double from zero up to one, as its bits.
+    /// Double from zero up to one.
     pub const DOUBLE: i32 = 5;
-    /// Normal distribution, as the bits of a double.
+    /// Normal distribution.
     pub const GAUSSIAN: i32 = 6;
     /// Starts the random again from a seed.
     pub const SEED: i32 = 7;
@@ -244,7 +244,7 @@ fn text<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
 }
 
 impl PluginEnv<'_> {
-    // Saved data of an entity target, like getEntityTagToCompare.
+    // Saved data of an entity target.
     fn entity_nbt(&self, target: &str) -> Option<Compound> {
         self.game?.command_nbt(self.people.get(target)?.id)
     }
@@ -284,7 +284,7 @@ impl PluginEnv<'_> {
         )
     }
 
-    // The block condition on the state and the block entity, like MatchBlock.
+    // The block condition on the state and the block entity.
     fn match_block(&self, c: &Value) -> bool {
         let Some(state) = self.facts.state else {
             return false;
@@ -318,7 +318,7 @@ impl PluginEnv<'_> {
             })
     }
 
-    // Scores of an entity inside the wanted ranges, like EntityHasScoreCondition.
+    // Scores of an entity inside the wanted ranges.
     fn scores_match(&mut self, c: &Value) -> bool {
         let who = text(c, "entity").and_then(|t| self.people.get(t));
         let (Some(g), Some(e)) = (self.game, who) else {
@@ -388,7 +388,7 @@ impl PluginEnv<'_> {
         });
     }
 
-    // Every component a source holds, like CopyComponentsFunction, with its include and exclude lists.
+    // Every component a source holds, with its include and exclude lists.
     fn copy_components(&self, f: &Value, s: &mut ItemStack) {
         let held = match text(f, "source").unwrap_or("") {
             "block_entity" => match &self.facts.block_entity {
@@ -444,7 +444,7 @@ impl PluginEnv<'_> {
         out
     }
 
-    // Copies paths of entity, block entity or storage data into the custom data, like CopyCustomDataFunction.
+    // Copies paths of entity, block entity or storage data into the custom data.
     fn copy_custom_data(&self, f: &Value, s: &mut ItemStack) {
         use magnetite_command::nbtpath::NbtPath;
         let source = f.get("source").unwrap_or(&Value::Null);
@@ -481,7 +481,7 @@ impl PluginEnv<'_> {
                     continue;
                 };
                 touched = true;
-                // A path that does not fit the data is skipped, like the caught syntax error.
+                // A path that does not fit the data is skipped.
                 let _ = match text(op, "op").unwrap_or("") {
                     "append" => to.insert(-1, &mut into, &found),
                     "merge" => found.iter().try_fold(0, |n, t| match t {
@@ -534,7 +534,7 @@ fn edit_components(s: &mut ItemStack, f: impl FnOnce(&mut Compound)) {
     }
 }
 
-// Saved data of a block entity with its type and place, like saveWithFullMetadata.
+// Saved data of a block entity with its type and place.
 fn full_data(be: &BlockEntity, at: [i32; 3]) -> Compound {
     let mut out = be.data.clone();
     out.insert("id".into(), Tag::String(be.kind.clone()));
@@ -565,7 +565,7 @@ fn block_component(be: &BlockEntity, name: &str) -> Option<Tag> {
     })
 }
 
-// Every component of a block entity, like collectComponents.
+// Every component of a block entity.
 fn block_components(be: &BlockEntity) -> Compound {
     let mut out = match be.data.get("components") {
         Some(Tag::Compound(c)) => c.clone(),
@@ -678,7 +678,7 @@ impl LootEnv for PluginEnv<'_> {
         Some(match kind {
             "entity_properties" => {
                 let who = text(c, "entity").and_then(|t| self.people.get(t));
-                // No predicate holds for anyone, a predicate needs the entity, like vanilla.
+                // No predicate holds for anyone, a predicate needs the entity.
                 c.get("predicate")
                     .is_none_or(|p| who.is_some_and(|e| self.entity_matches(e, p)))
             }

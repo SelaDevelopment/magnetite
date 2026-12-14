@@ -1,5 +1,5 @@
 use super::encode;
-use crate::entity::{Body, DamageSource, Effect, Entity, Level};
+use crate::entity::{Body, DamageSource, Effect, Entity, Kill, Level};
 use crate::item::new_item;
 use crate::loot::LootContext;
 use crate::math::{Aabb, Vec3, mth};
@@ -9,7 +9,7 @@ use magnetite_data::entity_data::{entity, living_entity};
 use magnetite_protocol::packets::play::DamageEvent;
 use magnetite_protocol::types::MetaValue;
 
-// Clamped friction with a modifier, like vanilla computeModifiedFriction.
+// Clamped friction with a modifier.
 fn modified_friction(friction: f32, modifier: f32) -> f32 {
     (1.0 - (1.0 - friction) * modifier).clamp(0.0, 1.0)
 }
@@ -61,7 +61,7 @@ impl<P> Entity<P> {
         };
         let (moved, landed) = self.move_self(level, self.vel, step, true);
         if landed > 0.0 {
-            self.cause_fall_damage(landed, tick, fx);
+            self.cause_fall_damage(level, landed, tick, fx);
         }
         self.landing_events(level, landed, fx);
         self.movement_events(level, moved.movement, fx);
@@ -82,7 +82,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // A strider walks in the lava of its own block as on land, like canStandOnFluid.
+    // A strider walks in the lava of its own block as on land.
     fn stands_on_fluid(&self, level: &impl Level) -> bool {
         let p = [
             mth::floor(self.pos.x),
@@ -93,7 +93,7 @@ impl<P> Entity<P> {
             && blocks::fluid(level.block(p[0], p[1], p[2])) == blocks::Fluid::Lava
     }
 
-    /// A strider stands on lava or bobs up through it, like Strider floatStrider.
+    /// A strider stands on lava or bobs up through it.
     pub(crate) fn float_strider(&mut self, level: &impl Level) {
         if !self.in_lava {
             return;
@@ -153,7 +153,7 @@ impl<P> Entity<P> {
         tick: u64,
         fx: &mut Vec<Effect>,
     ) {
-        // Turtles swim their own way, like vanilla Turtle travelInWater.
+        // Turtles swim their own way.
         if self.in_water && self.kind.name == "minecraft:turtle" {
             self.move_relative(0.1, input);
             self.living_move(level, tick, fx);
@@ -163,7 +163,7 @@ impl<P> Entity<P> {
             }
             return;
         }
-        // Drowned glide toward land or their prey, like vanilla Drowned travelInWater.
+        // Drowned glide toward land or their prey.
         if self.drowned_swims(level) {
             self.move_relative(0.01, input);
             self.living_move(level, tick, fx);
@@ -174,7 +174,7 @@ impl<P> Entity<P> {
         let old_y = self.pos.y;
         let gravity = self.m().gravity;
         if self.in_water {
-            // Depth strider and other water movement efficiency, like travelInWater.
+            // Depth strider and other water movement efficiency.
             let (mut slow, mut speed) = (0.8f32, 0.02f32);
             let mut walker =
                 self.mob()
@@ -239,12 +239,20 @@ impl<P> Entity<P> {
         true
     }
 
-    fn cause_fall_damage(&mut self, distance: f64, tick: u64, fx: &mut Vec<Effect>) {
+    fn cause_fall_damage(
+        &mut self,
+        level: &impl BlockView,
+        distance: f64,
+        tick: u64,
+        fx: &mut Vec<Effect>,
+    ) {
+        let at = self.on_pos(0.2);
+        let land = crate::landing::landing(level.block(at[0], at[1], at[2]), distance);
         let m = self.m();
         if m.fall_immune {
             return;
         }
-        let damage = ((distance + 1.0e-6 - m.safe_fall) * m.fall_multiplier).floor() as i32;
+        let damage = land.damage(m.safe_fall, m.fall_multiplier);
         if damage <= 0 {
             return;
         }
@@ -254,10 +262,10 @@ impl<P> Entity<P> {
             "minecraft:entity.generic.small_fall"
         };
         self.play_sound(sound, 1.0, 1.0, fx);
-        self.hurt(&DamageSource::fall(), damage as f32, tick, fx);
+        self.hurt(&land.source(at), damage as f32, tick, fx);
     }
 
-    /// Damages the entity like vanilla hurtServer. Returns true if it took damage.
+    /// Damages the entity. Returns true if it took damage.
     pub fn hurt(
         &mut self,
         src: &DamageSource,
@@ -312,7 +320,7 @@ impl<P> Entity<P> {
                 i.health = (i.health as f32 - amount) as i32;
                 let gone = i.health <= 0 || src.bypasses_cooldown;
                 self.sync_velocity = true;
-                // Like vanilla ItemEntity hurtServer, the attacker is the cause.
+                // The attacker is the cause.
                 fx.push(Effect::GameEvent(Box::new(
                     crate::gameevent::Emission::new(
                         crate::gameevent::GameEvent::EntityDamage,
@@ -360,7 +368,7 @@ impl<P> Entity<P> {
         if self.removed || self.m().is_dead_or_dying() {
             return false;
         }
-        // Lightning scrapes a copper golem one stage back, like CopperGolem thunderHit.
+        // Lightning scrapes a copper golem one stage back.
         if src.kind == DamageSource::kind_of("minecraft:lightning_bolt")
             && self.kind.name == "minecraft:copper_golem"
         {
@@ -412,7 +420,7 @@ impl<P> Entity<P> {
         } else {
             amount
         };
-        // Wolf armor takes the whole hit before any armor math, like the Wolf actuallyHurt.
+        // Wolf armor takes the whole hit before any armor math.
         let absorbed = self.wolf_armor_absorbs(src);
         let amount = if absorbed || src.is("minecraft:bypasses_armor") || self.is_dragon() {
             amount
@@ -423,7 +431,7 @@ impl<P> Entity<P> {
                 .clamp(0.0, 20.0);
             amount * (1.0 - self.weapon_armor(src, a / 25.0))
         };
-        // Protection enchantments on worn gear, like getDamageAfterMagicAbsorb.
+        // Protection enchantments on worn gear.
         let amount = if absorbed
             || amount <= 0.0
             || src.is("minecraft:bypasses_effects")
@@ -459,7 +467,7 @@ impl<P> Entity<P> {
         if absorbed {
             self.wolf_armor_hurt(dealt, fx);
         } else {
-            // Absorption takes the hit first, like actuallyHurt.
+            // Absorption takes the hit first.
             let dealt = self.absorb_damage(dealt);
             let h = self.m().health - dealt;
             self.set_health(h);
@@ -471,6 +479,10 @@ impl<P> Entity<P> {
             if src.attacker.is_some() {
                 self.m().last_hurt_by_player = src.attacker;
             }
+        } else if let Some(tamer) = src.note.tamer {
+            // A tame wolf bites in the name of its owner.
+            self.m().hurt_by_player_time = 100;
+            self.m().last_hurt_by_player = (tamer >= 0).then_some(tamer);
         }
         if full {
             fx.push(Effect::Tracking {
@@ -497,6 +509,7 @@ impl<P> Entity<P> {
         }
         self.m().last_damage = Some((*src, tick));
         self.villager_hurt();
+        self.piglin_struck(src.attacker);
         if let Some(a) = src.attacker.filter(|_| !src.is("minecraft:no_anger")) {
             self.m().last_hurt_by = Some((a, tick));
         }
@@ -528,7 +541,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Pushes the entity away from a direction, like vanilla LivingEntity knockback.
+    /// Pushes the entity away from a direction.
     pub fn knockback(&mut self, power: f64, mut xd: f64, mut zd: f64) {
         if self.kind.name == "minecraft:creaking" && !self.creaking_can_move() {
             return;
@@ -562,19 +575,45 @@ impl<P> Entity<P> {
         if self.removed || self.m().dead {
             return;
         }
+        let mut kill = Kill {
+            victim: self.id,
+            pos: self.pos,
+            src: *src,
+            credit: self.kill_credit(),
+            drops: true,
+            message: None,
+        };
         if self.is_dragon() {
+            fx.push(Effect::Killed(Box::new(kill)));
             self.dragon_dies();
             return;
         }
         self.m().dead = true;
         self.sniffer_died();
         self.villager_died(fx);
-        // A zombie may infect a villager, which then drops nothing, like killedEntity.
-        if !self.zombie_kill(src, fx) {
+        // A zombie may infect a villager, which then drops nothing.
+        let at = fx.len();
+        let drops = !self.zombie_kill(src, fx);
+        kill.drops = drops;
+        fx.insert(at, Effect::Killed(Box::new(kill)));
+        if drops {
             self.drop_loot(src, fx);
         }
         self.broadcast_event(3, fx);
         self.meta.set(entity::DATA_POSE.index, MetaValue::Pose(7));
+    }
+
+    // Who takes the credit for a death.
+    fn kill_credit(&self) -> Option<i32> {
+        const MEMORY: u64 = 100;
+        let m = self.mob()?;
+        if m.hurt_by_player_time > 0 {
+            return m.last_hurt_by_player;
+        }
+        let now = m.last_damage.map_or(0, |d| d.1);
+        m.last_hurt_by
+            .filter(|&(_, at)| now.saturating_sub(at) <= MEMORY)
+            .map(|(id, _)| id)
     }
 
     pub(super) fn drop_loot(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
@@ -588,14 +627,14 @@ impl<P> Entity<P> {
             )
         };
         let baby = self.is_young();
-        // Babies of ageable mobs drop no loot, monster babies do, like shouldDropLoot.
+        // Babies of ageable mobs drop no loot, monster babies do.
         let ageable_baby = baby && super::nbt::saves_age(self.kind.name);
         let loot = !ageable_baby && !no_drops;
-        // Monsters and hoglins give experience as babies and tadpoles never, like shouldDropExperience.
+        // Monsters and hoglins give experience as babies and tadpoles never.
         let gives_xp = name != "tadpole" && (!ageable_baby || name == "hoglin");
         // The mob itself is the this parameter, sizes, colors, captains and vehicles included.
         let this = self.loot_entity();
-        // The killer brings itself, its gear such as looting and its luck, like vanilla.
+        // The killer brings itself, its gear such as looting and its luck.
         let gear = src.attacker.and_then(crate::loot::killer_gear);
         // The last player that hurt it, which may be another one than the attacker.
         let noted = self.m().last_player.take();
@@ -623,7 +662,7 @@ impl<P> Entity<P> {
             slots: slots.as_ref().map(|s| s as &dyn crate::loot::LootSlots),
             ..Default::default()
         };
-        // A plugin or saved DeathLootTable replaces the table of the type, like Mob getLootTable.
+        // A plugin or saved DeathLootTable replaces the table of the type.
         let table = self
             .death_loot_table()
             .unwrap_or_else(|| format!("entities/{name}"));
@@ -639,7 +678,7 @@ impl<P> Entity<P> {
             self.enderman_death_drop(&mut drops);
             self.drop_carried(&mut drops);
         }
-        // A chest and its items always drop, like dropEquipment of chested horses.
+        // A chest and its items always drop.
         self.drop_mount_items(&mut drops);
         let mut xp = if by_player && gives_xp && !no_drops {
             super::state::base_xp(species, name, baby, &mut self.rng)
@@ -685,7 +724,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Body follows head or movement, like vanilla tickHeadTurn with BodyRotationControl.
+    // Body follows head or movement.
     pub(crate) fn tick_body_rotation(&mut self) {
         let moving = (self.pos.x - self.old_pos.x).powi(2) + (self.pos.z - self.old_pos.z).powi(2)
             > 2.500000277905201e-7;
@@ -695,7 +734,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// Fluid sinking with gravity, like LivingEntity getFluidFallingAdjustedMovement.
+/// Fluid sinking with gravity.
 pub(crate) fn fluid_falling(gravity: f64, falling: bool, m: Vec3) -> Vec3 {
     if gravity == 0.0 {
         return m;

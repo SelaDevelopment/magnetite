@@ -183,7 +183,7 @@ fn advancement_hooks(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos
     }
 }
 
-// A filled map used on a banner adds or removes its marker, like MapItem useOn.
+// A filled map used on a banner adds or removes its marker.
 fn map_on_banner(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos) -> Option<UseResult> {
     let mid = crate::maps::map_id(held)?;
     let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
@@ -199,20 +199,20 @@ fn map_on_banner(ctx: &mut PlayerCtx<'_, '_, '_>, held: &ItemStack, pos: Pos) ->
     })
 }
 
-/// Tells the players tracking this player that a hand swung with its item, like swing.
+/// Tells the players tracking this player that a hand swung with its item.
 pub(super) fn swing(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
     let held = player::held(ctx.player, hand);
     let packet = crate::combat::swing_packet(ctx.id, hand, &held, false);
     ctx.out.effects.push(tracking(ctx.id, &packet));
 }
 
-/// The default swing of the main hand for the trackers, like drop.
+/// The default swing of the main hand for the trackers.
 pub(super) fn swing_default(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let packet = crate::combat::swing_packet(ctx.id, 0, &ItemStack::empty(), false);
     ctx.out.effects.push(tracking(ctx.id, &packet));
 }
 
-/// The main hand swings its attack animation for the trackers, like handlePunch.
+/// The main hand swings its attack animation for the trackers.
 pub(super) fn punch(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let held = player::held(ctx.player, 0);
     let packet = crate::combat::swing_packet(ctx.id, 0, &held, true);
@@ -266,9 +266,9 @@ fn interact(
     let mut plain = false;
     let clicked =
         player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks).block(pos);
-    // Game master blocks pass for anyone but a creative operator, like canUseGameMasterBlocks.
+    // Game master blocks pass for anyone but a creative operator.
     let suppress = suppress || crate::gm_blocks::denied(ctx.shared, ctx.player, clicked);
-    // Fences tie the player's leashed mobs to a knot with any hand, like FenceBlock.useWithoutItem.
+    // Fences tie the player's leashed mobs to a knot with any hand.
     if !suppress
         && hand == 0
         && magnetite_block::ticking::in_tag(clicked, "minecraft:fences")
@@ -315,7 +315,6 @@ fn interact(
     result
 }
 
-// Like ServerPlayerGameMode useItemOn after the spectator check.
 fn use_item_on(
     level: &mut Lvl<'_, '_>,
     shared: &Shared<'_>,
@@ -378,7 +377,7 @@ fn ensure_block_entity(level: &mut Lvl<'_, '_>, pos: Pos, state: u32) {
 // True when a living entity or another building blocker stands in the shape of a state.
 fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, state: u32, pos: Pos) -> bool {
     let view = LeaseView::new(&*level.chunks(), shared);
-    // Placement passes through scaffolding and powder snow, like CollisionContext placementContext.
+    // Placement passes through scaffolding and powder snow.
     let placement = magnetite_entity::Shaper {
         entity: true,
         placement: true,
@@ -431,7 +430,7 @@ fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, state: u32, pos: Pos
         if !s.alive || !blocks_building(kind) {
             continue;
         }
-        let b = Aabb::of_entity(Vec3::new(s.x, s.y, s.z), kind.width, kind.height);
+        let b = s.bbox();
         if boxes.iter().any(|x| x.intersects(&b)) {
             return true;
         }
@@ -439,7 +438,7 @@ fn obstructed(level: &mut Lvl<'_, '_>, shared: &Shared<'_>, state: u32, pos: Pos
     false
 }
 
-// Entities that stop block placing, like Entity.blocksBuilding.
+// Entities that stop block placing.
 fn blocks_building(kind: &magnetite_data::entities::EntityTypeInfo) -> bool {
     if kind.category != "misc" {
         return true;
@@ -466,7 +465,7 @@ fn place_block_item(
     let Some(block) = info.block.as_deref() else {
         return UseResult::Pass;
     };
-    // Game master blocks place only for a creative operator, like GameMasterBlockItem.
+    // Game master blocks place only for a creative operator.
     if info.class == "GameMasterBlockItem" && !m.game_master(shared) {
         return UseResult::Fail;
     }
@@ -499,7 +498,7 @@ fn place_block_item(
     if !behaviour(existing).can_be_replaced(existing, &pctx) {
         return UseResult::Fail;
     }
-    // The wall variant checks survival itself, others here, like BlockItem.canPlace.
+    // The wall variant checks survival itself, others here.
     let (state, survives) = match (&info.wall_block, &info.attachment) {
         (Some(wall), attach) => {
             let attach = attach
@@ -519,7 +518,7 @@ fn place_block_item(
         return UseResult::Fail;
     };
     let buildable = survives && !obstructed(level, shared, state, at);
-    // Plugins may allow or deny the place, like the Paper block can build event.
+    // Plugins may allow or deny the place.
     if !magnetite_block::plugin::can_build(at, m.id, state, buildable, uctx.hand) {
         return UseResult::Fail;
     }
@@ -585,7 +584,7 @@ fn place_block_item(
     UseResult::Success
 }
 
-// Standing or wall variant for signs, torches and banners, like StandingAndWallBlockItem.
+// Standing or wall variant for signs, torches and banners.
 fn standing_or_wall(
     level: &Lvl<'_, '_>,
     pctx: &PlaceContext,
@@ -648,7 +647,7 @@ fn entity_item(
             if uctx.face == Dir::Down {
                 return UseResult::Fail;
             }
-            // Like BlockPlaceContext, a replaceable clicked block is taken over.
+            // A replaceable clicked block is taken over.
             let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
             let at = if magnetite_block::state::is_replaceable(level.block(clicked)) {
                 clicked
@@ -673,7 +672,7 @@ fn entity_item(
             ) && air(at)
                 && air(up)
         } else {
-            // The stand box must touch no block shape and no entity, like ArmorStandItem.useOn.
+            // The stand box must touch no block shape and no entity.
             let (x, y, z) = (at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5);
             let (lo, hi) = ([x - 0.25, y, z - 0.25], [x + 0.25, y + 1.975, z + 0.25]);
             let blocked = [offset(at, Dir::Down), at, up].iter().any(|&p| {
@@ -761,7 +760,7 @@ impl magnetite_entity::BlockView for Cells<'_> {
     }
 }
 
-// Sets a cushion on top of the clicked block, like CushionItem useOn.
+// Sets a cushion on top of the clicked block.
 fn place_cushion(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     m: &Me,
@@ -857,7 +856,7 @@ pub(super) fn place_on_water(
     if uctx.item != item {
         set_hand(ctx.player, hand, uctx.item);
     }
-    // A pad that found no room above the build limit says so, like PlaceOnFluidBlockItem use.
+    // A pad that found no room above the build limit says so.
     let (_, max_y) = magnetite_data::dims::y_range(ctx.player.dim);
     if !result.consumes() && place_at[1] > max_y {
         build_limit_message(ctx.player, true, max_y);
@@ -865,7 +864,7 @@ pub(super) fn place_on_water(
     result
 }
 
-// True for a held item that tries to place a block or fluid and is ready, like wasBlockPlacementAttempt.
+// True for a held item that tries to place a block or fluid and is ready.
 fn placement_attempt(p: &crate::game::GameEntity, held: &ItemStack, tick: u64) -> bool {
     if held.is_empty() {
         return false;
@@ -882,7 +881,7 @@ fn placement_attempt(p: &crate::game::GameEntity, held: &ItemStack, tick: u64) -
     placer && !super::using::on_cooldown(p, held, tick)
 }
 
-/// Tells a player in red above the hotbar that spawn protection stopped a change, like sendSpawnProtectionMessage.
+/// Tells a player in red above the hotbar that spawn protection stopped a change.
 pub(crate) fn spawn_protection_message(p: &crate::game::GameEntity, pos: Pos) {
     if let Some(pl) = p.player() {
         let at = format!("{}, {}, {}", pos[0], pos[1], pos[2]);
@@ -898,7 +897,7 @@ pub(crate) fn spawn_protection_message(p: &crate::game::GameEntity, pos: Pos) {
     }
 }
 
-/// Tells a player in red above the hotbar that a build went past a height limit, like sendBuildLimitMessage.
+/// Tells a player in red above the hotbar that a build went past a height limit.
 pub(crate) fn build_limit_message(p: &crate::game::GameEntity, too_high: bool, limit: i32) {
     let key = if too_high {
         "build.tooHigh"
@@ -925,7 +924,7 @@ fn spawn_egg(
     uctx: &mut UseContext,
     clicked: Pos,
 ) -> UseResult {
-    // The type the stack's entity data names, like SpawnEggItem getType.
+    // The type the stack's entity data names.
     let patched_kind = match stack::patched(&uctx.item, "minecraft:entity_data") {
         Some(ComponentValue::TypedData(d)) => u32::try_from(d.kind)
             .ok()
@@ -1009,14 +1008,14 @@ fn spawn_egg(
     UseResult::Success
 }
 
-// Types whose entity data only operators may set, like EntityTypes OP_ONLY_CUSTOM_DATA.
+// Types whose entity data only operators may set.
 const OP_ONLY_DATA: [&str; 3] = [
     "minecraft:falling_block",
     "minecraft:command_block_minecart",
     "minecraft:spawner_minecart",
 ];
 
-// What the egg stack gives the new entity, like createDefaultStackConfig, with entity data merged.
+// What the egg stack gives the new entity, with entity data merged.
 fn egg_stack_config(
     mut e: magnetite_entity::Entity<std::convert::Infallible>,
     item: &ItemStack,
@@ -1073,7 +1072,7 @@ fn egg_stack_config(
     }
 }
 
-// Merges one compound into another, nested compounds key by key, like CompoundTag merge.
+// Merges one compound into another, nested compounds key by key.
 fn merge_tag(into: &mut magnetite_nbt::Compound, other: &magnetite_nbt::Compound) {
     for (k, v) in other {
         match (into.get_mut(k), v) {

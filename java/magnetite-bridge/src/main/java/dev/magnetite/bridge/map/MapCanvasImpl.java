@@ -10,7 +10,7 @@ import org.bukkit.map.MapPalette;
 import org.bukkit.map.MapView;
 import org.jspecify.annotations.Nullable;
 
-/** The drawing surface of one renderer, like CraftMapCanvas. */
+/** The drawing surface of one renderer. */
 @SuppressWarnings({"deprecation", "removal"})
 final class MapCanvasImpl implements MapCanvas {
 
@@ -110,7 +110,7 @@ final class MapCanvasImpl implements MapCanvas {
                 y += font.getHeight() + 1;
                 continue;
             } else if (ch == '§') {
-                // A section sign, a colour index and a semicolon change the colour, like CraftMapCanvas.
+                // A section sign, a colour index and a semicolon change the colour.
                 int j = text.indexOf(';', i);
                 if (j >= 0) {
                     try {

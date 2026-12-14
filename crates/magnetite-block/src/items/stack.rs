@@ -354,3 +354,14 @@ pub fn block_name(block: u32) -> &'static str {
         .name(block)
         .unwrap_or("minecraft:air")
 }
+
+/// True when an enchantment of a stack is in an enchantment tag.
+pub fn has_enchant_tag(stack: &ItemStack, tag: &str) -> bool {
+    let Some(reg) = magnetite_data::network::registry("minecraft:enchantment") else {
+        return false;
+    };
+    magnetite_entity::item_info::enchantments(stack)
+        .iter()
+        .filter_map(|(name, _)| reg.id_of(&format!("minecraft:{name}")))
+        .any(|id| in_tag("minecraft:enchantment", tag, id as i32))
+}

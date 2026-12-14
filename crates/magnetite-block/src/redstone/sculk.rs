@@ -28,7 +28,7 @@ pub(super) fn lookup(name: &str) -> Option<&'static dyn Behaviour> {
     }
 }
 
-/// Pitch of the amethyst resonance per frequency, like vanilla RESONANCE_PITCH_BEND.
+/// Pitch of the amethyst resonance per frequency.
 const RESONANCE_NOTES: [i32; 16] = [0, 0, 2, 4, 6, 7, 9, 10, 12, 14, 15, 18, 19, 21, 22, 24];
 
 fn facing(s: u32) -> Dir {
@@ -146,7 +146,11 @@ pub(crate) fn tick_listener(level: &mut dyn Level, pos: Pos) {
     }
     let freq = v.event.frequency();
     let dist = block_distance(containing(v.pos), pos);
-    let power = redstone_strength(dist, radius(calibrated));
+    let range = level
+        .block_entity(pos)
+        .and_then(crate::sculk::listener_range)
+        .unwrap_or_else(|| radius(calibrated));
+    let power = redstone_strength(dist, range);
     let source = v.source.map(|(id, uuid)| Source {
         uuid,
         ..Source::by_id(id)
@@ -154,7 +158,7 @@ pub(crate) fn tick_listener(level: &mut dyn Level, pos: Pos) {
     activate(level, pos, s, power, freq, source);
 }
 
-/// Forces a step vibration from an entity walking on a sensor, like vanilla stepOn.
+/// Forces a step vibration from an entity walking on a sensor.
 pub fn step_on(level: &mut dyn Level, pos: Pos, entity: &Source, at: [f64; 3], warden: bool) {
     let s = level.block(pos);
     if is_sensor(s).is_none() || !can_activate(s) || warden {
@@ -208,7 +212,7 @@ fn activate(
     }
 }
 
-// Amethyst next to an active sensor passes the frequency on, like vanilla tryResonateVibration.
+// Amethyst next to an active sensor passes the frequency on.
 fn resonate(level: &mut dyn Level, pos: Pos, freq: i32, source: Option<Source>) {
     let Some(event) = GameEvent::resonance(freq) else {
         return;

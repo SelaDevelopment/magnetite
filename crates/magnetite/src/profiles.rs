@@ -1,4 +1,4 @@
-// The name to UUID resolver, like the vanilla name cache. Lookups never block the tick.
+// The name to UUID resolver. Lookups never block the tick.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -20,7 +20,7 @@ use uuid::Uuid;
 
 /// Sub operations of the cache read host call.
 mod sub {
-    /// The entry of a name, expired or not, like the Paper getIfCached.
+    /// The entry of a name, expired or not.
     pub const BY_NAME: i32 = 0;
     /// The entry of a UUID.
     pub const BY_ID: i32 = 1;
@@ -81,7 +81,7 @@ impl<T: Clone> Flight<T> {
     }
 }
 
-// The sources whose lines keep their order, like the vanilla threads that ran them one by one.
+// The sources whose lines keep their order.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Queue {
     Console,
@@ -156,9 +156,9 @@ pub(crate) struct Profiles {
     cache: Arc<Mutex<UserCache>>,
     repo: Mutex<ProfileRepository>,
     runtime: tokio::runtime::Handle,
-    // Whether names go to the profile service, like the Paper proxy online mode.
+    // Whether names go to the profile service.
     lookups: bool,
-    // Whether a name without an account gets an offline one, like resolveOfflineUsers.
+    // Whether a name without an account gets an offline one.
     offline: bool,
     flights: Mutex<HashMap<String, Arc<Flight<Profile>>>>,
     fetches: Mutex<HashMap<Uuid, Arc<Flight<GameProfile>>>>,
@@ -210,7 +210,7 @@ impl Profiles {
         *self.repo.lock() = repo;
     }
 
-    /// The cached account of a name, an expired entry dropped, like get without the lookup.
+    /// The cached account of a name, an expired entry dropped.
     pub(crate) fn cached(&self, name: &str) -> Option<Profile> {
         let (found, changed) = self.cache.lock().get(name, now_ms());
         if changed {
@@ -219,7 +219,7 @@ impl Profiles {
         found
     }
 
-    /// Adds an account for a month and saves soon after, like add.
+    /// Adds an account for a month and saves soon after.
     pub(crate) fn add(&self, profile: Profile) {
         self.cache.lock().add(profile, now_ms());
         self.dirty.store(true, Ordering::Relaxed);
@@ -236,7 +236,7 @@ impl Profiles {
         None
     }
 
-    // A name without an account like createUnknownProfile, cached like any answer.
+    // A name without an account, cached like any answer.
     fn unknown(&self, name: &str) -> Option<Profile> {
         if !self.offline {
             return None;
@@ -276,7 +276,7 @@ impl Profiles {
         flight
     }
 
-    /// Starts the session server fetch of a UUID like fetchProfile, or joins the one in flight.
+    /// Starts the session server fetch of a UUID, or joins the one in flight.
     pub(crate) fn fetch(self: &Arc<Self>, id: Uuid) -> Arc<Flight<GameProfile>> {
         let mut fetches = self.fetches.lock();
         if let Some(f) = fetches.get(&id) {
@@ -294,7 +294,7 @@ impl Profiles {
         flight
     }
 
-    /// Resolves a name like the vanilla get, waiting for the profile service on a miss.
+    /// Resolves a name, waiting for the profile service on a miss.
     pub(crate) fn resolve_blocking(self: &Arc<Self>, name: &str) -> Option<Profile> {
         match self.without_lookup(name) {
             Some(known) => known,
@@ -320,7 +320,7 @@ impl Profiles {
         })
     }
 
-    /// Puts a joining player in the cache like placeNewPlayer, returning a stale cached name.
+    /// Puts a joining player in the cache, returning a stale cached name.
     pub(crate) fn joined(&self, uuid: Uuid, name: &str) -> Option<String> {
         let old = self.cache.lock().by_id(uuid).map(|p| p.name);
         self.add(Profile {
@@ -440,12 +440,12 @@ impl Game {
             .map_or(NameLookup::Unknown, NameLookup::Found)
     }
 
-    /// A management player by name, like the vanilla fetchUserByName with the name cache.
+    /// A management player by name.
     pub(crate) fn user_by_name(&self, name: &str) -> Option<Profile> {
         self.profiles()?.resolve_now(name)
     }
 
-    /// A management player by UUID, like the vanilla getUser, from the cache or session server.
+    /// A management player by UUID, from the cache or session server.
     pub(crate) fn user_by_id(&self, id: Uuid) -> Option<Profile> {
         let p = self.profiles()?;
         let cached = p.cache.lock().by_id(id);
@@ -685,7 +685,7 @@ impl GameHost {
         Ok(())
     }
 
-    /// The lookup call, like the vanilla get. It blocks while the service answers.
+    /// The lookup call. It blocks while the service answers.
     pub(crate) fn profile_lookup(
         &self,
         r: &mut WireReader<'_>,

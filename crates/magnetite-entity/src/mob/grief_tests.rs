@@ -503,7 +503,7 @@ fn a_dead_enderman_drops_its_block() {
         "the melon as mined with a silk touch diamond axe"
     );
     assert_eq!(e.rng.next_long(), draws, "the mob random is untouched");
-    // With the mob drops rule off, as the enderman saw on its last tick, nothing comes.
+    // With the mob drops rule off, nothing comes.
     e.m().world_facts.no_mob_drops = true;
     drops.clear();
     e.enderman_death_drop(&mut drops);

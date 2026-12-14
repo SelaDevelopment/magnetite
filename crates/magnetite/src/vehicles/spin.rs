@@ -1,4 +1,4 @@
-// The riptide spin attack hits the first living thing touched, like Player.doAutoAttackOnTouch.
+// The riptide spin attack hits the first living thing touched.
 
 use crate::game::{Game, GameEntity};
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -32,7 +32,7 @@ pub(crate) fn start_spin(e: &mut GameEntity, until: u64, item: ItemStack, hand: 
     }
 }
 
-// A full strength attack with the spinning trident on a touched entity, like Player attack.
+// A full strength attack with the spinning trident on a touched entity.
 fn spin_hit(game: &mut Game, id: i32, target: i32, spin: &Spin) {
     let mut fx = Vec::new();
     {
@@ -76,7 +76,7 @@ pub(crate) fn tick(game: &mut Game) {
         let Some(spin) = p.player().and_then(|s| s.actions.spin.clone()) else {
             continue;
         };
-        // The box the player sweeps this tick, like checkAutoSpinAttack.
+        // The box the player sweeps this tick.
         let bbox = p.bbox();
         let mut hit = None;
         if now < spin.until {

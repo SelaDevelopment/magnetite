@@ -15,6 +15,7 @@ mod combat;
 mod command_blocks;
 mod commands;
 mod compass;
+mod conduit;
 pub mod config;
 mod console;
 mod containers;
@@ -46,11 +47,13 @@ mod host_mobs;
 mod host_ops;
 mod host_species;
 mod host_templates;
+mod host_tiles;
 mod host_world;
 mod host_world_queries;
 mod interact;
 mod item_meta;
 mod item_slots;
+mod kills;
 mod legacy_blocks;
 mod libraries;
 mod light;
@@ -65,6 +68,7 @@ mod mob_world;
 mod mobs;
 mod mount_menu;
 mod mounts;
+mod names;
 mod native_entity;
 mod native_plugins;
 mod native_world;
@@ -75,6 +79,7 @@ mod pipelines;
 mod piston_push;
 mod player_equip;
 mod player_events;
+mod player_pose;
 mod plugin_brewing;
 mod plugin_client;
 mod plugin_commands;
@@ -105,6 +110,7 @@ mod relations;
 mod reload;
 mod remote;
 mod scan;
+mod scores;
 mod snapshots;
 mod spawn_hooks;
 mod spawners;
@@ -320,6 +326,7 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
 
 /// Starts networking and the tick thread.
 pub fn start(config: Config) -> anyhow::Result<Handle> {
+    storage::check_world(&config)?;
     containers::init();
     // Plugins get Mojang authlib and when needed Mojang's server jar downloaded, never shipped.
     if config.plugins {

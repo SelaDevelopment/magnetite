@@ -1,4 +1,4 @@
-// Hoglin and zoglin hits, the throw after a hit or a shield block, like vanilla HoglinBase.
+// Hoglin and zoglin hits, the throw after a hit or a shield block.
 
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Rng, Vec3, mth};
@@ -39,7 +39,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A hoglin turned baby or adult and takes the matching bite, like vanilla ageBoundaryReached.
+    /// A hoglin turned baby or adult and takes the matching bite.
     pub(crate) fn hoglin_age_boundary(&mut self) {
         let base = if self.hoglin_baby() {
             BABY_ATTACK
@@ -49,14 +49,14 @@ impl<P> Entity<P> {
         self.set_attack_base(base);
     }
 
-    /// A loaded baby zoglin bites softly, like vanilla Zoglin setBaby.
+    /// A loaded baby zoglin bites softly.
     pub(crate) fn zoglin_loaded(&mut self) {
         if self.kind.name == "minecraft:zoglin" && self.hoglin_baby() {
             self.set_attack_base(BABY_ATTACK);
         }
     }
 
-    /// Damage of a hoglin or zoglin hit, rolled by the level random like hurtAndThrowTarget.
+    /// Damage of a hoglin or zoglin hit, rolled by the level random.
     pub(crate) fn hoglin_damage(&mut self, attack: f32, level: &impl Level) -> f32 {
         let whole = attack as i32;
         if self.hoglin_baby() || whole <= 0 {
@@ -88,7 +88,7 @@ impl<P> Entity<P> {
         Some(Vec3::new(h.x * cos + h.z * sin, up, h.z * cos - h.x * sin))
     }
 
-    /// A shield stopped this attacker like blockedByItem. Returns the push for the defender.
+    /// A shield stopped this attacker. Returns the push for the defender.
     pub fn shield_blocked(
         &mut self,
         defender: Vec3,

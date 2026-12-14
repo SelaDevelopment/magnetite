@@ -1,4 +1,4 @@
-// Fish, axolotls and tadpoles caught in a water bucket and let out again, like Bucketable.
+// Fish, axolotls and tadpoles caught in a water bucket and let out again.
 
 use crate::entity::Entity;
 use crate::item_info::patched;
@@ -6,7 +6,7 @@ use magnetite_data::entity_data::{ageable_mob, axolotl, entity as base, tadpole,
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack, MetaValue, TypedComponent};
 
-/// Flags a bucket keeps only while they are set, like saveDefaultDataToBucketTag.
+/// Flags a bucket keeps only while they are set.
 const FLAGS: [&str; 5] = ["NoAI", "Silent", "NoGravity", "Glowing", "Invulnerable"];
 
 // Packed tropical fish patterns in the order of TropicalFish Pattern values.
@@ -14,7 +14,7 @@ const PATTERNS: [i32; 12] = [
     0x000, 0x100, 0x200, 0x300, 0x400, 0x500, 0x001, 0x101, 0x201, 0x301, 0x401, 0x501,
 ];
 
-// Pattern, base color and pattern color of the common tropical fish, like COMMON_VARIANTS.
+// Pattern, base color and pattern color of the common tropical fish.
 const COMMON: [(i32, i32, i32); 22] = [
     (0x101, 1, 7),
     (0x001, 7, 7),
@@ -72,7 +72,7 @@ pub fn bucket_item(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// The sound of a mob going into a bucket, like getPickupSound.
+/// The sound of a mob going into a bucket.
 pub fn pickup_sound(kind: &str) -> &'static str {
     match short(kind) {
         "axolotl" => "minecraft:item.bucket.fill_axolotl",
@@ -188,7 +188,7 @@ pub fn fish_bucket<P>(e: &Entity<P>) -> Option<ItemStack> {
     Some(bucket)
 }
 
-// A random tropical fish, like TropicalFish finalizeSpawn without group data.
+// A random tropical fish.
 fn random_tropical(roll: &mut dyn FnMut(i32) -> i32) -> i32 {
     let (pattern, base_color, pattern_color) = if roll(10) < 9 {
         COMMON[roll(COMMON.len() as i32) as usize]
@@ -206,7 +206,7 @@ fn var_int(bucket: &ItemStack, name: &str) -> Option<i32> {
     }
 }
 
-/// Saved data of the mob a fish bucket lets out, like MobBucketItem spawn.
+/// Saved data of the mob a fish bucket lets out.
 pub fn fish_bucket_spawn_data(
     kind: &str,
     bucket: &ItemStack,

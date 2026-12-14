@@ -17,6 +17,14 @@ fn chat(s: &mut TestServer) -> Vec<String> {
         if magnetite_protocol::read_varint(&mut r).ok() == Some(SystemChat::ID)
             && let Ok(c) = SystemChat::decode(&mut r)
         {
+            // The item a message shows on hover keeps its components.
+            if let Some(magnetite_text::HoverEvent::Other(item)) = c.message.style.hover.as_deref()
+            {
+                out.push(format!(
+                    "dc shows {}",
+                    magnetite_nbt::Tag::Compound(item.clone())
+                ));
+            }
             out.push(magnetite_command::lang::render(&c.message));
         }
     }
@@ -85,12 +93,33 @@ fn plugins_read_and_write_item_data_components() {
         "dc type 4 true true",
         "dc stick HEAD 4.0 magnetite:wand",
         "dc bundle Edge 10",
+        "dc bytes true Edge",
+        "dc many 3 true true true",
+        "dc yaml true true true true",
+        "dc saved 10",
+        "dc empty refused",
+        "dc hover",
+        "dc hovered true",
+        "dc names Edge block.minecraft.stone",
+        "dc use 72000 32 140 0",
+        "dc similar true true true true false true",
         "dc player false true",
         "dc held 10 Edge true",
         "dc done",
     ];
     for w in want {
         assert!(lines.iter().any(|l| l == w), "missing {w:?} in {lines:#?}");
+    }
+    let shows = lines.iter().find(|l| l.starts_with("dc shows "));
+    let shows = shows.expect("the hover reached the player");
+    for part in [
+        "show_item",
+        "minecraft:paper",
+        "gold",
+        "minecraft:unbreaking",
+        "magnetite:seat",
+    ] {
+        assert!(shows.contains(part), "missing {part} in {shows}");
     }
     // The stack in the hotbar is a real Rust item with the components the plugin set.
     let e = s.game.entities.get(id).expect("player");

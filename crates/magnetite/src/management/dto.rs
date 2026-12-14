@@ -10,7 +10,7 @@ use uuid::Uuid;
 /// A decode result whose error is the vanilla codec message.
 pub(crate) type R<T> = Result<T, String>;
 
-/// Source of bans made without one, like vanilla BAN_SOURCE.
+/// Source of bans made without one.
 pub(crate) const BAN_SOURCE: &str = "Management server";
 /// Reason of bans made without one.
 pub(crate) const BAN_REASON: &str = "Banned by an operator.";
@@ -88,7 +88,7 @@ fn uuid_of(v: &Value) -> R<Uuid> {
     Err(format!("Invalid UUID {s}: Invalid UUID string: {s}"))
 }
 
-// Reads an ISO 8601 instant like ISO_INSTANT, as milliseconds since 1970 like a Java Date.
+// Reads an ISO 8601 instant like ISO_INSTANT.
 fn instant_of(v: &Value) -> R<i64> {
     let s = str_of(v)?;
     let b = s.as_bytes();
@@ -161,7 +161,7 @@ pub(crate) fn player_of(v: &Value) -> R<PlayerRef> {
     })
 }
 
-/// A player as vanilla PlayerDto writes it.
+/// A player with its id and name.
 pub(crate) fn player_json(id: Uuid, name: &str) -> Value {
     json!({"id": id.to_string(), "name": name})
 }
@@ -178,7 +178,7 @@ pub(crate) fn player_ref_json(p: &PlayerRef) -> Value {
     Value::Object(m)
 }
 
-/// A moment as DateTimeFormatter.ISO_INSTANT writes a Java Date, milliseconds only when set.
+/// A moment in UTC, with milliseconds only when set.
 pub(crate) fn instant_json(ms: i64) -> String {
     let ((y, mo, d), (h, mi, s), millis) = magnetite_command::lists::utc_parts(ms);
     let frac = if millis == 0 {
@@ -219,7 +219,7 @@ pub(crate) fn user_ban_of(v: &Value) -> R<UserBanIn> {
     })
 }
 
-/// A user ban as vanilla UserBanDto writes it.
+/// The ban of a player.
 pub(crate) fn user_ban_json(b: &Ban) -> Option<Value> {
     let p = b.profile.as_ref()?;
     Some(with_expiry(
@@ -275,7 +275,7 @@ pub(crate) fn ip_ban_of(v: &Value) -> R<IpBanIn> {
     })
 }
 
-/// An IP ban as vanilla IpBanDto writes it.
+/// The ban of an address.
 pub(crate) fn ip_ban_json(b: &Ban) -> Option<Value> {
     let ip = b.ip.as_ref()?;
     Some(with_expiry(
@@ -300,12 +300,12 @@ pub(crate) fn operator_of(v: &Value) -> R<OperatorIn> {
     })
 }
 
-/// A permission level, clamped into range like the vanilla id map.
+/// A permission level, clamped into range.
 pub(crate) fn permission_level_of(v: &Value) -> R<u8> {
     Ok(int_of(v)?.clamp(0, 4) as u8)
 }
 
-/// An operator as vanilla OperatorDto writes it.
+/// An operator with its level.
 pub(crate) fn operator_json(p: &Profile, level: u8, bypass: bool) -> Value {
     json!({"player": player_json(p.uuid, &p.name), "permissionLevel": level, "bypassesPlayerLimit": bypass})
 }
@@ -427,7 +427,7 @@ pub(crate) fn rule_update_of(v: &Value) -> R<(usize, RuleValue)> {
     Ok((i, v))
 }
 
-/// A game rule with its type, like the vanilla typed codec.
+/// A game rule with its type.
 pub(crate) fn rule_json(i: usize, v: RuleValue) -> Value {
     let key = format!("minecraft:{}", RULES[i].id);
     match v {

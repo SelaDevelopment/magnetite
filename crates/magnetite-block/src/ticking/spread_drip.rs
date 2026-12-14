@@ -35,7 +35,7 @@ pub(super) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
     }
 }
 
-/// Level event a stalactite plays when it breaks after a fall, like getStalactiteLandingSound.
+/// Level event a stalactite plays when it breaks after a fall.
 pub(crate) fn landing_event(state: u32) -> Option<i32> {
     if !speleothem(state) {
         return None;
@@ -223,7 +223,7 @@ fn is_stalagmite_start(level: &dyn Level, state: u32, pos: Pos) -> bool {
     is_stalagmite(state) && bid(level.block(below(pos))) != bid(state)
 }
 
-// True when an icicle melts here from heat, block light or a melting block below, like wouldMelt.
+// True when an icicle melts here from heat, block light or a melting block below.
 fn icicle_would_melt(level: &dyn Level, pos: Pos) -> bool {
     let melts = |p: Pos| in_tag(level.block(p), "minecraft:melts_icicle_above");
     evaporates(level)
@@ -339,7 +339,7 @@ impl Speleothem {
     fn grow(&self, level: &mut dyn Level, from: Pos, to: Dir) {
         let target = offset(from, to);
         let existing = level.block(target);
-        // Icicles never merge their tips, like shouldMergeTips.
+        // Icicles never merge their tips.
         if self.unmerged_tip(existing, to.opposite()) && self.kind != Kind::Icicle {
             let (stalactite, stalagmite) = if tip_dir(existing) == Dir::Up {
                 (above(target), target)
@@ -401,7 +401,7 @@ impl Speleothem {
         }
     }
 
-    // A melting icicle that hangs falls and any other breaks, like IcicleBlock.randomTick.
+    // A melting icicle that hangs falls and any other breaks.
     fn icicle_melt(&self, level: &mut dyn Level, state: u32, pos: Pos) {
         if !is_stalagmite(state) && (!is_tip(state, true) || is_air(level.block(below(pos)))) {
             fall_stalactite(level, state, pos);
@@ -434,6 +434,21 @@ fn fall_stalactite(level: &mut dyn Level, state: u32, pos: Pos) {
 }
 
 impl Behaviour for Speleothem {
+    fn projectile_hit(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        _hit: [f64; 3],
+        _face: Dir,
+        shot: &crate::Shot<'_>,
+    ) {
+        // Only a fast thrown trident breaks it.
+        if shot.kind == "minecraft:trident" && shot.speed > 0.6 && shot.breaks(pos, state) {
+            crate::ticking::util::destroy(level, pos);
+        }
+    }
+
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let wanted = if ctx.nearest_looking_vertical() == Dir::Up {
             Dir::Down
@@ -458,7 +473,7 @@ impl Behaviour for Speleothem {
         if self.kind != Kind::Icicle {
             return Some(s);
         }
-        // An icicle that starts a column is attached, like IcicleBlock getStateForPlacement.
+        // An icicle that starts a column is attached.
         let attached =
             is_stalactite_start(level, s, ctx.pos) || is_stalagmite_start(level, s, ctx.pos);
         Some(with_flag(s, "attached", attached))

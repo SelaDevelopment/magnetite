@@ -51,7 +51,7 @@ fn frame_key(entity: i32) -> String {
     format!("frame-{entity}")
 }
 
-// What one player has done with a map, like MapItemSavedData HoldingPlayer.
+// What one player has done with a map.
 struct Holder {
     dirty_data: bool,
     min: (i32, i32),
@@ -146,7 +146,7 @@ impl MapData {
         self.decos.iter().map(|(_, d)| d.clone()).collect()
     }
 
-    /// A new map around a point, like createFresh.
+    /// A new map around a point.
     pub fn fresh(x: f64, z: f64, scale: u8, tracking: bool, unlimited: bool, dim: &str) -> Self {
         let size = 128 * (1i32 << scale);
         let ax = ((x + 64.0) / f64::from(size)).floor() as i32;
@@ -169,7 +169,7 @@ impl MapData {
         }
     }
 
-    // Water and land from biomes, like MapItem renderBiomePreviewMap.
+    // Water and land from biomes.
     fn render_biome_preview(&mut self, water: &dyn Fn(i32, i32) -> bool) {
         let scale = 1i32 << self.scale;
         let (ux, uz) = (self.cx / scale - 64, self.cz / scale - 64);
@@ -314,7 +314,7 @@ impl MapData {
         (adj * 16.0 / 360.0) as i8
     }
 
-    // Adds or moves a marker, like addDecoration.
+    // Adds or moves a marker.
     fn add_deco(&mut self, kind: i32, key: &str, at: [f64; 3], name: Option<String>, time: u64) {
         let (x, z, yaw) = (at[0], at[1], at[2]);
         let scaling = (1 << self.scale) as f32;
@@ -989,7 +989,7 @@ const NORMAL: u8 = 1;
 const HIGH: u8 = 2;
 
 impl MapData {
-    // Recolors the part of the map around a player, like MapItem update.
+    // Recolors the part of the map around a player.
     fn update(&mut self, who: &Who, step_player: i32, cols: &Column<'_>, ceiling: bool) {
         let scale = 1i32 << self.scale;
         let (cx, cz) = (self.cx, self.cz);

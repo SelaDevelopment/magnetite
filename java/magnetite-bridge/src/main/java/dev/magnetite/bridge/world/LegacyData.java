@@ -9,7 +9,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.material.MaterialData;
 import org.jspecify.annotations.Nullable;
 
-/** Legacy material data of block states, built like CraftLegacy, first legacy value wins. */
+/** Legacy material data of block states, built, first legacy value wins. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class LegacyData {
 
@@ -95,7 +95,7 @@ public final class LegacyData {
         return t;
     }
 
-    /** The legacy material data of a state, like CraftLegacy toLegacy, legacy air when none. */
+    /** The legacy material data of a state, legacy air when none. */
     MaterialData toLegacy(int state, String blockKey) {
         Integer packed = dataToMaterial.get(state);
         if (packed == null) {
@@ -107,13 +107,13 @@ public final class LegacyData {
         return packed == null ? new MaterialData(Material.LEGACY_AIR) : unpack(packed);
     }
 
-    /** The state of legacy material data, like CraftLegacy fromLegacyData, air when none. */
+    /** The state of legacy material data, air when none. */
     int fromLegacy(Material legacy, byte data) {
         Integer state = materialToData.get(pack(legacy, data));
         return state == null ? 0 : state;
     }
 
-    /** The legacy data value of block data, like Block getData. */
+    /** The legacy data value of block data. */
     public static byte rawData(BlockData data) {
         return materialData(data).getData();
     }
@@ -123,7 +123,7 @@ public final class LegacyData {
         return tables().toLegacy(StateBlockData.stateOf(data), data.getMaterial().getKey().toString());
     }
 
-    /** The legacy material of a modern block material, like CraftLegacy toLegacy. */
+    /** The legacy material of a modern block material. */
     public static Material legacyOf(Material material) {
         if (material.isLegacy()) {
             return material;
@@ -135,7 +135,7 @@ public final class LegacyData {
         return materialData(material.createBlockData()).getItemType();
     }
 
-    /** Block data from a legacy material and data value, like CraftMagicNumbers getBlock. */
+    /** Block data from a legacy material and data value. */
     public static BlockData blockData(Material material, byte data) {
         int state = tables().fromLegacy(legacyOf(material), data);
         BlockData out = StateBlockData.ofState(state);

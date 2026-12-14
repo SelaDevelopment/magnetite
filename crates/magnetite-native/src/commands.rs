@@ -201,7 +201,7 @@ fn walk(
         return Ok(node.executor().cloned());
     }
     let mut denied = false;
-    // Literals win over arguments, like in Brigadier.
+    // Literals win over arguments.
     let mut order: Vec<&CommandNode> = node.children().iter().collect();
     order.sort_by_key(|c| !matches!(c.kind(), NodeKind::Literal(_)));
     for child in order {
@@ -354,7 +354,7 @@ fn parse(
                     ArgumentValue::Entities(p.iter().map(PlayerHandle::entity).collect())
                 }
                 Picked::Players(p) => ArgumentValue::Players(p),
-                // Like vanilla, a selector of any entity is refused where only players fit.
+                // A selector of any entity is refused where only players fit.
                 Picked::Entities(_)
                     if matches!(ty, ArgumentType::Player | ArgumentType::Players) =>
                 {
@@ -408,7 +408,7 @@ fn all_entities(server: &dyn Server) -> Vec<EntityHandle> {
         .collect()
 }
 
-// Resolves a selector without arguments, a player name or a UUID, like vanilla does.
+// Resolves a selector without arguments, a player name or a UUID.
 fn select(w: &str, source: &dyn CommandSource, server: &dyn Server) -> Option<Picked> {
     // Selectors sort from the source, or from the overworld spawn for the console.
     let origin = source

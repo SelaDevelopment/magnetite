@@ -13,7 +13,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.ServerLinks;
 import org.jspecify.annotations.Nullable;
 
-/** Server links like CraftServerLinks, sent to Rust on every change of the live instance. */
+/** Server links, sent to Rust on every change of the live instance. */
 public final class MagnetiteServerLinks implements ServerLinks {
 
     private static volatile @Nullable MagnetiteServerLinks live;
@@ -26,7 +26,7 @@ public final class MagnetiteServerLinks implements ServerLinks {
         this.links = new ArrayList<>(links);
     }
 
-    /** Returns the live links, made from the bug report link on first use like vanilla. */
+    /** Returns the live links, made from the bug report link on first use. */
     public static MagnetiteServerLinks live(String bugReportLink) {
         MagnetiteServerLinks l = live;
         if (l == null) {
@@ -46,7 +46,7 @@ public final class MagnetiteServerLinks implements ServerLinks {
         return l;
     }
 
-    // Only http and https links pass, like vanilla parseAndValidateUntrustedUri.
+    // Only http and https links pass.
     private static @Nullable URI untrusted(String link) {
         try {
             URI uri = new URI(link);

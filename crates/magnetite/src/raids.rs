@@ -186,7 +186,7 @@ impl Raid {
         self.status = Status::Stopped;
     }
 
-    // Tells plugins why the raid stops, then stops it, like callRaidStopEvent before stop.
+    // Tells plugins why the raid stops, then stops it.
     fn stop_for(&mut self, dim: u8, reason: &str) {
         raid_event(dim, event::STOP, self, |w| {
             w.str(reason);
@@ -233,9 +233,9 @@ impl Raid {
 struct WorldRaids {
     raids: Vec<Raid>,
     dirty: bool,
-    // Last raid id handed out, like vanilla Raids nextId.
+    // Last raid id handed out.
     next_id: i32,
-    // Ticks of the world, saved like vanilla.
+    // Ticks of the world, saved.
     ticks: i32,
 }
 
@@ -246,7 +246,7 @@ pub(crate) struct Raids {
     worlds: HashMap<u8, WorldRaids>,
     // World the raid tick works on.
     active: u8,
-    // Where each player got raid omen, kept across worlds like the vanilla player field.
+    // Where each player got raid omen, kept across worlds.
     omen_pos: HashMap<i32, [i32; 3]>,
 }
 
@@ -459,7 +459,7 @@ fn create_or_extend(game: &mut Game, player: i32, at: [i32; 3]) {
         r.id = w.next_id;
         r
     });
-    // Like createOrExtendRaid of Paper, a new or stronger raid asks the trigger event.
+    // A new or stronger raid asks the trigger event.
     let raid = match (existing, &fresh) {
         (Some(i), _) => game.raids.cur().get(i),
         (None, r) => r.as_ref(),
@@ -521,7 +521,7 @@ fn block_at(game: &Game, x: i32, y: i32, z: i32) -> u32 {
         })
 }
 
-// A standing spot for a raider, like the ravager spawn check.
+// A standing spot for a raider.
 fn spot_ok(game: &Game, p: [i32; 3]) -> bool {
     let below = block_at(game, p[0], p[1] - 1, p[2]);
     let at = block_at(game, p[0], p[1], p[2]);
@@ -586,7 +586,7 @@ fn bar(game: &Game, id: i32, op: BossEventOp, bar: Uuid) {
 fn sync_players(game: &mut Game, idx: usize) {
     let center = game.raids.cur()[idx].center;
     let mut now = HashSet::new();
-    // Only players of the world of the raid see its bar, like the vanilla level player list.
+    // Only players of the world of the raid see its bar.
     for (&id, _) in game.world_views() {
         if let Some(e) = unsafe { game.entities.get_shared(id) }
             && e.player().is_some()
@@ -787,6 +787,11 @@ fn join(game: &mut Game, idx: usize, wave: i32, id: i32) {
     r.total_health += health;
 }
 
+// True for raiders that may lead a wave.
+fn may_lead(name: &str) -> bool {
+    matches!(name, "pillager" | "vindicator" | "evoker" | "illusioner")
+}
+
 // Raiders path to the raid centre through the mob raid goal while the raid is active.
 fn march(game: &mut Game, idx: usize) {
     let (center, active) = {
@@ -800,15 +805,19 @@ fn march(game: &mut Game, idx: usize) {
             f64::from(center[2]) + 0.5,
         )
     });
-    let ids: Vec<i32> = game.raids.cur()[idx]
+    let r = &game.raids.cur()[idx];
+    let members: Vec<(i32, bool)> = r
         .raiders
-        .values()
-        .flatten()
-        .copied()
+        .iter()
+        .flat_map(|(wave, ids)| {
+            let missing = active && !r.leaders.contains_key(wave);
+            ids.iter().map(move |&id| (id, missing))
+        })
         .collect();
-    for id in ids {
+    for (id, missing) in members {
         if let Some(m) = game.entities.get_mut(id).and_then(|e| e.mob_mut()) {
             m.x.raid_goal = goal;
+            m.x.leaderless = missing && may_lead(m.x.name);
         }
     }
 }
@@ -1200,7 +1209,7 @@ fn drop_departed(game: &mut Game) {
     }
 }
 
-/// Per tick raid work of the ticking world in the serial phase, like each vanilla level.
+/// Per tick raid work of the ticking world in the serial phase.
 pub(crate) fn tick(game: &mut Game) {
     let dim = game.dims.active;
     game.raids.active = dim;
@@ -1329,7 +1338,7 @@ impl Raid {
     }
 }
 
-// Raids are saved data of each world in its data folder, like vanilla and Paper.
+// Raids are saved data of each world in its data folder.
 fn raids_file(root: &std::path::Path, dim: u8) -> std::path::PathBuf {
     root.join(crate::worlds::folder(dim))
         .join("data/minecraft/raids.dat")
@@ -1338,7 +1347,7 @@ fn raids_file(root: &std::path::Path, dim: u8) -> std::path::PathBuf {
 // The raids a world saved, older overworlds kept them in the root data folder.
 fn load_world(root: &std::path::Path, dim: u8) -> WorldRaids {
     use magnetite_nbt::Tag;
-    // Like vanilla, a world without the file starts dirty so its raids.dat gets written.
+    // A world without the file starts dirty so its raids.dat gets written.
     let mut out = WorldRaids {
         dirty: true,
         next_id: 1,
@@ -1431,6 +1440,20 @@ impl Raids {
         (save && w.dirty).then(|| (raids_file(&self.root, dim), w.to_file()))
     }
 
+    /// Makes a raider the leader of its wave.
+    pub(crate) fn lead(&mut self, id: i32) {
+        for w in self.worlds.values_mut() {
+            for r in &mut w.raids {
+                let wave = r.raiders.iter().find(|(_, ids)| ids.contains(&id));
+                if let Some(wave) = wave.map(|(w, _)| *w) {
+                    r.leaders.insert(wave, id);
+                    w.dirty = true;
+                    return;
+                }
+            }
+        }
+    }
+
     /// The raid id, wave and captain flag of a raider, for its save.
     pub(crate) fn membership(&self, id: i32) -> Option<(i32, i32, bool)> {
         for r in self.worlds.values().flat_map(|w| &w.raids) {
@@ -1470,7 +1493,7 @@ impl Raids {
             2 => {
                 let (id, waves) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
                 let raid = world.raids.iter_mut().find(|x| x.id == id).ok_or(-1)?;
-                // Like Paper, at least one wave, at most the seven of hard, not below those spawned.
+                // At least one wave, at most the seven of hard, not below those spawned.
                 if !(1..=7).contains(&waves) || waves < raid.groups_spawned {
                     return Err(-1);
                 }

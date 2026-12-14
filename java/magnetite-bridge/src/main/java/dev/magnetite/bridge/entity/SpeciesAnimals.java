@@ -183,7 +183,7 @@ final class SpeciesAnimals {
         on(h, "setVariant", 1, (id, s, a) -> {
             throw new UnsupportedOperationException("Not supported.");
         });
-        // Like Paper, eating grass and eating hay are the one eating flag, eating is the open mouth.
+        // Eating grass and eating hay are the one eating flag, eating is the open mouth.
         bool(h, "isEatingHaystack", "setEatingHaystack", "eating_haystack");
         bool(h, "isEatingGrass", "setEatingGrass", "eating_haystack");
         bool(h, "isRearing", "setRearing", "rearing");
@@ -198,7 +198,7 @@ final class SpeciesAnimals {
             }
             return put(id, "strength", strength);
         });
-        // A caravan is a link between two llamas that no save keeps, like vanilla.
+        // A caravan is a link between two llamas that no save keeps.
         on(Llama.class, "getCaravanHead", 0, (id, s, a) -> llama(local(id, "caravan_head", -1)));
         on(Llama.class, "getCaravanTail", 0, (id, s, a) -> llama(local(id, "caravan_tail", -1)));
         on(Llama.class, "hasCaravanTail", 0, (id, s, a) -> llama(local(id, "caravan_tail", -1)) != null);
@@ -282,7 +282,7 @@ final class SpeciesAnimals {
             Panda panda = (Panda) s;
             Panda.Gene main = panda.getMainGene();
             Panda.Gene hidden = panda.getHiddenGene();
-            // Like Panda.Gene getVariantFromGenes, a recessive gene shows only when doubled.
+            // A recessive gene shows only when doubled.
             if (!main.isRecessive()) {
                 return main;
             }
@@ -340,7 +340,7 @@ final class SpeciesAnimals {
         bool(Turtle.class, "isGoingHome", null, "going_home");
         integer(Dolphin.class, "getMoistness", "setMoistness", "moistness", 2400);
         bool(Dolphin.class, "hasFish", "setHasFish", "got_fish");
-        // The treasure a dolphin leads to is not saved, like vanilla treasurePos.
+        // The treasure a dolphin leads to is not saved.
         on(Dolphin.class, "getTreasureLocation", 0, (id, s, a) -> {
             int[] p = block((String) local(id, "treasure", ""));
             return p == null ? null : new Location(((Entity) s).getWorld(), p[0], p[1], p[2]);
@@ -361,7 +361,7 @@ final class SpeciesAnimals {
         integer(GlowSquid.class, "getDarkTicksRemaining", "setDarkTicksRemaining", "dark_ticks", 0);
         on(Bat.class, "isAwake", 0, (id, s, a) -> !flag(id, "resting"));
         on(Bat.class, "setAwake", 1, (id, s, a) -> put(id, "resting", !(Boolean) a[0]));
-        // Where a bat flies is not saved, like vanilla targetPosition.
+        // Where a bat flies is not saved.
         on(Bat.class, "getTargetLocation", 0, (id, s, a) -> {
             int[] p = block((String) local(id, "target", ""));
             return p == null ? null : new Location(((Entity) s).getWorld(), p[0], p[1], p[2]);
@@ -393,7 +393,7 @@ final class SpeciesAnimals {
         return put(id, "stew_effects", b.toString());
     }
 
-    // Adds an effect for the next stew, like CraftMushroomCow addEffectToNextStew.
+    // Adds an effect for the next stew.
     private static boolean addStew(int id, SuspiciousEffectEntry entry, boolean overwrite) {
         List<SuspiciousEffectEntry> list = stew(id);
         boolean has = list.stream().anyMatch(e -> e.effect().equals(entry.effect()));
@@ -438,7 +438,7 @@ final class SpeciesAnimals {
         on(m, "clearEffectsForNextStew", 0, (id, s, a) -> put(id, "stew_effects", ""));
     }
 
-    // Like vanilla TropicalFish packVariant, the pattern in the low bits and the colors above.
+    // The pattern in the low bits and the colors above.
     private static int packed(TropicalFish.Pattern pattern, DyeColor body, DyeColor patternColor) {
         int size = pattern.ordinal() / 6;
         int index = pattern.ordinal() % 6;
@@ -479,7 +479,7 @@ final class SpeciesAnimals {
         });
         integer(PufferFish.class, "getPuffState", "setPuffState", "puff_state", 0);
         named(Salmon.class, "getVariant", "setVariant", "variant", Salmon.Variant.class);
-        // Schools are links that no save keeps, like vanilla AbstractSchoolingFish.
+        // Schools are links that no save keeps.
         Class<?> f = SchoolableFish.class;
         on(f, "getMaxSchoolSize", 0, (id, s, a) -> s instanceof Salmon ? 5 : 4);
         on(f, "getSchoolSize", 0, (id, s, a) -> local(id, "school_size", 1));
@@ -551,7 +551,7 @@ final class SpeciesAnimals {
         SpeciesMannequin.register();
     }
 
-    // Adds or removes an explored spot in the world of the sniffer, like storeExploredPosition.
+    // Adds or removes an explored spot in the world of the sniffer.
     private static @Nullable Object explore(int id, Object self, Location at, boolean add) {
         if (at.getWorld() != null && !at.getWorld().equals(((Entity) self).getWorld())) {
             return null;

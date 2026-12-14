@@ -1,9 +1,9 @@
-// Armadillo rolling up when scared, unrolling and its scutes, like vanilla Armadillo and ArmadilloAi.
+// Armadillo rolling up when scared, unrolling and its scutes.
 
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::gameevent::GameEvent;
 use crate::loot::{LootContext, roll_loot};
-use crate::math::{Aabb, Rng, Vec3};
+use crate::math::{Rng, Vec3};
 use magnetite_data::entity_data::armadillo::ARMADILLO_STATE;
 use magnetite_protocol::types::MetaValue;
 
@@ -16,10 +16,10 @@ pub const SCARED: i32 = 2;
 /// Coming out of the shell.
 pub const UNROLLING: i32 = 3;
 
-/// Ticks the danger memory lives, like the vanilla scare sensor and hurt memory.
+/// Ticks the danger memory lives.
 const DANGER_TICKS: i64 = 80;
 
-/// Rolling state and brain memory of an armadillo, like the vanilla Armadillo fields.
+/// Rolling state and brain memory of an armadillo.
 #[derive(Debug, Clone)]
 pub struct Roll {
     /// Ticks spent in the current state.
@@ -50,12 +50,12 @@ impl Roll {
     }
 }
 
-// Five to ten minutes, like vanilla pickNextScuteDropTime.
+// Five to ten minutes.
 fn next_scute_time(rng: &mut Rng) -> i32 {
     rng.next_int(6000) + 6000
 }
 
-// Peek animation length plus five to twenty seconds, like vanilla pickNextPeekTimer.
+// Peek animation length plus five to twenty seconds.
 fn next_peek(rng: &mut Rng) -> i32 {
     50 + rng.next_int(301) + 100
 }
@@ -72,7 +72,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True while an armadillo is not idle, like vanilla isScared.
+    /// True while an armadillo is not idle.
     pub fn armadillo_scared(&self) -> bool {
         self.armadillo_state() != IDLE
     }
@@ -102,14 +102,14 @@ impl<P> Entity<P> {
             && self.passengers.is_empty()
     }
 
-    /// Curls up like the Paper rollUp, unless it already is.
+    /// Curls up, unless it already is.
     pub fn armadillo_roll_up(&mut self, fx: &mut Vec<Effect>) {
         if self.kind.name == "minecraft:armadillo" {
             self.roll_up(fx);
         }
     }
 
-    /// Comes out of the shell like the Paper rollOut, when it is curled up.
+    /// Comes out of the shell, when it is curled up.
     pub fn armadillo_roll_out(&mut self, fx: &mut Vec<Effect>) {
         if self.kind.name == "minecraft:armadillo" {
             self.roll_out(fx);
@@ -145,7 +145,7 @@ impl<P> Entity<P> {
         self.switch_roll_state(IDLE);
     }
 
-    /// Damage to a rolled armadillo shrinks, like vanilla Armadillo hurtServer.
+    /// Damage to a rolled armadillo shrinks.
     pub(crate) fn armadillo_damage(&self, amount: f32) -> f32 {
         if self.armadillo_scared() {
             (amount - 1.0) / 2.0
@@ -154,7 +154,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// An attacker scares it into the shell and harm from the world brings it out, like actuallyHurt.
+    /// An attacker scares it into the shell and harm from the world brings it out.
     pub(crate) fn armadillo_hurt(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) {
         if self.roll_state().is_none() || self.m().x.no_ai || self.m().is_dead_or_dying() {
             return;
@@ -186,11 +186,7 @@ impl<P> Entity<P> {
             let Some(kind) = magnetite_data::entities::by_id(n.kind) else {
                 return false;
             };
-            if n.id == self.id
-                || !n.alive
-                || !kind.is_living()
-                || !Aabb::of_entity(n.pos, kind.width, kind.height).intersects(&area)
-            {
+            if n.id == self.id || !n.alive || !kind.is_living() || !n.bbox().intersects(&area) {
                 return false;
             }
             crate::ext::in_entity_tag(n.kind, "minecraft:undead")
@@ -199,7 +195,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// Armadillo brain and scute timer, like vanilla customServerAiStep. True while it hides.
+    /// Armadillo brain and scute timer. True while it hides.
     pub(crate) fn armadillo_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         let now = level.game_time();
         let Some(r) = self.roll_mut() else {
@@ -223,7 +219,7 @@ impl<P> Entity<P> {
                 r.danger = Some(DANGER_TICKS);
             }
         }
-        // Fleeing from fire or harm brings it out, like ArmadilloPanic start.
+        // Fleeing from fire or harm brings it out.
         let panicking = self.armadillo_panicking();
         if panicking {
             self.roll_out(fx);
@@ -310,7 +306,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // A scute falls off every five to ten minutes when mobs drop loot, like vanilla customServerAiStep.
+    // A scute falls off every five to ten minutes when mobs drop loot.
     fn scute_tick(&mut self, drops: bool, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
@@ -352,7 +348,7 @@ impl<P> Entity<P> {
         any
     }
 
-    /// Brushes a scute off an adult armadillo, like vanilla brushOffScute. False for babies.
+    /// Brushes a scute off an adult armadillo. False for babies.
     pub fn brush_off_scute(&mut self, fx: &mut Vec<Effect>) -> bool {
         if self.mob().is_none_or(|m| m.x.age < 0) {
             return false;

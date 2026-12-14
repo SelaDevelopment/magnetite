@@ -1,4 +1,4 @@
-// Plugin events of entities joining a world, like Paper addFreshEntity. Saved ones fire none.
+// Plugin events of entities joining a world. Saved ones fire none.
 
 use crate::game::GameEntity;
 use magnetite_entity::projectile_hooks::{self as hooks, Named};

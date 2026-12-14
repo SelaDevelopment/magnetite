@@ -1,4 +1,4 @@
-// Mobs turning into other mobs on the game side, like the end of vanilla Mob convertTo.
+// Mobs turning into other mobs on the game side.
 
 use crate::game::{Game, GameEntity};
 use crate::plugin_events::reason as spawn;
@@ -11,7 +11,7 @@ use magnetite_protocol::types::MetaValue;
 use std::convert::Infallible;
 use uuid::Uuid;
 
-/// True when a plugin stops an entity turning into a new one, like EntityTransformEvent.
+/// True when a plugin stops an entity turning into a new one.
 pub(crate) fn transform_cancelled(old: &GameEntity, why: &str, new: &Entity<Infallible>) -> bool {
     if !life_events::listening_transform() {
         return false;
@@ -41,7 +41,7 @@ fn block_of(p: Vec3) -> [i32; 3] {
     [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)]
 }
 
-// The frog variant of the biome, like the spawn conditions of the vanilla frog variants.
+// The frog variant of the biome.
 fn frog_variant(game: &Game, pos: Vec3) -> &'static str {
     let id = crate::world_tick::biome_at(&game.chunks, block_of(pos)).and_then(|b| {
         magnetite_data::network::registry("minecraft:worldgen/biome")?.id_of(&b.name)
@@ -75,7 +75,7 @@ fn mooshroom_drops(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     } else {
         "shearing/mooshroom/red"
     };
-    let h = f64::from(e.kind.height);
+    let h = f64::from(e.size().height);
     let at = e.pos + Vec3::new(0.0, h * 0.5, 0.0);
     crate::dispense_entity::particle("minecraft:explosion", at, fx);
     for stack in crate::dispense_entity::loot(e, table) {
@@ -126,10 +126,10 @@ impl Game {
         }
         let mut fx = Vec::new();
         match how {
-            // A piglin drops the gold it was admiring, like cancelAdmiring.
+            // A piglin drops the item it was admiring and its inventory.
             Conversion::Zombified => {
-                if let Some(gold) = e.stop_admiring() {
-                    crate::dispense_entity::drop_at(e, gold, 0.0, &mut fx);
+                for item in e.piglin_gives_up() {
+                    crate::dispense_entity::drop_at(e, item, 0.0, &mut fx);
                 }
             }
             Conversion::Sheared => mooshroom_drops(e, &mut fx),
@@ -180,7 +180,7 @@ impl Game {
         }
     }
 
-    // Lightning struck a mob with its own thunderHit, like pigs, villagers, mooshrooms, creepers.
+    // Lightning struck a mob with its own thunderHit, villagers, mooshrooms, creepers.
     fn struck(&mut self, id: i32, bolt: i32, uuid: Uuid, pos: Vec3) {
         let difficulty = crate::survival::rules::difficulty();
         let Some(e) = self.entities.get_mut(id) else {
@@ -200,7 +200,7 @@ impl Game {
                     return;
                 };
                 if transform_cancelled(e, reason::LIGHTNING, &new) {
-                    // Like Paper, a stopped pig zap spares the pig and a villager takes the hit.
+                    // A stopped pig zap spares the pig and a villager takes the hit.
                     if !pig {
                         self.thunder_hit(id, bolt, pos);
                     }
@@ -233,7 +233,8 @@ impl Game {
         } else {
             Some(8.0)
         };
-        let src = DamageSource::projectile("minecraft:lightning_bolt", None, false, pos);
+        let src =
+            DamageSource::projectile("minecraft:lightning_bolt", None, false, pos).shown_as(bolt);
         let mut fx = vec![Effect::Hurt {
             target: id,
             src,
@@ -248,7 +249,7 @@ impl Game {
         self.apply_effects(fx);
     }
 
-    /// Puts a converted mob in place of the old one like Mob convertTo. A cancelled spawn drops it.
+    /// Puts a converted mob in place of the old one. A cancelled spawn drops it.
     pub(crate) fn finish_conversion(
         &mut self,
         old: i32,
@@ -259,7 +260,7 @@ impl Game {
         let (uuid, dim, riders, vehicle) = (e.uuid, e.dim, e.passengers.clone(), e.vehicle);
         let denied =
             crate::plugin_events::spawn(new.kind.name, new.pos.to_array(), spawn_reason, Some(dim));
-        // The old mob leaves its vehicle and its riders get off, like discard.
+        // The old mob leaves its vehicle and its riders get off.
         let mut fx: Vec<Effect> = riders
             .iter()
             .map(|&p| Effect::Vehicle(VehicleOp::Dismount { passenger: p }))
@@ -297,7 +298,7 @@ impl Game {
         id
     }
 
-    // The new mob takes the command tags and the team of the old one, like convertCommon.
+    // The new mob takes the command tags and the team of the old one.
     fn inherit_tags(&mut self, old: Uuid, new: i32) {
         let Some(to) = self.entities.get(new).map(|e| e.uuid) else {
             return;

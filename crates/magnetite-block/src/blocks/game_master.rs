@@ -169,7 +169,7 @@ impl Behaviour for StructureBlock {
     }
 }
 
-/// Orientation a jigsaw block gets from the clicked face, like JigsawBlock getStateForPlacement.
+/// Orientation a jigsaw block gets from the clicked face.
 pub fn jigsaw_orientation(face: Dir, horizontal: Dir) -> String {
     let top = if face.is_horizontal() {
         Dir::Up
@@ -250,7 +250,7 @@ impl Behaviour for TestBlock {
         open(level, pos, ctx, "minecraft:test_block")
     }
     fn tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
-        // Like TestBlockEntity reset, a start block lets its signal go.
+        // A start block lets its signal go.
         if test_mode(level, pos).as_deref() == Some("start") {
             set_powered(level, pos, false);
             crate::update::update_neighbors_at(level, pos, state::block_id(state));
@@ -283,7 +283,7 @@ impl Behaviour for TestBlock {
         }
     }
     fn signal(&self, level: &dyn Level, state: u32, pos: Pos, _dir: Dir) -> i32 {
-        // Like ownSignal, a powered start block gives weak power on every side.
+        // A powered start block gives weak power on every side.
         if state::prop(state, "mode") == Some("start") && powered(level, pos) {
             15
         } else {

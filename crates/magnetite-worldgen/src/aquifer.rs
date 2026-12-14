@@ -122,7 +122,7 @@ impl Aquifer {
         }
     }
 
-    /// True when the last fluid the aquifer gave should tick once the chunk is ready, like vanilla.
+    /// True when the last fluid the aquifer gave should tick once the chunk is ready.
     pub fn should_schedule_fluid_update(&self) -> bool {
         match self {
             Aquifer::Disabled(_) => false,

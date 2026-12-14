@@ -20,6 +20,7 @@ import dev.magnetite.bridge.command.VanillaCommands;
 import dev.magnetite.bridge.entity.Authlib;
 import dev.magnetite.bridge.entity.EntityApis;
 import dev.magnetite.bridge.entity.MagnetiteEntityFactory;
+import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
 import dev.magnetite.bridge.entity.NameCache;
@@ -139,6 +140,7 @@ import org.bukkit.command.SimpleCommandMap;
 import org.bukkit.command.defaults.ReloadCommand;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.configuration.serialization.ConfigurationSerialization;
 import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.craftbukkit.util.CraftMagicNumbers;
 import org.bukkit.entity.Entity;
@@ -224,7 +226,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private final MagnetiteRegionScheduler regionScheduler;
     private final MagnetiteAsyncScheduler asyncScheduler;
     private final MagnetitePluginManager pluginManager;
-    // What Bukkit hands to plugins. It forwards every call to pluginManager, like on Paper.
+    // What Bukkit hands to plugins. It forwards every call to pluginManager.
     private final SimplePluginManager front;
     private final SimpleServicesManager servicesManager = new SimpleServicesManager();
     private final StandardMessenger messenger = new StandardMessenger();
@@ -257,7 +259,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private volatile YamlConfiguration commandsConfig =
             new YamlConfiguration();
     private volatile int reloadCount;
-    // Like Paper, worlds appear only after STARTUP plugins are enabled.
+    // Worlds appear only after STARTUP plugins are enabled.
     private volatile boolean worldsLoaded;
     private volatile int maxPlayers;
     private volatile boolean stopping;
@@ -315,6 +317,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     public static MagnetiteServer start(EventFlags flags, File pluginsFolder) {
         MagnetiteServer server = new CraftServer(flags, pluginsFolder);
         Bukkit.setServer(server);
+        ConfigurationSerialization.registerClass(MagnetitePlayerProfile.class);
         server.loadCommandsConfig();
         // Warns once at start when Mojang authlib is missing.
         Authlib.present();
@@ -342,7 +345,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         server.pluginManager.enablePlugins(PluginLoadOrder.STARTUP);
         server.loadWorlds();
         server.pluginManager.enablePlugins(PluginLoadOrder.POSTWORLD);
-        // Like Paper, plugin owned COMMANDS handlers run once every plugin is enabled.
+        // Plugin owned COMMANDS handlers run once every plugin is enabled.
         server.commands.fire(Plugin.class,
                 ReloadableRegistrarEvent.Cause.INITIAL);
         BuiltInCommands.registerAfterPlugins(server);
@@ -371,7 +374,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         worldsLoaded = true;
         File bukkitYml = new File(worldContainer, "bukkit.yml");
         for (World w : worlds()) {
-            // Like Paper, bukkit.yml may name a plugin generator for the worlds that load at startup.
+            // Bukkit.yml may name a plugin generator for the worlds that load at startup.
             WorldGeneration gen = null;
             boolean needsSpawn = false;
             if (HostCall.available() && w instanceof MagnetiteWorld mw) {
@@ -476,7 +479,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return System.getProperty("magnetite.server-dir") != null;
     }
 
-    // Reads commands.yml like CraftBukkit, writing the defaults when the file is missing.
+    // Reads commands.yml, writing the defaults when the file is missing.
     private void loadCommandsConfig() {
         File file = new File(worldContainer, "commands.yml");
         YamlConfiguration loaded =
@@ -501,7 +504,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         commandsConfig = loaded;
     }
 
-    /** Adds the permissions of permissions.yml like CraftBukkit, creating it if missing. */
+    /** Adds the permissions of permissions.yml, creating it if missing. */
     @SuppressWarnings("unchecked")
     void loadCustomPermissions() {
         File file = new File(worldContainer, "permissions.yml");
@@ -542,7 +545,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return helpMap;
     }
 
-    /** Queues work for the start of the next tick, like the Paper process queue. */
+    /** Queues work for the start of the next tick. */
     void queueInternalTask(Runnable task) {
         internalTasks.add(task);
     }
@@ -686,7 +689,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         servicesManager.unregisterAll(plugin);
         messenger.unregisterIncomingPluginChannel(plugin);
         messenger.unregisterOutgoingPluginChannel(plugin);
-        // Like Paper, the chunk tickets of a plugin go with it.
+        // The chunk tickets of a plugin go with it.
         if (HostCall.available()) {
             for (World world : getWorlds()) {
                 world.removePluginChunkTickets(plugin);
@@ -707,7 +710,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void afterBootstrap() {
-        // Bootstrap owned COMMANDS handlers run once the bootstrappers are done, like Paper.
+        // Bootstrap owned COMMANDS handlers run once the bootstrappers are done.
         commands.fire(BootstrapContext.class,
                 ReloadableRegistrarEvent.Cause.INITIAL);
     }
@@ -854,7 +857,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (player != null) {
             return player.getUniqueId();
         }
-        // Like Paper only proxy online mode asks the name cache, which may block on a lookup.
+        // Only proxy online mode asks the name cache, which may block on a lookup.
         if (!getServerConfig().isProxyOnlineMode()) {
             return offlineUuid(playerName);
         }
@@ -1115,7 +1118,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return new FeedbackSender(this, feedback);
     }
 
-    // Like Paper, a creator for a world that exists returns it, otherwise Rust makes or loads the world.
+    // A creator for a world that exists returns it, otherwise Rust makes or loads the world.
     @Override
     public @Nullable World createWorld(WorldCreator creator) {
         if (!worldsLoaded) {
@@ -1130,7 +1133,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             }
             return byName != null ? byName : byKey;
         }
-        // Like Paper, the generator may bring its biome provider and is asked about structures per chunk.
+        // The generator may bring its biome provider and is asked about structures per chunk.
         ChunkGenerator generator = creator.generator();
         BiomeProvider provider = creator.biomeProvider();
         CreatorInfo info = CreatorInfo.of(creator);
@@ -1201,7 +1204,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return w != null && unloadWorld(w, save);
     }
 
-    // Like Paper, the overworld and worlds with players stay, and a cancelled event keeps the world.
+    // The overworld and worlds with players stay, and a cancelled event keeps the world.
     @Override
     public boolean unloadWorld(World world, boolean save) {
         if (!(world instanceof MagnetiteWorld w) || worldMap.get(w.rustId()) != w || w.rustId() == 0) {
@@ -1499,7 +1502,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return motd;
     }
 
-    // The status-contact-details property, which the server list shows like vanilla.
+    // The status-contact-details property, which the server list shows.
     @Override
     public @Nullable String getContact() {
         String contact = config.string("status-contact-details", "");
@@ -1610,7 +1613,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (online != null) {
             return online;
         }
-        // Like Paper only proxy online mode asks the name cache, which may block on a lookup.
+        // Only proxy online mode asks the name cache, which may block on a lookup.
         if (getServerConfig().isProxyOnlineMode()) {
             NameCache.Account found = accounts.resolve(name);
             if (found != null) {
@@ -1636,7 +1639,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (online != null) {
             return online;
         }
-        // The name cache only, never a lookup, like Paper.
+        // The name cache only, never a lookup.
         UUID known = accounts.uuidOf(name);
         return known == null ? null : accounts.get(known, null);
     }
@@ -1772,7 +1775,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public @Nullable Entity getEntity(UUID uuid) {
-        return players.get(uuid);
+        Player player = players.get(uuid);
+        return player != null ? player : MagnetiteMob.byUuid(uuid);
     }
 
     @Override
@@ -1782,7 +1786,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     // Lifecycle requests that Rust owns
 
-    /** Reloads plugins like Paper, refused when a bootstrapper registered a COMMANDS handler. */
+    /** Reloads plugins, refused when a bootstrapper registered a COMMANDS handler. */
     @Override
     public void reload() {
         if (blocksPluginReloading()) {
@@ -1840,7 +1844,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void reloadData() {
-        // Like Paper reloadData, the data packs reload as the vanilla reload command does.
+        // The data packs reload as the vanilla reload command does.
         if (!dispatchVanilla(getConsoleSender(), "reload")) {
             logger.warning("Data packs cannot reload without the Rust host");
         }
@@ -1974,7 +1978,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return ServerRecipes.get(key);
     }
 
-    // Crafting a matrix outside a menu, like CraftServer getCraftingRecipe and craftItemResult.
+    // Crafting a matrix outside a menu.
 
     private static ItemStack[] grid(ItemStack[] matrix) {
         if (matrix.length > 9) {
@@ -2021,7 +2025,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             }
             return new CraftResult(ItemStack.empty(), matrix, overflow);
         }
-        // Like ResultSlot, each cell loses one item and its remainder takes the spot or overflows.
+        // Each cell loses one item and its remainder takes the spot or overflows.
         for (int i = 0; i < matrix.length; i++) {
             ItemStack in = craftingMatrix[i] == null ? ItemStack.empty()
                     : craftingMatrix[i].clone();
@@ -2100,7 +2104,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return view;
     }
 
-    // Like CraftServer createExplorerMap, a filled map at zoom two pointing at the nearest structure.
+    // A filled map at zoom two pointing at the nearest structure.
     private ItemStack explorer(Location location, boolean byType, String key,
             MapCursor.Type icon, int radius) {
         Wire.Writer w = new Wire.Writer().i32(9)
@@ -2202,7 +2206,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (url.isEmpty()) {
             return null;
         }
-        // Like the dedicated server properties, a missing id comes from the url.
+        // A missing id comes from the url.
         String configured = config.string("resource-pack-id", "");
         UUID id;
         try {

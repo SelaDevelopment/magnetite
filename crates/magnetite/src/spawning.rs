@@ -1,4 +1,4 @@
-// Natural mob spawning like vanilla NaturalSpawner, with caps shared by all tiles.
+// Natural mob spawning, with caps shared by all tiles.
 
 use crate::entities::LeaseView;
 use groups::{Ctx, Group};
@@ -15,7 +15,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Arc, OnceLock};
 
 #[path = "spawn_groups.rs"]
-mod groups;
+pub(crate) mod groups;
 #[path = "mob_spawner.rs"]
 pub(crate) mod mob_spawner;
 #[cfg(test)]
@@ -98,7 +98,7 @@ impl Players {
         Some(best)
     }
 
-    // Far enough from players and the world spawn, like isRightDistanceToPlayerAndSpawnPoint.
+    // Far enough from players and the world spawn.
     fn right_distance(&self, d2: f64, at: Vec3) -> bool {
         if d2 <= 576.0 {
             return false;
@@ -136,7 +136,7 @@ pub(crate) struct SpawnState {
     sea: AtomicI32,
     // World seed and its biome zoom seed.
     zoom: Mutex<Option<(i64, i64)>>,
-    // Charges of mobs at the tick start and spawned since, like the potential calculator.
+    // Charges of mobs at the tick start and spawned since.
     charges: RwLock<Vec<([i32; 3], f64)>>,
     fresh: Mutex<Vec<([i32; 3], f64)>>,
     costed: Mutex<Costed>,
@@ -144,7 +144,7 @@ pub(crate) struct SpawnState {
     pub plugin: crate::host_level::PluginSpawn,
 }
 
-/// Ticks between spawn tries of a category, animals on their slow cycle like spawnPersistent.
+/// Ticks between spawn tries of a category, animals on their slow cycle.
 pub(crate) fn vanilla_ticks(cat: usize) -> u64 {
     if cat == CREATURE { 400 } else { 1 }
 }
@@ -264,7 +264,7 @@ impl SpawnState {
     }
 }
 
-/// How many of a type one pick spawns, like the vanilla int providers.
+/// How many of a type one pick spawns.
 #[derive(Debug, Clone, PartialEq)]
 enum Count {
     Constant(i32),
@@ -278,7 +278,7 @@ enum Count {
 }
 
 impl Count {
-    // A plain number or a typed provider, like IntProviders CODEC.
+    // A plain number or a typed provider.
     fn parse(v: &serde_json::Value) -> Option<Count> {
         if let Some(n) = v.as_i64() {
             return Some(Count::Constant(n as i32));
@@ -293,7 +293,7 @@ impl Count {
                 .and_then(serde_json::Value::as_f64)
                 .map(|n| n as f32)
         };
-        // A bare range reads as uniform, like older packs write it.
+        // A bare range reads as uniform.
         let ty = v
             .get("type")
             .and_then(serde_json::Value::as_str)
@@ -333,7 +333,6 @@ impl Count {
         })
     }
 
-    // Like IntProvider sample.
     fn sample(&self, rng: &mut Rng) -> i32 {
         let between = |rng: &mut Rng, lo: i32, hi: i32| rng.next_int(hi - lo + 1) + lo;
         match self {
@@ -391,7 +390,7 @@ struct SpawnEntry {
     count: Count,
 }
 
-/// Charge a spawned mob adds and the most potential its spawn may meet, like MobSpawnCost.
+/// Charge a spawned mob adds and the most potential its spawn may meet.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct MobCost {
     charge: f64,
@@ -405,7 +404,7 @@ struct BiomeSpawns {
     costs: Vec<(u32, MobCost)>,
 }
 
-// A weighted spawn list, a misc type spawns a pig like SpawnerData.
+// A weighted spawn list, a misc type spawns a pig.
 fn spawn_list(v: &serde_json::Value) -> Vec<SpawnEntry> {
     v.as_array()
         .into_iter()
@@ -505,7 +504,7 @@ fn surface(view: &LeaseView<'_, '_>, x: i32, z: i32) -> Option<i32> {
         .find(|&y| !blocks::is_air_state(c.block(lx, y, lz)))
 }
 
-// Entities that keep mobs from spawning into them, like blocksBuilding.
+// Entities that keep mobs from spawning into them.
 fn blocks_building(kind: &EntityTypeInfo) -> bool {
     let n = kind.name.strip_prefix("minecraft:").unwrap_or(kind.name);
     kind.category != "misc"
@@ -580,10 +579,7 @@ impl SpawnLevel for NaturalLevel<'_, '_, '_> {
             let Some(kind) = entities::by_id(s.kind) else {
                 return false;
             };
-            s.alive
-                && blocks_building(kind)
-                && Aabb::of_entity(Vec3::new(s.x, s.y, s.z), kind.width, kind.height).intersects(b)
-                && !self.view.spectator(id)
+            s.alive && blocks_building(kind) && s.bbox().intersects(b) && !self.view.spectator(id)
         })
     }
 
@@ -601,7 +597,7 @@ impl SpawnLevel for NaturalLevel<'_, '_, '_> {
     }
 }
 
-// Most mobs of one kind a spawn attempt places at once, like getMaxSpawnClusterSize.
+// Most mobs of one kind a spawn attempt places at once.
 fn max_cluster(kind: &EntityTypeInfo) -> i32 {
     match kind.name.strip_prefix("minecraft:").unwrap_or(kind.name) {
         "ghast" | "happy_ghast" | "pillager" => 1,
@@ -613,7 +609,7 @@ fn max_cluster(kind: &EntityTypeInfo) -> i32 {
     }
 }
 
-// Spawn cost of a type in the biome at a block, like getMobSpawnCost.
+// Spawn cost of a type in the biome at a block.
 fn cost_at(level: &impl SpawnLevel, kind: u32, p: [i32; 3]) -> Option<MobCost> {
     let b = level.biome(p)?;
     cost_in(b, kind)
@@ -627,7 +623,7 @@ fn cost_in(biome: u32, kind: u32) -> Option<MobCost> {
         .map(|c| c.1)
 }
 
-// Like SpawnState canSpawn, potential times charge must stay in the budget.
+// Potential times charge must stay in the budget.
 fn within_budget(level: &impl SpawnLevel, state: &SpawnState, kind: u32, p: [i32; 3]) -> bool {
     let Some(cost) = cost_at(level, kind, p) else {
         return true;
@@ -637,7 +633,7 @@ fn within_budget(level: &impl SpawnLevel, state: &SpawnState, kind: u32, p: [i32
     potential_change(start.iter().chain(fresh.iter()), p, cost.charge) <= cost.budget
 }
 
-// Energy a charge at a block adds to the field of the other charges, like PotentialCalculator.
+// Energy a charge at a block adds to the field of the other charges.
 fn potential_change<'a>(
     charges: impl Iterator<Item = &'a ([i32; 3], f64)>,
     p: [i32; 3],
@@ -733,14 +729,14 @@ fn mobs_at(level: &NaturalLevel<'_, '_, '_>, p: [i32; 3], cat: usize) -> Arc<[Sp
     )
 }
 
-// A random entry of the list at a spot, like getRandomSpawnMobAt.
+// A random entry of the list at a spot.
 fn pick_at(
     level: &NaturalLevel<'_, '_, '_>,
     p: [i32; 3],
     cat: usize,
     rng: &mut Rng,
 ) -> Option<SpawnEntry> {
-    // Most water ambient spawns fail in reduced biomes, like the vanilla tag.
+    // Most water ambient spawns fail in reduced biomes.
     if cat == WATER_AMBIENT
         && level
             .biome(p)
@@ -756,7 +752,7 @@ fn same_entry(a: &SpawnEntry, b: &SpawnEntry) -> bool {
     a.kind.id == b.kind.id && a.weight == b.weight && a.count == b.count
 }
 
-// The list, placement, rules and box of a type at a spot, like isValidSpawnPostitionForType.
+// The list, placement, rules and box of a type at a spot.
 fn valid_for_type(
     level: &NaturalLevel<'_, '_, '_>,
     cat: usize,
@@ -787,7 +783,7 @@ fn valid_for_type(
     !level.collides(&rules::spawn_box(kind, at))
 }
 
-// The rules of the created mob at its spot, like isValidPositionForMob.
+// The rules of the created mob at its spot.
 fn valid_for_mob(level: &impl SpawnLevel, kind: &EntityTypeInfo, at: Vec3, d2: f64) -> bool {
     let far = rules::despawn_distance(kind.category);
     if d2 > far * far && rules::removed_far(kind) {
@@ -797,7 +793,7 @@ fn valid_for_mob(level: &impl SpawnLevel, kind: &EntityTypeInfo, at: Vec3, d2: f
     rules::mob_ok(level, kind, p) && rules::obstruction_ok(level, kind, at)
 }
 
-// Up to three groups near a random spot of a chunk, like spawnCategoryForPosition.
+// Up to three groups near a random spot of a chunk.
 fn spawn_in_chunk(
     level: &NaturalLevel<'_, '_, '_>,
     state: &SpawnState,
@@ -839,7 +835,7 @@ fn spawn_in_chunk(
         let (mut px, mut pz) = (x, z);
         let mut entry: Option<SpawnEntry> = None;
         let mut group = Group::None;
-        // The pick sets how many tries the group gets, like vanilla.
+        // The pick sets how many tries the group gets.
         let mut max = (rng.next_float() * 4.0).ceil() as i32;
         let mut tries = 0;
         while tries < max {
@@ -922,7 +918,7 @@ fn chunk_costed(chunk: &Chunk) -> bool {
         .any(|s| s.biomes.maybe_has(|b| !biome_spawns(b).costs.is_empty()))
 }
 
-// Mobs that never count for spawning, like isPersistenceRequired and requiresCustomPersistence.
+// Mobs that never count for spawning.
 fn kept(e: &crate::game::GameEntity) -> bool {
     let Some(m) = e.mob() else {
         return false;
@@ -944,7 +940,7 @@ impl crate::game::Game {
             let Some(s) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
             };
-            // Like Paper affectsSpawning. Safe because this runs on the tick thread between stages.
+            // Safe because this runs on the tick thread between stages.
             let counts = unsafe { self.entities.get_shared(*id) }
                 .is_none_or(crate::plugin_player::affects_spawning);
             if !counts {
@@ -965,11 +961,9 @@ impl crate::game::Game {
         let dim = self.dims.active;
         self.mob_spawn
             .set_rules(r.bool(rule::SPAWN_MOBS), r.bool(rule::SPAWN_MONSTERS));
-        let sea = self
-            .worlds
-            .get(dim)
-            .map_or(63, |d| crate::worlds::sea_level(&d.generator));
-        self.mob_spawn.sea.store(sea, Ordering::Relaxed);
+        self.mob_spawn
+            .sea
+            .store(self.sea_level(), Ordering::Relaxed);
         let respawn = (dim == 0).then(|| self.spawn.map(|c| c.floor() as i32));
         let changes = self
             .mob_spawn
@@ -1097,7 +1091,7 @@ fn inside(bb: &[i32], x: i32, y: i32, z: i32) -> bool {
         && (bb[2]..=bb[5]).contains(&z)
 }
 
-// The first structure holding a block by its pieces or whole box, as the filter asks.
+// The first structure holding a block by its pieces or whole box.
 fn structure_at<'c>(
     get: &dyn Fn(ChunkPos) -> Option<&'c Chunk>,
     p: [i32; 3],
@@ -1169,7 +1163,7 @@ fn structure_hit<'c>(
     structure_at(get, p, &|id| accept(id).then_some(full)).is_some()
 }
 
-// Spawn list of the structure around a block that overrides a category, like getMobsAt.
+// Spawn list of the structure around a block that overrides a category.
 fn structure_spawns<'c>(
     get: &dyn Fn(ChunkPos) -> Option<&'c Chunk>,
     p: [i32; 3],
@@ -1244,7 +1238,7 @@ mod tests {
         assert_eq!(lists.lists[CREATURE][0].count, Count::Uniform(1, 3));
         assert_eq!(kinds(&lists.lists[2]), ["minecraft:bat"]);
         assert_eq!(kinds(&lists.lists[WATER_AMBIENT]), ["minecraft:cod"]);
-        // A misc type spawns a pig, like vanilla SpawnerData.
+        // A misc type spawns a pig.
         assert_eq!(kinds(&lists.lists[3]), ["minecraft:pig"]);
         let zombie = entities::by_name("minecraft:zombie").unwrap().id;
         let cost = MobCost {
@@ -1293,7 +1287,7 @@ mod tests {
             f64::INFINITY
         );
         assert_eq!(potential_change(near.iter(), [1, 64, 0], 0.0), 0.0);
-        // Far charges add up like vanilla.
+        // Far charges add up.
         let ring: Vec<([i32; 3], f64)> = (0..8).map(|i| ([20 * i, 64, 30], 0.7)).collect();
         let one = potential_change(ring[..1].iter(), [0, 64, 0], 0.7);
         assert!(potential_change(ring.iter(), [0, 64, 0], 0.7) > one);

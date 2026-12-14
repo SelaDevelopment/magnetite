@@ -1,4 +1,4 @@
-// World borders of every dimension, saved in the dimension folders like vanilla.
+// World borders of every dimension, saved in the dimension folders.
 
 use crate::game::Game;
 use magnetite_command::state::CommandState;
@@ -80,7 +80,7 @@ fn scaled(c: &Compound, divider: f64) -> Compound {
     c
 }
 
-/// Loads the border of every dimension, splitting an older single border like the vanilla upgrade.
+/// Loads the border of every dimension, splitting an older single border.
 pub(crate) fn load(root: &Path, level: &Compound, cmd: &mut CommandState) {
     let old = legacy(root, level);
     for (i, id) in DIMS.iter().enumerate() {
@@ -153,7 +153,7 @@ impl Game {
         }
     }
 
-    /// Hurts players outside the border of their own dimension, like the vanilla living tick.
+    /// Hurts players outside the border of their own dimension.
     pub(crate) fn border_damage(&mut self) {
         let ids: Vec<i32> = self.views.keys().copied().collect();
         for id in ids {

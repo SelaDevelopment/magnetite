@@ -13,7 +13,7 @@ import org.bukkit.craftbukkit.CraftServer;
 /** The server object packet plugins start from. */
 public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTask> {
 
-    /** The Bukkit server, like the Paper field of the same name. */
+    /** The Bukkit server. */
     public final CraftServer server;
     private final ServerConnectionListener connection;
 
@@ -27,7 +27,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
                 ip.isEmpty() ? new InetSocketAddress(port) : new InetSocketAddress(ip, port));
     }
 
-    /** Returns the running server, like the Paper static accessor. */
+    /** Returns the running server. */
     public static MinecraftServer getServer() {
         if (Bukkit.getServer() instanceof CraftServer craft) {
             return craft.getServer();

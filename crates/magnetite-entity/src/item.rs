@@ -30,7 +30,7 @@ pub struct ItemData {
     pub owner: Option<Uuid>,
     /// Player that threw it.
     pub thrower: Option<Uuid>,
-    /// Mobs may pick it up, like the Paper canMobPickup field.
+    /// Mobs may pick it up.
     pub mob_pickup: bool,
 }
 
@@ -77,7 +77,7 @@ pub fn new_item(
     e
 }
 
-/// Area around a player that collects items, like vanilla Player touch.
+/// Area around a player that collects items.
 pub fn pickup_area(player: Aabb) -> Aabb {
     player.inflate(1.0, 0.5, 1.0)
 }
@@ -86,6 +86,8 @@ pub fn pickup_area(player: Aabb) -> Aabb {
 const PICKUP: i32 = 0;
 /// Sub kind of the mob item event for a drop.
 const DROP: i32 = 1;
+// A piglin trades gold.
+const BARTER: i32 = 2;
 
 // Id of an entity for an event, minus one before it has one.
 fn named_id<P>(e: &Entity<P>) -> i32 {
@@ -140,7 +142,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One item tick like vanilla ItemEntity tick. Returns true when a merge check is due.
+    /// One item tick. Returns true when a merge check is due.
     pub fn tick_item(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         let empty = self.item().is_none_or(|i| i.stack.is_empty());
         if empty {
@@ -148,7 +150,7 @@ impl<P> Entity<P> {
             return false;
         }
         self.age += 1;
-        self.update_fluids(level);
+        self.base_fluids(level);
         if let Some(i) = self.item_mut()
             && i.pickup_delay > 0
             && i.pickup_delay != NEVER_PICKUP
@@ -208,6 +210,11 @@ impl<P> Entity<P> {
             }
             None => false,
         };
+        // Currents push an item a second time after it moved.
+        if self.in_water || self.in_lava || self.pos != self.old_pos {
+            self.base_fluids(level);
+            self.needs_sync |= self.in_water || self.in_lava;
+        }
         if (self.vel - old_vel).length_sqr() > 0.01 {
             self.needs_sync = true;
         }
@@ -216,7 +223,7 @@ impl<P> Entity<P> {
             return false;
         }
         if expired {
-            // A cancelled despawn starts the item life over, like Paper.
+            // A cancelled despawn starts the item life over.
             if self.item_event::<P>(ids::ITEM_DESPAWN, None) {
                 if let Some(i) = self.item_mut() {
                     i.age = 0;
@@ -239,7 +246,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// Spawns an item this entity drops unless a plugin cancels, like Paper EntityDropItemEvent.
+    /// Spawns an item this entity drops unless a plugin cancels.
     pub fn drop_by(&self, item: Entity<Infallible>, fx: &mut Vec<Effect>) {
         let cancelled = hooks::cancelled(ids::MOB_ITEM, |p| {
             p.int(DROP);
@@ -261,7 +268,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// The pickup event for an item entity known by id, like Paper pickUpItem. True if cancelled.
+    /// The pickup event for an item entity known by id. True if cancelled.
     pub fn pickup_cancelled_of(
         &self,
         item: (i32, Vec3),
@@ -274,6 +281,34 @@ impl<P> Entity<P> {
             p.entity(item.0, "minecraft:item", item.1.to_array());
             p.item(stack).int(remaining);
         })
+    }
+
+    /// The goods a piglin throws for gold after plugins saw them, none when one cancelled the barter.
+    pub(crate) fn barter_outcome(
+        &self,
+        gold: &ItemStack,
+        goods: Vec<ItemStack>,
+    ) -> Option<Vec<ItemStack>> {
+        if !hooks::listening(ids::MOB_ITEM) {
+            return Some(goods);
+        }
+        let Some(mut a) = hooks::fire(ids::MOB_ITEM, |p| {
+            p.int(BARTER);
+            p.entity(named_id(self), self.kind.name, self.pos.to_array());
+            p.item(gold).int(goods.len() as i32);
+            for g in &goods {
+                p.item(g);
+            }
+        }) else {
+            return Some(goods);
+        };
+        if a.cancelled() {
+            return None;
+        }
+        let Some(n) = a.int() else {
+            return Some(goods);
+        };
+        Some((0..n.clamp(0, 1 << 12)).map_while(|_| a.item()).collect())
     }
 
     fn fluid_movement(&mut self, k: f64) {
@@ -300,7 +335,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// Merges two item entities like vanilla tryToMerge. Returns true if either changed.
+/// Merges two item entities. Returns true if either changed.
 pub fn try_merge<P>(a: &mut Entity<P>, b: &mut Entity<P>, fx: &mut Vec<Effect>) -> bool {
     let (Some(ia), Some(ib)) = (a.item(), b.item()) else {
         return false;
@@ -313,7 +348,7 @@ pub fn try_merge<P>(a: &mut Entity<P>, b: &mut Entity<P>, fx: &mut Vec<Effect>) 
         return false;
     }
     let (to, from) = if sb.count < sa.count { (a, b) } else { (b, a) };
-    // The item that moves is the source of the merge event, a cancel keeps both, like Paper.
+    // The item that moves is the source of the merge event, a cancel keeps both.
     if from.item_event(ids::ITEM_MERGE, Some(&*to)) {
         return false;
     }
@@ -390,7 +425,7 @@ impl Inventory {
         (0..36).find(|&i| self.slots[i].is_empty())
     }
 
-    /// Adds as much of a stack as fits, like vanilla Inventory add. Returns the slots changed.
+    /// Adds as much of a stack as fits. Returns the slots changed.
     pub fn add(&mut self, stack: &mut ItemStack, creative: bool) -> Vec<usize> {
         let mut changed = Vec::new();
         if stack.is_empty() {
@@ -521,7 +556,7 @@ mod tests {
         assert_eq!(a.item().unwrap().stack.count, 3);
         assert_eq!(b.item().unwrap().stack.count, 5);
         assert!(fx.is_empty() && !a.removed);
-        // The smaller stack is the source and the larger one the target, like Paper.
+        // The smaller stack is the source and the larger one the target.
         let fired = fake::fired();
         let mut r = fake::read(&fired[0].1);
         assert_eq!(r.int(), Some(1));

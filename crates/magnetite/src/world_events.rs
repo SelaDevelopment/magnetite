@@ -104,7 +104,7 @@ fn spawn_changed(prev: [i32; 3], rot: [f32; 2]) {
 }
 
 impl Game {
-    /// Sets the raining flag through the weather event like Paper. A cancel keeps the flag.
+    /// Sets the raining flag through the weather event. A cancel keeps the flag.
     pub(crate) fn set_raining(&mut self, on: bool, cause: &str) {
         if self.world.weather.raining != on && !flag_cancelled(RAIN, on, cause) {
             self.world.weather.raining = on;
@@ -112,7 +112,7 @@ impl Game {
         self.note_weather();
     }
 
-    /// Sets the thundering flag through the thunder event, like setThundering of Paper.
+    /// Sets the thundering flag through the thunder event.
     pub(crate) fn set_thundering(&mut self, on: bool, cause: &str) {
         if self.world.weather.thundering != on && !flag_cancelled(THUNDER, on, cause) {
             self.world.weather.thundering = on;
@@ -125,7 +125,7 @@ impl Game {
         self.world_events.weather = Some((w.raining, w.thundering));
     }
 
-    /// Clears rain and thunder after a night slept through, like ServerLevel resetWeatherCycle.
+    /// Clears rain and thunder after a night slept through.
     pub(crate) fn reset_weather_cycle(&mut self, cause: &str) {
         self.world.weather.rain_time = 0;
         self.set_raining(false, cause);

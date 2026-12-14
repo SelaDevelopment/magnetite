@@ -4,7 +4,8 @@ pub use super::armadillo::{IDLE, ROLLING, Roll, SCARED, UNROLLING};
 pub use super::ravager::{STUN_TICKS, Stun};
 pub use super::turtle::Home;
 pub use super::wet::Shake;
-use crate::entity::{Effect, Entity, Level};
+use crate::damage_source::hit_cause;
+use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::math::{Rng, Vec3};
 use magnetite_nbt::{Compound, Tag};
 
@@ -27,7 +28,7 @@ pub enum Behaviour {
     CopperGolem(Box<super::copper_golem::GolemState>),
     /// Swimming of a drowned.
     Drowned {
-        /// It looks for the surface and land, like searchingForLand.
+        /// It looks for the surface and land.
         searching: bool,
     },
 }
@@ -51,7 +52,7 @@ impl Behaviour {
     }
 }
 
-/// Mobs hurt by water and rain, like vanilla isSensitiveToWater.
+/// Mobs hurt by water and rain.
 pub fn sensitive_to_water(name: &str) -> bool {
     matches!(name, "enderman" | "blaze" | "snow_golem" | "strider")
 }
@@ -125,7 +126,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when a ravager stands still to bite, stagger or roar, like vanilla isImmobile.
+    /// True when a ravager stands still to bite, stagger or roar.
     pub(crate) fn immobile(&self) -> bool {
         self.stun_state()
             .is_some_and(|s| s.attack > 0 || s.stunned > 0 || s.roar > 0)
@@ -139,13 +140,17 @@ impl<P> Entity<P> {
             && !self.is_happy_ghast()
     }
 
-    /// Kind work at the end of the living tick, like the vanilla aiStep and tick overrides.
+    /// Kind work at the end of the living tick.
     pub(crate) fn after_ai_step(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.removed {
             return;
         }
         if sensitive_to_water(self.m().x.name) {
             self.water_hurt(level, fx);
+        }
+        if self.m().x.name == "snow_golem" && level.snow_golems_melt(self.pos) {
+            let heat = DamageSource::plain("minecraft:on_fire").with_cause(hit_cause::MELTING);
+            self.hurt(&heat, 1.0, level.tick(), fx);
         }
         match self.behaviour_ref() {
             Some(Behaviour::Wolf(_)) => {
@@ -169,7 +174,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Kind work when a mob turns baby or grows up, like vanilla ageBoundaryReached.
+    /// Kind work when a mob turns baby or grows up.
     pub(crate) fn age_boundary_reached(&mut self) {
         match self.kind.name {
             "minecraft:hoglin" => self.hoglin_age_boundary(),
@@ -179,7 +184,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Writes the kind fields, like the vanilla addAdditionalSaveData overrides.
+    /// Writes the kind fields.
     pub(crate) fn save_behaviour(&self, tag: &mut Compound) {
         match self.behaviour_ref() {
             Some(Behaviour::Ravager(s)) => {

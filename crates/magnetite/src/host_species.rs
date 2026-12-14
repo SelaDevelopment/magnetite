@@ -23,7 +23,7 @@ mod state;
 mod table;
 
 thread_local! {
-    // Effects a write made, like the cure sound, played once the write is done.
+    // Effects a write made, played once the write is done.
     static FX: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
 }
 
@@ -165,7 +165,7 @@ fn pose_index(key: &str) -> Option<u8> {
     })
 }
 
-// Vanilla default armor stand poses in degrees, like ArmorStand DEFAULT_HEAD_POSE and the rest.
+// Vanilla default armor stand poses in degrees.
 fn default_pose(key: &str) -> [f32; 3] {
     match key {
         "pose_left_arm" => [-10.0, 0.0, -10.0],
@@ -340,7 +340,7 @@ fn uuid_of(v: &Val) -> Option<Option<uuid::Uuid>> {
     uuid::Uuid::parse_str(s).ok().map(Some)
 }
 
-// Riding changes run through the vehicle effects, like Entity startRiding and ejectPassengers.
+// Riding changes run through the vehicle effects.
 fn ride(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> {
     let op = |passenger: i32| VehicleOp::Dismount { passenger };
     let ops: Vec<VehicleOp> = match key {
@@ -382,7 +382,7 @@ fn ride(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> {
     Some(())
 }
 
-// Puts a raider into a raid by id, like Paper setRaid, keeping its wave and captain flag.
+// Puts a raider into a raid by id, keeping its wave and captain flag.
 fn join_raid(game: &mut Game, id: i32, v: &Val) -> Option<()> {
     let raid = v.int().filter(|r| *r >= 0)?;
     let e = game.entities.get(id)?;
@@ -433,7 +433,7 @@ pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> 
     if !fx.is_empty() {
         game.apply_effects(fx);
     }
-    // Bar changes reach the players at once, like the ServerBossEvent setters.
+    // Bar changes reach the players at once.
     if done.is_some() && figure::is_bar(key) {
         crate::bosses::sync_wither(game, id);
     }
@@ -589,14 +589,13 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
             MetaValue::Boolean(v.flag()?),
         ),
         "angry" if name == "wolf" => {
-            // Twenty to thirty nine seconds of anger, like PERSISTENT_ANGER_TIME.
+            // Twenty to thirty nine seconds of anger.
             let end = if v.flag()? {
                 now + i64::from(20 + e.rng.next_int(20)) * 20
             } else {
                 -1
             };
-            e.meta
-                .set(wolf::DATA_ANGER_END_TIME.index, MetaValue::Long(end));
+            e.set_anger_end(end);
         }
         "horse_variant" if name == "horse" => {
             let variant = v.int()?;
@@ -627,7 +626,7 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
         {
             let mut d = villager_data(e)?;
             if key == "profession" {
-                // A zombie villager only changes its synched data, like setVillagerData.
+                // A zombie villager only changes its synched data.
                 let p = v.text()?;
                 d.profession = magnetite_data::registries::VILLAGER_PROFESSION
                     .id(p.strip_prefix("minecraft:").unwrap_or(p))?
@@ -681,7 +680,7 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
             e.meta.set(pose_index(k)?, MetaValue::Rotations(x, y, z));
         }
         "size" if matches!(name, "slime" | "magma_cube" | "sulfur_cube") => {
-            // Like Slime setSize, clamped to the vanilla limits.
+            // Clamped to the vanilla limits.
             e.set_cube_size(v.int()?.clamp(1, 127));
         }
         "player_created" if name == "iron_golem" => {

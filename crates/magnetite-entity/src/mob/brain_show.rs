@@ -1,4 +1,4 @@
-// Villagers turn to a close player and show trades for the held item like ShowTradesToPlayer.
+// Villagers turn to a close player and show trades for the held item.
 
 use super::brain::{Track, VillagerBrain};
 use super::equip::MAINHAND;
@@ -16,13 +16,13 @@ pub(crate) const SHOW_IDLE: usize = 2;
 const SHOW_MIN: i32 = 400;
 /// Longest run of the show behaviour.
 const SHOW_MAX: i32 = 1600;
-/// Ticks the villager keeps looking without anything to show, like STARTING_LOOK_TIME.
+/// Ticks the villager keeps looking without anything to show.
 const START_LOOK: i32 = 40;
-/// Ticks the villager keeps looking while it shows trades, like MAX_LOOK_TIME.
+/// Ticks the villager keeps looking while it shows trades.
 const MAX_LOOK: i32 = 900;
 /// Ticks each shown trade stays up.
 const CYCLE: i32 = 40;
-/// Drop chance of a hand item, like the vanilla default.
+/// Drop chance of a hand item.
 const HAND_DROP: f32 = 0.085;
 
 /// A running ShowTradesToPlayer behaviour.
@@ -54,7 +54,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The interaction target when it is a live player close by, like checkExtraStartConditions.
+    // The interaction target when it is a live player close by.
     fn show_target(&self, b: &VillagerBrain, level: &impl Level) -> Option<i32> {
         let target = b.interaction?;
         let p = level.player(target)?;
@@ -62,7 +62,7 @@ impl<P> Entity<P> {
         (self.is_alive() && !b.baby && close).then_some(target)
     }
 
-    /// Starts showing trades to the interaction target, like ShowTradesToPlayer tryStart.
+    /// Starts showing trades to the interaction target.
     pub(super) fn start_show_trades(
         &mut self,
         b: &mut VillagerBrain,
@@ -88,7 +88,7 @@ impl<P> Entity<P> {
         b.look = Some(Track::Mob(target));
     }
 
-    /// Ticks or stops the running show behaviours, like ShowTradesToPlayer tickOrStop.
+    /// Ticks or stops the running show behaviours.
     pub(super) fn tick_show_trades(&mut self, b: &mut VillagerBrain, level: &impl Level, now: i64) {
         for which in 0..b.shows.len() {
             let Some(mut st) = b.shows[which].take() else {
@@ -120,7 +120,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Stops every running show behaviour, as a brain refresh does.
+    /// Stops every running show behaviour.
     pub(super) fn stop_show_trades(&mut self, b: &mut VillagerBrain) {
         for which in 0..b.shows.len() {
             if b.shows[which].take().is_some() {
@@ -129,13 +129,13 @@ impl<P> Entity<P> {
         }
     }
 
-    // Forgets the player and puts the item away, like ShowTradesToPlayer stop.
+    // Forgets the player and puts the item away.
     fn stop_show(&mut self, b: &mut VillagerBrain) {
         b.interaction = None;
         self.hold_shown(ItemStack::empty(), HAND_DROP);
     }
 
-    // Holds a shown item, which does not drop, like displayAsHeldItem and clearHeldItem.
+    // Holds a shown item, which does not drop.
     fn hold_shown(&mut self, stack: ItemStack, drop: f32) {
         let Some(m) = self.mob_mut() else {
             return;

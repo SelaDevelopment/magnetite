@@ -85,7 +85,7 @@ pub(super) fn insert(
     rest
 }
 
-// A container entity in a cell picked at random, like getEntityContainer.
+// A container entity in a cell picked at random.
 fn entity_cont(level: &mut dyn Level, cell: Pos) -> Option<(i32, Vec<ItemStack>)> {
     let min = [cell[0] as f64, cell[1] as f64, cell[2] as f64];
     let mut all = level.container_entities_in_box(min, [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0]);

@@ -52,7 +52,7 @@ fn dfs(
 }
 
 impl FeatureOrder {
-    /// Sorts the features of the biomes like the vanilla feature sorter.
+    /// Sorts the features of the biomes.
     pub fn build(biomes: &[u32]) -> Result<FeatureOrder, String> {
         let table = biome_features();
         let mut index_of: HashMap<String, usize> = HashMap::new();

@@ -16,7 +16,7 @@ use std::collections::{HashMap, HashSet};
 /// Data version written to every saved file.
 pub const DATA_VERSION: i32 = magnetite_data::version::DATA_VERSION;
 
-// Bits per heightmap entry for a build height, like vanilla.
+// Bits per heightmap entry for a build height.
 fn height_bits(height: i32) -> usize {
     ceil_log2(height as usize + 1)
 }
@@ -79,7 +79,7 @@ pub fn snapshot(chunk: &Chunk, game_time: i64) -> ChunkSnapshot {
     }
 }
 
-/// Like snapshot, taking the chunk so nothing is copied.
+/// Takes the chunk into a snapshot so nothing is copied.
 pub fn snapshot_owned(chunk: Chunk, game_time: i64) -> ChunkSnapshot {
     let block_entities = chunk
         .block_entities
@@ -320,7 +320,7 @@ fn nibbles_tag(n: &Option<Nibbles>) -> Option<Tag> {
     ))
 }
 
-// The four heightmaps of a full chunk, as first free heights above the world bottom.
+// The four heightmaps of a full chunk.
 fn heightmaps(sections: &[Section]) -> Compound {
     let bits = height_bits(sections.len() as i32 * 16);
     use magnetite_data::blocks::is_solid;
@@ -375,7 +375,7 @@ fn heightmaps(sections: &[Section]) -> Compound {
     out
 }
 
-/// Key of the plugin data of a chunk, the same as on Paper.
+/// Key of the plugin data of a chunk.
 const PLUGIN_VALUES: &str = "ChunkBukkitValues";
 
 fn write_chunk(s: &ChunkSnapshot) -> Compound {
@@ -385,7 +385,7 @@ fn write_chunk(s: &ChunkSnapshot) -> Compound {
     }
     tag.insert("DataVersion".into(), Tag::Int(DATA_VERSION));
     tag.insert("xPos".into(), Tag::Int(s.pos.x));
-    // Each dimension saves the sections of its own build height, like vanilla.
+    // Each dimension saves the sections of its own build height.
     let sky = magnetite_data::dims::type_of(s.dim).has_skylight;
     let lo = s.min_section;
     let hi = lo + s.sections.len() as i32;
@@ -671,7 +671,7 @@ impl BiomeUpgrade<'static> {
     }
 }
 
-// Block biomes from the noise biomes of a chunk and its neighbours, like the vanilla biomes step.
+// Block biomes from the noise biomes of a chunk and its neighbours.
 fn upscale(pos: ChunkPos, min_y: i32, height: i32, own: &[u32], up: &BiomeUpgrade) -> ColumnBiomes {
     let quarts = (height >> 2).max(1);
     let (min_qx, min_qz) = (pos.x * 4, pos.z * 4);
@@ -892,7 +892,7 @@ impl HeldOld {
     }
 }
 
-/// Keeps the heights blending found in saved blending data like vanilla, true when they changed.
+/// Keeps the heights blending found in saved blending data, true when they changed.
 pub fn set_blend_heights(blending: &mut Compound, heights: &[f32]) -> bool {
     let list = Tag::List(heights.iter().map(|&h| Tag::Float(h)).collect());
     if blending.get("heights") == Some(&list) {
@@ -913,7 +913,7 @@ pub struct OldChunkData {
     pub blending: BlendingInfo,
     /// Block states by y, then z, then x over the build height.
     pub states: Vec<u32>,
-    /// Noise biomes by quart y, then z, then x while the chunk still waits before its biomes, like a vanilla proto chunk.
+    /// Noise biomes by quart y, then z, then x while the chunk still waits before its biomes.
     pub noise_biomes: Option<Vec<u32>>,
     /// Block biomes over the build height.
     pub biomes: ColumnBiomes,
@@ -1075,7 +1075,7 @@ pub fn read_chunk(tag: &Compound, pos: ChunkPos, game_time: i64) -> Result<Chunk
     )
 }
 
-/// Reads a full chunk of a dimension over its build height like vanilla, dropping outside sections.
+/// Reads a full chunk of a dimension over its build height, dropping outside sections.
 pub fn read_chunk_in(
     tag: &Compound,
     pos: ChunkPos,
@@ -1135,7 +1135,7 @@ pub fn read_chunk_in(
             chunk.light.sky[li as usize] = nibbles_from(c.get("SkyLight"));
         }
     }
-    // Chunks saved before block biomes rebuild them from their noise biomes like the vanilla retrogen.
+    // Chunks saved before block biomes rebuild them from their noise biomes.
     if let Some(noise) = noise.filter(|_| !block_biomes) {
         let column = upscale(pos, chunk.min_y(), chunk.height(), &noise, upgrade);
         for (s, b) in chunk.sections.iter_mut().zip(column.sections) {
@@ -1258,7 +1258,7 @@ impl ProtoContent {
         }
     }
 
-    /// Adds ticks that are due at once by position, registry id and priority, each one once like vanilla.
+    /// Adds ticks that are due at once by position, registry id and priority, each one once.
     pub fn schedule(&mut self, fluid: bool, ticks: impl IntoIterator<Item = ([i32; 3], u32, i8)>) {
         let list = if fluid {
             &mut self.fluid_ticks
@@ -1286,7 +1286,7 @@ impl ProtoContent {
             let Some(([x, y, z], be)) = block_entity_from(c, pos) else {
                 continue;
             };
-            // A block a later feature replaced takes its block entity along, like vanilla.
+            // A block a later feature replaced takes its block entity along.
             let state = chunk.block((x & 15) as usize, y, (z & 15) as usize);
             let fits = magnetite_data::block_data::block_entity(state)
                 .is_some_and(|kind| namespaced(kind) == namespaced(&be.kind));
@@ -1307,7 +1307,7 @@ impl ProtoContent {
     }
 }
 
-// Blocks with a block entity that nothing gave data get an empty one, like vanilla.
+// Blocks with a block entity that nothing gave data get an empty one.
 fn default_block_entities(chunk: &mut Chunk) {
     let holds = |s: u32| magnetite_data::block_data::block_entity(s).is_some();
     let mut found: Vec<(u32, &'static str)> = Vec::new();
@@ -1349,7 +1349,7 @@ pub struct ProtoData {
     pub ocean_floor: Vec<i32>,
     /// Block biomes over the build height.
     pub biomes: ColumnBiomes,
-    /// Noise biomes by quart y, then z, then x, kept until decoration like vanilla.
+    /// Noise biomes by quart y, then z, then x, kept until decoration.
     pub noise_biomes: Option<Vec<u32>>,
     /// Section range of old terrain that vanilla blends new chunks against.
     pub blending_data: Option<Compound>,
@@ -1472,7 +1472,7 @@ pub fn write_proto(p: &ProtoData, game_time: i64) -> Compound {
     tag
 }
 
-// Saved structure data, with both maps present like vanilla.
+// Saved structure data, with both maps present.
 fn structures_tag(structures: &Compound) -> Tag {
     let mut st = structures.clone();
     for k in ["starts", "References"] {

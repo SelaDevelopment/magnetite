@@ -81,7 +81,6 @@ public abstract class PlayerBase extends AbstractPlayer {
     private volatile @Nullable Location origin;
     private volatile boolean persistent = true;
     private volatile boolean noPhysics;
-    private volatile boolean fixedPose;
     private volatile boolean visibleByDefault = true;
     private volatile float hurtDirection;
     private volatile int noActionTicks;
@@ -360,7 +359,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean isInvulnerableTo(DamageSource source) {
-        // Like Player isInvulnerableTo, the flag and the creative and spectator abilities.
+        // The flag and the creative and spectator abilities.
         String type = source.getDamageType().getKey().toString();
         if (BYPASSES_INVULNERABILITY.contains(type)) {
             return false;
@@ -411,7 +410,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public void registerAttribute(Attribute attribute) {
-        // Every player attribute is always there, like the vanilla player attribute map.
+        // Every player attribute is always there.
         if (getAttribute(attribute) == null) {
             throw new IllegalArgumentException("Players cannot hold " + attribute.getKey());
         }
@@ -598,7 +597,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean hasNoPhysics() {
-        // Like Player tick, spectators move without physics and everyone else with.
+        // Spectators move without physics and everyone else with.
         return noPhysics || getGameMode() == GameMode.SPECTATOR;
     }
 
@@ -648,7 +647,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         }
     }
 
-    // Like Entity get, a player answers the custom name component and has no others.
+    // A player answers the custom name component and has no others.
 
     @Override
     @SuppressWarnings("unchecked")
@@ -688,7 +687,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public Component teamDisplayName() {
-        // Like Player getDisplayName, the team of the main scoreboard decorates the name.
+        // The team of the main scoreboard decorates the name.
         Component name = Component.text(getName());
         Team team = Bukkit.getScoreboardManager().getMainScoreboard().getEntryTeam(getName());
         if (team == null) {
@@ -733,33 +732,23 @@ public abstract class PlayerBase extends AbstractPlayer {
         }
         Pose[] all = Pose.values();
         int id = intField(PlayerHost.POSE);
-        Pose pose = id >= 0 && id < all.length ? all[id] : Pose.STANDING;
-        if (pose != Pose.STANDING || fixedPose) {
-            return pose;
-        }
-        if (isGliding()) {
-            return Pose.FALL_FLYING;
-        }
-        if (isSwimming()) {
-            return Pose.SWIMMING;
-        }
-        return isSneaking() ? Pose.SNEAKING : Pose.STANDING;
+        return id >= 0 && id < all.length ? all[id] : Pose.STANDING;
     }
 
     @Override
     public void setPose(Pose pose, boolean fixed) {
         write(PlayerHost.POSE, pose.ordinal());
-        fixedPose = fixed;
+        flag(PlayerHost.FIXED_POSE, fixed);
     }
 
     @Override
     public boolean hasFixedPose() {
-        return fixedPose;
+        return has(PlayerHost.FIXED_POSE);
     }
 
     @Override
     public void unsetFixedPose() {
-        fixedPose = false;
+        flag(PlayerHost.FIXED_POSE, false);
     }
 
     @Override
@@ -983,7 +972,7 @@ public abstract class PlayerBase extends AbstractPlayer {
             return;
         }
         visibleByDefault = visible;
-        // Like Paper, everyone who has no plugin rule for this player follows the default.
+        // Everyone who has no plugin rule for this player follows the default.
         for (Player other : Bukkit.getOnlinePlayers()) {
             if (other != this) {
                 if (visible) {
@@ -1042,7 +1031,7 @@ public abstract class PlayerBase extends AbstractPlayer {
                 return true;
             }
         }
-        // Like Entity isAlliedTo, teammates on the main scoreboard are allies.
+        // Teammates on the main scoreboard are allies.
         Scoreboard board = Bukkit.getScoreboardManager().getMainScoreboard();
         String otherEntry = other instanceof Player p ? p.getName() : other.getUniqueId().toString();
         Team mine = board.getEntryTeam(getName());
@@ -1089,7 +1078,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public Sound getHurtSound(DamageSource source) {
-        // Like Player getHurtSound, the damage effects of the type pick the sound.
+        // The damage effects of the type pick the sound.
         return source.getDamageType().getDamageEffect().getSound();
     }
 
@@ -1184,7 +1173,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public @Nullable EntitySnapshot createSnapshot() {
-        // Players are never saved as entity data, like EntityType canSerialize.
+        // Players are never saved as entity data.
         return null;
     }
 
@@ -1357,7 +1346,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public void playHurtAnimation(float yaw) {
-        // Like Paper, the yaw is relative to the entity, the packet wants it absolute.
+        // The yaw is relative to the entity, the packet wants it absolute.
         act(PlayerHost.ACT_HURT_ANIMATION, PlayerHost.bits(yaw));
     }
 
@@ -1413,12 +1402,12 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     // Attack strength
 
-    /** Ticks a full swing takes, like getCurrentItemAttackStrengthDelay. */
+    /** Ticks a full swing takes. */
     public float getCooldownPeriod() {
         return (float) PlayerHost.dbl(field(PlayerHost.ATTACK_DELAY));
     }
 
-    /** The attack strength scale after some more ticks, like getAttackStrengthScale. */
+    /** The attack strength scale after some more ticks. */
     public float getCooledAttackStrength(float adjustTicks) {
         long[] r = record();
         float delay = (float) PlayerHost.dbl(r[PlayerHost.ATTACK_DELAY]);
@@ -1426,7 +1415,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         return Math.max(0, Math.min(1, v));
     }
 
-    /** Starts the swing over, like resetAttackStrengthTicker. */
+    /** Starts the swing over. */
     public void resetCooldown() {
         write(PlayerHost.ATTACK_TICKER, 0);
     }
@@ -1438,7 +1427,6 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean canCriticalAttack(Entity target) {
-        // Like Player canCriticalAttack.
         return getFallDistance() > 0 && !isOnGround() && !isClimbing() && !isInWater()
                 && !hasPotionEffect(PotionEffectType.BLINDNESS) && !isInsideVehicle()
                 && target instanceof LivingEntity && !isSprinting();
@@ -1562,7 +1550,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (at == null || !loadLocationAndValidate || respawnForced()) {
             return at == null ? null : at.add(0.5, 0.1, 0.5);
         }
-        // Like findRespawnPositionAndUseSpawnBlock, a bed or anchor must still be there.
+        // A bed or anchor must still be there.
         Material type = at.getBlock().getType();
         boolean valid = Tag.BEDS.isTagged(type) || type == Material.RESPAWN_ANCHOR;
         return valid ? at.add(0.5, 0.5625, 0.5) : null;
@@ -1632,7 +1620,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         if (!Tag.BEDS.isTagged(location.getBlock().getType())) {
             return false;
         }
-        act(PlayerHost.ACT_SLEEP, location.getBlockX(), location.getBlockY(), location.getBlockZ());
+        act(PlayerHost.ACT_SLEEP, location.getBlockX(), location.getBlockY(), location.getBlockZ(), force ? 1 : 0);
         return true;
     }
 
@@ -1673,7 +1661,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     /** Sets the experience orb pickup cooldown. */
     public void setExpCooldown(int ticks) {
-        // Like Paper, listeners hear the change with the plugin reason and may set another value.
+        // Listeners hear the change with the plugin reason and may set another value.
         PlayerExpCooldownChangeEvent event = new org.bukkit.event.player
                 .PlayerExpCooldownChangeEvent((Player) this, ticks,
                         PlayerExpCooldownChangeEvent.ChangeReason.PLUGIN);
@@ -1841,7 +1829,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public void setJumping(boolean jumping) {
-        // The client drives the jump of its player, like the vanilla server player.
+        // The client drives the jump of its player.
     }
 
     @Override

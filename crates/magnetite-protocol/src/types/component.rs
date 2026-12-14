@@ -67,7 +67,7 @@ impl Decode for TypedComponent {
 }
 
 impl ComponentPatch {
-    /// Encodes with every value length prefixed, as used by untrusted client stacks.
+    /// Encodes with every value length prefixed.
     pub fn encode_delimited(&self, w: &mut Vec<u8>) {
         write_varint(w, self.added.len() as i32);
         write_varint(w, self.removed.len() as i32);

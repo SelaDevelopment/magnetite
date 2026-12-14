@@ -5,7 +5,7 @@ plugins {
 description = "Magnetite's public Java extension API, layered on top of paper-api."
 
 dependencies {
-    // Plugins compile against paper-api exactly as on Paper. We re-export it.
+    // Plugins compile against paper-api. We re-export it.
     api("io.papermc.paper:paper-api:${property("paperApiVersion")}")
     // JSpecify nullness annotations.
     compileOnlyApi("org.jspecify:jspecify:1.0.1")

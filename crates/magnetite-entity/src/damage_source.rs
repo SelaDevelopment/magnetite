@@ -3,6 +3,30 @@
 use crate::entity::DamageSource;
 use crate::math::Vec3;
 
+/// Facts about a hit that its type and its entities do not tell.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct HitNote {
+    /// Block that dealt the hit.
+    pub block: Option<[i32; 3]>,
+    /// State of that block when it is gone by now, such as a bed that blew up.
+    pub gone: Option<u32>,
+    /// Entity behind a hit whose source names none, such as a lightning bolt.
+    pub entity: Option<i32>,
+    /// Bukkit cause when the damage type alone does not tell it.
+    pub cause: Option<&'static str>,
+    /// Owner of the tame wolf that dealt the hit, minus one while that player is offline.
+    pub tamer: Option<i32>,
+}
+
+/// Bukkit causes that a damage type alone does not tell.
+pub mod hit_cause {
+    pub const CONTACT: &str = "CONTACT";
+    pub const DRYOUT: &str = "DRYOUT";
+    pub const MELTING: &str = "MELTING";
+    pub const POISON: &str = "POISON";
+    pub const SWEEP: &str = "ENTITY_SWEEP_ATTACK";
+}
+
 fn kind_of(name: &str) -> i32 {
     let name = if name.contains(':') {
         name.to_owned()
@@ -32,6 +56,7 @@ impl DamageSource {
             bypasses_cooldown: false,
             creative: false,
             direct: None,
+            note: Default::default(),
         };
         s.bypasses_cooldown = s.is("minecraft:bypasses_cooldown");
         s
@@ -42,6 +67,30 @@ impl DamageSource {
         self.attacker = Some(attacker);
         self.source_pos = Some(pos);
         self.by_player = by_player;
+        self
+    }
+
+    /// The same source dealt by a block.
+    pub fn by_block(mut self, pos: [i32; 3]) -> Self {
+        self.note.block = Some(pos);
+        self
+    }
+
+    /// The same source dealt by a block that is gone by now.
+    pub fn by_gone_block(mut self, pos: [i32; 3], state: u32) -> Self {
+        self.note.gone = Some(state);
+        self.by_block(pos)
+    }
+
+    /// The same source with the entity plugin events name as the damager.
+    pub fn shown_as(mut self, entity: i32) -> Self {
+        self.note.entity = Some(entity);
+        self
+    }
+
+    /// The same source with the cause plugin events report.
+    pub fn with_cause(mut self, cause: &'static str) -> Self {
+        self.note.cause = Some(cause);
         self
     }
 }

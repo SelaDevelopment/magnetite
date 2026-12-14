@@ -11,10 +11,10 @@ import org.bukkit.block.BlockState;
 import org.bukkit.generator.LimitedRegion;
 import org.jspecify.annotations.Nullable;
 
-/** A limited region over a live world around one chunk, like Paper gives structure transformers. */
+/** A limited region over a live world around one chunk. */
 final class LiveRegion implements InvocationHandler {
 
-    /** Blocks around the center chunk the region reaches, like CraftLimitedRegion. */
+    /** Blocks around the center chunk the region reaches. */
     private static final int BUFFER = 16;
 
     private final MagnetiteWorld world;

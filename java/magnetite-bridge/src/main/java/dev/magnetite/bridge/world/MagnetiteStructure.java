@@ -32,7 +32,7 @@ import org.bukkit.util.BlockVector;
 import org.bukkit.util.EntityTransformer;
 import org.jspecify.annotations.Nullable;
 
-/** A structure template like CraftStructure, writing changes back to the cache when registered. */
+/** A structure template, writing changes back to the cache when registered. */
 public final class MagnetiteStructure implements Structure {
 
     private volatile StructureTemplates.Info info;
@@ -62,7 +62,7 @@ public final class MagnetiteStructure implements Structure {
         return bound;
     }
 
-    /** Returns the template compound with the plugin data, as vanilla saves it. */
+    /** Returns the template compound with the plugin data. */
     byte[] encoded() {
         Map<String, Object> tag = Nbt.decodeCompound(info.nbt());
         if (pdc.isEmpty()) {
@@ -100,7 +100,7 @@ public final class MagnetiteStructure implements Structure {
         return info.palettes().size();
     }
 
-    // Like CraftStructure, each entity is made fresh in the overworld at its template position.
+    // Each entity is made fresh in the overworld at its template position.
     @Override
     public List<Entity> getEntities() {
         List<Entity> out = new ArrayList<>();
@@ -182,7 +182,7 @@ public final class MagnetiteStructure implements Structure {
         }
     }
 
-    // Draws palette and block integrity from the plugin random like placeInWorld, then loot seed.
+    // Draws palette and block integrity from the plugin random, then loot seed.
     private StructureTemplates.@Nullable Request draw(BlockVector at, boolean includeEntities,
             StructureRotation rotation, Mirror mirror, int palette, float integrity, Random random) {
         List<List<StructureTemplates.BlockInfo>> palettes = info.palettes();
@@ -208,7 +208,7 @@ public final class MagnetiteStructure implements Structure {
         }
         byte[] keep = new byte[blocks.size()];
         for (int i = 0; i < keep.length; i++) {
-            // Like BlockRotProcessor, a block stays when the draw is at most the integrity.
+            // A block stays when the draw is at most the integrity.
             keep[i] = (byte) (random.nextFloat() <= integrity ? 1 : 0);
         }
         return new StructureTemplates.Request(at.getBlockX(), at.getBlockY(), at.getBlockZ(), encoded(), index, keep,
@@ -235,7 +235,7 @@ public final class MagnetiteStructure implements Structure {
         return data != null ? data : StateBlockData.ofMaterial(Material.AIR);
     }
 
-    // Runs the block transformers on one block, like CraftStructureTransformer.
+    // Runs the block transformers on one block.
     private static BlockState transform(LimitedRegion region, int x, int y, int z, BlockState original,
             BlockState world, Collection<BlockTransformer> transformers) {
         BlockTransformer.TransformationState state = new BlockTransformer.TransformationState() {
@@ -370,7 +370,7 @@ public final class MagnetiteStructure implements Structure {
         return out;
     }
 
-    // A palette entry like NbtUtils writeBlockState.
+    // A palette entry.
     private static Map<String, Object> stateTag(int state) {
         Map<String, Object> tag = Nbt.compound();
         BlockStates.Info block = BlockStates.ofState(state);
@@ -422,7 +422,7 @@ public final class MagnetiteStructure implements Structure {
                 + ", entities=" + info.entities().size() + "}";
     }
 
-    /** One palette, like CraftPalette, whose blocks are fresh unplaced states on each call. */
+    /** One palette, whose blocks are fresh unplaced states on each call. */
     private static final class View implements Palette {
         private final List<StructureTemplates.BlockInfo> blocks;
 

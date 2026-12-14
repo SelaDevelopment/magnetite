@@ -141,7 +141,7 @@ pub fn parse_target(
 ) -> Result<DataTarget, CommandError> {
     match kind {
         "block" => {
-            // Like BlockDataAccessor, a loaded block inside the world that has a block entity.
+            // A loaded block inside the world that has a block entity.
             let p = crate::args::block_pos(arg, src.pos, src.rot)?;
             let p = crate::util::loaded_pos(server, dim, p)?;
             if server.block_entity_nbt(p).is_none() {

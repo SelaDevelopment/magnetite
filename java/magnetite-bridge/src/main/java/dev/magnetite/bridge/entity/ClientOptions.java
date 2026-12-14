@@ -20,7 +20,7 @@ public final class ClientOptions {
         return new Parts(raw & 0x7F);
     }
 
-    /** The chat visibility of a client id, full for unknown ids like Paper. */
+    /** The chat visibility of a client id, full for unknown ids. */
     public static ClientOption.ChatVisibility chat(int id) {
         return switch (id) {
             case 1 -> ClientOption.ChatVisibility.SYSTEM;
@@ -107,7 +107,7 @@ public final class ClientOptions {
         return n == null ? null : n != 0;
     }
 
-    /** Every skin layer shown, as a mutable set for the API bridge. */
+    /** Every skin layer shown. */
     public static SkinParts.Mutable allParts() {
         return new MutableParts(0x7F);
     }
@@ -116,7 +116,7 @@ public final class ClientOptions {
         return (raw & bit) != 0;
     }
 
-    // Skin layers over the raw mask, like PaperSkinParts.
+    // Skin layers over the raw mask.
     private record Parts(int raw) implements SkinParts {
         @Override
         public boolean hasCapeEnabled() {
@@ -164,7 +164,7 @@ public final class ClientOptions {
         }
     }
 
-    // Skin layers a plugin may change, like PaperSkinParts.Mutable.
+    // Skin layers a plugin may change.
     private static final class MutableParts implements SkinParts.Mutable {
         private int raw;
 

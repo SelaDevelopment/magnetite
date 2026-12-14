@@ -1,4 +1,4 @@
-// The first animals of a new chunk, like spawnOriginalMobs and spawnMobsForChunkGeneration.
+// The first animals of a new chunk.
 
 use super::groups::{self, Ctx, Group, NewMob};
 use super::rules::{self, Facts, Placement, Reason, SpawnLevel};
@@ -12,7 +12,7 @@ use magnetite_world::{Chunk, ChunkPos};
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-/// Chance of a creature group per try when the biome sets none, like the vanilla default.
+/// Chance of a creature group per try when the biome sets none.
 const DEFAULT_PROBABILITY: f32 = 0.1;
 
 // True unless noise settings turn mob generation off, read once per named settings.
@@ -46,7 +46,7 @@ fn is_leaves(state: u32) -> bool {
     blocks::block_of_state(state).is_some_and(|b| b.name.ends_with("_leaves"))
 }
 
-// A block that stops motion or holds fluid, like the motion blocking heightmaps.
+// A block that stops motion or holds fluid.
 fn blocks_motion(state: u32, leaves: bool) -> bool {
     let name = blocks::block_of_state(state).map_or("", |b| b.name);
     let solid =
@@ -83,7 +83,7 @@ impl GenLevel<'_> {
         self.chunk.block((x & 15) as usize, y, (z & 15) as usize)
     }
 
-    // First free y above the highest motion blocking block, like the heightmaps.
+    // First free y above the highest motion blocking block.
     fn height(&self, x: i32, z: i32, leaves: bool) -> i32 {
         let c = self.chunk;
         let top = c
@@ -97,7 +97,7 @@ impl GenLevel<'_> {
             .map_or(c.min_y(), |y| y + 1)
     }
 
-    // Like getTopNonCollidingPos with the adjustment of the placement type.
+    // The top spot for a spawn with the adjustment of the placement type.
     fn top_spawn(&self, kind: &EntityTypeInfo, x: i32, z: i32) -> i32 {
         let min_y = self.chunk.min_y();
         let mut y = self.height(x, z, rules::leaves_heightmap(kind));
@@ -115,7 +115,7 @@ impl GenLevel<'_> {
                 }
             }
         }
-        // A floor walkers stand inside moves the spot down into it, like adjustSpawnPosition.
+        // A floor walkers stand inside moves the spot down into it.
         if rules::placement(kind) == Placement::Ground
             && rules::pathfindable_land(self.block(x, y - 1, z))
         {
@@ -215,7 +215,7 @@ impl SpawnLevel for GenLevel<'_> {
     }
 }
 
-// The legacy random a chunk spawns its first mobs with, like setDecorationSeed.
+// The legacy random a chunk spawns its first mobs with.
 fn decoration_random(seed: i64, x: i32, z: i32) -> Rng {
     let mut r = Rng::new(seed as u64);
     let xs = r.next_long() | 1;
@@ -224,7 +224,7 @@ fn decoration_random(seed: i64, x: i32, z: i32) -> Rng {
     Rng::new(mixed as u64)
 }
 
-/// The random of the region the spawn step runs in, like the worldgen region random.
+/// The random of the region the spawn step runs in.
 pub(crate) fn region_random(
     factory: magnetite_worldgen::random::PositionalRandomFactory,
     pos: ChunkPos,
@@ -237,7 +237,7 @@ pub(crate) fn region_random(
     }
 }
 
-// Chance of a creature group per try, like the creature world gen spawn probability attribute.
+// Chance of a creature group per try.
 fn probability(biome: u32) -> f32 {
     let Some(json) = magnetite_data::biomes::json(biome) else {
         return DEFAULT_PROBABILITY;
@@ -266,7 +266,7 @@ pub(crate) struct Placed {
     pub extra: Vec<Effect>,
 }
 
-/// The creatures a new chunk starts with, like spawnMobsForChunkGeneration.
+/// The creatures a new chunk starts with.
 pub(crate) fn plan(
     level: &GenLevel<'_>,
     seed: i64,
@@ -306,7 +306,7 @@ pub(crate) fn plan(
                     let fz = f64::from(z).clamp(f64::from(zo) + w, f64::from(zo) + 16.0 - w);
                     let at = Vec3::new(fx, f64::from(y), fz);
                     let p = [fx.floor() as i32, y, fz.floor() as i32];
-                    // A failed box or rule tries the same spot again, like the vanilla continue.
+                    // A failed box or rule tries the same spot again.
                     if level.collides(&rules::spawn_box(kind, at))
                         || !rules::rules_ok(level, kind, p, region)
                     {
@@ -355,7 +355,7 @@ pub(crate) fn chunk_biome(chunk: &Chunk, p: [i32; 3]) -> Option<u32> {
 }
 
 impl Game {
-    /// Spawns the first animals of a chunk the generator just made, like the spawn step.
+    /// Spawns the first animals of a chunk the generator just made.
     pub(crate) fn spawn_original_mobs(&mut self, pos: ChunkPos) {
         use magnetite_command::rules::id as rule;
         if !self.world.cmd.rules.bool(rule::SPAWN_MOBS) {
@@ -368,7 +368,7 @@ impl Game {
         if !generator_spawns(&def.generator) {
             return;
         }
-        // A plugin generator decides per chunk, like shouldGenerateMobs.
+        // A plugin generator decides per chunk.
         if let Gen::Plugin { flags, .. } = &def.generator
             && flags & crate::plugin_gen::GENERATOR != 0
             && !crate::plugin_gen::generates_mobs(dim, pos)

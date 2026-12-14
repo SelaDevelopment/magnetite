@@ -17,13 +17,13 @@ pub fn in_world(dim: &str, y: i32) -> bool {
     (min..=max).contains(&y)
 }
 
-/// True when a block is inside the build height and the 30 million block border, like Level.isInWorldBounds.
+/// True when a block is inside the build height and the 30 million block border.
 pub fn in_bounds(dim: &str, p: [i32; 3]) -> bool {
     let flat = |v: i32| (-30_000_000..30_000_000).contains(&v);
     in_world(dim, p[1]) && flat(p[0]) && flat(p[2])
 }
 
-/// Checks a block like vanilla getLoadedBlockPos, an unloaded chunk fails before the world bounds.
+/// Checks a block, an unloaded chunk fails before the world bounds.
 pub fn loaded_pos(
     server: &dyn crate::server::Server,
     dim: &str,
@@ -140,7 +140,7 @@ const FLAG_MAPS: &[&str] = &["advancements", "flags", "recipes", "toggles"];
 // Fields that hold saved data as it is, which their codecs also read as snbt text.
 const DATA: &[&str] = &["bucket_entity_data", "custom_data", "nbt", "tag"];
 
-/// JSON form of an inline definition, where the field decides if a number is a flag, like the codecs over snbt.
+/// JSON form of an inline definition, where the field decides if a number is a flag.
 pub fn definition_json(t: &Tag) -> Value {
     definition_field("", t)
 }
@@ -247,7 +247,7 @@ pub fn holder_name(t: &crate::selector::Target) -> String {
     }
 }
 
-/// Wraps a component in square brackets like vanilla does for formatted names.
+/// Wraps a component in square brackets.
 pub fn bracketed(c: Component) -> Component {
     text("[").append(c).append(text("]"))
 }

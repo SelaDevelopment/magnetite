@@ -1,11 +1,11 @@
-// Wandering traders and their llamas, like vanilla WanderingTraderSpawner.
+// Wandering traders and their llamas.
 
 use crate::game::Game;
 use magnetite_entity::{Rng, Vec3, entity_rng, new_mob, spawned};
 use magnetite_nbt::{Compound, Tag};
 use std::path::{Path, PathBuf};
 
-/// Timers of the wandering trader spawner, saved like vanilla WanderingTraderData.
+/// Timers of the wandering trader spawner, saved.
 pub(crate) struct TraderSpawner {
     loaded: bool,
     dirty: bool,
@@ -98,7 +98,7 @@ pub(crate) fn tick(game: &mut Game) {
     }
 }
 
-// Highest block that stops movement or holds fluid, leaves aside, like MOTION_BLOCKING_NO_LEAVES.
+// Highest block that stops movement or holds fluid, leaves aside.
 fn surface(game: &Game, x: i32, z: i32) -> i32 {
     let (min_y, max_y) = magnetite_data::dims::y_range(game.dims.active);
     for y in (min_y..=max_y).rev() {
@@ -114,7 +114,7 @@ fn surface(game: &Game, x: i32, z: i32) -> i32 {
     min_y
 }
 
-// A ground spot a trader can stand on, like the ON_GROUND placement check.
+// A ground spot a trader can stand on.
 fn ground_ok(game: &Game, p: [i32; 3]) -> bool {
     let below = game.bs([p[0], p[1] - 1, p[2]]);
     let clear = |q: [i32; 3]| {
@@ -137,7 +137,7 @@ fn find_spot(game: &mut Game, around: [i32; 3], radius: i32) -> Option<[i32; 3]>
     None
 }
 
-// Room for a trader at a spot, like hasEnoughSpace.
+// Room for a trader at a spot.
 fn has_space(game: &Game, p: [i32; 3]) -> bool {
     (0..=1).all(|dx| {
         (0..=2).all(|dy| {
@@ -153,7 +153,7 @@ fn bottom(p: [i32; 3]) -> Vec3 {
     Vec3::new(p[0] as f64 + 0.5, p[1] as f64, p[2] as f64 + 0.5)
 }
 
-// Places a trader near a random player and its bell, like WanderingTraderSpawner spawn.
+// Places a trader near a random player and its bell.
 fn spawn(game: &mut Game) -> bool {
     let players: Vec<[i32; 3]> = game
         .world_views()

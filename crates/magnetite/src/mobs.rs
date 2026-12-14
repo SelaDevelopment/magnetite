@@ -41,7 +41,7 @@ pub(crate) fn set_slot(e: &mut GameEntity, slot: usize, mut stack: ItemStack) {
     });
 }
 
-// Players collect arrows that stick in the ground, like vanilla AbstractArrow playerTouch.
+// Players collect arrows that stick in the ground.
 pub(crate) fn arrow_pickup(
     view: &LeaseView<'_, '_>,
     id: i32,
@@ -122,7 +122,7 @@ pub(crate) fn arrow_pickup(
     }
 }
 
-// Mobs that may loot take a worn or held item from the floor, like vanilla Mob aiStep.
+// Mobs near an item on the floor take what they want of it.
 pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &mut Vec<Effect>) {
     let Some(data) = item.item() else {
         return;
@@ -146,7 +146,7 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
             continue;
         };
         if m.villager_brain().is_some() {
-            // Villagers fill their inventory, like InventoryCarrier pickUpItem.
+            // Villagers fill their inventory.
             let touch = m.bbox().inflate(1.0, 0.0, 1.0).intersects(&item.bbox());
             let saved = (asks && touch).then(|| m.villager_brain().map(|b| b.inventory.clone()));
             let taken = if touch && magnetite_entity::Level::mob_griefing(view) {
@@ -164,71 +164,53 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
                 }
                 continue;
             }
-            fx.push(Effect::Tracking {
-                id: item.id,
-                packet: Arc::new(
-                    TakeItemEntity {
-                        item_id: item.id,
-                        collector_id: id,
-                        amount: taken,
-                    }
-                    .to_bytes(),
-                ),
-            });
-            let mut left = stack.clone();
-            left.count -= taken;
-            if left.count <= 0 {
-                item.remove(fx);
-            } else {
-                item.set_item_stack(left);
-            }
+            take_from(item, id, taken, fx);
             return;
         }
-        if m.mob().is_none() || !m.bbox().inflate(1.0, 0.0, 1.0).intersects(&item.bbox()) {
-            continue;
-        }
-        let gear = (asks && m.kind.name != "minecraft:sulfur_cube")
-            .then(|| m.mob().map(|x| x.x.equip.drop))
-            .flatten()
-            .map(|drops| ((0..6).map(|i| m.equipment(i)).collect::<Vec<_>>(), drops));
-        // A sulfur cube swallows one item, Paper asks with the rest that stays on the ground.
-        if asks
-            && m.kind.name == "minecraft:sulfur_cube"
-            && m.sulfur_can_pickup(&stack)
-            && m.pickup_cancelled(item, stack.count - 1)
+        if m.mob().is_none()
+            || !m.bbox().inflate(1.0, 0.0, 1.0).intersects(&item.bbox())
+            || !magnetite_entity::Level::mob_griefing(view)
         {
             continue;
         }
-        if m.equip_if_better(&stack) {
-            // Paper asks plugins before the mob takes the item, a cancel puts the gear back.
-            if let Some((slots, drops)) = gear
-                && m.pickup_cancelled(item, 0)
-            {
-                for (i, s) in slots.into_iter().enumerate() {
-                    if m.equipment(i) != s {
-                        m.set_equipment(i, s);
-                    }
-                }
-                if let Some(x) = m.mob_mut() {
-                    x.x.equip.drop = drops;
-                }
-                continue;
-            }
-            if let Some(d) = item.item_mut() {
-                d.stack.count -= 1;
-                if d.stack.count <= 0 {
-                    item.remove(fx);
-                }
-            }
-            if let Some(p) = view.entities.published(id) {
-                p.publish(&m.pub_state());
-            }
-            return;
+        let Some(plan) = m.plan_pickup(&stack) else {
+            continue;
+        };
+        if asks && m.pickup_cancelled(item, plan.left) {
+            continue;
         }
+        m.take_pickup(&plan, &stack, view, fx);
+        take_from(item, id, plan.taken, fx);
+        if let Some(p) = view.entities.published(id) {
+            p.publish(&m.pub_state());
+        }
+        return;
     }
 }
 
-/// Runs draws on the level random of the server, like Level getRandom on the tick thread.
+// Shows a mob taking some of an item entity and takes them off its stack.
+fn take_from(item: &mut GameEntity, mob: i32, amount: i32, fx: &mut Vec<Effect>) {
+    let take = TakeItemEntity {
+        item_id: item.id,
+        collector_id: mob,
+        amount,
+    };
+    fx.push(Effect::Tracking {
+        id: item.id,
+        packet: Arc::new(take.to_bytes()),
+    });
+    let Some(mut left) = item.item().map(|d| d.stack.clone()) else {
+        return;
+    };
+    left.count -= amount;
+    if left.count <= 0 {
+        item.remove(fx);
+    } else {
+        item.set_item_stack(left);
+    }
+}
+
+/// Runs draws on the level random of the server.
 pub(crate) fn level_random<R>(
     cmd: &magnetite_command::CommandState,
     f: impl FnOnce(&mut magnetite_entity::Rng) -> R,
@@ -359,7 +341,7 @@ pub(crate) fn interact(
             used = false;
         }
     } else if name == "tadpole" && e.feed_tadpole(&held, fx) {
-        // Frog food brings a tadpole closer to a frog, like Tadpole mobInteract.
+        // Frog food brings a tadpole closer to a frog.
         consume(p);
     } else if let Some(took) =
         crate::mounts::click(p, e, &held, is_breeding_food(name, item), sneaking(p), fx)
@@ -380,7 +362,7 @@ pub(crate) fn interact(
             force: false,
         }));
     } else if name == "armadillo" && (item == "brush" || e.armadillo_scared()) {
-        // A brush takes a scute, a rolled up armadillo ignores the rest, like its mobInteract.
+        // A brush takes a scute, a rolled up armadillo ignores the rest.
         if item == "brush" && e.brush_off_scute(fx) {
             if !creative {
                 let mut s = held.clone();
@@ -391,13 +373,11 @@ pub(crate) fn interact(
         } else {
             used = false;
         }
-    } else if name == "piglin"
-        && item == "gold_ingot"
-        && e.mob()
-            .is_some_and(|m| m.x.age >= 0 && m.x.barter.is_none())
-    {
+    } else if name == "piglin" && e.takes_gold(&held) {
+        let mut one = held.clone();
+        one.count = 1;
         consume(p);
-        e.start_barter(pid);
+        e.admire_item(one, fx);
     } else if is_breeding_food(name, item) {
         let age = e.mob().map_or(0, |m| m.x.age);
         if age == 0 && e.can_fall_in_love() {
@@ -412,7 +392,7 @@ pub(crate) fn interact(
             consume(p);
             e.broadcast_love(fx);
         } else if age < 0 {
-            // Feeding takes a tenth of the time left in whole seconds, like vanilla.
+            // Feeding takes a tenth of the time left in whole seconds.
             let seconds = ((-age / 20) as f32 * 0.1) as i32;
             e.apply_age((age + seconds * 20).min(0));
             // A turtle that grew up sheds its scute with the bite.
@@ -422,7 +402,7 @@ pub(crate) fn interact(
         } else {
             used = false;
         }
-        // Horses, llamas and camels chew what they are fed, like vanilla handleEating.
+        // Horses, llamas and camels chew what they are fed.
         let chews = matches!(
             name,
             "horse" | "donkey" | "mule" | "llama" | "trader_llama" | "camel" | "camel_husk"
@@ -431,7 +411,7 @@ pub(crate) fn interact(
             e.game_event(magnetite_entity::gameevent::GameEvent::Eat, fx);
         }
     } else if item == "shears" && crate::dispense_entity::ready_for_shearing(e) {
-        // Sheep, mooshrooms, snow golems and bogged, like their mobInteract with shears.
+        // Sheep, mooshrooms, snow golems and bogged.
         crate::dispense_entity::shear(e, 7, fx);
         crate::gameevents::emit(
             fx,
@@ -494,7 +474,7 @@ pub(crate) fn interact(
         && e.mob()
             .is_some_and(|m| m.x.trading.is_some() && m.x.age >= 0 && m.x.target.is_none())
         && e.villager_brain().is_none_or(|b| b.sleeping.is_none())
-        // One player trades at a time, like the isTrading check of mobInteract.
+        // One player trades at a time.
         && e.trading_player().is_none()
         && let Some((offers, level, xp)) = e.trade_offers_for(
             p.uuid,
@@ -506,7 +486,7 @@ pub(crate) fn interact(
             .and_then(|m| m.x.trading.as_ref())
             .map_or(String::new(), |t| t.profession.replace('_', " "));
         if offers.is_empty() {
-            // A villager with nothing to sell shakes its head, like vanilla setUnhappy.
+            // A villager with nothing to sell shakes its head.
             e.villager_no(fx);
         } else {
             e.set_trading_player(Some(pid));
@@ -577,7 +557,7 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
                 .and_then(|tr| tr.offers.get(t.offer))
                 .map(|o| o.uses);
             v.apply_trade(t.offer, if t.reward { t.xp } else { 0 });
-            // Like Paper a trade listener may keep the use count and change the offer.
+            // A trade listener may keep the use count and change the offer.
             if let Some(o) = v
                 .mob_mut()
                 .and_then(|m| m.x.trading.as_mut())
@@ -598,7 +578,7 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     }
 }
 
-// Puts a filled item in hand like createFilledResult. Creative keeps the stack.
+// Puts a filled item in hand. Creative keeps the stack.
 fn filled_result(
     p: &mut GameEntity,
     selected: usize,
@@ -637,7 +617,7 @@ fn tame_item(name: &str, item: &str) -> bool {
     matches!((name, item), ("wolf", "bone") | ("cat", "cod" | "salmon"))
 }
 
-/// The tame event of a lucky try like Paper. True when cancelled, which shows smoke.
+/// The tame event of a lucky try. True when cancelled, which shows smoke.
 pub(crate) fn tame_cancelled(e: &GameEntity, owner: i32) -> bool {
     magnetite_entity::life_events::listening_breed_tame()
         && magnetite_entity::life_events::tame(magnetite_entity::entity_events::Who::of(e), owner)
@@ -674,7 +654,7 @@ impl Game {
             return false;
         }
         // A creative player behind the hit reaches through invulnerability.
-        let mut src = src;
+        let mut src = crate::kills::with_tamer(&mut self.entities, src);
         src.creative |= src
             .attacker
             .filter(|_| src.by_player)
@@ -682,7 +662,7 @@ impl Game {
             .is_some_and(|a| crate::combat::creative(a));
         let tick = self.tick;
         let mut fx = Vec::new();
-        // The loot of a kill sees everyone behind it with their gear, like vanilla.
+        // The loot of a kill sees everyone behind it with their gear.
         let last = self.entities.get(target).and_then(|t| t.killer());
         let last = last.filter(|&p| src.attacker != Some(p));
         let mut gear = Vec::new();
@@ -700,7 +680,6 @@ impl Game {
         if e.removed {
             return false;
         }
-        let was_alive = e.is_alive();
         // Players take their hit later in the queue, which throws them itself.
         let hit = crate::plugin_events::with_dealers(dealers, || {
             magnetite_entity::loot::with_killers(gear, || e.hurt(&src, amount, tick, &mut fx))
@@ -710,17 +689,10 @@ impl Game {
             .map_or(0.0, |(_, v)| v);
         let pos = e.pos;
         let state = e.pub_state();
-        let killed = was_alive && !e.is_alive();
         if let Some(p) = self.entities.published(target) {
             p.publish(&state);
         }
-        if killed
-            && src.by_player
-            && let Some(att) = src.attacker
-        {
-            self.killed_by_player_hit(att, target, &src);
-        }
-        // An adult hoglin or zoglin throws the mob it hit, like vanilla hurtAndThrowTarget.
+        // An adult hoglin or zoglin throws the mob it hit.
         if hit
             && src.kind == DamageSource::kind_of("minecraft:mob_attack")
             && let Some(push) = src
@@ -756,7 +728,7 @@ impl Game {
         }) else {
             return;
         };
-        // Sniffers mate only while idle, scenting or happy, like Sniffer canMate.
+        // Sniffers mate only while idle, scenting or happy.
         let ready = |e: &GameEntity| {
             e.is_alive()
                 && e.mob().is_some_and(|m| m.x.love > 0 && m.x.age == 0)
@@ -765,7 +737,7 @@ impl Game {
         if !ready(ea) || !ready(eb) {
             return;
         }
-        // Turtles have no baby, the first one carries eggs home, like vanilla TurtleBreedGoal.
+        // Turtles have no baby, the first one carries eggs home.
         let turtle = ea.kind.name == "minecraft:turtle";
         let child = match breed_child(ea, eb) {
             Some(_) if turtle => None,
@@ -849,7 +821,7 @@ impl Game {
             });
         }
         if let Some(mut child) = child.filter(|_| !denied) {
-            // A sniffer lays an egg instead of a baby, like Sniffer spawnChildFromBreeding.
+            // A sniffer lays an egg instead of a baby.
             if child.kind.name == "minecraft:sniffer" {
                 crate::mob_gear::lay_sniffer_egg(self, pos);
             } else {
@@ -857,7 +829,7 @@ impl Game {
                 self.add_entity(spawned(child));
             }
         }
-        // Breeding experience is a mob drop, like vanilla Animal and TurtleBreedGoal.
+        // Breeding experience is a mob drop.
         if !self
             .world
             .cmd

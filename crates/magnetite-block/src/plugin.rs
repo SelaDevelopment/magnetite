@@ -69,7 +69,7 @@ fn answer_state(a: Option<hooks::Answer>, state: u32) -> Option<u32> {
     Some(a.int().map_or(state, |s| s as u32))
 }
 
-/// Sets a block that changes by itself when plugins allow it, like the Paper block event helpers.
+/// Sets a block that changes by itself when plugins allow it.
 pub fn set_if(level: &mut dyn Level, kind: u8, pos: Pos, state: u32, flags: u32) -> bool {
     match change(kind, pos, state) {
         Some(s) => crate::update::set_block(level, pos, s, flags),
@@ -200,7 +200,7 @@ pub struct Grower {
 }
 
 impl Grower {
-    /// A feature that grew by itself, like a sapling on a random tick.
+    /// A feature that grew by itself.
     pub const NATURAL: Grower = Grower {
         bonemeal: false,
         player: -1,
@@ -298,7 +298,7 @@ pub fn structure_grown(
     block_list(ids::WORLD_CHANGE, head, &changes)
 }
 
-/// The one fertilize event of a bone meal use with every block it would set, like Paper.
+/// The one fertilize event of a bone meal use with every block it would set.
 pub fn fertilized(pos: Pos, player: i32, changes: Vec<(Pos, u32)>) -> Option<Vec<(Pos, u32)>> {
     let head = |p: &mut hooks::Payload| {
         p.pos(pos).int(player);
@@ -306,7 +306,7 @@ pub fn fertilized(pos: Pos, player: i32, changes: Vec<(Pos, u32)>) -> Option<Vec
     block_list(ids::BLOCK_FERTILIZE, head, &changes)
 }
 
-/// The block item place check of a player like BlockItem.canPlace. Plugins may change the answer.
+/// The block item place check of a player. Plugins may change the answer.
 pub fn can_build(pos: Pos, player: i32, state: u32, buildable: bool, hand: u8) -> bool {
     let Some(mut a) = hooks::fire(ids::BLOCK_CAN_BUILD, |p| {
         p.pos(pos).int(player).int(state as i32);

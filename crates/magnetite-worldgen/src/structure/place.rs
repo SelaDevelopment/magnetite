@@ -311,6 +311,8 @@ pub struct Settings {
     pub known_shape: bool,
     /// True when template entities are not placed.
     pub ignore_entities: bool,
+    /// True when template mobs roll their looks and gear.
+    pub finalize_entities: bool,
 }
 
 struct Pb {
@@ -786,6 +788,7 @@ fn place_entities(
             id,
             pos: (at[0], at[1], at[2]),
             nbt: Some(nbt),
+            fresh: settings.finalize_entities,
         });
     }
 }
@@ -913,7 +916,7 @@ pub fn place_template(
         if filled {
             state = states::set(state, "waterlogged", "true");
         }
-        // Jigsaw pieces place with the known shape flag like vanilla, which asks for no post processing.
+        // Jigsaw pieces place with the known shape flag, which asks for no post processing.
         let ok = if settings.known_shape {
             level.set_known_shape(b.pos.0, b.pos.1, b.pos.2, state)
         } else {
@@ -1036,6 +1039,7 @@ fn place_single(
         waterlogging: el.liquid.unwrap_or(pp.apply_waterlogging),
         known_shape: true,
         ignore_entities: false,
+        finalize_entities: true,
     };
     place_template(
         level,
@@ -1123,7 +1127,7 @@ impl StructureGenerator<'_> {
         self.place_start_with(start, chunk, heights, random, out, None)
     }
 
-    /// Like place_start with a runner for jigsaw feature elements.
+    /// Places a start with a runner for jigsaw feature elements.
     pub fn place_start_with(
         &self,
         start: &StructureStart,
@@ -1162,7 +1166,7 @@ impl StructureGenerator<'_> {
         self.place_start(start, chunk, self, &mut random, &mut out)
     }
 
-    /// Places all starts of one structure that reach the chunk, seeded like vanilla decoration.
+    /// Places all starts of one structure that reach the chunk, seeded.
     pub fn place_structure(
         &self,
         structure: usize,
@@ -1173,7 +1177,7 @@ impl StructureGenerator<'_> {
         self.place_structure_with(structure, chunk, heights, out, None)
     }
 
-    /// Like place_structure with a runner for jigsaw feature elements.
+    /// Places a structure with a runner for jigsaw feature elements.
     pub fn place_structure_with(
         &self,
         structure: usize,

@@ -166,7 +166,7 @@ impl<'a> Region<'a> {
         )
     }
 
-    /// Light info of a block, bedrock in missing chunks like vanilla.
+    /// Light info of a block, bedrock in missing chunks.
     #[inline]
     pub fn state(&self, x: i32, y: i32, z: i32) -> Info {
         let Some(s) = self.slot(x >> 4, z >> 4) else {
@@ -342,7 +342,7 @@ impl<'a> Region<'a> {
 }
 
 impl Region<'_> {
-    /// Drops both layers of a section, like vanilla when no blocks remain around it.
+    /// Drops both layers of a section.
     pub fn remove_layers(&mut self, cx: i32, sy: i32, cz: i32) {
         let Some(li) = self.light_index(sy) else {
             return;

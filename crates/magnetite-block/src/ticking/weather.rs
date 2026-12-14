@@ -10,7 +10,7 @@ fn is_water_at(level: &dyn Level, pos: Pos) -> bool {
     fluid_of(level.block(pos)).is_some_and(|f| f.is_water())
 }
 
-/// True when water at a position freezes, like Biome.shouldFreeze with neighbours checked.
+/// True when water at a position freezes.
 pub fn should_freeze(level: &dyn Level, pos: Pos) -> bool {
     if level.warm_enough_to_rain(pos) {
         return false;
@@ -29,7 +29,7 @@ pub fn should_freeze(level: &dyn Level, pos: Pos) -> bool {
     false
 }
 
-/// True when snow can fall and lie at a position, like Biome.shouldSnow.
+/// True when snow can fall and lie at a position.
 pub fn should_snow(level: &dyn Level, pos: Pos) -> bool {
     if !level.has_precipitation(pos) || level.warm_enough_to_rain(pos) {
         return false;
@@ -67,7 +67,7 @@ pub fn handle_precipitation(level: &mut dyn Level, pos: Pos, s: u32, snow: bool)
     }
 }
 
-/// Precipitation work on one column, like ServerLevel.tickPrecipitation.
+/// Precipitation work on one column.
 pub fn tick_precipitation(level: &mut dyn Level, x: i32, z: i32) {
     let y = level.motion_blocking_y(x, z);
     let top = [x, y, z];

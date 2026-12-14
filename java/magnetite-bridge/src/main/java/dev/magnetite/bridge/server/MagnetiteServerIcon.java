@@ -8,7 +8,7 @@ import java.util.Base64;
 import javax.imageio.ImageIO;
 import org.bukkit.util.CachedServerIcon;
 
-/** A server list icon, a 64 by 64 PNG kept as a data URL like CraftIconCache. */
+/** A server list icon, a 64 by 64 PNG kept as a data URL. */
 public record MagnetiteServerIcon(String data) implements CachedServerIcon {
 
     /** Encodes a 64 by 64 image, failing when it cannot be written as PNG. */

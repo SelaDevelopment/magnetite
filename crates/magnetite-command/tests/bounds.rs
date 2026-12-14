@@ -226,7 +226,7 @@ fn run(w: &mut W, d: &Dispatcher, line: &str) -> i32 {
     d.execute(w, &Source::console(), line)
 }
 
-// Runs a line in the nether through execute in, like a player standing there.
+// Runs a line in the nether through execute in.
 fn nether(w: &mut W, d: &Dispatcher, line: &str) -> i32 {
     run(w, d, &format!("execute in {NETHER} run {line}"))
 }
@@ -337,7 +337,7 @@ fn data_block_checks_bounds_then_block_entities() {
     assert_eq!(last(&w), OUT);
     assert_eq!(nether(&mut w, &d, "data merge block 0 256 0 {}"), 0);
     assert_eq!(last(&w), OUT);
-    // The source of a modify resolves before its target, like vanilla.
+    // The source of a modify resolves before its target.
     assert_eq!(
         nether(
             &mut w,
@@ -409,7 +409,7 @@ fn place_checks_ids_and_positions_in_vanilla_order() {
             }
         ))
     );
-    // Without a position the source position is used as is, like vanilla.
+    // Without a position the source position is used as is.
     assert_eq!(
         run(
             &mut w,

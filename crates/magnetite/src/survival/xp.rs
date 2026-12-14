@@ -48,7 +48,7 @@ pub(crate) fn give_levels(e: &mut GameEntity, amount: i32, tick: u64, fx: &mut V
     }
 }
 
-/// Adds points, rolling over levels like vanilla giveExperiencePoints.
+/// Adds points, rolling over levels.
 pub(crate) fn give_experience_points(
     e: &mut GameEntity,
     amount: i32,
@@ -82,7 +82,7 @@ pub(crate) fn give_experience_points(
     }
 }
 
-/// Sets the points inside the current level, like vanilla setExperiencePoints.
+/// Sets the points inside the current level.
 pub(crate) fn set_points(e: &mut GameEntity, amount: i32) {
     if let Some(st) = state(e) {
         let limit = needed(st.xp_level) as f32;

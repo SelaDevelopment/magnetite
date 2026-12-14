@@ -24,7 +24,7 @@ fn world() -> TestLevel {
     l
 }
 
-// Delivers emitted events to the block listeners within range, like the game dispatcher.
+// Delivers emitted events to the block listeners within range.
 fn deliver(l: &mut TestLevel) {
     let events = std::mem::take(&mut l.vibes);
     let time = l.game_time();

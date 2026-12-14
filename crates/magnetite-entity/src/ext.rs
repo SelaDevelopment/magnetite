@@ -132,7 +132,7 @@ impl<P> Entity<P> {
 
     /// One tick of an entity of this module.
     pub fn tick_ext(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        // Boats and minecarts report where they went, like the vehicle move event of Paper.
+        // Boats and minecarts report where they went.
         let from = (matches!(self.ext(), Some(Ext::Boat(_) | Ext::Cart(_)))
             && crate::vehicle_events::moves_listened())
         .then(|| crate::vehicle_events::spot(self));
@@ -189,7 +189,7 @@ impl<P> Entity<P> {
         .unwrap_or(false)
     }
 
-    /// Removes a vehicle or fixture without drops, like a creative player breaking it.
+    /// Removes a vehicle or fixture without drops.
     pub fn discard(&mut self, fx: &mut Vec<Effect>) {
         if !self.removed {
             self.removed = true;
@@ -310,7 +310,7 @@ pub(crate) fn save(x: &Ext, age: i32, tag: &mut magnetite_nbt::Compound) -> bool
                 tag.insert("variant".into(), Tag::from(n.as_str()));
             }
         }
-        // Knots are made again from the leads that use them, like vanilla.
+        // Knots are made again from the leads that use them.
         Ext::Knot => return false,
         Ext::Stand(_) => {}
         Ext::Potion(p) => {
@@ -624,7 +624,7 @@ pub(crate) fn load(
                 e.meta
                     .init(10, magnetite_protocol::types::MetaValue::Int(rot));
             }
-            // An invisible frame hides through the shared flags like vanilla setInvisible.
+            // An invisible frame hides through the shared flags.
             if invisible {
                 e.meta
                     .init(0, magnetite_protocol::types::MetaValue::Byte(0x20));

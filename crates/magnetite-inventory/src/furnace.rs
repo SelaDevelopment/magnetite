@@ -70,7 +70,13 @@ pub struct FurnaceTick {
 }
 
 fn int(data: &Compound, k: &str) -> i32 {
-    data.get(k).and_then(Tag::as_i64).unwrap_or(0) as i32
+    int_or(data, k, 0)
+}
+
+fn int_or(data: &Compound, k: &str, default: i32) -> i32 {
+    data.get(k)
+        .and_then(Tag::as_i64)
+        .map_or(default, |v| v as i32)
 }
 
 impl Furnace {
@@ -142,7 +148,7 @@ impl Furnace {
         out.count + result.count <= stack::max_stack(result).min(64)
     }
 
-    /// One server tick like AbstractFurnaceBlockEntity.serverTick.
+    /// One server tick.
     pub fn tick(&mut self, kind: u8) -> FurnaceTick {
         let mut t = FurnaceTick::default();
         let (was_lit, mut is_lit);
@@ -281,7 +287,18 @@ pub struct Brewing {
     pub fuel: i32,
     /// Ingredient the brew started with.
     pub ingredient: i32,
+    /// Ticks the current brew takes in all.
+    pub total: i32,
+    /// Charges the last fuel item gave.
+    pub total_fuel: i32,
+    /// Brewing speed, a plugin or a data pack fuel may change it.
+    pub speed: f32,
 }
+
+/// Ticks a brew takes at normal speed.
+const BREW_TICKS: i32 = 400;
+/// Charges one blaze powder gives.
+const FUEL_USES: i32 = 20;
 
 /// What a brewing tick did.
 #[derive(Debug, Default)]
@@ -300,14 +317,24 @@ impl Brewing {
             brew_time: int(data, "BrewTime"),
             fuel: int(data, "Fuel"),
             ingredient: 0,
+            total: int_or(data, "total_brew_time", BREW_TICKS),
+            total_fuel: int_or(data, "total_fuel", FUEL_USES),
+            speed: match data.get("speed_multiplier") {
+                Some(Tag::Float(f)) => *f,
+                Some(Tag::Double(d)) => *d as f32,
+                _ => 1.0,
+            },
         }
     }
 
     /// Writes the stand into block entity data.
     pub fn save(&self, data: &mut Compound) {
         write_items(data, &self.items);
-        data.insert("BrewTime".into(), Tag::Short(self.brew_time as i16));
-        data.insert("Fuel".into(), Tag::Byte(self.fuel as i8));
+        data.insert("BrewTime".into(), Tag::Int(self.brew_time));
+        data.insert("Fuel".into(), Tag::Int(self.fuel));
+        data.insert("total_brew_time".into(), Tag::Int(self.total));
+        data.insert("total_fuel".into(), Tag::Int(self.total_fuel));
+        data.insert("speed_multiplier".into(), Tag::Float(self.speed));
     }
 
     /// Bits for which bottle slots are filled.
@@ -327,11 +354,13 @@ impl Brewing {
         (0..3).any(|i| recipes().brew(&self.items[i], ing).is_some())
     }
 
-    /// One tick like BrewingStandBlockEntity.serverTick.
+    /// One tick.
     pub fn tick(&mut self) -> BrewTick {
         let mut t = BrewTick::default();
         if self.fuel <= 0 && is(&self.items[4], "minecraft:blaze_powder") {
-            self.fuel = 20;
+            self.fuel = FUEL_USES;
+            self.total_fuel = FUEL_USES;
+            self.speed = 1.0;
             self.items[4].count -= 1;
             if self.items[4].count <= 0 {
                 self.items[4] = ItemStack::empty();
@@ -352,7 +381,9 @@ impl Brewing {
             t.changed = true;
         } else if brewable && self.fuel > 0 {
             self.fuel -= 1;
-            self.brew_time = 400;
+            let speed = if self.speed > 0.0 { self.speed } else { 1.0 };
+            self.brew_time = (BREW_TICKS as f32 / speed).ceil() as i32;
+            self.total = self.brew_time;
             self.ingredient = self.items[3].item;
             t.changed = true;
         }
@@ -387,7 +418,12 @@ pub struct Campfire {
     pub times: [i32; 4],
     /// Ticks each item needs.
     pub totals: [i32; 4],
+    /// Slots a plugin stopped, they do not cook on.
+    pub stopped: [bool; 4],
 }
+
+/// Saved flags of the stopped campfire slots.
+const STOPPED: &str = "Paper.StopCooking";
 
 impl Campfire {
     /// Reads the campfire from block entity data.
@@ -405,6 +441,12 @@ impl Campfire {
             items: read_items(data, 4),
             times: arr("CookingTimes"),
             totals: arr("CookingTotalTimes"),
+            stopped: match data.get(STOPPED) {
+                Some(Tag::ByteArray(v)) => {
+                    std::array::from_fn(|i| v.get(i).is_some_and(|&b| b == 1))
+                }
+                _ => [false; 4],
+            },
         }
     }
 
@@ -445,7 +487,9 @@ impl Campfire {
                 if self.items[i].is_empty() {
                     continue;
                 }
-                self.times[i] += 1;
+                if !self.stopped[i] {
+                    self.times[i] += 1;
+                }
                 if self.times[i] >= self.totals[i] {
                     let out = recipes()
                         .cook(Cook::Campfire, &self.items[i])

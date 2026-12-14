@@ -21,7 +21,7 @@ import org.bukkit.structure.Structure;
 import org.bukkit.structure.StructureManager;
 import org.jspecify.annotations.Nullable;
 
-/** The structure manager like CraftStructureManager, handing out the same handle while cached. */
+/** The structure manager, handing out the same handle while cached. */
 public final class MagnetiteStructureManager implements StructureManager {
 
     /** The one manager of the server. */
@@ -33,7 +33,6 @@ public final class MagnetiteStructureManager implements StructureManager {
     private MagnetiteStructureManager() {
     }
 
-    // Like createAndValidateMinecraftStructureKey.
     private static String key(NamespacedKey key) {
         Preconditions.checkArgument(key != null, "NamespacedKey structureKey cannot be null");
         Preconditions.checkArgument(!key.getKey().contains("//"), "Resource key for Structures can not contain \"//\"");

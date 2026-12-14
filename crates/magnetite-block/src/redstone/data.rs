@@ -11,7 +11,7 @@ fn table() -> &'static HashMap<&'static str, (&'static str, &'static str)> {
     T.get_or_init(|| BLOCK_DATA.iter().map(|&(n, i, p)| (n, (i, p))).collect())
 }
 
-/// How a block reacts to a piston, like vanilla PushReaction.
+/// How a block reacts to a piston.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Push {
     /// Pushed and pulled.

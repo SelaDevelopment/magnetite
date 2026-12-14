@@ -1,4 +1,4 @@
-// Routes frames of hooked connections through plugin pipelines, like Netty handlers on vanilla.
+// Routes frames of hooked connections through plugin pipelines.
 
 use crate::{Reader, Writer};
 use magnetite_protocol::crypto::StreamKey;
@@ -48,7 +48,7 @@ pub const EMIT_COMPRESSION: i32 = 3;
 pub const EMIT_ENCRYPTION: i32 = 4;
 /// Emit kind, the pipeline closed.
 pub const EMIT_CLOSED: i32 = 5;
-/// Emit kind, a handler failed. The pipeline waits for the disconnect and close, like vanilla.
+/// Emit kind, a handler failed. The pipeline waits for the disconnect and close.
 pub const EMIT_FAULT: i32 = 6;
 
 /// A plugin handler failed with this cause, the Java exception text.
@@ -424,7 +424,7 @@ mod tests {
         sw.push_raw(&[7, 9]);
         sw.flush().await.unwrap();
         assert_eq!(cr.next().await.unwrap(), (8, vec![9]));
-        // Both sides switch the cipher between packets, like vanilla login.
+        // Both sides switch the cipher between packets.
         let secret = StreamKey {
             key: [3; 16],
             iv: [4; 16],

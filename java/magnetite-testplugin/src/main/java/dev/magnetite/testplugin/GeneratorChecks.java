@@ -27,6 +27,7 @@ import org.bukkit.WorldType;
 import org.bukkit.block.Biome;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.Chest;
+import org.bukkit.block.TileState;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Zombie;
 import org.bukkit.event.EventHandler;
@@ -42,6 +43,7 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.ShapelessRecipe;
 import org.bukkit.inventory.SmithingTransformRecipe;
 import org.bukkit.loot.LootTables;
+import org.bukkit.persistence.PersistentDataType;
 import org.bukkit.plugin.java.JavaPlugin;
 
 /** Plugin chunk generators, a biome provider and a populator, behind mt genworlds. */
@@ -93,6 +95,9 @@ final class GeneratorChecks {
         }
     }
 
+    // First seed tried for a birch with a bee nest, which two in a thousand have.
+    private static final long BEE_SEED = 0;
+
     /** Chunk the region checks work on in the vanilla world with populators. */
     static final int REGION_CHUNK = 40;
 
@@ -134,7 +139,7 @@ final class GeneratorChecks {
             boolean tree = region.generateTree(new Location(null, bx + 12, 161, bz + 12), random,
                     TreeType.TREE);
             REGION.put("tree", String.valueOf(tree));
-            /** A consumer sees every tree block and may change it before it lands, like Paper. */
+            /** A consumer sees every tree block and may change it before it lands. */
             clear(region, bx + 9, bz + 1);
             region.setType(bx + 12, 160, bz + 4, Material.GRASS_BLOCK);
             Set<Material> seen = EnumSet.noneOf(Material.class);
@@ -156,6 +161,38 @@ final class GeneratorChecks {
             REGION.put("predicate", String.valueOf(kept));
             REGION.put("tiles", String.valueOf(region.getTileEntities().stream()
                     .anyMatch(t -> t.getX() == bx + 2 && t.getY() == 150)));
+            // Updates a populator asks for wait in the chunk until it ticks.
+            region.setType(bx + 2, 155, bz + 6, Material.SAND);
+            region.scheduleBlockUpdate(bx + 2, 155, bz + 6);
+            region.setType(bx + 6, 155, bz + 2, Material.WATER);
+            region.scheduleFluidUpdate(bx + 6, 155, bz + 2);
+            bees(region, bx + 4, bz + 4);
+        }
+    }
+
+    // Grows a birch whose nest has bees and marks the nest.
+    private static void bees(LimitedRegion region, int x, int z) {
+        clear(region, x - 3, z - 3);
+        region.setType(x, 160, z, Material.GRASS_BLOCK);
+        Location at = new Location(null, x, 161, z);
+        for (long seed = BEE_SEED; seed < BEE_SEED + 5000; seed++) {
+            boolean[] nest = new boolean[1];
+            region.generateTree(at, new Random(seed), TreeType.TALL_BIRCH, (Predicate<BlockState>) state -> {
+                nest[0] |= state.getType() == Material.BEE_NEST;
+                return false;
+            });
+            if (!nest[0]) {
+                continue;
+            }
+            REGION.put("bees grew", region.generateTree(at, new Random(seed), TreeType.TALL_BIRCH) + " " + seed);
+            for (BlockState state : region.getTileEntities()) {
+                if (state.getType() == Material.BEE_NEST && state instanceof TileState tile) {
+                    tile.getPersistentDataContainer().set(new NamespacedKey("magnetitetest", "nest"),
+                            PersistentDataType.STRING, "found");
+                    tile.update();
+                }
+            }
+            return;
         }
     }
 
@@ -227,6 +264,7 @@ final class GeneratorChecks {
             out.add("pop predicate log " + pop.getBlockAt(bx + 4, 161, bx + 12).getType() + " " + (leaves > 0));
             out.add("pop tiles " + REGION.get("tiles"));
             out.add("pop guard " + REGION.get("guard"));
+            out.add("pop bees " + REGION.get("bees grew"));
             out.add("pop events " + (counter.count.get() > 0));
             out.add("pop raids " + pop.getRaids().size());
         }

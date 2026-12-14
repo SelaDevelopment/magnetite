@@ -1,17 +1,17 @@
-// Skeleton horse traps that lightning leaves behind, like SkeletonHorse and SkeletonTrapGoal.
+// Skeleton horse traps that lightning leaves behind.
 
 use super::copper_golem::MobWork;
 use crate::entity::{Effect, Entity, GameOp, Level};
 use magnetite_nbt::{Compound, Tag};
 
-/// Ticks a trap waits for a player before it vanishes, like vanilla TRAP_MAX_LIFE.
+/// Ticks a trap waits for a player before it vanishes.
 pub const TRAP_MAX_LIFE: i32 = 18_000;
 /// Distance at which a player springs the trap.
 const TRAP_RANGE: f64 = 10.0;
 
 /// Nbt key a natural lightning bolt carries when its strike may leave a trap.
 pub const TRAP_ROLL_KEY: &str = "magnetite:skeleton_trap";
-/// Nbt key of a lightning bolt that only flashes, like vanilla setVisualOnly.
+/// Nbt key of a lightning bolt that only flashes.
 pub const VISUAL_ONLY_KEY: &str = "magnetite:visual_only";
 
 impl<P> Entity<P> {
@@ -22,7 +22,7 @@ impl<P> Entity<P> {
             .is_some_and(|h| h.trap)
     }
 
-    /// Makes a skeleton horse a trap or a plain horse, like vanilla setTrap.
+    /// Makes a skeleton horse a trap or a plain horse.
     pub fn set_horse_trap(&mut self, trap: bool) {
         if self.kind.name != "minecraft:skeleton_horse" {
             return;
@@ -31,7 +31,7 @@ impl<P> Entity<P> {
         h.trap = trap;
     }
 
-    /// The trap goal and the despawn timer, like SkeletonTrapGoal and SkeletonHorse aiStep.
+    /// The trap goal and the despawn timer.
     pub(crate) fn tick_horse_trap(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_horse_trap() {
             return;

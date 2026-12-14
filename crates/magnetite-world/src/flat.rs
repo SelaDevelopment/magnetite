@@ -24,7 +24,7 @@ impl Default for FlatGenerator {
     }
 }
 
-// Block of the debug grid at a column, like DebugLevelSource.
+// Block of the debug grid at a column.
 fn debug_state(x: i32, z: i32) -> u32 {
     let total = magnetite_data::blocks::STATE_COUNT as i32;
     let width = (total as f32).sqrt().ceil() as i32;

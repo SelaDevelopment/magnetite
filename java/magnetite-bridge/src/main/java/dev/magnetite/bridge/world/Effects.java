@@ -60,7 +60,7 @@ public final class Effects {
         HostCall.call(HostCall.SOUND, 0, w.toBytes());
     }
 
-    // Plain names get the minecraft namespace, like vanilla resource locations.
+    // Plain names get the minecraft namespace.
     private static String key(String sound) {
         String lower = sound.toLowerCase(Locale.ROOT);
         return lower.indexOf(':') < 0 ? "minecraft:" + lower : lower;

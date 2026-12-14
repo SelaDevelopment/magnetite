@@ -68,7 +68,7 @@ pub(crate) fn send_of(dim: u8, server_view: i32) -> i32 {
     }
 }
 
-/// Forgets the view or the simulation distances of every world, as a new server value wins.
+/// Forgets the view or the simulation distances of every world.
 pub(crate) fn clear_distances(view: bool) {
     let table = if view { &VIEW } else { &SIM };
     for slot in table {
@@ -280,7 +280,7 @@ fn chunk_structures(g: &mut Game, at: ChunkPos) -> Option<Compound> {
     Some(unsafe { cell.get() }.meta.structures.clone())
 }
 
-/// The valid starts that reach a chunk, of one structure or all for an empty name, like vanilla.
+/// The valid starts that reach a chunk, of one structure or all for an empty name.
 pub(crate) fn starts_reaching(g: &mut Game, at: ChunkPos, wanted: &str) -> Vec<FoundStart> {
     let Some(here) = chunk_structures(g, at) else {
         return Vec::new();
@@ -350,7 +350,7 @@ fn read_start(name: &str, s: &Compound) -> Option<FoundStart> {
     })
 }
 
-/// Takes one reference of a structure start in a chunk when it has none, like tryAddReference.
+/// Takes one reference of a structure start in a chunk when it has none.
 pub(crate) fn take_reference(g: &mut Game, start: ChunkPos, name: &str) -> bool {
     g.ensure_chunk(start);
     let Some(cell) = g.chunks.get_mut(&start) else {

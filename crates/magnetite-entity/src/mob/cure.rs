@@ -66,7 +66,7 @@ fn block_id(state: u32) -> i32 {
 }
 
 impl<P> Entity<P> {
-    /// Gives a new zombie villager a random profession, like vanilla initializeZombieVillagerData.
+    /// Gives a new zombie villager a random profession.
     pub(crate) fn init_zombie_villager(&mut self) {
         let count = VILLAGER_PROFESSION.len() as i32;
         let pick = if count > 0 {
@@ -96,7 +96,7 @@ impl<P> Entity<P> {
         self.zv().is_some_and(|z| z.conversion >= 0)
     }
 
-    /// Starts the cure, like vanilla startConverting.
+    /// Starts the cure.
     pub fn start_converting(&mut self, starter: Option<Uuid>, time: i32, fx: &mut Vec<Effect>) {
         if let Some(z) = self.zv_mut() {
             z.starter = starter;
@@ -132,7 +132,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Iron bars and beds near the zombie speed the cure up, like vanilla getConversionProgress.
+    // Iron bars and beds near the zombie speed the cure up.
     fn conversion_progress(&mut self, level: &impl Level) -> i32 {
         let mut amount = 1;
         if self.rng.next_float() >= 0.01 {
@@ -166,7 +166,7 @@ impl<P> Entity<P> {
         amount
     }
 
-    /// Counts the cure down and asks the game to finish it, like vanilla ZombieVillager tick.
+    /// Counts the cure down and asks the game to finish it.
     pub(crate) fn tick_zombie_villager(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_converting() {
             return;
@@ -202,7 +202,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The villager a finished cure turns the zombie into, like vanilla finishConversion.
+    /// The villager a finished cure turns the zombie into.
     pub fn cured_villager(&mut self) -> Option<Entity<Infallible>> {
         let z = self.zv()?.clone();
         let (profession, level) = self.zombie_profession();
@@ -238,7 +238,7 @@ impl<P> Entity<P> {
                 ..Default::default()
             }));
         }
-        // The villager keeps the type, profession and level, like vanilla setVillagerData.
+        // The villager keeps the type, profession and level.
         let data = self
             .meta
             .get(zombie_villager::DATA_VILLAGER_DATA.index)
@@ -261,7 +261,7 @@ impl<P> Entity<P> {
         Some(v)
     }
 
-    /// Sets the villager type from the biome once, like vanilla finalizeVillagerType.
+    /// Sets the villager type from the biome once.
     pub fn finalize_villager_type(&mut self, kind: &str) {
         if self.zv().is_none_or(|z| z.finalized) {
             return;

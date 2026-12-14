@@ -18,13 +18,13 @@ pub(crate) mod orb;
 
 pub(crate) use consume::consume;
 pub(crate) use damage::knockback_from as knockback;
-pub(crate) use damage::{Hit, apply_queued as hurt_queued, hurt, name_of};
+pub(crate) use damage::{Hit, Striker, apply_queued as hurt_queued, hurt};
 pub(crate) use death::{respawn_player, respawn_position};
 pub(crate) use effects::{ActiveEffect, add_effect, dig_speed_factor};
 pub(crate) use equip::attack_damage;
 pub(crate) use food::add_exhaustion;
 pub(crate) use persist::{load, save};
-pub(crate) use sleep::{global_tick, set_spawn, sleep, wake};
+pub(crate) use sleep::{SleepStatus, global_tick, set_spawn, sleep, wake, wake_up};
 pub(crate) use xp::give_experience_points;
 
 use crate::game::GameEntity;
@@ -52,16 +52,23 @@ pub(crate) struct SpawnPoint {
 #[derive(Debug, Clone)]
 pub(crate) struct CombatEntry {
     pub src: magnetite_entity::DamageSource,
-    pub attacker: Option<magnetite_text::Component>,
+    pub attacker: Option<Striker>,
     pub fall_distance: f32,
     pub tick: u64,
-    /// Health the hit took, like the vanilla combat entry damage.
+    /// Health the hit took.
     pub damage: f32,
-    /// Where a fall began, like FallLocation, none for no special place.
+    /// Where a fall began, none for no special place.
     pub fall_location: Option<&'static str>,
 }
 
-/// Combat state of a player in its own ticks lived, like the vanilla CombatTracker fields.
+impl CombatEntry {
+    /// Who caused the hit, none when only a thing such as an arrow dealt it.
+    pub fn causer(&self) -> Option<&Striker> {
+        self.attacker.as_ref().filter(|a| a.causer)
+    }
+}
+
+/// Combat state of a player in its own ticks lived.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct CombatStatus {
     pub last_damage: u32,
@@ -71,7 +78,7 @@ pub(crate) struct CombatStatus {
     pub taking_damage: bool,
 }
 
-/// Ends the combat and forgets the hits once the damage stopped long enough, like recheckStatus.
+/// Ends the combat and forgets the hits once the damage stopped long enough.
 pub(crate) fn recheck_combat(st: &mut PlayerState, age: u32, alive: bool) {
     let c = &mut st.tracker;
     let reset = if c.in_combat { 300 } else { 100 };
@@ -132,6 +139,8 @@ pub(crate) struct PlayerState {
     pub xp_delay: i32,
     pub mirror: [i64; 8],
     pub name: String,
+    /// How the team of the player shows its name.
+    pub look: Option<Arc<crate::names::Look>>,
     pub totem_cooldown: i32,
     pub moved: (f64, f64),
     pub last_levelup: i64,
@@ -184,6 +193,7 @@ impl Default for PlayerState {
             xp_delay: 0,
             mirror: [0; 8],
             name: String::new(),
+            look: None,
             totem_cooldown: 0,
             moved: (0.0, 0.0),
             last_levelup: -1000,
@@ -343,6 +353,9 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
             ctx.shared.world.raining,
             &mut ctx.out.effects,
         );
+        if !is_dead(ctx.player) {
+            crate::player_pose::tick(ctx.player, &view);
+        }
         crate::combat::player_tick(ctx.player, &view, &mut ctx.out.effects);
         shoulder_sounds(ctx.player, &view, &mut ctx.out.effects);
     }
@@ -364,7 +377,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     sync(ctx.player);
 }
 
-// Parrots riding the shoulders now and then speak or copy a mob nearby, like ServerPlayer handleShoulderEntities.
+// Parrots riding the shoulders now and then speak or copy a mob nearby.
 fn shoulder_sounds(
     e: &mut GameEntity,
     view: &crate::entities::LeaseView<'_, '_>,
@@ -484,6 +497,7 @@ fn adopt_plugin_writes(e: &mut GameEntity) {
 pub(crate) fn sync(e: &mut GameEntity) {
     use crate::host::field;
     use magnetite_data::entity_data::{entity, living_entity, player};
+    crate::scores::read_values(e);
     let (health, absorption, air, frozen) = {
         let Some(st) = state(e) else {
             return;
@@ -504,7 +518,7 @@ pub(crate) fn sync(e: &mut GameEntity) {
     set_meta(e, entity::DATA_AIR_SUPPLY_ID.index, MetaValue::Int(air));
     set_meta(e, entity::DATA_TICKS_FROZEN.index, MetaValue::Int(frozen));
     let id = e.id;
-    // Like CraftPlayer getScaledHealth, the client sees health on the plugin scale.
+    // The client sees health on the plugin scale.
     let scale = crate::plugin_player::health_scale(e);
     let Some(p) = e.player_mut() else {
         return;
@@ -536,7 +550,7 @@ pub(crate) fn sync(e: &mut GameEntity) {
             total: now.xp.2,
         });
     }
-    // Like the old level check of Paper, the first sync after a start only remembers the level.
+    // The first sync after a start only remembers the level.
     let level_change = (st.started && st.sent.xp.1 >= 0 && st.sent.xp.1 != now.xp.1)
         .then_some((st.sent.xp.1, now.xp.1));
     st.sent = now;

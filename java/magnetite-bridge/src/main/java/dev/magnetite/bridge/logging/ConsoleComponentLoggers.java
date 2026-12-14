@@ -5,7 +5,7 @@ import net.kyori.adventure.text.logger.slf4j.ComponentLogger;
 import net.kyori.adventure.text.logger.slf4j.ComponentLoggerProvider;
 import org.slf4j.LoggerFactory;
 
-/** Component loggers that keep colors, which the Rust console shows like Paper's. */
+/** Component loggers that keep colors, which the Rust console shows. */
 public final class ConsoleComponentLoggers implements ComponentLoggerProvider {
 
     @Override

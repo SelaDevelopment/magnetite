@@ -72,7 +72,7 @@ impl ColumnBiomes {
         out
     }
 
-    /// Fills every quart whose value changed from the first list to the second, as written by a plugin.
+    /// Fills every quart whose value changed from the first list to the second.
     pub fn apply_quarts(&mut self, before: &[u32], after: &[u32]) {
         for (i, (&b, &a)) in before.iter().zip(after).enumerate() {
             if a == b {
@@ -135,7 +135,7 @@ fn fiddle(r: i64) -> f64 {
     (uniform - 0.5) * 0.9
 }
 
-/// Noise biomes around one chunk with their zoom fiddles, like the vanilla cached chunk biome resolver.
+/// Noise biomes around one chunk with their zoom fiddles.
 pub struct BiomeUpscaler {
     min_qx: i32,
     min_qy: i32,

@@ -64,9 +64,9 @@ pub struct Template {
     pub palettes: Vec<Vec<BlockInfo>>,
     /// Entities of the template.
     pub entities: Vec<TemplateEntity>,
-    /// Author, kept in memory only like vanilla, a question mark for loaded files.
+    /// Author, kept in memory only, a question mark for loaded files.
     pub author: String,
-    /// Plugin data saved as BukkitValues like a Paper template, none when empty.
+    /// Plugin data saved as BukkitValues, none when empty.
     pub values: Option<Compound>,
     jigsaws: Vec<Vec<JigsawInfo>>,
 }
@@ -74,7 +74,7 @@ pub struct Template {
 // Bumped whenever a cached template changes, so the per thread caches start over.
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 
-// Generated folder of the world, read before the data packs like vanilla.
+// Generated folder of the world, read before the data packs.
 static WORLD_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 type Cache = Mutex<HashMap<String, Option<Arc<Template>>>>;
@@ -124,7 +124,7 @@ fn parse_state(c: &Compound) -> u32 {
     states::state_with(name, &refs)
 }
 
-// Block state in the saved form, like vanilla NbtUtils writeBlockState.
+// Block state in the saved form.
 fn write_state(state: u32) -> Tag {
     let mut c = Compound::new();
     c.insert(
@@ -201,7 +201,7 @@ fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-// Sorts blocks like vanilla buildInfoList, full blocks, then others, then block entities.
+// Sorts blocks, full blocks, then others, then block entities.
 fn sort_blocks(blocks: Vec<BlockInfo>) -> Vec<BlockInfo> {
     let (mut full, mut other, mut entities) = (Vec::new(), Vec::new(), Vec::new());
     for info in blocks {
@@ -240,7 +240,7 @@ fn portable_segment(s: &str) -> bool {
     !reserved
 }
 
-/// Splits a resource name into namespace and path like vanilla Identifier tryParse.
+/// Splits a resource name into namespace and path.
 pub fn parse_id(name: &str) -> Option<(&str, &str)> {
     let path_ok = |p: &str| {
         p.bytes()
@@ -333,7 +333,7 @@ impl Template {
         EPOCH.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Puts a template into the shared cache, like vanilla getOrCreate followed by a fill.
+    /// Puts a template into the shared cache.
     pub fn store(name: &str, t: Arc<Template>) {
         cache()
             .lock()
@@ -342,7 +342,7 @@ impl Template {
         EPOCH.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Drops every cached template, like the template manager when data packs reload.
+    /// Drops every cached template.
     pub fn clear_cache() {
         cache().lock().unwrap_or_else(|e| e.into_inner()).clear();
         EPOCH.fetch_add(1, Ordering::AcqRel);
@@ -416,7 +416,7 @@ impl Template {
         std::fs::write(path, gz.finish()?)
     }
 
-    /// Template from blocks read out of a world, sorted like vanilla fillFromWorld.
+    /// Template from blocks read out of a world, sorted.
     pub fn from_blocks(
         size: Pos,
         blocks: Vec<BlockInfo>,

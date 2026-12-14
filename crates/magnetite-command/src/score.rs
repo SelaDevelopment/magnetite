@@ -288,6 +288,7 @@ pub struct Scoreboard {
     /// Teams by name.
     pub teams: BTreeMap<String, Team>,
     team_of: HashMap<String, String>,
+    teams_version: u64,
     tracked: BTreeSet<String>,
     /// Packets to send.
     pub out: Outbox,
@@ -649,6 +650,7 @@ impl Scoreboard {
 
     /// Applies a change to a team and sends it to everyone.
     pub fn modify_team(&mut self, name: &str, f: impl FnOnce(&mut Team)) {
+        self.teams_version += 1;
         if let Some(t) = self.teams.get_mut(name) {
             f(t);
             let p = t.params();
@@ -661,6 +663,7 @@ impl Scoreboard {
 
     /// Removes a team and frees its members.
     pub fn remove_team(&mut self, name: &str) {
+        self.teams_version += 1;
         if let Some(t) = self.teams.remove(name) {
             for p in &t.players {
                 self.team_of.remove(p);
@@ -670,6 +673,11 @@ impl Scoreboard {
                 method: TeamMethod::Remove,
             });
         }
+    }
+
+    /// A number that changes whenever a team or its members do.
+    pub fn teams_version(&self) -> u64 {
+        self.teams_version
     }
 
     /// Team a holder is on.
@@ -685,6 +693,7 @@ impl Scoreboard {
         if self.team_of.contains_key(holder) {
             self.leave_team(holder);
         }
+        self.teams_version += 1;
         self.team_of.insert(holder.to_owned(), team.to_owned());
         let added = self
             .teams
@@ -704,6 +713,7 @@ impl Scoreboard {
         let Some(team) = self.team_of.remove(holder) else {
             return false;
         };
+        self.teams_version += 1;
         if let Some(t) = self.teams.get_mut(&team) {
             t.players.remove(holder);
         }
@@ -817,7 +827,10 @@ impl Scoreboard {
 
     /// Loads the saved form, replacing the current contents and sending nothing.
     pub fn load_nbt(&mut self, root: &Compound) {
-        *self = Scoreboard::default();
+        *self = Scoreboard {
+            teams_version: self.teams_version + 1,
+            ..Default::default()
+        };
         let list = |k: &str| match root.get(k) {
             Some(Tag::List(l)) => l.clone(),
             _ => Vec::new(),

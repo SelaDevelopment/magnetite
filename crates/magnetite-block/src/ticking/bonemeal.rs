@@ -23,7 +23,7 @@ pub enum Fertilized {
     Cancelled,
 }
 
-/// Bone meal of a player, or minus one for a dispenser, offered to the fertilize event like Paper.
+/// Bone meal of a player, or minus one for a dispenser, offered to the fertilize event.
 pub fn fertilize(
     level: &mut dyn Level,
     pos: Pos,

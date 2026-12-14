@@ -26,7 +26,8 @@ mod tests;
 mod trial;
 pub(crate) mod util;
 
-pub use attached::{facing_front, ring, segment, sign_entity, wind_extinguish};
+pub use attached::{facing_front, lectern_turned, ring, segment, sign_entity, wind_extinguish};
+pub use bed::{blow_up_bed, break_straw_bed, is_bed, is_straw_bed};
 pub use cauldron::{is_water_potion, water_potion_stack};
 pub use command::{
     COMMAND_BLOCK, CommandMode, command_conditional, command_facing, command_flags, command_mode,
@@ -35,11 +36,13 @@ pub use command::{
 };
 pub(crate) use containers::drop_honeycomb;
 pub use containers::{
-    chest_state_at, drop_items, jukebox_playlist_mode, jukebox_playlist_position, saved_items,
+    chest_state_at, drop_items, jukebox_eject, jukebox_playing, jukebox_playlist_mode,
+    jukebox_playlist_position, jukebox_reload, jukebox_start, jukebox_stop, saved_items,
     tick_jukebox, viewers_changed,
 };
 pub use creaking_heart::{
-    creaking_hurt, heart_exploded, remove_protector, tick_creaking_heart, twitch_protector,
+    creaking_hurt, heart_exploded, remove_protector, set_creaking, spawn_creaking, spread_resin,
+    tick_creaking_heart, twitch_protector,
 };
 pub use cross::{prevent_bottom_drop, set_door_open, wind_toggle};
 pub use game_master::{
@@ -51,7 +54,10 @@ pub use golem_ghast::{
     statue_name,
 };
 pub use infested::spawn_after_break;
-pub use item_slots::{container_slot, item_container_size, set_container_slot};
+pub use item_slots::{
+    container_slot, item_container_size, plugin_slot, put_container_slot, set_container_slot,
+    slot_count,
+};
 pub use plants::{compost_chance, place_double};
 pub use portal::light_portal;
 
@@ -60,12 +66,14 @@ pub fn util_is_shelf(s: u32) -> bool {
     magnetite_data::block_data::is_a(s, "ShelfBlock")
 }
 pub use shelf::{signal as shelf_signal, swap_hotbar as shelf_swap_hotbar};
+pub use small::cracked_by;
 
 static FACING_OPPOSITE: simple::FacingBlock = simple::FacingBlock(Facing::HorizontalOpposite);
 static COMMAND: command::CommandBlock = command::CommandBlock;
 static SPAWNER: command::SpawnerBlock = command::SpawnerBlock;
 static PILLAR: simple::Pillar = simple::Pillar;
 static WATERLOGGED: simple::Waterlogged = simple::Waterlogged;
+static CONDUIT: simple::Conduit = simple::Conduit;
 static SLAB: simple::Slab = simple::Slab;
 static STAIRS: simple::Stairs = simple::Stairs;
 static CARPET: simple::Carpet = simple::Carpet;
@@ -143,10 +151,10 @@ fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
         "SpawnerBlock" => &SPAWNER,
         "BarrierBlock"
         | "HeavyCoreBlock"
-        | "ConduitBlock"
         | "WaterloggedTransparentBlock"
         | "MangroveRootsBlock"
         | "LightBlock" => &WATERLOGGED,
+        "ConduitBlock" => &CONDUIT,
         "SlabBlock" => &SLAB,
         "StairBlock" => &STAIRS,
         "CarpetBlock" => &CARPET,
@@ -202,7 +210,7 @@ fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
     })
 }
 
-pub use trial::{TRIAL_SPAWNER, override_trial_spawner, tick_trial_spawner};
+pub use trial::{TRIAL_SPAWNER, override_trial_spawner, tick_trial_spawner, trial_config};
 
 pub(crate) fn lookup(name: &str) -> Option<&'static dyn Behaviour> {
     let data = magnetite_data::block_data::of_name(name)?;

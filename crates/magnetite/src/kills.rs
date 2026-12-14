@@ -1,0 +1,192 @@
+// Credit for a death, the statistics, scores and triggers of the killer and the rose of a wither.
+
+use crate::advancements::{Arg, DmgF, EntF};
+use crate::combat::is_tame;
+use crate::game::{Game, GameEntity};
+use crate::names::holder;
+use crate::scores::count;
+use crate::stats::{self, Kind};
+use magnetite_block::flags;
+use magnetite_command::rules::id::MOB_GRIEFING;
+use magnetite_command::score::{COLORS, Scoreboard};
+use magnetite_entity::{DamageSource, Effect, Kill, Store, Vec3, new_item};
+use magnetite_protocol::types::ItemStack;
+
+/// The same hit with the owner of the tame wolf behind it, who takes the credit.
+pub(crate) fn with_tamer(entities: &mut Store<GameEntity>, mut src: DamageSource) -> DamageSource {
+    let biter = src.attacker.and_then(|a| entities.get(a));
+    if let Some(wolf) = biter.filter(|e| e.kind.name == "minecraft:wolf" && is_tame(e)) {
+        let owner = wolf.mob().and_then(|m| m.x.owner);
+        src.note.tamer = owner.or(wolf.owner_uuid().map(|_| -1));
+    }
+    src
+}
+
+// Counts a kill for one side when the other side wears a team color.
+fn team_kill(board: &mut Scoreboard, prefix: &str, scorer: &str, other: &str) {
+    let color = board.team_of(other).and_then(|t| t.color);
+    if let Some(c) = color {
+        count(board, &format!("{prefix}.{}", COLORS[c].name()), scorer);
+    }
+}
+
+// What the kill triggers read, the other side of the kill and the killing blow.
+fn facts(other: &GameEntity, src: &DamageSource) -> Vec<(&'static str, Arg)> {
+    let blow = DmgF {
+        kind: crate::survival::info::damage_info(src.kind).name,
+        source: src.attacker,
+        direct: src.direct_entity(),
+        ..Default::default()
+    };
+    vec![
+        ("entity", Arg::Entity(EntF::of(other))),
+        ("killing_blow", Arg::Dmg(blow)),
+    ]
+}
+
+impl Game {
+    /// Credits a death to everyone behind it.
+    pub(crate) fn credit_kill(&mut self, kill: Kill) {
+        let Some(dead) = self.entities.get(kill.victim) else {
+            return;
+        };
+        let (kind, player, name) = (dead.kind.name, dead.is_player(), holder(dead));
+        if let Some(message) = kill.message {
+            self.show_death(&name, &message);
+        }
+        if player {
+            count(&mut self.world.cmd.scoreboard, "deathCount", &name);
+        }
+        let killer = kill.credit.and_then(|id| self.entities.get(id));
+        let killer = killer.map(|k| (k.id, k.kind.name, k.is_player(), holder(k)));
+        if let Some((id, killer_kind, by_player, killer_name)) = killer {
+            if player && let Some(e) = self.entities.get_mut(kill.victim) {
+                stats::entity(e, Kind::KilledBy, killer_kind);
+            }
+            if id != kill.victim {
+                if player {
+                    self.kill_trigger(
+                        "minecraft:entity_killed_player",
+                        (kill.victim, id),
+                        &kill.src,
+                    );
+                }
+                if by_player {
+                    self.score_kill((id, &killer_name), (kill.victim, player, &name), &kill.src);
+                }
+            }
+            if kill.drops && killer_kind == "minecraft:wither" {
+                self.wither_rose(kill.pos);
+            }
+        }
+        // Only mobs count for the statistic of their type and for a raid.
+        if player {
+            return;
+        }
+        if let Some(e) = kill.src.attacker.and_then(|a| self.entities.get_mut(a)) {
+            stats::entity(e, Kind::Killed, kind);
+            if let Some(p) = e.player_mut() {
+                p.stats.kills.push((kill.victim, kill.pos));
+            }
+        }
+    }
+
+    // The statistics, scores and triggers of a player that takes the credit.
+    fn score_kill(
+        &mut self,
+        (killer, killer_name): (i32, &str),
+        (victim, player, name): (i32, bool, &str),
+        src: &DamageSource,
+    ) {
+        if let Some(e) = self.entities.get_mut(killer) {
+            let stat = if player {
+                "minecraft:player_kills"
+            } else {
+                "minecraft:mob_kills"
+            };
+            stats::custom(e, stat, 1);
+        }
+        let board = &mut self.world.cmd.scoreboard;
+        count(board, "totalKillCount", killer_name);
+        if player {
+            count(board, "playerKillCount", killer_name);
+        }
+        team_kill(board, "teamkill", killer_name, name);
+        team_kill(board, "killedByTeam", name, killer_name);
+        for trigger in [
+            "minecraft:player_killed_entity",
+            "minecraft:kill_mob_near_sculk_catalyst",
+        ] {
+            self.kill_trigger(trigger, (killer, victim), src);
+        }
+    }
+
+    // Fires a kill trigger of a player with the entity on the other side.
+    fn kill_trigger(
+        &mut self,
+        trigger: &'static str,
+        (player, other): (i32, i32),
+        src: &DamageSource,
+    ) {
+        let waits = |e: &GameEntity| crate::advancements::listens(e, trigger);
+        if !self.entities.get(player).is_some_and(waits) {
+            return;
+        }
+        let Some(args) = self.entities.get(other).map(|o| facts(o, src)) else {
+            return;
+        };
+        if let Some(e) = self.entities.get_mut(player) {
+            crate::advancements::fire(e, trigger, || args);
+        }
+    }
+
+    // Shows a death message to the players the team of the dead one lets see it.
+    fn show_death(&self, name: &str, message: &std::sync::Arc<Vec<u8>>) {
+        let team = self.world.cmd.scoreboard.team_of(name);
+        let rule = team.map_or(0, |t| t.death_messages);
+        for v in self.views.values() {
+            let mate = team.is_some_and(|t| t.players.contains(&v.link.profile.name));
+            let shown = match rule {
+                0 => true,
+                1 => false,
+                2 => mate,
+                _ => !mate,
+            };
+            if shown {
+                v.link.send_raw(message.clone());
+            }
+        }
+    }
+
+    // A wither leaves a rose where its victim died, or drops one.
+    fn wither_rose(&mut self, pos: Vec3) {
+        let at = [
+            pos.x.floor() as i32,
+            pos.y.floor() as i32,
+            pos.z.floor() as i32,
+        ];
+        let rose = magnetite_block::state::default_of("minecraft:wither_rose");
+        let planted = self.world.cmd.rules.bool(MOB_GRIEFING)
+            && magnetite_data::blocks::is_air_state(self.bs(at))
+            && self.with_level(|l| {
+                let fits = magnetite_block::behaviour(rose).can_survive(l, rose, at);
+                if fits {
+                    magnetite_block::set_block(l, at, rose, flags::ALL);
+                }
+                fits
+            });
+        if planted {
+            return;
+        }
+        let Some(item) = magnetite_data::registries::ITEM.id("minecraft:wither_rose") else {
+            return;
+        };
+        let stack = ItemStack {
+            item: item as i32,
+            count: 1,
+            ..ItemStack::empty()
+        };
+        let drop = new_item(0, pos, stack, None, 0, magnetite_entity::entity_rng());
+        self.apply_effects(vec![Effect::Spawn(Box::new(drop))]);
+    }
+}

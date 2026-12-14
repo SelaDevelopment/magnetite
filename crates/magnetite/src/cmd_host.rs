@@ -101,7 +101,7 @@ impl Game {
             meta.set(v.index, v.value.clone());
         }
         n.meta = meta;
-        // A display restarts its interpolation on every load, like the forced vanilla set.
+        // A display restarts its interpolation on every load.
         if kind.ends_with("_display") {
             n.meta.touch(
                 magnetite_data::entity_data::display::DATA_TRANSFORMATION_INTERPOLATION_START_DELTA_TICKS_ID
@@ -311,7 +311,7 @@ impl Game {
         true
     }
 
-    /// Plays the default arm swing for the entity and its trackers, like the swing command.
+    /// Plays the default arm swing for the entity and its trackers.
     pub(crate) fn cmd_swing(&mut self, id: i32, offhand: bool) {
         let empty = magnetite_protocol::types::ItemStack::empty();
         let packet = crate::combat::swing_packet(id, u8::from(offhand), &empty, true);
@@ -322,7 +322,7 @@ impl Game {
         self.outbox.push(crate::view::Outgoing::Tracking(id, bytes));
     }
 
-    /// Starts or ends a spectator camera like ServerPlayer.setCamera, false when the target is gone.
+    /// Starts or ends a spectator camera, false when the target is gone.
     pub(crate) fn cmd_spectate(&mut self, player: i32, target: Option<i32>) -> bool {
         let at = match target {
             Some(t) => match self.peek(t).filter(|e| e.is_alive() && !e.removed) {
@@ -492,7 +492,7 @@ impl Game {
         let attr = attribute_index(id)?;
         let dim = self.dims.active;
         let zoom = magnetite_worldgen::biome::obfuscate_seed(self.world_seed(dim));
-        // The block biome of a loaded chunk and the zoomed generator biome elsewhere, like ServerLevel.getBiome.
+        // The block biome of a loaded chunk and the zoomed generator biome elsewhere.
         let biome_at = |p: [i32; 3]| self.level_biome(zoom, p);
         Some(value_per_layer(dim, attr, pos, self.moment(), &biome_at).describe())
     }
@@ -549,7 +549,7 @@ pub(crate) fn killer_gear(e: &GameEntity) -> magnetite_entity::loot::KillerGear 
 }
 
 impl Game {
-    /// Rolls a loot table for the loot command, as saved item stacks.
+    /// Rolls a loot table for the loot command.
     pub(crate) fn cmd_loot(
         &mut self,
         table: &str,
@@ -579,13 +579,12 @@ impl Game {
                 };
                 roll_loot(&short, &ctx, &mut rng)
             }
-            LootReq::Entity { id, killer, .. } => {
+            LootReq::Entity { id, killer, at } => {
                 let Some(target) = self.ent(*id) else {
                     return Vec::new();
                 };
                 let this = crate::combat::loot_of(target);
-                let origin = target.pos.to_array();
-                // Like the loot command, the source entity kills with magic and no luck.
+                // The source entity kills with magic and no luck.
                 let attacker = killer.and_then(|k| self.ent(k)).map(crate::combat::loot_of);
                 let attack = magnetite_entity::loot::LootAttack {
                     damage: "minecraft:magic".into(),
@@ -599,7 +598,7 @@ impl Game {
                 let ctx = LootContext {
                     killed_by_player: attack.player.is_some(),
                     this: Some(&this),
-                    origin: Some(origin),
+                    origin: Some(*at),
                     slots: Some(&live),
                     ..Default::default()
                 };
@@ -935,6 +934,7 @@ impl Game {
             waterlogging: false,
             known_shape: false,
             ignore_entities: false,
+            finalize_entities: false,
         };
         if integrity < 1.0 {
             settings.processors = magnetite_worldgen::structure::place::load_processors(
@@ -984,16 +984,15 @@ impl Game {
             self.set_block_with_light([p.0, p.1, p.2], s);
         }
         for e in out.entities {
-            let nbt = e.nbt.unwrap_or_default();
-            self.cmd_summon_with(
-                &e.id,
-                [
-                    f64::from(e.pos.0) + 0.5,
-                    f64::from(e.pos.1),
-                    f64::from(e.pos.2) + 0.5,
-                ],
-                &nbt,
-            );
+            let at = [e.pos.0, e.pos.1, e.pos.2].map(|c| f64::from(c) + 0.5);
+            let reason = crate::plugin_events::reason::COMMAND;
+            if !crate::spawn_hooks::own_event(&e.id)
+                && crate::plugin_events::spawn(&e.id, at, reason, Some(self.dims.active))
+            {
+                continue;
+            }
+            let chunk = ChunkPos::new(e.pos.0 >> 4, e.pos.2 >> 4);
+            self.spawn_saved_entities(vec![(chunk, vec![e.to_nbt()])]);
         }
         for p in touched {
             if let Some(c) = self.chunks.get(p) {

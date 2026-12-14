@@ -122,7 +122,7 @@ pub(crate) enum Step {
     },
 }
 
-/// Handles one request object up to the method call, like vanilla handleJsonObject.
+/// Handles one request object up to the method call.
 pub(crate) fn step(obj: &Map<String, Value>, caller: u32) -> Step {
     let unknown = || {
         tracing::error!("Error while handling rpc request");
@@ -181,7 +181,7 @@ pub(crate) fn step(obj: &Map<String, Value>, caller: u32) -> Step {
     }
 }
 
-// Finds the method and checks the parameter shape, like dispatchIncomingRequest and apply.
+// Finds the method and checks the parameter shape.
 fn request(id: Option<Value>, name: &str, params: Option<&Value>, caller: u32) -> Step {
     let found = lookup(name).and_then(|m| match m {
         Found::Discover => parameterless(params).map(|()| None),

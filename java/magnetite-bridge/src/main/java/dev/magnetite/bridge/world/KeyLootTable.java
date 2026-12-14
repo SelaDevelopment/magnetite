@@ -31,7 +31,7 @@ import org.bukkit.loot.LootContext;
 import org.bukkit.loot.LootTable;
 import org.jspecify.annotations.Nullable;
 
-/** A loot table known by its key, rolled by Rust like CraftLootTable. */
+/** A loot table known by its key, rolled by Rust. */
 public record KeyLootTable(NamespacedKey key) implements LootTable {
 
     // Sub operations of the loot host call.
@@ -46,7 +46,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
     // Every key the API exposes, by its vanilla id.
     private static final Map<String, LootContextKey> EXPOSED = exposed();
 
-    // The keys of the param set of a table, as vanilla ids.
+    // The keys of the param set of a table.
     private record ParamSet(List<String> required, List<String> allowed) {
     }
 
@@ -124,7 +124,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         return w;
     }
 
-    // The context without the keys the table does not take, refused when a required one is missing, like toVanilla in Paper.
+    // The context without the keys the table does not take, refused when a required one is missing.
     private LootContext allowed(LootContext context) {
         ParamSet set = paramSet();
         LootContext.Builder out = context.toBuilder();
@@ -250,7 +250,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         return out;
     }
 
-    // Keys the API does not expose, such as container, are left out like in Paper.
+    // Keys the API does not expose, such as container, are left out.
     private static Set<LootContextKey> exposed(List<String> ids) {
         return ids.stream().map(EXPOSED::get).filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
     }

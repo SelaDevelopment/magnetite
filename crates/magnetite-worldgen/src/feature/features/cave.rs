@@ -145,7 +145,7 @@ impl Multiface {
                 if replace && self.valid_for_placement(r, existing, sp, sf) {
                     if let Some(new) = self.state_for_placement(r, existing, sp, sf) {
                         r.mark(sp);
-                        // A refused write lets the next direction try, like vanilla.
+                        // A refused write lets the next direction try.
                         if r.set(sp, new) {
                             return;
                         }
@@ -395,7 +395,7 @@ impl Feature for MonsterRoom {
             }
         }
         safe_set(r, o, ids().spawner.def);
-        // A placed spawner gets one of the dungeon mobs, like randomEntityId.
+        // A placed spawner gets one of the dungeon mobs.
         if ids().spawner.is(r.get(o)) {
             const MOBS: [&str; 4] = [
                 "minecraft:skeleton",

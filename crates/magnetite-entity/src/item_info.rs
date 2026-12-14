@@ -1,7 +1,7 @@
 // Item facts read from the vanilla default components, such as food, armor and enchantments.
 
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
-use magnetite_protocol::types::{ComponentValue, ItemStack, TypedComponent};
+use magnetite_protocol::types::{ComponentValue, ItemStack, PotionContents, TypedComponent};
 use serde_json::Value;
 use std::sync::OnceLock;
 
@@ -54,6 +54,37 @@ pub fn patched<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValu
         .map(|c| &c.value)
 }
 
+/// The potion contents an item carries, empty ones when it has none.
+pub fn potion_contents(item: &ItemStack) -> PotionContents {
+    match patched(item, "potion_contents") {
+        Some(ComponentValue::PotionContents(pc)) => pc.clone(),
+        _ => PotionContents {
+            potion: None,
+            custom_color: None,
+            custom_effects: Vec::new(),
+            custom_name: None,
+        },
+    }
+}
+
+/// Replaces the potion contents of an item, dropping the component when nothing is left.
+pub fn set_potion_contents(item: &mut ItemStack, pc: PotionContents) {
+    let Some(kind) = component_id("potion_contents") else {
+        return;
+    };
+    item.components.added.retain(|c| c.kind != kind);
+    let empty = pc.potion.is_none()
+        && pc.custom_color.is_none()
+        && pc.custom_effects.is_empty()
+        && pc.custom_name.is_none();
+    if !empty {
+        item.components.added.push(TypedComponent {
+            kind,
+            value: ComponentValue::PotionContents(pc),
+        });
+    }
+}
+
 fn removed(stack: &ItemStack, name: &str) -> bool {
     component_id(name).is_some_and(|id| stack.components.removed.contains(&id))
 }
@@ -69,7 +100,7 @@ pub fn default_component(stack: &ItemStack, name: &str) -> Option<&'static Value
 /// Ticks, own speed and relative speed a charge needs for one of its effects.
 pub type KineticCondition = (i32, f32, f32);
 
-/// Charge settings of a spear, like the KineticWeapon component.
+/// Charge settings of a spear.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Kinetic {
     /// Ticks before the same entity is hit again.
@@ -87,7 +118,7 @@ pub struct Kinetic {
 }
 
 impl Kinetic {
-    /// Ticks a charge can deal damage for, like computeDamageUseDuration.
+    /// Ticks a charge can deal damage for.
     pub fn damage_ticks(&self) -> i32 {
         self.delay + self.damage.map_or(0, |(max, _, _)| max)
     }
@@ -335,7 +366,7 @@ pub fn hurt_and_break(
     false
 }
 
-/// The swing of a hand with the attack or interact animation of a stack, like vanilla.
+/// The swing of a hand with the attack or interact animation of a stack.
 pub fn swing_packet(
     id: i32,
     hand: u8,

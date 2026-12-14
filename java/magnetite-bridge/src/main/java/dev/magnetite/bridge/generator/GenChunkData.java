@@ -121,7 +121,7 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
         region(xMin, yMin, zMin, xMax, yMax, zMax, blocks.state(blockData));
     }
 
-    // Fills a box with the maximum corner left out, clamped to the chunk like Paper.
+    // Fills a box with the maximum corner left out, clamped to the chunk.
     private void region(int xMin, int yMin, int zMin, int xMax, int yMax, int zMax, int state) {
         int[] s = states();
         if (xMin > 15 || yMin >= maxY || zMin > 15) {

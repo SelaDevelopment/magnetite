@@ -102,7 +102,7 @@ pub fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
     !a.is_empty() && !b.is_empty() && a.item == b.item
 }
 
-/// Same item and same components, like vanilla isSameItemSameComponents.
+/// Same item and same components.
 pub fn same_stack(a: &ItemStack, b: &ItemStack) -> bool {
     if a.is_empty() || b.is_empty() {
         return a.is_empty() && b.is_empty();

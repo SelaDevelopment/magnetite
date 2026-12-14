@@ -120,7 +120,7 @@ fn is_instant(spec: &EffectSpec) -> Option<bool> {
     }
 }
 
-// The thrown potion of a splash, as the splash events name it.
+// The thrown potion of a splash.
 fn potion_named(hit: &SplashHit) -> Named<'static> {
     Named {
         id: if hit.potion > 0 { hit.potion } else { -1 },
@@ -133,7 +133,7 @@ fn potion_named(hit: &SplashHit) -> Named<'static> {
     }
 }
 
-// An entity the splash reaches, as the splash event names it.
+// An entity the splash reaches.
 fn named_of(game: &Game, id: i32) -> Option<Named<'static>> {
     let s = game.entities.published(id)?.read();
     Some(Named {
@@ -181,7 +181,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
         };
         let id = game.entities.reserve_id();
         let e = new_cloud(id, hit.pos, data, entity_rng());
-        // A cancelled lingering splash leaves no cloud and no particles, like Paper.
+        // A cancelled lingering splash leaves no cloud and no particles.
         if hooks::splash_listening()
             && hooks::lingering(
                 potion_named(&hit),
@@ -209,7 +209,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
             if !info.is_living() || !s.alive {
                 continue;
             }
-            let b = Aabb::of_entity(Vec3::new(s.x, s.y, s.z), info.width, info.height);
+            let b = s.bbox();
             if !b.intersects(&area) && !area.intersects(&b) {
                 continue;
             }
@@ -218,7 +218,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
                 targets.push((id, 1.0 - d.sqrt() / 4.0));
             }
         }
-        // Listeners may cancel the splash, trim the list or change the intensities, like Paper.
+        // Listeners may cancel the splash, trim the list or change the intensities.
         if hooks::splash_listening() {
             let named: Vec<_> = targets
                 .iter()
@@ -285,7 +285,7 @@ pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) {
         return;
     };
     if let Some(heal) = is_instant(&a.spec) {
-        // Undead swap healing and harming, like isInvertedHealAndHarm.
+        // Undead swap healing and harming.
         let inverted = magnetite_block::items::stack::in_tag(
             "minecraft:entity_type",
             "minecraft:inverted_healing_and_harm",
@@ -317,7 +317,7 @@ pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) {
     game.apply_effects(fx);
 }
 
-// Damage of an instant harming effect like HealOrHarmMobEffect, magic by the thrower for clouds.
+// Damage of an instant harming effect, magic by the thrower for clouds.
 fn harm_source(game: &mut Game, a: &EffectApply) -> DamageSource {
     let Some(origin) = a.origin else {
         return DamageSource::named("magic");
@@ -346,7 +346,7 @@ fn apply_instant(
             let magic = magnetite_entity::entity_events::regain::MAGIC;
             crate::survival::damage::heal(e, amount, magic, false);
         } else {
-            // The commit phase checks pvp and teams against the thrower, like canHarmPlayer.
+            // The commit phase checks pvp and teams against the thrower.
             fx.push(Effect::HurtPlayer {
                 id: e.id,
                 src,

@@ -4,7 +4,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.generator.ChunkGenerator;
 import org.jspecify.annotations.Nullable;
 
-/** The biomes of a chunk for the old whole chunk generator call, one biome per block like Paper. */
+/** The biomes of a chunk for the old whole chunk generator call, one biome per block. */
 @SuppressWarnings({"deprecation", "removal"})
 final class LegacyBiomeGrid implements ChunkGenerator.BiomeGrid {
 

@@ -259,6 +259,7 @@ fn nautiluses_in_love_swim_together_and_breed() {
     w.near.push(NearEntity {
         id: 2,
         kind: kind.id,
+        size: crate::Size::of_id(kind.id),
         pos: Vec3::new(2.5, 1.0, 0.5),
         alive: true,
         attackable: true,

@@ -14,7 +14,7 @@ fn dir_of(s: u32, key: &str) -> Dir {
         .unwrap_or(Dir::North)
 }
 
-// Direction a face attached block connects to, like vanilla getConnectedDirection.
+// Direction a face attached block connects to.
 fn connected_direction(s: u32) -> Dir {
     match state::prop(s, "face") {
         Some("ceiling") => Dir::Down,
@@ -1161,7 +1161,7 @@ fn button_for(prefix: &str) -> &'static Button {
     }
 }
 
-/// An explosion hit a block, levers flip, buttons press and bells ring like vanilla onExplosionHit.
+/// An explosion hit a block, levers flip, buttons press and bells ring.
 pub fn explosion_hit(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     let name = state::name(s);

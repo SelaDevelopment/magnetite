@@ -49,8 +49,12 @@ A fresh flat world chunk is lit once per layout. Later chunks copy that light wh
 - Natural spawning covers all seven mob categories. Each type follows its vanilla spawn placement, heightmap and rules, with the distance, spawn list and structure override rules, empty overrides included. Spawn costs apply level wide in cost biomes.
 - Spawn groups share variants, babies and jockeys. Creatures from chunk generation fire CreatureSpawnEvent with the CHUNK_GEN reason.
 - Biome feature lists accept tags and inline features.
+- Conduits count their frame, give conduit power to players in water or rain within their range, and hurt a hostile mob in water within eight blocks once the frame is complete.
+- Beds follow the bed rules of the dimension and tell a player why it cannot sleep, such as monsters nearby or a covered bed. A straw bed falls apart after one night and sets no respawn point.
 - Beacons only affect non-spectator players in their own world, and their beam reaches that world's top.
 - Trial spawners track their mobs like vanilla, and support ominous equipment, custom spawn rules and inline configs. A mob that dies, unloads, changes dimension or goes 47 blocks away is dropped. Each player is rewarded once.
+- Players crouch, crawl, swim and glide in the pose that fits the space around them, and others see it.
+- An arrow breaks on what it hurts and bounces off what it cannot hurt. It sticks in the body and falls out later. A thrown trident always falls off its target, so it can be picked up again. Tipped arrows give an eighth of the potion's duration.
 - The pvp game rule and team friendly fire guard every way a player hurts another: melee, spears, projectiles, fireballs and plugin damage. Arrows pass through players their shooter can't hurt.
 
 ## Mob notes
@@ -86,6 +90,17 @@ A fresh flat world chunk is lit once per layout. Later chunks copy that light wh
 - The effect immunity tags keep effects off players as well as mobs.
 - A lily pad or frogspawn aimed at water at the top of the world says it is too high.
 - Piglins drop the items they carry when they die.
+- Piglins pick up gold, admire it for six seconds and trade gold ingots for goods. A hit ends the trade, and the hits of players keep them from trading for twenty seconds.
+- Mobs that pick up items compare them by damage, armor, enchantments and wear, and swap only for something better. What they took always drops.
+- A raid wave without a leader sends its raiders to the ominous banner on the ground, and the one that takes it leads.
+- Foxes carry and eat food, dolphins play with items in water, and pandas sit down to eat bamboo and cake.
+- A mob in the front seat leads the mob it rides, so riders with spears charge with their mount. Slimes lead nobody, and raiders leave ravagers to themselves.
+- Neutral mobs stay angry for their saved time, forget it when their target dies and call others of their kind.
+- Mobs that structures place roll their gear, variants and jockeys like other spawns and never despawn.
+- Every hostile and neutral mob strikes back at whatever hurt it, be it a player or another mob. Bees, wolves, blazes, silverfish, endermites, vexes, shulkers and illagers also call their kind. Raiders forgive raiders, drowned forgive drowned and shulkers forgive shulkers.
+- An angry bee chases its target and stings once, which leaves a stinger and poison by difficulty. A bee without its sting stays out of the hive and dies some time later.
+- Skeletons and their kinds shoot with the enchantments of their bow and the arrows in their other hand. Strays, bogged and parched tip their arrows, and wither skeletons set them on fire.
+- The box and eye height of every entity follow its age, size, pose and scale attribute, and hits, seats, sight and pathfinding use that size.
 - A container that still holds a loot table fills once, when a player opens it, when a hopper, dropper, dispenser or comparator reaches it, when a command or plugin reads its slots, or when it breaks. Chest minecarts and chest boats do the same.
 
 ## Parity

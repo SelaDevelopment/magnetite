@@ -76,6 +76,11 @@ Chunks saved before decoration keep the noise biomes their own noise biomes step
 
 Worlds from versions before 26.3 are upgraded once with vanilla's `--forceUpgrade`. A full Rust DataFixer is out of scope.
 
+- The server does not start on a world that still has the folder layout of an older version, and names the upgrade step.
+- A saved chunk it cannot read, from 1.17 or older or damaged, is made again. The saved one is kept first in the `unreadable_chunks` folder of its dimension, as region files.
+
+Generation beside a chunk the game holds reads its blocks as they are now. This matters in worlds whose edge chunks were deleted, as a changed chunk there is saved before its new neighbours are made.
+
 ### Terrain blending
 
 New terrain blends into old chunks like vanilla. A chunk counts as old when a version before the blending change saved it or it carries blending data, and it stays old.

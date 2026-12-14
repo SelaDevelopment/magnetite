@@ -22,7 +22,7 @@ final class ContainerHarness {
 
     private static final int SIZE = 27;
     private static final int CART = 900;
-    // The first kind of container read that rolls a single block, as jvm-abi.md lists them.
+    // The first kind of container read that rolls a single block.
     private static final int EMPTY = 2;
 
     private byte[][] slots = new byte[SIZE][0];

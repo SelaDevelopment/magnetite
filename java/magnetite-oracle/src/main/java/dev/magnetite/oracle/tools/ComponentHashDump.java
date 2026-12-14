@@ -15,7 +15,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.HashOps;
 
-/** Writes the CRC32C hash of sample component values, as client container clicks send them. */
+/** Writes the CRC32C hash of sample component values. */
 public final class ComponentHashDump {
     private ComponentHashDump() {}
 

@@ -111,7 +111,7 @@ pub fn entity_pos(tag: &Compound) -> Option<Vec3> {
 
 /// Saved form of a non player entity, none for kinds that are not saved.
 pub fn entity_to_nbt<P>(entity: &Entity<P>) -> Option<Compound> {
-    // A plugin may keep an entity out of the save, like the Bukkit persist flag.
+    // A plugin may keep an entity out of the save.
     if !entity.persists() {
         return None;
     }
@@ -358,7 +358,7 @@ fn save_kind<P>(e: &Entity<P>, tag: &mut Compound) -> Option<()> {
                 }
                 e.save_cart_display(tag);
             }
-            // Lightning and fishing bobbers are never saved, like vanilla.
+            // Lightning and fishing bobbers are never saved.
             ThingKind::Lightning | ThingKind::Bobber(_) => return None,
         },
     }

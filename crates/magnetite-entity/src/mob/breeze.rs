@@ -1,4 +1,4 @@
-// The breeze brain, its wind charge shots, long jumps and slides, like BreezeAi.
+// The breeze brain, its wind charge shots, long jumps and slides.
 
 use super::nav;
 use crate::entity::{Effect, Entity, Level, NearPlayer};
@@ -14,7 +14,7 @@ const SHOOTING: i32 = 16;
 const INHALING: i32 = 17;
 const JUMP_ANGLES: [i32; 5] = [40, 55, 60, 75, 80];
 
-/// A brain memory that may expire, like MemorySlot with a time to live.
+/// A brain memory that may expire.
 type Mem = Option<i32>;
 
 fn tick_mem(m: &mut Mem) {
@@ -62,7 +62,7 @@ impl BreezeBrain {
     }
 }
 
-// Players and iron golems are the only things a breeze attacks, like Breeze canAttack.
+// Players and iron golems are the only things a breeze attacks.
 fn attackable_kind(kind: u32) -> bool {
     matches!(
         crate::entity::kind_name(kind),
@@ -95,7 +95,7 @@ impl<P> Entity<P> {
     }
 
     fn firing_y(&self) -> f64 {
-        self.pos.y + self.kind.height as f64 / 2.0 + 0.30000001192092896
+        self.pos.y + f64::from(self.size().height) / 2.0 + 0.30000001192092896
     }
 
     fn breeze_target(&self, level: &impl Level, id: i32) -> Option<NearPlayer> {
@@ -104,14 +104,14 @@ impl<P> Entity<P> {
         (t.attackable && attackable_kind(kind)).then_some(t)
     }
 
-    // Line of sight from the feet within the test range, like BreezeUtil hasLineOfSight.
+    // Line of sight from the feet within the test range.
     fn breeze_los(&mut self, level: &impl Level, to: Vec3) -> bool {
         let from = self.pos;
         let range = self.m().follow_range.max(50.0);
         to.distance_sqr(from) <= range * range && self.clip(level, from, to).is_none()
     }
 
-    // Nearest attackable entity in sight, like BreezeAttackEntitySensor.
+    // Nearest attackable entity in sight.
     fn breeze_sense(&mut self, level: &impl Level) {
         let wait = self.breeze().sensor_wait - 1;
         self.breeze().sensor_wait = wait;
@@ -154,7 +154,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of the breeze brain, like Breeze customServerAiStep with BreezeAi.
+    /// One tick of the breeze brain.
     pub(crate) fn breeze_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let now = level.tick();
         self.breeze_memories();
@@ -186,7 +186,7 @@ impl<P> Entity<P> {
                 }
             }
         }
-        // Slide to a walk target, like SlideToTargetSink.
+        // Slide to a walk target.
         if self.breeze().sink_end.is_none() && self.breeze().walk.is_some() {
             let cd = self.breeze().sink_cooldown;
             if cd > 0 {
@@ -205,7 +205,7 @@ impl<P> Entity<P> {
                 }
             }
         }
-        // Rest or stroll, like RunOne of DoNothing and RandomStroll.
+        // Rest or stroll.
         if self.breeze().idle_end.is_none() && self.breeze().walk.is_none() {
             if self.rng.next_int(3) == 0 {
                 let len = 20 + self.rng.next_int(81);
@@ -226,7 +226,7 @@ impl<P> Entity<P> {
     }
 
     fn breeze_fight(&mut self, level: &impl Level, now: u64, fx: &mut Vec<Effect>) {
-        // Forget a target out of reach for a hundred ticks, like StopAttackingIfTargetInvalid.
+        // Forget a target out of reach for a hundred ticks.
         let Some(tid) = self.breeze().attack_target else {
             return;
         };
@@ -617,7 +617,7 @@ fn nav_dangerous(state: u32) -> bool {
         })
 }
 
-// Landing block above the first surface ten blocks down or up, like LongJump snapToSurface.
+// Landing block above the first surface ten blocks down or up.
 fn snap_to_surface(level: &impl Level, p: Vec3, s: &Shaper) -> Option<[i32; 3]> {
     let down = p - Vec3::new(0.0, 10.0, 0.0);
     if let Some(t) = clip_blocks_for(level, p, down, s) {

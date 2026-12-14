@@ -61,7 +61,7 @@ final class MobPathfinder implements Pathfinder {
 
         @Override
         public boolean canReachFinalPoint() {
-            // Like Path canReach, the last node is the block of the target.
+            // The last node is the block of the target.
             if (nodes.isEmpty()) {
                 return false;
             }

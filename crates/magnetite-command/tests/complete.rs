@@ -246,7 +246,7 @@ fn reloadable_and_worldgen_registries() {
         "/advancement grant @s only minecraft:story/ro",
     );
     assert_eq!(adv, strs(&["minecraft:story/root"]));
-    // Special recipes are not learnable, like the LEARNABLE_RECIPE filter.
+    // Special recipes are not learnable.
     let recipes = list(&d, &mut m, &c, "/recipe give @s minecraft:");
     assert!(recipes.contains(&"minecraft:crafting_table".to_string()));
     assert!(!recipes.contains(&"minecraft:repair_item".to_string()));
@@ -325,7 +325,7 @@ fn explicit_providers() {
         list(&d, &mut m, &c, "/schedule clear "),
         strs(&["demo:tick"])
     );
-    // Literal siblings join the answer, like the vanilla server merging every child.
+    // Literal siblings join the answer.
     assert_eq!(
         list(&d, &mut m, &c, "/tick sprint "),
         strs(&["1d", "3d", "60s", "stop"])

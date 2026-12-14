@@ -77,7 +77,7 @@ type Quat = [f64; 4];
 
 const IDENTITY: Quat = [0.0, 0.0, 0.0, 1.0];
 
-// A rotation as four components or as an angle around an axis, like vanilla QUATERNIONF.
+// A rotation as four components or as an angle around an axis.
 fn quat(t: Option<&Tag>) -> Quat {
     match t {
         Some(Tag::Compound(c)) => {
@@ -153,7 +153,7 @@ fn length(v: [f64; 3]) -> f64 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
-// Eigen vectors of a symmetric matrix by Jacobi rotations, as columns, with the eigen values.
+// Eigen vectors of a symmetric matrix by Jacobi rotations, with the eigen values.
 fn eigen(mut a: Mat3) -> (Mat3, [f64; 3]) {
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _ in 0..64 {
@@ -454,7 +454,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Writes display or interaction data from the synched data, like vanilla.
+    /// Writes display or interaction data from the synched data.
     pub(crate) fn save_display(&self, tag: &mut Compound) {
         let name = self.kind.name;
         let m = &self.meta;

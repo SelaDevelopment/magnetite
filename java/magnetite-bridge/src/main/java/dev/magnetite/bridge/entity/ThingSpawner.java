@@ -25,11 +25,11 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** The spawner methods of a spawner minecart over its saved keys, like CraftMinecartMobSpawner. */
+/** The spawner methods of a spawner minecart over its saved keys. */
 final class ThingSpawner {
 
     private static final String KEY = "spawner";
-    // Saved keys of the spawner numbers with their defaults, like BaseSpawner load.
+    // Saved keys of the spawner numbers with their defaults.
     private static final Map<String, Integer> DEFAULTS = Map.of("Delay", 20, "MinSpawnDelay", 200,
             "MaxSpawnDelay", 800, "SpawnCount", 4, "MaxNearbyEntities", 6, "RequiredPlayerRange", 16,
             "SpawnRange", 4);
@@ -164,7 +164,7 @@ final class ThingSpawner {
         }
     }
 
-    // A player near enough to wake the spawner, like BaseSpawner isNearPlayer.
+    // A player near enough to wake the spawner.
     private static boolean activated(Object proxy, int range) {
         Location at = ((Entity) proxy).getLocation();
         double x = at.getBlockX() + 0.5;
@@ -185,7 +185,7 @@ final class ThingSpawner {
         return false;
     }
 
-    // A fresh delay and the next entry by weight, like BaseSpawner delay.
+    // A fresh delay and the next entry by weight.
     @SuppressWarnings("unchecked")
     private static void resetTimer(int id) {
         Map<String, Object> data = data(id);

@@ -135,7 +135,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 13 | Item meta get | item | meta record |
 | 14 | Item meta set | item, meta record | item |
 | 15 | Mob list | none | count, then one mob record each |
-| 16 | Mob get | entity id | mob record |
+| 16 | Mob get | entity id, or minus one and the unique id | mob record |
 | 17 | Mob write | entity id, kind, payload | none, applied in the main window |
 | 18 | Block sound | state id | volume, pitch, then break, step, place, hit and fall sound names |
 | 19 | Block shape | state id | count, then six doubles per collision box |
@@ -165,15 +165,15 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 50 | Command tree | plugin command nodes | none, the nodes join the client command tree |
 | 51 | Signed | player, argument name | the verified signed argument |
 | 53 | Vanilla commands | none | per vanilla root its label, gate 0 level, 1 permission or 2 open, the level and the permission |
-| 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot | spawn, biome, region data, block biome runs or none |
+| 60 | Generator | sub op 0 upcall address, 1 spawn, 2 attach to a world, 3 vanilla biome, 4 load up to 16 chunks, 5 populators on or off, 6 region read, 7 region write, 8 tree with an optional capture flag, 9 block biomes read and 10 block biomes write of a lent chunk slot, 11 tick with a fluid flag, block and state | spawn, biome, region data, block biome runs or none |
 | 61 | Raids | world, sub op 0 list, 1 omen, 2 waves | raid records |
 | 70 | Remote console | sub op 0 state, 1 output text | 1 and the client address while an RCON command runs, or 0 |
 | 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots, 10 action, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
 | 72 | Player client | player, sub op 0 to 18 | none, sent at once from any thread |
 | 73 | Statistic | sub op, 0 with an entity id or 1 with a UUID, type key, value key, amount | the value |
 | 74 | Offline player | sub op, UUID | persistent data and saved spots. Offline reads need the main window |
-| 75 | Item | sub op 0 facts, 1 damage, 2 enchant, 3 and 4 to and from JSON, 5 modify, 6 craft, 7 saved form, 8 potion, 9 to 14 Paper data components | the answer |
-| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses | the answer |
+| 75 | Item | sub op 0 facts, 1 damage, 2 enchant, 3 and 4 to and from JSON, 5 modify, 6 craft, 7 saved form, 8 potion, 9 to 14 Paper data components, 15 the saved form of a stack, 16 the ticks it can be used for, 18 NBT text as JSON, 17 enchanting table offers from an item, a seed, a bookshelf count and a row count | for each row the cost, the enchantment name and the level, a row without an offer has cost 0 and an empty name |
+| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion |
 | 85 | Block facts | none, no world | per block its name, hardness, resistance, friction, speed and jump factors as float bits, flags, push reaction and instrument. Flags are 1 flammable, 2 burnable, 4 gravity, 8 interactable, 16 collision, 32 occluding and 64 needs a tool |
 | 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool, 4 suffocating, 5 climate with an optional biome and sea level that stand in for the stored biome, 6 fluid | the answer, for climate the biome, temperature and downfall |
 | 87 | Block act | kind 0 bone meal, 1 tick, 2 random tick, 3 fluid tick, 4 tree with name, seed and capture flag | the answer, queued outside the main window |
@@ -201,13 +201,32 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 142 | Brewing | sub op 0 resets plugin brewing mixes | none |
 | 143 | Player link | sub op 0 and 1 the player profile, 2 the PROXY header address | the answer |
 | 161 | Player pipeline | player, sub op 0 state, 1 start routing | for 0 the channel id, hooked flag, compression threshold or minus one and encryption flag; for 1 minus two when the link cannot be hooked |
-| 162 | Packet ids | none | the packet ids of facade kinds 0 to 9, then the bundle delimiter |
-| 160 | Facade packets | player, bundle flag, count, then a kind and body per packet: 0 set objective, 1 display objective, 2 set score, 3 reset score, 4 team, 5 player info update, 6 player info remove, 7 tab list, 8 entity data, 9 boss event | none, minus one when a body does not decode exactly like the real packet |
+| 162 | Registry data | 1 to get the frames too, else 0 | the registry generation, then the frames as a count and the registry data and tags packets |
+| 163 | Java memory | the memory figures of the JVM | none |
+| 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
+| 160 | Send frames | player, count, then each packet as its id and body, at most 4098 | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration |
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
 | 147 | Profile fetch | UUID as two longs | found flag, then name, UUID, a count and per property its name, value, signature flag and signature. Fetches signed textures from the session server, may block the caller, and caches the account |
 | 148 | Menu view | player | window, view token, menu code, title JSON, block mode 0 none, 1 items in the block or 2 menu only with x, y, z, merchant id, data slots, typed ints and typed texts |
 | 149 | Loot | table, then mode 0 roll, 1 place, 2 context keys or 3 draw with its fields below | by mode |
+| 151 | Block entity action | kind, xyz, argument, then the fields of the kind below | by kind |
+
+- Op 151 does at once what a block entity method of the API does at once. In the main window the block and block entity writes plugins queued land first, so an action sees them. Outside it an action is queued and answers as if it worked, kinds 7, 12 and 13 answer with nothing made, and kinds 1 and 16 fail with minus two.
+- Op 151 kinds with their argument and answer:
+  - 0 rings a bell from the face of the argument in the order down, up, north, south, west, east, or minus one for its own facing, and answers whether it rang;
+  - 1 answers the ticks a bell has shaken, minus one at rest;
+  - 2 opens the lid of a container for 1 and closes it for 0, like one more viewer, and 3 answers whether a plugin holds it open;
+  - 4 starts the song of a jukebox for 0, stops it for 1, ejects the disc for 2 and puts the saved disc in again for 3, and 5 answers whether a song plays;
+  - 6 dispenses for 0 and drops for 1, and answers whether the block was a dispenser or dropper;
+  - 7 lets all bees out of a hive and answers a count and their entity ids, and 8 answers whether smoke calms them;
+  - 9 blooms a catalyst with the charge of the argument at a second xyz;
+  - 10 lets a shrieker answer the player with the entity id of the argument;
+  - 11 ties the creaking with the UUID behind it to a heart for 1 and clears it for 0, 12 spawns one and answers a flag and its UUID, and 13 spreads resin and answers a flag and xyz;
+  - 14 wobbles a decorated pot, 0 positive and 1 negative;
+  - 15 pulses a lectern like a turned page;
+  - 16 answers a flag and the UUID of who may edit a sign, and 17 sets it from the UUID behind it for 1 and clears it for 0;
+  - 18 has only the id of a trial spawner config after the kind and answers the config of the registry as network NBT.
 
 - Loot mode 0 rolls the table. The input is the address of a draw stub or 0, origin flag and xyz, then this, attacking, direct attacking, last damage player, target and interacting entity, damage flag with type, causing and direct entity, luck, tool flag and item, block state id or minus one, block entity flag with type, NBT and position, explosion radius flag and value, enchantment level flag and value, enchantment active as minus one, 0 or 1, and the additional cost flag. An entity is its id with its type after it, or minus one alone. The output is a count and the stacks, empty ones included.
 - Loot mode 1 spreads stacks over free slots. The input is the stub address, a count and the free slots, then a count and the stacks. The output is a count, then a slot and a stack each.
@@ -305,7 +324,7 @@ Rust skips building an event when its byte is zero. When the join or quit byte i
 
 Events fire on the Server thread. In the player, world and entity stages the worker lends its tile lease to the Server thread while it waits, and in the main window they run directly. In the result, flag bit 1 means cancelled.
 
-A hit source is the attacker, the entity that dealt the hit and the damage type. Each entity is an id or minus one, a type and x, y, z, with an empty type when only the id is known.
+A hit source is the attacker, the entity that dealt the hit, the damage type, the entity only the event names, a Bukkit cause or an empty text, the block and the place. Each entity is an id or minus one, a type and x, y, z, with an empty type when only the id is known. The block is 0 for none, 1 for a block that stands or 2 for one that is gone, then the world, then x, y, z unless it is 0, then the old block state for 2. The place is a flag and x, y, z when the flag is 1.
 
 | Id | Event | Payload | Result after the flags byte |
 |---|---|---|---|
@@ -314,7 +333,7 @@ A hit source is the attacker, the entity that dealt the hit and the damage type.
 | 18 | PlayerInteract | player, action, hand, xyz, face, item | bit 2 denies the block, bit 4 denies the item |
 | 19 | DropItem | player, item | none |
 | 20 | EntityDamage | victim, hit source, damage | final damage |
-| 21 | PlayerDeath | player, message JSON, exp, keep flag, drops | bit 2 keep inventory, bit 4 keep level, bit 8 clear drops, then exp, message and drops |
+| 21 | PlayerDeath | player, hit source, message JSON, exp, keep flag, drops | bit 2 keep inventory, bit 4 keep level, bit 8 clear drops, then exp, message and drops |
 | 22 | InventoryClick | player, plugin flag, code, slot, button, mode, slots, clicked item, cursor | none |
 | 23 | InventoryClose | player, plugin flag, code, slots | none |
 | 24 | InventoryOpen | player, code, title JSON, slots, block mode 0 none, 1 items in the block or 2 menu only with x, y, z | none |
@@ -332,8 +351,8 @@ A hit source is the attacker, the entity that dealt the hit and the damage type.
 | 44 | BlockFromTo | from xyz, to xyz | none |
 | 45 | BlockBurn | from xyz, to xyz | none |
 | 46 | LeavesDecay | xyz | none |
-| 33 | Explode | world, source id, source type, xyz, power, fire flag, block positions | yield, then the block positions to break |
-| 35 | BedEnter | player, bed xyz | none |
+| 33 | Explode | world, source id, source type, xyz, power, fire flag, block positions, state of the block that blew up or minus one | yield, then the block positions to break |
+| 35 | BedEnter | player, bed xyz, problem, respawn point result, message | bit 2 to sleep in spite of a problem |
 | 38 | EntitySpawn | type, reason, world, xyz, then the spawner xyz for spawner spawns | bit 2 when the spawner event was cancelled |
 | 39 | EntityDeath | victim facts, hit source, exp, drops | exp, then the drops |
 | 41 | ChunkLoad | chunk x, chunk z, new flag, world | none |
@@ -414,7 +433,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 124, 125 | ItemSpawn, ItemDespawn | item entity, stack | stack for 124 |
 | 126 | ItemMerge | entity, stack, target entity, stack | none |
 | 127 | ExplosionPrime | entity, radius, fire flag | radius, fire flag |
-| 128 | EntityPickupItem | sub, mob, item entity, stack, remaining for sub 0 | none |
+| 128 | EntityPickupItem | sub 0 a pickup and sub 1 a drop with mob, item entity, stack and remaining for sub 0; sub 2 a piglin barter with the piglin, the gold and the goods | the goods for 2 |
 | 129 | EntityAirChange | entity, amount | amount |
 | 130 | VillagerTrade | sub 0 acquire or 1 replenish, villager, offer as result, cost count, costs, uses, max uses, 1, exp, price multiplier, demand, special price | offer |
 | 131 | Transform | sub 0 with entity, reason, count and new entity, or id minus one; sub 1 slime split with the slime and count | count for 1 |
@@ -431,6 +450,9 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 142 | AdvancementRevoke | player, advancement key, criterion, flag when the revoke undoes the advancement | bit 1 keeps the criterion |
 | 143 | AdvancementGrant | player, advancement key, criterion | bit 1 refuses the criterion |
 | 144 | LootGenerate | table, fill number, opener id or minus one, holder 0 with x, y, z or 1 with an entity, origin, luck, a count and the stacks | a count and the stacks to place, bit 1 cancels the fill |
+| 145 | BedLeave | player, bed xyz | none |
+| 146 | BedFail | the fields of BedEnter, then whether the bed explodes | message, bit 2 when the bed explodes |
+| 147 | Pose | player, 0 glide, 1 swim or 2 pose, then on or off or the pose id | none |
 
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 

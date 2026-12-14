@@ -1,6 +1,6 @@
 // Advancement definitions, tree layout and player progress in the vanilla file format.
 
-use magnetite_text::{Component, NamedColor};
+use magnetite_text::{Component, HoverEvent, NamedColor};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
@@ -218,7 +218,7 @@ impl Advancement {
             .append(Component::text("\n"))
             .append(d.description.clone());
         let mut title = d.title.clone();
-        title.style.hover_text = Some(Box::new(tooltip));
+        title.style.hover = Some(Box::new(HoverEvent::Text(tooltip)));
         Component::text("[")
             .append(title)
             .append(Component::text("]"))
@@ -575,7 +575,7 @@ impl Registry {
         out
     }
 
-    /// Ids whose visibility to a player depends on progress, evaluated like vanilla.
+    /// Ids whose visibility to a player depends on progress, evaluated.
     pub fn visible(&self, root: &str, done: &dyn Fn(&str) -> bool) -> Vec<String> {
         #[derive(Clone, Copy, PartialEq)]
         enum Rule {

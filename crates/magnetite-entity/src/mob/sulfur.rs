@@ -2,7 +2,7 @@
 
 use super::equip::BODY;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
-use crate::math::{Aabb, Vec3, mth};
+use crate::math::{Vec3, mth};
 use magnetite_data::entity_data::sulfur_cube;
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use std::sync::OnceLock;
@@ -302,7 +302,7 @@ impl<P> Entity<P> {
         s.want_yaw = yaw;
     }
 
-    // Refreshes the archetype after the body slot changed, like collectEquipmentChanges.
+    // Refreshes the archetype after the body slot changed.
     fn sulfur_body_check(&mut self) {
         let body = self.m().x.equip.body.clone();
         let id = if body.is_empty() { 0 } else { body.item };
@@ -330,7 +330,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Bounciness of an entity for collisions, like getEntityBounciness.
+    /// Bounciness of an entity for collisions.
     pub(crate) fn entity_bounciness(&self) -> f64 {
         match self.sulfur_archetype() {
             Some(a) if self.sulfur_full() => a.bounciness,
@@ -338,7 +338,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Air drag of a mob, like LivingEntity getAirDrag.
+    /// Air drag of a mob.
     pub(crate) fn mob_air_drag(&self) -> f32 {
         let (_, air, omni) = self.drag_mods();
         let base = if omni { 0.91f32 } else { 0.98 };
@@ -351,7 +351,7 @@ impl<P> Entity<P> {
         self.sulfur_full().then_some(a.knockback_resistance)
     }
 
-    /// True when a filled sulfur cube may explode, like canExplode.
+    /// True when a filled sulfur cube may explode.
     pub fn sulfur_can_explode(&self) -> bool {
         self.sulfur_full()
             && self
@@ -371,7 +371,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A sulfur cube swallows an item, the old one pops out, like SulfurCube equipItem.
+    /// A sulfur cube swallows an item, the old one pops out.
     pub fn sulfur_swallow(&mut self, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         if self.m().x.age < 0 {
             return false;
@@ -401,7 +401,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Shears out the swallowed block, like SulfurCube shear.
+    /// Shears out the swallowed block.
     pub fn sulfur_shear(&mut self, fx: &mut Vec<Effect>) -> bool {
         let old = self.m().x.equip.body.clone();
         if old.is_empty() {
@@ -431,7 +431,7 @@ impl<P> Entity<P> {
         !(self.sulfur_full() || self.m().x.age < 0 || timer > 0 || !swallowable(item))
     }
 
-    /// A sulfur cube takes a dropped swallowable item, like pickUpItem.
+    /// A sulfur cube takes a dropped swallowable item.
     pub(crate) fn sulfur_pickup(&mut self, item: &ItemStack) -> bool {
         if !self.sulfur_can_pickup(item) {
             return false;
@@ -447,7 +447,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// A baby sulfur cube eats a slime ball and grows, like the baby branch of mobInteract.
+    /// A baby sulfur cube eats a slime ball and grows.
     pub fn sulfur_feed(&mut self, fx: &mut Vec<Effect>) -> bool {
         let age = self.m().x.age;
         if age >= 0 {
@@ -465,7 +465,7 @@ impl<P> Entity<P> {
     }
 
     fn cube_height(&self) -> f64 {
-        self.kind.height as f64 * self.mob().map_or(1, |m| m.x.size) as f64
+        f64::from(self.size().height)
     }
 
     fn cube_pitch(&mut self) -> f32 {
@@ -506,7 +506,7 @@ impl<P> Entity<P> {
         false
     }
 
-    /// Knockback of a filled cube shaped by the hit angle, like SulfurCube knockback.
+    /// Knockback of a filled cube shaped by the hit angle.
     pub(crate) fn sulfur_knockback(
         &mut self,
         src: &DamageSource,
@@ -578,7 +578,7 @@ impl<P> Entity<P> {
     /// One sulfur cube AI step, its cube goals when empty and nothing when full.
     pub(crate) fn sulfur_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.sulfur_full() {
-            // A full cube keeps a square facing, like SulfurCubeLookControl.
+            // A full cube keeps a square facing.
             let close = wrap90(self.yaw);
             self.yaw -= close;
             self.head_yaw = self.yaw;
@@ -603,7 +603,7 @@ impl<P> Entity<P> {
             s.pickup_timer = (s.pickup_timer - 1).max(0);
             s.push_cooldown = (s.push_cooldown - 1).max(0);
         }
-        // The world checks the redstone power under an armed cube, like primeWhenOnPoweredPosition.
+        // The world checks the redstone power under an armed cube.
         self.sulfur_prime(false, true, fx);
         self.sulfur_touch_players(level, fx);
     }
@@ -700,7 +700,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Turns the cube toward a point, like lookAt with ten degrees per tick.
+    // Turns the cube toward a point.
     fn cube_face(&mut self, at: Vec3) {
         let d = at - self.pos;
         let yaw = (d.z.atan2(d.x) * 57.2957763671875) as f32 - 90.0;
@@ -755,14 +755,13 @@ impl<P> Entity<P> {
         }
     }
 
-    // Players touching a filled cube push it and take its contact damage, like playerPush.
+    // Players touching a filled cube push it and take its contact damage.
     fn sulfur_touch_players(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let mine = self.bbox();
         let mut near = Vec::new();
         level.entities_near(&mine.inflate(2.0, 2.0, 2.0), &mut near);
-        let pkind = crate::entity::player_type();
         for n in near.iter().filter(|n| n.is_player && n.alive) {
-            let pbox = Aabb::of_entity(n.pos, pkind.width, pkind.height).inflate(1.0, 0.5, 1.0);
+            let pbox = n.bbox().inflate(1.0, 0.5, 1.0);
             if !pbox.intersects(&mine) {
                 continue;
             }
@@ -774,7 +773,7 @@ impl<P> Entity<P> {
             }
             let to = self.pos - n.pos;
             let top = self.pos.y + self.cube_height();
-            let ptop = n.pos.y + pkind.height as f64;
+            let ptop = n.bbox().max.y;
             if to.horizontal_distance_sqr().sqrt() >= PUSH_DISTANCE
                 || n.pos.y > top
                 || ptop <= self.pos.y
@@ -803,7 +802,8 @@ impl<P> Entity<P> {
             }
             self.vel = self.vel + push;
             for (amount, _, kind) in &a.contact {
-                let src = DamageSource::mob_attack_of(kind, self.id, self.pos);
+                let src = DamageSource::mob_attack_of(kind, self.id, self.pos)
+                    .with_cause(crate::damage_source::hit_cause::CONTACT);
                 fx.push(Effect::Hurt {
                     target: n.id,
                     src,
@@ -823,7 +823,7 @@ impl<P> Entity<P> {
         self.sulfur().aim = Some((eye, look));
     }
 
-    // A filled buoyant cube bobs up in fluids, like SulfurCube travelInFluid.
+    // A filled buoyant cube bobs up in fluids.
     pub(crate) fn sulfur_float(&mut self) {
         let buoyant = self.sulfur_archetype().is_some_and(|a| a.buoyant);
         if !buoyant || !self.sulfur_full() {
@@ -874,6 +874,7 @@ impl DamageSource {
             bypasses_cooldown: false,
             creative: false,
             direct: None,
+            note: Default::default(),
         }
     }
 }

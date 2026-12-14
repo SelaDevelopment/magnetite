@@ -52,7 +52,7 @@ pub(crate) fn profile_json(p: &ResolvableProfile) -> Value {
     Value::Object(out)
 }
 
-/// A profile from its JSON form, full when it has a name, an id and properties, like the codec.
+/// A profile from its JSON form, full when it has a name, an id and properties.
 pub(crate) fn profile_of(text: &str) -> Option<ResolvableProfile> {
     let v: Value = serde_json::from_str(text).ok()?;
     let o = v.as_object()?;
@@ -205,7 +205,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val) -> Option<()> {
             );
         }
         "description" => {
-            // An empty text hides the label, like setHideDescription.
+            // An empty text hides the label.
             let t = v.text()?;
             let d = (!t.is_empty()).then(|| Component::from_json_str(t));
             e.meta.set(

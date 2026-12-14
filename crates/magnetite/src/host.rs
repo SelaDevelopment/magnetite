@@ -10,7 +10,7 @@ use magnetite_protocol::packets::play::{
     CustomPayloadPlay, PlayerAbilities, PlayerInfoEntry, PlayerInfoUpdate, SystemChat, TabList,
     info_action,
 };
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::types::{DataValue, ItemStack};
 use magnetite_protocol::{Decode, Encode, Packet};
 use magnetite_text::Component;
 use parking_lot::{Mutex, RwLock};
@@ -84,6 +84,8 @@ pub(crate) struct HostPlayer {
     pub inbox: Arc<SegQueue<Payload>>,
     /// The open menu as typed plugin views read it.
     pub menu: Mutex<crate::plugin_menus::MenuMirror>,
+    /// Synched entity data as of the last tick that changed it.
+    pub meta: Mutex<Arc<Vec<DataValue>>>,
 }
 
 // A client option as text by its info kind, three to ten like the Abi constants of the bridge.
@@ -147,6 +149,7 @@ impl HostPlayer {
             labels: Mutex::new(Vec::new()),
             inbox,
             menu: Mutex::new(Default::default()),
+            meta: Mutex::new(Default::default()),
         }
     }
 
@@ -240,7 +243,7 @@ pub(crate) struct GameHost {
     pub dim_writes: Mutex<Vec<(u8, [i32; 3], u32)>>,
     /// Dimensions whose world is loaded right now.
     pub worlds_loaded: crate::worlds::DimSet,
-    /// Every world of the server, loaded or not, as plugins see them.
+    /// Every world of the server, loaded or not.
     pub world_list: RwLock<Arc<Vec<crate::worlds::HostWorld>>>,
     /// Spawn changes plugins made to worlds with their own spawn.
     pub spawn_writes: Mutex<Vec<(u8, [i32; 3], f32)>>,
@@ -718,7 +721,7 @@ impl magnetite_jvm::Host for GameHost {
             })
         };
         let ok = read(&mut missing);
-        // Like Paper, the main window loads chunks a plugin reads, so Java loads first and retries.
+        // The main window loads chunks a plugin reads, so Java loads first and retries.
         if ok && !missing.is_empty() && world_access::game(|_| ()).is_some() {
             return -2;
         }
@@ -761,7 +764,7 @@ impl magnetite_jvm::Host for GameHost {
     }
 
     fn world_info(&self, world: i32) -> Option<[i64; WORLD_INFO_LEN]> {
-        // Every world shares the clock and weather of the world record, like vanilla.
+        // Every world shares the clock and weather of the world record.
         let dim = self.world_dim(world)?;
         let own = |h: &Self| {
             h.world_list
@@ -981,7 +984,7 @@ impl GameHost {
         (d == 0 || self.world_list.read().iter().any(|w| w.id == d)).then_some(d)
     }
 
-    // Spawn writes of a world other than the overworld, which keeps its own spawn like Paper.
+    // Spawn writes of a world other than the overworld, which keeps its own spawn.
     fn set_own_spawn(&self, world: i32, f: i32, value: i64) -> i32 {
         let Some(dim) = self.world_dim(world) else {
             return -1;

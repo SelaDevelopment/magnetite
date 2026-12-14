@@ -1,4 +1,4 @@
-// Entities moved by piston blocks, like PistonMovingBlockEntity moveCollidedEntities and moveStuckEntities.
+// Entities moved by piston blocks.
 
 use crate::explosion::Reader;
 use crate::game::{Game, GameEntity};
@@ -11,7 +11,7 @@ use std::collections::HashMap;
 // Piston movement of one entity this tick per axis.
 type Delta = (i32, [f64; 3]);
 
-// Piston movement each entity already got this tick per axis, like Entity pistonDeltas.
+// Piston movement each entity already got this tick per axis.
 static DELTAS: Mutex<(u64, Vec<Delta>)> = Mutex::new((0, Vec::new()));
 
 fn aabb(b: &[f64; 6]) -> Aabb {
@@ -30,7 +30,7 @@ fn positive(dir: Dir) -> bool {
     matches!(dir, Dir::East | Dir::Up | Dir::South)
 }
 
-// The thin slab a box sweeps through this step, like PistonMath.getMovementArea.
+// The thin slab a box sweeps through this step.
 fn movement_area(b: &Aabb, dir: Dir, amount: f64) -> Aabb {
     let delta = if positive(dir) { amount } else { -amount };
     let (lo, hi) = (delta.min(0.0), delta.max(0.0));
@@ -46,7 +46,7 @@ fn movement_area(b: &Aabb, dir: Dir, amount: f64) -> Aabb {
     )
 }
 
-// How far a box must move to leave another one behind, like getMovement.
+// How far a box must move to leave another one behind.
 fn movement(outside: &Aabb, dir: Dir, b: &Aabb) -> f64 {
     match dir {
         Dir::East => outside.max.x - b.min.x,
@@ -90,14 +90,14 @@ fn intersect(a: &Aabb, b: &Aabb) -> Aabb {
     )
 }
 
-// Entities a piston never moves, like PushReaction IGNORE_ENTITY.
+// Entities a piston never moves.
 fn ignores_pistons(e: &GameEntity) -> bool {
     let marker_stand = e.kind.name == "minecraft:armor_stand"
         && matches!(
             e.meta.get(magnetite_data::entity_data::armor_stand::DATA_CLIENT_FLAGS.index),
             Some(magnetite_protocol::types::MetaValue::Byte(b)) if b & 16 != 0
         );
-    // A stand a plugin keeps in place never moves, like the Paper canMove move override.
+    // A stand a plugin keeps in place never moves.
     marker_stand
         || !e.stand_moves()
         || matches!(
@@ -141,7 +141,7 @@ impl Game {
         out
     }
 
-    // Moves an entity by a piston with block collision, like Entity.move with MoverType.PISTON.
+    // Moves an entity by a piston with block collision.
     fn move_by_piston(
         &mut self,
         id: i32,
@@ -167,7 +167,7 @@ impl Game {
         };
         let living = e.mob().is_some() || e.is_player();
         let b = e.bbox();
-        // Shapes like powder snow and scaffolding depend on who is pushed, like CollisionContext of.
+        // Shapes like powder snow and scaffolding depend on who is pushed.
         let shaper = crate::entities::shaper_of(e);
         let got = if living {
             move_box_for(&reader, b, want, e.on_ground, 0.6, &shaper)
@@ -183,7 +183,7 @@ impl Game {
         }
     }
 
-    /// Moves the entities one piston step touches, like moveCollidedEntities and moveStuckEntities.
+    /// Moves the entities one piston step touches.
     pub(crate) fn piston_push(&mut self, push: &PistonPush) {
         let mut memo = DELTAS.lock();
         if memo.0 != self.tick {
@@ -266,7 +266,7 @@ impl Game {
         memo.1 = deltas.into_iter().collect();
     }
 
-    // Keeps an entity out of a retracting piston base, like fixEntityWithinPistonBase.
+    // Keeps an entity out of a retracting piston base.
     fn fix_within_base(
         &mut self,
         push: &PistonPush,

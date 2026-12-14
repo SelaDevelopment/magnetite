@@ -7,7 +7,7 @@ import dev.magnetite.bridge.nbt.Nbt;
 import org.bukkit.entity.EntityFactory;
 import org.bukkit.entity.EntitySnapshot;
 
-/** Makes entity snapshots from SNBT text like CraftEntityFactory, parsed by Rust. */
+/** Makes entity snapshots from SNBT text, parsed by Rust. */
 public final class MagnetiteEntityFactory implements EntityFactory {
 
     /** The one factory of the server. */

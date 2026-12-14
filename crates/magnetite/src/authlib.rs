@@ -1,4 +1,4 @@
-// Mojang authlib for plugins, never shipped. It is downloaded at first start like Paper does.
+// Mojang authlib for plugins, never shipped. It is downloaded at first start.
 
 use std::fs;
 use std::io;

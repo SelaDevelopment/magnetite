@@ -129,7 +129,7 @@ final class MannequinDragonChecks {
         });
         ArmorStand[] life = new ArmorStand[2];
         check(out, "stand life", () -> {
-            // Forty ticks of fire burn a stand twice, four points each, like ArmorStand hurtServer.
+            // Forty ticks of fire burn a stand twice, four points each.
             life[0] = w.spawn(base.clone().add(-6, 0, -8), ArmorStand.class);
             life[0].setCustomName("Burning");
             life[0].setFireTicks(40);
@@ -326,7 +326,7 @@ final class MannequinDragonChecks {
             bad = "rejected";
         }
         s.append(' ').append(bad);
-        // A living dragon blocks a respawn, like EndDragonFight tryRespawn.
+        // A living dragon blocks a respawn.
         s.append(' ').append(b.initiateRespawn(List.of()));
         s.append(' ').append(b.getRespawnPhase());
         s.append(' ').append(b.equals(end.getEnderDragonBattle()));

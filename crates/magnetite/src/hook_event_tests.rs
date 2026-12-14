@@ -70,7 +70,7 @@ pub(super) fn spot(p: Pos) -> String {
     format!("{} {} {}", p[0], p[1], p[2])
 }
 
-// Right clicks the top face of a block with the main hand, like a client, then runs a tick.
+// Right clicks the top face of a block with the main hand, then runs a tick.
 pub(super) fn click(s: &mut TestServer, pid: i32, at: Pos) {
     let p = UseItemOn {
         hand: 0,

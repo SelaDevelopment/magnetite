@@ -4,7 +4,7 @@ use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::gameevent::GameEvent;
 use crate::math::mth;
 
-/// Wet fur of a wolf, like the vanilla Wolf shake fields.
+/// Wet fur of a wolf.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Shake {
     /// Water or rain wet the fur.
@@ -26,7 +26,7 @@ impl Shake {
 }
 
 impl<P> Entity<P> {
-    /// True when rain falls on the feet or the head block, like vanilla isInRain.
+    /// True when rain falls on the feet or the head block.
     pub fn in_rain(&self, level: &impl Level) -> bool {
         let x = mth::floor(self.pos.x);
         let z = mth::floor(self.pos.z);
@@ -34,23 +34,23 @@ impl<P> Entity<P> {
             || level.rain_at(x, mth::floor(self.bbox().max.y), z)
     }
 
-    /// True in water or rain, like vanilla isInWaterOrRain.
+    /// True in water or rain.
     pub fn in_water_or_rain(&self, level: &impl Level) -> bool {
         self.in_water || self.in_rain(level)
     }
 
-    // Water and rain drown water sensitive mobs, like the end of vanilla aiStep.
+    // Water and rain drown water sensitive mobs.
     pub(crate) fn water_hurt(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.in_water_or_rain(level) {
             return;
         }
         let drown = DamageSource::plain("minecraft:drown");
         self.hurt(&drown, 1.0, level.tick(), fx);
-        // The enderman blinks away at once, like the teleport inside vanilla hurtServer.
+        // The enderman blinks away at once.
         self.owed_teleports(level, fx);
     }
 
-    // A wet wolf standing still on the ground starts to shake, like the end of Wolf aiStep.
+    // A wet wolf standing still on the ground starts to shake.
     pub(crate) fn wolf_start_shake(&mut self, fx: &mut Vec<Effect>) {
         let walking = !self.m().nav.is_done();
         let on_ground = self.on_ground;
@@ -65,7 +65,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Water wets the fur and stops a shake, else the shake runs on, like the end of Wolf tick.
+    // Water wets the fur and stops a shake, else the shake runs on.
     pub(crate) fn wolf_shake_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;

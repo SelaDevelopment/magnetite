@@ -153,7 +153,7 @@ impl Feature for Spring {
         .count() as i32;
         if rocks == self.rock_count && holes == self.hole_count {
             r.set(o, self.fluid);
-            // The spring flows even where the write was refused, like vanilla.
+            // The spring flows even where the write was refused.
             if let Some(tick) = GenTick::fluid([o.x, o.y, o.z], self.fluid) {
                 r.schedule(tick);
             }

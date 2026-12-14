@@ -9,7 +9,7 @@ use uuid::Uuid;
 /// The interaction entity type, whose last attack and use are player actions.
 const INTERACTION: &str = "minecraft:interaction";
 
-/// Ticks a hit keeps its attacker, like the vanilla last hurt by mob memory.
+/// Ticks a hit keeps its attacker.
 const ATTACKER_TICKS: u64 = 100;
 
 /// Types that are vanilla OwnableEntity, whose owner is a tamer or a summoner.
@@ -159,7 +159,7 @@ impl Game {
 }
 
 impl Game {
-    // The online player of a saved interaction action, like Level.getPlayerByUUID.
+    // The online player of a saved interaction action.
     fn action_player(&self, e: &GameEntity, key: &str) -> Option<i32> {
         let action = e.nbt_rest.as_ref()?.get(key)?.as_compound()?;
         let u = match action.get("player")? {
@@ -189,7 +189,7 @@ pub(crate) fn interaction_in_lease(
         && lease.covers(magnetite_world::ChunkPos::new(s.chunk_x, s.chunk_z))
 }
 
-/// Records a player attacking or using an interaction entity, like Interaction.PlayerAction.
+/// Records a player attacking or using an interaction entity.
 pub(crate) fn note_interaction(e: &mut GameEntity, key: &str, player: Uuid, time: i64) {
     if e.kind.name != INTERACTION {
         return;

@@ -1,4 +1,4 @@
-// Server wide settings that reach players while they connect, like vanilla DedicatedServer.
+// Server wide settings that reach players while they connect.
 
 use crate::Config;
 use crate::game::Game;
@@ -87,7 +87,7 @@ pub(crate) fn start_remote(
     Ok(())
 }
 
-/// Data packs a new world starts with, like vanilla. None keeps every pack.
+/// Data packs a new world starts with. None keeps every pack.
 pub(crate) fn initial_packs(
     available: &[String],
     enabled: &[String],
@@ -116,7 +116,7 @@ pub(crate) fn initial_packs(
     Some(out)
 }
 
-/// The links of server.properties, only the bug report link like vanilla.
+/// The links of server.properties, only the bug report link.
 pub(crate) fn server_links(bug_report_link: &str) -> Vec<ServerLinkEntry> {
     if bug_report_link.is_empty() {
         return Vec::new();
@@ -133,7 +133,7 @@ pub(crate) fn server_links(bug_report_link: &str) -> Vec<ServerLinkEntry> {
     }
 }
 
-/// Checks a link like vanilla parseAndValidateUntrustedUri, only http and https pass.
+/// Checks a link, only http and https pass.
 pub(crate) fn untrusted_link(link: &str) -> Result<String, String> {
     if link.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(format!("Illegal character in URI: {link}"));
@@ -157,7 +157,7 @@ pub(crate) fn untrusted_link(link: &str) -> Result<String, String> {
     }
 }
 
-/// Reads codeofconduct texts by lowercase language, like vanilla readCodeOfConducts.
+/// Reads codeofconduct texts by lowercase language.
 pub(crate) fn read_codes_of_conduct(dir: &Path) -> anyhow::Result<HashMap<String, String>> {
     if !dir.is_dir() {
         anyhow::bail!("Code of Conduct folder does not exist: {}", dir.display());
@@ -186,7 +186,7 @@ pub(crate) fn read_codes_of_conduct(dir: &Path) -> anyhow::Result<HashMap<String
     Ok(out)
 }
 
-/// Removes legacy formatting codes like vanilla StringUtil.stripColor.
+/// Removes legacy formatting codes.
 pub(crate) fn strip_color(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -200,7 +200,7 @@ pub(crate) fn strip_color(s: &str) -> String {
     out
 }
 
-/// The login refusal of a ban, with its end like vanilla canPlayerLogin.
+/// The login refusal of a ban, with its end.
 pub(crate) fn ban_reason(b: &magnetite_command::lists::Ban, ip: bool) -> Component {
     let kind = if ip { "banned_ip" } else { "banned" };
     let reason = Component::translate(
@@ -250,7 +250,7 @@ pub(crate) fn apply_client_options(
         DATA_PLAYER_MODE_CUSTOMISATION.index,
         MetaValue::Byte(skin_parts as i8),
     );
-    // Arms wrap like the vanilla id map, zero left and one right.
+    // Arms wrap, zero left and one right.
     crate::survival::set_meta(
         e,
         DATA_PLAYER_MAIN_HAND.index,
@@ -259,7 +259,7 @@ pub(crate) fn apply_client_options(
     had_hat != shows_hat(e)
 }
 
-/// Client settings sent in play, like vanilla handleClientInformation.
+/// Client settings sent in play.
 pub(crate) fn client_information(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, body: &[u8]) {
     use magnetite_protocol::packets::config::ClientInformation;
     use magnetite_protocol::packets::play::{PlayerInfoEntry, PlayerInfoUpdate, info_action};
@@ -478,7 +478,7 @@ pub(crate) fn tick_sample(
     [ns(full), ns(tick), tasks, ns(idle)]
 }
 
-/// Ticks an entity may float before the flying kick, like vanilla getMaximumFlyingTicks.
+/// Ticks an entity may float before the flying kick.
 fn max_flying_ticks(gravity: f64) -> i32 {
     if gravity < 9.999_999_747_378_752e-6 {
         return i32::MAX;
@@ -486,7 +486,7 @@ fn max_flying_ticks(gravity: f64) -> i32 {
     (80.0 * (0.08 / gravity).max(1.0)).ceil() as i32
 }
 
-/// The flying kick state of one player, like the floating fields of vanilla ServerGamePacketListenerImpl.
+/// The flying kick state of one player.
 #[derive(Default)]
 pub(crate) struct FlyCheck {
     /// Position at the last check, none before the first.
@@ -503,7 +503,7 @@ pub(crate) struct FlyCheck {
     vehicle_ticks: i32,
 }
 
-/// Counts floating ticks and kicks after too many, like vanilla tickPlayer with handleMovePlayer.
+/// Counts floating ticks and kicks after too many.
 pub(crate) fn fly_tick(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     use magnetite_data::entity_data::living_entity::{DATA_LIVING_ENTITY_FLAGS, SLEEPING_POS_ID};
     use magnetite_protocol::types::MetaValue;
@@ -562,7 +562,7 @@ pub(crate) fn fly_tick(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
         p.flying.floating = false;
         p.flying.ticks = 0;
     }
-    // A vehicle the player drives has its own count, like the second half of tickPlayer.
+    // A vehicle the player drives has its own count.
     let f = &mut p.flying;
     match driven {
         Some(gravity) if f.vehicle_floating => {
@@ -590,7 +590,7 @@ pub(crate) fn fly_tick(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     }
 }
 
-// Gravity of the root vehicle when the player drives it, like a controlling passenger check.
+// Gravity of the root vehicle when the player drives it.
 fn driven_vehicle(ctx: &crate::packets::PlayerCtx<'_, '_, '_>) -> Option<f64> {
     let mut id = ctx.player.vehicle?;
     let mut seen = 0;
@@ -618,7 +618,7 @@ fn driven_vehicle(ctx: &crate::packets::PlayerCtx<'_, '_, '_>) -> Option<f64> {
     }
 }
 
-/// Decides whether a driven vehicle floats after an accepted move, like handleMoveVehicle.
+/// Decides whether a driven vehicle floats after an accepted move.
 pub(crate) fn vehicle_moved(
     ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>,
     vehicle: &crate::game::GameEntity,
@@ -646,7 +646,7 @@ pub(crate) fn vehicle_moved(
     f.vehicle_rests = landed;
 }
 
-// Only air in the player box grown by a sixteenth and reaching below the feet, like noBlocksAround.
+// Only air in the player box grown by a sixteenth and reaching below the feet.
 fn no_blocks_around(lease: &magnetite_lattice::TileLease<'_>, pos: [f64; 3]) -> bool {
     let (half, height, grow) = (0.3, 1.8, 0.0625);
     no_blocks_in(
@@ -731,14 +731,14 @@ impl Game {
         }
     }
 
-    /// Locks or unlocks the difficulty and tells every client, like vanilla setDifficultyLocked.
+    /// Locks or unlocks the difficulty and tells every client.
     pub(crate) fn set_difficulty_locked(&mut self, locked: bool) {
         self.world.difficulty_locked = locked;
         self.world.changed |= changed::DIFFICULTY;
         self.apply_world_changes();
     }
 
-    /// Sends the tick time sample to subscribed operators like RemoteSampleLogger, then chunks.
+    /// Sends the tick time sample to subscribed operators, then chunks.
     pub(crate) fn debug_tick_sample(&mut self, sample: [i64; 4]) {
         let subs = self.debug_subscribers();
         self.admin.debug_bits = subs.iter().fold(0, |b, s| b | s.bits);
@@ -761,7 +761,7 @@ impl Game {
         );
         let lists = self.lists.lock();
         for (id, subs) in &self.admin.debug {
-            // Only operators get debug data, like vanilla hasRequiredPermissions.
+            // Only operators get debug data.
             if let Some(v) = self.views.get(id)
                 && subs.contains(&tick_time)
                 && lists.level(v.link.uuid()) > 0
@@ -771,7 +771,7 @@ impl Game {
         }
     }
 
-    /// The source of console lines, Rcon while an RCON command runs, at the world spawn like vanilla.
+    /// The source of console lines, Rcon while an RCON command runs, at the world spawn.
     pub(crate) fn console_source(&self) -> magnetite_command::Source {
         let mut s = magnetite_command::Source::console();
         if self.admin.capture.is_some() {
@@ -790,7 +790,7 @@ impl Game {
         }
     }
 
-    /// Runs queued RCON commands and sends their output back, like vanilla runCommand.
+    /// Runs queued RCON commands and sends their output back.
     pub(crate) fn rcon_tick(&mut self) {
         while let Some(c) = self.admin.rcon.pop() {
             // A command whose player names need the profile service replies once it answered.
@@ -827,7 +827,7 @@ impl Game {
         self.admin.capture.take().unwrap_or_default()
     }
 
-    /// Counts empty ticks and says whether the world pauses, like vanilla pause-when-empty-seconds.
+    /// Counts empty ticks and says whether the world pauses.
     pub(crate) fn paused_for_empty(&mut self, sprinting: bool) -> bool {
         let threshold = self.config.pause_when_empty_seconds.saturating_mul(20);
         if threshold <= 0 {
@@ -851,7 +851,7 @@ impl Game {
         true
     }
 
-    /// Writes one key of server.properties, like a vanilla settings update.
+    /// Writes one key of server.properties.
     pub(crate) fn persist(&self, key: &str, value: &str) {
         let path = self.config.server_dir.join("server.properties");
         if let Err(e) = crate::properties::Properties::update_file(&path, key, value) {
@@ -875,7 +875,7 @@ impl Game {
         self.lists.lock().op_level = c.op_permission_level;
     }
 
-    /// Kicks players off the whitelist when it is on and enforced, like vanilla kickUnlistedPlayers.
+    /// Kicks players off the whitelist when it is on and enforced.
     pub(crate) fn kick_unlisted(&mut self) {
         let lists = self.lists.lock();
         if !self.config.enforce_whitelist || !lists.whitelist_on {
@@ -899,7 +899,7 @@ impl Game {
             .then_some(self.world.default_game_mode)
     }
 
-    /// Puts every player in a game mode and counts the changes, like vanilla enforceGameTypeForPlayers.
+    /// Puts every player in a game mode and counts the changes.
     pub(crate) fn enforce_game_mode(&mut self, mode: Option<GameMode>) -> i32 {
         let Some(mode) = mode else {
             return 0;
@@ -921,7 +921,7 @@ impl Game {
         n
     }
 
-    /// Sets the difficulty unless locked, hardcore stays hard, like vanilla setDifficulty.
+    /// Sets the difficulty unless locked, hardcore stays hard.
     pub(crate) fn set_difficulty(&mut self, d: Difficulty, ignore_lock: bool) {
         if !ignore_lock && self.world.difficulty_locked {
             return;
@@ -935,11 +935,11 @@ impl Game {
         self.apply_world_changes();
     }
 
-    /// Changes the server view distance and tells every client, like vanilla setViewDistance.
+    /// Changes the server view distance and tells every client.
     pub(crate) fn set_view_distance(&mut self, distance: i32) {
         let distance = distance.clamp(2, 32);
         self.config.view_distance = distance;
-        // Like Paper, the server value replaces what plugins set per world.
+        // The server value replaces what plugins set per world.
         crate::host_world_queries::clear_distances(true);
         let bytes = std::sync::Arc::new(
             magnetite_protocol::packets::play::SetChunkCacheRadius { radius: distance }.to_bytes(),

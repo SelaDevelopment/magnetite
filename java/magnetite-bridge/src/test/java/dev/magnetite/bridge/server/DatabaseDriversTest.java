@@ -5,7 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import java.sql.DriverManager;
 import org.junit.jupiter.api.Test;
 
-/** Checks that the database drivers Paper ships are found by URL alone, the way connection pools look them up. */
+/** Checks that the database drivers Paper ships are found by URL alone. */
 class DatabaseDriversTest {
 
     @Test

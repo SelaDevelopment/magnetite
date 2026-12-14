@@ -21,11 +21,11 @@ public final class MapPusher {
 
     // Ticks between two draws of carried maps.
     private static final int EVERY = 5;
-    // Ticks between two draws of maps in item frames, like ServerEntity.
+    // Ticks between two draws of maps in item frames.
     private static final int FRAMES_EVERY = 10;
     // Server call sub operation that lists item frames holding maps and their viewers.
     private static final int MAP_FRAMES = 10;
-    // Last sent picture by map and player, as a hash of colors and cursors.
+    // Last sent picture by map and player.
     private static final Map<Long, Integer> SENT = new ConcurrentHashMap<>();
 
     private MapPusher() {

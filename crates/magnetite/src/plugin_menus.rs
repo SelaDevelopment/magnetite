@@ -21,7 +21,7 @@ pub(crate) mod op {
     pub const EXPECT: i32 = 10;
 }
 
-/// Typed fields the field op sets, like the setters of the Paper views.
+/// Typed fields the field op sets.
 mod field {
     pub const REPAIR_ITEM_COUNT: i32 = 1;
     pub const REPAIR_COST: i32 = 2;
@@ -99,7 +99,7 @@ pub(crate) fn closed(host: &HostPlayer) {
     };
 }
 
-// The typed values of a menu kind, as ints then strings, in the order the Java views read them.
+// The typed values of a menu kind, in the order the Java views read them.
 fn typed_state(menu: &Menu) -> (Vec<i32>, Vec<String>) {
     let x = &menu.x;
     match menu.kind {

@@ -109,7 +109,7 @@ public final class Dispatcher implements UpcallHandler {
         for (MagnetitePlayer player : server.players().online()) {
             player.entityScheduler().tick(tick);
             player.pollCookies();
-            // Validators of built menu views run each tick like Paper stillValidWithApi.
+            // Validators of built menu views run each tick.
             player.tickMenu();
         }
         EntityApis.tickSchedulers(tick);
@@ -149,7 +149,7 @@ public final class Dispatcher implements UpcallHandler {
             return;
         }
         player.joined();
-        // A player whose cached name differs joins as renamed, like the vanilla placeNewPlayer.
+        // A player whose cached name differs joins as renamed.
         String former = NameCache.takeFormerName(player.getUniqueId());
         String text = former == null ? player.getName() + " joined the game"
                 : player.getName() + " (formerly known as " + former + ") joined the game";
@@ -243,7 +243,7 @@ public final class Dispatcher implements UpcallHandler {
                 if (name.isEmpty()) {
                     continue;
                 }
-                // Like CraftPlayer the register and unregister events fire once per changed channel.
+                // The register and unregister events fire once per changed channel.
                 try {
                     if (add) {
                         player.addChannel(name);
@@ -342,7 +342,7 @@ public final class Dispatcher implements UpcallHandler {
                 && Float.compare(a.getPitch(), b.getPitch()) == 0;
     }
 
-    /** Hands a chat line to the async chat pipeline like Paper, returning 1 if Java sends it. */
+    /** Hands a chat line to the async chat pipeline, returning 1 if Java sends it. */
     @Override
     public int playerChat(int id, String message) {
         MagnetitePlayer player = server.players().getOrCreate(id);
@@ -404,7 +404,7 @@ public final class Dispatcher implements UpcallHandler {
     /** The last line of a command list, and the whole answer when no plugin handled a completion. */
     public static final String DECIDED = "\u0003";
 
-    /** Lists what a player may see and run for the client command tree, like Paper sendCommands. */
+    /** Lists what a player may see and run for the client command tree. */
     public String commandsFor(int playerId) {
         if (playerId < 0) {
             return consoleCommands();
@@ -433,7 +433,7 @@ public final class Dispatcher implements UpcallHandler {
             }
             labels.addAll(usable);
         }
-        // Like Paper the root goes to AsyncPlayerSendCommandsEvent first, on the Server thread.
+        // The root goes to AsyncPlayerSendCommandsEvent first, on the Server thread.
         RootCommandNode<CommandSourceStack> root = null;
         Map<String, CommandNode<CommandSourceStack>> placed = new HashMap<>();
         if (AsyncPlayerSendCommandsEvent.getHandlerList().getRegisteredListeners().length > 0) {
@@ -470,7 +470,7 @@ public final class Dispatcher implements UpcallHandler {
         return String.join("\n", out);
     }
 
-    // Sorts the root children after both events like Paper, keeping Rust form for untouched nodes.
+    // Sorts the root children after both events, keeping Rust form for untouched nodes.
     private static List<String> eventLabels(RootCommandNode<CommandSourceStack> root, Set<String> before,
             Set<String> after, Map<String, CommandNode<CommandSourceStack>> placed, Set<String> usable,
             List<String> plugin, List<String> seen) {
@@ -518,7 +518,7 @@ public final class Dispatcher implements UpcallHandler {
         return level >= 0 ? level : player.isOp() ? 4 : 0;
     }
 
-    /** Answers a completion request from Rust, firing AsyncTabCompleteEvent like Paper. */
+    /** Answers a completion request from Rust, firing AsyncTabCompleteEvent. */
     @Override
     public List<String> tabComplete(int playerId, String buffer) {
         CommandSender sender = playerId < 0 ? server.getConsoleSender() : server.players().getOrCreate(playerId);
@@ -531,7 +531,7 @@ public final class Dispatcher implements UpcallHandler {
         return asyncComplete(sender, buffer);
     }
 
-    /** Fires AsyncTabCompleteEvent for a command line like Paper and builds the answer lines. */
+    /** Fires AsyncTabCompleteEvent for a command line. */
     public List<String> asyncComplete(CommandSender sender, String buffer) {
         String line = buffer.startsWith("/") ? buffer.substring(1) : buffer;
         if (AsyncTabCompleteEvent.getHandlerList().getRegisteredListeners().length == 0) {
@@ -555,7 +555,7 @@ public final class Dispatcher implements UpcallHandler {
         return out;
     }
 
-    /** Completes the plugin command at the start of a line like Paper, or answers mark three. */
+    /** Completes the plugin command at the start of a line, or answers mark three. */
     public List<String> pluginComplete(CommandSender sender, String line) {
         if (ServerThread.isCurrent()) {
             return syncComplete(sender, line);
@@ -648,7 +648,7 @@ public final class Dispatcher implements UpcallHandler {
     /** Runs a command line as the console after ServerCommandEvent, returning 1 if Java took it. */
     @Override
     public int consoleCommand(String line) {
-        // An RCON line gets the remote console sender and its own event, like Paper.
+        // An RCON line gets the remote console sender and its own event.
         RemoteConsole rcon = RemoteConsole.running(server);
         CommandSender console = rcon != null ? rcon : server.getConsoleSender();
         ServerCommandEvent event = rcon != null

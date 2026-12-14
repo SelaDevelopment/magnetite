@@ -68,7 +68,7 @@ pub fn breed(
     Some(a.int().unwrap_or(exp))
 }
 
-/// Asks plugins whether an owner may tame an animal, like EntityTameEvent. True when cancelled.
+/// Asks plugins whether an owner may tame an animal. True when cancelled.
 pub fn tame(animal: Who<'_>, owner: i32) -> bool {
     hooks::cancelled(ids::BREED_TAME, |p| {
         p.int(TAME);
@@ -115,7 +115,7 @@ pub fn listening_air() -> bool {
     hooks::listening(ids::AIR_CHANGE)
 }
 
-/// Asks plugins about a new air supply like Paper setAirSupply. None when cancelled.
+/// Asks plugins about a new air supply. None when cancelled.
 pub fn air(who: Who<'_>, amount: i32) -> Option<i32> {
     let Some(mut a) = hooks::fire(ids::AIR_CHANGE, |p| {
         put(p, who);

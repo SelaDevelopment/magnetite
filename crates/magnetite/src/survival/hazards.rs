@@ -9,12 +9,6 @@ use magnetite_command::GameMode;
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_entity::{Aabb, BlockView, DamageSource, Effect, Vec3, mth, sound_packet};
 
-fn sneaking(e: &GameEntity) -> bool {
-    e.player().is_some_and(|p| {
-        p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & flag::SNEAKING != 0
-    })
-}
-
 fn play(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
     if let Some(packet) = sound_packet(
         name,
@@ -31,7 +25,7 @@ fn play(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
 /// Fall damage for a landing, vanilla causeFallDamage with the attribute values.
 fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx: &mut Vec<Effect>) {
     crate::combat::smash_landing(e, view, distance, fx);
-    // Like Player causeFallDamage, a player that may fly takes none unless a plugin asks for it.
+    // A player that may fly takes none unless a plugin asks for it.
     let may_fly = e.player().is_some_and(|p| {
         p.host.flags.load(std::sync::atomic::Ordering::Relaxed) & flag::ALLOW_FLIGHT != 0
     });
@@ -39,7 +33,7 @@ fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx:
         return;
     }
     let y = e.pos.y;
-    // A wind charge launch only counts the fall below where it started, like causeFallDamage.
+    // A wind charge launch only counts the fall below where it started.
     let distance = match state(e) {
         Some(st) if st.impulse_at.is_some() => {
             let d = distance.min(st.impulse_at.map_or(0.0, |p| p.y) - y);
@@ -52,20 +46,14 @@ fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx:
         _ => distance,
     };
     let p = e.on_pos(0.2);
-    let factor = magnetite_block::ticking::effects::fall_multiplier(
-        view.block(p[0], p[1], p[2]),
-        sneaking(e),
-    );
+    let fall = magnetite_entity::landing(view.block(p[0], p[1], p[2]), distance);
     let (safe, mult) = state(e).map_or((3.0, 1.0), |s| {
         (
             s.attrs.value("safe_fall_distance"),
             s.attrs.value("fall_damage_multiplier"),
         )
     });
-    let bonus =
-        magnetite_block::ticking::effects::fall_distance_bonus(view.block(p[0], p[1], p[2]));
-    let power = distance + bonus + 1.0e-6 - safe;
-    let dmg = (power * factor as f64 * mult).floor() as i32;
+    let dmg = fall.damage(safe, mult);
     if dmg > 0 {
         if let Some(st) = state(e) {
             st.impulse_at = None;
@@ -77,7 +65,7 @@ fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx:
             "minecraft:entity.generic.small_fall"
         };
         play(e, sound, fx);
-        hurt_simple(e, &DamageSource::fall(), dmg as f32, tick, fx);
+        hurt_simple(e, &fall.source(p), dmg as f32, tick, fx);
     }
 }
 
@@ -147,7 +135,7 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
         crate::advancements::fall_abort(e);
         return;
     }
-    // Fluids first, so water cancels the fall like vanilla.
+    // Fluids first, so water cancels the fall.
     e.update_fluids(view);
     let hd = d.horizontal_distance_sqr().sqrt();
     if e.in_water {
@@ -213,7 +201,7 @@ fn ignite(e: &mut GameEntity, seconds: f32) {
         return;
     }
     if let Some(st) = state(e) {
-        // Whole ticks scaled up by the burning time, like igniteForSeconds and igniteForTicks.
+        // Whole ticks scaled up by the burning time.
         let burn = st.attrs.value("burning_time");
         let ticks = (f64::from((seconds * 20.0).floor() as i32) * burn).ceil() as i32;
         st.fire_ticks = st.fire_ticks.max(ticks);
@@ -246,7 +234,7 @@ fn full_block(state: u32) -> bool {
     blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
 }
 
-fn eye_in_water(e: &GameEntity, view: &impl BlockView) -> bool {
+pub(crate) fn eye_in_water(e: &GameEntity, view: &impl BlockView) -> bool {
     let eye = e.pos.y + e.eye_height();
     let (x, y, z) = (mth::floor(e.pos.x), mth::floor(eye), mth::floor(e.pos.z));
     let s = view.block(x, y, z);
@@ -275,7 +263,7 @@ fn in_wall(e: &GameEntity, view: &impl BlockView) -> bool {
     false
 }
 
-// Armor in the freeze immune wearables tag, like isWearingFreezeImmuneWearables.
+// Armor in the freeze immune wearables tag.
 fn freeze_immune(e: &GameEntity) -> bool {
     e.player().is_some_and(|p| {
         (36..40).any(|i| {
@@ -345,7 +333,7 @@ fn freezing(e: &mut GameEntity, in_powder: bool, tick: u64, fx: &mut Vec<Effect>
     let effect = effects::has_effect(e, "freezing");
     let burning = state(e).is_some_and(|st| st.fire_ticks > 0);
     let can = !freeze_immune(e) && mode_of(e) != GameMode::Spectator && !burning;
-    // Like Paper freezeLocked, the ticks stay where a plugin left them.
+    // The ticks stay where a plugin left them.
     let locked = crate::plugin_player::freeze_locked(e);
     let Some(st) = state(e) else {
         return;
@@ -370,7 +358,7 @@ fn freezing(e: &mut GameEntity, in_powder: bool, tick: u64, fx: &mut Vec<Effect>
     }
 }
 
-// Slows a freezing player by its share of a full freeze, like updateFrozenEffectMovementSpeedPenalty.
+// Slows a freezing player by its share of a full freeze.
 fn frost_speed_penalty(e: &mut GameEntity) {
     use magnetite_entity::mob::frost::{FROST_SPEED_ID, frost_slowdown};
     let Some(st) = state(e) else {
@@ -419,13 +407,10 @@ pub(crate) fn environment(
     e.update_fluids(view);
     if e.in_lava {
         let burning = state(e).is_some_and(|st| st.fire_ticks > 0);
-        let at = [
-            mth::floor(e.pos.x),
-            mth::floor(e.pos.y),
-            mth::floor(e.pos.z),
-        ];
+        let at = e.lava_contact(view);
         ignite_from(e, 15.0, at, !burning);
-        hurt_simple(e, &DamageSource::named("lava"), 4.0, tick, fx);
+        let lava = DamageSource::named("lava").by_block(at);
+        hurt_simple(e, &lava, 4.0, tick, fx);
     } else if (e.in_water || (raining && open_sky(e, view)))
         && let Some(st) = state(e)
     {
@@ -452,7 +437,7 @@ pub(crate) fn environment(
     contact(e, view, tick, fx);
 }
 
-// Sets the air of a player like Paper setAirSupply, where a cancel keeps the old supply.
+// Sets the air of a player, where a cancel keeps the old supply.
 fn set_air(e: &mut GameEntity, air: i32) {
     let Some(old) = state(e).map(|st| st.air) else {
         return;
@@ -483,10 +468,10 @@ fn drowning(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<E
     let in_water = eye_in_water(e, view);
     let bonus = state(e).map_or(0.0, |s| s.attrs.value("oxygen_bonus"));
     let can_drown = in_water && !invulnerable && !breathing && !nautilus;
-    // Respiration adds oxygen bonus, which may keep the air for this tick like decreaseAirSupply.
+    // Respiration adds oxygen bonus, which may keep the air for this tick.
     let keep = can_drown && bonus > 0.0 && e.rng.next_double() >= 1.0 / (bonus + 1.0);
     let id = e.id;
-    // Like Paper maxAirTicks, plugins may raise or lower the air a player refills to.
+    // Plugins may raise or lower the air a player refills to.
     let max_air = crate::plugin_player::max_air(e);
     let Some(before) = state(e).map(|st| st.air) else {
         return;

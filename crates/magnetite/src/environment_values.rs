@@ -4,7 +4,7 @@ use magnetite_command::snbt::java_float;
 use serde_json::Value as Json;
 use std::fmt::Write as _;
 
-/// Value type of an attribute, like AttributeTypes.
+/// Value type of an attribute.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Kind {
     Bool,
@@ -27,18 +27,18 @@ pub(crate) enum Kind {
     Spawns,
 }
 
-/// One registered attribute, like EnvironmentAttribute.
+/// One registered attribute.
 pub(crate) struct Attr {
     /// Registry id.
     pub(crate) id: &'static str,
     pub(crate) kind: Kind,
     /// Default value in data pack form.
     pub(crate) default: &'static str,
-    /// Lowest and highest float value, like AttributeRange.
+    /// Lowest and highest float value.
     pub(crate) range: Option<(f32, f32)>,
     /// Biomes and positions may change it.
     pub(crate) positional: bool,
-    /// Biome values blend into each other, like spatiallyInterpolated.
+    /// Biome values blend into each other.
     pub(crate) blended: bool,
 }
 
@@ -81,7 +81,7 @@ const NON_NEGATIVE: (f32, f32) = (0.0, f32::INFINITY);
 const SLEEP_WHEN_DARK: &str = r#"{"can_sleep":"when_dark","can_set_spawn":"always","error_message":{"translate":"block.minecraft.bed.no_sleep"}}"#;
 const DESTROY_ON_LEAVE: &str = r#"{"can_sleep":"when_dark","can_set_spawn":"never","destroy_on_leave":true,"error_message":{"translate":"block.minecraft.bed.no_sleep"}}"#;
 
-/// Every environment attribute in registry order, like EnvironmentAttributes.
+/// Every environment attribute in registry order.
 pub(crate) static ATTRS: &[Attr] = &[
     Attr::new("minecraft:visual/fog_color", Kind::Rgb, "\"#000000\"").blended(),
     Attr::new("minecraft:visual/fog_start_distance", Kind::Float, "0.0").blended(),
@@ -262,7 +262,7 @@ pub(crate) fn index_of(id: &str) -> Option<usize> {
     ATTRS.iter().position(|a| a.id == full)
 }
 
-/// The default value of an attribute, like EnvironmentAttribute.defaultValue.
+/// The default value of an attribute.
 pub(crate) fn default_value(attr: usize) -> Val {
     static D: std::sync::OnceLock<Vec<Val>> = std::sync::OnceLock::new();
     D.get_or_init(|| {
@@ -277,7 +277,7 @@ pub(crate) fn default_value(attr: usize) -> Val {
         .clone()
 }
 
-/// A value clamped into the range of its attribute, like EnvironmentAttribute.sanitizeValue.
+/// A value clamped into the range of its attribute.
 pub(crate) fn sanitize(attr: usize, v: Val) -> Val {
     match (ATTRS[attr].range, v) {
         (Some((lo, hi)), Val::Float(f)) if !(lo..=hi).contains(&f) => Val::Float(f.clamp(lo, hi)),
@@ -285,7 +285,7 @@ pub(crate) fn sanitize(attr: usize, v: Val) -> Val {
     }
 }
 
-/// A value or modifier argument, like the objects vanilla attribute types hold.
+/// A value or modifier argument.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Val {
     Bool(bool),
@@ -305,13 +305,13 @@ pub(crate) enum Val {
     Sounds(Box<Sounds>),
     Bed(Box<Bed>),
     Spawns(Box<Spawns>),
-    /// A float and the share it blends in, like FloatWithAlpha.
+    /// A float and the share it blends in.
     Alpha(f32, f32),
-    /// Brightness and factor, like ColorModifier.BlendToGray.
+    /// Brightness and factor.
     Gray(f32, f32),
 }
 
-/// A music choice, like Music.
+/// A music choice.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Song {
     sound: String,
@@ -320,7 +320,7 @@ pub(crate) struct Song {
     replace: bool,
 }
 
-/// Background music, like BackgroundMusic.
+/// Background music.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Music {
     default: Option<Song>,
@@ -328,7 +328,7 @@ pub(crate) struct Music {
     underwater: Option<Song>,
 }
 
-/// Cave mood sounds, like AmbientMoodSettings.
+/// Cave mood sounds.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Mood {
     sound: String,
@@ -337,7 +337,7 @@ pub(crate) struct Mood {
     offset: f64,
 }
 
-/// Ambient sounds, like AmbientSounds.
+/// Ambient sounds.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Sounds {
     looped: Option<String>,
@@ -345,7 +345,7 @@ pub(crate) struct Sounds {
     additions: Vec<(String, f64)>,
 }
 
-/// Rules of a bed, like BedRule.
+/// Rules of a bed.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Bed {
     sleep: &'static str,
@@ -356,7 +356,7 @@ pub(crate) struct Bed {
     error: Option<String>,
 }
 
-/// One weighted spawn, like MobSpawnSettings.SpawnerData.
+/// One weighted spawn.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Spawner {
     entity: String,
@@ -367,7 +367,7 @@ pub(crate) struct Spawner {
     weight: i32,
 }
 
-/// Natural mob spawns, like MobSpawnSettings.
+/// Natural mob spawns.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub(crate) struct Spawns {
     categories: Vec<(String, Vec<Spawner>)>,
@@ -375,7 +375,7 @@ pub(crate) struct Spawns {
     costs: Vec<(String, f64, f64)>,
 }
 
-/// Mob categories in enum order, like MobCategory.values.
+/// Mob categories in enum order.
 const CATEGORIES: [&str; 8] = [
     "monster",
     "creature",
@@ -399,7 +399,7 @@ const MOON_PHASES: [&str; 8] = [
 ];
 const BED_RULES: [&str; 3] = ["always", "when_dark", "never"];
 
-/// A modifier operation, like AttributeModifier.OperationId.
+/// A modifier operation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Op {
     Override,
@@ -453,7 +453,7 @@ impl Op {
     }
 }
 
-/// A modifier with its argument, like EnvironmentAttributeMap.Entry.
+/// A modifier with its argument.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Entry {
     pub(crate) op: Op,
@@ -461,7 +461,7 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-    /// Reads a map entry, a bare value first and a modifier with an argument after, like the either codec.
+    /// Reads a map entry, a bare value first and a modifier with an argument after.
     pub(crate) fn parse(kind: Kind, v: &Json) -> Option<Entry> {
         if let Some(arg) = parse(kind, v) {
             return Some(Entry {
@@ -474,12 +474,12 @@ impl Entry {
         Some(Entry { op, arg })
     }
 
-    /// The value after this entry, like Entry.applyModifier.
+    /// The value after this entry.
     pub(crate) fn apply(&self, subject: &Val) -> Val {
         apply(self.op, subject, &self.arg)
     }
 
-    /// Debug text of the modifier, like EnvironmentAttributeDebugFormat.describeModifier.
+    /// Debug text of the modifier.
     pub(crate) fn describe(&self) -> String {
         describe_modifier(self.op, &self.arg)
     }
@@ -525,17 +525,17 @@ fn named(names: &[&'static str], s: &str) -> Option<&'static str> {
     names.iter().copied().find(|n| *n == s)
 }
 
-/// A color channel from zero to one, like ARGB.from8BitChannel.
+/// A color channel from zero to one.
 fn channel(c: u32) -> f32 {
     (c & 0xFF) as f32 / 255.0
 }
 
-/// Red, green and blue of a packed color, like ARGB.vector3fFromRGB24.
+/// Red, green and blue of a packed color.
 pub(crate) fn rgb24(c: u32) -> [f32; 3] {
     [channel(c >> 16), channel(c >> 8), channel(c)]
 }
 
-/// Red, green, blue and alpha of a packed color, like ARGB.vector4fFromARGB32.
+/// Red, green, blue and alpha of a packed color.
 pub(crate) fn argb32(c: u32) -> [f32; 4] {
     [
         channel(c >> 16),
@@ -545,13 +545,13 @@ pub(crate) fn argb32(c: u32) -> [f32; 4] {
     ]
 }
 
-/// A packed color from channels, like ARGB.colorFromFloat.
+/// A packed color from channels.
 pub(crate) fn color_from_float(a: f32, r: f32, g: f32, b: f32) -> u32 {
     let c = |v: f32| ((v * 255.0).floor() as i32 as u32) & 0xFF;
     (c(a) << 24) | (c(r) << 16) | (c(g) << 8) | c(b)
 }
 
-/// A packed color with its alpha replaced, like ARGB.color with a float alpha.
+/// A packed color with its alpha replaced.
 pub(crate) fn with_alpha(alpha: f32, rgb: u32) -> u32 {
     ((((alpha * 255.0).floor() as i32 as u32) & 0xFF) << 24) | (rgb & 0xFF_FFFF)
 }
@@ -593,7 +593,7 @@ fn particle_type(v: &Json) -> Option<String> {
     Some(full_id(v.get("type")?.as_str()?))
 }
 
-// A sound event holder by registered name, like Holder.getRegisteredName.
+// A sound event holder by registered name.
 fn sound(v: &Json) -> Option<String> {
     match v {
         Json::String(s) => Some(full_id(s)),
@@ -643,7 +643,7 @@ fn sounds(v: &Json) -> Option<Sounds> {
             offset: m.get("offset")?.as_f64()?,
         }),
     };
-    // A single addition may stand without a list, like compactListCodec.
+    // A single addition may stand without a list.
     let additions = match o.get("additions") {
         None => Vec::new(),
         Some(Json::Array(a)) => a.iter().map(addition).collect::<Option<_>>()?,
@@ -670,7 +670,7 @@ fn bed(v: &Json) -> Option<Bed> {
     })
 }
 
-// Lowest and highest count with the provider type, like IntProvider minInclusive and maxInclusive.
+// Lowest and highest count with the provider type.
 fn count(v: &Json, depth: u32) -> Option<(i32, i32, String)> {
     if let Some(n) = int(v) {
         return Some((n, n, "minecraft:constant".into()));
@@ -781,7 +781,7 @@ pub(crate) fn parse(kind: Kind, v: &Json) -> Option<Val> {
     })
 }
 
-/// Reads the argument of a modifier for a type, like AttributeModifier.argumentCodec.
+/// Reads the argument of a modifier for a type.
 pub(crate) fn parse_arg(kind: Kind, op: Op, v: &Json) -> Option<Val> {
     use Kind::{Angle, Argb, Float, Rgb};
     match (kind, op) {
@@ -861,7 +861,7 @@ fn to_gray<const N: usize>(c: [f32; N], brightness: f32, factor: f32) -> [f32; N
     lerp_n(factor, c, target)
 }
 
-/// The value after a modifier, like AttributeModifier.apply.
+/// The value after a modifier.
 pub(crate) fn apply(op: Op, s: &Val, a: &Val) -> Val {
     use Val::{Alpha, Bool, Float, Gray, Particles, Spawns, Vec3, Vec4};
     match (op, s, a) {
@@ -906,7 +906,7 @@ pub(crate) fn apply(op: Op, s: &Val, a: &Val) -> Val {
     }
 }
 
-// Spawns of the second where it defines them and of the first elsewhere, like MobSpawnSettingsModifier.Overlay.
+// Spawns of the second where it defines them and of the first elsewhere.
 fn overlay(first: &Spawns, second: &Spawns) -> Spawns {
     let bare = |s: &Spawns| s.categories.is_empty() && s.costs.is_empty();
     if bare(first) {
@@ -941,7 +941,7 @@ fn overlay(first: &Spawns, second: &Spawns) -> Spawns {
     Spawns { categories, costs }
 }
 
-/// When a blend of values that do not interpolate switches over, like LerpFunction.ofStep.
+/// When a blend of values that do not interpolate switches over.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Step {
     /// Between keyframes, at the end.
@@ -952,7 +952,7 @@ pub(crate) enum Step {
     Spatial,
 }
 
-/// A value between two others, like the lerp functions of the attribute types.
+/// A value between two others.
 pub(crate) fn blend(t: f32, from: &Val, to: &Val, step: Step) -> Val {
     use Val::{Alpha, Float, Gray, Particles, Vec3, Vec4};
     match (from, to) {
@@ -973,7 +973,7 @@ pub(crate) fn blend(t: f32, from: &Val, to: &Val, step: Step) -> Val {
     }
 }
 
-// Both lists with their chances faded, like LerpFunction.ofListCrossFade.
+// Both lists with their chances faded.
 fn cross_fade(t: f32, from: &[(String, f32)], to: &[(String, f32)]) -> Vec<(String, f32)> {
     if t == 0.0 {
         return from.to_vec();
@@ -1051,7 +1051,7 @@ fn java_f64(v: f64) -> String {
     java_float(v, false)
 }
 
-/// Debug text of a value, like EnvironmentAttributeDebugFormat.describeValue.
+/// Debug text of a value.
 pub(crate) fn describe(v: &Val) -> String {
     let f = |x: f32| fixed4(f64::from(x));
     match v {

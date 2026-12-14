@@ -154,7 +154,7 @@ fn spread_to_face(r: &mut Region, sp: (Pos, Dir)) -> bool {
     let old = r.get(sp.0);
     match vein_state_for_placement(r, old, sp.0, sf_of(sp)) {
         Some(s) => {
-            // World generation spreads veins with post processing like vanilla.
+            // World generation spreads veins with post processing.
             r.mark(sp.0);
             r.set(sp.0, s)
         }

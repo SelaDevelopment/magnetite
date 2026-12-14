@@ -49,7 +49,7 @@ fn mob_index(slot: i32) -> Option<usize> {
     })
 }
 
-/// Stack in a numbered slot of a player, like Player getSlot.
+/// Stack in a numbered slot of a player.
 fn player_slot(p: &PlayerSim, slot: i32) -> Option<ItemStack> {
     match slot {
         499 => Some(crate::containers::carried(p)),
@@ -84,7 +84,7 @@ fn set_inventory(p: &mut PlayerSim, i: usize, s: ItemStack) {
     });
 }
 
-// Puts a stack in a numbered slot of a player, like the slot accesses of Player getSlot.
+// Puts a stack in a numbered slot of a player.
 fn set_player_slot(e: &mut GameEntity, slot: i32, item: ItemStack, fx: &mut Vec<Effect>) -> bool {
     let seed = e.rng.next_long();
     let Some(p) = e.player_mut() else {
@@ -96,7 +96,7 @@ fn set_player_slot(e: &mut GameEntity, slot: i32, item: ItemStack, fx: &mut Vec<
         0..=35 => set_inventory(p, slot as usize, item),
         200..=226 => crate::containers::set_ender_slot(p, (slot - 200) as usize, item),
         _ => {
-            // Worn slots only take items that go there, like createEquipmentSlotAccess.
+            // Worn slots only take items that go there.
             if let Some(name) = worn_name(slot)
                 && !item.is_empty()
                 && magnetite_entity::worn_slot(&item) != Some(name)
@@ -124,7 +124,7 @@ fn set_player_slot(e: &mut GameEntity, slot: i32, item: ItemStack, fx: &mut Vec<
     true
 }
 
-// The equip sound a living entity makes when a worn stack changes, like LivingEntity onEquipItem.
+// The equip sound a living entity makes when a worn stack changes.
 fn equip_sound(
     e: &mut GameEntity,
     index: usize,
@@ -150,7 +150,7 @@ fn equip_sound(
 }
 
 impl Game {
-    /// Stack in a numbered slot of an entity or container block, none when there is no such slot, like getSlot.
+    /// Stack in a numbered slot of an entity or container block, none when there is no such slot.
     pub(crate) fn slot_stack(&self, owner: SlotOwner, slot: i32) -> Option<ItemStack> {
         match owner {
             SlotOwner::Entity(id) => {
@@ -172,7 +172,7 @@ impl Game {
         }
     }
 
-    /// Rolls the loot of a container or chest vehicle nothing opened yet, like its slot access.
+    /// Rolls the loot of a container or chest vehicle nothing opened yet.
     pub(crate) fn open_slots(&mut self, owner: SlotOwner) {
         match owner {
             SlotOwner::Entity(id) => {
@@ -239,7 +239,7 @@ impl Game {
         }
     }
 
-    /// True when the block entity at a position is a container, like the item command checks.
+    /// True when the block entity at a position is a container.
     pub(crate) fn is_container_at(&self, pos: [i32; 3]) -> bool {
         let Some(cell) = self.chunks.get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4)) else {
             return false;

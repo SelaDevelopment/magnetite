@@ -1,4 +1,4 @@
-// Weapon components of a held item, like Weapon, MaceItem and the disabling of BlocksAttacks.
+// Weapon components of a held item.
 
 use crate::game::GameEntity;
 use magnetite_entity::{DamageSource, Effect, Rng, Vec3, enchant_fx, item_info, sound_packet};
@@ -6,7 +6,7 @@ use magnetite_protocol::packets::play::EntityEvent;
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use serde_json::Value;
 
-/// The weapon component of an item, like Weapon with its defaults.
+/// The weapon component of an item.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct WeaponFacts {
     /// Durability lost per hit.
@@ -39,7 +39,7 @@ pub(crate) fn weapon(item: &ItemStack) -> Option<WeaponFacts> {
     })
 }
 
-/// Charge an item needs before it attacks, like the minimum attack charge component.
+/// Charge an item needs before it attacks.
 pub(crate) fn minimum_charge(item: &ItemStack) -> f32 {
     if item.is_empty() {
         return 0.0;
@@ -52,7 +52,7 @@ pub(crate) fn minimum_charge(item: &ItemStack) -> f32 {
         .unwrap_or(0.0) as f32
 }
 
-/// True for weapons that stab instead of swinging, like the piercing weapon component.
+/// True for weapons that stab instead of swinging.
 pub(crate) fn pierces(item: &ItemStack) -> bool {
     !item.is_empty()
         && (item_info::patched(item, "piercing_weapon").is_some()
@@ -63,7 +63,7 @@ fn is_mace(item: &ItemStack) -> bool {
     !item.is_empty() && item_info::item_name(item.item) == "mace"
 }
 
-/// True while gliding with an elytra, like isFallFlying.
+/// True while gliding with an elytra.
 pub(crate) fn fall_flying(e: &GameEntity) -> bool {
     matches!(
         e.meta.get(0),
@@ -71,19 +71,19 @@ pub(crate) fn fall_flying(e: &GameEntity) -> bool {
     )
 }
 
-/// True when the attacker fell far enough for a mace smash, like canSmashAttack.
+/// True when the attacker fell far enough for a mace smash.
 pub(crate) fn can_smash(e: &GameEntity) -> bool {
     e.fall_distance > 1.5 && !fall_flying(e)
 }
 
-/// The damage source of a hit with an item, like ItemStack getDamageSource.
+/// The damage source of a hit with an item.
 pub(crate) fn damage_source(item: &ItemStack, attacker: &GameEntity) -> DamageSource {
     let mut src = typed_source(item, attacker);
     src.creative = creative(attacker);
     src
 }
 
-/// True for a player in creative mode, like the instabuild ability isCreativePlayer reads.
+/// True for a player in creative mode.
 pub(crate) fn creative(e: &GameEntity) -> bool {
     e.player()
         .is_some_and(|p| p.game_mode == magnetite_command::GameMode::Creative)
@@ -107,19 +107,22 @@ fn typed_source(item: &ItemStack, attacker: &GameEntity) -> DamageSource {
             bypasses_cooldown: false,
             creative: false,
             direct: None,
+            note: Default::default(),
         };
     }
     if is_mace(item) && can_smash(attacker) {
-        return DamageSource::named("minecraft:mace").caused_by(id, pos, by_player);
+        return DamageSource::named("minecraft:mace_smash").caused_by(id, pos, by_player);
     }
     if by_player {
         DamageSource::player_attack(id, pos)
+    } else if attacker.kind.name == "minecraft:bee" {
+        DamageSource::named("minecraft:sting").caused_by(id, pos, false)
     } else {
         DamageSource::mob_attack(id, pos)
     }
 }
 
-/// Extra damage of a mace smash before enchantments, like MaceItem getAttackDamageBonus.
+/// Extra damage of a mace smash before enchantments.
 pub(crate) fn smash_bonus(item: &ItemStack, attacker: &GameEntity, per_block: f32) -> f32 {
     if !is_mace(item) || !can_smash(attacker) {
         return 0.0;
@@ -140,7 +143,7 @@ pub(crate) fn smashes(item: &ItemStack, attacker: &GameEntity) -> bool {
     is_mace(item) && can_smash(attacker)
 }
 
-/// Entity event of a broken item in a slot, like entityEventForEquipmentBreak.
+/// Entity event of a broken item in a slot.
 pub(crate) fn break_event(slot: &str) -> i8 {
     match slot {
         "offhand" => 48,
@@ -181,7 +184,7 @@ fn mob_index(slot: &str) -> Option<usize> {
     })
 }
 
-/// Wears the item in a slot of a player or mob like hurtAndBreak, with the break event.
+/// Wears the item in a slot of a player or mob, with the break event.
 pub(crate) fn wear_slot(
     e: &mut GameEntity,
     slot: &'static str,
@@ -241,7 +244,7 @@ fn blocking_item(e: &GameEntity) -> Option<ItemStack> {
     Some(p.inventory.slots[slot].clone()).filter(|s| !s.is_empty())
 }
 
-/// Disables a raised shield for the seconds of a weapon, like BlocksAttacks disable.
+/// Disables a raised shield for the seconds of a weapon.
 pub(crate) fn disable_blocking(
     victim: &mut GameEntity,
     seconds: f32,
@@ -304,12 +307,12 @@ pub(crate) fn disable_blocking(
     }
 }
 
-/// Seconds a mob's held weapon disables a shield, like getSecondsToDisableBlocking.
+/// Seconds a mob's held weapon disables a shield.
 pub(crate) fn mob_disables_blocking(attacker: &GameEntity) -> f32 {
     weapon(&crate::combat::main_hand(attacker)).map_or(0.0, |w| w.disable_seconds)
 }
 
-/// Pushes the entities around a smash away from the victim, like MaceItem knockback.
+/// Pushes the entities around a smash away from the victim.
 pub(crate) fn smash_push(attacker_fall: f64, center: Vec3, other: &GameEntity) -> Option<Vec3> {
     let d = other.pos - center;
     let resist = crate::combat::attack::knockback_resistance(other);

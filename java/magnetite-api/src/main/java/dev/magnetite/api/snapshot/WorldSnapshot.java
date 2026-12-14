@@ -18,7 +18,7 @@ public interface WorldSnapshot {
     /** Returns the world name Bukkit reports. */
     String worldName();
 
-    /** Returns the absolute world time, as Bukkit reports full time. */
+    /** Returns the absolute world time. */
     long fullTime();
 
     /** Returns the time of day in ticks, from 0 to 23999. */

@@ -38,6 +38,7 @@ import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.LimitedRegion;
 import org.bukkit.generator.WorldInfo;
 import org.bukkit.loot.LootTable;
+import org.bukkit.persistence.PersistentDataType;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
@@ -89,7 +90,11 @@ class GeneratorTest {
         @Override
         public @Nullable String tileKind(int state) {
             Material m = material(state);
-            return m == Material.CHEST || m == Material.SPAWNER ? m.getKey().toString() : null;
+            return switch (m) {
+                case CHEST -> "minecraft:chest";
+                case SPAWNER -> "minecraft:mob_spawner";
+                default -> null;
+            };
         }
     };
 
@@ -279,7 +284,7 @@ class GeneratorTest {
         assertEquals(BLOCKS.state(Material.DIRT), states[index(5, -10, 5)], "other sections stay");
         assertEquals(1, biomes[index(0, 0, 0)]);
         assertEquals(0, biomes[index(1, 0, 0)], "the block alone");
-        // A column biome fills every block of the column like Paper.
+        // A column biome fills every block of the column.
         assertEquals(2, biomes[index(3, MIN_Y, 7)]);
         assertEquals(2, biomes[index(3, MAX_Y - 1, 7)]);
         assertEquals(0, biomes[index(3, MIN_Y, 6)]);
@@ -433,6 +438,18 @@ class GeneratorTest {
         BlockState again = region.getBlockState(bx, 64, bz);
         assertEquals(42L, ((Chest) again).getSeed());
 
+        // Plugin data sits in the block entity and stays with an update and a copy.
+        NamespacedKey key = new NamespacedKey("test", "mark");
+        ((Chest) again).getPersistentDataContainer().set(key, PersistentDataType.INTEGER, 7);
+        assertFalse(region.tileData(bx, 64, bz).containsKey("PublicBukkitValues"));
+        Chest copy = (Chest) again.copy();
+        assertEquals(7, copy.getPersistentDataContainer().get(key, PersistentDataType.INTEGER));
+        assertTrue(again.update());
+        assertEquals(Map.of("test:mark", 7), region.tileData(bx, 64, bz).get("PublicBukkitValues"));
+        Chest marked = (Chest) region.getBlockState(bx, 64, bz);
+        assertEquals(7, marked.getPersistentDataContainer().get(key, PersistentDataType.INTEGER));
+        assertEquals(42L, marked.getSeed());
+
         region.setType(bx + 1, 70, bz, Material.SPAWNER);
         CreatureSpawner spawner = (CreatureSpawner) region.getBlockState(bx + 1, 70,
                 bz);
@@ -444,7 +461,7 @@ class GeneratorTest {
         // Every block with a block entity is listed, set or not.
         region.setType(bx + 3, 60, bz, Material.CHEST);
         assertEquals(3, region.getTileEntities().size());
-        // A block of another type drops the data, like the Paper region.
+        // A block of another type drops the data.
         region.setType(bx + 1, 70, bz, Material.STONE);
         assertNull(region.tileData(bx + 1, 70, bz));
         region.breakLink();
@@ -512,7 +529,7 @@ class GeneratorTest {
 
     @Test
     void questionAndLoadRandomsFollowPaper() {
-        // Mth.getSeed then the world seed, as the custom generator seeds its should questions.
+        // Mth.getSeed then the world seed.
         int x = 7;
         int z = -3;
         long y = "should-structures".hashCode();

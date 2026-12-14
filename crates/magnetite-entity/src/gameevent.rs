@@ -219,7 +219,7 @@ impl GameEvent {
     }
 }
 
-/// Redstone strength of a vibration heard at a distance, like vanilla.
+/// Redstone strength of a vibration heard at a distance.
 pub fn redstone_strength(distance: f32, radius: i32) -> i32 {
     let scale = 15.0 / radius as f64;
     (15 - mth::floor(scale * distance as f64)).max(1)
@@ -322,7 +322,7 @@ impl Emission {
         self
     }
 
-    /// Block position of the source, like vanilla BlockPos containing.
+    /// Block position of the source.
     pub fn block_pos(&self) -> [i32; 3] {
         containing(self.pos)
     }
@@ -348,7 +348,7 @@ pub fn block_dist_sqr(a: [i32; 3], b: [i32; 3]) -> i64 {
         .sum()
 }
 
-/// True when a listener at a point hears an event at another, like vanilla getPostableListenerPosition.
+/// True when a listener at a point hears an event at another.
 pub fn in_listener_range(listener: [f64; 3], source: [f64; 3], radius: i32) -> bool {
     block_dist_sqr(containing(listener), containing(source)) <= (radius as i64) * (radius as i64)
 }
@@ -452,7 +452,7 @@ fn line_hits(block: &impl Fn([i32; 3]) -> u32, from: [f64; 3], to: [f64; 3]) -> 
     false
 }
 
-/// True when wool blocks every nudged line between two points, like vanilla isOccluded.
+/// True when wool blocks every nudged line between two points.
 pub fn occluded(block: impl Fn([i32; 3]) -> u32, origin: [f64; 3], dest: [f64; 3]) -> bool {
     let from = center(containing(origin));
     let to = center(containing(dest));
@@ -477,7 +477,7 @@ pub fn occluded(block: impl Fn([i32; 3]) -> u32, origin: [f64; 3], dest: [f64; 3
     true
 }
 
-/// Shared vibration listener checks, like vanilla isValidVibration.
+/// Shared vibration listener checks.
 pub fn valid_vibration(tag: EventTag, e: &Emission) -> bool {
     if !e.event.is(tag) {
         return false;
@@ -588,7 +588,7 @@ impl VibrationInfo {
     }
 }
 
-/// Vibration state of one listener, like vanilla VibrationSystem Data with its selector.
+/// Vibration state of one listener.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Vibrations {
     /// Vibration travelling to the listener.
@@ -682,7 +682,7 @@ impl Vibrations {
         data.insert("listener".into(), Tag::Compound(self.to_nbt()));
     }
 
-    /// Adds a candidate heard this tick, closer or more frequent ones win, like VibrationSelector.
+    /// Adds a candidate heard this tick, closer or more frequent ones win.
     pub fn add_candidate(&mut self, v: VibrationInfo, tick: i64) {
         let replace = match &self.candidate {
             None => true,
@@ -702,7 +702,7 @@ impl Vibrations {
         }
     }
 
-    /// Schedules a heard event toward a listener, like vanilla scheduleVibration.
+    /// Schedules a heard event toward a listener.
     pub fn schedule(&mut self, e: &Emission, dest: [f64; 3], tick: i64) {
         let d = Vec3::from_array(e.pos)
             .distance_sqr(Vec3::from_array(dest))
@@ -771,12 +771,12 @@ impl Vibrations {
     }
 }
 
-/// Ticks a vibration takes over a distance, like vanilla calculateTravelTimeInTicks.
+/// Ticks a vibration takes over a distance.
 pub fn travel_ticks(distance: f32) -> i32 {
     mth::floor(distance as f64)
 }
 
-/// Distance in blocks between two block positions, like vanilla distanceBetweenInBlocks.
+/// Distance in blocks between two block positions.
 pub fn block_distance(a: [i32; 3], b: [i32; 3]) -> f32 {
     (block_dist_sqr(a, b) as f64).sqrt() as f32
 }
@@ -857,7 +857,7 @@ impl<P> Entity<P> {
 /// Distances an entity walked and flew, for step and flap events.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Walk {
-    /// Distance walked, scaled like vanilla moveDist.
+    /// Distance walked, scaled.
     pub move_dist: f32,
     /// Distance moved in any direction.
     pub fly_dist: f32,
@@ -922,7 +922,7 @@ fn climbable(state: u32) -> bool {
     t.get(state as usize).copied().unwrap_or(false)
 }
 
-/// How a moving entity makes sounds and events, like vanilla MovementEmission.
+/// How a moving entity makes sounds and events.
 fn emits_events(kind: &str) -> bool {
     !matches!(
         kind,
@@ -939,7 +939,7 @@ fn emits_events(kind: &str) -> bool {
     )
 }
 
-/// Moving entities that make events but no step sounds, like vanilla MovementEmission EVENTS.
+/// Moving entities that make events but no step sounds.
 fn emits_sounds(kind: &str) -> bool {
     !matches!(
         kind,
@@ -977,7 +977,7 @@ fn in_block_tag(state: u32, which: usize) -> bool {
 }
 
 impl<P> Entity<P> {
-    // Walk distance of the next step, like vanilla nextStep.
+    // Walk distance of the next step.
     fn next_step(&self) -> f32 {
         let d = self.walk.move_dist;
         match self.kind.name {
@@ -988,7 +988,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Wing beats of flying mobs, like vanilla isFlapping and onFlap.
+    // Wing beats of flying mobs.
     fn flap(&mut self) -> bool {
         let age = self.age as i64;
         match self.kind.name {
@@ -1037,7 +1037,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Step, swim and flap events after a move, like vanilla applyMovementEmissionAndPlaySound.
+    /// Step, swim and flap events after a move.
     pub fn movement_events(
         &mut self,
         view: &impl crate::physics::BlockView,
@@ -1230,7 +1230,7 @@ impl<P> Entity<P> {
         self.splash_events(fx);
     }
 
-    /// A splash when the entity first touches water, like vanilla doWaterSplashEffect.
+    /// A splash when the entity first touches water.
     pub fn splash_events(&mut self, fx: &mut Vec<Effect>) {
         let was = std::mem::replace(&mut self.walk.was_in_water, self.in_water);
         if self.in_water && !was && self.age > 1 {
@@ -1245,7 +1245,7 @@ pub fn entity_listener_radius(kind: &str) -> Option<i32> {
 }
 
 impl<P> Entity<P> {
-    /// A mob ate, like vanilla Mob ate, a sheep regrows its wool and a lamb grows up.
+    /// A mob ate, a sheep regrows its wool and a lamb grows up.
     pub fn ate(&mut self, fx: &mut Vec<Effect>) {
         self.game_event(GameEvent::Eat, fx);
         let Some(m) = self.mob_mut() else {
@@ -1261,7 +1261,7 @@ impl<P> Entity<P> {
             magnetite_protocol::types::MetaValue::Byte(color as i8),
         );
         if age < 0 {
-            // Like ageUp with sixty seconds, a lamb grows faster after eating.
+            // A lamb grows faster after eating.
             self.apply_age((age + 60 * 20).min(0));
         }
     }

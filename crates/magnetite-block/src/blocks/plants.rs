@@ -5,7 +5,7 @@ use crate::behaviour::Behaviour;
 use crate::level::{Dir, Level, Pos, offset};
 use crate::state::{self, int, with, with_int};
 
-/// Places both halves of a double plant, like DoublePlantBlock.placeAt.
+/// Places both halves of a double plant.
 pub fn place_double(level: &mut dyn Level, state: u32, lower: Pos, fl: u32) {
     let up = offset(lower, Dir::Up);
     let l = waterlog_from(level, lower, with(state, "half", "lower"));

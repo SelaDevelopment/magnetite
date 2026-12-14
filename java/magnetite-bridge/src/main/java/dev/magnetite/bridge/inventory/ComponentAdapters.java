@@ -1585,7 +1585,7 @@ final class ComponentAdapters {
         put("container", new Adapter<ItemContainerContents>() {
             @Override
             public ItemContainerContents read(Object nbt) {
-                // Like ItemContainerContents fromSlots, gaps between slots stay empty.
+                // Gaps between slots stay empty.
                 List<Object> slots = list(nbt);
                 List<Object> items = new ArrayList<>();
                 int size = 0;
@@ -1631,7 +1631,7 @@ final class ComponentAdapters {
                 }
                 Map<String, Object> m = map(nbt);
                 PotionType potion = entry(RegistryKey.POTION, m.get("potion"));
-                // Like Paper, the custom color keeps its alpha bits.
+                // The custom color keeps its alpha bits.
                 Color custom = m.get("custom_color") instanceof Number n ? Color.fromARGB(n.intValue()) : null;
                 return b.potion(potion).customColor(custom)
                         .customName(s(m.get("custom_name"))).addCustomEffects(effects(m.get("custom_effects")))

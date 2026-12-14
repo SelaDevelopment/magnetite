@@ -14,7 +14,7 @@ const OPEN_FILES: usize = 24;
 /// Every chunk write reaches the disk before the next, the sync-chunk-writes key.
 static SYNC_WRITES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// Turns synchronous chunk writes on or off, like vanilla opening region files with DSYNC.
+/// Turns synchronous chunk writes on or off.
 pub fn set_sync_writes(on: bool) {
     SYNC_WRITES.store(on, std::sync::atomic::Ordering::Relaxed);
 }

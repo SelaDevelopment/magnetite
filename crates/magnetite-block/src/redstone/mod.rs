@@ -34,10 +34,11 @@ pub(crate) mod testlevel;
 mod tests;
 
 pub use consumers::{
-    crafter_front, crafter_signal, crafter_start_crafting, prime_tnt, ring_bell, set_crafter_hook,
-    step_on_ore, tnt_exploded,
+    bell_shaking, crafter_front, crafter_signal, crafter_start_crafting, prime_tnt, ring_bell,
+    set_crafter_hook, step_on_ore, tnt_exploded,
 };
 pub use data::{Push, instrument, push_reaction};
+pub use dispenser::dispense_now;
 pub use hopper::tick_hopper;
 pub use piston::{Resolver, is_pushable};
 pub use sculk::step_on as sculk_step_on;
@@ -47,7 +48,7 @@ pub use sources::{
     trapped_chest_viewers_changed, tripwire_entity_changed,
 };
 
-/// Scheduled tick priorities like vanilla TickPriority.
+/// Scheduled tick priorities.
 pub mod priority {
     /// Runs first.
     pub const EXTREMELY_HIGH: i8 = -3;
@@ -86,12 +87,12 @@ pub fn tick_block_entity(level: &mut dyn Level, pos: Pos, kind: &str) -> bool {
     true
 }
 
-/// True when the state conducts redstone power like vanilla isRedstoneConductor.
+/// True when the state conducts redstone power.
 pub fn is_conductor(state: u32) -> bool {
     magnetite_data::block_data::is_redstone_conductor(state)
 }
 
-/// Strong power a block receives from all sides, like vanilla getDirectSignalTo.
+/// Strong power a block receives from all sides.
 pub fn direct_signal_to(level: &dyn Level, pos: Pos) -> i32 {
     let mut best = 0;
     for dir in Dir::ALL {
@@ -105,7 +106,7 @@ pub fn direct_signal_to(level: &dyn Level, pos: Pos) -> i32 {
     best
 }
 
-/// Power coming from the block next to pos in a direction, like vanilla getSignal.
+/// Power coming from the block next to pos in a direction.
 pub fn signal(level: &dyn Level, pos: Pos, dir: Dir) -> i32 {
     let state = level.block(pos);
     let own = behaviour(state).signal(level, state, pos, dir);
@@ -140,7 +141,7 @@ pub fn best_neighbor_signal(level: &dyn Level, pos: Pos) -> i32 {
     best
 }
 
-/// Strong signal of a block towards a direction, like vanilla getDirectSignal.
+/// Strong signal of a block towards a direction.
 pub fn direct_signal(level: &dyn Level, pos: Pos, dir: Dir) -> i32 {
     let state = level.block(pos);
     behaviour(state).direct_signal(level, state, pos, dir)
@@ -154,7 +155,7 @@ pub fn is_diode(state: u32) -> bool {
     )
 }
 
-/// Signal used by repeater and comparator side inputs, like vanilla getControlInputSignal.
+/// Signal used by repeater and comparator side inputs.
 pub fn control_input_signal(level: &dyn Level, pos: Pos, dir: Dir, only_diodes: bool) -> i32 {
     let s = level.block(pos);
     if only_diodes {
@@ -223,7 +224,7 @@ pub fn face_covers(state: u32, dir: Dir, lo: f64, hi: f64) -> bool {
     true
 }
 
-/// True when the face of the block at a position is a full square, like vanilla isFaceSturdy.
+/// True when the face of the block at a position is a full square.
 pub fn face_sturdy(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
     face_covers(level.block(pos), dir, 0.0, 1.0)
 }

@@ -45,7 +45,7 @@ pub fn is_water_potion(item: &ItemStack) -> bool {
     })
 }
 
-// Replaces one held item by a result, like vanilla createFilledResult.
+// Replaces one held item by a result.
 fn swap_held(ctx: &mut UseContext, new: ItemStack) {
     if ctx.creative {
         return;

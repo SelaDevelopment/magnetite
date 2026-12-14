@@ -199,7 +199,7 @@ fn paper_commands_and_plugin_commands_complete_and_run() {
     let chat = command(&mut s, id, "mtbrig say hi");
     assert!(chat.iter().any(|l| l == "mtbrig say hi"), "{chat:?}");
 
-    // Labels complete in Rust and arguments in Java. Like Brigadier, a typed label is not repeated.
+    // Labels complete in Rust and arguments in Java. A typed label is not repeated.
     let pl = suggest(&mut s, id, 1, "/pl");
     assert_eq!(texts(&pl), ["plugins"]);
     assert_eq!((pl.start, pl.length), (1, 2));

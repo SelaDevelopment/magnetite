@@ -34,7 +34,7 @@ public final class Authlib {
         return PRESENT;
     }
 
-    /** Returns the authlib GameProfile of a profile, as CraftPlayer getProfile hands out. */
+    /** Returns the authlib GameProfile of a profile. */
     public static Object gameProfile(PlayerProfile profile) {
         if (!PRESENT) {
             throw new UnsupportedOperationException("Mojang authlib is not on the class path, the server could not "

@@ -3,7 +3,7 @@ use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 use std::sync::OnceLock;
 
-/// Outcome of using an item or hand on a block, like vanilla InteractionResult.
+/// Outcome of using an item or hand on a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UseResult {
     /// Nothing happened, try the next handler.
@@ -25,8 +25,8 @@ impl UseResult {
     }
 }
 
-/// A projectile that hit a block, as the block sees it, like the Projectile of onProjectileHit.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// A projectile that hit a block.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shot<'a> {
     /// Entity type name.
     pub kind: &'a str,
@@ -34,14 +34,18 @@ pub struct Shot<'a> {
     pub id: Option<i32>,
     /// Living entity that shot it, id and uuid.
     pub owner: Option<(i32, u128)>,
-    /// The projectile burns, like isOnFire.
+    /// The projectile burns.
     pub burning: bool,
-    /// The projectile may change blocks here, like Projectile mayInteract.
+    /// The projectile may change blocks here.
     pub may_interact: bool,
     /// The owner is a player in adventure mode.
     pub adventure: bool,
-    /// The projectile breaks fragile blocks here, like Projectile mayBreak.
+    /// The projectile breaks fragile blocks here.
     pub may_break: bool,
+    /// Blocks it flew each tick when it hit.
+    pub speed: f64,
+    /// Where it is.
+    pub at: [f64; 3],
 }
 
 impl<'a> Shot<'a> {
@@ -55,7 +59,36 @@ impl<'a> Shot<'a> {
             may_interact: true,
             adventure: false,
             may_break: false,
+            speed: 0.0,
+            at: [0.0; 3],
         }
+    }
+
+    fn who(&self) -> crate::plugin::Who<'a> {
+        crate::plugin::Who {
+            id: self.id.unwrap_or(-1),
+            kind: self.kind,
+            pos: self.at,
+        }
+    }
+
+    /// Asks plugins whether it may light a block.
+    pub fn lights(&self, pos: Pos) -> bool {
+        use crate::plugin::cause;
+        let why = match self.kind {
+            "minecraft:small_fireball" | "minecraft:fireball" => cause::FIREBALL,
+            "minecraft:arrow" | "minecraft:spectral_arrow" | "minecraft:trident" => cause::ARROW,
+            _ => cause::FLINT_AND_STEEL,
+        };
+        !crate::plugin::ignite(pos, why, None, Some(self.who()))
+    }
+
+    /// True when it may break the block at a position, asking plugins last.
+    pub fn breaks(&self, pos: Pos, state: u32) -> bool {
+        let rest = crate::update::fluid_remainder(state);
+        self.may_interact
+            && self.may_break
+            && !crate::plugin::entity_change_block(self.who(), pos, rest)
     }
 }
 
@@ -79,12 +112,17 @@ pub enum UseAction {
         /// Head position of the bed.
         pos: Pos,
     },
+    /// Uses a bed somebody sleeps in.
+    BedTaken {
+        /// Head position of the bed.
+        pos: Pos,
+    },
     /// Sets the respawn point.
     SetSpawn {
         /// Block position.
         pos: Pos,
     },
-    /// Gives an item to the player, like a filled bucket.
+    /// Gives an item to the player.
     Give(ItemStack),
     /// Awards experience points.
     Experience(i32),
@@ -137,7 +175,7 @@ pub struct UseContext {
     pub actions: Vec<UseAction>,
 }
 
-/// Where and how a block is being placed, like vanilla BlockPlaceContext.
+/// Where and how a block is being placed.
 #[derive(Debug, Clone)]
 pub struct PlaceContext {
     /// Position the block goes to.
@@ -167,7 +205,7 @@ impl PlaceContext {
         Dir::from_yaw(self.yaw)
     }
 
-    /// Directions ordered by how directly the player looks along them, like vanilla.
+    /// Directions ordered by how directly the player looks along them.
     pub fn nearest_looking_directions(&self) -> [Dir; 6] {
         let pitch = self.pitch.to_radians();
         let yaw = -self.yaw.to_radians();
@@ -271,7 +309,7 @@ pub trait Behaviour: Sync {
         creative: bool,
     ) {
     }
-    /// Like player will destroy, with a flag for a break that drops nothing, creative or the wrong tool.
+    /// Runs before a player breaks the block, with a flag for a break that drops nothing.
     fn player_will_destroy_tool(
         &self,
         level: &mut dyn Level,
@@ -339,7 +377,7 @@ pub trait Behaviour: Sync {
     fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {
         None
     }
-    /// Shape updates of blocks one step away, like redstone wire next to a corner.
+    /// Shape updates of blocks one step away.
     fn update_indirect_neighbour_shapes(
         &self,
         level: &mut dyn Level,

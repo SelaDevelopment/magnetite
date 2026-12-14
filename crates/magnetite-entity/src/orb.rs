@@ -1,4 +1,4 @@
-// Experience orbs, like vanilla ExperienceOrb.
+// Experience orbs.
 
 use crate::entity::{Body, Effect, Entity, Level};
 use crate::math::{Rng, Vec3, mth};
@@ -29,7 +29,7 @@ fn orb_type() -> &'static EntityTypeInfo {
     T.get_or_init(|| entities::by_name("minecraft:experience_orb").expect("orb type"))
 }
 
-/// Orb size for an amount, like vanilla getExperienceValue.
+/// Orb size for an amount.
 pub fn orb_value(max: i32) -> i32 {
     for v in [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3] {
         if max >= v {
@@ -93,7 +93,7 @@ impl<P> Entity<P> {
 
     /// One orb tick, movement and aging. Merging and pickup are done by the game.
     pub fn tick_orb(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        self.update_fluids(level);
+        self.base_fluids(level);
         self.old_pos = self.pos;
         let b = self.bbox();
         let colliding = !self.no_collision(level, &b);

@@ -6,7 +6,39 @@ use magnetite_world::{ChunkPos, local_key};
 
 const MAX_BEES: usize = 3;
 
-fn bees_of(be: &magnetite_world::BlockEntity) -> Vec<Tag> {
+/// Bees a hive takes, a plugin may change the number.
+pub(crate) fn most_bees(be: &magnetite_world::BlockEntity) -> usize {
+    be.data
+        .get("Bukkit.MaxEntities")
+        .and_then(Tag::as_i64)
+        .and_then(|n| usize::try_from(n).ok())
+        .filter(|&n| n > 0)
+        .unwrap_or(MAX_BEES)
+}
+
+/// True when a lit campfire within five blocks below smokes a hive.
+pub(crate) fn smoked(pos: [i32; 3], block: impl Fn([i32; 3]) -> u32) -> bool {
+    let lit = |s: u32| {
+        magnetite_block::state::name(s).ends_with("campfire")
+            && magnetite_block::state::flag(s, "lit")
+    };
+    for d in 1..=5 {
+        let s = block([pos[0], pos[1] - d, pos[2]]);
+        if lit(s) {
+            return true;
+        }
+        // Anything in the four pixel wide middle column stops the smoke one block later.
+        let blocked = magnetite_data::blocks::collision_boxes(s)
+            .iter()
+            .any(|b| b[0] < 0.625 && b[3] > 0.375 && b[2] < 0.625 && b[5] > 0.375);
+        if blocked {
+            return lit(block([pos[0], pos[1] - d - 1, pos[2]]));
+        }
+    }
+    false
+}
+
+pub(crate) fn bees_of(be: &magnetite_world::BlockEntity) -> Vec<Tag> {
     match be.data.get("bees") {
         Some(Tag::List(l)) => l.clone(),
         _ => Vec::new(),
@@ -24,7 +56,7 @@ impl Game {
                 let chunk = c.inner_mut();
                 let be = chunk.block_entities.get_mut(&key)?;
                 let mut list = bees_of(be);
-                if list.len() >= MAX_BEES {
+                if list.len() >= most_bees(be) {
                     return None;
                 }
                 let mut entry = Compound::new();
@@ -75,6 +107,48 @@ impl Game {
         Some(self.add_entity(magnetite_entity::spawned(e)))
     }
 
+    // Empties the bee list of a hive and returns the saved bees.
+    fn take_bees(&mut self, pos: [i32; 3]) -> Vec<Compound> {
+        let key = local_key(pos[0], pos[1], pos[2]);
+        let mut out: Vec<Compound> = Vec::new();
+        if let Some(c) = self
+            .chunks
+            .get_mut(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
+        {
+            let chunk = c.inner_mut();
+            if let Some(be) = chunk.block_entities.get_mut(&key) {
+                for t in bees_of(be) {
+                    if let Tag::Compound(c) = t
+                        && let Some(Tag::Compound(d)) = c.get("entity_data")
+                    {
+                        out.push(d.clone());
+                    }
+                }
+                if !out.is_empty() {
+                    be.data.insert("bees".into(), Tag::List(Vec::new()));
+                    chunk.unsaved = true;
+                }
+            }
+        }
+        out
+    }
+
+    /// Lets every bee out at any time for a plugin and returns their ids.
+    pub(crate) fn empty_hive(&mut self, pos: [i32; 3]) -> Vec<i32> {
+        let mut out = Vec::new();
+        for bee in self.take_bees(pos) {
+            match self.release_bee(pos, &bee) {
+                Some(id) => out.push(id),
+                // A bee without free air around the hive stays in it.
+                None => {
+                    let nectar = bee.get("HasNectar").and_then(Tag::as_i64) == Some(1);
+                    self.hive_enter(pos, nectar, bee);
+                }
+            }
+        }
+        out
+    }
+
     // The target event of a bee a player angered at its hive. None when cancelled.
     fn bee_target(&mut self, bee: i32, player: i32) -> Option<Option<i32>> {
         use magnetite_entity::entity_events::{Who, listening_target, reason, target_who};
@@ -98,7 +172,7 @@ impl Game {
 }
 
 impl Game {
-    /// Lets every bee out of a hive whose honey was taken, like emptyAllLivingFromHive.
+    /// Lets every bee out of a hive whose honey was taken.
     pub(crate) fn release_hive(&mut self, pos: [i32; 3], player: Option<i32>) {
         let info = self.world_info();
         // Bees stay in at night and in rain, and when the front of the hive is blocked.
@@ -112,32 +186,8 @@ impl Game {
         if front.is_some_and(|f| !magnetite_data::blocks::collision_boxes(self.bs(f)).is_empty()) {
             return;
         }
-        let key = local_key(pos[0], pos[1], pos[2]);
-        let mut out: Vec<Compound> = Vec::new();
-        if let Some(c) = self
-            .chunks
-            .get_mut(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
-        {
-            let chunk = c.inner_mut();
-            if let Some(be) = chunk.block_entities.get_mut(&key) {
-                for t in bees_of(be) {
-                    if let Tag::Compound(c) = t
-                        && let Some(Tag::Compound(d)) = c.get("entity_data")
-                    {
-                        out.push(d.clone());
-                    }
-                }
-                if !out.is_empty() {
-                    be.data.insert("bees".into(), Tag::List(Vec::new()));
-                    chunk.unsaved = true;
-                }
-            }
-        }
-        // A campfire below sedates the bees, like isSedated.
-        let smoked = (1..=5).any(|d| {
-            magnetite_block::state::name(self.bs([pos[0], pos[1] - d, pos[2]]))
-                .ends_with("campfire")
-        });
+        let out = self.take_bees(pos);
+        let smoked = smoked(pos, |p| self.bs(p));
         let at = player.and_then(|p| self.ent(p).map(|e| e.pos));
         for d in out {
             let Some(id) = self.release_bee(pos, &d) else {
@@ -151,7 +201,7 @@ impl Game {
                 && bee.pos.distance_sqr(ppos) <= 16.0
                 && bee.mob().is_some()
             {
-                // Like Paper, the angry bee asks the target event about the player.
+                // The angry bee asks the target event about the player.
                 let now = self.bee_target(id, p);
                 if let Some(m) = self.entities.get_mut(id).and_then(|b| b.mob_mut())
                     && let Some(now) = now
@@ -218,10 +268,11 @@ pub(crate) fn tick(game: &mut Game) {
                     }
                 }
                 left = keep.len();
-                if !out.is_empty() {
+                // The bees that stay carry the time they spent so far.
+                if left > 0 || !out.is_empty() {
                     be.data.insert("bees".into(), Tag::List(keep));
-                    chunk.unsaved = true;
                 }
+                chunk.unsaved |= !out.is_empty();
             }
         }
         let released = out.len();

@@ -4,10 +4,12 @@ use crate::game::Game;
 use crate::host::GameHost;
 use crate::plugin_events::{item, parse_item};
 use crate::world_access;
+use magnetite_block::blocks::{plugin_slot, slot_count};
 use magnetite_block::redstone::container::{container_size, read_items};
 use magnetite_command::rules::{self, GameRules, Kind, RULES, Value};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
+use magnetite_world::BlockEntity;
 
 /// Operation numbers of the host call.
 pub(crate) mod op {
@@ -68,7 +70,7 @@ pub(crate) mod op {
     pub const PLAYER_LINK: i32 = 143;
     /// Reads the name cache of usercache.json without a lookup.
     pub const PROFILE_CACHE: i32 = 145;
-    /// Resolves a name like the vanilla cache get, waiting for the profile service on a miss.
+    /// Resolves a name, waiting for the profile service on a miss.
     pub const PROFILE_LOOKUP: i32 = 146;
     /// Fetches the signed profile of a UUID from the session server, for the Paper complete.
     pub const PROFILE_FETCH: i32 = 147;
@@ -86,6 +88,8 @@ pub(crate) mod op {
     pub const MENU_VIEW: i32 = 148;
     /// Rolls a loot table for the Java loot table API.
     pub const LOOT: i32 = 149;
+    /// What block entities do at once.
+    pub const TILE_ACT: i32 = 151;
 }
 
 /// The status of a call that needs the main window while the game is not bound to this thread.
@@ -144,8 +148,8 @@ pub(crate) struct Ops {
     /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks, per world.
     pub border: std::collections::HashMap<u8, [f64; 9]>,
     pub pending: Vec<Pending>,
-    /// Non player entities as of the last refresh, by id.
-    pub mobs: std::collections::HashMap<i32, crate::host_mobs::MobRec>,
+    /// Non player entities as of the last refresh.
+    pub mobs: crate::host_mobs::Mirror,
     /// Tick plus one when the mirror was last built.
     pub mobs_tick: u64,
     /// A plugin asked for entities, so the commit phase keeps the mirror fresh.
@@ -341,16 +345,13 @@ impl GameHost {
                 item(&mut w, &stack);
             }
             op::MOB_LIST => self.mob_list(self.world_dim(world).ok_or(-1)?, &mut w),
-            op::MOB_GET => {
-                let id = r.int().ok_or(-1)?;
-                self.mob_get(id, &mut w)?;
-            }
+            op::MOB_GET => self.mob_get(&mut r, &mut w)?,
             op::MOB_WRITE => self.mob_write(self.world_dim(world).ok_or(-1)?, &mut r)?,
             op::MOB_SPAWN => self.mob_spawn(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?,
             op::BLOCK_SOUND => crate::host_blocks::sound(&mut r, &mut w)?,
             op::BLOCK_SHAPE => crate::host_blocks::shape(&mut r, &mut w)?,
             op::BLOCK_ENTITY_GET => {
-                crate::host_blocks::entity_get(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?
+                self.block_entity_get(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?
             }
             op::BLOCK_ENTITY_SET => {
                 let p = crate::host_blocks::entity_set(self.world_dim(world).ok_or(-1)?, &mut r)?;
@@ -413,6 +414,7 @@ impl GameHost {
             op::PROFILE_FETCH => self.profile_fetch(&mut r, &mut w)?,
             crate::plugin_packets::PACKET_SEND => self.plugin_packet_send(&mut r)?,
             crate::plugin_packets::REGISTRY_DATA => self.plugin_registry_data(&mut r, &mut w)?,
+            crate::plugin_packets::ENTITY_DATA => self.plugin_entity_data(&mut r, &mut w)?,
             crate::memory::JAVA_MEMORY => self.java_memory_report(&mut r)?,
             crate::pipelines::PLAYER_PIPELINE => self.player_pipeline(&mut r, &mut w)?,
             op::BREWING => self.plugin_brewing(&mut r, &mut w)?,
@@ -420,6 +422,7 @@ impl GameHost {
                 let id = r.int().ok_or(-1)?;
                 crate::plugin_menus::read(self.player(id).as_deref(), &mut w)?;
             }
+            op::TILE_ACT => self.tile_act(self.world_dim(world).ok_or(-1)?, &mut r, &mut w)?,
             op::LOOT => crate::host_loot::call(self.world_dim(world), &mut r, &mut w)?,
             op::DATAPACK => self.plugin_datapacks(&mut r, &mut w)?,
             op::MOB_GOALS => self.plugin_goals(&mut r, &mut w)?,
@@ -437,8 +440,8 @@ impl GameHost {
     }
 }
 
-// Block id of the partner half of a double chest.
-fn chest_partner(state: u32, pos: [i32; 3]) -> Option<[i32; 3]> {
+/// Position of the other half of a double chest.
+pub(crate) fn chest_partner(state: u32, pos: [i32; 3]) -> Option<[i32; 3]> {
     use magnetite_block::{Dir, offset, state::prop};
     let facing = prop(state, "facing").and_then(Dir::from_name)?;
     match prop(state, "type")? {
@@ -460,61 +463,43 @@ mod reach {
     pub const EVERY: i32 = 4;
 }
 
-// The halves of a container in slot order, one for anything but a double chest.
-fn container_halves(dim: u8, pos: [i32; 3]) -> Result<Vec<[i32; 3]>, i32> {
-    let part = |p: [i32; 3]| {
-        world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
-            let be = c
-                .block_entities
-                .get(&magnetite_world::local_key(p[0], p[1], p[2]))?;
-            container_size(&be.kind)?;
-            let state = c.block((p[0] & 15) as usize, p[1], (p[2] & 15) as usize);
-            Some((be.kind.ends_with("chest"), state))
-        })
-    };
-    let (chest, state) = part(pos)?.ok_or(-1)?;
-    if chest
-        && let Some(other) = chest_partner(state, pos)
-        && let Ok(Some((_, ostate))) = part(other)
-        && magnetite_block::state::block_id(ostate) == magnetite_block::state::block_id(state)
-    {
-        let first = magnetite_block::state::prop(state, "type") == Some("right");
-        return Ok(if first {
-            vec![pos, other]
-        } else {
-            vec![other, pos]
-        });
+// Slots plugins see in a block entity, none when it holds no items.
+fn slots_of(be: &BlockEntity) -> Option<Vec<ItemStack>> {
+    if let Some(n) = container_size(&be.kind) {
+        return Some(read_items(be, n));
     }
-    Ok(vec![pos])
+    let n = slot_count(&be.kind)?;
+    Some((0..n).filter_map(|i| plugin_slot(be, i)).collect())
 }
 
-// The slots of a container with the writes plugins queued earlier in this tick.
-fn container_slots(dim: u8, halves: &[[i32; 3]], overlay: &[Pending]) -> Vec<ItemStack> {
-    let mut items = Vec::new();
-    for p in halves {
-        let half = world_access::with_chunk(dim, [p[0] >> 4, p[2] >> 4], |c| {
-            let be = c
-                .block_entities
-                .get(&magnetite_world::local_key(p[0], p[1], p[2]))?;
-            Some(read_items(be, container_size(&be.kind)?))
-        });
-        items.extend(half.ok().flatten().unwrap_or_default());
-    }
-    for p in overlay {
-        if let Pending::Slot {
-            dim: d,
-            pos,
-            slot,
-            item,
-        } = p
-            && *d == dim
-            && halves.contains(pos)
-            && let Some(s) = items.get_mut(*slot)
+impl GameHost {
+    /// The halves of a container in slot order, one for anything but a double chest.
+    pub(crate) fn container_halves(&self, dim: u8, pos: [i32; 3]) -> Result<Vec<[i32; 3]>, i32> {
+        let (state, kind) = self.tile_kind(dim, pos)?.ok_or(-1)?;
+        slot_count(&kind).ok_or(-1)?;
+        if kind.ends_with("chest")
+            && let Some(other) = chest_partner(state, pos)
+            && let Ok(Some((ostate, _))) = self.tile_kind(dim, other)
+            && magnetite_block::state::block_id(ostate) == magnetite_block::state::block_id(state)
         {
-            *s = item.clone();
+            let first = magnetite_block::state::prop(state, "type") == Some("right");
+            return Ok(if first {
+                vec![pos, other]
+            } else {
+                vec![other, pos]
+            });
         }
+        Ok(vec![pos])
     }
-    items
+
+    // The slots of a container with the writes plugins queued earlier in this tick.
+    fn container_slots(&self, dim: u8, halves: &[[i32; 3]]) -> Vec<ItemStack> {
+        halves
+            .iter()
+            .filter_map(|&p| self.tile_now(dim, p).ok()?)
+            .flat_map(|(_, be)| slots_of(&be).unwrap_or_default())
+            .collect()
+    }
 }
 
 impl GameHost {
@@ -548,7 +533,8 @@ impl GameHost {
             let seen = (i + 1) * half as usize;
             if how == reach::EMPTY
                 && i + 1 < halves.len()
-                && container_slots(dim, halves, &self.ops.lock().pending)
+                && self
+                    .container_slots(dim, halves)
                     .iter()
                     .take(seen)
                     .any(|s| !s.is_empty())
@@ -566,14 +552,11 @@ impl GameHost {
         (how, slot): (i32, i32),
         w: &mut WireWriter,
     ) -> Result<(), i32> {
-        let halves = container_halves(dim, pos)?;
+        let halves = self.container_halves(dim, pos)?;
         self.open_for_read(dim, &halves, how, slot);
-        let kind = world_access::with_chunk(dim, [pos[0] >> 4, pos[2] >> 4], |c| {
-            let key = magnetite_world::local_key(pos[0], pos[1], pos[2]);
-            c.block_entities.get(&key).map(|be| be.kind.clone())
-        });
-        let items = container_slots(dim, &halves, &self.ops.lock().pending);
-        w.str(&kind?.ok_or(-1)?).int(items.len() as i32);
+        let (_, kind) = self.tile_kind(dim, pos)?.ok_or(-1)?;
+        let items = self.container_slots(dim, &halves);
+        w.str(&kind).int(items.len() as i32);
         for s in &items {
             item(w, s);
         }
@@ -632,32 +615,9 @@ impl Game {
                     crate::survival::rules::set_rule(RULES[i].id, &v.text());
                 }
                 Pending::Border(dim, field, a, b) => self.apply_border(dim, field, a, b),
-                Pending::Slot {
-                    dim,
-                    pos,
-                    slot,
-                    item,
-                } => {
-                    self.with_dim(dim, |g| {
-                        g.ensure_chunk(crate::dimension::chunk_of(pos));
-                        g.with_level(|level| {
-                            if let Some(mut cont) =
-                                magnetite_block::container_loot::opened_at(level, pos, slot)
-                                && slot < cont.size()
-                            {
-                                cont.items[slot] = item;
-                                cont.touch();
-                                cont.store(level);
-                            }
-                        });
-                    });
-                }
-                Pending::Break { dim, pos, drop } => {
-                    self.with_dim(dim, |g| {
-                        g.with_level(|level| {
-                            magnetite_block::destroy_block(level, pos, drop, 512);
-                        });
-                    });
+                p
+                @ (Pending::Slot { .. } | Pending::Break { .. } | Pending::BlockEntity { .. }) => {
+                    self.land_tile(p)
                 }
                 Pending::Mob(id, w) => self.apply_mob_write(id, w),
                 Pending::Spawn(dim, e) => self.spawn_pending(dim, e),
@@ -671,20 +631,6 @@ impl Game {
                         for t in &tags {
                             g.spawn_saved_entity(t, Some(vehicle), &mut knots);
                         }
-                    });
-                }
-                Pending::BlockEntity { dim, pos, be } => {
-                    self.with_dim(dim, |g| {
-                        g.ensure_chunk(crate::dimension::chunk_of(pos));
-                        g.with_level(|level| {
-                            // Like vanilla, data lands only on a block of the matching type.
-                            let state = magnetite_block::Level::block(level, pos);
-                            if magnetite_data::block_data::block_entity(state)
-                                == Some(be.kind.as_str())
-                            {
-                                magnetite_block::Level::set_block_entity(level, pos, be)
-                            }
-                        });
                     });
                 }
                 Pending::Travel { id, dim, pos, rot } => {
@@ -726,7 +672,7 @@ impl Game {
         }
     }
 
-    /// Puts entities plugins spawned earlier in this window into the world at once, like Paper.
+    /// Puts entities plugins spawned earlier in this window into the world at once.
     pub(crate) fn land_spawns(&mut self, ids: &[i32]) {
         let taken: Vec<Pending> = {
             let mut ops = self.host.ops.lock();

@@ -1,4 +1,4 @@
-// Boats, chest boats and rafts, like vanilla AbstractBoat.
+// Boats, chest boats and rafts.
 
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, in_entity_tag, make, prop};
@@ -65,7 +65,7 @@ pub struct BoatData {
     pub bubble_down: bool,
     /// Chest contents, twenty seven slots for a chest boat.
     pub items: Vec<ItemStack>,
-    /// Bukkit boat fields, kept for plugins and unused by the physics like in CraftBukkit.
+    /// Bukkit boat fields, kept for plugins and unused by the physics.
     pub api: BoatApi,
 }
 
@@ -133,6 +133,30 @@ pub fn new_boat(id: i32, name: &str, pos: Vec3, yaw: f32, rng: Rng) -> Entity<In
     e
 }
 
+/// How water covers the top of a boat, none while it floats.
+pub(crate) fn submerged(view: &impl BlockView, b: &Aabb) -> Option<BoatStatus> {
+    let max_y = b.max.y + 0.001;
+    let (x0, x1) = (mth::floor(b.min.x), b.max.x.ceil() as i32);
+    let (y0, y1) = (mth::floor(b.max.y), max_y.ceil() as i32);
+    let (z0, z1) = (mth::floor(b.min.z), b.max.z.ceil() as i32);
+    let mut under = false;
+    for x in x0..x1 {
+        for y in y0..y1 {
+            for z in z0..z1 {
+                if let Some((h, source)) = water_at(view, x, y, z)
+                    && max_y < y as f64 + h
+                {
+                    if !source {
+                        return Some(BoatStatus::UnderFlowingWater);
+                    }
+                    under = true;
+                }
+            }
+        }
+    }
+    under.then_some(BoatStatus::UnderWater)
+}
+
 // Water in a cell as its surface height, counting the full cell under more water, and whether it is a source.
 fn water_at(view: &impl BlockView, x: i32, y: i32, z: i32) -> Option<(f64, bool)> {
     let s = view.block(x, y, z);
@@ -159,30 +183,6 @@ impl<P> Entity<P> {
     /// True if a player drives this boat.
     pub fn boat_driven(&self) -> bool {
         self.player_rider && matches!(self.ext(), Some(Ext::Boat(_)))
-    }
-
-    fn is_underwater(&self, view: &impl BlockView) -> Option<BoatStatus> {
-        let b = self.bbox();
-        let max_y = b.max.y + 0.001;
-        let (x0, x1) = (mth::floor(b.min.x), b.max.x.ceil() as i32);
-        let (y0, y1) = (mth::floor(b.max.y), max_y.ceil() as i32);
-        let (z0, z1) = (mth::floor(b.min.z), b.max.z.ceil() as i32);
-        let mut under = false;
-        for x in x0..x1 {
-            for y in y0..y1 {
-                for z in z0..z1 {
-                    if let Some((h, source)) = water_at(view, x, y, z)
-                        && max_y < y as f64 + h
-                    {
-                        if !source {
-                            return Some(BoatStatus::UnderFlowingWater);
-                        }
-                        under = true;
-                    }
-                }
-            }
-        }
-        under.then_some(BoatStatus::UnderWater)
     }
 
     fn check_in_water(&self, view: &impl BlockView, data: &mut BoatData) -> bool {
@@ -251,7 +251,7 @@ impl<P> Entity<P> {
     }
 
     fn boat_status(&self, view: &impl BlockView, data: &mut BoatData) -> BoatStatus {
-        if let Some(s) = self.is_underwater(view) {
+        if let Some(s) = submerged(view, &self.bbox()) {
             data.water_level = self.bbox().max.y;
             return s;
         }
@@ -410,6 +410,11 @@ impl<P> Entity<P> {
             self.meta.set(DAMAGE, MetaValue::Float(data.damage));
         }
         if self.player_rider {
+            self.update_fluids(view);
+        } else {
+            self.base_fluids(view);
+        }
+        if self.player_rider {
             // The riding player's client simulates the boat and reports its position.
             self.vel = Vec3::ZERO;
         } else {
@@ -442,7 +447,7 @@ impl<P> Entity<P> {
             if n.is_player || !info.is_living() {
                 continue;
             }
-            let b = Aabb::of_entity(n.pos, info.width, info.height);
+            let b = n.bbox();
             if !b.intersects(&area) {
                 continue;
             }
@@ -456,7 +461,7 @@ impl<P> Entity<P> {
             };
             if !self.player_rider
                 && room < max
-                && info.width < self.kind.width
+                && n.size.width < self.kind.width
                 && !in_entity_tag(n.kind, "minecraft:cannot_be_pushed_onto_boats")
             {
                 if touch().no_pickup {
@@ -485,7 +490,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Damage to a boat, like vanilla VehicleEntity hurtServer.
+    /// Damage to a boat.
     pub(crate) fn hurt_boat(
         &mut self,
         data: &mut BoatData,

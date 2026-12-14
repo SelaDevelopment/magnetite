@@ -455,6 +455,39 @@ fn ores_of_new_neighbours_change_only_the_sections_of_a_held_chunk() {
     assert_eq!(rest(g, held).0, others.0);
 }
 
+#[test]
+fn new_neighbours_see_the_blocks_a_held_chunk_has_now() {
+    let dir = WorldDir::new("edge-world");
+    let held = ChunkPos::new(NEW.x + 1, NEW.z);
+    write_complete_chunk(&dir.overworld(), held);
+    let mut s = dir.open("edge");
+    let g = &mut s.game;
+    g.ensure_chunk(held);
+    let (stone, obsidian) = (state("minecraft:stone"), state("minecraft:obsidian"));
+    let c = chunk(g, held);
+    let cells: Vec<_> = (c.min_y()..=c.max_y())
+        .flat_map(|y| (0..256).map(move |i| (i & 15, y, i >> 4)))
+        .collect();
+    for &(x, y, z) in &cells {
+        if c.block(x, y, z) == stone {
+            c.set_block(x, y, z, obsidian);
+        }
+    }
+    c.unsaved = true;
+    g.ensure_chunk(NEW);
+    assert!(
+        !chunk(g, held).unsaved,
+        "it was saved for its new neighbour"
+    );
+    g.land_ores();
+    let c = chunk(g, held);
+    let ores = cells
+        .iter()
+        .filter(|&&(x, y, z)| y < CHEST[1] && c.block(x, y, z) != obsidian)
+        .count();
+    assert_eq!(ores, 0, "ores only replace stone");
+}
+
 // A flat world with one forced chunk, a block of stone in it and a hole in its side.
 fn rock(name: &str) -> TestServer {
     let mut s = TestServer::new(name);

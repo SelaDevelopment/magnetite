@@ -35,9 +35,9 @@ fn tamed(e: &GameEntity) -> bool {
     }
 }
 
-// Which mount slots the menu shows, like the isActive checks of HorseInventoryMenu.
+// Which mount slots the menu shows.
 fn facts(e: &GameEntity) -> MountFacts {
-    // Both slots of a nautilus follow canUseSlot, like NautilusInventoryMenu.
+    // Both slots of a nautilus follow canUseSlot.
     if e.is_nautilus() {
         let usable = e.nautilus_can_use_slot();
         return MountFacts {
@@ -48,7 +48,7 @@ fn facts(e: &GameEntity) -> MountFacts {
     }
     let name = name_of(e);
     let llama = matches!(name, "llama" | "trader_llama");
-    // Horses, llamas and the undead horses may always use the saddle slot, like canUseSlot.
+    // Horses, llamas and the undead horses may always use the saddle slot.
     let use_saddle = match name {
         "horse" | "llama" | "trader_llama" | "skeleton_horse" | "zombie_horse" => true,
         _ => e.is_alive() && adult(e) && e.horse_tamed(),
@@ -83,7 +83,7 @@ pub(crate) fn write(e: &mut GameEntity, items: &[ItemStack], fx: &mut Vec<Effect
             .and_then(|v| v.get("equip_sound"))
             .and_then(Value::as_str)
             .map(str::to_owned);
-        // A nautilus has its own saddle sounds, like AbstractNautilus getEquipSound.
+        // A nautilus has its own saddle sounds.
         if slot == SADDLE && sound.is_some() && e.is_nautilus() {
             sound = Some(e.nautilus_saddle_sound().to_owned());
         }
@@ -96,7 +96,7 @@ pub(crate) fn write(e: &mut GameEntity, items: &[ItemStack], fx: &mut Vec<Effect
     e.set_mount_items(items[2..].to_vec());
 }
 
-/// Opens the horse inventory of a tamed mount, like openCustomInventoryScreen.
+/// Opens the horse inventory of a tamed mount.
 pub(crate) fn open(ctx: &mut PlayerCtx<'_, '_, '_>, mount: &GameEntity) -> bool {
     let Some(cols) = mount.mount_columns() else {
         return false;
@@ -113,7 +113,7 @@ pub(crate) fn open(ctx: &mut PlayerCtx<'_, '_, '_>, mount: &GameEntity) -> bool 
     true
 }
 
-/// A right click on a mount, opening its inventory or putting on a chest, like mobInteract.
+/// A right click on a mount, opening its inventory or putting on a chest.
 pub(crate) fn interact(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     mount: &mut GameEntity,
@@ -163,7 +163,7 @@ pub(crate) fn interact(
     true
 }
 
-/// True while a mount menu may stay open, like AbstractMountInventoryMenu.stillValid.
+/// True while a mount menu may stay open.
 pub(crate) fn still_valid(ctx: &mut PlayerCtx<'_, '_, '_>, mount: i32, cols: usize) -> bool {
     let Some(s) = ctx.shared.entities.published(mount).map(|p| p.read()) else {
         return false;
@@ -178,7 +178,7 @@ pub(crate) fn still_valid(ctx: &mut PlayerCtx<'_, '_, '_>, mount: i32, cols: usi
     if e.removed || !e.is_alive() || e.mount_columns() != Some(cols) {
         return false;
     }
-    // The entity interaction range plus four, like isWithinEntityInteractionRange.
+    // The entity interaction range plus four.
     let range = crate::survival::state(ctx.player)
         .map_or(3.0, |st| st.attrs.value("entity_interaction_range"))
         + 4.0;
@@ -186,7 +186,7 @@ pub(crate) fn still_valid(ctx: &mut PlayerCtx<'_, '_, '_>, mount: i32, cols: usi
     e.bbox().distance_sqr(eye) < range * range
 }
 
-/// The open inventory key while riding a mount, like the OPEN_INVENTORY player command.
+/// The open inventory key while riding a mount.
 pub(crate) fn command(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let r = &mut &body[..];
     if read_varint(r).ok() != Some(5) {

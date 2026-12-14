@@ -231,7 +231,7 @@ public final class PlayerChannel extends AbstractChannel {
         boolean objects = start != null && objectsBefore(pipeline.names());
         List<?> messages = session != null ? session.forClient(frames, objects) : frames;
         for (Object msg : messages) {
-            // Like vanilla, a failed write reaches the handlers as an exception.
+            // A failed write reaches the handlers as an exception.
             ChannelFuture sent = start != null ? start.write(msg) : pipeline.write(msg);
             sent.addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
         }
@@ -257,7 +257,7 @@ public final class PlayerChannel extends AbstractChannel {
         return false;
     }
 
-    /** Adds or removes the vanilla compression handlers and tells plugins, like Paper does. */
+    /** Adds or removes the vanilla compression handlers and tells plugins. */
     void compression(int threshold) {
         ChannelPipeline pipeline = real();
         if (threshold >= 0) {
@@ -315,7 +315,7 @@ public final class PlayerChannel extends AbstractChannel {
         }
     }
 
-    /** Handles an error that reached the packet handler, like the vanilla connection does. */
+    /** Handles an error that reached the packet handler. */
     void fault(ChannelHandlerContext ctx, Throwable cause) {
         // Writes that fail after the close are expected.
         if (!open) {
@@ -323,13 +323,13 @@ public final class PlayerChannel extends AbstractChannel {
         }
         LOGGER.log(Level.FINE, "Pipeline error of " + remote, cause);
         if (faulted) {
-            // Like vanilla, a second fault closes at once.
+            // A second fault closes at once.
             ctx.close();
             return;
         }
         faulted = true;
         LOGGER.warning("Disconnecting " + remote + " after a pipeline error, " + cause);
-        // Like vanilla, reading stops and Rust sends the disconnect packet, then closes.
+        // Reading stops and Rust sends the disconnect packet, then closes.
         ByteBuf text = Unpooled.copiedBuffer(cause.toString(), StandardCharsets.UTF_8);
         try {
             sink.emit(connection, FrameSink.FAULT, 0, List.of(text));

@@ -120,38 +120,15 @@ fn set_meta_bit(e: &mut GameEntity, index: u8, bit: i8, on: bool) {
     e.meta.set(index, MetaValue::Byte(next));
 }
 
-// Vanilla age scale of a baby, like getAgeScale and its overrides.
-fn age_scale(e: &GameEntity) -> f64 {
-    if e.mob().is_none() || !e.is_young() {
-        return 1.0;
-    }
-    match e.kind.name {
-        "minecraft:armadillo" | "minecraft:camel" => 0.6,
-        "minecraft:dolphin" => 0.65,
-        "minecraft:goat" => 0.55,
-        "minecraft:turtle" => 0.3,
-        // The box of a ghastling already is its baby size.
-        "minecraft:happy_ghast" => 1.0,
-        _ => 0.5,
-    }
-}
-
-// The box and eye height like getDimensions, the age scale and the scale attribute applied.
 fn dimensions(e: &GameEntity) -> ([f64; 6], f64) {
     let b = e.bbox();
-    let scale = age_scale(e)
-        * e.mob_attribute("scale")
-            .map_or(1.0, |(_, v)| v.clamp(0.0625, 16.0));
-    let w = (b.max.x - b.min.x) * scale / 2.0;
-    let h = (b.max.y - b.min.y) * scale;
-    let p = e.pos;
     (
-        [p.x - w, p.y, p.z - w, p.x + w, p.y + h, p.z + w],
-        e.eye_height() * scale,
+        [b.min.x, b.min.y, b.min.z, b.max.x, b.max.y, b.max.z],
+        e.eye_height(),
     )
 }
 
-// Like Mob isSunBurnTick, daytime sky over the eyes with no rain.
+// Daytime sky over the eyes with no rain.
 fn in_daylight(g: &Game, e: &GameEntity) -> bool {
     use magnetite_entity::BlockView;
     if !crate::dimension::has_weather(e.dim) && e.dim != 0 {
@@ -391,7 +368,7 @@ fn apply_mob_flag(e: &mut GameEntity, b: i64, on: bool) {
         mob_bit::JUMPING => e.set_mob_jumping(on),
         mob_bit::FIXED_POSE => e.plugin_state_mut().fixed_pose = on,
         mob_bit::USING_ITEM | mob_bit::OFFHAND_USE => {
-            // The using item flags of the living entity, like startUsingItem shows them.
+            // The using item flags of the living entity.
             let index = living_entity::DATA_LIVING_ENTITY_FLAGS.index;
             if b == mob_bit::USING_ITEM {
                 set_meta_bit(e, index, 1, on);
@@ -592,7 +569,7 @@ impl Game {
                 }
             }
             action::WAYPOINT => {
-                // The locator bar icon, like the waypoint modify command.
+                // The locator bar icon.
                 let Some(uuid) = self.entities.get(id).map(|e| e.uuid) else {
                     return;
                 };
@@ -610,7 +587,7 @@ impl Game {
                 }
             }
             action::LEASH => {
-                // Like setLeashedTo and removeLeash, the lead is not dropped.
+                // The lead is not dropped.
                 let holder = arg(args, 0) as i32;
                 if holder >= 0 && self.entities.get(holder).is_none_or(|h| !h.is_alive()) {
                     return;
@@ -662,7 +639,7 @@ fn immediate(kind: i32) -> bool {
     )
 }
 
-// Plans a path to a point and walks it, like Pathfinder moveTo, or stops when there is none.
+// Plans a path to a point and walks it, or stops when there is none.
 fn path_to(e: &mut GameEntity, level: &HostLevel, args: &[i64]) {
     let to = Vec3::new(dval(arg(args, 0)), dval(arg(args, 1)), dval(arg(args, 2)));
     match e.plugin_find_path(level, to) {
@@ -689,14 +666,14 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
             e.plugin_follow_path(nodes, dval(arg(args, 0)));
         }
         act::USE_START | act::USE_STOP | act::USE_COMPLETE => {
-            // The using item flags, like startUsingItem and stopUsingItem show them.
+            // The using item flags.
             let using = kind == act::USE_START;
             let index = living_entity::DATA_LIVING_ENTITY_FLAGS.index;
             set_meta_bit(e, index, 1, using);
             set_meta_bit(e, index, 2, using && arg(args, 0) != 0);
         }
         action::ROTATE => {
-            // Like the Paper setRotation, the head turns with the body.
+            // The head turns with the body.
             let (yaw, pitch) = (dval(arg(args, 0)) as f32, dval(arg(args, 1)) as f32);
             e.yaw = yaw;
             e.pitch = pitch.clamp(-90.0, 90.0);

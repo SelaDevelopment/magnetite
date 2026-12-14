@@ -74,47 +74,6 @@ impl Game {
         }
     }
 
-    /// Fires the kill triggers for a kill by a projectile or another indirect hit.
-    pub(crate) fn killed_by_player_hit(
-        &mut self,
-        player: i32,
-        victim: i32,
-        src: &magnetite_entity::DamageSource,
-    ) {
-        let Some(v) = self.entities.get(victim) else {
-            return;
-        };
-        let victim_f = super::EntF::of(v);
-        let kind = crate::survival::info::damage_info(src.kind).name.clone();
-        let direct = if src.is("minecraft:is_projectile") {
-            None
-        } else {
-            src.attacker
-        };
-        let Some(p) = self.entities.get_mut(player) else {
-            return;
-        };
-        for trigger in [
-            "minecraft:player_killed_entity",
-            "minecraft:kill_mob_near_sculk_catalyst",
-        ] {
-            super::fire(p, trigger, || {
-                vec![
-                    ("entity", Arg::Entity(victim_f.clone())),
-                    (
-                        "killing_blow",
-                        Arg::Dmg(super::DmgF {
-                            kind: kind.clone(),
-                            source: Some(player),
-                            direct,
-                            ..Default::default()
-                        }),
-                    ),
-                ]
-            });
-        }
-    }
-
     /// A channeling trident hit, a thunderstorm answers with a bolt owned by the thrower.
     pub(crate) fn channel(&mut self, pos: magnetite_entity::Vec3, owner: i32) {
         if !self.world.weather.is_thundering() {

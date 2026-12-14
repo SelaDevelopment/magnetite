@@ -60,7 +60,7 @@ fn packet(chunk: ChunkPos, value: DebugValue) -> DebugChunkValue {
     }
 }
 
-/// The structure starts of a chunk with their pieces, like the vanilla LevelChunk value.
+/// The structure starts of a chunk with their pieces.
 pub(crate) fn structures(chunk: &magnetite_world::Chunk) -> Vec<DebugStructureInfo> {
     let Some(Tag::Compound(starts)) = chunk.meta.structures.get("starts") else {
         return Vec::new();
@@ -93,7 +93,7 @@ pub(crate) fn structures(chunk: &magnetite_world::Chunk) -> Vec<DebugStructureIn
         let Some(first) = boxes.first() else {
             continue;
         };
-        // The start box holds every piece, like vanilla encapsulatingBoxes.
+        // The start box holds every piece.
         let mut all = [first[0], first[1], first[2], first[3], first[4], first[5]];
         for b in &boxes {
             for i in 0..3 {
@@ -128,7 +128,7 @@ impl Game {
                     let v = self.views.get(&id)?;
                     let (raids, structures) =
                         (wanted.contains(&RAIDS), wanted.contains(&STRUCTURES));
-                    // Only operators get debug data, like vanilla hasRequiredPermissions.
+                    // Only operators get debug data.
                     ((raids || structures) && lists.level(v.link.uuid()) > 0).then_some(Sub {
                         id,
                         dim: v.dim,
@@ -139,7 +139,7 @@ impl Game {
                 .collect()
         };
         if subs.is_empty() {
-            // Like the vanilla synchronizers going to sleep, everything starts over later.
+            // Everything starts over later.
             if !self.admin.chunk_values.seen.is_empty() || !self.admin.chunk_values.raids.is_empty()
             {
                 self.admin.chunk_values = ChunkValues::default();

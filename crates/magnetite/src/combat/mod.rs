@@ -1,4 +1,4 @@
-// Melee combat like vanilla Player attack and Mob doHurtTarget, with enchantment effects.
+// Melee combat, with enchantment effects.
 
 mod allies;
 mod attack;
@@ -6,23 +6,27 @@ mod effects;
 mod item_hit;
 mod mob_melee;
 mod spear;
+mod strike;
 mod weapon;
 mod worn;
 
 #[cfg(test)]
 mod hazard_tests;
 #[cfg(test)]
+mod kill_tests;
+#[cfg(test)]
 mod spear_tests;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use allies::{can_harm_ids, player_hit_allowed};
+pub(crate) use allies::{allied, can_harm_ids, is_tame, player_hit_allowed};
 pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
-pub(crate) use effects::apply as apply_fired;
+pub(crate) use effects::{apply as apply_fired, ignite};
 pub(crate) use item_hit::item_hit;
 pub(crate) use magnetite_entity::item_info::swing_packet;
 pub(crate) use mob_melee::melee as mob_melee;
 pub(crate) use spear::mob_charge;
+pub(crate) use strike::{strike, tint_arrow};
 pub(crate) use weapon::{creative, disable_blocking, mob_disables_blocking, pierces, wear_slot};
 pub(crate) use worn::{armor_fraction, immune, mob_tick, player_tick, protection, sync_worn};
 
@@ -34,10 +38,10 @@ use magnetite_entity::{DamageSource, Vec3};
 use magnetite_protocol::types::ItemStack;
 use std::sync::atomic::Ordering;
 
-/// Combat state of a player, like the attack strength ticker and the active location effects.
+/// Combat state of a player.
 #[derive(Debug, Default)]
 pub(crate) struct Melee {
-    /// Ticks since the last swing, like attackStrengthTicker.
+    /// Ticks since the last swing.
     pub ticker: i32,
     /// Main hand stack of the last tick, another item resets the ticker.
     pub last_main: ItemStack,
@@ -45,7 +49,7 @@ pub(crate) struct Melee {
     pub ground_before: bool,
     /// Position when the last tick ended.
     pub last_pos: Option<Vec3>,
-    /// Movement of the last tick, like getKnownMovement.
+    /// Movement of the last tick.
     pub known_movement: Vec3,
     /// Worn and held stacks the modifiers were made from, feet to head then both hands.
     pub worn: [ItemStack; 8],
@@ -67,11 +71,11 @@ pub(crate) struct Melee {
     pub enchant_mods: Vec<(String, String)>,
     /// A mace smash on a grounded victim asks for block particles at the next landing.
     pub smash_particles: bool,
-    /// Entities a charging spear hit with the tick and whether they live, like vanilla.
+    /// Entities a charging spear hit with the tick and whether they live.
     pub stabbed: Vec<(i32, u64, bool)>,
 }
 
-/// Runs work on the entities of a player's lease, like an attack from a packet.
+/// Runs work on the entities of a player's lease.
 pub(crate) fn in_lease<R>(
     lease: &magnetite_lattice::TileLease<'_>,
     shared: &crate::game::Shared<'_>,
@@ -100,18 +104,18 @@ pub(crate) fn in_lease<R>(
     f(&arena)
 }
 
-/// The stab action of a spear, like handlePlayerAction with STAB.
+/// The stab action of a spear.
 pub(crate) fn stab_action(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     let (player, effects) = (&mut *ctx.player, &mut ctx.out.effects);
     in_lease(ctx.lease, ctx.shared, |a| spear::stab(a, player, effects));
 }
 
-/// A kinetic weapon starts its charge, with its use sound for others, like Item use.
+/// A kinetic weapon starts its charge, with its use sound for others.
 pub(crate) fn start_charge(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, item: &ItemStack) {
     spear::start_charge(ctx.player, item, &mut ctx.out.effects);
 }
 
-/// One tick of a charging kinetic weapon, like ItemStack onUseTick.
+/// One tick of a charging kinetic weapon.
 pub(crate) fn charge(
     ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>,
     held: &ItemStack,
@@ -124,21 +128,21 @@ pub(crate) fn charge(
     });
 }
 
-/// Attack strength between zero and one, like getAttackStrengthScale.
+/// Attack strength between zero and one.
 pub(crate) fn strength(e: &mut GameEntity, partial: f32) -> f32 {
     let delay = strength_delay(e);
     let ticker = crate::survival::state(e).map_or(0, |s| s.melee.ticker);
     ((ticker as f32 + partial) / delay).clamp(0.0, 1.0)
 }
 
-/// Ticks a full swing takes with the attack speed, like getCurrentItemAttackStrengthDelay.
+/// Ticks a full swing takes with the attack speed.
 pub(crate) fn strength_delay(e: &mut GameEntity) -> f32 {
     crate::survival::equip::sync(e);
     let speed = crate::survival::state(e).map_or(4.0, |s| s.attrs.value("attack_speed"));
     (1.0 / speed * 20.0) as f32
 }
 
-/// True when the held item needs more charge before it may attack, like cannotAttackWithItem.
+/// True when the held item needs more charge before it may attack.
 pub(crate) fn too_weak(e: &mut GameEntity, item: &ItemStack, tolerance: i32) -> bool {
     let required = weapon::minimum_charge(item);
     let ticker = crate::survival::state(e).map_or(0, |s| s.melee.ticker);
@@ -146,7 +150,7 @@ pub(crate) fn too_weak(e: &mut GameEntity, item: &ItemStack, tolerance: i32) -> 
     required > 0.0 && optimistic < required
 }
 
-/// Resets the attack strength ticker, like resetAttackStrengthTicker after a swing.
+/// Resets the attack strength ticker.
 pub(crate) fn reset_strength(e: &mut GameEntity) {
     if let Some(st) = crate::survival::state(e) {
         st.melee.ticker = 0;

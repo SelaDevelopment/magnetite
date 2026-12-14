@@ -115,7 +115,7 @@ mod settings {
 /// Mob categories with spawn settings, in the order of the spawning module.
 const CATEGORIES: usize = 7;
 
-/// Spawn limits, ticks between spawn tries and spawn flags of one world, like CraftWorld.
+/// Spawn limits, ticks between spawn tries and spawn flags of one world.
 pub(crate) struct PluginSpawn {
     limits: [AtomicI32; CATEGORIES],
     ticks: [AtomicU64; CATEGORIES],
@@ -180,6 +180,7 @@ impl Default for SpawnSettings {
 
 /// A change that waits for the main window.
 enum Work {
+    Tile(u8, crate::host_tiles::TileCall),
     Block {
         dim: u8,
         pos: Pos,
@@ -237,7 +238,7 @@ pub(crate) struct LevelOps {
     weather: [i32; 3],
 }
 
-/// Chunks plugin tickets keep loaded, each ticket with two rings around it like vanilla.
+/// Chunks plugin tickets keep loaded, each ticket with two rings around it.
 pub(crate) fn ticket_area(tickets: &BTreeMap<ChunkPos, BTreeSet<String>>) -> HashSet<ChunkPos> {
     let mut out = HashSet::new();
     for c in tickets.keys() {
@@ -299,6 +300,11 @@ impl GameHost {
         }
     }
 
+    /// Queues an action of a block entity for the main window.
+    pub(crate) fn queue_tile(&self, dim: u8, call: crate::host_tiles::TileCall) {
+        self.queue(Work::Tile(dim, call));
+    }
+
     fn queue(&self, work: Work) {
         self.ops.lock().level.work.push(work);
     }
@@ -319,7 +325,7 @@ impl GameHost {
                 w.int(i32::from(v));
             }
             Some(None) => return Err(-1),
-            // Like a queued write, the block changes in the next main window.
+            // The block changes in the next main window.
             None => {
                 self.queue(Work::Block {
                     dim,
@@ -449,7 +455,7 @@ impl GameHost {
         Ok(())
     }
 
-    // A vanilla level event for one player or a world radius, like playEffect.
+    // A vanilla level event for one player or a world radius.
     fn level_event(&self, dim: u8, r: &mut WireReader<'_>) -> Result<(), i32> {
         use magnetite_protocol::packets::play::LevelEvent;
         let kind = r.int().ok_or(-1)?;
@@ -772,7 +778,7 @@ impl GameHost {
                 }
                 now(|g| g.world.clock_rate = rate).ok_or(NOT_NOW)?;
             }
-            // The clear, rain and thunder timers, like the WeatherData durations of Paper.
+            // The clear, rain and thunder timers.
             settings::WEATHER => {
                 let times = now(|g| {
                     let w = g.world.weather;
@@ -899,7 +905,7 @@ fn block_query(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<()
         }
         query::CLIMATE => {
             let pos = pos3(r)?;
-            // A biome and sea level after the block stand in for the stored biome, as chunk snapshots need.
+            // A biome and sea level after the block stand in for the stored biome.
             let given = match (r.int(), r.int()) {
                 (Some(b), Some(sea)) => Some((u32::try_from(b).map_err(|_| -1)?, sea)),
                 _ => None,
@@ -918,7 +924,7 @@ fn block_query(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<()
     Ok(())
 }
 
-// Power facts of a block like CraftBlock, direct and indirect, per face or for the whole block.
+// Power facts of a block, direct and indirect, per face or for the whole block.
 fn power(l: &dyn Level, pos: Pos, side: Option<Dir>) -> [i32; 5] {
     use magnetite_block::redstone::{direct_signal_to, has_neighbor_signal, has_signal, signal};
     let wire = |s: u32| {
@@ -968,7 +974,7 @@ fn power(l: &dyn Level, pos: Pos, side: Option<Dir>) -> [i32; 5] {
     ]
 }
 
-// Blocks whose suffocation ignores the tag and collision box, like vanilla isSuffocating.
+// Blocks whose suffocation ignores the tag and collision box.
 const SUFFOCATION: &[(&str, bool)] = &[
     ("mangrove_roots", false),
     ("glass", false),
@@ -981,7 +987,7 @@ const SUFFOCATION: &[(&str, bool)] = &[
     ("mud", true),
 ];
 
-/// True when a state suffocates entities inside it, like isSuffocating with an empty level.
+/// True when a state suffocates entities inside it.
 pub(crate) fn suffocating(state: u32) -> bool {
     use magnetite_data::block_data;
     let name = magnetite_block::state::name(state);
@@ -1007,7 +1013,7 @@ pub(crate) fn suffocating(state: u32) -> bool {
         && magnetite_data::blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
 }
 
-// The fluid at a block like FluidData, with its type, amount, flags, height and flow.
+// The fluid at a block, with its type, amount, flags, height and flow.
 fn fluid(dim: u8, pos: Pos, w: &mut WireWriter) {
     use magnetite_block::ticking::fluid;
     let (name, amount, source, falling, height, flow) =
@@ -1090,6 +1096,7 @@ fn plugin_explosion(
         by_player: false,
         damage_kind: magnetite_entity::DamageSource::kind_of("minecraft:explosion"),
         interaction,
+        block: None,
     }
 }
 
@@ -1116,7 +1123,7 @@ fn locate_op(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), 
             now(|g| {
                 g.with_dim(dim, |g| {
                     let generator = g.chunkgen.as_ref()?.generator();
-                    // Like createReference, an unexplored search takes the start it finds.
+                    // An unexplored search takes the start it finds.
                     nearest_structure(generator, &names, origin, radius, |n, cx, cz| {
                         !unexplored
                             || crate::host_world_queries::take_reference(
@@ -1226,7 +1233,7 @@ fn poi_search(
     Ok(())
 }
 
-// Grows a configured feature at a block like generateTree. Captured, changes go back to the plugin.
+// Grows a configured feature at a block. Captured, changes go back to the plugin.
 fn tree(dim: u8, pos: Pos, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let feature = r.str().ok_or(-1)?.to_owned();
     let seed = r.long().ok_or(-1)?;
@@ -1290,7 +1297,7 @@ fn all_structures() -> Vec<String> {
         .collect()
 }
 
-// The structures whose structure type is one of the names, like CraftWorld does.
+// The structures whose structure type is one of the names.
 fn structures_of_type(types: &[String]) -> Vec<String> {
     all_structures()
         .into_iter()
@@ -1331,7 +1338,7 @@ fn nearest_structure(
     best.map(|(_, p, n)| (p, n))
 }
 
-/// Heights a biome search tries, from the origin outwards in steps, like Mth outFromOrigin.
+/// Heights a biome search tries, from the origin outwards in steps.
 fn out_from_origin(origin: i32, lower: i32, upper: i32, step: i32) -> Vec<i32> {
     let o = origin.clamp(lower, upper);
     let mut out = Vec::new();
@@ -1355,7 +1362,7 @@ fn out_from_origin(origin: i32, lower: i32, upper: i32, step: i32) -> Vec<i32> {
     out
 }
 
-/// Columns of a square spiral around the origin, east then south first, like spiralAround.
+/// Columns of a square spiral around the origin, east then south first.
 fn spiral(radius: i32) -> Vec<[i32; 2]> {
     // East, south, west, north as x and z steps.
     const DIRS: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -1381,7 +1388,7 @@ fn spiral(radius: i32) -> Vec<[i32; 2]> {
     out
 }
 
-/// The first biome a search finds, spiralling out and trying heights, like findClosestBiome3d.
+/// The first biome a search finds, spiralling out and trying heights.
 fn closest_biome(
     origin: Pos,
     radius: i32,
@@ -1571,7 +1578,7 @@ impl Game {
         })
     }
 
-    // Top non air block of a column plus one, like the world surface heightmap.
+    // Top non air block of a column plus one.
     fn surface_y(&mut self, x: i32, z: i32) -> i32 {
         self.with_level(|l| {
             let ty = l.dim_type();
@@ -1586,7 +1593,7 @@ impl Game {
         })
     }
 
-    // The block above the nearest lightning rod topping its column within 128 blocks, like vanilla.
+    // The block above the nearest lightning rod topping its column within 128 blocks.
     fn lightning_rod(&mut self, center: Pos) -> Option<Pos> {
         let rods =
             self.dims
@@ -1608,7 +1615,7 @@ impl Game {
         best.map(|(_, p)| [p[0], p[1] + 1, p[2]])
     }
 
-    // Where a thunderstorm strikes near a block, like ServerLevel findLightningTargetAround.
+    // Where a thunderstorm strikes near a block.
     fn lightning_target(&mut self, pos: Pos) -> Pos {
         self.ensure_chunk(crate::dimension::chunk_of(pos));
         let top = self.with_level(|l| l.motion_blocking_y(pos[0], pos[2]));
@@ -1662,7 +1669,7 @@ impl Game {
         center
     }
 
-    // A game event of a plugin, heard by listeners at the next flush like vanilla gameEvent.
+    // A game event of a plugin, heard by listeners at the next flush.
     fn plugin_game_event(
         &mut self,
         event: magnetite_entity::gameevent::GameEvent,
@@ -1690,7 +1697,7 @@ impl Game {
         }
     }
 
-    // True when something but a plugin request keeps a chunk loaded, like tickets.
+    // True when something but a plugin request keeps a chunk loaded.
     fn chunk_held(&self, at: ChunkPos) -> bool {
         let vd =
             crate::host_world_queries::view_of(self.dims.active, self.config.view_distance) + 1;
@@ -1708,7 +1715,7 @@ impl Game {
             })
     }
 
-    // Unloads a chunk nothing else holds, saving it unless told not to, like Paper unloadChunk.
+    // Unloads a chunk nothing else holds, saving it unless told not to.
     fn plugin_unload(&mut self, dim: u8, at: ChunkPos, save: bool) -> bool {
         self.with_dim(dim, |g| {
             if !g.chunks.contains_key(&at) {
@@ -1748,7 +1755,7 @@ impl Game {
         *mirror = std::sync::Arc::new(keys);
     }
 
-    // Loads a chunk now, generating it only when asked, like Paper loadChunk.
+    // Loads a chunk now, generating it only when asked.
     fn plugin_load(&mut self, dim: u8, at: ChunkPos, generate: bool) -> bool {
         self.with_dim(dim, |g| {
             if g.chunks.contains_key(&at) {
@@ -1826,7 +1833,7 @@ impl Game {
         }
     }
 
-    // Sets hardcore like CraftWorld setHardcore. The vanilla worlds share the level data.
+    // Sets hardcore. The vanilla worlds share the level data.
     fn set_hardcore(&mut self, dim: u8, on: bool) {
         let vanilla = dim <= 2;
         if vanilla {
@@ -1856,6 +1863,7 @@ impl Game {
                 } => {
                     self.with_dim(dim, |g| g.block_act(pos, kind, face));
                 }
+                Work::Tile(dim, call) => self.run_queued_tile(dim, &call),
                 Work::Explode { dim, ex, spare } => {
                     self.with_dim(dim, |g| g.explode_checked(ex, None, spare));
                 }

@@ -45,7 +45,7 @@ fn fresh_light(blocks: &[Section], min_y: i32, neighbourhood_mask: BitMask) -> C
     light
 }
 
-// Queues sources of the chosen chunks and runs block light, then sky light, like vanilla.
+// Queues sources of the chosen chunks and runs block light, then sky light.
 fn propagate(region: &mut Region<'_>, lit: &[ChunkPos]) {
     let mut block = Engine::new(region, Layer::Block);
     for p in lit {
@@ -71,7 +71,7 @@ pub struct Neighbourhood<'a> {
     pub masks: [BitMask; 25],
 }
 
-/// Final light of a chunk, as vanilla holds it once every neighbour is lit too.
+/// Final light of a chunk.
 pub fn light_chunk(n: &Neighbourhood<'_>) -> ChunkLight {
     let mut lights: Vec<Option<ChunkLight>> = (0..9)
         .map(|i| {
@@ -145,7 +145,7 @@ impl<S: BuildHasher> ChunkStore for HashMap<ChunkPos, Box<ChunkCell>, S> {
     }
 }
 
-/// Light sections that changed in one chunk, as bits per light section from the bottom.
+/// Light sections that changed in one chunk.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Changed {
     /// Chunk.
@@ -461,7 +461,7 @@ unsafe fn relight<S: ChunkStore>(
         queues = e.into_queues();
     }
     QUEUES.with(|q| *q.borrow_mut() = queues);
-    // Like vanilla, layers without any blocks around them go once propagation is done.
+    // Layers without any blocks around them go once propagation is done.
     let bottom = region.min_y >> 4;
     let has_blocks_around = |cx: i32, sy: i32, cz: i32| {
         (-1..=1).any(|dz| {
@@ -493,7 +493,7 @@ unsafe fn relight<S: ChunkStore>(
 
 const FACES: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
 
-/// Blocks a generator gives every chunk, like a flat world, with their light made once.
+/// Blocks a generator gives every chunk, with their light made once.
 pub struct Uniform {
     blocks: Vec<Section>,
     min_y: i32,
@@ -548,7 +548,7 @@ where
     added_with(store, added, Missing::Make(&make))
 }
 
-/// Like chunks_added for a world whose missing chunks hold uniform blocks and so uniform light.
+/// Adds chunks to a world whose missing chunks hold uniform blocks and so uniform light.
 pub fn chunks_added_uniform<S: ChunkStore>(
     store: &mut S,
     added: &[ChunkPos],
@@ -579,7 +579,7 @@ where
         light_unlit(store, &unlit, missing);
     }
     let mut changed = BTreeMap::new();
-    // Like vanilla, blocks of a new chunk give loaded neighbours the layers they lack.
+    // Blocks of a new chunk give loaded neighbours the layers they lack.
     let mut grown = std::collections::HashSet::new();
     for &a in added {
         let Some(pa) = store.chunk_ptr(a) else {

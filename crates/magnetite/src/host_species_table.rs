@@ -140,7 +140,7 @@ fn nautilus_variant(i: i32) -> MetaValue {
     MetaValue::ZombieNautilusVariant(i)
 }
 
-// Slots of the Bukkit species methods, like the vanilla accessors they read and write.
+// Slots of the Bukkit species methods.
 const PROPS: &[Prop] = &[
     p(
         &["wolf"],
@@ -1006,7 +1006,7 @@ pub(super) fn put_tag(e: &mut GameEntity, name: &str, t: Option<Tag>) {
     }
 }
 
-/// A uuid saved as four ints, like vanilla UUIDUtil.
+/// A uuid saved as four ints.
 pub(super) fn uuid_tag(u: uuid::Uuid) -> Tag {
     let (hi, lo) = u.as_u64_pair();
     Tag::IntArray(vec![

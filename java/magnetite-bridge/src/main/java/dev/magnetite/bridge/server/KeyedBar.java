@@ -7,7 +7,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.boss.KeyedBossBar;
 import org.jspecify.annotations.Nullable;
 
-/** A boss bar the server keeps by key, like the ones the bossbar command makes. */
+/** A boss bar the server keeps by key. */
 final class KeyedBar extends MagnetiteBossBar implements KeyedBossBar {
 
     private final NamespacedKey key;

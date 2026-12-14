@@ -7,7 +7,7 @@ import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import net.kyori.adventure.text.Component;
 
-/** Brigadier parse errors as translatable components, like vanilla BrigadierExceptions. */
+/** Brigadier parse errors as translatable components. */
 final class BuiltInErrors implements BuiltInExceptionProvider {
 
     private static volatile boolean installed;

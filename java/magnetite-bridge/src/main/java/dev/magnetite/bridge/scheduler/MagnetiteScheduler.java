@@ -21,7 +21,7 @@ import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scheduler.BukkitWorker;
 import org.jspecify.annotations.Nullable;
 
-/** The Bukkit scheduler. Sync tasks run on the Server thread ordered like CraftScheduler. */
+/** The Bukkit scheduler. Sync tasks run on the Server thread ordered. */
 @SuppressWarnings("deprecation")
 public final class MagnetiteScheduler extends AbstractScheduler {
 
@@ -277,7 +277,7 @@ public final class MagnetiteScheduler extends AbstractScheduler {
         return List.copyOf(workers);
     }
 
-    /** An async task running on a pool thread, like the CraftBukkit worker. */
+    /** An async task running on a pool thread. */
     record Worker(int getTaskId, Plugin getOwner, Thread getThread) implements BukkitWorker {
     }
 

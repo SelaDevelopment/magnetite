@@ -126,6 +126,7 @@ impl EndSpike {
             id: "minecraft:end_crystal".into(),
             pos: (crystal.x, crystal.y, crystal.z),
             nbt: Some(nbt),
+            fresh: false,
         });
         r.set(crystal.below(), ids().bedrock.def);
         r.set(crystal, ids().fire.def);

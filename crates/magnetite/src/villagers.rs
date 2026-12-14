@@ -35,7 +35,7 @@ impl Game {
         let starter = z.cure_starter();
         let at = z.pos;
         let silent = matches!(z.meta.get(4), Some(MetaValue::Boolean(true)));
-        // Items it picked up drop, like vanilla dropPreservedEquipment.
+        // Items it picked up drop.
         let kept: Vec<_> = z.mob().map_or_else(Vec::new, |m| {
             (0..6)
                 .filter(|&s| m.x.equip.drop[s] > 1.0 && !m.x.equip.slots[s].is_empty())
@@ -46,7 +46,7 @@ impl Game {
         let Some(mut villager) = z.cured_villager() else {
             return;
         };
-        // Plugins may keep the zombie, which then stops curing, like Paper.
+        // Plugins may keep the zombie, which then stops curing.
         let cured = magnetite_entity::life_events::reason::CURED;
         if crate::conversions::transform_cancelled(z, cured, &villager) {
             z.stop_curing();
@@ -62,7 +62,7 @@ impl Game {
         if let Some(u) = starter.filter(|_| player.is_some())
             && let Some(g) = villager.villager_gossips()
         {
-            // The cure reputation event, like vanilla onReputationEventFrom.
+            // The cure reputation event.
             g.add(u, GossipType::MajorPositive, 20);
             g.add(u, GossipType::MinorPositive, 25);
         }
@@ -93,7 +93,7 @@ impl Game {
     }
 }
 
-// Villager type of a biome, like vanilla VillagerType byBiome.
+// Villager type of a biome.
 pub(crate) fn type_of_biome(biome: &str) -> &'static str {
     match biome.strip_prefix("minecraft:").unwrap_or(biome) {
         "badlands" | "desert" | "eroded_badlands" | "wooded_badlands" => "desert",
@@ -113,7 +113,7 @@ pub(crate) fn type_of_biome(biome: &str) -> &'static str {
     }
 }
 
-/// A new zombie villager takes the villager type of its biome, like vanilla finalizeSpawn.
+/// A new zombie villager takes the villager type of its biome.
 pub(crate) fn finalize_type(game: &Game, e: &mut crate::game::GameEntity) {
     let villager = e.kind.name == "minecraft:villager";
     if e.kind.name != "minecraft:zombie_villager" && !villager {
@@ -134,7 +134,7 @@ pub(crate) fn finalize_type(game: &Game, e: &mut crate::game::GameEntity) {
         e.finalize_villager_type(type_of_biome(biome));
         return;
     }
-    // A plain villager takes the type of its biome once, like finalizeVillagerType.
+    // A plain villager takes the type of its biome once.
     let index = magnetite_data::entity_data::villager::DATA_VILLAGER_DATA.index;
     if let Some(MetaValue::VillagerData(d)) = e.meta.get(index).cloned() {
         let kind = magnetite_data::registries::VILLAGER_TYPE

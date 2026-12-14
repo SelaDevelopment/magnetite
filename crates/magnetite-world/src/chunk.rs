@@ -206,7 +206,7 @@ fn update_tag(be: &BlockEntity, state: u32) -> Compound {
         "sealed",
         "pending_requests",
     ];
-    // Game master blocks send everything they save, like their getUpdateTag.
+    // Game master blocks send everything they save.
     if matches!(
         be.kind.as_str(),
         "minecraft:structure_block"
@@ -216,13 +216,14 @@ fn update_tag(be: &BlockEntity, state: u32) -> Compound {
     ) {
         return be.data.clone();
     }
-    // A spawner shows all but its potentials and a command block nothing, like their update tags.
+    // A spawner shows all but its potentials and a command block nothing.
     match be.kind.as_str() {
         "minecraft:mob_spawner" => {
             let mut out = be.data.clone();
             out.shift_remove("SpawnPotentials");
             return out;
         }
+        "minecraft:conduit" => return be.data.clone(),
         "minecraft:command_block" => return Compound::new(),
         _ => {}
     }
@@ -237,7 +238,7 @@ fn update_tag(be: &BlockEntity, state: u32) -> Compound {
         .filter(|(k, _)| KEEP.contains(&k.as_str()) && (k.as_str() != "Items" || shows_items))
         .map(|(k, v)| (k.clone(), v.clone()))
         .collect();
-    // An active trial spawner tells when its next mob comes, like its getUpdateTag.
+    // An active trial spawner tells when its next mob comes.
     if be.kind == "minecraft:trial_spawner"
         && state_prop(state, "trial_spawner_state") == Some("active")
         && let Some(t) = be.data.get("next_mob_spawns_at")
@@ -268,7 +269,7 @@ pub struct ChunkMeta {
     pub inhabited_time: i64,
     /// Saved structure starts and references.
     pub structures: Compound,
-    /// Plugin data of the chunk, saved as ChunkBukkitValues like Paper.
+    /// Plugin data of the chunk, saved as ChunkBukkitValues.
     pub plugin_values: Compound,
     /// Section range of old terrain that vanilla blends new chunks against.
     pub blending_data: Option<Compound>,
@@ -434,7 +435,7 @@ impl Chunk {
         }
     }
 
-    /// Biome at world y and local x, z, with y clamped to the chunk like vanilla.
+    /// Biome at world y and local x, z, with y clamped to the chunk.
     pub fn biome(&self, x: usize, y: i32, z: usize) -> u32 {
         if self.sections.is_empty() {
             return 0;
@@ -482,7 +483,7 @@ impl Chunk {
         *self.packet.get_mut() = None;
     }
 
-    /// The world surface, motion blocking and motion blocking without leaves heightmaps the client gets, as heights above the bottom.
+    /// The world surface, motion blocking and motion blocking without leaves heightmaps the client gets.
     fn heights(&self) -> [[u16; 256]; 3] {
         let flags = client_heightmap_flags();
         let mut h = [[0u16; 256]; 3];
@@ -632,7 +633,7 @@ fn client_heightmap_flags() -> Arc<Vec<u8>> {
         return flags.clone();
     }
     let n = STATE_COUNT as usize;
-    // Data pack tags count too, like the live tags vanilla tests the heightmap blocks against.
+    // Data pack tags count too.
     let tagged = |name: &str| {
         let mut out = vec![false; n];
         let ids = tags().get("minecraft:block").and_then(|t| t.get(name));

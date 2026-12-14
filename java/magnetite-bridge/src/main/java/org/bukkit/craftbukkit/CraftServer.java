@@ -18,7 +18,7 @@ public final class CraftServer extends MagnetiteServer {
         super(flags, pluginsFolder);
     }
 
-    /** Returns the Minecraft server object, like Paper. */
+    /** Returns the Minecraft server object. */
     public DedicatedServer getServer() {
         DedicatedServer known = console;
         if (known == null) {

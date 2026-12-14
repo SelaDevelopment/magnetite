@@ -54,7 +54,7 @@ final class SchedulerTask extends TickQueue.Entry implements BukkitTask {
         cancelled = true;
     }
 
-    /** Runs the body once and logs anything it throws, like CraftScheduler. */
+    /** Runs the body once and logs anything it throws. */
     void execute() {
         if (cancelled) {
             return;

@@ -218,7 +218,7 @@ fn short(name: &str) -> &str {
 }
 
 pub fn text_from_tag(t: &Tag) -> Component {
-    Component::from_json(&tag_to_json(t))
+    Component::from_nbt(t)
 }
 
 pub(crate) fn tag_to_json(t: &Tag) -> serde_json::Value {
@@ -1227,7 +1227,7 @@ fn ref_holder<T>(key: &str, t: &Tag) -> Option<Holder<T>> {
     reg_id(key, t.as_str()?).map(Holder::Reference)
 }
 
-/// The saved form of a profile, like the ResolvableProfile codec.
+/// The saved form of a profile.
 pub(crate) fn profile_to_nbt(p: &magnetite_protocol::types::ResolvableProfile) -> Option<Tag> {
     component_to_nbt("minecraft:profile", &V::Profile(p.clone()))
 }

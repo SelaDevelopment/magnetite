@@ -42,7 +42,7 @@ final class ConsoleChecks implements Listener {
         plugin.getServer().getPluginManager().registerEvents(new ConsoleChecks(), plugin);
     }
 
-    /** Adds a client only node and hides the vanilla trigger command, acting once like Paper. */
+    /** Adds a client only node and hides the vanilla trigger command, acting once. */
     @EventHandler
     @SuppressWarnings("unchecked")
     public void onSendCommands(AsyncPlayerSendCommandsEvent<?> event) {

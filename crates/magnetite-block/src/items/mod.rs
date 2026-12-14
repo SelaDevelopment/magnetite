@@ -1,4 +1,4 @@
-// Using items on blocks, like tools, fire and sign applicators.
+// Using items on blocks.
 
 pub mod blockentity;
 pub mod brush;
@@ -14,7 +14,7 @@ use crate::behaviour::{UseContext, UseResult};
 use crate::level::{Level, Pos};
 use magnetite_data::item_components;
 
-/// Block side item uses that vanilla does in the block itself, like dyeing a sign.
+/// Block side item uses that vanilla does in the block itself.
 pub fn use_on_pre(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
     if ctx.item.is_empty() {
         return UseResult::Pass;
@@ -57,7 +57,7 @@ pub fn use_on(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext)
     }
 }
 
-/// A compass used on a lodestone tracks it, like CompassItem.useOn.
+/// A compass used on a lodestone tracks it.
 fn compass(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
     use magnetite_protocol::types::{BlockPos, ComponentValue, GlobalPos, LodestoneTracker};
     if !crate::state::is(state, "lodestone") {
@@ -108,7 +108,7 @@ fn bone_meal(level: &mut dyn Level, state: u32, pos: Pos, ctx: &mut UseContext) 
     });
     match grew {
         Fertilized::No => return UseResult::Pass,
-        // Like Paper, a cancelled fertilize event gives the bone meal back.
+        // A cancelled fertilize event gives the bone meal back.
         Fertilized::Cancelled => {}
         Fertilized::Grew => consume_held(ctx, 1),
     }
@@ -154,7 +154,7 @@ fn tag_block(level: &mut dyn Level, tag: &str) -> Option<u32> {
     Some(crate::state::default_of(name))
 }
 
-/// Scatters seagrass and, in warm oceans, corals around a water source, like growWaterPlant.
+/// Scatters seagrass and, in warm oceans, corals around a water source.
 pub(crate) fn grow_water_plant(level: &mut dyn Level, pos: Pos, face: crate::level::Dir) -> bool {
     if !is_source(level.block(pos)) {
         return false;

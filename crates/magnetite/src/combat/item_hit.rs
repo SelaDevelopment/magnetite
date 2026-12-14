@@ -1,10 +1,99 @@
-// A projectile hit that runs the enchantments of the item it carries, like doPostAttackEffectsWithItemSource.
+// A projectile hit that runs the enchantments of the item it carries.
 
 use super::attack;
 use crate::game::Game;
-use magnetite_entity::enchant_fx::{self, HitParties};
-use magnetite_entity::loot::LootAttack;
-use magnetite_entity::{Effect, ItemHit, Rng};
+use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
+use magnetite_entity::loot::{LootAttack, LootEntity};
+use magnetite_entity::{DamageSource, Effect, ItemHit, Rng, Vec3};
+use magnetite_protocol::types::ItemStack;
+
+/// Both sides of a projectile hit as the conditions of enchantments read them.
+pub(super) struct Sides {
+    them: LootEntity,
+    at: Vec3,
+    attack: LootAttack,
+    attacker: Option<(i32, Vec3)>,
+    direct: Option<(i32, Vec3)>,
+}
+
+impl Sides {
+    pub(super) fn of(
+        game: &mut Game,
+        target: i32,
+        src: &DamageSource,
+        direct: i32,
+    ) -> Option<Self> {
+        let t = game.entities.get(target)?;
+        let (them, at) = (super::loot_of(t), t.pos);
+        let owner = src
+            .attacker
+            .and_then(|a| game.entities.get(a))
+            .map(|a| (a.id, a.pos, super::loot_of(a)));
+        let shot = game
+            .entities
+            .get(direct)
+            .map(|d| (d.id, d.pos, d.loot_entity()));
+        let who = owner.as_ref().map(|o| o.2.clone());
+        let ball = shot.as_ref().map(|b| b.2.clone());
+        Some(Self {
+            them,
+            at,
+            attack: LootAttack {
+                damage: src.type_name().to_owned(),
+                source: who.clone(),
+                direct: ball.clone(),
+                player: who.clone().filter(|e| e.kind == "minecraft:player"),
+                attacker: who,
+                direct_attacker: ball,
+            },
+            attacker: owner.map(|o| (o.0, o.1)),
+            direct: shot.map(|b| (b.0, b.1)),
+        })
+    }
+
+    pub(super) fn context(&self) -> EnchantContext<'_> {
+        EnchantContext {
+            this: Some(&self.them),
+            attack: Some(&self.attack),
+            origin: Some(self.at.to_array()),
+            ..Default::default()
+        }
+    }
+
+    /// Runs the worn effects of the target and those of the item behind the hit.
+    pub(super) fn after(&self, game: &mut Game, item: Option<&ItemStack>, rng: &mut Rng) {
+        let hit = HitParties {
+            victim: &self.them,
+            victim_pos: self.at,
+            attack: &self.attack,
+            attacker: self.attacker,
+            direct: self.direct,
+        };
+        let fx = enchant_fx::post_attack(&hit, item, rng)
+            .into_iter()
+            .map(|f| Effect::Enchanted(Box::new(f)))
+            .collect();
+        game.apply_effects(fx);
+    }
+}
+
+/// Deals the damage of a projectile at once, true when the target took it.
+pub(super) fn take(game: &mut Game, target: i32, src: DamageSource, amount: f32) -> bool {
+    if !game.entities.get(target).is_some_and(|t| t.is_player()) {
+        return game.hurt_entity_hit(target, src, amount);
+    }
+    if !super::player_hit_allowed(&game.world.cmd.scoreboard, &game.entities, target, &src) {
+        return false;
+    }
+    let tick = game.tick;
+    let entities = &mut game.entities;
+    let teams = &game.world.cmd.scoreboard;
+    let (fx, hurt) = crate::mobs::level_random(&game.world.cmd, |r| {
+        crate::survival::damage::apply_queued_hit((entities, teams), target, src, amount, tick, r)
+    });
+    game.apply_effects(fx);
+    hurt
+}
 
 /// Hurts the target, then runs its worn and the item effects when a living target took the hit.
 pub(crate) fn item_hit(game: &mut Game, h: ItemHit) {
@@ -15,67 +104,17 @@ pub(crate) fn item_hit(game: &mut Game, h: ItemHit) {
         direct,
         item,
     } = h;
-    let Some(t) = game.entities.get_mut(target) else {
+    let Some(t) = game.entities.get_mut(target).filter(|t| !t.removed) else {
         return;
     };
-    if t.removed {
-        return;
-    }
     let mut rng = Rng::new(t.rng.next_long() as u64);
     let living = attack::is_living(t);
-    let hurt = if t.is_player() {
-        if !super::player_hit_allowed(&game.world.cmd.scoreboard, &game.entities, target, &src) {
-            return;
-        }
-        let tick = game.tick;
-        let entities = &mut game.entities;
-        let (fx, hurt) = crate::mobs::level_random(&game.world.cmd, |r| {
-            crate::survival::damage::apply_queued_hit(entities, target, src, amount, tick, r)
-        });
-        game.apply_effects(fx);
-        hurt
-    } else {
-        game.hurt_entity_hit(target, src, amount)
-    };
-    if !hurt || !living {
-        return;
+    if take(game, target, src, amount)
+        && living
+        && let Some(sides) = Sides::of(game, target, &src, direct)
+    {
+        sides.after(game, Some(&item), &mut rng);
     }
-    let Some(t) = game.entities.get(target) else {
-        return;
-    };
-    let them = super::loot_of(t);
-    let victim_pos = t.pos;
-    let owner = src
-        .attacker
-        .and_then(|a| game.entities.get(a))
-        .map(|a| (a.id, a.pos, super::loot_of(a)));
-    let ball = game
-        .entities
-        .get(direct)
-        .map(|d| (d.id, d.pos, d.loot_entity()));
-    let attack = LootAttack {
-        damage: src.type_name().to_owned(),
-        source: owner.as_ref().map(|o| o.2.clone()),
-        direct: ball.as_ref().map(|b| b.2.clone()),
-        attacker: owner.as_ref().map(|o| o.2.clone()),
-        direct_attacker: ball.as_ref().map(|b| b.2.clone()),
-        player: owner
-            .as_ref()
-            .map(|o| o.2.clone())
-            .filter(|e| e.kind == "minecraft:player"),
-    };
-    let hit = HitParties {
-        victim: &them,
-        victim_pos,
-        attack: &attack,
-        attacker: owner.as_ref().map(|o| (o.0, o.1)),
-        direct: ball.as_ref().map(|b| (b.0, b.1)),
-    };
-    let fx = enchant_fx::post_attack(&hit, Some(&item), &mut rng)
-        .into_iter()
-        .map(|f| Effect::Enchanted(Box::new(f)))
-        .collect();
-    game.apply_effects(fx);
 }
 
 #[cfg(test)]

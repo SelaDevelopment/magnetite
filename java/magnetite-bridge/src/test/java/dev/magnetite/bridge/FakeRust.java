@@ -47,7 +47,7 @@ final class FakeRust {
 
     static final AtomicLong TICK = new AtomicLong(100);
     static final Map<Integer, FakePlayer> PLAYERS = new ConcurrentHashMap<>();
-    // Log lines without color codes, like the log file Rust writes.
+    // Log lines without color codes.
     static final List<String> LOGS = new CopyOnWriteArrayList<>();
     // Log lines as Java sent them, color codes included.
     static final List<String> RAW_LOGS = new CopyOnWriteArrayList<>();
@@ -301,7 +301,7 @@ final class FakeRust {
     }
 
     static int playerSendUi(int id, int kind, MemorySegment data, int length) {
-        // Links without a player are the server links, like Rust.
+        // Links without a player are the server links.
         if (!PLAYERS.containsKey(id) && !(id < 0 && kind == Abi.UI_LINKS)) {
             return -1;
         }
@@ -375,7 +375,7 @@ final class FakeRust {
         if (world != 0) {
             return -1;
         }
-        // Like Rust, block reads only answer on the Server thread.
+        // Block reads only answer on the Server thread.
         if (!ServerThread.isCurrent()) {
             BLOCK_READS_OFF_THREAD.incrementAndGet();
             return -2;

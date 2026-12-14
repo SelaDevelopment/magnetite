@@ -19,7 +19,7 @@ pub(crate) mod sub {
     pub const HAPROXY: i32 = 2;
 }
 
-/// Respawn flags that keep attributes and entity data, like KEEP_ALL_DATA.
+/// Respawn flags that keep attributes and entity data.
 const KEEP_ALL_DATA: u8 = 3;
 
 /// The profile properties clients see for a player, those a plugin set or those of the login.
@@ -81,7 +81,7 @@ impl GameHost {
                 write_properties(w, &properties(self, id, link));
             }
             sub::PROFILE_SET => {
-                // Like Paper the name and UUID stay, the properties are replaced.
+                // The name and UUID stay, the properties are replaced.
                 let list = read_properties(r)?;
                 self.player_ops.lock().set_profile(id, list);
             }
@@ -100,7 +100,7 @@ impl GameHost {
 }
 
 impl Game {
-    /// Shows a player with new profile properties like Paper setPlayerProfile, then refreshes it.
+    /// Shows a player with new profile properties, then refreshes it.
     pub(crate) fn refresh_profile(&mut self, id: i32) {
         // The world of the player holds its entity, so the work runs there.
         let Some(dim) = self.views.get(&id).map(|v| v.dim) else {
@@ -121,7 +121,7 @@ impl Game {
         let entry = crate::tablist::encode_entry(self.info_entry(id, &link));
         let add = Arc::new(crate::tablist::packet(1, &entry));
         let remove = Arc::new(PlayerInfoRemove { uuids: vec![uuid] }.to_bytes());
-        // A new entry has no chat session, so it goes again like vanilla does.
+        // A new entry has no chat session, so it goes again.
         let session = crate::chat::session_update(&link);
         for v in self.views.values() {
             v.link.send_raw(remove.clone());
@@ -147,7 +147,7 @@ impl Game {
         self.refresh_player(id);
     }
 
-    // Like Paper refreshPlayer, a respawn into the same world that resends what the client forgot.
+    // A respawn into the same world that resends what the client forgot.
     fn refresh_player(&mut self, id: i32) {
         let cooldown = self.portal_cooldown(id);
         let Some(e) = self.entities.get(id) else {

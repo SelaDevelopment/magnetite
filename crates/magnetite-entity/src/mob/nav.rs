@@ -5,7 +5,7 @@ use magnetite_data::blocks::{self, Fluid};
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
-/// Path following state, like vanilla GroundPathNavigation.
+/// Path following state.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Navigation {
     path: Vec<[i32; 3]>,
@@ -18,10 +18,12 @@ pub(crate) struct Navigation {
     timeout_timer: f64,
     timeout_limit: f64,
     last_timeout_check: u64,
-    // The block the path was planned to, like the target of a Path.
+    // The block the path was planned to.
     wanted: Option<[i32; 3]>,
-    /// Paths may lead through doors the mob cannot walk through yet, like canOpenDoors.
+    /// Paths may lead through doors the mob cannot walk through yet.
     pub opens_doors: bool,
+    // The path was planned or dropped since it was last shared with a mount.
+    news: bool,
 }
 
 impl Navigation {
@@ -30,7 +32,7 @@ impl Navigation {
         (&self.path, self.index)
     }
 
-    /// Ticks until the next stuck check, like getStuckCountdown.
+    /// Ticks until the next stuck check.
     pub fn stuck_countdown(&self) -> i32 {
         (100 - (self.tick - self.last_stuck_check)).max(0)
     }
@@ -48,9 +50,25 @@ impl Navigation {
     }
 
     pub fn stop(&mut self) {
+        self.news |= !self.path.is_empty();
         self.path.clear();
         self.index = 0;
         self.wanted = None;
+    }
+
+    /// Hands a new path to the navigation of a mount, or takes over how far that got.
+    pub fn share(&mut self, mount: &mut Self) {
+        if std::mem::take(&mut self.news) {
+            mount.path.clone_from(&self.path);
+            (mount.index, mount.wanted) = (self.index, self.wanted);
+            mount.reset_timeout();
+        } else if mount.path.is_empty() {
+            self.path.clear();
+            self.index = 0;
+        } else {
+            self.index = mount.index;
+        }
+        mount.speed = self.speed;
     }
 
     /// The block the current path was planned to.
@@ -79,7 +97,7 @@ pub(crate) fn dangerous(state: u32) -> bool {
         })
 }
 
-/// True for doors a mob that opens doors walks through, like the mob_interactable_doors tag.
+/// True for doors a mob that opens doors walks through.
 pub(crate) fn mob_door(state: u32) -> bool {
     static RANGES: std::sync::OnceLock<Vec<(u32, u32)>> = std::sync::OnceLock::new();
     let ranges = RANGES.get_or_init(|| {
@@ -134,7 +152,7 @@ fn water_malus(level: &impl BlockView, p: [i32; 3]) -> f64 {
     }
 }
 
-// Water touching a solid block on any face, like AmphibiousNodeEvaluator getPathType.
+// Water touching a solid block on any face.
 fn water_border(level: &impl BlockView, p: [i32; 3]) -> bool {
     let [x, y, z] = p;
     let sides = [
@@ -150,7 +168,7 @@ fn water_border(level: &impl BlockView, p: [i32; 3]) -> bool {
         .any(|&(dx, dy, dz)| blocked(level.block(x + dx, y + dy, z + dz)))
 }
 
-// Node cost, swimmers pay for land and shores like vanilla AmphibiousNodeEvaluator.
+// Node cost, swimmers pay for land and shores.
 fn malus(level: &impl BlockView, p: [i32; 3], swim: bool) -> f64 {
     if !swim {
         return water_malus(level, p);
@@ -162,7 +180,7 @@ fn malus(level: &impl BlockView, p: [i32; 3], swim: bool) -> f64 {
     if water_border(level, p) { 4.0 } else { 0.0 }
 }
 
-/// True for mobs that path through water in three dimensions, like AmphibiousPathNavigation.
+/// True for mobs that path through water in three dimensions.
 fn swims<P>(e: &Entity<P>) -> bool {
     matches!(e.kind.name, "minecraft:turtle" | "minecraft:drowned")
 }
@@ -174,7 +192,7 @@ struct Moves {
     doors: bool,
     /// Up and down through water.
     swim: bool,
-    /// Through leaves, which ravagers break, like their zero leaves malus.
+    /// Through leaves, which ravagers break.
     leaves: bool,
 }
 
@@ -273,7 +291,7 @@ fn neighbors(
                 }
             }
         } else if (0..height).all(|dy| passable_with(level, nx, y + dy, nz, moves)) {
-            // Drop down at most three blocks, like the vanilla max fall distance.
+            // Drop down at most three blocks.
             for d in 1..=3 {
                 if standable_with(level, nx, y - d, nz, height, moves) {
                     out.push([nx, y - d, nz]);
@@ -287,7 +305,7 @@ fn neighbors(
     }
 }
 
-/// Path from a start block to a target, or to the closest reachable block, like vanilla PathFinder.
+/// Path from a start block to a target, or to the closest reachable block.
 fn find_path(
     level: &impl BlockView,
     start: [i32; 3],
@@ -379,6 +397,11 @@ fn find_path_multi(
 }
 
 /// Plans a path toward the nearest of several blocks within a range, with the index it reaches.
+/// Blocks of height a mob needs free on its way.
+pub(crate) fn tall<P>(e: &Entity<P>) -> i32 {
+    (f64::from(e.size().height) + 1.0).floor() as i32
+}
+
 pub(crate) fn plan_multi<P>(
     e: &Entity<P>,
     level: &impl Level,
@@ -386,7 +409,7 @@ pub(crate) fn plan_multi<P>(
     range: f64,
     reach: i32,
 ) -> (Vec<[i32; 3]>, Option<usize>) {
-    let height = (e.kind.height as f64).ceil().max(1.0) as i32;
+    let height = tall(e);
     let start = start_node(e, level);
     find_path_multi(
         level,
@@ -399,7 +422,7 @@ pub(crate) fn plan_multi<P>(
     )
 }
 
-/// True when a mob of a height standing at a block can walk to a target, like canReach.
+/// True when a mob of a height standing at a block can walk to a target.
 pub(crate) fn reaches_from(
     level: &impl BlockView,
     start: [i32; 3],
@@ -418,7 +441,7 @@ pub(crate) fn reaches_from(
 }
 
 fn start_node<P>(e: &Entity<P>, level: &impl Level) -> [i32; 3] {
-    // Swimmers start at the low corner of their box, like the amphibious getStart.
+    // Swimmers start at the low corner of their box.
     if e.in_water && swims(e) {
         let b = e.bbox();
         return block_at(Vec3::new(b.min.x, b.min.y + 0.5, b.min.z));
@@ -448,7 +471,7 @@ pub(crate) fn plan<P>(
     level: &impl Level,
     target: Vec3,
 ) -> Option<Vec<[i32; 3]>> {
-    let height = (e.kind.height as f64).ceil().max(1.0) as i32;
+    let height = tall(e);
     let start = start_node(e, level);
     let goal = block_at(target);
     let range = e.m().follow_range;
@@ -465,12 +488,13 @@ pub(crate) fn follow_path<P>(e: &mut Entity<P>, path: Vec<[i32; 3]>, speed: f64)
     let m = e.m();
     m.nav.wanted = path.last().copied();
     m.nav.path = path;
+    m.nav.news = true;
     m.nav.index = 0;
     m.nav.speed = speed;
     m.nav.reset_timeout();
 }
 
-/// Plans a path to a position and starts following it, like vanilla moveTo.
+/// Plans a path to a position and starts following it.
 pub(crate) fn move_to<P>(e: &mut Entity<P>, level: &impl Level, target: Vec3, speed: f64) -> bool {
     match plan(e, level, target) {
         Some(path) => {
@@ -489,7 +513,7 @@ fn block_at(p: Vec3) -> [i32; 3] {
     [mth::floor(p.x), mth::floor(p.y), mth::floor(p.z)]
 }
 
-/// Walks on to a position and plans again only when its block changed, like the path createPath keeps.
+/// Walks on to a position and plans again only when its block changed.
 pub(crate) fn keep_moving_to<P>(e: &mut Entity<P>, level: &impl Level, target: Vec3, speed: f64) {
     let nav = &mut e.m().nav;
     if !nav.is_done() && nav.wanted == Some(block_at(target)) {
@@ -512,13 +536,13 @@ fn ground_y(level: &impl Level, p: Vec3) -> f64 {
     (b[1] - 1) as f64 + top
 }
 
-/// Advances along the path and steers the move control, like vanilla PathNavigation tick.
+/// Advances along the path and steers the move control.
 pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
     e.m().nav.tick += 1;
     if e.m().nav.is_done() {
         return;
     }
-    let width = e.kind.width;
+    let width = e.size().width;
     let offset = (width + 1.0) as i32 as f64 * 0.5;
     if e.on_ground || e.in_water || e.in_lava {
         follow(e, level);
@@ -543,7 +567,7 @@ pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
     let n = nav.path[nav.index];
     let speed = nav.speed;
     let target = Vec3::new(n[0] as f64 + offset, n[1] as f64, n[2] as f64 + offset);
-    // Swimmers aim at the node itself, like amphibious getGroundY.
+    // Swimmers aim at the node itself.
     let y = if swims(e) {
         target.y
     } else {
@@ -554,7 +578,7 @@ pub(crate) fn tick<P>(e: &mut Entity<P>, level: &impl Level) {
         .set_wanted(Vec3::new(target.x, y, target.z), speed);
 }
 
-// A swimmer heads for the next node once it has a clear way or passed this one, like shouldTargetNextNodeInDirection.
+// A swimmer heads for the next node once it has a clear way or passed this one.
 fn cuts_ahead<P>(e: &Entity<P>, level: &impl Level) -> bool {
     let Some(nav) = e.mob().map(|m| &m.nav).filter(|_| swims(e)) else {
         return false;
@@ -562,14 +586,14 @@ fn cuts_ahead<P>(e: &Entity<P>, level: &impl Level) -> bool {
     let (Some(&n), Some(&after)) = (nav.path.get(nav.index), nav.path.get(nav.index + 1)) else {
         return false;
     };
-    // Nodes beside fire or cactus and doors are never cut, like canCutCorner.
+    // Nodes beside fire or cactus and doors are never cut.
     let near = |d: [i32; 3]| level.block(n[0] + d[0], n[1] + d[1], n[2] + d[2]);
     let around =
         (-1..=1).flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| [x, y, z])));
     if mob_door(near([0, 0, 0])) || around.map(near).any(dangerous) {
         return false;
     }
-    let half = f64::from(e.kind.height) * 0.5;
+    let half = f64::from(e.size().height) * 0.5;
     let at = Vec3::new(e.pos.x, e.pos.y + half, e.pos.z);
     let here = super::random_pos::bottom_center(n);
     let to_here = here - at;
@@ -577,7 +601,7 @@ fn cuts_ahead<P>(e: &Entity<P>, level: &impl Level) -> bool {
         return false;
     }
     if e.in_water || e.in_lava {
-        let offset = f64::from((e.kind.width + 1.0) as i32) * 0.5;
+        let offset = f64::from((e.size().width + 1.0) as i32) * 0.5;
         let (x, z) = (f64::from(n[0]) + offset, f64::from(n[2]) + offset);
         let to = Vec3::new(x, f64::from(n[1]) + half, z);
         if crate::physics::clip_blocks_for(level, at, to, &e.shaper()).is_none() {
@@ -593,7 +617,7 @@ fn cuts_ahead<P>(e: &Entity<P>, level: &impl Level) -> bool {
 }
 
 fn follow<P>(e: &mut Entity<P>, level: &impl Level) {
-    let width = e.kind.width;
+    let width = e.size().width;
     let ahead = cuts_ahead(e, level);
     let max = if width > 0.75 {
         width / 2.0
@@ -612,7 +636,7 @@ fn follow<P>(e: &mut Entity<P>, level: &impl Level) {
     if xd < max && zd < max && yd < 1.0 || ahead {
         nav.index += 1;
     }
-    // Stuck and timeout detection, like vanilla doStuckDetection.
+    // Stuck and timeout detection.
     if nav.tick - nav.last_stuck_check > 100 {
         let effective = if speed >= 1.0 { speed } else { speed * speed };
         let threshold = (effective * 100.0 * 0.25) as f64;
@@ -656,7 +680,7 @@ pub(crate) fn has_malus(level: &impl BlockView, p: [i32; 3]) -> bool {
     blocked(s) || dangerous(s) || blocks::fluid(s) == Fluid::Water
 }
 
-/// Random walk target near the mob, like vanilla LandRandomPos and DefaultRandomPos.
+/// Random walk target near the mob.
 pub(crate) fn random_pos<P>(
     e: &mut Entity<P>,
     level: &impl Level,
@@ -689,7 +713,7 @@ pub(crate) fn random_pos<P>(
         if has_malus(level, p) {
             continue;
         }
-        // Animals prefer grass, like vanilla Animal getWalkTargetValue.
+        // Animals prefer grass.
         let below = level.block(p[0], p[1] - 1, p[2]);
         let grass =
             blocks::block_of_state(below).is_some_and(|b| b.name == "minecraft:grass_block");

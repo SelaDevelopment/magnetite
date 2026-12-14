@@ -1,4 +1,4 @@
-// Wolf armor that takes the hits of its wolf, cracks and gets mended, like vanilla Wolf.
+// Wolf armor that takes the hits of its wolf, cracks and gets mended.
 
 use super::equip::BODY;
 use crate::entity::{DamageSource, Effect, Entity};
@@ -6,10 +6,10 @@ use crate::item_info::{damage, hurt_and_break, max_damage};
 use crate::math::Vec3;
 use magnetite_protocol::types::ItemStack;
 
-/// Share of the durability one scute mends, like vanilla ARMOR_REPAIR_UNIT.
+/// Share of the durability one scute mends.
 pub const ARMOR_REPAIR_UNIT: f32 = 0.125;
 
-/// Crack level of wolf armor, none, low, medium or high, like vanilla Crackiness WOLF_ARMOR.
+/// Crack level of wolf armor, none, low, medium or high.
 pub fn crackiness(damage: i32, max: i32) -> u8 {
     if max <= 0 {
         return 0;
@@ -40,14 +40,14 @@ fn is_wolf_armor(stack: &ItemStack) -> bool {
 }
 
 impl<P> Entity<P> {
-    /// True when worn wolf armor takes a hit instead of its wolf, like vanilla canArmorAbsorb.
+    /// True when worn wolf armor takes a hit instead of its wolf.
     pub fn wolf_armor_absorbs(&self, src: &DamageSource) -> bool {
         self.kind.name == "minecraft:wolf"
             && is_wolf_armor(&self.equipment(BODY))
             && !src.is("minecraft:bypasses_wolf_armor")
     }
 
-    /// The armor wears instead of the wolf, cracking with a sound and scute bits like vanilla.
+    /// The armor wears instead of the wolf, cracking with a sound and scute bits.
     pub(crate) fn wolf_armor_hurt(&mut self, amount: f32, fx: &mut Vec<Effect>) {
         let mut armor = self.equipment(BODY);
         let before = crack_of(&armor);
@@ -67,7 +67,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Twenty bits of scute burst from the wolf, like the vanilla sendParticles call.
+    // Twenty bits of scute burst from the wolf.
     fn scute_particles(&self, fx: &mut Vec<Effect>) {
         use magnetite_protocol::Packet;
         use magnetite_protocol::types::{ItemStackTemplate, Particle, ParticleOptions};

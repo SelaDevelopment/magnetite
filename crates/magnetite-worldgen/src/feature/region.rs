@@ -1,4 +1,4 @@
-// A writable 3x3 chunk region with heightmaps, like a vanilla world gen region.
+// A writable 3x3 chunk region with heightmaps.
 
 use super::block_states;
 use super::pos::Pos;
@@ -17,7 +17,7 @@ pub enum Hm {
     OceanFloor = 1,
     /// Highest motion blocking block or fluid.
     MotionBlocking = 2,
-    /// Like motion blocking but leaves do not count.
+    /// The highest motion blocking block, leaves not counted.
     MotionBlockingNoLeaves = 3,
     /// World surface as of the end of terrain generation.
     WorldSurfaceWg = 4,
@@ -68,7 +68,7 @@ fn hm_flags() -> &'static [u8] {
     })
 }
 
-/// Where a written state asks for post processing like vanilla getPostProcessPos, 1 itself and 2 above.
+/// Where a written state asks for post processing, 1 itself and 2 above.
 pub fn post_process_kind(state: u32) -> u8 {
     static K: OnceLock<Vec<u8>> = OnceLock::new();
     let k = K.get_or_init(|| {
@@ -221,7 +221,7 @@ impl Region {
         }
     }
 
-    /// Applies the limits to every later write, like vanilla around an upgrading or a complete chunk.
+    /// Applies the limits to every later write.
     pub fn limit_writes(&mut self, limits: WriteLimits) {
         self.write_cap = limits.cap;
         for (c, complete) in self.chunks.iter_mut().zip(limits.complete) {
@@ -276,7 +276,7 @@ impl Region {
         }
     }
 
-    /// Writes a block state without touching heightmaps, also into complete chunks like vanilla ores.
+    /// Writes a block state without touching heightmaps, also into complete chunks.
     pub fn set_raw(&mut self, p: Pos, state: u32) {
         let Some(s) = self.slot(p.x, p.z) else {
             return;
@@ -293,7 +293,7 @@ impl Region {
         self.chunks[s].states[idx] = state;
     }
 
-    /// Marks a position for post processing like ProtoChunk.markPosForPostProcessing.
+    /// Marks a position for post processing.
     pub fn mark(&mut self, p: Pos) {
         if let Some(s) = self.slot(p.x, p.z)
             && self.in_height(p.y)
@@ -326,7 +326,7 @@ impl Region {
             .is_some_and(|s| self.chunks[s].ticks.contains(tick))
     }
 
-    /// Marks up to two blocks above a placed one until air, like Feature.markAboveForPostProcessing.
+    /// Marks up to two blocks above a placed one until air.
     pub fn mark_above(&mut self, p: Pos) {
         for dy in 1..=2 {
             let q = Pos { y: p.y + dy, ..p };
@@ -337,7 +337,7 @@ impl Region {
         }
     }
 
-    // Marks what a written state asks for, like WorldGenRegion.setBlock without the known shape flag.
+    // Marks what a written state asks for.
     fn mark_written(&mut self, p: Pos, state: u32) {
         match post_process_kind(state) {
             1 => self.mark(p),
@@ -355,7 +355,7 @@ impl Region {
         ok
     }
 
-    /// Like set with the vanilla known shape flag, which asks for no post processing.
+    /// Sets a block and asks for no post processing.
     pub fn set_known_shape(&mut self, p: Pos, state: u32) -> bool {
         let Some(s) = self.slot(p.x, p.z) else {
             return false;

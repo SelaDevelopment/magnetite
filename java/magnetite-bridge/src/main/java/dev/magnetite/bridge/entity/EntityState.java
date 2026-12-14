@@ -104,13 +104,13 @@ public final class EntityState {
         return null;
     }
 
-    /** Adds an effect like vanilla addEffect, where a weaker one never replaces a stronger. */
+    /** Adds an effect, where a weaker one never replaces a stronger. */
     public static boolean addEffect(int id, PotionEffect effect) {
         call(writeEffect(request(id, EFFECT_ADD), effect));
         return true;
     }
 
-    /** Adds several effects and returns true like Paper. */
+    /** Adds several effects and returns true. */
     public static boolean addEffects(int id, Collection<PotionEffect> effects) {
         for (PotionEffect e : effects) {
             addEffect(id, e);
@@ -149,7 +149,7 @@ public final class EntityState {
 
     // Damage and motion
 
-    /** Damages an entity like Paper, with player, mob or generic damage by the source kind. */
+    /** Damages an entity, with player, mob or generic damage by the source kind. */
     public static void damage(int id, double amount, @Nullable Entity source) {
         String type = source instanceof Player ? "minecraft:player_attack"
                 : source instanceof LivingEntity ? "minecraft:mob_attack" : "minecraft:generic";
@@ -197,7 +197,7 @@ public final class EntityState {
         return out;
     }
 
-    /** Adds a scoreboard tag, at most 1024 per entity like vanilla. */
+    /** Adds a scoreboard tag, at most 1024 per entity. */
     public static boolean addTag(int id, String tag) {
         Set<String> now = tags(id);
         if (now.contains(tag) || now.size() >= 1024) {

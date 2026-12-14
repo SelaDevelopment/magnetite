@@ -198,7 +198,7 @@ fn step_names(biome: u32, step: usize, v: &Value, out: &mut Vec<String>) {
     }
 }
 
-// An inline placed feature under a name only it has, each one is its own feature like vanilla.
+// An inline placed feature under a name only it has, each one is its own feature.
 fn inline_placed(biome: u32, step: usize, index: usize, v: &Value) -> String {
     let name = format!("#inline/{biome}/{step}/{index}");
     let mut pf = parse_placed_object(v);

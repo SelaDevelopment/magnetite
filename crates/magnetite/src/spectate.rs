@@ -3,7 +3,7 @@
 use crate::game::Game;
 use crate::packets::PlayerCtx;
 use magnetite_data::packets::play::serverbound as sb;
-use magnetite_entity::{Aabb, Effect, Vec3};
+use magnetite_entity::{Effect, Vec3};
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{SetCamera, SpectatorAction, TeleportToEntity};
 
@@ -50,7 +50,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     }
 }
 
-// Starts spectating an entity within reach, like ServerPlayer setCamera.
+// Starts spectating an entity within reach.
 fn look_through(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
     if target == ctx.id {
         return;
@@ -65,8 +65,7 @@ fn look_through(ctx: &mut PlayerCtx<'_, '_, '_>, target: i32) {
         return;
     }
     let eye = ctx.player.pos + Vec3::new(0.0, ctx.player.eye_height(), 0.0);
-    let bb = Aabb::of_entity(Vec3::new(s.x, s.y, s.z), kind.width, kind.height);
-    if bb.distance_sqr(eye) > 6.0 * 6.0 {
+    if s.bbox().distance_sqr(eye) > 6.0 * 6.0 {
         return;
     }
     set_camera(ctx, Some(target), Vec3::new(s.x, s.y, s.z));

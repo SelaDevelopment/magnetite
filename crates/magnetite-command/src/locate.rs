@@ -1,7 +1,7 @@
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
 use crate::util::{failed, num};
-use magnetite_text::NamedColor;
+use magnetite_text::{HoverEvent, NamedColor};
 
 type R = Result<i32, CommandError>;
 
@@ -67,7 +67,10 @@ pub fn locate(c: &mut Ctx) -> R {
         vec![num(pos[0]), text(y), num(pos[2])],
     ))
     .color(NamedColor::Green);
-    coords.style.hover_text = Some(Box::new(tr("chat.coordinates.tooltip", vec![])));
+    coords.style.hover = Some(Box::new(HoverEvent::Text(tr(
+        "chat.coordinates.tooltip",
+        vec![],
+    ))));
     c.ok(
         tr(
             &format!("commands.locate.{kind}.success"),

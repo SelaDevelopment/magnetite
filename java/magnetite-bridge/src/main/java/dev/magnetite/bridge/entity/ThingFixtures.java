@@ -87,7 +87,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 final class ThingFixtures {
 
-    // Text display style bits, like Display.TextDisplay.
+    // Text display style bits.
     private static final int SHADOW = 1;
     private static final int SEE_THROUGH = 2;
     private static final int DEFAULT_BACKGROUND = 4;
@@ -160,7 +160,7 @@ final class ThingFixtures {
                 return real(id, "max_speed", 0.4);
             }
             case "setMaxSpeed" -> {
-                // A negative speed is ignored, like CraftMinecart.
+                // A negative speed is ignored.
                 return (Double) arg >= 0 ? put(id, "max_speed", arg) : null;
             }
             case "isSlowWhenEmpty" -> {
@@ -1001,7 +1001,7 @@ final class ThingFixtures {
         };
     }
 
-    // Like PaperLeashable setLeashHolder, ties a boat to a holder or unties it without a drop.
+    // Ties a boat to a holder or unties it without a drop.
     private static boolean leash(int id, Leashable self, @Nullable Entity holder) {
         if (holder == null) {
             if (!self.isLeashed()) {

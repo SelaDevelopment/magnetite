@@ -1,7 +1,7 @@
 use crate::dispatch::{CommandError, Ctx};
 use crate::lang::{text, tr};
 use crate::util::{failed, num};
-use magnetite_text::Component;
+use magnetite_text::{Component, HoverEvent};
 
 type R = Result<i32, CommandError>;
 
@@ -34,7 +34,10 @@ pub fn waypoint(c: &mut Ctx) -> R {
                 if let Some((Some(rgb), _)) = c.server.cmd().waypoint_icons.get(&p.uuid) {
                     n = n.color(magnetite_text::Color::Rgb(*rgb as u32 & 0xff_ffff));
                 }
-                n.style.hover_text = Some(Box::new(tr("chat.coordinates.tooltip", vec![])));
+                n.style.hover = Some(Box::new(HoverEvent::Text(tr(
+                    "chat.coordinates.tooltip",
+                    vec![],
+                ))));
                 n
             })
             .collect();

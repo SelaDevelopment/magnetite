@@ -20,7 +20,7 @@ impl Game {
         };
         let src = match (cause, explosion) {
             (Some(p), false) => DamageSource::player_attack(p, e.pos),
-            // A blast with a cause is a player explosion, like DamageSources explosion.
+            // A blast with a cause is a player explosion.
             (Some(c), true) => DamageSource::explosion(
                 DamageSource::kind_of("minecraft:player_explosion"),
                 Some(c),
@@ -44,12 +44,6 @@ impl Game {
         let state = e.pub_state();
         if let Some(p) = self.entities.published(id) {
             p.publish(&state);
-        }
-        if let Some(pid) = player {
-            if let Some(p) = self.entities.get_mut(pid) {
-                crate::stats::killed(p, "minecraft:creaking");
-            }
-            self.killed_by_player_hit(pid, id, &src);
         }
         self.apply_effects(fx);
     }

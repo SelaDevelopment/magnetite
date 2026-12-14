@@ -65,7 +65,7 @@ fn file_ids(dir: &str, ext: &str) -> BTreeSet<String> {
         .collect()
 }
 
-// Vanilla recipes the recipe command may give, special ones left out like isSpecial.
+// Vanilla recipes the recipe command may give, special ones left out.
 fn learnable(v: Option<&serde_json::Value>) -> bool {
     let ty = v
         .and_then(|v| v.get("type"))
@@ -101,7 +101,7 @@ fn recipes(server: &dyn Server) -> Vec<String> {
     out.into_iter().collect()
 }
 
-/// Registry elements and tags like SharedSuggestionProvider.suggestRegistryElements.
+/// Registry elements and tags.
 pub fn suggest_registry(
     server: &dyn Server,
     key: &str,
@@ -203,7 +203,7 @@ fn player_names(server: &dyn Server) -> Vec<String> {
     server.players().into_iter().map(|p| p.name).collect()
 }
 
-/// Suggestions of a node that asks the server like vanilla. False when no provider is known.
+/// Suggestions of a node that asks the server. False when no provider is known.
 pub fn custom(
     server: &mut dyn Server,
     source: &Source,
@@ -420,7 +420,7 @@ pub fn custom(
     true
 }
 
-/// Structure templates the place template command can use, like listTemplates.
+/// Structure templates the place template command can use.
 pub fn templates(server: &dyn Server) -> Vec<String> {
     let mut out = BTreeSet::new();
     if let Some(dir) = server.world_dir() {
@@ -584,7 +584,7 @@ pub fn fill_selector<'a>(
     out
 }
 
-/// Suggestions of a vanilla argument type, like its listSuggestions on the server.
+/// Suggestions of a vanilla argument type.
 pub fn by_type(server: &mut dyn Server, source: &Source, parser: &ArgumentParser, b: &mut Builder) {
     let allow = source.level >= 2;
     match parser {
@@ -619,7 +619,7 @@ pub fn by_type(server: &mut dyn Server, source: &Source, parser: &ArgumentParser
                 ContextKind::ContextIntProvider => "minecraft:context_int_provider",
                 ContextKind::SlotSource => "minecraft:slot_source",
             };
-            // Slot sources offer the slot range names first, like SlotSourceArgument.
+            // Slot sources offer the slot range names first.
             if *kind == ContextKind::SlotSource {
                 let mut sub = b.offset(b.start);
                 suggest(magnetite_entity::slot_source::slot_range_names(), &mut sub);

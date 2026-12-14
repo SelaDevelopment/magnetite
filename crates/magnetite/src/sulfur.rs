@@ -11,7 +11,7 @@ fn held_in(tag: &str, held: &ItemStack) -> bool {
     !held.is_empty() && magnetite_block::items::stack::in_tag("minecraft:item", tag, held.item)
 }
 
-/// A player uses an item on a sulfur cube, like SulfurCube mobInteract. None leaves it to others.
+/// A player uses an item on a sulfur cube. None leaves it to others.
 pub(crate) fn click(
     p: &mut GameEntity,
     e: &mut GameEntity,
@@ -99,7 +99,7 @@ pub(crate) fn click(
     None
 }
 
-// An empty bucket scoops up the cube like bucketMobPickup. None leaves the click, false is refused.
+// An empty bucket scoops up the cube. None leaves the click, false is refused.
 fn bucket_pickup(
     p: &mut GameEntity,
     e: &mut GameEntity,
@@ -124,7 +124,7 @@ fn bucket_pickup(
     ) {
         fx.push(Effect::Sound { pos: e.pos, packet });
     }
-    // Like createFilledResult without the creative limit, the bucket stays only in creative.
+    // The bucket stays only in creative.
     let (selected, creative) = p
         .player()
         .map_or((0, false), |s| (s.inventory.selected, s.creative));
@@ -155,7 +155,7 @@ fn bucket_pickup(
     Some(true)
 }
 
-// Strongest signal at a block or around it, like getBestOwnOrNeighbourSignal.
+// Strongest signal at a block or around it.
 fn powered(game: &mut Game, at: [i32; 3]) -> bool {
     game.with_level(|lvl| {
         let around = magnetite_block::redstone::best_neighbor_signal(lvl, at);
@@ -168,7 +168,7 @@ fn powered(game: &mut Game, at: [i32; 3]) -> bool {
     })
 }
 
-/// Lights the fuse of an explosive sulfur cube, like SulfurCube primeTime.
+/// Lights the fuse of an explosive sulfur cube.
 pub(crate) fn prime(game: &mut Game, id: i32, imminent: bool, powered_only: bool) {
     let Some(e) = game.ent(id) else {
         return;
@@ -242,8 +242,7 @@ pub(crate) fn blast(e: &GameEntity) -> (Vec3, f32, bool) {
         .sulfur_archetype()
         .and_then(|a| a.explosion)
         .map_or((3.0, false), |x| (x.1, x.2));
-    let size = e.mob().map_or(1, |m| m.x.size) as f64;
-    let at = e.pos + Vec3::new(0.0, e.kind.height as f64 * size * 0.0625, 0.0);
+    let at = e.pos + Vec3::new(0.0, f64::from(e.size().height) * 0.0625, 0.0);
     (at, power, fire)
 }
 

@@ -38,7 +38,7 @@ fn interact_slot(item: &ItemStack, e: &GameEntity, on_interact: bool) -> Option<
     allowed.then_some(slot)
 }
 
-// Slot rules of mounts, like their vanilla canUseSlot.
+// Slot rules of mounts.
 fn can_use(e: &GameEntity, slot: usize) -> bool {
     let Some(m) = e.mob() else {
         return false;
@@ -56,7 +56,7 @@ fn can_use(e: &GameEntity, slot: usize) -> bool {
     }
 }
 
-// Equip sound of a mount, like their vanilla getEquipSound.
+// Equip sound of a mount.
 fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
     let name = e.mob().map_or("", |m| m.x.name);
     if slot == SADDLE {
@@ -100,7 +100,7 @@ pub(crate) fn click(
         put_on(e, slot, held, fx);
         return Some(true);
     }
-    // A tamed horse takes armor by hand, like vanilla equipBodyArmor.
+    // A tamed horse takes armor by hand.
     if magnetite_entity::mob::HORSES.contains(&name)
         && !held.is_empty()
         && !food
@@ -154,7 +154,7 @@ pub(crate) fn held_items(p: &GameEntity) -> Vec<ItemStack> {
 }
 
 impl Game {
-    /// A rider tamed a horse, like vanilla tameWithName.
+    /// A rider tamed a horse.
     pub(crate) fn horse_tamed(&mut self, horse: i32, player: i32) {
         let Some(uuid) = self
             .entities

@@ -1,25 +1,25 @@
-// The frostbite, a zombie that throws ice balls and chills what it hits, like Frostbite and RangedZombie.
+// The frostbite, a zombie that throws ice balls and chills what it hits.
 
 use crate::entity::{Effect, Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::potion::{EffectApply, EffectSpec};
 use crate::thing::{Throwable, throw_item_along};
 
-/// Farthest target a frostbite throws at, like getMaxRangedAttackDistance.
+/// Farthest target a frostbite throws at.
 pub const MAX_RANGED_DISTANCE: f64 = 16.0;
-// Squared distances where a thrower keeps throwing or switches over, like RangedZombie.
+// Squared distances where a thrower keeps throwing or switches over.
 const MELEE_MODE_DISTANCE_SQR: f64 = 9.0;
 const RANGED_MODE_DISTANCE_SQR: f64 = 25.0;
-/// Ticks of freezing a frostbite hit gives, like FREEZING_TICKS_ON_MELEE.
+/// Ticks of freezing a frostbite hit gives.
 pub const FREEZING_ON_MELEE: i32 = 60;
-/// Ticks between two frostbite melee hits, like MELEE_ATTACK_TICKS.
+/// Ticks between two frostbite melee hits.
 pub const MELEE_INTERVAL: i32 = 30;
-// Speed of a thrown ice ball, like the RangedZombie shot.
+// Speed of a thrown ice ball.
 const THROW_POWER: f32 = 1.6;
 // Gravity of a thrown item, the aim lifts by four times it per block.
 const THROWN_GRAVITY: f64 = 0.03;
 
-/// Shortest and longest ticks between throws by difficulty, like getRangedAttackIntervalMin and Max.
+/// Shortest and longest ticks between throws by difficulty.
 pub fn ranged_intervals(difficulty: u8) -> (i32, i32) {
     match difficulty {
         1 => (60, 60),
@@ -28,12 +28,12 @@ pub fn ranged_intervals(difficulty: u8) -> (i32, i32) {
     }
 }
 
-/// Spread of a mob shot by difficulty, like RangedAttackMob rangedAttackUncertainty.
+/// Spread of a mob shot by difficulty.
 pub fn shot_uncertainty(difficulty: u8) -> f32 {
     (14 - i32::from(difficulty) * 4) as f32
 }
 
-/// The freezing a frostbite melee hit gives its target, like Frostbite doHurtTarget.
+/// The freezing a frostbite melee hit gives its target.
 pub fn melee_freeze(attacker: i32, target: i32) -> Option<Effect> {
     let id = magnetite_data::registries::MOB_EFFECT.id("minecraft:freezing")?;
     Some(Effect::MobEffect(EffectApply {
@@ -59,7 +59,7 @@ impl<P> Entity<P> {
         crate::item_info::item_name(self.equipment(super::equip::MAINHAND).item) == "ice_ball"
     }
 
-    /// True when a throw beats a swing at the target, like RangedZombie shouldDoRangedAttack.
+    /// True when a throw beats a swing at the target.
     pub(crate) fn should_throw_at(
         &mut self,
         t: &NearPlayer,
@@ -93,7 +93,7 @@ impl<P> Entity<P> {
         super::nav::plan(self, level, t.pos).is_none_or(|path| path.last() != Some(&goal))
     }
 
-    /// Throws an ice ball at a target and swings, like Frostbite performRangedAttack.
+    /// Throws an ice ball at a target and swings.
     pub(crate) fn throw_ice_ball_at(
         &mut self,
         t: &NearPlayer,

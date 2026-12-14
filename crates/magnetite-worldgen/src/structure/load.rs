@@ -332,7 +332,7 @@ pub fn start_from_nbt(
     })
 }
 
-/// Reads the starts of the saved structure data of a chunk, without the broken ones like vanilla.
+/// Reads the starts of the saved structure data of a chunk, without the broken ones.
 pub fn starts_from_nbt(sg: &StructureGenerator<'_>, structures: &Compound) -> Vec<StructureStart> {
     let Some(starts) = structures.get("starts").and_then(Tag::as_compound) else {
         return Vec::new();
@@ -387,7 +387,7 @@ mod tests {
                     else {
                         continue;
                     };
-                    // A jigsaw piece loses the room it made for tall children, like in vanilla.
+                    // A jigsaw piece loses the room it made for tall children.
                     for p in &mut start.pieces {
                         if let PieceData::Pool(v) = &p.data {
                             p.bbox = v.element.bounding_box(v.position, v.rotation);

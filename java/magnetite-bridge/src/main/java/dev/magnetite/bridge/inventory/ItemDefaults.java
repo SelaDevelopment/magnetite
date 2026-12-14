@@ -8,7 +8,7 @@ import java.util.Set;
 import org.bukkit.inventory.ItemType;
 import org.jspecify.annotations.Nullable;
 
-/** The default components of item types, like vanilla prototype components, read once. */
+/** The default components of item types, read once. */
 public final class ItemDefaults {
 
     private ItemDefaults() {

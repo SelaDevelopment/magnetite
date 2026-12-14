@@ -39,7 +39,7 @@ fn uuid_of(r: &mut WireReader<'_>) -> Result<uuid::Uuid, i32> {
     Ok(uuid::Uuid::from_u64_pair(hi, lo))
 }
 
-// The scoreboard criteria name of a stat, like Stat buildName.
+// The scoreboard criteria name of a stat.
 fn criteria_of(kind: &str, value: &str) -> String {
     format!("{}:{}", kind.replace(':', "."), value.replace(':', "."))
 }
@@ -164,7 +164,7 @@ impl GameHost {
                     return Ok(());
                 }
                 crate::world_access::game(|g| {
-                    // Like Paper, an offline container only saves into an existing player file.
+                    // An offline container only saves into an existing player file.
                     let Some(mut tag) = g.store.read_player(uuid) else {
                         return Err(-1);
                     };
@@ -232,7 +232,7 @@ impl Game {
             if let Some(p) = e.player_mut() {
                 p.stats.set(s.kind, s.value, s.amount);
             }
-            // Like CraftStatistic setStatistic, objectives with the stat as criteria follow.
+            // Objectives with the stat as criteria follow.
             if let Some(name) = name {
                 self.world
                     .cmd

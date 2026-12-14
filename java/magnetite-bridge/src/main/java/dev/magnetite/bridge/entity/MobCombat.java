@@ -35,7 +35,7 @@ final class MobCombat {
         return Native.currentTick();
     }
 
-    /** Records a hit, like CombatTracker recordDamage. */
+    /** Records a hit. */
     synchronized void record(LivingEntity victim, DamageSource source, float damage) {
         recheck(victim);
         add(new Entry(source, damage, null, victim.getFallDistance()), victim);
@@ -45,7 +45,7 @@ final class MobCombat {
         entries.add(entry);
         lastDamageTime = now();
         takingDamage = true;
-        // Like shouldEnterCombat, a living attacker starts the combat.
+        // A living attacker starts the combat.
         if (!inCombat && !victim.isDead() && entry.getDamageSource().getCausingEntity() instanceof LivingEntity) {
             inCombat = true;
             combatStart = lastDamageTime;
@@ -53,7 +53,7 @@ final class MobCombat {
         }
     }
 
-    // Ends the combat a while after the last hit or once the entity died, like recheckStatus.
+    // Ends the combat a while after the last hit or once the entity died.
     private void recheck(LivingEntity victim) {
         int reset = inCombat ? COMBAT_RESET : DAMAGE_RESET;
         if (takingDamage && (victim.isDead() || now() - lastDamageTime > reset)) {
@@ -90,7 +90,7 @@ final class MobCombat {
 
             @Override
             public @Nullable CombatEntry computeMostSignificantFall() {
-                // Like getMostSignificantFall, the longest fall among the hits.
+                // The longest fall among the hits.
                 synchronized (self) {
                     CombatEntry best = null;
                     for (CombatEntry e : entries) {
@@ -168,7 +168,7 @@ final class MobCombat {
         return custom != null ? custom : Component.translatable(e.getType().translationKey());
     }
 
-    // Like getDeathMessage, the message of the last hit, with its attacker when it has one.
+    // The message of the last hit, with its attacker when it has one.
     private synchronized Component deathMessage(LivingEntity victim) {
         if (entries.isEmpty()) {
             return Component.translatable("death.attack.generic", name(victim));

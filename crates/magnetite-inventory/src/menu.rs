@@ -1,4 +1,4 @@
-// Menu state and the container click protocol, like vanilla AbstractContainerMenu.
+// Menu state and the container click protocol.
 
 use crate::stack::{self, matches_hashed, same_stack, split};
 use magnetite_protocol::types::{HashedStack, ItemStack, MerchantOffer};
@@ -228,11 +228,11 @@ pub enum Out {
 pub enum Event {
     /// Drop a stack at the player without a throw.
     Drop(ItemStack),
-    /// Throw a stack away from the player, like the drop key.
+    /// Throw a stack away from the player.
     Throw(ItemStack),
     /// Experience points for the player.
     Xp(f32),
-    /// Experience of a base amount plus a random amount below it, like the grindstone.
+    /// Experience of a base amount plus a random amount below it.
     XpSpread(i32),
     /// Take experience levels, or give with a negative amount.
     Levels(i32),
@@ -269,9 +269,9 @@ pub struct WorkstationState {
     pub cost: i32,
     /// Anvil repair material count.
     pub repair_count: i32,
-    /// Anvil cost that is too expensive, none for the vanilla 40, like the Paper anvil view.
+    /// Anvil cost that is too expensive, none for the vanilla 40.
     pub max_cost: Option<i32>,
-    /// Anvil enchantments may go past their maximum level, like the Paper anvil view.
+    /// Anvil enchantments may go past their maximum level.
     pub bypass_levels: bool,
     /// Selected recipe for stonecutter or pattern for loom.
     pub selected: i32,
@@ -310,7 +310,7 @@ pub struct WorkstationState {
     pub triggered: bool,
     /// Loom patterns the current inputs allow, by registry id.
     pub patterns: Vec<i32>,
-    /// Map facts the game filled in, as map id, scale and locked.
+    /// Map facts the game filled in.
     pub maps: Vec<(i32, i32, bool)>,
     /// The mount behind a mount menu.
     pub mount: MountFacts,
@@ -589,7 +589,7 @@ impl Menu {
         i == -1 || i == OUTSIDE || (0..self.slots.len() as i32).contains(&i)
     }
 
-    /// Runs one click, like vanilla clicked.
+    /// Runs one click.
     pub fn click(&mut self, slot: i32, button: i32, input: i32) {
         if self.qc_status != 0 && input != 5 {
             self.reset_quick_craft();
@@ -853,7 +853,7 @@ impl Menu {
         }
     }
 
-    /// Moves a stack into a slot range, like vanilla moveItemStackTo.
+    /// Moves a stack into a slot range.
     pub fn move_to(&mut self, s: &mut ItemStack, start: usize, end: usize, reverse: bool) -> bool {
         let mut changed = false;
         let order = |a: usize, b: usize| -> Vec<usize> {
@@ -947,7 +947,7 @@ impl Menu {
         }
     }
 
-    // Client sync, like AbstractContainerMenu.broadcastChanges and friends.
+    // Client sync.
 
     fn next_state(&mut self) -> i32 {
         self.state_id = (self.state_id + 1) & 32767;

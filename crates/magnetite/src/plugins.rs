@@ -151,7 +151,7 @@ impl crate::host::GameHost {
         Ok(())
     }
 
-    /// Spawns particles within 32 blocks or 512 when forced, like vanilla sendParticles.
+    /// Spawns particles within 32 blocks or 512 when forced.
     pub(crate) fn plugin_particle(
         &self,
         dim: u8,
@@ -295,7 +295,7 @@ impl crate::host::GameHost {
         Ok(())
     }
 
-    /// Shows fake block states to one player, like Paper's sendBlockChange.
+    /// Shows fake block states to one player.
     pub(crate) fn plugin_block_change(
         &self,
         r: &mut magnetite_jvm::wire::WireReader<'_>,
@@ -432,7 +432,7 @@ pub(crate) fn plugin_answer(line: &str, base: usize, answer: &[String]) -> Vec<S
         .collect()
 }
 
-/// A console line trimmed and without its one optional leading slash, like Paper.
+/// A console line trimmed and without its one optional leading slash.
 pub(crate) fn console_text(line: &str) -> &str {
     let line = line.trim();
     line.strip_prefix('/').unwrap_or(line)
@@ -460,7 +460,7 @@ fn float(v: i64) -> f32 {
 }
 
 impl Game {
-    /// Encoded command tree for a player, with Java deciding the vanilla commands like Paper.
+    /// Encoded command tree for a player, with Java deciding the vanilla commands.
     pub(crate) fn command_tree(&self, id: i32, level: u8) -> Arc<Vec<u8>> {
         let raw = self
             .bridge
@@ -583,7 +583,7 @@ impl Game {
         }
     }
 
-    /// Runs a console line, Java first. Like Paper only one leading slash goes.
+    /// Runs a console line, Java first. Only one leading slash goes.
     pub(crate) fn console_line(&mut self, line: &str) {
         let line = console_text(line);
         if line.is_empty() {
@@ -599,7 +599,7 @@ impl Game {
         self.run_command(None, line);
     }
 
-    /// Fires the async tab complete event first, like Paper. Some when a plugin handled it.
+    /// Fires the async tab complete event first. Some when a plugin handled it.
     pub(crate) fn plugin_async_suggest(&self, id: i32, text: &str) -> Option<Found> {
         let b = self
             .bridge
@@ -684,7 +684,7 @@ impl Game {
         Some((d, [p[0], p[1], p[2]], [p[3] as f32, p[4] as f32]))
     }
 
-    // The teleport event of a non player entity like Paper. A cross world move names both.
+    // The teleport event of a non player entity. A cross world move names both.
     pub(crate) fn entity_teleport_event(
         &self,
         id: i32,
@@ -715,7 +715,7 @@ impl Game {
         Some((dim, [p[0], p[1], p[2]], [p[3] as f32, p[4] as f32]))
     }
 
-    /// Tells plugins about a data pack reload and resends trees, as Brigadier re-registers.
+    /// Tells plugins about a data pack reload and resends trees.
     pub(crate) fn plugin_data_reload(&mut self) {
         if !self
             .host
@@ -892,7 +892,7 @@ impl Game {
         }
     }
 
-    fn apply_block_writes(&mut self) {
+    pub(crate) fn apply_block_writes(&mut self) {
         let physics = std::mem::take(&mut *self.host.physics_writes.lock());
         for (pos, _) in &physics {
             self.ensure_chunk(magnetite_world::ChunkPos::new(pos[0] >> 4, pos[2] >> 4));
@@ -900,7 +900,7 @@ impl Game {
         if !physics.is_empty() {
             self.with_level(|level| {
                 for (pos, state) in &physics {
-                    // Like Paper, a changed block loses its block entity first so nothing spills.
+                    // A changed block loses its block entity first so nothing spills.
                     let old = magnetite_block::Level::block(level, *pos);
                     if magnetite_block::state::block_id(old)
                         != magnetite_block::state::block_id(*state)
@@ -1011,7 +1011,7 @@ impl Game {
     }
 }
 
-/// Inventory index for a slot of the player inventory menu, like vanilla InventoryMenu.
+/// Inventory index for a slot of the player inventory menu.
 pub(crate) fn menu_to_inventory(slot: i16) -> Option<usize> {
     match slot {
         5..=8 => Some((44 - slot) as usize),

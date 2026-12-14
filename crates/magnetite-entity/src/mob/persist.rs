@@ -34,6 +34,7 @@ impl<P> Entity<P> {
         }
         self.save_conversion(tag);
         self.save_grief(tag);
+        self.save_anger(tag);
         if let Some(t) = &m.x.trading
             && m.x.name == "wandering_trader"
         {
@@ -41,7 +42,7 @@ impl<P> Entity<P> {
             if let Some(w) = t.wander_target {
                 tag.insert("wander_target".into(), Tag::IntArray(w.to_vec()));
             }
-            // The home restriction, like vanilla Mob addAdditionalSaveData.
+            // The home restriction.
             if let Some((h, r)) = t.home {
                 tag.insert("home_radius".into(), Tag::Int(r));
                 tag.insert("home_pos".into(), Tag::IntArray(h.to_vec()));
@@ -62,7 +63,7 @@ impl<P> Entity<P> {
             }
             tag.insert("Xp".into(), Tag::Int(z.xp));
         }
-        // The home of a nautilus, like vanilla Mob addAdditionalSaveData.
+        // The home of a nautilus.
         if let Some((h, r)) = self.nautilus_home() {
             tag.insert("home_radius".into(), Tag::Int(r));
             tag.insert("home_pos".into(), Tag::IntArray(h.to_vec()));
@@ -89,6 +90,7 @@ impl<P> Entity<P> {
         };
         self.load_conversion(tag);
         self.load_grief(tag);
+        self.load_anger(tag);
         let gossips = tag.get("Gossips").map(Gossips::from_nbt);
         if name == "villager"
             && let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_mut())
@@ -175,7 +177,7 @@ impl<P> Entity<P> {
             );
         }
         if conversion >= 0 {
-            // A saved cure starts over from its saved time, like vanilla readAdditionalSaveData.
+            // A saved cure starts over from its saved time.
             self.start_converting(starter, conversion, &mut Vec::new());
         }
     }

@@ -73,7 +73,7 @@ fn network_nbt(tag: Compound) -> Vec<u8> {
 }
 
 // Reads a chunk, loading it first in the main window like a Paper sync load.
-fn read_chunk<R>(dim: u8, chunk: [i32; 2], f: impl Fn(&Chunk) -> R) -> Result<R, i32> {
+pub(crate) fn read_chunk<R>(dim: u8, chunk: [i32; 2], f: impl Fn(&Chunk) -> R) -> Result<R, i32> {
     match world_access::with_chunk(dim, chunk, &f) {
         Err(-3) if crate::plugin_gen::generates(dim) => Err(-2),
         Err(-3) if world_access::load_chunks(dim, &[ChunkPos::new(chunk[0], chunk[1])]) => {
@@ -209,9 +209,13 @@ pub(crate) fn table(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i3
 /// Op 27, the saved data of a non player entity, its type then network NBT.
 pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let id = r.int().ok_or(-1)?;
-    let (kind, tag) = world_access::game(|g| g.entity_data(id))
-        .ok_or(-2)?
-        .ok_or(-1)?;
+    let (kind, tag) = world_access::game_mut(|g| {
+        // An entity spawned this tick goes into the world first.
+        g.land_spawns(&[id]);
+        g.entity_data(id)
+    })
+    .ok_or(-2)?
+    .ok_or(-1)?;
     w.str(&kind).bytes(&network_nbt(tag));
     Ok(())
 }
@@ -264,7 +268,7 @@ fn heightmaps(c: &Chunk) -> [[i32; 256]; 4] {
     out
 }
 
-// Light of one block section, reading missing layers like vanilla.
+// Light of one block section, reading missing layers.
 fn section_light(light: &ChunkLight, s: usize) -> (Vec<u8>, Vec<u8>) {
     // Light sections start one below the lowest block section.
     let li = s + 1;
@@ -327,7 +331,7 @@ impl GameHost {
                         .iter()
                         .map(|p| {
                             let (x, z) = ((p[0] & 15) as usize, (p[2] & 15) as usize);
-                            // Worlds without sky light read zero there, like the vanilla dummy layer.
+                            // Worlds without sky light read zero there.
                             let s = if sky { c.light.sky_at(x, p[1], z) } else { 0 };
                             (s, c.light.block_at(x, p[1], z))
                         })
@@ -373,7 +377,7 @@ impl GameHost {
 }
 
 impl Game {
-    /// Type and saved data of a non player entity with passengers inside, like vanilla saves it.
+    /// Type and saved data of a non player entity with passengers inside.
     pub(crate) fn entity_data(&self, id: i32) -> Option<(String, Compound)> {
         // Safe because the callers run in the main window with no stage running.
         let e = unsafe { self.entities.get_shared(id) }?;
@@ -396,7 +400,7 @@ impl Game {
         self.light_backlog();
     }
 
-    // Lights queued chunks of large edits until this drain budget is spent, like vanilla.
+    // Lights queued chunks of large edits until this drain budget is spent.
     fn light_backlog(&mut self) {
         let start = Instant::now();
         while start.elapsed() < LIGHT_BUDGET {
@@ -430,7 +434,7 @@ impl Game {
         }
     }
 
-    /// Sets block biomes, then resends the biomes of changed chunks to their viewers like vanilla.
+    /// Sets block biomes, then resends the biomes of changed chunks to their viewers.
     pub(crate) fn set_biomes(&mut self, cells: &[([i32; 3], u32)]) {
         let mut touched = BTreeSet::new();
         for &(p, id) in cells {
@@ -532,6 +536,7 @@ impl Game {
             let (x, y, z) = (pos[0] & 15, pos[1], pos[2] & 15);
             if block_id(old) != block_id(state) {
                 chunk.remove_block_entity(x, y, z);
+                crate::containers::drop_lid(crate::dimension::name(self.dims.active), pos);
             }
             if chunk.block_entity(x, y, z).is_none()
                 && let Some(be) = magnetite_block::behaviour(state).new_block_entity(state)

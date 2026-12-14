@@ -67,7 +67,7 @@ impl GenTick {
     }
 }
 
-/// Ticks of one chunk in the order they were asked for, each one once like vanilla.
+/// Ticks of one chunk in the order they were asked for, each one once.
 #[derive(Debug, Clone, Default)]
 pub struct GenTicks {
     list: Vec<GenTick>,
@@ -194,7 +194,7 @@ impl Level for Updated<'_> {
     }
 }
 
-/// The state a block takes next to a changed neighbour, like vanilla updateShape.
+/// The state a block takes next to a changed neighbour.
 pub fn updated(
     world: &mut dyn ShapeWorld,
     state: u32,
@@ -309,7 +309,7 @@ impl Cells {
     }
 }
 
-/// Updates the blocks on both sides of every face of the cells, like vanilla updateShapeAtEdge.
+/// Updates the blocks on both sides of every face of the cells.
 pub fn update_edges(world: &mut dyn ShapeWorld, cells: &Cells) {
     for (pos, dir) in cells.faces() {
         let beside = offset(pos, dir);

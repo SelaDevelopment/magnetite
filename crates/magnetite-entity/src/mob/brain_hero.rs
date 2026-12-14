@@ -16,7 +16,7 @@ pub(crate) const GIFT_MEET: usize = 1;
 /// Gift behaviour of the idle activity.
 pub(crate) const GIFT_IDLE: usize = 2;
 
-// Ticks before the first gift, like GiveGiftToHero.
+// Ticks before the first gift.
 const FIRST_GIFT: i32 = 600;
 // Shortest wait between gifts.
 const MIN_GIFT_WAIT: i32 = 600;
@@ -82,7 +82,7 @@ pub(crate) struct Celebration {
     pub at: [i32; 3],
 }
 
-/// Gift loot table of a villager, like GiveGiftToHero getLootTableToThrow.
+/// Gift loot table of a villager.
 pub(crate) fn gift_table(baby: bool, profession: &str) -> String {
     let p = profession.strip_prefix("minecraft:").unwrap_or(profession);
     let name = if baby {
@@ -95,7 +95,7 @@ pub(crate) fn gift_table(baby: bool, profession: &str) -> String {
     format!("gameplay/hero_of_the_village/{name}_gift")
 }
 
-/// A firework rocket with one burst of a color, like CelebrateVillagersSurvivedRaid getFirework.
+/// A firework rocket with one burst of a color.
 pub(crate) fn celebration_rocket(color: usize, flight: i32) -> ItemStack {
     let mut rocket = ItemStack::new(item_id("firework_rocket"), 1);
     if let Some(kind) = magnetite_data::registries::DATA_COMPONENT_TYPE.id("fireworks") {
@@ -120,7 +120,7 @@ pub(crate) fn celebration_rocket(color: usize, flight: i32) -> ItemStack {
 }
 
 impl<P> Entity<P> {
-    // The nearest player in sight within the follow range, like PlayerSensor.
+    // The nearest player in sight within the follow range.
     pub(super) fn sense_players(&mut self, b: &mut VillagerBrain, level: &impl Level) {
         let range = self.m().follow_range;
         let mut found = Vec::new();
@@ -152,7 +152,7 @@ impl<P> Entity<P> {
             .map(|n| n.id);
     }
 
-    // Walks after and looks at the trading player, like LookAndFollowTradingPlayerSink.
+    // Walks after and looks at the trading player.
     pub(super) fn follow_trader(&mut self, b: &mut VillagerBrain, level: &impl Level) {
         let hurt = self.mob().is_some_and(|m| m.hurt_time > 0);
         let calm = self.is_alive() && !self.in_water && !hurt;
@@ -176,7 +176,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Raids nearby set the default activity, like SetRaidStatus.
+    // Raids nearby set the default activity.
     pub(super) fn set_raid_status(&mut self, b: &mut VillagerBrain, level: &impl Level) {
         if level_draw_or(level, &mut b.level_rng, |r| r.next_int(20)) != 0 {
             return;
@@ -198,7 +198,7 @@ impl<P> Entity<P> {
             .filter(|&p| level.has_effect(p, "hero_of_the_village"))
     }
 
-    // Starts walking to a hero to give a gift, like GiveGiftToHero tryStart.
+    // Starts walking to a hero to give a gift.
     pub(super) fn start_gift(
         &mut self,
         b: &mut VillagerBrain,
@@ -226,7 +226,7 @@ impl<P> Entity<P> {
         b.look = Some(Track::Mob(hero));
     }
 
-    // Ticks the running gift behaviours, like GiveGiftToHero tick and stop.
+    // Ticks the running gift behaviours.
     pub(super) fn tick_gifts(
         &mut self,
         b: &mut VillagerBrain,
@@ -264,7 +264,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Throws the gift of its profession at a point, like GiveGiftToHero throwGift.
+    // Throws the gift of its profession at a point.
     fn throw_gift(
         &mut self,
         b: &mut VillagerBrain,
@@ -288,7 +288,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Throws a stack from the hand toward a point, like BehaviorUtils throwItem.
+    // Throws a stack from the hand toward a point.
     pub(super) fn throw_item(&mut self, stack: ItemStack, to: Vec3, fx: &mut Vec<Effect>) {
         let from = Vec3::new(
             self.pos.x,
@@ -304,7 +304,7 @@ impl<P> Entity<P> {
         self.drop_by(it, fx);
     }
 
-    // Open sky and nothing that stops motion above the feet, like hasNoBlocksAbove.
+    // Open sky and nothing that stops motion above the feet.
     pub(super) fn no_blocks_above(&self, level: &impl Level, p: [i32; 3]) -> bool {
         if !level.sees_sky(p[0], p[1], p[2]) {
             return false;
@@ -318,7 +318,7 @@ impl<P> Entity<P> {
         })
     }
 
-    // Starts celebrating a won raid under the open sky, like CelebrateVillagersSurvivedRaid.
+    // Starts celebrating a won raid under the open sky.
     pub(super) fn start_celebration(
         &mut self,
         b: &mut VillagerBrain,
@@ -339,7 +339,7 @@ impl<P> Entity<P> {
         b.celebrate = Some(Celebration { end, at });
     }
 
-    // Cheers and shoots fireworks until the raid stops, like CelebrateVillagersSurvivedRaid tick.
+    // Cheers and shoots fireworks until the raid stops.
     pub(super) fn tick_celebration(
         &mut self,
         b: &mut VillagerBrain,

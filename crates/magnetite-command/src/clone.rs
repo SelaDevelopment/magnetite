@@ -16,7 +16,7 @@ fn in_dim<T>(c: &mut Ctx, dim: &str, f: impl FnOnce(&mut Ctx) -> T) -> T {
     r
 }
 
-// A dimension argument, the source dimension when absent, like DimensionArgument.getDimension.
+// A dimension argument, the source dimension when absent.
 fn dimension(c: &Ctx, arg: &str) -> Result<String, CommandError> {
     let Some(raw) = c.arg(arg) else {
         return Ok(c.env.dim.to_string());
@@ -28,7 +28,7 @@ fn dimension(c: &Ctx, arg: &str) -> Result<String, CommandError> {
     Ok(id)
 }
 
-// A clone corner checked like getLoadedBlockPos in its own dimension.
+// A clone corner checked.
 fn corner(c: &mut Ctx, dim: &str, arg: &str) -> Result<[i32; 3], CommandError> {
     let p = crate::args::block_pos(c.arg(arg).unwrap_or(""), c.source.pos, c.source.rot)?;
     in_dim(c, dim, |c| crate::util::loaded_pos(&*c.server, dim, p))
@@ -57,7 +57,7 @@ pub fn clone(c: &mut Ctx) -> R {
     } else {
         None
     };
-    // Each corner resolves its dimension first, then its position, like vanilla.
+    // Each corner resolves its dimension first, then its position.
     let from_dim = dimension(c, "sourceDimension")?;
     let a = corner(c, &from_dim, "begin")?;
     let b = corner(c, &from_dim, "end")?;
@@ -106,7 +106,7 @@ pub fn clone(c: &mut Ctx) -> R {
                             y - min[1] + dest[1],
                             z - min[2] + dest[2],
                         ];
-                        // Block entities are copied with their data like CloneBlockInfo.
+                        // Block entities are copied with their data.
                         copies.push((dp, state, c.server.block_entity_nbt(sp)));
                         cleared.push(sp);
                     }

@@ -124,7 +124,7 @@ fn support_override(state: u32) -> Option<bool> {
     }
 }
 
-/// True when a face is completely covered, like vanilla isFaceSturdy with full support.
+/// True when a face is completely covered.
 pub fn face_sturdy(state: u32, dir: Dir) -> bool {
     if let Some(v) = support_override(state) {
         return v;
@@ -132,7 +132,7 @@ pub fn face_sturdy(state: u32, dir: Dir) -> bool {
     covers(&rects(state, dir), 0, 0, 16, 16)
 }
 
-/// True when the middle of a face is covered, like the center support type.
+/// True when the middle of a face is covered.
 pub fn face_center(state: u32, dir: Dir) -> bool {
     if dir == Dir::Down && in_tag(state, "minecraft:unstable_bottom_center") {
         return false;
@@ -181,7 +181,7 @@ pub fn connection_exception(state: u32) -> bool {
 
 // Fluids.
 
-/// True when the state holds a water source, like a waterlogged block or still water.
+/// True when the state holds a water source.
 pub fn is_water_source(state: u32) -> bool {
     magnetite_data::blocks::fluid(state) == magnetite_data::blocks::Fluid::Water
         && (!state::is(state, "minecraft:water") || state::int(state, "level") == 0)
@@ -254,7 +254,7 @@ pub fn play_varied(level: &mut dyn Level, pos: Pos, sound: &str) {
     play(level, pos, sound, 1.0, pitch);
 }
 
-/// Sets a block with neighbour and client updates, like setBlockAndUpdate.
+/// Sets a block with neighbour and client updates.
 pub fn set(level: &mut dyn Level, pos: Pos, state: u32) -> bool {
     crate::update::set_block(level, pos, state, flags::ALL)
 }

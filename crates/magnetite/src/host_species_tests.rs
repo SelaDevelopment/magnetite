@@ -148,7 +148,7 @@ fn tamed_animals_take_owners_sit_and_wear_collars() {
 fn horses_take_colors_temper_jumps_and_riders() {
     let (mut s, pid, y) = world("species-horse");
     let h = spawn(&mut s, "horse", 2.5, y);
-    // Chestnut with white dots, like Horse.Color and Horse.Style.
+    // Chestnut with white dots.
     assert!(set(&mut s, h, "horse_variant", Val::Long(2 | 3 << 8)));
     assert_eq!(get(&mut s, h, "horse_variant"), Some(Val::Long(2 | 3 << 8)));
     assert!(!set(&mut s, h, "horse_variant", Val::Long(9)));
@@ -495,7 +495,7 @@ fn mob_logic_fields_take_plugin_values() {
     assert_eq!(get(&mut s, pig, "love_ticks"), Some(Val::Long(300)));
     assert_eq!(get(&mut s, pig, "breed_item:minecraft:carrot"), Some(yes()));
     assert_eq!(get(&mut s, pig, "breed_item:minecraft:wheat"), Some(no()));
-    // A locked baby stays a baby, like AgeableMob canAgeUp.
+    // A locked baby stays a baby.
     assert!(set(&mut s, pig, "age", Val::Long(-100)));
     assert!(set(&mut s, pig, "age_locked", yes()));
     for _ in 0..3 {
@@ -613,7 +613,7 @@ fn conversion_counters_are_the_conversion_state() {
     let tadpole = spawn(&mut s, "tadpole", 6.5, y);
     assert!(set(&mut s, tadpole, "age", Val::Long(100)));
     assert_eq!(get(&mut s, tadpole, "age"), Some(Val::Long(100)));
-    // An old enough tadpole grows up at once, like Tadpole setAge.
+    // An old enough tadpole grows up at once.
     assert!(set(&mut s, tadpole, "age", Val::Long(24000)));
     assert!(s.game.entities.get(tadpole).is_none(), "it became a frog");
 }

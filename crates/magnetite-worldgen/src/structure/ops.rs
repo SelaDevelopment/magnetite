@@ -111,7 +111,7 @@ impl Frame {
         self.place_block_with(level, state, x, y, z, |_, _, _, _| true);
     }
 
-    /// Like place_block with a replace check called with the level and the local coordinates.
+    /// Places a block with a replace check called with the level and the local coordinates.
     pub fn place_block_with(
         &self,
         level: &mut Level<'_, '_>,
@@ -331,7 +331,7 @@ impl Frame {
         {
             let s = states::state_with("minecraft:dispenser", &[("facing", facing.name())]);
             self.place_block(level, s, x, y, z);
-            // A refused write leaves no container to fill, like vanilla.
+            // A refused write leaves no container to fill.
             if states::is_block(level.get(p.0, p.1, p.2), "dispenser") {
                 let mut be = BlockEntity::new(p, "minecraft:dispenser");
                 be.set_loot(loot, random.next_long());

@@ -1037,11 +1037,7 @@ impl PiecePlacer for SwampHut {
 }
 
 fn spawn(level: &mut Level<'_, '_>, id: &str, pos: Pos) {
-    level.out.entities.push(EntitySpawn {
-        id: id.into(),
-        pos,
-        nbt: None,
-    });
+    level.out.entities.push(EntitySpawn::mob(id, pos));
 }
 
 /// Buried treasure piece.

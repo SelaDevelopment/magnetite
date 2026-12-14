@@ -20,7 +20,7 @@ pub fn drops(
     crate::loot::drops(level, state, pos, be, None)
 }
 
-/// Drops an item at a block like vanilla popResource.
+/// Drops an item at a block.
 pub fn pop_resource(level: &mut dyn Level, pos: Pos, item: ItemStack) {
     if item.count <= 0 {
         return;

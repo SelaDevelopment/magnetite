@@ -19,7 +19,7 @@ import org.bukkit.World;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
 
-/** Entities as gzip NBT bytes with id and data version, like the Paper unsafe serializeEntity. */
+/** Entities as gzip NBT bytes with id and data version. */
 public final class EntityBytes {
 
     private static final int SERIALIZE = 0;
@@ -106,7 +106,7 @@ public final class EntityBytes {
         return e;
     }
 
-    // Like EntityType create, every entity of the tree needs a type that can be made.
+    // Every entity of the tree needs a type that can be made.
     private static void check(Map<String, Object> tag) {
         NamespacedKey key = tag.get("id") instanceof String s ? NamespacedKey.fromString(s) : null;
         EntityType type = key == null ? null : Registry.ENTITY_TYPE.get(key);

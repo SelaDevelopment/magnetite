@@ -1,4 +1,4 @@
-// Data pack tags and recipes after a load or reload, like MinecraftServer.reloadResources.
+// Data pack tags and recipes after a load or reload.
 
 use crate::game::Game;
 use magnetite_command::cond::{PackTags, pack_tag_names, set_pack_tags, tag_values};

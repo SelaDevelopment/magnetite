@@ -25,7 +25,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Mob;
 import org.jspecify.annotations.Nullable;
 
-/** The Paper mob goal API over the Rust goal selectors, like PaperMobGoals. */
+/** The Paper mob goal API over the Rust goal selectors. */
 public final class MagnetiteMobGoals implements MobGoals {
 
     /** The one instance the server hands out. */
@@ -192,7 +192,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         return new VanillaGoalView<>(mob.getEntityId(), info.uid(), (GoalKey<T>) key, typesOf(info.flags()));
     }
 
-    // True when a listed goal has the key, like the Paper key checks for vanilla and plugin goals.
+    // True when a listed goal has the key.
     private boolean matches(Mob mob, Info info, GoalKey<?> key) {
         if (info.plugin() >= 0) {
             Entry e = entries.get(info.plugin());
@@ -215,7 +215,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         return out;
     }
 
-    // Removes listed goals, stopping running plugin goals first like GoalSelector removeGoal.
+    // Removes listed goals, stopping running plugin goals first.
     private void removeWhere(Mob mob, Predicate<Info> filter) {
         int id = mob.getEntityId();
         List<Integer> uids = new ArrayList<>();
@@ -253,7 +253,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         Objects.requireNonNull(goal, "goal");
         int id = mob.getEntityId();
         if (goal instanceof VanillaGoalView<?> view) {
-            // Adding a vanilla goal object back, as after removing it to change its priority.
+            // Adding a vanilla goal object back.
             if (view.mob == id) {
                 call(new Wire.Writer().i32(RESTORE).i32(id).i32(view.uid).i32(priority));
             }
@@ -448,7 +448,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         return entries.size();
     }
 
-    /** A vanilla goal as plugins see it, like PaperVanillaGoal, run through Rust. */
+    /** A vanilla goal as plugins see it, run through Rust. */
     static final class VanillaGoalView<T extends Mob> implements VanillaGoal<T> {
         final int mob;
         final int uid;

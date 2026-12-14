@@ -863,7 +863,7 @@ fn summon(c: &mut Ctx) -> Result<i32, CommandError> {
         tr(&format!("entity.{}", kind.replace(':', ".")), vec![])
     };
     c.ok(tr("commands.summon.success", vec![name]), true);
-    // A summon counts once whatever it made, like SummonCommand spawnEntity.
+    // A summon counts once whatever it made.
     Ok(1)
 }
 
@@ -1020,7 +1020,7 @@ fn time(c: &mut Ctx) -> Result<i32, CommandError> {
             }
             None => ticks,
         };
-        // A cancelled skip keeps the clock, the feedback stays like Paper.
+        // A cancelled skip keeps the clock, the feedback stays.
         if let Some(skip) = c.server.time_skip(target - now) {
             let w = c.server.world();
             w.day_time += skip;
@@ -1047,7 +1047,7 @@ fn time(c: &mut Ctx) -> Result<i32, CommandError> {
         )
         .into());
     }
-    // A cancelled skip keeps the clock, the feedback stays like Paper.
+    // A cancelled skip keeps the clock, the feedback stays.
     if let Some(skip) = c.server.time_skip(total - now) {
         let w = c.server.world();
         w.day_time = now + skip;
@@ -1060,7 +1060,7 @@ fn time(c: &mut Ctx) -> Result<i32, CommandError> {
     Ok(total as i32)
 }
 
-// Sets the weather like WeatherCommand, drawing a missing duration from the vanilla range.
+// Sets the weather, drawing a missing duration from the vanilla range.
 fn weather(c: &mut Ctx) -> Result<i32, CommandError> {
     use crate::server::{RAIN_DELAY, RAIN_DURATION, THUNDER_DURATION};
     let (kind, key, range) = if c.has("rain") {
@@ -1203,7 +1203,7 @@ fn block_state(raw: &str) -> Result<u32, CommandError> {
     Ok(state)
 }
 
-/// A block argument with its state and the block entity data after it, like vanilla BlockInput.
+/// A block argument with its state and the block entity data after it.
 pub(crate) fn block_input(
     raw: &str,
 ) -> Result<(u32, Option<magnetite_nbt::Compound>), CommandError> {
@@ -1217,7 +1217,7 @@ pub(crate) fn block_input(
     }
 }
 
-/// Loads block entity data into the block entity at a position, like BlockInput.place.
+/// Loads block entity data into the block entity at a position.
 pub(crate) fn apply_block_nbt(
     server: &mut dyn Server,
     pos: [i32; 3],

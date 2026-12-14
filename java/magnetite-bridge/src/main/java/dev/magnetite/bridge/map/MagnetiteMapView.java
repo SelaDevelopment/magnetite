@@ -24,7 +24,7 @@ import org.bukkit.map.MapRenderer;
 import org.bukkit.map.MapView;
 import org.jspecify.annotations.Nullable;
 
-/** A map by id over the saved map data in Rust, like CraftMapView. */
+/** A map by id over the saved map data in Rust. */
 @SuppressWarnings("deprecation")
 public final class MagnetiteMapView implements MapView {
 
@@ -47,7 +47,7 @@ public final class MagnetiteMapView implements MapView {
         renderers.add(new VanillaRenderer());
     }
 
-    /** Creates a fresh map in a world, like CraftServer createMap. */
+    /** Creates a fresh map in a world. */
     public static @Nullable MagnetiteMapView create(World world) {
         HostCall.Result r = HostCall.call(HostCall.SERVER, 0,
                 new Wire.Writer().i32(CREATE).text(world.getKey().toString()).toBytes());
@@ -113,7 +113,7 @@ public final class MagnetiteMapView implements MapView {
 
     @Override
     public boolean isVirtual() {
-        // Like CraftMapView, only views without the vanilla renderer are virtual.
+        // Only views without the vanilla renderer are virtual.
         for (MapRenderer r : renderers) {
             if (r instanceof VanillaRenderer) {
                 return false;
@@ -223,7 +223,7 @@ public final class MagnetiteMapView implements MapView {
     public record Rendered(byte[] colors, List<MapCursor> cursors) {
     }
 
-    /** Draws the map for a player, every renderer in order, like CraftMapView render. */
+    /** Draws the map for a player, every renderer in order. */
     public Rendered render(Player player) {
         byte[] buffer = new byte[128 * 128];
         List<MapCursor> cursors = new ArrayList<>();
@@ -314,7 +314,7 @@ public final class MagnetiteMapView implements MapView {
 
     /** Sends a rendered map to a player. */
     public boolean send(int player, Rendered rendered, int scale, boolean locked) {
-        // Like CraftMapView, hidden cursors stay off the packet.
+        // Hidden cursors stay off the packet.
         List<MapCursor> shown = new ArrayList<>();
         for (MapCursor c : rendered.cursors()) {
             if (c.isVisible()) {

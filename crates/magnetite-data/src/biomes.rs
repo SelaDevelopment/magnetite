@@ -207,7 +207,7 @@ pub fn replace_vanilla(key: &str, nbt: Vec<u8>) -> Option<u32> {
     (id != u32::MAX).then_some(id)
 }
 
-/// Applies one environment attribute entry to a flag below it, like vanilla.
+/// Applies one environment attribute entry to a flag below it.
 pub fn apply_flag(entry: Option<&Value>, below: bool) -> bool {
     let Some(e) = entry else {
         return below;

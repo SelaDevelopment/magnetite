@@ -385,7 +385,7 @@ public final class LevelCalls {
         return out;
     }
 
-    /** Returns the level event data of an effect, like CraftEffect getDataValue. */
+    /** Returns the level event data of an effect. */
     static int effectData(Effect effect, @Nullable Object data) {
         if (data == null) {
             return effect == Effect.ELECTRIC_SPARK ? -1 : 0;

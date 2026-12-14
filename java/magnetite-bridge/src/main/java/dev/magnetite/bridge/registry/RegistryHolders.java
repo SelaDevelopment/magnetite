@@ -21,7 +21,7 @@ import org.bukkit.Keyed;
 import org.bukkit.Sound;
 import org.jspecify.annotations.Nullable;
 
-/** Registry holders and holder sets, like the Paper holder classes, and the RegistrySetProvider service. */
+/** Registry holders and holder sets, and the RegistrySetProvider service. */
 public final class RegistryHolders implements RegistrySetProvider {
 
     /** Creates the service. Called by the service loader. */
@@ -34,7 +34,7 @@ public final class RegistryHolders implements RegistrySetProvider {
         return new SetBuilder<>(registryKey);
     }
 
-    /** A holder of a key only, like TransientReferenceRegistryHolder, used before registries are bound. */
+    /** A holder of a key only, used before registries are bound. */
     record Transient<T extends RegistryElement.Buildable<T, E, ?>, E>(TypedKey<T> key)
             implements RegistryHolder.Reference<T, E> {
 
@@ -95,7 +95,7 @@ public final class RegistryHolders implements RegistrySetProvider {
         }
     }
 
-    /** A holder of an entry made in place, like an inline sound. */
+    /** A holder of an entry made in place. */
     record Inline<T extends RegistryElement.Buildable<T, E, ?>, E>(RegistryKey<T> registryKey, T value)
             implements RegistryHolder.Inlined<T, E> {
 
@@ -129,7 +129,7 @@ public final class RegistryHolders implements RegistrySetProvider {
 
         @Override
         public RegistryHolderSetBuilder<T, E, B> add(T value) {
-            // A registered value becomes a reference like CraftRegistry bukkitToMinecraftHolder, others stay inline.
+            // A registered value becomes a reference, others stay inline.
             if (value instanceof InlineSound) {
                 holders.add(new Inline<>(registryKey, value));
             } else {

@@ -1,4 +1,4 @@
-// Enderman and shulker teleports with their game events, like vanilla randomTeleport.
+// Enderman and shulker teleports with their game events.
 
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::gameevent::{GameEvent, containing};
@@ -61,7 +61,7 @@ impl<P> Entity<P> {
         false
     }
 
-    /// Notes damage a shulker may answer with a teleport, like vanilla Shulker hurtServer.
+    /// Notes damage a shulker may answer with a teleport.
     pub(crate) fn shulker_hurt_note(&mut self) {
         let m = self.m();
         if m.health < m.max_health * 0.5 && self.rng.next_int(4) == 0 {
@@ -90,7 +90,7 @@ impl<P> Entity<P> {
         if self.vehicle.is_some() || !self.is_alive() {
             return false;
         }
-        let mid = self.pos.y + f64::from(self.kind.height) * 0.5;
+        let mid = self.pos.y + f64::from(self.size().height) * 0.5;
         let dir = Vec3::new(self.pos.x - to.x, mid - to.y, self.pos.z - to.z).normalize();
         let x = self.pos.x + (self.rng.next_double() - 0.5) * 8.0 - dir.x * 16.0;
         let y = self.pos.y + (self.rng.next_int(16) - 8) as f64 - dir.y * 16.0;
@@ -128,15 +128,15 @@ impl<P> Entity<P> {
             return false;
         }
         let at = Vec3::new(x, feet, z);
-        let b = Aabb::of_entity(at, self.kind.width, self.kind.height);
-        // Like vanilla canRandomlyTeleportTo, never onto water, nor into a block it avoids.
+        let b = self.size().at(at);
+        // Never onto water, nor into a block it avoids.
         if !box_clear(level, &b)
             || box_has(level, &b, "minecraft:enderman_does_not_teleport_to")
             || blocks::fluid(floor) == Fluid::Water
         {
             return false;
         }
-        // Like Paper randomTeleport, plugins see both places and may move the target.
+        // Plugins see both places and may move the target.
         let from = [old.x, old.y, old.z, 0.0, 0.0];
         let Some(to) = crate::entity_events::teleport(
             crate::entity_events::Who::of(self),

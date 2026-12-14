@@ -1,8 +1,10 @@
 // Unit tests of mob freezing, the freezing effect, freeze damage and effect immunity.
 
 use super::frost::{FROST_SPEED_ID, TICKS_TO_FREEZE, freeze_damage_scale, frost_slowdown};
-use crate::entity::{DamageSource, Entity, spawned};
+use crate::damage_source::hit_cause;
+use crate::entity::{DamageSource, Entity, Level, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
+use crate::physics::BlockView;
 use crate::physics::tests::TestWorld;
 use crate::potion::EffectSpec;
 
@@ -70,7 +72,7 @@ fn the_freezing_effect_chills_a_mob_away_from_snow() {
     cow.add_mob_effect(effect("freezing", 600));
     run(&mut cow, &warm, 50);
     assert_eq!(cow.ticks_frozen(), 50);
-    // Undead, snow golems and burning mobs never freeze, like canFreeze.
+    // Undead, snow golems and burning mobs never freeze.
     let mut z = mob("zombie");
     run(&mut z, &snow(), 50);
     assert_eq!(z.ticks_frozen(), 0);
@@ -149,4 +151,73 @@ fn immune_types_shrug_off_their_effects() {
     cow.add_mob_effect(effect("poison", 100));
     cow.add_mob_effect(effect("freezing", 100));
     assert_eq!(cow.mob_effects.len(), 2);
+}
+
+// A world warm enough to melt snow golems.
+struct Desert(TestWorld);
+
+impl BlockView for Desert {
+    fn block(&self, x: i32, y: i32, z: i32) -> u32 {
+        self.0.block(x, y, z)
+    }
+}
+
+impl Level for Desert {
+    fn tick(&self) -> u64 {
+        100
+    }
+    fn nearest_player(&self, _: Vec3, _: f64) -> Option<NearPlayer> {
+        None
+    }
+    fn player(&self, _: i32) -> Option<NearPlayer> {
+        None
+    }
+    fn snow_golems_melt(&self, _: Vec3) -> bool {
+        true
+    }
+}
+
+#[test]
+fn snow_golems_melt_where_it_is_warm() {
+    let mut golem = mob("snow_golem");
+    let full = golem.mob().unwrap().health;
+    golem.after_ai_step(&TestWorld::default(), &mut Vec::new());
+    assert_eq!(golem.mob().unwrap().health, full, "mild weather is fine");
+    let desert = Desert(TestWorld::default());
+    golem.after_ai_step(&desert, &mut Vec::new());
+    assert_eq!(golem.mob().unwrap().health, full - 1.0);
+    let (src, _) = golem.mob().unwrap().last_damage.unwrap();
+    assert_eq!(src.type_name(), "minecraft:on_fire");
+    assert_eq!(src.note.cause, Some(hit_cause::MELTING));
+    let mut cow = mob("cow");
+    let before = cow.mob().unwrap().health;
+    cow.after_ai_step(&desert, &mut Vec::new());
+    assert_eq!(cow.mob().unwrap().health, before);
+}
+
+#[test]
+fn mobs_land_softly_on_hay_and_slime() {
+    let drop = |block: Option<u32>| {
+        let mut w = TestWorld::default();
+        if let Some(b) = block {
+            w.blocks.insert([0, 0, 0], b);
+        }
+        let mut cow = mob("cow");
+        cow.pos.y = 8.0;
+        cow.on_ground = false;
+        for _ in 0..60 {
+            cow.old_pos = cow.pos;
+            cow.travel(&w, Vec3::ZERO, 1, &mut Vec::new());
+        }
+        let m = cow.mob().unwrap();
+        (m.last_damage.map(|(s, _)| s), 10.0 - m.health)
+    };
+    let hay = magnetite_data::blocks::default_state("hay_block").unwrap();
+    let slime = magnetite_data::blocks::default_state("slime_block").unwrap();
+    let (src, plain) = drop(None);
+    assert_eq!(src.unwrap().type_name(), "minecraft:fall");
+    assert!(plain >= 4.0, "{plain}");
+    let (_, soft) = drop(Some(hay));
+    assert!(soft <= 1.0, "{soft}");
+    assert_eq!(drop(Some(slime)).1, 0.0);
 }

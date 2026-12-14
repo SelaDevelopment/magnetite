@@ -1,4 +1,4 @@
-// Places templates into the live world with vanilla setBlock side effects, like placeInWorld.
+// Places templates into the live world with vanilla setBlock side effects.
 
 use crate::game::Game;
 use magnetite_block::ticking::{fluid_at, fluid_of, place_liquid};
@@ -9,7 +9,7 @@ use magnetite_worldgen::structure::template::Template;
 use magnetite_worldgen::structure::{Mirror, Rotation, geom::transform, states};
 use std::collections::HashSet;
 
-/// How a template goes into the world, like StructurePlaceSettings and the update flags.
+/// How a template goes into the world.
 pub(crate) struct Placement {
     pub mirror: Mirror,
     /// Rotation around the origin.
@@ -20,13 +20,13 @@ pub(crate) struct Placement {
     pub known_shape: bool,
     /// Integrity of a block rot processor sharing one random, none for a whole placement.
     pub integrity: Option<f32>,
-    /// Seed of the randoms, zero takes the clock like createRandom.
+    /// Seed of the randoms, zero takes the clock.
     pub seed: i64,
     /// Vanilla setBlock flags.
     pub flags: u32,
 }
 
-/// Random of a seed like StructureBlockEntity createRandom, the clock for seed zero.
+/// Random of a seed, the clock for seed zero.
 pub(crate) fn create_random(seed: i64) -> LegacyRandomSource {
     let s = if seed == 0 {
         std::time::SystemTime::now()
@@ -47,7 +47,7 @@ pub(crate) fn processed(t: &Template, origin: Pos, p: &Placement) -> (usize, Vec
         return (0, Vec::new());
     }
     let mut rng = p.integrity.map(|_| create_random(p.seed));
-    // Like getRandomPalette, which draws from the shared random when there is one.
+    // Which draws from the shared random when there is one.
     let index = match rng.as_mut() {
         Some(r) => r.next_int_bound(t.palettes.len() as i32) as usize,
         None => t.palette_index((origin[0], origin[1], origin[2])),
@@ -69,7 +69,7 @@ pub(crate) fn processed(t: &Template, origin: Pos, p: &Placement) -> (usize, Vec
     (index, out)
 }
 
-/// Containers that roll a loot seed when placed, like RandomizableContainer.
+/// Containers that roll a loot seed when placed.
 fn randomizable(kind: &str) -> bool {
     matches!(
         kind.strip_prefix("minecraft:").unwrap_or(kind),
@@ -89,7 +89,7 @@ fn is_source(f: Option<magnetite_block::ticking::FluidState>) -> bool {
     f.is_some_and(|f| f.source)
 }
 
-// Like LiquidBlockContainer placeLiquid, only a water source fills a waterloggable block.
+// Only a water source fills a waterloggable block.
 fn fill(level: &mut dyn Level, pos: Pos, f: magnetite_block::ticking::FluidState) {
     if f.source && f.is_water() {
         let s = level.block(pos);
@@ -97,7 +97,6 @@ fn fill(level: &mut dyn Level, pos: Pos, f: magnetite_block::ticking::FluidState
     }
 }
 
-// Like Block updateFromNeighbourShapes.
 fn from_neighbour_shapes(level: &mut dyn Level, s: u32, pos: Pos) -> u32 {
     let mut new = s;
     for d in Dir::SHAPE_ORDER {
@@ -108,7 +107,7 @@ fn from_neighbour_shapes(level: &mut dyn Level, s: u32, pos: Pos) -> u32 {
     new
 }
 
-// Like updateShapeAtEdge, each face between a placed block and an outside one updates both.
+// Each face between a placed block and an outside one updates both.
 fn shapes_at_edge(level: &mut dyn Level, placed: &[Pos], fl: u32) {
     let inside: HashSet<Pos> = placed.iter().copied().collect();
     let fl = fl & !flags::NEIGHBORS;
@@ -246,7 +245,7 @@ pub(crate) fn place(game: &mut Game, t: &Template, origin: Pos, p: &Placement) -
     true
 }
 
-// Entity position inside a template after a mirror and a rotation, like the Vec3 transform.
+// Entity position inside a template after a mirror and a rotation.
 fn transform_vec(v: (f64, f64, f64), mirror: Mirror, rot: Rotation) -> (f64, f64, f64) {
     let (mut x, y, mut z) = v;
     match mirror {
@@ -282,7 +281,7 @@ fn turn(d: Dir, rot: Rotation) -> Dir {
     }
 }
 
-// Facing of a hanging entity after placement, like HangingEntity rotate then mirror.
+// Facing of a hanging entity after placement.
 fn hanging(d: Dir, mirror: Mirror, rot: Rotation) -> Dir {
     let d = turn(d, rot);
     let flip = matches!(
@@ -295,7 +294,7 @@ fn hanging(d: Dir, mirror: Mirror, rot: Rotation) -> Dir {
 // Painting facing values in 2D data order, south west north east.
 const PLANE_2D: [Dir; 4] = [Dir::South, Dir::West, Dir::North, Dir::East];
 
-/// Turns the saved data of a template entity for its new place, like placeEntities.
+/// Turns the saved data of a template entity for its new place.
 pub(crate) fn entity_tag(
     nbt: &Compound,
     pos: (f64, f64, f64),
@@ -361,7 +360,7 @@ pub(crate) fn entity_tag(
     tag
 }
 
-/// Saved data of the template entities at their place in the world, like placeEntities.
+/// Saved data of the template entities at their place in the world.
 pub(crate) fn placed_entities(t: &Template, origin: Pos, p: &Placement) -> Vec<Compound> {
     t.entities
         .iter()

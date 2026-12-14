@@ -115,7 +115,7 @@ fn show(s: &ItemStack) -> String {
     out
 }
 
-// A roll with nothing but a random, like an empty loot context.
+// A roll with nothing but a random.
 struct Plain<'a>(&'a mut Rng);
 
 impl LootEnv for Plain<'_> {

@@ -30,7 +30,7 @@ pub struct FallingData {
     pub block_data: Option<Compound>,
     /// True for concrete powder that hardens in water.
     pub concrete: bool,
-    /// Breaks after falling too long, like the Paper autoExpire field.
+    /// Breaks after falling too long.
     pub auto_expire: bool,
 }
 
@@ -82,7 +82,7 @@ pub fn state_from_tag(tag: &Tag) -> Option<u32> {
     }
 }
 
-/// Saved form of a block state like vanilla, the id alone for a default state.
+/// Saved form of a block state, the id alone for a default state.
 pub fn state_tag(state: u32) -> Tag {
     let Some(b) = blocks::block_of_state(state) else {
         return Tag::from("minecraft:air");
@@ -222,7 +222,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of a falling block like vanilla FallingBlockEntity.tick, up to the landing.
+    /// One tick of a falling block, up to the landing.
     pub fn tick_falling(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> FallStep {
         let Body::Falling(f) = &mut self.body else {
             return FallStep::Falling;

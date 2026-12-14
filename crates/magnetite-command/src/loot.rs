@@ -73,7 +73,7 @@ pub fn loot(c: &mut Ctx) -> R {
                 .strip_prefix("minecraft:")
                 .unwrap_or(&t.kind)
                 .to_owned();
-            // A mob may carry its own table, like Mob getLootTable.
+            // A mob may carry its own table.
             let own = c.server.entity_nbt(t.id).and_then(|n| {
                 n.get("DeathLootTable")
                     .and_then(Tag::as_str)
@@ -96,6 +96,7 @@ pub fn loot(c: &mut Ctx) -> R {
                 LootReq::Entity {
                     id: t.id,
                     killer: c.source.player,
+                    at: c.source.pos,
                 },
             )
         }
@@ -146,7 +147,7 @@ pub fn loot(c: &mut Ctx) -> R {
     {
         return Err(failed("argument.id.unknown", text(&table)));
     }
-    // The fishing spot is checked after its table, like getLoadedBlockPos in vanilla.
+    // The fishing spot is checked after its table.
     if let LootReq::Fish { pos, .. } = &req {
         crate::util::loaded_pos(&*c.server, &c.env.dim, *pos)?;
     }
@@ -156,7 +157,7 @@ pub fn loot(c: &mut Ctx) -> R {
         "replace" => {
             use magnetite_entity::slot_source::SlotOwner;
             let slot = c.arg("slot").unwrap_or("").to_owned();
-            // The slot argument names one slot, like SlotArgument.
+            // The slot argument names one slot.
             let start = match magnetite_entity::slot_source::slot_range(&slot).as_deref() {
                 Some([n]) => *n,
                 Some(_) => return Err(failed("slot.only_single_allowed", text(&slot))),
@@ -175,7 +176,7 @@ pub fn loot(c: &mut Ctx) -> R {
                     )
                     .into());
                 }
-                // A start outside the container fails with its number, like blockReplace.
+                // A start outside the container fails with its number.
                 if c.server.item_slot(SlotOwner::Block(pos), start).is_none() {
                     return Err(failed("commands.item.target.no_such_slot", num(start)));
                 }
@@ -186,7 +187,7 @@ pub fn loot(c: &mut Ctx) -> R {
                     .map(|t| SlotOwner::Entity(t.id))
                     .collect()
             };
-            // Slots follow on by number from the start, like setSlots.
+            // Slots follow on by number from the start.
             for &o in &owners {
                 for i in 0..count {
                     let item = drops.get(i).cloned().unwrap_or_default();

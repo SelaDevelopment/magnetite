@@ -1,13 +1,20 @@
 // Bees, pollinating flowers and carrying nectar to a hive.
 
-use crate::entity::{Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
 use crate::math::{Vec3, mth};
+use crate::potion::{EffectApply, EffectSpec};
 use magnetite_data::entity_data::bee;
 use magnetite_protocol::types::MetaValue;
 use std::collections::HashSet;
 use std::sync::OnceLock;
 
+const ROLLS: i8 = 2;
+const STUNG: i8 = 4;
 const NECTAR: i8 = 8;
+/// Ticks between two tries to sting.
+const REST: i32 = 20;
+/// Ticks under water a bee stands.
+const SOAKED: i32 = 20;
 
 /// What a bee is doing.
 #[derive(Debug, Clone, Default)]
@@ -17,6 +24,10 @@ pub struct BeeState {
     hive: Option<[i32; 3]>,
     timer: i32,
     work: i32,
+    // Ticks since it lost its sting.
+    since_sting: i32,
+    // Ticks under water without a break.
+    soaked: i32,
 }
 
 impl BeeState {
@@ -89,25 +100,72 @@ fn nearest(
     best.map(|b| b.0)
 }
 
-// The nearest bee home with space within 20 blocks from the poi index, like LocateHiveGoal.
+// The nearest bee home with space within 20 blocks from the poi index.
 fn locate_hive(level: &impl Level, at: Vec3) -> Option<[i32; 3]> {
     let c = [mth::floor(at.x), mth::floor(at.y), mth::floor(at.z)];
     let Some(mut homes) = level.pois_in_range("minecraft:bee_home", c, 20) else {
         // Levels without an index look at the blocks around.
         return nearest(level, at, 12, is_hive);
     };
-    homes.retain(|h| level.hive_bees(*h).is_none_or(|n| n < 3));
+    homes.retain(|h| level.hive_full(*h) != Some(true));
     let d = |h: &[i32; 3]| (0..3).map(|i| i64::from(h[i] - c[i]).pow(2)).sum::<i64>();
     homes.into_iter().min_by_key(d)
+}
+
+fn bee_target<P>(e: &Entity<P>, level: &impl Level) -> Option<NearPlayer> {
+    let id = e.mob()?.x.target?;
+    let found = level.player(id).or_else(|| level.living(id));
+    found.filter(|t| t.attackable)
+}
+
+/// The goal of an angry bee.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Sting {
+    // Ticks until it may sting.
+    rest: i32,
+}
+
+impl Sting {
+    /// Flies at the target and stings it once it is in reach.
+    pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
+        let Some(t) = bee_target(e, level) else {
+            return;
+        };
+        let eye = t.pos + Vec3::new(0.0, t.eye_height, 0.0);
+        e.m().look.set_look_at(eye);
+        e.m().x.fly_to = Some(t.pos + Vec3::new(0.0, t.eye_height * 0.6, 0.0));
+        self.rest = (self.rest - 1).max(0);
+        if self.rest == 0
+            && super::goals::within_reach(e, &t)
+            && super::zombie_targets::sees(e, level, &t)
+        {
+            self.rest = REST;
+            super::goals::swing_for_attack(e, fx);
+            fx.push(Effect::Game(GameOp::Melee {
+                attacker: e.id,
+                target: t.id,
+                damage: e.m().x.attack,
+            }));
+        }
+    }
 }
 
 impl<P> Entity<P> {
     /// One tick of bee behaviour, steering toward flowers and the hive.
     pub(crate) fn bee_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let mut st = self.m().x.bee.take().unwrap_or_default();
+        let (angry, stung) = (self.raging(level), self.has_stung());
+        self.wear_out(&mut st, level.tick(), stung, fx);
+        self.roll(level, angry && !stung);
+        if angry {
+            self.m().x.bee = Some(st);
+            return;
+        }
         st.timer -= 1;
         let pos = self.pos;
-        if st.nectar {
+        if st.nectar && stung {
+            // A bee without its sting stays out of the hive.
+        } else if st.nectar {
             if st.hive.is_none() && st.timer <= 0 {
                 st.timer = 100;
                 st.hive = locate_hive(level, pos);
@@ -155,6 +213,74 @@ impl<P> Entity<P> {
         self.m().x.bee = Some(st);
     }
 
+    // Water harms a bee, and one that stung dies some time later.
+    fn wear_out(&mut self, st: &mut BeeState, tick: u64, stung: bool, fx: &mut Vec<Effect>) {
+        st.soaked = if self.in_water { st.soaked + 1 } else { 0 };
+        if st.soaked > SOAKED {
+            self.hurt(&DamageSource::named("minecraft:drown"), 1.0, tick, fx);
+        }
+        if !stung {
+            return;
+        }
+        st.since_sting += 1;
+        let odds = (1200 - st.since_sting).clamp(1, 1200);
+        if st.since_sting % 5 == 0 && self.rng.next_int(odds) == 0 {
+            let all = self.m().health;
+            self.hurt(&DamageSource::named("minecraft:generic"), all, tick, fx);
+        }
+    }
+
+    // A bee about to sting turns its sting forward.
+    fn roll(&mut self, level: &impl Level, ready: bool) {
+        let near =
+            ready && bee_target(self, level).is_some_and(|t| t.pos.distance_sqr(self.pos) < 4.0);
+        self.set_bee_flag(ROLLS, near);
+    }
+
+    /// True once a bee lost its sting.
+    pub(crate) fn has_stung(&self) -> bool {
+        let flags = self.meta.get(bee::DATA_FLAGS_ID.index);
+        self.kind.name == "minecraft:bee"
+            && matches!(flags, Some(MetaValue::Byte(b)) if b & STUNG != 0)
+    }
+
+    /// True while an angry bee has a target and its sting.
+    pub(crate) fn may_sting(&mut self, level: &impl Level) -> bool {
+        self.raging(level) && !self.has_stung() && bee_target(self, level).is_some()
+    }
+
+    /// Leaves the sting of a bee in what it hurt, with its poison, and calms the bee.
+    pub fn lose_sting(&mut self, target: i32, living: bool, difficulty: u8, fx: &mut Vec<Effect>) {
+        let seconds = match difficulty {
+            2 => 10,
+            3 => 18,
+            _ => 0,
+        };
+        if living
+            && seconds > 0
+            && let Some(poison) = magnetite_data::registries::MOB_EFFECT.id("poison")
+        {
+            fx.push(Effect::MobEffect(EffectApply {
+                target,
+                spec: EffectSpec {
+                    effect: poison as i32,
+                    amplifier: 0,
+                    duration: seconds * 20,
+                    ambient: false,
+                    visible: true,
+                    icon: true,
+                },
+                scale: 1.0,
+                source: Some(self.id),
+                origin: Some(self.id),
+                cause: crate::entity_events::cause::ATTACK,
+            }));
+        }
+        self.set_bee_flag(STUNG, true);
+        self.stop_being_angry();
+        self.play_sound("minecraft:entity.bee.sting", 1.0, 1.0, fx);
+    }
+
     fn set_bee_flag(&mut self, bit: i8, on: bool) {
         let idx = bee::DATA_FLAGS_ID.index;
         let cur = match self.meta.get(idx) {
@@ -162,6 +288,12 @@ impl<P> Entity<P> {
             _ => 0,
         };
         let v = if on { cur | bit } else { cur & !bit };
-        self.meta.set(idx, MetaValue::Byte(v));
+        if v != cur {
+            self.meta.set(idx, MetaValue::Byte(v));
+        }
     }
 }
+
+#[cfg(test)]
+#[path = "bee_tests.rs"]
+mod tests;

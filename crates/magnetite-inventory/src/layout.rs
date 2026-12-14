@@ -49,7 +49,7 @@ pub fn new_menu(id: i32, kind: Kind, title: Component) -> Menu {
         Kind::Generic(rows) => plain(&mut m, rows * 9),
         Kind::Generic3x3 => plain(&mut m, 9),
         Kind::Hopper => plain(&mut m, 5),
-        // Like JukeboxMenu, a chest menu with one data slot that starts with no position.
+        // A chest menu with one data slot that starts with no position.
         Kind::Jukebox => {
             plain(&mut m, 27);
             m.data = vec![-1];
@@ -165,7 +165,7 @@ pub fn new_menu(id: i32, kind: Kind, title: Component) -> Menu {
     m
 }
 
-// True when an item is worn in a mount slot by the mount type, like isEquippableInSlot.
+// True when an item is worn in a mount slot by the mount type.
 fn mount_fits(m: &Menu, s: &ItemStack, slot: &str) -> bool {
     let Some(v) = magnetite_data::item_components::by_id(s.item, "minecraft:equippable") else {
         return false;
@@ -188,7 +188,7 @@ fn mount_fits(m: &Menu, s: &ItemStack, slot: &str) -> bool {
     }
 }
 
-// Shift click in a mount menu, like AbstractMountInventoryMenu.quickMoveStack.
+// Shift click in a mount menu.
 fn mount_quick_move(m: &mut Menu, i: usize, clicked: ItemStack) -> ItemStack {
     let mut s = clicked.clone();
     let start = m.own.len();
@@ -293,7 +293,7 @@ pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
         Role::MapExtra => {
             is(s, "minecraft:paper") || is(s, "minecraft:map") || is(s, "minecraft:glass_pane")
         }
-        // Smithing slots go by item type like the vanilla property sets the client knows.
+        // Smithing slots go by item type.
         Role::Template => {
             let r = recipes();
             r.smithing.iter().any(|&k| match &r.all[k].kind {

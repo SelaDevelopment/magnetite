@@ -1,4 +1,4 @@
-// Sulfur cubes caught in a bucket and let out again, like SulfurCube saveToBucketTag.
+// Sulfur cubes caught in a bucket and let out again.
 
 use super::equip::BODY;
 use crate::entity::Entity;
@@ -7,7 +7,7 @@ use magnetite_data::entity_data::entity as base;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
-/// Flags a bucket keeps only while they are set, like saveDefaultDataToBucketTag.
+/// Flags a bucket keeps only while they are set.
 const FLAGS: [&str; 6] = [
     "NoAI",
     "Silent",
@@ -66,7 +66,7 @@ pub fn sulfur_cube_bucket<P>(e: &Entity<P>) -> Option<ItemStack> {
     item_from_nbt(&c)
 }
 
-/// Saved data of the sulfur cube a bucket lets out, like MobBucketItem spawn.
+/// Saved data of the sulfur cube a bucket lets out.
 pub fn sulfur_bucket_spawn_data(bucket: &ItemStack) -> Compound {
     let tag = item_to_nbt(bucket);
     let comps = tag

@@ -172,7 +172,7 @@ struct Ctx<'a> {
     placed: Placed,
 }
 
-// Trees write with the known shape flag like vanilla, so their blocks ask for no post processing.
+// Trees write with the known shape flag, so their blocks ask for no post processing.
 fn set_trunk(c: &mut Ctx, r: &mut Region, q: Pos, s: u32) {
     c.placed.trunks.insert(q);
     r.set_known_shape(q, s);

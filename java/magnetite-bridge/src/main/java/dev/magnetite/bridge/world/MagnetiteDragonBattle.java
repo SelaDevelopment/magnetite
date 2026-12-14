@@ -23,7 +23,7 @@ import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** The dragon fight of an end world, backed by the Rust fight like CraftDragonBattle. */
+/** The dragon fight of an end world, backed by the Rust fight. */
 public final class MagnetiteDragonBattle implements DragonBattle {
 
     private static final int GET = 0;
@@ -221,7 +221,7 @@ public final class MagnetiteDragonBattle implements DragonBattle {
         return world.hashCode();
     }
 
-    /** The boss bar of the fight, like a CraftBossBar over the vanilla dragon event. */
+    /** The boss bar of the fight. */
     private final class DragonBar implements BossBar {
 
         private Bar bar() {

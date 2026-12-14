@@ -122,7 +122,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteWorld extends AbstractWorld {
 
-    /** Name of the only world, the same as a vanilla level. */
+    /** Name of the only world. */
     public static final String NAME = "world";
 
     private final int id;
@@ -461,7 +461,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return everyone().size();
     }
 
-    /** Block metadata of one world, keyed by position like CraftBukkit. */
+    /** Block metadata of one world, keyed by position. */
     static final class BlockMetadata extends MetadataStoreBase<Block> {
         @Override
         protected String disambiguate(Block block, String metadataKey) {
@@ -543,7 +543,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return min - 1;
     }
 
-    // Biomes, one per block like vanilla since 26.4.
+    // Biomes, one per block.
 
     @Override
     public Biome getBiome(int x, int y, int z) {
@@ -555,7 +555,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         WorldData.setBiomes(this, new int[] {x, y, z, WorldData.settable(biome)});
     }
 
-    // Sets every block of the column, like the old two dimensional biome API.
+    // Sets every block of the column.
     @Override
     public void setBiome(int x, int z, Biome biome) {
         int id = WorldData.settable(biome);
@@ -647,12 +647,8 @@ public final class MagnetiteWorld extends AbstractWorld {
 
     @Override
     public @Nullable Entity getEntity(UUID uuid) {
-        for (Entity e : everyone()) {
-            if (e.getUniqueId().equals(uuid)) {
-                return e;
-            }
-        }
-        return null;
+        Entity found = Bukkit.getEntity(uuid);
+        return found != null && found.getWorld() == this ? found : null;
     }
 
     @Override
@@ -690,7 +686,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         if (location == null || item == null) {
             throw new IllegalArgumentException("Location and ItemStack cannot be null");
         }
-        // Like CraftWorld dropItem, a tossed item that waits ten ticks.
+        // A tossed item that waits ten ticks.
         ThreadLocalRandom r = ThreadLocalRandom.current();
         Map<String, Object> stone = Nbt.compound();
         stone.put("id", "minecraft:stone");
@@ -712,7 +708,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return dropped;
     }
 
-    // Like vanilla, natural drops land at a random spot within a quarter block of the center.
+    // Natural drops land at a random spot within a quarter block of the center.
     @Override
     public Item dropItemNaturally(Location location, ItemStack item,
             @Nullable Consumer<? super Item> function) {
@@ -887,7 +883,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return MoonPhase.getPhase(getFullTime() / 24000L);
     }
 
-    // Like Paper 26.x, every world lives in its dimension folder of the level folder.
+    // Every world lives in its dimension folder of the level folder.
     @Override
     public Path getWorldPath() {
         Path level = Bukkit.getServer().getLevelDirectory();
@@ -902,7 +898,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return d == null ? getViewDistance() : d[2];
     }
 
-    // Distances of this world, enforced by Rust for the players in it like the Paper chunk loader.
+    // Distances of this world, enforced by Rust for the players in it.
 
     @Override
     public void setViewDistance(int viewDistance) {
@@ -930,7 +926,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         WorldQueries.setDistance(this, WorldQueries.SEND, viewDistance);
     }
 
-    // Void damage, like the fields Paper keeps on each world.
+    // Void damage.
 
     @Override
     public boolean isVoidDamageEnabled() {
@@ -994,7 +990,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return MagnetiteDragonBattle.of(this);
     }
 
-    // Entities a plugin builds before they join, like the unspawned entities of Paper.
+    // Entities a plugin builds before they join.
 
     @Override
     public <T extends Entity> T createEntity(Location location, Class<T> clazz) {
@@ -1113,7 +1109,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return getBlockAt(location.getBlockX(), location.getBlockY(), location.getBlockZ());
     }
 
-    // Loaded chunks and chunks saved on disk were generated, like Paper.
+    // Loaded chunks and chunks saved on disk were generated.
     @Override
     public boolean isChunkGenerated(int x, int z) {
         if (isChunkLoaded(x, z)) {
@@ -1162,7 +1158,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         loadChunk(chunk.getX(), chunk.getZ(), true);
     }
 
-    // Unloads a chunk that no player, forced chunk or ticket holds, like Paper unloadChunk.
+    // Unloads a chunk that no player, forced chunk or ticket holds.
     @Override
     public boolean unloadChunk(int x, int z, boolean save) {
         if (!isChunkLoaded(x, z)) {
@@ -1274,7 +1270,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return out;
     }
 
-    // A chunk is in use while a player sees it, like the player tickets of Paper.
+    // A chunk is in use while a player sees it.
     @Override
     public boolean isChunkInUse(int x, int z) {
         return isChunkLoaded(x, z) && !getPlayersSeeingChunk(x, z).isEmpty();
@@ -1542,7 +1538,7 @@ public final class MagnetiteWorld extends AbstractWorld {
     public void setStorm(boolean hasStorm) {
         storm = hasStorm;
         setWeather(1, hasStorm);
-        // Like Paper, the rain and the forced clear weather start over.
+        // The rain and the forced clear weather start over.
         setWeatherDuration(0);
         setClearWeatherDuration(0);
     }
@@ -1730,7 +1726,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return ruleText(rule) != null || Registry.GAME_RULE.get(NamespacedKey.minecraft(rule)) != null;
     }
 
-    // Lightning, explosions and falling blocks, run by Rust like the vanilla calls.
+    // Lightning, explosions and falling blocks, run by Rust.
 
     @Override
     public LightningStrike strikeLightning(Location loc) {
@@ -1779,7 +1775,7 @@ public final class MagnetiteWorld extends AbstractWorld {
                 source == null ? -1 : source.getEntityId(), excludeSourceFromDamage);
     }
 
-    // A falling block entity with the block data, at the exact location like Paper.
+    // A falling block entity with the block data, at the exact location.
     @Override
     public FallingBlock spawnFallingBlock(Location location, BlockData data) {
         if (location == null) {
@@ -1817,7 +1813,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return spawnFallingBlock(location, material.createBlockData());
     }
 
-    // An arrow shot from the location like AbstractArrow shoot, with a half degree spread.
+    // An arrow shot from the location, with a half degree spread.
     @Override
     @SuppressWarnings("unchecked")
     public <T extends AbstractArrow> T spawnArrow(Location location, Vector direction,
@@ -1857,7 +1853,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return (T) e;
     }
 
-    // Level events, the effects of the Effect enum, for the players in range like CraftWorld.
+    // Level events, the effects of the Effect enum, for the players in range.
 
     @Override
     public void playEffect(Location location, Effect effect, int data, int radius) {
@@ -1932,7 +1928,7 @@ public final class MagnetiteWorld extends AbstractWorld {
                 new int[] {findUnexplored ? 1 : 0}, List.of(structureType.getKey().toString())));
     }
 
-    // The old structure types map to the new ones like CraftWorld does.
+    // The old structure types map to the new ones.
     @Override
     public @Nullable Location locateNearestStructure(Location origin, StructureType structureType,
             int radius, boolean findUnexplored) {
@@ -1999,7 +1995,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         };
     }
 
-    // Biome climate of the block biome like CraftWorld.
+    // Biome climate of the block biome.
 
     @Override
     public double getTemperature(int x, int y, int z) {
@@ -2013,7 +2009,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return c == null ? 0.4 : c[2];
     }
 
-    // Since 26.4 the computed biome is the stored block biome, like getBiome.
+    // Since 26.4 the computed biome is the stored block biome.
     @Override
     public Biome getComputedBiome(int x, int y, int z) {
         return getBiome(x, y, z);
@@ -2176,7 +2172,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return tree(location, random, type, statePredicate == null ? state -> true : statePredicate);
     }
 
-    // Like CraftWorld, the delegate gets every block and the tree itself places nothing.
+    // The delegate gets every block and the tree itself places nothing.
     @Override
     public boolean generateTree(Location location, TreeType type, BlockChangeDelegate delegate) {
         return tree(location, ThreadLocalRandom.current(), type, state -> {
@@ -2223,7 +2219,7 @@ public final class MagnetiteWorld extends AbstractWorld {
         return true;
     }
 
-    // Lightning rods and the strike spot of a thunderstorm, found like the vanilla search.
+    // Lightning rods and the strike spot of a thunderstorm, found.
 
     private @Nullable Location spot(int kind, Location location) {
         Wire.Writer w = new Wire.Writer().i32(kind).i32(location.getBlockX()).i32(location.getBlockY())
@@ -2373,7 +2369,7 @@ public final class MagnetiteWorld extends AbstractWorld {
                 .i32(Float.floatToIntBits(rate)).toBytes(), new int[0]);
     }
 
-    // Generation states, generated for loaded and saved chunks like the Paper chunk status.
+    // Generation states, generated for loaded and saved chunks.
 
     @Override
     public ChunkGenerationState getChunkGenerationState(int x, int z) {
@@ -2387,14 +2383,14 @@ public final class MagnetiteWorld extends AbstractWorld {
         return CompletableFuture.completedFuture(getChunkGenerationState(x, z));
     }
 
-    // Like CraftWorld, an empty snapshot holds air under full sky light with plains biomes.
+    // An empty snapshot holds air under full sky light with plains biomes.
     @Override
     public ChunkSnapshot getEmptyChunkSnapshot(int x, int z, boolean includeBiome,
             boolean includeBiomeTemp) {
         return MagnetiteChunkSnapshot.empty(this, x, z, includeBiome || includeBiomeTemp);
     }
 
-    // A ray trace built from a configuration, like CraftWorld.
+    // A ray trace built from a configuration.
 
     @Override
     public @Nullable RayTraceResult rayTrace(
@@ -2472,7 +2468,7 @@ public final class MagnetiteWorld extends AbstractWorld {
             return this;
         }
 
-        // The shapes blocks are hit with, like the block modes of a vanilla clip context.
+        // The shapes blocks are hit with.
         @Override
         public RayTraceConfig blockCollisionMode(BlockCollisionMode blockCollisionMode) {
             this.mode = switch (blockCollisionMode) {

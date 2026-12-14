@@ -1,20 +1,13 @@
-// Who an attack spares, like isAlliedTo with the considersEntityAsAlly overrides.
+// Who an attack spares.
 
 use super::attack::Arena;
 use crate::game::GameEntity;
+use crate::names::holder;
 use magnetite_command::score::Scoreboard;
 use magnetite_entity::{DamageSource, Store};
 use magnetite_protocol::types::MetaValue;
 
-// Scoreboard holder name of an entity, the player name or the UUID.
-fn holder(e: &GameEntity) -> String {
-    match e.player() {
-        Some(p) => p.link.profile.name.clone(),
-        None => e.uuid.to_string(),
-    }
-}
-
-// Team of an entity, like getTeam.
+// Team of an entity.
 fn team<'s>(teams: Option<&'s Scoreboard>, e: &GameEntity) -> Option<&'s str> {
     let t = teams?.team_of(&holder(e))?;
     Some(t.name.as_str())
@@ -26,7 +19,7 @@ fn team_by_id(teams: Option<&Scoreboard>, id: i32) -> Option<&str> {
     Some(teams?.team_of(&name)?.name.as_str())
 }
 
-/// True for a tamed animal, like TamableAnimal isTame.
+/// True for a tamed animal.
 pub(crate) fn is_tame(e: &GameEntity) -> bool {
     if !magnetite_entity::mob::nbt::is_tamable(e.kind.name) {
         return false;
@@ -35,12 +28,12 @@ pub(crate) fn is_tame(e: &GameEntity) -> bool {
     matches!(e.meta.get(idx), Some(MetaValue::Byte(b)) if b & 4 != 0)
 }
 
-/// True when a tamed animal belongs to an entity, like isOwnedBy.
+/// True when a tamed animal belongs to an entity.
 pub(crate) fn owned_by(e: &GameEntity, owner: &GameEntity) -> bool {
     e.mob().and_then(|m| m.x.owner) == Some(owner.id) || e.owner_uuid() == Some(owner.uuid)
 }
 
-// The owner of a tamed animal by id, like getRootOwner for an owner that is not tamed.
+// The owner of a tamed animal by id.
 fn owner_id(e: &GameEntity) -> Option<i32> {
     e.mob().and_then(|m| m.x.owner)
 }
@@ -65,7 +58,7 @@ fn same_team(teams: Option<&Scoreboard>, me: &GameEntity, other: &GameEntity) ->
     team(teams, me).is_some_and(|t| team(teams, other) == Some(t))
 }
 
-// Whether one entity takes another for an ally, like considersEntityAsAlly.
+// Whether one entity takes another for an ally.
 fn considers(teams: Option<&Scoreboard>, me: &GameEntity, other: &GameEntity) -> bool {
     if is_tame(me) {
         if owned_by(me, other) && other.is_player() {
@@ -103,12 +96,12 @@ fn illager_considers_id(teams: Option<&Scoreboard>, me: &GameEntity, id: i32) ->
     team(teams, me).is_some_and(|t| team_by_id(teams, id) == Some(t))
 }
 
-/// True when two entities are allies, like Entity isAlliedTo.
-pub(crate) fn allied(a: &Arena<'_>, me: &GameEntity, other: &GameEntity) -> bool {
-    me.id == other.id || considers(a.teams, me, other) || considers(a.teams, other, me)
+/// True when two entities are allies.
+pub(crate) fn allied(teams: Option<&Scoreboard>, me: &GameEntity, other: &GameEntity) -> bool {
+    me.id == other.id || considers(teams, me, other) || considers(teams, other, me)
 }
 
-/// True unless pvp is off or two players share a team without friendly fire, like canHarmPlayer.
+/// True unless pvp is off or two players share a team without friendly fire.
 pub(crate) fn can_harm(a: &Arena<'_>, attacker: &GameEntity, victim: &GameEntity) -> bool {
     if !attacker.is_player() || !victim.is_player() {
         return true;
@@ -129,7 +122,7 @@ fn harm_allowed(pvp: bool, teams: Option<&Scoreboard>, victim: &str, attacker: &
     theirs.is_none_or(|t| t.name != mine.name) || mine.friendly_fire
 }
 
-/// True when a player may harm another known by ids, like canHarmPlayer for an arrow owner.
+/// True when a player may harm another known by ids.
 pub(crate) fn can_harm_ids(teams: Option<&Scoreboard>, attacker: i32, victim: i32) -> bool {
     let pvp = crate::survival::rules::pvp();
     let names = crate::survival::damage::remembered_name(victim)
@@ -140,7 +133,7 @@ pub(crate) fn can_harm_ids(teams: Option<&Scoreboard>, attacker: i32, victim: i3
     }
 }
 
-/// True when a hit may hurt a player, like the canHarmPlayer check of hurtServer.
+/// True when a hit may hurt a player.
 pub(crate) fn player_hit_allowed(
     teams: &Scoreboard,
     entities: &Store<GameEntity>,

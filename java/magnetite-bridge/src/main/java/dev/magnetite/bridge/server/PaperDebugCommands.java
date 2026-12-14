@@ -182,11 +182,11 @@ final class PaperDebugCommands {
             sender.sendMessage(text("Too many arguments!", RED));
             return;
         }
-        // Natural spawning keeps one cap per world, like Paper with per player mob spawns off.
+        // Natural spawning keeps one cap per world.
         sender.sendMessage(text("Use '/paper mobcaps' for worlds where per-player mob spawning is disabled.", RED));
     }
 
-    // Like Paper NaturalSpawner globalLimitForCategory, the limit of the world scaled by the spawnable chunks.
+    // The limit of the world scaled by the spawnable chunks.
     private static int globalLimit(World world, String category, int chunks) {
         SpawnCategory spawn = SPAWN.get(category);
         int limit = spawn == null ? -1 : world.getSpawnLimit(spawn);

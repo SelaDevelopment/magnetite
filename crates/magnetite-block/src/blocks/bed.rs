@@ -19,6 +19,42 @@ fn bed_dir(state: u32) -> Dir {
     }
 }
 
+/// True for every kind of bed.
+pub fn is_bed(state: u32) -> bool {
+    magnetite_data::block_data::of_state(state).is_a("AbstractBedBlock")
+}
+
+/// True for straw beds, which fall apart after one night.
+pub fn is_straw_bed(state: u32) -> bool {
+    crate::state::name(state) == "minecraft:straw_bed"
+}
+
+/// Removes both halves of a bed and explodes in its place, straw beds only fall apart.
+pub fn blow_up_bed(level: &mut dyn Level, head_pos: Pos, head: u32) {
+    if is_straw_bed(head) {
+        break_straw_bed(level, head_pos);
+        return;
+    }
+    let foot = offset(head_pos, facing(head).opposite());
+    crate::update::remove_block(level, head_pos, false);
+    if same_block(level.block(foot), head) {
+        crate::update::remove_block(level, foot, false);
+    }
+    let c = head_pos.map(|v| f64::from(v) + 0.5);
+    let gone = (head_pos, head);
+    level.explode(c, 5.0, true, "minecraft:bad_respawn_point", None, gone);
+}
+
+/// Takes a straw bed apart with its sound.
+pub fn break_straw_bed(level: &mut dyn Level, pos: Pos) {
+    if !is_straw_bed(level.block(pos)) {
+        return;
+    }
+    let c = pos.map(|v| f64::from(v) + 0.5);
+    level.sound(c, "minecraft:block.straw_bed.break_leave", 1.0, 1.0);
+    crate::update::set_block(level, pos, 0, flags::ALL);
+}
+
 impl Behaviour for Bed {
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         let f = ctx.horizontal_facing();
@@ -84,31 +120,12 @@ impl Behaviour for Bed {
         } else {
             (offset(pos, facing(state)), other)
         };
-        let destroy = level
-            .dim_type()
-            .attribute("minecraft:gameplay/bed_rule")
-            .and_then(|r| r.get("destroy_on_use"))
-            .and_then(serde_json::Value::as_bool)
-            .unwrap_or(false);
-        if destroy {
-            // The bed rule of the nether and the end destroys the bed, like destroyOnUse.
-            let foot = offset(head_pos, facing(head).opposite());
-            crate::update::remove_block(level, head_pos, false);
-            if same_block(level.block(foot), head) {
-                crate::update::remove_block(level, foot, false);
-            }
-            let c = [
-                head_pos[0] as f64 + 0.5,
-                head_pos[1] as f64 + 0.5,
-                head_pos[2] as f64 + 0.5,
-            ];
-            level.explode(c, 5.0, true, "minecraft:bad_respawn_point", None);
-            return UseResult::Success;
-        }
-        if flag(head, "occupied") {
-            return UseResult::Success;
-        }
-        ctx.actions.push(UseAction::Sleep { pos: head_pos });
+        // The game knows the bed rule of the dimension.
+        ctx.actions.push(if flag(head, "occupied") {
+            UseAction::BedTaken { pos: head_pos }
+        } else {
+            UseAction::Sleep { pos: head_pos }
+        });
         UseResult::Success
     }
     fn new_block_entity(&self, state: u32) -> Option<BlockEntity> {

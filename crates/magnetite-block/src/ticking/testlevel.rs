@@ -44,6 +44,8 @@ pub struct TestLevel {
     pub dim: Option<&'static str>,
     /// Entities loot tables find by id.
     pub party: Vec<magnetite_entity::loot::KillerGear>,
+    /// Names of the sounds played.
+    pub sounds: Vec<String>,
     seed: u64,
     order: i64,
 }
@@ -67,6 +69,7 @@ impl TestLevel {
             light: 15,
             dim: None,
             party: Vec::new(),
+            sounds: Vec::new(),
             seed: 0x1234_5678_9abc_def1,
             order: 0,
         }
@@ -237,7 +240,9 @@ impl Level for TestLevel {
 
     fn block_event(&mut self, _pos: Pos, _block: u32, _b0: u8, _b1: u8) {}
 
-    fn sound(&mut self, _pos: [f64; 3], _sound: &str, _volume: f32, _pitch: f32) {}
+    fn sound(&mut self, _pos: [f64; 3], sound: &str, _volume: f32, _pitch: f32) {
+        self.sounds.push(sound.to_owned());
+    }
 
     fn spawn_item(&mut self, pos: [f64; 3], item: ItemStack) {
         self.items.push((pos, item));

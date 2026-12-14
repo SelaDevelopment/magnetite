@@ -230,7 +230,7 @@ pub fn target_who(me: Who<'_>, next: Option<Who<'_>>, reason: &str) -> Option<Op
     }
 }
 
-/// The reason for the nearest target, a player or another entity, like StartAttacking.
+/// The reason for the nearest target, a player or another entity.
 pub fn closest(level: &impl Level, id: i32) -> &'static str {
     if level.player(id).is_some() {
         reason::CLOSEST_PLAYER
@@ -263,7 +263,7 @@ pub fn change_block(by: Who<'_>, pos: [i32; 3], state: u32) -> bool {
     })
 }
 
-/// Asks plugins whether a mob may break a door down, like EntityBreakDoorEvent. True when cancelled.
+/// Asks plugins whether a mob may break a door down. True when cancelled.
 pub fn break_door(by: Who<'_>, pos: [i32; 3]) -> bool {
     hooks::cancelled(ids::ENTITY_CHANGE_BLOCK, |p| {
         put(p, by);
@@ -334,7 +334,7 @@ pub fn teleport(who: Who<'_>, from: [f64; 5], to: [f64; 5]) -> Option<[f64; 5]> 
     Some(out)
 }
 
-/// The teleport event of an entity moving to another world, like Paper. None when cancelled.
+/// The teleport event of an entity moving to another world. None when cancelled.
 pub fn teleport_across(
     who: Who<'_>,
     from: [f64; 5],
@@ -370,7 +370,7 @@ pub fn teleport_across(
 /// What sets an entity on fire.
 #[derive(Debug, Clone, Copy)]
 pub enum Burner<'a> {
-    /// Nothing in particular, like the sun.
+    /// Nothing in particular.
     Nothing,
     /// A block like fire or lava.
     Block([i32; 3]),
@@ -474,7 +474,7 @@ pub struct EffectFacts {
 pub struct EffectCause {
     /// Bukkit cause name.
     pub name: &'static str,
-    /// Entity behind the change, like the thrower of a potion.
+    /// Entity behind the change.
     pub source: Option<i32>,
 }
 
@@ -562,7 +562,7 @@ fn may_remove<P>(
 impl<P> Entity<P> {
     /// Adds a mob effect through the potion event. False if cancelled or the old one stays.
     pub fn add_mob_effect_by(&mut self, new: crate::potion::EffectSpec, why: EffectCause) -> bool {
-        // Immune types never get as far as the event, like canBeAffected.
+        // Immune types never get as far as the event.
         if !self.can_be_affected(new.effect) {
             return false;
         }
@@ -621,7 +621,7 @@ impl<P> Entity<P> {
         self.remove_mob_effect(name)
     }
 
-    /// Removes every mob effect a listener lets go, like removeAllEffects. Returns how many went.
+    /// Removes every mob effect a listener lets go. Returns how many went.
     pub fn clear_mob_effects_by(&mut self, why: EffectCause) -> usize {
         let before = self.mob_effects.len();
         if before == 0 {

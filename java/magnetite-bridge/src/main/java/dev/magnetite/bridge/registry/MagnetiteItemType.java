@@ -140,7 +140,7 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
     @Override
     public int getMaxStackSize() {
         int known = GameData.get().maxStackSize(key);
-        // Like CraftItemType, an item without the max stack size component stacks to 64.
+        // An item without the max stack size component stacks to 64.
         return known > 0 ? known : 64;
     }
 
@@ -174,7 +174,7 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     @Override
     public boolean isEdible() {
-        // Like CraftItemType, an item with the food component is edible.
+        // An item with the food component is edible.
         return facts().nutrition() >= 0;
     }
 
@@ -209,7 +209,7 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
 
     @Override
     public @Nullable CreativeCategory getCreativeCategory() {
-        // Like CraftItemType, creative tabs are no longer a property of items.
+        // Creative tabs are no longer a property of items.
         return CreativeCategory.BUILDING_BLOCKS;
     }
 

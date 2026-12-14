@@ -103,7 +103,7 @@ pub(crate) fn jars() -> Option<&'static [PathBuf]> {
     JARS.get().map(Vec::as_slice)
 }
 
-/// Reads eula.txt like vanilla, writing it with eula=false when missing.
+/// Reads eula.txt, writing it with eula=false when missing.
 pub(crate) fn eula_accepted(path: &Path) -> io::Result<bool> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(text
@@ -405,7 +405,7 @@ mod tests {
 
     const SIGNED_MANIFEST: &[u8] = b"Manifest-Version: 1.0\r\nMain-Class: net.minecraft.server.Main\r\n\r\nName: net/minecraft/server/Bootstrap.class\r\nSHA-384-Digest: abc\r\n\r\n";
 
-    // A bundler like Mojang's, with one library hash broken when asked.
+    // A bundler, with one library hash broken when asked.
     fn bundler(broken: bool) -> Vec<u8> {
         let server = jar(&[
             ("META-INF/MANIFEST.MF", SIGNED_MANIFEST),

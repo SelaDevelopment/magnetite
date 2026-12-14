@@ -1,4 +1,4 @@
-// Noise columns of a chunk with solid and air sentinels, like the vanilla noise chunk.
+// Noise columns of a chunk with solid and air sentinels.
 
 use crate::aquifer::Aquifer;
 use crate::density::{DensityVolume, SamplerContext, SamplerRef};
@@ -120,7 +120,7 @@ impl NoiseColumn {
 // Where the substances of the columns come from.
 enum Source {
     Density(Vec<f32>),
-    // Substances already resolved by y, then z, then x, as a plugin left them, with the fluid ticks of the noise.
+    // Substances already resolved by y, then z, then x, with the fluid ticks of the noise.
     States(Vec<u32>, Vec<bool>),
 }
 

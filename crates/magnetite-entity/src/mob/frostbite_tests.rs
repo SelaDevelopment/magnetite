@@ -94,7 +94,7 @@ fn a_frostbite_with_an_ice_ball_throws_at_a_distant_target() {
     let ball = ball.unwrap();
     assert!(ball.vel.x > 1.0, "the ball flies at the target");
     assert_eq!(ball.thing().and_then(|t| t.owner), Some(1));
-    // It keeps its ice ball, the throw uses a copy, like RangedZombie.
+    // It keeps its ice ball, the throw uses a copy.
     assert!(f.holds_ice_ball());
 }
 

@@ -176,7 +176,7 @@ pub struct EndBiomes {
     barrens: Biome,
 }
 
-/// Biomes a plugin picks, like a Bukkit biome provider.
+/// Biomes a plugin picks.
 pub trait PluginBiomes: Send + Sync {
     /// True when the plugin reads climate values, so they are sampled for it.
     fn wants_climate(&self) -> bool;
@@ -265,7 +265,7 @@ impl BiomeSource {
         out
     }
 
-    /// Parses a biome source from data pack JSON, like the dimension generator field.
+    /// Parses a biome source from data pack JSON.
     pub fn from_json(v: &Value) -> Res<Self> {
         let kind = v.get("type").and_then(Value::as_str).unwrap_or("");
         match kind.strip_prefix("minecraft:").unwrap_or(kind) {
@@ -493,7 +493,7 @@ impl BiomeSource {
         ids
     }
 
-    /// Like fill_chunk but returns the ids only, which skips the shared name clones.
+    /// Fills a chunk and returns the ids only, which skips the shared name clones.
     pub fn fill_chunk_ids(
         &self,
         router: &Router,

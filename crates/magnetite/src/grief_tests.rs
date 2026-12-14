@@ -5,6 +5,7 @@ use magnetite_command::rules::{Value, id as rule};
 use magnetite_entity::mob::grief::{Grief, carried_block, set_carried_block};
 use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
 use magnetite_entity::{DamageSource, GameOp};
+use magnetite_protocol::types::ItemStack;
 
 fn state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).expect("block")
@@ -462,7 +463,7 @@ fn breaking_an_infested_block_lets_a_silverfish_out() {
     });
     assert_eq!(count(&mut s, "minecraft:silverfish"), 1, "silk touch");
     s.game.with_level(|l| {
-        let plain = magnetite_protocol::types::ItemStack::empty();
+        let plain = ItemStack::empty();
         magnetite_block::blocks::spawn_after_break(l, stone, q, &plain);
     });
     assert_eq!(count(&mut s, "minecraft:silverfish"), 2, "bare hands");
@@ -487,6 +488,7 @@ fn an_explosion_lets_the_silverfish_out() {
         by_player: false,
         damage_kind: DamageSource::named("minecraft:explosion").kind,
         interaction: magnetite_entity::ExplosionInteraction::Block,
+        block: None,
     });
     assert_eq!(s.game.bs(p), 0, "the blast took the block");
     assert!(
@@ -540,6 +542,9 @@ fn a_fox_picks_sweet_berries() {
         }
     }
     let fox = s.game.summon("minecraft:fox", center(c)).expect("fox");
+    // Some foxes spawn with an item in their mouth, which leaves no room for a berry.
+    let e = s.game.entities.get_mut(fox).expect("fox");
+    e.set_equipment(0, ItemStack::empty());
     let mut picked = false;
     for _ in 0..3000 {
         s.tick();
@@ -701,6 +706,7 @@ fn a_blast_rolls_the_tables_with_its_entity_and_decays_the_drops() {
             by_player: false,
             damage_kind: DamageSource::kind_of("minecraft:explosion"),
             interaction: magnetite_entity::ExplosionInteraction::Tnt,
+            block: None,
         };
         s.game.blow_blocks(&ex, &spots, keep, false);
         let dropped = items(&mut s, item);

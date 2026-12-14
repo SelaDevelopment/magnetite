@@ -799,7 +799,7 @@ impl ChunkGen {
     pub fn find_spawn(&self) -> [i32; 3] {
         let g = self.inner.generator;
         let sea = self.sea_level();
-        // A plugin generator may give its own base height, like Paper asks it first.
+        // A plugin generator may give its own base height.
         let height = |x: i32, z: i32, kind: HeightmapKind| {
             self.inner
                 .stages
@@ -843,6 +843,23 @@ impl ChunkGen {
         if !s.pending.is_empty() {
             self.schedule(&mut s);
         }
+    }
+
+    /// Chunks of a list with a chunk beside them that nothing made yet, whose decoration reads their saved blocks.
+    pub fn beside_missing(&self, mut list: Vec<ChunkPos>) -> Vec<ChunkPos> {
+        let Some(st) = self.inner.storage.get() else {
+            return Vec::new();
+        };
+        let mut open: Map<ChunkPos, Vec<ChunkPos>> = Map::default();
+        {
+            let s = self.inner.state.lock();
+            for &p in &list {
+                let bare = square(p, 1).filter(|q| !s.decorated.contains(q));
+                open.insert(p, bare.collect());
+            }
+        }
+        list.retain(|p| open[p].iter().any(|&q| !st.chunks.exists(q)));
+        list
     }
 
     /// True while requested chunks are missing or jobs run.
@@ -1002,7 +1019,7 @@ impl ChunkGen {
         let (finals, unlit) = (&s.finals, &s.unlit);
         s.entities
             .retain(|p, _| keep(*p) || finals.contains_key(p) || unlit.contains_key(p));
-        // Ores vanish with the copy they landed in, like those of a vanilla chunk nothing else changed.
+        // Ores vanish with the copy they landed in.
         s.landed.retain(|p, _| s.terrain.contains_key(p));
         let terrain = &s.terrain;
         self.inner
@@ -1053,7 +1070,7 @@ impl ChunkGen {
             let me = self.clone();
             self.inner.pool.spawn(move || {
                 let t = packed.unpack();
-                // Chunks before decoration keep the noise biomes their noise biomes step made, like vanilla.
+                // Chunks before decoration keep the noise biomes their noise biomes step made.
                 let noise = t
                     .noise_biomes
                     .as_ref()
@@ -1294,7 +1311,7 @@ impl ChunkGen {
         };
         let g = self.inner.generator;
         let (min_y, height) = (g.min_y(), g.height());
-        // Chunks saved before block biomes read the noise biomes around them like the vanilla biomes step.
+        // Chunks saved before block biomes read the noise biomes around them.
         let neighbour = |p: ChunkPos| Some(self.neighbour_noise(p).to_vec());
         let upgrade = BiomeUpgrade {
             zoom_seed: g.zoom_seed(),
@@ -1318,6 +1335,7 @@ impl ChunkGen {
                             pos.x,
                             pos.z
                         );
+                        st.chunks.set_aside(pos, &tag);
                         Disk::Nothing
                     }
                 }
@@ -1368,10 +1386,16 @@ impl ChunkGen {
                         pos.x,
                         pos.z
                     );
+                    st.chunks.set_aside(pos, &tag);
                     Disk::Nothing
                 }
             },
-            None => Disk::Nothing,
+            None => {
+                if magnetite_anvil::is_ancient(&tag) {
+                    st.chunks.set_aside(pos, &tag);
+                }
+                Disk::Nothing
+            }
         }
     }
 
@@ -1482,7 +1506,7 @@ impl ChunkGen {
                         return;
                     }
                     drop(s);
-                    // Decoration next to a complete chunk reads its saved blocks, like the full chunk in a vanilla region.
+                    // Decoration next to a complete chunk reads its saved blocks.
                     saved = chunk.map(|c| {
                         let t = full_terrain(&c);
                         let mask = states_mask(&t.blocks.blocks.states);
@@ -1622,7 +1646,7 @@ impl ChunkGen {
         Some(data)
     }
 
-    /// Heights blending found for a chunk from before blending, which the chunk saves like vanilla.
+    /// Heights blending found for a chunk from before blending, which the chunk saves.
     pub fn blend_heights(&self, pos: ChunkPos) -> Option<[f32; 16]> {
         self.inner
             .old
@@ -1791,7 +1815,7 @@ impl ChunkGen {
         complete: [bool; 9],
     ) -> Result<magnetite_worldgen::DecoratedRegion, String> {
         let g = self.inner.generator;
-        // A chunk that still upgrades keeps every write of its decoration below zero, like vanilla.
+        // A chunk that still upgrades keeps every write of its decoration below zero.
         let cap = self
             .inner
             .proto
@@ -1811,7 +1835,7 @@ impl ChunkGen {
         } else {
             g.undecorated(center, nine)?
         };
-        // Populators see and change what the chunks hold so far, like the blocks.
+        // Populators see and change what the chunks hold so far.
         self.keep_content(center, &region);
         let mut content: Vec<ProtoContent> = {
             let proto = self.inner.proto.lock();
@@ -1983,7 +2007,7 @@ impl ChunkGen {
                     {
                         WriteBack::Same(originals[i].take().expect("checked above"))
                     } else {
-                        // The decorated center drops its noise biomes like the vanilla features step.
+                        // The decorated center drops its noise biomes.
                         let noise = if i == 4 { None } else { noise };
                         let (states, post) = match &mut region {
                             Ok(r) => (r.states(dx, dz).to_vec(), r.take_post(dx, dz)),
@@ -2714,7 +2738,7 @@ mod tests {
             state("minecraft:glass"),
         );
         let pos = ChunkPos::new(3, 3);
-        // A chunk of a world from before the build height grew, as the last version left it after optimizing.
+        // A chunk of a world from before the build height grew.
         let sections: Vec<Tag> = (-4..20)
             .map(|sy: i32| {
                 let mut states = vec![0u32; 4096];

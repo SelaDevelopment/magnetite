@@ -126,7 +126,7 @@ const SLOTS: [(&str, usize); 8] = [
     ("saddle", equip::SADDLE),
 ];
 
-// Registry ids of the raider types, like the vanilla Raider class.
+// Registry ids of the raider types.
 fn is_raider(kind: u32) -> bool {
     static IDS: OnceLock<Vec<u32>> = OnceLock::new();
     IDS.get_or_init(|| {
@@ -232,8 +232,8 @@ impl<P> Entity<P> {
             e.cube_size = Some(m.x.size);
         }
         if is_raider(self.kind.id) {
-            // A captain wears the ominous banner and leads a patrol or a wave, like isCaptain.
-            let banner = self.equipment(equip::HEAD) == equip::ominous_banner();
+            // A captain wears the ominous banner and leads a patrol or a wave.
+            let banner = equip::is_ominous_banner(&self.equipment(equip::HEAD));
             let leader = self
                 .nbt_rest
                 .as_ref()

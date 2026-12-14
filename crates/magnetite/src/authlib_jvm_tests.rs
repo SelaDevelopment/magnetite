@@ -94,7 +94,7 @@ fn plugins_get_authlib_profiles_backed_by_rust() {
     crate::plugin_events::mark_main();
     s.game.start_bridge();
     assert!(s.game.bridge.is_some(), "the bridge did not start");
-    // The player joins with a signed skin, like in online mode.
+    // The player joins with a signed skin.
     s.join(0, 1, true);
     for _ in 0..5 {
         s.tick();
@@ -127,6 +127,13 @@ fn plugins_get_authlib_profiles_backed_by_rust() {
         "auth player true true 400 684",
         "auth handle com.destroystokyo.paper.profile.CraftPlayerProfile 684",
         "auth copy true",
+        "auth skin empty true null false",
+        "auth skin http://textures.minecraft.net/texture/6d61676e6574697465 CLASSIC null",
+        "auth skin changed http://textures.minecraft.net/texture/abc SLIM http://textures.minecraft.net/texture/def",
+        "auth skin other host refused",
+        "auth skin signed true",
+        "auth skin saved true true",
+        "auth skin cleared true 0",
         "auth meta class org.bukkit.craftbukkit.inventory.CraftMetaSkull",
         "auth meta field true",
         "auth meta read true",

@@ -1,14 +1,21 @@
 package dev.magnetite.bridge.nbt;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.stream.IntStream;
+import java.util.zip.GZIPInputStream;
+import java.util.zip.GZIPOutputStream;
+import org.jspecify.annotations.Nullable;
 
 /** NBT values as plain Java objects and the nameless network format Rust speaks. */
 public final class Nbt {
@@ -48,6 +55,60 @@ public final class Nbt {
     @SuppressWarnings("unchecked")
     public static Map<String, Object> decodeCompound(byte[] bytes) {
         return decode(bytes) instanceof Map<?, ?> m ? (Map<String, Object>) m : compound();
+    }
+
+    /** Writes a compound as a gzip file with an empty root name. */
+    public static byte[] compress(Map<String, Object> tag) {
+        byte[] plain = encode(tag);
+        ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+        try (DataOutputStream out = new DataOutputStream(new GZIPOutputStream(bytes))) {
+            out.writeByte(plain[0]);
+            out.writeShort(0);
+            out.write(plain, 1, plain.length - 1);
+        } catch (IOException e) {
+            throw new IllegalStateException(e);
+        }
+        return bytes.toByteArray();
+    }
+
+    /** Reads a compound from a gzip file, whatever its root is called. */
+    public static Map<String, Object> decompress(byte[] data) {
+        try (DataInputStream in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(data)))) {
+            int id = in.readUnsignedByte();
+            in.skipNBytes(in.readUnsignedShort());
+            byte[] body = in.readAllBytes();
+            byte[] plain = new byte[body.length + 1];
+            plain[0] = (byte) id;
+            System.arraycopy(body, 0, plain, 1, body.length);
+            return decodeCompound(plain);
+        } catch (IOException e) {
+            throw new IllegalArgumentException("The data is not compressed NBT", e);
+        }
+    }
+
+    /** Tells whether two values are the same, compounds in any order. */
+    public static boolean same(@Nullable Object a, @Nullable Object b) {
+        if (a == b) {
+            return true;
+        }
+        if (a instanceof Map<?, ?> m && b instanceof Map<?, ?> n) {
+            return m.size() == n.size()
+                    && m.entrySet().stream().allMatch(e -> same(e.getValue(), n.get(e.getKey())));
+        }
+        if (a instanceof List<?> l && b instanceof List<?> k) {
+            return l.size() == k.size() && IntStream.range(0, l.size()).allMatch(i -> same(l.get(i), k.get(i)));
+        }
+        return a != null && b != null && Arrays.equals(encode(a), encode(b));
+    }
+
+    /** A hash that is equal for values that are the same. */
+    public static int hash(@Nullable Object value) {
+        return switch (value) {
+            case null -> 0;
+            case Map<?, ?> m -> m.entrySet().stream().mapToInt(e -> e.getKey().hashCode() ^ hash(e.getValue())).sum();
+            case List<?> l -> l.stream().mapToInt(Nbt::hash).reduce(1, (h, v) -> 31 * h + v);
+            default -> Arrays.hashCode(encode(value));
+        };
     }
 
     private static int idOf(Object v) {

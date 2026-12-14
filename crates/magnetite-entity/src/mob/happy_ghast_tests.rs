@@ -1,6 +1,6 @@
 // Unit tests of happy ghasts and ghastlings, their goals, stillness, riding rules and saves.
 
-use super::happy_ghast::{BABY_SCALE, tempts, wrap_degrees_90};
+use super::happy_ghast::{tempts, wrap_degrees_90};
 use crate::entity::{Effect, Entity, Level, NearEntity, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
 use crate::mob::equip::BODY;
@@ -169,6 +169,7 @@ fn player_on_top_keeps_it_still() {
     w.near.push(NearEntity {
         id: 50,
         kind: crate::player_type().id,
+        size: crate::Size::of_id(crate::player_type().id),
         pos: Vec3::new(0.5, top + 0.1, 0.5),
         alive: true,
         attackable: true,
@@ -194,7 +195,7 @@ fn ghastling_is_small_and_grows_up() {
     g.apply_age(-24_000);
     let baby = g.bbox();
     let ratio = (baby.max.x - baby.min.x) / (adult.max.x - adult.min.x);
-    assert!((ratio - f64::from(BABY_SCALE)).abs() < 1.0e-6, "{ratio}");
+    assert!((ratio - 0.2375).abs() < 1.0e-6, "{ratio}");
     assert!((g.eye_height() - 0.46875).abs() < 1.0e-9);
     assert_eq!(
         g.ghast_voice("minecraft:entity.happy_ghast.ambient"),

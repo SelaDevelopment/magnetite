@@ -310,7 +310,7 @@ class ThingStateTest {
         assertFalse(arrow.doesBounce());
         arrow.setColor(Color.fromARGB(0xff112233));
         assertEquals((long) 0xff112233, state(arrow, "arrow_color"));
-        // The three argument PotionEffect is ambient, like Bukkit.
+        // The three argument PotionEffect is ambient.
         assertTrue(arrow.addCustomEffect(new PotionEffect(PotionEffectType.SPEED, 100, 1), false));
         assertFalse(arrow.addCustomEffect(new PotionEffect(PotionEffectType.SPEED, 200, 0), false));
         assertEquals("minecraft:speed,1,100,1,1,1", state(arrow, "arrow_effects"));

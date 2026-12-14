@@ -6,7 +6,7 @@ import org.bukkit.ServerTickManager;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
-/** The tick rate manager like CraftServerTickManager, reading live and applying at next sync. */
+/** The tick rate manager, reading live and applying at next sync. */
 public final class MagnetiteTickManager implements ServerTickManager {
 
     private static final int GET = 0;
@@ -83,7 +83,7 @@ public final class MagnetiteTickManager implements ServerTickManager {
 
     @Override
     public boolean stepGameIfFrozen(int ticks) {
-        // Like ServerTickRateManager stepGameIfPaused, stepping needs a frozen game.
+        // Stepping needs a frozen game.
         if (!isFrozen()) {
             return false;
         }
@@ -118,7 +118,7 @@ public final class MagnetiteTickManager implements ServerTickManager {
 
     @Override
     public boolean isFrozen(Entity entity) {
-        // Like isEntityFrozen, players and what carries a player keep moving.
+        // Players and what carries a player keep moving.
         if (isRunningNormally() || entity instanceof Player) {
             return false;
         }

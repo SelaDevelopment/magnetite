@@ -80,7 +80,7 @@ public final class MobInventories {
                 new Mount(plain));
     }
 
-    /** Makes a sulfur cube swallow a stack, like the Paper SulfurCube swallow. */
+    /** Makes a sulfur cube swallow a stack. */
     public static boolean swallow(int id, @Nullable ItemStack item) {
         HostCall.Result r = HostCall.call(HostCall.MOB_ITEMS, 0,
                 new Wire.Writer().i32(id).i32(2).bytes(ItemCodec.encode(item)).toBytes());

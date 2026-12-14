@@ -1,4 +1,4 @@
-// Random walk targets of mobs, like the vanilla RandomPos, LandRandomPos and DefaultRandomPos.
+// Random walk targets of mobs.
 
 use super::nav;
 use crate::entity::{Entity, Level};
@@ -12,13 +12,13 @@ pub(crate) const HALF_PI: f64 = 1.5707963705062866;
 /// Blocks a search may settle on.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Ground {
-    /// Dry land on a solid block, like LandRandomPos of a walking mob.
+    /// Dry land on a solid block.
     Land,
-    /// Land or water with anything but air below, like DefaultRandomPos of an amphibious mob.
+    /// Land or water with anything but air below.
     Amphibious,
 }
 
-/// A random offset in a box, like generateRandomDirection.
+/// A random offset in a box.
 pub(crate) fn direction(rng: &mut Rng, h: i32, v: i32) -> [i32; 3] {
     let x = rng.next_int(2 * h + 1) - h;
     let y = rng.next_int(2 * v + 1) - v;
@@ -26,7 +26,7 @@ pub(crate) fn direction(rng: &mut Rng, h: i32, v: i32) -> [i32; 3] {
     [x, y, z]
 }
 
-/// A random offset around a direction between two distances, like generateRandomDirectionWithinRadians.
+/// A random offset around a direction between two distances.
 pub(crate) fn direction_within(
     rng: &mut Rng,
     (min, max): (f64, f64),
@@ -47,7 +47,7 @@ pub(crate) fn direction_within(
     Some(containing([xt, f64::from(yt), zt]))
 }
 
-// The block a mob may stand at for a picked one, like the checks and moves of the random positions.
+// The block a mob may stand at for a picked one.
 fn settle(level: &impl Level, dim: u8, mut p: [i32; 3], ground: Ground) -> Option<[i32; 3]> {
     let (min_y, max_y) = magnetite_data::dims::y_range(dim);
     if p[1] < min_y || p[1] > max_y {
@@ -72,7 +72,7 @@ fn settle(level: &impl Level, dim: u8, mut p: [i32; 3], ground: Ground) -> Optio
     }
 }
 
-/// The best of ten random positions, like generateRandomPos.
+/// The best of ten random positions.
 pub(crate) fn pick<P>(
     e: &mut Entity<P>,
     level: &impl Level,
@@ -103,12 +103,12 @@ pub(crate) fn pick<P>(
     best.map(bottom_center)
 }
 
-/// How much a monster likes a block, the darker the better, like Monster getWalkTargetValue.
+/// How much a monster likes a block, the darker the better.
 pub(crate) fn monster_value(level: &impl Level, p: [i32; 3]) -> f64 {
     0.5 - f64::from(level.brightness(p[0], p[1], p[2]))
 }
 
-/// A dry spot away from a point between two distances, like LandRandomPos getPosAway.
+/// A dry spot away from a point between two distances.
 pub(crate) fn land_away<P>(
     e: &mut Entity<P>,
     level: &impl Level,
@@ -130,7 +130,7 @@ pub(crate) fn land_away<P>(
     )
 }
 
-/// The middle of the bottom of a block, like Vec3 atBottomCenterOf.
+/// The middle of the bottom of a block.
 pub(crate) fn bottom_center(p: [i32; 3]) -> Vec3 {
     Vec3::new(
         f64::from(p[0]) + 0.5,

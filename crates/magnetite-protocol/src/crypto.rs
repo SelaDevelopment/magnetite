@@ -62,7 +62,7 @@ const X25519_X509_PREFIX: [u8; 12] = [
     0x30, 0x2a, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x6e, 0x03, 0x21, 0x00,
 ];
 
-/// X.509 form of an X25519 public key, as Java encodes it.
+/// X.509 form of an X25519 public key.
 pub fn x509_x25519(key: &[u8; 32]) -> Vec<u8> {
     let mut out = X25519_X509_PREFIX.to_vec();
     out.extend_from_slice(key);

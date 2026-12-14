@@ -1,4 +1,4 @@
-// Spear charges of zombies, like the vanilla SpearUseGoal and the kinetic weapon in use.
+// Spear charges of zombies.
 
 use super::nav;
 use super::random_pos;
@@ -10,7 +10,7 @@ use crate::math::{Vec3, mth};
 // Ticks a mob runs away after its charge at most.
 const MAX_FLEEING: i32 = 50;
 
-/// A kinetic weapon a mob holds up, like its use item and the entities it stabbed.
+/// A kinetic weapon a mob holds up.
 #[derive(Debug, Clone, Default)]
 pub struct Charge {
     /// Item it uses, the charge ends when the hand holds another.
@@ -21,7 +21,7 @@ pub struct Charge {
     pub stabbed: Vec<(i32, u64)>,
 }
 
-/// Charges at the target with a spear, then runs off for another go, like SpearUseGoal.
+/// Charges at the target with a spear, then runs off for another go.
 #[derive(Debug, Default)]
 pub(crate) struct SpearUse {
     // Goal ticks of the charge left, none before it started.
@@ -42,14 +42,14 @@ fn reduced(ticks: i32) -> i32 {
     (ticks + 1) / 2
 }
 
-// The target while the mob holds a spear, like ableToAttack.
+// The target while the mob holds a spear.
 fn prey<P>(e: &Entity<P>, level: &impl Level) -> Option<NearPlayer> {
     let id = e.mob()?.x.target?;
     item_info::kinetic_weapon(&e.equipment(super::equip::MAINHAND))?;
     level.player(id).or_else(|| level.living(id))
 }
 
-// How much faster a mount charges, like chargeSpeedModifier.
+// How much faster a mount charges.
 fn charge_speed<P>(e: &Entity<P>, level: &impl Level) -> f64 {
     let mount = e.vehicle.and_then(|v| level.kind_of(v));
     match mount.map(crate::entity::kind_name) {
@@ -143,7 +143,7 @@ pub(crate) fn tick<P>(
     }
 }
 
-// Turns the body and head to the target at thirty degrees a tick, like Mob lookAt and the look control.
+// Turns the body and head to the target at thirty degrees a tick.
 fn face<P>(e: &mut Entity<P>, t: &NearPlayer) {
     let d = t.pos - e.pos;
     let up = d.y + t.eye_height - e.eye_height();
@@ -157,7 +157,7 @@ fn face<P>(e: &mut Entity<P>, t: &NearPlayer) {
 }
 
 impl<P> Entity<P> {
-    // Starts using the spear in the main hand, like startUsingItem.
+    // Starts using the spear in the main hand.
     fn raise_spear(&mut self, fx: &mut Vec<Effect>) {
         let item = self.equipment(super::equip::MAINHAND).item;
         if !self.show_using(true) {
@@ -170,14 +170,14 @@ impl<P> Entity<P> {
         self.game_event(GameEvent::ItemInteractStart, fx);
     }
 
-    // Stops using the spear, like stopUsingItem.
+    // Stops using the spear.
     fn lower_spear(&mut self, fx: &mut Vec<Effect>) {
         if self.m().x.charge.take().is_some() && self.show_using(false) {
             self.game_event(GameEvent::ItemInteractFinish, fx);
         }
     }
 
-    /// One tick of a raised spear, the game hits what it runs into, like updatingUsingItem.
+    /// One tick of a raised spear, the game hits what it runs into.
     pub(crate) fn tick_spear(&mut self, fx: &mut Vec<Effect>) {
         if self.m().x.charge.is_none() {
             return;

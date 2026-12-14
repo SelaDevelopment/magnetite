@@ -2,6 +2,7 @@ package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import java.util.Arrays;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -50,8 +51,55 @@ public final class BlockInventories {
         }
     }
 
-    private static InventoryType typeOf(String kind) {
+    /** The slots of one half of a double chest, or all of a single one. */
+    private record Half(Mirror all, boolean left) implements SlotStore.Mirror {
+
+        private static final int SIZE = 27;
+
+        private byte @Nullable [][] own(byte @Nullable [][] slots) {
+            if (slots == null || slots.length <= SIZE) {
+                return slots;
+            }
+            return left ? Arrays.copyOfRange(slots, SIZE, slots.length) : Arrays.copyOf(slots, SIZE);
+        }
+
+        // Counted only while the other half is there.
+        private int first() {
+            byte[][] slots = left ? all.read() : null;
+            return slots != null && slots.length > SIZE ? SIZE : 0;
+        }
+
+        @Override
+        public byte @Nullable [][] read() {
+            return own(all.read());
+        }
+
+        @Override
+        public boolean lootable() {
+            return true;
+        }
+
+        @Override
+        public byte @Nullable [][] read(SlotStore.Reach reach, int slot) {
+            return own(all.read(reach, reach == SlotStore.Reach.SLOT ? slot + first() : slot));
+        }
+
+        @Override
+        public void write(int slot, byte[] item) {
+            all.write(slot + first(), item);
+        }
+    }
+
+    /** Opens the inventory of one chest block, the left half holds the second part of a double chest. */
+    static Inventory half(int world, int x, int y, int z, boolean left, @Nullable InventoryHolder holder) {
+        return new MagnetiteInventory(holder, InventoryType.CHEST,
+                new SlotStore(Half.SIZE, new Half(new Mirror(world, x, y, z), left)));
+    }
+
+    /** Returns the inventory type of a container block entity, null for other block entities. */
+    static @Nullable InventoryType typeOf(String kind) {
         return switch (kind.replace("minecraft:", "")) {
+            case "chest", "trapped_chest" -> InventoryType.CHEST;
             case "barrel" -> InventoryType.BARREL;
             case "furnace" -> InventoryType.FURNACE;
             case "blast_furnace" -> InventoryType.BLAST_FURNACE;
@@ -62,7 +110,12 @@ public final class BlockInventories {
             case "shulker_box" -> InventoryType.SHULKER_BOX;
             case "brewing_stand" -> InventoryType.BREWING;
             case "crafter" -> InventoryType.CRAFTER;
-            default -> InventoryType.CHEST;
+            case "chiseled_bookshelf" -> InventoryType.CHISELED_BOOKSHELF;
+            case "decorated_pot" -> InventoryType.DECORATED_POT;
+            case "jukebox" -> InventoryType.JUKEBOX;
+            case "lectern" -> InventoryType.LECTERN;
+            case "shelf" -> InventoryType.SHELF;
+            default -> null;
         };
     }
 
@@ -78,6 +131,8 @@ public final class BlockInventories {
         Wire.Reader in = r.reader();
         String kind = in.text();
         int size = in.i32();
-        return new MagnetiteInventory(holder, typeOf(kind), new SlotStore(size, new Mirror(world, x, y, z)));
+        InventoryType type = typeOf(kind);
+        return new MagnetiteInventory(holder, type == null ? InventoryType.CHEST : type,
+                new SlotStore(size, new Mirror(world, x, y, z)));
     }
 }

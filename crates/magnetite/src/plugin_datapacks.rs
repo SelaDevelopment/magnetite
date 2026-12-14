@@ -28,7 +28,7 @@ mod compat {
 
 /// The data pack format of this release.
 const GAME_FORMAT: (i32, i32) = magnetite_data::version::DATA_PACK_FORMAT;
-/// The last data pack format without minor versions, like PackFormat lastPreMinorVersion.
+/// The last data pack format without minor versions.
 const LAST_PRE_MINOR: i32 = 81;
 const VANILLA: &str = "vanilla";
 
@@ -36,7 +36,7 @@ fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
     r.str().map(str::to_owned).ok_or(-1)
 }
 
-// A pack format, a number or a list of one or two numbers, like PackFormat fullCodec.
+// A pack format, a number or a list of one or two numbers.
 fn pack_format(v: &Value, default_minor: i32) -> Option<(i32, i32)> {
     let n = |v: &Value| {
         v.as_i64()
@@ -60,7 +60,7 @@ fn int_range(v: &Value) -> Option<(i32, i32)> {
     }
 }
 
-// The main pack_format must sit in the declared range, like validatePackFormatForRange.
+// The main pack_format must sit in the declared range.
 fn format_in_range(format: Option<i32>, min: i32, max: i32) -> bool {
     format.is_none_or(|f| f >= min && f <= max && f >= 15)
 }
@@ -128,7 +128,7 @@ fn compatibility(meta: Option<&Value>) -> i32 {
     }
 }
 
-/// Ids of the packs in the datapacks folder, like load_packs names them, sorted by name.
+/// Ids of the packs in the datapacks folder, sorted by name.
 fn scan_ids(dir: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -263,7 +263,7 @@ impl GameHost {
     }
 }
 
-/// Enables or disables a pack like Paper setEnabled. Enabled packs go on top.
+/// Enables or disables a pack. Enabled packs go on top.
 fn set_enabled(g: &mut Game, id: &str, want: bool) -> Result<bool, i32> {
     if id == VANILLA {
         return Ok(false);
@@ -283,7 +283,7 @@ fn set_enabled(g: &mut Game, id: &str, want: bool) -> Result<bool, i32> {
     let cmd = &mut g.world.cmd;
     cmd.packs_enabled = Some(list);
     cmd.dirty = true;
-    // The packs load again on the next tick, like reload_datapacks after /datapack.
+    // The packs load again on the next tick.
     cmd.loaded = false;
     magnetite_worldgen::structure::template::Template::clear_cache();
     Ok(true)
@@ -375,7 +375,7 @@ mod tests {
         assert_eq!(r.int(), Some(compat::COMPATIBLE));
         assert_eq!(r.int(), Some(1));
         assert_eq!(r.str(), Some("minecraft:trade_rebalance"));
-        // A fresh world enables every pack it finds, like load_with without a list.
+        // A fresh world enables every pack it finds.
         assert_eq!(r.int(), Some(1));
         let off = call(sub::SET_ENABLED, &|w| {
             w.str("file/demo").int(0);

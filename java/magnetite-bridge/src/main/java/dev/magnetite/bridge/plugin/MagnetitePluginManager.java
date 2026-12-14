@@ -62,6 +62,7 @@ import org.bukkit.plugin.InvalidPluginException;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.PluginLoadOrder;
+import org.bukkit.plugin.PluginLoader;
 import org.bukkit.plugin.RegisteredListener;
 import org.bukkit.plugin.SimplePluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
@@ -459,6 +460,12 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         updateEventFlags();
     }
 
+    // Plugin loaders cannot be registered any more.
+    @Override
+    public void registerInterface(Class<? extends PluginLoader> loader) {
+        throw new UnsupportedOperationException();
+    }
+
     @Override
     public void disablePlugins() {
         List<Loaded> snapshot = new ArrayList<>(plugins);
@@ -618,7 +625,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         updateEventFlags();
     }
 
-    /** Builds one registered listener per EventHandler method, like the Bukkit plugin loader. */
+    /** Builds one registered listener per EventHandler method. */
     public static Map<Class<? extends Event>, Set<RegisteredListener>> createRegisteredListeners(Listener listener,
             Plugin plugin) {
         Map<Class<? extends Event>, Set<RegisteredListener>> out = new HashMap<>();

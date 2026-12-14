@@ -75,10 +75,10 @@ pub(crate) fn to_text(c: &ApiComponent) -> Component {
             obfuscated: s.obfuscated,
             font: s.font.as_ref().map(ToString::to_string),
             insertion: s.insertion.clone(),
-            hover_text: s
-                .hover
-                .as_ref()
-                .map(|api_text::HoverEvent::ShowText(t)| Box::new(to_text(t))),
+            shadow_color: None,
+            hover: s.hover.as_ref().map(|api_text::HoverEvent::ShowText(t)| {
+                Box::new(magnetite_text::HoverEvent::Text(to_text(t)))
+            }),
             click: s.click.as_ref().and_then(click_of).map(Box::new),
         },
         extra: c.children().iter().map(to_text).collect(),
@@ -130,6 +130,8 @@ pub(crate) fn from_text(c: &Component) -> ApiComponent {
             ApiComponent::translatable(key.clone(), args.iter().map(from_text).collect())
         }
         magnetite_text::Content::Keybind(k) => ApiComponent::keybind(k.clone()),
+        // The plugin model has none of the other contents.
+        magnetite_text::Content::Other(_) => ApiComponent::text(""),
     };
     let s = &c.style;
     let style = out.style_mut();
@@ -141,10 +143,12 @@ pub(crate) fn from_text(c: &Component) -> ApiComponent {
     style.obfuscated = s.obfuscated;
     style.font = s.font.as_deref().and_then(|f| Key::parse(f).ok());
     style.insertion.clone_from(&s.insertion);
-    style.hover = s
-        .hover_text
-        .as_ref()
-        .map(|h| api_text::HoverEvent::ShowText(Box::new(from_text(h))));
+    style.hover = match s.hover.as_deref() {
+        Some(magnetite_text::HoverEvent::Text(t)) => {
+            Some(api_text::HoverEvent::ShowText(Box::new(from_text(t))))
+        }
+        _ => None,
+    };
     style.click = s.click.as_deref().and_then(api_click);
     for child in &c.extra {
         out.push(from_text(child));
@@ -229,7 +233,7 @@ impl Entity for NativePlayer {
     }
 
     fn velocity(&self) -> Result<Vec3> {
-        // The client moves the player, the server keeps the motion it gave, like knockback.
+        // The client moves the player, the server keeps the motion it gave.
         if !self.is_valid() {
             return self.gone();
         }

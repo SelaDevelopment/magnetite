@@ -124,7 +124,7 @@ public final class MagnetiteDatapackManager implements DatapackManager {
         return list().enabled();
     }
 
-    // Like PaperDatapack setEnabled, an unknown pack is an error and no change is no reload.
+    // An unknown pack is an error and no change is no reload.
     private void setEnabled(String name, boolean enabled) {
         HostCall.Result r = HostCall.call(HostCall.DATAPACK, 0,
                 new Wire.Writer().i32(SET_ENABLED).text(name).i32(enabled ? 1 : 0).toBytes());
@@ -136,7 +136,7 @@ public final class MagnetiteDatapackManager implements DatapackManager {
         }
     }
 
-    /** One pack of a listing, like PaperDatapack. */
+    /** One pack of a listing. */
     private static final class Pack implements Datapack {
         private final MagnetiteDatapackManager owner;
         private final String name;
@@ -206,7 +206,7 @@ public final class MagnetiteDatapackManager implements DatapackManager {
             owner.setEnabled(name, enabled);
         }
 
-        // Like PackLocationInfo createChatLink, the decorated id with a hover title.
+        // The decorated id with a hover title.
         @Override
         public Component computeDisplayName() {
             Component id = Component.text(name);

@@ -14,7 +14,7 @@ import java.util.function.LongFunction;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
 
-/** The random of a loot event context, every draw goes to the random the roll uses, like RandomWrapper in Paper. */
+/** The random of a loot event context, every draw goes to the random the roll uses. */
 public final class LootRandom extends Random {
 
     private static final long serialVersionUID = 1L;

@@ -69,7 +69,7 @@ final class WorldData {
         return id == null ? -1 : id;
     }
 
-    /** Returns the id of a biome a plugin sets, which must be a real biome like on Paper. */
+    /** Returns the id of a biome a plugin sets, which must be a real biome. */
     static int settable(Biome biome) {
         int id = biomeId(biome);
         if (id < 0) {
@@ -116,7 +116,7 @@ final class WorldData {
         return r.ok() ? BiomeRuns.read(r.reader()) : null;
     }
 
-    /** Reads the biome stored for a block, like vanilla since 26.4. */
+    /** Reads the biome stored for a block. */
     static Biome biomeAt(MagnetiteWorld world, int x, int y, int z) {
         int clamped = Math.clamp(y, world.getMinHeight(), world.getMaxHeight() - 1);
         Biome biome = biome(biomeIds(world, new int[] {x, clamped, z})[0]);

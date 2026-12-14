@@ -43,7 +43,7 @@ impl OldChunk for Old<'_> {
     }
 }
 
-// The old chunks and the blending data sampled from them, like the chunks of a world from an older version.
+// The old chunks and the blending data sampled from them.
 struct World {
     old: WorldGenerator,
     keep_noise: bool,

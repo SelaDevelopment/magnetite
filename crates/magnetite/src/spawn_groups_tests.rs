@@ -1,4 +1,4 @@
-// Spawn groups share their data like vanilla finalizeSpawn, on a level of one biome.
+// Spawn groups share their data, on a level of one biome.
 
 use super::*;
 use crate::spawning::rules::Facts;

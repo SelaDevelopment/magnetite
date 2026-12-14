@@ -7,7 +7,10 @@ use magnetite_data::registries::ITEM;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::SetEquipment;
-use magnetite_protocol::types::ItemStack;
+use magnetite_protocol::types::{
+    BannerLayer, ComponentValue, Holder, ItemStack, TooltipDisplay, TypedComponent, VarInt,
+};
+use magnetite_text::Component;
 use std::sync::Arc;
 
 /// Main hand slot, numbered like the network.
@@ -28,6 +31,8 @@ pub const BODY: usize = 6;
 pub const SADDLE: usize = 7;
 const NAMES: [&str; 6] = ["mainhand", "offhand", "feet", "legs", "chest", "head"];
 const DEFAULT_DROP: f32 = 0.085;
+/// Rarity id of uncommon items.
+const UNCOMMON: i32 = 1;
 
 /// What a mob wears and holds.
 #[derive(Debug, Clone)]
@@ -75,9 +80,35 @@ impl Default for Equipment {
     }
 }
 
+impl Equipment {
+    /// The empty gear of a fresh mob.
+    pub(super) fn of(name: &str) -> Self {
+        Self {
+            pickup: super::pickup::always_picks_up(name),
+            ..Self::default()
+        }
+    }
+}
+
+// Each piece of golden armor comes one time in ten.
+fn piglin_armor(r: &mut crate::math::Rng) -> Vec<(usize, ItemStack)> {
+    let pieces = [
+        (HEAD, "golden_helmet"),
+        (CHEST, "golden_chestplate"),
+        (LEGS, "golden_leggings"),
+        (FEET, "golden_boots"),
+    ];
+    let mut out = Vec::new();
+    for (slot, name) in pieces {
+        if r.next_float() < 0.1 {
+            out.push((slot, stack(name)));
+        }
+    }
+    out
+}
+
 /// The ominous banner raid and patrol captains wear, with its pattern layers.
 pub fn ominous_banner() -> ItemStack {
-    use magnetite_protocol::types::{BannerLayer, ComponentValue, Holder, TypedComponent};
     let mut s = stack("white_banner");
     let reg = magnetite_data::network::registry("minecraft:banner_pattern");
     let (Some(reg), Some(kind)) = (
@@ -105,11 +136,35 @@ pub fn ominous_banner() -> ItemStack {
         })
     })
     .collect();
-    s.components.added.push(TypedComponent {
-        kind: kind as i32,
-        value: ComponentValue::BannerLayers(layers),
-    });
+    let mut add = |name: &str, value| {
+        if let Some(id) = magnetite_data::registries::DATA_COMPONENT_TYPE.id(name) {
+            s.components.added.push(TypedComponent {
+                kind: id as i32,
+                value,
+            });
+        }
+    };
+    add("banner_patterns", ComponentValue::BannerLayers(layers));
+    let tip = TooltipDisplay {
+        hidden: vec![VarInt(kind as i32)],
+        ..TooltipDisplay::default()
+    };
+    add("tooltip_display", ComponentValue::TooltipDisplay(tip));
+    let name = Component::translate("block.minecraft.ominous_banner", Vec::new());
+    add("item_name", ComponentValue::Text(name));
+    add("rarity", ComponentValue::VarInt(UNCOMMON));
     s
+}
+
+/// True for the ominous banner, whatever order its components are in.
+pub fn is_ominous_banner(s: &ItemStack) -> bool {
+    let b = ominous_banner();
+    let same = |a: &TypedComponent| b.components.added.contains(a);
+    s.item == b.item
+        && s.count == 1
+        && s.components.removed.is_empty()
+        && s.components.added.len() == b.components.added.len()
+        && s.components.added.iter().all(same)
 }
 
 fn stack(name: &str) -> ItemStack {
@@ -117,7 +172,20 @@ fn stack(name: &str) -> ItemStack {
         .map_or_else(ItemStack::empty, |i| ItemStack::new(i as i32, 1))
 }
 
-// Armor of a population type, like vanilla getEquipmentForSlot.
+// What a fox found before it spawned, by chance.
+fn fox_find(odds: f32, foot: bool) -> &'static str {
+    match odds {
+        o if o < 0.05 => "emerald",
+        o if o < 0.2 => "egg",
+        o if o < 0.4 && foot => "rabbit_foot",
+        o if o < 0.4 => "rabbit_hide",
+        o if o < 0.6 => "wheat",
+        o if o < 0.8 => "leather",
+        _ => "feather",
+    }
+}
+
+// Armor of a population type.
 fn armor_item(slot: usize, kind: i32) -> Option<ItemStack> {
     let mat = [
         "leather",
@@ -142,14 +210,6 @@ fn attack_bonus(s: &ItemStack) -> f64 {
     item_info::attribute_modifiers(s)
         .iter()
         .filter(|m| m.attribute == "attack_damage" && m.op == 0)
-        .map(|m| m.amount)
-        .sum()
-}
-
-fn armor_of(s: &ItemStack) -> f64 {
-    item_info::attribute_modifiers(s)
-        .iter()
-        .filter(|m| m.attribute == "armor")
         .map(|m| m.amount)
         .sum()
 }
@@ -227,8 +287,9 @@ impl<P> Entity<P> {
         (eq.packet.clone(), false)
     }
 
-    /// Decides the spawn gear of a mob like vanilla finalizeSpawn, once.
+    /// Decides the spawn gear of a mob, once.
     pub fn finalize_equipment(&mut self, difficulty: u8) {
+        let baby = self.is_young();
         let Some(m) = self.mob_mut() else {
             return;
         };
@@ -237,7 +298,6 @@ impl<P> Entity<P> {
         }
         m.x.equip.done = true;
         let name = m.x.name;
-        let baby = m.x.age < 0;
         let special = match difficulty {
             0 | 1 => 0.0,
             2 => 0.5,
@@ -279,7 +339,7 @@ impl<P> Entity<P> {
                 };
                 put.push((MAINHAND, stack(w)));
             }
-            // Like Frostbite populateDefaultEquipmentSlots, which skips the armor roll.
+            // A frostbite skips the armor roll.
             "frostbite" if r.next_float() > 0.75 => put.push((MAINHAND, stack("ice_ball"))),
             "drowned" if r.next_float() > 0.9 => {
                 let w = if r.next_int(16) < 10 {
@@ -300,21 +360,19 @@ impl<P> Entity<P> {
                 put.push((MAINHAND, stack(w)));
             }
             "piglin" if !baby => {
-                for (slot, n) in [
-                    (HEAD, "golden_helmet"),
-                    (CHEST, "golden_chestplate"),
-                    (LEGS, "golden_leggings"),
-                    (FEET, "golden_boots"),
-                ] {
-                    if r.next_float() < 0.1 {
-                        put.push((slot, stack(n)));
-                    }
-                }
-                let w = if r.next_int(2) == 0 {
+                put.extend(piglin_armor(r));
+                let w = if r.next_float() < 0.5 {
                     "crossbow"
+                } else if r.next_int(10) == 0 {
+                    "golden_spear"
                 } else {
                     "golden_sword"
                 };
+                put.push((MAINHAND, stack(w)));
+            }
+            "fox" if r.next_float() < 0.2 => {
+                let odds = r.next_float();
+                let w = fox_find(odds, r.next_int(2) == 0);
                 put.push((MAINHAND, stack(w)));
             }
             "piglin_brute" => put.push((MAINHAND, stack("golden_axe"))),
@@ -322,7 +380,12 @@ impl<P> Entity<P> {
             "vindicator" => put.push((MAINHAND, stack("iron_axe"))),
             _ => {}
         }
-        let pickup = (armored || name == "frostbite") && self.rng.next_float() < 0.55 * special;
+        let picky = armored || name == "frostbite";
+        let pickup = if picky {
+            self.rng.next_float() < 0.55 * special
+        } else {
+            super::pickup::always_picks_up(name)
+        };
         for (slot, item) in put {
             self.set_equipment(slot, item);
         }
@@ -331,6 +394,17 @@ impl<P> Entity<P> {
         }
         if let Some(m) = self.mob_mut() {
             m.x.equip.pickup = pickup;
+        }
+    }
+
+    /// Decides the armor of a bastion piglin, which keeps the weapon its template gave it.
+    pub fn finalize_bastion_piglin(&mut self) {
+        for (slot, item) in piglin_armor(&mut self.rng) {
+            self.set_equipment(slot, item);
+        }
+        if let Some(m) = self.mob_mut() {
+            m.x.equip.done = true;
+            m.x.equip.pickup = true;
         }
     }
 
@@ -382,42 +456,6 @@ impl<P> Entity<P> {
         attack_bonus(s) as f32
     }
 
-    /// Wears or holds an item when it is better than what is there, true when taken.
-    pub fn equip_if_better(&mut self, item: &ItemStack) -> bool {
-        if self.kind.name == "minecraft:sulfur_cube" {
-            return self.sulfur_pickup(item);
-        }
-        if item.is_empty() || !self.mob().is_some_and(|m| m.x.equip.pickup) {
-            return false;
-        }
-        let slot = match item_info::equip_slot(item) {
-            Some("head") => HEAD,
-            Some("chest") => CHEST,
-            Some("legs") => LEGS,
-            Some("feet") => FEET,
-            Some(_) => return false,
-            None => MAINHAND,
-        };
-        let cur = self.equipment(slot);
-        let better = if cur.is_empty() {
-            slot != MAINHAND || attack_bonus(item) > 0.0
-        } else if slot == MAINHAND {
-            false
-        } else {
-            armor_of(item) > armor_of(&cur)
-        };
-        if !better {
-            return false;
-        }
-        let mut one = item.clone();
-        one.count = 1;
-        self.set_equipment(slot, one);
-        if let Some(m) = self.mob_mut() {
-            m.x.equip.drop[slot] = 2.0;
-        }
-        true
-    }
-
     /// Drops worn gear on death with the vanilla chance when a player killed the mob.
     pub(crate) fn drop_equipment(&mut self, by_player: bool, out: &mut Vec<ItemStack>) {
         for slot in 0..6 {
@@ -435,7 +473,7 @@ impl<P> Entity<P> {
             out.push(stack);
             self.set_equipment(slot, ItemStack::empty());
         }
-        // A saddle always drops, like vanilla horses and camels.
+        // A saddle always drops.
         let saddle = self.equipment(SADDLE);
         if !saddle.is_empty() {
             out.push(saddle);
@@ -505,6 +543,8 @@ impl super::Mob {
         if let Some(p) = tag.get("CanPickUpLoot").and_then(Tag::as_i64) {
             eq.pickup = p != 0;
         }
+        // Pillagers loaded from a save always pick up.
+        eq.pickup |= self.x.name == "pillager";
         eq.dirty = true;
         eq.worn_changed = true;
         eq.done = tag.contains_key("Health") || tag.contains_key("equipment");

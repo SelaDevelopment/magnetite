@@ -150,7 +150,7 @@ final class MobChecks {
             panda.setOnBack(true);
             Wolf wolf = w.spawn(row(w, 6.5), Wolf.class);
             wolf.setVariant(Wolf.Variant.BLACK);
-            // A bee drops a hive that is not there on its first goal tick, like ValidateHiveGoal.
+            // A bee drops a hive that is not there on its first goal tick.
             w.getBlockAt(5, -61, 5).setType(Material.BEEHIVE);
             Bee bee = w.spawn(row(w, 8.5).add(0, 2, 0), Bee.class);
             bee.setHive(new Location(w, 5, -61, 5));
@@ -169,7 +169,7 @@ final class MobChecks {
             shulker.setColor(DyeColor.RED);
             shulker.setPeek(0.5f);
             sender.sendMessage("mobs species peek " + shulker.getPeek());
-            // Some experience keeps the trade without a workstation, like ResetProfession wants.
+            // Some experience keeps the trade without a workstation.
             Villager trader = w.spawn(row(w, 16.5), Villager.class);
             trader.setProfession(Villager.Profession.FARMER);
             trader.setVillagerExperience(1);

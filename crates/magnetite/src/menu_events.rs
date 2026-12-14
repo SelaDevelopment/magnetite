@@ -41,7 +41,7 @@ pub(crate) fn inputs(menu: &Menu) -> Option<Inputs> {
     })
 }
 
-/// Fires the prepare event of a menu whose inputs changed, like slotsChanged, and applies results.
+/// Fires the prepare event of a menu whose inputs changed, and applies results.
 pub(crate) fn prepare(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, before: Option<Inputs>) {
     let Some(before) = before else {
         return;
@@ -84,7 +84,7 @@ fn set_offers(menu: &mut Menu, offers: &[Offer; 3]) {
     }
 }
 
-// The offers of an enchanting table item, like PrepareItemEnchantEvent. A bad item comes cancelled.
+// The offers of an enchanting table item. A bad item comes cancelled.
 fn prepare_enchant(id: i32, pos: [i32; 3], menu: &mut Menu) {
     let item = menu.own[0].clone();
     if item.is_empty() {
@@ -118,7 +118,7 @@ fn prepare_enchant(id: i32, pos: [i32; 3], menu: &mut Menu) {
     }
 }
 
-// The result of an anvil, smithing table or grindstone, like the Paper prepare result events.
+// The result of an anvil, smithing table or grindstone.
 fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
     let Some(slots) = menu.own.get(..=result).map(<[ItemStack]>::to_vec) else {
         return;
@@ -200,7 +200,7 @@ pub(crate) struct TradeFix {
     pub reward: bool,
 }
 
-/// A click about to take a merchant result, like the Paper trade event. Err if cancelled.
+/// A click about to take a merchant result. Err if cancelled.
 pub(crate) fn trade_click(
     id: i32,
     merchant: i32,

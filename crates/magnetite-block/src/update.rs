@@ -3,7 +3,7 @@ use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{block_id, default_of, is_air};
 
 // Fluid block left behind when a block holding fluid is removed.
-fn fluid_remainder(state: u32) -> u32 {
+pub(crate) fn fluid_remainder(state: u32) -> u32 {
     use magnetite_data::blocks::{Fluid, fluid};
     match fluid(state) {
         Fluid::Water if crate::state::is(state, "minecraft:water") => state,
@@ -92,7 +92,7 @@ pub fn set_block_limited(level: &mut dyn Level, pos: Pos, state: u32, fl: u32, l
     if fl & flags::KNOWN_SHAPE == 0 && limit > 0 {
         let inner = fl & !(flags::NEIGHBORS | flags::SUPPRESS_DROPS);
         behaviour(old).update_indirect_neighbour_shapes(level, old, pos, inner, limit - 1);
-        // Like Paper, a cancelled physics event of the changed block skips its shape updates.
+        // A cancelled physics event of the changed block skips its shape updates.
         if !crate::plugin::physics(pos, state, pos) {
             update_neighbour_shapes(level, pos, state, inner, limit - 1);
             behaviour(state).update_indirect_neighbour_shapes(level, state, pos, inner, limit - 1);
@@ -136,7 +136,7 @@ pub fn neighbor_changed(level: &mut dyn Level, pos: Pos, source: u32) {
     queue(level, Update::Simple(pos, source));
 }
 
-// Neighbour update waiting in the collecting updater, like vanilla.
+// Neighbour update waiting in the collecting updater.
 enum Update {
     Simple(Pos, u32),
     Full(u32, Pos, u32, bool),
@@ -163,7 +163,7 @@ impl Drop for Reset {
     }
 }
 
-// Adds an update and runs the queue when it is not already running, like vanilla addAndRun.
+// Adds an update and runs the queue when it is not already running.
 fn queue(level: &mut dyn Level, update: Update) {
     let limit = level.max_chained_neighbor_updates();
     let source = update_pos(&update);
@@ -229,7 +229,7 @@ fn run_updates(level: &mut dyn Level) {
     }
 }
 
-// Positions an update touches, like vanilla forEachUpdatedPos for the debug listener.
+// Positions an update touches.
 fn for_each_updated(update: &Update, mut f: impl FnMut(Pos)) {
     match update {
         Update::Simple(pos, _) | Update::Full(_, pos, ..) | Update::Shape(_, _, pos, ..) => f(*pos),
@@ -332,7 +332,7 @@ pub fn destroy_block(level: &mut dyn Level, pos: Pos, drop: bool, limit: i32) ->
     destroy_block_by(level, pos, drop, None, limit)
 }
 
-/// Breaks a block for an entity like vanilla destroyBlock with a breaker, the game event source and the this entity of its loot.
+/// Breaks a block for an entity, the game event source and the this entity of its loot.
 pub fn destroy_block_by(
     level: &mut dyn Level,
     pos: Pos,
@@ -377,7 +377,7 @@ pub fn destroy_block_by(
     destroyed
 }
 
-/// Queues a shape update of a block from a changed neighbour like vanilla neighborShapeChanged.
+/// Queues a shape update of a block from a changed neighbour.
 pub(crate) fn neighbour_shape_changed(
     level: &mut dyn Level,
     dir: Dir,
@@ -393,14 +393,14 @@ pub(crate) fn neighbour_shape_changed(
     );
 }
 
-/// Replaces a block with its fluid or air, like vanilla removeBlock.
+/// Replaces a block with its fluid or air.
 pub(crate) fn remove_block(level: &mut dyn Level, pos: Pos, moved: bool) -> bool {
     let remainder = fluid_remainder(level.block(pos));
     let fl = flags::ALL | if moved { flags::MOVE_BY_PISTON } else { 0 };
     set_block(level, pos, remainder, fl)
 }
 
-/// Queues a neighbour update with a given state of the target, like vanilla neighborChanged.
+/// Queues a neighbour update with a given state of the target.
 pub(crate) fn neighbor_changed_with(
     level: &mut dyn Level,
     state: u32,
@@ -411,7 +411,7 @@ pub(crate) fn neighbor_changed_with(
     queue(level, Update::Full(state, pos, source, moved));
 }
 
-/// Drops the resources of a block without breaking it, like vanilla dropResources.
+/// Drops the resources of a block without breaking it.
 pub(crate) fn drop_resources(level: &mut dyn Level, state: u32, pos: Pos) {
     let be = level.block_entity(pos).cloned();
     for item in crate::registry::drops(level, state, pos, be.as_ref()) {

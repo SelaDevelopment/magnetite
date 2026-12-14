@@ -21,7 +21,7 @@ fn server(name: &str) -> (TestServer, [i32; 3]) {
     (s, [sp[0] + 2, sp[1], sp[2]])
 }
 
-// One host call in the main window, like a plugin makes it.
+// One host call in the main window.
 fn call(s: &TestServer, op: i32, w: WireWriter) -> Result<Vec<u8>, i32> {
     crate::world_access::open(&s.game.chunks);
     crate::world_access::bind(&s.game);

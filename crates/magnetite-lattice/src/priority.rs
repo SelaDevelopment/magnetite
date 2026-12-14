@@ -1,6 +1,6 @@
-// Thread priority of the tick threads, like the vanilla Server thread.
+// Thread priority of the tick threads.
 
-/// Raises the calling thread like vanilla does its Server thread, Windows only.
+/// Raises the calling thread, Windows only.
 pub fn raise_tick_thread() {
     if std::thread::available_parallelism().map_or(1, |n| n.get()) > 4 {
         os::raise();

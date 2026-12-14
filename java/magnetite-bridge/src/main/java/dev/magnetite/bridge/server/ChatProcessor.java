@@ -73,7 +73,7 @@ final class ChatProcessor {
 
     /** Queues a chat line, server thread only. Returns the ticket Rust keeps, or 1. */
     int submit(MagnetitePlayer player, String message) {
-        // Like the vanilla chat handler of CraftBukkit, a conversation takes the line instead.
+        // A conversation takes the line instead.
         if (player.isConversing()) {
             player.acceptConversationInput(message);
             return 1;
@@ -202,7 +202,7 @@ final class ChatProcessor {
                 String.format(format, Text.toLegacy(name), Text.toLegacy(message))));
     }
 
-    // Like Paper, the default renderer keeps the chat type and only a changed text goes unsigned.
+    // The default renderer keeps the chat type and only a changed text goes unsigned.
     private void deliver(int ticket, MagnetitePlayer player, Result result) {
         Wire.Writer w = new Wire.Writer().i32(ticket);
         if (result.cancelled()) {

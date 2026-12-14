@@ -15,11 +15,11 @@ use magnetite_data::packets::play::serverbound as sb;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{BlockChangedAck, PlayerAction};
 
-pub(crate) use using::{disable_shield, is_blocking};
+pub(crate) use using::{disable_shield, in_water_or_rain, is_blocking, use_ticks};
 #[cfg(test)]
 pub(crate) use using::{hold_use, raise_shield};
 
-/// Break progress per tick a player makes on a block state with its main hand, like vanilla.
+/// Break progress per tick a player makes on a block state with its main hand.
 pub(crate) fn break_speed(
     level: &dyn magnetite_block::Level,
     e: &GameEntity,
@@ -30,7 +30,7 @@ pub(crate) fn break_speed(
     Some(dig::destroy_progress(level, e, &me, &held, state))
 }
 
-/// True when a tool gets the drops of a block state, like isPreferredTool.
+/// True when a tool gets the drops of a block state.
 pub(crate) fn correct_tool(held: &magnetite_protocol::types::ItemStack, state: u32) -> bool {
     dig::correct_tool(held, state)
 }
@@ -40,7 +40,8 @@ pub(crate) fn correct_tool(held: &magnetite_protocol::types::ItemStack, state: u
 pub(crate) struct PlayerActions {
     dig: dig::Dig,
     using: Option<using::Using>,
-    sign: Option<Pos>,
+    /// Sign the player may edit now.
+    pub(crate) sign: Option<Pos>,
     // Highest block change sequence seen this tick and the one to confirm next tick.
     ack: Option<i32>,
     ack_due: Option<i32>,
@@ -50,7 +51,7 @@ pub(crate) struct PlayerActions {
     groups: Vec<(String, u64)>,
     /// A riptide spin attack in progress.
     pub(crate) spin: Option<crate::vehicles::Spin>,
-    /// Ticks spent gliding, like fallFlyTicks.
+    /// Ticks spent gliding.
     pub(crate) glide: i32,
 }
 
@@ -65,14 +66,14 @@ impl PlayerActions {
         self.using.as_ref().map(|u| (u.hand, u.start, u.duration))
     }
 
-    /// Changes the ticks left on the item in use, like setting useItemRemaining.
+    /// Changes the ticks left on the item in use.
     pub(crate) fn set_use_left(&mut self, tick: u64, left: i32) {
         if let Some(u) = self.using.as_mut() {
             u.duration = tick.saturating_sub(u.start) as i32 + left.max(0);
         }
     }
 
-    /// Ticks left on a cooldown group, an item id or a use cooldown group, like getCooldown.
+    /// Ticks left on a cooldown group, an item id or a use cooldown group.
     pub(crate) fn cooldown_left(&self, group: &str, tick: u64) -> i32 {
         let until = match magnetite_data::registries::ITEM.id(group) {
             Some(item) => self
@@ -91,7 +92,7 @@ impl PlayerActions {
         until.map_or(0, |u| u.saturating_sub(tick) as i32)
     }
 
-    /// Starts a cooldown group for some ticks, zero clears it, like ItemCooldowns addCooldown.
+    /// Starts a cooldown group for some ticks, zero clears it.
     pub(crate) fn set_cooldown(&mut self, group: &str, tick: u64, ticks: i32) {
         let until = tick + ticks.max(0) as u64;
         match magnetite_data::registries::ITEM.id(group) {
@@ -112,17 +113,17 @@ impl PlayerActions {
     }
 }
 
-/// Drops the held item for a plugin, the whole stack when asked, like Player drop.
+/// Drops the held item for a plugin, the whole stack when asked.
 pub(crate) fn plugin_drop(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     inv::drop_selected(ctx, all);
 }
 
-/// Breaks a block with the held tool for a plugin, like ServerPlayerGameMode destroyBlock.
+/// Breaks a block with the held tool for a plugin.
 pub(crate) fn plugin_break(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3]) -> bool {
     dig::destroy(ctx, pos)
 }
 
-/// Opens the editor of a sign side for a plugin, like ServerPlayer openTextEdit.
+/// Opens the editor of a sign side for a plugin.
 pub(crate) fn plugin_open_sign(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], front: bool) {
     sign::open_editor(ctx, pos, front);
 }
@@ -132,7 +133,7 @@ pub(crate) fn plugin_use_start(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) {
     using::plugin_start(ctx, hand);
 }
 
-/// Stops using the item without finishing it, like stopUsingItem.
+/// Stops using the item without finishing it.
 pub(crate) fn plugin_use_stop(ctx: &mut PlayerCtx<'_, '_, '_>) {
     using::stop(ctx.player);
 }
@@ -162,7 +163,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
             if crate::player_events::animation(ctx.id, false) {
                 return;
             }
-            // A swing resets the attack strength, like handlePunch.
+            // A swing resets the attack strength.
             place::punch(ctx);
             crate::combat::reset_strength(ctx.player);
         }

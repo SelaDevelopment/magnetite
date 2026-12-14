@@ -479,7 +479,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Puts one of an item in a frame, with the add sound when asked, like ItemFrame setItem.
+    /// Puts one of an item in a frame, with the add sound when asked.
     pub fn set_frame_item(&mut self, item: ItemStack, sound: bool, fx: &mut Vec<Effect>) -> bool {
         self.with_ext(|e, x| {
             let Ext::Frame(f) = x else {
@@ -518,7 +518,7 @@ impl<P> Entity<P> {
         .unwrap_or(false)
     }
 
-    /// Turns a frame or painting to face a direction from the same block, like setDirection.
+    /// Turns a frame or painting to face a direction from the same block.
     pub fn set_hanging_facing(&mut self, dir: u8) -> bool {
         if dir > 5 {
             return false;
@@ -542,7 +542,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Changes the variant and size of a painting, like Painting setVariant.
+    /// Changes the variant and size of a painting.
     pub fn set_painting_variant(&mut self, variant: i32, size: [i32; 2]) -> bool {
         let pos = match self.ext_mut() {
             Some(Ext::Painting(p)) => {

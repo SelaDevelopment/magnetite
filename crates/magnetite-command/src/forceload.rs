@@ -24,7 +24,7 @@ fn cname(p: [i32; 2]) -> String {
     format!("[{}, {}]", p[0], p[1])
 }
 
-/// The forceload command, which works on the dimension of its source like vanilla.
+/// The forceload command, which works on the dimension of its source.
 pub fn forceload(c: &mut Ctx) -> R {
     let lits = c.lits();
     let dim = text(c.server.current_dimension());

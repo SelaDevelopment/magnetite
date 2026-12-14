@@ -4,7 +4,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use magnetite_world::BlockEntity;
 
-// Component tag to saved block entity tag, like the vanilla applyImplicitComponents.
+// Component tag to saved block entity tag.
 fn saved(name: &str, tag: &Tag) -> Option<(&'static str, Tag)> {
     Some(match name.strip_prefix("minecraft:").unwrap_or(name) {
         "custom_name" => ("CustomName", tag.clone()),
@@ -36,20 +36,7 @@ fn saved(name: &str, tag: &Tag) -> Option<(&'static str, Tag)> {
             let c = tag.as_compound()?;
             ("LootTable", c.get("loot_table")?.clone())
         }
-        "pot_decorations" => {
-            let c = tag.as_compound()?;
-            let ids = ["back", "left", "right", "front"]
-                .iter()
-                .map(|k| {
-                    c.get(*k)
-                        .and_then(Tag::as_compound)
-                        .and_then(|i| i.get("id"))
-                        .cloned()
-                        .unwrap_or_else(|| Tag::String("minecraft:brick".into()))
-                })
-                .collect();
-            ("sherds", Tag::List(ids))
-        }
+        "pot_decorations" => ("sherds", tag.clone()),
         _ => return None,
     })
 }

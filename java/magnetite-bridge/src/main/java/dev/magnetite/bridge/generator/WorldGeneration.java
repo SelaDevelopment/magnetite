@@ -16,7 +16,7 @@ import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 import org.jspecify.annotations.Nullable;
 
-/** The plugin generator, biome provider and populators of one world, run like Paper does. */
+/** The plugin generator, biome provider and populators of one world, run. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class WorldGeneration {
 
@@ -116,7 +116,7 @@ public final class WorldGeneration {
         }
     }
 
-    /** The random a generator step gets, seeded from the chunk like Paper. */
+    /** The random a generator step gets, seeded from the chunk. */
     static Random random(int x, int z) {
         return new Random(x * 341873128712L + z * 132897987541L);
     }
@@ -128,7 +128,7 @@ public final class WorldGeneration {
         return new Random((l >> 16) ^ seed);
     }
 
-    /** The random a block populator gets, the vanilla decoration seed of the chunk like Paper. */
+    /** The random a block populator gets, the vanilla decoration seed of the chunk. */
     static Random decorationRandom(long seed, int x, int z) {
         Random r = new Random(seed);
         long a = r.nextLong() | 1L;
@@ -174,7 +174,7 @@ public final class WorldGeneration {
         return bits;
     }
 
-    /** Tells whether structures may start in a chunk, asked per chunk like Paper. */
+    /** Tells whether structures may start in a chunk, asked per chunk. */
     boolean structures(int x, int z) {
         ChunkGenerator g = generator;
         return g == null || g.shouldGenerateStructures(info, questionRandom(info.getSeed(), x, "should-structures", z),
@@ -318,7 +318,7 @@ public final class WorldGeneration {
         }
     }
 
-    /** The climate values at a quart cell, as Rust sampled them. */
+    /** The climate values at a quart cell. */
     record ClimatePoint(double temperature, double humidity, double continentalness, double erosion,
             double depth, double weirdness) implements BiomeParameterPoint {
 

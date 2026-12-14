@@ -241,7 +241,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return chunk(chunkIndex(x, z))[local(minY, x, y, z)];
     }
 
-    // Like the Paper region, a block of another type drops the block entity data of the old one.
+    // A block of another type drops the block entity data of the old one.
     private void write(int x, int y, int z, int state) {
         check(x, y, z);
         int index = chunkIndex(x, z);
@@ -308,7 +308,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         }
     }
 
-    // Like Paper, every block in the region chunks that has a block entity, with its data so far.
+    // Every block in the region chunks that has a block entity, with its data so far.
     @Override
     public List<BlockState> getTileEntities() {
         open();
@@ -334,12 +334,12 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
 
     @Override
     public void scheduleBlockUpdate(int x, int y, int z) {
-        check(x, y, z);
+        store.schedule(false, x, y, z, state(x, y, z));
     }
 
     @Override
     public void scheduleFluidUpdate(int x, int y, int z) {
-        check(x, y, z);
+        store.schedule(true, x, y, z, state(x, y, z));
     }
 
     @Override
@@ -383,7 +383,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return getBiome(x, y, z);
     }
 
-    // Like Paper, sets the stored biome of the block.
+    // Sets the stored biome of the block.
     @Override
     public void setBiome(int x, int y, int z, Biome biome) {
         check(x, y, z);
@@ -451,7 +451,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return getHighestBlockYAt(location.getBlockX(), location.getBlockZ(), heightMap);
     }
 
-    /** The vanilla configured feature a tree type grows, like the Paper region accessor. */
+    /** The vanilla configured feature a tree type grows. */
     static String treeFeature(TreeType type) {
         return switch (type) {
             case BIG_TREE -> "fancy_oak";
@@ -495,19 +495,26 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         check(x, y, z);
         open();
         flush();
-        int mask = store.tree(x, y, z, treeFeature(type), random.nextLong());
+        RegionStore.Growth grown = store.tree(x, y, z, treeFeature(type), random.nextLong());
+        int mask = grown == null ? 0 : grown.mask();
         for (int i = 0; i < 9; i++) {
-            if ((written & (1 << i)) != 0 || (mask > 0 && (mask & (1 << i)) != 0)) {
+            if (((written | mask) & (1 << i)) != 0) {
                 chunks[i] = null;
             }
         }
-        if (mask > 0) {
-            written |= mask;
+        if (grown == null || mask == 0) {
+            return false;
         }
-        return mask > 0;
+        written |= mask;
+        for (RegionStore.Held h : grown.held()) {
+            RegionStore.Extras here = extras(chunkIndex(h.chunkX() << 4, h.chunkZ() << 4));
+            here.tiles.putAll(h.extras().tiles);
+            here.entities.addAll(h.extras().entities);
+        }
+        return true;
     }
 
-    // Like CraftLimitedRegion, the tree grows into a captured list offered as states.
+    // The tree grows into a captured list offered as states.
     @Override
     public boolean generateTree(Location location, Random random, TreeType type,
             @Nullable Predicate<? super BlockState> predicate) {
@@ -517,20 +524,20 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         check(x, y, z);
         open();
         flush();
-        List<int[]> changes = store.treeChanges(x, y, z, treeFeature(type), random.nextLong());
-        if (changes == null || changes.isEmpty()) {
+        RegionStore.Growth grown = store.treeChanges(x, y, z, treeFeature(type), random.nextLong());
+        if (grown == null || grown.blocks().isEmpty()) {
             return false;
         }
-        for (int[] c : changes) {
+        Map<Long, RegionStore.Tile> tiles = new HashMap<>();
+        for (RegionStore.Held h : grown.held()) {
+            tiles.putAll(h.extras().tiles);
+        }
+        for (int[] c : grown.blocks()) {
             if (!isInRegion(c[0], c[1], c[2])) {
                 continue;
             }
-            BlockState state = getBlockState(c[0], c[1], c[2]);
-            BlockData data = StateBlockData.ofState(c[3]);
-            if (data == null) {
-                continue;
-            }
-            state.setBlockData(data);
+            BlockState state = GenBlockState.of(this, c[0], c[1], c[2], c[3],
+                    tiles.get(RegionStore.key(c[0], c[1], c[2])));
             if (predicate == null || predicate.test(state)) {
                 state.update(true, true);
             }
@@ -684,7 +691,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return MagnetiteFluidData.of(getBlockData(x, y, z));
     }
 
-    // The collision boxes of the region blocks a box overlaps, like hasCollisionsIn.
+    // The collision boxes of the region blocks a box overlaps.
     @Override
     public boolean hasCollisionsIn(BoundingBox box) {
         for (int x = (int) Math.floor(box.getMinX()); x < Math.ceil(box.getMaxX()); x++) {

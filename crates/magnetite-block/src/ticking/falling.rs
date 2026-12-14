@@ -114,7 +114,7 @@ pub fn fall(level: &mut dyn Level, pos: Pos, state: u32) {
     fall_with(level, pos, state, Compound::new());
 }
 
-/// Like fall with extra entity data such as the anvil damage settings.
+/// Makes a block fall with extra entity data such as the anvil damage settings.
 pub fn fall_with(level: &mut dyn Level, pos: Pos, state: u32, mut extra: Compound) {
     let shown = if state::has(state, "waterlogged") {
         state::with_flag(state, "waterlogged", false)
@@ -122,7 +122,7 @@ pub fn fall_with(level: &mut dyn Level, pos: Pos, state: u32, mut extra: Compoun
         state
     };
     let rest = fluid_of(state).map_or(0, |f| f.legacy_block());
-    // Like Paper fall, the new falling block entity must be allowed to take the block.
+    // The new falling block entity must be allowed to take the block.
     let feet = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
     let who = crate::plugin::Who {
         id: -1,
@@ -206,7 +206,7 @@ pub enum Landing {
     Wait,
 }
 
-/// Lands a falling block like FallingBlockEntity.tick, naming the entity for the change event.
+/// Lands a falling block, naming the entity for the change event.
 pub fn land(
     level: &mut dyn Level,
     pos: Pos,
@@ -244,7 +244,7 @@ pub fn land(
         if state::has(state, "waterlogged") && fluid_of(current).is_some_and(|f| f.is_water()) {
             placed = state::with_flag(state, "waterlogged", true);
         }
-        // Like Paper, a forbidden landing breaks the block without a drop.
+        // A forbidden landing breaks the block without a drop.
         if !by.kind.is_empty() && crate::plugin::entity_change_block(by, pos, placed) {
             falling_block_broke(level, pos, state);
             return Landing::Broke;
@@ -287,7 +287,7 @@ impl Falling {
                 && !is_air(level.block(offset(test, Dir::Down)))
                 && level.is_loaded(test)
             {
-                // Like Paper, the egg asks the block from to event before it moves.
+                // The egg asks the block from to event before it moves.
                 if level.plugin_event(44, pos, test) {
                     return;
                 }
@@ -306,7 +306,7 @@ impl Behaviour for Falling {
         match self.0 {
             Kind::Concrete => {
                 let replaced = level.block(ctx.pos);
-                // Like Paper, the block form event may keep the powder.
+                // The block form event may keep the powder.
                 let form = crate::plugin::kinds::BLOCK_FORM;
                 Some(if should_solidify(level, ctx.pos, replaced) {
                     crate::plugin::change(form, ctx.pos, concrete_of(default)).unwrap_or(default)

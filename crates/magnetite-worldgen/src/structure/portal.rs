@@ -173,6 +173,7 @@ pub fn place_portal(
         waterlogging: true,
         known_shape: false,
         ignore_entities: false,
+        finalize_entities: false,
     };
     place_template(level, random, template, tp.pos, reference, &settings, &cb);
     let p = Portal {

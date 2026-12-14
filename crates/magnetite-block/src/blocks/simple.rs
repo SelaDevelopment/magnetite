@@ -71,6 +71,29 @@ impl Behaviour for Waterlogged {
     }
 }
 
+/// Conduits, which keep their target in a block entity.
+pub struct Conduit;
+
+impl Behaviour for Conduit {
+    fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
+        Waterlogged.placement_state(level, ctx, default)
+    }
+    fn update_shape(
+        &self,
+        level: &mut dyn Level,
+        state: u32,
+        pos: Pos,
+        dir: Dir,
+        npos: Pos,
+        n: u32,
+    ) -> u32 {
+        Waterlogged.update_shape(level, state, pos, dir, npos, n)
+    }
+    fn new_block_entity(&self, state: u32) -> Option<magnetite_world::BlockEntity> {
+        super::attached::default_entity(state)
+    }
+}
+
 /// Slabs.
 pub struct Slab;
 

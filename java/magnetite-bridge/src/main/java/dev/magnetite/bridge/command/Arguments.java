@@ -80,7 +80,7 @@ import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
 import org.jspecify.annotations.Nullable;
 
-/** The argument types behind Paper ArgumentTypes, parsed on the server like vanilla. */
+/** The argument types behind Paper ArgumentTypes, parsed on the server. */
 public final class Arguments {
 
     private static final SimpleCommandExceptionType POS_INCOMPLETE = simple("argument.pos3d.incomplete");

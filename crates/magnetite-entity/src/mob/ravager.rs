@@ -1,13 +1,13 @@
-// Ravager bite pause, the stun after a shield block and the roar, like vanilla Ravager.
+// Ravager bite pause, the stun after a shield block and the roar.
 
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::gameevent::GameEvent;
-use crate::math::{Aabb, Vec3, mth};
+use crate::math::{Vec3, mth};
 
 /// Ticks a ravager stays stunned after a shield block.
 pub const STUN_TICKS: i32 = 40;
 
-/// Attack, stun and roar timers of a ravager, like the vanilla Ravager fields.
+/// Attack, stun and roar timers of a ravager.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Stun {
     /// Ticks left of the bite pause.
@@ -26,14 +26,14 @@ fn strong_knockback(from: Vec3, to: Vec3) -> Vec3 {
 }
 
 impl<P> Entity<P> {
-    /// A ravager bit, it stands still for ten ticks like vanilla doHurtTarget.
+    /// A ravager bit, it stands still for ten ticks.
     pub(crate) fn ravager_attacked(&mut self) {
         if let Some(s) = self.stun_mut() {
             s.attack = 10;
         }
     }
 
-    /// A shield blocked the bite, like vanilla blockedByItem. Returns the push for the defender.
+    /// A shield blocked the bite. Returns the push for the defender.
     pub fn ravager_blocked(&mut self, defender: Vec3, fx: &mut Vec<Effect>) -> Option<Vec3> {
         if self.stun_state()?.roar != 0 {
             return None;
@@ -46,7 +46,7 @@ impl<P> Entity<P> {
         }
         self.play_sound("minecraft:entity.ravager.stunned", 1.0, 1.0, fx);
         self.broadcast_event(39, fx);
-        // The defender and the ravager push each other apart, like vanilla Entity push.
+        // The defender and the ravager push each other apart.
         let (mut xa, mut za) = (self.pos.x - defender.x, self.pos.z - defender.z);
         let mut dd = xa.abs().max(za.abs());
         if dd < 0.009999999776482582 {
@@ -66,7 +66,7 @@ impl<P> Entity<P> {
         Some(Vec3::new(-xa, 0.0, -za))
     }
 
-    // Speed, roar, bite and stun timers after the move, like the end of vanilla Ravager aiStep.
+    // Speed, roar, bite and stun timers after the move.
     pub(crate) fn ravager_tail(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
@@ -115,7 +115,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Breaks the leaves it walks into, or jumps when there are none, like vanilla Ravager aiStep.
+    // Breaks the leaves it walks into, or jumps when there are none.
     fn break_leaves(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let b = self.bbox().inflate(0.2, 0.2, 0.2);
         let mut broke = false;
@@ -139,7 +139,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Hurts and throws back living things around it, like vanilla Ravager roar.
+    // Hurts and throws back living things around it.
     fn roar(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
@@ -156,7 +156,7 @@ impl<P> Entity<P> {
                 || !kind.is_living()
                 || kind.name == "minecraft:ravager"
                 || !griefing && kind.name == "minecraft:armor_stand";
-            if skip || !Aabb::of_entity(n.pos, kind.width, kind.height).intersects(&area) {
+            if skip || !n.bbox().intersects(&area) {
                 continue;
             }
             if !crate::ext::in_entity_tag(n.kind, "minecraft:illager") {

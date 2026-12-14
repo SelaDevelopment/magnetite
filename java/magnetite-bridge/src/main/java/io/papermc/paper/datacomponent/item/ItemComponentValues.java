@@ -187,7 +187,7 @@ final class ItemComponentValues {
 
         @Override
         public BlockData applyTo(BlockData blockData) {
-            // Like BlockItemStateProperties apply, only properties the block has change.
+            // Only properties the block has change.
             String state = blockData.getAsString();
             int open = state.indexOf('[');
             if (open < 0 || properties.isEmpty()) {
@@ -1209,7 +1209,7 @@ final class ItemComponentValues {
 
         @Override
         public Color computeEffectiveColor() {
-            // Like PotionContents getColor, the custom color wins, else visible effects mix.
+            // The custom color wins, else visible effects mix.
             if (customColor != null) {
                 return customColor;
             }
@@ -1326,7 +1326,7 @@ final class ItemComponentValues {
 
         @Override
         public boolean dynamic() {
-            // Like ResolvableProfile create, a name or an id alone with no properties resolves later.
+            // A name or an id alone with no properties resolves later.
             return properties.isEmpty() && (uuid == null) != (name == null);
         }
 

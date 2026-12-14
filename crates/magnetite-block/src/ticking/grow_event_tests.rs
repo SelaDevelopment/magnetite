@@ -123,7 +123,7 @@ fn cancelled_fertilize_changes_nothing() {
     assert_eq!(got, Fertilized::Cancelled);
     assert_eq!(l.block(pos), before);
     let all = fake::fired();
-    // The crop grows inside the bone meal, so its grow event comes first like in Paper.
+    // The crop grows inside the bone meal, so its grow event comes first.
     assert_eq!(all[0].0, kinds::BLOCK_GROW);
     let (kind, payload) = all.last().unwrap();
     assert_eq!(*kind, kinds::BLOCK_FERTILIZE);

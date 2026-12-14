@@ -106,7 +106,7 @@ final class TypedInventories {
                     case "Fuel" -> 4;
                     default -> -1;
                 };
-                case BEACON -> what.equals("Item") ? 0 : -1;
+                case BEACON, DECORATED_POT -> what.equals("Item") ? 0 : -1;
                 case ENCHANTING -> switch (what) {
                     case "Item" -> 0;
                     case "Secondary" -> 1;
@@ -207,7 +207,7 @@ final class TypedInventories {
         }
     }
 
-    // Like CraftInventoryFurnace canSmelt, true when a cooking recipe of the furnace kind takes the item.
+    // True when a cooking recipe of the furnace kind takes the item.
     private static boolean canSmelt(@Nullable ItemStack item, InventoryType type) {
         if (item == null || item.getType().isAir()) {
             return false;

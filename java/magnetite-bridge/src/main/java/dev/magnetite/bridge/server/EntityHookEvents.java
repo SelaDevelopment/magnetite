@@ -21,6 +21,7 @@ import org.bukkit.entity.AreaEffectCloud;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
+import org.bukkit.entity.Piglin;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ThrownPotion;
 import org.bukkit.event.Event;
@@ -47,6 +48,7 @@ import org.bukkit.event.entity.ItemDespawnEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.entity.ItemSpawnEvent;
 import org.bukkit.event.entity.LingeringPotionSplashEvent;
+import org.bukkit.event.entity.PiglinBarterEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.ProjectileLaunchEvent;
@@ -436,6 +438,9 @@ final class EntityHookEvents {
     private static byte[] mobItem(EventIn e) {
         int sub = e.i32();
         Entity entity = e.entity();
+        if (sub == 2) {
+            return barter(e, entity);
+        }
         Item item = EventIn.itemEntity(e.entity(), e.item());
         if (entity == null) {
             return NONE;
@@ -452,6 +457,28 @@ final class EntityHookEvents {
         EntityDropItemEvent event = new EntityDropItemEvent(entity, item);
         call(e, event);
         return EventIn.result(event.isCancelled()).toBytes();
+    }
+
+    // A piglin, its gold and the goods. Result cancel and the goods to throw.
+    private static byte[] barter(EventIn e, Entity entity) {
+        ItemStack gold = e.item();
+        int n = e.i32();
+        List<ItemStack> goods = new ArrayList<>();
+        for (int i = 0; i < n; i++) {
+            goods.add(e.item());
+        }
+        if (!(entity instanceof Piglin piglin)) {
+            return NONE;
+        }
+        PiglinBarterEvent event = new PiglinBarterEvent(piglin, gold, goods);
+        call(e, event);
+        Wire.Writer out = EventIn.result(event.isCancelled());
+        List<ItemStack> left = event.getOutcome().stream().filter(i -> i != null && !i.isEmpty()).toList();
+        out.i32(left.size());
+        for (ItemStack item : left) {
+            out.bytes(ItemCodec.encode(item));
+        }
+        return out.toBytes();
     }
 
     // Entity and the new air supply. Result cancel and the amount.

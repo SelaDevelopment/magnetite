@@ -145,7 +145,7 @@ final class WorldQueriesChecks {
             CombatTracker t = p.getCombatTracker();
             String start = t.isTakingDamage() + " " + t.getCombatEntries().size();
             DamageSource fall = DamageSource.builder(DamageType.FALL).build();
-            // Like vanilla, only a fall of more than five blocks is significant.
+            // Only a fall of more than five blocks is significant.
             t.addCombatEntry(CombatEntry.combatEntry(fall, 3.0f, FallLocationType.LADDER, 5.0f));
             boolean shortFall = t.computeMostSignificantFall() == null;
             t.addCombatEntry(CombatEntry.combatEntry(fall, 3.0f, FallLocationType.LADDER, 10.0f));

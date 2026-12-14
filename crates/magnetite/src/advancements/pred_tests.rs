@@ -488,7 +488,7 @@ fn attribute_checks_read_the_world_of_the_subject() {
     let (burn, dry) = (check("monsters_burn"), check("water_evaporates"));
     s.game.world.day_time = 6000;
     assert!(holds(&s, &burn, 0, Some(home)));
-    // Without a place the attribute keeps its default, like vanilla.
+    // Without a place the attribute keeps its default.
     assert!(!holds(&s, &burn, 0, None));
     assert!(!holds(&s, &dry, 0, Some(home)));
     assert!(holds(&s, &dry, 1, Some(home)));

@@ -107,7 +107,7 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     player::send_block(ctx.player, &level, pos);
 }
 
-// Removes section sign formatting codes like ChatFormatting stripFormatting.
+// Removes section sign formatting codes.
 fn strip_formatting(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut it = s.chars();

@@ -146,7 +146,8 @@ fn hit_player(s: &mut TestServer, player: i32, attacker: i32, shield: bool) -> V
     }
     let src = DamageSource::mob_attack(attacker, from);
     let mut rng = magnetite_entity::Rng::new(5);
-    let fx = crate::survival::hurt_queued(&mut s.game.entities, player, src, 6.0, tick, &mut rng);
+    let who = (&mut s.game.entities, &s.game.world.cmd.scoreboard);
+    let fx = crate::survival::hurt_queued(who, player, src, 6.0, tick, &mut rng);
     s.game.apply_effects(fx);
     s.game.entities.get(player).expect("player").vel
 }

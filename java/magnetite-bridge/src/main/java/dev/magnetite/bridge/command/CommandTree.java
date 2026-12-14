@@ -33,7 +33,7 @@ import org.bukkit.Location;
 import org.bukkit.command.CommandSender;
 import org.jspecify.annotations.Nullable;
 
-/** Writes Brigadier nodes the way the client command tree needs them, like vanilla sendCommands. */
+/** Writes Brigadier nodes the way the client command tree needs them. */
 final class CommandTree {
 
     static final String ASK_SERVER = "minecraft:ask_server";
@@ -258,7 +258,7 @@ final class CommandTree {
         }
     }
 
-    // A sender with no permissions, like the vanilla source the restricted flag is tested with.
+    // A sender with no permissions.
     private static CommandSender noPermissions() {
         InvocationHandler h = (proxy, method, args) -> {
             switch (method.getName()) {

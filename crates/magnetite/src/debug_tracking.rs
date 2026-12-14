@@ -120,7 +120,7 @@ fn send_block(view: &View, seen: &mut Seen, pos: [i32; 3], sub: i32, value: Opti
     });
 }
 
-// Sends an entity value when it differs from the last one, or clears it, like ValueSource pollUpdate.
+// Sends an entity value when it differs from the last one, or clears it.
 fn send_entity(view: &View, seen: &mut Seen, entity: i32, sub: i32, value: Option<DebugValue>) {
     let key = (entity, sub);
     let update = match value {
@@ -196,7 +196,7 @@ impl JavaRandom {
 }
 
 impl Game {
-    /// Operators with debug subscriptions, like ServerDebugSubscribers.
+    /// Operators with debug subscriptions.
     pub(crate) fn debug_subscribers(&mut self) -> Vec<Subscriber> {
         if self.admin.debug.is_empty() {
             return Vec::new();
@@ -273,7 +273,7 @@ impl Game {
         );
     }
 
-    /// Sends a game event that reached a listener to operators that see it, like vanilla.
+    /// Sends a game event that reached a listener to operators that see it.
     pub(crate) fn debug_game_event(&self, event: i32, pos: [f64; 3]) {
         if !self.admin.debug_wanted(GAME_EVENTS) {
             return;
@@ -301,7 +301,7 @@ impl Game {
             .cloned()
             .collect();
         if wanted.is_empty() {
-            // Like the vanilla synchronizers going to sleep, everything starts over later.
+            // Everything starts over later.
             self.admin.tracking.seen.clear();
             self.dims.cur.pois.debug_log = None;
             return;
@@ -373,7 +373,6 @@ impl Game {
                     }
                 }
             }
-            // Like PoiSynchronizer and VillageSectionSynchronizer sendInitialChunk.
             for c in fresh {
                 for r in pois.in_chunk(c) {
                     if bits & bit(POIS) != 0 {
@@ -423,7 +422,7 @@ impl Game {
         }
     }
 
-    // Polls hives and sculk listeners of the seen chunks, like the block entity value sources.
+    // Polls hives and sculk listeners of the seen chunks.
     fn debug_block_entities(&self, bits: u32, view: &View, seen: &mut Seen) {
         let hives = bits & bit(BEE_HIVES) != 0;
         let listeners = bits & bit(GAME_EVENT_LISTENERS) != 0;
@@ -461,7 +460,7 @@ impl Game {
         }
     }
 
-    // Like DebugHiveInfo pack, the block, bees inside, honey level and smoke below.
+    // The block, bees inside, honey level and smoke below.
     fn hive_value(&self, pos: [i32; 3], be: &magnetite_world::BlockEntity) -> DebugValue {
         let state = self.bs(pos);
         let bees = match be.data.get("bees") {
@@ -554,7 +553,7 @@ impl Game {
         }
     }
 
-    // Like DebugBrainDump takeBrainDump for the mobs whose brain Magnetite keeps.
+    // Brain facts of the mobs whose brain Magnetite keeps.
     fn brain_value(
         &self,
         e: &crate::game::GameEntity,
@@ -634,15 +633,16 @@ impl Game {
         })))
     }
 
-    // Like Entity debugBlockIntersection, the blocks an entity box touches after it moved.
+    // The blocks an entity box touches after it moved.
     fn debug_intersections(&self, view: &View, seen: &mut Seen, e: &crate::game::GameEntity) {
         let now = [e.pos.x, e.pos.y, e.pos.z];
         let last = seen.moved.insert(e.id, now);
         if last.is_none_or(|l| l == now) {
             return;
         }
-        let half = f64::from(e.kind.width) / 2.0 - 1.0e-5;
-        let height = f64::from(e.kind.height) - 2.0e-5;
+        let size = e.size();
+        let half = f64::from(size.width) / 2.0 - 1.0e-5;
+        let height = f64::from(size.height) - 2.0e-5;
         let lo = [
             (now[0] - half).floor() as i32,
             (now[1] + 1.0e-5).floor() as i32,
@@ -695,7 +695,7 @@ fn poi_value(r: &crate::poi::PoiRecord) -> DebugValue {
     })
 }
 
-// Like DebugPathInfo, the nodes walked so far closed, the rest open, the end as the target.
+// The nodes walked so far closed, the rest open, the end as the target.
 fn path_value(
     e: &crate::game::GameEntity,
     (path, next): (&[[i32; 3]], usize),
@@ -727,7 +727,7 @@ fn path_value(
         })
         .collect();
     let target = nodes.last().cloned()?;
-    let width = e.kind.width;
+    let width = e.size().width;
     let max_node_distance = if width > 0.75 {
         width / 2.0
     } else {

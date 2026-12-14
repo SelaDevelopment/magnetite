@@ -212,7 +212,7 @@ const GENES: &[&str] = &[
     "aggressive",
 ];
 
-// Variants, colors and flags that live in synched data, by type, like each vanilla class saves them.
+// Variants, colors and flags that live in synched data, by type.
 const SLOTS: &[Slot] = &[
     slot(&["wolf"], "CollarColor", 21, Field::Dye),
     slot(
@@ -322,6 +322,8 @@ const SLOTS: &[Slot] = &[
     slot(&["llama", "trader_llama"], "Variant", 21, Field::Int),
     slot(&["camel", "camel_husk"], "LastPoseTick", 20, Field::Long),
     slot(&["rabbit"], "RabbitType", 18, Field::Int),
+    slot(&["bee"], "HasStung", 18, Field::Bit(4)),
+    slot(&["bee"], "HasNectar", 18, Field::Bit(8)),
     slot(&["ocelot"], "Trusting", 18, Field::Bool),
     slot(&["goat"], "IsScreamingGoat", 18, Field::Bool),
     slot(&["goat"], "HasLeftHorn", 19, Field::Bool),
@@ -506,7 +508,7 @@ pub(super) fn offer_tag(o: &MerchantOffer) -> Tag {
         t.insert("buyB".into(), cost_tag(b));
     }
     t.insert("sell".into(), Tag::Compound(item_to_nbt(&o.result)));
-    // Like the vanilla codec, fields at their default value are left out.
+    // Fields at their default value are left out.
     let ints = [
         ("uses", o.uses, 0),
         ("maxUses", o.max_uses, 4),
@@ -702,7 +704,7 @@ impl<P> Entity<P> {
         }
         self.load_mob_attrs(tag);
         let m = self.m();
-        // Without a saved health the mob starts at its full health, like vanilla.
+        // Without a saved health the mob starts at its full health.
         m.health = match float(tag, "Health") {
             Some(h) => h.clamp(0.0, m.max_health),
             None => m.max_health,
@@ -894,7 +896,7 @@ impl<P> Entity<P> {
             MetaValue::OptionalLivingEntity(Some(owner)),
         );
         self.set_tamable_flag(4, true);
-        // Nautiluses never follow their owner, like NautilusAi.
+        // Nautiluses never follow their owner.
         if let Some(m) = self.mob_mut().filter(|m| !m.x.name.ends_with("nautilus")) {
             m.goals.add_follow_owner();
         }

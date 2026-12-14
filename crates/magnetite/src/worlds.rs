@@ -180,7 +180,7 @@ impl Gen {
         }
     }
 
-    /// Generator of a world type, like the server level-type property and Bukkit WorldType.
+    /// Generator of a world type.
     pub fn of_level_type(kind: &str, flat_settings: &str) -> Self {
         let preset = json!({"type": "minecraft:multi_noise", "preset": "minecraft:overworld"});
         match short(&kind.to_ascii_lowercase()) {
@@ -303,7 +303,7 @@ pub(crate) struct WorldDef {
     pub hardcore: bool,
     pub env: Env,
     pub source: Source,
-    /// Own spawn block and yaw like Paper gives every world, none until first asked for.
+    /// Own spawn block and yaw, none until first asked for.
     pub spawn: Option<([i32; 3], f32)>,
 }
 
@@ -330,7 +330,7 @@ pub(crate) fn file_part(dim: u8) -> String {
     }
 }
 
-/// Bukkit name of a dimension key, like Paper 26.x names its worlds.
+/// Bukkit name of a dimension key.
 pub(crate) fn bukkit_name(key: &str, level: &str) -> String {
     match key {
         "minecraft:overworld" => level.to_owned(),
@@ -460,7 +460,7 @@ fn type_nbt(json: &Value) -> Vec<u8> {
     out
 }
 
-// The build height fields of a dimension type, refused like vanilla when out of its limits.
+// The build height fields of a dimension type, refused.
 fn check_type(json: &Value) -> Result<(), String> {
     let get = |k: &str| {
         json.get(k)
@@ -477,7 +477,7 @@ pub(crate) fn add_type(key: &str, json: Value) -> &'static dims::DimType {
     dims::add_type(key, json, nbt)
 }
 
-/// Registers a dimension type from a data pack after checking its build height like vanilla.
+/// Registers a dimension type from a data pack after checking its build height.
 pub(crate) fn load_type(key: &str, json: Value) -> Result<&'static dims::DimType, String> {
     check_type(&json)?;
     Ok(add_type(key, json))
@@ -528,7 +528,7 @@ fn attribute_path(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-// Network NBT of a biome, its climate, effects and syncable attributes like the vanilla codec.
+// Network NBT of a biome, its climate, effects and syncable attributes.
 fn biome_nbt(json: &Value) -> Vec<u8> {
     let mut net = serde_json::Map::new();
     for k in [
@@ -556,7 +556,7 @@ fn biome_nbt(json: &Value) -> Vec<u8> {
     type_nbt(&Value::Object(net))
 }
 
-// Checks a data pack biome like the vanilla codec, with every feature and carver it names.
+// Checks a data pack biome, with every feature and carver it names.
 fn check_biome(json: &Value, exists: &dyn Fn(&str) -> bool) -> Result<(), String> {
     let num = |k: &str| {
         json.get(k)
@@ -609,7 +609,7 @@ fn check_biome(json: &Value, exists: &dyn Fn(&str) -> bool) -> Result<(), String
     Ok(())
 }
 
-// A tag file of a pack laid over the one below like the vanilla tag loader, replace drops it.
+// A tag file of a pack laid over the one below, replace drops it.
 fn merge_tag(below: Option<&[u8]>, file: &[u8]) -> Vec<u8> {
     let parse = |b: &[u8]| serde_json::from_slice::<Value>(b).ok();
     let Some(top) = parse(file) else {
@@ -732,7 +732,7 @@ fn register_biomes(biomes: BTreeMap<String, Value>) {
     }
 }
 
-// The fields every enchantment needs, like the codec of Enchantment EnchantmentDefinition.
+// The fields every enchantment needs.
 fn check_enchantment(json: &Value) -> Result<(), String> {
     let o = json.as_object().ok_or("not an object")?;
     for k in [
@@ -791,7 +791,7 @@ pub(crate) fn load_packs(
         enchantments,
     } = read_packs(&packs);
     magnetite_data::files::set_overlay(overlay);
-    // Templates saved by structure blocks come before the data packs, like vanilla.
+    // Templates saved by structure blocks come before the data packs.
     magnetite_worldgen::structure::template::Template::set_world_dir(Some(root.join("generated")));
     register_biomes(biomes);
     register_enchantments(enchantments);
@@ -861,7 +861,7 @@ fn stem_def(
     })
 }
 
-/// Settings a plugin creates a world with, like the Bukkit WorldCreator.
+/// Settings a plugin creates a world with.
 pub(crate) struct Creator {
     pub key: String,
     pub name: String,
@@ -893,7 +893,7 @@ fn unwrap(tag: Option<Compound>) -> Option<Compound> {
     tag?.get("data")?.as_compound().cloned()
 }
 
-/// A plugin world from its creator, using the saved settings when the world exists, like Paper.
+/// A plugin world from its creator, using the saved settings when the world exists.
 pub(crate) fn plugin_def(
     root: &Path,
     files: &crate::storage::FileWriter,
@@ -1125,7 +1125,7 @@ impl HostWorld {
     }
 }
 
-// Sea level of a generator, like ChunkGenerator.getSeaLevel.
+// Sea level of a generator.
 pub(crate) fn sea_level(g: &Gen) -> i32 {
     match g {
         Gen::Noise { settings, .. } => {
@@ -1335,7 +1335,7 @@ impl crate::game::Game {
         Ok(())
     }
 
-    /// Drops a loaded world without saving like Paper. Writes queued before still land.
+    /// Drops a loaded world without saving. Writes queued before still land.
     pub(crate) fn discard_dim(&mut self, dim: u8) {
         if dim == dims::OVERWORLD || !self.enter(dim) {
             return;
@@ -1372,7 +1372,7 @@ impl crate::game::Game {
         }
     }
 
-    /// Finds and keeps the own spawn of a world when a plugin first needs it, like Paper.
+    /// Finds and keeps the own spawn of a world when a plugin first needs it.
     pub(crate) fn ensure_spawn(&mut self, dim: u8) -> bool {
         let Some(d) = self.worlds.get(dim) else {
             return false;

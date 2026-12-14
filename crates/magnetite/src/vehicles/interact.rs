@@ -183,7 +183,7 @@ pub(crate) fn interact(
             }
         }
         Some(Ext::Missile(m)) if matches!(**m, magnetite_entity::Missile::Cushion(_)) => {
-            // Sitting down on a free cushion, like Cushion interact.
+            // Sitting down on a free cushion.
             if !sneaking && !e.is_vehicle() {
                 mount(out, id, target);
                 let seed = e.rng.next_long();
@@ -291,7 +291,7 @@ fn box_center(b: Aabb) -> Vec3 {
     (b.min + b.max) * 0.5
 }
 
-// Clicking a leash knot moves leads between it and the player, like LeashFenceKnotEntity.interact.
+// Clicking a leash knot moves leads between it and the player.
 fn knot_use(
     lease: &mut TileLease<'_>,
     shared: &Shared<'_>,
@@ -319,7 +319,7 @@ fn knot_use(
     ids.retain(|&m| m != knot && m != id);
     let mut done = false;
     if shears {
-        // Shears cut every lead tied to the knot, like shearOffAllLeashConnections.
+        // Shears cut every lead tied to the knot.
         for &m in &ids {
             if let Some(e) = grab(shared, lease, m)
                 && e.leash == Some(knot)
@@ -381,7 +381,7 @@ fn lead_sound(e: &mut GameEntity, name: &str, out: &mut TileOut) {
     }
 }
 
-// A lead change a player made, like vanilla Entity interact and dropAllLeashConnections.
+// A lead change a player made.
 fn leash_event(
     p: &GameEntity,
     e: &GameEntity,
@@ -442,7 +442,7 @@ fn lead_interact(p: &mut GameEntity, id: i32, e: &mut GameEntity, out: &mut Tile
     false
 }
 
-/// Ties the mobs leashed to a player near a fence to a knot on it, like bindPlayerMobs.
+/// Ties the mobs leashed to a player near a fence to a knot on it.
 pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> bool {
     let me = ctx.id;
     let center = Vec3::new(
@@ -514,7 +514,7 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
     any
 }
 
-// A sneaking player ties their leashed mobs to the clicked leashable, like Entity.interact.
+// A sneaking player ties their leashed mobs to the clicked leashable.
 fn transfer_leashes(
     lease: &mut TileLease<'_>,
     shared: &Shared<'_>,
@@ -554,7 +554,7 @@ fn transfer_leashes(
     }
     if any && let Some(t) = grab(shared, lease, target) {
         lead_sound(t, "minecraft:item.lead.tied", out);
-        // Like vanilla Entity interact, the action sits at the block of the new holder.
+        // The action sits at the block of the new holder.
         let at = magnetite_entity::gameevent::center(magnetite_entity::gameevent::containing(
             t.pos.to_array(),
         ));
@@ -637,7 +637,7 @@ pub(crate) fn chest_write(ctx: &mut PlayerCtx<'_, '_, '_>, eid: i32, items: &[It
     }
 }
 
-// A creative hit removes boats, minecarts, paintings and knots, plugins see it first like vanilla.
+// A creative hit removes boats, minecarts, paintings and knots, plugins see it first.
 fn creative_break_allowed(victim: &GameEntity, src: &DamageSource, damage: f32) -> bool {
     use magnetite_entity::vehicle_events::{self as ev, Ref};
     let me = Ref::of(victim);
@@ -707,7 +707,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     }
 }
 
-// Server checks of a vehicle move from its driver, like handleMoveVehicle.
+// Server checks of a vehicle move from its driver.
 fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let to = p.to.pos;
     let finite = [to.x, to.y, to.z].iter().all(|v| v.is_finite())
@@ -759,7 +759,7 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     }
     let view = LeaseView::new(ctx.lease, ctx.shared);
     let old_box = v.bbox();
-    // A ridden animal climbs with its own step height, like vanilla move.
+    // A ridden animal climbs with its own step height.
     let step = if v.mob().is_some() {
         v.kind.attribute("step_height").unwrap_or(0.6) as f32
     } else {
@@ -770,8 +770,8 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     let moved = v.pos;
     let miss = Vec3::new(target.x - moved.x, 0.0, target.z - moved.z);
     let wrong = miss.length_sqr() > 0.0625;
-    let new_box = Aabb::of_entity(target, v.kind.width, v.kind.height).deflate(1.0e-5);
-    // Shapes met at the target count from the old feet as placements do, like getPreMoveCollisions.
+    let new_box = v.size().at(target).deflate(1.0e-5);
+    // Shapes met at the target count from the old feet as placements do.
     let mut pre = crate::entities::shaper_of(v);
     pre.placement = true;
     pre.bottom = old_box.min.y;
@@ -797,7 +797,7 @@ fn move_vehicle(ctx: &mut PlayerCtx<'_, '_, '_>, vid: i32, p: MoveVehicleIn) {
     v.on_ground = p.on_ground;
     v.vel = Vec3::ZERO;
     v.needs_sync = true;
-    // A driven vehicle moves here, like the vehicle move event of handleMoveVehicle.
+    // A driven vehicle moves here.
     magnetite_entity::vehicle_events::moved(
         magnetite_entity::vehicle_events::Ref::of(v),
         from,
@@ -823,7 +823,7 @@ fn is_rail(state: u32) -> bool {
     magnetite_block::state::name(state).ends_with("rail")
 }
 
-// Other hanging entities that block a new one, like vanilla canCoexist.
+// Other hanging entities that block a new one.
 fn crowded(
     ctx: &PlayerCtx<'_, '_, '_>,
     area: &Aabb,
@@ -881,12 +881,12 @@ pub(crate) fn use_on_block(
         );
         let id = ctx.shared.entities.reserve_id();
         let e = new_minecart(id, item, pos, 0.0, entity_rng())?;
-        // A cancelled create event keeps the item, like a failed addFreshEntity.
+        // A cancelled create event keeps the item.
         if create(Ref::of(&e)) {
             return Some(false);
         }
         ctx.out.effects.push(Effect::Spawn(Box::new(e)));
-        // Like MinecartItem, the event sits at the rail with the rail state.
+        // The event sits at the rail with the rail state.
         ctx.out.effects.push(Effect::GameEvent(Box::new(
             magnetite_entity::gameevent::Emission::at_block(
                 magnetite_entity::gameevent::GameEvent::EntityPlace,
@@ -1084,10 +1084,7 @@ pub(crate) fn use_boat(
     // Fails when the new boat would sit inside blocks.
     let free = {
         let lv = level(ctx);
-        e.no_collision(
-            &BlockAdapter(&lv),
-            &Aabb::of_entity(e.pos, e.kind.width, e.kind.height),
-        )
+        e.no_collision(&BlockAdapter(&lv), &e.bbox())
     };
     if !free
         || magnetite_entity::vehicle_events::create(magnetite_entity::vehicle_events::Ref::of(&e))

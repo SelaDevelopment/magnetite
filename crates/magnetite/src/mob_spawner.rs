@@ -1,4 +1,4 @@
-// Mob spawner blocks and minecarts like vanilla BaseSpawner. Blocks tick in the world stage.
+// Mob spawner blocks and minecarts. Blocks tick in the world stage.
 
 use super::groups::{self, Ctx, Group};
 use super::rules::{self, Facts, Reason, SpawnLevel};
@@ -38,7 +38,7 @@ fn num(t: Option<&Tag>) -> Option<f64> {
     }
 }
 
-// An id with its namespace, none when it is no valid identifier, like the Identifier codec.
+// An id with its namespace, none when it is no valid identifier.
 fn normalize_id(id: &str) -> Option<String> {
     let (ns, path) = id.split_once(':').unwrap_or(("", id));
     let ns = if ns.is_empty() { "minecraft" } else { ns };
@@ -51,7 +51,7 @@ fn normalize_id(id: &str) -> Option<String> {
     (ok_ns && ok_path).then(|| format!("{ns}:{path}"))
 }
 
-// Merges a compound into another, nested compounds key by key, like CompoundTag merge.
+// Merges a compound into another, nested compounds key by key.
 fn merge(into: &mut Compound, from: &Compound) {
     for (k, v) in from {
         match (into.get_mut(k), v) {
@@ -91,7 +91,7 @@ fn light_tag(r: (i32, i32)) -> Tag {
     }
 }
 
-/// Light limits that replace the spawn rules of the type, like CustomSpawnRules.
+/// Light limits that replace the spawn rules of the type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct LightRules {
     block: (i32, i32),
@@ -123,7 +123,7 @@ impl LightRules {
         c
     }
 
-    // The light at a block fits, like isValidPosition.
+    // The light at a block fits.
     fn hold(self, level: &dyn Level, at: Pos) -> bool {
         let block = level.block_light(at);
         let sky = (level.sky_light(at) - level.sky_darken()).max(0);
@@ -131,7 +131,7 @@ impl LightRules {
     }
 }
 
-/// One thing a spawner spawns, like SpawnData with its entity, light rules and equipment.
+/// One thing a spawner spawns.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct SpawnData {
     /// Entity data with its type id.
@@ -196,7 +196,7 @@ impl SpawnData {
     }
 }
 
-// Which entry is next, a potential stays shared with the list like the Java object would.
+// Which entry is next, a potential stays shared with the list.
 #[derive(Clone, Debug, PartialEq)]
 enum Next {
     None,
@@ -213,7 +213,7 @@ pub(crate) enum Holder {
     Cart(i32),
 }
 
-/// Timers, limits and entries of a spawner, like vanilla BaseSpawner.
+/// Timers, limits and entries of a spawner.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BaseSpawner {
     /// Ticks until the next try, minus one waits for a new delay.
@@ -251,7 +251,7 @@ impl Default for BaseSpawner {
     }
 }
 
-// A weighted pick, like WeightedList getRandom.
+// A weighted pick.
 fn pick<T>(list: &[(T, i32)], rng: &mut Rng) -> Option<usize> {
     let total: i32 = list.iter().map(|e| e.1.max(0)).sum();
     if total <= 0 {
@@ -280,7 +280,7 @@ fn potentials_from(t: &Tag) -> Option<Vec<(SpawnData, i32)>> {
 }
 
 impl BaseSpawner {
-    /// A spawner from saved data like BaseSpawner load. Missing potentials give an empty one.
+    /// A spawner from saved data. Missing potentials give an empty one.
     pub fn load(c: &Compound) -> BaseSpawner {
         let int = |k: &str, d: i32| num(c.get(k)).map_or(d, |v| v as i32);
         let mut s = BaseSpawner {
@@ -308,7 +308,7 @@ impl BaseSpawner {
         s
     }
 
-    /// Writes the vanilla keys, like BaseSpawner save.
+    /// Writes the vanilla keys.
     pub fn save(&self, c: &mut Compound) {
         let short = |v: i32| Tag::Short(v as i16);
         c.insert("Delay".into(), short(self.delay));
@@ -366,13 +366,13 @@ impl BaseSpawner {
         (d, picked)
     }
 
-    /// Sets the type of the next entry, like setEntityId with a spawn egg.
+    /// Sets the type of the next entry.
     pub fn set_entity_id(&mut self, kind: &str, rng: &mut Rng) {
         let (d, _) = self.next_or_pick(rng);
         d.entity.insert("id".into(), Tag::String(kind.to_owned()));
     }
 
-    /// Merges entity data of an egg into the next entry, like setEntityData.
+    /// Merges entity data of an egg into the next entry.
     pub fn set_entity_data(&mut self, kind: &str, data: &Compound, rng: &mut Rng) {
         let (d, _) = self.next_or_pick(rng);
         d.entity.insert("id".into(), Tag::String(kind.to_owned()));
@@ -381,7 +381,7 @@ impl BaseSpawner {
         merge(&mut d.entity, &rest);
     }
 
-    /// A new delay and next entry like BaseSpawner delay. True when a potential was picked.
+    /// A new delay and next entry. True when a potential was picked.
     pub fn roll(&mut self, rng: &mut Rng) -> bool {
         self.delay = if self.max_delay <= self.min_delay {
             self.min_delay
@@ -395,7 +395,7 @@ impl BaseSpawner {
         true
     }
 
-    // A new delay and next entry, then clients restart their delay, like BaseSpawner delay.
+    // A new delay and next entry, then clients restart their delay.
     fn reset<A: ChunkAccess>(&mut self, w: &mut World<'_, '_, A>, pos: Pos) {
         if self.roll(&mut w.rng) {
             w.next_changed = true;
@@ -403,7 +403,7 @@ impl BaseSpawner {
         w.broadcast(pos, 1);
     }
 
-    /// One tick, like BaseSpawner serverTick.
+    /// One tick.
     pub fn server_tick<A: ChunkAccess>(&mut self, w: &mut World<'_, '_, A>, pos: Pos) {
         let at = center(pos);
         if w.level.rule("spawner_blocks_work") == 0
@@ -472,7 +472,7 @@ impl BaseSpawner {
         let block = [mth::floor(at.x), mth::floor(at.y), mth::floor(at.z)];
         match data.rules {
             Some(r) => {
-                // Every category but monsters is friendly, like MobCategory isFriendly.
+                // Every category but monsters is friendly.
                 let hostile = kind.category == "monster";
                 if (hostile && w.facts.difficulty == 0) || !r.hold(&*w.level, block) {
                     return Try::Skip;
@@ -487,7 +487,7 @@ impl BaseSpawner {
                 }
             }
         }
-        // Plugins may stop the attempt before the entity loads, like Paper.
+        // Plugins may stop the attempt before the entity loads.
         use crate::plugin_events::PreSpawn;
         match crate::plugin_events::pre_spawner_spawn(kind.name, at.to_array(), w.facts.dim, pos) {
             PreSpawn::Try => {}
@@ -541,7 +541,7 @@ impl BaseSpawner {
                 equip(&mut mob, table, &mut w.rng);
             }
         }
-        // Plugins hear of the spawn like Paper, which counts a spawn before the spawner event.
+        // Plugins hear of the spawn, which counts a spawn before the spawner event.
         use crate::plugin_events::SpawnerSpawn;
         match crate::plugin_events::spawner_spawn(kind.name, at.to_array(), w.facts.dim, pos) {
             SpawnerSpawn::Spawn => {}
@@ -597,7 +597,7 @@ fn center(pos: Pos) -> [f64; 3] {
     ]
 }
 
-// Gear from an equipment table with its drop chances, like Mob equip.
+// Gear from an equipment table with its drop chances.
 fn equip(mob: &mut NewMob, table: &Compound, rng: &mut Rng) {
     let Some(name) = table.get("loot_table").and_then(Tag::as_str) else {
         return;
@@ -618,7 +618,7 @@ fn equip(mob: &mut NewMob, table: &Compound, rng: &mut Rng) {
     }
 }
 
-// The entity of an entry with its riders at a spot, like loadEntityRecursive.
+// The entity of an entry with its riders at a spot.
 fn load_recursive(
     tag: &Compound,
     at: Vec3,
@@ -870,10 +870,7 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
                 return false;
             };
             let spectator = self.level.player_facts(id).is_some_and(|f| f.spectator);
-            s.alive
-                && blocks_building(kind)
-                && !spectator
-                && Aabb::of_entity(Vec3::new(s.x, s.y, s.z), kind.width, kind.height).intersects(b)
+            s.alive && blocks_building(kind) && !spectator && s.bbox().intersects(b)
         })
     }
 
@@ -912,7 +909,7 @@ impl<A: ChunkAccess> SpawnLevel for World<'_, '_, A> {
     }
 }
 
-/// One tick of a spawner block like serverTick. Only the player check runs when idle.
+/// One tick of a spawner block. Only the player check runs when idle.
 pub(crate) fn tick_block<A: ChunkAccess>(
     level: &mut GameLevel<'_, A>,
     pos: Pos,
@@ -936,7 +933,7 @@ pub(crate) fn tick_block<A: ChunkAccess>(
         sp.tick_near(&mut w, pos);
         w.next_changed
     };
-    // A new entry reaches clients like sendBlockUpdated, the delay alone changes quietly.
+    // A new entry reaches clients, the delay alone changes quietly.
     let be = if changed {
         level.block_entity_mut(pos)
     } else {
@@ -947,7 +944,7 @@ pub(crate) fn tick_block<A: ChunkAccess>(
     }
 }
 
-/// One tick of a spawner minecart on the main thread, like MinecartSpawner tick.
+/// One tick of a spawner minecart on the main thread.
 pub(crate) fn tick_cart(game: &mut Game, cart: i32) {
     let Some(e) = game.entities.get(cart) else {
         return;
@@ -976,7 +973,7 @@ pub(crate) fn tick_cart(game: &mut Game, cart: i32) {
     game.apply_effects(fx);
 }
 
-/// True when a living non spectator player is near the spawner centre, like isNearPlayer.
+/// True when a living non spectator player is near the spawner centre.
 pub(crate) fn activated(pos: Pos, range: i32, players: impl IntoIterator<Item = [f64; 3]>) -> bool {
     let at = center(pos);
     let range = f64::from(range);
@@ -986,7 +983,7 @@ pub(crate) fn activated(pos: Pos, range: i32, players: impl IntoIterator<Item = 
     })
 }
 
-/// Restarts the timer of saved spawner data like resetTimer, with a new delay and entry.
+/// Restarts the timer of saved spawner data, with a new delay and entry.
 pub(crate) fn reset_timer(data: &mut Compound, rng: &mut Rng) {
     let mut sp = BaseSpawner::load(data);
     sp.roll(rng);
@@ -1099,7 +1096,7 @@ pub(crate) fn use_egg<A: ChunkAccess>(
         return Some(false);
     }
     if trial {
-        // A new entry with the type and the egg data, like withSpawning.
+        // A new entry with the type and the egg data.
         let mut entity = Compound::new();
         entity.insert("id".into(), Tag::String(kind.to_owned()));
         if let Some(d) = data {
@@ -1121,7 +1118,7 @@ pub(crate) fn use_egg<A: ChunkAccess>(
             sp.save(&mut be.data);
         }
     }
-    // Clients get the new data, like sendBlockUpdated.
+    // Clients get the new data.
     level.block_entity_mut(pos);
     magnetite_block::game_event(level, GameEvent::BlockChange, pos, Some(player), None);
     Some(true)

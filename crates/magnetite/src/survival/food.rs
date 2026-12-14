@@ -1,11 +1,11 @@
-// Hunger, exhaustion and natural regeneration, like vanilla FoodData.
+// Hunger, exhaustion and natural regeneration.
 
 use super::{damage, rules, state};
 use crate::game::GameEntity;
 use magnetite_entity::entity_events::regain;
 use magnetite_entity::{DamageSource, Effect};
 
-/// Adds exhaustion unless the player cannot be hurt, like vanilla causeFoodExhaustion.
+/// Adds exhaustion unless the player cannot be hurt.
 pub(crate) fn add_exhaustion(e: &mut GameEntity, amount: f32) {
     if super::is_invulnerable_mode(e) {
         return;
@@ -15,7 +15,7 @@ pub(crate) fn add_exhaustion(e: &mut GameEntity, amount: f32) {
     }
 }
 
-/// Eats food points with a saturation modifier, like vanilla FoodData eat.
+/// Eats food points with a saturation modifier.
 pub(crate) fn eat(e: &mut GameEntity, food: i32, modifier: f32) {
     let saturation = food as f32 * modifier * 2.0;
     add(e, food, saturation);
@@ -39,7 +39,7 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
     let difficulty = rules::difficulty();
     let natural = rules::natural_regen();
     let id = e.id;
-    // Like Paper saturatedRegenRate, unsaturatedRegenRate and starvationRate.
+    // UnsaturatedRegenRate and starvationRate.
     let [saturated, unsaturated, starve] = crate::plugin_player::regen_rates(e);
     let Some(st) = state(e) else {
         return;

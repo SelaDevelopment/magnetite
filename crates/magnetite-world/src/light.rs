@@ -2,7 +2,7 @@ use crate::{HEIGHT, MIN_Y};
 use magnetite_protocol::packets::play::LightData;
 use magnetite_protocol::types::{BitMask, ByteArray};
 
-/// Light values of one section, like a vanilla data layer.
+/// Light values of one section.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Nibbles {
     /// One value everywhere with nothing allocated.
@@ -27,7 +27,7 @@ impl Nibbles {
         }
     }
 
-    /// Sets a value, allocating storage on the first write like vanilla.
+    /// Sets a value, allocating storage on the first write.
     #[inline]
     pub fn set(&mut self, i: usize, v: u8) {
         if let Nibbles::Uniform(u) = *self {
@@ -110,7 +110,7 @@ impl std::ops::DerefMut for Layers {
     }
 }
 
-/// Sky and block light of a chunk, reaching one section past each end of the blocks like vanilla.
+/// Sky and block light of a chunk, reaching one section past each end of the blocks.
 #[derive(Debug, Clone)]
 pub struct ChunkLight {
     /// Sky light per light section from the bottom, none where vanilla keeps no layer.
@@ -186,7 +186,7 @@ impl ChunkLight {
         }
     }
 
-    /// Sky light at a block, reading missing layers like vanilla.
+    /// Sky light at a block, reading missing layers.
     pub fn sky_at(&self, x: usize, y: i32, z: usize) -> u8 {
         let s = (y >> 4) - self.bottom;
         let top = self.sky.iter().rposition(Option::is_some);

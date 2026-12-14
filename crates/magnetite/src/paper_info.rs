@@ -28,10 +28,10 @@ pub(crate) const CATEGORIES: [&str; 8] = [
     "misc",
 ];
 
-/// Largest fixlight radius in chunks, like Paper.
+/// Largest fixlight radius in chunks.
 const MAX_RADIUS: i32 = 32;
 
-/// Chunks around a block position from the center outwards, like Paper MCUtil getSpiralOutChunks.
+/// Chunks around a block position from the center outwards.
 pub(crate) fn spiral(x: i32, z: i32, radius: i32) -> Vec<ChunkPos> {
     let mut out = vec![ChunkPos::new(x >> 4, z >> 4)];
     for r in 1..=radius {
@@ -129,7 +129,7 @@ impl Game {
             .ok_or(-3)
     }
 
-    /// Relights loaded lit chunks like Paper fixlight and returns the relit ones.
+    /// Relights loaded lit chunks.
     pub(crate) fn relight(&mut self, wanted: &[ChunkPos]) -> Vec<ChunkPos> {
         let mut seen = std::collections::HashSet::new();
         let mut lit = Vec::new();

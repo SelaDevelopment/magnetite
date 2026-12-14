@@ -33,7 +33,7 @@ pub(crate) struct RconCommand {
 /// Commands from RCON clients, drained by the game in the main window.
 pub(crate) type RconQueue = Arc<SegQueue<RconCommand>>;
 
-/// Address a listener binds, server-ip or every interface like vanilla.
+/// Address a listener binds, server-ip or every interface.
 fn bind_ip(server_ip: &str) -> String {
     if server_ip.is_empty() {
         "0.0.0.0".to_owned()
@@ -42,7 +42,7 @@ fn bind_ip(server_ip: &str) -> String {
     }
 }
 
-/// Starts RCON like vanilla RconThread.create, none when the port or password is unusable.
+/// Starts RCON, none when the port or password is unusable.
 pub(crate) async fn start_rcon(
     server_ip: &str,
     port: i32,
@@ -83,7 +83,7 @@ pub(crate) async fn start_rcon(
     Some(addr)
 }
 
-// One RCON connection, like vanilla RconClient.run.
+// One RCON connection.
 async fn rcon_client(
     mut stream: TcpStream,
     peer: SocketAddr,
@@ -126,7 +126,7 @@ async fn run(queue: &SegQueue<RconCommand>, peer: SocketAddr, line: String) -> O
     rx.await.ok()
 }
 
-/// Reads one RCON packet, none when the client is gone or sent a bad size like vanilla.
+/// Reads one RCON packet, none when the client is gone or sent a bad size.
 pub(crate) async fn read_rcon(stream: &mut TcpStream) -> Option<(i32, i32, String)> {
     let size = stream.read_i32_le().await.ok()?;
     // Vanilla needs at least ten bytes and reads one buffer of at most 1460.
@@ -140,7 +140,7 @@ pub(crate) async fn read_rcon(stream: &mut TcpStream) -> Option<(i32, i32, Strin
     Some((request, kind, cstring(&buf[8..])))
 }
 
-/// Text up to the first zero byte, like vanilla PktUtils.stringFromByteArray.
+/// Text up to the first zero byte.
 fn cstring(bytes: &[u8]) -> String {
     let end = bytes.iter().position(|&b| b == 0).unwrap_or(bytes.len());
     String::from_utf8_lossy(&bytes[..end]).into_owned()
@@ -179,7 +179,7 @@ async fn send_response(stream: &mut TcpStream, request: i32, output: &str) -> st
     Ok(())
 }
 
-/// Splits command output into response bodies like vanilla sendCmdResponse.
+/// Splits command output into response bodies.
 pub(crate) fn response_pieces(output: &str) -> Vec<String> {
     let chars: Vec<char> = output.chars().collect();
     if chars.is_empty() {
@@ -210,7 +210,7 @@ struct Challenge {
     ident: [u8; 4],
 }
 
-/// Query state of one socket, like vanilla QueryThreadGs4.
+/// Query state of one socket.
 pub(crate) struct Query {
     info: QueryInfo,
     host_ip: String,
@@ -278,7 +278,7 @@ impl Query {
         }
     }
 
-    // Every thirty seconds all older challenges go, like vanilla pruneChallenges.
+    // Every thirty seconds all older challenges go.
     fn prune(&mut self, now: Instant) {
         if now.duration_since(self.last_prune) >= Duration::from_secs(30) {
             self.last_prune = now;
@@ -363,7 +363,7 @@ fn put(out: &mut Vec<u8>, s: &str) {
     out.push(0);
 }
 
-/// Big endian int at an offset, zero when the packet is too short, like vanilla intFromNetworkByteArray.
+/// Big endian int at an offset, zero when the packet is too short.
 fn network_int(b: &[u8], at: usize) -> i32 {
     b.get(at..at + 4)
         .and_then(|s| s.try_into().ok())
@@ -391,7 +391,7 @@ fn local_host_ip() -> String {
     }
 }
 
-/// Starts the query listener like vanilla QueryThreadGs4.create.
+/// Starts the query listener.
 pub(crate) async fn start_query(server_ip: &str, port: i32, info: QueryInfo) -> Option<SocketAddr> {
     if !(1..=65535).contains(&port) {
         tracing::warn!("Invalid query port {port} found in server.properties (queries disabled)");
@@ -500,7 +500,7 @@ mod tests {
                 .await
                 .is_none()
         );
-        // Port zero is refused like vanilla, so bind a free port first and reuse it.
+        // Port zero is refused, so bind a free port first and reuse it.
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port();
         drop(free);

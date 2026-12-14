@@ -271,7 +271,7 @@ impl Selector {
         self.kind == Some('s')
     }
 
-    /// Whether a position filter limits this to the world of the source, like vanilla.
+    /// Whether a position filter limits this to the world of the source.
     pub fn world_limited(&self) -> bool {
         self.distance.is_some()
             || self.origin.iter().any(Option::is_some)

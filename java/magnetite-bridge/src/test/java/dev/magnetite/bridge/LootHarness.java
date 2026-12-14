@@ -154,7 +154,7 @@ final class LootHarness {
         return out.toBytes();
     }
 
-    // Draws an int, a float and a coin through the stub of a request, like a roll would.
+    // Draws an int, a float and a coin through the stub of a request.
     @SuppressWarnings("restricted")
     private void draw(long address) {
         if (address == 0 || !drawing) {

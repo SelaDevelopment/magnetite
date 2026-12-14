@@ -1,4 +1,4 @@
-// Enchantment entity effects carried out in the commit phase, like the vanilla effect kinds.
+// Enchantment entity effects carried out in the commit phase.
 
 use crate::game::{Game, GameEntity};
 use magnetite_block::flags;
@@ -21,7 +21,7 @@ fn short(id: &str) -> &str {
     id.strip_prefix("minecraft:").unwrap_or(id)
 }
 
-// A random float between two bounds, like Mth randomBetween.
+// A random float between two bounds.
 fn between(rng: &mut Rng, min: f32, max: f32) -> f32 {
     rng.next_float() * (max - min) + min
 }
@@ -140,7 +140,7 @@ fn run(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     }
 }
 
-// A random effect of the set for a random time, like ApplyMobEffect.
+// A random effect of the set for a random time.
 fn mob_effect(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     let alive = game
         .entities
@@ -177,7 +177,7 @@ fn mob_effect(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     );
 }
 
-// The combust event of the ignite enchantment effect like Paper. None when cancelled.
+// The combust event of the ignite enchantment effect. None when cancelled.
 fn combust_by(game: &mut Game, target: i32, owner: Option<i32>, seconds: f32) -> Option<f32> {
     use magnetite_entity::entity_events::{Burner, Who, combust, listening_combust};
     if !listening_combust() {
@@ -191,7 +191,7 @@ fn combust_by(game: &mut Game, target: i32, owner: Option<i32>, seconds: f32) ->
     combust(victim, seconds, by)
 }
 
-/// Sets an entity on fire for some seconds, like igniteForSeconds.
+/// Sets an entity on fire for some seconds.
 pub(crate) fn ignite(game: &mut Game, target: i32, seconds: f32) {
     let Some(e) = game.entities.get_mut(target) else {
         return;
@@ -200,10 +200,13 @@ pub(crate) fn ignite(game: &mut Game, target: i32, seconds: f32) {
         e.ignite(mth::floor(f64::from(seconds * 20.0)));
         return;
     }
+    if e.stand_ignite(mth::floor(f64::from(seconds * 20.0))) {
+        return;
+    }
     crate::vehicles::potions::ignite(game, target, seconds);
 }
 
-// A push along the entity's facing, like ApplyEntityImpulse.
+// A push along the entity's facing.
 fn impulse(game: &mut Game, effect: &Value, f: &Fired) {
     let vec = |k: &str| {
         let a = effect.get(k).and_then(Value::as_array);
@@ -248,7 +251,7 @@ fn silent(e: &GameEntity) -> bool {
     )
 }
 
-// A sound picked by level, like PlaySoundEffect.
+// A sound picked by level.
 fn sound(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     let Some(e) = game.entities.get(f.target) else {
         return;
@@ -288,7 +291,7 @@ fn sound(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     }
 }
 
-// One particle around the entity, like SpawnParticlesEffect.
+// One particle around the entity.
 fn particles(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     let Some(p) = effect.get("particle").and_then(Value::as_object) else {
         return;
@@ -409,7 +412,7 @@ fn offset_of(v: Option<&Value>) -> [i32; 3] {
     [c(0), c(1), c(2)]
 }
 
-// True when no living entity stands in a block, like isUnobstructed.
+// True when no living entity stands in a block.
 fn unobstructed(game: &mut Game, pos: [i32; 3]) -> bool {
     let cell = Aabb::new(
         Vec3::new(pos[0] as f64, pos[1] as f64, pos[2] as f64),
@@ -428,7 +431,7 @@ fn unobstructed(game: &mut Game, pos: [i32; 3]) -> bool {
     })
 }
 
-// A worldgen block predicate at a block, like BlockPredicate test.
+// A worldgen block predicate at a block.
 fn block_test(game: &mut Game, p: Option<&Value>, pos: [i32; 3], depth: u32) -> bool {
     let Some(p) = p else {
         return true;
@@ -489,7 +492,7 @@ fn block_test(game: &mut Game, p: Option<&Value>, pos: [i32; 3], depth: u32) -> 
     }
 }
 
-// Places a block and tells listeners, like setBlockAndUpdate with the trigger game event.
+// Places a block and tells listeners.
 fn place(game: &mut Game, effect: &Value, f: &Fired, pos: [i32; 3], state: u32) {
     let event = effect
         .get("trigger_game_event")
@@ -506,7 +509,7 @@ fn place(game: &mut Game, effect: &Value, f: &Fired, pos: [i32; 3], state: u32) 
     }
 }
 
-// Blocks in a disk around the entity, like ReplaceDisk for frost walker.
+// Blocks in a disk around the entity.
 fn replace_disk(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     let off = offset_of(effect.get("offset"));
     let center = [
@@ -537,7 +540,7 @@ fn replace_disk(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     }
 }
 
-// One block at the entity, like ReplaceBlock and SetBlockProperties.
+// One block at the entity.
 fn replace_block(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     let off = offset_of(effect.get("offset"));
     let pos = [
@@ -575,7 +578,7 @@ fn block_ids(v: &Value) -> Vec<u32> {
         .collect()
 }
 
-// An explosion of an enchantment like wind burst, like ExplodeEffect with its damage calculator.
+// An explosion of an enchantment like wind burst.
 fn explode(game: &mut Game, effect: &Value, f: &Fired) {
     use magnetite_entity::ExplosionInteraction as I;
     let off = effect.get("offset").and_then(Value::as_array);
@@ -613,7 +616,7 @@ fn explode(game: &mut Game, effect: &Value, f: &Fired) {
         .unwrap_or(false);
     let owner = to_user.then_some(f.target);
     let user = game.entities.get(f.target).map(|e| (e.pos, e.is_player()));
-    // A damage source by the user or by the position alone, like getDamageSource.
+    // A damage source by the user or by the position alone.
     let damage = effect
         .get("damage_type")
         .and_then(Value::as_str)

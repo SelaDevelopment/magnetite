@@ -4,32 +4,21 @@ import dev.magnetite.bridge.Forwarding;
 import dev.magnetite.bridge.entity.Authlib;
 import dev.magnetite.bridge.entity.AuthlibProfiles;
 import dev.magnetite.bridge.generator.TileKinds;
-import dev.magnetite.bridge.inventory.BlockInventories;
+import dev.magnetite.bridge.inventory.TileInventories;
 import dev.magnetite.bridge.registry.Unimplemented;
+import dev.magnetite.bridge.tile.TileAccess;
+import dev.magnetite.bridge.tile.TileTypes;
 import java.lang.reflect.InvocationHandler;
-import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.Map;
 import java.util.Objects;
 import org.bukkit.Location;
 import org.bukkit.Material;
-import org.bukkit.block.Barrel;
-import org.bukkit.block.BlastFurnace;
+import org.bukkit.World;
 import org.bukkit.block.BlockState;
-import org.bukkit.block.BrewingStand;
-import org.bukkit.block.Chest;
-import org.bukkit.block.Crafter;
-import org.bukkit.block.CreatureSpawner;
-import org.bukkit.block.Dispenser;
-import org.bukkit.block.Dropper;
-import org.bukkit.block.Furnace;
-import org.bukkit.block.Hopper;
-import org.bukkit.block.ShulkerBox;
-import org.bukkit.block.Sign;
 import org.bukkit.block.Skull;
-import org.bukkit.block.Smoker;
-import org.bukkit.block.TileState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
 import org.bukkit.inventory.Inventory;
@@ -45,17 +34,17 @@ final class MagnetiteBlockState implements InvocationHandler {
 
     private final MagnetiteBlock block;
     private BlockData data;
-    private @Nullable Inventory inventory;
     private @Nullable Object proxy;
     private final TileStates tile;
     private final boolean placed;
+    private final Access access = new Access();
 
     private MagnetiteBlockState(MagnetiteBlock block, BlockData data, boolean placed) {
         this.block = block;
         this.data = data;
         this.placed = placed;
         this.tile = new TileStates(block.rustWorld(), block.getX(), block.getY(), block.getZ(),
-                data.getMaterial().getKey().getKey());
+                TileKinds.of(data.getMaterial()), placed);
     }
 
     /** Creates a state that belongs to no block, for block data that is not placed. */
@@ -63,7 +52,12 @@ final class MagnetiteBlockState implements InvocationHandler {
         return ready(create(new MagnetiteBlock(world, 0, 0, 0), data, false));
     }
 
-    /** Creates a state of no block at a position with block entity data, like a palette. */
+    /** Creates the state a placed block had before it was gone. */
+    static BlockState lost(MagnetiteBlock block, BlockData data) {
+        return ready(create(block, data, true));
+    }
+
+    /** Creates a state of no block at a position with block entity data. */
     static BlockState unplaced(MagnetiteWorld world, int x, int y, int z, BlockData data, @Nullable String kind,
             byte @Nullable [] nbt) {
         BlockState state = create(new MagnetiteBlock(world, x, y, z), data, false);
@@ -75,7 +69,7 @@ final class MagnetiteBlockState implements InvocationHandler {
 
     private static BlockState create(MagnetiteBlock block, BlockData data, boolean placed) {
         MagnetiteBlockState handler = new MagnetiteBlockState(block, data, placed);
-        Class<? extends BlockState> shape = shape(data.getMaterial());
+        Class<? extends BlockState> shape = TileTypes.shape(TileKinds.of(data.getMaterial()));
         // With Mojang authlib, heads are the CraftBukkit shaped class plugins reflect on.
         Object proxy = shape == Skull.class && Authlib.present()
                 ? AuthlibProfiles.skull(handler)
@@ -96,10 +90,8 @@ final class MagnetiteBlockState implements InvocationHandler {
     static BlockState of(MagnetiteBlock block) {
         BlockData data = block.getBlockData();
         BlockState state = create(block, data, true);
-        // Like a Paper snapshot, the block entity data is copied when the state is taken.
-        if (TileKinds.of(data.getMaterial()) != null) {
-            handler(state).tile.capture();
-        }
+        // The block entity data is copied when the state is taken.
+        handler(state).tile.capture();
         return ready(state);
     }
 
@@ -110,13 +102,13 @@ final class MagnetiteBlockState implements InvocationHandler {
         return ready(state);
     }
 
-    /** Returns the block entity snapshot of a state, like CraftBlockEntityState keeps, or null. */
+    /** Returns the block entity snapshot of a state, or null. */
     static @Nullable TileSnapshot snapshot(BlockState state) {
         MagnetiteBlockState h = handlerOf(state);
         if (h == null) {
             return null;
         }
-        String kind = h.tile.kind(h.placed, TileKinds.of(h.data.getMaterial()));
+        String kind = h.tile.kind();
         if (kind == null) {
             return null;
         }
@@ -136,71 +128,105 @@ final class MagnetiteBlockState implements InvocationHandler {
                 ? h : null;
     }
 
-    private static Class<? extends BlockState> shape(Material material) {
-        String n = material.getKey().getKey();
-        if (n.endsWith("shulker_box")) {
-            return ShulkerBox.class;
-        }
-        if (n.endsWith("_sign")) {
-            return Sign.class;
-        }
-        if ("minecraft:skull".equals(TileKinds.of(material))) {
-            return Skull.class;
-        }
-        return switch (n) {
-            case "chest", "trapped_chest" -> Chest.class;
-            case "barrel" -> Barrel.class;
-            case "furnace" -> Furnace.class;
-            case "blast_furnace" -> BlastFurnace.class;
-            case "smoker" -> Smoker.class;
-            case "hopper" -> Hopper.class;
-            case "dispenser" -> Dispenser.class;
-            case "dropper" -> Dropper.class;
-            case "crafter" -> Crafter.class;
-            case "brewing_stand" -> BrewingStand.class;
-            case "spawner" -> CreatureSpawner.class;
-            default -> TileKinds.of(material) != null ? TileState.class : BlockState.class;
-        };
-    }
+    /** The block entity of this state as the code of its type sees it. */
+    private final class Access extends TileAccess {
 
-    private @Nullable Inventory inventory() {
-        Inventory known = inventory;
-        if (known == null) {
-            known = BlockInventories.of(block.rustWorld(), block.getX(), block.getY(), block.getZ(),
-                    proxy instanceof InventoryHolder h ? h : null);
-            inventory = known;
-        }
-        return known;
-    }
+        private @Nullable Inventory live;
+        private @Nullable Inventory saved;
 
-    // Wraps an inventory as a narrower interface such as FurnaceInventory, whose slots are fixed.
-    private static Object narrow(Inventory inv, Class<?> type) {
-        if (type == Inventory.class || !type.isInterface() || !Inventory.class.isAssignableFrom(type)) {
-            return inv;
+        @Override
+        protected BlockState state() {
+            return (BlockState) Objects.requireNonNull(proxy, "state");
         }
-        return Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (p, m, a) -> {
-            int slot = switch (m.getName()) {
-                case "getSmelting", "setSmelting" -> 0;
-                case "getFuel", "setFuel" -> 1;
-                case "getResult", "setResult" -> 2;
-                default -> -1;
-            };
-            if (slot >= 0) {
-                if (m.getName().startsWith("get")) {
-                    return inv.getItem(slot);
+
+        @Override
+        protected Map<String, Object> data() {
+            return tile.data();
+        }
+
+        @Override
+        protected void changed() {
+            tile.changed();
+        }
+
+        @Override
+        protected BlockData block() {
+            return data.clone();
+        }
+
+        @Override
+        protected void block(BlockData changed) {
+            data = changed.clone();
+        }
+
+        @Override
+        protected World world() {
+            return block.getWorld();
+        }
+
+        @Override
+        protected int x() {
+            return block.getX();
+        }
+
+        @Override
+        protected int y() {
+            return block.getY();
+        }
+
+        @Override
+        protected int z() {
+            return block.getZ();
+        }
+
+        @Override
+        protected boolean placed() {
+            return placed;
+        }
+
+        @Override
+        protected int live() {
+            return block.rustWorld();
+        }
+
+        // A container that is gone from the world still has the one of the snapshot.
+        @Override
+        protected @Nullable Inventory inventory(boolean snapshot) {
+            InventoryHolder holder = state() instanceof InventoryHolder h ? h : null;
+            if (!snapshot) {
+                if (live == null) {
+                    live = TileInventories.live(live(), x(), y(), z(), holder);
                 }
-                inv.setItem(slot, (ItemStack) a[0]);
-                return null;
+                if (live != null) {
+                    return live;
+                }
             }
-            try {
-                return m.invoke(inv, a);
-            } catch (InvocationTargetException e) {
-                throw e.getCause();
+            String kind = tile.kind();
+            if (saved == null && kind != null) {
+                saved = TileInventories.saved(kind, this::data, this::changed, holder);
             }
-        });
+            return saved;
+        }
     }
 
-    // Like CraftBlockState setData, the data must be of the class the legacy material uses.
+    // A block of another type by now is only replaced when forced.
+    private boolean update(boolean force, boolean physics) {
+        if (!placed) {
+            return false;
+        }
+        boolean other = block.getType() != data.getMaterial();
+        if (other && !force) {
+            return false;
+        }
+        block.setBlockData(data, physics);
+        tile.flush(TileKinds.of(data.getMaterial()), other);
+        if (tile.kind() != null) {
+            TileTypes.updated(access);
+        }
+        return true;
+    }
+
+    // The data must be of the class the legacy material uses.
     private void setLegacy(MaterialData legacy) {
         Material mat = LegacyData.legacyOf(data.getMaterial());
         Class<?> shape = mat.getData();
@@ -211,7 +237,7 @@ final class MagnetiteBlockState implements InvocationHandler {
         data = LegacyData.blockData(legacy.getItemType(), legacy.getData());
     }
 
-    // Like Paper, world facts of a state need a placed state.
+    // World facts of a state need a placed state.
     private void requirePlaced() {
         if (!placed) {
             throw new IllegalStateException("The blockState must be placed to call this method");
@@ -240,7 +266,7 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return null;
             }
             case "getData" -> {
-                // Like CraftBlockState, the legacy material of the block with the data of the state.
+                // The legacy material of the block with the data of the state.
                 return LegacyData.legacyOf(data.getMaterial()).getNewData(LegacyData.rawData(data));
             }
             case "setData" -> {
@@ -276,13 +302,7 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return placed;
             }
             case "update" -> {
-                boolean physics = a.length < 2 || (Boolean) a[1];
-                if (!placed) {
-                    return false;
-                }
-                block.setBlockData(data, physics);
-                tile.flush();
-                return true;
+                return update(a.length > 0 && (Boolean) a[0], a.length < 2 || (Boolean) a[1]);
             }
             case "copy" -> {
                 if (a.length == 1 && a[0] instanceof Location to) {
@@ -292,33 +312,22 @@ final class MagnetiteBlockState implements InvocationHandler {
                     MagnetiteBlock at = new MagnetiteBlock(w, to.getBlockX(), to.getBlockY(), to.getBlockZ());
                     BlockState moved = create(at, data.clone(), to.getWorld() != null);
                     tile.copyMoved(handler(moved).tile);
+                    access.copyNotes(handler(moved).access);
                     return ready(moved);
                 }
                 BlockState copy = create(block, data.clone(), placed);
                 tile.copyInto(handler(copy).tile);
+                access.copyNotes(handler(copy).access);
                 return ready(copy);
             }
             case "getPersistentDataContainer" -> {
-                return tile.container();
+                return access.container();
             }
             case "isSnapshot" -> {
                 return true;
             }
-            case "getInventory", "getSnapshotInventory", "getBlockInventory" -> {
-                Inventory inv = inventory();
-                if (inv == null) {
-                    throw Unimplemented.of("BlockState.getInventory for " + data.getMaterial());
-                }
-                return narrow(inv, method.getReturnType());
-            }
             case "getHolder" -> {
                 return self;
-            }
-            case "isLocked" -> {
-                return false;
-            }
-            case "getLock" -> {
-                return "";
             }
             case "hashCode" -> {
                 return block.hashCode();
@@ -334,9 +343,13 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return false;
             }
             case "getMetadata" -> {
-                return new ArrayList<MetadataValue>();
+                // A structure block has a text of the same name without a key.
+                return a.length == 0 ? TileTypes.call(access, "getMetadata", a) : new ArrayList<MetadataValue>();
             }
-            case "setMetadata", "removeMetadata" -> {
+            case "setMetadata" -> {
+                return a.length == 1 ? TileTypes.call(access, "setMetadata", a) : null;
+            }
+            case "removeMetadata" -> {
                 return null;
             }
             case "getDrops" -> {
@@ -358,20 +371,12 @@ final class MagnetiteBlockState implements InvocationHandler {
                 return LevelCalls.suffocating(StateBlockData.stateOf(data));
             }
             default -> {
-                if (self instanceof Skull) {
-                    Object r = SkullStates.call(tile, data, changed -> data = changed, method.getName(), a);
-                    if (r != TileStates.UNHANDLED) {
-                        return r;
-                    }
-                }
-                if (tile.known()) {
-                    Object r = tile.handle(method, a);
-                    if (r != TileStates.UNHANDLED) {
-                        return r;
-                    }
-                }
                 if (method.isDefault()) {
                     return InvocationHandler.invokeDefault(self, method, a);
+                }
+                Object r = TileTypes.call(access, method.getName(), a);
+                if (r != TileTypes.UNHANDLED) {
+                    return r;
                 }
                 throw Unimplemented.of("BlockState." + method.getName());
             }

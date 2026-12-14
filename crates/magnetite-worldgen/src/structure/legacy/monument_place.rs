@@ -311,11 +311,8 @@ fn default_floor(
 fn spawn_elder(f: &Frame, lv: &mut Level<'_, '_>, x: i32, y: i32, z: i32) {
     let p = f.world_pos(x, y, z);
     if f.chunk_box.is_inside(p.0, p.1, p.2) {
-        lv.out.entities.push(EntitySpawn {
-            id: "minecraft:elder_guardian".into(),
-            pos: p,
-            nbt: None,
-        });
+        let elder = EntitySpawn::mob("minecraft:elder_guardian", p);
+        lv.out.entities.push(elder);
     }
 }
 

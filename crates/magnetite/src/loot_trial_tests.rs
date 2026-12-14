@@ -69,9 +69,11 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
     let creeper = summon(&mut s, "creeper", [4.5, y, 4.5]);
     let skeleton = summon(&mut s, "skeleton", [6.5, y, 4.5]);
     let disc = |d: &[Compound]| names(d).iter().any(|n| n.contains("music_disc"));
+    let at = [0.5, y, 0.5];
     let kill = |killer| LootReq::Entity {
         id: creeper,
         killer,
+        at,
     };
     let by_skeleton = s
         .game
@@ -79,7 +81,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
     assert!(disc(&by_skeleton), "{:?}", names(&by_skeleton));
     let by_console = s.game.cmd_loot("minecraft:entities/creeper", &kill(None));
     assert!(!disc(&by_console), "{:?}", names(&by_console));
-    // The command source counts through execute as, like vanilla.
+    // The command source counts through execute as.
     s.game.run_command(
         None,
         "execute as @e[type=minecraft:skeleton,limit=1] run loot give @p kill @e[type=minecraft:creeper,limit=1]",
@@ -104,6 +106,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
     let cow_kill = LootReq::Entity {
         id: cow,
         killer: Some(pid),
+        at,
     };
     let drops = s.game.cmd_loot("minecraft:entities/cow", &cow_kill);
     assert!(
@@ -123,6 +126,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
             &LootReq::Entity {
                 id: blaze,
                 killer: Some(pid),
+                at,
             },
         );
         most = most.max(count_of(&p, "minecraft:blaze_rod"));
@@ -132,6 +136,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
             &LootReq::Entity {
                 id: blaze,
                 killer: None,
+                at,
             },
         );
         most_console = most_console.max(count_of(&c, "minecraft:blaze_rod"));
@@ -140,6 +145,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
             &LootReq::Entity {
                 id: blaze,
                 killer: Some(skeleton),
+                at,
             },
         );
         rods_by_mob += count_of(&m, "minecraft:blaze_rod");

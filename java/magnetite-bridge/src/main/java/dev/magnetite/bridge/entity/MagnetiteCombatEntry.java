@@ -6,7 +6,7 @@ import io.papermc.paper.world.damagesource.FallLocationType;
 import org.bukkit.damage.DamageSource;
 import org.jspecify.annotations.Nullable;
 
-/** One hit of a combat tracker, like the vanilla CombatEntry record. */
+/** One hit of a combat tracker. */
 public record MagnetiteCombatEntry(DamageSource damageSource, float damage, @Nullable FallLocationType fallLocationType,
         float fallDistance) implements CombatEntry {
 

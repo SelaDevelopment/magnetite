@@ -26,7 +26,7 @@ pub struct Ban {
 }
 
 impl Ban {
-    /// Whether the ban ended before a moment, like vanilla hasExpired.
+    /// Whether the ban ended before a moment.
     pub fn expired_at(&self, now_ms: i64) -> bool {
         self.expires.is_some_and(|e| e < now_ms)
     }
@@ -127,7 +127,7 @@ impl Lists {
         true
     }
 
-    /// Whether an operator may join a full server, like vanilla canBypassPlayerLimit.
+    /// Whether an operator may join a full server.
     pub fn bypasses_limit(&self, uuid: Uuid) -> bool {
         self.level(uuid) > 0 && self.bypass.contains(&uuid)
     }
@@ -197,7 +197,7 @@ impl Lists {
         changed
     }
 
-    /// The ban for a player, an expired one counts as gone like vanilla.
+    /// The ban for a player, an expired one counts as gone.
     pub fn banned(&self, uuid: Uuid) -> Option<&Ban> {
         let now = now_ms();
         self.bans
@@ -205,7 +205,7 @@ impl Lists {
             .find(|b| b.profile.as_ref().is_some_and(|p| p.uuid == uuid) && !b.expired_at(now))
     }
 
-    /// The ban for an IP, an expired one counts as gone like vanilla.
+    /// The ban for an IP, an expired one counts as gone.
     pub fn ip_banned(&self, ip: &str) -> Option<&Ban> {
         let now = now_ms();
         self.ip_bans
@@ -213,7 +213,7 @@ impl Lists {
             .find(|b| b.ip.as_deref() == Some(ip) && !b.expired_at(now))
     }
 
-    // Drops ended bans, like vanilla removeExpired before a lookup.
+    // Drops ended bans.
     fn remove_expired(&mut self) {
         let now = now_ms();
         let before = self.bans.len() + self.ip_bans.len();
@@ -347,7 +347,7 @@ fn ban(v: &Value, player: bool) -> Option<Ban> {
             .as_str()
             .unwrap_or("Banned by an operator.")
             .to_owned(),
-        // Forever and unreadable dates never end, like vanilla.
+        // Forever and unreadable dates never end.
         expires: v["expires"].as_str().and_then(parse_date),
     })
 }

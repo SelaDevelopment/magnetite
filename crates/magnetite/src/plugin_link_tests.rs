@@ -202,7 +202,7 @@ fn each_player_simulates_its_own_distance() {
     s.game.apply_player_ops();
     s.ingest();
     assert!(far(&s, 7) && !far(&s, 8), "seven chunks simulate");
-    // A respawn keeps the distance, like the CraftBukkit player that lives on.
+    // A respawn keeps the distance.
     let p = s
         .game
         .entities
@@ -283,7 +283,7 @@ fn plugin_merchant_trades_reach_the_trades_call() {
             .expect("player");
         p.inventory.slots[0] = emerald.clone();
         p.host.inventory.lock()[0] = emerald.clone();
-        // Like PlayerApi openMerchant, a title, level, experience and one offer.
+        // A title, level, experience and one offer.
         let mut w = WireWriter::new();
         w.str(r#"{"text":"Shop"}"#).int(0).int(0).int(1);
         crate::plugin_events::item(&mut w, &magnetite_inventory::stack::with_count(&emerald, 1));
@@ -382,7 +382,7 @@ fn a_block_update_sends_the_snapshot_update_tag() {
     let Tag::Compound(tag) = packet.tag else {
         panic!("a compound");
     };
-    // The client sees the sign text but not the plugin data, like the sign update tag.
+    // The client sees the sign text but not the plugin data.
     assert!(tag.contains_key("front_text"));
     assert!(!tag.contains_key("PublicBukkitValues"));
 }

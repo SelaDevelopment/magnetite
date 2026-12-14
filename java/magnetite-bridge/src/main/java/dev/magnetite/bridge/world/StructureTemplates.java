@@ -163,7 +163,7 @@ public final class StructureTemplates {
         return Info.read(r.reader());
     }
 
-    /** Copies a box of a world into a template, like fillFromWorld. */
+    /** Copies a box of a world into a template. */
     static Info fill(MagnetiteWorld world, int[] origin, int[] size, boolean entities, String author) {
         HostCall.Result r = onServerThread(HostCall.TEMPLATE, world.rustId(), new Wire.Writer().i32(FILL)
                 .i32(origin[0]).i32(origin[1]).i32(origin[2]).i32(size[0]).i32(size[1]).i32(size[2])

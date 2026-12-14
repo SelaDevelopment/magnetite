@@ -7,9 +7,10 @@ use magnetite_net::{Burst, Link};
 use magnetite_protocol::packets::play::{
     AddEntity, ChunkBatchFinished, ChunkBatchStart, Delta, EntityPositionSync, ForgetLevelChunk,
     KeepAlivePlay, MoveEntityPos, MoveEntityPosRot, MoveEntityRot, RemoveEntities, RotateHead,
-    SetChunkCacheCenter, SetEntityData, SetEntityLink, SetEntityMotion, SetPassengers,
+    SetChunkCacheCenter, SetEntityData, SetEntityLink, SetEntityMotion, SetPassengers, Sound,
 };
 use magnetite_protocol::types::{Angle, DataValue, LpVec3, VarInt};
+use magnetite_protocol::{Packet, read_varint};
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
 use parking_lot::Mutex;
@@ -22,7 +23,7 @@ use uuid::Uuid;
 /// Shared packet bytes.
 type Bytes = Arc<Vec<u8>>;
 
-/// What new trackers receive, the state last broadcast like vanilla ServerEntity.
+/// What new trackers receive, the state last broadcast.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Pairing {
     pub pos: [f64; 3],
@@ -75,6 +76,31 @@ const SMALL_OUTBOX: usize = 32;
 pub(crate) struct OutIndex {
     tracking: HashMap<i32, Vec<u32>, IdBuild>,
     near: HashMap<ChunkPos, Vec<u32>, IdBuild>,
+    /// Sounds that carry further than the chunks searched, which every view checks.
+    far: Vec<u32>,
+}
+
+// Blocks searched around a view for nearby entries, the chunks below in blocks.
+const NEAR_BLOCKS: f64 = 64.0;
+
+// Blocks a sound packet carries, sixteen and more when it is loud.
+fn earshot(bytes: &[u8]) -> f64 {
+    // The volume sits before the pitch and the seed at the end of the packet.
+    let is_sound = read_varint(&mut &bytes[..]).is_ok_and(|id| id == Sound::ID);
+    let tail = bytes.len().checked_sub(16).filter(|_| is_sound);
+    let volume = tail
+        .and_then(|at| bytes.get(at..at + 4)?.try_into().ok())
+        .map_or(1.0, f32::from_be_bytes);
+    if volume > 1.0 {
+        16.0 * f64::from(volume)
+    } else {
+        16.0
+    }
+}
+
+// True when a listener this far from a sound hears it, the loudness only read when it matters.
+fn hears(distance_sqr: f64, bytes: &[u8]) -> bool {
+    distance_sqr < 256.0 || distance_sqr < earshot(bytes).powi(2)
 }
 
 impl OutIndex {
@@ -86,6 +112,11 @@ impl OutIndex {
         for (i, o) in outbox.iter().enumerate() {
             match o {
                 Outgoing::Tracking(id, _) => index.tracking.entry(*id).or_default().push(i as u32),
+                Outgoing::Sound(_, b) | Outgoing::SoundExcept(_, b, _)
+                    if earshot(b) > NEAR_BLOCKS =>
+                {
+                    index.far.push(i as u32)
+                }
                 Outgoing::Sound(at, _)
                 | Outgoing::SoundExcept(at, _, _)
                 | Outgoing::EventExcept(at, _, _) => index
@@ -100,7 +131,7 @@ impl OutIndex {
 
     // Entries a view may receive, sorted like the outbox. Events reach sixty four blocks, four chunks.
     fn candidates(&self, tracked: &HashMap<i32, u64, IdBuild>, at: ChunkPos) -> Vec<u32> {
-        let mut out = Vec::new();
+        let mut out = self.far.clone();
         if self.tracking.len() <= tracked.len() {
             for (id, l) in &self.tracking {
                 if tracked.contains_key(id) {
@@ -130,9 +161,9 @@ impl OutIndex {
 pub(crate) enum Outgoing {
     /// Sent to players tracking the entity.
     Tracking(i32, Bytes),
-    /// Sent to players within sixteen blocks.
+    /// Sent to players in earshot.
     Sound(Vec3, Bytes),
-    /// Sound within sixteen blocks for everyone but one player.
+    /// Sound for everyone in earshot but one player.
     SoundExcept(Vec3, Bytes, i32),
     /// Level event within sixty four blocks for everyone but one player.
     EventExcept(Vec3, Bytes, i32),
@@ -197,7 +228,7 @@ fn spiral(vd: i32) -> Spiral {
         .clone()
 }
 
-/// Per entity broadcast state shared by all trackers, like vanilla ServerEntity.
+/// Per entity broadcast state shared by all trackers.
 pub(crate) struct EntityTracker {
     base: [f64; 3],
     yaw: u8,
@@ -659,7 +690,7 @@ impl View {
         self.link.send_burst(out);
     }
 
-    // Follows the client view distance inside the server one, like vanilla getPlayerViewDistance.
+    // Follows the client view distance inside the server one.
     fn fit_distance(&mut self, out: &mut Burst) {
         let want = self.link.view_distance().clamp(2, self.server_view.max(2));
         if want == self.view_distance {
@@ -805,11 +836,11 @@ impl View {
                 Outgoing::Tracking(id, bytes) if self.tracked.contains_key(id) => {
                     out.push_shared(bytes)
                 }
-                Outgoing::Sound(at, bytes) if at.distance_sqr(pos) < 16.0 * 16.0 => {
+                Outgoing::Sound(at, bytes) if hears(at.distance_sqr(pos), bytes) => {
                     out.push_shared(bytes)
                 }
                 Outgoing::SoundExcept(at, bytes, skip)
-                    if *skip != self.id && at.distance_sqr(pos) < 16.0 * 16.0 =>
+                    if *skip != self.id && hears(at.distance_sqr(pos), bytes) =>
                 {
                     out.push_shared(bytes)
                 }
@@ -1056,6 +1087,42 @@ mod tests {
         assert!(delta([0.0; 3], [9.0, 0.0, 0.0]).is_none());
     }
 
+    // A loud sound reaches sixteen blocks for each step of volume, with a short and a long outbox.
+    #[test]
+    fn loud_sounds_carry_further() {
+        let sound = |volume| {
+            let at = Vec3::new(0.0, 64.0, 0.0);
+            let name = "minecraft:item.goat_horn.sound.0";
+            let packet = magnetite_entity::sound_packet(name, 7, at, volume, 1.0, 1).unwrap();
+            Outgoing::Sound(at, packet)
+        };
+        let heard = |outbox: &[Outgoing], x: f64| {
+            let index = OutIndex::new(outbox);
+            let at = ChunkPos::of_block(x, 0.0);
+            let all: Vec<u32> = if outbox.len() <= SMALL_OUTBOX {
+                (0..outbox.len() as u32).collect()
+            } else {
+                index.candidates(&HashMap::default(), at)
+            };
+            let near = |i: &&u32| match &outbox[**i as usize] {
+                Outgoing::Sound(p, b) => hears(p.distance_sqr(Vec3::new(x, 64.0, 0.0)), b),
+                _ => false,
+            };
+            all.iter().filter(near).count()
+        };
+        for copies in [1, 40] {
+            let horns: Vec<Outgoing> = (0..copies).map(|_| sound(16.0)).collect();
+            assert_eq!(heard(&horns, 250.0), copies);
+            assert_eq!(heard(&horns, 260.0), 0);
+            let quiet: Vec<Outgoing> = (0..copies).map(|_| sound(0.5)).collect();
+            assert_eq!(heard(&quiet, 15.0), copies);
+            assert_eq!(heard(&quiet, 17.0), 0);
+            let bells: Vec<Outgoing> = (0..copies).map(|_| sound(2.0)).collect();
+            assert_eq!(heard(&bells, 31.0), copies);
+            assert_eq!(heard(&bells, 33.0), 0);
+        }
+    }
+
     // Every view tracks exactly the entities the vanilla range rules pick, after many steps.
     fn tracking_rules(percent: i32) {
         use magnetite_world::ChunkPos;
@@ -1064,6 +1131,7 @@ mod tests {
         });
         s.join(0, 40, false);
         s.ingest();
+        assert_eq!(s.game.views.len(), 40);
         s.drain();
         for x in -20..=20 {
             for z in -20..=20 {

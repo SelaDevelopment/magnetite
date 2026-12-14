@@ -8,7 +8,7 @@ import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.event.ClickEvent;
 
-/** The Adventure click callback provider, like Paper, running a callback while it has uses left. */
+/** The Adventure click callback provider, running a callback while it has uses left. */
 public final class ClickCallbacks implements ClickCallback.Provider {
 
     private static final Map<UUID, Stored> CALLBACKS = new ConcurrentHashMap<>();

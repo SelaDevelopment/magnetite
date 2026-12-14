@@ -65,7 +65,7 @@ public final class MagnetiteChunk extends AbstractChunk {
         return world.isChunkLoaded(x, z);
     }
 
-    // Like CraftChunk, the generated structures of the world that reach this chunk.
+    // The generated structures of the world that reach this chunk.
 
     @Override
     public Collection<GeneratedStructure> getStructures() {
@@ -161,7 +161,7 @@ public final class MagnetiteChunk extends AbstractChunk {
         return pdc;
     }
 
-    // Like vanilla, one chunk in ten of a seed lets slimes spawn underground.
+    // One chunk in ten of a seed lets slimes spawn underground.
     @Override
     public boolean isSlimeChunk() {
         long seed = world.getSeed() + (long) (x * x * 4987142) + (long) (x * 5947611) + (long) (z * z) * 4392871L

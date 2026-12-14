@@ -22,7 +22,7 @@ pub(crate) mod sub {
 // Chunks around a mob whose entities a vanilla goal a plugin runs may see.
 const SEEN_CHUNKS: i32 = 3;
 
-// The world as a vanilla goal run by a plugin sees it, as it was when the call came.
+// The world as a vanilla goal run by a plugin sees it.
 struct GoalLevel<'a> {
     reader: crate::explosion::Reader<'a>,
     tick: u64,
@@ -87,11 +87,10 @@ impl magnetite_entity::Level for GoalLevel<'_> {
 
     fn living(&self, id: i32) -> Option<NearPlayer> {
         let n = self.near.iter().find(|n| n.id == id && n.alive)?;
-        let kind = magnetite_data::entities::by_id(n.kind)?;
-        kind.is_living().then(|| NearPlayer {
+        magnetite_entity::is_living_kind(n.kind).then(|| NearPlayer {
             id,
             pos: n.pos,
-            eye_height: f64::from(kind.eye_height),
+            eye_height: f64::from(n.size.eye),
             attackable: n.attackable,
         })
     }
@@ -160,6 +159,7 @@ fn near_mob(g: &Game, id: i32) -> Option<(Vec<NearPlayer>, Vec<NearEntity>)> {
                 near.push(NearEntity {
                     id: n,
                     kind: e.kind.id,
+                    size: e.size(),
                     pos: e.pos,
                     alive: e.is_alive(),
                     attackable: attackable(e),
@@ -173,7 +173,7 @@ fn near_mob(g: &Game, id: i32) -> Option<(Vec<NearPlayer>, Vec<NearEntity>)> {
     Some((players, near))
 }
 
-/// Runs one method of a vanilla goal for a plugin like PaperVanillaGoal. None if absent.
+/// Runs one method of a vanilla goal for a plugin. None if absent.
 fn call_goal(g: &mut Game, id: i32, uid: u32, call: GoalCall) -> Option<bool> {
     let dim = g.dim_of(id);
     g.with_dim(dim, |g| {
@@ -552,7 +552,7 @@ mod tests {
         let (dry_float, _, _) = float(&s, dry);
         assert_eq!(run(&s, wet, wet_float, 0), Ok(true), "under water");
         assert_eq!(run(&s, dry, dry_float, 0), Ok(false), "on land");
-        // Start and stop leave the selector state alone, like the WrappedGoal around a goal.
+        // Start and stop leave the selector state alone.
         let (look, _, running) = listed(&s, dry)
             .into_iter()
             .find(|g| g.1 == "look_at_player")

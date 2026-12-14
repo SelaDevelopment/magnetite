@@ -545,7 +545,7 @@ public final class GenEntity implements InvocationHandler {
                     c = saved.data.get("BukkitValues") instanceof Map<?, ?> m
                             ? MagnetitePersistentDataContainer.fromNbt(cast(m))
                             : new MagnetitePersistentDataContainer();
-                    // Like Paper, the values save as BukkitValues with the entity.
+                    // The values save as BukkitValues with the entity.
                     MagnetitePersistentDataContainer values = c;
                     c.onChange(() -> {
                         if (values.isEmpty()) {
@@ -612,7 +612,7 @@ public final class GenEntity implements InvocationHandler {
         return (Map<String, Object>) m;
     }
 
-    /** The home of an entity a plugin made without adding it, like an unspawned Paper entity. */
+    /** The home of an entity a plugin made without adding it. */
     private static final class Unspawned implements Home {
         private final World world;
 
@@ -625,14 +625,14 @@ public final class GenEntity implements InvocationHandler {
             return world;
         }
 
-        // Like an entity outside every level, it may move anywhere before it is added.
+        // It may move anywhere before it is added.
         @Override
         public boolean isInRegion(Location to) {
             return true;
         }
     }
 
-    /** Makes an entity in no world yet like Paper createEntity, adding it spawns it there. */
+    /** Makes an entity in no world yet, adding it spawns it there. */
     public static Entity unspawned(World world, EntityType type, Location at) {
         Entity e = of(new Unspawned(world), fresh(type, at));
         if (e == null) {
@@ -661,7 +661,7 @@ public final class GenEntity implements InvocationHandler {
         return s == null ? null : Nbt.decodeCompound(Nbt.encode(s.data));
     }
 
-    /** Adds an unspawned entity to a world at its own position, like addEntity. */
+    /** Adds an unspawned entity to a world at its own position. */
     public static @Nullable Entity add(Object entity, World world) {
         if (!(Proxy.isProxyClass(entity.getClass()) && Proxy.getInvocationHandler(entity) instanceof GenEntity g)
                 || !(g.region instanceof Unspawned)) {

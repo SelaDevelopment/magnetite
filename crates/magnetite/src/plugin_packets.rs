@@ -3,7 +3,8 @@
 use crate::host::GameHost;
 use magnetite_data::packets::play::clientbound as cb;
 use magnetite_jvm::wire::{WireReader, WireWriter};
-use magnetite_protocol::read_varint;
+use magnetite_protocol::packets::play::SetEntityData;
+use magnetite_protocol::{Packet, read_varint};
 use std::sync::Arc;
 
 /// Host call that sends frames plugins built to one player.
@@ -11,6 +12,9 @@ pub(crate) const PACKET_SEND: i32 = 160;
 
 /// Host call that returns the registry generation and, when asked, the registry frames.
 pub(crate) const REGISTRY_DATA: i32 = 162;
+
+/// Host call that returns the synched entity data of a player as its packet.
+pub(crate) const ENTITY_DATA: i32 = 164;
 
 /// The most frames one call carries, the vanilla bundle limit and its two delimiters.
 const MAX_FRAMES: i32 = 4098;
@@ -40,7 +44,7 @@ impl GameHost {
             }
             out.push(Arc::new(frame.to_vec()));
         }
-        // Like a closed vanilla connection, a player who left gets nothing.
+        // A player who left gets nothing.
         let Some(player) = self.player(id) else {
             return Ok(());
         };
@@ -49,6 +53,25 @@ impl GameHost {
             1 => player.link.send_raw(out.swap_remove(0)),
             _ => player.link.send_batch(&Arc::from(out)),
         }
+        Ok(())
+    }
+
+    /// Writes the data a client that starts to see the player gets, live on the main thread.
+    pub(crate) fn plugin_entity_data(
+        &self,
+        r: &mut WireReader<'_>,
+        w: &mut WireWriter,
+    ) -> Result<(), i32> {
+        let id = r.int().ok_or(-1)?;
+        let player = self.player(id).ok_or(-1)?;
+        let live = crate::world_access::game_mut(|g| {
+            let e = g.entities.get(id)?;
+            Some(e.meta.values().to_vec())
+        });
+        let values = live
+            .flatten()
+            .unwrap_or_else(|| player.meta.lock().as_ref().clone());
+        w.bytes(&SetEntityData { id, values }.to_bytes());
         Ok(())
     }
 
@@ -75,7 +98,6 @@ impl GameHost {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use magnetite_protocol::Packet;
     use magnetite_protocol::packets::play::{BundleDelimiter, StartConfiguration, TabList};
     use magnetite_text::Component;
 

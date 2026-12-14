@@ -1,4 +1,4 @@
-// Species properties whose live state is a field of the mob logic, like the vanilla setters.
+// Species properties whose live state is a field of the mob logic.
 
 use super::Val;
 use super::table::{pos_of, pos_text, put_tag, tag, tag_uuid, uuid_tag};
@@ -9,7 +9,7 @@ use magnetite_entity::mob::villager::GossipType;
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
 
-/// Pose ids of the entity pose slot, like vanilla Pose.
+/// Pose ids of the entity pose slot.
 const STANDING: i32 = 0;
 const SITTING: i32 = 10;
 
@@ -47,7 +47,7 @@ fn set_bit(e: &mut GameEntity, slot: u8, bit: i8, on: bool) {
     );
 }
 
-// Mobs whose baby flag never changes on its own, like zombies and piglins.
+// Mobs whose baby flag never changes on its own.
 fn never_grows(name: &str) -> bool {
     matches!(name, "piglin" | "zoglin") || super::table::ZOMBIES.contains(&name)
 }
@@ -64,19 +64,8 @@ fn anger_slot(name: &str) -> Option<u8> {
 fn anger_end(e: &GameEntity, name: &str) -> i64 {
     match anger_slot(name) {
         Some(slot) => meta_long(e, slot),
-        None => tag(e, "anger_end_time").and_then(Tag::as_i64).unwrap_or(-1),
+        None => e.anger().map_or(-1, |a| a.end),
     }
-}
-
-// Sets the anger end time, like NeutralMob setPersistentAngerEndTime, saved like vanilla.
-fn set_anger_end(e: &mut GameEntity, name: &str, end: i64) {
-    if let Some(slot) = anger_slot(name) {
-        e.meta.set(slot, MetaValue::Long(end));
-    }
-    if let Some(m) = e.mob_mut() {
-        m.x.angry_until = end.max(0) as u64;
-    }
-    put_tag(e, "anger_end_time", Some(Tag::Long(end)));
 }
 
 fn gossip_name(g: GossipType) -> &'static str {
@@ -378,7 +367,7 @@ fn stew_text(t: Option<&Tag>) -> String {
         .join(";")
 }
 
-// The saved stew effects, like SuspiciousStewEffects, none for an empty list.
+// The saved stew effects, none for an empty list.
 fn stew_tag(s: &str) -> Option<Option<Tag>> {
     let mut list = Vec::new();
     for rec in s.split(';').filter(|r| !r.is_empty()) {
@@ -417,7 +406,7 @@ fn explored_of(s: &str) -> Option<Vec<([i32; 3], u8)>> {
 pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<()> {
     let name = kind(e);
     if conversion(name, key) {
-        // Like ConversionTracker startConversion, minus one stops it.
+        // Minus one stops it.
         return e.start_tracker_conversion(v.int()?).then_some(());
     }
     if affliction(name, key) {
@@ -430,7 +419,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
     }
     match key {
         "age" if name == "tadpole" => {
-            // Like Tadpole setAge, an old enough tadpole grows into a frog.
+            // An old enough tadpole grows into a frog.
             let mut fx = Vec::new();
             e.set_tadpole_age(v.int()?, &mut fx);
             super::FX.with(|f| f.borrow_mut().extend(fx));
@@ -469,7 +458,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             e.set_equipment(magnetite_entity::mob::equip::SADDLE, item);
         }
         "boost_ticks" if matches!(name, "pig" | "strider") => {
-            // Like ItemBasedSteering setBoostTicks, the boost starts over.
+            // The boost starts over.
             let t = v.int()?;
             if t < 0 {
                 return None;
@@ -509,7 +498,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             e.meta.set(ed::camel::DASH.index, MetaValue::Boolean(on));
         }
         "sitting" if matches!(name, "camel" | "camel_husk") => {
-            // Like Camel sitDown and standUp, the pose tick is negative while it sits.
+            // The pose tick is negative while it sits.
             let sit = v.flag()?;
             if sit != e.camel_sitting() {
                 let pose = if sit { SITTING } else { STANDING };
@@ -553,7 +542,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
         "cure_time" | "cure_time_quiet" if name == "zombie_villager" => {
             let t = v.int()?;
             if t < 0 {
-                // Like Paper, a negative time stops the cure and forgets the curer.
+                // A negative time stops the cure and forgets the curer.
                 e.mob()?.x.zombie_villager.as_ref()?;
                 e.stop_curing();
             } else {
@@ -581,16 +570,16 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
         }
         "anger" if matches!(name, "bee" | "zombified_piglin" | "wolf") => {
             let t = v.long()?;
-            set_anger_end(e, name, if t > 0 { now + t } else { -1 });
+            e.set_anger_end(if t > 0 { now + t } else { -1 });
         }
         "angry" if name == "zombified_piglin" => {
-            // Like startPersistentAngerTimer, twenty to thirty nine seconds.
+            // Twenty to thirty nine seconds.
             let end = if v.flag()? {
                 now + i64::from(20 + e.rng.next_int(20)) * 20
             } else {
                 -1
             };
-            set_anger_end(e, name, end);
+            e.set_anger_end(end);
         }
         "has_stung" if name == "bee" => {
             let on = v.flag()?;
@@ -617,7 +606,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
             e.meta
                 .set(ed::axolotl::DATA_PLAYING_DEAD.index, MetaValue::Boolean(on));
             let m = e.mob_mut()?;
-            // Like the play dead brain memory, two hundred ticks.
+            // Two hundred ticks.
             m.x.play_dead = if on { m.x.play_dead.max(200) } else { 0 };
         }
         "dancing" if name == "allay" => {
@@ -703,7 +692,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
                 .set(ed::sniffer::DATA_STATE.index, MetaValue::SnifferState(st));
         }
         "explored" if name == "sniffer" => {
-            // Like Sniffer storeExploredPosition, the last twenty spots.
+            // The last twenty spots.
             let mut list = explored_of(v.text()?)?;
             let skip = list.len().saturating_sub(20);
             list.drain(..skip);

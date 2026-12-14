@@ -4,7 +4,7 @@ use crate::random::RandomSource;
 use crate::structure::geom::{BoundingBox, Direction, shuffle};
 use crate::structure::ops::Frame;
 
-/// Direction indexes like the vanilla 3d data values.
+/// Direction indexes.
 pub const DOWN: usize = 0;
 pub const UP: usize = 1;
 pub const NORTH: usize = 2;

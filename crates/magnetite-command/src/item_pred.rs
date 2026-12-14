@@ -1,4 +1,4 @@
-// Item predicate arguments with component tests, like ItemPredicateArgument.
+// Item predicate arguments with component tests.
 
 use crate::dispatch::CommandError;
 use crate::lang::text;

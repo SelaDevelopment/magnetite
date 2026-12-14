@@ -168,7 +168,7 @@ pub fn fluid_own_height(state: u32) -> f32 {
     amount as f32 / 9.0
 }
 
-/// A fluid state property as a number, source as zero or one and level from one to eight like FlowingFluid.
+/// A fluid state property as a number, source as zero or one and level from one to eight.
 pub fn fluid_property(state: u32, name: &str) -> Option<i32> {
     if fluid(state) == Fluid::None {
         return None;

@@ -55,7 +55,7 @@ fn ids_near(game: &Game, area: &Aabb) -> Vec<i32> {
     out
 }
 
-// A container entity like a chest minecart in a cell, picked at random like getEntityContainer.
+// A container entity like a chest minecart in a cell, picked at random.
 fn entity_container(game: &mut Game, cell: [i32; 3], me: i32) -> Option<(i32, Vec<ItemStack>)> {
     let min = Vec3::new(cell[0] as f64, cell[1] as f64, cell[2] as f64);
     let area = Aabb::new(min, min + Vec3::new(1.0, 1.0, 1.0));
@@ -79,7 +79,7 @@ fn entity_container(game: &mut Game, cell: [i32; 3], me: i32) -> Option<(i32, Ve
     Some((id, o.chest_items()?.clone()))
 }
 
-// Takes one item from a slot list into the cart, like tryTakeInItemFromSlot.
+// Takes one item from a slot list into the cart.
 fn take_one_from(items: &mut [ItemStack], from: &mut [ItemStack]) -> bool {
     for s in from.iter_mut() {
         if s.count <= 0 {
@@ -98,7 +98,7 @@ fn take_one_from(items: &mut [ItemStack], from: &mut [ItemStack]) -> bool {
     false
 }
 
-// Item entities in an area until one is taken whole, like HopperBlockEntity.addItem.
+// Item entities in an area until one is taken whole.
 fn take_items(game: &mut Game, area: &Aabb, items: &mut [ItemStack]) -> (bool, bool) {
     let mut hits = Vec::new();
     for id in ids_near(game, area) {
@@ -131,7 +131,7 @@ fn take_items(game: &mut Game, area: &Aabb, items: &mut [ItemStack]) -> (bool, b
     (false, changed)
 }
 
-/// One suction step of a hopper cart, like vanilla MinecartHopper suckInItems.
+/// One suction step of a hopper cart.
 pub(crate) fn suck(game: &mut Game, cart: i32) {
     let Some(e) = game.entities.get_mut(cart) else {
         return;

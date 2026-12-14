@@ -1,4 +1,4 @@
-// The villager brain, its memories, sensors, schedule and points of interest, like vanilla Villager.
+// The villager brain, its memories, sensors, schedule and points of interest.
 
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::math::{Rng, Vec3, mth};
@@ -31,7 +31,7 @@ const STANDING: i32 = 0;
 const GOLEM_MEMORY: i64 = 599;
 /// Search radius of points of interest.
 pub(crate) const SCAN_RANGE: i32 = 48;
-/// Longest path a villager plans, like setRequiredPathLength.
+/// Longest path a villager plans.
 pub(crate) const PATH_RANGE: f64 = 48.0;
 
 // Sensors in vanilla order with their scan rates.
@@ -46,7 +46,7 @@ pub(crate) const S_GOLEM: usize = 7;
 pub(crate) const S_PLAYERS: usize = 8;
 pub(crate) const RATES: [i32; 9] = [20, 20, 20, 20, 20, 20, 40, 200, 20];
 
-/// Activities of the schedule and the brain, like vanilla Activity.
+/// Activities of the schedule and the brain.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Activity {
     /// Wandering and chatting.
@@ -86,7 +86,7 @@ impl Activity {
     }
 }
 
-/// A remembered block in a dimension, like vanilla GlobalPos.
+/// A remembered block in a dimension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GlobalPos {
     /// Dimension index, zero overworld, one nether, two end.
@@ -109,7 +109,7 @@ pub(crate) enum Track {
     Mob(i32),
 }
 
-/// Where a villager walks, like vanilla WalkTarget.
+/// Where a villager walks.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Walk {
     pub to: Track,
@@ -145,7 +145,7 @@ pub struct VillagerFacts {
     pub potential_job_site: Option<[i32; 3]>,
     /// Villager or player it interacts with.
     pub interaction: Option<i32>,
-    /// Fed enough and grown, like vanilla canBreed.
+    /// Fed enough and grown.
     pub can_breed: bool,
     /// Has less than twelve food points.
     pub wants_more_food: bool,
@@ -167,7 +167,7 @@ pub(crate) struct Seen {
     pub adult: bool,
 }
 
-// Retry delay of a point that could not be reached, like AcquirePoi JitteredLinearRetry.
+// Retry delay of a point that could not be reached.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Retry {
     pub pos: [i32; 3],
@@ -311,7 +311,7 @@ pub struct VillagerBrain {
 }
 
 impl VillagerBrain {
-    /// Name of the activity it does now, as the vanilla activity registry calls it.
+    /// Name of the activity it does now.
     pub fn debug_activity(&self) -> &'static str {
         match self.activity {
             Activity::Idle => "idle",
@@ -413,7 +413,7 @@ impl VillagerBrain {
         self.set_walk(to, speed, close);
     }
 
-    /// True while the activity has no requirement or meets it, like activityRequirementsAreMet.
+    /// True while the activity has no requirement or meets it.
     fn requirements(&self, a: Activity, dim: u8) -> bool {
         match a {
             Activity::Work => !self.baby && self.poi(JOB_SITE, dim).is_some(),
@@ -433,7 +433,7 @@ impl VillagerBrain {
         self.activity = a;
     }
 
-    /// Schedule check at most once a second, like updateActivityFromSchedule.
+    /// Schedule check at most once a second.
     pub(crate) fn update_schedule(&mut self, day_time: i64, now: i64, dim: u8) {
         if now - self.last_schedule > 20 {
             self.last_schedule = now;
@@ -444,7 +444,7 @@ impl VillagerBrain {
         }
     }
 
-    /// Food points in the inventory, like countFoodPointsInInventory.
+    /// Food points in the inventory.
     pub fn food_points(&self) -> i32 {
         self.inventory
             .iter()
@@ -462,7 +462,7 @@ impl VillagerBrain {
             .sum()
     }
 
-    /// True when a stack fits somewhere, like SimpleContainer canAddItem.
+    /// True when a stack fits somewhere.
     pub fn can_add(&self, stack: &ItemStack) -> bool {
         self.inventory.iter().any(|s| {
             s.is_empty()
@@ -472,7 +472,7 @@ impl VillagerBrain {
         })
     }
 
-    /// Adds a stack and returns what did not fit, like SimpleContainer addItem.
+    /// Adds a stack and returns what did not fit.
     pub fn add_item(&mut self, mut stack: ItemStack) -> ItemStack {
         let max = magnetite_data::items::max_stack_size(stack.item);
         for s in self.inventory.iter_mut() {
@@ -501,7 +501,7 @@ impl VillagerBrain {
         }
     }
 
-    /// Removes up to a count of an item, like removeItemType.
+    /// Removes up to a count of an item.
     pub(crate) fn remove_item(&mut self, item: i32, mut n: i32) {
         for s in self.inventory.iter_mut() {
             if n <= 0 {
@@ -518,7 +518,7 @@ impl VillagerBrain {
         }
     }
 
-    /// Eats food items until twelve points, then uses twelve, like eatAndDigestFood.
+    /// Eats food items until twelve points, then uses twelve.
     pub fn eat_and_digest(&mut self) {
         if self.food < 12 {
             'slots: for s in self.inventory.iter_mut() {
@@ -573,7 +573,7 @@ pub(crate) fn item_id(name: &str) -> i32 {
     ITEM.id(name).map_or(-1, |i| i as i32)
 }
 
-/// True for plantable seeds, like the villager_plantable_seeds tag.
+/// True for plantable seeds.
 pub(crate) fn is_seed(item: i32) -> bool {
     item_tag(item, "minecraft:villager_plantable_seeds")
 }
@@ -641,7 +641,7 @@ pub fn can_acquire(profession: &str, poi: &str) -> bool {
     }
 }
 
-/// Profession that holds a workstation type, like the first profession matching heldJobSite.
+/// Profession that holds a workstation type.
 pub fn profession_for(poi: &str) -> Option<&'static str> {
     (0..VILLAGER_PROFESSION.len() as u32)
         .filter_map(|i| VILLAGER_PROFESSION.name(i))
@@ -665,7 +665,7 @@ pub(crate) fn manhattan(a: [i32; 3], b: [i32; 3]) -> i32 {
     (0..3).map(|i| (a[i] - b[i]).abs()).sum()
 }
 
-/// True when the block center is nearer than a distance, like closerToCenterThan.
+/// True when the block center is nearer than a distance.
 pub(crate) fn near_center(p: [i32; 3], at: Vec3, d: f64) -> bool {
     center(p).distance_sqr(at) < d * d
 }
@@ -695,7 +695,7 @@ pub(crate) fn kinds() -> &'static Kinds {
     })
 }
 
-// Distance at which a hostile scares villagers, like VillagerHostilesSensor.
+// Distance at which a hostile scares villagers.
 pub(crate) fn hostile_range(kind: u32) -> Option<f64> {
     Some(match crate::entity::kind_name(kind) {
         "minecraft:drowned"
@@ -788,7 +788,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// Shakes the head and says no, like vanilla Villager setUnhappy.
+    /// Shakes the head and says no.
     pub fn villager_no(&mut self, fx: &mut Vec<Effect>) {
         if self.villager_brain().is_none() {
             return;
@@ -801,7 +801,7 @@ impl<P> Entity<P> {
         self.play_sound("minecraft:entity.villager.no", 1.0, pitch, fx);
     }
 
-    /// Fed and grown enough to breed, like vanilla Villager canBreed.
+    /// Fed and grown enough to breed.
     pub fn villager_can_breed(&self) -> bool {
         let Some(b) = self.villager_brain() else {
             return false;
@@ -811,13 +811,13 @@ impl<P> Entity<P> {
             && self.mob().is_some_and(|m| m.x.age == 0)
     }
 
-    /// True when it slept within a day and saw no golem, like wantsToSpawnGolem.
+    /// True when it slept within a day and saw no golem.
     pub fn wants_golem(&self, now: i64) -> bool {
         self.villager_brain()
             .is_some_and(|b| b.last_slept.is_some_and(|t| now - t < 24000) && b.golem_seen <= 0)
     }
 
-    /// Sets the profession, clearing offers when it changes, like setVillagerData.
+    /// Sets the profession, clearing offers when it changes.
     pub fn set_profession(&mut self, profession: &str) {
         let index = villager::DATA_VILLAGER_DATA.index;
         let (kind, level) = match self.meta.get(index) {
@@ -871,7 +871,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Wakes a villager hurt in its sleep on its next tick, like LivingEntity hurt.
+    /// Wakes a villager hurt in its sleep on its next tick.
     pub(crate) fn villager_hurt(&mut self) {
         if let Some(b) = self.villager_brain_mut()
             && b.sleeping.is_some()
@@ -880,9 +880,18 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Gives back every claimed point when a villager dies, like releaseAllPois.
+    /// Gets a sleeping villager out of its bed for a player. False when it is awake.
+    pub fn villager_kicked(&mut self) -> bool {
+        let Some(b) = self.villager_brain_mut().filter(|b| b.sleeping.is_some()) else {
+            return false;
+        };
+        b.wake = true;
+        true
+    }
+
+    /// Gives back every claimed point when a villager dies.
     pub(crate) fn villager_died(&mut self, fx: &mut Vec<Effect>) {
-        // A dying merchant stops trading, like AbstractVillager die.
+        // A dying merchant stops trading.
         self.set_trading_player(None);
         let dim = self.dim;
         let Some(b) = self.villager_brain_mut() else {
@@ -905,7 +914,7 @@ impl<P> Entity<P> {
         self.meta.set(base::DATA_POSE.index, MetaValue::Pose(pose));
     }
 
-    /// Lies down in the bed at a position, like LivingEntity startSleeping.
+    /// Lies down in the bed at a position.
     pub fn start_sleeping(
         &mut self,
         b: &mut VillagerBrain,
@@ -923,7 +932,7 @@ impl<P> Entity<P> {
         }
         self.pos = Vec3::new(
             bed[0] as f64 + 0.5,
-            bed[1] as f64 + top,
+            bed[1] as f64 + top + 0.125,
             bed[2] as f64 + 0.5,
         );
         fx.push(Effect::Game(GameOp::BedOccupied {
@@ -946,7 +955,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Gets up next to the bed, like LivingEntity stopSleeping and Villager stopSleeping.
+    /// Gets up next to the bed.
     pub fn stop_sleeping(
         &mut self,
         b: &mut VillagerBrain,
@@ -965,7 +974,7 @@ impl<P> Entity<P> {
                 occupied: false,
             }));
             let facing = crate::ext::prop(state, "facing").unwrap_or("north");
-            let stand = stand_up(level, bed, facing, self.yaw).unwrap_or(Vec3::new(
+            let stand = bed_exit(level, bed, facing, self.yaw).unwrap_or(Vec3::new(
                 bed[0] as f64 + 0.5,
                 bed[1] as f64 + 1.1,
                 bed[2] as f64 + 0.5,
@@ -1023,7 +1032,7 @@ fn global_pos_of(t: &Tag) -> Option<GlobalPos> {
 }
 
 impl<P> Entity<P> {
-    /// Writes the brain memories and villager fields, like vanilla Villager addAdditionalSaveData.
+    /// Writes the brain memories and villager fields.
     pub(crate) fn save_villager_brain(&self, tag: &mut Compound) {
         let Some(b) = self.villager_brain() else {
             return;
@@ -1145,8 +1154,8 @@ impl<P> Entity<P> {
     }
 }
 
-// Where a sleeper gets up beside a bed, like AbstractBedBlock findStandUpPosition.
-fn stand_up(
+/// Where a sleeper gets up beside a bed.
+pub fn bed_exit(
     level: &impl crate::physics::BlockView,
     bed: [i32; 3],
     facing: &str,
@@ -1187,7 +1196,7 @@ fn stand_up(
     None
 }
 
-// A floor to stand on with room for a villager, like DismountHelper findSafeDismountLocation.
+// A floor to stand on with room for a villager.
 fn dismount_spot(level: &impl crate::physics::BlockView, p: [i32; 3], safe: bool) -> Option<Vec3> {
     for y in [p[1], p[1] + 1, p[1] - 1] {
         let below = level.block(p[0], y - 1, p[2]);

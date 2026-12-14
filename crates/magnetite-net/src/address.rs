@@ -1,11 +1,11 @@
-// Clients may add properties after the host name of an address, like a URL query.
+// Clients may add properties after the host name of an address.
 
 /// Splits a handshake host into the host name and the query after the question mark.
 pub fn split(host: &str) -> (&str, &str) {
     host.split_once('?').unwrap_or((host, ""))
 }
 
-/// The value of a query key, the last one when it repeats, like vanilla.
+/// The value of a query key, the last one when it repeats.
 pub fn get(query: &str, key: &str) -> Option<String> {
     let mut found = None;
     for part in query.split('&') {
@@ -33,7 +33,7 @@ pub fn parse_ids(list: &str) -> Vec<String> {
         .collect()
 }
 
-// Undoes URL form encoding, None for a broken escape like the Java decoder throws for.
+// Undoes URL form encoding, None for a broken escape.
 fn decode(s: &str) -> Option<String> {
     let mut out = Vec::with_capacity(s.len());
     let mut bytes = s.bytes();

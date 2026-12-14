@@ -183,7 +183,7 @@ fn pitcher_grow(level: &mut dyn Level, lower: Pos, st: u32, inc: i32) {
     let age = (int(st, "age") + inc).min(4);
     if pitcher_can_grow(level, lower, st, age) {
         let new = with_int(st, "age", age);
-        // Like Paper, a cancelled grow event leaves both halves alone.
+        // A cancelled grow event leaves both halves alone.
         if !set_if(level, BLOCK_GROW, lower, new, flags::CLIENTS) {
             return;
         }
@@ -518,7 +518,7 @@ impl Behaviour for Berry {
 
 static BERRY: Berry = Berry;
 
-/// Picks berries off a bush or vine, rolling its harvest table like vanilla.
+/// Picks berries off a bush or vine, rolling its harvest table.
 pub(super) fn pick(
     level: &mut dyn Level,
     pos: Pos,

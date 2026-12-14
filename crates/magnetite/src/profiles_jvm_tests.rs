@@ -67,7 +67,7 @@ fn plugins_resolve_names_through_the_rust_cache() {
         s.tick();
         joined.extend(chat(&mut s));
     }
-    // Java owns the join message and says the former name like vanilla.
+    // Java owns the join message and says the former name.
     assert!(
         joined
             .iter()
@@ -123,7 +123,7 @@ fn plugins_resolve_names_through_the_rust_cache() {
             session,
         ]
     );
-    // Rust owns the file and writes it like vanilla, uuid first.
+    // Rust owns the file and writes it, uuid first.
     s.game.save_profiles();
     let text = std::fs::read_to_string(s.game.config.server_dir.join("usercache.json"))
         .expect("usercache.json");

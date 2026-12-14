@@ -1,4 +1,4 @@
-// Behaviour of the menus with computed results, like the anvil and the enchanting table.
+// Behaviour of the menus with computed results.
 
 use crate::enchant::{self, JRandom};
 use crate::menu::{Event, Kind, Menu};
@@ -114,7 +114,7 @@ pub fn smithing_changed(m: &mut Menu) {
     m.own[3] = result.unwrap_or_else(ItemStack::empty);
 }
 
-// Like Paper, a recipe that does not copy components trims a plain item of the base type.
+// A recipe that does not copy components trims a plain item of the base type.
 fn trim_result(base: &ItemStack, material: &ItemStack, pattern: &str, copy: bool) -> ItemStack {
     use magnetite_data::network::registry;
     // The trim material comes from the provides trim material component of the addition.
@@ -471,7 +471,7 @@ fn grind_merge(a: &ItemStack, b: &ItemStack) -> ItemStack {
     remove_non_curses(out)
 }
 
-// Result of the two grindstone inputs, like GrindstoneMenu.computeResult.
+// Result of the two grindstone inputs.
 fn grind_result(a: &ItemStack, b: &ItemStack) -> ItemStack {
     if a.is_empty() && b.is_empty() {
         return ItemStack::empty();
@@ -577,7 +577,7 @@ fn loom_result(m: &mut Menu, pattern: i32) {
     m.own[3] = out;
 }
 
-/// Recomputes the loom patterns, choice and result like LoomMenu.slotsChanged.
+/// Recomputes the loom patterns, choice and result.
 pub fn loom_changed(m: &mut Menu) {
     if m.own[0].is_empty() || m.own[1].is_empty() {
         m.own[3] = ItemStack::empty();
@@ -658,7 +658,7 @@ fn map_facts(m: &Menu, map: &ItemStack) -> Option<(i32, bool)> {
         .map(|&(_, scale, locked)| (scale, locked))
 }
 
-/// Recomputes the cartography result like CartographyTableMenu.slotsChanged.
+/// Recomputes the cartography result.
 pub fn cartography_changed(m: &mut Menu) {
     let (map, extra) = (m.own[0].clone(), m.own[1].clone());
     if map.is_empty() || extra.is_empty() {
@@ -700,35 +700,47 @@ pub fn cartography_take(m: &mut Menu) {
 
 // Enchanting table
 
+/// The costs, enchantment ids and levels of the offer rows, a row without an offer has id minus one.
+pub fn table_offers(
+    item: &ItemStack,
+    seed: i32,
+    power: i32,
+    rows: usize,
+) -> (Vec<i32>, Vec<i32>, Vec<i32>) {
+    let mut costs = vec![0; rows];
+    let mut clue = vec![-1; rows];
+    let mut clue_level = vec![-1; rows];
+    if item.is_empty() || enchant::enchantability(item) <= 0 || stack::is_enchanted(item) {
+        return (costs, clue, clue_level);
+    }
+    let mut rng = JRandom::new(i64::from(seed));
+    for (i, cost) in costs.iter_mut().enumerate() {
+        *cost = enchant::row_cost(&mut rng, i as i32, power, item);
+        if *cost < i as i32 + 1 {
+            *cost = 0;
+        }
+    }
+    for i in 0..rows {
+        if costs[i] > 0 {
+            let (list, mut after) = pick_list_with(seed, item, i as i32, costs[i]);
+            if !list.is_empty() {
+                let k = after.next_int(list.len() as i32) as usize;
+                clue[i] = list[k].enchantment;
+                clue_level[i] = list[k].level;
+            }
+        }
+    }
+    (costs, clue, clue_level)
+}
+
 /// Recomputes the enchantment offers for the item.
 pub fn enchant_changed(m: &mut Menu) {
     let item = m.own[0].clone();
-    if !item.is_empty() && enchant::enchantability(&item) > 0 && !stack::is_enchanted(&item) {
-        let mut rng = JRandom::new(i64::from(m.x.seed));
-        for i in 0..3 {
-            m.x.costs[i] = enchant::row_cost(&mut rng, i as i32, m.x.levels, &item);
-            m.x.clue[i] = -1;
-            m.x.clue_level[i] = -1;
-            if m.x.costs[i] < i as i32 + 1 {
-                m.x.costs[i] = 0;
-            }
-        }
-        for i in 0..3 {
-            if m.x.costs[i] > 0 {
-                let list = pick_list(m.x.seed, &item, i as i32, m.x.costs[i]);
-                if !list.is_empty() {
-                    let k = rng.next_int(list.len() as i32) as usize;
-                    m.x.clue[i] = list[k].enchantment;
-                    m.x.clue_level[i] = list[k].level;
-                }
-            }
-        }
-    } else {
-        m.x.costs = [0; 3];
-        m.x.clue = [-1; 3];
-        m.x.clue_level = [-1; 3];
-    }
+    let (costs, clue, clue_level) = table_offers(&item, m.x.seed, m.x.levels, 3);
     for i in 0..3 {
+        m.x.costs[i] = costs[i];
+        m.x.clue[i] = clue[i];
+        m.x.clue_level[i] = clue_level[i];
         m.data[i] = m.x.costs[i];
         m.data[4 + i] = m.x.clue[i];
         m.data[7 + i] = m.x.clue_level[i];
@@ -738,13 +750,23 @@ pub fn enchant_changed(m: &mut Menu) {
 }
 
 fn pick_list(seed: i32, item: &ItemStack, row: i32, cost: i32) -> Vec<EnchantmentLevel> {
+    pick_list_with(seed, item, row, cost).0
+}
+
+// The list for a row with the generator it leaves behind, which the menu then picks the clue with.
+fn pick_list_with(
+    seed: i32,
+    item: &ItemStack,
+    row: i32,
+    cost: i32,
+) -> (Vec<EnchantmentLevel>, JRandom) {
     let mut rng = JRandom::new(i64::from(seed) + i64::from(row));
     let mut list = enchant::select(&mut rng, item, cost);
     if is(item, "minecraft:book") && list.len() > 1 {
         let k = rng.next_int(list.len() as i32) as usize;
         list.remove(k);
     }
-    list
+    (list, rng)
 }
 
 /// The enchantments a row would add, none when the row cannot be clicked.
@@ -843,7 +865,7 @@ fn cost_stack(c: &magnetite_protocol::types::ItemCost, count: i32) -> ItemStack 
     ItemStack::new(c.item, count)
 }
 
-/// Adjusted first cost of an offer like MerchantOffer.getCostA.
+/// Adjusted first cost of an offer.
 pub fn cost_a(o: &magnetite_protocol::types::MerchantOffer) -> ItemStack {
     let count = o.cost_a.count;
     let penalty = ((count * o.demand) as f32 * o.price_multiplier)
@@ -885,7 +907,7 @@ fn active_offer(m: &Menu) -> Option<(usize, bool)> {
     find(b, a).map(|i| (i, true))
 }
 
-/// The offer the payment slots pay for, like MerchantContainer getActiveOffer.
+/// The offer the payment slots pay for.
 pub fn merchant_active(m: &Menu) -> Option<usize> {
     active_offer(m).map(|(i, _)| i)
 }
@@ -900,7 +922,7 @@ pub fn merchant_changed(m: &mut Menu) {
             m.own[2] = o.result.clone();
         }
     }
-    // Plugins hear of every new result, like MerchantContainer updateSellItem in Paper.
+    // Plugins hear of every new result.
     m.events.push(Event::TradeResult(active, m.own[2].clone()));
 }
 
@@ -936,7 +958,7 @@ pub fn merchant_take(m: &mut Menu, _taken: &ItemStack) {
     merchant_changed(m);
 }
 
-// Moves matching inventory stacks into a payment slot up to a full stack, like moveFromInventoryToPaymentSlot.
+// Moves matching inventory stacks into a payment slot up to a full stack.
 fn fill_payment(m: &mut Menu, slot: usize, cost: &magnetite_protocol::types::ItemCost) {
     for i in 3..39 {
         let inv = m.get(i).clone();
@@ -958,7 +980,7 @@ fn fill_payment(m: &mut Menu, slot: usize, cost: &magnetite_protocol::types::Ite
     }
 }
 
-/// Selects a trade, moving the old payment back and filling the new one like MerchantMenu.tryMoveItems.
+/// Selects a trade, moving the old payment back and filling the new one.
 pub fn merchant_select(m: &mut Menu, trade: i32) {
     if trade < 0 || trade as usize >= m.x.offers.len() {
         return;
@@ -1011,7 +1033,7 @@ pub fn crafter_changed(m: &mut Menu) {
 
 // Lectern
 
-// Pages of a lectern book, like LecternBlockEntity.getPageCount.
+// Pages of a lectern book.
 fn page_count(book: &ItemStack) -> i32 {
     match (
         stack::component(book, "written_book_content"),

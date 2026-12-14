@@ -42,7 +42,7 @@ fn look(s: &mut TestServer, seen: &mut Seen) {
     }
 }
 
-// An igloo start in chunk 5 5 that references itself, as a generated chunk saves it.
+// An igloo start in chunk 5 5 that references itself.
 fn igloo() -> Compound {
     let mut piece = Compound::new();
     piece.insert("id".into(), Tag::String("minecraft:iglu".into()));

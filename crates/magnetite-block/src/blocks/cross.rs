@@ -620,7 +620,7 @@ pub fn prevent_bottom_drop(level: &mut dyn Level, state: u32, pos: Pos) {
     }
 }
 
-/// A wind burst opens or closes a door, trapdoor or fence gate, like their onExplosionHit.
+/// A wind burst opens or closes a door, trapdoor or fence gate.
 pub fn wind_toggle(level: &mut dyn Level, pos: Pos) -> bool {
     let s = level.block(pos);
     let wind_opens = sound_set(s) != "iron";
@@ -649,7 +649,7 @@ pub fn wind_toggle(level: &mut dyn Level, pos: Pos) -> bool {
     false
 }
 
-/// Sets a door open or closed from outside, like copper doors hit by wind.
+/// Sets a door open or closed from outside.
 pub fn set_door_open(level: &mut dyn Level, pos: Pos, open: bool) {
     let s = level.block(pos);
     if is_door(s) {

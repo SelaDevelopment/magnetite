@@ -102,7 +102,7 @@ fn mannequins_keep_profile_label_hand_and_layers() {
     assert_eq!(get(&mut s, m, "skin_parts"), Some(Val::Long(0x7f)));
     assert!(set(&mut s, m, "skin_parts", Val::Long(1 | 4)));
     assert!(set(&mut s, m, "immovable", Val::Long(1)));
-    // The save holds what plugins set, like Mannequin addAdditionalSaveData.
+    // The save holds what plugins set.
     let saved =
         magnetite_entity::nbt::entity_to_nbt(s.game.entities.get_mut(m).expect("mannequin"))
             .expect("saved");
@@ -184,7 +184,7 @@ fn withers_show_their_bar_to_trackers_and_take_plugin_changes() {
         "purple, darkening the sky"
     );
     assert_eq!(get(&mut s, w, "bar_players"), Some(text(&pid.to_string())));
-    // The bar follows the charge of a new wither, like customServerAiStep.
+    // The bar follows the charge of a new wither.
     let progress = |s: &mut TestServer| match get(s, w, "bar_progress") {
         Some(Val::Double(p)) => p,
         other => panic!("progress {other:?}"),
@@ -213,7 +213,7 @@ fn withers_show_their_bar_to_trackers_and_take_plugin_changes() {
             .iter()
             .any(|o| matches!(o, BossEventOp::Add { color: 1, .. }))
     );
-    // A custom name renames the bar, like WitherBoss setCustomName.
+    // A custom name renames the bar.
     let named = magnetite_text::Component::text("Boss");
     s.game.entities.get_mut(w).expect("wither").meta.set(
         magnetite_data::entity_data::entity::DATA_CUSTOM_NAME.index,
@@ -245,7 +245,7 @@ fn withers_fire_skulls_and_drowned_throw_tridents_for_plugins() {
         Some(Val::None)
     );
     assert_eq!(count(&s, "minecraft:wither_skull"), skulls + 1);
-    // The center head fires from three blocks up, like getHeadY.
+    // The center head fires from three blocks up.
     let skull = s
         .game
         .entities

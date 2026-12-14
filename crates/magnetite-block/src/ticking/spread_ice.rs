@@ -21,12 +21,12 @@ pub(super) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
 struct Ice;
 static ICE: Ice = Ice;
 
-// Melts an ice block into water, like IceBlock.melt which emits the game event first.
+// Melts an ice block into water.
 fn melt(level: &mut dyn Level, state: u32, pos: Pos) {
     let gone = evaporates(level);
     let water = crate::dflt!("minecraft:water");
     let into = if gone { 0 } else { water };
-    // Like Paper, the block fade event may keep the ice.
+    // The block fade event may keep the ice.
     if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, into).is_none() {
         return;
     }
@@ -59,22 +59,10 @@ impl Behaviour for Ice {
 
 // True when an enchantment of the tool is in the prevents_ice_melting tag.
 fn keeps_ice_solid(tool: &ItemStack) -> bool {
-    let Some(reg) = magnetite_data::network::registry("minecraft:enchantment") else {
-        return false;
-    };
-    magnetite_entity::item_info::enchantments(tool)
-        .iter()
-        .filter_map(|(name, _)| reg.id_of(&format!("minecraft:{name}")))
-        .any(|id| {
-            crate::items::stack::in_tag(
-                "minecraft:enchantment",
-                "minecraft:prevents_ice_melting",
-                id as i32,
-            )
-        })
+    crate::items::stack::has_enchant_tag(tool, "minecraft:prevents_ice_melting")
 }
 
-// Block an ice block leaves when it melts away, like meltsInto where brittle ice leaves air.
+// Block an ice block leaves when it melts away.
 fn melts_into(state: u32) -> u32 {
     if bid(state) == crate::bkid!("minecraft:brittle_ice") {
         0
@@ -83,7 +71,7 @@ fn melts_into(state: u32) -> u32 {
     }
 }
 
-/// Ice mined over a solid block or a liquid melts, like IceBlock.playerDestroy after the drops.
+/// Ice mined over a solid block or a liquid melts.
 pub fn ice_player_destroy(level: &mut dyn Level, state: u32, pos: Pos, tool: &ItemStack) {
     if !magnetite_data::block_data::is_a(state, "IceBlock") || keeps_ice_solid(tool) {
         return;
@@ -148,7 +136,7 @@ impl Cracking {
         false
     }
 
-    // Ages the neighbours of the same ice, waking those that did not melt, like propagateMelting.
+    // Ages the neighbours of the same ice, waking those that did not melt.
     fn propagate(self, level: &mut dyn Level, pos: Pos) {
         let id = self.id();
         for dir in Dir::ALL {
@@ -175,12 +163,12 @@ fn fewer_neighbours(level: &dyn Level, pos: Pos, limit: i32) -> bool {
     n < limit
 }
 
-// Random delay between the bounds, like Mth.nextInt.
+// Random delay between the bounds.
 fn next_between(level: &mut dyn Level, min: i32, max: i32) -> i32 {
     min + level.next_int(max - min + 1)
 }
 
-// True when light is enough to crack frosted ice, like shouldEnvironmentIncreaseCracking.
+// True when light is enough to crack frosted ice.
 fn environment_cracks(level: &mut dyn Level, state: u32, pos: Pos) -> bool {
     if level.next_int(3) != 0 && !fewer_neighbours(level, pos, 4) {
         return false;
@@ -228,7 +216,7 @@ pub fn is_brittle_ice(state: u32) -> bool {
     bid(state) == Cracking::Brittle.id()
 }
 
-// True when the entity cracks brittle ice, like shouldEntityIncreaseCracking.
+// True when the entity cracks brittle ice.
 fn cracks_brittle_ice(level: &dyn Level, by: &EntityRef, protected: Option<bool>) -> bool {
     let spared = magnetite_data::entities::by_name(&by.kind).is_some_and(|k| {
         crate::items::stack::in_tag(
@@ -246,7 +234,7 @@ fn cracks_brittle_ice(level: &dyn Level, by: &EntityRef, protected: Option<bool>
     }
 }
 
-/// An entity stood on brittle ice, like BrittleIceBlock.stepOn, protected is set for players only.
+/// An entity stood on brittle ice, protected is set for players only.
 pub fn brittle_ice_step_on(
     level: &mut dyn Level,
     pos: Pos,

@@ -328,7 +328,7 @@ class MobSpeciesTest {
         fish.setPattern(TropicalFish.Pattern.BETTY);
         fish.setBodyColor(DyeColor.ORANGE);
         fish.setPatternColor(DyeColor.GRAY);
-        // Betty is large pattern four, orange is one and gray seven, like vanilla packVariant.
+        // Betty is large pattern four, orange is one and gray seven.
         assertEquals(1L + 4L * 256 + 65536L + 7L * 16777216, STATE.get(fish.getEntityId() + "/variant"));
         assertEquals(TropicalFish.Pattern.BETTY, fish.getPattern());
         assertEquals(DyeColor.GRAY, fish.getPatternColor());
@@ -356,7 +356,7 @@ class MobSpeciesTest {
     void standsVillagersAndBeesKeepTheirRules() throws Exception {
         ArmorStand stand = fresh(ArmorStand.class);
         stand.setDisabledSlots(EquipmentSlot.HEAD);
-        // Each slot locks all three ways, like CraftArmorStand.
+        // Each slot locks all three ways.
         assertEquals(16L + 4096L + 1048576L, STATE.get(stand.getEntityId() + "/stand_disabled"));
         assertTrue(stand.isSlotDisabled(EquipmentSlot.HEAD));
         stand.removeEquipmentLock(EquipmentSlot.HEAD, ArmorStand.LockType.ADDING);

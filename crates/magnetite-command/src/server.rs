@@ -41,13 +41,13 @@ pub enum Weather {
     Thunder,
 }
 
-/// Ticks of clear weather the weather command and the cycle pick, like ServerLevel RAIN_DELAY.
+/// Ticks of clear weather the weather command and the cycle pick.
 pub const RAIN_DELAY: (i32, i32) = (12000, 180000);
-/// Ticks rain lasts, like RAIN_DURATION.
+/// Ticks rain lasts.
 pub const RAIN_DURATION: (i32, i32) = (12000, 24000);
-/// Ticks until thunder starts, like THUNDER_DELAY.
+/// Ticks until thunder starts.
 pub const THUNDER_DELAY: (i32, i32) = (12000, 180000);
-/// Ticks thunder lasts, like THUNDER_DURATION.
+/// Ticks thunder lasts.
 pub const THUNDER_DURATION: (i32, i32) = (3600, 15600);
 
 /// The timers and flags of vanilla WeatherData and the rain and thunder levels easing towards them.
@@ -74,12 +74,12 @@ pub struct WeatherData {
 }
 
 impl WeatherData {
-    /// True when the sky rains, like Level isRaining.
+    /// True when the sky rains.
     pub fn is_raining(&self) -> bool {
         self.rain_level > 0.2
     }
 
-    /// True when the sky thunders, the thunder level weighed by the rain like Level isThundering.
+    /// True when the sky thunders, the thunder level weighed by the rain.
     pub fn is_thundering(&self) -> bool {
         f64::from(self.thunder_level * self.rain_level) > 0.9
     }
@@ -93,7 +93,7 @@ impl WeatherData {
         }
     }
 
-    /// Sets the timers and flags like MinecraftServer setWeatherParameters.
+    /// Sets the timers and flags.
     pub fn set_parameters(&mut self, clear: i32, rain: i32, raining: bool, thundering: bool) {
         self.clear_time = clear;
         self.rain_time = rain;
@@ -102,7 +102,7 @@ impl WeatherData {
         self.thundering = thundering;
     }
 
-    /// Levels that match the flags at once, like ServerLevel prepareWeather on load.
+    /// Levels that match the flags at once.
     pub fn prepare(&mut self) {
         let rain = if self.raining { 1.0 } else { 0.0 };
         let thunder = if self.raining && self.thundering {
@@ -339,7 +339,7 @@ pub trait Server {
     }
     /// Operators, whitelist and bans, held only while the guard lives.
     fn lists(&mut self) -> ListsGuard<'_>;
-    /// The account a profile argument name stands for, like the vanilla name cache.
+    /// The account a profile argument name stands for.
     fn profile_by_name(&mut self, name: &str) -> crate::usercache::NameLookup {
         use crate::usercache::NameLookup;
         if let Some(p) = self
@@ -484,7 +484,7 @@ pub trait Server {
     }
     /// Rolls the loot an owner still holds back, before a command reads its slots.
     fn open_slots(&mut self, _owner: magnetite_entity::slot_source::SlotOwner) {}
-    /// Saved form of the stack in a numbered slot, empty for an empty slot, none when there is no such slot, like getSlot.
+    /// Saved form of the stack in a numbered slot, empty for an empty slot, none when there is no such slot.
     fn item_slot(
         &self,
         _owner: magnetite_entity::slot_source::SlotOwner,
@@ -492,7 +492,7 @@ pub trait Server {
     ) -> Option<magnetite_nbt::Compound> {
         None
     }
-    /// Puts a saved stack into a numbered slot, false when the slot refuses it, like SlotAccess set.
+    /// Puts a saved stack into a numbered slot, false when the slot refuses it.
     fn set_item_slot(
         &mut self,
         _owner: magnetite_entity::slot_source::SlotOwner,
@@ -510,7 +510,7 @@ pub trait Server {
     ) {
         self.set_item_slot(owner, slot, item);
     }
-    /// True when the block entity at a position is a container, like the item command checks.
+    /// True when the block entity at a position is a container.
     fn is_container(&self, _pos: [i32; 3]) -> bool {
         false
     }
@@ -615,7 +615,7 @@ pub trait Server {
     fn rule_changed(&mut self, _id: &str, _value: &str) {}
 }
 
-/// One layer of an environment attribute value, like EnvironmentAttributeLayerValues.LayerValue.
+/// One layer of an environment attribute value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttributeLayer {
     /// Position among the layers, none for the base value.
@@ -624,13 +624,13 @@ pub struct AttributeLayer {
     pub kind: String,
     /// The modifier with its argument, when the layer describes one.
     pub modifier: Option<String>,
-    /// The value once this layer applied, as debug text.
+    /// The value once this layer applied.
     pub value: String,
     /// Whether the layer is switched off.
     pub disabled: bool,
 }
 
-/// An environment attribute value and the layers that made it, like EnvironmentAttributeLayerValues.
+/// An environment attribute value and the layers that made it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttributeLayers {
     /// The final value as debug text.
@@ -653,8 +653,10 @@ pub enum LootReq {
     Entity {
         /// Entity id.
         id: i32,
-        /// Entity running the command, the killer like vanilla, none for the console.
+        /// Entity running the command, the killer, none for the console.
         killer: Option<i32>,
+        /// Where the command runs, the origin of the roll.
+        at: [f64; 3],
     },
     /// The drops of a block broken with a tool.
     Block {

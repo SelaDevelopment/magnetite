@@ -35,7 +35,7 @@ use tokio::time::timeout;
 use uuid::Uuid;
 
 pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAddr) -> Result<()> {
-    // The proxy address of a PROXY header, like the haProxyAddress Paper keeps.
+    // The proxy address of a PROXY header.
     let mut haproxy = None;
     if net.config.proxy.haproxy {
         // Only listed sources may send a PROXY header, so nobody else can choose an address.
@@ -325,7 +325,7 @@ fn unexpected_login(id: i32) -> anyhow::Error {
     }
 }
 
-// Names are at most sixteen printable ASCII characters other than space, like vanilla.
+// Names are at most sixteen printable ASCII characters other than space.
 fn valid_name(name: &str) -> bool {
     name.len() <= 16 && name.chars().all(|c| c > ' ' && c < '\u{7f}')
 }
@@ -407,7 +407,7 @@ async fn status_loop(
                     sample,
                     hide_players: false,
                 };
-                // Plugins see the answer first, like the Paper ping event, and a cancel gives none.
+                // Plugins see the answer first, and a cancel gives none.
                 if let Some(hook) = net.ping_hook().cloned() {
                     let payload = crate::ping::payload(client, &s);
                     let answer = tokio::task::spawn_blocking(move || hook.ping(&payload))
@@ -474,7 +474,7 @@ async fn velocity_login(
             return Err(kick_text("Unable to verify player details"));
         }
     };
-    // Like Paper, a linked chat key must carry a Mojang signature for the account it names.
+    // A linked chat key must carry a Mojang signature for the account it names.
     if let Some(k) = &f.key
         && !k.legacy
         && let Some(services) = net.service_keys()
@@ -652,7 +652,7 @@ fn replaced(registry: &str, id: &str) -> Option<&'static [u8]> {
     }
 }
 
-// Paper's raw chat type, sent after the other chat types like on Paper so clients know it.
+// Paper's raw chat type, sent after the other chat types so clients know it.
 const RAW_CHAT_TYPE: &str = "minecraft:raw";
 
 fn raw_chat_type() -> Vec<u8> {
@@ -851,7 +851,7 @@ impl Task {
     }
 }
 
-/// Keep alive of the configuration phase, like vanilla ServerCommonPacketListenerImpl.
+/// Keep alive of the configuration phase.
 struct KeepAlive {
     sent: Instant,
     pending: Option<i64>,
@@ -929,7 +929,7 @@ async fn configuration(
             packet = read(net, r, &mut rate) => packet?,
             _ = second.tick() => {
                 let now = Instant::now();
-                // A silent client is dropped without a reason, like the vanilla read timeout.
+                // A silent client is dropped without a reason.
                 if now.duration_since(last_read) >= READ_TIMEOUT {
                     return Err(timed_out());
                 }
@@ -1044,7 +1044,7 @@ const PACK_ACCEPTED: i32 = 3;
 /// Resource pack answer of a client that downloaded the pack.
 const PACK_DOWNLOADED: i32 = 4;
 
-// A declined pack kicks the player when the server pack is required, like vanilla.
+// A declined pack kicks the player when the server pack is required.
 fn pack_answer(net: &Net, name: &str, id: Uuid, action: i32) -> Result<()> {
     if action == PACK_DECLINED && net.live.pack_required() {
         tracing::info!("Disconnecting {name} due to resource pack {id} rejection");
@@ -1170,7 +1170,7 @@ async fn play_phase(
                         link.disconnect(Component::translate("multiplayer.disconnect.idling", vec![]));
                         return Ok(());
                     }
-                    // A silent client is dropped without a reason, like the vanilla read timeout.
+                    // A silent client is dropped without a reason.
                     if last_read.elapsed() >= READ_TIMEOUT {
                         return Err(timed_out());
                     }
@@ -1371,7 +1371,7 @@ fn check_play(id: i32, body: &[u8]) -> Result<()> {
     }
 }
 
-/// Packets per second like vanilla RateKickingConnection, a decaying average.
+/// Packets per second, a decaying average.
 struct RateTracker {
     average: f32,
     count: u32,
@@ -1443,7 +1443,7 @@ impl Activity {
         use play::Inbound as I;
         let active = match p {
             I::Move(m) => m.pos.is_some_and(|pos| Self::moved(&mut self.pos, pos)),
-            // A teleport moves the player without counting, like the vanilla snap.
+            // A teleport moves the player without counting.
             I::AcceptTeleportation(t) => {
                 self.pos = Some([t.x, t.y, t.z]);
                 false

@@ -166,6 +166,7 @@ fn settings(rotation: Rotation, processors: Vec<Processor>) -> Settings {
         waterlogging: true,
         known_shape: false,
         ignore_entities: false,
+        finalize_entities: false,
     }
 }
 
@@ -288,7 +289,7 @@ impl Feature for Fossil {
     }
 }
 
-// Places a fossil template with the shared random drawing the block rot like vanilla.
+// Places a fossil template with the shared random drawing the block rot.
 fn place_fossil(
     r: &mut Region,
     rng: &mut Rng,

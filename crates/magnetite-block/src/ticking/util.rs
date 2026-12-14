@@ -112,7 +112,7 @@ fn support_override(state: u32) -> Option<bool> {
     }
 }
 
-/// True when the face of the state is completely covered, like vanilla isFaceSturdy.
+/// True when the face of the state is completely covered.
 pub fn face_sturdy(state: u32, dir: Dir) -> bool {
     if let Some(v) = support_override(state) {
         return v;
@@ -124,7 +124,7 @@ pub fn face_sturdy(state: u32, dir: Dir) -> bool {
     covers(&face_rects(state, dir), [0.0, 0.0, 1.0, 1.0])
 }
 
-/// True when the middle of the face is covered, like the center support type.
+/// True when the middle of the face is covered.
 pub fn face_center_sturdy(state: u32, dir: Dir) -> bool {
     if dir == Dir::Down && in_tag(state, "minecraft:unstable_bottom_center") {
         return false;
@@ -138,7 +138,7 @@ pub fn face_center_sturdy(state: u32, dir: Dir) -> bool {
     covers(&face_rects(state, dir), [0.4375, 0.4375, 0.5625, 0.5625])
 }
 
-/// True when the rim of the face is covered, like the rigid support type.
+/// True when the rim of the face is covered.
 pub fn face_rigid_sturdy(state: u32, dir: Dir) -> bool {
     if let Some(v) = support_override(state) {
         return v;
@@ -154,7 +154,7 @@ pub fn face_rigid_sturdy(state: u32, dir: Dir) -> bool {
     .all(|a| covers(&rects, a))
 }
 
-/// True when two touching faces together cover the whole face, like vanilla mergedFaceOccludes.
+/// True when two touching faces together cover the whole face.
 pub fn merged_face_occludes(source: u32, target: u32, dir: Dir) -> bool {
     let mut rects = face_rects(source, dir);
     rects.extend(face_rects(target, dir.opposite()));
@@ -166,7 +166,7 @@ pub fn destroy(level: &mut dyn Level, pos: Pos) -> bool {
     crate::update::destroy_block(level, pos, true, flags::LIMIT)
 }
 
-/// Drops the items of a state without breaking it, like Block.dropResources.
+/// Drops the items of a state without breaking it.
 pub fn drop_resources(level: &mut dyn Level, pos: Pos, state: u32) {
     let be = level.block_entity(pos).cloned();
     for item in crate::registry::drops(level, state, pos, be.as_ref()) {

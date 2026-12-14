@@ -897,7 +897,7 @@ fn tilt_sound(level: &mut dyn Level, pos: Pos, name: &str) {
 
 fn set_tilt(level: &mut dyn Level, st: u32, pos: Pos, tilt: &str) {
     set_block(level, pos, with(st, "tilt", tilt), flags::CLIENTS);
-    // Every tilt but unstable shakes listeners, like vanilla Tilt causesVibration.
+    // Every tilt but unstable shakes listeners.
     if tilt != "unstable" && prop(st, "tilt") != Some(tilt) {
         crate::game_event(level, crate::GameEvent::BlockChange, pos, None, None);
     }

@@ -205,7 +205,7 @@ impl<P> Entity<P> {
     pub(super) fn raid(&mut self, b: &mut VillagerBrain, level: &impl Level, now: i64) {
         let raid = level.raid_at(self.my_pos());
         if raid.is_some_and(|r| r.victory) {
-            // The gate shuffles with a random of its own, like ShufflingList.
+            // The gate shuffles with a random of its own.
             let r = &mut b.level_rng;
             let order = if r.next_float().powf(0.2) > r.next_float().powf(0.5) {
                 [0, 1]
@@ -253,7 +253,7 @@ impl<P> Entity<P> {
         block_of(self.pos)
     }
 
-    // Goes back to the schedule once the raid is gone, like ResetRaidStatus.
+    // Goes back to the schedule once the raid is gone.
     pub(super) fn reset_raid(&mut self, b: &mut VillagerBrain, level: &impl Level, now: i64) {
         if level_draw_or(level, &mut b.level_rng, |r| r.next_int(20)) != 0 {
             return;
@@ -265,7 +265,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Walks to a spot under the open sky, like MoveToSkySeeingSpot.
+    // Walks to a spot under the open sky.
     pub(super) fn sky_spot(&mut self, b: &mut VillagerBrain, level: &impl Level) -> bool {
         let me = self.my_pos();
         if b.walk.is_some() || level.sees_sky(me[0], me[1], me[2]) {
@@ -285,7 +285,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Picks a bed to hide at and walks there, like LocateHidingPlace.
+    // Picks a bed to hide at and walks there.
     pub(super) fn locate_hiding(
         &mut self,
         b: &mut VillagerBrain,
@@ -326,7 +326,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Starts talking with a villager near the bell, like SocializeAtBell.
+    // Starts talking with a villager near the bell.
     pub(super) fn socialize(&mut self, b: &mut VillagerBrain, _level: &impl Level) -> bool {
         let Some(bell) = b.poi(MEETING_POINT, self.dim) else {
             return false;
@@ -354,7 +354,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Babies chase each other, like PlayTagWithOtherKids.
+    // Babies chase each other.
     pub(super) fn play_tag(&mut self, b: &mut VillagerBrain, level: &impl Level) {
         if b.babies.is_empty() || b.walk.is_some() || self.rng.next_int(10) != 0 {
             return;
@@ -400,7 +400,7 @@ impl<P> Entity<P> {
         b.set_walk(Track::Mob(kid), 0.6, 1);
     }
 
-    // Starts work at the workstation, like WorkAtPoi and WorkAtComposter.
+    // Starts work at the workstation.
     pub(super) fn start_work(
         &mut self,
         b: &mut VillagerBrain,
@@ -446,7 +446,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Bakes wheat into bread, like WorkAtComposter makeBread.
+    // Bakes wheat into bread.
     pub(super) fn make_bread(&mut self, b: &mut VillagerBrain, fx: &mut Vec<Effect>) {
         let (bread, wheat) = (item_id("bread"), item_id("wheat"));
         if b.count(bread) > 36 {
@@ -465,7 +465,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Feeds spare seeds to the composter, like WorkAtComposter compostItems.
+    // Feeds spare seeds to the composter.
     pub(super) fn compost(
         &mut self,
         b: &mut VillagerBrain,
@@ -574,7 +574,7 @@ impl<P> Entity<P> {
         }));
     }
 
-    // Day and half day restock rules, like vanilla Villager shouldRestock.
+    // Day and half day restock rules.
     pub(super) fn should_restock(
         &mut self,
         b: &mut VillagerBrain,
@@ -605,7 +605,7 @@ impl<P> Entity<P> {
         allowed && t.offers.iter().any(|o| o.uses > 0)
     }
 
-    // Refills the offers, like vanilla Villager restock.
+    // Refills the offers.
     pub(super) fn restock(&mut self, b: &mut VillagerBrain, now: i64) {
         if let Some(t) = self.mob_mut().and_then(|m| m.x.trading.as_deref_mut()) {
             for o in &mut t.offers {
@@ -617,7 +617,7 @@ impl<P> Entity<P> {
         b.restocks_today += 1;
     }
 
-    // Resets the uses of every offer a replenish event allows, like Paper restock.
+    // Resets the uses of every offer a replenish event allows.
     fn replenish_offers(&mut self) {
         let listening = crate::life_events::listening_trade();
         let me = crate::entity_events::Who::of(self);
@@ -636,7 +636,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Picks grown crops or empty farmland around the farmer, like HarvestFarmland.
+    // Picks grown crops or empty farmland around the farmer.
     pub(super) fn start_harvest(
         &mut self,
         b: &mut VillagerBrain,
@@ -739,7 +739,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Plants the first seed it carries, like HarvestFarmland tick.
+    // Plants the first seed it carries.
     pub(super) fn plant(
         &mut self,
         b: &mut VillagerBrain,
@@ -795,7 +795,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Starts fertilizing a crop, like UseBonemeal.
+    // Starts fertilizing a crop.
     pub(super) fn start_bonemeal(
         &mut self,
         b: &mut VillagerBrain,
@@ -908,7 +908,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // A baby walks to a bed to bounce on it, like JumpOnBed.
+    // A baby walks to a bed to bounce on it.
     pub(super) fn start_jump(&mut self, b: &mut VillagerBrain, _level: &impl Level) -> bool {
         let Some(bed) = b.nearest_bed else {
             return false;
@@ -963,7 +963,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Walks toward the nearest bed it can reach, like SetClosestHomeAsWalkTarget.
+    // Walks toward the nearest bed it can reach.
     pub(super) fn closest_home(
         &mut self,
         b: &mut VillagerBrain,
@@ -1011,7 +1011,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Shuffles about under a roof, like InsideBrownianWalk.
+    // Shuffles about under a roof.
     pub(super) fn brownian(&mut self, b: &mut VillagerBrain, level: &impl Level) -> bool {
         let me = self.my_pos();
         if b.walk.is_some() || level.sees_sky(me[0], me[1], me[2]) {
@@ -1040,7 +1040,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Heads for the nearest village sections, like GoToClosestVillage.
+    // Heads for the nearest village sections.
     pub(super) fn closest_village(&mut self, b: &mut VillagerBrain, level: &impl Level) -> bool {
         if b.walk.is_some() {
             return false;
@@ -1080,7 +1080,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Starts trading gossip and food with the villager it meets, like TradeWithVillager.
+    // Starts trading gossip and food with the villager it meets.
     pub(super) fn start_trade(
         &mut self,
         b: &mut VillagerBrain,
@@ -1119,7 +1119,7 @@ impl<P> Entity<P> {
             && b.near.iter().any(|s| s.id == id && s.visible)
     }
 
-    // Both villagers walk to and look at each other, like lockGazeAndWalkToEachOther.
+    // Both villagers walk to and look at each other.
     pub(super) fn lock_gaze(&mut self, b: &mut VillagerBrain, target: i32, fx: &mut Vec<Effect>) {
         b.walk_and_look(Track::Mob(target), SPEED, 2);
         fx.push(Effect::Game(GameOp::VillagerNote {
@@ -1173,7 +1173,7 @@ impl<P> Entity<P> {
         b.trade = Some((items, end));
     }
 
-    // Throws part of a stack toward a point, like TradeWithVillager throwHalfStack.
+    // Throws part of a stack toward a point.
     pub(super) fn throw_half(
         &mut self,
         b: &mut VillagerBrain,
@@ -1212,7 +1212,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Starts courting the breed target, like VillagerMakeLove.
+    // Starts courting the breed target.
     pub(super) fn start_love(
         &mut self,
         b: &mut VillagerBrain,
@@ -1282,7 +1282,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The nearest free bed this villager can walk to, like takeVacantBed.
+    // The nearest free bed this villager can walk to.
     pub(super) fn free_bed(&self, level: &impl Level) -> Option<[i32; 3]> {
         let me = self.my_pos();
         let mut hits = Vec::new();
@@ -1295,7 +1295,7 @@ impl<P> Entity<P> {
         })
     }
 
-    // Lies down in the claimed bed at night, like SleepInBed.
+    // Lies down in the claimed bed at night.
     pub(super) fn start_sleep(
         &mut self,
         b: &mut VillagerBrain,
@@ -1387,7 +1387,7 @@ pub(super) fn is_farmland(state: u32) -> bool {
     magnetite_data::blocks::block_of_state(state).is_some_and(|b| b.name == "minecraft:farmland")
 }
 
-// A grown crop or air over farmland, like HarvestFarmland validPos.
+// A grown crop or air over farmland.
 fn farm_spot(level: &impl Level, p: [i32; 3]) -> bool {
     let state = level.block(p[0], p[1], p[2]);
     crop_age(state).is_some_and(|(a, m, _)| a >= m)

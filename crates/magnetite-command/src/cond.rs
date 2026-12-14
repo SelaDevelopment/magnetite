@@ -82,7 +82,7 @@ fn collect_tag(kind: &str, name: &str, out: &mut HashSet<String>, depth: u32) {
         .into_iter()
         .flatten()
     {
-        // A replacing file drops what earlier packs added, like the vanilla tag loader.
+        // A replacing file drops what earlier packs added.
         if f.get("replace").and_then(|r| r.as_bool()).unwrap_or(false) {
             values.clear();
         }

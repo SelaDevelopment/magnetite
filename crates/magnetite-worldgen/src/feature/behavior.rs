@@ -149,7 +149,7 @@ fn ends(state: u32, suffix: &str) -> bool {
     block_states::name(state).ends_with(suffix)
 }
 
-/// True when the block could stay at the position, like canSurvive.
+/// True when the block could stay at the position.
 pub fn can_survive(r: &Region, state: u32, p: Pos) -> bool {
     let n = block_states::name(state);
     let below_pos = p.below();

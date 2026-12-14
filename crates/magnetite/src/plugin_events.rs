@@ -408,13 +408,16 @@ pub(crate) struct DeathVerdict {
 /// Fires the death event with vanilla defaults. Listeners may change the drops.
 pub(crate) fn death(
     id: i32,
+    src: &magnetite_entity::DamageSource,
     message: &magnetite_text::Component,
     exp: i32,
     keep: bool,
     drops: Vec<ItemStack>,
 ) -> DeathVerdict {
     let Some(v) = fire(ev::PLAYER_DEATH, |w| {
-        w.int(id).str(&message.to_json().to_string()).int(exp);
+        w.int(id);
+        hit_source(w, src);
+        w.str(&message.to_json().to_string()).int(exp);
         w.int(i32::from(keep));
         w.int(drops.len() as i32);
         for d in &drops {
@@ -447,7 +450,7 @@ pub(crate) fn death(
     }
 }
 
-/// Causes of a player teleport, like Bukkit TeleportCause.
+/// Causes of a player teleport.
 pub(crate) mod cause {
     pub const COMMAND: i32 = 0;
     pub const ENDER_PEARL: i32 = 1;
@@ -547,13 +550,18 @@ pub(crate) fn dealers(
     entities: &magnetite_entity::Store<crate::game::GameEntity>,
     src: &magnetite_entity::DamageSource,
 ) -> Vec<Dealer> {
-    if ![ev::ENTITY_DAMAGE, ev::MOB_DAMAGE, ev::ENTITY_DEATH]
-        .into_iter()
-        .any(listening)
+    if ![
+        ev::ENTITY_DAMAGE,
+        ev::MOB_DAMAGE,
+        ev::ENTITY_DEATH,
+        ev::PLAYER_DEATH,
+    ]
+    .into_iter()
+    .any(listening)
     {
         return Vec::new();
     }
-    [src.attacker, src.direct]
+    [src.attacker, src.direct, src.note.entity]
         .into_iter()
         .flatten()
         .filter_map(|id| {
@@ -582,11 +590,42 @@ fn dealer(w: &mut WireWriter, id: Option<i32>) {
     }
 }
 
-// Writes who is behind a hit, the attacker, the entity that dealt it and the damage type.
+// Writes who is behind a hit, its damage type and what only its event tells.
 fn hit_source(w: &mut WireWriter, src: &magnetite_entity::DamageSource) {
     dealer(w, src.attacker);
     dealer(w, src.direct_entity());
     w.str(&crate::survival::info::damage_info(src.kind).name);
+    dealer(w, src.note.entity);
+    w.str(src.note.cause.unwrap_or(""));
+    // One for a block that stands, two for one that is gone with the state it had.
+    match (src.note.block, src.note.gone) {
+        (Some(p), gone) => {
+            w.int(1 + i32::from(gone.is_some()));
+            w.int(i32::from(current_dim()));
+            w.int(p[0]).int(p[1]).int(p[2]);
+            if let Some(state) = gone {
+                w.int(state as i32);
+            }
+        }
+        _ => {
+            w.int(0).int(i32::from(current_dim()));
+        }
+    }
+    // Only a source without entities has a place of its own.
+    let alone = src.direct_entity().is_none() && src.note.entity.is_none();
+    let at = src.source_pos.filter(|_| alone && !blast(src));
+    w.int(i32::from(at.is_some()));
+    if let Some(at) = at {
+        w.double(at.x).double(at.y).double(at.z);
+    }
+}
+
+// True for a plain explosion, whose source keeps no position unlike the one of a bed.
+fn blast(src: &magnetite_entity::DamageSource) -> bool {
+    matches!(
+        src.type_name(),
+        "minecraft:explosion" | "minecraft:player_explosion"
+    )
 }
 
 /// A hit on a player. None when cancelled, else the damage to use.
@@ -722,9 +761,9 @@ pub(crate) fn spawn(kind: &str, pos: [f64; 3], reason: i32, dim: Option<u8>) -> 
 pub(crate) enum SpawnerSpawn {
     /// The entity spawns.
     Spawn,
-    /// The spawner event was cancelled, which still counts as a spawn for the delay like Paper.
+    /// The spawner event was cancelled, which still counts as a spawn for the delay.
     SpawnerCancelled,
-    /// The creature spawn event was cancelled, like a failed add.
+    /// The creature spawn event was cancelled.
     Cancelled,
 }
 
@@ -756,7 +795,7 @@ pub(crate) fn spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i32; 3
 pub(crate) enum PreSpawn {
     /// The spawn goes on.
     Try,
-    /// Cancelled, which counts as a spawn for the delay like Paper.
+    /// Cancelled, which counts as a spawn for the delay.
     Cancelled,
     /// Cancelled and the rest of the attempts of this try are skipped.
     Abort,
@@ -783,10 +822,77 @@ pub(crate) fn pre_spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i3
     }
 }
 
-/// A player about to lie down in a bed. True when cancelled.
-pub(crate) fn bed_enter(id: i32, pos: [i32; 3]) -> bool {
-    cancelled(ev::BED_ENTER, |w| {
-        w.int(id).int(pos[0]).int(pos[1]).int(pos[2]);
+/// What plugins say to a player that wants to sleep.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BedAnswer {
+    /// The problem decides.
+    Default,
+    /// Sleeps in spite of any problem.
+    Allow,
+    Deny,
+}
+
+/// A try to sleep in a bed.
+pub(crate) struct BedTry<'a> {
+    pub player: i32,
+    pub bed: [i32; 3],
+    /// Why it does not work, zero for no problem.
+    pub problem: i32,
+    /// Whether the bed sets the respawn point, zero for yes, one for too much light, two for never.
+    pub spawn: i32,
+    pub message: Option<&'a magnetite_text::Component>,
+}
+
+impl BedTry<'_> {
+    fn put(&self, w: &mut WireWriter) {
+        w.int(self.player);
+        for c in self.bed {
+            w.int(c);
+        }
+        let message = self.message.map(|m| m.to_json().to_string());
+        w.int(self.problem).int(self.spawn);
+        w.str(&message.unwrap_or_default());
+    }
+}
+
+/// A player about to lie down in a bed.
+pub(crate) fn bed_enter(t: &BedTry<'_>) -> BedAnswer {
+    match fire(ev::BED_ENTER, |w| t.put(w)) {
+        Some(v) if v.cancelled() => BedAnswer::Deny,
+        Some(v) if v.has(2) => BedAnswer::Allow,
+        _ => BedAnswer::Default,
+    }
+}
+
+/// What happens after a player could not sleep.
+pub(crate) struct BedFail {
+    pub explode: bool,
+    pub message: Option<magnetite_text::Component>,
+}
+
+/// A player could not fall asleep. None when a plugin keeps the bed and the player quiet.
+pub(crate) fn bed_fail(t: &BedTry<'_>, explode: bool) -> Option<BedFail> {
+    let Some(v) = fire(ev::BED_FAIL, |w| {
+        t.put(w);
+        w.int(i32::from(explode));
+    }) else {
+        return Some(BedFail {
+            explode,
+            message: t.message.cloned(),
+        });
+    };
+    let mut r = v.reader();
+    let text = r.str().unwrap_or_default();
+    (!v.cancelled()).then(|| BedFail {
+        explode: v.has(2),
+        message: (!text.is_empty()).then(|| magnetite_text::Component::from_json_str(text)),
+    })
+}
+
+/// A sleeping player about to get up. True when cancelled.
+pub(crate) fn bed_leave(id: i32, bed: [i32; 3]) -> bool {
+    cancelled(ev::BED_LEAVE, |w| {
+        w.int(id).int(bed[0]).int(bed[1]).int(bed[2]);
     })
 }
 
@@ -862,7 +968,7 @@ pub(crate) fn chunk(kind: u8, dim: u8, x: i32, z: i32) {
     });
 }
 
-/// A chunk loaded in a world. A new one runs the old populators like Paper.
+/// A chunk loaded in a world. A new one runs the old populators.
 pub(crate) fn chunk_loaded(dim: u8, x: i32, z: i32, fresh: bool) {
     fire(ev::CHUNK_LOAD, |w| {
         w.int(x).int(z).int(i32::from(fresh)).int(i32::from(dim));
@@ -887,7 +993,7 @@ pub(crate) fn swap_hands(
     main: &ItemStack,
     off: &ItemStack,
 ) -> Option<(ItemStack, ItemStack)> {
-    // Like Paper the event names what each hand gets after the swap.
+    // The event names what each hand gets after the swap.
     let Some(v) = fire(ev::SWAP_HANDS, |w| {
         w.int(id);
         item(w, off);
@@ -1014,7 +1120,7 @@ pub(crate) const HANDLED: u8 = 2;
 /// Result flag of a block command, the Java command succeeded.
 pub(crate) const SUCCEEDED: u8 = 4;
 
-/// A command block or minecart runs a line like Paper. Fires even unheard, as Java may match.
+/// A command block or minecart runs a line. Fires even unheard.
 pub(crate) fn block_command(
     dim: u8,
     pos: [i32; 3],

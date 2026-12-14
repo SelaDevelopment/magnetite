@@ -17,13 +17,13 @@ pub const PHASES: [&str; 8] = [
     "publish",
 ];
 
-/// Longest perf recording, like the vanilla metrics recorder.
+/// Longest perf recording.
 pub const PERF_SECONDS: u64 = 10;
 
 /// Most ticks a perf recording keeps.
 const MAX_SAMPLES: usize = 100_000;
 
-/// Separator of profiler paths, as vanilla uses.
+/// Separator of profiler paths.
 const SEP: char = '\u{1e}';
 
 /// Witty comments of the vanilla profiler report header.
@@ -189,7 +189,7 @@ fn epoch_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Date and time in UTC like the vanilla file names, with milliseconds when asked.
+/// Date and time in UTC, with milliseconds when asked.
 pub fn file_time(ms: u64, millis: bool) -> String {
     let secs = (ms / 1000) as i64;
     let days = secs.div_euclid(86400);
@@ -493,7 +493,7 @@ pub(crate) fn perf(c: &mut Ctx) -> Result<i32, CommandError> {
     }
 }
 
-/// The jfr command, which fails like vanilla on a server without Flight Recorder.
+/// The jfr command, which fails.
 pub(crate) fn jfr(c: &mut Ctx) -> Result<i32, CommandError> {
     if c.has("start") {
         c.server.console(

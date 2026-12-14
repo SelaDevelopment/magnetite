@@ -11,7 +11,7 @@ use magnetite_entity::mob::grief::{
 use magnetite_entity::{Aabb, Effect, Vec3};
 use magnetite_protocol::types::ItemStack;
 
-// The block a removed block leaves, the fluid it held or air, like createLegacyBlock.
+// The block a removed block leaves, the fluid it held or air.
 fn fluid_left(state: u32) -> u32 {
     use magnetite_data::blocks::{Fluid, fluid};
     let name = match fluid(state) {
@@ -72,7 +72,7 @@ pub(crate) fn install() {
     magnetite_entity::mob::grief::set_block_drops(carried_drops);
 }
 
-// Shape updates of a state against its neighbours, like Block updateFromNeighbourShapes.
+// Shape updates of a state against its neighbours.
 fn from_neighbour_shapes(level: &mut dyn Level, s: u32, pos: [i32; 3]) -> u32 {
     let mut new = s;
     for d in Dir::SHAPE_ORDER {
@@ -108,7 +108,7 @@ impl Game {
             Grief::Kindle { crystal, pos } => self.crystal_fire(crystal, pos),
             Grief::BreakDoor { mob, pos, from } => self.break_door(mob, pos, from),
             Grief::RemoveBlock { pos, from } => {
-                // Turtle eggs hold no fluid, so removing them leaves air, like Level removeBlock.
+                // Turtle eggs hold no fluid, so removing them leaves air.
                 if self.bs(pos) == from {
                     let air = magnetite_data::blocks::default_state("air").unwrap_or(0);
                     self.with_level(|l| magnetite_block::set_block(l, pos, air, flags::ALL));
@@ -142,7 +142,7 @@ impl Game {
         if self.bs(pos) != from || !self.live_mob(id) {
             return;
         }
-        // Like Paper, a zombie whose door a plugin kept starts over.
+        // A zombie whose door a plugin kept starts over.
         if self.griefer(id).is_some_and(|who| break_door(who, pos)) {
             if let Some(e) = self.entities.get_mut(id) {
                 e.restart_break_door();
@@ -167,7 +167,7 @@ impl Game {
         {
             return;
         }
-        // Like Paper, plugins see the block turn to air first.
+        // Plugins see the block turn to air first.
         if self.grief_cancelled(id, pos, 0) {
             return;
         }
@@ -182,7 +182,7 @@ impl Game {
         }
     }
 
-    // True when no entity but the enderman and spectators touches the block, like canPlaceBlock.
+    // True when no entity but the enderman and spectators touches the block.
     fn room_for_block(&self, id: i32, pos: [i32; 3]) -> bool {
         let lo = Vec3::new(f64::from(pos[0]), f64::from(pos[1]), f64::from(pos[2]));
         let area = Aabb::new(lo, lo + Vec3::new(1.0, 1.0, 1.0));
@@ -244,7 +244,7 @@ impl Game {
         self.with_level(|l| magnetite_block::set_block(l, pos, infested, flags::ALL));
         let mut fx = Vec::new();
         if let Some(e) = self.entities.get_mut(id) {
-            // Entity event twenty puffs the spawn smoke, like spawnAnim.
+            // Entity event twenty puffs the spawn smoke.
             e.broadcast_status(20, &mut fx);
             e.discard(&mut fx);
         }
@@ -263,7 +263,7 @@ impl Game {
             return;
         };
         let griefing = self.world_info().rules.is_none_or(|r| r.mob_griefing);
-        // Offsets from the middle outward, like the vanilla loops.
+        // Offsets from the middle outward.
         let order = |n: i32| {
             let mut v = Vec::with_capacity((2 * n + 1) as usize);
             let mut o = 0;
@@ -284,7 +284,7 @@ impl Game {
                     }
                     let host = host_by_infested(state).unwrap_or(0);
                     let after = if griefing { fluid_left(state) } else { host };
-                    // Like Paper, a block plugins keep is skipped.
+                    // A block plugins keep is skipped.
                     if self.grief_cancelled(id, p, after) {
                         continue;
                     }

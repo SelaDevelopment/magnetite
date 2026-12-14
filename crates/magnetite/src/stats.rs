@@ -42,6 +42,8 @@ pub(crate) struct PlayerStats {
     pub fed: Vec<i32>,
     /// Entities this player killed, with where, for raid credit.
     pub kills: Vec<(i32, magnetite_entity::Vec3)>,
+    /// What scoreboard objectives still have to see.
+    pub tally: crate::scores::Tally,
 }
 
 impl PlayerStats {
@@ -54,6 +56,7 @@ impl PlayerStats {
         let v = self.values.entry(key).or_insert(0);
         *v = v.saturating_add(amount);
         self.dirty.insert(key);
+        self.tally.added(key, amount);
     }
 
     /// Current value of a stat.
@@ -61,7 +64,7 @@ impl PlayerStats {
         self.values.get(&(kind as i32, value)).copied().unwrap_or(0)
     }
 
-    /// Sets a stat to a value, like ServerStatsCounter setValue.
+    /// Sets a stat to a value.
     pub fn set(&mut self, kind: Kind, value: i32, amount: i32) {
         if value < 0 {
             return;
@@ -77,6 +80,7 @@ impl PlayerStats {
         if self.values.insert(key, 0).is_some() {
             self.dirty.insert(key);
         }
+        self.tally.cleared(key);
     }
 
     /// Takes the changed stats as a packet, none when nothing changed.
@@ -174,7 +178,7 @@ pub(crate) fn load(root: &Path, uuid: uuid::Uuid) -> PlayerStats {
         .unwrap_or_default()
 }
 
-/// Writes the stats of a player that is not online, like an offline Bukkit setStatistic.
+/// Writes the stats of a player that is not online.
 pub(crate) fn save_offline(root: &Path, uuid: uuid::Uuid, stats: &PlayerStats) {
     crate::textsave::write(path(root, uuid), stats.to_json().to_string());
 }
@@ -253,43 +257,21 @@ pub(crate) fn entity(e: &mut GameEntity, kind: Kind, type_name: &str) {
     }
 }
 
-/// Entity type name of a combat attacker from its death message name.
-pub(crate) fn attacker_type(c: &magnetite_text::Component) -> Option<String> {
-    match &c.content {
-        magnetite_text::Content::Translate { key, .. } => {
-            let rest = key.strip_prefix("entity.")?;
-            let (ns, name) = rest.split_once('.')?;
-            Some(format!("{ns}:{name}"))
+/// Counts a death and starts the times since it and since the last rest again.
+pub(crate) fn died(e: &mut GameEntity) {
+    custom(e, "minecraft:deaths", 1);
+    for name in ["minecraft:time_since_death", "minecraft:time_since_rest"] {
+        if let (Some(s), Some(id)) = (stats(e), reg::CUSTOM_STAT.id(name)) {
+            s.reset(Kind::Custom, id as i32);
         }
-        magnetite_text::Content::Text(_) => Some("minecraft:player".into()),
-        _ => None,
     }
 }
 
-/// Counts a death and the entity that caused it.
-pub(crate) fn died(e: &mut GameEntity, attacker: Option<&magnetite_text::Component>) {
-    custom(e, "minecraft:deaths", 1);
-    if let Some(t) = attacker.and_then(attacker_type) {
-        entity(e, Kind::KilledBy, &t);
-    }
-    if let (Some(s), Some(id)) = (stats(e), reg::CUSTOM_STAT.id("minecraft:time_since_death")) {
+/// Starts the time since the last rest again.
+pub(crate) fn rested(e: &mut GameEntity) {
+    if let (Some(s), Some(id)) = (stats(e), reg::CUSTOM_STAT.id("minecraft:time_since_rest")) {
         s.reset(Kind::Custom, id as i32);
     }
-}
-
-/// Counts a kill made by a player.
-pub(crate) fn killed(e: &mut GameEntity, type_name: &str) {
-    let player = type_name == "minecraft:player";
-    custom(
-        e,
-        if player {
-            "minecraft:player_kills"
-        } else {
-            "minecraft:mob_kills"
-        },
-        1,
-    );
-    entity(e, Kind::Killed, type_name);
 }
 
 /// Counts damage in tenths of a heart.
@@ -318,13 +300,12 @@ pub(crate) fn tick(e: &mut GameEntity) {
     }
     if !sleeping {
         custom(e, "minecraft:time_since_rest", 1);
-    } else if let (Some(s), Some(id)) = (stats(e), reg::CUSTOM_STAT.id("minecraft:time_since_rest"))
-    {
-        s.reset(Kind::Custom, id as i32);
+    } else {
+        rested(e);
     }
 }
 
-/// Distance stats of one movement step, like Player checkMovementStatistics.
+/// Distance stats of one movement step.
 pub(crate) fn moved(e: &mut GameEntity, dx: f64, dy: f64, dz: f64) {
     if e.vehicle.is_some() {
         return;

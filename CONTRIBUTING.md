@@ -36,7 +36,7 @@ CI runs these commands. The [testing guide](docs/src/contributing/testing.md) co
 ## Code style
 
 - Zero warnings, dead code included. Fix lints instead of hiding them with `allow` attributes.
-- Code comments are short plain sentences without markup.
+- Code comments are short plain sentences without markup. They say what the code does and leave out which vanilla or Paper method it follows.
 - Per-tick work stays proportional to what changed. No full world scans each tick.
 - Read the [architecture docs](docs/src/architecture/overview.md) before changing threading or the tick phases.
 

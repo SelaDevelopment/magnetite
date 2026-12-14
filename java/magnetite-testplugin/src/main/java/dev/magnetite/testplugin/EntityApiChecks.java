@@ -8,6 +8,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -158,9 +159,13 @@ final class EntityApiChecks {
                 try {
                     Zombie z2 = (Zombie) fresh(w, z);
                     Cow c2 = (Cow) fresh(w, cow);
+                    later.add("by id " + cow.equals(Bukkit.getEntity(cow.getUniqueId())) + " "
+                            + cow.equals(w.getEntity(cow.getUniqueId())) + " "
+                            + (Bukkit.getEntity(UUID.randomUUID()) == null) + " "
+                            + (player != null && Bukkit.getEntity(player.getUniqueId()) == player));
                     later.add("absorption " + z2.getAbsorptionAmount() + " " + c2.getAbsorptionAmount());
                     later.add("damage ticks " + z2.getMaximumNoDamageTicks() + " " + (z2.getNoDamageTicks() > 0));
-                    // On land the air comes back four a tick, like LivingEntity baseTick.
+                    // On land the air comes back four a tick.
                     int air = z2.getRemainingAir();
                     later.add("air " + z2.getMaximumAir() + " " + (air > 100 && air <= 108));
                     later.add("killer " + (player != null && z2.getKiller() == player) + " "

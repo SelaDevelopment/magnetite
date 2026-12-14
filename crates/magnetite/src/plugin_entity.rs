@@ -162,7 +162,7 @@ fn effect_flags(ambient: bool, visible: bool, icon: bool) -> i32 {
     i32::from(ambient) | i32::from(visible) << 1 | i32::from(icon) << 2
 }
 
-// Final value of one attribute, like vanilla AttributeInstance getValue.
+// Final value of one attribute.
 fn value_of(a: &magnetite_entity::Attribute) -> f64 {
     let mut one = magnetite_entity::Attributes::of_defaults(&[(a.name, a.base)]);
     for m in &a.modifiers {
@@ -432,7 +432,7 @@ impl GameHost {
                     .ok()
                     .filter(|o| *o <= 2)
                     .ok_or(-1)?;
-                // A trailing one marks a transient modifier, like addTransientModifier.
+                // A trailing one marks a transient modifier.
                 let transient = r.int() == Some(1);
                 EntityWrite::ModifierAdd(name, Modifier { id, amount, op }, transient)
             }
@@ -484,7 +484,7 @@ impl GameHost {
             }
             data::PDC_SET => {
                 let bytes = r.bytes().ok_or(-1)?;
-                // Only a compound is valid, like the BukkitValues tag.
+                // Only a compound is valid.
                 let mut b = bytes;
                 if !matches!(
                     magnetite_nbt::read_network(&mut b),
@@ -598,7 +598,7 @@ impl GameHost {
     }
 }
 
-// A lower max health or absorption cuts what the player has, like vanilla.
+// A lower max health or absorption cuts what the player has.
 fn clamp_health(st: &mut crate::survival::PlayerState) {
     let (max, maxa) = (st.max_health(), st.max_absorption());
     st.health = st.health.min(max);
@@ -730,13 +730,13 @@ impl Game {
                 let Some(e) = self.entities.get_mut(id) else {
                     return;
                 };
-                // Like Paper, addModifier is permanent and the save keeps it.
+                // AddModifier is permanent and the save keeps it.
                 if e.mob().is_some() && transient {
                     e.add_mob_modifier(&name, m);
                 } else if e.mob().is_some() {
                     e.add_mob_permanent_modifier(&name, m);
                 } else if let Some(st) = crate::survival::state(e) {
-                    // Like Paper, addModifier is permanent and the player data keeps it.
+                    // AddModifier is permanent and the player data keeps it.
                     if transient {
                         st.attrs.add_modifier(short(&name), m);
                     } else {
@@ -764,19 +764,17 @@ impl Game {
                 let by = (attacker >= 0)
                     .then(|| self.entities.get(attacker).map(|a| (a.pos, a.is_player())))
                     .flatten();
-                // Death messages name the attacker like a vanilla hit.
-                let name = by
-                    .is_some()
-                    .then(|| crate::survival::damage::name_of(&self.entities, attacker))
-                    .flatten();
                 let mut src = DamageSource::named(&kind);
                 if let Some((pos, player)) = by {
                     src = src.caused_by(attacker, pos, player);
                 }
+                let src = crate::kills::with_tamer(&mut self.entities, src);
                 let scoreboard = &self.world.cmd.scoreboard;
                 if !crate::combat::player_hit_allowed(scoreboard, &self.entities, id, &src) {
                     return;
                 }
+                // Death messages name the attacker like a vanilla hit.
+                let name = crate::survival::Striker::behind(scoreboard, &mut self.entities, &src);
                 let Some(e) = self.entities.get_mut(id) else {
                     return;
                 };
@@ -799,7 +797,7 @@ impl Game {
                 e.vel = Vec3::new(v[0], v[1], v[2]);
                 e.needs_sync = true;
                 e.sync_velocity = true;
-                // The client moves its own player, so it gets the motion directly like Paper.
+                // The client moves its own player, so it gets the motion directly.
                 crate::player_events::send_motion(e);
             }
             EntityWrite::TagAdd(t) => self.edit_tag(id, t, true),
@@ -970,7 +968,7 @@ impl GameHost {
                 if !json.is_object() {
                     return Err(-1);
                 }
-                // Like Paper, a recipe id that exists is refused.
+                // A recipe id that exists is refused.
                 if magnetite_inventory::recipes().contains(&id) {
                     w.int(0);
                     return Ok(());
@@ -1091,7 +1089,7 @@ mod tests {
         s.join(0, 1, false);
         s.ingest();
         let id = *s.game.views.keys().next().expect("player");
-        // An old bridge sends no flag, which means a permanent modifier like addModifier.
+        // An old bridge sends no flag, which means a permanent modifier.
         call(
             &s,
             modifier(id, "minecraft:max_health", "plugin:boost", 4.0, None),
@@ -1135,7 +1133,7 @@ mod tests {
         let damage = saved(&tag, "minecraft:attack_damage").expect("base saved");
         assert_eq!(damage.get("base"), Some(&Tag::Double(3.0)));
         assert!(damage.get("modifiers").is_none());
-        // Transient plugin modifiers and effect modifiers stay out, like vanilla.
+        // Transient plugin modifiers and effect modifiers stay out.
         assert!(saved(&tag, "minecraft:luck").is_none());
         assert!(saved(&tag, "minecraft:movement_speed").is_none());
 

@@ -60,7 +60,7 @@ pub fn signum(x: f32) -> f32 {
     }
 }
 
-// Java Math.round for floats, as a float.
+// Java Math.round for floats.
 pub fn round_f32(x: f32) -> f32 {
     if x.is_nan() {
         return 0.0;

@@ -32,7 +32,7 @@ pub(crate) fn equipped(p: &PlayerSim) -> [&ItemStack; 8] {
     })
 }
 
-/// The equipment of a player by slot name, as loot and enchantment conditions read it.
+/// The equipment of a player by slot name.
 pub(crate) fn gear(p: &PlayerSim) -> Vec<(&'static str, ItemStack)> {
     SLOTS
         .into_iter()
@@ -95,7 +95,7 @@ pub(crate) fn packet(e: &mut GameEntity) -> (Option<Arc<Vec<u8>>>, bool) {
     }
     let now = now.map(ItemStack::clone);
     let changed = p.equip.seen.is_some();
-    // Like vanilla pairing data, a player with nothing on needs no packet until that changes.
+    // A player with nothing on needs no packet until that changes.
     p.equip.packet = (changed || now.iter().any(|s| !s.is_empty())).then(|| {
         let slots = now.iter().cloned().enumerate();
         Arc::new(

@@ -8,7 +8,7 @@ use crate::region::{Layer, Region};
 use magnetite_world::Nibbles;
 use std::collections::VecDeque;
 
-// Queue entry bits, laid out like vanilla.
+// Queue entry bits, laid out.
 const LEVEL_MASK: u16 = 15;
 const DIRECTIONS_MASK: u16 = 0b11_1111 << 4;
 const FROM_EMPTY_SHAPE: u16 = 1 << 10;

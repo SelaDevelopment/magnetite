@@ -72,7 +72,7 @@ pub fn draw_from_fill(
     true
 }
 
-/// Fills the free slots of a container like LootTable fill, with the loot event between roll and placement.
+/// Fills the free slots of a container, with the loot event between roll and placement.
 pub fn fill(
     table: &str,
     ctx: &LootContext<'_>,
@@ -156,7 +156,7 @@ pub fn take_table(data: &mut Compound) -> Option<(String, i64)> {
 }
 
 impl<P> Entity<P> {
-    /// Fills a chest vehicle whose loot table was not rolled yet and names the table, like unpackChestVehicleLootTable.
+    /// Fills a chest vehicle whose loot table was not rolled yet and names the table.
     pub fn unpack_chest(
         &mut self,
         who: Option<&KillerGear>,

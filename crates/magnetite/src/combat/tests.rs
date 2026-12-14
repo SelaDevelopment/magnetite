@@ -133,13 +133,13 @@ pub(super) fn has_sound(fx: &[Effect], name: &str) -> bool {
     sounds(fx).contains(&want)
 }
 
-// Damage after the two points of zombie armor, like CombatRules getDamageAfterAbsorb.
+// Damage after the two points of zombie armor.
 pub(super) fn after_zombie_armor(damage: f32) -> f32 {
     let real = (2.0f32 - damage / 2.0).clamp(2.0 * 0.2, 20.0);
     damage * (1.0 - real / 25.0)
 }
 
-// Asserts the health left after a hit, like setHealth with the health minus the damage.
+// Asserts the health left after a hit.
 pub(super) fn assert_lost(s: &mut TestServer, id: i32, before: f32, damage: f32) {
     assert_eq!(health(s, id), before - damage, "health of {id}");
 }
@@ -256,7 +256,7 @@ fn sweeping_edge_spreads_the_hit() {
     let (_, fx) = hit(&mut s, pid, target);
     let (t1, s1, f1) = hp(&mut s);
     assert_eq!(t1, t0 - after_zombie_armor(7.0));
-    // One plus three quarters of the base damage, like doSweepAttack with sweeping edge three.
+    // One plus three quarters of the base damage.
     assert_eq!(s1, s0 - after_zombie_armor(1.0 + 0.75 * 7.0));
     assert_eq!(f0, f1, "out of the sweep box");
     assert!(has_sound(&fx, "minecraft:entity.player.attack.sweep"));
@@ -300,7 +300,7 @@ fn knockback_two_adds_a_full_block_of_push() {
     ready(&mut s, pid, Vec3::new(0.5, y, 0.5), sword);
     let cow = mob(&mut s, "minecraft:cow", Vec3::new(2.5, y, 0.5));
     hit(&mut s, pid, cow);
-    // The hurt knockback gives four tenths, knockback two then adds one, like causeExtraKnockback.
+    // The hurt knockback gives four tenths, knockback two then adds one.
     let v = s.game.entities.get_mut(cow).expect("cow").vel;
     assert!((v.x - 1.2).abs() < 1.0e-6, "{v:?}");
     assert!((v.y - 0.4).abs() < 1.0e-6, "{v:?}");
@@ -353,7 +353,7 @@ fn a_mace_smash_from_ten_blocks() {
     assert_eq!(p.vel.y, 0.009999999776482582);
     let st = crate::survival::state(p).expect("state");
     assert!(st.impulse_at.is_some() && st.impulse_grace == 40);
-    // The cow two blocks away is thrown, like MaceItem knockback with a heavy smash.
+    // The cow two blocks away is thrown.
     let v = s.game.entities.get_mut(near).expect("cow").vel;
     let power = (3.5 - 2.0) * 0.699999988079071 * 2.0;
     assert!((v.x - power).abs() < 1.0e-9, "{v:?}");
@@ -698,7 +698,7 @@ fn spears_stab_instead_of_swinging() {
     )));
 }
 
-fn name_of(s: &mut TestServer, id: i32) -> String {
+pub(super) fn name_of(s: &mut TestServer, id: i32) -> String {
     player(s, id)
         .player()
         .expect("player")
@@ -708,8 +708,8 @@ fn name_of(s: &mut TestServer, id: i32) -> String {
         .clone()
 }
 
-// A wolf tamed by a player, like TamableAnimal tame.
-fn pet(s: &mut TestServer, owner: i32, at: Vec3) -> i32 {
+// A wolf tamed by a player.
+pub(super) fn pet(s: &mut TestServer, owner: i32, at: Vec3) -> i32 {
     let w = mob(s, "minecraft:wolf", at);
     let uuid = player(s, owner).uuid;
     let e = s.game.entities.get_mut(w).expect("wolf");
@@ -850,7 +850,7 @@ fn an_explode_effect_with_a_damage_type_hurts_like_an_explosion() {
     let golem = mob(&mut s, "minecraft:iron_golem", Vec3::new(2.5, y, 0.5));
     let cow = mob(&mut s, "minecraft:cow", Vec3::new(0.5, y, 2.5));
     let (before, cow_hp) = (health(&mut s, golem), health(&mut s, cow));
-    // Without a damage type it only pushes, like the wind burst enchantment.
+    // Without a damage type it only pushes.
     blast(&mut s, pid, at, serde_json::json!({}));
     assert_eq!(health(&mut s, golem), before);
     assert_eq!(health(&mut s, cow), cow_hp);

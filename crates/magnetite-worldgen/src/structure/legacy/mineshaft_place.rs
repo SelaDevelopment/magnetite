@@ -438,6 +438,7 @@ impl Site {
                 id: "minecraft:chest_minecart".into(),
                 pos: p,
                 nbt: Some(nbt),
+                fresh: false,
             });
         }
     }

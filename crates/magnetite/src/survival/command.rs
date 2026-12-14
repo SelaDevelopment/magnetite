@@ -1,7 +1,7 @@
 // Effect, experience, damage and attribute requests from commands, run in the main window.
 
 use super::effects::{self, ActiveEffect};
-use super::{Hit, name_of, state, xp};
+use super::{Hit, Striker, state, xp};
 use crate::game::Game;
 use magnetite_command::SurvivalOp;
 use magnetite_command::dispatch::CommandError;
@@ -51,7 +51,7 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
             amplifier,
             hide,
         } => {
-            // Mobs take effects too, like vanilla living entities.
+            // Mobs take effects too.
             if game.entities.get(target).is_some_and(|e| e.mob().is_some()) {
                 let Some(id) = magnetite_data::registries::MOB_EFFECT.id(&effect) else {
                     return Err(fail("commands.effect.give.failed"));
@@ -191,7 +191,8 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
             } else {
                 src.source_pos = origin;
             }
-            let name = attacker.and_then(|a| name_of(&game.entities, a));
+            let src = crate::kills::with_tamer(&mut game.entities, src);
+            let name = Striker::behind(&game.world.cmd.scoreboard, &mut game.entities, &src);
             let Some(e) = game.entities.get_mut(target) else {
                 return Ok(0.0);
             };
@@ -248,7 +249,7 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
                 )
                 .into());
             }
-            // Like vanilla the command adds a permanent modifier, which the player data keeps.
+            // The command adds a permanent modifier, which the player data keeps.
             a.add_permanent_modifier(
                 name,
                 Modifier {

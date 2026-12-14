@@ -1,4 +1,4 @@
-// The vanilla weather cycle and the levels the sky eases towards, like advanceWeatherCycle.
+// The vanilla weather cycle and the levels the sky eases towards.
 
 use crate::game::Game;
 use crate::world_events::weather_cause;
@@ -8,7 +8,7 @@ use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::GameEvent;
 use std::sync::Arc;
 
-/// Game event ids of the weather packets, like ClientboundGameEventPacket.
+/// Game event ids of the weather packets.
 mod event {
     pub const START_RAINING: u8 = 1;
     pub const STOP_RAINING: u8 = 2;
@@ -20,7 +20,7 @@ fn packet(event: u8, param: f32) -> Arc<Vec<u8>> {
     Arc::new(GameEvent { event, param }.to_bytes())
 }
 
-// A draw from an inclusive range like UniformInt sample.
+// A draw from an inclusive range.
 fn sample(range: (i32, i32)) -> i32 {
     range.0
         + magnetite_entity::entity_rng()
@@ -124,7 +124,7 @@ impl Game {
         }
     }
 
-    /// The weather a joining or travelling player gets, like PlayerList sendLevelInfo.
+    /// The weather a joining or travelling player gets.
     pub(crate) fn send_weather_info(&self, link: &Link, dim: u8) {
         let w = self.world.weather;
         if !crate::dimension::has_weather(dim) || !w.is_raining() {

@@ -43,13 +43,14 @@ fn render_into(c: &Component, out: &mut String) {
             format_template(template, args, out);
         }
         Content::Keybind(k) => out.push_str(k),
+        Content::Other(_) => {}
     }
     for e in &c.extra {
         render_into(e, out);
     }
 }
 
-// Fills percent s and numbered placeholders like Java String format.
+// Fills percent s and numbered placeholders.
 fn format_template(t: &str, args: &[Component], out: &mut String) {
     let mut next = 0;
     let mut chars = t.char_indices().peekable();

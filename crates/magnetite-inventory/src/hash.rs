@@ -1,4 +1,4 @@
-// CRC32C component hashes like vanilla HashOps, for the hashed stacks of container clicks.
+// CRC32C component hashes, for the hashed stacks of container clicks.
 
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::{ComponentValue, HashedStack, ItemStack};
@@ -22,7 +22,7 @@ fn table() -> &'static [u32; 256] {
     })
 }
 
-/// Incremental CRC32C like a Guava hasher, numbers little endian.
+/// Incremental CRC32C, numbers little endian.
 #[derive(Default)]
 struct Hasher(Vec<u8>);
 
@@ -82,7 +82,7 @@ fn string_hash(s: &str) -> u32 {
     h.hash()
 }
 
-/// Hash of a node, the same as HashOps.CRC32C_INSTANCE.
+/// Hash of a node.
 pub fn hash(n: &Node) -> u32 {
     match n {
         Node::Bool(b) => Hasher::default().byte(13).byte(u8::from(*b)).hash(),

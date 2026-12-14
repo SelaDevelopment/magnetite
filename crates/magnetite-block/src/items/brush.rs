@@ -1,4 +1,4 @@
-// Brushing suspicious sand and gravel, like BrushableBlockEntity.
+// Brushing suspicious sand and gravel.
 
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state;
@@ -67,7 +67,7 @@ pub fn brush(
         return Some(false);
     }
     data.insert("brush_cooldown".into(), Tag::Long(now + 10));
-    // Loot is rolled on the first brush stroke, like unpackLootTable.
+    // Loot is rolled on the first brush stroke.
     if let Some(Tag::String(table)) = data.get("LootTable").cloned() {
         let path = format!(
             "loot_table/{}.json",

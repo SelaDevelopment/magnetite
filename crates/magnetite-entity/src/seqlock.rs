@@ -3,6 +3,9 @@ use loom::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 #[cfg(not(loom))]
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
+use crate::math::{Aabb, Vec3};
+use crate::size::Size;
+
 /// Plain copy of an entity's public state.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct PubState {
@@ -25,9 +28,23 @@ pub struct PubState {
     pub kind: u32,
     /// False once dead or dying.
     pub alive: bool,
+    /// How large the entity is.
+    pub size: Size,
 }
 
-const WORDS: usize = 10;
+impl PubState {
+    /// Feet position.
+    pub fn pos(&self) -> Vec3 {
+        Vec3::new(self.x, self.y, self.z)
+    }
+
+    /// The bounding box.
+    pub fn bbox(&self) -> Aabb {
+        self.size.at(self.pos())
+    }
+}
+
+const WORDS: usize = 11;
 
 /// Sequence locked public state. One writer, many readers, readers never block.
 #[derive(Default)]
@@ -51,7 +68,7 @@ impl EntityPub {
             Ordering::Relaxed,
         );
         w[4].store(
-            (s.head_yaw.to_bits() as u64) << 32 | s.on_ground as u64,
+            (s.head_yaw.to_bits() as u64) << 32 | s.size.eye.to_bits() as u64,
             Ordering::Relaxed,
         );
         w[5].store(
@@ -61,7 +78,12 @@ impl EntityPub {
         w[6].store(s.vx.to_bits(), Ordering::Relaxed);
         w[7].store(s.vy.to_bits(), Ordering::Relaxed);
         w[8].store(s.vz.to_bits(), Ordering::Relaxed);
-        w[9].store((s.kind as u64) << 32 | s.alive as u64, Ordering::Relaxed);
+        let flags = s.alive as u64 | (s.on_ground as u64) << 1;
+        w[9].store((s.kind as u64) << 32 | flags, Ordering::Relaxed);
+        w[10].store(
+            (s.size.width.to_bits() as u64) << 32 | s.size.height.to_bits() as u64,
+            Ordering::Relaxed,
+        );
         self.seq.store(seq.wrapping_add(2), Ordering::Release);
     }
 
@@ -83,7 +105,7 @@ impl EntityPub {
                     yaw: f32::from_bits((w[3] >> 32) as u32),
                     pitch: f32::from_bits(w[3] as u32),
                     head_yaw: f32::from_bits((w[4] >> 32) as u32),
-                    on_ground: w[4] & 1 == 1,
+                    on_ground: w[9] & 2 != 0,
                     chunk_x: (w[5] >> 32) as u32 as i32,
                     chunk_z: w[5] as u32 as i32,
                     vx: f64::from_bits(w[6]),
@@ -91,6 +113,11 @@ impl EntityPub {
                     vz: f64::from_bits(w[8]),
                     kind: (w[9] >> 32) as u32,
                     alive: w[9] & 1 == 1,
+                    size: Size {
+                        width: f32::from_bits((w[10] >> 32) as u32),
+                        height: f32::from_bits(w[10] as u32),
+                        eye: f32::from_bits(w[4] as u32),
+                    },
                 };
             }
         }
@@ -120,6 +147,11 @@ mod tests {
             vz: 0.0,
             kind: 30,
             alive: true,
+            size: Size {
+                width: 0.6,
+                height: 1.5,
+                eye: 1.27,
+            },
         };
         p.publish(&s);
         assert_eq!(p.read(), s);

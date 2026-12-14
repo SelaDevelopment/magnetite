@@ -80,7 +80,7 @@ pub(crate) fn sync_worn(e: &mut GameEntity) -> bool {
     true
 }
 
-// The block whose top a player stands on, like getBlockPosBelowThatAffectsMyMovement.
+// The block whose top a player stands on.
 fn below(view: &impl BlockView, pos: Vec3) -> u32 {
     view.block(
         mth::floor(pos.x),
@@ -89,7 +89,7 @@ fn below(view: &impl BlockView, pos: Vec3) -> u32 {
     )
 }
 
-/// Per tick combat work of a player after its movement, like Player tick and LivingEntity.
+/// Per tick combat work of a player after its movement.
 pub(crate) fn player_tick(e: &mut GameEntity, view: &impl BlockView, fx: &mut Vec<Effect>) {
     let (pos, on_ground) = (e.pos, e.on_ground);
     let spectator = crate::survival::is_spectator(e);
@@ -193,7 +193,7 @@ fn apply_out(e: &mut GameEntity, out: Vec<LocationOut>, fx: &mut Vec<Effect>) {
     }
 }
 
-// Turns off every location effect, like stopLocationBasedEffects for a spectator.
+// Turns off every location effect.
 fn stop_all(e: &mut GameEntity) {
     let Some(st) = crate::survival::state(e) else {
         return;
@@ -229,7 +229,7 @@ fn gear_enchanted(e: &GameEntity) -> bool {
         .is_some_and(|p| p.survival.melee.worn.iter().any(enchanted))
 }
 
-/// Protection points of worn enchantments against a hit, like getDamageProtection.
+/// Protection points of worn enchantments against a hit.
 pub(crate) fn protection(e: &GameEntity, src: &DamageSource) -> f32 {
     if !gear_enchanted(e) {
         return 0.0;
@@ -246,7 +246,7 @@ pub(crate) fn protection(e: &GameEntity, src: &DamageSource) -> f32 {
     enchant_fx::modify_worn_value("damage_protection", &who.equipment, ctx, 0.0, &mut rng)
 }
 
-/// True when a worn enchantment makes the player immune to a hit, like isImmuneToDamage.
+/// True when a worn enchantment makes the player immune to a hit.
 pub(crate) fn immune(e: &GameEntity, src: &DamageSource) -> bool {
     if !e.player().is_some_and(|p| p.survival.melee.has_immunity) {
         return false;
@@ -262,7 +262,7 @@ pub(crate) fn immune(e: &GameEntity, src: &DamageSource) -> bool {
     enchant_fx::immune(&who.equipment, ctx, &mut Rng::new(e.age as u64))
 }
 
-/// The armor share a hit keeps after the attacker's weapon, like modifyArmorEffectiveness.
+/// The armor share a hit keeps after the attacker's weapon.
 pub(crate) fn armor_fraction(e: &GameEntity, src: &DamageSource, fraction: f32) -> f32 {
     let mut rng = Rng::new(e.age as u64 ^ 0x5eed);
     enchant_fx::weapon_armor_fraction(src, &|| super::loot_of(e), e.pos, fraction, &mut rng)

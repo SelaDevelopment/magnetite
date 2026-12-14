@@ -60,7 +60,7 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         return new MagnetiteEntitySnapshot(type, key.toString(), data);
     }
 
-    /** Returns a copy of the saved data with the type id first, as a spawner entry holds it. */
+    /** Returns a copy of the saved data with the type id first. */
     public Map<String, Object> toTag() {
         Map<String, Object> out = Nbt.compound();
         out.put("id", typeKey);

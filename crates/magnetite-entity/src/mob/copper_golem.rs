@@ -175,7 +175,7 @@ pub fn take_from(items: &mut [ItemStack]) -> ItemStack {
     ItemStack::empty()
 }
 
-/// Puts a held stack into a container like vanilla addItemsToContainer, returning what is left.
+/// Puts a held stack into a container, returning what is left.
 pub fn put_into(items: &mut [ItemStack], held: ItemStack) -> ItemStack {
     let mut held = held;
     for s in items.iter_mut() {
@@ -259,7 +259,7 @@ impl<P> Entity<P> {
             .is_some_and(|g| g.next_weather_age == WAXED)
     }
 
-    /// Waxes or unwaxes the golem, false when it already was so, like the honeycomb and axe uses.
+    /// Waxes or unwaxes the golem, false when it already was so.
     pub fn set_golem_waxed(&mut self, waxed: bool) -> bool {
         if self.golem_waxed() == waxed {
             return false;
@@ -279,7 +279,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Sound names of a copper golem by its oxidation, like CopperGolemOxidationLevels.
+    /// Sound names of a copper golem by its oxidation.
     pub(crate) fn golem_voice(&self, name: &str) -> Option<String> {
         let rest = name.strip_prefix("minecraft:entity.copper_golem.")?;
         let stage = match self.golem_weather() {
@@ -290,7 +290,7 @@ impl<P> Entity<P> {
         Some(format!("minecraft:entity.{stage}.{rest}"))
     }
 
-    /// Oxidation over time and the statue it becomes, like vanilla updateWeathering.
+    /// Oxidation over time and the statue it becomes.
     pub(crate) fn golem_weathering(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let next = self.golem().next_weather_age;
         if next == WAXED {
@@ -337,7 +337,7 @@ impl<P> Entity<P> {
             && chance <= TURN_TO_STATUE_CHANCE
     }
 
-    /// The golem goes back to idle when hurt, like vanilla actuallyHurt.
+    /// The golem goes back to idle when hurt.
     pub(crate) fn golem_hurt(&mut self) {
         if self.golem_state().is_some() {
             self.set_golem_work_state(IDLE);
@@ -360,7 +360,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The chest box grown by a distance meets the golem box, like isWithinTargetDistance.
+    // The chest box grown by a distance meets the golem box.
     fn within(&self, level: &impl Level, target: [i32; 3], distance: f64) -> bool {
         let state = level.block(target[0], target[1], target[2]);
         let boxes = magnetite_data::blocks::collision_boxes(state);
@@ -422,7 +422,7 @@ impl<P> Entity<P> {
         super::nav::move_to(self, level, to, 1.0)
     }
 
-    // Back to walking, like onStartTravelling with the CopperGolemAi travel callback.
+    // Back to walking.
     fn start_travelling(&mut self) {
         let g = self.golem();
         g.opened = None;
@@ -479,7 +479,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The nearest wanted chest it has not tried, like getTransportTarget.
+    // The nearest wanted chest it has not tried.
     fn find_target(&mut self, level: &impl Level) -> Option<[i32; 3]> {
         let here = [
             mth::floor(self.pos.x),
@@ -526,7 +526,7 @@ impl<P> Entity<P> {
         level.container_at(t)
     }
 
-    // The target is still a free chest of the wanted kind, like hasValidTarget.
+    // The target is still a free chest of the wanted kind.
     fn target_valid(&mut self, level: &impl Level) -> bool {
         let Some(t) = self.golem().target else {
             return false;
@@ -553,7 +553,7 @@ impl<P> Entity<P> {
         self.target_facts(level).is_some_and(|f| f.viewers > 0)
     }
 
-    // Which of the four reached interactions applies, like doReachedTargetInteraction.
+    // Which of the four reached interactions applies.
     fn interaction_for(&self, facts: &ContainerFacts) -> Interaction {
         let empty = facts.items.iter().all(ItemStack::is_empty);
         if self.picking_up() {
@@ -577,7 +577,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Lid, state and sound during an interaction, like onReachedTargetInteraction.
+    // Lid, state and sound during an interaction.
     fn interaction_tick(&mut self, target: [i32; 3], fx: &mut Vec<Effect>) {
         let Some(i) = self.golem().interaction else {
             return;
@@ -628,7 +628,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // One tick of the transport behaviour, like TransportItemsBetweenContainers tick.
+    // One tick of the transport behaviour.
     fn transport_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let now = level.tick();
         if self.golem().memory_until != 0 && now >= self.golem().memory_until {
@@ -694,7 +694,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Moves the items after a full interaction, like the success and failure callbacks.
+    // Moves the items after a full interaction.
     fn finish_interaction(&mut self, level: &impl Level, t: [i32; 3], fx: &mut Vec<Effect>) {
         let Some(facts) = level.container_at(t) else {
             self.stop_targeting();
@@ -766,7 +766,7 @@ impl<P> Entity<P> {
         false
     }
 
-    /// Writes the next weathering tick, like vanilla addAdditionalSaveData.
+    /// Writes the next weathering tick.
     pub(crate) fn save_golem(&self, tag: &mut Compound) {
         if let Some(g) = self.golem_state() {
             tag.insert("next_weather_age".into(), Tag::Long(g.next_weather_age));

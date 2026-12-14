@@ -20,7 +20,7 @@ import org.bukkit.ServerLinks;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.jspecify.annotations.Nullable;
 
-/** Resource packs, server links and report details of one player, like CraftPlayer. */
+/** Resource packs, server links and report details of one player. */
 final class PlayerPacks {
 
     private static final int MAX_HASH = 40;
@@ -53,7 +53,7 @@ final class PlayerPacks {
         return HexFormat.of().formatHex(hash);
     }
 
-    /** Offers a pack, removing the others first when asked, like handlePushResourcePack. */
+    /** Offers a pack, removing the others first when asked. */
     void push(UUID id, String url, String hash, boolean required, @Nullable Component prompt, boolean replace) {
         if (url.length() > MAX_URL) {
             throw new IllegalArgumentException("Resource pack URL is too long");
@@ -72,7 +72,7 @@ final class PlayerPacks {
         Native.sendUi(player.id(), Abi.UI_PACK_PUSH, w.toBytes());
     }
 
-    /** Offers the packs of an Adventure request, the prompt going with the last one like Paper. */
+    /** Offers the packs of an Adventure request, the prompt going with the last one. */
     void send(ResourcePackRequest request) {
         if (!player.isOnline()) {
             return;
@@ -103,7 +103,7 @@ final class PlayerPacks {
         Native.sendUi(player.id(), Abi.UI_PACK_POP, w.toBytes());
     }
 
-    /** Records the client answer and runs the pack callback, dropping it once final like Paper. */
+    /** Records the client answer and runs the pack callback, dropping it once final. */
     PlayerResourcePackStatusEvent.@Nullable Status answer(UUID id, int action) {
         PlayerResourcePackStatusEvent.Status[] all = PlayerResourcePackStatusEvent.Status.values();
         if (action < 0 || action >= all.length) {

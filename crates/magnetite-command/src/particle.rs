@@ -126,7 +126,7 @@ fn block_state(t: &Tag) -> Option<i32> {
     b.state_with(&vals).map(|s| s as i32)
 }
 
-/// Particle options of a particle name and its saved style data, as the particle command reads them.
+/// Particle options of a particle name and its saved style data.
 pub fn particle_options(
     name: &str,
     data: &Compound,

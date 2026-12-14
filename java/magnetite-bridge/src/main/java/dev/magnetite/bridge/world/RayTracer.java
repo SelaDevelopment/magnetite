@@ -19,7 +19,7 @@ import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** Block and entity ray traces, like CraftWorld rayTrace. */
+/** Block and entity ray traces. */
 final class RayTracer {
 
     private static final BoundingBox CUBE = new BoundingBox(0, 0, 0, 1, 1, 1);
@@ -32,7 +32,7 @@ final class RayTracer {
     /** Traces blocks. */
     static @Nullable RayTraceResult blocks(MagnetiteWorld world, Vector start, Vector direction, double max,
             FluidCollisionMode fluids, boolean ignorePassable, @Nullable Predicate<? super Block> filter) {
-        // Like CraftWorld, passable blocks drop out with the collision shapes.
+        // Passable blocks drop out with the collision shapes.
         return blocks(world, start, direction, max, fluids, ignorePassable ? WorldQueries.COLLIDER : WorldQueries.OUTLINE,
                 filter);
     }
@@ -113,7 +113,7 @@ final class RayTracer {
         return shape.boxes();
     }
 
-    // Voxels the ray crosses in order, like a 3D DDA walk.
+    // Voxels the ray crosses in order.
     private static int[] cells(Vector start, Vector dir, double max) {
         List<int[]> out = new ArrayList<>();
         int x = (int) Math.floor(start.getX());
@@ -202,7 +202,7 @@ final class RayTracer {
                 ? block : entity;
     }
 
-    /** Returns the cardinal face a yaw looks toward, like vanilla Direction fromYRot. */
+    /** Returns the cardinal face a yaw looks toward. */
     static BlockFace facing(float yaw) {
         int i = (int) Math.floor(yaw / 90.0 + 0.5) & 3;
         return switch (i) {

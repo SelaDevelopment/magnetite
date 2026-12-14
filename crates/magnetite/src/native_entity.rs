@@ -90,7 +90,7 @@ pub(crate) struct Mirror {
     pub recs: RwLock<HashMap<i32, Rec>>,
     /// Velocity of each player.
     pub player_vel: RwLock<HashMap<i32, [f64; 3]>>,
-    /// Player moves not applied yet, as dimension plus position and rotation.
+    /// Player moves not applied yet.
     pub moves: RwLock<HashMap<i32, (u8, [f64; 5])>>,
     pub ops: Mutex<Vec<Op>>,
     /// Loaded chunk keys by dimension.
@@ -453,7 +453,7 @@ impl Game {
         }
     }
 
-    // Moves a player within its world or into another one, like the teleport command.
+    // Moves a player within its world or into another one.
     fn native_travel(&mut self, id: i32, dim: u8, pos: [f64; 3], rot: [f32; 2]) {
         let mirror = self.native.mirror().clone();
         if self.views.contains_key(&id) {

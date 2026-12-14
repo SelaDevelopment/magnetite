@@ -257,11 +257,11 @@ fn frostbites_and_strays_skip_the_sky_in_cold_caves() {
     let mut open = Mock::new().floor("stone").lit(15, 0);
     open.darken = 11;
     assert!(passes(&open, "minecraft:frostbite") > 0);
-    // Like checkColdVariantSpawnRules, the cold underground biomes need no sky.
+    // The cold underground biomes need no sky.
     let ice_cave = Mock::new().floor("stone").biome("minecraft:ice_caves");
     assert!(passes(&ice_cave, "minecraft:frostbite") > 0);
     assert!(passes(&ice_cave, "minecraft:stray") > 0);
-    // Brittle ice takes only polar bears, like ice.
+    // Brittle ice takes only polar bears.
     assert!(never(&Mock::new().floor("brittle_ice"), "minecraft:zombie"));
 }
 
@@ -334,7 +334,7 @@ fn the_moon_and_the_regional_difficulty() {
     assert_eq!(surface_slime_chance(0, 0), 0.5);
     assert_eq!(surface_slime_chance(0, 24000 * 4), 0.0);
     assert_eq!(surface_slime_chance(1, 0), 0.0);
-    // Like DifficultyInstance, a fresh normal world is 1.5 and a hard old full moon one 6.75.
+    // A fresh normal world is 1.5 and a hard old full moon one 6.75.
     assert_eq!(effective_difficulty(2, 0, 0, 1.0), 1.5);
     assert_eq!(effective_difficulty(3, 3_000_000, 3_600_000, 1.0), 6.75);
     assert_eq!(effective_difficulty(0, 3_000_000, 0, 1.0), 0.0);

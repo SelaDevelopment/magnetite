@@ -105,7 +105,7 @@ public final class MagnetiteCommands implements Commands {
         syncRoots();
     }
 
-    /** Drops every Brigadier command and fires COMMANDS again with the reload cause, like Paper. */
+    /** Drops every Brigadier command and fires COMMANDS again with the reload cause. */
     public void reload() {
         clear();
         fire(BootstrapContext.class, ReloadableRegistrarEvent.Cause.RELOAD);
@@ -344,7 +344,7 @@ public final class MagnetiteCommands implements Commands {
         sendServerTree();
     }
 
-    /** Builds the root that the send commands event hands to listeners, like Paper. */
+    /** Builds the root that the send commands event hands to listeners. */
     public synchronized RootCommandNode<CommandSourceStack> eventRoot(CommandSender sender, Collection<String> labels,
             Map<String, CommandNode<CommandSourceStack>> placed) {
         RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
@@ -454,7 +454,7 @@ public final class MagnetiteCommands implements Commands {
         }
     }
 
-    /** Runs a command line like vanilla, with parse errors and their context in red. */
+    /** Runs a command line, with parse errors and their context in red. */
     public int run(CommandSender sender, String line) {
         SourceStack source = SourceStack.of(sender);
         ParseResults<CommandSourceStack> parse = dispatcher.parse(line, source);
@@ -516,7 +516,7 @@ public final class MagnetiteCommands implements Commands {
         source.sendFailure(context);
     }
 
-    /** Suggests for a command line like Brigadier, with every suggestion on one shared range. */
+    /** Suggests for a command line, with every suggestion on one shared range. */
     public Suggestions suggest(CommandSender sender, String line) {
         try {
             return dispatcher.getCompletionSuggestions(dispatcher.parse(line, SourceStack.of(sender)), line.length())

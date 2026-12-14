@@ -200,7 +200,7 @@ impl Tree {
         self.nodes.len() - 1
     }
 
-    /// The commands packet for this tree, numbered like vanilla from the root.
+    /// The commands packet for this tree, numbered.
     pub fn packet(&self) -> Commands {
         let mut ids = vec![usize::MAX; self.nodes.len()];
         let mut order = Vec::new();
@@ -244,7 +244,7 @@ impl Tree {
         self.children(node).find(|&c| self.node_name(c) == name)
     }
 
-    /// Adds a top level literal that redirects to a node, like the namespaced aliases of Paper.
+    /// Adds a top level literal that redirects to a node.
     pub fn add_alias(&mut self, name: &str, target: usize) {
         self.remove(name);
         let lit = self.push(CommandNode {
@@ -257,7 +257,7 @@ impl Tree {
         self.nodes[root].children.push(lit as i32);
     }
 
-    /// Usage lines for each command, the way help shows them.
+    /// Usage lines for each command.
     pub fn usage(&self, node: usize, prefix: &str) -> Vec<String> {
         let mut out = Vec::new();
         for c in self.children(node) {
@@ -266,7 +266,7 @@ impl Tree {
         out
     }
 
-    /// Short usage of one node and its children, like Brigadier smart usage.
+    /// Short usage of one node and its children.
     pub fn smart_usage(&self, node: usize) -> String {
         let mut s = self.name_of(node);
         let n = &self.nodes[node];

@@ -103,13 +103,13 @@ fn is_water_source(state: u32) -> bool {
     fluid_of(state).is_some_and(|f| f.is_water() && f.source)
 }
 
-// Removes a block and leaves its fluid, like removeBlock.
+// Removes a block and leaves its fluid.
 fn remove_block(level: &mut dyn Level, pos: Pos) {
     let rest = fluid_of(level.block(pos)).map_or(0, |f| f.legacy_block());
     set(level, pos, rest);
 }
 
-// Dampening of the top face of a block into the state above, like getLightDampeningInto.
+// Dampening of the top face of a block into the state above.
 fn dampening_into(src: u32, dst: u32) -> i32 {
     let d = light::dampening(dst) as i32;
     if light::empty_shape(src) && light::empty_shape(dst) {
@@ -223,7 +223,7 @@ impl Behaviour for Spreading {
 
     fn random_tick(&self, level: &mut dyn Level, state: u32, pos: Pos) {
         if !can_stay_alive(level, state, pos) {
-            // Like Paper, the block fade event may keep the grass.
+            // The block fade event may keep the grass.
             let dirt = default_of("minecraft:dirt");
             crate::plugin::set_if(
                 level,
@@ -451,7 +451,7 @@ fn near_water(level: &dyn Level, pos: Pos) -> bool {
     false
 }
 
-/// Turns farmland into dirt and lifts what stands in it, like vanilla turnToBaseBlock.
+/// Turns farmland into dirt and lifts what stands in it.
 pub(crate) fn turn_to_dirt(level: &mut dyn Level, pos: Pos) {
     let old = level.block(pos);
     replace_with(level, pos, "minecraft:dirt");
@@ -469,7 +469,7 @@ pub(crate) fn fall_on_farmland(
     by: Option<&crate::level::EntityRef>,
 ) -> bool {
     if state::is(level.block(pos), "farmland") && (random_roll as f64) < fall_distance - 0.5 {
-        // Like Paper, the entity must be allowed to turn the farmland into dirt.
+        // The entity must be allowed to turn the farmland into dirt.
         if let Some(e) =
             by.filter(|_| crate::plugin::listening(crate::plugin::kinds::ENTITY_CHANGE_BLOCK))
         {
@@ -534,7 +534,7 @@ impl Behaviour for Farmland {
                 let drier = with_int(state, "moisture", moisture - 1);
                 crate::plugin::set_if(level, moist, pos, drier, flags::CLIENTS);
             } else if !maintains_farmland(level, pos) {
-                // Like Paper, the block fade event may keep dry farmland.
+                // The block fade event may keep dry farmland.
                 let dirt = default_of("minecraft:dirt");
                 if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, dirt).is_some() {
                     turn_to_dirt(level, pos);

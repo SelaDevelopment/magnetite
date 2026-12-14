@@ -8,6 +8,7 @@ import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
 import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
 import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
 import io.papermc.paper.event.player.PlayerArmSwingEvent;
+import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
@@ -52,6 +53,7 @@ import org.bukkit.event.entity.EntityDeathEvent;
 import org.bukkit.event.entity.EntityDropItemEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
+import org.bukkit.event.entity.EntityPoseChangeEvent;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityShootBowEvent;
@@ -59,12 +61,15 @@ import org.bukkit.event.entity.EntitySpawnEvent;
 import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTargetEvent;
 import org.bukkit.event.entity.EntityTeleportEvent;
+import org.bukkit.event.entity.EntityToggleGlideEvent;
+import org.bukkit.event.entity.EntityToggleSwimEvent;
 import org.bukkit.event.entity.EntityTransformEvent;
 import org.bukkit.event.entity.ExplosionPrimeEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.ItemDespawnEvent;
 import org.bukkit.event.entity.ItemMergeEvent;
 import org.bukkit.event.entity.LingeringPotionSplashEvent;
+import org.bukkit.event.entity.PiglinBarterEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.PotionSplashEvent;
 import org.bukkit.event.entity.ProjectileHitEvent;
@@ -86,6 +91,7 @@ import org.bukkit.event.inventory.PrepareItemCraftEvent;
 import org.bukkit.event.player.PlayerAdvancementDoneEvent;
 import org.bukkit.event.player.PlayerArmorStandManipulateEvent;
 import org.bukkit.event.player.PlayerBedEnterEvent;
+import org.bukkit.event.player.PlayerBedLeaveEvent;
 import org.bukkit.event.player.PlayerBucketEmptyEvent;
 import org.bukkit.event.player.PlayerBucketEntityEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
@@ -354,9 +360,9 @@ public enum GameEvent {
     ITEM_MERGE(126, ItemMergeEvent::getHandlerList),
     /** An explosive is about to explode. */
     EXPLOSION_PRIME(127, ExplosionPrimeEvent::getHandlerList),
-    /** A mob picks up or drops an item. */
+    /** A mob picks up or drops an item or a piglin barters. */
     MOB_ITEM(128, EntityPickupItemEvent::getHandlerList,
-            EntityDropItemEvent::getHandlerList),
+            EntityDropItemEvent::getHandlerList, PiglinBarterEvent::getHandlerList),
     /** An entity air supply changes. */
     AIR_CHANGE(129, EntityAirChangeEvent::getHandlerList),
     /** A villager gets or restocks a trade. */
@@ -406,7 +412,14 @@ public enum GameEvent {
     ADVANCEMENT_GRANT(143,
             PlayerAdvancementCriterionGrantEvent::getHandlerList),
     /** A loot table rolled the items of a container. */
-    LOOT_GENERATE(144, LootGenerateEvent::getHandlerList);
+    LOOT_GENERATE(144, LootGenerateEvent::getHandlerList),
+    /** A sleeping player is about to get up. */
+    BED_LEAVE(145, PlayerBedLeaveEvent::getHandlerList),
+    /** A player could not fall asleep in a bed. */
+    BED_FAIL(146, PlayerBedFailEnterEvent::getHandlerList),
+    /** A player glides, swims or takes another pose. */
+    POSE(147, EntityToggleGlideEvent::getHandlerList, EntityToggleSwimEvent::getHandlerList,
+            EntityPoseChangeEvent::getHandlerList);
 
     private final int id;
     private final List<Supplier<HandlerList>> lists;
