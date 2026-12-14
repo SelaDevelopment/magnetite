@@ -28,18 +28,10 @@ public final class SharedMaps {
     private static final int UNSENT = 1;
     private static final int SAVE = 2;
     private static final int PIXELS = MapPatch.SIZE * MapPatch.SIZE;
-    private static final Set<String> VIEWER_FIELDS = Set.of("carriedBy", "carriedByPlayers");
 
     private static final Map<Integer, Shared> OPEN = new ConcurrentHashMap<>();
 
     private SharedMaps() {
-    }
-
-    /** Makes the viewers of map data public, as plugins expect. Must run before that class loads. */
-    static void openViewers() {
-        ClassPatch.define("net.minecraft.world.level.saveddata.maps.MapItemSavedData", "MapId",
-                original -> ClassPatch.publish(original, VIEWER_FIELDS),
-                "Minecraft's map data keeps its viewers private, plugins that read them will fail");
     }
 
     /** Returns the data of a saved map, always the same object, or null for an unknown id. */

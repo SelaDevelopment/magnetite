@@ -6,9 +6,11 @@ import dev.magnetite.bridge.vanilla.VanillaRuntime;
 import java.net.InetSocketAddress;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.server.network.ServerConnectionListener;
+import net.minecraft.util.debug.ServerDebugSubscribers;
 import net.minecraft.util.thread.ReentrantBlockableEventLoop;
 import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.CraftServer;
+import org.jspecify.annotations.Nullable;
 
 /** The server object packet plugins start from. */
 public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTask> {
@@ -16,6 +18,8 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     /** The Bukkit server. */
     public final CraftServer server;
     private final ServerConnectionListener connection;
+    private volatile @Nullable ServerScoreboard scoreboard;
+    private volatile @Nullable ServerDebugSubscribers debugSubscribers;
 
     /** Creates the server object. */
     protected MinecraftServer(CraftServer server) {
@@ -43,6 +47,26 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
     /** Returns the registries clients get, built from the same data Rust sends. */
     public RegistryAccess.Frozen registryAccess() {
         return VanillaRuntime.registries();
+    }
+
+    /** Returns the scoreboard of plugin entities, which is empty since Rust keeps the teams. */
+    public ServerScoreboard getScoreboard() {
+        ServerScoreboard known = scoreboard;
+        if (known == null) {
+            known = new ServerScoreboard(this);
+            scoreboard = known;
+        }
+        return known;
+    }
+
+    /** Returns who gets debug data, which is nobody. */
+    public ServerDebugSubscribers debugSubscribers() {
+        ServerDebugSubscribers known = debugSubscribers;
+        if (known == null) {
+            known = new ServerDebugSubscribers(this);
+            debugSubscribers = known;
+        }
+        return known;
     }
 
     /** Returns the current server tick, counted since startup. */

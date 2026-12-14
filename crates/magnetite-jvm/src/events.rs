@@ -245,8 +245,12 @@ pub const BED_LEAVE: u8 = 145;
 pub const BED_FAIL: u8 = 146;
 /// A player glides, swims or takes another pose.
 pub const POSE: u8 = 147;
+/// A player clicked an entity id the server has no entity for.
+pub const USE_UNKNOWN_ENTITY: u8 = 148;
+/// The client of a player shows its world.
+pub const CLIENT_LOADED: u8 = 149;
 /// First id after the game events.
-pub const END: u8 = 148;
+pub const END: u8 = 150;
 
 /// Result flag, the listener cancelled the event.
 pub const CANCELLED: u8 = 1;

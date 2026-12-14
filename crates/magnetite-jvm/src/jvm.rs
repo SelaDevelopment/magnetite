@@ -103,6 +103,8 @@ pub(crate) fn start(config: &JvmConfig, table: &'static NativeTable) -> Result<(
             class_path(&config.libraries, &config.extra_jars, &config.tail_jars)?
         ))?,
         CString::new("--enable-native-access=ALL-UNNAMED")?,
+        // The bridge adds the members plugins expect to Minecraft classes before they load.
+        CString::new("--add-opens=java.base/java.lang=ALL-UNNAMED")?,
     ];
     for (k, v) in &config.properties {
         opts.push(CString::new(format!("-D{k}={v}"))?);

@@ -12,6 +12,7 @@ final class WorldField {
     /** The name of the field. */
     static final String NAME = "world";
 
+    private static final String LEVEL = "net/minecraft/world/level/Level";
     private static final ClassDesc WORLD = ClassDesc.of("org.bukkit.craftbukkit.CraftWorld");
 
     private static volatile boolean added;
@@ -24,10 +25,14 @@ final class WorldField {
         return added;
     }
 
-    /** Defines the level class with the field. Must run before anything loads that class. */
-    static void add() {
-        added = ClassPatch.define("net.minecraft.world.level.Level", "LevelHeightAccessor", WorldField::patch,
-                "Minecraft's level class has no Bukkit world field, plugins that read it will fail");
+    /** Adds the field to the level class before it loads. */
+    static void add(ClassPatch patch) {
+        patch.add(LEVEL, WorldField::patch);
+    }
+
+    /** Remembers whether the level class got the field. */
+    static void check(ClassPatch patch) {
+        added = patch.defined(LEVEL);
     }
 
     /** Returns a class with the field and the getter added. */

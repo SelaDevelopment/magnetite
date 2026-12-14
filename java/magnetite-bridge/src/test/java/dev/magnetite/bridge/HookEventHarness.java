@@ -6,7 +6,9 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
+import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.util.Arrays;
@@ -313,6 +315,9 @@ final class HookEventHarness {
         on(PlayerClientOptionsChangeEvent.class, e -> seen.add("options " + e.getLocale() + " " + e.getViewDistance()
                 + " " + e.getMainHand() + " " + e.getChatVisibility() + " " + e.getSkinParts().hasHatsEnabled() + " "
                 + e.getParticleVisibility()));
+        on(PlayerUseUnknownEntityEvent.class, e -> seen.add("unknown " + e.getEntityId() + " " + e.isAttack() + " "
+                + e.getHand() + " " + e.getClickedRelativePosition()));
+        on(PlayerClientLoadedWorldEvent.class, e -> seen.add("loaded " + e.getPlayer().getName() + " " + e.isTimeout()));
 
         Wire.Writer breed = mob(mob(mob(new Wire.Writer().i32(0).i32(0), "minecraft:cow"), "minecraft:cow"),
                 "minecraft:cow");
@@ -359,10 +364,14 @@ final class HookEventHarness {
         byte[] options = fire(140, new Wire.Writer().i32(STEVE).text("en_gb").i32(10).i32(1).i32(1).i32(0x7F).i32(0)
                 .i32(0).i32(1).i32(2));
         assertEquals(0, options.length, "the options event answers nothing");
+        fire(148, dbl(dbl(dbl(new Wire.Writer().i32(STEVE).i32(9000).i32(1).i32(1), 0.5), 1), 0));
+        fire(148, dbl(dbl(dbl(new Wire.Writer().i32(STEVE).i32(9000).i32(0).i32(0), 0), 0), 0));
+        fire(149, new Wire.Writer().i32(STEVE).i32(1));
 
         assertEquals(List.of("breed COW COW 5", "tame WOLF Steve", "prime CREEPER 3.0 false", "air 299",
                 "acquire STONE 12", "replenish 12", "split SLIME 3", "transform DROWNED DROWNED", "change true",
-                "teleport 70.0", "options en_gb 10 LEFT SYSTEM true MINIMAL"), seen);
+                "teleport 70.0", "options en_gb 10 LEFT SYSTEM true MINIMAL",
+                "unknown 9000 false OFF_HAND 0.5,1.0,0.0", "unknown 9000 true HAND null", "loaded Steve true"), seen);
         seen.clear();
     }
 

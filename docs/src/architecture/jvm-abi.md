@@ -455,11 +455,13 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 145 | BedLeave | player, bed xyz | none |
 | 146 | BedFail | the fields of BedEnter, then whether the bed explodes | message, bit 2 when the bed explodes |
 | 147 | Pose | player, 0 glide, 1 swim or 2 pose, then on or off or the pose id | none |
+| 148 | UseUnknownEntity | player, entity id, hand, 1 and the hit position or 0 for an attack. No world index | none |
+| 149 | ClientLoaded | player, whether the wait for the client ran out. No world index | none |
 
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
 - Items are length prefixed item codec bytes. Doubles travel as their 64 bit patterns.
-- Events 43 to 47 start their payload with the world index. Event kinds end at 145.
+- Events 43 to 47 start their payload with the world index. Event kinds end at 149.
 - Teleport causes are 0 command, 1 ender pearl, 2 chorus fruit and 3 spectate. A location is x, y, z, yaw and pitch.
 - Spawn reasons are 0 natural, 1 spawn egg, 2 breeding, 3 command, 4 spawner, 5 custom for plugin spawns, 6 chunk generation, 7 drowned, 8 infection, 9 cured, 10 piglin zombified, 11 sheared, 12 metamorphosis, 13 frozen and 14 lightning.
 - Action in PlayerInteract is 0 for left air, 1 for left block, 2 for right air and 3 for right block.

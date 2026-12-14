@@ -4,11 +4,13 @@ import com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent;
 import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
+import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
 import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
 import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
 import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
+import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
 import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
@@ -419,7 +421,11 @@ public enum GameEvent {
     BED_FAIL(146, PlayerBedFailEnterEvent::getHandlerList),
     /** A player glides, swims or takes another pose. */
     POSE(147, EntityToggleGlideEvent::getHandlerList, EntityToggleSwimEvent::getHandlerList,
-            EntityPoseChangeEvent::getHandlerList);
+            EntityPoseChangeEvent::getHandlerList),
+    /** A player clicked an entity id the server has no entity for. */
+    USE_UNKNOWN_ENTITY(148, PlayerUseUnknownEntityEvent::getHandlerList),
+    /** The client of a player shows its world. */
+    CLIENT_LOADED(149, PlayerClientLoadedWorldEvent::getHandlerList);
 
     private final int id;
     private final List<Supplier<HandlerList>> lists;

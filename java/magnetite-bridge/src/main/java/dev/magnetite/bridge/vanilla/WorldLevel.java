@@ -11,7 +11,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.RandomSource;
+import net.minecraft.world.attribute.EnvironmentAttributeSystem;
 import net.minecraft.world.damagesource.DamageSources;
+import net.minecraft.world.flag.FeatureFlagSet;
+import net.minecraft.world.flag.FeatureFlags;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
@@ -60,13 +63,16 @@ public final class WorldLevel extends ServerLevel {
         set(Level.class, "palettedContainerFactory", level, PalettedContainerFactory.create(registries));
         set(Level.class, "random", level, RandomSource.create());
         set(ServerLevel.class, "server", level, MinecraftServer.getServer());
+        set(ServerLevel.class, "environmentAttributes", level, EnvironmentAttributeSystem.builder()
+                .addConstantLayer(level.dimensionType().attributes()).build());
         if (WorldField.added()) {
             set(Level.class, WorldField.NAME, level, world);
         }
         return level;
     }
 
-    private static void set(Class<?> owner, String name, Object target, Object value) {
+    /** Sets a field Minecraft keeps private. */
+    static void set(Class<?> owner, String name, Object target, Object value) {
         try {
             Field field = owner.getDeclaredField(name);
             field.setAccessible(true);
@@ -79,6 +85,11 @@ public final class WorldLevel extends ServerLevel {
     /** Returns the Bukkit world. */
     public CraftWorld getWorld() {
         return bukkit;
+    }
+
+    @Override
+    public FeatureFlagSet enabledFeatures() {
+        return FeatureFlags.DEFAULT_FLAGS;
     }
 
     /** Returns an id from the counter of Rust, for entities plugins make only for packets. */
@@ -111,6 +122,11 @@ public final class WorldLevel extends ServerLevel {
     @Override
     public long getGameTime() {
         return bukkit.getGameTime();
+    }
+
+    @Override
+    public int getSeaLevel() {
+        return bukkit.getSeaLevel();
     }
 
     @Override

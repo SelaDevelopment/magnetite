@@ -7,7 +7,9 @@ import java.util.ArrayList;
 import java.util.List;
 import net.kyori.adventure.bossbar.BossBar;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import net.minecraft.world.BossEvent;
+import net.minecraft.world.scores.TeamColor;
 import org.jspecify.annotations.Nullable;
 
 /** Converts between Adventure components and the Minecraft components. */
@@ -47,6 +49,16 @@ public final class PaperAdventure {
             out.add(asAdventure(c));
         }
         return out;
+    }
+
+    /** Converts a named Adventure color. */
+    public static TeamColor asVanilla(NamedTextColor color) {
+        return TeamColor.byName(color.toString());
+    }
+
+    /** Converts a team color. */
+    public static NamedTextColor asAdventure(TeamColor color) {
+        return NamedTextColor.NAMES.valueOrThrow(color.getSerializedName());
     }
 
     /** Converts an Adventure boss bar color. */

@@ -45,6 +45,8 @@ const QUIT_BUDGET: Duration = Duration::from_millis(8);
 pub(crate) struct PlayerSim {
     pub link: Arc<Link>,
     pub awaiting_teleport: Option<i32>,
+    /// Ticks left until a client that never says so counts as showing its world, zero once it does.
+    pub loading: u8,
     pub next_teleport: i32,
     /// Server side inventory, filled by item pickups.
     pub inventory: Inventory,
@@ -1492,6 +1494,7 @@ impl Game {
             maps: self.maps.clone(),
             link: link.clone(),
             awaiting_teleport: None,
+            loading: crate::player_events::LOADING_TICKS,
             next_teleport: 0,
             inventory: Inventory::default(),
             creative: mode == GameMode::Creative,
@@ -2343,11 +2346,20 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     // Attacks resolve after movement so they use the newest position.
     for (id, target) in attacks {
         let target = crate::bosses::part_owner(shared, target);
+        if shared.entities.published(target).is_none() {
+            crate::player_events::use_unknown(id, target, 0, None);
+            continue;
+        }
         if let Some(p) = unsafe { shared.entities.get_unchecked(id) } {
             entities::attack_target(lease, shared, id, p, target, &mut out.effects);
         }
     }
     for (id, (target, hand, at)) in interacts {
+        let known = crate::bosses::part_owner(shared, target);
+        if shared.entities.published(known).is_none() {
+            crate::player_events::use_unknown(id, target, hand, Some(at));
+            continue;
+        }
         // Native plugin entity interact event first, the Java call goes after it.
         if hand == 0
             && let Some(n) = crate::native_plugins::current()
@@ -2525,6 +2537,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     input.target = m.pos;
                 }
             }
+            play::Inbound::PlayerLoaded => crate::player_events::client_loaded(e, false),
             play::Inbound::Attack(a) => input.attacks.push(a.entity_id),
             play::Inbound::Punch => input.packets.push((
                 magnetite_data::packets::play::serverbound::PUNCH,
@@ -2689,6 +2702,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
             _ => {}
         }
     }
+    crate::player_events::loading_tick(e);
     input
 }
 

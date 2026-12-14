@@ -217,6 +217,8 @@ final class GameEvents {
                 case VEHICLE, VEHICLE_MOVE, HANGING, WEATHER, WORLD_CHANGE, SERVER_PING, RAID, BATCH, LOOT_GENERATE ->
                         WorldHookEvents.handle(server, event, payload);
                 case CLIENT_OPTIONS -> clientOptions(in);
+                case USE_UNKNOWN_ENTITY -> ConnectionEvents.useUnknown(server, in);
+                case CLIENT_LOADED -> ConnectionEvents.loaded(server, in);
                 case TRADE_RESULT -> tradeResult(in);
                 case ADVANCEMENT_REVOKE -> advancementRevoke(in);
                 case ADVANCEMENT_GRANT -> advancementGrant(in);

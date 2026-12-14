@@ -323,7 +323,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         // Warns once at start when Mojang authlib is missing.
         Authlib.present();
         // Mojang's classes start before plugins load, never while a class is being defined.
-        VanillaMode.start(server.logger);
+        VanillaMode.start(server.logger, pluginsFolder, server.adaptersFolder);
         ((CraftServer) server).startConsole();
         for (int id : Native.onlinePlayers()) {
             MagnetitePlayer player = server.players.getOrCreate(id);

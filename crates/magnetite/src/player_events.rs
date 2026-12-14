@@ -28,6 +28,42 @@ pub(crate) fn interact_entity(id: i32, target: i32, hand: u8, at: [f64; 3], mode
     .is_some_and(|v| v.cancelled())
 }
 
+/// A player clicked an entity only its client has. Attacks have no hit position.
+pub(crate) fn use_unknown(id: i32, target: i32, hand: u8, at: Option<[f64; 3]>) {
+    fire(ev::USE_UNKNOWN_ENTITY, |w| {
+        w.int(id).int(target).int(i32::from(hand));
+        w.int(i32::from(at.is_some()));
+        for c in at.unwrap_or_default() {
+            w.double(c);
+        }
+    });
+}
+
+/// Ticks a client has to say that it shows its world.
+pub(crate) const LOADING_TICKS: u8 = 60;
+
+/// The client shows its world, or the wait for it ran out.
+pub(crate) fn client_loaded(e: &mut crate::game::GameEntity, timeout: bool) {
+    let id = e.id;
+    if let Some(p) = e.player_mut()
+        && p.loading > 0
+    {
+        p.loading = 0;
+        fire(ev::CLIENT_LOADED, |w| {
+            w.int(id).int(i32::from(timeout));
+        });
+    }
+}
+
+/// Counts the wait for a client down by one tick.
+pub(crate) fn loading_tick(e: &mut crate::game::GameEntity) {
+    match e.player_mut() {
+        Some(p) if p.loading > 1 => p.loading -= 1,
+        Some(p) if p.loading == 1 => client_loaded(e, true),
+        _ => {}
+    }
+}
+
 /// A player about to swap an item with an armor stand slot. True when cancelled.
 pub(crate) fn armor_stand(
     id: i32,

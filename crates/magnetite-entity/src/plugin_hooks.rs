@@ -89,7 +89,7 @@ pub mod ids {
     /// A container is about to get its loot.
     pub const LOOT_GENERATE: u8 = 144;
     /// First id after these events, past the client options and later events of the bridge.
-    pub const END: u8 = 148;
+    pub const END: u8 = 150;
 }
 
 /// Result flag, a listener cancelled the event.

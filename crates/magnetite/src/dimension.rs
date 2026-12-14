@@ -1361,9 +1361,12 @@ impl Game {
                 ]
             });
         }
-        let Some(p) = e.player() else {
+        let Some(p) = e.player_mut() else {
             return;
         };
+        if changed {
+            p.loading = crate::player_events::LOADING_TICKS;
+        }
         let link = p.link.clone();
         let host = p.host.clone();
         let mode = p.game_mode;

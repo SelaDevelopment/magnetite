@@ -285,7 +285,8 @@ val testVanilla by tasks.registering(Test::class) {
     classpath = test.output + sourceSets.named("main").get().output + authlib + test.runtimeClasspath +
         files(vanillaUnsigned) + libs
     val payloads = rootProject.layout.projectDirectory.file("../generated/oracle/registry-payloads.bin").asFile
-    jvmArgs("--enable-native-access=ALL-UNNAMED", "-Dmagnetite.vanilla=true",
+    jvmArgs("--enable-native-access=ALL-UNNAMED", "--add-opens=java.base/java.lang=ALL-UNNAMED",
+        "-Dmagnetite.vanilla=true",
         "-Dmagnetite.test.registry-payloads=" + payloads.absolutePath)
     testLogging {
         events("passed", "failed", "skipped")

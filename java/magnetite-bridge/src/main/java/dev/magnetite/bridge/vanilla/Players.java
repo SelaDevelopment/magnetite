@@ -58,7 +58,7 @@ public final class Players {
 
     /** Makes the server player of a Bukkit player, with a connection that has no channel yet. */
     public static ServerPlayer create(CraftPlayer bukkit) {
-        ServerPlayer player = allocate(ServerPlayer.class);
+        LivePlayer player = allocate(LivePlayer.class);
         try {
             INVENTORY_MENU.set(player, allocate(InventoryMenu.class));
         } catch (IllegalAccessException e) {
@@ -68,7 +68,9 @@ public final class Players {
         Connection connection = new Connection(null);
         ServerGamePacketListenerImpl game = new ServerGamePacketListenerImpl(connection, player);
         connection.setListener(game);
-        player.attach(bukkit, game);
+        player.attach(bukkit);
+        player.connection = game;
+        player.gameMode = LiveGameMode.of(player);
         try {
             ENTITY_DATA.set(player, player.getEntityData());
         } catch (IllegalAccessException e) {
@@ -76,6 +78,11 @@ public final class Players {
         }
         showProfile(player);
         return player;
+    }
+
+    /** Brings the fields plugins read level with Rust. */
+    public static void catchUp(ServerPlayer player) {
+        ((LivePlayer) player).catchUp();
     }
 
     /** Puts the current profile into the field plugins read. */
@@ -100,7 +107,7 @@ public final class Players {
     static void connect(ServerPlayer player, Connection connection) {
         ServerGamePacketListenerImpl game = new ServerGamePacketListenerImpl(connection, player);
         connection.setListener(game);
-        player.attach(player.getBukkitEntity(), game);
+        player.connection = game;
     }
 
     /** Records the menu the client shows, so plugins read its container id. */

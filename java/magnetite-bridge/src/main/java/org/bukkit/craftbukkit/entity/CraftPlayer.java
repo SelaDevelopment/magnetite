@@ -28,7 +28,7 @@ public abstract class CraftPlayer extends CraftHumanEntity {
         }
         ServerPlayer known = handle;
         if (known != null) {
-            known.catchUp();
+            Players.catchUp(known);
             return known;
         }
         synchronized (handleLock) {

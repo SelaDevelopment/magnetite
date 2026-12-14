@@ -8,6 +8,7 @@ import dev.magnetite.bridge.net.PacketLayer;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.util.ResourceLeakDetector;
+import java.io.File;
 import java.io.IOException;
 import java.io.PrintStream;
 import java.nio.ByteBuffer;
@@ -15,6 +16,7 @@ import java.nio.ByteOrder;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -60,10 +62,14 @@ public final class VanillaRuntime {
     private VanillaRuntime() {
     }
 
-    /** Starts the Minecraft classes and builds the registries. Server thread only, once. */
-    public static PacketLayer start() {
-        WorldField.add();
-        SharedMaps.openViewers();
+    /** Starts the Minecraft classes for these plugin jars and builds the registries. Server thread only, once. */
+    public static PacketLayer start(Collection<File> jars) {
+        ClassPatch patch = new ClassPatch();
+        WorldField.add(patch);
+        PacketMembers.add(patch);
+        PluginAccess.open(patch, jars);
+        patch.define();
+        WorldField.check(patch);
         PrintStream out = System.out;
         PrintStream err = System.err;
         BuiltInExceptionProvider brigadier = CommandSyntaxException.BUILT_IN_EXCEPTIONS;

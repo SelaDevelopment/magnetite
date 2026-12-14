@@ -524,6 +524,7 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     };
     p.next_teleport += 1;
     p.awaiting_teleport = Some(p.next_teleport);
+    p.loading = crate::player_events::LOADING_TICKS;
     p.sprinting = false;
     // A vanilla respawn makes a new player entity.
     p.stats.tally.renew();
