@@ -108,7 +108,7 @@ final class MetaComponents {
     }
 
     @SuppressWarnings("unchecked")
-    private static Map<String, Object> castMap(Map<?, ?> m) {
+    static Map<String, Object> castMap(Map<?, ?> m) {
         return (Map<String, Object>) m;
     }
 

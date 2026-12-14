@@ -19,7 +19,6 @@ import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
-import java.util.EnumSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -50,7 +49,6 @@ public final class ItemMetaHandler implements InvocationHandler {
     private final Class<? extends ItemMeta> metaType;
     private final Map<String, Object> props = new LinkedHashMap<>();
     private final Map<Enchantment, Integer> enchants = new LinkedHashMap<>();
-    private final Set<ItemFlag> flags = EnumSet.noneOf(ItemFlag.class);
     private final MagnetitePersistentDataContainer pdc;
     // Components kept as NBT, by key without the namespace, such as profile and dyed_color.
     private final Map<String, Object> raw = new LinkedHashMap<>();
@@ -108,7 +106,7 @@ public final class ItemMetaHandler implements InvocationHandler {
 
     /** Tells whether nothing is set. */
     public boolean isEmpty() {
-        return props.isEmpty() && enchants.isEmpty() && flags.isEmpty() && pdc.isEmpty() && raw.isEmpty()
+        return props.isEmpty() && enchants.isEmpty() && pdc.isEmpty() && raw.isEmpty()
                 && attributes.isEmpty();
     }
 
@@ -120,20 +118,6 @@ public final class ItemMetaHandler implements InvocationHandler {
     /** Returns the live persistent data container of the item. */
     public MagnetitePersistentDataContainer persistentData() {
         return pdc;
-    }
-
-    // Tooltip component names of the item flags.
-    private static @Nullable String hiddenComponent(ItemFlag flag) {
-        return switch (flag.name()) {
-            case "HIDE_ENCHANTS" -> "minecraft:enchantments";
-            case "HIDE_ATTRIBUTES" -> "minecraft:attribute_modifiers";
-            case "HIDE_UNBREAKABLE" -> "minecraft:unbreakable";
-            case "HIDE_DESTROYS" -> "minecraft:can_break";
-            case "HIDE_PLACED_ON" -> "minecraft:can_place_on";
-            case "HIDE_DYE" -> "minecraft:dyed_color";
-            case "HIDE_ARMOR_TRIM" -> "minecraft:trim";
-            default -> null;
-        };
     }
 
     private static String json(@Nullable Object value) {
@@ -149,18 +133,7 @@ public final class ItemMetaHandler implements InvocationHandler {
         lore.forEach(line -> w.text(json(line)));
         w.i32(enchants.size());
         enchants.forEach((enchantment, level) -> w.text(enchantment.getKey().toString()).i32(level));
-        Object model = props.get("customModelData");
-        w.i32(model instanceof Number ? 1 : 0).i64(Double.doubleToLongBits(model instanceof Number n ? n.doubleValue() : 0));
         w.i32(Boolean.TRUE.equals(props.get("unbreakable")) ? 1 : 0);
-        List<String> hidden = new ArrayList<>();
-        for (ItemFlag flag : flags) {
-            String component = hiddenComponent(flag);
-            if (component != null) {
-                hidden.add(component);
-            }
-        }
-        w.i32(hidden.size());
-        hidden.forEach(w::text);
         w.i32(props.get("damage") instanceof Integer d ? d : -1);
         w.i32(props.get("repairCost") instanceof Integer c ? c : -1);
         Map<String, Object> out = new LinkedHashMap<>(raw);
@@ -214,22 +187,8 @@ public final class ItemMetaHandler implements InvocationHandler {
                 h.enchants.put(enchantment, level);
             }
         }
-        boolean hasModel = in.i32() != 0;
-        double model = Double.longBitsToDouble(in.i64());
-        if (hasModel) {
-            h.props.put("customModelData", (int) model);
-        }
         if (in.i32() != 0) {
             h.props.put("unbreakable", true);
-        }
-        int hiddenCount = in.i32();
-        for (int i = 0; i < hiddenCount; i++) {
-            String component = in.text();
-            for (ItemFlag flag : ItemFlag.values()) {
-                if (component.equals(hiddenComponent(flag))) {
-                    h.flags.add(flag);
-                }
-            }
         }
         int damage = in.i32();
         if (damage >= 0) {
@@ -317,13 +276,12 @@ public final class ItemMetaHandler implements InvocationHandler {
             copy.props.put(entry.getKey(), value instanceof List<?> list ? new ArrayList<>(list) : value);
         }
         copy.enchants.putAll(enchants);
-        copy.flags.addAll(flags);
         return copy;
     }
 
     private boolean sameState(ItemMetaHandler other) {
         return metaType == other.metaType && props.equals(other.props) && enchants.equals(other.enchants)
-                && flags.equals(other.flags) && pdc.equals(other.pdc) && attributes.equals(other.attributes)
+                && pdc.equals(other.pdc) && attributes.equals(other.attributes)
                 && Arrays.equals(Nbt.encode(raw), Nbt.encode(other.raw));
     }
 
@@ -338,7 +296,7 @@ public final class ItemMetaHandler implements InvocationHandler {
                 return other != null && (other == this || sameState(other));
             }
             case "hashCode" -> {
-                return Objects.hash(metaType, props, enchants, flags);
+                return Objects.hash(metaType, props, enchants);
             }
             case "toString" -> {
                 return "MagnetiteItemMeta{type=" + metaType.getSimpleName() + ", props=" + props + "}";
@@ -379,18 +337,18 @@ public final class ItemMetaHandler implements InvocationHandler {
                 return false;
             }
             case "addItemFlags" -> {
-                flags.addAll(List.of((ItemFlag[]) Objects.requireNonNull(first)));
+                MetaProperties.setFlags(raw, (ItemFlag[]) Objects.requireNonNull(first), true);
                 return null;
             }
             case "removeItemFlags" -> {
-                List.of((ItemFlag[]) Objects.requireNonNull(first)).forEach(flags::remove);
+                MetaProperties.setFlags(raw, (ItemFlag[]) Objects.requireNonNull(first), false);
                 return null;
             }
             case "getItemFlags" -> {
-                return Set.copyOf(flags);
+                return Set.copyOf(MetaProperties.flags(raw));
             }
             case "hasItemFlag" -> {
-                return flags.contains((ItemFlag) first);
+                return MetaProperties.flags(raw).contains((ItemFlag) first);
             }
             case "hasAttributeModifiers" -> {
                 return !attributes.isEmpty();
@@ -435,6 +393,13 @@ public final class ItemMetaHandler implements InvocationHandler {
             case "hasDamage" -> {
                 return props.get("damage") instanceof Integer damage && damage > 0;
             }
+            case "hasDamageValue" -> {
+                return props.containsKey("damage");
+            }
+            case "resetDamage" -> {
+                props.remove("damage");
+                return null;
+            }
             case "serialize" -> {
                 return serialize();
             }
@@ -444,6 +409,10 @@ public final class ItemMetaHandler implements InvocationHandler {
             default -> {
                 // Generic property access below.
             }
+        }
+        Object shared = MetaProperties.handle(raw, name, args == null ? new Object[0] : args);
+        if (shared != MetaComponents.UNHANDLED) {
+            return shared;
         }
         if (metaType != ItemMeta.class && method.getDeclaringClass() != ItemMeta.class
                 && method.getDeclaringClass() != Damageable.class) {
@@ -583,6 +552,7 @@ public final class ItemMetaHandler implements InvocationHandler {
             enchants.forEach((enchantment, level) -> plain.put(enchantment.getKey().toString(), level));
             out.put("enchants", plain);
         }
+        Set<ItemFlag> flags = MetaProperties.flags(raw);
         if (!flags.isEmpty()) {
             List<String> plain = new ArrayList<>();
             flags.forEach(flag -> plain.add(flag.name()));

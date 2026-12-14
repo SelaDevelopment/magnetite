@@ -1,4 +1,4 @@
-// Item meta records for plugins, holding name, lore, enchantments, model data and damage.
+// Item meta records for plugins, holding name, lore, enchantments, damage and raw components.
 
 use magnetite_entity::{item_from_nbt, item_to_nbt, text_from_tag};
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -32,6 +32,25 @@ const RAW: &[&str] = &[
     "container",
     "bees",
     "pot_decorations",
+    "custom_model_data",
+    "tooltip_display",
+    "tooltip_style",
+    "item_model",
+    "enchantment_glint_override",
+    "enchantable",
+    "glider",
+    "damage_resistant",
+    "max_stack_size",
+    "max_damage",
+    "rarity",
+    "use_remainder",
+    "use_cooldown",
+    "food",
+    "tool",
+    "equippable",
+    "jukebox_playable",
+    "can_break",
+    "can_place_on",
 ];
 
 // Saved components with the namespace taken off the keys.
@@ -84,32 +103,7 @@ pub(crate) fn get(stack: &ItemStack, w: &mut WireWriter) {
     for (k, v) in ench {
         w.str(k).int(v as i32);
     }
-    let model = c
-        .get("custom_model_data")
-        .and_then(Tag::as_compound)
-        .and_then(|m| match m.get("floats") {
-            Some(Tag::List(f)) => f.first().cloned(),
-            _ => None,
-        });
-    match model {
-        Some(Tag::Float(f)) => w.int(1).double(f64::from(f)),
-        Some(Tag::Double(d)) => w.int(1).double(d),
-        Some(t) => w.int(1).long(t.as_i64().unwrap_or(0) as f64 as i64),
-        None => w.int(0).long(0),
-    };
     w.int(i32::from(c.contains_key("unbreakable")));
-    let hidden: Vec<&str> = c
-        .get("tooltip_display")
-        .and_then(Tag::as_compound)
-        .and_then(|t| match t.get("hidden_components") {
-            Some(Tag::List(l)) => Some(l.iter().filter_map(Tag::as_str).collect()),
-            _ => None,
-        })
-        .unwrap_or_default();
-    w.int(hidden.len() as i32);
-    for h in hidden {
-        w.str(h);
-    }
     w.int(int(&c, "damage")).int(int(&c, "repair_cost"));
     let raw: Vec<(&str, &Tag)> = RAW.iter().filter_map(|k| Some((*k, c.get(*k)?))).collect();
     w.int(raw.len() as i32);
@@ -132,9 +126,7 @@ pub(crate) fn set(stack: &ItemStack, r: &mut WireReader<'_>) -> Option<ItemStack
         "item_name",
         "lore",
         "enchantments",
-        "custom_model_data",
         "unbreakable",
-        "tooltip_display",
         "damage",
         "repair_cost",
     ] {
@@ -163,23 +155,8 @@ pub(crate) fn set(stack: &ItemStack, r: &mut WireReader<'_>) -> Option<ItemStack
     if !ench.is_empty() {
         c.insert("enchantments".into(), Tag::Compound(ench));
     }
-    let (has_model, model) = (r.int()?, f64::from_bits(r.long()? as u64));
-    if has_model != 0 {
-        let mut m = Compound::new();
-        m.insert("floats".into(), Tag::List(vec![Tag::Float(model as f32)]));
-        c.insert("custom_model_data".into(), Tag::Compound(m));
-    }
     if r.int()? != 0 {
         c.insert("unbreakable".into(), Tag::Compound(Compound::new()));
-    }
-    let mut hidden = Vec::new();
-    for _ in 0..r.int()? {
-        hidden.push(Tag::String(r.str()?.to_owned()));
-    }
-    if !hidden.is_empty() {
-        let mut t = Compound::new();
-        t.insert("hidden_components".into(), Tag::List(hidden));
-        c.insert("tooltip_display".into(), Tag::Compound(t));
     }
     let (damage, repair) = (r.int()?, r.int()?);
     if damage >= 0 {
@@ -197,6 +174,7 @@ pub(crate) fn set(stack: &ItemStack, r: &mut WireReader<'_>) -> Option<ItemStack
             let key = r.str()?.to_owned();
             let mut bytes = r.bytes()?;
             if let Ok(Some(tag)) = magnetite_nbt::read_network(&mut bytes) {
+                c.shift_remove(&format!("!minecraft:{key}"));
                 c.insert(key, tag);
             }
         }
@@ -232,9 +210,7 @@ mod tests {
         w.str("{\"text\":\"Blade\"}").str("");
         w.int(1).str("\"lore\"");
         w.int(1).str("minecraft:sharpness").int(3);
-        w.int(1).double(7f64);
         w.int(1);
-        w.int(1).str("minecraft:enchantments");
         w.int(5).int(-1);
         let bytes = w.finish();
         let out = set(&stack, &mut WireReader::new(&bytes)).unwrap();
@@ -251,7 +227,106 @@ mod tests {
         assert_eq!(r.str(), Some("minecraft:sharpness"));
         assert_eq!(r.int(), Some(3));
         assert_eq!(r.int(), Some(1));
-        assert_eq!(f64::from_bits(r.long().unwrap() as u64), 7.0);
-        assert_eq!(r.int(), Some(1));
+        assert_eq!((r.int(), r.int()), (Some(5), Some(-1)));
     }
+
+    // Every raw component a plugin sets through item meta comes back unchanged.
+    #[test]
+    fn raw_components_survive() {
+        let tag = |fields: Vec<(&str, Tag)>| {
+            Tag::Compound(fields.into_iter().map(|(k, v)| (k.into(), v)).collect())
+        };
+        let text = |s: &str| Tag::String(s.into());
+        let sent = vec![
+            (
+                "custom_model_data",
+                tag(vec![
+                    ("floats", Tag::List(vec![Tag::Float(2.5), Tag::Float(4.0)])),
+                    ("strings", Tag::List(vec![text("ruby")])),
+                ]),
+            ),
+            (
+                "tooltip_display",
+                tag(vec![
+                    ("hide_tooltip", Tag::Byte(1)),
+                    (
+                        "hidden_components",
+                        Tag::List(HIDDEN.iter().map(|h| text(h)).collect()),
+                    ),
+                ]),
+            ),
+            ("item_model", text("demo:crown")),
+            ("enchantment_glint_override", Tag::Byte(1)),
+            ("glider", tag(vec![])),
+            (
+                "damage_resistant",
+                tag(vec![("types", text("#minecraft:is_fire"))]),
+            ),
+            ("max_stack_size", Tag::Int(16)),
+            ("rarity", text("epic")),
+            (
+                "food",
+                tag(vec![
+                    ("nutrition", Tag::Int(4)),
+                    ("saturation", Tag::Float(2.0)),
+                ]),
+            ),
+            ("jukebox_playable", text("minecraft:13")),
+        ];
+        let mut w = WireWriter::new();
+        w.str("").str("").int(0).int(0).int(0).int(-1).int(-1);
+        w.int(sent.len() as i32);
+        for (key, value) in &sent {
+            let mut bytes = Vec::new();
+            magnetite_nbt::write_network(&mut bytes, Some(value));
+            w.str(key).bytes(&bytes);
+        }
+        let id = magnetite_data::registries::ITEM
+            .id("minecraft:paper")
+            .unwrap() as i32;
+        let bytes = w.finish();
+        let out = set(&ItemStack::new(id, 1), &mut WireReader::new(&bytes)).unwrap();
+        let saved = components(&out);
+        for (key, _) in &sent {
+            assert!(saved.contains_key(*key), "{key} is lost, {saved:?}");
+        }
+        for key in [
+            "custom_model_data",
+            "item_model",
+            "max_stack_size",
+            "rarity",
+        ] {
+            let value = sent.iter().find(|(k, _)| *k == key).map(|(_, v)| v);
+            assert_eq!(saved.get(key), value);
+        }
+        let Some(Tag::List(hidden)) = saved
+            .get("tooltip_display")
+            .and_then(Tag::as_compound)
+            .and_then(|t| t.get("hidden_components"))
+        else {
+            panic!("no hidden components in {saved:?}");
+        };
+        assert_eq!(hidden.len(), HIDDEN.len());
+    }
+
+    // The components behind the additional tooltip item flag.
+    const HIDDEN: &[&str] = &[
+        "minecraft:banner_patterns",
+        "minecraft:bees",
+        "minecraft:block_entity_data",
+        "minecraft:block_state",
+        "minecraft:bundle_contents",
+        "minecraft:charged_projectiles",
+        "minecraft:container",
+        "minecraft:container_loot",
+        "minecraft:firework_explosion",
+        "minecraft:fireworks",
+        "minecraft:instrument",
+        "minecraft:map_id",
+        "minecraft:painting/variant",
+        "minecraft:pot_decorations",
+        "minecraft:potion_contents",
+        "minecraft:tropical_fish/pattern",
+        "minecraft:written_book_content",
+    ];
 }
