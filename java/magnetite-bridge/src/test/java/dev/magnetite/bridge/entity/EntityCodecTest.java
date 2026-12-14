@@ -24,7 +24,7 @@ class EntityCodecTest {
         Wire.Writer w = new Wire.Writer().i32(1);
         EntityState.dbl(w, 20);
         EntityState.dbl(w, 45);
-        w.i32(2).text("papertest:boost");
+        w.i32(2).text("test:boost");
         EntityState.dbl(w, 0.5).i32(1);
         w.text("minecraft:effect.speed");
         EntityState.dbl(w, 0.2).i32(2);
@@ -34,7 +34,7 @@ class EntityCodecTest {
         assertEquals(45, s.value());
         assertEquals(2, s.modifiers().size());
         AttributeModifier boost = s.modifiers().get(0);
-        assertEquals(new NamespacedKey("papertest", "boost"), boost.getKey());
+        assertEquals(new NamespacedKey("test", "boost"), boost.getKey());
         assertEquals(AttributeModifier.Operation.ADD_SCALAR, boost.getOperation());
         assertEquals(AttributeModifier.Operation.MULTIPLY_SCALAR_1, s.modifiers().get(1).getOperation());
         assertNull(MagnetiteAttributeInstance.State.read(new Wire.Reader(new Wire.Writer().i32(0).toBytes())));
@@ -45,7 +45,7 @@ class EntityCodecTest {
 
     @Test
     void modifierAddsMarkTransientOnesForThePlayerData() {
-        AttributeModifier boost = new AttributeModifier(new NamespacedKey("papertest", "boost"), 4,
+        AttributeModifier boost = new AttributeModifier(new NamespacedKey("test", "boost"), 4,
                 AttributeModifier.Operation.ADD_SCALAR, EquipmentSlotGroup.ANY);
         for (boolean transientOnly : new boolean[] {false, true}) {
             byte[] bytes = MagnetiteAttributeInstance.addRequest(12, "minecraft:max_health", boost, transientOnly)
@@ -54,7 +54,7 @@ class EntityCodecTest {
             assertEquals(12, r.i32());
             assertEquals(EntityState.MODIFIER_ADD, r.i32());
             assertEquals("minecraft:max_health", r.text());
-            assertEquals("papertest:boost", r.text());
+            assertEquals("test:boost", r.text());
             assertEquals(4, EntityState.dbl(r));
             assertEquals(1, r.i32());
             assertEquals(transientOnly ? 1 : 0, r.i32(), "the trailing flag tells Rust to leave it out of the save");

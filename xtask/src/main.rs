@@ -325,8 +325,7 @@ fn build_release(linux: Option<PathBuf>, windows: Option<PathBuf>) -> Result<()>
 }
 
 fn build_java() -> Result<()> {
-    gradle(":magnetite-bridge:bundle")?;
-    gradle(":magnetite-papertest:jar")
+    gradle(":magnetite-bridge:bundle")
 }
 
 const VINEFLOWER: &str =
