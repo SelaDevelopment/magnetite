@@ -84,6 +84,8 @@ dependencies {
     runtimeOnly("com.googlecode.json-simple:json-simple:1.1.1") {
         isTransitive = false
     }
+    // Paper ships the old commons-lang next to commons-lang3 and older plugins use it.
+    runtimeOnly("commons-lang:commons-lang:2.6")
     // The version Mojang's 26.4 server needs, above the one paper-api brings.
     runtimeOnly("org.apache.commons:commons-lang3:3.22.0")
     // The version Mojang's 26.4 server needs for its login keys, above the one the Maven resolver brings.

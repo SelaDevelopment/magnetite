@@ -49,6 +49,7 @@ import java.lang.foreign.Linker;
 import java.lang.foreign.MemorySegment;
 import java.lang.invoke.MethodHandle;
 import java.lang.invoke.MethodHandles;
+import java.lang.reflect.Field;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
@@ -673,12 +674,21 @@ class BridgeHarnessTest {
         assertTrue(Bukkit.getOnlinePlayers().isEmpty());
     }
 
+    private static Object serverField(String name) throws ReflectiveOperationException {
+        Field field = Bukkit.getServer().getClass().getDeclaredField(name);
+        field.setAccessible(true);
+        return field.get(Bukkit.getServer());
+    }
+
     @Test
     @Order(12)
     @SuppressWarnings({"deprecation", "removal"})
     void apiShapesPluginsDependOn() throws Exception {
         assertEquals("org.bukkit.craftbukkit.CraftServer", Bukkit.getServer().getClass().getName());
         assertTrue(Bukkit.getPluginManager() instanceof SimplePluginManager);
+        assertSame(Bukkit.getCommandMap(), serverField("commandMap"));
+        assertSame(Bukkit.getPluginManager(), serverField("pluginManager"));
+        assertNotNull(Class.forName("org.apache.commons.lang.Validate"));
         assertEquals(5136, Bukkit.getUnsafe().getDataVersion());
         assertTrue(Material.DIAMOND_SWORD.isItem());
         assertFalse(Material.WATER.isItem(), "water is a block only");

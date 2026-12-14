@@ -34,6 +34,7 @@ Write the Rust from your understanding of the behaviour, with your own structure
 | Netty | Apache-2.0 | Bundled for the tier C Channel facade |
 | SQLite JDBC | Apache-2.0 | Database driver Paper also ships for plugins |
 | MySQL Connector/J | GPL-2.0 with the Universal FOSS Exception | Database driver Paper also ships for plugins |
+| Commons Lang 2 | Apache-2.0 | Utility classes Paper also ships for older plugins |
 | Vineflower | Apache-2.0 | Decompiler run by the decompile task |
 | mimalloc | MIT | Global allocator of release builds |
 | zstd | MIT or Apache-2.0, zstd itself BSD | Compresses the plugin bridge inside release builds |

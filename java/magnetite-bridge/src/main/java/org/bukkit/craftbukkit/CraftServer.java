@@ -5,6 +5,7 @@ import dev.magnetite.bridge.server.MagnetiteServer;
 import java.io.File;
 import net.minecraft.server.dedicated.DedicatedServer;
 import org.bukkit.command.SimpleCommandMap;
+import org.bukkit.plugin.PluginManager;
 import org.jspecify.annotations.Nullable;
 
 /** The concrete server class. */
@@ -13,9 +14,17 @@ public final class CraftServer extends MagnetiteServer {
     /** The Minecraft server object. Packet plugins find it by its type through reflection. */
     private volatile @Nullable DedicatedServer console;
 
+    /** The command map. Plugins find it by this name through reflection. */
+    private final SimpleCommandMap commandMap;
+
+    /** The plugin manager. Plugins find it by this name through reflection. */
+    private final PluginManager pluginManager;
+
     /** Creates the server. Use MagnetiteServer start instead. */
     public CraftServer(EventFlags flags, File pluginsFolder) {
         super(flags, pluginsFolder);
+        this.commandMap = super.getCommandMap();
+        this.pluginManager = super.getPluginManager();
     }
 
     /** Returns the Minecraft server object. */
