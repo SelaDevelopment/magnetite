@@ -2902,6 +2902,45 @@ mod tests {
     }
 
     #[test]
+    fn a_chunk_is_not_read_a_second_time_while_its_disk_check_runs() {
+        let (world, storage) = test_world("read-once");
+        let first = pipeline(&storage);
+        wait_for(&first, &[ChunkPos::new(-2, 0)]);
+        first.finish();
+        let (near, slow) = (ChunkPos::new(0, 0), ChunkPos::new(1, 0));
+        assert!(first.decorated().contains(&near) && !first.decorated().contains(&slow));
+        assert!(storage.exists(near) && storage.exists(slow));
+
+        let g = pipeline(&storage);
+        // The disk check of one chunk stays out while its decorated neighbour goes on.
+        g.inner.state.lock().probing.insert(slow);
+        g.request(near);
+        let start = Instant::now();
+        while !g.inner.state.lock().probed.contains(&near)
+            || g.inner.jobs.load(Ordering::Relaxed) > 0
+        {
+            assert!(start.elapsed() < Duration::from_secs(120), "pipeline busy");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        {
+            let s = g.inner.state.lock();
+            let read = s.terrain.contains_key(&slow) || s.decorated.contains(&slow);
+            assert!(!read, "a second job read the chunk");
+        }
+        // The check comes back and the neighbour becomes final.
+        {
+            let mut s = g.inner.state.lock();
+            s.probing.remove(&slow);
+            s.touch(slow, 3);
+            g.schedule(&mut s);
+        }
+        wait_for(&g, &[near]);
+        g.finish();
+        storage.close();
+        let _ = std::fs::remove_dir_all(&world);
+    }
+
+    #[test]
     fn only_ores_land_in_complete_neighbours() {
         let (world, storage) = test_world("complete");
         let center = ChunkPos::new(0, 0);
