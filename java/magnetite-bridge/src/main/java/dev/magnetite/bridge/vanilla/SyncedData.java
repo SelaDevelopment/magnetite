@@ -3,6 +3,7 @@ package dev.magnetite.bridge.vanilla;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import io.netty.buffer.Unpooled;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -22,6 +23,7 @@ public final class SyncedData {
 
     private final SynchedEntityData data;
     private final Map<Integer, SynchedEntityData.DataValue<?>> known = new HashMap<>();
+    private byte[] last = {};
 
     /** Wraps data that holds the defaults. */
     public SyncedData(SynchedEntityData data) {
@@ -47,9 +49,11 @@ public final class SyncedData {
     /** Takes over what Rust changed since the last call, so values a plugin set stay until then. */
     public SynchedEntityData refresh(int entityId) {
         HostCall.Result r = HostCall.call(ENTITY_DATA, 0, new Wire.Writer().i32(entityId).toBytes());
-        if (r.ok()) {
+        byte[] body = r.ok() ? r.reader().bytes() : last;
+        if (!Arrays.equals(body, last)) {
+            last = body;
             RegistryFriendlyByteBuf in = new RegistryFriendlyByteBuf(
-                    Unpooled.wrappedBuffer(r.reader().bytes()), VanillaRuntime.registries());
+                    Unpooled.wrappedBuffer(body), VanillaRuntime.registries());
             in.readVarInt();
             List<SynchedEntityData.DataValue<?>> now =
                     ClientboundSetEntityDataPacket.STREAM_CODEC.decode(in).packedItems();

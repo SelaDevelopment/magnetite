@@ -5,7 +5,6 @@ import dev.magnetite.bridge.registry.Unimplemented;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import java.lang.reflect.ParameterizedType;
-import java.lang.reflect.Proxy;
 import java.lang.reflect.Type;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -157,25 +156,17 @@ public final class StateBlockData implements InvocationHandler {
                 shape = BlockData.class;
             }
         }
-        Object proxy = Proxy.newProxyInstance(BlockData.class.getClassLoader(), new Class<?>[] {shape},
-                new StateBlockData(info, state, specified));
-        return (BlockData) proxy;
+        return BlockDataClasses.make(shape, new StateBlockData(info, state, specified));
     }
 
     /** Returns the network state id of any block data. */
     public static int stateOf(BlockData data) {
-        if (Proxy.isProxyClass(data.getClass()) && Proxy.getInvocationHandler(data) instanceof StateBlockData h) {
-            return h.state;
-        }
-        return GameData.get().defaultState(data.getMaterial());
+        StateBlockData known = handlerOf(data);
+        return known != null ? known.state : GameData.get().defaultState(data.getMaterial());
     }
 
     private static @Nullable StateBlockData handlerOf(Object data) {
-        if (data != null && Proxy.isProxyClass(data.getClass())
-                && Proxy.getInvocationHandler(data) instanceof StateBlockData h) {
-            return h;
-        }
-        return null;
+        return HandledBlockData.handlerOf(data) instanceof StateBlockData h ? h : null;
     }
 
     // Text
@@ -535,9 +526,6 @@ public final class StateBlockData implements InvocationHandler {
             }
         }
         if (isBlockDataMethod(method)) {
-            if (method.isDefault()) {
-                return InvocationHandler.invokeDefault(proxy, method, a);
-            }
             throw Unimplemented.of("BlockData." + name);
         }
         return accessor(method, a);

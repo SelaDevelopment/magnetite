@@ -5,6 +5,7 @@ import java.lang.reflect.Method;
 import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
@@ -18,6 +19,8 @@ public final class Players {
     private static final Object UNSAFE;
     private static final Field INVENTORY_MENU;
     private static final Field CONTAINER_ID;
+    private static final Field GAME_PROFILE;
+    private static final Field ENTITY_DATA;
 
     static {
         try {
@@ -30,6 +33,10 @@ public final class Players {
             INVENTORY_MENU.setAccessible(true);
             CONTAINER_ID = AbstractContainerMenu.class.getDeclaredField("containerId");
             CONTAINER_ID.setAccessible(true);
+            GAME_PROFILE = Player.class.getDeclaredField("gameProfile");
+            GAME_PROFILE.setAccessible(true);
+            ENTITY_DATA = Entity.class.getDeclaredField("entityData");
+            ENTITY_DATA.setAccessible(true);
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -59,7 +66,22 @@ public final class Players {
         ServerGamePacketListenerImpl game = new ServerGamePacketListenerImpl(connection, player);
         connection.setListener(game);
         player.attach(bukkit, game);
+        try {
+            ENTITY_DATA.set(player, player.getEntityData());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+        showProfile(player);
         return player;
+    }
+
+    /** Puts the current profile into the field plugins read. */
+    public static void showProfile(ServerPlayer player) {
+        try {
+            GAME_PROFILE.set(player, player.getGameProfile());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
     }
 
     /** Gives a server player its game listener on the connection of its channel. */

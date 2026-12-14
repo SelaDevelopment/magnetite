@@ -24,6 +24,7 @@ import net.minecraft.world.entity.player.PlayerModelPart;
 import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.inventory.MainHand;
@@ -37,6 +38,7 @@ public class ServerPlayer extends Player {
     public ServerGamePacketListenerImpl connection;
     private CraftPlayer bukkit;
     private @Nullable SyncedData synced;
+    private volatile int syncedTick;
 
     // Never runs, the bridge allocates players without a constructor.
     private ServerPlayer() {
@@ -53,6 +55,15 @@ public class ServerPlayer extends Player {
     /** Returns the Bukkit player. */
     public CraftPlayer getBukkitEntity() {
         return bukkit;
+    }
+
+    /** Brings the synched data level once per tick, for plugins that read the field. */
+    public void catchUp() {
+        int tick = Bukkit.getCurrentTick();
+        if (tick != syncedTick) {
+            syncedTick = tick;
+            getEntityData();
+        }
     }
 
     /** Returns the synched data as clients have it, with what plugins set since on top. */

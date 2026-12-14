@@ -1069,12 +1069,16 @@ public abstract class PlayerApi extends PlayerBase {
         return isOnline() ? PlayerProfiles.live(id(), uuid, name) : MagnetitePlayerProfile.of(uuid, name);
     }
 
+    /** Runs after the profile changed. */
+    protected abstract void profileChanged();
+
     @Override
     public void setPlayerProfile(PlayerProfile profile) {
         Objects.requireNonNull(profile, "profile");
         // The player keeps its name and UUID while every client sees the new skin.
         if (isOnline()) {
             PlayerProfiles.set(id(), profile);
+            profileChanged();
         }
     }
 

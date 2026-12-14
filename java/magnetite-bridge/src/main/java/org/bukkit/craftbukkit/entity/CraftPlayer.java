@@ -28,6 +28,7 @@ public abstract class CraftPlayer extends CraftHumanEntity {
         }
         ServerPlayer known = handle;
         if (known != null) {
+            known.catchUp();
             return known;
         }
         synchronized (handleLock) {
@@ -37,6 +38,14 @@ public abstract class CraftPlayer extends CraftHumanEntity {
                 handle = known;
             }
             return known;
+        }
+    }
+
+    @Override
+    protected final void profileChanged() {
+        ServerPlayer known = handle;
+        if (known != null) {
+            Players.showProfile(known);
         }
     }
 

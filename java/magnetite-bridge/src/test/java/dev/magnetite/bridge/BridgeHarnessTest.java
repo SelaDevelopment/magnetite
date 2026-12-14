@@ -7,6 +7,7 @@ import static java.lang.foreign.ValueLayout.JAVA_LONG;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -129,6 +130,7 @@ import org.bukkit.conversations.ConversationContext;
 import org.bukkit.conversations.ConversationFactory;
 import org.bukkit.conversations.Prompt;
 import org.bukkit.conversations.StringPrompt;
+import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.SpawnCategory;
 import org.bukkit.event.EventPriority;
@@ -1544,7 +1546,12 @@ class BridgeHarnessTest {
                 (Jukebox) Bukkit.createBlockData("minecraft:jukebox[playlist_mode=true]");
         assertTrue(parsed.isPlaylistMode());
         assertEquals(jukebox, parsed);
+        assertInstanceOf(CraftBlockData.class, jukebox);
+        Jukebox copy = (Jukebox) jukebox.clone();
+        assertEquals(jukebox, copy);
+        assertEquals(jukebox.hashCode(), copy.hashCode());
         jukebox.setPlaylistMode(false);
+        assertTrue(copy.isPlaylistMode(), "a copy stays as it was");
         assertEquals(9, StateBlockData.stateOf(jukebox));
         Jukebox playing =
                 (Jukebox) StateBlockData.ofState(6);
