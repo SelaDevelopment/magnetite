@@ -1,7 +1,7 @@
 blank_issues_enabled: false
 contact_links:
   - name: Documentation
-    url: https://seladevelopment.github.io/magnetite/
+    url: https://magnetite.rishon.systems/
     about: Setup, configuration, plugin compatibility and the plugin APIs.
   - name: Report a security vulnerability
     url: https://github.com/SelaDevelopment/magnetite/security/advisories/new

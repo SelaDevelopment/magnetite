@@ -4,7 +4,7 @@ labels: [plugin-compat]
 body:
   - type: markdown
     attributes:
-      value: Check the [compatibility page](https://seladevelopment.github.io/magnetite/plugins/compatibility.html) first. Plugins that need net.minecraft internals are tier E and may not be supported.
+      value: Check the [compatibility page](https://magnetite.rishon.systems/plugins/compatibility.html) first. Plugins that need net.minecraft internals are tier E and may not be supported.
   - type: input
     id: plugin
     attributes:

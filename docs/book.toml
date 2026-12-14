@@ -11,7 +11,7 @@ build-dir = "book"
 [output.html]
 git-repository-url = "https://github.com/SelaDevelopment/magnetite"
 edit-url-template = "https://github.com/SelaDevelopment/magnetite/blob/HEAD/docs/{path}"
-site-url = "/magnetite/"
+site-url = "/"
 default-theme = "light"
 preferred-dark-theme = "navy"
 

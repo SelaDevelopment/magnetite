@@ -32,11 +32,11 @@ Magnetite is in active development, so make sure to back up your worlds and serv
 | Plugins | Permission, economy, chat, world management and packet level plugins work. World editors need a community adapter for edits |
 | Proxies | Velocity, BungeeCord and the PROXY protocol |
 
-The [compatibility page](https://seladevelopment.github.io/magnetite/plugins/compatibility.html) explains how plugins are supported.
+The [compatibility page](https://magnetite.rishon.systems/plugins/compatibility.html) explains how plugins are supported.
 
 ## Running a server
 
-Download the zip for your platform from the [download page](https://seladevelopment.github.io/magnetite/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4`, publishes the next numbered build of that version once all checks pass, and older builds stay available.
+Download the zip for your platform from the [download page](https://magnetite.rishon.systems/download/), unzip it into an empty folder and run `start.bat` on Windows or `start.sh` on Linux. Every push to a version branch, such as `ver/26.4`, publishes the next numbered build of that version once all checks pass, and older builds stay available.
 
 The binary carries the plugin bridge and unpacks it into `libraries` on first start. Settings live in `magnetite.toml`, which the server writes on first start. Plugins go in `plugins`.
 
@@ -55,7 +55,7 @@ cargo xtask dist
 
 ## Documentation
 
-The [Magnetite book](https://seladevelopment.github.io/magnetite/) covers configuration, plugin compatibility, the Rust and Java plugin APIs and the architecture.
+The [Magnetite book](https://magnetite.rishon.systems/) covers configuration, plugin compatibility, the Rust and Java plugin APIs and the architecture.
 
 ## Contributing
 

@@ -32,7 +32,7 @@ edition = "2024"
 license = "GPL-3.0-only"
 rust-version = "1.95"
 repository = "https://github.com/SelaDevelopment/magnetite"
-homepage = "https://seladevelopment.github.io/magnetite/"
+homepage = "https://magnetite.rishon.systems/"
 authors = ["Magnetite contributors"]
 
 # The Minecraft release this branch speaks. The build checks the extracted vanilla data against it.
