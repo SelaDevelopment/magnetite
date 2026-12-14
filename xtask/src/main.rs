@@ -204,7 +204,7 @@ fn target_dir() -> PathBuf {
 
 fn has_zigbuild() -> bool {
     Command::new("cargo")
-        .args(["zigbuild", "--version"])
+        .args(["zigbuild", "--help"])
         .output()
         .is_ok_and(|o| o.status.success())
 }
@@ -223,6 +223,8 @@ fn build_host(bundle: &Path) -> Result<PathBuf> {
             let target = format!("{LINUX_TARGET}.2.28");
             cmd.arg("zigbuild").args(args).args(["--target", &target]);
             target_dir().join(LINUX_TARGET).join("release")
+        } else if std::env::var_os("CI").is_some() {
+            bail!("published Linux builds need cargo-zigbuild with zig for an old glibc");
         } else {
             eprintln!(
                 "cargo-zigbuild with zig is missing, so the binary needs the glibc of this machine or newer"
@@ -253,7 +255,7 @@ cargo="$HOME/.cargo/bin/cargo"
 export CARGO_TARGET_DIR="$HOME/.cache/magnetite-target"
 export CARGO_PROFILE_RELEASE_STRIP=debuginfo
 target=x86_64-unknown-linux-gnu
-if "$cargo" zigbuild --version >/dev/null 2>&1 && { command -v zig >/dev/null || python3 -c "import ziglang" 2>/dev/null; }; then
+if "$cargo" zigbuild --help >/dev/null 2>&1 && { command -v zig >/dev/null || python3 -c "import ziglang" 2>/dev/null; }; then
   "$cargo" zigbuild --release -p magnetite --features mimalloc --target "$target.2.28"
 else
   echo "cargo-zigbuild with zig is not in WSL, so the Linux binary needs the glibc of this distro or newer" >&2
