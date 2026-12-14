@@ -31,6 +31,8 @@ jobs:
       - run: mdbook build docs
       # The landing page takes the place of the book's own front page, which introduction.html repeats.
       - run: cp -r site/. docs/book/
+      # Browsers keep styles and scripts for ten minutes, so their addresses change with every deploy.
+      - run: sed -i -E "s/(href|src)=\"([^\":?]+\.(css|js))\"/\1=\"\2?v=${GITHUB_SHA::8}\"/" docs/book/index.html docs/book/download/index.html
       - uses: actions/configure-pages@v6
       - uses: actions/upload-pages-artifact@v5
         with:
