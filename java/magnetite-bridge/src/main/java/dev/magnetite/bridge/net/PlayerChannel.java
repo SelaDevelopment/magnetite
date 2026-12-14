@@ -3,10 +3,12 @@ package dev.magnetite.bridge.net;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.AbstractChannel;
+import io.netty.channel.Channel;
 import io.netty.channel.ChannelConfig;
 import io.netty.channel.ChannelDuplexHandler;
 import io.netty.channel.ChannelFuture;
 import io.netty.channel.ChannelFutureListener;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelMetadata;
 import io.netty.channel.ChannelOutboundBuffer;
@@ -22,8 +24,10 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
-import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.minecraft.network.Connection;
@@ -61,6 +65,8 @@ public final class PlayerChannel extends AbstractChannel {
     private volatile boolean quiet;
     private volatile boolean faulted;
     private volatile @Nullable ConnectionHandler packetHandler;
+    // Batches and events on their way over the Server thread, counted until they ran on the event loop.
+    private final AtomicInteger waiting = new AtomicInteger();
 
     /** Creates the channel. It still has to be registered with an event loop. */
     public PlayerChannel(long connection, InetSocketAddress remote, InetSocketAddress local, FrameSink sink) {
@@ -168,8 +174,9 @@ public final class PlayerChannel extends AbstractChannel {
         for (String name : names) {
             pipeline.addLast(name, switch (name) {
                 case "packet_handler" -> handler;
-                case "decoder" -> new PacketCodec.Decoder();
-                case "outbound_config", "encoder" -> new PacketCodec.Encoder();
+                case "decoder" -> session != null ? session.decoder() : new PacketCodec.Decoder();
+                case "encoder" -> encoder();
+                case "outbound_config" -> new PacketCodec.Encoder();
                 default -> new VanillaHandler();
             });
         }
@@ -182,7 +189,17 @@ public final class PlayerChannel extends AbstractChannel {
     void enterPlay() {
         if (session != null) {
             session.enterPlay();
+            session.align(real());
         }
+    }
+
+    private ChannelHandler encoder() {
+        return session != null ? session.encoder() : new PacketCodec.Encoder();
+    }
+
+    /** Tells whether a plugin put its own channel on the connection, to see the packets sent through it. */
+    public boolean isWrapped() {
+        return packetHandler instanceof Connection c && c.channel != null && c.channel != this;
     }
 
     /** Tells whether a plugin added a handler to the pipeline. */
@@ -222,7 +239,13 @@ public final class PlayerChannel extends AbstractChannel {
         ChannelPipeline pipeline = real();
         // Vanilla swaps the unconfigured handler for the encoder once a protocol is set.
         if (pipeline.get("encoder") == null && pipeline.get("outbound_config") != null) {
-            pipeline.replace("outbound_config", "encoder", new PacketCodec.Encoder());
+            pipeline.replace("outbound_config", "encoder", encoder());
+        }
+        if (session != null && (waiting.get() > 0 || isWrapped() && session.inPlay())) {
+            List<Object> messages = session.forClient(frames, true);
+            waiting.incrementAndGet();
+            PlayerChannels.onServerThread(() -> sendThroughConnection(messages));
+            return;
         }
         ChannelHandlerContext start = pipeline.context("packet_handler");
         if (start == null) {
@@ -240,6 +263,41 @@ public final class PlayerChannel extends AbstractChannel {
         } else {
             pipeline.flush();
         }
+    }
+
+    // Sends packets through the channel on the connection, so one a plugin put there sees each packet.
+    private void sendThroughConnection(List<Object> messages) {
+        Channel target = packetHandler instanceof Connection c && c.channel != null ? c.channel : this;
+        try {
+            for (Object msg : messages) {
+                target.eventLoop().execute(new SendTask(target, msg));
+            }
+            eventLoop().execute(() -> {
+                waiting.decrementAndGet();
+                flush();
+            });
+        } catch (RejectedExecutionException e) {
+            // The event loops stopped with the server.
+        }
+    }
+
+    /** Runs a connection event after the packets before it. Call it on the event loop. */
+    void inOrder(Runnable event) {
+        if (waiting.get() == 0) {
+            event.run();
+            return;
+        }
+        waiting.incrementAndGet();
+        PlayerChannels.onServerThread(() -> {
+            try {
+                eventLoop().execute(() -> {
+                    waiting.decrementAndGet();
+                    event.run();
+                });
+            } catch (RejectedExecutionException e) {
+                // The event loops stopped with the server.
+            }
+        });
     }
 
     // True when a plugin handler sits before the encoder, so client packets pass as objects.
@@ -463,6 +521,22 @@ public final class PlayerChannel extends AbstractChannel {
         @Override
         public void connect(SocketAddress remoteAddress, @Nullable SocketAddress localAddress, ChannelPromise promise) {
             safeSetFailure(promise, new UnsupportedOperationException("Player channels are already connected"));
+        }
+    }
+
+    /** Writes one packet. Plugins find the packet in its field and may swap it. */
+    private static final class SendTask implements Runnable {
+        private final Channel target;
+        private Object packet;
+
+        SendTask(Channel target, Object packet) {
+            this.target = target;
+            this.packet = packet;
+        }
+
+        @Override
+        public void run() {
+            target.write(packet).addListener(ChannelFutureListener.FIRE_EXCEPTION_ON_FAILURE);
         }
     }
 

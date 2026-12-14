@@ -3,15 +3,20 @@ package dev.magnetite.bridge.net;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.netty.buffer.ByteBuf;
+import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import io.netty.channel.ChannelDuplexHandler;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
+import io.netty.channel.ChannelPipeline;
 import io.netty.channel.ChannelPromise;
+import io.netty.channel.EventLoop;
 import io.netty.handler.codec.MessageToMessageDecoder;
 import io.netty.handler.codec.MessageToMessageEncoder;
 import io.netty.util.ReferenceCountUtil;
@@ -20,19 +25,25 @@ import io.papermc.paper.network.ConnectionEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
 import java.lang.foreign.ValueLayout;
+import java.lang.reflect.Field;
+import java.lang.reflect.Proxy;
 import java.net.InetSocketAddress;
 import java.nio.ByteOrder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.UnaryOperator;
 import net.kyori.adventure.key.Key;
 import net.minecraft.network.Connection;
+import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -266,6 +277,165 @@ class PlayerChannelTest {
         Emit out = next(id);
         assertEquals(FrameSink.TO_CLIENT, out.kind());
         assertArrayEquals(new byte[] {42, 1}, out.frames().get(0));
+    }
+
+    // A packet object of the layer below.
+    private record Message(byte[] bytes) {
+    }
+
+    // A layer whose packets are plain messages, always in the play phase.
+    private static final class MessageLayer implements PacketLayer, PacketLayer.Session {
+
+        @Override
+        public ConnectionHandler packetHandler(Channel channel) {
+            return new Connection(channel);
+        }
+
+        @Override
+        public Session session(boolean play) {
+            return this;
+        }
+
+        @Override
+        public void bind(CraftPlayer player, ConnectionHandler handler) {
+        }
+
+        @Override
+        public Object fromClient(ByteBuf frame) {
+            return frame;
+        }
+
+        @Override
+        public List<Object> forClient(List<ByteBuf> frames, boolean objects) {
+            return frames.stream().<Object>map(f -> {
+                Message m = new Message(ByteBufUtil.getBytes(f));
+                f.release();
+                return m;
+            }).toList();
+        }
+
+        @Override
+        public boolean clientFrames(Object msg, List<ByteBuf> out) {
+            return msg instanceof Message m && out.add(Unpooled.wrappedBuffer(m.bytes()));
+        }
+
+        @Override
+        public ByteBuf serverFrame(Object msg) {
+            return msg instanceof ByteBuf b ? b : null;
+        }
+
+        @Override
+        public void enterPlay() {
+        }
+
+        @Override
+        public boolean inPlay() {
+            return true;
+        }
+
+        @Override
+        public ChannelHandler decoder() {
+            return new PacketCodec.Decoder();
+        }
+
+        @Override
+        public ChannelHandler encoder() {
+            return new PacketCodec.Encoder();
+        }
+
+        @Override
+        public void align(ChannelPipeline pipeline) {
+        }
+    }
+
+    // A stand-in for an interface that runs the given answer and passes other calls on.
+    private static <T> T wrap(Class<T> type, T real, String name, UnaryOperator<Object[]> answer, Object fixed) {
+        return type.cast(Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (p, m, args) -> {
+            if (m.getName().equals(name) && fixed != null) {
+                return fixed;
+            }
+            return m.invoke(real, m.getName().equals(name) ? answer.apply(args) : args);
+        }));
+    }
+
+    @Test
+    void aChannelPutOnTheConnectionSeesEachPacketOnTheServerThread() throws Exception {
+        boolean before = PlayerChannels.stopped;
+        PlayerChannels.stopped = false;
+        try {
+            sendThroughAWrappedChannel(true);
+        } finally {
+            PlayerChannels.stopped = before;
+        }
+    }
+
+    @Test
+    void aStoppedServerStillSendsTheLastPacketsBeforeTheClose() throws Exception {
+        boolean before = PlayerChannels.stopped;
+        PlayerChannels.stopped = true;
+        try {
+            sendThroughAWrappedChannel(false);
+        } finally {
+            PlayerChannels.stopped = before;
+        }
+    }
+
+    private void sendThroughAWrappedChannel(boolean running) throws Exception {
+        ChannelInitializeListenerHolder.addListener(KEY,
+                ch -> ch.pipeline().addBefore("decoder", "plugin", new ChannelDuplexHandler()));
+        PlayerChannels.useLayer(new MessageLayer());
+        try (Arena arena = Arena.ofConfined()) {
+            long id = open(true);
+            PlayerChannel channel = PlayerChannels.get(id);
+            assertTrue(channel != null && channel.packetHandler() instanceof Connection);
+            List<Integer> seen = new CopyOnWriteArrayList<>();
+            List<Thread> threads = new CopyOnWriteArrayList<>();
+            EventLoop loop = wrap(EventLoop.class, channel.eventLoop(), "execute", args -> {
+                for (Field f : args[0].getClass().getDeclaredFields()) {
+                    if (f.getType() == Object.class) {
+                        f.setAccessible(true);
+                        try {
+                            seen.add((int) ((Message) f.get(args[0])).bytes()[0]);
+                        } catch (IllegalAccessException e) {
+                            throw new IllegalStateException(e);
+                        }
+                        threads.add(Thread.currentThread());
+                    }
+                }
+                return args;
+            }, null);
+            ((Connection) channel.packetHandler()).channel = wrap(Channel.class, channel, "eventLoop", null, loop);
+            assertTrue(channel.isWrapped());
+
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {1}, new byte[] {2}));
+            PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {3}));
+            PlayerChannels.event(id, PlayerChannels.EVENT_CLOSE, 0);
+            if (running) {
+                assertNull(emits.poll(200, TimeUnit.MILLISECONDS), "nothing leaves before the Server thread ran");
+            }
+            List<Integer> sent = new ArrayList<>();
+            boolean closed = false;
+            for (int i = 0; i < 100 && !closed; i++) {
+                if (running) {
+                    PlayerChannels.runWaiting();
+                }
+                for (Emit e = emits.poll(20, TimeUnit.MILLISECONDS); e != null; e = emits.poll()) {
+                    closed |= e.kind() == FrameSink.CLOSED;
+                    if (e.kind() == FrameSink.TO_CLIENT) {
+                        assertFalse(closed, "the close waits for the packets before it");
+                        e.frames().forEach(f -> sent.add((int) f[0]));
+                    }
+                }
+            }
+            assertTrue(closed);
+            assertEquals(List.of(1, 2, 3), seen);
+            assertEquals(List.of(1, 2, 3), sent);
+            if (running) {
+                assertEquals(Set.of(Thread.currentThread()), Set.copyOf(threads));
+            }
+        } finally {
+            PlayerChannels.useLayer(null);
+        }
     }
 
     @Test

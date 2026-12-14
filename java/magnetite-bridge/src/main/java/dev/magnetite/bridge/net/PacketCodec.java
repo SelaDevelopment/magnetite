@@ -12,7 +12,7 @@ import java.util.List;
 import org.jspecify.annotations.Nullable;
 
 /** The decoder and encoder of a player pipeline. */
-final class PacketCodec {
+public final class PacketCodec {
 
     private PacketCodec() {
     }
@@ -26,36 +26,46 @@ final class PacketCodec {
         throw new EncoderException("Cannot send " + msg.getClass().getName() + " to a client");
     }
 
+    /** Passes a frame from the client on as what handlers see. */
+    public static void read(ChannelHandlerContext ctx, Object msg) {
+        PacketLayer.Session session = ctx.channel() instanceof PlayerChannel p ? p.session() : null;
+        ctx.fireChannelRead(session != null && msg instanceof ByteBuf frame ? session.fromClient(frame) : msg);
+    }
+
+    /** Writes a message for the client as its frames. */
+    public static void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
+        PacketLayer.Session session = ctx.channel() instanceof PlayerChannel p ? p.session() : null;
+        List<ByteBuf> frames;
+        try {
+            frames = toFrames(msg, session);
+        } catch (RuntimeException e) {
+            ReferenceCountUtil.release(msg);
+            promise.setFailure(e);
+            return;
+        }
+        if (frames.isEmpty()) {
+            promise.setSuccess();
+            return;
+        }
+        for (int i = 0; i < frames.size() - 1; i++) {
+            ctx.write(frames.get(i));
+        }
+        ctx.write(frames.get(frames.size() - 1), promise);
+    }
+
     /** The vanilla decoder name, it turns client frames into packet objects. */
-    static final class Decoder extends ChannelInboundHandlerAdapter {
+    public static final class Decoder extends ChannelInboundHandlerAdapter {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
-            PacketLayer.Session session = ctx.channel() instanceof PlayerChannel p ? p.session() : null;
-            ctx.fireChannelRead(session != null && msg instanceof ByteBuf frame ? session.fromClient(frame) : msg);
+            read(ctx, msg);
         }
     }
 
     /** The vanilla encoder name, it turns packet objects back into frames. */
-    static final class Encoder extends ChannelOutboundHandlerAdapter {
+    public static final class Encoder extends ChannelOutboundHandlerAdapter {
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {
-            PacketLayer.Session session = ctx.channel() instanceof PlayerChannel p ? p.session() : null;
-            List<ByteBuf> frames;
-            try {
-                frames = toFrames(msg, session);
-            } catch (RuntimeException e) {
-                ReferenceCountUtil.release(msg);
-                promise.setFailure(e);
-                return;
-            }
-            if (frames.isEmpty()) {
-                promise.setSuccess();
-                return;
-            }
-            for (int i = 0; i < frames.size() - 1; i++) {
-                ctx.write(frames.get(i));
-            }
-            ctx.write(frames.get(frames.size() - 1), promise);
+            PacketCodec.write(ctx, msg, promise);
         }
     }
 }

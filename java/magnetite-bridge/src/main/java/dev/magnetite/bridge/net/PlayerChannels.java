@@ -26,9 +26,12 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -53,6 +56,8 @@ public final class PlayerChannels {
     public static final int EVENT_PLAY = 3;
     /** The host call for the pipeline of a player connection. */
     public static final int PLAYER_PIPELINE = 161;
+    /** The host call that says packets wait for the Server thread. */
+    public static final int PACKETS_WAIT = 165;
 
     /** Switches the connection of a player to pass through its channel. */
     @FunctionalInterface
@@ -73,8 +78,45 @@ public final class PlayerChannels {
     private static volatile FrameSink sink = NativeSink::emitFrames;
     private static volatile Hooker hooker = PlayerChannels::hookNative;
     private static volatile @Nullable PacketLayer layer;
+    private static final Queue<Runnable> WAITING = new ConcurrentLinkedQueue<>();
+    private static final AtomicBoolean TOLD = new AtomicBoolean();
+    static volatile boolean stopped;
 
     private PlayerChannels() {
+    }
+
+    // Queues work that plugins expect on the Server thread and tells Rust to look for it before the next tick.
+    static void onServerThread(Runnable task) {
+        if (stopped) {
+            task.run();
+            return;
+        }
+        WAITING.add(task);
+        if (TOLD.compareAndSet(false, true) && HostCall.available()) {
+            HostCall.call(PACKETS_WAIT, 0, new byte[0]);
+        }
+    }
+
+    /** Sends the packets that wait for the Server thread. Server thread only. */
+    public static void runWaiting() {
+        TOLD.set(false);
+        for (int left = WAITING.size(); left > 0; left--) {
+            Runnable task = WAITING.poll();
+            if (task == null) {
+                return;
+            }
+            try {
+                task.run();
+            } catch (RuntimeException e) {
+                LOGGER.log(Level.WARNING, "Could not send packets through a plugin channel", e);
+            }
+        }
+    }
+
+    /** Sends what still waits, and later packets without the Server thread, since it ends. */
+    public static void stopWaiting() {
+        stopped = true;
+        runWaiting();
     }
 
     /** Replaces where frames go, for tests that run without Rust. */
@@ -294,7 +336,7 @@ public final class PlayerChannels {
             return;
         }
         try {
-            channel.eventLoop().execute(task);
+            channel.eventLoop().execute(() -> channel.inOrder(task));
         } catch (RejectedExecutionException e) {
             // The event loops stopped with the server.
         }

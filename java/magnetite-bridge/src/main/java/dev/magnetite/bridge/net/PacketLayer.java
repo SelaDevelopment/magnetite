@@ -2,6 +2,8 @@ package dev.magnetite.bridge.net;
 
 import io.netty.buffer.ByteBuf;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelPipeline;
 import java.util.List;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
@@ -35,5 +37,17 @@ public interface PacketLayer {
 
         /** Marks that both directions are in the play phase. */
         void enterPlay();
+
+        /** Tells whether packets for the client are in the play phase. */
+        boolean inPlay();
+
+        /** Creates the decoder of the current state. */
+        ChannelHandler decoder();
+
+        /** Creates the encoder of the current state. */
+        ChannelHandler encoder();
+
+        /** Replaces the decoder and encoder that belong to an earlier state. */
+        void align(ChannelPipeline pipeline);
     }
 }

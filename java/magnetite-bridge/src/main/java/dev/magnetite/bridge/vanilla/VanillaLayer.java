@@ -2,6 +2,7 @@ package dev.magnetite.bridge.vanilla;
 
 import com.google.common.collect.MapMaker;
 import dev.magnetite.bridge.net.ConnectionHandler;
+import dev.magnetite.bridge.net.PacketCodec;
 import dev.magnetite.bridge.net.PacketInterest;
 import dev.magnetite.bridge.net.PacketLayer;
 import dev.magnetite.bridge.net.PlayerChannel;
@@ -9,11 +10,19 @@ import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
+import io.netty.channel.ChannelPipeline;
 import java.util.ArrayList;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Queue;
 import java.util.Set;
+import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 import net.minecraft.network.Connection;
+import net.minecraft.network.PacketListener;
+import net.minecraft.network.ProtocolInfo;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
@@ -31,6 +40,14 @@ final class VanillaLayer implements PacketLayer {
     // Which ids of each state and direction plugins want as objects, for one wanted set version.
     private record Wanted(Protocols protocols, int version, boolean[][][] ids, boolean bundles) {
     }
+
+    // A packet a plugin sent, with the frames it comes back as.
+    private record Sent(Packet<?> packet, List<byte[]> frames, long at) {
+    }
+
+    // How many sent packets one frame is compared with, and how long one may take to come back.
+    private static final int SENT_DEPTH = 64;
+    private static final long SENT_NANOS = TimeUnit.SECONDS.toNanos(10);
 
     private volatile @Nullable Wanted wanted;
 
@@ -161,6 +178,7 @@ final class VanillaLayer implements PacketLayer {
     /** The codec state of one channel. Each direction is tracked where frames enter and leave. */
     final class Session implements PacketLayer.Session {
         private final Map<Object, byte[]> originals = new MapMaker().weakKeys().makeMap();
+        private final Queue<Sent> sent = new ConcurrentLinkedQueue<>();
         private volatile @Nullable Connection connection;
         private int inDecode;
         private int inEncode;
@@ -200,6 +218,19 @@ final class VanillaLayer implements PacketLayer {
             Wanted w = objects ? wanted() : null;
             for (int i = 0; i < frames.size(); i++) {
                 ByteBuf frame = frames.get(i);
+                Sent own = w == null ? null : claim(frames, i);
+                if (own != null) {
+                    for (ByteBuf part : frames.subList(i, i + own.frames.size())) {
+                        track(id(part), part);
+                        part.release();
+                    }
+                    if (own.packet instanceof Record && own.frames.size() == 1) {
+                        originals.put(own.packet, own.frames.get(0));
+                    }
+                    out.add(own.packet);
+                    i += own.frames.size() - 1;
+                    continue;
+                }
                 int id = id(frame);
                 int state = outDecode;
                 outDecode = advance(state, Protocols.CLIENTBOUND, id, frame);
@@ -230,6 +261,94 @@ final class VanillaLayer implements PacketLayer {
                 i = end;
             }
             return out;
+        }
+
+        /** Notes a packet a plugin sends before its frames pass Rust. */
+        void expect(Packet<?> packet, List<byte[]> frames) {
+            sent.add(new Sent(packet, frames, System.nanoTime()));
+        }
+
+        /** Drops a noted packet Rust refused. */
+        void forget(Packet<?> packet) {
+            sent.removeIf(s -> s.packet == packet);
+        }
+
+        // The noted packet whose frames start here, if any.
+        private @Nullable Sent claim(List<ByteBuf> frames, int from) {
+            if (sent.isEmpty() || outDecode != Protocols.PLAY) {
+                return null;
+            }
+            long now = System.nanoTime();
+            int seen = 0;
+            for (Iterator<Sent> it = sent.iterator(); it.hasNext() && seen < SENT_DEPTH; seen++) {
+                Sent s = it.next();
+                if (matches(s.frames, frames, from)) {
+                    it.remove();
+                    return s;
+                }
+                if (now - s.at > SENT_NANOS) {
+                    it.remove();
+                }
+            }
+            return null;
+        }
+
+        private static boolean matches(List<byte[]> want, List<ByteBuf> frames, int from) {
+            if (want.isEmpty() || want.size() > frames.size() - from) {
+                return false;
+            }
+            for (int i = 0; i < want.size(); i++) {
+                ByteBuf frame = frames.get(from + i);
+                byte[] bytes = want.get(i);
+                if (frame.readableBytes() != bytes.length || !ByteBufUtil.equals(frame, Unpooled.wrappedBuffer(bytes))) {
+                    return false;
+                }
+            }
+            return true;
+        }
+
+        int clientState() {
+            return inDecode;
+        }
+
+        int serverState() {
+            return outEncode;
+        }
+
+        @Override
+        public boolean inPlay() {
+            return outDecode == Protocols.PLAY;
+        }
+
+        @Override
+        public ChannelHandler decoder() {
+            ProtocolInfo<?> info = VanillaRuntime.protocols().table(inDecode, Protocols.SERVERBOUND).info;
+            return info == null ? new PacketCodec.Decoder() : decoder(info);
+        }
+
+        private <T extends PacketListener> ChannelHandler decoder(ProtocolInfo<T> info) {
+            return new FrameDecoder<>(info, this, inDecode);
+        }
+
+        @Override
+        public ChannelHandler encoder() {
+            ProtocolInfo<?> info = VanillaRuntime.protocols().table(outEncode, Protocols.CLIENTBOUND).info;
+            return info == null ? new PacketCodec.Encoder() : encoder(info);
+        }
+
+        private <T extends PacketListener> ChannelHandler encoder(ProtocolInfo<T> info) {
+            return new FrameEncoder<>(info, this, outEncode);
+        }
+
+        @Override
+        public void align(ChannelPipeline pipeline) {
+            if (pipeline.get("decoder") instanceof FrameDecoder<?> d && d.state != inDecode) {
+                pipeline.replace(d, "decoder", decoder());
+            }
+            ChannelHandler old = pipeline.get("encoder");
+            if (old instanceof PacketCodec.Encoder || old instanceof FrameEncoder<?> e && e.state != outEncode) {
+                pipeline.replace(old, "encoder", encoder());
+            }
         }
 
         // Follows the menu the client shows, from the packets that open and close one.

@@ -617,7 +617,7 @@ impl Game {
             if sprinting {
                 next = now;
             } else if next > now {
-                std::thread::sleep(next - now);
+                self.idle(next);
             } else if now - next > Duration::from_secs(2) {
                 // Too far behind; skip ahead instead of catching up.
                 next = now;
@@ -640,6 +640,25 @@ impl Game {
                 vec![],
             ));
         }
+    }
+
+    // Sleeps until the next tick and sends the packets that wait for this thread in between.
+    fn idle(&mut self, until: Instant) {
+        const STEP: Duration = Duration::from_millis(2);
+        while crate::plugin_packets::watched()
+            && until.saturating_duration_since(Instant::now()) > STEP
+        {
+            std::thread::sleep(STEP);
+            if crate::plugin_packets::take_waiting() {
+                crate::world_access::bind(self);
+                if let Some(b) = &self.bridge {
+                    crate::plugin_hooks::flush();
+                    b.run_tasks(-1);
+                }
+                crate::world_access::unbind();
+            }
+        }
+        std::thread::sleep(until.saturating_duration_since(Instant::now()));
     }
 
     // While paused only connections, console and remote commands run.

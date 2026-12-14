@@ -6,6 +6,7 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::packets::play::SetEntityData;
 use magnetite_protocol::{Packet, read_varint};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Host call that sends frames plugins built to one player.
 pub(crate) const PACKET_SEND: i32 = 160;
@@ -15,6 +16,29 @@ pub(crate) const REGISTRY_DATA: i32 = 162;
 
 /// Host call that returns the synched entity data of a player as its packet.
 pub(crate) const ENTITY_DATA: i32 = 164;
+
+/// Host call that says packets wait for the Server thread.
+pub(crate) const PACKETS_WAIT: i32 = 165;
+
+// Set by the first packet that waits, so servers without such plugins sleep through the idle time.
+static WATCHED: AtomicBool = AtomicBool::new(false);
+static WAITING: AtomicBool = AtomicBool::new(false);
+
+/// Notes that packets wait for the Server thread.
+pub(crate) fn note_waiting() {
+    WAITING.store(true, Ordering::Release);
+    WATCHED.store(true, Ordering::Relaxed);
+}
+
+/// True once a plugin made packets wait for the Server thread.
+pub(crate) fn watched() -> bool {
+    WATCHED.load(Ordering::Relaxed)
+}
+
+/// True when packets wait, at most once per note.
+pub(crate) fn take_waiting() -> bool {
+    WAITING.swap(false, Ordering::Acquire)
+}
 
 /// The most frames one call carries, the vanilla bundle limit and its two delimiters.
 const MAX_FRAMES: i32 = 4098;

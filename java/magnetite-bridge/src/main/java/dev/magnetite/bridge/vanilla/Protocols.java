@@ -51,15 +51,18 @@ final class Protocols {
 
     /** One state and direction. */
     static final class Table {
+        final @Nullable ProtocolInfo<?> info;
         final @Nullable StreamCodec<ByteBuf, Packet<?>> codec;
         final PacketType<?>[] types;
         final Class<?>[] classes;
         final boolean[] terminal;
         final int delimiter;
 
-        Table(@Nullable StreamCodec<ByteBuf, Packet<?>> codec, PacketType<?>[] types, Class<?>[] classes,
-                boolean[] terminal, int delimiter) {
-            this.codec = codec;
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        Table(@Nullable ProtocolInfo<?> info, PacketType<?>[] types, Class<?>[] classes, boolean[] terminal,
+                int delimiter) {
+            this.info = info;
+            this.codec = info == null ? null : (StreamCodec) info.codec();
             this.types = types;
             this.classes = classes;
             this.terminal = terminal;
@@ -150,7 +153,7 @@ final class Protocols {
                 }
             }
         }
-        tables[state][dir] = new Table((StreamCodec) info.codec(), types, classes, terminal, delimiter);
+        tables[state][dir] = new Table(info, types, classes, terminal, delimiter);
     }
 
     Table table(int state, int dir) {

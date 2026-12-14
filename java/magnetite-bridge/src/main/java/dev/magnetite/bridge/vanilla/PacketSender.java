@@ -3,6 +3,8 @@ package dev.magnetite.bridge.vanilla;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.logging.NativeLogHandler;
+import dev.magnetite.bridge.net.PlayerChannel;
+import dev.magnetite.bridge.net.PlayerChannels;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
@@ -14,6 +16,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import net.minecraft.network.protocol.BundlePacket;
 import net.minecraft.network.protocol.Packet;
+import net.minecraft.server.level.ServerPlayer;
 
 /** Sends packets plugins build to a player, written by the Minecraft codec and sent by Rust. */
 public final class PacketSender {
@@ -28,7 +31,7 @@ public final class PacketSender {
     }
 
     /** Sends a play packet to a player, with nothing sent to a player who left. */
-    public static void send(int entityId, Packet<?> packet) {
+    public static void send(ServerPlayer player, Packet<?> packet) {
         List<byte[]> frames = new ArrayList<>();
         try {
             frames(packet, frames);
@@ -38,11 +41,21 @@ public final class PacketSender {
             }
             return;
         }
-        Wire.Writer w = new Wire.Writer().i32(entityId).i32(frames.size());
+        // A plugin that wraps the channel gets this very object back, not a copy read from the frames.
+        PlayerChannel channel = PlayerChannels.of(player.getUUID());
+        VanillaLayer.Session session = channel != null && channel.isWrapped()
+                && channel.session() instanceof VanillaLayer.Session s ? s : null;
+        if (session != null) {
+            session.expect(packet, frames);
+        }
+        Wire.Writer w = new Wire.Writer().i32(player.getId()).i32(frames.size());
         for (byte[] frame : frames) {
             w.bytes(frame);
         }
         HostCall.Result result = HostCall.call(PACKET_SEND, 0, w.toBytes());
+        if (!result.ok() && session != null) {
+            session.forget(packet);
+        }
         if (!result.ok() && WARNED.add(packet.getClass())) {
             LOGGER.warning("Rust refused " + packet.getClass().getName() + " with code " + result.code() + ", it is dropped");
         }

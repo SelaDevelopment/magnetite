@@ -39,6 +39,7 @@ import dev.magnetite.bridge.inventory.MagnetiteItemFactory;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.logging.NativeLogHandler;
 import dev.magnetite.bridge.map.MagnetiteMapView;
+import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.plugin.PluginHost;
 import dev.magnetite.bridge.registry.EmptyTag;
@@ -655,6 +656,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         asyncScheduler.cancelAll();
         pool.shutdown(2000);
         chat.shutdown();
+        PlayerChannels.stopWaiting();
         flags.clear();
         logger.info("Magnetite bridge stopped");
     }

@@ -36,7 +36,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 8 | player_teleport | int, int id, ptr double pos | x, y, z, yaw, pitch. Applied in the next commit phase, returns 1 |
 | 9 | broadcast | void, ptr json, int len | |
 | 10 | player_tile | int, int id, ptr int out | Tile x and z |
-| 11 | up_run_tasks | void, long tick | Main window, runs sync tasks |
+| 11 | up_run_tasks | void, long tick | Main window, runs sync tasks. A negative tick only sends the packets that wait for the Server thread |
 | 12 | up_player_join | void, int id | Called after the player spawns |
 | 13 | up_player_quit | void, int id | |
 | 14 | up_player_moves | void, int count, ptr int ids, ptr double moves, ptr byte cancelled | Ten doubles per move, from then to |
@@ -204,6 +204,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 162 | Registry data | 1 to get the frames too, else 0 | the registry generation, then the frames as a count and the registry data and tags packets |
 | 163 | Java memory | the memory figures of the JVM | none |
 | 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
+| 165 | Packets wait | none | none, Rust then runs up_run_tasks with a negative tick before the next tick |
 | 160 | Send frames | player, count, then each packet as its id and body, at most 4098 | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration |
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |

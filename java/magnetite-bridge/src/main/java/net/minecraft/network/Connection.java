@@ -39,7 +39,7 @@ public class Connection extends ConnectionHandler {
     /** Sends a packet to the client. */
     public void send(Packet<?> packet) {
         if (packetListener instanceof ServerGamePacketListenerImpl game) {
-            PacketSender.send(game.player.getId(), packet);
+            PacketSender.send(game.player, packet);
         }
     }
 

@@ -32,6 +32,7 @@ import dev.magnetite.bridge.entity.NameCache;
 import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.map.MapPusher;
+import dev.magnetite.bridge.net.PlayerChannels;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.foreign.MemorySegment;
 import java.net.InetAddress;
@@ -97,6 +98,11 @@ public final class Dispatcher implements UpcallHandler {
 
     @Override
     public void runTasks(long tick) {
+        PlayerChannels.runWaiting();
+        if (tick < 0) {
+            // Rust asks between ticks while packets wait.
+            return;
+        }
         long start = System.nanoTime();
         server.runInternalTasks();
         if (ServerTickStartEvent.getHandlerList().getRegisteredListeners().length > 0) {
