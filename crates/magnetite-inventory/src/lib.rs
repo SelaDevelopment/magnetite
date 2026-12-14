@@ -19,7 +19,8 @@ mod workstations;
 pub use display::display;
 pub use layout::{fuel_ticks, inventory_menu, is_fuel, new_menu};
 pub use menu::{
-    Event, Kind, Loc, Menu, MountFacts, OFFHAND, OUTSIDE, Out, Remote, Role, Slot, WorkstationState,
+    Drag, Event, Kind, Loc, Menu, MountFacts, OFFHAND, OUTSIDE, Out, Remote, Role, Slot,
+    WorkstationState,
 };
 pub use recipe::{
     Cook, Grid, Ingredient, PluginRecipe, Recipe, Recipes, change_plugin_recipes, recipes,

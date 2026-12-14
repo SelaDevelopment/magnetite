@@ -32,7 +32,7 @@ pub(crate) fn properties(host: &GameHost, id: i32, link: &Link) -> Vec<Property>
         .unwrap_or_else(|| link.profile.properties.clone())
 }
 
-fn write_properties(w: &mut WireWriter, list: &[Property]) {
+pub(crate) fn write_properties(w: &mut WireWriter, list: &[Property]) {
     w.int(list.len() as i32);
     for p in list {
         w.str(&p.name).str(&p.value);

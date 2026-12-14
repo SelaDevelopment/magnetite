@@ -5,9 +5,12 @@ import com.destroystokyo.paper.network.StatusClient;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.world.KeyLootTable;
 import dev.magnetite.bridge.world.LootRandom;
 import dev.magnetite.bridge.world.Worlds;
+import io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction;
+import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
 import io.papermc.paper.loot.LootContextKeys;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.world.WorldClock;
@@ -22,6 +25,7 @@ import java.util.UUID;
 import java.util.logging.Level;
 import net.kyori.adventure.pointer.Pointers;
 import net.kyori.adventure.text.Component;
+import org.bukkit.Chunk;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Raid;
@@ -35,12 +39,15 @@ import org.bukkit.damage.DamageSource;
 import org.bukkit.damage.DamageType;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Hanging;
+import org.bukkit.entity.ItemFrame;
 import org.bukkit.entity.LightningStrike;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.Raider;
 import org.bukkit.entity.Vehicle;
 import org.bukkit.event.Event;
+import org.bukkit.event.entity.EntityDismountEvent;
+import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.hanging.HangingBreakByEntityEvent;
 import org.bukkit.event.hanging.HangingBreakEvent;
 import org.bukkit.event.hanging.HangingPlaceEvent;
@@ -59,6 +66,8 @@ import org.bukkit.event.weather.LightningStrikeEvent;
 import org.bukkit.event.weather.ThunderChangeEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
 import org.bukkit.event.world.ClockTimeSkipEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.LootGenerateEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
@@ -71,7 +80,7 @@ import org.bukkit.loot.LootContext;
 import org.bukkit.util.CachedServerIcon;
 import org.jspecify.annotations.Nullable;
 
-/** Vehicle, hanging, weather, world, ping and raid events 132 to 139, and the loot event 144. */
+/** Vehicle, hanging, weather, world, ping, raid, loot, item frame and chunk entity events. */
 @SuppressWarnings({"deprecation", "removal"})
 final class WorldHookEvents {
 
@@ -96,6 +105,8 @@ final class WorldHookEvents {
             case WORLD_CHANGE -> worldChange(e);
             case RAID -> raid(e);
             case LOOT_GENERATE -> lootGenerate(e);
+            case ITEM_FRAME -> itemFrame(e);
+            case CHUNK_ENTITIES -> chunkEntities(e);
             default -> NONE;
         };
     }
@@ -179,6 +190,12 @@ final class WorldHookEvents {
     private static byte[] vehicle(EventIn e) {
         int sub = e.i32();
         Entity entity = e.entity();
+        if (sub == 2) {
+            return mount(e, entity, e.entity());
+        }
+        if (sub == 3) {
+            return dismount(e, entity, e.entity(), e.flag());
+        }
         if (!(entity instanceof Vehicle vehicle)) {
             return NONE;
         }
@@ -192,25 +209,6 @@ final class WorldHookEvents {
                 Entity attacker = e.entity();
                 DamageSource source = source(e.text(), attacker, vehicle.getLocation());
                 VehicleDestroyEvent event = new VehicleDestroyEvent(vehicle, source, attacker);
-                call(e, event);
-                return EventIn.result(event.isCancelled()).toBytes();
-            }
-            case 2 -> {
-                Entity rider = e.entity();
-                if (rider == null) {
-                    return NONE;
-                }
-                VehicleEnterEvent event = new VehicleEnterEvent(vehicle, rider);
-                call(e, event);
-                return EventIn.result(event.isCancelled()).toBytes();
-            }
-            case 3 -> {
-                Entity rider = e.entity();
-                boolean cancellable = e.flag();
-                if (!(rider instanceof LivingEntity living)) {
-                    return NONE;
-                }
-                VehicleExitEvent event = new VehicleExitEvent(vehicle, living, cancellable);
                 call(e, event);
                 return EventIn.result(event.isCancelled()).toBytes();
             }
@@ -233,6 +231,71 @@ final class WorldHookEvents {
                 return EventIn.result(event.isCancelled(), bits).toBytes();
             }
         }
+    }
+
+    // Vehicles ask about living riders first, then every entity asks about every rider.
+    private static byte[] mount(EventIn e, @Nullable Entity mount, @Nullable Entity rider) {
+        if (mount == null || rider == null) {
+            return NONE;
+        }
+        if (mount instanceof Vehicle vehicle && rider instanceof LivingEntity) {
+            VehicleEnterEvent event = new VehicleEnterEvent(vehicle, rider);
+            call(e, event);
+            if (event.isCancelled()) {
+                return EventIn.result(true).toBytes();
+            }
+        }
+        EntityMountEvent event = new EntityMountEvent(rider, mount);
+        call(e, event);
+        return EventIn.result(event.isCancelled()).toBytes();
+    }
+
+    private static byte[] dismount(EventIn e, @Nullable Entity mount, @Nullable Entity rider, boolean cancellable) {
+        if (mount == null || rider == null) {
+            return NONE;
+        }
+        if (mount instanceof Vehicle vehicle && rider instanceof LivingEntity living) {
+            VehicleExitEvent event = new VehicleExitEvent(vehicle, living, cancellable);
+            call(e, event);
+            if (cancellable && event.isCancelled()) {
+                return EventIn.result(true).toBytes();
+            }
+        }
+        EntityDismountEvent event = new EntityDismountEvent(rider, mount, cancellable);
+        call(e, event);
+        return EventIn.result(event.isCancelled()).toBytes();
+    }
+
+    // The frame, the player, what it does and the item. Bit 2 when a listener set another item, which follows.
+    private static byte[] itemFrame(EventIn e) {
+        Entity entity = e.entity();
+        MagnetitePlayer player = e.player(e.i32());
+        ItemFrameChangeAction action = ItemFrameChangeAction.values()[e.i32()];
+        ItemStack item = e.item();
+        if (!(entity instanceof ItemFrame frame) || player == null) {
+            return NONE;
+        }
+        PlayerItemFrameChangeEvent event = new PlayerItemFrameChangeEvent(player, frame, item.clone(), action);
+        call(e, event);
+        if (event.isCancelled() || event.getItemStack().equals(item)) {
+            return EventIn.result(event.isCancelled()).toBytes();
+        }
+        return EventIn.result(false, 2).bytes(ItemCodec.encode(event.getItemStack())).toBytes();
+    }
+
+    // Chunk, whether it loaded, and the ids of its entities.
+    private static byte[] chunkEntities(EventIn e) {
+        Chunk chunk = e.world.getChunkAt(e.i32(), e.i32());
+        boolean loaded = e.flag();
+        List<Entity> entities = new ArrayList<>();
+        for (int n = e.i32(); n > 0; n--) {
+            Entity entity = e.byId(e.i32());
+            if (entity != null) {
+                entities.add(entity);
+            }
+        }
+        call(e, loaded ? new EntitiesLoadEvent(chunk, entities) : new EntitiesUnloadEvent(chunk, entities));
+        return NONE;
     }
 
     // The vehicle, then from and to with yaw and pitch. Always batched, never cancelled.

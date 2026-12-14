@@ -520,6 +520,8 @@ impl Game {
                 crate::pipelines::install(&self.net, b);
                 self.net
                     .set_ping_hook(Arc::new(crate::world_events::PingHook(b)));
+                self.net
+                    .set_configure_hook(Arc::new(crate::configuring::Hook(b)));
                 self.bridge = Some(b);
             }
             Err(e) => tracing::error!("plugins disabled, bridge failed to start: {e:#}"),
@@ -964,8 +966,22 @@ impl Game {
     }
 
     // Tells plugins about a chunk that just loaded, new when it was generated just now.
-    fn chunk_loaded_event(&self, pos: ChunkPos, fresh: bool) {
+    fn chunk_loaded_event(&mut self, pos: ChunkPos, fresh: bool) {
         crate::plugin_events::chunk_loaded(self.dims.active, pos.x, pos.z, fresh);
+        self.chunk_entities_event(pos, true);
+    }
+
+    // Tells plugins which entities loaded with a chunk or leave with it, players aside.
+    fn chunk_entities_event(&mut self, pos: ChunkPos, loaded: bool) {
+        if !crate::plugin_events::listening(magnetite_jvm::events::CHUNK_ENTITIES) {
+            return;
+        }
+        let Some(cell) = self.chunks.get_mut(&pos) else {
+            return;
+        };
+        let mut ids = cell.inner_mut().entities.clone();
+        ids.retain(|&id| self.entities.get(id).is_some_and(|e| !e.is_player()));
+        crate::plugin_events::chunk_entities(self.dims.active, pos.x, pos.z, loaded, &ids);
     }
 
     // True when old block populators wait for a never saved flat chunk, which is then saved.
@@ -1232,6 +1248,7 @@ impl Game {
         for pos in gone {
             let dim = self.dims.active;
             crate::plugin_events::chunk(magnetite_jvm::events::CHUNK_UNLOAD, dim, pos.x, pos.z);
+            self.chunk_entities_event(pos, false);
             self.unload_chunk(pos);
         }
         if let Some(cg) = &self.chunkgen {

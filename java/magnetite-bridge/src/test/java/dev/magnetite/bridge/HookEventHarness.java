@@ -1,26 +1,42 @@
 package dev.magnetite.bridge;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import com.destroystokyo.paper.ClientOption;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import io.papermc.paper.connection.PlayerConfigurationConnection;
+import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
+import io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction;
+import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
 import java.lang.foreign.Arena;
 import java.lang.foreign.MemorySegment;
+import java.lang.reflect.Field;
+import java.net.URI;
 import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import net.kyori.adventure.resource.ResourcePackInfo;
+import net.kyori.adventure.resource.ResourcePackRequest;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.damage.DamageSource;
+import org.bukkit.entity.EntityType;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.EventPriority;
@@ -40,6 +56,8 @@ import org.bukkit.event.entity.EntityCombustByBlockEvent;
 import org.bukkit.event.entity.EntityCombustEvent;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
+import org.bukkit.event.entity.EntityDismountEvent;
+import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityRegainHealthEvent;
 import org.bukkit.event.entity.EntityTameEvent;
 import org.bukkit.event.entity.EntityTeleportEvent;
@@ -49,8 +67,13 @@ import org.bukkit.event.entity.ProjectileHitEvent;
 import org.bukkit.event.entity.SlimeSplitEvent;
 import org.bukkit.event.entity.VillagerAcquireTradeEvent;
 import org.bukkit.event.entity.VillagerReplenishTradeEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.vehicle.VehicleDamageEvent;
+import org.bukkit.event.vehicle.VehicleEnterEvent;
+import org.bukkit.event.vehicle.VehicleExitEvent;
 import org.bukkit.event.weather.WeatherChangeEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.TimeSkipEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
@@ -91,6 +114,9 @@ final class HookEventHarness {
             h.movesAndClocks();
             h.lifeEvents();
             h.hitsAndDoors();
+            h.ridesAndFrames();
+            h.drags();
+            withHostCalls(h::configuration);
         } finally {
             server.run(() -> {
                 HandlerList.unregisterAll(h.owner);
@@ -108,6 +134,119 @@ final class HookEventHarness {
             }, plugin);
             return null;
         });
+    }
+
+    // A ride fires the vehicle event and the entity event, and frames and chunks name what changes.
+    private void ridesAndFrames() throws Exception {
+        on(VehicleEnterEvent.class, e -> seen.add("enter " + e.getVehicle().getType()));
+        on(VehicleExitEvent.class, e -> seen.add("exit " + e.isCancellable()));
+        on(EntityMountEvent.class, e -> {
+            seen.add("mount " + e.getMount().getType());
+            e.setCancelled(e.getMount().getType() == EntityType.ZOMBIE);
+        });
+        on(EntityDismountEvent.class, e -> seen.add("dismount " + e.getDismounted().getType()));
+        on(PlayerItemFrameChangeEvent.class, e -> {
+            seen.add(e.getAction() + " " + e.getItemStack().getType());
+            e.setCancelled(e.getAction() == ItemFrameChangeAction.REMOVE);
+            e.setItemStack(new ItemStack(Material.GOLD_BLOCK));
+        });
+        on(EntitiesLoadEvent.class, e -> seen.add("load " + e.getChunk().getX() + " " + e.getEntities().size()));
+        on(EntitiesUnloadEvent.class, e -> seen.add("unload " + e.getChunk().getZ()));
+        fire(132, zombie(mob(new Wire.Writer().i32(0).i32(2), "minecraft:oak_boat")));
+        byte[] refused = fire(132, zombie(zombie(new Wire.Writer().i32(0).i32(2))));
+        assertEquals(1, refused[0] & 1, "entities that are no vehicle can be mounted too");
+        fire(132, zombie(mob(new Wire.Writer().i32(0).i32(3), "minecraft:oak_boat")).i32(1));
+        byte[] stone = ItemCodec.encode(new ItemStack(Material.STONE));
+        byte[] placed = fire(150, mob(new Wire.Writer().i32(0), "minecraft:item_frame").i32(STEVE).i32(0).bytes(stone));
+        assertEquals(2, placed[0]);
+        assertEquals(Material.GOLD_BLOCK, ItemCodec.decode(result(placed).bytes()).getType());
+        byte[] kept = fire(150, mob(new Wire.Writer().i32(0), "minecraft:item_frame").i32(STEVE).i32(1).bytes(stone));
+        assertEquals(1, kept[0]);
+        fire(151, new Wire.Writer().i32(0).i32(2).i32(3).i32(1).i32(1).i32(STEVE));
+        fire(151, new Wire.Writer().i32(0).i32(2).i32(3).i32(0).i32(0));
+        assertEquals(List.of("enter OAK_BOAT", "mount OAK_BOAT", "mount ZOMBIE", "exit true", "dismount OAK_BOAT",
+                "PLACE STONE", "REMOVE STONE", "load 2 1", "unload 3"), seen);
+        seen.clear();
+    }
+
+    // Slots 9 and 10 take three stones each and one stays on the cursor.
+    private Wire.Writer drag() {
+        Wire.Writer w = new Wire.Writer().i32(STEVE).i32(0).i32(0).i32(0).i32(0);
+        w.bytes(ItemCodec.encode(new ItemStack(Material.STONE, 7))).bytes(ItemCodec.encode(new ItemStack(Material.STONE)));
+        byte[] three = ItemCodec.encode(new ItemStack(Material.STONE, 3));
+        return w.i32(2).i32(9).bytes(three).i32(10).bytes(three);
+    }
+
+    private void drags() throws Exception {
+        boolean[] cancel = {false};
+        on(InventoryDragEvent.class, e -> {
+            seen.add(e.getType() + " " + e.getOldCursor().getAmount() + " " + e.getRawSlots() + " "
+                    + e.getNewItems().get(9).getAmount());
+            e.setCursor(new ItemStack(Material.GOLD_BLOCK));
+            e.setCancelled(cancel[0]);
+        });
+        byte[] changed = fire(152, drag());
+        assertEquals(2, changed[0]);
+        assertEquals(Material.GOLD_BLOCK, ItemCodec.decode(result(changed).bytes()).getType());
+        cancel[0] = true;
+        assertEquals(1, fire(152, drag())[0]);
+        assertEquals(List.of("EVEN 7 [9, 10] 3", "EVEN 7 [9, 10] 3"), seen);
+        seen.clear();
+    }
+
+    // Runs a check with the host calls the harness table leaves out.
+    private static void withHostCalls(Callable<Void> check) throws Exception {
+        Field current = NativeTable.class.getDeclaredField("current");
+        current.setAccessible(true);
+        Object previous = current.get(null);
+        current.set(null, MenuViewHarness.withHostCall((NativeTable) previous));
+        try {
+            check.call();
+        } finally {
+            current.set(null, previous);
+        }
+    }
+
+    // A listener offers a pack and asks for a cookie, and the answers reach it until the phase ends.
+    private Void configuration() throws Exception {
+        UUID pack = new UUID(1, 2);
+        List<PlayerConfigurationConnection> held = new CopyOnWriteArrayList<>();
+        List<CompletableFuture<byte[]>> cookies = new CopyOnWriteArrayList<>();
+        on(AsyncPlayerConnectionConfigureEvent.class, e -> {
+            PlayerConfigurationConnection c = e.getConnection();
+            held.add(c);
+            seen.add(c.getProfile().getName() + " " + c.getClientAddress().getPort() + " "
+                    + c.getVirtualHost().getHostString() + " " + c.getClientOption(ClientOption.VIEW_DISTANCE));
+            c.getAudience().sendResourcePacks(ResourcePackRequest.resourcePackRequest()
+                    .packs(ResourcePackInfo.resourcePackInfo(pack, URI.create("https://example.com/a.zip"), "ab"))
+                    .callback((id, status, audience) -> seen.add(id.equals(pack) + " " + status)));
+            cookies.add(c.retrieveCookie(new NamespacedKey("shop", "id")));
+            cookies.add(c.retrieveCookie(new NamespacedKey("shop", "late")));
+        });
+        Wire.Writer joining = new Wire.Writer().i32(40).text("Alex").i64(3).i64(4).i32(0);
+        joining.i32(1).text("127.0.0.1").i32(5000).i32(0).text("play.example.com:25565").i32(0).text("vanilla");
+        joining.text("en_us").i32(12).i32(0).i32(1).i32(127).i32(1).i32(0).i32(1).i32(0);
+        fireAsync(153, joining);
+        fireAsync(154, new Wire.Writer().i32(40).i32(0).i64(1).i64(2).i32(3));
+        fireAsync(154, new Wire.Writer().i32(40).i32(0).i64(1).i64(2).i32(0));
+        fireAsync(154, new Wire.Writer().i32(40).i32(1).text("shop:id").i32(1).bytes(new byte[] {5}));
+        assertEquals(List.of("Alex 5000 play.example.com 12", "true ACCEPTED", "true SUCCESSFULLY_LOADED"), seen);
+        assertArrayEquals(new byte[] {5}, cookies.get(0).get(5, TimeUnit.SECONDS));
+        assertTrue(held.get(0).isConnected());
+        fireAsync(154, new Wire.Writer().i32(40).i32(2));
+        assertFalse(held.get(0).isConnected());
+        assertTrue(cookies.get(1).isCompletedExceptionally(), "nothing answers a connection that ended");
+        seen.clear();
+        return null;
+    }
+
+    // Fires one event on this thread, as the network workers do.
+    private static void fireAsync(int kind, Wire.Writer payload) {
+        byte[] bytes = payload.toBytes();
+        try (Arena arena = Arena.ofConfined()) {
+            MemorySegment in = arena.allocateFrom(JAVA_BYTE, bytes);
+            assertTrue(Upcalls.event(kind, in, bytes.length, arena.allocate(256), 256) >= 0);
+        }
     }
 
     // Fires one event through the upcall body and returns the result bytes.

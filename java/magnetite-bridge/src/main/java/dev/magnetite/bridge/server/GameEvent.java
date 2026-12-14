@@ -5,6 +5,7 @@ import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
+import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.inventory.TradeResultUpdateEvent;
 import io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent;
 import io.papermc.paper.event.player.PlayerAdvancementRevokeEvent;
@@ -12,6 +13,7 @@ import io.papermc.paper.event.player.PlayerArmSwingEvent;
 import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import io.papermc.paper.event.player.PlayerCustomClickEvent;
+import io.papermc.paper.event.player.PlayerItemFrameChangeEvent;
 import io.papermc.paper.event.player.PlayerPurchaseEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.util.List;
@@ -52,8 +54,10 @@ import org.bukkit.event.entity.EntityChangeBlockEvent;
 import org.bukkit.event.entity.EntityCombustEvent;
 import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityDeathEvent;
+import org.bukkit.event.entity.EntityDismountEvent;
 import org.bukkit.event.entity.EntityDropItemEvent;
 import org.bukkit.event.entity.EntityExplodeEvent;
+import org.bukkit.event.entity.EntityMountEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.EntityPoseChangeEvent;
 import org.bukkit.event.entity.EntityPotionEffectEvent;
@@ -144,6 +148,8 @@ import org.bukkit.event.world.ChunkLoadEvent;
 import org.bukkit.event.world.ChunkPopulateEvent;
 import org.bukkit.event.world.ChunkUnloadEvent;
 import org.bukkit.event.world.ClockTimeSkipEvent;
+import org.bukkit.event.world.EntitiesLoadEvent;
+import org.bukkit.event.world.EntitiesUnloadEvent;
 import org.bukkit.event.world.LootGenerateEvent;
 import org.bukkit.event.world.PortalCreateEvent;
 import org.bukkit.event.world.SpawnChangeEvent;
@@ -165,7 +171,7 @@ public enum GameEvent {
     /** Player died. */
     PLAYER_DEATH(21, PlayerDeathEvent::getHandlerList),
     /** Player clicked in a menu. */
-    INVENTORY_CLICK(22, InventoryClickEvent::getHandlerList, InventoryDragEvent::getHandlerList),
+    INVENTORY_CLICK(22, InventoryClickEvent::getHandlerList),
     /** Menu closed. */
     INVENTORY_CLOSE(23, InventoryCloseEvent::getHandlerList),
     /** Menu about to open. */
@@ -378,6 +384,8 @@ public enum GameEvent {
             VehicleDestroyEvent::getHandlerList,
             VehicleEnterEvent::getHandlerList,
             VehicleExitEvent::getHandlerList,
+            EntityMountEvent::getHandlerList,
+            EntityDismountEvent::getHandlerList,
             VehicleDamageEvent::getHandlerList,
             VehicleCollisionEvent::getHandlerList),
     /** Vehicles moved, sent as batches. */
@@ -425,7 +433,17 @@ public enum GameEvent {
     /** A player clicked an entity id the server has no entity for. */
     USE_UNKNOWN_ENTITY(148, PlayerUseUnknownEntityEvent::getHandlerList),
     /** The client of a player shows its world. */
-    CLIENT_LOADED(149, PlayerClientLoadedWorldEvent::getHandlerList);
+    CLIENT_LOADED(149, PlayerClientLoadedWorldEvent::getHandlerList),
+    /** A player puts an item in an item frame, turns it or takes it out. */
+    ITEM_FRAME(150, PlayerItemFrameChangeEvent::getHandlerList),
+    /** The entities of a chunk loaded or are about to unload. */
+    CHUNK_ENTITIES(151, EntitiesLoadEvent::getHandlerList, EntitiesUnloadEvent::getHandlerList),
+    /** A player spreads the carried item over menu slots. */
+    INVENTORY_DRAG(152, InventoryDragEvent::getHandlerList),
+    /** A connection is about to finish its configuration, on a network worker. */
+    CONFIGURE(153, AsyncPlayerConnectionConfigureEvent::getHandlerList),
+    /** A client answered plugins during configuration or left it, Rust sends it without a flag. */
+    CONFIGURE_ANSWER(154);
 
     private final int id;
     private final List<Supplier<HandlerList>> lists;

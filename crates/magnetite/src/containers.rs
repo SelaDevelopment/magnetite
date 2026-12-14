@@ -1878,6 +1878,9 @@ fn click(ctx: &mut PlayerCtx<'_, '_, '_>, p: ContainerClick) {
     interact_click(ctx, cid, p);
 }
 
+/// Click input of a drag over slots.
+const DRAG: i32 = 5;
+
 fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) {
     let Some(s) = sim(ctx) else { return };
     let mut open = if cid == 0 {
@@ -1898,14 +1901,30 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
     let mut full = p.state_id != open.menu.state_id;
     let plugin = cid != 0 && sim(ctx).is_some_and(|s| s.menus.plugin == Some(cid));
     let crafting = matches!(open.menu.kind, Kind::Inventory | Kind::Crafting);
-    let mut veto = crate::plugin_events::menu_click(
-        ctx.id,
-        plugin,
-        &open.menu,
-        i32::from(p.slot),
-        i32::from(p.button),
-        p.input,
-    );
+    let mut dragged = None;
+    let mut veto = if p.input == DRAG {
+        let drag = open.menu.ending_drag(i32::from(p.button));
+        match drag.map(|d| crate::plugin_events::menu_drag(ctx.id, plugin, &open.menu, &d)) {
+            Some(Ok(carried)) => {
+                dragged = carried;
+                false
+            }
+            Some(Err(())) => {
+                open.menu.cancel_drag();
+                true
+            }
+            None => false,
+        }
+    } else {
+        crate::plugin_events::menu_click(
+            ctx.id,
+            plugin,
+            &open.menu,
+            i32::from(p.slot),
+            i32::from(p.button),
+            p.input,
+        )
+    };
     if !veto && crafting && p.slot == 0 && !open.menu.get(0).is_empty() {
         veto = crate::plugin_events::craft(
             ctx.id,
@@ -1948,6 +1967,10 @@ fn interact_click(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32, p: ContainerClick) 
         let inputs = crate::menu_events::inputs(&open.menu);
         open.menu
             .click(i32::from(p.slot), i32::from(p.button), p.input);
+        if let Some(carried) = dragged {
+            open.menu.carried = carried;
+            full = true;
+        }
         if let Some(before) = grid_before
             && before[1..] != open.menu.own[1..]
             && let Some(result) = crate::plugin_events::prepare_craft(ctx.id, &open.menu)

@@ -2,7 +2,9 @@ package dev.magnetite.bridge.server;
 
 import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.ConfiguringConnection;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.util.UUID;
 import net.kyori.adventure.key.InvalidKeyException;
@@ -57,6 +59,17 @@ final class ConnectionEvents {
         if (player != null) {
             server.plugins().callEvent(new PlayerClientLoadedWorldEvent(player, timeout));
         }
+        return NONE;
+    }
+
+    // The connection waits until every listener returns.
+    static byte[] configure(MagnetiteServer server, Wire.Reader in) {
+        server.plugins().callEvent(new AsyncPlayerConnectionConfigureEvent(ConfiguringConnection.open(in)));
+        return NONE;
+    }
+
+    static byte[] configureAnswer(Wire.Reader in) {
+        ConfiguringConnection.answer(in);
         return NONE;
     }
 

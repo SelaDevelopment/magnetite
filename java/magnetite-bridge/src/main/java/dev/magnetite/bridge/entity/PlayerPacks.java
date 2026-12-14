@@ -1,7 +1,6 @@
 package dev.magnetite.bridge.entity;
 
 import dev.magnetite.bridge.Abi;
-import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.server.MagnetiteServerLinks;
 import dev.magnetite.bridge.server.Text;
@@ -11,6 +10,8 @@ import java.util.Iterator;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.BooleanSupplier;
+import net.kyori.adventure.audience.Audience;
 import net.kyori.adventure.resource.ResourcePackCallback;
 import net.kyori.adventure.resource.ResourcePackInfo;
 import net.kyori.adventure.resource.ResourcePackRequest;
@@ -20,7 +21,7 @@ import org.bukkit.ServerLinks;
 import org.bukkit.event.player.PlayerResourcePackStatusEvent;
 import org.jspecify.annotations.Nullable;
 
-/** Resource packs, server links and report details of one player. */
+/** Resource packs, server links and report details of one client. */
 final class PlayerPacks {
 
     private static final int MAX_HASH = 40;
@@ -29,12 +30,21 @@ final class PlayerPacks {
     private static final int MAX_DETAIL_KEY = 128;
     private static final int MAX_DETAIL_VALUE = 4096;
 
-    private final MagnetitePlayer player;
+    /** Sends one UI record to the client. */
+    interface Sender {
+        void send(int kind, byte[] record);
+    }
+
+    private final Audience audience;
+    private final BooleanSupplier online;
+    private final Sender sender;
     private final Map<UUID, ResourcePackCallback> callbacks = new ConcurrentHashMap<>();
     private volatile PlayerResourcePackStatusEvent.@Nullable Status status;
 
-    PlayerPacks(MagnetitePlayer player) {
-        this.player = player;
+    PlayerPacks(Audience audience, BooleanSupplier online, Sender sender) {
+        this.audience = audience;
+        this.online = online;
+        this.sender = sender;
     }
 
     /** The id CraftPlayer gives a pack set by url alone, the name based UUID of the url. */
@@ -61,7 +71,7 @@ final class PlayerPacks {
         if (hash.length() > MAX_HASH) {
             throw new IllegalArgumentException("Hash is too long (max " + MAX_HASH + ", was " + hash.length() + ")");
         }
-        if (!player.isOnline()) {
+        if (!online.getAsBoolean()) {
             return;
         }
         if (replace) {
@@ -69,12 +79,12 @@ final class PlayerPacks {
         }
         Wire.Writer w = new Wire.Writer().i64(id.getMostSignificantBits()).i64(id.getLeastSignificantBits());
         w.text(url).text(hash).i32(required ? 1 : 0).text(prompt == null ? "" : Text.toJson(prompt));
-        Native.sendUi(player.id(), Abi.UI_PACK_PUSH, w.toBytes());
+        sender.send(Abi.UI_PACK_PUSH, w.toBytes());
     }
 
     /** Offers the packs of an Adventure request, the prompt going with the last one. */
     void send(ResourcePackRequest request) {
-        if (!player.isOnline()) {
+        if (!online.getAsBoolean()) {
             return;
         }
         if (request.replace()) {
@@ -83,24 +93,25 @@ final class PlayerPacks {
         Iterator<ResourcePackInfo> it = request.packs().iterator();
         while (it.hasNext()) {
             ResourcePackInfo pack = it.next();
-            push(pack.id(), pack.uri().toASCIIString(), pack.hash(), request.required(),
-                    it.hasNext() ? null : request.prompt(), false);
+            // Set first, since the answer can arrive on another thread at once.
             if (request.callback() != ResourcePackCallback.noOp()) {
                 callbacks.put(pack.id(), request.callback());
             }
+            push(pack.id(), pack.uri().toASCIIString(), pack.hash(), request.required(),
+                    it.hasNext() ? null : request.prompt(), false);
         }
     }
 
     /** Removes one pack, or all of them for null. */
     void pop(@Nullable UUID id) {
-        if (!player.isOnline()) {
+        if (!online.getAsBoolean()) {
             return;
         }
         Wire.Writer w = new Wire.Writer().i32(id == null ? 0 : 1);
         if (id != null) {
             w.i64(id.getMostSignificantBits()).i64(id.getLeastSignificantBits());
         }
-        Native.sendUi(player.id(), Abi.UI_PACK_POP, w.toBytes());
+        sender.send(Abi.UI_PACK_POP, w.toBytes());
     }
 
     /** Records the client answer and runs the pack callback, dropping it once final. */
@@ -114,7 +125,7 @@ final class PlayerPacks {
                 && answer != PlayerResourcePackStatusEvent.Status.DOWNLOADED;
         ResourcePackCallback callback = last ? callbacks.remove(id) : callbacks.get(id);
         if (callback != null) {
-            callback.packEventReceived(id, ResourcePackStatus.valueOf(answer.name()), player);
+            callback.packEventReceived(id, ResourcePackStatus.valueOf(answer.name()), audience);
         }
         status = answer;
         return answer;
@@ -125,10 +136,10 @@ final class PlayerPacks {
         return status;
     }
 
-    /** Sends server links to this player. */
+    /** Sends server links to this client. */
     void links(ServerLinks links) {
-        if (player.isOnline()) {
-            Native.sendUi(player.id(), Abi.UI_LINKS, MagnetiteServerLinks.record(links));
+        if (online.getAsBoolean()) {
+            sender.send(Abi.UI_LINKS, MagnetiteServerLinks.record(links));
         }
     }
 
@@ -144,8 +155,8 @@ final class PlayerPacks {
             }
             w.text(e.getKey()).text(e.getValue());
         }
-        if (player.isOnline()) {
-            Native.sendUi(player.id(), Abi.UI_REPORT_DETAILS, w.toBytes());
+        if (online.getAsBoolean()) {
+            sender.send(Abi.UI_REPORT_DETAILS, w.toBytes());
         }
     }
 }

@@ -251,10 +251,48 @@ pub fn hanging_hurt(h: Ref<'_>, src: &DamageSource) -> bool {
     hanging_break(h, cause, remover, src.type_name())
 }
 
+/// What a player does to an item frame.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FrameChange {
+    /// Puts an item in.
+    Place = 0,
+    /// Takes the item out.
+    Remove = 1,
+    /// Turns the item.
+    Rotate = 2,
+}
+
+/// Result flag of a frame change, the listener gave another item.
+const OTHER_ITEM: u8 = 2;
+
+/// A player changing an item frame. None when cancelled, else the item the change is about.
+pub fn frame_change(
+    frame: Ref<'_>,
+    player: i32,
+    change: FrameChange,
+    item: ItemStack,
+) -> Option<ItemStack> {
+    let Some(mut a) = hooks::fire(ids::ITEM_FRAME, |p| {
+        put(p, Some(frame));
+        p.int(player).int(change as i32).item(&item);
+    }) else {
+        return Some(item);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    Some(if a.has(OTHER_ITEM) {
+        a.item().unwrap_or(item)
+    } else {
+        item
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::plugin_hooks::{CANCELLED, fake};
+    use magnetite_data::registries::ITEM;
 
     fn boat() -> Ref<'static> {
         Ref {
@@ -319,6 +357,22 @@ mod tests {
             .filter_map(|(_, p)| fake::read(p).int())
             .collect();
         assert_eq!(subs, [sub::DAMAGE, sub::DESTROY]);
+    }
+
+    #[test]
+    fn frame_changes_can_be_cancelled_or_get_another_item() {
+        let stack = |name| ItemStack::new(ITEM.id(name).unwrap() as i32, 1);
+        let (map, clock) = (stack("map"), stack("clock"));
+        let place = || frame_change(boat(), 7, FrameChange::Place, map.clone());
+        assert_eq!(place(), Some(map.clone()), "nobody listens");
+        fake::listen();
+        fake::answer(ids::ITEM_FRAME, vec![CANCELLED]);
+        assert_eq!(place(), None);
+        fake::answer_with(ids::ITEM_FRAME, OTHER_ITEM, |p| {
+            p.item(&clock);
+        });
+        assert_eq!(place(), Some(clock.clone()));
+        fake::clear_answers();
     }
 
     #[test]

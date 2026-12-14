@@ -381,7 +381,12 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public @Nullable InetSocketAddress getVirtualHost() {
         String host = online ? Native.clientInfo(id, Abi.INFO_VIRTUAL_HOST) : null;
-        if (host == null || host.isEmpty()) {
+        return host == null ? null : virtualHost(host, server.getPort());
+    }
+
+    /** Reads the host and port a client connected to, null for none. */
+    static @Nullable InetSocketAddress virtualHost(String host, int fallbackPort) {
+        if (host.isEmpty()) {
             return null;
         }
         int colon = host.lastIndexOf(':');
@@ -393,7 +398,7 @@ public final class MagnetitePlayer extends CraftPlayer {
                 // A bad port keeps the whole text as the host.
             }
         }
-        return InetSocketAddress.createUnresolved(host, server.getPort());
+        return InetSocketAddress.createUnresolved(host, fallbackPort);
     }
 
     @Override
@@ -1369,7 +1374,8 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     // Resource packs, server links and report details
 
-    private final PlayerPacks packs = new PlayerPacks(this);
+    private final PlayerPacks packs = new PlayerPacks(this, this::isOnline,
+            (kind, record) -> Native.sendUi(id(), kind, record));
 
     /** Records the client answer to a resource pack and runs its Adventure callback. */
     public PlayerResourcePackStatusEvent.@Nullable Status packAnswer(UUID pack, int action) {

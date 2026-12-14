@@ -4,6 +4,7 @@ use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::physics::BlockView;
+use crate::vehicle_events::{FrameChange, Ref, frame_change};
 use magnetite_data::blocks;
 use magnetite_protocol::types::{Holder, ItemStack, MetaValue};
 use std::convert::Infallible;
@@ -449,15 +450,23 @@ impl<P> Entity<P> {
             return false;
         }
         if !src.is("minecraft:is_explosion") && !f.item.is_empty() {
-            let item = std::mem::replace(&mut f.item, ItemStack::empty());
+            let mut item = f.item.clone();
+            if let (Some(player), true) = (src.attacker, src.by_player) {
+                let frame = Ref::of(self);
+                match frame_change(frame, player, FrameChange::Remove, item) {
+                    Some(left) => item = left,
+                    None => return true,
+                }
+            }
+            f.item = ItemStack::empty();
             self.set_frame_meta(f);
-            if self.rng.next_float() < f.drop_chance {
+            if !item.is_empty() && self.rng.next_float() < f.drop_chance {
                 self.drop_at_face("", Some(item), fx);
             }
             self.play_hanging_sound("minecraft:entity.item_frame.remove_item", fx);
             return true;
         }
-        if crate::vehicle_events::hanging_hurt(crate::vehicle_events::Ref::of(self), src) {
+        if crate::vehicle_events::hanging_hurt(Ref::of(self), src) {
             return true;
         }
         self.break_frame(f, true, fx);
@@ -468,7 +477,7 @@ impl<P> Entity<P> {
         if self.removed {
             return false;
         }
-        if crate::vehicle_events::hanging_hurt(crate::vehicle_events::Ref::of(self), src) {
+        if crate::vehicle_events::hanging_hurt(Ref::of(self), src) {
             return true;
         }
         if matches!(self.ext(), Some(Ext::Painting(_))) {
@@ -571,7 +580,12 @@ impl<P> Entity<P> {
     }
 
     /// Right click on a frame. Returns true when the held item was consumed.
-    pub fn frame_use(&mut self, held: &ItemStack, fx: &mut Vec<Effect>) -> Option<bool> {
+    pub fn frame_use(
+        &mut self,
+        player: i32,
+        held: &ItemStack,
+        fx: &mut Vec<Effect>,
+    ) -> Option<bool> {
         self.with_ext(|e, x| {
             let Ext::Frame(f) = x else {
                 return None;
@@ -583,8 +597,12 @@ impl<P> Entity<P> {
                 if held.is_empty() {
                     return None;
                 }
-                let mut one = held.clone();
-                one.count = 1;
+                let frame = Ref::of(e);
+                let Some(mut one) = frame_change(frame, player, FrameChange::Place, held.clone())
+                else {
+                    return Some(false);
+                };
+                one.count = one.count.min(1);
                 f.item = one;
                 e.set_frame_meta(f);
                 e.play_hanging_sound(
@@ -597,6 +615,12 @@ impl<P> Entity<P> {
                 );
                 Some(true)
             } else {
+                let frame = Ref::of(e);
+                let change = frame_change(frame, player, FrameChange::Rotate, f.item.clone());
+                let Some(item) = change else {
+                    return Some(false);
+                };
+                f.item = item;
                 f.rotation = (f.rotation + 1) % 8;
                 e.set_frame_meta(f);
                 e.play_hanging_sound(

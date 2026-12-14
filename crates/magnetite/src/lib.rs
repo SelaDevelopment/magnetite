@@ -17,6 +17,7 @@ mod commands;
 mod compass;
 mod conduit;
 pub mod config;
+mod configuring;
 mod console;
 mod containers;
 mod conversions;
@@ -149,6 +150,7 @@ use parking_lot::Mutex;
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
 
 /// Live numbers shared with tests and the console.
 #[derive(Debug, Clone)]
@@ -209,16 +211,17 @@ pub struct Handle {
     pub console: Arc<crossbeam::queue::SegQueue<String>>,
     completions: console::CompletionQueue,
     thread: Option<std::thread::JoinHandle<()>>,
-    _runtime: tokio::runtime::Runtime,
+    runtime: tokio::runtime::Runtime,
 }
+
+/// Seconds plugin listeners on network workers get to end when the server stops.
+const WORKER_GRACE: Duration = Duration::from_secs(2);
 
 impl Handle {
     /// Stops the server and waits for the tick thread.
-    pub fn shutdown(mut self) {
+    pub fn shutdown(self) {
         self.stop.store(true, Ordering::Relaxed);
-        if let Some(t) = self.thread.take() {
-            let _ = t.join();
-        }
+        self.wait();
     }
 
     /// Runs a command as the console in the next main window.
@@ -231,6 +234,7 @@ impl Handle {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
+        self.runtime.shutdown_timeout(WORKER_GRACE);
     }
 }
 
@@ -367,7 +371,7 @@ pub fn start(config: Config) -> anyhow::Result<Handle> {
         console,
         completions,
         thread: Some(thread),
-        _runtime: runtime,
+        runtime,
     })
 }
 

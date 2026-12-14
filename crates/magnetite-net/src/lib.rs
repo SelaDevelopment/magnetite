@@ -2,6 +2,7 @@ mod address;
 mod auth;
 mod burst;
 pub mod chat;
+pub mod configure;
 mod conn;
 pub mod fetch;
 mod late;
@@ -583,6 +584,10 @@ pub struct Net {
     tap: std::sync::OnceLock<Arc<dyn PacketTap>>,
     pipes: std::sync::OnceLock<Arc<dyn Pipelines>>,
     ping: std::sync::OnceLock<Arc<dyn ping::PingHook>>,
+    configure: std::sync::OnceLock<Arc<dyn configure::ConfigureHook>>,
+    // Connections plugins act on before their players join.
+    configuring:
+        parking_lot::Mutex<std::collections::HashMap<i32, mpsc::UnboundedSender<configure::Order>>>,
 }
 
 impl Net {
@@ -606,6 +611,8 @@ impl Net {
             tap: std::sync::OnceLock::new(),
             pipes: std::sync::OnceLock::new(),
             ping: std::sync::OnceLock::new(),
+            configure: std::sync::OnceLock::new(),
+            configuring: parking_lot::Mutex::default(),
         }))
     }
 

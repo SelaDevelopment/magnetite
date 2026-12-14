@@ -1,5 +1,6 @@
 use crate::auth::{KeyExchange, SERVER_NAME};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
+use crate::configure::{Answer, Configuring, Listeners, Order, Step};
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, split};
 use anyhow::{Context, Result, bail, ensure};
@@ -17,8 +18,8 @@ use magnetite_protocol::packets::login::{
 use magnetite_protocol::packets::play;
 use magnetite_protocol::packets::status::{PingRequest, PongResponse, StatusResponse};
 use magnetite_protocol::packets::{
-    CustomClickActionConfig, CustomQuery, CustomQueryAnswer, ResourcePackConfig,
-    ResourcePackPushConfig, ServerLinksConfig,
+    CookieRequestConfig, CookieResponseConfig, CustomClickActionConfig, CustomQuery,
+    CustomQueryAnswer, ResourcePackConfig, ResourcePackPushConfig, ServerLinksConfig,
 };
 use magnetite_protocol::types::{GameProfile, KnownPack, Raw, VarInt};
 use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
@@ -814,7 +815,12 @@ async fn configure(
     rate: RateTracker,
     joined: Joined,
 ) -> Result<()> {
-    match configuration(net, &mut r, &mut w, rate, &joined.profile.name).await {
+    let mut plugins = None;
+    let done = configuration(net, &mut r, &mut w, rate, &joined, &mut plugins).await;
+    if let Some(p) = plugins {
+        p.close(net).await;
+    }
+    match done {
         Ok(done) => play_phase(net, r, w, joined, done).await,
         Err(e) => end(&mut r, &mut w, Phase::Config, e).await,
     }
@@ -826,6 +832,7 @@ enum Task {
     Registries,
     Conduct,
     Pack,
+    Plugins,
     Join,
 }
 
@@ -835,6 +842,7 @@ impl Task {
             Self::Registries => "synchronize_registries",
             Self::Conduct => "server_code_of_conduct",
             Self::Pack => "server_resource_pack",
+            Self::Plugins => "plugins",
             Self::Join => "join_world",
         }
     }
@@ -891,7 +899,8 @@ async fn configuration(
     r: &mut Reader,
     w: &mut Writer,
     mut rate: RateTracker,
-    name: &str,
+    joined: &Joined,
+    plugins: &mut Option<Listeners>,
 ) -> Result<Configured> {
     use magnetite_data::packets::configuration::serverbound as sb;
     let mut brand = Vec::new();
@@ -939,19 +948,50 @@ async fn configuration(
                 }
                 continue;
             }
+            step = Listeners::step(plugins) => {
+                match step {
+                    Step::Order(Order::Send(packet)) => w.push_raw(&packet),
+                    Step::Order(Order::AskCookie(key)) => {
+                        if let Some(p) = plugins {
+                            p.ask(&key);
+                        }
+                        w.push(&CookieRequestConfig { key });
+                    }
+                    Step::Order(Order::Kick(reason)) => return Err(kick_with(reason)),
+                    Step::Done => {
+                        w.push(&FinishConfigurationOut);
+                        task = Task::Join;
+                    }
+                }
+                w.flush().await?;
+                continue;
+            }
         };
         last_read = Instant::now();
         if id == sb::COOKIE_RESPONSE {
-            return Err(kick(UNEXPECTED_QUERY));
+            let cookie: CookieResponseConfig = decode_exact(&body)?;
+            let asked = plugins.as_mut().is_some_and(|p| p.asked(&cookie.key));
+            let Some(p) = plugins.as_ref().filter(|_| asked) else {
+                return Err(kick(UNEXPECTED_QUERY));
+            };
+            let (key, data) = (cookie.key, cookie.payload.map(|b| b.0));
+            p.answer(Answer::Cookie { key, data }).await;
+            continue;
         }
         if id == sb::RESOURCE_PACK {
             let answer: ResourcePackConfig = decode_exact(&body)?;
-            pack_answer(net, name, answer.id, answer.action)?;
+            let (id, action) = (answer.id, answer.action);
+            pack_answer(net, &joined.profile.name, id, action)?;
+            // The server pack is settled before any plugin can offer one.
+            if let Some(p) = plugins {
+                p.answer(Answer::Pack { id, action }).await;
+                continue;
+            }
             // Any answer but accepted or downloaded ends the pack task.
-            if !matches!(answer.action, PACK_ACCEPTED | PACK_DOWNLOADED) {
+            if !matches!(action, PACK_ACCEPTED | PACK_DOWNLOADED) {
                 task.finish(Task::Pack)?;
-                w.send(&FinishConfigurationOut).await?;
-                task = Task::Join;
+                (task, *plugins) = start_plugins(net, w, joined, &done);
+                w.flush().await?;
             }
             continue;
         }
@@ -995,13 +1035,17 @@ async fn configuration(
                         w.push(&CodeOfConduct { text });
                         Task::Conduct
                     }
-                    None => start_pack(net, w),
+                    None => {
+                        let (next, listeners) = start_pack(net, w, joined, &done);
+                        *plugins = listeners;
+                        next
+                    }
                 };
                 w.flush().await?;
             }
             config::Inbound::AcceptCodeOfConduct => {
                 task.finish(Task::Conduct)?;
-                task = start_pack(net, w);
+                (task, *plugins) = start_pack(net, w, joined, &done);
                 w.flush().await?;
             }
             config::Inbound::Finish => {
@@ -1018,8 +1062,13 @@ async fn configuration(
     }
 }
 
-// Offers the server resource pack when there is one, else finishes configuration.
-fn start_pack(net: &Net, w: &mut Writer) -> Task {
+// Offers the server resource pack when there is one, else goes on to the plugins.
+fn start_pack(
+    net: &Net,
+    w: &mut Writer,
+    joined: &Joined,
+    done: &Configured,
+) -> (Task, Option<Listeners>) {
     match net.live.pack() {
         Some(p) => {
             w.push(&ResourcePackPushConfig {
@@ -1029,13 +1078,34 @@ fn start_pack(net: &Net, w: &mut Writer) -> Task {
                 required: p.required,
                 prompt: p.prompt,
             });
-            Task::Pack
+            (Task::Pack, None)
         }
-        None => {
-            w.push(&FinishConfigurationOut);
-            Task::Join
-        }
+        None => start_plugins(net, w, joined, done),
     }
+}
+
+// Runs the configuration listeners of plugins when there are any, else finishes configuration.
+fn start_plugins(
+    net: &Net,
+    w: &mut Writer,
+    joined: &Joined,
+    done: &Configured,
+) -> (Task, Option<Listeners>) {
+    let listeners = Listeners::start(net, |id| Configuring {
+        id,
+        profile: joined.profile.clone(),
+        addr: joined.addr,
+        haproxy: joined.haproxy,
+        virtual_host: joined.host.clone(),
+        transferred: joined.transferred,
+        info: done.info.clone(),
+        brand: done.brand.clone(),
+    });
+    if listeners.is_some() {
+        return (Task::Plugins, listeners);
+    }
+    w.push(&FinishConfigurationOut);
+    (Task::Join, None)
 }
 
 /// Resource pack answer of a client that declined the pack.
@@ -2022,6 +2092,15 @@ mod tests {
                     }
                     seen.pack = Some(push);
                 }
+                cb::COOKIE_REQUEST => {
+                    let asked: CookieRequestConfig = decode_exact(&body).unwrap();
+                    w.send(&CookieResponseConfig {
+                        key: asked.key,
+                        payload: Some(magnetite_protocol::types::ByteArray(vec![1, 2])),
+                    })
+                    .await
+                    .unwrap();
+                }
                 cb::DISCONNECT => {
                     let d: config::Disconnect = decode_exact(&body).unwrap();
                     seen.kicked = Some(d.reason.to_json().to_string());
@@ -2217,6 +2296,95 @@ mod tests {
         assert!(seen.finished);
         assert!(!seen.ids.contains(&cb::SERVER_LINKS));
         assert!(!seen.ids.contains(&cb::RESOURCE_PACK_PUSH));
+    }
+
+    // A plugin that offers a pack, waits for it, asks for a cookie and kicks when told to.
+    struct PackPlugin {
+        net: std::sync::Weak<Net>,
+        kick: bool,
+        heard: parking_lot::Mutex<Vec<Answer>>,
+        news: parking_lot::Condvar,
+    }
+
+    impl PackPlugin {
+        fn install(net: &Arc<Net>, kick: bool) -> Arc<Self> {
+            let plugin = Arc::new(Self {
+                net: Arc::downgrade(net),
+                kick,
+                heard: Default::default(),
+                news: Default::default(),
+            });
+            net.set_configure_hook(plugin.clone());
+            plugin
+        }
+
+        fn wait_for(&self, wanted: &Answer) {
+            let mut heard = self.heard.lock();
+            while !heard.contains(wanted) {
+                let late = self.news.wait_for(&mut heard, Duration::from_secs(10));
+                assert!(!late.timed_out(), "{wanted:?} never came, only {heard:?}");
+            }
+        }
+    }
+
+    impl crate::configure::ConfigureHook for PackPlugin {
+        fn listening(&self) -> bool {
+            true
+        }
+
+        fn configure(&self, connection: &Configuring) {
+            let net = self.net.upgrade().unwrap();
+            assert_eq!(connection.profile.name, "Tester");
+            assert_eq!(connection.info.language, "en_us");
+            let offer = pack(true);
+            let packet = ResourcePackPushConfig {
+                id: offer.id,
+                url: offer.url,
+                hash: offer.hash,
+                required: offer.required,
+                prompt: offer.prompt,
+            };
+            assert!(net.order(connection.id, Order::Send(packet.to_bytes())));
+            let id = offer.id;
+            self.wait_for(&Answer::Pack { id, action: 0 });
+            assert!(net.order(connection.id, Order::AskCookie("shop:id".into())));
+            let (key, data) = ("shop:id".to_owned(), Some(vec![1, 2]));
+            self.wait_for(&Answer::Cookie { key, data });
+            if self.kick {
+                net.order(connection.id, Order::Kick(Component::text("Closed shop")));
+            }
+        }
+
+        fn answer(&self, _: i32, answer: Answer) {
+            self.heard.lock().push(answer);
+            self.news.notify_all();
+        }
+    }
+
+    #[tokio::test]
+    async fn plugins_hold_a_join_until_their_pack_and_cookie_arrived() {
+        use magnetite_data::packets::configuration::clientbound as cb;
+        let (net, addr) = listen().await;
+        let plugin = PackPlugin::install(&net, false);
+        let seen = configure(addr, "en_us", &[3, 0]).await;
+        assert!(seen.finished, "{seen:?}");
+        let at = |id: i32| seen.ids.iter().position(|&i| i == id).unwrap();
+        assert!(at(cb::RESOURCE_PACK_PUSH) < at(cb::COOKIE_REQUEST));
+        assert!(at(cb::COOKIE_REQUEST) < at(cb::FINISH_CONFIGURATION));
+        joined(&net).await;
+        plugin.wait_for(&Answer::Closed);
+        assert_eq!(plugin.heard.lock().len(), 4, "each answer comes once");
+        assert!(!net.order(1, Order::AskCookie(String::new())), "joined");
+    }
+
+    #[tokio::test]
+    async fn plugins_kick_before_the_join() {
+        let (net, addr) = listen().await;
+        let plugin = PackPlugin::install(&net, true);
+        let seen = configure(addr, "en_us", &[0]).await;
+        assert!(!seen.finished);
+        assert!(seen.kicked.unwrap().contains("Closed shop"));
+        plugin.wait_for(&Answer::Closed);
     }
 
     #[tokio::test]

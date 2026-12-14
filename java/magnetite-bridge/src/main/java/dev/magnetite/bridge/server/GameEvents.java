@@ -26,8 +26,10 @@ import io.papermc.paper.event.player.PlayerBedFailEnterEvent;
 import io.papermc.paper.event.server.ServerResourcesReloadedEvent;
 import java.lang.reflect.Proxy;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.logging.Level;
@@ -91,6 +93,7 @@ import org.bukkit.event.inventory.FurnaceSmeltEvent;
 import org.bukkit.event.inventory.InventoryAction;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.inventory.InventoryMoveItemEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
@@ -161,6 +164,7 @@ final class GameEvents {
                 case PLAYER_INTERACT -> interact(in);
                 case DROP_ITEM -> drop(in);
                 case INVENTORY_CLICK -> click(in);
+                case INVENTORY_DRAG -> drag(in);
                 case INVENTORY_CLOSE -> close(in);
                 case INVENTORY_OPEN -> open(in);
                 case SIGN_CHANGE -> sign(in);
@@ -214,11 +218,14 @@ final class GameEvents {
                         ENTITY_TELEPORT, COMBUST, POTION_EFFECT, POTION_SPLASH, BREED_TAME, ITEM_SPAWN, ITEM_DESPAWN,
                         ITEM_MERGE, EXPLOSION_PRIME, MOB_ITEM, AIR_CHANGE, VILLAGER_TRADE, TRANSFORM ->
                         EntityHookEvents.handle(server, event, payload);
-                case VEHICLE, VEHICLE_MOVE, HANGING, WEATHER, WORLD_CHANGE, SERVER_PING, RAID, BATCH, LOOT_GENERATE ->
+                case VEHICLE, VEHICLE_MOVE, HANGING, WEATHER, WORLD_CHANGE, SERVER_PING, RAID, BATCH, LOOT_GENERATE,
+                        ITEM_FRAME, CHUNK_ENTITIES ->
                         WorldHookEvents.handle(server, event, payload);
                 case CLIENT_OPTIONS -> clientOptions(in);
                 case USE_UNKNOWN_ENTITY -> ConnectionEvents.useUnknown(server, in);
                 case CLIENT_LOADED -> ConnectionEvents.loaded(server, in);
+                case CONFIGURE -> ConnectionEvents.configure(server, in);
+                case CONFIGURE_ANSWER -> ConnectionEvents.configureAnswer(in);
                 case TRADE_RESULT -> tradeResult(in);
                 case ADVANCEMENT_REVOKE -> advancementRevoke(in);
                 case ADVANCEMENT_GRANT -> advancementGrant(in);
@@ -1314,6 +1321,36 @@ final class GameEvents {
                 mode == 2 ? button : -1);
         server.plugins().callEvent(event);
         return flags(event.isCancelled() || event.getResult() == Event.Result.DENY);
+    }
+
+    // The menu, then what the drag leaves. Bit 2 when a listener set another carried item, which follows.
+    private byte[] drag(Wire.Reader in) {
+        MagnetitePlayer p = player(in.i32());
+        boolean plugin = in.i32() != 0;
+        int code = in.i32();
+        byte[][] own = slots(in);
+        boolean single = in.i32() != 0;
+        ItemStack before = item(in);
+        ItemStack after = item(in);
+        Map<Integer, ItemStack> stacks = new LinkedHashMap<>();
+        for (int n = in.i32(); n > 0; n--) {
+            int slot = in.i32();
+            stacks.put(slot, item(in));
+        }
+        if (p == null) {
+            return NONE;
+        }
+        InventoryDragEvent event = new InventoryDragEvent(viewOf(p, plugin, code, own),
+                after.isEmpty() ? null : after.clone(), before, single, stacks);
+        server.plugins().callEvent(event);
+        if (event.isCancelled() || event.getResult() == Event.Result.DENY) {
+            return flags(true);
+        }
+        ItemStack left = event.getCursor() == null ? ItemStack.empty() : event.getCursor();
+        if (left.equals(after)) {
+            return NONE;
+        }
+        return EventIn.result(false, 2).bytes(ItemCodec.encode(left)).toBytes();
     }
 
     private static ClickType clickType(int mode, int button) {

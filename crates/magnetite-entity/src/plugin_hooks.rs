@@ -88,8 +88,10 @@ pub mod ids {
     pub const BATCH: u8 = 139;
     /// A container is about to get its loot.
     pub const LOOT_GENERATE: u8 = 144;
+    /// A player puts an item in an item frame, turns it or takes it out.
+    pub const ITEM_FRAME: u8 = 150;
     /// First id after these events, past the client options and later events of the bridge.
-    pub const END: u8 = 150;
+    pub const END: u8 = 155;
 }
 
 /// Result flag, a listener cancelled the event.

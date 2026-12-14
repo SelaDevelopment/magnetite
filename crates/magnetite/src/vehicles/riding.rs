@@ -78,7 +78,7 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool) {
     let (Some(p), Some(v)) = (peek(game, passenger), peek(game, vehicle)) else {
         return;
     };
-    let (rider, ridden, alive) = (Ref::of(p), Ref::of(v), living(p));
+    let (rider, ridden) = (Ref::of(p), Ref::of(v));
     let (p_vehicle, p_removed, cooldown, p_sneak) =
         (p.vehicle, p.removed, p.boarding_cooldown, sneaking(p));
     let p_player = p.is_player();
@@ -100,8 +100,7 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool) {
         }
         cur = peek(game, c).and_then(|e| e.vehicle);
     }
-    // A living rider asks the enter event first.
-    if alive && vehicle_events::enter(ridden, rider) {
+    if vehicle_events::enter(ridden, rider) {
         return;
     }
     if p_vehicle.is_some() && !dismount(game, passenger) {
@@ -268,8 +267,7 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     let size = (size.width, size.height, p.yaw);
     let rider = crate::entities::shaper_of(p);
     // A vehicle that is gone cannot keep its rider.
-    if living(p)
-        && let Some(v) = peek(game, vehicle)
+    if let Some(v) = peek(game, vehicle)
         && vehicle_events::exit(Ref::of(v), Ref::of(p), !v.removed)
     {
         return false;
@@ -309,11 +307,6 @@ fn dismount(game: &mut Game, passenger: i32) -> bool {
     game.rehome(passenger);
     publish(game, passenger);
     true
-}
-
-// Bukkit fires the enter and exit events for living riders only.
-fn living(e: &GameEntity) -> bool {
-    e.is_player() || e.mob().is_some()
 }
 
 fn publish(game: &mut Game, id: i32) {
@@ -456,9 +449,7 @@ fn release_all(game: &mut Game, vid: i32) {
         .collect();
     for id in ids {
         // A removed vehicle still names itself in the exit event of each rider.
-        if let (Some(v), Some(p)) = (peek(game, vid), peek(game, id))
-            && living(p)
-        {
+        if let (Some(v), Some(p)) = (peek(game, vid), peek(game, id)) {
             vehicle_events::exit(Ref::of(v), Ref::of(p), false);
         }
         if let Some(e) = game.entities.get_mut(id) {

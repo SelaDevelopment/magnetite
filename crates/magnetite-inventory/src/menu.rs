@@ -316,6 +316,17 @@ pub struct WorkstationState {
     pub mount: MountFacts,
 }
 
+/// What a drag of the carried item over slots leaves behind.
+#[derive(Debug, Clone)]
+pub struct Drag {
+    /// The slots that take some of the item, each with its new stack.
+    pub slots: Vec<(usize, ItemStack)>,
+    /// What stays on the cursor.
+    pub carried: ItemStack,
+    /// One item per slot instead of an even split.
+    pub single: bool,
+}
+
 /// An open menu with its slots and click state.
 #[derive(Debug, Clone)]
 pub struct Menu {
@@ -611,6 +622,46 @@ impl Menu {
         }
     }
 
+    /// What ending the running drag with this button would do. None when no drag would end.
+    pub fn ending_drag(&self, button: i32) -> Option<Drag> {
+        let ends = self.qc_status == 1 && Self::quick_craft_header(button) == 2;
+        (ends && !self.qc_slots.is_empty() && !self.carried.is_empty()).then(|| self.spread())
+    }
+
+    /// Forgets the running drag and leaves every slot as it is.
+    pub fn cancel_drag(&mut self) {
+        self.reset_quick_craft();
+    }
+
+    // The carried item spread over the dragged slots that still take it.
+    fn spread(&self) -> Drag {
+        let source = &self.carried;
+        let mut carried = source.clone();
+        let mut slots = Vec::new();
+        for &i in &self.qc_slots {
+            if self.can_item_quick_replace(i, source, true)
+                && self.may_place(i, source)
+                && (self.qc_type == 2 || source.count >= self.qc_slots.len() as i32)
+                && self.can_drag_to(i)
+            {
+                let carry = self.get(i).count;
+                let cap = stack::max_stack(source).min(self.slot_max(i, source));
+                let new =
+                    (self.place_count(self.qc_slots.len(), self.qc_type, source) + carry).min(cap);
+                carried.count -= new - carry;
+                slots.push((i, stack::with_count(source, new)));
+            }
+        }
+        if carried.count <= 0 {
+            carried = ItemStack::empty();
+        }
+        Drag {
+            slots,
+            carried,
+            single: self.qc_type == 1,
+        }
+    }
+
     fn click_quick_craft(&mut self, slot: i32, button: i32) {
         let expected = self.qc_status;
         self.qc_status = Self::quick_craft_header(button);
@@ -648,30 +699,11 @@ impl Menu {
                     self.click(i, self.qc_type, 0);
                     return;
                 }
-                let mut source = self.carried.clone();
-                if source.is_empty() {
-                    self.reset_quick_craft();
-                    return;
+                let drag = self.spread();
+                for (i, stack) in drag.slots {
+                    self.put(i, stack);
                 }
-                let mut remaining = self.carried.count;
-                let slots = self.qc_slots.clone();
-                for &i in &slots {
-                    let carried = self.carried.clone();
-                    if self.can_item_quick_replace(i, &carried, true)
-                        && self.may_place(i, &carried)
-                        && (self.qc_type == 2 || carried.count >= slots.len() as i32)
-                        && self.can_drag_to(i)
-                    {
-                        let carry = self.get(i).count;
-                        let cap = stack::max_stack(&source).min(self.slot_max(i, &source));
-                        let new =
-                            (self.place_count(slots.len(), self.qc_type, &source) + carry).min(cap);
-                        remaining -= new - carry;
-                        self.put(i, stack::with_count(&source, new));
-                    }
-                }
-                source.count = remaining;
-                self.set_carried(source);
+                self.set_carried(drag.carried);
             }
             self.reset_quick_craft();
         } else {
@@ -1113,6 +1145,47 @@ mod tests {
         assert_eq!(m.inv[10].count, 3);
         assert_eq!(m.inv[11].count, 3);
         assert_eq!(m.carried.count, 1);
+    }
+
+    // Drags ten stones over three slots and stops before the end of the drag.
+    fn dragging(single: i32) -> Menu {
+        let mut m = inv_menu();
+        m.click(36, 0, 0);
+        m.click(OUTSIDE, 4 * single, 5);
+        for slot in [9, 10, 11] {
+            m.click(slot, 4 * single + 1, 5);
+        }
+        m
+    }
+
+    #[test]
+    fn the_end_of_a_drag_is_known_before_it_happens() {
+        for (single, each, left) in [(0, 3, 1), (1, 1, 7)] {
+            let mut m = dragging(single);
+            assert!(m.ending_drag(4 * single + 1).is_none(), "only the end");
+            let end = 4 * single + 2;
+            let drag = m.ending_drag(end).unwrap();
+            assert_eq!(drag.single, single == 1);
+            assert_eq!(drag.carried.count, left);
+            assert_eq!(drag.slots.len(), 3);
+            assert!(m.inv[9].is_empty(), "asking changes nothing");
+            m.click(OUTSIDE, end, 5);
+            for (slot, stack) in &drag.slots {
+                assert_eq!(stack.count, each);
+                assert_eq!(m.get(*slot), stack);
+            }
+            assert_eq!(m.carried, drag.carried);
+        }
+    }
+
+    #[test]
+    fn a_cancelled_drag_keeps_the_item_on_the_cursor() {
+        let mut m = dragging(0);
+        m.cancel_drag();
+        assert!(m.ending_drag(2).is_none());
+        m.click(OUTSIDE, 2, 5);
+        assert!([9, 10, 11].iter().all(|&i| m.inv[i].is_empty()));
+        assert_eq!(m.carried.count, 10);
     }
 
     #[test]

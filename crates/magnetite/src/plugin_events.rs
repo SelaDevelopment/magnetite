@@ -221,7 +221,7 @@ pub(crate) fn toggle(kind: u8, id: i32, on: bool) -> bool {
     })
 }
 
-use magnetite_inventory::{Kind, Menu};
+use magnetite_inventory::{Drag, Kind, Menu};
 use magnetite_jvm::wire::WireReader;
 
 /// Menu code for Java, chest rows from one to six, 100 to 126 the other kinds, 200 a mount and 0 the inventory.
@@ -327,6 +327,35 @@ pub(crate) fn menu_click(
         item(w, &clicked);
         item(w, &menu.carried);
     })
+}
+
+/// A carried item about to be spread over slots. Err when cancelled, else the carried item a listener set.
+pub(crate) fn menu_drag(
+    id: i32,
+    plugin: bool,
+    menu: &Menu,
+    drag: &Drag,
+) -> Result<Option<ItemStack>, ()> {
+    let Some(v) = fire(ev::INVENTORY_DRAG, |w| {
+        w.int(id).int(i32::from(plugin)).int(menu_code(menu.kind));
+        own_items(w, menu);
+        w.int(i32::from(drag.single));
+        item(w, &menu.carried);
+        item(w, &drag.carried);
+        w.int(drag.slots.len() as i32);
+        for (slot, stack) in &drag.slots {
+            w.int(*slot as i32);
+            item(w, stack);
+        }
+    }) else {
+        return Ok(None);
+    };
+    if v.cancelled() {
+        return Err(());
+    }
+    Ok(v.has(2)
+        .then(|| v.reader().bytes().map(parse_item))
+        .flatten())
 }
 
 /// A menu closing, with its final contents.
@@ -978,6 +1007,17 @@ pub(crate) fn chunk_loaded(dim: u8, x: i32, z: i32, fresh: bool) {
             w.int(i32::from(dim)).int(x).int(z);
         });
     }
+}
+
+/// The entities of a chunk loaded or are about to unload.
+pub(crate) fn chunk_entities(dim: u8, x: i32, z: i32, loaded: bool, ids: &[i32]) {
+    fire(ev::CHUNK_ENTITIES, |w| {
+        w.int(i32::from(dim)).int(x).int(z).int(i32::from(loaded));
+        w.int(ids.len() as i32);
+        for &id in ids {
+            w.int(id);
+        }
+    });
 }
 
 /// An autosave of one world.

@@ -124,6 +124,7 @@ mod tests {
             (ids::RAID, ev::RAID),
             (ids::BATCH, ev::BATCH),
             (ids::LOOT_GENERATE, ev::LOOT_GENERATE),
+            (ids::ITEM_FRAME, ev::ITEM_FRAME),
             (ids::END, ev::END),
         ];
         for (a, b) in pairs {

@@ -7,7 +7,7 @@ Version 5. Rust and the Java bridge share one native table. Rust allocates it, J
 1. Rust loads jvm.dll or libjvm.so and creates the JVM on the tick thread.
 2. Rust calls the static method dev.magnetite.bridge.Bootstrap.init with the table address and ABI version 5.
 3. Java renames the calling thread to Server thread, binds the downcalls, writes upcall stubs into the table, loads and enables plugins.
-4. Every upcall runs on that same Server thread, except up_player_pre_login.
+4. Every upcall runs on that same Server thread, except up_player_pre_login and the events ServerListPing, Configure and ConfigureAnswer, which run on network workers.
 
 ## Layout
 
@@ -85,7 +85,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 
 | Slot | Name | Signature | Thread |
 |---|---|---|---|
-| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread |
+| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread, or a network worker for kinds 137, 153 and 154 |
 | 51 | player_menu | int, int id, int op, ptr data, int len | Any, deferred to the next player stage |
 
 - up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
@@ -206,6 +206,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 164 | Entity data | player | the set entity data packet a client that starts to see the player gets |
 | 165 | Packets wait | none | none, Rust then runs up_run_tasks with a negative tick before the next tick |
 | 160 | Send frames | player, a key or 0, count, then each packet as its id and body, at most 4098. Count minus one sends the frames kept under the key | none, minus one and nothing sent when an id is not a clientbound play packet or starts configuration, minus four when no frames are kept under the key |
+| 167 | Configuring connection | connection, sub op 0 packs, links or report details as their UI kind and record, 1 transfer with host and port, 2 store cookie with key and bytes, 3 ask for a cookie, 4 kick with JSON, 5 plugin message with channel and bytes, 6 clear chat | 1 when the connection was still there |
 | 166 | Forget frames | none | none, drops the frames kept by op 160, called once per tick |
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
@@ -439,7 +440,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 129 | EntityAirChange | entity, amount | amount |
 | 130 | VillagerTrade | sub 0 acquire or 1 replenish, villager, offer as result, cost count, costs, uses, max uses, 1, exp, price multiplier, demand, special price | offer |
 | 131 | Transform | sub 0 with entity, reason, count and new entity, or id minus one; sub 1 slime split with the slime and count | count for 1 |
-| 132 | Vehicle | sub 0 create, 1 destroy with attacker and damage type, 2 enter with rider, 3 exit with rider and cancellable flag, 4 damage with attacker, damage type and damage, 5 collision with the other entity | damage for 4, bits 2 and 4 for 5 |
+| 132 | Vehicle | sub 0 create, 1 destroy with attacker and damage type, 2 enter with rider and 3 exit with rider and cancellable flag for every entity that is ridden, 4 damage with attacker, damage type and damage, 5 collision with the other entity | damage for 4, bits 2 and 4 for 5 |
 | 133 | VehicleMove | vehicle, from location, to location | queued only |
 | 134 | Hanging | sub 0 place with player, block, face, hand and item; 1 break with cause, remover and damage type | none |
 | 135 | Weather | sub 0 weather or 1 thunder with flag and cause, 2 lightning with the bolt and cause | none |
@@ -457,11 +458,16 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 147 | Pose | player, 0 glide, 1 swim or 2 pose, then on or off or the pose id | none |
 | 148 | UseUnknownEntity | player, entity id, hand, 1 and the hit position or 0 for an attack. No world index | none |
 | 149 | ClientLoaded | player, whether the wait for the client ran out. No world index | none |
+| 150 | ItemFrame | frame, player, 0 place, 1 remove or 2 rotate, item | bit 2 when changed, then the item |
+| 151 | ChunkEntities | chunk x, chunk z, 1 loaded or 0 about to unload, count and entity ids | none |
+| 152 | InventoryDrag | player, plugin flag, code, slots, 1 when each slot gets one item, carried item before and after, count of slots, each with its new item. No world index | bit 2 when changed, then the carried item |
+| 153 | Configure | connection, profile, client address, proxy address, virtual host, transferred flag, brand, client options. No world index | none, the client waits until it returns |
+| 154 | ConfigureAnswer | connection, then 0 with pack id and state, 1 with cookie key and data, or 2 when the phase ended. No world index | none, sent without a flag |
 
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
 - Items are length prefixed item codec bytes. Doubles travel as their 64 bit patterns.
-- Events 43 to 47 start their payload with the world index. Event kinds end at 149.
+- Events 43 to 47 start their payload with the world index. Event kinds end at 154.
 - Teleport causes are 0 command, 1 ender pearl, 2 chorus fruit and 3 spectate. A location is x, y, z, yaw and pitch.
 - Spawn reasons are 0 natural, 1 spawn egg, 2 breeding, 3 command, 4 spawner, 5 custom for plugin spawns, 6 chunk generation, 7 drowned, 8 infection, 9 cured, 10 piglin zombified, 11 sheared, 12 metamorphosis, 13 frozen and 14 lightning.
 - Action in PlayerInteract is 0 for left air, 1 for left block, 2 for right air and 3 for right block.

@@ -4,6 +4,7 @@ import static java.lang.foreign.ValueLayout.JAVA_BYTE;
 import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
 import dev.magnetite.bridge.net.PlayerChannels;
+import dev.magnetite.bridge.server.GameEvent;
 import java.lang.foreign.MemorySegment;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -12,6 +13,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
@@ -206,27 +208,31 @@ final class Upcalls {
         }
     }
 
-    // A result longer than the buffer, kept for the retry that follows at once on the Server thread.
+    // A result longer than the buffer, kept for the retry that follows at once on the same thread.
     private record KeptEvent(int kind, byte[] payload, byte[] result) {
     }
 
-    private static @Nullable KeptEvent keptEvent;
+    private static final ThreadLocal<@Nullable KeptEvent> KEPT_EVENT = new ThreadLocal<>();
+
+    // Events of clients that have not joined, which network workers fire.
+    private static final Set<Integer> NETWORK_EVENTS = Set.of(GameEvent.SERVER_PING.id(), GameEvent.CONFIGURE.id(),
+            GameEvent.CONFIGURE_ANSWER.id());
 
     // A long result is kept for the retry of Rust, so listeners never run twice.
     @SuppressWarnings("restricted")
     static int event(int kind, MemorySegment in, int length, MemorySegment out, int capacity) {
         try {
             byte[] payload = length <= 0 ? new byte[0] : in.reinterpret(length).toArray(JAVA_BYTE);
-            KeptEvent kept = keptEvent;
-            keptEvent = null;
+            KeptEvent kept = KEPT_EVENT.get();
+            KEPT_EVENT.remove();
             byte[] bytes = kept != null && kept.kind() == kind && Arrays.equals(kept.payload(), payload)
-                    ? kept.result() : handler("up_event").event(kind, payload);
+                    ? kept.result() : handler("up_event", NETWORK_EVENTS.contains(kind)).event(kind, payload);
             int n = Math.min(bytes.length, Math.max(capacity, 0));
             if (n > 0) {
                 MemorySegment.copy(bytes, 0, out.reinterpret(capacity), JAVA_BYTE, 0, n);
             }
             if (bytes.length > capacity) {
-                keptEvent = new KeptEvent(kind, payload, bytes);
+                KEPT_EVENT.set(new KeptEvent(kind, payload, bytes));
             }
             return bytes.length;
         } catch (Throwable t) {
@@ -270,7 +276,11 @@ final class Upcalls {
     }
 
     private static UpcallHandler handler(String name) {
-        if (!warnedThread && !ServerThread.isCurrent()) {
+        return handler(name, false);
+    }
+
+    private static UpcallHandler handler(String name, boolean anyThread) {
+        if (!anyThread && !warnedThread && !ServerThread.isCurrent()) {
             warnedThread = true;
             LOGGER.severe(name + " ran on " + Thread.currentThread().getName() + " instead of the Server thread");
         }

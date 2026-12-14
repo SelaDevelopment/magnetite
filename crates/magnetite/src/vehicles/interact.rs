@@ -200,7 +200,7 @@ pub(crate) fn interact(
             }
             true
         }
-        Some(Ext::Frame(_)) => match e.frame_use(&item, &mut out.effects) {
+        Some(Ext::Frame(_)) => match e.frame_use(id, &item, &mut out.effects) {
             Some(consumed) => {
                 if consumed && !creative {
                     consume_one(p, 0);

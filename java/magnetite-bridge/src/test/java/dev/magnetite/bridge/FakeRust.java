@@ -581,6 +581,9 @@ final class FakeRust {
             byte[] answer = containers.apply(op, request);
             return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
         }
+        if (op == HostCall.CONFIGURING) {
+            return fill(out, capacity, new Wire.Writer().i32(1).toBytes());
+        }
         if (op != HostCall.MENU_VIEW) {
             return Abi.UNSUPPORTED;
         }

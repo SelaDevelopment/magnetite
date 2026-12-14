@@ -176,6 +176,9 @@ public final class HostCall {
     /** Fetches the signed profile of a UUID from the session server, see NameCache. */
     public static final int PROFILE_FETCH = 147;
 
+    /** Acts on a connection before its player joins, see ConfiguringConnection. */
+    public static final int CONFIGURING = 167;
+
     /** The open menu of a player for typed menu views, see MenuViews. */
     public static final int MENU_VIEW = 148;
     /** Rolls a loot table, see KeyLootTable. */

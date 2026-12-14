@@ -249,8 +249,18 @@ pub const POSE: u8 = 147;
 pub const USE_UNKNOWN_ENTITY: u8 = 148;
 /// The client of a player shows its world.
 pub const CLIENT_LOADED: u8 = 149;
+/// A player puts an item in an item frame, turns it or takes it out.
+pub const ITEM_FRAME: u8 = 150;
+/// The entities of a chunk loaded or are about to unload.
+pub const CHUNK_ENTITIES: u8 = 151;
+/// A player spreads the carried item over menu slots.
+pub const INVENTORY_DRAG: u8 = 152;
+/// A connection is about to finish its configuration.
+pub const CONFIGURE: u8 = 153;
+/// A client answered plugins during configuration, or left it.
+pub const CONFIGURE_ANSWER: u8 = 154;
 /// First id after the game events.
-pub const END: u8 = 150;
+pub const END: u8 = 155;
 
 /// Result flag, the listener cancelled the event.
 pub const CANCELLED: u8 = 1;
