@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Magnetite, a Minecraft server in Rust that runs Paper plugins</title>
+  <meta name="description" content="Magnetite is a Minecraft Java Edition server written from scratch in Rust. It runs Spigot and Paper plugins and ticks every world on all your cores.">
+  <meta name="theme-color" content="#0d0d0d">
+  <meta property="og:title" content="Magnetite">
+  <meta property="og:description" content="A Minecraft server in Rust that runs your Paper plugins.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://magnetite.rishon.systems/">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://cdn.fontshare.com" crossorigin>
+  <link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=satoshi@1&amp;display=swap">
+  <link rel="stylesheet" href="landing.css">
+  <script src="landing.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#content">Skip to content</a>
+  <header class="bar">
+    <a class="brand" href="./">Magnetite</a>
+    <nav aria-label="Site">
+      <a href="#compare">Compare</a>
+      <a href="introduction.html">Docs</a>
+      <a href="download/">Download</a>
+      <a href="https://github.com/SelaDevelopment/magnetite">GitHub</a>
+    </nav>
+  </header>
+
+  <main id="content">
+    <section class="hero">
+      <div class="pitch">
+        <h1>A Minecraft server in Rust that runs your Paper plugins</h1>
+        <p class="lead">Magnetite cuts every world into tiles and ticks them on all your cores at once. Your Spigot and Paper jars go in the plugins folder as they are.</p>
+        <div class="actions">
+          <a class="button solid" id="get" href="download/">Download Magnetite</a>
+          <a class="button" id="get-other" href="getting-started.html">Read the setup guide</a>
+        </div>
+        <p class="build" id="build">Free and open source, for Minecraft 26.4.</p>
+        <p class="care">It is young software, so back up your worlds before you switch.</p>
+      </div>
+      <div class="map" id="map">
+        <canvas id="terrain" role="img" aria-label="A Minecraft landscape split into square tiles. The tiles near players light up in four alternating groups, and each group ticks at the same time."></canvas>
+        <div id="pins" aria-hidden="true"></div>
+        <p class="readout" id="readout" aria-hidden="true"></p>
+        <div class="tools">
+          <button type="button" id="less" aria-label="Remove a player">−</button>
+          <span id="count">4 players</span>
+          <button type="button" id="more" aria-label="Add a player">+</button>
+          <button type="button" id="pause">Pause</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>How one world uses every core</h2>
+      <div class="body">
+        <p>A tile is 4 by 4 chunks. Tiles that light up together on the map are never neighbours, so no two of them can touch the same chunk. They tick side by side without locks, and then the next group goes.</p>
+        <p>Four groups make one pass over the world. The map above is slowed down 40 times, a server does all four groups 20 times a second.</p>
+        <p><a href="architecture/lattice.html">Read how tiles work</a></p>
+      </div>
+    </section>
+
+    <section class="block">
+      <h2>What works today</h2>
+      <dl class="facts body">
+        <div><dt>Survival</dt><dd>World generation, mobs, villagers, raids, redstone, the Nether, the End, commands and data packs. Terrain, light and redstone are tested against the original server block by block.</dd></div>
+        <div><dt>Plugins</dt><dd>Permissions, economy, chat, world management, menus, and plugins that work with packets. World editors need an extra adapter, and plugins that replace Minecraft's own mobs do not work.</dd></div>
+        <div><dt>Your worlds</dt><dd>It opens normal Java Edition worlds and keeps settings in the server.properties you already have.</dd></div>
+        <div><dt>Networks</dt><dd>Velocity, BungeeCord and the PROXY protocol.</dd></div>
+        <div><dt>Writing plugins</dt><dd>Use the Paper API you know, Magnetite's Java API on top of it, or native plugins in Rust.</dd></div>
+      </dl>
+    </section>
+
+    <section class="compare" id="compare">
+      <div class="head">
+        <h2>Magnetite next to the other servers</h2>
+        <p>Every one of these is good at something. Pick one to see it next to Magnetite.</p>
+        <div class="chips" id="chips" role="group" aria-label="Compare with"></div>
+      </div>
+      <div class="scroll" tabindex="0" role="region" aria-label="Server comparison">
+        <table id="table">
+          <thead>
+            <tr>
+              <td></td>
+              <th scope="col" class="own">Magnetite</th>
+              <th scope="col">Vanilla</th>
+              <th scope="col">Paper</th>
+              <th scope="col">Purpur</th>
+              <th scope="col">Folia</th>
+              <th scope="col">Pumpkin</th>
+              <th scope="col">Calcite</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <th scope="row">Spigot and Paper plugins</th>
+              <td class="own"><b>Yes</b>, with a few limits</td>
+              <td>No</td>
+              <td><b>Yes</b></td>
+              <td><b>Yes</b></td>
+              <td>Only plugins that opt in</td>
+              <td>Early, through PatchBukkit</td>
+              <td>No plugins or mods</td>
+            </tr>
+            <tr>
+              <th scope="row">How a world ticks</th>
+              <td class="own"><b>In parallel</b>, by tile</td>
+              <td>On one main thread</td>
+              <td>On one main thread</td>
+              <td>On one main thread</td>
+              <td><b>In parallel</b>, by region</td>
+              <td>Shares work between threads</td>
+              <td>Not stated</td>
+            </tr>
+            <tr>
+              <th scope="row">Written in</th>
+              <td class="own">Rust, from scratch</td>
+              <td>Java</td>
+              <td>Java</td>
+              <td>Java, on top of Paper</td>
+              <td>Java, a fork of Paper</td>
+              <td>Rust</td>
+              <td>Rust, from scratch</td>
+            </tr>
+            <tr>
+              <th scope="row">Needs Java</th>
+              <td class="own">Only for Java plugins</td>
+              <td>Yes</td>
+              <td>Yes</td>
+              <td>Yes</td>
+              <td>Yes</td>
+              <td><b>No</b></td>
+              <td><b>No</b></td>
+            </tr>
+            <tr>
+              <th scope="row">Bedrock players</th>
+              <td class="own">Not built in</td>
+              <td>No</td>
+              <td>Not built in</td>
+              <td>Not built in</td>
+              <td>Not built in</td>
+              <td><b>Yes</b>, in progress</td>
+              <td>No</td>
+            </tr>
+            <tr>
+              <th scope="row">Newest Minecraft version</th>
+              <td class="own">26.4</td>
+              <td>26.4</td>
+              <td>26.4 in alpha, 26.3 stable</td>
+              <td>26.3, first 26.4 builds</td>
+              <td>26.3</td>
+              <td>26.4</td>
+              <td>26.4 in beta</td>
+            </tr>
+            <tr>
+              <th scope="row">Where it stands</th>
+              <td class="own">Young, in active development</td>
+              <td>The original</td>
+              <td>“The most widely used”, in their words</td>
+              <td>Builds since Minecraft 1.14.1</td>
+              <td>Made for large, spread out servers</td>
+              <td>“Not finished”, in their words</td>
+              <td>Beta</td>
+            </tr>
+            <tr>
+              <th scope="row">Licence</th>
+              <td class="own">GPL-3.0</td>
+              <td>Minecraft EULA</td>
+              <td>GPL-3.0</td>
+              <td>MIT patches on Paper</td>
+              <td>GPL-3.0</td>
+              <td>GPL-3.0</td>
+              <td>AGPL-3.0</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+      <p class="sources">Checked on 14 December 2026 with each project's own pages:
+        <a href="https://www.minecraft.net/en-us/download/server">Vanilla</a>,
+        <a href="https://github.com/PaperMC/Paper">Paper</a>,
+        <a href="https://github.com/PurpurMC/Purpur">Purpur</a>,
+        <a href="https://github.com/PaperMC/Folia">Folia</a>,
+        <a href="https://pumpkinmc.org/">Pumpkin</a> and
+        <a href="https://calcite.commonpowered.com/">Calcite</a>.
+        Something out of date? <a href="https://github.com/SelaDevelopment/magnetite/issues">Tell us</a>.</p>
+    </section>
+
+    <section class="block">
+      <h2>Which one should you run?</h2>
+      <dl class="facts body">
+        <div><dt>Magnetite</dt><dd>You want many players in one world, you need your Paper plugins, and you are fine with young software.</dd></div>
+        <div><dt>Paper</dt><dd>You run a network today and every plugin has to work.</dd></div>
+        <div><dt>Purpur</dt><dd>You like Paper and want more gameplay to configure.</dd></div>
+        <div><dt>Folia</dt><dd>Your players spread out, like in skyblock or survival, and your plugins support it.</dd></div>
+        <div><dt>Pumpkin</dt><dd>You want Java and Bedrock players together and can live with missing features.</dd></div>
+        <div><dt>Calcite</dt><dd>You want the original gameplay on a small machine and need no plugins.</dd></div>
+        <div><dt>Vanilla</dt><dd>You want exactly what Mojang ships.</dd></div>
+      </dl>
+    </section>
+
+    <section class="block">
+      <h2>1,000 players in one world</h2>
+      <div class="body">
+        <p>We let 1,000 test players from our open source load tester <a href="https://github.com/SelaDevelopment/lodestone">Lodestone</a> join one world, with terrain and chat on. The server averaged 19.9 ticks per second, where 20 is full speed. With everyone online, the lowest five second reading was 18.7. Nobody was kicked.</p>
+        <p>The server and all the test players ran on the same PC, an Intel Core i9-12900K with 32 GB of memory, with a view distance of 12, a simulation distance of 4 and no plugins. That was on 14 December 2026.</p>
+        <p>We have not run the other servers on that PC yet, so there is no speed chart against them here. <a href="https://calcite.commonpowered.com/benchmarks">Calcite</a> and <a href="https://docs.pumpkinmc.org/about/benchmarks">Pumpkin</a> publish their own results.</p>
+      </div>
+    </section>
+
+    <section class="block" id="start">
+      <h2>Start a server</h2>
+      <ol class="steps body">
+        <li>Download the zip and unpack it into an empty folder.</li>
+        <li>Run <code>start.bat</code> on Windows or <code>bash start.sh</code> on Linux. The first start stops and asks you to accept the Minecraft EULA in <code>eula.txt</code>.</li>
+        <li>Put your plugins into <code>plugins</code>, install Java 25 for them, and start again.</li>
+        <li class="plain"><a class="button solid" href="download/">Go to downloads</a></li>
+      </ol>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <p>Magnetite is free software under GPL-3.0. It is written by AI coding agents, directed and reviewed by its maintainers. It is not an official Minecraft product and is not connected to Mojang or Microsoft.</p>
+    <nav aria-label="More">
+      <a href="introduction.html">Docs</a>
+      <a href="plugins/compatibility.html">Plugin compatibility</a>
+      <a href="https://github.com/SelaDevelopment/magnetite">Source code</a>
+    </nav>
+  </footer>
+</body>
+</html>

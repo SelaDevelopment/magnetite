@@ -55,7 +55,7 @@ cargo xtask dist
 
 ## Documentation
 
-The [Magnetite book](https://magnetite.rishon.systems/) covers configuration, plugin compatibility, the Rust and Java plugin APIs and the architecture.
+The [Magnetite book](https://magnetite.rishon.systems/introduction.html) covers configuration, plugin compatibility, the Rust and Java plugin APIs and the architecture.
 
 ## Contributing
 
