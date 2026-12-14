@@ -46,7 +46,7 @@ Plugins need JDK 25. Magnetite finds it through java_home, JAVA_HOME or java on 
 - On Linux pass a Windows binary with --windows. Either platform also takes a prebuilt binary, --linux or --windows.
 - Each release file must stay below 100 MB, and the task fails when one does not.
 - Each binary carries the plugin bridge, compressed. A newer binary replaces the files of the older bundle in libraries and leaves other files alone.
-- Release builds use mimalloc as the global allocator. A plain cargo build keeps the system allocator.
+- Release builds use mimalloc as the global allocator. A plain cargo build keeps the system allocator, which on Windows falls behind from about 700 players. Add `--features mimalloc` to test performance.
 
 ## server.properties
 

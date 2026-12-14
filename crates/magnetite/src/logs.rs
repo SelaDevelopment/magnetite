@@ -1,5 +1,6 @@
 // Vanilla style logging to the console and logs/latest.log with rotation, crashes and watchdog.
 
+use crate::log_queue::LogQueue;
 use parking_lot::Mutex;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -22,6 +23,10 @@ impl Local {
     /// The date as year, month and day with dashes.
     pub fn date(&self) -> String {
         format!("{:04}-{:02}-{:02}", self.year, self.month, self.day)
+    }
+
+    fn same_day(&self, o: &Self) -> bool {
+        (self.year, self.month, self.day) == (o.year, o.month, o.day)
     }
 
     /// The time as hours, minutes and seconds.
@@ -206,7 +211,7 @@ impl LogFile {
         }
     }
 
-    // A new day rolls the file first, like the vanilla time based policy.
+    // A new day rolls the file first.
     fn write(&mut self, line: &[u8], now: &Local) {
         let today = now.date();
         if today != self.date {
@@ -225,7 +230,7 @@ impl LogFile {
     }
 }
 
-/// The next free name of a rolled log, date then an index from one like vanilla.
+/// The next free name of a rolled log, date then an index from one.
 pub(crate) fn rolled_name(dir: &Path, date: &str) -> PathBuf {
     let mut index = 1;
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -281,27 +286,56 @@ pub(crate) fn set_console_sink(sink: Option<ConsoleSink>) {
     *SINK.lock() = sink;
 }
 
-/// Writes one formatted line to the console and the log file, which never gets color codes.
-fn emit(line: &str, now: &Local, level: tracing::Level) {
-    let started = crate::tick_detail::log_start();
-    let plain = crate::ansi::strip(line);
-    if let Some(f) = FILE.lock().as_mut() {
-        f.write(plain.as_bytes(), now);
+/// One formatted line, the time it was logged and its level.
+struct Line {
+    text: String,
+    now: Local,
+    level: tracing::Level,
+}
+
+/// Lines on their way to the log thread.
+static LINES: LogQueue<Line> = LogQueue::new();
+
+/// Hands one formatted line to the log thread, or writes it here while none runs.
+fn emit(text: String, now: Local, level: tracing::Level) {
+    if let Err(line) = LINES.push(Line { text, now, level }) {
+        write_lines(&[line]);
     }
-    let line = if COLORS.load(Ordering::Relaxed) {
-        crate::ansi::colorize(line, level)
-    } else {
-        plain
-    };
+}
+
+/// Writes lines to the log file and the console, the file never gets color codes.
+fn write_lines(lines: &[Line]) {
+    let started = crate::tick_detail::log_start();
+    if let Some(f) = FILE.lock().as_mut() {
+        // Lines of one day go to the file in one write.
+        for day in lines.chunk_by(|a, b| a.now.same_day(&b.now)) {
+            let plain: String = day.iter().map(|l| crate::ansi::strip(&l.text)).collect();
+            f.write(plain.as_bytes(), &day[0].now);
+        }
+    }
+    let colors = COLORS.load(Ordering::Relaxed);
+    let shown = lines.iter().map(|l| {
+        if colors {
+            crate::ansi::colorize(&l.text, l.level)
+        } else {
+            crate::ansi::strip(&l.text)
+        }
+    });
     match SINK.lock().as_mut() {
-        Some(sink) => sink(line.trim_end().to_owned()),
+        Some(sink) => shown.for_each(|l| sink(l.trim_end().to_owned())),
         None => {
+            let all: String = shown.collect();
             let mut out = std::io::stdout().lock();
-            let _ = out.write_all(line.as_bytes());
+            let _ = out.write_all(all.as_bytes());
             let _ = out.flush();
         }
     }
     crate::tick_detail::log_write(started);
+}
+
+/// Waits until the log thread wrote every line, before the process ends.
+pub fn flush() {
+    LINES.flush(Duration::from_secs(5));
 }
 
 /// The vanilla pattern, the time, thread and level, then the message.
@@ -357,7 +391,8 @@ impl Write for EventWriter {
 impl Drop for EventWriter {
     fn drop(&mut self) {
         if !self.0.is_empty() {
-            emit(&String::from_utf8_lossy(&self.0), &local_now(), self.1);
+            let text = String::from_utf8_lossy(&self.0).into_owned();
+            emit(text, local_now(), self.1);
         }
     }
 }
@@ -384,6 +419,9 @@ pub fn init(dir: &Path) {
     let terminal = std::io::stdout().is_terminal();
     let colors = crate::ansi::wanted(|k| std::env::var(k).ok(), terminal) && crate::ansi::enable();
     COLORS.store(colors, Ordering::Relaxed);
+    let _ = std::thread::Builder::new()
+        .name("Log writer".into())
+        .spawn(|| LINES.run(write_lines));
     let _ = tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()),
@@ -442,7 +480,7 @@ const NUGGETS: &[&str] = &[
 
 /// A vanilla style crash report.
 pub(crate) struct CrashReport {
-    /// What crashed, like Exception in server tick loop.
+    /// What crashed.
     pub title: String,
     /// The error and its stack.
     pub error: String,
@@ -489,7 +527,7 @@ impl CrashReport {
         }
     }
 
-    /// The report text like vanilla getFriendlyReport.
+    /// The report text.
     pub(crate) fn text(&self, now: &Local, nanos: u128) -> String {
         let mut b = String::from("---- Minecraft Crash Report ----\n// ");
         b.push_str(NUGGETS[(nanos % NUGGETS.len() as u128) as usize]);
@@ -518,7 +556,7 @@ impl CrashReport {
         b
     }
 
-    /// Saves the report to crash-reports like vanilla and logs where it went.
+    /// Saves the report to crash-reports.
     pub(crate) fn save(&self, server_dir: &Path) -> Option<PathBuf> {
         let now = local_now();
         let name = format!(
@@ -563,7 +601,7 @@ pub(crate) fn tick_thread_crashed(server_dir: &Path, payload: &(dyn std::any::An
     CrashReport::new("Exception in server tick loop", message).save(server_dir);
 }
 
-/// Writes a crash report when the tick thread panics, like the vanilla server loop.
+/// Writes a crash report when the tick thread panics.
 pub fn install_crash_handler(server_dir: &Path) {
     let dir = server_dir.to_owned();
     let previous = std::panic::take_hook();
@@ -591,7 +629,7 @@ pub fn install_crash_handler(server_dir: &Path) {
     }));
 }
 
-/// Stops the server when one tick runs longer than max-tick-time, like vanilla ServerWatchdog.
+/// Stops the server when one tick runs longer than max-tick-time.
 pub fn start_watchdog(
     max_tick_ms: i64,
     server_dir: &Path,
@@ -642,6 +680,7 @@ pub fn start_watchdog(
                     ],
                 ));
                 report.save(&dir);
+                flush();
                 std::process::exit(1);
             }
         });

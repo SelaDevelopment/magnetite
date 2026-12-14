@@ -11,7 +11,7 @@ outbound  P7 build → encode once → compress once → shared bytes → encryp
 
 - Packets are decoded off the tick threads.
 - Movement is coalesced per tick: only the latest position per player reaches P2.
-- Encryption is AES-CFB8 with AES-NI. Compression uses libdeflater.
+- Encryption is AES-CFB8 with AES-NI. Compression uses zlib-rs, and each thread keeps one compressor and reuses it for every packet.
 
 ## Protocol states
 
@@ -19,7 +19,7 @@ outbound  P7 build → encode once → compress once → shared bytes → encryp
 |---|---|
 | Handshake | Protocol 778 check, connection id check, next state |
 | Status | MOTD, version, player count, favicon |
-| Login | RSA key exchange, encryption, Mojang session check, compression |
+| Login | X25519 key exchange, encryption, Mojang session check, compression |
 | Configuration | Known packs, registry data, tags, enabled features, Code of Conduct, finish |
 | Play | Join, chunks, movement, chat, keep-alive, everything else |
 
@@ -32,6 +32,7 @@ outbound  P7 build → encode once → compress once → shared bytes → encryp
 - **Chunk cache.** Chunk packets are cached per chunk and invalidated on change.
 - **Flow control.** Chunk send rate follows the client's chunk batch acknowledgements.
 - **Batches.** A list of packets shared by many players, such as system chat lines, goes out as one batch through Link send_batch. Large packets in a shared batch are still compressed once. With a plugin tap on the connection, a batch is sent packet by packet.
+- **Player chat.** A chat line is encoded once. Each receiver gets its own message index and last seen list around the shared bytes.
 - **Bursts.** Everything a tick sends to one player goes to its connection as one burst. Small packets are copied into one buffer, while large ones stay shared and are still compressed once. Entity tracking encodes each update once and copies it to every viewer.
 - **Bundles.** Each tick's updates for a player go out as one bundle.
 - **Proxies.** Velocity modern forwarding and BungeeCord legacy forwarding. Backends behind a proxy run in offline mode, which also removes per-player encryption.

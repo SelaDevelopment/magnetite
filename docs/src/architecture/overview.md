@@ -31,6 +31,7 @@ clients ─►│ NET I/O, tokio on its own threads: frame → AES-CFB8 → zlib
 | Coordinator | 1 | Serial phases P0, P1 and P5. Drives the tick. |
 | Workers | one per core | Tile sub-steps of P2 to P4, and P7 |
 | Server thread | 1 | Legacy plugin code, P6, lent leases |
+| Log writer | 1 | Writes log lines to the console and logs/latest.log |
 | Background | pools | Chunk IO, world generation, lighting, async plugin tasks |
 
 ## Crates

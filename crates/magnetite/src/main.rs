@@ -6,11 +6,21 @@ use std::time::Instant;
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> anyhow::Result<()> {
+    let ended = run();
+    // Log lines are written by their own thread, which ends with the process.
+    magnetite::flush_logs();
+    if magnetite::crashed() {
+        std::process::exit(1);
+    }
+    ended
+}
+
+fn run() -> anyhow::Result<()> {
     let since = Instant::now();
     let args = magnetite::Args::parse(std::env::args().skip(1));
     magnetite::init_server_logging(&args.server_dir());
     let config = magnetite::Config::load_all(&args)?;
-    // Like vanilla, the server runs only once the operator agreed to the Minecraft EULA.
+    // The server runs only once the operator agreed to the Minecraft EULA.
     if !magnetite::eula_agreed(&config.server_dir) {
         return Ok(());
     }
@@ -20,8 +30,5 @@ fn main() -> anyhow::Result<()> {
     magnetite::start_watchdog(&handle, max_tick, &dir);
     magnetite::console(&handle);
     handle.wait();
-    if magnetite::crashed() {
-        std::process::exit(1);
-    }
     Ok(())
 }

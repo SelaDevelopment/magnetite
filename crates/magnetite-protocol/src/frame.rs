@@ -1,12 +1,45 @@
 use crate::{DecodeError, read_varint, varint_len, write_varint};
 use bytes::{Buf, BytesMut};
-use flate2::{Compression, read::ZlibDecoder, write::ZlibEncoder};
-use std::io::{Read, Write};
+use flate2::{Compress, Compression, FlushCompress, Status, read::ZlibDecoder};
+use std::cell::RefCell;
+use std::io::Read;
 
 /// Bytes a frame length VarInt may take.
 const MAX_LENGTH_BYTES: usize = 3;
 /// Max decompressed packet size.
 pub const MAX_DECOMPRESSED: usize = 8_388_608;
+/// Largest output buffer a thread keeps between packets.
+const MAX_KEPT_OUTPUT: usize = 1 << 20;
+
+thread_local! {
+    // The compressor and output buffer of this thread, reused by every packet it compresses.
+    static DEFLATE: RefCell<(Compress, Vec<u8>)> =
+        RefCell::new((Compress::new(Compression::fast(), true), Vec::new()));
+}
+
+// Calls f with the zlib stream of the packet bytes.
+fn deflated<R>(packet: &[u8], f: impl FnOnce(&[u8]) -> R) -> R {
+    DEFLATE.with_borrow_mut(|(z, data)| {
+        z.reset();
+        data.clear();
+        data.reserve(packet.len() / 2 + 64);
+        loop {
+            let read = z.total_in() as usize;
+            let status = z
+                .compress_vec(&packet[read..], data, FlushCompress::Finish)
+                .expect("in-memory deflate");
+            if status == Status::StreamEnd {
+                break;
+            }
+            data.reserve(packet.len() / 2 + 64);
+        }
+        let out = f(data);
+        if data.capacity() > MAX_KEPT_OUTPUT {
+            *data = Vec::new();
+        }
+        out
+    })
+}
 
 /// Builds a full frame from packet bytes, compressing when threshold is set.
 pub fn encode_frame(packet: &[u8], threshold: Option<usize>, out: &mut Vec<u8>) {
@@ -20,15 +53,12 @@ pub fn encode_frame(packet: &[u8], threshold: Option<usize>, out: &mut Vec<u8>) 
             out.push(0);
             out.extend_from_slice(packet);
         }
-        Some(_) => {
-            let mut z = ZlibEncoder::new(Vec::with_capacity(packet.len() / 2), Compression::fast());
-            z.write_all(packet).expect("in-memory write");
-            let data = z.finish().expect("in-memory finish");
+        Some(_) => deflated(packet, |data| {
             let inner = varint_len(packet.len() as i32) + data.len();
             write_varint(out, inner as i32);
             write_varint(out, packet.len() as i32);
-            out.extend_from_slice(&data);
-        }
+            out.extend_from_slice(data);
+        }),
     }
 }
 
@@ -52,7 +82,7 @@ impl FrameDecoder {
 
     /// Next packet as id plus body, if a whole frame is buffered.
     pub fn next_packet(&mut self) -> Result<Option<Vec<u8>>, DecodeError> {
-        // Like vanilla, the length takes at most three bytes and is never zero.
+        // The length takes at most three bytes and is never zero.
         let head = &self.buf[..self.buf.len().min(MAX_LENGTH_BYTES)];
         let mut r = head;
         let len = match read_varint(&mut r) {
@@ -119,6 +149,34 @@ mod tests {
         roundtrip(None, b"\x00hello");
         roundtrip(Some(256), b"\x00small");
         roundtrip(Some(16), &vec![42u8; 5000]);
+    }
+
+    #[test]
+    fn a_reused_compressor_gives_the_same_stream() {
+        // Data that shrinks well, data that does not shrink and one larger than the kept buffer.
+        let mut seed = 1u32;
+        let mut noise = |n: usize| -> Vec<u8> {
+            (0..n)
+                .map(|_| {
+                    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+                    (seed >> 24) as u8
+                })
+                .collect()
+        };
+        let packets = [
+            vec![7; 300],
+            noise(70_000),
+            noise(3 << 19),
+            vec![1; 5000],
+            noise(256),
+        ];
+        for p in packets {
+            roundtrip(Some(256), &p);
+            let used = deflated(&p, <[u8]>::to_vec);
+            // A new thread starts with a new compressor.
+            let fresh = std::thread::spawn(move || deflated(&p, <[u8]>::to_vec));
+            assert!(used == fresh.join().unwrap());
+        }
     }
 
     #[test]

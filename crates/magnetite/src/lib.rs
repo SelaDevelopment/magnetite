@@ -57,6 +57,7 @@ mod kills;
 mod legacy_blocks;
 mod libraries;
 mod light;
+mod log_queue;
 mod logs;
 mod loot_world;
 mod management;
@@ -140,7 +141,7 @@ mod worldgen;
 mod worlds;
 
 pub use config::{Args, Config};
-pub use logs::crashed;
+pub use logs::{crashed, flush as flush_logs};
 
 use magnetite_net::{Net, NetConfig, StatusSource};
 use magnetite_text::Component;

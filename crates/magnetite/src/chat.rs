@@ -5,7 +5,7 @@ use magnetite_command::walk::walk;
 use magnetite_command::{Lists, Tree};
 use magnetite_data::network;
 use magnetite_data::packets::play::clientbound as cb;
-use magnetite_net::chat::{SessionData, Verified};
+use magnetite_net::chat::{SessionData, SharedChat, Verified};
 use magnetite_net::{ChatHooks, Link, Net};
 use magnetite_protocol::packets::play::BoundChatType;
 use magnetite_protocol::packets::play::{ChatFilterMask, SystemChat};
@@ -103,7 +103,7 @@ impl Game {
         self.views.get(&id)?.link.chat.lock().take_verified(msg)
     }
 
-    /// Sends a chat message to everyone as vanilla does, signed when the sender has a session.
+    /// Sends a chat message to everyone, signed when the sender has a session.
     pub(crate) fn broadcast_player_chat(&mut self, id: i32, msg: &str, signed: Option<Verified>) {
         let Some(sender) = self.views.get(&id).map(|v| v.link.clone()) else {
             return;
@@ -130,12 +130,13 @@ impl Game {
     ) {
         let mask = self.net.filter_text(&sender.profile, &message.content);
         let sender_filters = sender.text_filtering.load(Ordering::Relaxed);
+        let shared = SharedChat::new(message, sender.uuid(), bound);
         let mut fully_filtered = false;
         for (id, content) in recipients {
             let Some(v) = self.views.get(id) else {
                 continue;
             };
-            // Like vanilla, text filtering applies when either side asked for it.
+            // Text filtering applies when either side asked for it.
             let filtered = v.link.uuid() != sender.uuid()
                 && (sender_filters || v.link.text_filtering.load(Ordering::Relaxed));
             let shown = if filtered {
@@ -147,13 +148,12 @@ impl Game {
                 fully_filtered = true;
                 continue;
             }
-            let (mut packet, too_many) =
-                v.link
-                    .chat
-                    .lock()
-                    .outgoing(message, sender.uuid(), bound, shown);
-            packet.unsigned_content = content.clone();
-            v.link.send(&packet);
+            let (packet, too_many) = v
+                .link
+                .chat
+                .lock()
+                .outgoing(message, &shared, content, &shown);
+            v.link.send_raw(Arc::new(packet));
             if too_many {
                 v.link.disconnect(Component::translate(
                     "multiplayer.disconnect.too_many_pending_chats",
@@ -169,7 +169,7 @@ impl Game {
         }
     }
 
-    /// The bound chat type for a plugin result, sent as a registry reference like on Paper.
+    /// The bound chat type for a plugin result, sent as a registry reference.
     pub(crate) fn plugin_chat_type(raw: bool, name: Component) -> BoundChatType {
         let chat_type = if raw {
             Holder::Reference(magnetite_net::raw_chat_type_id())
@@ -260,7 +260,7 @@ mod tests {
             .to_vec()
     }
 
-    // A chat key of this player signed by the services key, as Mojang signs one.
+    // A chat key of this player signed by the services key.
     fn signed_session(services: &PrivateKey, holder: Uuid) -> SessionData {
         let key = der(&rsa_key());
         let expires_at = 4_000_000_000_000i64;
@@ -282,7 +282,7 @@ mod tests {
         }
     }
 
-    // The client sends its chat key, as it does after every login packet.
+    // The client sends its chat key.
     fn send_chat_key(s: &mut TestServer, services: &PrivateKey, name: &str) {
         let uuid = offline_uuid(name);
         let link = s

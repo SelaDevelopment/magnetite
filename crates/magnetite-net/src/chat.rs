@@ -1,8 +1,9 @@
 use anyhow::{Context, Result};
 use magnetite_protocol::packets::play::{
     BoundChatType, ChatFilterMask, LastSeenUpdate, MessageSignature, PackedLastSeen,
-    PackedMessageBody, PackedSignature, PlayerChat,
+    PackedSignature, PlayerChat,
 };
+use magnetite_protocol::{Encode, Packet, write_varint};
 use magnetite_text::Component;
 use rsa::pkcs8::DecodePublicKey;
 use rsa::{Pkcs1v15Sign, PublicKey};
@@ -130,6 +131,33 @@ pub struct Verified {
     pub last_seen: Vec<Sig>,
 }
 
+/// The parts of a chat packet that are the same for every receiver, encoded once.
+pub struct SharedChat {
+    // The sender, the signature and the signed body up to the last seen messages.
+    start: Vec<u8>,
+    chat_type: Vec<u8>,
+}
+
+impl SharedChat {
+    /// Encodes the shared parts of a message.
+    pub fn new(v: &Verified, sender: Uuid, chat_type: &BoundChatType) -> Self {
+        let mut start = Vec::with_capacity(v.content.len() + 64);
+        sender.encode(&mut start);
+        write_varint(&mut start, v.index);
+        let signature = v.signature.as_ref().map(|s| MessageSignature(**s));
+        signature.encode(&mut start);
+        v.content.encode(&mut start);
+        v.timestamp.encode(&mut start);
+        v.salt.encode(&mut start);
+        let mut bytes = Vec::with_capacity(128);
+        chat_type.encode(&mut bytes);
+        Self {
+            start,
+            chat_type: bytes,
+        }
+    }
+}
+
 impl Verified {
     /// An unsigned message made now.
     pub fn unsigned(content: &str) -> Self {
@@ -185,7 +213,7 @@ struct Tracked {
     pending: bool,
 }
 
-/// Messages sent to a player that the player has to acknowledge, like vanilla LastSeenMessagesValidator.
+/// Messages sent to a player that the player has to acknowledge.
 struct Validator {
     tracked: VecDeque<Option<Tracked>>,
     last_pending: Option<Sig>,
@@ -267,7 +295,7 @@ impl Validator {
     }
 }
 
-/// Signatures the client already knows, like vanilla MessageSignatureCache.
+/// Signatures the client already knows.
 struct SigCache {
     entries: Vec<Option<Sig>>,
 }
@@ -379,7 +407,7 @@ impl ChatState {
         self.session.as_ref().map(|s| &s.data)
     }
 
-    /// Remembers the chat key a trusted proxy forwarded, like Paper does for Velocity.
+    /// Remembers the chat key a trusted proxy forwarded.
     pub fn set_forwarded_key(&mut self, key: crate::proxy::ForwardedKey) {
         self.forwarded = Some(key);
     }
@@ -443,7 +471,7 @@ impl ChatState {
         self.next_index = self.next_index.and_then(|i| i.checked_add(1));
     }
 
-    /// Checks one signed body against the chain, like vanilla SignedMessageChain.
+    /// Checks one signed body against the chain.
     pub fn unpack(
         &mut self,
         content: &str,
@@ -498,7 +526,7 @@ impl ChatState {
         })
     }
 
-    /// Checks the argument signatures of a signed command like vanilla collectSignedArguments.
+    /// Checks the argument signatures of a signed command.
     pub fn unpack_command(
         &mut self,
         signable: &[(String, String)],
@@ -620,31 +648,23 @@ impl ChatState {
         }
     }
 
-    /// Builds the chat packet for this player and tracks it. The flag tells that too many are pending.
+    /// Encodes the chat packet for this player and tracks it. The flag tells that too many are pending.
     pub fn outgoing(
         &mut self,
         v: &Verified,
-        sender: Uuid,
-        chat_type: &BoundChatType,
-        mask: ChatFilterMask,
-    ) -> (PlayerChat, bool) {
-        let packet = PlayerChat {
-            global_index: self.next_global,
-            sender,
-            index: v.index,
-            signature: v.signature.as_ref().map(|s| MessageSignature(**s)),
-            body: PackedMessageBody {
-                content: v.content.clone(),
-                timestamp: v.timestamp,
-                salt: v.salt,
-                last_seen: PackedLastSeen(
-                    v.last_seen.iter().map(|s| self.cache.pack_sig(s)).collect(),
-                ),
-            },
-            unsigned_content: None,
-            filter_mask: mask,
-            chat_type: chat_type.clone(),
-        };
+        shared: &SharedChat,
+        unsigned_content: &Option<Component>,
+        mask: &ChatFilterMask,
+    ) -> (Vec<u8>, bool) {
+        let mut packet = Vec::with_capacity(shared.start.len() + shared.chat_type.len() + 32);
+        write_varint(&mut packet, PlayerChat::ID);
+        write_varint(&mut packet, self.next_global);
+        packet.extend_from_slice(&shared.start);
+        let last_seen = v.last_seen.iter().map(|s| self.cache.pack_sig(s));
+        PackedLastSeen(last_seen.collect()).encode(&mut packet);
+        unsigned_content.encode(&mut packet);
+        mask.encode(&mut packet);
+        packet.extend_from_slice(&shared.chat_type);
         self.next_global = self.next_global.wrapping_add(1);
         let mut too_many = false;
         if let Some(sig) = &v.signature {
@@ -661,6 +681,64 @@ mod tests {
     use super::*;
     use rsa::PrivateKey;
     use rsa::pkcs8::EncodePublicKey;
+
+    #[test]
+    fn chat_bytes_match_the_whole_packet() {
+        use magnetite_protocol::packets::play::PackedMessageBody;
+        use magnetite_protocol::types::Holder;
+        let signed = Verified {
+            content: "hello".into(),
+            timestamp: 12,
+            salt: -7,
+            signature: Some(Box::new([5; 256])),
+            index: 4,
+            last_seen: vec![[3; 256], [4; 256]],
+        };
+        let plain = Verified {
+            signature: None,
+            last_seen: Vec::new(),
+            ..signed.clone()
+        };
+        let sender = Uuid::from_u128(9);
+        let chat_type = BoundChatType {
+            chat_type: Holder::Reference(2),
+            name: Component::text("Ann"),
+            target_name: Some(Component::text("Bob")),
+        };
+        let mut st = ChatState::new(Uuid::from_u128(1));
+        let shown = Some(Component::text("hidden"));
+        // The second signed message refers to signatures the first one taught the client.
+        for (global_index, v, unsigned_content, filter_mask) in [
+            (0, &signed, None, ChatFilterMask::PassThrough),
+            (1, &signed, shown, ChatFilterMask::FullyFiltered),
+            (2, &plain, None, ChatFilterMask::PassThrough),
+        ] {
+            let packet = PlayerChat {
+                global_index,
+                sender,
+                index: v.index,
+                signature: v.signature.as_ref().map(|s| MessageSignature(**s)),
+                body: PackedMessageBody {
+                    content: v.content.clone(),
+                    timestamp: v.timestamp,
+                    salt: v.salt,
+                    last_seen: PackedLastSeen(
+                        v.last_seen.iter().map(|s| st.cache.pack_sig(s)).collect(),
+                    ),
+                },
+                unsigned_content,
+                filter_mask,
+                chat_type: chat_type.clone(),
+            };
+            let shared = SharedChat::new(v, sender, &chat_type);
+            let (bytes, _) = st.outgoing(v, &shared, &packet.unsigned_content, &packet.filter_mask);
+            assert_eq!(bytes, packet.to_bytes());
+        }
+        assert!(matches!(
+            st.cache.pack_sig(&[5; 256]),
+            PackedSignature::Cached(_)
+        ));
+    }
 
     fn sign(key: &PrivateKey, data: &[u8], sha1: bool) -> Vec<u8> {
         let scheme = Pkcs1v15Sign {
