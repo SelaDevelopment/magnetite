@@ -227,8 +227,13 @@ fn compare(name: &str) {
     storage.close();
     let _ = std::fs::remove_dir_all(&dir);
     failures.sort();
-    assert!(failures.is_empty(), "{name}\n{}", failures.join("\n"));
-    assert_eq!(cg.decoration_jobs(), usize::from(name != "biomes_only"));
+    let jobs = cg.decoration_jobs();
+    assert!(
+        failures.is_empty(),
+        "{name} after {jobs} decorations\n{}",
+        failures.join("\n")
+    );
+    assert_eq!(jobs, usize::from(name != "biomes_only"));
 }
 
 #[test]
