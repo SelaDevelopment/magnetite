@@ -106,6 +106,18 @@ pub struct Properties {
     entries: Vec<(String, String)>,
 }
 
+// One escaped UTF 16 unit, the four digits after the u.
+fn unit(chars: &mut std::str::Chars<'_>) -> Option<u16> {
+    let hex: String = chars.by_ref().take(4).collect();
+    u16::from_str_radix(&hex, 16).ok()
+}
+
+// The text of a file in UTF 8, or in Latin 1 when it is not valid UTF 8.
+fn decode(bytes: Vec<u8>) -> String {
+    String::from_utf8(bytes)
+        .unwrap_or_else(|e| e.as_bytes().iter().map(|&b| char::from(b)).collect())
+}
+
 fn unescape(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut chars = s.chars();
@@ -120,10 +132,17 @@ fn unescape(s: &str) -> String {
             Some('r') => out.push('\r'),
             Some('f') => out.push('\u{c}'),
             Some('u') => {
-                let hex: String = chars.by_ref().take(4).collect();
-                if let Some(ch) = u32::from_str_radix(&hex, 16).ok().and_then(char::from_u32) {
-                    out.push(ch);
+                let Some(first) = unit(&mut chars) else {
+                    continue;
+                };
+                let mut units = vec![first];
+                // Characters outside the basic plane come as two escaped units.
+                if (0xd800..0xdc00).contains(&first) && chars.as_str().starts_with("\\u") {
+                    chars.next();
+                    chars.next();
+                    units.extend(unit(&mut chars));
                 }
+                out.extend(char::decode_utf16(units).flatten());
             }
             Some(other) => out.push(other),
             None => {}
@@ -140,16 +159,12 @@ fn escape(s: &str, key: bool) -> String {
             '\t' => out.push_str("\\t"),
             '\n' => out.push_str("\\n"),
             '\r' => out.push_str("\\r"),
+            '\u{c}' => out.push_str("\\f"),
             '=' | ':' | '#' | '!' => {
                 out.push('\\');
                 out.push(c);
             }
             ' ' if key || i == 0 => out.push_str("\\ "),
-            c if (c as u32) < 0x20 || (c as u32) > 0x7e => {
-                for unit in c.encode_utf16(&mut [0; 2]) {
-                    out.push_str(&format!("\\u{unit:04X}"));
-                }
-            }
             c => out.push(c),
         }
     }
@@ -263,18 +278,20 @@ impl Properties {
 
     /// Loads the file, adds missing defaults and writes it back.
     pub fn load_or_create(path: &Path) -> std::io::Result<Self> {
-        let mut props = match std::fs::read(path) {
-            Ok(bytes) => Self::parse(&String::from_utf8_lossy(&bytes)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Self::default(),
+        let text = match std::fs::read(path) {
+            Ok(bytes) => decode(bytes),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e),
         };
+        let mut props = Self::parse(&text);
         let before = props.entries.clone();
         props.migrate();
         for (k, v) in DEFAULTS {
             props.set_default(k, v);
         }
         props.set_default("management-server-secret", &generate_secret());
-        if before != props.entries {
+        // Escaped characters are written back readable.
+        if before != props.entries || text.contains("\\u") {
             std::fs::write(path, props.to_text())?;
         }
         Ok(props)
@@ -327,6 +344,36 @@ mod tests {
             assert!(again.get(k).is_some(), "{k}");
         }
         assert_ne!(generate_secret(), generate_secret());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn characters_stay_readable_in_the_file() {
+        let dir = std::env::temp_dir().join(format!("magnetite-motd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("server.properties");
+        let motd = "§x§3§6§b§f§e§a§lᴛʜᴇ 😀\n§7ʙʏ";
+        std::fs::write(&path, "motd=§x§3§6§b§f§e§a§lᴛʜᴇ 😀\\n§7ʙʏ\n").unwrap();
+        let p = Properties::load_or_create(&path).unwrap();
+        assert_eq!(p.get("motd"), Some(motd));
+        let line = |path: &Path| {
+            let text = std::fs::read_to_string(path).unwrap();
+            let found = text.lines().find(|l| l.starts_with("motd=")).unwrap();
+            found.to_owned()
+        };
+        assert_eq!(line(&path), "motd=§x§3§6§b§f§e§a§lᴛʜᴇ 😀\\n§7ʙʏ");
+        // Escapes are read, pairs included, and come back readable.
+        let text = std::fs::read_to_string(&path).unwrap();
+        let escaped = text.replace('§', "\\u00a7").replace('😀', "\\uD83D\\uDE00");
+        std::fs::write(&path, escaped).unwrap();
+        let p = Properties::load_or_create(&path).unwrap();
+        assert_eq!(p.get("motd"), Some(motd));
+        assert_eq!(line(&path), "motd=§x§3§6§b§f§e§a§lᴛʜᴇ 😀\\n§7ʙʏ");
+        // Files in the older Latin 1 encoding load too.
+        std::fs::write(&path, b"motd=\xa7aHi\n").unwrap();
+        let p = Properties::load_or_create(&path).unwrap();
+        assert_eq!(p.get("motd"), Some("§aHi"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -426,6 +426,20 @@ impl Color {
     }
 }
 
+// The six section coded digits after the x of a hex color, nothing taken when they are incomplete.
+fn legacy_hex(chars: &mut std::str::Chars<'_>) -> Option<u32> {
+    let mut ahead = chars.clone();
+    let mut rgb = 0;
+    for _ in 0..6 {
+        if ahead.next()? != '§' {
+            return None;
+        }
+        rgb = rgb << 4 | ahead.next()?.to_digit(16)?;
+    }
+    *chars = ahead;
+    Some(rgb)
+}
+
 impl From<NamedColor> for Color {
     fn from(c: NamedColor) -> Self {
         Color::Named(c)
@@ -525,6 +539,11 @@ impl Component {
                 continue;
             }
             match code.to_ascii_lowercase() {
+                'x' => {
+                    if let Some(rgb) = legacy_hex(&mut chars) {
+                        cur = Component::text("").color(Color::Rgb(rgb));
+                    }
+                }
                 'l' => cur.style.bold = Some(true),
                 'o' => cur.style.italic = Some(true),
                 'n' => cur.style.underlined = Some(true),
@@ -850,6 +869,19 @@ mod tests {
             let v: Value = serde_json::from_str(bad).unwrap();
             assert_eq!(ClickEvent::from_json(&v), None, "{bad}");
         }
+    }
+
+    #[test]
+    fn legacy_hex_colors() {
+        let c = Component::from_legacy("§x§3§6§b§F§e§a§lHi§cred");
+        assert_eq!(c.extra[0].style.color, Some(Color::Rgb(0x36bfea)));
+        assert_eq!(c.extra[0].style.bold, Some(true));
+        assert_eq!(c.extra[1].style.color, Some(Color::Named(NamedColor::Red)));
+        assert_eq!(c.extra[1].style.bold, None);
+        // Digits that end early are plain colors again.
+        let c = Component::from_legacy("§x§3§6§aHi");
+        assert_eq!(c.style.color, Some(Color::Named(NamedColor::Green)));
+        assert_eq!(c.plain_text(), "Hi");
     }
 
     #[test]
