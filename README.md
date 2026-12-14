@@ -25,12 +25,12 @@
 
 Magnetite is in active development, so make sure to back up your worlds and server files before running it, just in case.
 
-| | |
-|---|---|
-| Minecraft | Java Edition 26.4, protocol 778, data version 5136 |
-| Gameplay | Survival, the Nether and the End, mobs, villagers, raids, redstone, the full command set and data packs |
-| Plugins | Permission, economy, chat, world management and packet level plugins work. World editors need a community adapter for edits |
-| Proxies | Velocity, BungeeCord and the PROXY protocol |
+<table>
+  <tr><td>Minecraft</td><td>Java Edition 26.4, protocol 778, data version 5136</td></tr>
+  <tr><td>Gameplay</td><td>Survival, the Nether and the End, mobs, villagers, raids, redstone, the full command set and data packs</td></tr>
+  <tr><td>Plugins</td><td>Permission, economy, chat, world management and packet level plugins work. World editors need a community adapter for edits</td></tr>
+  <tr><td>Proxies</td><td>Velocity, BungeeCord and the PROXY protocol</td></tr>
+</table>
 
 The [compatibility page](https://magnetite.rishon.systems/plugins/compatibility.html) explains how plugins are supported.
 
