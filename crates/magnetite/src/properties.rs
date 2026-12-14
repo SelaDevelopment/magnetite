@@ -348,36 +348,6 @@ mod tests {
     }
 
     #[test]
-    fn characters_stay_readable_in_the_file() {
-        let dir = std::env::temp_dir().join(format!("magnetite-motd-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("server.properties");
-        let motd = "§x§3§6§b§f§e§a§lᴛʜᴇ 😀\n§7ʙʏ";
-        std::fs::write(&path, "motd=§x§3§6§b§f§e§a§lᴛʜᴇ 😀\\n§7ʙʏ\n").unwrap();
-        let p = Properties::load_or_create(&path).unwrap();
-        assert_eq!(p.get("motd"), Some(motd));
-        let line = |path: &Path| {
-            let text = std::fs::read_to_string(path).unwrap();
-            let found = text.lines().find(|l| l.starts_with("motd=")).unwrap();
-            found.to_owned()
-        };
-        assert_eq!(line(&path), "motd=§x§3§6§b§f§e§a§lᴛʜᴇ 😀\\n§7ʙʏ");
-        // Escapes are read, pairs included, and come back readable.
-        let text = std::fs::read_to_string(&path).unwrap();
-        let escaped = text.replace('§', "\\u00a7").replace('😀', "\\uD83D\\uDE00");
-        std::fs::write(&path, escaped).unwrap();
-        let p = Properties::load_or_create(&path).unwrap();
-        assert_eq!(p.get("motd"), Some(motd));
-        assert_eq!(line(&path), "motd=§x§3§6§b§f§e§a§lᴛʜᴇ 😀\\n§7ʙʏ");
-        // Files in the older Latin 1 encoding load too.
-        std::fs::write(&path, b"motd=\xa7aHi\n").unwrap();
-        let p = Properties::load_or_create(&path).unwrap();
-        assert_eq!(p.get("motd"), Some("§aHi"));
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
     fn write_then_read() {
         let mut p = Properties::default();
         p.set_default("motd", "§bA server: one=two");

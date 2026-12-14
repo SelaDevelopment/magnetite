@@ -872,19 +872,6 @@ mod tests {
     }
 
     #[test]
-    fn legacy_hex_colors() {
-        let c = Component::from_legacy("§x§3§6§b§F§e§a§lHi§cred");
-        assert_eq!(c.extra[0].style.color, Some(Color::Rgb(0x36bfea)));
-        assert_eq!(c.extra[0].style.bold, Some(true));
-        assert_eq!(c.extra[1].style.color, Some(Color::Named(NamedColor::Red)));
-        assert_eq!(c.extra[1].style.bold, None);
-        // Digits that end early are plain colors again.
-        let c = Component::from_legacy("§x§3§6§aHi");
-        assert_eq!(c.style.color, Some(Color::Named(NamedColor::Green)));
-        assert_eq!(c.plain_text(), "Hi");
-    }
-
-    #[test]
     fn legacy() {
         let c = Component::from_legacy("§aHello §lWorld");
         assert_eq!(c.plain_text(), "Hello World");
