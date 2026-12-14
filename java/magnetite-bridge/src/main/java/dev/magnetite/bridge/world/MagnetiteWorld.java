@@ -5,7 +5,6 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.base.AbstractWorld;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.generator.GenEntity;
 import dev.magnetite.bridge.generator.GeneratorHost;
@@ -87,6 +86,7 @@ import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.block.data.Waterlogged;
 import org.bukkit.boss.DragonBattle;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.entity.AbstractArrow;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.EntityType;
@@ -120,7 +120,7 @@ import org.jspecify.annotations.Nullable;
 
 /** The single overworld, Rust world 0, with game rules and version 1 table values kept in Java. */
 @SuppressWarnings({"deprecation", "removal"})
-public final class MagnetiteWorld extends AbstractWorld {
+public final class MagnetiteWorld extends CraftWorld {
 
     /** Name of the only world. */
     public static final String NAME = "world";

@@ -45,7 +45,7 @@ public final class Players {
     private Players() {
     }
 
-    private static <T> T allocate(Class<T> type) {
+    static <T> T allocate(Class<T> type) {
         try {
             return type.cast(ALLOCATE.invoke(UNSAFE, type));
         } catch (ReflectiveOperationException e) {

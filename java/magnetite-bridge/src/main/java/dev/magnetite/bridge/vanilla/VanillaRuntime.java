@@ -62,6 +62,7 @@ public final class VanillaRuntime {
 
     /** Starts the Minecraft classes and builds the registries. Server thread only, once. */
     public static PacketLayer start() {
+        WorldField.add();
         PrintStream out = System.out;
         PrintStream err = System.err;
         BuiltInExceptionProvider brigadier = CommandSyntaxException.BUILT_IN_EXCEPTIONS;

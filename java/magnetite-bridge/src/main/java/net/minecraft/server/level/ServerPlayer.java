@@ -26,6 +26,7 @@ import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.util.Vector;
@@ -90,6 +91,11 @@ public class ServerPlayer extends Player {
     @Override
     public void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> updatedItems) {
         // Rust owns what a change means.
+    }
+
+    @Override
+    public ServerLevel level() {
+        return ((CraftWorld) bukkit.getWorld()).getHandle();
     }
 
     @Override

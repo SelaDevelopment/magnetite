@@ -50,7 +50,7 @@ Write the Rust from your understanding of the behaviour, with your own structure
 
 - Mojang's server jar is never committed, bundled or embedded. A release build fails if Minecraft or DataFixerUpper classes are found in the bundle.
 - The server downloads it only when a plugin uses Minecraft classes and eula.txt says eula=true, with the URL, SHA-1 and size the version manifest of the supported release lists.
-- It is unpacked on the operator's machine into libraries/minecraft. The jar signature is removed there so Magnetite's server objects can share its packages.
+- It is unpacked on the operator's machine into libraries/minecraft. The jar signature is removed there so Magnetite's server objects can share its packages. While Minecraft's level class loads, the bridge adds a field for the Bukkit world to it in memory. No changed class is written to disk.
 
 ## authlib
 
