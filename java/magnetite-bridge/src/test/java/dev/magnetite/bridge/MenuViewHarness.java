@@ -77,7 +77,7 @@ final class MenuViewHarness {
     }
 
     static void run(HookEventHarness.OnServer server) throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         MagnetitePlayer steve = (MagnetitePlayer) Bukkit.getPlayerExact("Steve");
         assertNotNull(steve);

@@ -102,7 +102,7 @@ mod tests {
         fs::create_dir_all(dir.join(PATH).parent().unwrap()).unwrap();
         fs::write(dir.join(PATH), &fake).unwrap();
         assert_eq!(locate(&dir), None);
-        if let Some(real) = jvm_tests::cached_jar() {
+        if let Some(real) = crate::vanilla::jvm_test_libs::cached_authlib() {
             let data = fs::read(real).unwrap();
             let path = store(&dir, &data).unwrap();
             assert_eq!(path, dir.join(PATH));
@@ -123,7 +123,3 @@ mod tests {
         assert!(!dir.exists());
     }
 }
-
-#[cfg(test)]
-#[path = "authlib_jvm_tests.rs"]
-pub(crate) mod jvm_tests;

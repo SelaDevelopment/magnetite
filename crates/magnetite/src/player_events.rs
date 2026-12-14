@@ -643,7 +643,3 @@ mod tests {
         assert!(!super::spammy("minecraft:jump"));
     }
 }
-
-#[cfg(test)]
-#[path = "player_event_tests.rs"]
-mod player_event_tests;

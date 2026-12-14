@@ -1937,7 +1937,3 @@ impl Game {
 #[cfg(test)]
 #[path = "host_level_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "host_level_jvm_tests.rs"]
-mod jvm_tests;

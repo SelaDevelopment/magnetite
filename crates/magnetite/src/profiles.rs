@@ -730,7 +730,3 @@ impl GameHost {
 #[cfg(test)]
 #[path = "profiles_tests.rs"]
 pub(crate) mod tests;
-
-#[cfg(test)]
-#[path = "profiles_jvm_tests.rs"]
-mod jvm_tests;

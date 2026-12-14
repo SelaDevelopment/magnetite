@@ -79,7 +79,7 @@ final class LootHarness {
     }
 
     static void run(HookEventHarness.OnServer server) throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         Player steve = Bukkit.getPlayerExact("Steve");
         assertNotNull(steve);

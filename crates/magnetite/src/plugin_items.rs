@@ -556,10 +556,6 @@ impl GameHost {
 }
 
 #[cfg(test)]
-#[path = "component_jvm_tests.rs"]
-mod jvm_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

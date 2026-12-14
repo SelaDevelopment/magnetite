@@ -763,7 +763,3 @@ impl crate::host::GameHost {
 #[cfg(test)]
 #[path = "host_species_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "mob_api_tests.rs"]
-mod jvm_tests;

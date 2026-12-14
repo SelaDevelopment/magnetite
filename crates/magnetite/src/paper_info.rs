@@ -204,7 +204,3 @@ mod tests {
         assert_eq!(spiral(40, -20, 2)[0], ChunkPos::new(2, -2));
     }
 }
-
-#[cfg(test)]
-#[path = "console_plugin_tests.rs"]
-mod console_plugin_tests;

@@ -86,7 +86,7 @@ Model checks every interleaving of the sequence lock writer and readers.
 
 ## JVM tests
 
-JVM tests in the magnetite crate load the bridge bundle from java/magnetite-bridge/build/bundle and a test plugin. A JVM cannot be restarted inside one process, so each test runs in its own child process. Build the bundle with `cargo xtask java` first.
+JVM tests in the magnetite crate load the bridge bundle from java/magnetite-bridge/build/bundle. A JVM cannot be restarted inside one process, so each test runs in its own child process. Build the bundle with `cargo xtask java` first.
 
 ## Java bridge tests
 

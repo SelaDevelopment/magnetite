@@ -36,7 +36,7 @@ enum Task {
     Decompile,
     /// Build rustdoc, Javadoc and the book
     Docs,
-    /// Build the plugin bridge bundle and the test plugin
+    /// Build the plugin bridge bundle
     Java,
     /// Build the server for this host and pack it with its start script into the release folder
     Dist,
@@ -326,7 +326,6 @@ fn build_release(linux: Option<PathBuf>, windows: Option<PathBuf>) -> Result<()>
 
 fn build_java() -> Result<()> {
     gradle(":magnetite-bridge:bundle")?;
-    gradle(":magnetite-testplugin:jar")?;
     gradle(":magnetite-papertest:jar")
 }
 

@@ -77,7 +77,7 @@ final class HookEventHarness {
     }
 
     static void run(OnServer server) throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         HookEventHarness h = new HookEventHarness(server, plugin);
         try {

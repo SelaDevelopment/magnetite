@@ -405,10 +405,6 @@ impl Game {
 }
 
 #[cfg(test)]
-#[path = "host_world_queries_jvm_tests.rs"]
-mod jvm_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
 

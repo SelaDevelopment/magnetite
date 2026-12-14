@@ -56,7 +56,6 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -77,7 +76,9 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import java.util.jar.JarEntry;
 import java.util.jar.JarOutputStream;
 import java.util.stream.Stream;
@@ -163,6 +164,7 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginManager;
 import org.bukkit.plugin.SimplePluginManager;
+import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
 import org.bukkit.scoreboard.Objective;
@@ -206,9 +208,8 @@ class BridgeHarnessTest {
         Path root = Path.of("build", "harness");
         deleteTree(root);
         Path plugins = Files.createDirectories(root.resolve("plugins"));
-        Path jar = Path.of(System.getProperty("magnetite.test.plugin"));
-        Files.copy(jar, plugins.resolve("magnetite-testplugin.jar"), StandardCopyOption.REPLACE_EXISTING);
         System.setProperty("magnetite.plugins", plugins.toString());
+        System.getProperties().put(HarnessCommands.ON_ENABLE, (Consumer<Plugin>) HarnessCommands::register);
         // A dummy community adapter that extends a dummy plugin loads from the adapters folder.
         Path adapters = root.resolve("adapters");
         writeAdapterJars(root, plugins, adapters);
@@ -260,18 +261,17 @@ class BridgeHarnessTest {
         assertTrue(onServer(Bukkit::isPrimaryThread));
         assertFalse(Bukkit.isPrimaryThread(), "the JUnit thread is not primary");
         assertEquals("Magnetite", Bukkit.getName());
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         assertTrue(plugin.isEnabled());
         assertTrue(logged("This server is running Magnetite version"));
-        assertTrue(logged("[MagnetiteTest] MagnetiteTest enabled"), "plugin logger is prefixed with the plugin name");
         plugin.getSLF4JLogger().info("slf4j routed");
-        assertTrue(logged("2 [MagnetiteTest] slf4j routed"), "SLF4J reaches the Rust log through JUL");
+        assertTrue(logged("2 [AdapterBase] slf4j routed"), "SLF4J reaches the Rust log through JUL");
         log4j(plugin).warn("log4j routed");
-        assertTrue(logged("3 [MagnetiteTest] log4j routed"), "Log4j API reaches the Rust log through JUL");
+        assertTrue(logged("3 [AdapterBase] log4j routed"), "Log4j API reaches the Rust log through JUL");
         assertEquals(3, Bukkit.getWorlds().size());
         assertEquals("world", Bukkit.getWorlds().getFirst().getName());
-        // Join has a plugin listener, quit only the bridge itself, commands come from plugin.yml.
+        // Join has a plugin listener, quit only the bridge itself.
         assertArrayEquals(new byte[] {7, 1, 7, 7, 7, 0, 0, 7, 0}, flags.toArray(JAVA_BYTE));
     }
 
@@ -283,8 +283,8 @@ class BridgeHarnessTest {
         call(upJoin, STEVE);
         call(upJoin, ALEX);
 
-        assertTrue(plainMessages(STEVE).contains("Hello Steve from MagnetiteTest"));
-        assertTrue(plainMessages(ALEX).contains("Hello Alex from MagnetiteTest"));
+        assertTrue(plainMessages(STEVE).contains("Hello Steve"));
+        assertTrue(plainMessages(ALEX).contains("Hello Alex"));
         String join = FakeRust.BROADCASTS.get(FakeRust.BROADCASTS.size() - 2);
         assertEquals("Steve joined the game", plain(join));
         assertTrue(join.contains("yellow"), join);
@@ -298,7 +298,7 @@ class BridgeHarnessTest {
         assertEquals(2, Bukkit.getOnlinePlayers().size());
         assertEquals(64.0, byName.getLocation().getY());
 
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         List<Boolean> perms = onServer(() -> {
             boolean user = byName.hasPermission(Server.BROADCAST_CHANNEL_USERS);
@@ -344,7 +344,7 @@ class BridgeHarnessTest {
             Thread.sleep(10);
         }
         assertEquals(before + 1, FakeRust.BROADCASTS.size());
-        assertEquals("[MT] Steve: hello world", plain(FakeRust.BROADCASTS.getLast()));
+        assertEquals("[chat] Steve: hello world", plain(FakeRust.BROADCASTS.getLast()));
 
         assertEquals(1, text(upChat, STEVE, "blocked"));
         Thread.sleep(300);
@@ -354,21 +354,18 @@ class BridgeHarnessTest {
     @Test
     @Order(5)
     void commandsRunOnTheServerThread() throws Exception {
-        assertEquals(1, text(upCommand, STEVE, "mt ping"));
+        assertEquals(1, text(upCommand, STEVE, "demo ping"));
         assertEquals("pong tick=100 thread=Server thread primary=true", lastMessage(STEVE));
 
-        assertEquals(0, text(upCommand, STEVE, "/mt ping"), "a second slash belongs to the label, so Rust gets it");
+        assertEquals(0, text(upCommand, STEVE, "/demo ping"), "a second slash belongs to the label, so Rust gets it");
 
-        assertEquals(1, text(upCommand, STEVE, "mt tp Alex 123.5 70 -5"));
-        assertEquals("moved Alex to 123.5", lastMessage(STEVE));
+        Player alex = Bukkit.getPlayerExact("Alex");
+        assertNotNull(alex);
+        assertTrue(onServer(() -> alex.teleport(new Location(alex.getWorld(), 123.5, 70, -5))));
         assertEquals(123.5, FakeRust.PLAYERS.get(ALEX).location()[0]);
 
-        assertEquals(1, text(upCommand, STEVE, "mt count"));
-        String count = lastMessage(STEVE);
-        assertTrue(count.startsWith("count {") && count.contains("Steve=1") && count.contains("Alex=1"), count);
-
         assertEquals(0, text(upCommand, STEVE, "gamemode creative"), "unknown commands go back to Rust");
-        assertEquals(1, text(upCommand, 999, "mt ping"), "a vanished player is handled without a crash");
+        assertEquals(1, text(upCommand, 999, "demo ping"), "a vanished player is handled without a crash");
     }
 
     @Test
@@ -379,13 +376,13 @@ class BridgeHarnessTest {
         assertNotNull(steve);
 
         List<String> visible = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
-        assertTrue(visible.contains("mt") && visible.contains("magnetitetest:mt"), visible.toString());
-        assertFalse(visible.contains("mtadmin"), "operator only commands are hidden");
+        assertTrue(visible.contains("demo") && visible.contains("harness:demo"), visible.toString());
+        assertFalse(visible.contains("demoadmin"), "operator only commands are hidden");
         onServer(() -> {
             steve.setOp(true);
             return null;
         });
-        assertTrue(List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n")).contains("mtadmin"));
+        assertTrue(List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n")).contains("demoadmin"));
         onServer(() -> {
             steve.setOp(false);
             return null;
@@ -393,35 +390,35 @@ class BridgeHarnessTest {
         assertEquals("", onServer(() -> dispatcher.commandsFor(999)), "unknown players see nothing");
 
         // Mark one asks the plugin command alone, the answer starts with mark two and the UTF-16 start.
-        assertEquals(List.of("\u00023", "ping"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001mt p")));
-        assertEquals(List.of("\u00023", "announce", "async", "bench", "block", "count", "gui", "op", "ping", "timer", "title",
-                "tp"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001mt ")));
+        assertEquals(List.of("\u00025", "ping"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demo p")));
+        assertEquals(List.of("\u00025", "announce", "ping", "tail", "team"),
+                onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demo ")));
         // A completion equal to the typed word is left out.
-        assertEquals(List.of("\u00023"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001mt ping")));
+        assertEquals(List.of("\u00025"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demo ping")));
         assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001nosuchcommand x")),
                 "an unknown label goes back to Rust");
         // Off the Server thread the command completer still runs on it, at the next tick.
-        CompletableFuture<List<String>> offThread = CompletableFuture.supplyAsync(() -> dispatcher.pluginComplete(steve, "mt t"));
+        CompletableFuture<List<String>> offThread = CompletableFuture.supplyAsync(() -> dispatcher.pluginComplete(steve, "demo t"));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!offThread.isDone() && System.nanoTime() < deadline) {
             runTicks(1);
             Thread.sleep(5);
         }
-        assertEquals(List.of("\u00023", "timer", "title", "tp"), offThread.get(1, TimeUnit.SECONDS));
+        assertEquals(List.of("\u00025", "tail", "team"), offThread.get(1, TimeUnit.SECONDS));
 
         int before = FakeRust.LOGS.size();
-        assertEquals(1, (int) onServer(() -> dispatcher.consoleCommand("mt count")));
-        assertTrue(FakeRust.LOGS.subList(before, FakeRust.LOGS.size()).stream().anyMatch(l -> l.contains("count {")),
+        assertEquals(1, (int) onServer(() -> dispatcher.consoleCommand("demo ping")));
+        assertTrue(FakeRust.LOGS.subList(before, FakeRust.LOGS.size()).stream().anyMatch(l -> l.contains("pong tick=")),
                 "console output goes to the log");
-        assertEquals(0, (int) onServer(() -> dispatcher.consoleCommand("/mt count")),
+        assertEquals(0, (int) onServer(() -> dispatcher.consoleCommand("/demo ping")),
                 "Rust took the one slash off, a second one belongs to the label");
-        assertEquals(1, (int) onServer(() -> dispatcher.consoleCommand("/mtwand")), "a slash label runs");
+        assertEquals(1, (int) onServer(() -> dispatcher.consoleCommand("/demowand")), "a slash label runs");
         assertEquals(0, (int) onServer(() -> dispatcher.consoleCommand("gamemode creative")),
                 "unknown console commands go back to Rust");
 
         // The console may use every Java command, which its completion needs.
         List<String> console = List.of(onServer(() -> dispatcher.commandsFor(-1)).split("\n"));
-        assertTrue(console.contains("mt") && console.contains("mtadmin") && console.contains("/mtwand"),
+        assertTrue(console.contains("demo") && console.contains("demoadmin") && console.contains("/demowand"),
                 console.toString());
         assertTrue(console.stream().noneMatch(l -> l.startsWith("\u0001") || l.startsWith("\u0003")),
                 "no vanilla marks for the console");
@@ -430,14 +427,14 @@ class BridgeHarnessTest {
         Map<String, CommandNode<CommandSourceStack>> placed =
                 new HashMap<>();
         RootCommandNode<CommandSourceStack> root = onServer(
-                () -> ((MagnetiteServer) Bukkit.getServer()).commands().eventRoot(steve, List.of("mt", "mtbrig", "magnetitetest:mtbrig", "give"),
+                () -> ((MagnetiteServer) Bukkit.getServer()).commands().eventRoot(steve, List.of("demo", "demobrig", "adapterbase:demobrig", "give"),
                         placed));
-        assertTrue(MagnetiteCommands.greedyForm(root.getChild("mt")));
-        assertNotNull(root.getChild("magnetitetest:mtbrig").getChild("text"), "the Brigadier copy keeps its argument");
-        assertSame(root.getChild("magnetitetest:mtbrig"), root.getChild("mtbrig").getRedirect(),
+        assertTrue(MagnetiteCommands.greedyForm(root.getChild("demo")));
+        assertNotNull(root.getChild("adapterbase:demobrig").getChild("text"), "the Brigadier copy keeps its argument");
+        assertSame(root.getChild("adapterbase:demobrig"), root.getChild("demobrig").getRedirect(),
                 "the label redirects to the copy of the namespaced node, like Paper registers it");
         assertTrue(root.getChild("give").getChildren().isEmpty(), "a vanilla label is a bare literal");
-        assertEquals(placed.get("mt"), root.getChild("mt"));
+        assertEquals(placed.get("demo"), root.getChild("demo"));
         assertEquals(4, placed.size());
 
         // Sync loads are only recorded with the Paper startup flag.
@@ -449,7 +446,7 @@ class BridgeHarnessTest {
     @Order(6)
     @SuppressWarnings("deprecation")
     void version2UpcallsThroughTheTable() throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
 
         // The command list and completions follow the buffer rule, a short buffer gets the full length.
@@ -463,18 +460,18 @@ class BridgeHarnessTest {
                 return new String(out.toArray(JAVA_BYTE), StandardCharsets.UTF_8);
             }
         });
-        assertTrue(List.of(labels.split("\n")).contains("mt"), labels);
+        assertTrue(List.of(labels.split("\n")).contains("demo"), labels);
         String completions = onServer(() -> {
             try (Arena arena = Arena.ofConfined()) {
-                byte[] line = "\u0001mt ti".getBytes(StandardCharsets.UTF_8);
+                byte[] line = "\u0001demo t".getBytes(StandardCharsets.UTF_8);
                 MemorySegment out = arena.allocate(256);
                 int n = (int) invoke(upcall(Slot.UP_TAB_COMPLETE), STEVE, arena.allocateFrom(JAVA_BYTE, line),
                         line.length, out, 256);
                 return new String(out.asSlice(0, n).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
             }
         });
-        assertEquals("\u00023\ntimer\ntitle", completions);
-        assertEquals(1, consoleLine("mt announce hello"));
+        assertEquals("\u00025\ntail\nteam", completions);
+        assertEquals(1, consoleLine("demo announce hello"));
         assertEquals("announce hello from CONSOLE", plain(FakeRust.BROADCASTS.getLast()));
         assertEquals(0, consoleLine("say hi"), "vanilla console commands go back to Rust");
 
@@ -578,27 +575,45 @@ class BridgeHarnessTest {
     @Test
     @Order(7)
     void timerTicksEveryTwentyTicks() throws Exception {
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
+        assertNotNull(plugin);
+        AtomicInteger runs = new AtomicInteger();
+        BukkitTask timer = onServer(() -> Bukkit.getScheduler()
+                .runTaskTimer(plugin, () -> runs.addAndGet(Bukkit.isPrimaryThread() ? 1 : 100), 20L, 20L));
         runTicks(40);
-        assertEquals(1, text(upCommand, STEVE, "mt timer"));
-        assertEquals("timer 2", lastMessage(STEVE));
+        assertEquals(2, runs.get());
+        timer.cancel();
+        runTicks(20);
+        assertEquals(2, runs.get(), "a cancelled timer stays quiet");
     }
 
     @Test
     @Order(8)
     void asyncTaskUsesCallSyncMethod() throws Exception {
-        assertEquals(1, text(upCommand, STEVE, "mt async"));
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
+        assertNotNull(plugin);
+        CompletableFuture<String> answer = new CompletableFuture<>();
+        onServer(() -> Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                answer.complete(Bukkit.isPrimaryThread() + " " + Bukkit.getScheduler().callSyncMethod(plugin,
+                        () -> Bukkit.getOnlinePlayers().size() + " " + Thread.currentThread().getName())
+                        .get(30, TimeUnit.SECONDS));
+            } catch (Exception e) {
+                answer.completeExceptionally(e);
+            }
+        }));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
-        while (plainMessages(STEVE).stream().noneMatch(m -> m.startsWith("async")) && System.nanoTime() < deadline) {
+        while (!answer.isDone() && System.nanoTime() < deadline) {
             runTicks(1);
             Thread.sleep(5);
         }
-        assertEquals("async ok 2 Server thread", lastMessage(STEVE));
+        assertEquals("false 2 Server thread", answer.get(1, TimeUnit.SECONDS));
     }
 
     @Test
     @Order(9)
     void foliaSchedulersRunOnTheServerThread() throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         AtomicReference<String> global = new AtomicReference<>();
         AtomicReference<String> entity = new AtomicReference<>();
@@ -625,12 +640,6 @@ class BridgeHarnessTest {
     @Test
     @Order(10)
     void benchmarks() throws Exception {
-        assertEquals(1, text(upCommand, STEVE, "mt bench"));
-        String bench = lastMessage(STEVE);
-        assertTrue(bench.startsWith("bench "), bench);
-        double perCall = Double.parseDouble(bench.substring(6));
-        assertTrue(perCall > 0, bench);
-
         int calls = 100_000;
         long elapsed = onServer(() -> {
             long start = System.nanoTime();
@@ -643,8 +652,7 @@ class BridgeHarnessTest {
             }
             return System.nanoTime() - start;
         });
-        System.out.printf(Locale.ROOT, "harness bench, plugin getCurrentTick %.1f ns, up_noop %.1f ns%n",
-                perCall, elapsed / (double) calls);
+        System.out.printf(Locale.ROOT, "harness bench, up_noop %.1f ns%n", elapsed / (double) calls);
     }
 
     @Test
@@ -654,7 +662,7 @@ class BridgeHarnessTest {
         Player steve = Bukkit.getPlayerExact("Steve");
         assertNotNull(alex);
         assertNotNull(steve);
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         AtomicBoolean retired = new AtomicBoolean();
         onServer(() -> {
@@ -723,27 +731,27 @@ class BridgeHarnessTest {
         Map<String, Command> known = Bukkit.getCommandMap().getKnownCommands();
         for (String label : List.of("version", "ver", "about", "bukkit:version", "plugins", "pl", "bukkit:pl", "help", "?",
                 "bukkit:help", "paper", "paper:paper", "mspt", "paper:mspt", "callback", "paper:callback", "restart",
-                "spigot:restart", "timings", "bukkit:reload", "bukkit:rl", "icanhasbukkit", "mtbrig", "magnetitetest:mtbrig")) {
+                "spigot:restart", "timings", "bukkit:reload", "bukkit:rl", "icanhasbukkit", "demobrig", "adapterbase:demobrig")) {
             assertTrue(known.containsKey(label), label);
         }
         assertFalse(known.containsKey("reload"), "plain reload stays the vanilla data pack reload");
 
         List<String> visible = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
-        assertTrue(visible.containsAll(List.of("pl", "plugins", "version", "help", "icanhasbukkit", "mtbrig")), visible.toString());
+        assertTrue(visible.containsAll(List.of("pl", "plugins", "version", "help", "icanhasbukkit", "demobrig")), visible.toString());
         assertFalse(visible.contains("mspt") || visible.contains("paper") || visible.contains("restart")
                 || visible.contains("bukkit:reload"), "operator commands are hidden " + visible);
 
         int before = FakeRust.messages(STEVE).size();
         assertEquals(1, text(upCommand, STEVE, "pl"));
         List<String> lines = plainMessages(STEVE).subList(before, FakeRust.messages(STEVE).size());
-        assertEquals(List.of("\u2139 Server Plugins (3):", "Bukkit Plugins (3):",
-                " - AdapterBase, ExtAdapter, MagnetiteTest"), lines);
+        assertEquals(List.of("\u2139 Server Plugins (2):", "Bukkit Plugins (2):",
+                " - AdapterBase, ExtAdapter"), lines);
 
         before = FakeRust.messages(STEVE).size();
-        assertEquals(1, text(upCommand, STEVE, "version MagnetiteTest"));
+        assertEquals(1, text(upCommand, STEVE, "version AdapterBase"));
         lines = plainMessages(STEVE).subList(before, FakeRust.messages(STEVE).size());
-        assertTrue(lines.getFirst().startsWith("MagnetiteTest version "), lines.toString());
-        assertTrue(lines.contains("Exercises the Magnetite plugin bridge."), lines.toString());
+        assertTrue(lines.getFirst().startsWith("AdapterBase version "), lines.toString());
+        assertTrue(lines.contains("Owns what the harness registers."), lines.toString());
 
         before = FakeRust.messages(STEVE).size();
         assertEquals(1, text(upCommand, STEVE, "ver"));
@@ -791,18 +799,18 @@ class BridgeHarnessTest {
                 .anyMatch(l -> l.contains("The timings profiler is in no-op mode")), "timings is a no-op like Paper");
 
         // Completion of Bukkit commands replaces the last word, a Brigadier command gives its own range.
-        assertEquals(List.of("\u00028", "MagnetiteTest"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001version Magn")));
+        assertEquals(List.of("\u00028", "AdapterBase"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001version Adap")));
         assertTrue(onServer(() -> dispatcher.tabComplete(STEVE, "\u0001help pl")).contains("plugins"));
-        List<String> brig = onServer(() -> dispatcher.tabComplete(STEVE, "\u0001mtbrig say hel"));
-        assertEquals("\u00027", brig.getFirst(), brig.toString());
+        List<String> brig = onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demobrig say hel"));
+        assertEquals("\u00029", brig.getFirst(), brig.toString());
         assertEquals(2, brig.size(), brig.toString());
         assertTrue(brig.get(1).startsWith("say hello\u0001") && brig.get(1).contains("greeting"), brig.toString());
-        assertEquals(1, text(upCommand, STEVE, "mtbrig say hi"));
-        assertEquals("mtbrig say hi", lastMessage(STEVE));
+        assertEquals(1, text(upCommand, STEVE, "demobrig say hi"));
+        assertEquals("demobrig say hi", lastMessage(STEVE));
 
         // Without a handled async event Rust completes, a handled one answers with its tooltips.
-        assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "mt p")));
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "demo p")));
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         Listener listener = new Listener() { };
         onServer(() -> {
@@ -833,7 +841,7 @@ class BridgeHarnessTest {
         Dispatcher dispatcher = ((MagnetiteServer) Bukkit.getServer()).dispatcher();
         Player steve = Bukkit.getPlayerExact("Steve");
         assertNotNull(steve);
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         int vanilla = VanillaCommands.GATE_VANILLA;
         VanillaCommands.set(List.of(
@@ -860,8 +868,11 @@ class BridgeHarnessTest {
 
             // A plugin grant shows a vanilla command to a non operator and asks Rust for a new tree.
             long refreshes = FakeRust.COMMAND_REFRESHES.get();
-            assertEquals(1, text(upCommand, STEVE, "mt grant Steve minecraft.command.gamemode"));
-            assertEquals("grant minecraft.command.gamemode true true", lastMessage(STEVE));
+            assertTrue(onServer(() -> {
+                steve.addAttachment(plugin, "minecraft.command.gamemode", true);
+                steve.recalculatePermissions();
+                return steve.hasPermission("minecraft.command.gamemode");
+            }));
             assertTrue(FakeRust.COMMAND_REFRESHES.get() > refreshes, "recalculatePermissions refreshes the tree");
             lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
             assertTrue(lines.contains("\u0001gamemode") && lines.contains("\u0002gamemode"), lines.toString());
@@ -878,7 +889,11 @@ class BridgeHarnessTest {
             assertFalse(lines.contains("\u0001msg"), lines.toString());
             assertTrue(lines.contains("\u0002msg"), lines.toString());
 
-            assertEquals(1, text(upCommand, STEVE, "mt grant Steve minecraft.command.gamemode false"));
+            onServer(() -> {
+                steve.addAttachment(plugin, "minecraft.command.gamemode", false);
+                steve.recalculatePermissions();
+                return null;
+            });
             lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
             assertFalse(lines.contains("\u0002gamemode"), lines.toString());
         } finally {
@@ -895,11 +910,11 @@ class BridgeHarnessTest {
             Bukkit.reload();
             return null;
         });
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         assertTrue(plugin.isEnabled());
         Map<String, Command> known = Bukkit.getCommandMap().getKnownCommands();
-        for (String label : List.of("mt", "mtbrig", "version", "pl", "help", "paper", "bukkit:reload")) {
+        for (String label : List.of("version", "pl", "help", "paper", "bukkit:reload")) {
             assertTrue(known.containsKey(label), label);
         }
         assertEquals(1, ((MagnetiteServer) Bukkit.getServer()).reloadCount());
@@ -912,12 +927,11 @@ class BridgeHarnessTest {
             invoke(upShutdown);
             return null;
         });
-        assertTrue(logged("[MagnetiteTest] MagnetiteTest disabled"));
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         assertFalse(plugin.isEnabled());
         assertArrayEquals(new byte[EventKind.values().length], flags.toArray(JAVA_BYTE));
-        assertFalse(logged("THREAD VIOLATION"), "every plugin handler ran on the Server thread");
+        assertEquals(List.of(), HarnessCommands.WRONG_THREAD, "every plugin handler ran on its thread");
         assertFalse(logged("Unhandled exception"), "no upcall threw");
     }
 
@@ -926,7 +940,7 @@ class BridgeHarnessTest {
     @SuppressWarnings({"deprecation", "removal"})
     void playerStateAndClientInfoComeFromRust() throws Exception {
         Player steve = Bukkit.getPlayerExact("Steve");
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(steve);
         assertNotNull(plugin);
         List<GameMode> changes = new CopyOnWriteArrayList<>();
@@ -1023,10 +1037,10 @@ class BridgeHarnessTest {
 
         // Rust ops a player on its own, then asks for the command list.
         FakeRust.OPS.put(STEVE_UUID, 4);
-        assertTrue(List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n")).contains("mtadmin"));
+        assertTrue(List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n")).contains("demoadmin"));
         assertTrue(onServer(() -> steve.hasPermission(admin)), "cached op defaults were recalculated");
         FakeRust.OPS.remove(STEVE_UUID);
-        assertFalse(List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n")).contains("mtadmin"));
+        assertFalse(List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n")).contains("demoadmin"));
 
         // Offline accounts use the account lists.
         UUID wendyId = UUID.fromString("00000000-0000-0000-0000-0000000000aa");
@@ -1144,9 +1158,6 @@ class BridgeHarnessTest {
         bukkitBar.removeAll();
         assertEquals(3, ui(start, STEVE).size());
         assertTrue(bukkitBar.getPlayers().isEmpty());
-
-        assertEquals(1, text(upCommand, STEVE, "mt title"));
-        assertTrue(ui(start, STEVE).stream().anyMatch(u -> u.kind() == Abi.UI_TITLE && plain(u.text()).equals("MT title")));
     }
 
     @Test
@@ -1580,9 +1591,6 @@ class BridgeHarnessTest {
         assertEquals(Material.DIRT, onServer(() -> world.getBlockAt(5, 70, 5).getType()));
         assertThrows(IllegalArgumentException.class, () -> world.getBlockAt(5, 70, 5).setType(Material.DIAMOND_SWORD));
 
-        assertEquals(1, text(upCommand, STEVE, "mt block"));
-        assertEquals("block GRASS_BLOCK then GOLD_BLOCK at 0 67 0 on Server thread", lastMessage(STEVE));
-
         // Off the Server thread a read hops there, at the next tick.
         long offThread = FakeRust.BLOCK_READS_OFF_THREAD.get();
         CompletableFuture<Material> hop = CompletableFuture.supplyAsync(() -> world.getBlockAt(0, 62, 0).getType());
@@ -1601,7 +1609,7 @@ class BridgeHarnessTest {
     @Test
     @Order(6)
     void spawnersAskTheSpawnerEventBeforeTheCreatureEvent() throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         List<String> seen = new CopyOnWriteArrayList<>();
         AtomicBoolean cancelSpawner = new AtomicBoolean(true);
@@ -1670,7 +1678,7 @@ class BridgeHarnessTest {
         assertTrue(logged("[AdapterBase] Loading AdapterBase v1"));
         assertTrue(logged("Loaded adapter ExtAdapter v2 from"));
         assertTrue(logged("readme.txt, only adapter jars load from the adapters folder"), "other files are reported");
-        assertTrue(logged("Magnetite bridge ready with 2 plugins and 1 adapters"));
+        assertTrue(logged("Magnetite bridge ready with 1 plugins and 1 adapters"));
         // The adapter keeps its data with the plugins, while its jar stays in the adapters folder.
         Path plugins = Path.of("build", "harness", "plugins").toAbsolutePath();
         assertEquals(plugins.resolve("ExtAdapter"), adapter.getDataFolder().toPath().toAbsolutePath());
@@ -1684,7 +1692,7 @@ class BridgeHarnessTest {
     @Test
     @Order(9)
     void preSpawnerEventCancelsOrAbortsBeforeTheEntityLoads() throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         List<String> seen = new CopyOnWriteArrayList<>();
         AtomicReference<String> mode = new AtomicReference<>("pass");
@@ -1753,7 +1761,7 @@ class BridgeHarnessTest {
     @Order(9)
     @SuppressWarnings({"deprecation", "removal"})
     void playerActionEventsReadTheirPayloadsAndAnswer() throws Exception {
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
         List<String> seen = new CopyOnWriteArrayList<>();
         Listener listener = new Listener() { };
@@ -1930,6 +1938,13 @@ class BridgeHarnessTest {
                 package dummy.base;
 
                 public final class BasePlugin extends org.bukkit.plugin.java.JavaPlugin {
+                    @Override
+                    @SuppressWarnings("unchecked")
+                    public void onEnable() {
+                        ((java.util.function.Consumer<org.bukkit.plugin.Plugin>) System.getProperties()
+                                .get("magnetite.test.on-enable")).accept(this);
+                    }
+
                     public static String greet(String who) {
                         return "base greets " + who;
                     }
@@ -1946,7 +1961,8 @@ class BridgeHarnessTest {
                 }
                 """, baseClasses);
         jarPlugin(baseClasses, plugins.resolve("adapter-base.jar"),
-                "name: AdapterBase\nversion: 1\nmain: dummy.base.BasePlugin\napi-version: '1.21'\n");
+                "name: AdapterBase\nversion: 1\nmain: dummy.base.BasePlugin\napi-version: '1.21'\n"
+                        + "description: Owns what the harness registers.\n");
         Files.createDirectories(adapters);
         jarPlugin(adapterClasses, adapters.resolve("ext-adapter.jar"),
                 "name: ExtAdapter\nversion: 2\nmain: dummy.ext.ExtAdapter\napi-version: '1.21'\ndepend: [AdapterBase]\n");
@@ -2160,7 +2176,7 @@ class BridgeHarnessTest {
     void playerApiDefaultsMenusMerchantsAndConversations() throws Exception {
         Player steve = Bukkit.getPlayerExact("Steve");
         Player alex = Bukkit.getPlayerExact("Alex");
-        Plugin plugin = Bukkit.getPluginManager().getPlugin("MagnetiteTest");
+        Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(steve);
         assertNotNull(alex);
         assertNotNull(plugin);

@@ -57,11 +57,6 @@ val apiGen: Configuration by configurations.creating {
     isCanBeConsumed = false
 }
 
-val testPlugin: Configuration by configurations.creating {
-    isCanBeConsumed = false
-    isTransitive = false
-}
-
 dependencies {
     implementation(project(":magnetite-api"))
     // The version the 26.4 version manifest lists. Compile only, never bundled.
@@ -100,7 +95,6 @@ dependencies {
     implementation("io.netty:netty-handler:4.2.22.Final")
 
     apiGen(project(":magnetite-apigen"))
-    testPlugin(project(":magnetite-testplugin"))
 
     testImplementation(platform("org.junit:junit-bom:6.1.3"))
     testImplementation("org.junit.jupiter:junit-jupiter")
@@ -261,15 +255,10 @@ tasks.named<Test>("test") {
     }
     // The markers come first.
     classpath = files(vanillaAbsent.output) + classpath
-    val pluginJar: FileCollection = testPlugin
     val testClasspath: FileCollection = files(vanillaAbsent.output) + sourceSets.named("test").get().runtimeClasspath
-    inputs.files(pluginJar)
     jvmArgs("--enable-native-access=ALL-UNNAMED")
     jvmArgumentProviders.add(CommandLineArgumentProvider {
-        listOf(
-            "-Dmagnetite.test.plugin=" + pluginJar.singleFile.absolutePath,
-            "-Dmagnetite.test.classpath=" + testClasspath.asPath,
-        )
+        listOf("-Dmagnetite.test.classpath=" + testClasspath.asPath)
     })
     testLogging {
         events("passed", "failed", "skipped")

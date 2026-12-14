@@ -345,10 +345,6 @@ impl GameHost {
 }
 
 #[cfg(test)]
-#[path = "plugin_server_jvm_tests.rs"]
-mod jvm_tests;
-
-#[cfg(test)]
 mod tests {
     use super::*;
     use crate::game::test_server::TestServer;

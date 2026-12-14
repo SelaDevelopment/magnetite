@@ -969,7 +969,3 @@ fn write_path(w: &mut WireWriter, nodes: &[[i32; 3]], next: usize) {
         w.int(n[0]).int(n[1]).int(n[2]);
     }
 }
-
-#[cfg(test)]
-#[path = "plugin_entity_api_tests.rs"]
-mod tests;

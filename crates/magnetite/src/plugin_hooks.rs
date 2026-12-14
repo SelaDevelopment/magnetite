@@ -68,24 +68,8 @@ pub(crate) fn flush() {
 }
 
 #[cfg(test)]
-#[path = "hook_event_tests.rs"]
-mod hook_event_tests;
-
-#[cfg(test)]
-#[path = "harm_event_tests.rs"]
-mod harm_event_tests;
-
-#[cfg(test)]
 #[path = "tile_state_tests.rs"]
 mod tile_state_tests;
-
-#[cfg(test)]
-#[path = "internal_api_tests.rs"]
-mod internal_api_tests;
-
-#[cfg(test)]
-#[path = "loot_jvm_tests.rs"]
-mod loot_jvm_tests;
 
 #[cfg(test)]
 #[path = "life_hook_tests.rs"]

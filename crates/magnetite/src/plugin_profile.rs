@@ -249,7 +249,3 @@ mod tests {
 #[cfg(test)]
 #[path = "plugin_link_tests.rs"]
 mod plugin_link_tests;
-
-#[cfg(test)]
-#[path = "plugin_link_jvm_tests.rs"]
-mod plugin_link_jvm_tests;

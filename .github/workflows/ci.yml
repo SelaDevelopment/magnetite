@@ -78,7 +78,7 @@ jobs:
         if: steps.vanilla.outputs.cache-hit != 'true'
         run: cargo xtask fixtures
 
-      - name: Build the plugin bridge and test plugins
+      - name: Build the plugin bridge
         run: cargo xtask java
 
       - name: Clippy

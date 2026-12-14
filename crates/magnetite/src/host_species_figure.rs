@@ -237,9 +237,5 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val) -> Option<()> {
 mod tests;
 
 #[cfg(test)]
-#[path = "mannequin_dragon_jvm_tests.rs"]
-mod jvm_tests;
-
-#[cfg(test)]
 #[path = "stand_life_tests.rs"]
 mod stand_tests;

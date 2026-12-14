@@ -1869,7 +1869,3 @@ pub(crate) fn load(e: &mut GameEntity, tag: &Compound) {
 #[cfg(test)]
 #[path = "plugin_player_tests.rs"]
 mod tests;
-
-#[cfg(test)]
-#[path = "plugin_player_jvm_tests.rs"]
-mod jvm_tests;

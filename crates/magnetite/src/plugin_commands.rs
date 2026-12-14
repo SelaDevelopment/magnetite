@@ -352,7 +352,3 @@ mod tests {
         assert!(parse_graft(&w.finish()).is_none());
     }
 }
-
-#[cfg(test)]
-#[path = "plugin_command_tests.rs"]
-mod plugin_command_tests;

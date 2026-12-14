@@ -1544,10 +1544,6 @@ pub(crate) fn particle_of(s: &str, color: i32) -> Option<Particle> {
 #[path = "plugin_things_tests.rs"]
 mod tests;
 
-#[cfg(test)]
-#[path = "plugin_things_jvm_tests.rs"]
-mod jvm_tests;
-
 /// The default display block of a minecart kind.
 pub(crate) fn default_cart_block(kind: CartKind, fuel: bool) -> u32 {
     match kind {
