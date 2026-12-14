@@ -20,6 +20,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 - org.bukkit.craftbukkit.util.CraftMagicNumbers is the UnsafeValues instance and reports data version 5136 and protocol 778. With Mojang's server jar it also converts materials to blocks and items and back.
 - Block data extends org.bukkit.craftbukkit.block.data.CraftBlockData, whose getState and fromData convert to Minecraft's block states with that jar. CraftParticle, CraftSound and CraftPotionEffectType convert particles, sounds and potion effects.
 - Worlds extend org.bukkit.craftbukkit.CraftWorld. With that jar getHandle returns a level with the dimension, registries, players, blocks, time and seed of the world, so plugins can make entities that exist only in packets. It has no chunks, so plugins cannot add entities or change blocks through it.
+- getMapData of that level returns Minecraft's map data, shared with the server. Plugins may write its colors and send the packets themselves to the players in carriedBy. New viewers get the stored colors from the server, and changes made through setColor are sent to everyone. Every map view starts with an org.bukkit.craftbukkit.map.CraftMapRenderer.
 - io.papermc.paper.configuration.Configuration is an empty marker that plugins detecting Paper look for.
 - org.bukkit.craftbukkit.entity.CraftPlayer.getHandle returns Magnetite's ServerPlayer. Its connection leads to a Connection holding the Netty channel, which is how packet libraries find a player's connection.
 - Paper plugins with paper-plugin.yml load with their bootstrapper, loader and Paper's class loader rules. Brigadier commands registered through lifecycle events run and tab complete.
@@ -73,6 +74,7 @@ Magnetite runs unmodified Spigot and Paper plugin jars. The Bukkit API classes c
 ### Bytecode rewriting
 
 - Plugin classes are defined through the ClassFile API. Calls that name an API type as a class, while paper-api now declares it as an interface, such as Biome and Sound, are turned into interface calls. Plugins that call Biome.values need this.
+- Sounds of item data components were keys in the API until 26.3 and are Sound objects since 26.4. Calls of older plugins are translated both ways.
 - Plugin class loaders search their own jar, then declared dependencies, then every other plugin with a warning, like Paper does for plugin.yml plugins. A plugin finds the classes of an API plugin it does not declare this way.
 
 ## What works

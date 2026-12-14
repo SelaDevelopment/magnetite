@@ -59,6 +59,8 @@ struct Holder {
     dirty_deco: bool,
     tick: i32,
     step: i32,
+    // Plugins know this player and everything the server sent it is older than their drawing.
+    shared: bool,
 }
 
 impl Holder {
@@ -70,8 +72,31 @@ impl Holder {
             dirty_deco: true,
             tick: 0,
             step: 0,
+            shared: false,
         }
     }
+
+    // Grows the part the player still has to get.
+    fn mark(&mut self, min: (i32, i32), max: (i32, i32)) {
+        if self.dirty_data {
+            self.min = (self.min.0.min(min.0), self.min.1.min(min.1));
+            self.max = (self.max.0.max(max.0), self.max.1.max(max.1));
+        } else {
+            self.dirty_data = true;
+            self.min = min;
+            self.max = max;
+        }
+    }
+}
+
+/// Pixels a plugin changed in its copy of a map.
+pub(crate) struct Drawn<'a> {
+    pub x: usize,
+    pub y: usize,
+    pub width: usize,
+    pub colors: &'a [u8],
+    /// The plugin left the sending to the server.
+    pub unsent: bool,
 }
 
 /// Saved data of one map.
@@ -90,6 +115,10 @@ pub(crate) struct MapData {
     tracked: i32,
     holders: HashMap<i32, Holder>,
     dirty: bool,
+    // The server drew on the map since plugins last looked.
+    drawn: bool,
+    // Players came, went or got a picture since plugins last looked.
+    viewers_changed: bool,
 }
 
 /// What the map needs to know about a player.
@@ -99,9 +128,26 @@ pub(crate) struct Who {
     pub x: f64,
     pub z: f64,
     pub yaw: f32,
-    pub dim: String,
+    pub dim: u8,
     pub invisible: bool,
     pub maps: HashSet<i32>,
+}
+
+/// The online players, also by entity id.
+pub(crate) struct Crowd {
+    list: Vec<Who>,
+    at: HashMap<i32, usize, magnetite_entity::IdBuild>,
+}
+
+impl Crowd {
+    fn new(list: Vec<Who>) -> Self {
+        let at = list.iter().enumerate().map(|(i, w)| (w.id, i)).collect();
+        Self { list, at }
+    }
+
+    fn get(&self, id: i32) -> Option<&Who> {
+        self.at.get(&id).map(|&i| &self.list[i])
+    }
 }
 
 fn track_count(kind: i32) -> bool {
@@ -166,6 +212,8 @@ impl MapData {
             tracked: 0,
             holders: HashMap::new(),
             dirty: true,
+            drawn: true,
+            viewers_changed: true,
         }
     }
 
@@ -252,21 +300,63 @@ impl MapData {
     }
 
     fn holder(&mut self, id: i32) -> &mut Holder {
-        self.holders.entry(id).or_insert_with(Holder::new)
+        self.holders.entry(id).or_insert_with(|| {
+            self.viewers_changed = true;
+            Holder::new()
+        })
     }
 
     fn mark_colors(&mut self, x: i32, y: i32) {
         self.dirty = true;
+        self.drawn = true;
         for h in self.holders.values_mut() {
-            if h.dirty_data {
-                h.min = (h.min.0.min(x), h.min.1.min(y));
-                h.max = (h.max.0.max(x), h.max.1.max(y));
-            } else {
-                h.dirty_data = true;
-                h.min = (x, y);
-                h.max = (x, y);
+            h.mark((x, y), (x, y));
+        }
+    }
+
+    /// Takes the pixels a plugin drew. Players the plugin knew of got them from it, the others get them here.
+    pub fn take_drawn(&mut self, d: &Drawn<'_>) -> bool {
+        if d.width == 0 || d.colors.is_empty() || !d.colors.len().is_multiple_of(d.width) {
+            return false;
+        }
+        let height = d.colors.len() / d.width;
+        if d.x + d.width > 128 || d.y + height > 128 {
+            return false;
+        }
+        for (i, row) in d.colors.chunks_exact(d.width).enumerate() {
+            let at = (d.y + i) * 128 + d.x;
+            self.colors[at..at + d.width].copy_from_slice(row);
+        }
+        let min = (d.x as i32, d.y as i32);
+        let max = ((d.x + d.width) as i32 - 1, (d.y + height) as i32 - 1);
+        for h in self.holders.values_mut() {
+            if d.unsent || !h.shared {
+                h.mark(min, max);
             }
         }
+        true
+    }
+
+    /// The players that get the map when that changed, plugins know them from now on.
+    pub fn take_viewers(&mut self) -> Option<Vec<i32>> {
+        if !std::mem::take(&mut self.viewers_changed) {
+            return None;
+        }
+        self.holders.values_mut().for_each(|h| h.shared = true);
+        let mut ids: Vec<i32> = self.holders.keys().copied().collect();
+        ids.sort_unstable();
+        Some(ids)
+    }
+
+    /// The colors when the server drew on the map since the last call.
+    pub fn take_server_drawn(&mut self) -> Option<&[u8]> {
+        std::mem::take(&mut self.drawn).then_some(&self.colors)
+    }
+
+    /// Makes the next look of a plugin return the colors and the players.
+    pub fn show_all(&mut self) {
+        self.drawn = true;
+        self.viewers_changed = true;
     }
 
     fn mark_decos(&mut self) {
@@ -291,13 +381,18 @@ impl MapData {
     }
 
     fn remove_deco(&mut self, key: &str) {
+        self.drop_deco(key);
+        self.mark_decos();
+    }
+
+    // Takes a marker off without telling the holders.
+    fn drop_deco(&mut self, key: &str) {
         if let Some(i) = self.decos.iter().position(|(k, _)| k == key) {
             let (_, d) = self.decos.remove(i);
             if track_count(d.kind) {
                 self.tracked -= 1;
             }
         }
-        self.mark_decos();
     }
 
     fn rotation(&self, yaw: f64, time: u64) -> i8 {
@@ -372,13 +467,12 @@ impl MapData {
         self.mark_decos();
     }
 
-    /// Adds a static marker such as a target point, used when the map item carries them.
+    // One tick of a map a player carries.
     fn tick_carried_by(
         &mut self,
         who: &Who,
-        others: &[Who],
+        crowd: &Crowd,
         map_id: i32,
-        frame: Option<(i32, [i32; 3], i32)>,
         statics: &[(String, i32, f64, f64, f32)],
         time: u64,
     ) {
@@ -388,12 +482,12 @@ impl MapData {
         }
         let holders: Vec<i32> = self.holders.keys().copied().collect();
         for hid in holders {
-            let Some(o) = others.iter().find(|o| o.id == hid) else {
-                self.holders.remove(&hid);
+            let Some(o) = crowd.get(hid) else {
+                self.drop_holder(hid);
                 continue;
             };
-            if frame.is_some() || o.maps.contains(&map_id) {
-                if frame.is_none() && o.dim == self.dimension && self.tracking {
+            if o.maps.contains(&map_id) {
+                if crate::dimension::name(o.dim) == self.dimension && self.tracking {
                     self.add_deco(
                         deco_id("minecraft:player"),
                         &o.name,
@@ -403,51 +497,81 @@ impl MapData {
                     );
                 }
             } else {
-                self.holders.remove(&hid);
+                self.drop_holder(hid);
                 self.remove_deco(&o.name);
             }
             if o.id != who.id && o.invisible {
                 self.remove_deco(&o.name);
             }
         }
-        if let Some((entity, pos, dir)) = frame
-            && self.tracking
-        {
-            if let Some(old) = self.frames.iter().find(|f| f.pos == pos).cloned()
-                && old.entity_id != entity
-            {
-                self.remove_deco(&frame_key(old.entity_id));
-            }
-            let rotation = dir * 90;
-            self.add_deco(
-                deco_id("minecraft:frame"),
-                &frame_key(entity),
-                [f64::from(pos[0]), f64::from(pos[2]), f64::from(rotation)],
-                None,
-                time,
-            );
-            let f = Frame {
-                pos,
-                rotation,
-                entity_id: entity,
-            };
-            match self.frames.iter().position(|x| x.pos == pos) {
-                Some(i) if self.frames[i] == f => {}
-                Some(i) => {
-                    self.frames[i] = f;
-                    self.dirty = true;
-                }
-                None => {
-                    self.frames.push(f);
-                    self.dirty = true;
-                }
+        self.add_statics(statics, time);
+    }
+
+    // One update of a map in an item frame, for every player at once.
+    fn tick_framed(&mut self, crowd: &Crowd, map_id: i32, frame: &FrameMap, time: u64) {
+        let before = self.holders.len();
+        self.holders.retain(|&id, _| crowd.get(id).is_some());
+        self.viewers_changed |= self.holders.len() != before;
+        let mut unmarked = false;
+        for w in &crowd.list {
+            self.holder(w.id);
+            if !w.maps.contains(&map_id) || (w.invisible && crowd.list.len() > 1) {
+                self.drop_deco(&w.name);
+                unmarked = true;
             }
         }
+        if unmarked {
+            self.mark_decos();
+        }
+        if self.tracking {
+            self.mark_frame(frame.entity, frame.block, dir_2d(frame.dir), time);
+        }
+        self.add_statics(&statics(&frame.item), time);
+    }
+
+    fn mark_frame(&mut self, entity: i32, pos: [i32; 3], dir: i32, time: u64) {
+        if let Some(old) = self.frames.iter().find(|f| f.pos == pos).cloned()
+            && old.entity_id != entity
+        {
+            self.remove_deco(&frame_key(old.entity_id));
+        }
+        let rotation = dir * 90;
+        self.add_deco(
+            deco_id("minecraft:frame"),
+            &frame_key(entity),
+            [f64::from(pos[0]), f64::from(pos[2]), f64::from(rotation)],
+            None,
+            time,
+        );
+        let f = Frame {
+            pos,
+            rotation,
+            entity_id: entity,
+        };
+        match self.frames.iter().position(|x| x.pos == pos) {
+            Some(i) if self.frames[i] == f => {}
+            Some(i) => {
+                self.frames[i] = f;
+                self.dirty = true;
+            }
+            None => {
+                self.frames.push(f);
+                self.dirty = true;
+            }
+        }
+    }
+
+    // Markers the map item carries, such as the target of an explorer map.
+    fn add_statics(&mut self, statics: &[(String, i32, f64, f64, f32)], time: u64) {
         for (key, kind, x, z, rot) in statics {
             if !self.decos.iter().any(|(k, _)| k == key) {
                 self.add_deco(*kind, key, [*x, *z, f64::from(*rot)], None, time);
             }
         }
+    }
+
+    fn drop_holder(&mut self, id: i32) {
+        self.viewers_changed |= self.holders.remove(&id).is_some();
     }
 
     /// Update packet for one holder, none when nothing changed.
@@ -469,6 +593,8 @@ impl MapData {
         let h = self.holders.get_mut(&player)?;
         let patch = if h.dirty_data {
             h.dirty_data = false;
+            h.shared = false;
+            self.viewers_changed = true;
             let (w, hh) = (h.max.0 + 1 - h.min.0, h.max.1 + 1 - h.min.1);
             let mut bytes = Vec::with_capacity((w * hh) as usize);
             for y in 0..hh {
@@ -1200,7 +1326,7 @@ pub(crate) fn toggle_banner(maps: &Maps, mid: i32, pos: [i32; 3], block: &str) -
     true
 }
 
-fn who_of(e: &GameEntity, dim: &str) -> Option<Who> {
+fn who_of(e: &GameEntity, dim: u8) -> Option<Who> {
     let p = e.player()?;
     let mut maps = HashSet::new();
     for s in p.inventory.slots.iter() {
@@ -1220,7 +1346,7 @@ fn who_of(e: &GameEntity, dim: &str) -> Option<Who> {
         x: e.pos.x,
         z: e.pos.z,
         yaw: e.yaw,
-        dim: dim.to_owned(),
+        dim,
         invisible,
         maps,
     })
@@ -1289,22 +1415,10 @@ pub(crate) fn tick(game: &mut Game) {
         }
         s.time = time;
     }
-    let ids: Vec<i32> = game.views.keys().copied().collect();
-    let dim = "minecraft:overworld";
-    let mut whos = Vec::new();
-    for &id in &ids {
-        if let Some(e) = game.entities.get(id)
-            && let Some(w) = who_of(e, dim)
-        {
-            whos.push(w);
-        }
-    }
+    let crowd = game.map_crowd();
     {
-        let cols = Column {
-            chunks: &game.chunks,
-        };
         let mut store = game.maps.lock();
-        for w in &whos {
+        for w in &crowd.list {
             let Some(e) = (unsafe { game.entities.get_shared(w.id) }) else {
                 continue;
             };
@@ -1317,11 +1431,14 @@ pub(crate) fn tick(game: &mut Game) {
                 let Some(mid) = map_id(s) else { continue };
                 let Some(m) = store.get(mid) else { continue };
                 let held = i == selected || i == 40;
-                m.tick_carried_by(w, &whos, mid, None, &statics(s), time);
-                if held && !m.locked && m.dimension == w.dim {
-                    let ceiling = crate::dimension::from_name(&m.dimension)
-                        .is_some_and(|d| magnetite_data::dims::type_of(d).has_ceiling);
-                    m.update(w, w.id, &cols, ceiling);
+                m.tick_carried_by(w, &crowd, mid, &statics(s), time);
+                if held
+                    && !m.locked
+                    && m.dimension == crate::dimension::name(w.dim)
+                    && let Some((chunks, _)) = game.peek_world(w.dim)
+                {
+                    let ceiling = magnetite_data::dims::type_of(w.dim).has_ceiling;
+                    m.update(w, w.id, &Column { chunks }, ceiling);
                 }
                 if let Some(packet) = m.next_packet(mid, w.id) {
                     p.link.send(&packet);
@@ -1332,37 +1449,19 @@ pub(crate) fn tick(game: &mut Game) {
     if time.is_multiple_of(10) {
         let frames = game.map_frames();
         if !frames.is_empty() {
-            frame_tick(game, &frames);
+            frame_tick(game, &frames, &crowd);
         }
     }
 }
 
-/// Item frames holding maps, updated every ten ticks.
-pub(crate) fn frame_tick(game: &mut Game, frames: &[FrameMap]) {
-    let time = game.tick;
-    let ids: Vec<i32> = game.views.keys().copied().collect();
-    let dim = "minecraft:overworld";
-    let mut whos = Vec::new();
-    for &id in &ids {
-        if let Some(e) = game.entities.get(id)
-            && let Some(w) = who_of(e, dim)
-        {
-            whos.push(w);
-        }
-    }
+// Item frames holding maps, updated every ten ticks.
+fn frame_tick(game: &Game, frames: &[FrameMap], crowd: &Crowd) {
     let mut store = game.maps.lock();
     for f in frames {
         let Some(mid) = map_id(&f.item) else { continue };
         let Some(m) = store.get(mid) else { continue };
-        for w in &whos {
-            m.tick_carried_by(
-                w,
-                &whos,
-                mid,
-                Some((f.entity, f.block, dir_2d(f.dir))),
-                &statics(&f.item),
-                time,
-            );
+        m.tick_framed(crowd, mid, f, game.tick);
+        for w in &crowd.list {
             if let Some(packet) = m.next_packet(mid, w.id)
                 && let Some(e) = unsafe { game.entities.get_shared(w.id) }
                 && let Some(p) = e.player()
@@ -1374,6 +1473,16 @@ pub(crate) fn frame_tick(game: &mut Game, frames: &[FrameMap]) {
 }
 
 impl Game {
+    fn map_crowd(&mut self) -> Crowd {
+        let players: Vec<(i32, u8)> = self.views.iter().map(|(&id, v)| (id, v.dim)).collect();
+        Crowd::new(
+            players
+                .into_iter()
+                .filter_map(|(id, dim)| who_of(self.entities.get(id)?, dim))
+                .collect(),
+        )
+    }
+
     /// Queues every changed map for writing.
     pub(crate) fn save_maps(&mut self) {
         for (path, tag) in self.raids.take_saves() {

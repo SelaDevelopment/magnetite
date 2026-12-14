@@ -49,6 +49,14 @@ public abstract class CraftPlayer extends CraftHumanEntity {
         }
     }
 
+    /** Tells plugins that kept the server player that it left. */
+    protected final void removeHandle() {
+        ServerPlayer known = handle;
+        if (known != null) {
+            Players.remove(known);
+        }
+    }
+
     /** Returns the authlib game profile with the signed skin, or throws without authlib. */
     public GameProfile getProfile() {
         // The cast resolves the profile type only once authlib was found.

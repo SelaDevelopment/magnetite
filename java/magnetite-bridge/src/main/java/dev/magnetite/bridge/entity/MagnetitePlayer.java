@@ -215,6 +215,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         abandonAllConversations();
         MapPusher.quit(this);
         online = false;
+        removeHandle();
         scheduler.retire();
         permissible().clearPermissions();
         if (getScoreboard() instanceof MagnetiteScoreboard board) {

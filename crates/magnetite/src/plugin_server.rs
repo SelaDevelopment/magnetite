@@ -21,6 +21,14 @@ pub(crate) mod sub {
     pub const MERCHANT_TRADES: i32 = 11;
     pub const ENTITY_TYPE: i32 = 12;
     pub const DAMAGE_TYPE: i32 = 13;
+    pub const MAP_LINK: i32 = 14;
+    pub const MAP_SYNC: i32 = 15;
+}
+
+/// Flags of one map in a sync, what the plugin left to the server.
+pub(crate) mod drawn {
+    pub const UNSENT: i32 = 1;
+    pub const SAVE: i32 = 2;
 }
 
 /// Map fields of a map write.
@@ -77,6 +85,61 @@ fn pack_file(root: &std::path::Path, id: &str) -> Option<std::path::PathBuf> {
             .join("advancement")
             .join(format!("{path}.json")),
     )
+}
+
+// Takes what plugins drew on maps they share and answers with what the server did meanwhile.
+fn sync_maps(
+    maps: &crate::maps::Maps,
+    r: &mut WireReader<'_>,
+    w: &mut WireWriter,
+) -> Result<(), i32> {
+    let mut store = maps.lock();
+    for _ in 0..r.int().ok_or(-1)? {
+        let id = r.int().ok_or(-1)?;
+        let flags = r.int().ok_or(-1)?;
+        let mut size = || usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1);
+        let width = size()?;
+        let drawn = if width > 0 {
+            Some(crate::maps::Drawn {
+                width,
+                x: size()?,
+                y: size()?,
+                colors: r.bytes().ok_or(-1)?,
+                unsent: flags & drawn::UNSENT != 0,
+            })
+        } else {
+            None
+        };
+        let Some(m) = store.get(id) else {
+            w.int(0);
+            continue;
+        };
+        if let Some(d) = &drawn
+            && !m.take_drawn(d)
+        {
+            return Err(-1);
+        }
+        if flags & drawn::SAVE != 0 {
+            m.mark_dirty();
+        }
+        w.int(1).int(i32::from(m.scale)).int(i32::from(m.locked));
+        match m.take_server_drawn() {
+            Some(colors) => w.int(1).bytes(colors),
+            None => w.int(0),
+        };
+        match m.take_viewers() {
+            Some(ids) => {
+                w.int(1).int(ids.len() as i32);
+                for id in ids {
+                    w.int(id);
+                }
+            }
+            None => {
+                w.int(0);
+            }
+        }
+    }
+    Ok(())
 }
 
 // Makes an explorer map like Server createExplorerMap and writes it, empty when nothing is near.
@@ -238,9 +301,13 @@ impl GameHost {
                 };
                 explorer(&maps, &destination, &decoration, radius, [x, z], w);
             }
-            sub::MAP_CREATE | sub::MAP_GET | sub::MAP_SET | sub::MAP_RENDER => {
+            sub::MAP_CREATE | sub::MAP_GET | sub::MAP_SET | sub::MAP_RENDER | sub::MAP_LINK => {
                 let maps = self.map_store().ok_or(-2)?;
                 self.plugin_map(op, &maps, r, w)?;
+            }
+            sub::MAP_SYNC => {
+                let maps = self.map_store().ok_or(-2)?;
+                sync_maps(&maps, r, w)?;
             }
             sub::MAP_FRAMES => {
                 // Item frames holding these maps with their tracking players, for the map update.
@@ -355,7 +422,11 @@ impl GameHost {
             return Ok(());
         };
         match op {
-            sub::MAP_GET => {
+            sub::MAP_GET | sub::MAP_LINK => {
+                if op == sub::MAP_LINK {
+                    // The first sync brings the colors and the players.
+                    m.show_all();
+                }
                 w.int(1)
                     .str(&m.dimension)
                     .int(m.cx)

@@ -21,6 +21,7 @@ public final class Players {
     private static final Field CONTAINER_ID;
     private static final Field GAME_PROFILE;
     private static final Field ENTITY_DATA;
+    private static final Field REMOVAL;
 
     static {
         try {
@@ -37,6 +38,8 @@ public final class Players {
             GAME_PROFILE.setAccessible(true);
             ENTITY_DATA = Entity.class.getDeclaredField("entityData");
             ENTITY_DATA.setAccessible(true);
+            REMOVAL = Entity.class.getDeclaredField("removalReason");
+            REMOVAL.setAccessible(true);
         } catch (ReflectiveOperationException e) {
             throw new ExceptionInInitializerError(e);
         }
@@ -79,6 +82,15 @@ public final class Players {
     public static void showProfile(ServerPlayer player) {
         try {
             GAME_PROFILE.set(player, player.getGameProfile());
+        } catch (IllegalAccessException e) {
+            throw new IllegalStateException(e);
+        }
+    }
+
+    /** Makes a server player that left count as removed. */
+    public static void remove(ServerPlayer player) {
+        try {
+            REMOVAL.set(player, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
         }

@@ -17,6 +17,8 @@ import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.PalettedContainerFactory;
 import net.minecraft.world.level.dimension.BuiltinDimensionTypes;
 import net.minecraft.world.level.material.FluidState;
+import net.minecraft.world.level.saveddata.maps.MapId;
+import net.minecraft.world.level.saveddata.maps.MapItemSavedData;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
@@ -98,6 +100,12 @@ public final class WorldLevel extends ServerLevel {
     @Override
     public List<ServerPlayer> players() {
         return bukkit.getPlayers().stream().map(p -> ((CraftPlayer) p).getHandle()).toList();
+    }
+
+    /** Returns the map data plugins share with the server. */
+    @Override
+    public @Nullable MapItemSavedData getMapData(MapId id) {
+        return SharedMaps.get(id.id());
     }
 
     @Override

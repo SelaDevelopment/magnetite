@@ -16,6 +16,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.World;
+import org.bukkit.craftbukkit.map.CraftMapRenderer;
 import org.bukkit.entity.Player;
 import org.bukkit.map.MapCanvas;
 import org.bukkit.map.MapCursor;
@@ -44,7 +45,7 @@ public final class MagnetiteMapView implements MapView {
 
     private MagnetiteMapView(int id) {
         this.id = id;
-        renderers.add(new VanillaRenderer());
+        renderers.add(new CraftMapRenderer());
     }
 
     /** Creates a fresh map in a world. */
@@ -74,7 +75,7 @@ public final class MagnetiteMapView implements MapView {
     public static List<MagnetiteMapView> custom() {
         List<MagnetiteMapView> out = new ArrayList<>();
         for (MagnetiteMapView v : VIEWS.values()) {
-            if (v.renderers.size() > 1 || !(v.renderers.isEmpty() || v.renderers.get(0) instanceof VanillaRenderer)) {
+            if (v.renderers.size() > 1 || !(v.renderers.isEmpty() || v.renderers.get(0) instanceof CraftMapRenderer)) {
                 out.add(v);
             }
         }
@@ -115,7 +116,7 @@ public final class MagnetiteMapView implements MapView {
     public boolean isVirtual() {
         // Only views without the vanilla renderer are virtual.
         for (MapRenderer r : renderers) {
-            if (r instanceof VanillaRenderer) {
+            if (r instanceof CraftMapRenderer) {
                 return false;
             }
         }
@@ -273,43 +274,36 @@ public final class MagnetiteMapView implements MapView {
         }
     }
 
-    /** The vanilla renderer, the saved colors and markers of the map. */
-    private final class VanillaRenderer extends MapRenderer {
-
-        VanillaRenderer() {
-            super(false);
+    /** Draws the saved colors, or others when given, and the saved markers of a map. */
+    public static void drawSaved(MapView map, MapCanvas canvas, byte @Nullable [] others) {
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0,
+                new Wire.Writer().i32(RENDER).i32(map.getId()).toBytes());
+        if (!r.ok()) {
+            return;
         }
-
-        @Override
-        public void render(MapView map, MapCanvas canvas, Player player) {
-            HostCall.Result r = HostCall.call(HostCall.SERVER, 0, new Wire.Writer().i32(RENDER).i32(id).toBytes());
-            if (!r.ok()) {
-                return;
-            }
-            Wire.Reader in = r.reader();
-            if (in.i32() == 0) {
-                return;
-            }
-            byte[] colors = in.bytes();
-            for (int i = 0; i < colors.length && i < 128 * 128; i++) {
-                canvas.setPixel(i % 128, i / 128, colors[i]);
-            }
-            MapCursorCollection cursors = new MapCursorCollection();
-            int n = in.i32();
-            for (int i = 0; i < n; i++) {
-                NamespacedKey type = NamespacedKey.fromString(in.text());
-                byte x = (byte) in.i32();
-                byte y = (byte) in.i32();
-                byte rot = (byte) in.i32();
-                String name = in.text();
-                MapCursor.Type t = type == null ? null : Registry.MAP_DECORATION_TYPE.get(type);
-                if (t != null) {
-                    cursors.addCursor(new MapCursor(x, y, rot, t, true,
-                            name.isEmpty() ? null : Text.fromJson(name)));
-                }
-            }
-            canvas.setCursors(cursors);
+        Wire.Reader in = r.reader();
+        if (in.i32() == 0) {
+            return;
         }
+        byte[] saved = in.bytes();
+        byte[] colors = others == null ? saved : others;
+        for (int i = 0; i < colors.length && i < 128 * 128; i++) {
+            canvas.setPixel(i % 128, i / 128, colors[i]);
+        }
+        MapCursorCollection cursors = new MapCursorCollection();
+        int n = in.i32();
+        for (int i = 0; i < n; i++) {
+            NamespacedKey type = NamespacedKey.fromString(in.text());
+            byte x = (byte) in.i32();
+            byte y = (byte) in.i32();
+            byte rot = (byte) in.i32();
+            String name = in.text();
+            MapCursor.Type t = type == null ? null : Registry.MAP_DECORATION_TYPE.get(type);
+            if (t != null) {
+                cursors.addCursor(new MapCursor(x, y, rot, t, true, name.isEmpty() ? null : Text.fromJson(name)));
+            }
+        }
+        canvas.setCursors(cursors);
     }
 
     /** Sends a rendered map to a player. */

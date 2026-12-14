@@ -35,6 +35,7 @@ import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.map.MapPusher;
 import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.vanilla.PacketSender;
+import dev.magnetite.bridge.vanilla.SharedMaps;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
 import java.lang.foreign.MemorySegment;
 import java.net.InetAddress;
@@ -124,6 +125,7 @@ public final class Dispatcher implements UpcallHandler {
         // Maps with plugin renderers draw for the players holding them.
         MapPusher.tick(tick, server.players().online());
         if (VanillaMode.ready()) {
+            SharedMaps.tick();
             PacketSender.tick();
         }
         // Trades in plugin merchant menus count on their recipes.
