@@ -294,6 +294,19 @@ fn a_tadpole_grows_into_a_frog() {
 }
 
 #[test]
+fn a_mob_summoned_with_data_gets_no_gear() {
+    let (mut s, at) = world("conv-no-gear");
+    let k = summon(&mut s, "minecraft:skeleton", center(at), &[]);
+    let gear = |s: &mut TestServer, id| {
+        let e = s.game.entities.get(id).expect("skeleton");
+        (0..6).filter(|&i| !e.equipment(i).is_empty()).count()
+    };
+    assert_eq!(gear(&mut s, k), 0);
+    let plain = s.game.summon("minecraft:skeleton", center(at));
+    assert!(gear(&mut s, plain.expect("summoned")) > 0);
+}
+
+#[test]
 fn a_skeleton_in_powder_snow_turns_into_a_stray() {
     let (mut s, at) = world("conv-stray");
     let pos = shaft(&mut s, at, "powder_snow");

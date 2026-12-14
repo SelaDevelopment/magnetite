@@ -152,6 +152,10 @@ impl Game {
         let id = self.entities.reserve_id();
         let mut e = magnetite_entity::nbt::entity_from_nbt(info.name, p, &tag, id)?;
         crate::storage::resolve_cloud_potion(&mut e, &tag);
+        // A mob summoned with data gets only the gear its data names.
+        if let Some(m) = e.mob_mut() {
+            m.x.equip.done = true;
+        }
         // Items and projectiles fire their own event when they join the world.
         if !self.summon_allowed(&e, pos)
             || (!crate::spawn_hooks::own_event(info.name)
