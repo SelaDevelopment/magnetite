@@ -2,82 +2,118 @@
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering::Relaxed};
 
-static DIFFICULTY: AtomicU8 = AtomicU8::new(2);
-static KEEP_INVENTORY: AtomicBool = AtomicBool::new(false);
-static NATURAL_REGEN: AtomicBool = AtomicBool::new(true);
-static IMMEDIATE_RESPAWN: AtomicBool = AtomicBool::new(false);
-static DROWNING: AtomicBool = AtomicBool::new(true);
-static FALL: AtomicBool = AtomicBool::new(true);
-static FIRE: AtomicBool = AtomicBool::new(true);
-static FREEZE: AtomicBool = AtomicBool::new(true);
-static SHOW_DEATH: AtomicBool = AtomicBool::new(true);
-static PVP: AtomicBool = AtomicBool::new(true);
-static MOB_DROPS: AtomicBool = AtomicBool::new(true);
-static SLEEP_PERCENT: AtomicI32 = AtomicI32::new(100);
+struct Rules {
+    difficulty: AtomicU8,
+    keep_inventory: AtomicBool,
+    natural_regen: AtomicBool,
+    immediate_respawn: AtomicBool,
+    drowning: AtomicBool,
+    fall: AtomicBool,
+    fire: AtomicBool,
+    freeze: AtomicBool,
+    show_death: AtomicBool,
+    pvp: AtomicBool,
+    mob_drops: AtomicBool,
+    sleep_percent: AtomicI32,
+}
+
+impl Rules {
+    const fn new() -> Self {
+        Self {
+            difficulty: AtomicU8::new(2),
+            keep_inventory: AtomicBool::new(false),
+            natural_regen: AtomicBool::new(true),
+            immediate_respawn: AtomicBool::new(false),
+            drowning: AtomicBool::new(true),
+            fall: AtomicBool::new(true),
+            fire: AtomicBool::new(true),
+            freeze: AtomicBool::new(true),
+            show_death: AtomicBool::new(true),
+            pvp: AtomicBool::new(true),
+            mob_drops: AtomicBool::new(true),
+            sleep_percent: AtomicI32::new(100),
+        }
+    }
+}
+
+#[cfg(not(test))]
+fn rules() -> &'static Rules {
+    static RULES: Rules = Rules::new();
+    &RULES
+}
+
+// Tests run many servers in one process, so each test thread has rules of its own.
+#[cfg(test)]
+fn rules() -> &'static Rules {
+    thread_local! {
+        static RULES: &'static Rules = Box::leak(Box::new(Rules::new()));
+    }
+    RULES.with(|r| *r)
+}
 
 /// Sets the world difficulty, zero peaceful to three hard.
 pub(crate) fn set_difficulty(d: u8) {
-    DIFFICULTY.store(d.min(3), Relaxed);
+    rules().difficulty.store(d.min(3), Relaxed);
 }
 
 /// World difficulty, zero peaceful to three hard.
 pub(crate) fn difficulty() -> u8 {
-    DIFFICULTY.load(Relaxed)
+    rules().difficulty.load(Relaxed)
 }
 
 /// Keep inventory and experience on death.
 pub(crate) fn keep_inventory() -> bool {
-    KEEP_INVENTORY.load(Relaxed)
+    rules().keep_inventory.load(Relaxed)
 }
 
 /// Natural health regeneration from food.
 pub(crate) fn natural_regen() -> bool {
-    NATURAL_REGEN.load(Relaxed)
+    rules().natural_regen.load(Relaxed)
 }
 
 /// Respawn without the death screen wait.
 pub(crate) fn immediate_respawn() -> bool {
-    IMMEDIATE_RESPAWN.load(Relaxed)
+    rules().immediate_respawn.load(Relaxed)
 }
 
 /// Drowning damage enabled.
 pub(crate) fn drowning() -> bool {
-    DROWNING.load(Relaxed)
+    rules().drowning.load(Relaxed)
 }
 
 /// Fall damage enabled.
 pub(crate) fn fall() -> bool {
-    FALL.load(Relaxed)
+    rules().fall.load(Relaxed)
 }
 
 /// Fire and lava damage enabled.
 pub(crate) fn fire() -> bool {
-    FIRE.load(Relaxed)
+    rules().fire.load(Relaxed)
 }
 
 /// Freezing damage enabled.
 pub(crate) fn freeze() -> bool {
-    FREEZE.load(Relaxed)
+    rules().freeze.load(Relaxed)
 }
 
 /// Death messages shown in chat.
 pub(crate) fn show_death_messages() -> bool {
-    SHOW_DEATH.load(Relaxed)
+    rules().show_death.load(Relaxed)
 }
 
 /// Players may hurt other players.
 pub(crate) fn pvp() -> bool {
-    PVP.load(Relaxed)
+    rules().pvp.load(Relaxed)
 }
 
 /// Mobs and players drop what their loot tables give.
 pub(crate) fn mob_drops() -> bool {
-    MOB_DROPS.load(Relaxed)
+    rules().mob_drops.load(Relaxed)
 }
 
 /// Percent of players that must sleep to skip the night.
 pub(crate) fn sleep_percent() -> i32 {
-    SLEEP_PERCENT.load(Relaxed)
+    rules().sleep_percent.load(Relaxed)
 }
 
 /// Sets a vanilla game rule by name. False if it is not a survival rule or the value is bad.
@@ -94,20 +130,21 @@ pub(crate) fn set_rule(name: &str, value: &str) -> bool {
         }
         _ => false,
     };
+    let r = rules();
     match name {
-        "keep_inventory" | "keepInventory" => flag(&KEEP_INVENTORY),
-        "natural_health_regeneration" | "naturalRegeneration" => flag(&NATURAL_REGEN),
-        "immediate_respawn" | "doImmediateRespawn" => flag(&IMMEDIATE_RESPAWN),
-        "drowning_damage" | "drowningDamage" => flag(&DROWNING),
-        "fall_damage" | "fallDamage" => flag(&FALL),
-        "fire_damage" | "fireDamage" => flag(&FIRE),
-        "freeze_damage" | "freezeDamage" => flag(&FREEZE),
-        "show_death_messages" | "showDeathMessages" => flag(&SHOW_DEATH),
-        "pvp" => flag(&PVP),
-        "mob_drops" | "doMobLoot" => flag(&MOB_DROPS),
+        "keep_inventory" | "keepInventory" => flag(&r.keep_inventory),
+        "natural_health_regeneration" | "naturalRegeneration" => flag(&r.natural_regen),
+        "immediate_respawn" | "doImmediateRespawn" => flag(&r.immediate_respawn),
+        "drowning_damage" | "drowningDamage" => flag(&r.drowning),
+        "fall_damage" | "fallDamage" => flag(&r.fall),
+        "fire_damage" | "fireDamage" => flag(&r.fire),
+        "freeze_damage" | "freezeDamage" => flag(&r.freeze),
+        "show_death_messages" | "showDeathMessages" => flag(&r.show_death),
+        "pvp" => flag(&r.pvp),
+        "mob_drops" | "doMobLoot" => flag(&r.mob_drops),
         "players_sleeping_percentage" | "playersSleepingPercentage" => match value.parse::<i32>() {
             Ok(n) => {
-                SLEEP_PERCENT.store(n, Relaxed);
+                r.sleep_percent.store(n, Relaxed);
                 true
             }
             Err(_) => false,
