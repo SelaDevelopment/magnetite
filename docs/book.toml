@@ -12,8 +12,11 @@ build-dir = "book"
 git-repository-url = "https://github.com/SelaDevelopment/magnetite"
 edit-url-template = "https://github.com/SelaDevelopment/magnetite/blob/HEAD/docs/{path}"
 site-url = "/"
-default-theme = "light"
+default-theme = "navy"
 preferred-dark-theme = "navy"
+no-section-label = true
+additional-css = ["theme/site.css"]
+additional-js = ["theme/site.js"]
 
 [output.html.playground]
 runnable = false
