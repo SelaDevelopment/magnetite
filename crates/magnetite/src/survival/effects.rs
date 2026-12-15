@@ -1,6 +1,7 @@
 // Mob effects, their tick behaviour, attribute modifiers and packets.
 
 use super::{damage, food, state};
+use crate::deeds::Tired;
 use crate::game::GameEntity;
 use magnetite_data::registries::MOB_EFFECT;
 use magnetite_entity::entity_events::{
@@ -442,7 +443,7 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
                 let src = DamageSource::named("wither");
                 damage::hurt_simple(e, &src, 1.0, tick, fx);
             }
-            "hunger" => food::add_exhaustion(e, 0.005 * (amp + 1) as f32),
+            "hunger" => food::add_exhaustion(e, 0.005 * (amp + 1) as f32, Tired::Hunger),
             "saturation" => food::eat(e, amp + 1, 1.0),
             _ => {}
         }

@@ -2,7 +2,7 @@ use crate::commands::TpsTracker;
 use crate::entities::{self, TileOut};
 use crate::host::{GameHost, HostPlayer, flag};
 use crate::tick_detail::{Clock, Part};
-use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View};
+use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
 use crossbeam::queue::SegQueue;
 use magnetite_chunkgen::ChunkGen;
@@ -162,9 +162,9 @@ pub(crate) struct Game {
     pub(crate) tab_adds: Vec<i32>,
     // Views by area for chunk packets.
     pub(crate) view_grid: parking_lot::Mutex<Option<crate::area::ViewGrid>>,
-    pub(crate) tab_removes: Vec<uuid::Uuid>,
+    pub(crate) tab_removes: Vec<(i32, uuid::Uuid)>,
     // Encoded tab list entries of the online players.
-    tab: crate::tablist::TabCache,
+    pub(crate) tab: crate::tablist::TabCache,
     pub(crate) load_requests: Mutex<HashSet<ChunkPos>>,
     pub(crate) tile_out: Mutex<Vec<TileOut>>,
     /// Entity packets and sounds waiting for the publish phase.
@@ -1277,6 +1277,9 @@ impl Game {
 
     /// Tells plugins that an entity is in the active world now.
     pub(crate) fn tell_added(&mut self, id: i32) {
+        if let Some(e) = self.entities.get(id) {
+            self.host.sight.load(e);
+        }
         if plugin_hooks::listening(plugin_hooks::ids::ADD_TO_WORLD)
             && let Some(e) = self.entities.get(id)
         {
@@ -1286,6 +1289,7 @@ impl Game {
 
     /// Tells plugins that an entity is about to leave the active world.
     pub(crate) fn tell_removed(&mut self, id: i32) {
+        self.untrack_removed(id);
         if plugin_hooks::listening(plugin_hooks::ids::REMOVE_FROM_WORLD)
             && let Some(e) = self.entities.get(id)
         {
@@ -1304,6 +1308,7 @@ impl Game {
             return;
         }
         self.tell_removed(id);
+        self.host.sight.forget(id);
         if let Some(e) = self.entities.remove(id) {
             self.mob_spawn.removed(e.kind);
             if destroyed {
@@ -1706,6 +1711,8 @@ impl Game {
         self.host.player_dims.write().remove(&id);
         self.host.overlay.lock().remove(&id);
         self.host.forget_player_ops(id);
+        self.lose_everything(id);
+        self.host.sight.forget(id);
         let Some(view) = self.views.remove(&id) else {
             return;
         };
@@ -1754,7 +1761,7 @@ impl Game {
                     .color(NamedColor::Yellow),
             );
         }
-        self.tab_removes.push(view.link.uuid());
+        self.tab_removes.push((id, view.link.uuid()));
         self.online.store(self.views.len(), Ordering::Relaxed);
     }
 
@@ -1777,23 +1784,13 @@ impl Game {
         }
     }
 
-    fn broadcast<P: Packet>(&self, p: &P) {
-        let bytes = Arc::new(p.to_bytes());
-        for v in self.views.values() {
-            v.link.send_raw(bytes.clone());
-        }
-    }
-
     // P1 runs the clock and weather and sends tab list and chat broadcasts.
     fn global(&mut self) {
         self.tick_world();
         let mut c = Clock::start();
         if !self.tab_removes.is_empty() {
-            let uuids = std::mem::take(&mut self.tab_removes);
-            for u in &uuids {
-                self.tab.remove(u);
-            }
-            self.broadcast(&PlayerInfoRemove { uuids });
+            let gone = std::mem::take(&mut self.tab_removes);
+            self.tab_leave(&gone);
         }
         // Entries whose game mode or list name changed are encoded again.
         let dirty = std::mem::take(&mut *self.host.tab_dirty.lock());
@@ -1807,43 +1804,11 @@ impl Game {
         }
         if !self.tab_adds.is_empty() {
             let adds = std::mem::take(&mut self.tab_adds);
-            let (mut body, mut count) = (Vec::new(), 0);
-            for id in &adds {
-                let Some(v) = self.views.get(id) else {
-                    continue;
-                };
-                let e = crate::tablist::encode_entry(self.info_entry(*id, &v.link));
-                body.extend_from_slice(&e);
-                count += 1;
-                self.tab.set(v.link.uuid(), e);
-            }
-            // Each list is encoded once and shared.
-            let everyone = Arc::new(self.tab.everyone());
-            let joined = Arc::new(crate::tablist::packet(count, &body));
-            let added: HashSet<i32> = adds.iter().copied().collect();
-            for (id, v) in &self.views {
-                if added.contains(id) {
-                    v.link.send_raw(everyone.clone());
-                } else {
-                    v.link.send_raw(joined.clone());
-                }
-            }
+            self.tab_join(&adds);
         }
         // Everyone gets the ping of everyone every 601 ticks.
         if self.tick > 0 && self.tick.is_multiple_of(601) && !self.views.is_empty() {
-            let entries = self
-                .views
-                .values()
-                .map(|v| PlayerInfoEntry {
-                    uuid: v.link.uuid(),
-                    latency: v.link.latency.load(Ordering::Relaxed),
-                    ..Default::default()
-                })
-                .collect();
-            self.broadcast(&play::PlayerInfoUpdate {
-                actions: play::info_action::UPDATE_LATENCY,
-                entries,
-            });
+            self.tell_latency();
         }
         c.lap(Part::Tab);
         self.chat_sessions();
@@ -2202,6 +2167,7 @@ impl Game {
     // P7 streams chunks, tracks entities and sends keep alives.
     pub(crate) fn publish(&mut self) {
         let mut c = Clock::start();
+        let unlisted = self.settle_sight();
         let snapshot = self.snapshots();
         c.lap(Part::Snapshots);
         {
@@ -2214,9 +2180,16 @@ impl Game {
             }
         }
         c.lap(Part::Positions);
+        let watch = Watch {
+            chunks: plugin_hooks::listening(plugin_hooks::ids::PLAYER_CHUNK),
+            track: plugin_hooks::listening(plugin_hooks::ids::PLAYER_TRACK),
+            untrack: plugin_hooks::listening(plugin_hooks::ids::PLAYER_UNTRACK),
+        };
+        let host = self.host.clone();
         for dim in self.loaded_dims() {
             self.enter(dim);
             let outbox = std::mem::take(&mut self.outbox);
+            let rules = host.sight.rules();
             let cands = crate::view::Candidates::new(
                 &snapshot,
                 dim,
@@ -2234,6 +2207,9 @@ impl Game {
                 index: &index,
                 requests: &self.load_requests,
                 range_percent: self.config.entity_broadcast_range_percentage,
+                rules: rules.as_deref(),
+                rules_version: host.sight.version(),
+                watch,
             };
             self.lattice.pool().install(|| {
                 self.views
@@ -2241,6 +2217,11 @@ impl Game {
                     .filter(|(_, v)| v.dim == dim)
                     .for_each(|(_, v)| v.update(&frame));
             });
+            drop(rules);
+            self.tell_seen();
+        }
+        for (link, uuid) in unlisted {
+            link.send(&PlayerInfoRemove { uuids: vec![uuid] });
         }
         // View centers moved.
         *self.view_grid.get_mut() = None;

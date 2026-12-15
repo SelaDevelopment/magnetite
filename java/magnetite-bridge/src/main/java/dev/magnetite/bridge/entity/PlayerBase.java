@@ -81,7 +81,6 @@ public abstract class PlayerBase extends AbstractPlayer {
     private volatile @Nullable Location origin;
     private volatile boolean persistent = true;
     private volatile boolean noPhysics;
-    private volatile boolean visibleByDefault = true;
     private volatile float hurtDirection;
     private volatile int noActionTicks;
     private volatile TriState friction = TriState.NOT_SET;
@@ -963,25 +962,12 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean isVisibleByDefault() {
-        return visibleByDefault;
+        return Visibility.byDefault(this);
     }
 
     @Override
     public void setVisibleByDefault(boolean visible) {
-        if (visibleByDefault == visible) {
-            return;
-        }
-        visibleByDefault = visible;
-        // Everyone who has no plugin rule for this player follows the default.
-        for (Player other : Bukkit.getOnlinePlayers()) {
-            if (other != this) {
-                if (visible) {
-                    other.showPlayer((Player) this);
-                } else {
-                    other.hidePlayer((Player) this);
-                }
-            }
-        }
+        Visibility.setByDefault(this, visible);
     }
 
     @Override

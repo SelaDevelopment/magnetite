@@ -2,6 +2,7 @@
 
 use super::attack::{self, Arena};
 use super::weapon;
+use crate::deeds::Tired;
 use crate::game::{Game, GameEntity};
 use magnetite_entity::enchant_fx::{self, EnchantContext};
 use magnetite_entity::{
@@ -325,7 +326,7 @@ fn stab_victim(
     let held = (&weapon, s.slot, hurt);
     attack::item_attack(a, p, victim, held, (&them, &melee), &mut rng, fx);
     attack::hearts(p, victim, &src, old_health, fx);
-    crate::survival::add_exhaustion(p, 0.1);
+    crate::survival::add_exhaustion(p, 0.1, Tired::Attack);
     true
 }
 

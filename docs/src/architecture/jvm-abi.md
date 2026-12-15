@@ -215,6 +215,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 148 | Menu view | player | window, view token, menu code, title JSON, what stands behind the menu as mode 0 nothing, 1 a block with its items, 2 a block with a state, 3 an entity with its id as x, 4 the ender chest with the block it opened from or 5 a block without a state, then x, y, z unless the mode is 0, merchant id, data slots, typed ints and typed texts |
 | 149 | Loot | table, then mode 0 roll, 1 place, 2 context keys or 3 draw with its fields below | by mode |
 | 151 | Block entity action | kind, xyz, argument, then the fields of the kind below | by kind |
+| 152 | Sight | sub op 0 entity and player, 1 entity, 2 entity and 1 visible by default, 3 entity, player, 1 visible, 1 listed in the tab list and the plugin name, 4 player | 0 and 1 whether it is seen, 2 the players that now see it differently, 3 whether that changed, 4 the entities plugins hid |
 
 - Op 151 does at once what a block entity method of the API does at once. In the main window the block and block entity writes plugins queued land first, so an action sees them. Outside it an action is queued and answers as if it worked, kinds 7, 12 and 13 answer with nothing made, and kinds 1 and 16 fail with minus two.
 - Op 151 kinds with their argument and answer:
@@ -563,6 +564,20 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 250 | EntityIgnite | entity, fuse in ticks | fuse in ticks |
 | 251 | PreSpawn | entity type, block, reason name, player a phantom comes for or -1 | bit 2 to stop the whole group |
 | 252 | NaturalSpawns | player, radius in chunks | radius in chunks |
+| 253 | PlayerChunk | player, chunk x and z, 1 loaded or 0 unloaded | none |
+| 254 | PlayerTrack | player, entity | none |
+| 255 | PlayerUntrack | player, entity | none |
+| 256 | Exhaustion | player, reason name, amount | amount |
+| 257 | ReadyArrow | player, weapon, arrow | none |
+| 258 | LoadCrossbow | entity, crossbow, hand | 1 to use the ammo |
+| 259 | PlayerLaunch | player, item, projectile | 1 to use the item |
+| 260 | ElytraBoost | player, rocket item, hand, rocket | 1 to use the item |
+| 261 | PickupArrow | player, item entity, arrow | none, the stack of the item entity is taken |
+| 262 | Spectate | player, old target or the player, new target or -1 | none |
+| 263 | CooldownReset | player, attacked entity, strength | none |
+| 264 | ShieldDisable | player, attacker, ticks | ticks |
+| 265 | EquipmentSwap | player, held item, slot name, worn item | none |
+| 266 | DeepSleep | player | none |
 
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.

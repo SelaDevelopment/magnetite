@@ -1,6 +1,7 @@
 // Damage to players, armor math, absorption, totems and knockback.
 
 use super::{CombatEntry, effects, food, info, is_dead, is_invulnerable_mode, rules, state};
+use crate::deeds::Tired;
 use crate::game::GameEntity;
 use crate::names::{display_name, renamed_item};
 use magnetite_command::GameMode;
@@ -236,7 +237,7 @@ fn actually_hurt(e: &mut GameEntity, hit: &Hit, mut dmg: f32) -> f32 {
     st.absorption -= original - dmg;
     if dmg != 0.0 {
         st.health -= dmg;
-        food::add_exhaustion(e, exhaustion);
+        food::add_exhaustion(e, exhaustion, Tired::Damaged);
     }
     dmg
 }
@@ -663,7 +664,7 @@ pub(crate) fn apply_queued_hit(
         if secs > 0.0
             && let Some(e) = entities.get_mut(id)
         {
-            crate::combat::disable_blocking(e, secs, tick, level_rng, &mut fx);
+            crate::combat::disable_blocking(e, at, secs, tick, level_rng, &mut fx);
         }
     }
     // A blocked bite tells the attacker.

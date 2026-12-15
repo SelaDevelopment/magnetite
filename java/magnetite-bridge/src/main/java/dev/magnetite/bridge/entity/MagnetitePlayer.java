@@ -146,7 +146,6 @@ public final class MagnetitePlayer extends CraftPlayer {
     private final PlayerMetadataStore metadata;
     private final MagnetiteEntityScheduler scheduler;
     private final Player.Spigot spigot = new PlayerSpigot();
-    private final Set<UUID> hidden = ConcurrentHashMap.newKeySet();
     private final Set<String> channels = ConcurrentHashMap.newKeySet();
     private volatile boolean online = true;
     private volatile @Nullable Component displayName;
@@ -1699,42 +1698,42 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public boolean canSee(Player player) {
-        return !hidden.contains(player.getUniqueId());
+        return Visibility.sees(this, player);
     }
 
     @Override
     public boolean canSee(Entity entity) {
-        return !hidden.contains(entity.getUniqueId());
+        return Visibility.sees(this, entity);
     }
 
     @Override
     public void hidePlayer(Player player) {
-        hidden.add(player.getUniqueId());
+        Visibility.set(this, null, player, false);
     }
 
     @Override
     public void hidePlayer(Plugin plugin, Player player) {
-        hidden.add(player.getUniqueId());
+        Visibility.set(this, plugin, player, false);
     }
 
     @Override
     public void showPlayer(Player player) {
-        hidden.remove(player.getUniqueId());
+        Visibility.set(this, null, player, true);
     }
 
     @Override
     public void showPlayer(Plugin plugin, Player player) {
-        hidden.remove(player.getUniqueId());
+        Visibility.set(this, plugin, player, true);
     }
 
     @Override
     public void hideEntity(Plugin plugin, Entity entity) {
-        hidden.add(entity.getUniqueId());
+        Visibility.set(this, plugin, entity, false);
     }
 
     @Override
     public void showEntity(Plugin plugin, Entity entity) {
-        hidden.remove(entity.getUniqueId());
+        Visibility.set(this, plugin, entity, true);
     }
 
     @Override
@@ -2480,9 +2479,9 @@ public final class MagnetitePlayer extends CraftPlayer {
         @Override
         public Set<Player> getHiddenPlayers() {
             Set<Player> out = new LinkedHashSet<>();
-            for (UUID hiddenId : hidden) {
-                Player player = server.getPlayer(hiddenId);
-                if (player != null) {
+            List<Integer> hidden = Visibility.hidden(MagnetitePlayer.this);
+            for (Player player : server.getOnlinePlayers()) {
+                if (hidden.contains(player.getEntityId())) {
                     out.add(player);
                 }
             }

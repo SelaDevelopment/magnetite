@@ -6,10 +6,12 @@ use magnetite_command::server::changed;
 use magnetite_command::{Difficulty, GameMode};
 use magnetite_net::Net;
 use magnetite_protocol::Packet;
+use magnetite_protocol::packets::play::{PlayerInfoEntry, PlayerInfoUpdate, info_action};
 use magnetite_protocol::packets::{ServerLinkEntry, ServerLinkKind};
 use magnetite_text::Component;
 use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 /// Known link type of a bug report.
@@ -262,27 +264,12 @@ pub(crate) fn apply_client_options(
 /// Client settings sent in play.
 pub(crate) fn client_information(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, body: &[u8]) {
     use magnetite_protocol::packets::config::ClientInformation;
-    use magnetite_protocol::packets::play::{PlayerInfoEntry, PlayerInfoUpdate, info_action};
     let Ok(info) = magnetite_protocol::decode_exact::<ClientInformation>(body) else {
         return;
     };
     if !apply_client_options(ctx.player, info.skin_parts, info.main_hand) {
         return;
     }
-    // Everyone sees the new hat layer in the tab list.
-    let update = PlayerInfoUpdate {
-        actions: info_action::UPDATE_HAT,
-        entries: vec![PlayerInfoEntry {
-            uuid: ctx.player.uuid,
-            show_hat: shows_hat(ctx.player),
-            ..Default::default()
-        }],
-    };
-    ctx.out
-        .effects
-        .push(magnetite_entity::Effect::Broadcast(std::sync::Arc::new(
-            update.to_bytes(),
-        )));
     ctx.shared.commands.push((ctx.id, "\u{1}tab".to_owned()));
 }
 
@@ -730,6 +717,18 @@ impl Game {
             }
             "tab" => {
                 self.host.tab_dirty.lock().push(id);
+                // Everyone sees the new hat layer in the tab list.
+                if let Some(e) = self.entities.get(id) {
+                    let update = PlayerInfoUpdate {
+                        actions: info_action::UPDATE_HAT,
+                        entries: vec![PlayerInfoEntry {
+                            uuid: e.uuid,
+                            show_hat: shows_hat(e),
+                            ..Default::default()
+                        }],
+                    };
+                    self.tell_tab(id, &Arc::new(update.to_bytes()));
+                }
                 true
             }
             _ => false,

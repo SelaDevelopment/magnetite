@@ -1,15 +1,17 @@
 // Hunger, exhaustion and natural regeneration.
 
 use super::{damage, rules, state};
+use crate::deeds::Tired;
 use crate::game::GameEntity;
 use magnetite_entity::entity_events::regain;
 use magnetite_entity::{DamageSource, Effect};
 
 /// Adds exhaustion unless the player cannot be hurt.
-pub(crate) fn add_exhaustion(e: &mut GameEntity, amount: f32) {
-    if super::is_invulnerable_mode(e) {
+pub(crate) fn add_exhaustion(e: &mut GameEntity, amount: f32, why: Tired) {
+    if super::is_invulnerable_mode(e) || amount <= 0.0 {
         return;
     }
+    let amount = crate::deeds::exhaustion(e.id, amount, why);
     if let Some(st) = state(e) {
         st.exhaustion = (st.exhaustion + amount).min(40.0);
     }
@@ -61,14 +63,14 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
             let spent = st.saturation.min(6.0);
             st.food_timer = 0;
             damage::heal(e, spent / 6.0, regain::SATIATED, true);
-            add_exhaustion(e, spent);
+            add_exhaustion(e, spent, Tired::Regen);
         }
     } else if natural && st.food >= 18 && hurt {
         st.food_timer += 1;
         if st.food_timer >= unsaturated {
             st.food_timer = 0;
             damage::heal(e, 1.0, regain::SATIATED, false);
-            add_exhaustion(e, 6.0);
+            add_exhaustion(e, 6.0, Tired::Regen);
         }
     } else if st.food <= 0 {
         st.food_timer += 1;

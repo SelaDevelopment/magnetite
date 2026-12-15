@@ -1,6 +1,6 @@
 use crate::args::GameMode;
 use crate::lists::Lists;
-use crate::selector::Target;
+use crate::selector::{Source, Target};
 use magnetite_text::Component;
 use uuid::Uuid;
 
@@ -265,6 +265,11 @@ impl JavaMemory {
 pub trait Server {
     /// Online players.
     fn players(&self) -> Vec<Target>;
+
+    /// Names of the players a command source may complete.
+    fn known_names(&self, _source: &Source) -> Vec<String> {
+        self.players().into_iter().map(|p| p.name).collect()
+    }
     /// Smoothed latency of a player in milliseconds.
     fn ping(&self, _player: i32) -> Option<i32> {
         None

@@ -212,6 +212,34 @@ pub mod ids {
         PRE_SPAWN = 251;
         /// Mobs may spawn around a player this tick.
         NATURAL_SPAWNS = 252;
+        /// A client got or lost a chunk.
+        PLAYER_CHUNK = 253;
+        /// A client is about to get an entity.
+        PLAYER_TRACK = 254;
+        /// A client lost an entity.
+        PLAYER_UNTRACK = 255;
+        /// A player gets hungry.
+        EXHAUSTION = 256;
+        /// A player looks for an arrow to shoot.
+        READY_ARROW = 257;
+        /// A crossbow is loaded.
+        LOAD_CROSSBOW = 258;
+        /// A player throws something.
+        PLAYER_LAUNCH = 259;
+        /// A gliding player uses a rocket.
+        ELYTRA_BOOST = 260;
+        /// A player picks up an arrow.
+        PICKUP_ARROW = 261;
+        /// A spectator changes what it looks through.
+        SPECTATE = 262;
+        /// An attack resets the attack strength.
+        COOLDOWN_RESET = 263;
+        /// A shield is disabled.
+        SHIELD_DISABLE = 264;
+        /// A player swaps the held item with what it wears.
+        EQUIPMENT_SWAP = 265;
+        /// A player sleeps deeply.
+        DEEP_SLEEP = 266;
     }
 
     /// A block spreads to another block.

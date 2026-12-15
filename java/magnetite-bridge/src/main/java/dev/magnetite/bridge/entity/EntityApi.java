@@ -108,7 +108,6 @@ final class EntityApi {
     private static final Map<UUID, Map<Key, Predicate<Entity>>> ALLIED = new ConcurrentHashMap<>();
     private static final Map<UUID, Set<UUID>> EXEMPTIONS = new ConcurrentHashMap<>();
     private static final Map<UUID, TriState> FRICTION = new ConcurrentHashMap<>();
-    private static final Set<UUID> HIDDEN_BY_DEFAULT = ConcurrentHashMap.newKeySet();
     private static final Map<Integer, MagnetiteEntityScheduler> SCHEDULERS = new ConcurrentHashMap<>();
     // The tick the entity schedulers last ran.
     private static volatile long ranTick = Long.MIN_VALUE;
@@ -573,10 +572,10 @@ final class EntityApi {
                 return trackedBy().contains((Player) arg);
             }
             case "isVisibleByDefault" -> {
-                return !HIDDEN_BY_DEFAULT.contains(owner.uuid());
+                return Visibility.byDefault(self(proxy));
             }
             case "setVisibleByDefault" -> {
-                setVisibleByDefault(self(proxy), (Boolean) arg);
+                Visibility.setByDefault(self(proxy), (Boolean) arg);
                 return null;
             }
             case "playEffect" -> {
@@ -878,32 +877,6 @@ final class EntityApi {
             }
         }
         return out;
-    }
-
-    private void setVisibleByDefault(Entity self, boolean visible) {
-        UUID uuid = owner.uuid();
-        boolean now = !HIDDEN_BY_DEFAULT.contains(uuid);
-        if (now == visible) {
-            return;
-        }
-        if (visible) {
-            HIDDEN_BY_DEFAULT.remove(uuid);
-        } else {
-            HIDDEN_BY_DEFAULT.add(uuid);
-        }
-        // Every online player resets to the new default.
-        Plugin any = Bukkit.getPluginManager().getPlugins().length > 0 ? Bukkit.getPluginManager().getPlugins()[0]
-                : null;
-        if (any == null) {
-            return;
-        }
-        for (Player p : Bukkit.getOnlinePlayers()) {
-            if (visible) {
-                p.showEntity(any, self);
-            } else {
-                p.hideEntity(any, self);
-            }
-        }
     }
 
     private MagnetiteEntityScheduler scheduler() {

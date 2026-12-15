@@ -578,14 +578,15 @@ impl Game {
         });
         link.send(&host.abilities());
         self.host.tab_dirty.lock().push(id);
-        self.broadcast_packet(&PlayerInfoUpdate {
+        let update = PlayerInfoUpdate {
             actions: info_action::UPDATE_GAME_MODE,
             entries: vec![PlayerInfoEntry {
                 uuid,
                 game_mode: mode.id() as i32,
                 ..Default::default()
             }],
-        });
+        };
+        self.tell_tab(id, &Arc::new(magnetite_protocol::Packet::to_bytes(&update)));
     }
 
     /// Moves any entity with the world paused.
@@ -726,6 +727,22 @@ impl Game {
 }
 
 impl Server for Host<'_> {
+    fn known_names(&self, source: &Source) -> Vec<String> {
+        let viewer = source
+            .player
+            .and_then(|id| self.game.views.get(&id).map(|v| (id, v)));
+        let players = self.players();
+        // Operators complete hidden players as well.
+        let Some((viewer, _)) =
+            viewer.filter(|(_, v)| self.game.lists.lock().level(v.link.uuid()) == 0)
+        else {
+            return players.into_iter().map(|p| p.name).collect();
+        };
+        let sight = &self.game.host.sight;
+        let seen = players.into_iter().filter(|p| sight.sees(viewer, p.id));
+        seen.map(|p| p.name).collect()
+    }
+
     fn players(&self) -> Vec<Target> {
         let mut ids: Vec<i32> = self.game.views.keys().copied().collect();
         ids.sort_unstable();

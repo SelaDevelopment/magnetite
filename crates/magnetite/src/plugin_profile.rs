@@ -123,7 +123,7 @@ impl Game {
         let remove = Arc::new(PlayerInfoRemove { uuids: vec![uuid] }.to_bytes());
         // A new entry has no chat session.
         let session = crate::chat::session_update(&link);
-        for v in self.views.values() {
+        for v in self.views.values().filter(|v| !v.tab_hidden.contains(&id)) {
             v.link.send_raw(remove.clone());
             v.link.send_raw(add.clone());
             if let Some(s) = &session {

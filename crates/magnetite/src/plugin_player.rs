@@ -1143,9 +1143,7 @@ impl Game {
                     }],
                 };
                 let bytes = std::sync::Arc::new(magnetite_protocol::Packet::to_bytes(&packet));
-                for view in self.views.values() {
-                    view.link.send_raw(bytes.clone());
-                }
+                self.tell_tab(id, &bytes);
                 let mut ops = self.host.player_ops.lock();
                 if v == 0 {
                     ops.orders.remove(&id);

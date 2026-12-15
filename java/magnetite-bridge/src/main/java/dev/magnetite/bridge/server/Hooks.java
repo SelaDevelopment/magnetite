@@ -25,6 +25,7 @@ public final class Hooks {
         CookHooks.add();
         MenuHooks.add();
         MobHooks.add();
+        DeedHooks.add();
     }
 
     private Hooks() {

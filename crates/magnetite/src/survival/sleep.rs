@@ -363,10 +363,16 @@ pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], cause: &
 
 /// Counts sleep time.
 pub(crate) fn tick(e: &mut GameEntity) {
+    let id = e.id;
     if let Some(st) = state(e)
         && st.sleeping.is_some()
     {
-        st.sleep_ticks = (st.sleep_ticks + 1).min(DEEP_SLEEP);
+        let before = st.sleep_ticks;
+        st.sleep_ticks = before.saturating_add(1).min(DEEP_SLEEP);
+        // A player plugins keep awake never counts as fast asleep.
+        if before == DEEP_SLEEP - 1 && crate::deeds::deep_sleep(id) {
+            st.sleep_ticks = i32::MIN;
+        }
     }
 }
 

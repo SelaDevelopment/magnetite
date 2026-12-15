@@ -76,7 +76,7 @@ fn set_camera(ctx: &mut PlayerCtx<'_, '_, '_>, camera: Option<i32>, at: Vec3) {
     let Some(p) = ctx.player.player_mut() else {
         return;
     };
-    if p.camera == camera {
+    if p.camera == camera || crate::deeds::spectate(id, p.camera, camera) {
         return;
     }
     p.camera = camera;

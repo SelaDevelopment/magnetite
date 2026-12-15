@@ -1752,6 +1752,7 @@ class BridgeHarnessTest {
         BlockEventHarness.run(BridgeHarnessTest::onServer);
         MenuEventHarness.run(BridgeHarnessTest::onServer);
         MobEventHarness.run(BridgeHarnessTest::onServer);
+        DeedEventHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test

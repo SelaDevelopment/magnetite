@@ -199,10 +199,6 @@ fn quote_if_needed(s: &str) -> String {
     out
 }
 
-fn player_names(server: &dyn Server) -> Vec<String> {
-    server.players().into_iter().map(|p| p.name).collect()
-}
-
 /// Suggestions of a node that asks the server. False when no provider is known.
 pub fn custom(
     server: &mut dyn Server,
@@ -214,7 +210,7 @@ pub fn custom(
     let name = args.path.last().copied().unwrap_or("");
     let cmd = args.command();
     if matches!(parser, ArgumentParser::ScoreHolder { .. }) {
-        let names = player_names(&*server);
+        let names = server.known_names(source);
         let out = fill_selector(&*server, b, source.level >= 2, &names, true);
         b.add(out);
         return true;
@@ -589,7 +585,7 @@ pub fn by_type(server: &mut dyn Server, source: &Source, parser: &ArgumentParser
     let allow = source.level >= 2;
     match parser {
         ArgumentParser::Entity { .. } | ArgumentParser::ScoreHolder { .. } => {
-            let names = player_names(&*server);
+            let names = server.known_names(source);
             let out = fill_selector(&*server, b, allow, &names, false);
             b.add(out);
         }
@@ -688,7 +684,7 @@ fn plain(server: &mut dyn Server, source: &Source, p: PlainParser, b: &mut Build
             }
         }
         PlainParser::GameProfile => {
-            let names = player_names(&*server);
+            let names = server.known_names(source);
             let out = fill_selector(&*server, b, source.level >= 2, &names, false);
             b.add(out);
         }

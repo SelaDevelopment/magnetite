@@ -2,6 +2,7 @@
 
 use super::damage::{hurt_simple, mode_of};
 use super::{effects, food, is_dead, set_flag_bit, state};
+use crate::deeds::Tired;
 use crate::game::GameEntity;
 use crate::host::flag;
 use magnetite_block::state as bstate;
@@ -139,13 +140,18 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
     e.update_fluids(view);
     let hd = d.horizontal_distance_sqr().sqrt();
     if e.in_water {
-        food::add_exhaustion(e, 0.01 * hd as f32);
+        food::add_exhaustion(e, 0.01 * hd as f32, Tired::Swim);
     } else if on_ground && sprinting {
-        food::add_exhaustion(e, 0.1 * hd as f32);
+        food::add_exhaustion(e, 0.1 * hd as f32, Tired::Sprint);
     }
     if was_ground && !on_ground && d.y > 0.0 {
         crate::stats::custom(e, "minecraft:jump", 1);
-        food::add_exhaustion(e, if sprinting { 0.2 } else { 0.05 });
+        let (amount, why) = if sprinting {
+            (0.2, Tired::JumpSprint)
+        } else {
+            (0.05, Tired::Jump)
+        };
+        food::add_exhaustion(e, amount, why);
     }
     // Slow falling, levitation and climbing cancel the fall.
     let climbing = {

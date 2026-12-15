@@ -180,6 +180,14 @@ pub(crate) fn reset_strength(e: &mut GameEntity) {
     }
 }
 
+/// Resets the attack strength ticker after an attack unless a plugin keeps it.
+pub(crate) fn spend_strength(e: &mut GameEntity, victim: &GameEntity) {
+    let strength = strength(e, 0.0);
+    if !crate::deeds::cooldown_reset(e.id, victim, strength) {
+        reset_strength(e);
+    }
+}
+
 /// Main hand stack of a player or a mob.
 pub(crate) fn main_hand(e: &GameEntity) -> ItemStack {
     match e.player() {

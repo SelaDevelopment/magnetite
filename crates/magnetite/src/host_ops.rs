@@ -90,6 +90,8 @@ pub(crate) mod op {
     pub const LOOT: i32 = 149;
     /// What block entities do at once.
     pub const TILE_ACT: i32 = 151;
+    /// Who sees which entity.
+    pub const SIGHT: i32 = 152;
 }
 
 /// The status of a call that needs the main window while the game is not bound to this thread.
@@ -404,6 +406,7 @@ impl GameHost {
             }
             op::PLAYER_ENTITY => self.plugin_player(&mut r, &mut w)?,
             op::PLAYER_CLIENT => self.plugin_client(&mut r)?,
+            op::SIGHT => self.plugin_sight(&mut r, &mut w)?,
             op::STATISTIC => self.plugin_stat(&mut r, &mut w)?,
             op::OFFLINE_PLAYER => self.plugin_offline(&mut r, &mut w)?,
             op::ITEM => self.plugin_item(&mut r, &mut w)?,

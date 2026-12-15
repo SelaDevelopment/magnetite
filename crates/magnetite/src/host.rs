@@ -304,6 +304,8 @@ pub(crate) struct GameHost {
     pub signed: Mutex<crate::plugin_commands::SignedStore>,
     /// Players whose tab list entry changed since the last global phase.
     pub tab_dirty: Mutex<Vec<i32>>,
+    /// What plugins hid from players.
+    pub sight: crate::sight::Sight,
     /// Top level vanilla commands with how each is allowed.
     pub command_roots: OnceLock<Vec<magnetite_command::RootCommand>>,
     /// What the Java side last said it holds.
@@ -360,6 +362,7 @@ impl GameHost {
             plugin_tree: Arc::default(),
             signed: Mutex::default(),
             tab_dirty: Mutex::default(),
+            sight: Default::default(),
             command_roots: OnceLock::new(),
             java_memory: Mutex::default(),
             kept_frames: Mutex::default(),
@@ -400,8 +403,10 @@ impl GameHost {
             }
             .to_bytes(),
         );
-        for other in self.players.read().values() {
-            other.link.send_raw(bytes.clone());
+        for (viewer, other) in self.players.read().iter() {
+            if self.sight.sees(*viewer, id) {
+                other.link.send_raw(bytes.clone());
+            }
         }
     }
 }

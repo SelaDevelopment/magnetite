@@ -98,11 +98,31 @@ pub(crate) fn arrow_pickup(
         if pickup == Pickup::CreativeOnly && !sim.creative {
             continue;
         }
-        let mut stack = item_stack.clone();
-        let changed = sim.inventory.add(&mut stack, sim.creative);
-        if stack.count >= 1 && !sim.creative {
-            continue;
+        let mut changed = Vec::new();
+        if pickup == Pickup::Yes {
+            let mut room = item_stack.clone();
+            sim.inventory.clone().add(&mut room, sim.creative);
+            if room.count >= item_stack.count && !sim.creative {
+                continue;
+            }
+            let Some(mut stack) = crate::deeds::pickup_arrow(pid, e, item_stack.clone()) else {
+                return;
+            };
+            // Plugins may have changed the player.
+            let again = unsafe { view.entities.get_unchecked(pid) };
+            let Some(sim) = again.and_then(|p| p.player_mut()) else {
+                continue;
+            };
+            changed = sim.inventory.add(&mut stack, sim.creative);
+            if stack.count >= 1 && !sim.creative {
+                continue;
+            }
         }
+        // Safe for the same reason.
+        let Some(sim) = (unsafe { view.entities.get_unchecked(pid) }).and_then(|p| p.player_mut())
+        else {
+            continue;
+        };
         fx.push(Effect::Tracking {
             id,
             packet: Arc::new(

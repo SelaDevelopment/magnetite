@@ -1,4 +1,5 @@
 use crate::game::GameEntity;
+use crate::sight::{Lens, Rules};
 use crate::tick_detail::{Clock, Part};
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_entity::{IdBuild, PubState, Store, Vec3, player_type};
@@ -537,6 +538,31 @@ pub(crate) struct Frame<'a> {
     pub requests: &'a Mutex<HashSet<ChunkPos>>,
     /// Entity tracking range in percent.
     pub range_percent: i32,
+    /// What plugins hid from players.
+    pub rules: Option<&'a Rules>,
+    /// Grows with every change of the rules.
+    pub rules_version: u64,
+    pub watch: Watch,
+}
+
+/// What plugins want to hear from the views.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Watch {
+    pub chunks: bool,
+    pub track: bool,
+    pub untrack: bool,
+}
+
+/// Something a view did that plugins hear about after the stage.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) enum Seen {
+    Chunk {
+        at: ChunkPos,
+        loaded: bool,
+    },
+    /// An entity came into range and waits for the answer of plugins.
+    Wants(i32),
+    Lost(i32),
 }
 
 /// The parts of a frame entity tracking reads.
@@ -546,6 +572,7 @@ struct Track<'a> {
     snapshot: &'a [Snapshot],
     cands: &'a Candidates,
     range_percent: i32,
+    lens: Option<Lens<'a>>,
 }
 
 // A stretch of packed update bytes waiting to be copied into a burst.
@@ -599,6 +626,18 @@ pub(crate) struct View {
     kept: HashMap<ChunkPos, u64, IdBuild>,
     // The dimension the kept chunks belong to.
     kept_dim: u8,
+    /// Players whose tab list entry the client does not have.
+    pub tab_hidden: HashSet<i32, IdBuild>,
+    /// What plugins hear about after the stage.
+    pub seen: Vec<Seen>,
+    /// Entities plugins already know the client loses.
+    pub told: HashSet<i32, IdBuild>,
+    watch: Watch,
+    rules_version: u64,
+    // Entities plugins let the client have.
+    allowed: HashSet<i32, IdBuild>,
+    // Entities plugins keep from the client with the last tick they were in range.
+    refused: HashMap<i32, u64, IdBuild>,
     keepalive_sent: Instant,
     keepalive_pending: Option<(i64, Instant)>,
 }
@@ -619,6 +658,13 @@ impl View {
             tracked: HashMap::default(),
             kept: HashMap::default(),
             kept_dim: 0,
+            tab_hidden: HashSet::default(),
+            seen: Vec::new(),
+            told: HashSet::default(),
+            watch: Watch::default(),
+            rules_version: 0,
+            allowed: HashSet::default(),
+            refused: HashMap::default(),
             keepalive_sent: Instant::now(),
             keepalive_pending: None,
         }
@@ -626,6 +672,19 @@ impl View {
 
     /// Forgets loaded chunks and tracked entities after a respawn packet reset the client level.
     pub fn reset(&mut self) {
+        if self.watch.untrack {
+            self.seen
+                .extend(self.tracked.keys().map(|&id| Seen::Lost(id)));
+        }
+        if self.watch.chunks {
+            let gone = self
+                .sent
+                .iter()
+                .map(|&at| Seen::Chunk { at, loaded: false });
+            self.seen.extend(gone);
+        }
+        self.allowed.clear();
+        self.refused.clear();
         self.center = None;
         self.sent.clear();
         self.sent_version += 1;
@@ -659,6 +718,24 @@ impl View {
         // Whole chunks are no longer known to be tracked.
         self.kept.clear();
         self.tracked.remove(&id).is_some()
+    }
+
+    /// Takes the answer of plugins about an entity in range.
+    pub fn answer(&mut self, id: i32, refused: bool, tick: u64) {
+        if refused {
+            self.refused.insert(id, tick);
+        } else {
+            self.allowed.insert(id);
+        }
+    }
+
+    fn unload(&mut self, at: ChunkPos, out: &mut Burst) {
+        self.sent_version += 1;
+        self.sent.remove(&at);
+        out.push(&ForgetLevelChunk { x: at.x, z: at.z });
+        if self.watch.chunks {
+            self.seen.push(Seen::Chunk { at, loaded: false });
+        }
     }
 
     /// Changes whenever the loaded chunks of the client may have changed.
@@ -707,9 +784,7 @@ impl View {
                 .filter(|p| p.distance(center) > want)
                 .collect();
             for p in gone {
-                self.sent_version += 1;
-                self.sent.remove(&p);
-                out.push(&ForgetLevelChunk { x: p.x, z: p.z });
+                self.unload(p, out);
             }
         }
     }
@@ -719,19 +794,26 @@ impl View {
             return;
         };
         let mut c = Clock::start();
+        self.watch = f.watch;
+        if self.rules_version != f.rules_version {
+            self.rules_version = f.rules_version;
+            self.kept.clear();
+        }
+        let lens = f.rules.and_then(|r| r.lens(self.id));
         // Everything this update sends goes out as one batch.
         let mut out = Burst::new();
         self.fit_distance(&mut out);
         let center = ChunkPos::new(me.chunk_x, me.chunk_z);
         self.stream_chunks(center, f.chunks, f.requests, &mut out);
         c.lap(Part::Stream);
-        self.deliver(&me, f.outbox, f.index, &mut out);
+        self.deliver(&me, f.outbox, f.index, lens, &mut out);
         c.lap(Part::Deliver);
         let track = Track {
             tick: f.tick,
             snapshot: f.snapshot,
             cands: f.cands,
             range_percent: f.range_percent,
+            lens,
         };
         self.track(&track, &me, center, &mut out);
         c.lap(Part::Track);
@@ -769,9 +851,7 @@ impl View {
                 .filter(|p| p.distance(center) > vd)
                 .collect();
             for p in gone {
-                self.sent_version += 1;
-                self.sent.remove(&p);
-                out.push(&ForgetLevelChunk { x: p.x, z: p.z });
+                self.unload(p, out);
             }
             self.complete = false;
         }
@@ -818,12 +898,27 @@ impl View {
         for (p, chunk) in batch {
             self.sent.insert(p);
             out.push_shared(&chunk);
+            if self.watch.chunks {
+                self.seen.push(Seen::Chunk {
+                    at: p,
+                    loaded: true,
+                });
+            }
         }
         out.push(&ChunkBatchFinished { size: n });
     }
 
     // Entity events go to current trackers and sounds to players in earshot.
-    fn deliver(&self, me: &PubState, outbox: &[Outgoing], index: &OutIndex, out: &mut Burst) {
+    fn deliver(
+        &self,
+        me: &PubState,
+        outbox: &[Outgoing],
+        index: &OutIndex,
+        lens: Option<Lens<'_>>,
+        out: &mut Burst,
+    ) {
+        // Sounds of a hidden player stay away as well.
+        let skips = |id: i32| id == self.id || lens.is_some_and(|l| l.hides(id));
         let pos = Vec3::new(me.x, me.y, me.z);
         // A long outbox is read through the index.
         let picked: Vec<u32> = if outbox.len() <= SMALL_OUTBOX {
@@ -840,12 +935,12 @@ impl View {
                     out.push_shared(bytes)
                 }
                 Outgoing::SoundExcept(at, bytes, skip)
-                    if *skip != self.id && hears(at.distance_sqr(pos), bytes) =>
+                    if !skips(*skip) && hears(at.distance_sqr(pos), bytes) =>
                 {
                     out.push_shared(bytes)
                 }
                 Outgoing::EventExcept(at, bytes, skip)
-                    if *skip != self.id && at.distance_sqr(pos) < 64.0 * 64.0 =>
+                    if !skips(*skip) && at.distance_sqr(pos) < 64.0 * 64.0 =>
                 {
                     out.push_shared(bytes)
                 }
@@ -887,7 +982,9 @@ impl View {
             snapshot,
             cands,
             range_percent,
+            lens,
         } = *t;
+        let hidden = |id: i32| id == self.id || lens.is_some_and(|l| l.hides(id));
         if self.kept_dim != self.dim {
             self.kept.clear();
             self.kept_dim = self.dim;
@@ -932,9 +1029,13 @@ impl View {
             let list = &cands.list[g.range.start as usize..g.range.end as usize];
             let covered = players_here && g.covered(me.x, me.z, view_blocks, player_limit);
             // Every entity of a chunk taken whole last tick that is still in it stays tracked.
-            let kept = covered && self.kept.get(&chunk).is_some_and(|&at| at + 1 == tick);
+            let kept = covered
+                && self.refused.is_empty()
+                && self.kept.get(&chunk).is_some_and(|&at| at + 1 == tick);
+            // An entity here waits for the answer of plugins.
+            let mut waiting = false;
             for c in list {
-                if c.id == self.id {
+                if hidden(c.id) {
                     continue;
                 }
                 if kept && !c.entered {
@@ -951,6 +1052,18 @@ impl View {
                         }
                     };
                     if !in_range {
+                        continue;
+                    }
+                    if let Some(at) = self.refused.get_mut(&c.id) {
+                        *at = tick;
+                        continue;
+                    }
+                    if self.watch.track
+                        && !self.tracked.contains_key(&c.id)
+                        && !self.allowed.remove(&c.id)
+                    {
+                        self.seen.push(Seen::Wants(c.id));
+                        waiting = true;
                         continue;
                     }
                     if self.tracked.insert(c.id, tick).is_none() {
@@ -986,7 +1099,7 @@ impl View {
                 whole.push(g.range.clone());
             }
             // Every entity of a covered chunk is tracked now.
-            if covered {
+            if covered && !waiting {
                 self.kept.insert(chunk, tick);
             } else {
                 self.kept.remove(&chunk);
@@ -1005,7 +1118,7 @@ impl View {
         if left || !fresh.is_empty() {
             for r in &whole {
                 for c in &cands.list[r.start as usize..r.end as usize] {
-                    if c.id != self.id {
+                    if !hidden(c.id) {
                         self.tracked.insert(c.id, tick);
                     }
                 }
@@ -1041,10 +1154,17 @@ impl View {
                 for id in &gone {
                     self.tracked.remove(id);
                 }
+                if self.watch.untrack {
+                    self.seen.extend(gone.iter().map(|&id| Seen::Lost(id)));
+                }
                 out.push(&RemoveEntities {
                     ids: gone.into_iter().map(VarInt).collect(),
                 });
             }
+        }
+        self.refused.retain(|_, at| *at == tick);
+        if !self.watch.track {
+            self.allowed.clear();
         }
         if self.kept.len() > 2 * side * side {
             self.kept.retain(|_, &mut at| at == tick);

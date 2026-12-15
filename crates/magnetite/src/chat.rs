@@ -14,6 +14,7 @@ use magnetite_protocol::types::{ByteArray, Holder};
 use magnetite_protocol::{Encode, write_varint};
 use magnetite_text::Component;
 use parking_lot::Mutex;
+use std::collections::HashSet;
 use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::Ordering;
@@ -183,6 +184,27 @@ impl Game {
         }
     }
 
+    // Sends the chat sessions of the players each receiver sees.
+    fn tell_sessions(&self, list: &[(Uuid, SessionData)], to: impl Fn(&Link) -> bool) {
+        let all = Arc::new(sessions_packet(list));
+        for v in self.views.values().filter(|v| to(&v.link)) {
+            if v.tab_hidden.is_empty() {
+                v.link.send_raw(all.clone());
+                continue;
+            }
+            let hidden = v.tab_hidden.iter().filter_map(|id| self.views.get(id));
+            let hidden: HashSet<Uuid> = hidden.map(|v| v.link.uuid()).collect();
+            let seen: Vec<_> = list
+                .iter()
+                .filter(|(u, _)| !hidden.contains(u))
+                .cloned()
+                .collect();
+            if !seen.is_empty() {
+                v.link.send_raw(Arc::new(sessions_packet(&seen)));
+            }
+        }
+    }
+
     /// Announces new chat sessions, catches new players up and keeps the server list sample.
     pub(crate) fn chat_sessions(&mut self) {
         let mut listing = self.net.listing.lock();
@@ -205,10 +227,7 @@ impl Game {
             changed.extend(session_of(&link));
         }
         if !changed.is_empty() {
-            let bytes = Arc::new(sessions_packet(&changed));
-            for v in self.views.values() {
-                v.link.send_raw(bytes.clone());
-            }
+            self.tell_sessions(&changed, |_| true);
         }
         if !fresh.is_empty() {
             let all: Vec<_> = self
@@ -217,10 +236,8 @@ impl Game {
                 .filter_map(|v| session_of(&v.link))
                 .collect();
             if !all.is_empty() {
-                let bytes = Arc::new(sessions_packet(&all));
-                for l in &fresh {
-                    l.send_raw(bytes.clone());
-                }
+                let new: HashSet<Uuid> = fresh.iter().map(|l| l.uuid()).collect();
+                self.tell_sessions(&all, |link| new.contains(&link.uuid()));
             }
         }
     }

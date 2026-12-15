@@ -1013,8 +1013,15 @@ pub(crate) fn use_on_block(
                 None,
                 entity_rng(),
             );
+            let Some((e, used)) = crate::deeds::launch(e, ctx.id, stack) else {
+                crate::player_events::resync_hands(ctx.player);
+                return Some(false);
+            };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
-            Some(true)
+            if !used {
+                crate::player_events::resync_hands(ctx.player);
+            }
+            Some(used)
         }
         _ => None,
     }

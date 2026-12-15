@@ -1,6 +1,7 @@
 // The player melee attack.
 
 use super::weapon;
+use crate::deeds::Tired;
 use crate::game::GameEntity;
 use magnetite_entity::enchant_fx::{self, EnchantContext, HitParties};
 use magnetite_entity::entity_hooks::{self, Push};
@@ -276,7 +277,7 @@ pub(crate) fn player_attack(
     let enchanted = enchant_fx::modify_value("damage", &weapon, ctx, base_damage, &mut rng);
     let magic = strength * (enchanted - base_damage);
     let mut base = base_damage * (0.2 + strength * strength * 0.8);
-    super::reset_strength(p);
+    super::spend_strength(p, victim);
     let swing = Swing {
         strength,
         full: strength > 0.9,
@@ -336,7 +337,7 @@ pub(crate) fn player_attack(
         if blocked && active {
             let secs = weapon::weapon(&weapon).map_or(0.0, |w| w.disable_seconds);
             if secs > 0.0 {
-                weapon::disable_blocking(victim, secs, a.tick, &mut rng, fx);
+                weapon::disable_blocking(victim, p.id, secs, a.tick, &mut rng, fx);
             }
         }
         if hurt {
@@ -370,7 +371,7 @@ pub(crate) fn player_attack(
             let held = (&weapon, slot, true);
             item_attack(a, p, victim, held, (&them, &attack), &mut rng, fx);
             hearts(p, victim, &src, old_health, fx);
-            crate::survival::add_exhaustion(p, 0.1);
+            crate::survival::add_exhaustion(p, 0.1, Tired::Attack);
         } else {
             play(p.pos, "minecraft:entity.player.attack.nodamage", seed, fx);
         }

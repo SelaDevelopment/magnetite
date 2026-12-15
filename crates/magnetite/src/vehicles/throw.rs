@@ -1,6 +1,7 @@
 // Items used in the air.
 
 use super::interact::{consume_one, use_boat};
+use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
 use magnetite_entity::{Effect, Vec3, entity_rng, new_firework, sound_packet, throw_potion};
 use magnetite_protocol::types::ItemStack;
@@ -44,7 +45,7 @@ pub(crate) fn use_in_air(
                 entity_rng(),
             );
             // A cancelled launch keeps the potion and makes no sound.
-            let Some(e) = crate::spawn_hooks::launch_now(e) else {
+            let Some((e, used)) = crate::deeds::launch(e, ctx.id, item) else {
                 crate::player_events::resync_hands(ctx.player);
                 return Some(false);
             };
@@ -66,7 +67,7 @@ pub(crate) fn use_in_air(
             ) {
                 ctx.out.effects.push(Effect::Sound { pos: at, packet });
             }
-            consume_one(ctx.player, hand);
+            spend(ctx.player, hand, used);
             Some(true)
         }
         "minecraft:glass_bottle" => crate::breath::bottle_breath(ctx, hand).then_some(true),
@@ -89,14 +90,23 @@ pub(crate) fn use_in_air(
                 None,
                 entity_rng(),
             );
-            let Some(e) = crate::spawn_hooks::launch_now(e) else {
+            let Some((e, used)) = crate::deeds::boost(e, ctx.id, item, hand) else {
                 crate::player_events::resync_hands(ctx.player);
                 return Some(false);
             };
             ctx.out.effects.push(Effect::Spawn(Box::new(e)));
-            consume_one(ctx.player, hand);
+            spend(ctx.player, hand, used);
             Some(true)
         }
         _ => None,
+    }
+}
+
+// Takes one of the used stack unless a plugin spared it.
+fn spend(e: &mut GameEntity, hand: u8, used: bool) {
+    if used {
+        consume_one(e, hand);
+    } else {
+        crate::player_events::resync_hands(e);
     }
 }

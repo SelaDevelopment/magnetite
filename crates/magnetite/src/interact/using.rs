@@ -7,11 +7,13 @@ use magnetite_block::items::stack;
 use magnetite_block::{Level, UseContext, UseResult};
 use magnetite_data::entity_data::living_entity::DATA_LIVING_ENTITY_FLAGS;
 use magnetite_data::item_components;
+use magnetite_entity::enchant_fx;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::{
     Effect, PLAYERS, Pickup, RECORDS, Thing, ThingKind, Throwable, Vec3, entity_rng, item_info,
     mth, player_hooks, shoot_arrow, sound_packet, throw_item,
 };
+use magnetite_inventory::stack::same_stack;
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::EntityHand;
 use magnetite_protocol::packets::play::UseItem;
@@ -448,7 +450,7 @@ fn use_item(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: ItemStack) 
                 return UseResult::Fail;
             }
         }
-        Kind::Bow | Kind::Crossbow if !m.creative() && find_ammo(ctx.player).is_none() => {
+        Kind::Bow | Kind::Crossbow if !m.creative() && find_ammo(ctx.player, &item).is_none() => {
             return UseResult::Fail;
         }
         Kind::Trident if stack::damage(&item) >= stack::max_damage(&item) - 1 => {
@@ -527,7 +529,8 @@ fn empty_map(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemSt
 
 // Armor and other equippable items swap with the worn piece on use.
 fn equip(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: &ItemStack) -> Option<UseResult> {
-    let slot = match item_info::equip_slot(item)? {
+    let name = item_info::equip_slot(item)?;
+    let slot = match name {
         "feet" => 36,
         "legs" => 37,
         "chest" => 38,
@@ -543,8 +546,33 @@ fn equip(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, item: &ItemStack) ->
     if m.spectator() {
         return Some(UseResult::Pass);
     }
-    player::set_slot(ctx.player, slot, item.clone());
-    set_hand(ctx.player, hand, worn);
+    let bound = !m.creative() && enchant_fx::has_component(&worn, "prevent_armor_change");
+    if bound || same_stack(item, &worn) {
+        return Some(UseResult::Fail);
+    }
+    if crate::deeds::equipment_swap(ctx.id, item, name, &worn) {
+        crate::player_events::resync_hands(ctx.player);
+        return Some(UseResult::Fail);
+    }
+    crate::stats::item(ctx.player, crate::stats::Kind::Used, item.item, 1);
+    let mut one = item.clone();
+    one.count = 1;
+    player::set_slot(ctx.player, slot, one);
+    let mut left = item.clone();
+    if !m.creative() {
+        left.count -= 1;
+    }
+    if left.count <= 0 || item.count == 1 && !worn.is_empty() {
+        set_hand(ctx.player, hand, worn);
+    } else {
+        set_hand(ctx.player, hand, left);
+        if !worn.is_empty() {
+            let rest = crate::containers::give(ctx.player, worn);
+            if !rest.is_empty() {
+                super::inv::throw(ctx, rest, false);
+            }
+        }
+    }
     if let Some(sound) = stack::default_component(item, "minecraft:equippable")
         .and_then(|v| v["equip_sound"].as_str())
     {
@@ -670,7 +698,7 @@ fn throw(
     // The projectile carries one of the thrown stack with its components.
     magnetite_entity::set_thrown_item(&mut e, &item);
     // A cancelled launch keeps the item and makes no sound.
-    let Some(e) = crate::spawn_hooks::launch_now(e) else {
+    let Some((e, spent)) = crate::deeds::launch(e, ctx.id, &item) else {
         crate::player_events::resync_hands(ctx.player);
         return UseResult::Fail;
     };
@@ -690,7 +718,9 @@ fn throw(
         });
     }
     let used = item.clone();
-    if !m.creative() {
+    if !spent {
+        crate::player_events::resync_hands(ctx.player);
+    } else if !m.creative() {
         item.count -= 1;
         set_hand(ctx.player, hand, item);
     }
@@ -709,7 +739,7 @@ fn wind_charge(
     let feet = Vec3::new(m.pos[0], m.pos[1], m.pos[2]);
     let e =
         magnetite_entity::throw_wind_charge(id, feet, m.eye[1], m.yaw, m.pitch, m.id, entity_rng());
-    let Some(e) = crate::spawn_hooks::launch_now(e) else {
+    let Some((e, spent)) = crate::deeds::launch(e, ctx.id, &item) else {
         crate::player_events::resync_hands(ctx.player);
         return UseResult::Fail;
     };
@@ -726,7 +756,9 @@ fn wind_charge(
         ctx.out.effects.push(Effect::Sound { pos: feet, packet });
     }
     let used = item.clone();
-    if !m.creative() {
+    if !spent {
+        crate::player_events::resync_hands(ctx.player);
+    } else if !m.creative() {
         item.count -= 1;
         set_hand(ctx.player, hand, item);
     }
@@ -920,14 +952,22 @@ fn charged(item: &ItemStack) -> bool {
     )
 }
 
-// Arrow in the inventory.
-fn find_ammo(e: &GameEntity) -> Option<(usize, ItemStack)> {
+// What a bow or crossbow shoots next. A crossbow takes rockets from the hands too.
+fn find_ammo(e: &GameEntity, weapon: &ItemStack) -> Option<(usize, ItemStack)> {
     let p = e.player()?;
-    let is_arrow = |s: &ItemStack| !s.is_empty() && stack::item_in_tag("minecraft:arrows", s.item);
-    let order = std::iter::once(magnetite_inventory::menu::OFFHAND).chain(0..36);
-    order
-        .map(|i| (i, p.inventory.slots[i].clone()))
-        .find(|(_, s)| is_arrow(s))
+    let crossbow = stack::is_item(weapon, "minecraft:crossbow");
+    let hands = [magnetite_inventory::menu::OFFHAND, p.inventory.selected];
+    let fits = |i: usize, s: &ItemStack| {
+        !s.is_empty()
+            && (stack::item_in_tag("minecraft:arrows", s.item)
+                || crossbow && hands.contains(&i) && stack::is_item(s, "minecraft:firework_rocket"))
+    };
+    hands
+        .into_iter()
+        .chain(0..36)
+        .map(|i| (i, &p.inventory.slots[i]))
+        .find(|(i, s)| fits(*i, s) && crate::deeds::ready_arrow(e.id, weapon, s))
+        .map(|(i, s)| (i, s.clone()))
 }
 
 fn arrow_entity(item: &ItemStack) -> &'static str {
@@ -1052,7 +1092,15 @@ fn spawn_arrow(
             }
         }
         // A cancelled launch acts like a cancelled shot and keeps the ammo.
-        let Some(e) = crate::spawn_hooks::launch_now(e) else {
+        let flies = if name == "minecraft:trident" {
+            crate::deeds::launch(e, ctx.id, weapon).map(|(e, spent)| {
+                used = spent;
+                e
+            })
+        } else {
+            crate::spawn_hooks::launch_now(e)
+        };
+        let Some(e) = flies else {
             if i == 0 {
                 crate::player_events::resync_hands(ctx.player);
                 return None;
@@ -1260,7 +1308,7 @@ pub(super) fn release(ctx: &mut PlayerCtx<'_, '_, '_>) {
 }
 
 fn release_bow(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, bow: ItemStack, elapsed: i32) {
-    let ammo = find_ammo(ctx.player);
+    let ammo = find_ammo(ctx.player, &bow);
     if ammo.is_none() && !m.creative() {
         return;
     }
@@ -1321,7 +1369,11 @@ fn load_crossbow(
     if elapsed < need || charged(&item) {
         return;
     }
-    let ammo = find_ammo(ctx.player);
+    let Some(consume) = crate::deeds::load_crossbow(ctx.player, &item, hand) else {
+        crate::player_events::resync_hands(ctx.player);
+        return;
+    };
+    let ammo = find_ammo(ctx.player, &item);
     if ammo.is_none() && !m.creative() {
         return;
     }
@@ -1335,8 +1387,13 @@ fn load_crossbow(
             components: arrow.components.clone(),
         }]),
     );
-    use_ammo(ctx, m, &item, slot, arrow);
+    if consume {
+        use_ammo(ctx, m, &item, slot, arrow);
+    }
     set_hand(ctx.player, hand, item);
+    if !consume {
+        crate::player_events::resync_hands(ctx.player);
+    }
     play(ctx, m, "minecraft:item.crossbow.loading_end", 1.0, 1.0);
 }
 
@@ -1368,6 +1425,7 @@ fn release_trident(
             return;
         }
     }
+    let whole = item.clone();
     if !m.creative() {
         hurt_without_breaking(ctx, &mut item);
     }
@@ -1396,9 +1454,14 @@ fn release_trident(
             Pickup::Yes
         },
     };
-    spawn_arrow(ctx, m, trident, &item, None);
+    let Some(spent) = spawn_arrow(ctx, m, trident, &item, None) else {
+        return;
+    };
     play(ctx, m, "minecraft:item.trident.throw", 1.0, 1.0);
-    if !m.creative() {
+    if !spent {
+        set_hand(ctx.player, hand, whole);
+        crate::player_events::resync_hands(ctx.player);
+    } else if !m.creative() {
         set_hand(ctx.player, hand, ItemStack::empty());
     }
 }

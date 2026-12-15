@@ -5,7 +5,7 @@ use magnetite_protocol::packets::play::info_action::{
 };
 use magnetite_protocol::packets::play::{PlayerInfoEntry, PlayerInfoUpdate};
 use magnetite_protocol::{Encode, Packet, write_varint};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
 /// Actions of the entries a joining player gets for everyone.
@@ -91,6 +91,17 @@ impl TabCache {
             }
         }
         packet(self.entries.len(), &self.body)
+    }
+
+    /// The join packet without some players.
+    pub fn without(&self, skip: &HashSet<Uuid>) -> Vec<u8> {
+        let kept = self.entries.iter().filter(|(u, _)| !skip.contains(u));
+        let (mut body, mut count) = (Vec::new(), 0);
+        for (_, e) in kept {
+            body.extend_from_slice(e);
+            count += 1;
+        }
+        packet(count, &body)
     }
 
     /// Players in packet order.

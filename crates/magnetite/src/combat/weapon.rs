@@ -247,6 +247,7 @@ fn blocking_item(e: &GameEntity) -> Option<ItemStack> {
 /// Disables a raised shield for the seconds of a weapon.
 pub(crate) fn disable_blocking(
     victim: &mut GameEntity,
+    attacker: i32,
     seconds: f32,
     tick: u64,
     rng: &mut Rng,
@@ -288,6 +289,9 @@ pub(crate) fn disable_blocking(
     if ticks <= 0 {
         return;
     }
+    let Some(ticks) = crate::deeds::shield_disable(victim.id, attacker, ticks) else {
+        return;
+    };
     crate::interact::disable_shield(victim, tick, ticks);
     if let Some(sound) = sound {
         let pitch = 0.8 + rng.next_float() * 0.4;

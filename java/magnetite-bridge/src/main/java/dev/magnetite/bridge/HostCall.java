@@ -185,6 +185,8 @@ public final class HostCall {
     public static final int LOOT = 149;
     /** What block entities do at once. */
     public static final int TILE_ACT = 151;
+    /** Who sees which entity. */
+    public static final int SIGHT = 152;
 
     private static final int FIRST_CAPACITY = 4096;
 

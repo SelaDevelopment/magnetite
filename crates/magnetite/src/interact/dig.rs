@@ -1,6 +1,7 @@
 // Digging, break progress, timing, drops and tool wear.
 
 use super::player::{self, Me, bpos, me, set_hand, tracking};
+use crate::deeds::Tired;
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
 use magnetite_block::items::stack;
@@ -539,7 +540,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     player::redirect_sounds(ctx.out, first_sound, ctx.id);
     if exhaustion {
         crate::stats::mined(ctx.player, mined_state);
-        crate::survival::add_exhaustion(ctx.player, 0.005);
+        crate::survival::add_exhaustion(ctx.player, 0.005, Tired::Mined);
     }
     if broke {
         crate::stats::item(ctx.player, crate::stats::Kind::Broken, held.item, 1);

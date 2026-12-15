@@ -335,6 +335,9 @@ impl Game {
         if old == target {
             return true;
         }
+        if crate::deeds::spectate(player, old, target) {
+            return false;
+        }
         if let Some((dim, pos)) = at {
             if dim == self.dim_of(player) {
                 self.teleport_entity(player, Vec3::from_array(pos));

@@ -1,5 +1,6 @@
 // Enchantment entity effects carried out in the commit phase.
 
+use crate::deeds::Tired;
 use crate::game::{Game, GameEntity};
 use magnetite_block::flags;
 use magnetite_entity::birth::SpawnReason;
@@ -115,7 +116,7 @@ fn run(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
         }
         "apply_exhaustion" => {
             if let Some(e) = game.entities.get_mut(f.target) {
-                crate::survival::add_exhaustion(e, lv("amount"));
+                crate::survival::add_exhaustion(e, lv("amount"), Tired::Unknown);
             }
         }
         "apply_impulse" => impulse(game, effect, f),
