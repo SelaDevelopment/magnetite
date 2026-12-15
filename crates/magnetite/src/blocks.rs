@@ -35,6 +35,12 @@ pub(crate) struct BlockRules {
     pub entity_drops: bool,
     /// Mobs drop loot and experience.
     pub mob_drops: bool,
+    /// Players may not move too fast.
+    pub movement_check: bool,
+    /// Gliding players may not move too fast either.
+    pub elytra_check: bool,
+    /// How many entities may touch before they get hurt.
+    pub max_cramming: i32,
     /// Angry neutral mobs go for every player.
     pub universal_anger: bool,
     /// Blocks drop items.
@@ -1243,6 +1249,9 @@ impl Game {
                 max_snow_height: r.int(rule::MAX_SNOW_ACCUMULATION_HEIGHT),
                 spread_vines: r.bool(rule::SPREAD_VINES),
                 mob_griefing: r.bool(rule::MOB_GRIEFING),
+                max_cramming: r.int(rule::MAX_ENTITY_CRAMMING),
+                movement_check: r.bool(rule::PLAYER_MOVEMENT_CHECK),
+                elytra_check: r.bool(rule::ELYTRA_MOVEMENT_CHECK),
                 entity_drops: r.bool(rule::ENTITY_DROPS),
                 mob_drops: r.bool(rule::MOB_DROPS),
                 universal_anger: r.bool(rule::UNIVERSAL_ANGER),

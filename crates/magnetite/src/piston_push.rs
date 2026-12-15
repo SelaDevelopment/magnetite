@@ -165,6 +165,11 @@ impl Game {
         let Some(e) = self.entities.get_mut(id) else {
             return;
         };
+        let mut fx = Vec::new();
+        if e.jolt(&mut fx) {
+            self.apply_effects(fx);
+            return;
+        }
         let living = e.mob().is_some() || e.is_player();
         let b = e.bbox();
         // Shapes like powder snow and scaffolding depend on who is pushed.

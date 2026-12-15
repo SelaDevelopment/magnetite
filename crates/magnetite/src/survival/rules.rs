@@ -141,6 +141,20 @@ pub(crate) fn set_rule(name: &str, value: &str) -> bool {
         "freeze_damage" | "freezeDamage" => flag(&r.freeze),
         "show_death_messages" | "showDeathMessages" => flag(&r.show_death),
         "pvp" => flag(&r.pvp),
+        "entity_drops" | "doEntityDrops" => match value.parse() {
+            Ok(on) => {
+                magnetite_entity::drop_rules::set_entity_drops(on);
+                true
+            }
+            Err(_) => false,
+        },
+        "mob_griefing" | "mobGriefing" => match value.parse() {
+            Ok(on) => {
+                magnetite_entity::drop_rules::set_mob_griefing(on);
+                true
+            }
+            Err(_) => false,
+        },
         "mob_drops" | "doMobLoot" => flag(&r.mob_drops),
         "players_sleeping_percentage" | "playersSleepingPercentage" => match value.parse::<i32>() {
             Ok(n) => {

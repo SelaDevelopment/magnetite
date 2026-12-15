@@ -136,7 +136,11 @@ impl<P> Entity<P> {
         let from = (matches!(self.ext(), Some(Ext::Boat(_) | Ext::Cart(_)))
             && crate::vehicle_events::moves_listened())
         .then(|| crate::vehicle_events::spot(self));
+        let vehicle = matches!(self.ext(), Some(Ext::Boat(_) | Ext::Cart(_)));
         self.tick_ext_inner(level, fx);
+        if vehicle && !self.removed {
+            crate::work_hooks::vehicle_update(self);
+        }
         if let Some(from) = from
             && !self.removed
         {
@@ -148,7 +152,7 @@ impl<P> Entity<P> {
     fn tick_ext_inner(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         // A stand keeps its data in place.
         if matches!(self.ext(), Some(Ext::Stand(_))) {
-            self.tick_stand(level, fx);
+            self.telling_moves(fx, |e, fx| e.tick_stand(level, fx));
             return;
         }
         self.with_ext(|e, x| match x {
@@ -183,7 +187,7 @@ impl<P> Entity<P> {
             Ext::Painting(_) | Ext::Knot => e.hurt_hanging(src, fx),
             Ext::Stand(s) => e.hurt_stand(s, src, fx),
             Ext::Cloud(_) | Ext::Taken => false,
-            Ext::Missile(m) => e.hurt_missile(m, fx),
+            Ext::Missile(m) => e.hurt_missile(m, src, fx),
             Ext::Potion(_) | Ext::Firework(_) | Ext::Eye(_) | Ext::ItemSpawner(_) => false,
         })
         .unwrap_or(false)

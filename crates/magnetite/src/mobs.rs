@@ -432,6 +432,9 @@ pub(crate) fn interact(
         if e.rng.next_int(3) == 0 && !tame_cancelled(e, pid) {
             if e.tame(pid) {
                 e.set_owner_uuid(p.uuid);
+                if matches!(name, "wolf" | "cat") {
+                    e.toggle_sit();
+                }
             }
             crate::advancements::fire(p, "minecraft:tame_animal", || {
                 vec![(
@@ -881,6 +884,14 @@ impl Game {
         }
     }
 
+    fn end_love(&mut self, pair: [i32; 2]) {
+        for id in pair {
+            if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut()) {
+                m.x.love = 0;
+            }
+        }
+    }
+
     /// Two animals in love breed.
     pub(crate) fn breed(&mut self, a: i32, b: i32) {
         if a == b {
@@ -901,10 +912,11 @@ impl Game {
         if !ready(ea) || !ready(eb) {
             return;
         }
-        // Turtles have no baby.
+        // Turtles and frogs have no baby.
         let turtle = ea.kind.name == "minecraft:turtle";
+        let frog = ea.kind.name == "minecraft:frog";
         let mut child = match breed_child(ea, eb) {
-            Some(_) if turtle => None,
+            Some(_) if turtle || frog => None,
             Some(c) => Some(c),
             None => return,
         };
@@ -917,6 +929,20 @@ impl Game {
         });
         let mut rng = Rng::new(self.tick ^ a as u64);
         let mut xp = 1 + rng.next_int(7);
+        // Egg layers ask about the egg.
+        if child
+            .as_ref()
+            .is_none_or(|c| c.kind.name == "minecraft:sniffer")
+        {
+            let empty = ItemStack::empty();
+            match magnetite_entity::work_hooks::fertilize(ea, eb, feeder, &empty, xp) {
+                Some(n) => xp = n,
+                None => {
+                    self.end_love([a, b]);
+                    return;
+                }
+            }
+        }
         // Paper asks the breed event before the parents rest. Egg layers skip it.
         if child
             .as_ref()
@@ -936,11 +962,7 @@ impl Game {
                     child = Some(c);
                 }
                 _ => {
-                    for id in [a, b] {
-                        if let Some(m) = self.entities.get_mut(id).and_then(|e| e.mob_mut()) {
-                            m.x.love = 0;
-                        }
-                    }
+                    self.end_love([a, b]);
                     return;
                 }
             }
@@ -962,6 +984,9 @@ impl Game {
         }
         if turtle && let Some(e) = self.entities.get_mut(a) {
             e.turtle_bred();
+        }
+        if frog && let Some(e) = self.entities.get_mut(a) {
+            e.set_pregnant(true);
         }
         if let Some(pid) = feeder
             && let Some(p) = self.entities.get_mut(pid)

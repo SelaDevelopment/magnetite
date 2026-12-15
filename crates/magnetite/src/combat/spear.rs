@@ -323,7 +323,7 @@ fn stab_victim(
     if magic > 0.0 {
         attack::sparks(p, target, 2, fx);
     }
-    let held = (&weapon, s.slot, hurt);
+    let held = (&weapon, s.slot, hurt, false);
     attack::item_attack(a, p, victim, held, (&them, &melee), &mut rng, fx);
     attack::hearts(p, victim, &src, old_health, fx);
     crate::survival::add_exhaustion(p, 0.1, Tired::Attack);

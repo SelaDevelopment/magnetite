@@ -479,7 +479,8 @@ impl<P> Entity<P> {
             0.0,
             (scale * m.z).clamp(-max, max),
         );
-        self.move_self(view, step, 0.0, false);
+        let (_, landed) = self.move_self(view, step, 0.0, false);
+        self.count_landing(landed, view.tick());
         let (fx, fz) = (
             mth::floor(self.pos.x) - pos[0],
             mth::floor(self.pos.z) - pos[2],
@@ -550,7 +551,8 @@ impl<P> Entity<P> {
             self.vel = self.vel.multiply(d.x, d.y, d.z);
         }
         let m = self.vel;
-        self.move_self(view, m, 0.0, false);
+        let (_, landed) = self.move_self(view, m, 0.0, false);
+        self.count_landing(landed, view.tick());
         if !self.on_ground {
             let f = data.api.flying;
             self.vel = self.vel.multiply(f.x, f.y, f.z);
@@ -618,6 +620,7 @@ impl<P> Entity<P> {
         self.yaw %= 360.0;
         self.head_yaw = self.yaw;
         self.cart_crowd(view, data, fx);
+        self.shoved_by_living(view, true);
         self.base_fluids(view);
         self.needs_sync = self.needs_sync || self.vel.length_sqr() > 1.0e-4;
         self.tick_cart_kind(view, data, fx);
@@ -888,13 +891,19 @@ impl<P> Entity<P> {
         data.hurt_dir = -data.hurt_dir;
         data.hurt_time = 10;
         data.damage += amount * 10.0;
-        let destroy = data.damage > 40.0 || (data.kind == CartKind::Tnt && ignites);
+        let explodes = data.kind == CartKind::Tnt && ignites;
+        let destroy = data.damage > 40.0 || explodes || src.creative;
         if destroy {
             // A kept vehicle stays at full damage so the next tick does not ask again.
             if crate::vehicle_events::destroy(me, src) {
                 data.damage = 40.0;
             } else {
-                self.destroy_cart(data, ignites, fx);
+                let with_item = explodes || !src.creative;
+                if with_item {
+                    self.destroy_cart(data, ignites, fx);
+                } else {
+                    self.scrap_cart(data, false, fx);
+                }
             }
         }
         self.cart_hurt_meta(data);
@@ -913,6 +922,11 @@ impl<P> Entity<P> {
             }
             return;
         }
+        self.scrap_cart(data, true, fx);
+    }
+
+    // Removes a minecart and drops what it holds.
+    fn scrap_cart(&mut self, data: &mut CartData, with_item: bool, fx: &mut Vec<Effect>) {
         let name = match data.kind {
             CartKind::CommandBlock | CartKind::Spawner => "minecart",
             _ => self
@@ -921,8 +935,8 @@ impl<P> Entity<P> {
                 .strip_prefix("minecraft:")
                 .unwrap_or(self.kind.name),
         };
-        if let Some(id) = magnetite_data::registries::ITEM.id(name) {
-            let stack = ItemStack::new(id as i32, 1);
+        let drops = crate::drop_rules::entity_drops();
+        if let Some(stack) = self.own_item(name).filter(|_| drops && with_item) {
             let drop =
                 crate::item::new_item(0, self.pos, stack, None, 10, Rng::new(self.age as u64 + 3));
             fx.push(Effect::Spawn(Box::new(drop)));

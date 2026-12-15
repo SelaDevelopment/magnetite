@@ -47,6 +47,7 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.CreatureSpawner;
+import org.bukkit.block.TrialSpawner;
 import org.bukkit.block.sign.Side;
 import org.bukkit.command.CommandSender;
 import org.bukkit.damage.DamageType;
@@ -87,6 +88,7 @@ import org.bukkit.event.entity.EntityToggleSwimEvent;
 import org.bukkit.event.entity.FoodLevelChangeEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
+import org.bukkit.event.entity.TrialSpawnerSpawnEvent;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.event.inventory.CraftItemEvent;
 import org.bukkit.event.inventory.FurnaceBurnEvent;
@@ -809,10 +811,10 @@ final class GameEvents {
             int y = in.i32();
             int z = in.i32();
             eventDim = dim;
-            CreatureSpawner spawner =
-                    block(x, y, z).getState() instanceof CreatureSpawner s ? s : null;
-            SpawnerSpawnEvent event =
-                    new SpawnerSpawnEvent(entity, spawner);
+            BlockState state = block(x, y, z).getState();
+            EntitySpawnEvent event = state instanceof TrialSpawner trial
+                    ? new TrialSpawnerSpawnEvent(entity, trial)
+                    : new SpawnerSpawnEvent(entity, state instanceof CreatureSpawner s ? s : null);
             server.plugins().callEvent(event);
             if (event.isCancelled()) {
                 return new byte[] {SPAWNER_CANCELLED};

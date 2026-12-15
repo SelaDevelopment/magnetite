@@ -7,10 +7,11 @@ use magnetite_block::sculk::{self, SculkCall};
 use magnetite_block::{EntityRef, Level, Pos};
 use magnetite_command::GameMode;
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::entity_events::Who;
 use magnetite_entity::gameevent::{
     Emission, GameEvent, Source, center, containing, in_listener_range,
 };
-use magnetite_entity::{Effect, IdBuild, Vec3};
+use magnetite_entity::{Effect, IdBuild, Vec3, work_hooks};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::LevelParticles;
@@ -301,6 +302,9 @@ pub(crate) fn emit(fx: &mut Vec<Effect>, event: GameEvent, at: [f64; 3], by: Opt
 }
 
 // Sections a radius around a block covers.
+// Farthest a plugin may let a game event reach.
+const MAX_RADIUS: i32 = 128;
+
 fn section_span(c: Pos, r: i32) -> ([i32; 3], [i32; 3]) {
     (
         [(c[0] - r) >> 4, (c[1] - r) >> 4, (c[2] - r) >> 4],
@@ -539,7 +543,14 @@ impl Game {
                 }
             }
         }
-        let r = e.event.radius();
+        let mut r = e.event.radius();
+        if work_hooks::game_event_listening() {
+            let by = e.source.as_ref().and_then(|s| self.ent(s.id)).map(Who::of);
+            match work_hooks::game_event(&e.event.name(), e.pos, by, r) {
+                Some(radius) => r = radius.clamp(0, MAX_RADIUS),
+                None => return,
+            }
+        }
         let c = e.block_pos();
         let (lo, hi) = section_span(c, r);
         let mut blocks: Vec<(Pos, &'static str)> = Vec::new();

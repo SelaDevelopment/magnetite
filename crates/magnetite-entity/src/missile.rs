@@ -1,6 +1,9 @@
 // Wind charges, llama spit, shulker bullets, evoker fangs and cushions.
 
+use crate::body_hooks::{BreakCause, breaks};
+use crate::drop_rules::{entity_drops, mob_griefing};
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
+use crate::entity_events::Who;
 use crate::ext::{Ext, in_entity_tag, make};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Axis, Rng, Vec3, mth};
@@ -586,13 +589,14 @@ impl<P> Entity<P> {
     }
 
     /// Damage to an entity of this module.
-    pub(crate) fn hurt_missile(&mut self, m: &Missile, fx: &mut Vec<Effect>) -> bool {
+    pub(crate) fn hurt_missile(
+        &mut self,
+        m: &Missile,
+        src: &DamageSource,
+        fx: &mut Vec<Effect>,
+    ) -> bool {
         if let Missile::Cushion(c) = m {
-            if self.removed {
-                return false;
-            }
-            self.break_cushion(*c, fx);
-            return true;
+            return self.hurt_cushion(*c, src, fx);
         }
         if !matches!(m, Missile::Bullet(_)) || self.removed {
             return false;
@@ -1186,6 +1190,46 @@ pub fn cushion_color(item: &str) -> Option<u8> {
     DYES.iter().position(|d| *d == dye).map(|i| i as u8)
 }
 
+// True when full blocks fill every cell of a box.
+fn covered(level: &impl BlockView, b: &Aabb, fills: &dyn Fn(u32) -> bool) -> bool {
+    let cells = |lo: f64, hi: f64| mth::floor(lo + 1.0e-7)..=mth::floor(hi - 1.0e-7);
+    cells(b.min.x, b.max.x).all(|x| {
+        cells(b.min.y, b.max.y)
+            .all(|y| cells(b.min.z, b.max.z).all(|z| fills(level.block(x, y, z))))
+    })
+}
+
+// True when shapes hide the whole surface a cushion rests on.
+fn buried(level: &impl BlockView, b: &Aabb) -> bool {
+    let top = b.min.y + 0.015625;
+    let slice = Aabb::new(
+        Vec3::new(b.min.x + 1.0e-7, b.min.y + 1.0e-7, b.min.z + 1.0e-7),
+        Vec3::new(b.max.x - 1.0e-7, top - 1.0e-7, b.max.z - 1.0e-7),
+    );
+    let boxes = crate::physics::collect_boxes(level, &slice);
+    let cuts = |lo: f64, hi: f64, edges: &dyn Fn(&Aabb) -> [f64; 2]| {
+        let mut v = vec![lo, hi];
+        v.extend(boxes.iter().flat_map(edges).filter(|e| *e > lo && *e < hi));
+        v.sort_by(f64::total_cmp);
+        v.windows(2)
+            .filter(|w| w[1] - w[0] > 1.0e-9)
+            .map(|w| (w[0] + w[1]) / 2.0)
+            .collect::<Vec<_>>()
+    };
+    let xs = cuts(slice.min.x, slice.max.x, &|a| [a.min.x, a.max.x]);
+    let ys = cuts(slice.min.y, slice.max.y, &|a| [a.min.y, a.max.y]);
+    let zs = cuts(slice.min.z, slice.max.z, &|a| [a.min.z, a.max.z]);
+    let hidden = |x: f64, y: f64, z: f64| {
+        boxes.iter().any(|a| {
+            (a.min.x..a.max.x).contains(&x)
+                && (a.min.y..a.max.y).contains(&y)
+                && (a.min.z..a.max.z).contains(&z)
+        })
+    };
+    xs.iter()
+        .all(|&x| ys.iter().all(|&y| zs.iter().all(|&z| hidden(x, y, z))))
+}
+
 // A cushion rests on a shape right below it.
 fn cushion_anchored(level: &impl BlockView, b: &Aabb) -> bool {
     let anchor = Aabb::new(
@@ -1217,10 +1261,10 @@ fn cushion_anchored(level: &impl BlockView, b: &Aabb) -> bool {
     false
 }
 
-/// True when a cushion fits at a point.
-pub fn cushion_fits(level: &impl BlockView, at: Vec3) -> bool {
+/// True when a cushion fits at a point. The test tells which states suffocate.
+pub fn cushion_fits(level: &impl BlockView, at: Vec3, fills: &dyn Fn(u32) -> bool) -> bool {
     let b = Aabb::of_entity(at, 1.0, 0.25);
-    cushion_anchored(level, &b)
+    cushion_anchored(level, &b) && !covered(level, &b, fills) && !buried(level, &b)
 }
 
 impl<P> Entity<P> {
@@ -1237,13 +1281,95 @@ impl<P> Entity<P> {
                     .is_some_and(|k| matches!(k.name, "minecraft:fire" | "minecraft:soul_fire"))
             })
         });
-        if !cushion_anchored(level, &b) || fire {
-            self.break_cushion(color, fx);
+        if fire && self.hurt_cushion(color, &DamageSource::named("in_fire"), fx) && self.removed {
+            return;
+        }
+        if cushion_anchored(level, &b) && !covered(level, &b, &|s| level.suffocates(s)) {
+            return;
+        }
+        let at = [self.pos.x, self.pos.y, self.pos.z].map(mth::floor);
+        let cause = if blocks::is_air_state(level.block(at[0], at[1], at[2])) {
+            BreakCause::Physics
+        } else {
+            BreakCause::Obstruction
+        };
+        if !breaks(self, cause, None) {
+            self.break_cushion(color, entity_drops(), fx);
         }
     }
 
-    // Breaks with a puff of wool and drops its item.
-    fn break_cushion(&mut self, color: u8, fx: &mut Vec<Effect>) {
+    // Any hit breaks a cushion unless plugins keep it.
+    fn hurt_cushion(&mut self, color: u8, src: &DamageSource, fx: &mut Vec<Effect>) -> bool {
+        let by = crate::vehicle_events::attacker(src);
+        if self.removed || by.is_some() && !src.by_player && !mob_griefing() {
+            return false;
+        }
+        let cause = match (src.is("minecraft:is_explosion"), by.is_some()) {
+            (true, _) => BreakCause::Explosion,
+            (false, true) => BreakCause::Entity,
+            (false, false) => BreakCause::Default,
+        };
+        let by = by.map(|r| Who {
+            id: r.id,
+            kind: r.kind,
+            pos: r.pos,
+        });
+        if !breaks(self, cause, by.map(|w| (w, src.type_name()))) {
+            self.break_cushion(color, entity_drops() && !src.creative, fx);
+        }
+        true
+    }
+
+    /// Breaks a cushion that something moves. True for a cushion.
+    pub(crate) fn jolt_cushion(&mut self, fx: &mut Vec<Effect>) -> bool {
+        self.with_ext(|e, x| {
+            let Ext::Missile(m) = x else { return false };
+            let Missile::Cushion(color) = **m else {
+                return false;
+            };
+            if !e.removed && !breaks(e, BreakCause::Physics, None) {
+                e.break_cushion(color, entity_drops(), fx);
+            }
+            true
+        })
+        .unwrap_or(false)
+    }
+
+    // Wool bits fly off a broken cushion.
+    fn cushion_bits(&self, dye: &str, fx: &mut Vec<Effect>) {
+        let Some(wool) = blocks::by_name(&format!("minecraft:{dye}_wool")) else {
+            return;
+        };
+        let size = self.size();
+        let (wide, high) = (size.width / 4.0, size.height / 4.0);
+        let at = self.pos + Vec3::new(0.0, f64::from(size.height) * 2.0 / 3.0, 0.0);
+        let packet = LevelParticles {
+            particle: Particle::named(
+                "minecraft:block",
+                ParticleOptions::BlockState(wool.default_state as i32),
+            ),
+            override_limiter: false,
+            always_show: false,
+            x: at.x,
+            y: at.y,
+            z: at.z,
+            x_dist: wide,
+            y_dist: high,
+            z_dist: wide,
+            x_max_speed: 0.05,
+            y_max_speed: 0.05,
+            z_max_speed: 0.05,
+            count: 10,
+            randomization: 0,
+        };
+        fx.push(Effect::Sound {
+            pos: at,
+            packet: Arc::new(packet.to_bytes()),
+        });
+    }
+
+    // Breaks with a puff of wool and may drop its item.
+    fn break_cushion(&mut self, color: u8, drops: bool, fx: &mut Vec<Effect>) {
         self.missile_sound(
             "minecraft:entity.cushion.break",
             crate::sound::NEUTRAL,
@@ -1251,19 +1377,11 @@ impl<P> Entity<P> {
             1.0,
             fx,
         );
-        let name = format!(
-            "{}_cushion",
-            DYES.get(color as usize).copied().unwrap_or("white")
-        );
-        if let Some(item) = magnetite_data::registries::ITEM.id(&name) {
-            let it = crate::item::new_item(
-                0,
-                self.pos,
-                magnetite_protocol::types::ItemStack::new(item as i32, 1),
-                None,
-                10,
-                crate::entity::entity_rng(),
-            );
+        let dye = DYES.get(color as usize).copied().unwrap_or("white");
+        self.cushion_bits(dye, fx);
+        if drops && let Some(item) = self.own_item(&format!("{dye}_cushion")) {
+            let it =
+                crate::item::new_item(0, self.pos, item, None, 10, crate::entity::entity_rng());
             fx.push(Effect::Spawn(Box::new(it)));
         }
         self.remove(fx);

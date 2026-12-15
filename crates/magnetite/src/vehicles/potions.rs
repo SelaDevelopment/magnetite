@@ -296,6 +296,14 @@ pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) {
         return;
     };
     if let Some(heal) = is_instant(&a.spec) {
+        let name = if heal {
+            "instant_health"
+        } else {
+            "instant_damage"
+        };
+        if magnetite_entity::body_hooks::effect(e, &format!("minecraft:{name}"), a.spec.amplifier) {
+            return;
+        }
         // Undead swap healing and harming.
         let inverted = magnetite_block::items::stack::in_tag(
             "minecraft:entity_type",

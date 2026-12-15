@@ -338,7 +338,8 @@ impl<P> Entity<P> {
         let eaten = self.m().x.eaten + 1;
         self.m().x.eaten = eaten;
         let held = self.equipment(MAINHAND);
-        if self.m().x.target.is_some() || !self.on_ground || !super::pickup::edible(&held) {
+        let busy = self.m().x.target.is_some() || self.fox_flag(super::fox::SLEEPS);
+        if busy || !self.on_ground || !super::pickup::edible(&held) {
             return;
         }
         if eaten > FOX_WAIT {
@@ -386,7 +387,10 @@ impl<P> Entity<P> {
         self.panda_flags() & PANDA_SITS != 0
     }
 
-    fn panda_set_sitting(&mut self, on: bool) {
+    pub(super) fn panda_set_sitting(&mut self, on: bool) {
+        if self.panda_sits() == on || crate::body_hooks::sit(self, on) {
+            return;
+        }
         let flags = self.panda_flags() & !PANDA_SITS | if on { PANDA_SITS } else { 0 };
         self.meta
             .set(panda::DATA_ID_FLAGS.index, MetaValue::Byte(flags));

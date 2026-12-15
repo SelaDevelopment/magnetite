@@ -1,5 +1,6 @@
 // The legacy block and item tables and the outline and visual block shapes for op 136.
 
+use magnetite_entity::shift::offset;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use std::sync::OnceLock;
 
@@ -98,36 +99,6 @@ fn shapes() -> &'static Shapes {
             .collect();
         Shapes { boxes, states }
     })
-}
-
-// The position seed of vanilla Mth getSeed.
-fn seed(x: i32, y: i32, z: i32) -> i64 {
-    let mut s = i64::from(x.wrapping_mul(3_129_871))
-        ^ i64::from(z).wrapping_mul(116_129_781)
-        ^ i64::from(y);
-    s = s
-        .wrapping_mul(s)
-        .wrapping_mul(42_317_861)
-        .wrapping_add(s.wrapping_mul(11));
-    s >> 16
-}
-
-/// The random offset of a state at a block.
-pub(crate) fn offset(kind: u8, max_h: f32, max_v: f32, x: i32, z: i32) -> [f64; 3] {
-    if kind & 3 == 0 {
-        return [0.0; 3];
-    }
-    let s = seed(x, 0, z);
-    let h = f64::from(max_h);
-    let part = |bits: i64| f64::from((bits & 15) as f32 / 15.0);
-    let ox = ((part(s) - 0.5) * 0.5).clamp(-h, h);
-    let oz = ((part(s >> 8) - 0.5) * 0.5).clamp(-h, h);
-    let oy = if kind & 3 == 2 {
-        (part(s >> 4) - 1.0) * f64::from(max_v)
-    } else {
-        0.0
-    };
-    [ox, oy, oz]
 }
 
 /// Boxes of a state by mode.

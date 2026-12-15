@@ -108,7 +108,14 @@ pub(super) fn stick(game: &mut Game, target: i32, index: u8) {
         Some(MetaValue::Int(n)) => *n,
         _ => 0,
     };
-    set_meta(e, index, MetaValue::Int(had + 1));
+    let now = if index == living_entity::DATA_ARROW_COUNT_ID.index {
+        magnetite_entity::body_hooks::arrows(e, had, had + 1, false)
+    } else {
+        Some(had + 1)
+    };
+    if let Some(now) = now {
+        set_meta(e, index, MetaValue::Int(now));
+    }
 }
 
 // Pushes the target along the flight.

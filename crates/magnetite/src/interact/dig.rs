@@ -72,7 +72,13 @@ pub(super) fn restricted(me: &Me, held: &ItemStack, state: u32) -> bool {
 }
 
 // Mining speed of the held item on a block with every player modifier.
-fn destroy_speed(level: &dyn Level, p: &GameEntity, me: &Me, held: &ItemStack, state: u32) -> f32 {
+fn destroy_speed(
+    block: &dyn Fn(Pos) -> u32,
+    p: &GameEntity,
+    me: &Me,
+    held: &ItemStack,
+    state: u32,
+) -> f32 {
     let mut speed = stack::tool(held).map_or(1.0, |t| t.speed(block_id(state)));
     if speed > 1.0 {
         let eff = stack::enchant_level(held, "minecraft:efficiency");
@@ -86,7 +92,7 @@ fn destroy_speed(level: &dyn Level, p: &GameEntity, me: &Me, held: &ItemStack, s
         me.eye[1].floor() as i32,
         me.eye[2].floor() as i32,
     ];
-    let at = level.block(eye);
+    let at = block(eye);
     if fluid(at) == Fluid::Water && me.eye[1] < eye[1] as f64 + fluid_own_height(at) as f64 {
         let head = p
             .player()
@@ -115,6 +121,23 @@ pub(super) fn destroy_progress(
     held: &ItemStack,
     state: u32,
 ) -> f32 {
+    progress_in(&|pos| level.block(pos), p, me, held, state)
+}
+
+/// True when a player breaks a block at once or is about to finish it.
+pub(super) fn breaks_now(p: &GameEntity, me: &Me, held: &ItemStack, pos: Pos, state: u32) -> bool {
+    let dig = p.player().map(|s| &s.actions.dig);
+    let busy = dig.is_some_and(|d| d.destroying && d.pos == pos);
+    busy && block_data::destroy_time(state) >= 0.0 || progress_in(&|_| 0, p, me, held, state) >= 1.0
+}
+
+fn progress_in(
+    block: &dyn Fn(Pos) -> u32,
+    p: &GameEntity,
+    me: &Me,
+    held: &ItemStack,
+    state: u32,
+) -> f32 {
     let hardness = block_data::destroy_time(state);
     if hardness < 0.0 {
         return 0.0;
@@ -124,7 +147,7 @@ pub(super) fn destroy_progress(
     } else {
         100.0
     };
-    destroy_speed(level, p, me, held, state) / hardness / modifier
+    destroy_speed(block, p, me, held, state) / hardness / modifier
 }
 
 fn progress_packet(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, progress: i32) {

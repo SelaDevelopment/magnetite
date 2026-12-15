@@ -179,7 +179,7 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
     if !on_ground && d.y < -0.08 {
         honey_slide(e, view);
     }
-    let landed = on_ground.then_some(e.fall_distance);
+    let landed = on_ground.then(|| e.count_landing(e.fall_distance, tick));
     if (e.in_water || climbing)
         && let Some(st) = state(e)
         && st.impulse_grace == 0
@@ -187,8 +187,7 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
         st.impulse_at = None;
     }
     crate::gameevents::player_moved(e, view, d, landed, fx);
-    if on_ground {
-        let dist = e.fall_distance;
+    if let Some(dist) = landed {
         if dist > 0.0 {
             land(e, view, dist, tick, fx);
         }
@@ -341,12 +340,14 @@ fn freezing(e: &mut GameEntity, in_powder: bool, tick: u64, fx: &mut Vec<Effect>
     let can = !freeze_immune(e) && mode_of(e) != GameMode::Spectator && !burning;
     // The ticks stay where a plugin left them.
     let locked = crate::plugin_player::freeze_locked(e);
+    let power = effects::effect_of(e, "freezing").map_or(0, |f| f.amplifier);
+    let frosts = effect && !magnetite_entity::body_hooks::effect(e, "minecraft:freezing", power);
     let Some(st) = state(e) else {
         return;
     };
     if !locked {
         // The freezing effect and powder snow each add a tick.
-        let gain = i32::from(effect && can) + i32::from(in_powder && can);
+        let gain = i32::from(frosts && can) + i32::from(in_powder && can);
         let mut t = st.frozen_ticks;
         if gain > 0 {
             t = (t + gain).min(TICKS_TO_FREEZE);

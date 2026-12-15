@@ -89,6 +89,13 @@ pub(crate) fn tick(game: &mut Game) {
                 };
                 let living = magnetite_data::entities::by_id(s.kind).is_some_and(|k| k.is_living());
                 if s.alive && living {
+                    // Safe because the commit phase runs alone.
+                    let refused = unsafe { game.entities.get_shared(id) }
+                        .zip(unsafe { game.entities.get_shared(other) })
+                        .is_some_and(|(p, t)| magnetite_entity::body_hooks::spin(p, t));
+                    if refused {
+                        continue;
+                    }
                     hit = Some(other);
                     break;
                 }

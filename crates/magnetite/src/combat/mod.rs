@@ -16,6 +16,8 @@ mod aim_tests;
 #[cfg(test)]
 mod hazard_tests;
 #[cfg(test)]
+mod hook_tests;
+#[cfg(test)]
 mod kill_tests;
 #[cfg(test)]
 mod spear_tests;
@@ -23,7 +25,9 @@ mod spear_tests;
 mod tests;
 
 pub(crate) use aim::{Aim, clip_with_fluids};
-pub(crate) use allies::{allied, can_harm_ids, is_tame, player_hit_allowed, teams_allow};
+pub(crate) use allies::{
+    allied, can_harm_ids, is_tame, player_hit_allowed, teams_allow, teams_push,
+};
 pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
 pub(crate) use effects::{apply as apply_fired, ignite};
 pub(crate) use item_hit::item_hit;

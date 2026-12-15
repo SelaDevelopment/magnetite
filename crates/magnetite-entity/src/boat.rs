@@ -428,6 +428,7 @@ impl<P> Entity<P> {
         }
         self.bubble_column(view, data, fx);
         self.boat_crowd(view, data, fx);
+        self.shoved_by_living(view, false);
     }
 
     // Other entities are pushed away.
@@ -510,12 +511,12 @@ impl<P> Entity<P> {
         data.damage += amount * 10.0;
         self.meta.set(HURT, MetaValue::Int(data.hurt_time));
         self.meta.set(HURT_DIR, MetaValue::Int(data.hurt_dir));
-        if data.damage > 40.0 {
+        if data.damage > 40.0 || src.creative {
             // A kept vehicle stays at full damage so the next tick does not ask again.
             if crate::vehicle_events::destroy(me, src) {
                 data.damage = 40.0;
             } else {
-                self.destroy_boat(data, src.attacker, fx);
+                self.destroy_boat(data, !src.creative, fx);
             }
         }
         self.meta.set(DAMAGE, MetaValue::Float(data.damage));
@@ -523,21 +524,23 @@ impl<P> Entity<P> {
     }
 
     /// Breaks a boat into its item and the chest contents.
-    pub fn destroy_boat(&mut self, data: &BoatData, _by: Option<i32>, fx: &mut Vec<Effect>) {
+    pub fn destroy_boat(&mut self, data: &BoatData, with_item: bool, fx: &mut Vec<Effect>) {
         let name = self
             .kind
             .name
             .strip_prefix("minecraft:")
             .unwrap_or(self.kind.name);
-        if let Some(id) = magnetite_data::registries::ITEM.id(name) {
-            let stack = ItemStack::new(id as i32, 1);
+        let drops = crate::drop_rules::entity_drops();
+        if let Some(stack) = self.own_item(name).filter(|_| drops && with_item) {
             let drop =
                 crate::item::new_item(0, self.pos, stack, None, 10, Rng::new(self.age as u64 + 3));
             fx.push(Effect::Spawn(Box::new(drop)));
         }
-        let mut items = data.items.clone();
-        self.unpack_items(&mut items, None, None);
-        self.drop_items(&items, fx);
+        if drops {
+            let mut items = data.items.clone();
+            self.unpack_items(&mut items, None, None);
+            self.drop_items(&items, fx);
+        }
         fx.push(Effect::Vehicle(VehicleOp::Eject { vehicle: self.id }));
         self.discard(fx);
     }

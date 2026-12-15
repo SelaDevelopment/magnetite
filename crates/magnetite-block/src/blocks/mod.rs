@@ -11,6 +11,7 @@ mod containers;
 mod creaking_heart;
 mod cross;
 mod game_master;
+mod geyser;
 mod golem_ghast;
 mod infested;
 mod item_slots;
@@ -52,6 +53,9 @@ pub use cross::{prevent_bottom_drop, set_door_open, wind_toggle};
 pub use game_master::{
     MasterCall, STRUCTURE_MODES, TEST_MODES, jigsaw_defaults, jigsaw_orientation,
     structure_defaults, test_defaults, test_instance_defaults,
+};
+pub use geyser::{
+    COUNTDOWN as GEYSER_COUNTDOWN, STATE as GEYSER_STATE, geyser_height, geyser_mouth,
 };
 pub use golem_ghast::{
     HYDRATION_TICK_DELAY, MAX_HYDRATION, POSES, dried_ghast_soaked, facing_yaw, next_pose,
@@ -122,6 +126,7 @@ static TEST_BLOCK: game_master::TestBlock = game_master::TestBlock;
 static TEST_INSTANCE_BLOCK: game_master::TestInstanceBlock = game_master::TestInstanceBlock;
 static ENTITY_ONLY: containers::EntityOnly = containers::EntityOnly;
 static STATUE: golem_ghast::Statue = golem_ghast::Statue;
+static POTENT_SULFUR: geyser::PotentSulfur = geyser::PotentSulfur;
 static DRIED_GHAST: golem_ghast::DriedGhast = golem_ghast::DriedGhast;
 static CREAKING_HEART: creaking_heart::CreakingHeart = creaking_heart::CreakingHeart;
 static BED: bed::Bed = bed::Bed;
@@ -143,6 +148,7 @@ fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
         "GlazedTerracottaBlock" | "CarvedPumpkinBlock" => &FACING_OPPOSITE,
         "CopperGolemStatueBlock" => &STATUE,
         "DriedGhastBlock" => &DRIED_GHAST,
+        "PotentSulfurBlock" => &POTENT_SULFUR,
         "SpongeBlock" => &sponge::SPONGE,
         "WetSpongeBlock" => &sponge::WET_SPONGE,
         "ShelfBlock" => &SHELF,
@@ -215,6 +221,7 @@ fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
 }
 
 pub use trial::{TRIAL_SPAWNER, override_trial_spawner, tick_trial_spawner, trial_config};
+pub use util::is_water_source;
 pub use vault::tick_vault;
 
 pub(crate) fn lookup(name: &str) -> Option<&'static dyn Behaviour> {

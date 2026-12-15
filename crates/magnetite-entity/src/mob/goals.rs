@@ -132,6 +132,12 @@ enum Kind {
     Sense,
     /// Turtle home, egg and travel goals.
     Turtle(super::turtle::TurtleGoal),
+    /// A frog looks for a place to lay its spawn.
+    FindShore(super::frog::FindShore),
+    /// A fox sits and looks around.
+    Perch(super::fox::Perch),
+    /// A fox sleeps by day.
+    Sleep(super::fox::Sleep),
     /// Ranged attacks, shulker shells and evoker spells.
     Spell(super::spells::SpellGoal),
     /// Wandering trader drinks.
@@ -363,6 +369,9 @@ impl Kind {
             Kind::Ram { .. } => "ram",
             Kind::RaidPath { .. } => "raider_pathfind_to_raid",
             Kind::Wary => "avoid_entity",
+            Kind::FindShore(_) => "move_to_block",
+            Kind::Perch(_) => "fox_perch_and_search",
+            Kind::Sleep(_) => "fox_sleep",
             Kind::Turtle(t) => match t {
                 U::LayEgg(_) => "turtle_lay_egg",
                 U::GoToWater(_) => "turtle_go_to_water",
@@ -443,6 +452,9 @@ impl Kind {
             Kind::RaidPath { .. } => "PathfindToRaidGoal",
             Kind::Wary => "AvoidEntityGoal",
             Kind::Turtle(_) => "TurtleGoal",
+            Kind::FindShore(_) => "MoveToBlockGoal",
+            Kind::Perch(_) => "PerchAndSearchGoal",
+            Kind::Sleep(_) => "SleepGoal",
             Kind::Trader(_) => "WanderingTraderGoal",
             Kind::Grief(t) => t.debug_name(),
             Kind::Loot(t) => t.debug_name(),
@@ -817,6 +829,7 @@ impl GoalSelector {
             Species::Animal if matches!(name, "fox" | "rabbit") => s.fox_rabbit_goals(name),
             Species::Cow | Species::Chicken | Species::Pig | Species::Sheep | Species::Animal => {
                 if name == "frog" {
+                    s.add(4, MOVE | LOOK, Kind::FindShore(Default::default()));
                     s.add(
                         2,
                         TARGET,
@@ -1268,6 +1281,8 @@ impl GoalSelector {
             self.add(8, 0, parent);
             self.add(11, MOVE, stroll(1.0));
             self.add(12, LOOK, look(24.0));
+            self.add(7, MOVE | LOOK | JUMP, Kind::Sleep(Default::default()));
+            self.add(13, MOVE | LOOK, Kind::Perch(Default::default()));
         } else {
             self.add(1, JUMP, Kind::Float);
             self.add(1, MOVE, panic);
@@ -1817,6 +1832,9 @@ pub(crate) fn cube_wanders<P>(e: &Entity<P>) -> bool {
 fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match &mut g.kind {
         Kind::Turtle(t) => super::turtle::can_use(t, e, level),
+        Kind::FindShore(t) => t.can_use(e, level),
+        Kind::Perch(t) => t.can_use(e, level),
+        Kind::Sleep(t) => t.can_use(e, level),
         Kind::Spell(t) => super::spells::can_use(t, e, level),
         Kind::Trader(t) => super::trader::can_use(t, e, level),
         Kind::Grief(t) => super::grief::can_use(t, e, level),
@@ -2115,6 +2133,9 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
 fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
     match &mut g.kind {
         Kind::Turtle(t) => super::turtle::can_continue(t, e, level),
+        Kind::FindShore(t) => t.can_continue(e),
+        Kind::Perch(t) => t.can_continue(),
+        Kind::Sleep(t) => t.can_continue(e, level),
         Kind::Spell(t) => super::spells::can_continue(t, e, level),
         Kind::Trader(t) => super::trader::can_continue(t, e, level),
         Kind::Grief(t) => super::grief::can_continue(t, e, level),
@@ -2245,6 +2266,9 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
     g.running = true;
     match &mut g.kind {
         Kind::Turtle(t) => super::turtle::start(t, e, level),
+        Kind::FindShore(t) => t.start(e, level),
+        Kind::Perch(t) => t.start(e),
+        Kind::Sleep(t) => t.start(e),
         Kind::Spell(t) => super::spells::start(t, e, level),
         Kind::Trader(t) => super::trader::start(t, e, level, fx),
         Kind::Grief(t) => super::grief::start(t, e, level, fx),
@@ -2350,6 +2374,8 @@ fn stop<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
     }
     g.running = false;
     match &mut g.kind {
+        Kind::Perch(t) => t.stop(e),
+        Kind::Sleep(t) => t.stop(e),
         Kind::Turtle(t) => super::turtle::stop(t, e),
         Kind::Spell(t) => super::spells::stop(t, e, level),
         Kind::Trader(t) => super::trader::stop(t, e, fx),
@@ -2409,6 +2435,8 @@ fn stop<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
 
 fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
     match &mut g.kind {
+        Kind::FindShore(_) | Kind::Sleep(_) => {}
+        Kind::Perch(t) => t.tick(e),
         Kind::Turtle(t) => super::turtle::tick(t, e, level, fx),
         Kind::Spell(t) => super::spells::tick(t, e, level, fx),
         Kind::Trader(t) => super::trader::tick(t, e, level),

@@ -7,11 +7,11 @@ use magnetite_entity::{Body, DamageSource, Vec3};
 use parking_lot::Mutex;
 
 // Last horizontal position and the fall distance seen last tick.
-static MEMORY: Mutex<Vec<(i32, [f64; 2], f64)>> = Mutex::new(Vec::new());
+static MEMORY: Mutex<Vec<(i32, [f64; 2])>> = Mutex::new(Vec::new());
 
 // What one entity touches this tick.
 struct Scan {
-    memory: (i32, [f64; 2], f64),
+    memory: (i32, [f64; 2]),
     touches: Vec<Contact>,
     step: Option<Contact>,
     land: Option<(Pos, u32, f64, EntityRef)>,
@@ -71,6 +71,7 @@ impl Game {
         let griefing = self.world_info().rules.is_none_or(|r| r.mob_griefing);
         let world = crate::scan::World::new(&self.entities, &self.chunks);
         let ids = self.entities.ids();
+        let now = self.tick;
         // Each entity reads only the world.
         let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
@@ -87,18 +88,18 @@ impl Game {
                     & crate::host::flag::SNEAKING
                     != 0
             });
-            let fall = e.fall_distance;
             let mut f = Scan {
-                memory: (id, [s.x, s.z], fall),
+                memory: (id, [s.x, s.z]),
                 touches: Vec::new(),
                 step: None,
                 land: None,
                 brittle: None,
                 eggs: None,
             };
-            let (last, last_fall) = old
+            let last = old
                 .binary_search_by_key(&id, |m| m.0)
-                .map_or(([s.x, s.z], 0.0), |i| (old[i].1, old[i].2));
+                .map_or([s.x, s.z], |i| old[i].1);
+            let last_fall = if e.landed.0 == now { e.landed.1 } else { 0.0 };
             let moved = (s.x - last[0]).abs() >= 0.003 || (s.z - last[1]).abs() >= 0.003;
             let me = || EntityRef {
                 id,

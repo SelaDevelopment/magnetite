@@ -196,7 +196,7 @@ impl<P> Entity<P> {
     }
 
     /// True while a rider's client moves the mob.
-    pub(crate) fn driven(&self, tick: u64) -> bool {
+    pub fn driven(&self, tick: u64) -> bool {
         self.mob()
             .is_some_and(|m| m.x.driven > 0 && m.x.driven + 1 >= tick && self.player_rider)
     }

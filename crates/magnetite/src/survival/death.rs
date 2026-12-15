@@ -5,7 +5,7 @@ use super::{CombatEntry, PlayerState, Striker, rules, set_flag_bit, set_meta, st
 use crate::game::{Game, GameEntity};
 use crate::life_events::Respawning;
 use magnetite_command::GameMode;
-use magnetite_data::entity_data::entity;
+use magnetite_data::entity_data::{entity, living_entity};
 use magnetite_entity::{Attributes, Effect, GameOp, Kill, Vec3, item_info, new_item};
 use magnetite_protocol::packets::play::{
     EntityEvent, GameEvent, PlayerCombatKill, PlayerPosition, Respawn, SetChunkCacheRadius,
@@ -523,6 +523,20 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     game.enter(home);
 }
 
+// Takes the arrows out of a player who starts over.
+fn drop_arrows(e: &mut GameEntity) {
+    let slot = living_entity::DATA_ARROW_COUNT_ID.index;
+    let stuck = match e.meta.get(slot) {
+        Some(MetaValue::Int(n)) => *n,
+        _ => 0,
+    };
+    if stuck > 0
+        && let Some(n) = magnetite_entity::body_hooks::arrows(e, stuck, 0, true)
+    {
+        set_meta(e, slot, MetaValue::Int(n));
+    }
+}
+
 // Puts a dead player back into the active world.
 fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     let pos = at.pos;
@@ -564,6 +578,10 @@ fn place(game: &mut Game, id: i32, at: &Respawning, invalid: bool) {
     p.awaiting_teleport = Some(p.next_teleport);
     p.loading = crate::player_events::LOADING_TICKS;
     p.sprinting = false;
+    drop_arrows(e);
+    let Some(p) = e.player_mut() else {
+        return;
+    };
     // A vanilla respawn makes a new player entity.
     p.stats.tally.renew();
     p.plugin = crate::plugin_player::respawned(&p.plugin);

@@ -1625,6 +1625,9 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
 pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let tick = ctx.shared.tick;
     let e = &mut *ctx.player;
+    let asleep = e.player().is_some_and(|p| p.survival.sleeping.is_some());
+    let free = asleep || crate::survival::is_spectator(e);
+    e.touchless = free || plugin_mut(e).is_some_and(|p| !p.collidable);
     crate::player_equip::tell(e);
     let spot = [
         e.pos.x,
@@ -1665,7 +1668,8 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
             stingers_next = Some(stingers - 1);
         }
     }
-    if let Some(n) = arrows_next {
+    let left = arrows_next.and_then(|n| magnetite_entity::body_hooks::arrows(e, arrows, n, false));
+    if let Some(n) = left {
         set_meta(
             e,
             living_entity::DATA_ARROW_COUNT_ID.index,

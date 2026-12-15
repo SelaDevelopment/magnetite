@@ -4,6 +4,7 @@ use super::player::{self, Me, me, pos_of, set_hand, tracking};
 use crate::blocks::GameLevel;
 use crate::entities::LeaseView;
 use crate::game::Shared;
+use crate::host_level::suffocating;
 use crate::packets::PlayerCtx;
 use crate::plugin_events::{Denied, Placed};
 use magnetite_block::items::{self, blockentity, stack};
@@ -815,7 +816,7 @@ fn place_cushion(
             offset(clicked, Dir::Up)
         };
         let at = Vec3::new(cell[0] as f64 + 0.5, uctx.hit[1], cell[2] as f64 + 0.5);
-        let ok = magnetite_entity::cushion_fits(&Cells(&level), at);
+        let ok = magnetite_entity::cushion_fits(&Cells(&level), at, &suffocating);
         let lo = [at.x - 0.5, at.y, at.z - 0.5];
         let hi = [at.x + 0.5, at.y + 0.25, at.z + 0.5];
         let taken = level

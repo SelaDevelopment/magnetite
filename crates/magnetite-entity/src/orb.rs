@@ -136,7 +136,8 @@ impl<P> Entity<P> {
             }
         }
         let fall_speed = self.vel.y;
-        self.move_self(level, self.vel, 0.0, false);
+        let (_, landed) = self.move_self(level, self.vel, 0.0, false);
+        self.count_landing(landed, level.tick());
         let mut friction = 0.98f32;
         if self.on_ground {
             let p = self.on_pos(0.999999);

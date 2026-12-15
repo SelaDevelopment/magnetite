@@ -182,7 +182,8 @@ impl<P> Entity<P> {
                 self.horizontal_collision = false;
                 self.vertical_collision = false;
             } else {
-                self.move_self(level, self.vel, 0.0, false);
+                let (_, landed) = self.move_self(level, self.vel, 0.0, false);
+                self.count_landing(landed, level.tick());
             }
             self.splash_events(fx);
             let drag = 0.98f32;

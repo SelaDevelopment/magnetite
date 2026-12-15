@@ -32,17 +32,13 @@ PlayerConnectionValidateLoginEvent.
 
 PlayerCodeOfConductSendEvent, PlayerConnectionInitialConfigureEvent, PlayerConnectionReconfigureEvent.
 
-## io.papermc.paper.event.entity
-
-EntityAttemptSmashAttackEvent, EntityAttemptSpinAttackEvent, EntityBreakByEntityEvent, EntityBreakEvent, EntityCollideWithEntityEvent, EntityConstructEvent, EntityDamageItemEvent, EntityEffectTickEvent, EntityFertilizeEggEvent, EntityLandEvent, EntityLungeEvent, EntityMoveEvent, EntityPotentSulfurLaunchEvent, EntityToggleSitEvent, FishHookStateChangeEvent, ItemTransportingEntitySortEvent, ItemTransportingEntityValidateTargetEvent, SulfurCubeSwallowItemEvent, WardenAngerChangeEvent.
-
 ## io.papermc.paper.event.packet
 
 ClientTickEndEvent, UncheckedSignChangeEvent.
 
 ## io.papermc.paper.event.player
 
-AsyncChatCommandDecorateEvent, AsyncChatDecorateEvent, AsyncPlayerSpawnLocationEvent, PlayerFailMoveEvent, PlayerMapFilledEvent, PlayerServerFullCheckEvent.
+AsyncChatCommandDecorateEvent, AsyncChatDecorateEvent, AsyncPlayerSpawnLocationEvent, PlayerServerFullCheckEvent.
 
 ## io.papermc.paper.event.server
 
@@ -60,17 +56,13 @@ WorldBorderBoundsChangeEvent, WorldBorderBoundsChangeFinishEvent, WorldBorderCen
 
 RegionizedServerInitEvent.
 
-## org.bukkit.event.block
-
-InventoryBlockStartEvent.
-
 ## org.bukkit.event.command
 
 UnknownCommandEvent.
 
 ## org.bukkit.event.entity
 
-ArrowBodyCountChangeEvent, EntityCreatePortalEvent, TrialSpawnerSpawnEvent.
+EntityCreatePortalEvent.
 
 ## org.bukkit.event.inventory
 
@@ -80,17 +72,9 @@ InventoryEvent, PrepareInventoryResultEvent.
 
 AsyncPlayerChatPreviewEvent, PlayerChatTabCompleteEvent, PlayerLinksSendEvent, PlayerPreLoginEvent.
 
-## org.bukkit.event.server
-
-MapInitializeEvent.
-
-## org.bukkit.event.vehicle
-
-VehicleBlockCollisionEvent, VehicleUpdateEvent.
-
 ## org.bukkit.event.world
 
-AsyncStructureGenerateEvent, AsyncStructureSpawnEvent, GenericGameEvent.
+AsyncStructureGenerateEvent, AsyncStructureSpawnEvent.
 
 ## org.spigotmc.event.player
 

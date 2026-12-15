@@ -9,6 +9,7 @@ use magnetite_protocol::types::MetaValue;
 pub const TICKS_TO_FREEZE: i32 = 140;
 /// Id of the slowness frost puts on the movement speed.
 pub const FROST_SPEED_ID: &str = "minecraft:powder_snow";
+const FREEZING: &str = "minecraft:freezing";
 // Damage of a full freeze.
 const FREEZE_DAMAGE: f32 = 1.0;
 const EFFECT_FREEZE_DAMAGE: f32 = 1.5;
@@ -45,19 +46,31 @@ impl<P> Entity<P> {
         }
     }
 
+    // Plugins may stop the freezing effect for a tick.
+    fn frost_refused(&self) -> bool {
+        let power = self
+            .mob_effects
+            .iter()
+            .find(|f| {
+                magnetite_data::registries::MOB_EFFECT.name(f.effect as u32) == Some(FREEZING)
+            })
+            .map_or(0, |f| f.amplifier);
+        crate::body_hooks::effect(self, FREEZING, power)
+    }
+
     /// One tick of freezing in powder snow or under the freezing effect.
     pub(crate) fn tick_freezing(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
         }
-        let effect = self.has_mob_effect("minecraft:freezing");
+        let effect = self.has_mob_effect(FREEZING);
         let snow = self.in_powder_snow(level);
         if !effect && !snow && self.ticks_frozen() == 0 {
             self.remove_mob_modifier("movement_speed", FROST_SPEED_ID);
             return;
         }
         // The effect tick runs first.
-        if effect {
+        if effect && !self.frost_refused() {
             self.freeze_for_ticks(1);
         }
         if snow {

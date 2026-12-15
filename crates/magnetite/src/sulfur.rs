@@ -5,6 +5,8 @@ use magnetite_block::Dir;
 use magnetite_data::entity_data::sulfur_cube;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::gameevent::{Emission, GameEvent};
+use magnetite_entity::mob::equip::BODY;
+use magnetite_entity::work_hooks::{self, Swallow};
 use magnetite_entity::{Effect, GameOp, Vec3, mth};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
@@ -88,11 +90,24 @@ pub(crate) fn click(
         return Some(true);
     }
     if magnetite_entity::mob::sulfur::swallowable(held) {
-        let took = e.sulfur_swallow(held, fx);
-        if took {
-            consume(p);
+        if !e.sulfur_can_swallow(held) {
+            return Some(false);
         }
-        return Some(took);
+        let mut one = held.clone();
+        one.count = 1;
+        let old = e.equipment(BODY);
+        return Some(match work_hooks::swallow(e, p.id, &old, &one) {
+            Swallow::Takes => {
+                e.sulfur_swallow(held, fx);
+                consume(p);
+                true
+            }
+            Swallow::Instead(item) => {
+                e.sulfur_swallow(&item, fx);
+                true
+            }
+            Swallow::Nothing => false,
+        });
     }
     if item == "bucket" && e.is_alive() {
         return bucket_pickup(p, e, held, fx);

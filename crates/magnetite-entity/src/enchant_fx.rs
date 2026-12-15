@@ -1,5 +1,6 @@
 // Enchantment effect components. Entity effects go to the game.
 
+use crate::entity::Entity;
 use crate::item_info;
 use crate::loot::{self, LootAttack, LootContext, LootEntity, LootEnv, LootWorld};
 use crate::math::{Rng, Vec3};
@@ -315,6 +316,11 @@ pub fn wear(item: &mut ItemStack, amount: i32, rng: &mut Rng) -> bool {
         return false;
     }
     let change = durability_change(item, amount, rng);
+    lose(item, change)
+}
+
+// Takes durability from an item. True when it broke.
+fn lose(item: &mut ItemStack, change: i32) -> bool {
     if change == 0 {
         return false;
     }
@@ -328,6 +334,44 @@ pub fn wear(item: &mut ItemStack, amount: i32, rng: &mut Rng) -> bool {
         return true;
     }
     false
+}
+
+/// Wears an item of a mob after unbreaking and plugins. True when it broke.
+pub fn wear_of<P>(e: &Entity<P>, item: &mut ItemStack, amount: i32, rng: &mut Rng) -> bool {
+    if !damageable(item) {
+        return false;
+    }
+    let change = durability_change(item, amount, rng);
+    if change <= 0 {
+        return false;
+    }
+    let change = crate::body_hooks::item_damage(e, item, change);
+    lose(item, change)
+}
+
+/// A stack with another level of an enchantment it has.
+pub fn with_level(item: &ItemStack, name: &str, level: i32) -> ItemStack {
+    let mut out = item.clone();
+    let kind = magnetite_data::registries::DATA_COMPONENT_TYPE.id("minecraft:enchantments");
+    let reg = magnetite_data::network::registry("minecraft:enchantment");
+    let id = reg.and_then(|r| {
+        r.entries
+            .iter()
+            .position(|e| e.id.trim_start_matches("minecraft:") == name)
+    });
+    for c in &mut out.components.added {
+        if Some(c.kind as u32) == kind
+            && let ComponentValue::Enchantments(list) = &mut c.value
+        {
+            for e in list
+                .iter_mut()
+                .filter(|e| Some(e.enchantment as usize) == id)
+            {
+                e.level = level;
+            }
+        }
+    }
+    out
 }
 
 /// True for a worn out item that stays in its slot.

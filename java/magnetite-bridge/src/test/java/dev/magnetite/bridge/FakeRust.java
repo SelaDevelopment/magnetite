@@ -368,7 +368,7 @@ final class FakeRust {
         return 0;
     }
 
-    private static long blockKey(int x, int y, int z) {
+    static long blockKey(int x, int y, int z) {
         return ((long) x & 0x3FFFFFF) << 38 | ((long) z & 0x3FFFFFF) << 12 | (y & 0xFFF);
     }
 
@@ -460,6 +460,7 @@ final class FakeRust {
                 block(w, "minecraft:icicle", 22, 40, 49, 0);
                 block(w, "minecraft:lectern", 62, 2, 63, 1);
                 block(w, "minecraft:oak_sign", 64, 1, 64, 0);
+                block(w, "minecraft:trial_spawner", 65, 1, 65, 1);
             }
             case "minecraft:item" -> {
                 item(w, "minecraft:air", 64, 0, 0);
@@ -486,6 +487,7 @@ final class FakeRust {
                         new String[] {"up", "down"}, "waterlogged", bool);
                 properties(w, "minecraft:lectern", "has_book", bool);
                 properties(w, "minecraft:oak_sign");
+                properties(w, "minecraft:trial_spawner");
             }
             default -> {
                 return -1;
@@ -588,8 +590,9 @@ final class FakeRust {
             return answer == null ? Abi.UNSUPPORTED : fill(out, capacity, answer);
         }
         if (op == HostCall.TABLE && request.i32() == 1) {
-            return fill(out, capacity, new Wire.Writer().i32(2).text("minecraft:lectern").text("minecraft:lectern")
-                    .text("minecraft:oak_sign").text("minecraft:sign").toBytes());
+            return fill(out, capacity, new Wire.Writer().i32(3).text("minecraft:lectern").text("minecraft:lectern")
+                    .text("minecraft:oak_sign").text("minecraft:sign")
+                    .text("minecraft:trial_spawner").text("minecraft:trial_spawner").toBytes());
         }
         if (op == HostCall.CONFIGURING) {
             return fill(out, capacity, new Wire.Writer().i32(1).toBytes());

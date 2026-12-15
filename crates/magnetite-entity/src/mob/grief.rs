@@ -7,7 +7,7 @@ use crate::gameevent::{GameEvent, center, containing};
 use crate::math::{Aabb, Rng, Vec3, mth};
 use crate::physics::clip_box;
 use magnetite_data::blocks::{self, BlockInfo};
-use magnetite_data::entity_data::{enderman, fox};
+use magnetite_data::entity_data::enderman;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use std::sync::OnceLock;
@@ -659,13 +659,6 @@ fn berries_valid(level: &impl Level, p: [i32; 3]) -> bool {
     ripe || has_glow_berries(s)
 }
 
-fn fox_flags<P>(e: &Entity<P>) -> i8 {
-    match e.meta.get(fox::DATA_FLAGS_ID.index) {
-        Some(MetaValue::Byte(b)) => *b,
-        _ => 0,
-    }
-}
-
 // The carrot count after the ticks the rabbit lived since the last look.
 fn carrots_left(mut more: i32, mut counted: u32, age: u32, rng: &mut Rng) -> i32 {
     while more > 0 && counted < age {
@@ -735,7 +728,8 @@ pub(crate) fn can_use<P>(g: &mut GriefGoal, e: &mut Entity<P>, level: &impl Leve
             walk.can_use(e, &GARDEN, |p| garden_valid(level, p, w, can_raid))
         }
         GriefGoal::EatBerries { walk, .. } => {
-            fox_flags(e) & 32 == 0 && walk.can_use(e, &BERRY_WALK, |p| berries_valid(level, p))
+            !e.fox_flag(super::fox::SLEEPS)
+                && walk.can_use(e, &BERRY_WALK, |p| berries_valid(level, p))
         }
         GriefGoal::BreakEggs { walk, .. } => {
             if !level.mob_griefing() {
@@ -848,11 +842,7 @@ pub(crate) fn start<P>(
         }
         GriefGoal::EatBerries { walk, waited } => {
             *waited = 0;
-            let flags = fox_flags(e);
-            if flags & 1 != 0 {
-                e.meta
-                    .set(fox::DATA_FLAGS_ID.index, MetaValue::Byte(flags & !1));
-            }
+            e.fox_clear();
             walk.start(e, level, &BERRY_WALK);
         }
         _ => {}

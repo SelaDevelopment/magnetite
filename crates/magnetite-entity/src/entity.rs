@@ -264,6 +264,20 @@ pub trait Level: BlockView {
     fn mob_griefing(&self) -> bool {
         true
     }
+    /// Entities in an area that take part in pushing.
+    fn touching(&self, _area: &Aabb, _me: i32, _out: &mut Vec<crate::push::Touch>) {}
+    /// False when the collision rules of two teams keep them apart.
+    fn may_push(&self, _a: i32, _b: i32) -> bool {
+        true
+    }
+    /// How many entities may touch one another before they get hurt.
+    fn max_cramming(&self) -> i32 {
+        24
+    }
+    /// True when a state suffocates entities inside it.
+    fn suffocates(&self, state: u32) -> bool {
+        blocks::is_solid(state)
+    }
     /// True when the mob drops rule lets mobs drop loot and experience.
     fn mob_drops(&self) -> bool {
         true
@@ -655,6 +669,17 @@ pub enum GameOp {
     UniversalAnger {
         /// The mob that turns.
         mob: i32,
+    },
+    /// A geyser lifts an entity.
+    GeyserLift {
+        /// The entity.
+        target: i32,
+        /// The potent sulfur below.
+        sulfur: [i32; 3],
+        /// The block above the water.
+        mouth: [i32; 3],
+        /// Upward speed it stops pushing at.
+        most: f64,
     },
     /// A player lies down in a bed.
     LieDown {
@@ -1215,6 +1240,10 @@ pub struct Entity<P> {
     on_ground_no_blocks: bool,
     /// Distance fallen since last on the ground.
     pub fall_distance: f64,
+    /// Tick of the last landing and the fall that counted.
+    pub landed: (u64, f64),
+    /// A spectator or sleeper pushes nobody.
+    pub touchless: bool,
     /// Touching water.
     pub in_water: bool,
     /// Touching lava.
@@ -1352,6 +1381,8 @@ fn retype<P, Q, F>(e: Entity<P>, player: impl FnOnce(P) -> Result<Q, F>) -> Resu
         support: e.support,
         on_ground_no_blocks: e.on_ground_no_blocks,
         fall_distance: e.fall_distance,
+        landed: e.landed,
+        touchless: e.touchless,
         in_water: e.in_water,
         in_lava: e.in_lava,
         water_height: e.water_height,
@@ -1411,6 +1442,8 @@ impl<P> Entity<P> {
             support: None,
             on_ground_no_blocks: false,
             fall_distance: 0.0,
+            landed: (0, 0.0),
+            touchless: false,
             in_water: false,
             in_lava: false,
             water_height: 0.0,
@@ -1519,6 +1552,7 @@ impl<P> Entity<P> {
             vz: self.vel.z,
             kind: self.kind.id,
             alive: self.is_alive(),
+            contact: self.contact(),
         }
     }
 
@@ -1622,6 +1656,23 @@ impl<P> Entity<P> {
         }
     }
 
+    // Tells plugins about the block a move ran into.
+    fn bump_block(&self, view: &impl BlockView, wanted: Vec3, moved: Vec3) {
+        let (dx, dz) = if wanted.x != moved.x {
+            (if wanted.x > moved.x { 1 } else { -1 }, 0)
+        } else {
+            (0, if wanted.z > moved.z { 1 } else { -1 })
+        };
+        let at = [
+            mth::floor(self.pos.x) + dx,
+            mth::floor(self.pos.y),
+            mth::floor(self.pos.z) + dz,
+        ];
+        if !blocks::is_air_state(view.block(at[0], at[1], at[2])) {
+            crate::work_hooks::vehicle_block(self, at, wanted);
+        }
+    }
+
     /// Moves with collision.
     pub fn move_self(
         &mut self,
@@ -1652,6 +1703,9 @@ impl<P> Entity<P> {
         let x_col = !mth::equal(delta.x, movement.x);
         let z_col = !mth::equal(delta.z, movement.z);
         self.horizontal_collision = x_col || z_col;
+        if self.horizontal_collision && crate::work_hooks::vehicle_block_listening() {
+            self.bump_block(view, delta, movement);
+        }
         let moved_vertically = delta.y.abs() > 0.0;
         // The server owns non player entities.
         self.vertical_collision = delta.y != movement.y;
@@ -1682,6 +1736,16 @@ impl<P> Entity<P> {
             },
             landed,
         )
+    }
+
+    /// Asks plugins about a fall that ended. Returns the fall that counts.
+    pub fn count_landing(&mut self, fall: f64, tick: u64) -> f64 {
+        if fall <= 0.0 {
+            return 0.0;
+        }
+        let fall = crate::body_hooks::land(self, self.on_pos(0.2), fall);
+        self.landed = (tick, fall);
+        fall
     }
 
     /// Gravity per tick.

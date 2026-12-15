@@ -1,10 +1,14 @@
 // Weapon components of a held item.
 
 use crate::game::GameEntity;
-use magnetite_entity::{DamageSource, Effect, Rng, Vec3, enchant_fx, item_info, sound_packet};
+use magnetite_entity::{
+    DamageSource, Effect, Rng, Vec3, body_hooks, enchant_fx, item_info, sound_packet,
+};
 use magnetite_protocol::packets::play::EntityEvent;
 use magnetite_protocol::types::{ComponentValue, ItemStack};
 use serde_json::Value;
+
+const LUNGE: &str = "lunge";
 
 /// The weapon component of an item.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -123,10 +127,7 @@ fn typed_source(item: &ItemStack, attacker: &GameEntity) -> DamageSource {
 }
 
 /// Extra damage of a mace smash before enchantments.
-pub(crate) fn smash_bonus(item: &ItemStack, attacker: &GameEntity, per_block: f32) -> f32 {
-    if !is_mace(item) || !can_smash(attacker) {
-        return 0.0;
-    }
+pub(crate) fn smash_bonus(attacker: &GameEntity, per_block: f32) -> f32 {
     let fall = attacker.fall_distance;
     let damage = if fall <= 3.0 {
         4.0 * fall
@@ -138,9 +139,26 @@ pub(crate) fn smash_bonus(item: &ItemStack, attacker: &GameEntity, per_block: f3
     (damage + f64::from(per_block) * fall) as f32
 }
 
-/// True when the item is a mace that smashes.
-pub(crate) fn smashes(item: &ItemStack, attacker: &GameEntity) -> bool {
-    is_mace(item) && can_smash(attacker)
+/// True when the item is a mace that smashes a victim. Plugins have the last word.
+pub(crate) fn smashes(item: &ItemStack, attacker: &GameEntity, victim: &GameEntity) -> bool {
+    is_mace(item) && body_hooks::smash(attacker, victim, item, can_smash(attacker))
+}
+
+/// The weapon as it lunges. None when it does not.
+pub(super) fn lunging(attacker: &GameEntity, weapon: &ItemStack) -> Option<ItemStack> {
+    if !enchant_fx::has_component(weapon, "post_piercing_attack") {
+        return None;
+    }
+    let level = item_info::enchantment_level(weapon, LUNGE);
+    if level <= 0 {
+        return Some(weapon.clone());
+    }
+    let power = body_hooks::lunge(attacker, level)?;
+    Some(if power == level {
+        weapon.clone()
+    } else {
+        enchant_fx::with_level(weapon, LUNGE, power)
+    })
 }
 
 /// Entity event of a broken item in a slot.
@@ -210,7 +228,7 @@ pub(crate) fn wear_slot(
     let broke = if player_slot.is_some() {
         magnetite_entity::player_hooks::wear(e.id, &mut stack, amount, rng)
     } else {
-        enchant_fx::wear(&mut stack, amount, rng)
+        enchant_fx::wear_of(e, &mut stack, amount, rng)
     };
     match player_slot {
         Some(i) => crate::mobs::set_slot(e, i, stack),

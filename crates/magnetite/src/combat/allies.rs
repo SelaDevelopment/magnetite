@@ -3,7 +3,7 @@
 use super::attack::Arena;
 use crate::game::GameEntity;
 use crate::names::holder;
-use magnetite_command::score::Scoreboard;
+use magnetite_command::score::{COLLISION, Scoreboard, Team};
 use magnetite_entity::{DamageSource, Store};
 use magnetite_protocol::types::MetaValue;
 
@@ -64,6 +64,19 @@ pub(crate) fn teams_allow(teams: &Scoreboard, a: &GameEntity, b: &GameEntity) ->
         return true;
     };
     mine.friendly_fire || team(Some(teams), b) != Some(mine.name.as_str())
+}
+
+/// Whether the collision rules of two teams let their members push each other.
+pub(crate) fn teams_push(teams: &Scoreboard, a: &GameEntity, b: &GameEntity) -> bool {
+    let (a, b) = (teams.team_of(&holder(a)), teams.team_of(&holder(b)));
+    let rule = |t: Option<&Team>| COLLISION[t.map_or(0, |t| t.collision)];
+    let (mine, theirs) = (rule(a), rule(b));
+    let same = a.is_some_and(|a| b.is_some_and(|b| a.name == b.name));
+    let either = |name: &str| mine == name || theirs == name;
+    if either("never") || same && either("pushOwnTeam") {
+        return false;
+    }
+    same || !either("pushOtherTeams")
 }
 
 // Whether one entity takes another for an ally.

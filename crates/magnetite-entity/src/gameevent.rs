@@ -920,7 +920,7 @@ fn is_air(state: u32) -> bool {
     })
 }
 
-fn climbable(state: u32) -> bool {
+pub(crate) fn climbable(state: u32) -> bool {
     static T: OnceLock<Vec<bool>> = OnceLock::new();
     let t = T.get_or_init(|| {
         let mut v = state_table("minecraft:climbable");

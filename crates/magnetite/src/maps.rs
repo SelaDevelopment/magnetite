@@ -764,6 +764,8 @@ pub(crate) struct MapStore {
     last_id: i32,
     index_dirty: bool,
     time: u64,
+    /// Maps that plugins do not know yet.
+    unseen: Vec<i32>,
     locator: Option<Locator>,
     water: Option<WaterAt>,
 }
@@ -818,6 +820,7 @@ impl MapStore {
             maps: HashMap::new(),
             last_id,
             index_dirty: false,
+            unseen: Vec::new(),
             time: 0,
             locator: None,
             water: None,
@@ -835,6 +838,7 @@ impl MapStore {
             let data = c.get("data")?.as_compound()?.clone();
             let m = MapData::from_nbt(&data, self.time)?;
             self.maps.insert(id, m);
+            self.unseen.push(id);
         }
         self.maps.get_mut(&id)
     }
@@ -844,6 +848,7 @@ impl MapStore {
         self.last_id += 1;
         self.index_dirty = true;
         self.maps.insert(self.last_id, data);
+        self.unseen.push(self.last_id);
         self.last_id
     }
 
@@ -1399,8 +1404,17 @@ fn resolve_inventories(game: &mut Game) {
     }
 }
 
+/// Tells plugins about maps that were made or loaded. The store must be free.
+pub(crate) fn announce(maps: &Maps) {
+    let unseen = std::mem::take(&mut maps.lock().unseen);
+    for id in unseen {
+        magnetite_entity::work_hooks::map_init(id);
+    }
+}
+
 /// Per tick map work in the serial phase.
 pub(crate) fn tick(game: &mut Game) {
+    announce(&game.maps);
     let time = game.tick;
     if time.is_multiple_of(10) {
         resolve_inventories(game);

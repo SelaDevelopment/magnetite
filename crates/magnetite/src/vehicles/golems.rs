@@ -3,6 +3,7 @@
 use crate::game::Game;
 use magnetite_block::flags;
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::spawned;
 use magnetite_protocol::types::MetaValue;
 use magnetite_world::ChunkPos;
 
@@ -38,13 +39,16 @@ fn try_pumpkin(game: &mut Game, pos: [i32; 3]) {
     let down = |k: i32| off(pos, [0, -1, 0], k);
     if is(game, down(1), &["minecraft:snow_block"]) && is(game, down(2), &["minecraft:snow_block"])
     {
-        clear(game, &[pos, down(1), down(2)]);
+        let cells = [pos, down(1), down(2)];
         let at = [
             pos[0] as f64 + 0.5,
             pos[1] as f64 - 1.95,
             pos[2] as f64 + 0.5,
         ];
-        if let Some(id) = game.spawn_kind("minecraft:snow_golem", at, SpawnReason::BuildSnowman) {
+        let why = SpawnReason::BuildSnowman;
+        if let Some(e) = game.constructed("minecraft:snow_golem", at, why, &cells, |_| {}) {
+            clear(game, &cells);
+            let id = game.add_entity(spawned(e));
             game.summoned_near(id, 5.0);
         }
         return;
@@ -64,15 +68,17 @@ fn try_pumpkin(game: &mut Game, pos: [i32; 3]) {
         if ok {
             let mut cells = vec![pos, down(1), down(2)];
             cells.extend(arms);
-            clear(game, &cells);
+            let mut pattern = cells.clone();
+            pattern.extend(corners.iter().chain(&low));
             let at = [
                 pos[0] as f64 + 0.5,
                 pos[1] as f64 - 2.95,
                 pos[2] as f64 + 0.5,
             ];
-            if let Some(id) =
-                game.spawn_kind("minecraft:iron_golem", at, SpawnReason::BuildIronGolem)
-            {
+            let why = SpawnReason::BuildIronGolem;
+            if let Some(e) = game.constructed("minecraft:iron_golem", at, why, &pattern, |_| {}) {
+                clear(game, &cells);
+                let id = game.add_entity(spawned(e));
                 game.summoned_near(id, 5.0);
             }
             return;
@@ -109,18 +115,21 @@ fn try_wither(game: &mut Game, pos: [i32; 3]) {
                 let mut cells: Vec<[i32; 3]> = heads.to_vec();
                 cells.extend(arms);
                 cells.push(down(2));
-                clear(game, &cells);
+                let mut pattern = cells.clone();
+                pattern.extend(low);
                 let at = [
                     c[0] as f64 + 0.5,
                     down(2)[1] as f64 + 0.55,
                     c[2] as f64 + 0.5,
                 ];
-                if let Some(id) = game.spawn_kind("minecraft:wither", at, SpawnReason::BuildWither)
-                {
-                    if let Some(e) = game.entities.get_mut(id) {
-                        e.yaw = if axis[0] != 0 { 0.0 } else { 90.0 };
-                        e.meta.set(19, MetaValue::Int(220));
-                    }
+                let why = SpawnReason::BuildWither;
+                let wither = game.constructed("minecraft:wither", at, why, &pattern, |e| {
+                    e.yaw = if axis[0] != 0 { 0.0 } else { 90.0 };
+                    e.meta.set(19, MetaValue::Int(220));
+                });
+                if let Some(e) = wither {
+                    clear(game, &cells);
+                    let id = game.add_entity(spawned(e));
                     game.summoned_near(id, 50.0);
                 }
                 return;

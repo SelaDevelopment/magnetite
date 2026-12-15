@@ -1,0 +1,229 @@
+// Entities that touch push each other apart.
+
+use crate::body_hooks;
+use crate::entity::{DamageSource, Effect, Entity, Level, is_enemy, kind_name};
+use crate::entity_events::Who;
+use crate::ext::Ext;
+use crate::math::{Aabb, Vec3};
+use crate::size::Size;
+use crate::vehicle_events::{self, Ref};
+
+/// Strength of one push.
+const PUSH: f64 = 0.05000000074505806;
+/// Closer entities do not push each other.
+const TOO_CLOSE: f64 = 0.009999999776482582;
+const CRAMMING_DAMAGE: f32 = 6.0;
+
+/// How an entity takes part in pushing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Contact {
+    /// It pushes what it touches.
+    pub pushes: bool,
+    /// Others may push it.
+    pub pushable: bool,
+    /// Something rides it.
+    pub carries: bool,
+    /// The entity it rides.
+    pub vehicle: Option<i32>,
+}
+
+/// A neighbour that takes part in pushing.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Touch {
+    /// Network id.
+    pub id: i32,
+    /// Entity type registry id.
+    pub kind: u32,
+    /// Feet position.
+    pub pos: Vec3,
+    /// How large it is now.
+    pub size: Size,
+    /// How it takes part.
+    pub contact: Contact,
+}
+
+impl Touch {
+    /// The bounding box.
+    pub fn bbox(&self) -> Aabb {
+        self.size.at(self.pos)
+    }
+
+    fn who(&self) -> Who<'static> {
+        Who {
+            id: self.id,
+            kind: kind_name(self.kind),
+            pos: self.pos.to_array(),
+        }
+    }
+}
+
+// The push one entity gives another.
+fn shove(from: Vec3, to: Vec3) -> Option<Vec3> {
+    let (x, z) = (to.x - from.x, to.z - from.z);
+    let far = x.abs().max(z.abs());
+    if far < TOO_CLOSE {
+        return None;
+    }
+    let root = far.sqrt();
+    let scale = (1.0 / root).min(1.0) / root * PUSH;
+    Some(Vec3::new(x * scale, 0.0, z * scale))
+}
+
+// The push between a minecart and something else.
+fn cart_shove(from: Vec3, to: Vec3) -> Option<Vec3> {
+    let (x, z) = (to.x - from.x, to.z - from.z);
+    let square = x * x + z * z;
+    if square < 9.999999747378752e-5 {
+        return None;
+    }
+    let far = square.sqrt();
+    let scale = (1.0 / far).min(1.0) / far * 0.10000000149011612 * 0.5;
+    Some(Vec3::new(x * scale, 0.0, z * scale))
+}
+
+impl<P> Entity<P> {
+    /// How this entity takes part in pushing right now.
+    pub fn contact(&self) -> Contact {
+        let name = self.kind.name;
+        let vehicle = matches!(self.ext(), Some(Ext::Boat(_) | Ext::Cart(_)));
+        let living = self.kind.is_living()
+            && !matches!(
+                name,
+                "minecraft:bat" | "minecraft:armor_stand" | "minecraft:ender_dragon"
+            );
+        let allowed = self
+            .plugin_state()
+            .is_none_or(|p| p.collidable && !p.no_physics);
+        let touches = self.is_alive() && !self.touchless && living && allowed;
+        Contact {
+            pushes: touches,
+            pushable: vehicle && !self.removed || touches && self.yields(),
+            carries: self.is_vehicle(),
+            vehicle: self.vehicle,
+        }
+    }
+
+    // False for mobs that stand their ground.
+    fn yields(&self) -> bool {
+        match self.kind.name {
+            "minecraft:shulker" => false,
+            "minecraft:creaking" => self.creaking_can_move(),
+            "minecraft:warden" => !self.warden_hidden(),
+            "minecraft:horse"
+            | "minecraft:donkey"
+            | "minecraft:mule"
+            | "minecraft:skeleton_horse"
+            | "minecraft:zombie_horse"
+            | "minecraft:llama"
+            | "minecraft:trader_llama"
+            | "minecraft:camel"
+            | "minecraft:camel_husk" => !self.is_vehicle(),
+            _ => true,
+        }
+    }
+
+    fn rides_with(&self, n: &Touch) -> bool {
+        self.vehicle == Some(n.id)
+            || n.contact.vehicle == Some(self.id)
+            || self.vehicle.is_some() && self.vehicle == n.contact.vehicle
+    }
+
+    /// Pushes a mob away from what it touches and hurts it in a crowd.
+    pub(crate) fn push_touching(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        let me = self.contact();
+        if self.removed || !me.pushes {
+            return;
+        }
+        let mut near = Vec::new();
+        level.touching(&self.bbox(), self.id, &mut near);
+        if near.is_empty() {
+            return;
+        }
+        near.retain(|n| level.may_push(self.id, n.id));
+        self.suffer_crowd(level, &near, fx);
+        let at = self.block_pos();
+        let climbs = crate::gameevent::climbable(level.block(at[0], at[1], at[2]));
+        let moves = me.pushable && !me.carries && !climbs;
+        let parrot = self.kind.name == "minecraft:parrot";
+        for n in &near {
+            let other = kind_name(n.kind);
+            let mine = n.contact.pushable && !(parrot && other == "minecraft:player");
+            let theirs = n.contact.pushes && me.pushable && !climbs;
+            if self.rides_with(n) || !mine && !theirs {
+                continue;
+            }
+            if body_hooks::collide(self, n.who()) {
+                continue;
+            }
+            if mine
+                && self.kind.name == "minecraft:iron_golem"
+                && is_enemy(n.kind, true)
+                && self.rng.next_int(20) == 0
+            {
+                self.m().x.target = Some(n.id);
+            }
+            if !moves {
+                continue;
+            }
+            let push = if other.ends_with("minecart") {
+                cart_shove(n.pos, self.pos).map(|v| v * 0.25)
+            } else if n.contact.pushes || self.pos.y <= n.pos.y {
+                shove(n.pos, self.pos).map(|v| v * f64::from(i32::from(mine) + i32::from(theirs)))
+            } else {
+                None
+            };
+            if let Some(push) = push {
+                self.vel = self.vel + push;
+                self.needs_sync = true;
+            }
+        }
+    }
+
+    // Too many entities in one place hurt each other.
+    fn suffer_crowd(&mut self, level: &impl Level, near: &[Touch], fx: &mut Vec<Effect>) {
+        let most = level.max_cramming();
+        let crowd = near.iter().filter(|n| n.contact.pushable);
+        if most <= 0 || crowd.clone().count() < most as usize || self.rng.next_int(4) != 0 {
+            return;
+        }
+        if crowd.filter(|n| n.contact.vehicle.is_none()).count() >= most as usize {
+            let src = DamageSource::named("cramming");
+            self.hurt(&src, CRAMMING_DAMAGE, level.tick(), fx);
+        }
+    }
+
+    /// Moves a boat or minecart that living entities walk into.
+    pub(crate) fn shoved_by_living(&mut self, level: &impl Level, cart: bool) {
+        let mut near = Vec::new();
+        level.touching(&self.bbox(), self.id, &mut near);
+        for n in near.iter().filter(|n| n.contact.pushes) {
+            if self.rides_with(n) || !cart && n.pos.y > self.pos.y {
+                continue;
+            }
+            let push = if cart {
+                cart_shove(n.pos, self.pos)
+            } else if self.is_vehicle() {
+                None
+            } else {
+                shove(n.pos, self.pos)
+            };
+            let Some(push) = push else { continue };
+            if !level.may_push(n.id, self.id) {
+                continue;
+            }
+            let other = Ref {
+                id: n.id,
+                kind: kind_name(n.kind),
+                pos: n.pos.to_array(),
+            };
+            if !vehicle_events::collision(Ref::of(self), other).no_push {
+                self.vel = self.vel + push;
+                self.needs_sync = true;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "push_tests.rs"]
+mod tests;

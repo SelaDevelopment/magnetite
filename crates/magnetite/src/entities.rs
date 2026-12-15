@@ -2,6 +2,7 @@ use crate::game::{GameEntity, Shared};
 use crate::tick_detail::{Clock, Part};
 use magnetite_data::blocks::default_state;
 use magnetite_data::entities::{self, EntityTypeInfo};
+use magnetite_entity::push::Touch;
 use magnetite_entity::{
     Aabb, BlockView, Body, Effect, Level, NearEntity, NearPlayer, PLAYER_ATTACK_RANGE, PubState,
     Store, Vec3, mth, pickup_area, player_type, try_merge,
@@ -268,6 +269,10 @@ impl Level for LeaseView<'_, '_> {
             .map(|(_, f)| *f)
     }
 
+    fn suffocates(&self, state: u32) -> bool {
+        crate::host_level::suffocating(state)
+    }
+
     fn mob_griefing(&self) -> bool {
         self.world.rules.is_none_or(|r| r.mob_griefing)
     }
@@ -291,6 +296,45 @@ impl Level for LeaseView<'_, '_> {
 
     fn can_harm_player(&self, attacker: i32, victim: i32) -> bool {
         crate::combat::can_harm_ids(Some(self.teams), attacker, victim)
+    }
+
+    fn touching(&self, area: &Aabb, me: i32, out: &mut Vec<Touch>) {
+        let cells = |lo: f64, hi: f64| mth::floor(lo - 2.0) >> 4..=mth::floor(hi + 2.0) >> 4;
+        for cx in cells(area.min.x, area.max.x) {
+            for cz in cells(area.min.z, area.max.z) {
+                let Ok(Some(c)) = self.lease.chunk(ChunkPos::new(cx, cz)) else {
+                    continue;
+                };
+                for &id in &c.entities {
+                    let Some(s) = self.state(id).filter(|_| id != me) else {
+                        continue;
+                    };
+                    if (s.contact.pushes || s.contact.pushable) && s.bbox().intersects(area) {
+                        out.push(Touch {
+                            id,
+                            kind: s.kind,
+                            pos: state_pos(&s),
+                            size: s.size,
+                            contact: s.contact,
+                        });
+                    }
+                }
+            }
+        }
+    }
+
+    fn may_push(&self, a: i32, b: i32) -> bool {
+        if self.teams.teams.values().all(|t| t.collision == 0) {
+            return true;
+        }
+        match (self.covered_entity(a), self.covered_entity(b)) {
+            (Some(a), Some(b)) => crate::combat::teams_push(self.teams, a, b),
+            _ => true,
+        }
+    }
+
+    fn max_cramming(&self) -> i32 {
+        self.world.rules.map_or(24, |r| r.max_cramming)
     }
 
     fn teams_allow(&self, a: i32, b: i32) -> bool {

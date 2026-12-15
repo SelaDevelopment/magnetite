@@ -297,7 +297,8 @@ pub(crate) fn player_attack(
         if knock_attack {
             play(p.pos, "minecraft:entity.player.attack.knockback", seed, fx);
         }
-        if weapon::smashes(&weapon, p) {
+        let smashes = weapon::smashes(&weapon, p, victim);
+        if smashes {
             let per = enchant_fx::modify_value(
                 "smash_damage_per_fallen_block",
                 &weapon,
@@ -305,7 +306,7 @@ pub(crate) fn player_attack(
                 0.0,
                 &mut rng,
             );
-            base += weapon::smash_bonus(&weapon, p, per);
+            base += weapon::smash_bonus(p, per);
         }
         let living = is_living(victim);
         let crit = swing.full
@@ -368,7 +369,7 @@ pub(crate) fn player_attack(
                 seed,
             };
             visuals(p, &landed, fx);
-            let held = (&weapon, slot, true);
+            let held = (&weapon, slot, true, smashes);
             item_attack(a, p, victim, held, (&them, &attack), &mut rng, fx);
             hearts(p, victim, &src, old_health, fx);
             crate::survival::add_exhaustion(p, 0.1, Tired::Attack);
@@ -574,7 +575,7 @@ pub(super) fn item_attack(
     a: &Arena<'_>,
     p: &mut GameEntity,
     victim: &mut GameEntity,
-    (weapon, slot, apply): (&ItemStack, &'static str, bool),
+    (weapon, slot, apply, smashes): (&ItemStack, &'static str, bool, bool),
     (them, attack): (&LootEntity, &LootAttack),
     rng: &mut Rng,
     fx: &mut Vec<Effect>,
@@ -582,7 +583,7 @@ pub(super) fn item_attack(
     let living = is_living(victim);
     let mut used = false;
     if living {
-        if weapon::smashes(weapon, p) {
+        if smashes {
             smash(a, p, victim, rng, fx);
         }
         if weapon::weapon(weapon).is_some() {
@@ -605,7 +606,7 @@ pub(super) fn item_attack(
         }
     }
     if living && used && !weapon.is_empty() {
-        if weapon::smashes(weapon, p) {
+        if smashes {
             p.fall_distance = 0.0;
         }
         if let Some(w) = weapon::weapon(weapon) {
@@ -737,10 +738,10 @@ pub(super) fn post_piercing(
     rng: &mut Rng,
     fx: &mut Vec<Effect>,
 ) {
-    if !enchant_fx::has_component(weapon, "post_piercing_attack") {
+    let Some(weapon) = weapon::lunging(p, weapon) else {
         return;
-    }
-    for f in enchant_fx::entity_effects("post_piercing_attack", weapon, "mainhand", me, p.pos, rng)
+    };
+    for f in enchant_fx::entity_effects("post_piercing_attack", &weapon, "mainhand", me, p.pos, rng)
     {
         fx.push(Effect::Enchanted(Box::new(f)));
     }

@@ -494,17 +494,19 @@ fn empty_map(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, hand: u8, mut item: ItemSt
     if m.spectator() {
         return UseResult::Pass;
     }
-    let map = match ctx.player.player() {
-        Some(p) => p.maps.lock().create(
-            ctx.player.pos.x.floor(),
-            ctx.player.pos.z.floor(),
-            0,
-            true,
-            false,
-            "minecraft:overworld",
-        ),
-        None => return UseResult::Pass,
+    let Some(maps) = ctx.player.player().map(|p| p.maps.clone()) else {
+        return UseResult::Pass;
     };
+    let map = maps.lock().create(
+        ctx.player.pos.x.floor(),
+        ctx.player.pos.z.floor(),
+        0,
+        true,
+        false,
+        crate::dimension::name(ctx.player.dim),
+    );
+    crate::maps::announce(&maps);
+    let map = magnetite_entity::work_hooks::map_filled(ctx.id, &item, map);
     if !m.creative() {
         item.count -= 1;
     }

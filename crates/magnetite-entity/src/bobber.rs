@@ -206,6 +206,14 @@ impl<P> Entity<P> {
     }
 
     fn set_bobber_state(&mut self, s: BobberState) {
+        if self.bobber().is_some_and(|b| b.state != s) {
+            let name = match s {
+                BobberState::Flying => "UNHOOKED",
+                BobberState::Hooked(_) => "HOOKED_ENTITY",
+                BobberState::Bobbing => "BOBBING",
+            };
+            crate::work_hooks::bobber(self, name);
+        }
         if let Some(b) = self.bobber() {
             b.state = s;
         }

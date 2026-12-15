@@ -1152,7 +1152,7 @@ fn omens(game: &mut Game) {
                 block_pos(e),
                 crate::survival::is_spectator(e),
                 effects::effect_of(e, "bad_omen").map(|f| f.amplifier),
-                effects::effect_of(e, "raid_omen").map(|f| f.duration),
+                effects::effect_of(e, "raid_omen").map(|f| (f.duration, f.amplifier)),
             ),
             _ => continue,
         };
@@ -1165,7 +1165,10 @@ fn omens(game: &mut Game) {
         {
             let full =
                 raid_at(game, pos).is_some_and(|i| game.raids.cur()[i].omen_level >= MAX_OMEN);
-            if !full && let Some(e) = game.entities.get_mut(id) {
+            if !full
+                && let Some(e) = game.entities.get_mut(id)
+                && !magnetite_entity::body_hooks::effect(e, "minecraft:bad_omen", amp)
+            {
                 let mut fx = Vec::new();
                 let why = magnetite_entity::entity_events::EffectCause::of(
                     magnetite_entity::entity_events::cause::UNKNOWN,
@@ -1178,8 +1181,12 @@ fn omens(game: &mut Game) {
                 game.raids.omen_pos.insert(id, pos);
             }
         }
-        if omen.is_some_and(|d| d <= 1)
+        if let Some((left, amp)) = omen
+            && left <= 1
             && let Some(at) = game.raids.omen_pos.remove(&id)
+            && game.entities.get(id).is_some_and(|e| {
+                !magnetite_entity::body_hooks::effect(e, "minecraft:raid_omen", amp)
+            })
         {
             create_or_extend(game, id, at);
             game.adv_trigger(id, "minecraft:voluntary_exile", Vec::new());

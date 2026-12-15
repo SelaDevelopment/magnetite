@@ -1,5 +1,6 @@
 // Item frames, paintings and leash knots.
 
+use crate::drop_rules::{entity_drops, mob_griefing};
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
 use crate::math::{Aabb, Rng, Vec3, mth};
@@ -300,11 +301,7 @@ impl<P> Entity<P> {
             self.pos.y,
             self.pos.z + s[2] as f64 * 0.15,
         );
-        let stack = stack.or_else(|| {
-            magnetite_data::registries::ITEM
-                .id(name)
-                .map(|id| ItemStack::new(id as i32, 1))
-        });
+        let stack = stack.or_else(|| self.own_item(name));
         if let Some(stack) = stack.filter(|s| !s.is_empty()) {
             let drop =
                 crate::item::new_item(0, at, stack, None, 10, Rng::new(self.age as u64 + 11));
@@ -334,7 +331,7 @@ impl<P> Entity<P> {
             && (!self.hanging_survives_frame(view, f) || crowded)
             && !self.kept_by_plugins(view, f.block)
         {
-            self.break_frame(f, true, fx);
+            self.break_frame(f, entity_drops(), fx);
         }
     }
 
@@ -382,8 +379,7 @@ impl<P> Entity<P> {
         );
         let ok = Self::can_hang(view, p.block, p.dir, Some([p.width, p.height])) && !crowded;
         if !ok && !self.kept_by_plugins(view, p.block) {
-            self.drop_at_face("painting", None, fx);
-            self.discard(fx);
+            self.break_painting(entity_drops(), fx);
         }
     }
 
@@ -410,10 +406,54 @@ impl<P> Entity<P> {
         }
     }
 
+    // Removes a painting.
+    fn break_painting(&mut self, drops: bool, fx: &mut Vec<Effect>) {
+        if drops {
+            self.drop_at_face("painting", None, fx);
+        }
+        if entity_drops() {
+            self.play_hanging_sound("minecraft:entity.painting.break", fx);
+        }
+        self.discard(fx);
+    }
+
+    /// Breaks a fixture that something moves. True for a fixture.
+    pub fn jolt(&mut self, fx: &mut Vec<Effect>) -> bool {
+        use crate::vehicle_events::{hanging_break, remove_cause};
+        let fixture = matches!(
+            self.ext(),
+            Some(Ext::Frame(_) | Ext::Painting(_) | Ext::Knot)
+        );
+        if !fixture {
+            return self.jolt_cushion(fx);
+        }
+        if self.removed {
+            return true;
+        }
+        self.with_ext(|e, x| {
+            if matches!(x, Ext::Frame(f) if f.fixed)
+                || hanging_break(Ref::of(e), remove_cause::PHYSICS, None, "")
+            {
+                return;
+            }
+            match x {
+                Ext::Frame(f) => e.break_frame(f, entity_drops(), fx),
+                Ext::Painting(_) => e.break_painting(entity_drops(), fx),
+                _ => e.discard(fx),
+            }
+        });
+        true
+    }
+
+    // True when a mob may not break fixtures.
+    fn spared(src: &DamageSource) -> bool {
+        src.attacker.is_some() && !src.by_player && !mob_griefing()
+    }
+
     // Removes the frame.
-    fn break_frame(&mut self, f: &mut FrameData, with_frame: bool, fx: &mut Vec<Effect>) {
+    fn break_frame(&mut self, f: &mut FrameData, drops: bool, fx: &mut Vec<Effect>) {
         let item = std::mem::replace(&mut f.item, ItemStack::empty());
-        if with_frame {
+        if drops {
             let name = if f.glow {
                 "glow_item_frame"
             } else {
@@ -421,7 +461,7 @@ impl<P> Entity<P> {
             };
             self.drop_at_face(name, None, fx);
         }
-        if !item.is_empty() && self.rng.next_float() < f.drop_chance {
+        if drops && !item.is_empty() && self.rng.next_float() < f.drop_chance {
             self.drop_at_face("", Some(item), fx);
         }
         self.play_hanging_sound("minecraft:entity.item_frame.break", fx);
@@ -446,9 +486,10 @@ impl<P> Entity<P> {
         src: &DamageSource,
         fx: &mut Vec<Effect>,
     ) -> bool {
-        if self.removed || f.fixed {
+        if self.removed || f.fixed || Self::spared(src) {
             return false;
         }
+        let drops = entity_drops() && !src.creative;
         if !src.is("minecraft:is_explosion") && !f.item.is_empty() {
             let mut item = f.item.clone();
             if let (Some(player), true) = (src.attacker, src.by_player) {
@@ -460,7 +501,7 @@ impl<P> Entity<P> {
             }
             f.item = ItemStack::empty();
             self.set_frame_meta(f);
-            if !item.is_empty() && self.rng.next_float() < f.drop_chance {
+            if drops && !item.is_empty() && self.rng.next_float() < f.drop_chance {
                 self.drop_at_face("", Some(item), fx);
             }
             self.play_hanging_sound("minecraft:entity.item_frame.remove_item", fx);
@@ -469,22 +510,22 @@ impl<P> Entity<P> {
         if crate::vehicle_events::hanging_hurt(Ref::of(self), src) {
             return true;
         }
-        self.break_frame(f, true, fx);
+        self.break_frame(f, drops, fx);
         true
     }
 
     pub(crate) fn hurt_hanging(&mut self, src: &DamageSource, fx: &mut Vec<Effect>) -> bool {
-        if self.removed {
+        if self.removed || Self::spared(src) {
             return false;
         }
         if crate::vehicle_events::hanging_hurt(Ref::of(self), src) {
             return true;
         }
         if matches!(self.ext(), Some(Ext::Painting(_))) {
-            self.drop_at_face("painting", None, fx);
-            self.play_hanging_sound("minecraft:entity.painting.break", fx);
+            self.break_painting(entity_drops() && !src.creative, fx);
+        } else {
+            self.discard(fx);
         }
-        self.discard(fx);
         true
     }
 

@@ -172,15 +172,16 @@ fn warden_anger(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
             (t.trim().parse().ok()?, n.trim().parse().ok()?)
         }
     };
-    let (uuid, player) = {
+    let (uuid, player, who) = {
         let t = g.ent(target)?;
-        (t.uuid, t.is_player())
+        let who = magnetite_entity::entity_events::Who::of(t);
+        (t.uuid, t.is_player(), who)
     };
     let e = g.entities.get_mut(id)?;
     if action != "add_anger" && !e.warden_clear_anger(target) {
         return None;
     }
-    if action != "clear_anger" && !e.warden_add_anger(target, uuid, player, amount) {
+    if action != "clear_anger" && !e.warden_add_anger(who, uuid, player, amount) {
         return None;
     }
     Some(Val::None)

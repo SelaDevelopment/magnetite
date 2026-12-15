@@ -2,7 +2,7 @@
 
 use crate::level::{EntityRef, Gear, Level, PlayerFacts, Pos, TrackedEntity, center};
 use crate::state;
-use magnetite_entity::birth::{SpawnReason, spawn_reason};
+use magnetite_entity::birth::{SpawnReason, spawn_reason, trial_spawner};
 use magnetite_entity::loot::roll_equipment;
 use magnetite_entity::{LootContext, Rng, roll_loot, roll_loot_seeded};
 use magnetite_nbt::{Compound, Tag};
@@ -918,6 +918,7 @@ impl Tick<'_> {
         );
         tag.insert("PersistenceRequired".into(), Tag::Byte(1));
         spawn_reason(&mut tag, SpawnReason::TrialSpawner);
+        trial_spawner(&mut tag, p);
         let id = level.spawn_entity_tracked(&kind, at, tag)?;
         if info.is_living()
             && id > 0

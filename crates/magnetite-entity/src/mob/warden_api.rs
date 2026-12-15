@@ -2,6 +2,7 @@
 
 use super::{ANGRY, expiry};
 use crate::entity::Entity;
+use crate::entity_events::Who;
 use uuid::Uuid;
 
 impl<P> Entity<P> {
@@ -22,11 +23,20 @@ impl<P> Entity<P> {
     }
 
     /// Adds anger at an entity up to the most. False for other mobs.
-    pub fn warden_add_anger(&mut self, id: i32, uuid: Uuid, player: bool, amount: i32) -> bool {
+    pub fn warden_add_anger(
+        &mut self,
+        target: Who<'_>,
+        uuid: Uuid,
+        player: bool,
+        amount: i32,
+    ) -> bool {
         if !self.is_warden() {
             return false;
         }
-        self.warden_brain().anger.increase(id, uuid, player, amount);
+        if let Some(amount) = self.ask_anger(target, amount) {
+            let anger = &mut self.warden_brain().anger;
+            anger.increase(target.id, uuid, player, amount);
+        }
         true
     }
 

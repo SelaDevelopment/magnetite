@@ -900,12 +900,22 @@ pub(crate) fn spawner_spawn(
     e.birth.reason = SpawnReason::Spawner;
     e.birth.from_spawner = true;
     e.birth.asked = true;
+    spawned_by(e, dim, SpawnReason::Spawner, spawner)
+}
+
+/// An entity a spawner or trial spawner block is about to spawn.
+pub(crate) fn spawned_by(
+    e: Fresh,
+    dim: u8,
+    reason: SpawnReason,
+    spawner: [i32; 3],
+) -> Result<Fresh, SpawnerRefusal> {
     if !spawn_listening() {
         return Ok(e);
     }
     let shown = fresh::show(Some(dim), e, |who| {
         fire(ev::ENTITY_SPAWN, |w| {
-            put_spawn(w, who, SpawnReason::Spawner, dim);
+            put_spawn(w, who, reason, dim);
             w.int(spawner[0]).int(spawner[1]).int(spawner[2]);
         })
     });

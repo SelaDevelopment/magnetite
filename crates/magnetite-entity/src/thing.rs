@@ -623,7 +623,8 @@ impl<P> Entity<P> {
 
     fn tick_tnt(&mut self, level: &impl Level, fuse: i32, power: f32, fx: &mut Vec<Effect>) {
         self.apply_gravity();
-        self.move_self(level, self.vel, 0.0, false);
+        let (_, landed) = self.move_self(level, self.vel, 0.0, false);
+        self.count_landing(landed, level.tick());
         self.vel = self.vel * 0.98;
         if self.on_ground {
             self.vel = self.vel.multiply(0.7, -0.5, 0.7);

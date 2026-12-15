@@ -314,12 +314,12 @@ public final class Dispatcher implements UpcallHandler {
 
     @Override
     public void playerMoves(int count, MemorySegment ids, MemorySegment moves, MemorySegment cancelled) {
-        World world = server.world();
         for (int i = 0; i < count; i++) {
             MagnetitePlayer player = server.players().getOrCreate(ids.getAtIndex(JAVA_INT, i));
             if (player == null) {
                 continue;
             }
+            World world = player.getWorld();
             long base = (long) i * NativeTable.MOVE_STRIDE;
             Location from = location(world, moves, base);
             Location to = location(world, moves, base + 5);

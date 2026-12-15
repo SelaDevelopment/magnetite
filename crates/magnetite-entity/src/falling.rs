@@ -235,6 +235,7 @@ impl<P> Entity<P> {
         let (time, concrete) = (f.time, f.concrete);
         self.apply_gravity();
         let (_, landed) = self.move_self(level, self.vel, 0.0, false);
+        let landed = self.count_landing(landed, level.tick());
         let pos = [
             mth::floor(self.pos.x),
             mth::floor(self.pos.y),

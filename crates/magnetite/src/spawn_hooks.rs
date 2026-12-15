@@ -125,7 +125,10 @@ pub(crate) fn ask(mut e: Fresh, dim: u8) -> Option<Fresh> {
         }
         Event::Spawn => {
             let reason = e.birth.reason;
-            crate::plugin_events::spawn(e, reason, Some(dim))
+            match e.birth.trial.take() {
+                Some(at) => crate::plugin_events::spawned_by(e, dim, reason, at).ok(),
+                None => crate::plugin_events::spawn(e, reason, Some(dim)),
+            }
         }
     }
 }

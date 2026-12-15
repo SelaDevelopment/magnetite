@@ -516,6 +516,9 @@ impl<P> Entity<P> {
             if tried(&c.pos) || c.other.is_some_and(|o| tried(&o)) {
                 continue;
             }
+            if crate::work_hooks::golem_target(self, c.pos) {
+                continue;
+            }
             best = Some((c.pos, d));
         }
         best.map(|(p, _)| p)
@@ -534,7 +537,7 @@ impl<P> Entity<P> {
         let Some(facts) = self.target_facts(level) else {
             return false;
         };
-        if !self.wanted(facts.state) || facts.blocked {
+        if !self.wanted(facts.state) || facts.blocked || crate::work_hooks::golem_target(self, t) {
             return false;
         }
         if self.golem().phase != Phase::Travelling {
@@ -554,7 +557,7 @@ impl<P> Entity<P> {
     }
 
     // Which of the four reached interactions applies.
-    fn interaction_for(&self, facts: &ContainerFacts) -> Interaction {
+    fn interaction_for(&self, at: [i32; 3], facts: &ContainerFacts) -> Interaction {
         let empty = facts.items.iter().all(ItemStack::is_empty);
         if self.picking_up() {
             if empty {
@@ -564,12 +567,11 @@ impl<P> Entity<P> {
             }
         } else {
             let held = self.holding();
-            if empty
-                || facts
-                    .items
-                    .iter()
-                    .any(|s| !s.is_empty() && s.item == held.item)
-            {
+            let fits = || {
+                let same = |s: &ItemStack| !s.is_empty() && s.item == held.item;
+                empty || facts.items.iter().any(same)
+            };
+            if crate::work_hooks::golem_sort(self, &held, at).unwrap_or_else(fits) {
                 Interaction::Put
             } else {
                 Interaction::PutNone
@@ -665,7 +667,7 @@ impl<P> Entity<P> {
                 self.golem().phase = Phase::Queuing;
             } else if self.within(level, t, range) {
                 if let Some(facts) = self.target_facts(level) {
-                    let i = self.interaction_for(&facts);
+                    let i = self.interaction_for(t, &facts);
                     self.golem().interaction = Some(i);
                 }
                 self.golem().phase = Phase::Interacting;
@@ -700,7 +702,7 @@ impl<P> Entity<P> {
             self.stop_targeting();
             return;
         };
-        match self.interaction_for(&facts) {
+        match self.interaction_for(t, &facts) {
             Interaction::Take => {
                 fx.push(Effect::Game(GameOp::MobWork(MobWork::ChestTake {
                     golem: self.id,

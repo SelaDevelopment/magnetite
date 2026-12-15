@@ -115,7 +115,9 @@ fn hover(allow_flight: bool, ticks: usize) -> bool {
     let id = join(&mut s, 1)[0];
     confirm_teleport(&mut s, id);
     let link = s.game.views[&id].link.clone();
-    let base = s.game.entities.get(id).unwrap().pos.to_array();
+    let e = s.game.entities.get_mut(id).unwrap();
+    let base = e.pos.to_array();
+    e.pos.y += 19.9;
     for t in 0..ticks {
         // Climbing a little each tick.
         let y = base[1] + 20.0 + t as f64 * 0.001;

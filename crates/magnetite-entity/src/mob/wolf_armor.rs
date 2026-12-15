@@ -1,9 +1,10 @@
 // Wolf armor that takes the hits of its wolf, cracks and gets mended.
 
 use super::equip::BODY;
+use crate::enchant_fx::wear_of;
 use crate::entity::{DamageSource, Effect, Entity};
-use crate::item_info::{damage, hurt_and_break, max_damage};
-use crate::math::Vec3;
+use crate::item_info::{damage, max_damage};
+use crate::math::{Rng, Vec3};
 use magnetite_protocol::types::ItemStack;
 
 /// Share of the durability one scute mends.
@@ -51,9 +52,8 @@ impl<P> Entity<P> {
     pub(crate) fn wolf_armor_hurt(&mut self, amount: f32, fx: &mut Vec<Effect>) {
         let mut armor = self.equipment(BODY);
         let before = crack_of(&armor);
-        let wear = amount.ceil() as i32;
-        let rng = &mut self.rng;
-        let broke = hurt_and_break(&mut armor, wear, &mut |b| rng.next_int(b));
+        let mut rng = Rng::new(self.rng.next_long() as u64);
+        let broke = wear_of(self, &mut armor, amount.ceil() as i32, &mut rng);
         if broke {
             self.set_equipment(BODY, ItemStack::empty());
             self.broadcast_event(65, fx);

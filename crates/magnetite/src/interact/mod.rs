@@ -31,6 +31,11 @@ pub(crate) fn break_speed(
     Some(dig::destroy_progress(level, e, &me, &held, state))
 }
 
+/// True when a player breaks a block at once or is about to finish it.
+pub(crate) fn breaks_now(e: &GameEntity, pos: magnetite_block::Pos, state: u32) -> bool {
+    player::me(e).is_some_and(|me| dig::breaks_now(e, &me, &player::held(e, 0), pos, state))
+}
+
 /// True when a tool gets the drops of a block state.
 pub(crate) fn correct_tool(held: &magnetite_protocol::types::ItemStack, state: u32) -> bool {
     dig::correct_tool(held, state)

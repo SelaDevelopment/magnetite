@@ -174,12 +174,15 @@ pub(crate) fn colliders_for(view: &impl BlockView, area: &Aabb, s: &Shaper) -> V
                 if edge == 1 && !blocks::has_large_collision(state) {
                     continue;
                 }
-                let base = Vec3::new(x as f64, y as f64, z as f64);
                 let shape = if s.entity && may_change(state) {
                     shaped_boxes(view, state, [x, y, z], s)
                 } else {
                     blocks::collision_boxes(state)
                 };
+                let mut base = Vec3::new(x as f64, y as f64, z as f64);
+                if !shape.is_empty() && shape != [FULL] {
+                    base = base + crate::shift::collision_shift(state, x, z);
+                }
                 for b in shape {
                     let aabb = Aabb::new(
                         base + Vec3::new(b[0], b[1], b[2]),

@@ -498,7 +498,8 @@ impl<P> Entity<P> {
     // Moves by the velocity.
     fn stand_move(&mut self, level: &impl Level) {
         if self.stand_moves() {
-            self.move_self(level, self.vel, STEP, true);
+            let (_, landed) = self.move_self(level, self.vel, STEP, true);
+            self.count_landing(landed, level.tick());
         }
     }
 

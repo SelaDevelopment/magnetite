@@ -6,6 +6,8 @@ use magnetite_nbt::{Compound, Tag};
 const REASON_KEY: &str = "Paper.SpawnReason";
 // Saved key that marks entities from a mob spawner.
 const SPAWNER_KEY: &str = "Paper.FromMobSpawner";
+// Key of the trial spawner in the data of a new mob.
+const TRIAL_KEY: &str = "mm_trial_spawner";
 // Saved key of the place an entity first joined at.
 const ORIGIN_KEY: &str = "Paper.Origin";
 
@@ -95,6 +97,11 @@ pub fn spawn_reason(tag: &mut Compound, reason: SpawnReason) {
     tag.insert(REASON_KEY.into(), Tag::from(reason.name()));
 }
 
+/// Names the trial spawner in the data of a mob it is about to spawn.
+pub fn trial_spawner(tag: &mut Compound, at: [i32; 3]) {
+    tag.insert(TRIAL_KEY.into(), Tag::IntArray(at.to_vec()));
+}
+
 /// How an entity came into the world.
 #[derive(Clone, Debug, Default)]
 pub struct Birth {
@@ -104,6 +111,8 @@ pub struct Birth {
     pub asked: bool,
     /// True when a mob spawner made it.
     pub from_spawner: bool,
+    /// The trial spawner that is making it.
+    pub trial: Option<[i32; 3]>,
     /// Place it first joined a world at.
     pub origin: Option<[f64; 3]>,
     /// World of that place.
@@ -150,6 +159,10 @@ impl Birth {
             }),
             asked: false,
             from_spawner,
+            trial: match tag.get(TRIAL_KEY) {
+                Some(Tag::IntArray(at)) => at.as_slice().try_into().ok(),
+                _ => None,
+            },
             origin,
             origin_dim: None,
         }

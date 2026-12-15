@@ -1,6 +1,7 @@
 use crate::commands::TpsTracker;
 use crate::entities::{self, TileOut};
 use crate::host::{GameHost, HostPlayer, flag};
+use crate::move_check::Step;
 use crate::tick_detail::{Clock, Part};
 use crate::view::{EntityTracker, Frame, Outgoing, Snapshot, View, Watch};
 use crate::{Config, Stats};
@@ -10,6 +11,7 @@ use magnetite_command::{Dispatcher, GameMode, Lists, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::entity_data::{avatar, living_entity};
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::fresh::Fresh;
 use magnetite_entity::{
     Body, Effect, Entity, Inventory, Store, Vec3, entity_rng, new_item, new_mob, player_type,
     spawned,
@@ -78,6 +80,8 @@ pub(crate) struct PlayerSim {
     pub adv: crate::advancements::PlayerAdv,
     /// Floating ticks for the flying kick.
     pub flying: crate::admin::FlyCheck,
+    /// Where plugins last saw the player.
+    pub told: crate::move_check::Told,
     /// Plugin facing state vanilla keeps elsewhere or Paper adds.
     pub plugin: crate::plugin_player::PluginPlayer,
     /// Held and worn stacks as other players last saw them.
@@ -1510,6 +1514,7 @@ impl Game {
             camera: None,
             adv: Default::default(),
             flying: Default::default(),
+            told: Default::default(),
             plugin: Default::default(),
             equip: Default::default(),
             maps: self.maps.clone(),
@@ -2007,6 +2012,25 @@ impl Game {
         Some(id)
     }
 
+    /// A mob plugins let a block pattern turn into. The caller adds it.
+    pub(crate) fn constructed(
+        &mut self,
+        kind: &str,
+        pos: [f64; 3],
+        reason: SpawnReason,
+        blocks: &[[i32; 3]],
+        shape: impl FnOnce(&mut Fresh),
+    ) -> Option<Fresh> {
+        let info = entity_types::by_name(kind)?;
+        let id = self.entities.reserve_id();
+        let mut e = new_mob(id, info, Vec3::from_array(pos), entity_rng())?;
+        e.birth.reason = reason;
+        shape(&mut e);
+        let dim = self.dims.active;
+        let e = magnetite_entity::work_hooks::construct(dim, e, blocks)?;
+        crate::spawn_hooks::ask(e, dim)
+    }
+
     /// Kills a non player entity like the kill command.
     pub(crate) fn kill(&mut self, id: i32) -> bool {
         let tick = self.tick;
@@ -2242,6 +2266,8 @@ type EntityUse = (i32, u8, [f64; 3]);
 /// Player packets read in the players stage.
 struct Input {
     target: Option<[f64; 3]>,
+    /// Moves and block uses in order.
+    steps: Vec<Step>,
     attacks: Vec<i32>,
     /// Entities the player used.
     interacts: Vec<EntityUse>,
@@ -2286,7 +2312,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let _tile = crate::loot_world::enter(shared, lease);
     let mut out = TileOut::new(2, lease.tile());
     let mut ids = Vec::new();
-    let mut moves: Vec<(i32, [f64; 3])> = Vec::new();
+    let mut moves: Vec<(i32, [f64; 3], [f64; 5])> = Vec::new();
     let mut attacks: Vec<(i32, i32)> = Vec::new();
     let mut interacts: Vec<(i32, EntityUse)> = Vec::new();
     let mut packets: Vec<(i32, RawPackets)> = Vec::new();
@@ -2305,12 +2331,24 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 continue;
             }
             p.last_tick = shared.tick;
+            let look = [p.yaw, p.pitch];
             let mut input = handle_packets(shared, id, p);
+            if events.is_some() {
+                crate::move_check::remember(p, look);
+            }
             ids.push(id);
             packets.push((id, std::mem::take(&mut input.packets)));
             out.effects.append(&mut input.effects);
             attacks.extend(input.attacks.iter().map(|&t| (id, t)));
             interacts.extend(input.interacts.iter().map(|&t| (id, t)));
+            // A move that cannot be right goes no further.
+            if input.target.is_some_and(sane)
+                && !crate::move_check::allows(lease, shared, p, &input.steps)
+            {
+                let at = p.pos.to_array();
+                teleport(p, at);
+                continue;
+            }
             if let Some(to) = input.target
                 && let Some(back) = crate::life_events::jump(p, to)
             {
@@ -2333,15 +2371,22 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                         continue;
                     }
                 }
-                if events.is_some() {
-                    moves.push((id, to));
+                if events.is_some()
+                    && let Some(from) = crate::move_check::news(p, to)
+                {
+                    moves.push((id, to, from));
                 } else {
                     let from = p.pos.to_array();
                     move_player(lease, id, p, to);
                     if let Some(n) = crate::native_plugins::current() {
                         n.move_post(id, from, to, [p.yaw, p.pitch], false);
                     }
+                    crate::move_check::arrived(p);
                 }
+            } else if events.is_some() {
+                // Turning alone counts as a move too.
+                let at = p.pos.to_array();
+                moves.extend(crate::move_check::news(p, at).map(|from| (id, at, from)));
             }
         }
     }
@@ -2351,13 +2396,12 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
         let move_ids: Vec<i32> = moves.iter().map(|m| m.0).collect();
         let data: Vec<[f64; 10]> = moves
             .iter()
-            .map(|&(id, to)| {
+            .map(|&(id, to, from)| {
                 // Safe for the same reason as above.
                 let p = unsafe { shared.entities.get_unchecked(id) }.expect("listed entity");
-                let (yaw, pitch) = (p.yaw as f64, p.pitch as f64);
-                [
-                    p.pos.x, p.pos.y, p.pos.z, yaw, pitch, to[0], to[1], to[2], yaw, pitch,
-                ]
+                let [a, b, c, d, e] = from;
+                let (yaw, pitch) = (f64::from(p.yaw), f64::from(p.pitch));
+                [a, b, c, d, e, to[0], to[1], to[2], yaw, pitch]
             })
             .collect();
         // The Server thread borrows this lease while the worker waits.
@@ -2368,13 +2412,19 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 crate::world_access::with_lease(view, || bridge.player_moves(&move_ids, &data))
             })
             .unwrap_or_default();
-        for (i, &(id, to)) in moves.iter().enumerate() {
+        for (i, &(id, to, from)) in moves.iter().enumerate() {
             let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
                 continue;
             };
             if cancelled.get(i).copied().unwrap_or(false) {
+                // A plugin may have moved the player itself.
+                if p.player().is_some_and(|s| s.awaiting_teleport.is_none()) {
+                    [p.yaw, p.pitch] = [from[3] as f32, from[4] as f32];
+                    move_player(lease, id, p, [from[0], from[1], from[2]]);
+                }
                 let back = p.pos.to_array();
                 teleport(p, back);
+                crate::move_check::arrived(p);
                 if let Some(n) = crate::native_plugins::current() {
                     n.move_post(id, back, to, [p.yaw, p.pitch], true);
                 }
@@ -2384,6 +2434,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 if let Some(n) = crate::native_plugins::current() {
                     n.move_post(id, from, to, [p.yaw, p.pitch], false);
                 }
+                crate::move_check::told_all(p);
             }
         }
     }
@@ -2550,6 +2601,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
 fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
     let mut input = Input {
         target: None,
+        steps: Vec::new(),
         attacks: Vec::new(),
         interacts: Vec::new(),
         packets: Vec::new(),
@@ -2586,8 +2638,12 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     p.host.set_flag(flag::ON_GROUND, m.on_ground);
                 }
                 let asleep = e.player().is_some_and(|p| p.survival.sleeping.is_some());
-                if m.pos.is_some() && e.vehicle.is_none() && !asleep {
-                    input.target = m.pos;
+                if let Some(to) = m.pos
+                    && e.vehicle.is_none()
+                    && !asleep
+                {
+                    input.target = Some(to);
+                    input.steps.push(Step::To(to));
                 }
             }
             play::Inbound::PlayerLoaded => crate::player_events::client_loaded(e, false),
@@ -2751,6 +2807,9 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
             }
             play::Inbound::ChatCommand(cmd) => shared.commands.push((id, cmd)),
             play::Inbound::Other(pid, body) if !crate::packets::dropped(e, pid) => {
+                input
+                    .steps
+                    .extend(crate::move_check::block_step(pid, &body));
                 input.packets.push((pid, body));
             }
             _ => {}
@@ -2760,13 +2819,16 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
     input
 }
 
-fn move_player(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, to: [f64; 3]) {
-    let valid = to.iter().all(|v| v.is_finite())
-        && to[1] > (magnetite_data::dims::type_of(e.dim).min_y - 64) as f64
+fn sane(to: [f64; 3]) -> bool {
+    to.iter().all(|v| v.is_finite())
         && to[0].abs() < 3.0e7
-        && to[2].abs() < 3.0e7;
+        && to[1].abs() < 2.0e7
+        && to[2].abs() < 3.0e7
+}
+
+fn move_player(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, to: [f64; 3]) {
     let dist2 = Vec3::from_array(to).distance_sqr(e.pos);
-    if !valid || dist2 > 100.0 * 100.0 {
+    if !sane(to) || dist2 > 100.0 * 100.0 {
         let back = e.pos.to_array();
         teleport(e, back);
         return;

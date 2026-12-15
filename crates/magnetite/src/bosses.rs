@@ -52,6 +52,12 @@ impl Game {
             GameOp::RaidLeader { mob } => self.raids.lead(mob),
             GameOp::UniversalAnger { mob } => self.universal_anger(mob),
             GameOp::PlayerDied { uuid, pos } => self.forgive_dead_player(uuid, pos),
+            GameOp::GeyserLift {
+                target,
+                sulfur,
+                mouth,
+                most,
+            } => self.geyser_lift(target, sulfur, mouth, most),
             GameOp::LieDown { player, bed } => self.lie_down(player, bed),
             GameOp::LeaveBed { player, bed } => self.leave_bed(player, bed),
             GameOp::BedTaken { player, bed } => self.bed_taken(player, bed),

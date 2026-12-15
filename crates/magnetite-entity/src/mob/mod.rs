@@ -23,6 +23,8 @@ mod cure;
 mod drowned;
 pub mod equip;
 pub mod fish_bucket;
+pub mod fox;
+pub mod frog;
 pub mod frost;
 pub mod frostbite;
 mod goals;
@@ -837,6 +839,10 @@ impl<P> Entity<P> {
 
     /// One mob tick.
     pub fn tick_mob(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
+        self.telling_moves(fx, |e, fx| e.tick_mob_body(level, fx));
+    }
+
+    fn tick_mob_body(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let tick = level.tick();
         self.age += 1;
         match self.kind.name {
@@ -929,11 +935,15 @@ impl<P> Entity<P> {
             }
             self.ai_step(level, tick, fx);
         }
+        self.push_touching(level, fx);
         if !self.removed && self.kind.name == "minecraft:strider" {
             self.float_strider(level);
         }
         if !self.removed && self.kind.name == "minecraft:bat" {
             self.settle_bat();
+        }
+        if !self.removed && self.kind.name == "minecraft:frog" {
+            self.lay_spawn(level, fx);
         }
         if !self.removed && self.kind.name == "minecraft:pufferfish" {
             self.puff_touch(level, fx);
@@ -1117,7 +1127,10 @@ impl<P> Entity<P> {
             }
             match self.m().x.name {
                 "piglin" => self.piglin_tick(level, fx),
-                "fox" => self.fox_tick(fx),
+                "fox" => {
+                    self.fox_stir();
+                    self.fox_tick(fx);
+                }
                 "panda" => self.panda_tick(fx),
                 _ => {}
             }

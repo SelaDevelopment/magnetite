@@ -293,6 +293,9 @@ pub(crate) fn add_effect(
     let name = new.name();
     if instant(name) {
         let amp = new.amplifier;
+        if magnetite_entity::body_hooks::effect(e, name, amp) {
+            return false;
+        }
         if name == "instant_health" {
             let amount = (4i64 << amp.min(30)) as f32;
             damage::heal_or_harm(e, amount, true, tick, fx);
@@ -404,16 +407,6 @@ pub(crate) fn clear_effects(e: &mut GameEntity, why: EffectCause) -> usize {
     gone
 }
 
-// Whether the effect acts on this tick.
-fn interval_hit(duration: i32, base: i32, amp: i32) -> bool {
-    let interval = base >> amp.min(30);
-    if interval > 0 {
-        duration % interval == 0
-    } else {
-        true
-    }
-}
-
 /// Runs every effect for one tick and expires finished ones.
 pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
     let list: Vec<ActiveEffect> = match state(e) {
@@ -423,8 +416,14 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
     let mut expired = Vec::new();
     for f in &list {
         let amp = f.amplifier;
+        // Freezing and the omens ask for themselves.
+        let acts = f.duration != 0
+            && !matches!(f.name(), "freezing" | "bad_omen" | "raid_omen")
+            && magnetite_entity::effect_acts(f.name(), f.duration, e.age, amp)
+            && !magnetite_entity::body_hooks::effect(e, f.name(), amp);
         match f.name() {
-            "regeneration" if interval_hit(f.duration, 50, amp) => {
+            _ if !acts => {}
+            "regeneration" if state(e).is_some_and(|s| s.health < s.max_health()) => {
                 damage::heal(
                     e,
                     1.0,
@@ -432,19 +431,20 @@ pub(crate) fn tick(e: &mut GameEntity, tick: u64, fx: &mut Vec<Effect>) {
                     false,
                 );
             }
-            "poison"
-                if interval_hit(f.duration, 25, amp)
-                    && state(e).is_some_and(|s| s.health > 1.0) =>
-            {
+            "poison" if state(e).is_some_and(|s| s.health > 1.0) => {
                 let src = DamageSource::named("magic").with_cause(hit_cause::POISON);
                 damage::hurt_simple(e, &src, 1.0, tick, fx);
             }
-            "wither" if interval_hit(f.duration, 40, amp) => {
+            "wither" => {
                 let src = DamageSource::named("wither");
                 damage::hurt_simple(e, &src, 1.0, tick, fx);
             }
             "hunger" => food::add_exhaustion(e, 0.005 * (amp + 1) as f32, Tired::Hunger),
             "saturation" => food::eat(e, amp + 1, 1.0),
+            "absorption" if state(e).is_some_and(|s| s.absorption <= 0.0) => {
+                expired.push(f.id);
+                continue;
+            }
             _ => {}
         }
         if is_dead_now(e) {

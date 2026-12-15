@@ -71,6 +71,9 @@ impl<P> Entity<P> {
         if m.x.name == "allay" {
             self.save_allay(tag);
         }
+        if m.x.name == "frog" {
+            self.save_frog(tag);
+        }
         if m.x.name == "sulfur_cube" {
             self.save_sulfur(tag);
         }
@@ -105,6 +108,9 @@ impl<P> Entity<P> {
         }
         if name == "villager" {
             self.load_villager_brain(tag);
+        }
+        if name == "frog" {
+            self.load_frog(tag);
         }
         if name == "wandering_trader" {
             let delay = tag.get("DespawnDelay").and_then(Tag::as_i64).unwrap_or(0) as i32;

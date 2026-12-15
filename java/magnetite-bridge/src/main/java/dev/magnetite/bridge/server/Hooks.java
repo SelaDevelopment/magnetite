@@ -28,6 +28,9 @@ public final class Hooks {
         DeedHooks.add();
         TouchHooks.add();
         AnimalHooks.add();
+        BodyHooks.add();
+        CreatureHooks.add();
+        RoamHooks.add();
     }
 
     private Hooks() {

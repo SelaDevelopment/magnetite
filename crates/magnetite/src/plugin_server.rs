@@ -412,6 +412,7 @@ impl GameHost {
             let id = maps
                 .lock()
                 .add(crate::maps::MapData::fresh(0.0, 0.0, 3, false, false, &dim));
+            crate::maps::announce(maps);
             w.int(id);
             return Ok(());
         }

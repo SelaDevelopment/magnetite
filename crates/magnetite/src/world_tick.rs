@@ -16,7 +16,7 @@ use std::sync::OnceLock;
 const MAX_TICKS: usize = 65536;
 
 /// Block entity kinds the container module ticks.
-const TICKING_BLOCK_ENTITIES: [&str; 20] = [
+const TICKING_BLOCK_ENTITIES: [&str; 21] = [
     "minecraft:mob_spawner",
     "minecraft:trial_spawner",
     "minecraft:vault",
@@ -37,6 +37,7 @@ const TICKING_BLOCK_ENTITIES: [&str; 20] = [
     "minecraft:sculk_shrieker",
     "minecraft:sculk_catalyst",
     "minecraft:creaking_heart",
+    crate::geyser::KIND,
 ];
 
 type Due = (i64, i8, i64, Pos, u32);
@@ -264,6 +265,8 @@ pub(crate) fn world_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 magnetite_block::blocks::tick_jukebox(&mut level, pos);
             } else if kind == "minecraft:creaking_heart" {
                 magnetite_block::blocks::tick_creaking_heart(&mut level, pos);
+            } else if kind == crate::geyser::KIND {
+                crate::geyser::tick(&mut level, pos, &mut fx);
             } else if kind == crate::conduit::KIND {
                 crate::conduit::tick(&mut level, shared.world.dim, pos, &mut fx);
             } else if !magnetite_block::redstone::tick_block_entity(&mut level, pos, &kind) {

@@ -87,6 +87,14 @@ impl Anger {
         anger
     }
 
+    // The anger at an entity right now.
+    fn at(&self, id: i32) -> i32 {
+        self.suspects
+            .iter()
+            .find(|s| s.id == id)
+            .map_or(0, |s| s.anger)
+    }
+
     fn clear(&mut self, id: i32) {
         self.suspects.retain(|s| s.id != id);
         self.sort();
@@ -282,6 +290,16 @@ impl<P> Entity<P> {
         }
     }
 
+    // Asks plugins about more anger. Returns the amount and none when cancelled.
+    fn ask_anger(&mut self, who: crate::entity_events::Who<'_>, amount: i32) -> Option<i32> {
+        let old = self.warden_brain().anger.at(who.id);
+        let new = (old + amount).min(MAX_ANGER);
+        match crate::work_hooks::warden_anger(self, who, old, new)? {
+            n if n == new => Some(amount),
+            n => Some(n - old),
+        }
+    }
+
     // The living suspect the warden is angry at.
     fn angry_at(&self, level: &impl Level) -> Option<NearPlayer> {
         if self.active_anger() < ANGRY {
@@ -317,8 +335,15 @@ impl<P> Entity<P> {
             .and_then(|b| b.attack_target)
             .is_some_and(|a| level.player(a).is_some());
         let uuid = level.uuid_of(id).unwrap_or_else(Uuid::nil);
+        self.warden_brain().set_dig_cooldown();
+        let amount = match crate::entity_events::Who::at(level, id) {
+            Some(who) => match self.ask_anger(who, amount) {
+                Some(amount) => amount,
+                None => return,
+            },
+            None => amount,
+        };
         let b = self.warden_brain();
-        b.set_dig_cooldown();
         let anger = b.anger.increase(id, uuid, player, amount);
         if player && !target_is_player && anger >= ANGRY {
             b.attack_target = None;
@@ -1096,6 +1121,41 @@ mod tests {
         assert!(roared, "the warden roared once it was angry");
         assert!(hit, "the warden attacked the player it was angry at");
         assert!(w.active_anger() >= ANGRY);
+    }
+
+    #[test]
+    fn plugins_change_and_stop_the_anger_of_a_warden() {
+        use crate::plugin_hooks::{CANCELLED, fake, ids};
+        let player = NearPlayer {
+            id: 99,
+            pos: Vec3::new(6.5, 0.0, 0.5),
+            eye_height: 1.62,
+            attackable: true,
+        };
+        let cave = Cave {
+            world: TestWorld::default(),
+            now: Cell::new(5),
+            player,
+        };
+        let kind = magnetite_data::entities::by_name("warden").unwrap();
+        let at = Vec3::new(0.5, 0.0, 0.5);
+        let mut w: Entity<()> = spawned(super::super::new_mob(1, kind, at, Rng::new(3)).unwrap());
+        fake::listen();
+        fake::fired();
+        let mut anger = || {
+            w.increase_anger(&cave, Some(99), 35, false, &mut Vec::new());
+            w.warden_brain().anger.at(99)
+        };
+        fake::answer(ids::WARDEN_ANGER, vec![CANCELLED]);
+        assert_eq!(anger(), 0);
+        fake::answer_with(ids::WARDEN_ANGER, 0, |p| {
+            p.int(12);
+        });
+        assert_eq!(anger(), 12);
+        fake::clear_answers();
+        assert_eq!(anger(), 47);
+        let asked = fake::fired();
+        assert_eq!(asked.iter().filter(|f| f.0 == ids::WARDEN_ANGER).count(), 3);
     }
 
     #[test]

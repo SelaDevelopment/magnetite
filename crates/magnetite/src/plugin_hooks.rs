@@ -74,6 +74,9 @@ mod tile_state_tests;
 #[cfg(test)]
 #[path = "life_hook_tests.rs"]
 mod life_hook_tests;
+#[cfg(test)]
+#[path = "work_event_tests.rs"]
+mod work_event_tests;
 
 #[cfg(test)]
 mod tests {

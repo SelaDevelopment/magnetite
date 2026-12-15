@@ -117,6 +117,8 @@ pub struct MobState {
     pub carried: Vec<magnetite_protocol::types::ItemStack>,
     /// Tick a steering rider last moved the mob.
     pub driven: u64,
+    /// A frog that carries spawn.
+    pub pregnant: bool,
     /// Ticks into a pig or strider boost and its length.
     pub boost: Option<(i32, i32)>,
     /// Vibration listener of wardens and allays.
@@ -199,6 +201,7 @@ impl MobState {
             mount_items: Vec::new(),
             carried: Vec::new(),
             driven: 0,
+            pregnant: false,
             boost: None,
             vibrations: None,
             warden: None,
@@ -670,8 +673,8 @@ impl<P> Entity<P> {
             return;
         }
         let wear = self.rng.next_int(2);
-        let rng = &mut self.rng;
-        if crate::item_info::hurt_and_break(&mut blocker, wear, &mut |b| rng.next_int(b)) {
+        let mut rng = Rng::new(self.rng.next_long() as u64);
+        if crate::enchant_fx::wear_of(self, &mut blocker, wear, &mut rng) {
             self.set_equipment(slot, magnetite_protocol::types::ItemStack::empty());
             let event = if slot == super::equip::BODY { 65 } else { 49 };
             self.broadcast_event(event, fx);
@@ -840,6 +843,7 @@ impl<P> Entity<P> {
         }
         self.update_fluids(level);
         let (moved, landed) = self.move_self(level, self.vel, 0.0, true);
+        let landed = self.count_landing(landed, tick);
         self.landing_events(level, landed, fx);
         self.movement_events(level, moved.movement, fx);
         if landed > 3.0 && mode != 2 {
@@ -983,10 +987,27 @@ impl<P> Entity<P> {
         );
     }
 
-    /// Toggles sitting of a tamed animal.
+    /// Toggles sitting of a tamed animal unless plugins refuse.
     pub fn toggle_sit(&mut self) {
         let sit = !self.m().x.sitting;
-        self.m().x.sitting = sit;
-        self.set_tamable_flag(1, sit);
+        if !crate::body_hooks::sit(self, sit) {
+            self.sit(sit);
+        }
+    }
+
+    // Wolves and parrots and pandas stand up when something hurts them.
+    pub(super) fn stand_when_hurt(&mut self) {
+        let (name, sitting) = (self.m().x.name, self.m().x.sitting);
+        match name {
+            "panda" => self.panda_set_sitting(false),
+            "wolf" | "parrot" if sitting => self.toggle_sit(),
+            _ => {}
+        }
+    }
+
+    /// Sits a tamed animal down or lets it stand.
+    pub fn sit(&mut self, on: bool) {
+        self.m().x.sitting = on;
+        self.set_tamable_flag(1, on);
     }
 }

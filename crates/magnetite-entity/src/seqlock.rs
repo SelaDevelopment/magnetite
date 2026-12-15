@@ -4,6 +4,7 @@ use loom::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering, fence};
 
 use crate::math::{Aabb, Vec3};
+use crate::push::Contact;
 use crate::size::Size;
 
 /// Plain copy of an entity's public state.
@@ -30,6 +31,8 @@ pub struct PubState {
     pub alive: bool,
     /// How large the entity is.
     pub size: Size,
+    /// How it takes part in pushing.
+    pub contact: Contact,
 }
 
 impl PubState {
@@ -44,7 +47,7 @@ impl PubState {
     }
 }
 
-const WORDS: usize = 11;
+const WORDS: usize = 12;
 
 /// Sequence locked public state.
 #[derive(Default)]
@@ -78,12 +81,19 @@ impl EntityPub {
         w[6].store(s.vx.to_bits(), Ordering::Relaxed);
         w[7].store(s.vy.to_bits(), Ordering::Relaxed);
         w[8].store(s.vz.to_bits(), Ordering::Relaxed);
-        let flags = s.alive as u64 | (s.on_ground as u64) << 1;
+        let c = s.contact;
+        let flags = s.alive as u64
+            | (s.on_ground as u64) << 1
+            | (c.pushes as u64) << 2
+            | (c.pushable as u64) << 3
+            | (c.carries as u64) << 4
+            | (c.vehicle.is_some() as u64) << 5;
         w[9].store((s.kind as u64) << 32 | flags, Ordering::Relaxed);
         w[10].store(
             (s.size.width.to_bits() as u64) << 32 | s.size.height.to_bits() as u64,
             Ordering::Relaxed,
         );
+        w[11].store(c.vehicle.unwrap_or(0) as u32 as u64, Ordering::Relaxed);
         self.seq.store(seq.wrapping_add(2), Ordering::Release);
     }
 
@@ -118,6 +128,12 @@ impl EntityPub {
                         height: f32::from_bits(w[10] as u32),
                         eye: f32::from_bits(w[4] as u32),
                     },
+                    contact: Contact {
+                        pushes: w[9] & 4 != 0,
+                        pushable: w[9] & 8 != 0,
+                        carries: w[9] & 16 != 0,
+                        vehicle: (w[9] & 32 != 0).then_some(w[11] as u32 as i32),
+                    },
                 };
             }
         }
@@ -151,6 +167,12 @@ mod tests {
                 width: 0.6,
                 height: 1.5,
                 eye: 1.27,
+            },
+            contact: Contact {
+                pushes: true,
+                pushable: false,
+                carries: true,
+                vehicle: Some(-4),
             },
         };
         p.publish(&s);

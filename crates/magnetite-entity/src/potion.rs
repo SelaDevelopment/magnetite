@@ -126,6 +126,24 @@ pub struct CloudData {
     pub particle: i32,
 }
 
+/// True when an effect acts on this tick. An endless effect counts the age of the entity.
+pub fn effect_acts(name: &str, duration: i32, age: u32, amplifier: i32) -> bool {
+    let left = if duration < 0 { age as i32 } else { duration };
+    let every = |base: i32| {
+        let interval = base >> amplifier.clamp(0, 30);
+        interval <= 0 || left % interval == 0
+    };
+    match name.strip_prefix("minecraft:").unwrap_or(name) {
+        "regeneration" => every(50),
+        "poison" => every(25),
+        "wither" => every(40),
+        "raid_omen" => left == 1,
+        "absorption" | "bad_omen" | "freezing" | "hunger" => true,
+        "saturation" | "instant_health" | "instant_damage" => left >= 1,
+        _ => false,
+    }
+}
+
 /// False when an entity type shrugs off an effect by its immunity tag.
 pub fn kind_can_be_affected(kind: u32, effect: i32) -> bool {
     let name = magnetite_data::registries::MOB_EFFECT
@@ -298,21 +316,23 @@ impl<P> Entity<P> {
             let name = magnetite_data::registries::MOB_EFFECT
                 .name(f.effect as u32)
                 .unwrap_or("");
-            let interval = |base: i32| {
-                let i = base >> f.amplifier.clamp(0, 30);
-                i <= 0 || f.duration % i == 0
-            };
+            // Frost asks for freezing itself.
+            if name == "minecraft:freezing"
+                || !effect_acts(name, f.duration, self.age, f.amplifier)
+                || crate::body_hooks::effect(self, name, f.amplifier)
+            {
+                continue;
+            }
+            let Some(m) = self.mob() else { return };
             match name {
-                "minecraft:regeneration" if interval(50) => {
+                "minecraft:regeneration" if m.health < m.max_health => {
                     self.heal_mob(1.0, crate::entity_events::regain::MAGIC_REGEN)
                 }
-                "minecraft:poison"
-                    if interval(25) && self.mob().is_some_and(|m| m.health > 1.0) =>
-                {
+                "minecraft:poison" if m.health > 1.0 => {
                     let src = DamageSource::named("magic").with_cause(hit_cause::POISON);
                     self.hurt(&src, 1.0, tick, fx);
                 }
-                "minecraft:wither" if interval(40) => {
+                "minecraft:wither" => {
                     let src = DamageSource::named("wither");
                     self.hurt(&src, 1.0, tick, fx);
                 }

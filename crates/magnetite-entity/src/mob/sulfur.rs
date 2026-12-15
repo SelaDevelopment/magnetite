@@ -372,6 +372,12 @@ impl<P> Entity<P> {
         }
     }
 
+    /// True when a grown cube does not hold the same item yet.
+    pub fn sulfur_can_swallow(&self, item: &ItemStack) -> bool {
+        let body = self.equipment(BODY);
+        self.mob().is_some_and(|m| m.x.age >= 0) && (body.is_empty() || body.item != item.item)
+    }
+
     /// A sulfur cube swallows an item.
     pub fn sulfur_swallow(&mut self, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         if self.m().x.age < 0 {

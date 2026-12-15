@@ -235,6 +235,49 @@ fn golem_carries_items_from_a_copper_chest_to_a_chest() {
     assert_eq!(src.items[0].count, 24);
 }
 
+// Runs a golem next to a full copper chest or with an item next to a chest.
+fn busy_golem(holds: bool) -> Vec<MobWork> {
+    let mut w = World::new();
+    let name = if holds { "chest" } else { "copper_chest" };
+    w.chest(
+        &format!("minecraft:{name}"),
+        [2, 0, 0],
+        vec![item("cobblestone", 40)],
+    );
+    let mut g = mob("minecraft:copper_golem", Vec3::new(0.5, 0.0, 0.5));
+    if holds {
+        g.set_equipment(MAINHAND, item("dirt", 4));
+    }
+    let mut fx = Vec::new();
+    for _ in 0..400 {
+        w.now.set(w.now.get() + 1);
+        g.tick_mob(&w, &mut fx);
+    }
+    work(&fx)
+}
+
+#[test]
+fn plugins_choose_the_chests_and_items_of_golems() {
+    use crate::plugin_hooks::{CANCELLED, fake, ids};
+    let takes = |w: &MobWork| matches!(w, MobWork::ChestTake { .. });
+    let puts = |w: &MobWork| matches!(w, MobWork::ChestPut { .. });
+    fake::listen();
+    fake::fired();
+    assert!(busy_golem(false).iter().any(takes));
+    assert!(fake::fired().iter().any(|f| f.0 == ids::GOLEM_TARGET));
+    fake::answer(ids::GOLEM_TARGET, vec![CANCELLED]);
+    assert!(busy_golem(false).is_empty());
+    fake::clear_answers();
+    // Dirt does not belong to cobblestone.
+    assert!(!busy_golem(true).iter().any(puts));
+    assert!(fake::fired().iter().any(|f| f.0 == ids::GOLEM_SORT));
+    fake::answer_with(ids::GOLEM_SORT, 0, |p| {
+        p.int(1);
+    });
+    assert!(busy_golem(true).iter().any(puts));
+    fake::clear_answers();
+}
+
 #[test]
 fn golem_rests_when_no_chest_is_near() {
     let w = World::new();

@@ -66,6 +66,7 @@ impl<P> Entity<P> {
             self.m().step_height()
         };
         let (moved, landed) = self.move_self(level, self.vel, step, true);
+        let landed = self.count_landing(landed, tick);
         if landed > 0.0 {
             self.cause_fall_damage(level, landed, tick, fx);
         }
@@ -443,6 +444,7 @@ impl<P> Entity<P> {
             self.silverfish_hurt_note(src);
         }
         self.wake_bat();
+        self.stand_when_hurt();
         if self.kind.name == "minecraft:creaking"
             && let Some(r) = self.creaking_hurt(src, fx)
         {

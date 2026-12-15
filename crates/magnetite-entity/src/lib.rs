@@ -2,11 +2,13 @@ mod attributes;
 pub mod birth;
 mod boat;
 mod bobber;
+pub mod body_hooks;
 mod cart;
 mod currents;
 mod damage_source;
 pub mod dispense;
 mod display;
+pub mod drop_rules;
 mod effect_fx;
 pub mod enchant_fx;
 mod entity;
@@ -47,8 +49,10 @@ pub mod player_hooks;
 pub mod plugin_hooks;
 mod potion;
 pub mod projectile_hooks;
+pub mod push;
 mod ride;
 mod seqlock;
+pub mod shift;
 mod sight;
 pub mod size;
 pub mod slot_source;
@@ -58,6 +62,7 @@ mod strike;
 mod thing;
 pub mod vehicle_events;
 pub mod void_damage;
+pub mod work_hooks;
 
 pub use attributes::{
     ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Attribute, Attributes, Modifier,
@@ -114,8 +119,8 @@ pub use physics::{
     collect_boxes_for, collide_with_shapes, move_box, move_box_for, shaped_boxes,
 };
 pub use potion::{
-    CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, new_cloud,
-    set_potion_table, throw_potion,
+    CloudData, EffectApply, EffectSpec, PotionData, SplashHit, base_potion_effects, effect_acts,
+    new_cloud, set_potion_table, throw_potion,
 };
 pub use ride::VehicleOp;
 pub use seqlock::{EntityPub, PubState};

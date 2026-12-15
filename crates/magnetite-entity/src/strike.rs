@@ -208,8 +208,16 @@ impl<P> Entity<P> {
                 *timer = 20 * (30 - count);
             }
             *timer -= 1;
-            if *timer <= 0 {
-                self.meta.set(slot, MetaValue::Int(count - 1));
+            if *timer > 0 {
+                continue;
+            }
+            let left = if stinger {
+                Some(count - 1)
+            } else {
+                crate::body_hooks::arrows(self, count, count - 1, false)
+            };
+            if let Some(left) = left {
+                self.meta.set(slot, MetaValue::Int(left));
             }
         }
     }

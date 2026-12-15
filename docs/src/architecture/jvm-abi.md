@@ -594,6 +594,31 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 282 | StriderCold | strider, 1 when it shivers | |
 | 283 | PetDeath | pet, message json | message json |
 | 284 | WaterSplash | potion, item, entity it hit, 1 with the block and face it hit, then counted entities it hurts, wets and puts out | the three lists as counted entity ids |
+| 285 | BodyArrows | entity, old number, new number, 1 when a reset takes them | new number |
+| 286 | Land | entity, xyz of the block, fall distance as a double | fall distance as a double |
+| 287 | EffectTick | entity, effect key, amplifier | |
+| 288 | ItemDamage | entity, item, wear | wear |
+| 289 | Sit | entity, 1 when it sits down | |
+| 290 | Smash | attacker, target, weapon, 1 when it smashes | 1 when it smashes |
+| 291 | Spin | attacker, target | |
+| 292 | Lunge | entity, power | power |
+| 293 | Collide | entity, other entity | |
+| 294 | Geyser | entity, xyz of the sulfur block, top of the water, added speed | none |
+| 295 | EntityMove | entity, old position and rotation, new position and rotation | 1 when the new place changed, position and rotation |
+| 296 | EntityBreak | entity, cause name, entity that broke it, damage type | |
+| 297 | BobberState | bobber, name of the new state | none |
+| 298 | WardenAnger | warden, target, old anger, new anger | new anger |
+| 299 | CubeSwallow | cube, player, swallowed item, offered item | 1 when the item changed, item |
+| 300 | GolemTarget | golem, xyz | |
+| 301 | GolemSort | golem, item, xyz | 0 for the usual choice, 1 for yes or 2 for no |
+| 302 | FertilizeEgg | mother, father, player or -1, food, experience | experience |
+| 303 | Construct | new mob, counted xyz of the blocks | |
+| 304 | VehicleBlock | vehicle, xyz, speed before the hit | none |
+| 305 | VehicleUpdate | vehicle | none |
+| 306 | GameEvent | event key, position, entity, radius | radius |
+| 307 | MapFilled | player, empty map, filled map | filled map |
+| 308 | MapInit | map id | none |
+| 309 | FailMove | player, reason, 1 when it passes, 1 when it is logged, old position and rotation, new position and rotation | 1 when it passes, 1 when it is logged |
 
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.

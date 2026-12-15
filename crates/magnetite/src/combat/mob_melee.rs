@@ -163,14 +163,17 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
     let Some(mut blow) = Blow::new(game, attacker, target, damage) else {
         return;
     };
-    let Some(a) = game.entities.get(attacker) else {
+    // Safe because the commit phase runs alone.
+    let pair = unsafe { game.entities.get_shared(attacker) }
+        .zip(unsafe { game.entities.get_shared(target) });
+    let Some((a, t)) = pair else {
         return;
     };
-    let smashes = weapon::smashes(&blow.weapon, a);
+    let smashes = weapon::smashes(&blow.weapon, a, t);
     let fall = a.fall_distance;
     if smashes {
         let per = blow.modify("smash_damage_per_fallen_block", 0.0);
-        blow.damage += weapon::smash_bonus(&blow.weapon, a, per);
+        blow.damage += weapon::smash_bonus(a, per);
     }
     let kb = blow.knockback(game);
     if blow.land(game) {
@@ -211,13 +214,13 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
         }
         game.apply_effects(fx);
     }
-    if enchant_fx::has_component(&blow.weapon, "post_piercing_attack")
-        && let Some(a) = game.entities.get(attacker)
+    if let Some(a) = game.entities.get(attacker)
+        && let Some(lunging) = weapon::lunging(a, &blow.weapon)
     {
         let pos = a.pos;
         let fired = enchant_fx::entity_effects(
             "post_piercing_attack",
-            &blow.weapon,
+            &lunging,
             "mainhand",
             &blow.me,
             pos,

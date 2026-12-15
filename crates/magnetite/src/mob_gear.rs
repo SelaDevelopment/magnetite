@@ -419,6 +419,21 @@ pub(crate) fn try_copper_golem(game: &mut Game, pos: [i32; 3]) -> bool {
         return false;
     }
     let facing = magnetite_block::state::prop(top, "facing").unwrap_or("north");
+    let at = [
+        f64::from(pos[0]) + 0.5,
+        f64::from(pos[1]) + 0.05,
+        f64::from(pos[2]) + 0.5,
+    ];
+    let why = SpawnReason::BuildCopperGolem;
+    let fresh = game.constructed("minecraft:copper_golem", at, why, &[pos, below], |e| {
+        e.yaw = 0.0;
+        e.head_yaw = 0.0;
+        e.body_yaw = 0.0;
+        e.set_golem_weather(i32::from(stage));
+    });
+    let Some(fresh) = fresh else {
+        return false;
+    };
     // The pattern blocks go without neighbour updates and with break particles.
     game.with_level(|l| {
         for (p, s) in [(pos, top), (below, base)] {
@@ -426,21 +441,9 @@ pub(crate) fn try_copper_golem(game: &mut Game, pos: [i32; 3]) -> bool {
             l.level_event(2001, p, s as i32);
         }
     });
-    let at = [
-        f64::from(pos[0]) + 0.5,
-        f64::from(pos[1]) + 0.05,
-        f64::from(pos[2]) + 0.5,
-    ];
-    let golem = game.spawn_kind("minecraft:copper_golem", at, SpawnReason::BuildCopperGolem);
-    if let Some(id) = golem {
-        if let Some(e) = game.entities.get_mut(id) {
-            e.yaw = 0.0;
-            e.head_yaw = 0.0;
-            e.body_yaw = 0.0;
-            e.set_golem_weather(i32::from(stage));
-        }
-        game.summoned_near(id, 5.0);
-    }
+    let id = game.add_entity(magnetite_entity::spawned(fresh));
+    game.summoned_near(id, 5.0);
+    let golem = Some(id);
     let stages = ["", "exposed_", "weathered_", "oxidized_"];
     let chest = format!(
         "{}{}copper_chest",

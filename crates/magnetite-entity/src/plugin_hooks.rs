@@ -276,6 +276,56 @@ pub mod ids {
         PET_DEATH = 283;
         /// A water bottle breaks near entities.
         WATER_SPLASH = 284;
+        /// The number of arrows in a body changes.
+        BODY_ARROWS = 285;
+        /// An entity lands on a block.
+        LAND = 286;
+        /// An effect acts on an entity.
+        EFFECT_TICK = 287;
+        /// An item of a mob wears.
+        ITEM_DAMAGE = 288;
+        /// An animal sits down or stands up.
+        SIT = 289;
+        /// A falling attacker hits with a mace.
+        SMASH = 290;
+        /// A spinning attacker touches an entity.
+        SPIN = 291;
+        /// An attacker lunges with a spear.
+        LUNGE = 292;
+        /// Two entities are about to push each other.
+        COLLIDE = 293;
+        /// A geyser lifts an entity.
+        GEYSER = 294;
+        /// A mob moved.
+        ENTITY_MOVE = 295;
+        /// An entity attached to a block breaks.
+        ENTITY_BREAK = 296;
+        /// A fishing bobber changes its state.
+        BOBBER_STATE = 297;
+        /// A warden gets angrier at an entity.
+        WARDEN_ANGER = 298;
+        /// A player feeds a sulfur cube.
+        CUBE_SWALLOW = 299;
+        /// A copper golem looks at a chest.
+        GOLEM_TARGET = 300;
+        /// A copper golem compares its item with a chest.
+        GOLEM_SORT = 301;
+        /// Two animals make an egg.
+        FERTILIZE_EGG = 302;
+        /// A pattern of blocks turns into a mob.
+        CONSTRUCT = 303;
+        /// A vehicle runs into a block.
+        VEHICLE_BLOCK = 304;
+        /// A vehicle ticked.
+        VEHICLE_UPDATE = 305;
+        /// A game event is about to reach its listeners.
+        GAME_EVENT = 306;
+        /// A player fills an empty map.
+        MAP_FILLED = 307;
+        /// A map was made or read from disk.
+        MAP_INIT = 308;
+        /// A player move is about to be refused.
+        FAIL_MOVE = 309;
     }
 
     /// A block spreads to another block.
