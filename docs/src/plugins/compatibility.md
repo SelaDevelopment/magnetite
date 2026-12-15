@@ -90,6 +90,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 
 ## What does not work yet
 
+- 242 of the 477 event classes of the API are never sent, so a plugin that needs one loads without an error and misses that feature. They are listed under [events that do not fire yet](missing-events.md).
 - World editing plugins read block properties and biomes only through their own platform adapter. Selections and entity commands work, but block and biome edits need a community adapter in the adapters folder.
 - Plugins can make Minecraft entities and players of their own and show them to clients with packets, as NPC plugins do. Private Minecraft members that a plugin's code names are opened before it loads.
 - Plugins that add their own net.minecraft entities to the world stay out of reach, because the world and its entities run in Rust.
@@ -99,7 +100,7 @@ The real plugin tests live in the Java bridge tests, which load every jar of the
 
 The ABI is described on the [JVM bridge ABI](../architecture/jvm-abi.md) page.
 
-- **Events:** blocks, interaction, items, inventories and crafting, furnaces and hoppers, entities and damage, spawning, explosions, death with editable drops, chat, commands, worlds, portals and chunks. Each one fires only when a plugin listens.
+- **Events:** blocks, interaction, items, inventories and crafting, furnaces and hoppers, entities and damage, spawning, explosions, death with editable drops, chat, commands, worlds, portals and chunks. Each one fires only when a plugin listens. The ones still missing are listed under [events that do not fire yet](missing-events.md).
 - **Worlds:** world, world_nether and world_the_end, with block data and properties, block states with inventories and sign text, drops, game rules and the world border.
 - **Entities:** players and live mobs with health, targets, equipment, names, AI, teleport and removal.
 - **Items:** full ItemMeta through the item components, including persistent data containers and the typed metas.
