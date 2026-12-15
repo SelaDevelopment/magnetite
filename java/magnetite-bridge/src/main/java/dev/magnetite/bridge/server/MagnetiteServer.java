@@ -39,6 +39,7 @@ import dev.magnetite.bridge.inventory.MagnetiteItemFactory;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.logging.NativeLogHandler;
 import dev.magnetite.bridge.map.MagnetiteMapView;
+import dev.magnetite.bridge.map.MapColors;
 import dev.magnetite.bridge.net.PlayerChannels;
 import dev.magnetite.bridge.plugin.MagnetitePluginManager;
 import dev.magnetite.bridge.plugin.PluginHost;
@@ -317,6 +318,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     /** Creates the server, installs it into Bukkit and enables every plugin. Server thread only. */
     public static MagnetiteServer start(EventFlags flags, File pluginsFolder) {
         MagnetiteServer server = new CraftServer(flags, pluginsFolder);
+        MapColors.install();
         Bukkit.setServer(server);
         ConfigurationSerialization.registerClass(MagnetitePlayerProfile.class);
         server.loadCommandsConfig();

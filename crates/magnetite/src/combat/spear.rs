@@ -88,7 +88,7 @@ fn contains(b: &Aabb, p: Vec3) -> bool {
 }
 
 // The bottom vehicle of a stack of riders, the entity itself when it rides nothing.
-fn root_vehicle(a: &Arena<'_>, e: &GameEntity, busy: i32) -> i32 {
+pub(super) fn root_vehicle(a: &Arena<'_>, e: &GameEntity, busy: i32) -> i32 {
     let mut root = e.id;
     let mut up = e.vehicle;
     for _ in 0..8 {

@@ -1557,6 +1557,11 @@ impl NativeHost {
         }
     }
 
+    pub(crate) fn interact_listening(&self) -> bool {
+        self.listens::<PlayerInteractEvent>(Band::All)
+    }
+
+    /// A click of a player.
     pub(crate) fn interact(
         &self,
         id: i32,

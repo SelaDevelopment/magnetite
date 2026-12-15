@@ -71,6 +71,7 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         let used = player::held(ctx.player, hand).item;
         let held = player::held(ctx.player, hand);
         let denied = crate::plugin_events::right_click(ctx.id, hand, &held, Some((pos, face)));
+        super::click::told(ctx.player, pos, hand, &held, denied.item);
         let block = {
             let lvl = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
             magnetite_block::state::name(lvl.block(pos))
@@ -241,6 +242,7 @@ fn interact(
         )
         .cancelled
     {
+        super::click::deny_use(ctx.player);
         return UseResult::Fail;
     }
     let item = player::held(ctx.player, hand);

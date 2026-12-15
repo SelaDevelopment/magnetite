@@ -57,6 +57,11 @@ pub struct LeaseChunks<'a> {
 }
 
 impl<'a> LeaseChunks<'a> {
+    /// True if the chunk is inside the lease.
+    pub fn covers(&self, pos: ChunkPos) -> bool {
+        self.tile.lease_covers(pos)
+    }
+
     /// # Safety
     pub unsafe fn chunk(&self, pos: ChunkPos) -> Result<Option<&'a Chunk>, OutOfLease> {
         // Shared chunk inside the lease, sound while the lease owner does not mutate chunks.

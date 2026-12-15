@@ -1,5 +1,7 @@
 // Which chunks plugin code may read on the current thread. Only the Server thread ever opens a view.
 
+use crate::game::Game;
+use magnetite_jvm::Lending;
 use magnetite_lattice::{ChunkMap, LeaseChunks};
 use magnetite_world::ChunkPos;
 use std::cell::Cell;
@@ -14,8 +16,12 @@ enum View {
 }
 
 thread_local! {
-    // The game while the Server thread runs plugin code, for reads in other dimensions.
-    static GAME: Cell<*const crate::game::Game> = const { Cell::new(std::ptr::null()) };
+    // The game while the Server thread runs plugin code in the main window.
+    static GAME: Cell<*const Game> = const { Cell::new(std::ptr::null()) };
+    // The game for the whole tick, for reads from events outside the main window.
+    static TICKING: Cell<*const Game> = const { Cell::new(std::ptr::null()) };
+    // What holds the tile workers back while a stage runs.
+    static STAGE: Cell<*const Lending> = const { Cell::new(std::ptr::null()) };
     static VIEW: Cell<View> = const { Cell::new(View::Closed) };
     // Dimension whose chunks the view and any lent lease hold.
     static ACTIVE: Cell<u8> = const { Cell::new(0) };
@@ -46,8 +52,43 @@ pub(crate) fn open(map: &ChunkMap) {
 }
 
 /// Lets this thread read the nether and the end through the game until unbind.
-pub(crate) fn bind(game: &crate::game::Game) {
+pub(crate) fn bind(game: &Game) {
     GAME.with(|g| g.set(game));
+}
+
+/// Lets events on this thread read the game until the tick ends.
+pub(crate) fn begin_tick(game: &Game) {
+    TICKING.with(|g| g.set(game));
+}
+
+/// Ends what begin_tick started.
+pub(crate) fn end_tick() {
+    TICKING.with(|g| g.set(std::ptr::null()));
+}
+
+/// Marks that tile workers run on other threads, none after the stage.
+pub(crate) fn set_stage(lending: Option<&Lending>) {
+    STAGE.with(|s| s.set(lending.map_or(std::ptr::null(), std::ptr::from_ref)));
+}
+
+/// True while the Server thread runs plugin code that may change the game.
+pub(crate) fn in_main_window() -> bool {
+    !GAME.with(Cell::get).is_null()
+}
+
+// The game for reads. During a stage the other tiles stop first, until the event ends.
+fn reader<'a>() -> Option<&'a Game> {
+    let mut game = GAME.with(Cell::get);
+    if game.is_null() {
+        game = TICKING.with(Cell::get);
+        let stage = STAGE.with(Cell::get);
+        // Safe because the stage that set the pointer ends after every job.
+        if game.is_null() || !stage.is_null() && !unsafe { &*stage }.pause() {
+            return None;
+        }
+    }
+    // Safe because the tick keeps the game in place and nothing else runs on it now.
+    Some(unsafe { &*game })
 }
 
 /// Ends reads in other dimensions on this thread.
@@ -55,18 +96,37 @@ pub(crate) fn unbind() {
     GAME.with(|g| g.set(std::ptr::null()));
 }
 
-/// Reads the game, none unless the Server thread runs plugin code in the main window.
-pub(crate) fn game<R>(f: impl FnOnce(&crate::game::Game) -> R) -> Option<R> {
-    let game = GAME.with(Cell::get);
-    if game.is_null() {
-        return None;
+/// Reads the game, none unless the Server thread runs plugin code.
+pub(crate) fn game<R>(f: impl FnOnce(&Game) -> R) -> Option<R> {
+    reader().map(f)
+}
+
+/// Reads one entity and the blocks next to it, none when this thread may not and Some(None) when it is gone.
+pub(crate) fn entity<R>(
+    id: i32,
+    f: impl FnOnce(&Game, &crate::game::GameEntity) -> R,
+) -> Option<Option<R>> {
+    let ticking = TICKING.with(Cell::get);
+    if let (false, View::Lease(lease)) = (ticking.is_null(), VIEW.with(Cell::get)) {
+        // Safe because the tick keeps the game in place and entity lookups are shared by all tiles.
+        let g = unsafe { &*ticking };
+        let near = g.entities.published(id).is_some_and(|s| {
+            let s = s.read();
+            (-1..=1).all(|x| {
+                (-1..=1).all(|z| lease.covers(ChunkPos::new(s.chunk_x + x, s.chunk_z + z)))
+            })
+        });
+        // Safe because only the tile that waits for this thread may change the entity.
+        if let (true, Some(e)) = (near, unsafe { g.entities.get_shared(id) }) {
+            return Some(Some(f(g, e)));
+        }
     }
-    // Safe because the main window keeps the game borrowed on this thread while the pointer is set.
-    Some(f(unsafe { &*game }))
+    // Safe because no tile moves while the game is readable.
+    game(|g| unsafe { g.entities.get_shared(id) }.map(|e| f(g, e)))
 }
 
 /// Changes the game from plugin code, none unless the Server thread runs it in the main window.
-pub(crate) fn game_mut<R>(f: impl FnOnce(&mut crate::game::Game) -> R) -> Option<R> {
+pub(crate) fn game_mut<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
     let game = GAME.with(Cell::get);
     if game.is_null() {
         return None;
@@ -97,15 +157,10 @@ pub(crate) fn read_blocks_dim(
     mut out: impl FnMut(usize, Read),
 ) -> bool {
     // The active dimension is what the open view or a lent lease holds.
-    if dim == ACTIVE.with(Cell::get) {
-        return read_blocks(positions, out);
+    if dim == ACTIVE.with(Cell::get) && read_blocks(positions, &mut out) {
+        return true;
     }
-    let game = GAME.with(Cell::get);
-    if game.is_null() {
-        return false;
-    }
-    // Safe because bind keeps the game borrowed on this thread while the pointer is set.
-    let Some(map) = unsafe { &*game }.chunk_map_of(dim) else {
+    let Some(map) = reader().and_then(|g| g.chunk_map_of(dim)) else {
         return false;
     };
     for (i, p) in positions.iter().enumerate() {
@@ -130,32 +185,27 @@ pub(crate) fn with_chunk<R>(
     f: impl FnOnce(&magnetite_world::Chunk) -> R,
 ) -> Result<R, i32> {
     let pos = ChunkPos::new(chunk[0], chunk[1]);
-    if dim != ACTIVE.with(Cell::get) {
-        let game = GAME.with(Cell::get);
-        if game.is_null() {
-            return Err(-2);
-        }
-        // Safe because bind keeps the game borrowed on this thread while the pointer is set.
-        let Some(map) = unsafe { &*game }.chunk_map_of(dim) else {
-            return Err(-3);
-        };
-        // Safe because no stage runs while the Server thread reads.
-        return map.get(&pos).map(|c| f(unsafe { c.get() })).ok_or(-3);
-    }
+    let here = dim == ACTIVE.with(Cell::get);
     match VIEW.with(Cell::get) {
-        View::Closed => Err(-2),
-        // Safe because the Server thread opened the view and no stage runs.
-        View::Map(map) => unsafe { &*map }
-            .get(&pos)
-            .map(|c| f(unsafe { c.get() }))
-            .ok_or(-3),
+        View::Closed if here => return Err(-2),
+        View::Map(map) if here => {
+            // Safe because the Server thread opened the view and no stage runs.
+            return unsafe { &*map }
+                .get(&pos)
+                .map(|c| f(unsafe { c.get() }))
+                .ok_or(-3);
+        }
         // Safe because the tile worker that owns the lease waits for this thread.
-        View::Lease(lease) => match unsafe { lease.chunk(pos) } {
-            Ok(Some(c)) => Ok(f(c)),
-            Ok(None) => Err(-3),
-            Err(_) => Err(-2),
+        View::Lease(lease) if here => match unsafe { lease.chunk(pos) } {
+            Ok(Some(c)) => return Ok(f(c)),
+            Ok(None) => return Err(-3),
+            Err(_) => {}
         },
+        _ => {}
     }
+    let map = reader().ok_or(-2)?.chunk_map_of(dim).ok_or(-3)?;
+    // Safe because no tile moves while the Server thread reads.
+    map.get(&pos).map(|c| f(unsafe { c.get() })).ok_or(-3)
 }
 
 // Chunks this thread may read, with every write dropped.
@@ -316,6 +366,10 @@ pub(crate) fn read_blocks(positions: &[[i32; 3]], mut out: impl FnMut(usize, Rea
         }
     }
 }
+
+#[cfg(test)]
+#[path = "world_access_tests.rs"]
+mod stage_tests;
 
 #[cfg(test)]
 mod tests {

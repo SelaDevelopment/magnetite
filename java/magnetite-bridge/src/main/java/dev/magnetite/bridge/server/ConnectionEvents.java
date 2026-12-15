@@ -4,6 +4,7 @@ import com.destroystokyo.paper.event.player.PlayerUseUnknownEntityEvent;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.ConfiguringConnection;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import io.papermc.paper.dialog.DialogResponseView;
 import io.papermc.paper.event.connection.configuration.AsyncPlayerConnectionConfigureEvent;
 import io.papermc.paper.event.player.PlayerClientLoadedWorldEvent;
 import java.util.UUID;
@@ -93,7 +94,12 @@ final class ConnectionEvents {
         } catch (InvalidKeyException e) {
             return NONE;
         }
-        server.plugins().callEvent(new MagnetiteCustomClickEvent(key, player.getConnection(), snbt, nbt));
+        var event = new MagnetiteCustomClickEvent(key, player.getConnection(), snbt, nbt);
+        DialogResponseView answer = event.getDialogResponseView();
+        if (answer != null && key.equals(ClickCallbacks.DIALOG_CLICK)) {
+            ClickCallbacks.runDialog(player, answer);
+        }
+        server.plugins().callEvent(event);
         return NONE;
     }
 }

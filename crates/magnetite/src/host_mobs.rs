@@ -177,6 +177,10 @@ impl crate::host::GameHost {
             ops.mobs_queried = true;
             ops.mobs_tick
         };
+        // The list of the last tick is good enough for events.
+        if !crate::world_access::in_main_window() {
+            return;
+        }
         let fresh = crate::world_access::game(|g| {
             (stale != g.tick + 1).then(|| (g.tick + 1, g.mob_records()))
         });

@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.registry;
 
+import dev.magnetite.bridge.dialog.InlineDialog;
+import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.registry.RegistryBuilder;
 import io.papermc.paper.registry.RegistryBuilderFactory;
 import io.papermc.paper.registry.RegistryElement;
@@ -7,6 +9,7 @@ import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.data.RegistryBuilderProvider;
 import io.papermc.paper.registry.data.SoundEventRegistryEntry;
+import io.papermc.paper.registry.data.dialog.DialogRegistryEntry;
 import io.papermc.paper.registry.holder.RegistryHolder;
 import java.util.Objects;
 import java.util.function.Consumer;
@@ -16,7 +19,7 @@ import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.jspecify.annotations.Nullable;
 
-/** The RegistryBuilderProvider service paper-api loads, which builds inline sound events. */
+/** The RegistryBuilderProvider service paper-api loads, which builds inline sound events and dialogs. */
 public final class MagnetiteRegistryBuilders implements RegistryBuilderProvider {
 
     /** Creates the service. Called by the service loader. */
@@ -27,6 +30,10 @@ public final class MagnetiteRegistryBuilders implements RegistryBuilderProvider 
     @SuppressWarnings("unchecked")
     public <T extends RegistryElement.Inlineable<T, ?, B> & Keyed, B extends RegistryBuilder<T>> T create(
             RegistryKey<T> key, Consumer<RegistryBuilderFactory<T, ? extends B>> value) {
+        if (key.equals(RegistryKey.DIALOG)) {
+            return (T) InlineDialog.create(
+                    (Consumer<RegistryBuilderFactory<Dialog, ? extends DialogRegistryEntry.Builder>>) (Consumer<?>) value);
+        }
         if (!key.equals(RegistryKey.SOUND_EVENT)) {
             throw Unimplemented.of("inline " + key.key().value() + " entries");
         }

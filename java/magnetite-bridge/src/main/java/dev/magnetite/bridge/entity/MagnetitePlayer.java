@@ -55,6 +55,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentLinkedDeque;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.logging.Logger;
@@ -2047,16 +2048,77 @@ public final class MagnetitePlayer extends CraftPlayer {
         Native.inventoryWrite(id, Abi.CONTAINER_CURSOR, 0, ItemCodec.encode(item));
     }
 
+    private static final int LEAVING_LIMIT = 8;
+
     private volatile @Nullable InventoryView openView;
+    // Views another one replaced, until Rust reports that their menu closed.
+    private final ConcurrentLinkedDeque<InventoryView> leaving = new ConcurrentLinkedDeque<>();
+    // Window id of the menu a plugin asked to close, and the tick it asked.
+    private volatile int closingWindow;
+    private volatile long closingTick;
 
     /** Records the menu Rust opened or closed for this player, null when none is open. */
     public void viewChanged(@Nullable InventoryView view) {
         InventoryView old = openView;
         openView = view;
-        if (old != null && MenuViews.base(old.getTopInventory()) instanceof MagnetiteInventory inv
-                && inv.menu() != null) {
+        if (old == null || old == view) {
+            return;
+        }
+        leaving.add(old);
+        while (leaving.size() > LEAVING_LIMIT) {
+            leaving.poll();
+        }
+        stopViewing(old);
+    }
+
+    // Takes this player off the viewers of a plugin menu, unless the open view shows it too.
+    private void stopViewing(InventoryView view) {
+        if (MenuViews.base(view.getTopInventory()) instanceof MagnetiteInventory inv && inv.menu() != null && !shows(inv)) {
             inv.menu().closed(id);
         }
+    }
+
+    /** Tells whether the newest view of this player shows an inventory. */
+    public boolean shows(MagnetiteInventory inventory) {
+        InventoryView view = openView;
+        return view != null && MenuViews.base(view.getTopInventory()) == inventory;
+    }
+
+    /** Returns the view of the menu Rust has open, an older one while the next menu is on its way. */
+    public InventoryView shownView() {
+        MenuViews.State state = online ? MenuViews.state(id) : null;
+        if (state == null || state.window() == 0) {
+            return getOpenInventory();
+        }
+        InventoryView newest = openView;
+        if (newest instanceof MagnetiteInventoryView v && v.binds(state)) {
+            return v;
+        }
+        for (InventoryView old : leaving) {
+            if (old instanceof MagnetiteInventoryView v && v.binds(state)) {
+                return v;
+            }
+        }
+        if (newest instanceof MagnetiteInventoryView v && v.pending(server.getCurrentTick())) {
+            return worldView(state);
+        }
+        return getOpenInventory();
+    }
+
+    /** Forgets a view whose menu Rust closed, a menu that opens next stays. */
+    public void viewClosed(InventoryView view) {
+        leaving.remove(view);
+        closingWindow = 0;
+        InventoryView newest = openView;
+        if (newest == view
+                || !(newest instanceof MagnetiteInventoryView v && v.pending(server.getCurrentTick()))) {
+            openView = null;
+            leaving.clear();
+            if (newest != null) {
+                stopViewing(newest);
+            }
+        }
+        stopViewing(view);
     }
 
     @Override
@@ -2078,15 +2140,22 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (known != null && known.binds(state)) {
             return known;
         }
+        if (state.window() == closingWindow && server.getCurrentTick() - closingTick <= 1) {
+            return known != null ? known : inventoryView();
+        }
         if (known != null && known.pending(server.getCurrentTick())) {
             return known;
         }
         // A menu Rust opened without an open event seen by Java gets its typed view here.
-        MenuViews.Linked made = MenuViews.world(this,
-                state.code(), state.title().isEmpty() ? Component.empty()
-                        : Text.fromJson(state.title()), null, state);
-        made.bind(state.window());
+        MenuViews.Linked made = worldView(state);
         openView = made;
+        return made;
+    }
+
+    private MenuViews.Linked worldView(MenuViews.State state) {
+        Component title = state.title().isEmpty() ? Component.empty() : Text.fromJson(state.title());
+        MenuViews.Linked made = MenuViews.world(this, state.code(), title, null, state);
+        made.bind(state.window());
         return made;
     }
 
@@ -2157,12 +2226,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             return false;
         }
         Component title = event.titleOverride() != null ? event.titleOverride() : view.title();
-        InventoryView previous = openView;
-        if (previous != null && MenuViews.base(previous.getTopInventory())
-                instanceof MagnetiteInventory old && old.menu() != null) {
-            old.menu().closed(id);
-        }
-        openView = view;
+        viewChanged(view);
         if (view instanceof MagnetiteInventoryView v) {
             // Rust echoes the token with the menu, so the view knows its window.
             v.queuedAt(server.getCurrentTick());
@@ -2179,7 +2243,13 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void closeInventory(InventoryCloseEvent.Reason reason) {
-        Native.playerMenu(id, 1, new byte[0]);
+        MenuViews.State state = online ? MenuViews.state(id) : null;
+        if (state != null) {
+            closingWindow = state.window();
+            closingTick = server.getCurrentTick();
+        }
+        viewChanged(null);
+        Native.playerMenu(id, 1, new Wire.Writer().i32(CloseReasons.code(reason)).i32(0).toBytes());
     }
 
     @Override

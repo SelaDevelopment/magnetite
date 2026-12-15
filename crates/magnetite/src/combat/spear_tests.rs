@@ -11,7 +11,7 @@ use magnetite_protocol::packets::play::{EntityEvent, SwingAnimation};
 use magnetite_protocol::{Decode, Packet};
 
 // Runs work for a player with the whole world as the arena, then applies the effects.
-fn with_arena(
+pub(super) fn with_arena(
     s: &mut TestServer,
     id: i32,
     f: impl FnOnce(&Arena<'_>, &mut GameEntity, &mut Vec<Effect>),

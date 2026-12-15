@@ -378,11 +378,8 @@ impl GameHost {
                 (sub::VELOCITY_GET, _) => Want::Velocity,
                 (_, n) => Want::Attribute(n.unwrap_or("")),
             };
-            // The main window reads the live entity, elsewhere the last mirror.
-            let live = crate::world_access::game(|g| {
-                // Safe because the main window runs no stage that writes entities.
-                unsafe { g.entities.get_shared(id) }.map(|e| mirror_of(Some(g), e, want))
-            });
+            // The Server thread reads the live entity, other threads the last mirror.
+            let live = crate::world_access::entity(id, |g, e| mirror_of(Some(g), e, want));
             // An entity a plugin spawned this tick waits in the host queue.
             let queued = || self.queued_spawn(id, want);
             let mut m = match live {
@@ -532,10 +529,8 @@ impl GameHost {
                 } else {
                     String::new()
                 };
-                // Both live in the player entity, so they answer in the main window only.
-                crate::world_access::game(|g| {
-                    // Safe because the main window runs no stage that writes entities.
-                    let e = unsafe { g.entities.get_shared(id) }.ok_or(-1)?;
+                // Both live in the player entity, so only the Server thread gets an answer.
+                crate::world_access::entity(id, |_, e| {
                     if op == data::RECIPES {
                         let ids = crate::containers::known_recipe_ids_in(e, self.book_recipes());
                         w.int(ids.len() as i32);
@@ -546,7 +541,8 @@ impl GameHost {
                     }
                     crate::advancements::progress_of(e, &adv, w)
                 })
-                .ok_or(-2)??;
+                .ok_or(-2)?
+                .ok_or(-1)??;
             }
             data::AWARD | data::REVOKE => {
                 let adv = text(r)?;

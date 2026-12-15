@@ -733,16 +733,15 @@ fn invulnerable_to(e: &GameEntity, kind: &str, creative: bool) -> bool {
 impl GameHost {
     // Runs a read on the live entity or one a plugin spawned this tick.
     fn read_entity<R>(&self, id: i32, f: impl Fn(&Game, &GameEntity) -> R) -> Result<R, i32> {
+        let live = crate::world_access::entity(id, |g, e| (!e.is_player()).then(|| f(g, e)));
+        if let Some(found) = live.ok_or(-2)? {
+            return found.ok_or(-1);
+        }
         crate::world_access::game(|g| {
-            // Safe because the main window runs with no stage touching entities.
-            match unsafe { g.entities.get_shared(id) } {
-                Some(e) if !e.is_player() => Some(f(g, e)),
-                Some(_) => None,
-                None => self.ops.lock().pending.iter().find_map(|p| match p {
-                    Pending::Spawn(_, e) if e.id == id => Some(f(g, e)),
-                    _ => None,
-                }),
-            }
+            self.ops.lock().pending.iter().find_map(|p| match p {
+                Pending::Spawn(_, e) if e.id == id => Some(f(g, e)),
+                _ => None,
+            })
         })
         .ok_or(-2)?
         .ok_or(-1)

@@ -514,6 +514,8 @@ cancellable!(PlayerCommandEvent);
 pub enum InteractAction {
     /// Left click on a block.
     LeftClickBlock,
+    /// Left click with nothing targeted.
+    LeftClickAir,
     /// Right click on a block.
     RightClickBlock,
     /// Right click with nothing targeted.

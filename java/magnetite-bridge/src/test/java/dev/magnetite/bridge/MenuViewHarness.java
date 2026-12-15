@@ -40,10 +40,13 @@ import org.bukkit.Registry;
 import org.bukkit.event.EventPriority;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.event.inventory.InventoryOpenEvent;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.AnvilInventory;
 import org.bukkit.inventory.FurnaceInventory;
+import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
@@ -92,6 +95,8 @@ final class MenuViewHarness {
             h.anvilStation();
             h.merchantAndTradeResult();
             h.validatorCloses();
+            h.menuOverMenu();
+            h.pluginClose();
             h.worldMenuOpens();
             h.advancementRevoke();
             h.advancementGrant();
@@ -388,6 +393,113 @@ final class MenuViewHarness {
         List<Object[]> ops = opsSince(mark);
         assertEquals(1, ops.size());
         assertEquals(1, op(ops.get(0)), "a failing validator closes the menu");
+    }
+
+    // A close as Rust reports it, a plugin menu of one row holding one item.
+    private static Wire.Writer closing(ItemStack first, int reason) {
+        Wire.Writer w = new Wire.Writer().i32(STEVE).i32(1).i32(1).i32(9).bytes(ItemCodec.encode(first));
+        for (int i = 1; i < 9; i++) {
+            w.bytes(new byte[0]);
+        }
+        return w.i32(reason);
+    }
+
+    private static Wire.Writer clicking(int slot, ItemStack first) {
+        Wire.Writer w = new Wire.Writer().i32(STEVE).i32(1).i32(1).i32(slot).i32(0).i32(0).i32(9)
+                .bytes(ItemCodec.encode(first));
+        for (int i = 1; i < 9; i++) {
+            w.bytes(new byte[0]);
+        }
+        return w.bytes(new byte[0]).bytes(new byte[0]);
+    }
+
+    private static int lastToken(int mark) {
+        int token = 0;
+        for (Object[] entry : opsSince(mark)) {
+            if (op(entry) == 10) {
+                token = body(entry).i32();
+            }
+        }
+        return token;
+    }
+
+    private void menuOverMenu() throws Exception {
+        FakeRust.MENU_VIEWS.remove(STEVE);
+        List<InventoryCloseEvent> closed = new CopyOnWriteArrayList<>();
+        List<InventoryClickEvent> clicked = new CopyOnWriteArrayList<>();
+        ItemStack stone = new ItemStack(Material.STONE);
+        ItemStack gold = new ItemStack(Material.GOLD_BLOCK);
+        int mark = FakeRust.MENU_OPS.size();
+        Inventory[] menus = (Inventory[]) server.run(() -> {
+            Bukkit.getPluginManager().registerEvent(InventoryCloseEvent.class, owner, EventPriority.NORMAL,
+                    (l, e) -> closed.add((InventoryCloseEvent) e), plugin);
+            Bukkit.getPluginManager().registerEvent(InventoryClickEvent.class, owner, EventPriority.NORMAL,
+                    (l, e) -> clicked.add((InventoryClickEvent) e), plugin);
+            Inventory first = Bukkit.createInventory(null, 9, Component.text("First"));
+            first.setItem(0, stone);
+            Inventory second = Bukkit.createInventory(null, 9, Component.text("Second"));
+            second.setItem(0, gold);
+            steve.openInventory(first);
+            return new Inventory[] {first, second};
+        });
+        FakeRust.MENU_VIEWS.put(STEVE, state(11, lastToken(mark), 1, new int[0], new int[0]));
+        server.run(() -> {
+            assertSame(menus[0], steve.getOpenInventory().getTopInventory());
+            steve.openInventory(menus[1]);
+            assertSame(menus[1], steve.getOpenInventory().getTopInventory(), "the new menu shows at once");
+            return null;
+        });
+        fire(22, clicking(0, stone));
+        assertSame(menus[0], clicked.getLast().getInventory(), "a click before the change belongs to the old menu");
+        fire(23, closing(stone, 2));
+        assertEquals(1, closed.size());
+        assertSame(menus[0], closed.getFirst().getInventory(), "the old menu closes, not the new one");
+        assertEquals(InventoryCloseEvent.Reason.OPEN_NEW, closed.getFirst().getReason());
+        FakeRust.MENU_VIEWS.put(STEVE, state(12, lastToken(mark), 1, new int[0], new int[0]));
+        server.run(() -> {
+            assertSame(menus[1], steve.getOpenInventory().getTopInventory(), "the new menu stays open");
+            assertEquals(Material.GOLD_BLOCK, menus[1].getItem(0).getType(), "the new menu keeps its own items");
+            assertEquals(List.of(steve), menus[1].getViewers());
+            assertTrue(menus[0].getViewers().isEmpty());
+            return null;
+        });
+        fire(22, clicking(0, gold));
+        assertSame(menus[1], clicked.getLast().getInventory(), "clicks reach the new menu");
+        fire(23, closing(gold, 1));
+        assertSame(menus[1], closed.getLast().getInventory());
+        assertEquals(InventoryCloseEvent.Reason.PLAYER, closed.getLast().getReason());
+        FakeRust.MENU_VIEWS.remove(STEVE);
+        server.run(() -> {
+            assertSame(steve.getInventory(), steve.getOpenInventory().getTopInventory());
+            assertTrue(menus[1].getViewers().isEmpty());
+            return null;
+        });
+    }
+
+    private void pluginClose() throws Exception {
+        List<InventoryCloseEvent> closed = new CopyOnWriteArrayList<>();
+        int mark = FakeRust.MENU_OPS.size();
+        Inventory menu = (Inventory) server.run(() -> {
+            Bukkit.getPluginManager().registerEvent(InventoryCloseEvent.class, owner, EventPriority.NORMAL,
+                    (l, e) -> closed.add((InventoryCloseEvent) e), plugin);
+            Inventory made = Bukkit.createInventory(null, 9, Component.text("Menu"));
+            steve.openInventory(made);
+            return made;
+        });
+        FakeRust.MENU_VIEWS.put(STEVE, state(13, lastToken(mark), 1, new int[0], new int[0]));
+        int before = FakeRust.MENU_OPS.size();
+        server.run(() -> {
+            assertSame(menu, steve.getOpenInventory().getTopInventory());
+            steve.closeInventory();
+            assertSame(steve.getInventory(), steve.getOpenInventory().getTopInventory(), "a closed menu is gone at once");
+            return null;
+        });
+        List<Object[]> ops = opsSince(before);
+        assertEquals(1, op(ops.getFirst()));
+        fire(23, closing(new ItemStack(Material.STONE), body(ops.getFirst()).i32()));
+        assertSame(menu, closed.getFirst().getInventory());
+        assertEquals(InventoryCloseEvent.Reason.PLUGIN, closed.getFirst().getReason());
+        FakeRust.MENU_VIEWS.remove(STEVE);
     }
 
     private void worldMenuOpens() throws Exception {

@@ -81,9 +81,10 @@ impl GameHost {
                         });
                         match queued {
                             Some(v) => v,
-                            None => crate::world_access::game(|g| {
-                                Some(g.ent(id)?.player()?.stats.get(kind, value))
+                            None => crate::world_access::entity(id, |_, e| {
+                                Some(e.player()?.stats.get(kind, value))
                             })
+                            .flatten()
                             .flatten()
                             .ok_or(-2)?,
                         }

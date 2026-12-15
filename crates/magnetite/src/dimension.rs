@@ -1,6 +1,6 @@
 // Every loaded world side by side, and the travel between them.
 
-use crate::game::{Game, GameEntity, teleport};
+use crate::game::{Game, GameEntity, run_tiles, teleport};
 use crate::native_plugins::Stage;
 use crate::view::Outgoing;
 use magnetite_anvil::ChunkStorage;
@@ -1599,7 +1599,8 @@ impl Game {
                 };
                 // Native plugins see this world in their tile context, events and tasks.
                 let native = self.native.clone();
-                self.lattice.run_stage(&mut self.chunks, &tiles, |lease| {
+                let serve = self.bridge.is_some().then_some(&self.lending);
+                run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, |lease| {
                     let _n = native.stage_guard(lease.tile(), Phase::Players, lease);
                     crate::game::players_stage(lease, &shared)
                 });
@@ -1624,16 +1625,19 @@ impl Game {
                     scoreboard: &self.world.cmd.scoreboard,
                 };
                 let native = self.native.clone();
+                let serve = self.bridge.is_some().then_some(&self.lending);
                 if self.world.cmd.tick.runs {
-                    self.lattice.run_stage(&mut self.chunks, &tiles, |lease| {
+                    run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, |lease| {
                         let _n = native.stage_guard(lease.tile(), Phase::World, lease);
                         native.lease_tasks(Stage::World, lease, &shared);
+                        let _e = crate::plugin_events::enter(&shared, lease);
                         crate::world_tick::world_stage(lease, &shared)
                     });
                     self.begin_spawning();
-                    self.lattice.run_stage(&mut self.chunks, &tiles, |lease| {
+                    run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, |lease| {
                         let _n = native.stage_guard(lease.tile(), Phase::Entities, lease);
                         native.lease_tasks(Stage::Entities, lease, &shared);
+                        let _e = crate::plugin_events::enter(&shared, lease);
                         crate::entities::entities_stage(lease, &shared)
                     });
                 }

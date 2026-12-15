@@ -725,7 +725,7 @@ impl magnetite_jvm::Host for GameHost {
         };
         let ok = read(&mut missing);
         // The main window loads chunks a plugin reads, so Java loads first and retries.
-        if ok && !missing.is_empty() && world_access::game(|_| ()).is_some() {
+        if ok && !missing.is_empty() && world_access::in_main_window() {
             return -2;
         }
         if ok { 0 } else { -2 }

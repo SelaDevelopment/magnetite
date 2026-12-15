@@ -1343,17 +1343,23 @@ fn apply_static(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
         _ => return None,
     };
     e.meta.set(index, value);
+    // A new delay starts the movement again even when it is the old one.
+    if key == "interp_delay" {
+        e.meta.touch(index);
+    }
     Some(Prop::None)
 }
 
-// Reads one property in the main window, from the live entity or the spawn queue.
+// Reads one property from the live entity or the spawn queue.
 fn read_now(host: &crate::host::GameHost, id: i32, key: &str, arg: &Prop) -> Result<Prop, i32> {
-    crate::world_access::game(|g| match g.ent(id) {
-        Some(e) => read(g, e, key, arg),
-        None => host.ops.lock().pending.iter().find_map(|p| match p {
+    if let Some(Some(found)) = crate::world_access::entity(id, |g, e| read(g, e, key, arg)) {
+        return found.ok_or(-1);
+    }
+    crate::world_access::game(|g| {
+        host.ops.lock().pending.iter().find_map(|p| match p {
             Pending::Spawn(_, e) if e.id == id => read(g, e, key, arg),
             _ => None,
-        }),
+        })
     })
     .ok_or(-2)?
     .ok_or(-1)

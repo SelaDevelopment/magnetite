@@ -548,7 +548,9 @@ impl Game {
             if self.paused_for_empty(sprinting) {
                 self.paused_tick();
             } else {
+                crate::world_access::begin_tick(self);
                 self.tick_once();
+                crate::world_access::end_tick();
             }
             self.world.cmd.tick.end_tick();
             let ms = start.elapsed().as_secs_f32() * 1000.0;
@@ -723,7 +725,6 @@ impl Game {
 
         let s = Instant::now();
         let world = self.world_info();
-        crate::world_access::close();
         {
             let shared = Shared {
                 entities: &self.entities,
@@ -747,20 +748,9 @@ impl Game {
                     native.stage_guard(lease.tile(), magnetite_api::tick::Phase::Players, lease);
                 players_stage(lease, &shared)
             };
-            if self.bridge.is_some() {
-                let lending = &self.lending;
-                self.lattice.run_stage_serving(
-                    &mut self.chunks,
-                    &tiles,
-                    stage,
-                    |done| lending.serve_until(done),
-                    || lending.notify(),
-                );
-            } else {
-                self.lattice.run_stage(&mut self.chunks, &tiles, stage);
-            }
+            let serve = self.bridge.is_some().then_some(&self.lending);
+            run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, stage);
         }
-        crate::world_access::open(&self.chunks);
         let mut c = Clock::start();
         self.flush_player_events();
         c.lap(Part::PlayerEvents);
@@ -793,18 +783,8 @@ impl Game {
                     let _e = crate::plugin_events::enter(&shared, lease);
                     crate::world_tick::world_stage(lease, &shared)
                 };
-                if self.bridge.is_some() {
-                    let lending = &self.lending;
-                    self.lattice.run_stage_serving(
-                        &mut self.chunks,
-                        &tiles,
-                        stage,
-                        |done| lending.serve_until(done),
-                        || lending.notify(),
-                    );
-                } else {
-                    self.lattice.run_stage(&mut self.chunks, &tiles, stage);
-                }
+                let serve = self.bridge.is_some().then_some(&self.lending);
+                run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, stage);
             }
         }
         phase(3, s);
@@ -842,18 +822,8 @@ impl Game {
                     let _e = crate::plugin_events::enter(&shared, lease);
                     entities::entities_stage(lease, &shared)
                 };
-                if self.bridge.is_some() {
-                    let lending = &self.lending;
-                    self.lattice.run_stage_serving(
-                        &mut self.chunks,
-                        &tiles,
-                        stage,
-                        |done| lending.serve_until(done),
-                        || lending.notify(),
-                    );
-                } else {
-                    self.lattice.run_stage(&mut self.chunks, &tiles, stage);
-                }
+                let serve = self.bridge.is_some().then_some(&self.lending);
+                run_tiles(&self.lattice, serve, &mut self.chunks, &tiles, stage);
             }
         }
         phase(4, s);
@@ -1694,6 +1664,9 @@ impl Game {
             let reason = self.views.get(&id).map_or(0, |v| v.link.quit_reason());
             self.native.quit_pre(id, reason);
         }
+        if let Some(e) = self.entities.get(id) {
+            crate::containers::quit_event(id, e);
+        }
         let java_owns_message = self.bridge.as_ref().is_some_and(|b| b.has(EventKind::Quit));
         if java_owns_message && let Some(b) = &self.bridge {
             b.player_quit(id);
@@ -2261,6 +2234,34 @@ struct Input {
     packets: RawPackets,
     /// What the packets cause at once, such as equip sounds or getting out of bed.
     effects: Vec<Effect>,
+}
+
+/// Runs one tile stage. With plugins the calling thread runs their events until it ends.
+pub(crate) fn run_tiles(
+    lattice: &Lattice,
+    serve: Option<&Lending>,
+    chunks: &mut ChunkMap,
+    tiles: &[Vec<TilePos>; 4],
+    stage: impl Fn(&mut TileLease<'_>) + Sync,
+) {
+    let Some(lending) = serve else {
+        lattice.run_stage(chunks, tiles, stage);
+        return;
+    };
+    crate::world_access::close();
+    crate::world_access::set_stage(Some(lending));
+    lattice.run_stage_serving(
+        chunks,
+        tiles,
+        |lease| {
+            let _t = lending.tile();
+            stage(lease)
+        },
+        |done| lending.serve_until(done),
+        || lending.notify(),
+    );
+    crate::world_access::set_stage(None);
+    crate::world_access::open(chunks);
 }
 
 // P2 work for one tile applies each player's packets.

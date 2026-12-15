@@ -137,12 +137,7 @@ pub(crate) fn left_click(
     state: u32,
     creative: bool,
 ) -> bool {
-    if let Some(v) = fire(ev::PLAYER_INTERACT, |w| {
-        w.int(id).int(1).int(0).int(pos[0]).int(pos[1]).int(pos[2]);
-        w.int(face.id() as i32);
-        item(w, held);
-    }) && (v.cancelled() || v.has(2))
-    {
+    if punched(id, held, Some((pos, face))) {
         return true;
     }
     if is_air(state) {
@@ -154,6 +149,17 @@ pub(crate) fn left_click(
         w.int(i32::from(creative));
     })
     .is_some_and(|v| v.cancelled())
+}
+
+/// A left click on a block or into the air, fires only the interact event. True when cancelled.
+pub(crate) fn punched(id: i32, held: &ItemStack, target: Option<([i32; 3], Dir)>) -> bool {
+    fire(ev::PLAYER_INTERACT, |w| {
+        let (pos, face) = target.unwrap_or(([0; 3], Dir::Up));
+        w.int(id).int(i32::from(target.is_some())).int(0);
+        w.int(pos[0]).int(pos[1]).int(pos[2]).int(face.id() as i32);
+        item(w, held);
+    })
+    .is_some_and(|v| v.cancelled() || v.has(2))
 }
 
 /// What a right click listener denied, the block use and the item use.
@@ -359,10 +365,11 @@ pub(crate) fn menu_drag(
 }
 
 /// A menu closing, with its final contents.
-pub(crate) fn menu_close(id: i32, plugin: bool, menu: &Menu) {
+pub(crate) fn menu_close(id: i32, plugin: bool, menu: &Menu, reason: i32) {
     fire(ev::INVENTORY_CLOSE, |w| {
         w.int(id).int(i32::from(plugin)).int(menu_code(menu.kind));
         own_items(w, menu);
+        w.int(reason);
     });
 }
 

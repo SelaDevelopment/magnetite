@@ -359,18 +359,6 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         return;
     };
     let hand = if pkt.hand == EntityHand::Off { 1 } else { 0 };
-    // Native plugin interact event first, the Java PlayerInteractEvent call goes after it.
-    if let Some(n) = crate::native_plugins::current()
-        && n.interact(
-            ctx.id,
-            magnetite_api::event::InteractAction::RightClickAir,
-            None,
-            hand,
-        )
-        .cancelled
-    {
-        return;
-    }
     let item = player::held(ctx.player, hand);
     if item.is_empty() || m.spectator() {
         return;
@@ -381,11 +369,12 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         m.yaw = ctx.player.yaw;
         m.pitch = ctx.player.pitch;
     }
-    let tick = ctx.shared.tick;
-    if on_cooldown(ctx.player, &item, tick) {
+    // Plugins hear of the click even when the item still rests.
+    if super::click::use_denied(ctx, hand, &item) {
         return;
     }
-    if crate::plugin_events::right_click(ctx.id, hand, &item, None).item {
+    let tick = ctx.shared.tick;
+    if on_cooldown(ctx.player, &item, tick) {
         return;
     }
     let used = item.item;

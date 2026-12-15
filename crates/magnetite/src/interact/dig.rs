@@ -191,12 +191,17 @@ fn refuse(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
 }
 
 fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
+    if let Some(p) = ctx.player.player_mut() {
+        p.actions.dug = Some(ctx.shared.tick);
+    }
     // Spawn protection says why without resending the block.
     if player::under_spawn_protection(ctx, pos) {
+        super::click::left_on_block(ctx, pos, face);
         super::place::spawn_protection_message(ctx.player, pos);
         return;
     }
     if !player::may_interact(ctx, pos) {
+        super::click::left_on_block(ctx, pos, face);
         refuse(ctx, pos);
         return;
     }

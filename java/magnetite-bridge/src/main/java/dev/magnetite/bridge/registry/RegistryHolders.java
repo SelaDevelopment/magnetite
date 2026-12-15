@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.registry;
 
+import dev.magnetite.bridge.dialog.InlineDialog;
 import io.papermc.paper.registry.RegistryAccess;
 import io.papermc.paper.registry.RegistryBuilder;
 import io.papermc.paper.registry.RegistryBuilderFactory;
@@ -105,7 +106,7 @@ public final class RegistryHolders implements RegistrySetProvider {
         }
     }
 
-    /** The entry data of a sound, the one inline kind the bridge builds. */
+    /** The entry data of a sound. Inline dialogs are their own data. */
     private record SoundEntry(Key location, @Nullable Float fixedRange) implements SoundEventRegistryEntry {
     }
 
@@ -113,6 +114,9 @@ public final class RegistryHolders implements RegistrySetProvider {
     private static <T, E> E entryOf(RegistryKey<T> registryKey, T value) {
         if (value instanceof Sound sound) {
             return (E) new SoundEntry(sound.location(), sound.getFixedRange());
+        }
+        if (value instanceof InlineDialog dialog) {
+            return (E) dialog;
         }
         throw Unimplemented.of(registryKey.key().value() + " entry data");
     }
@@ -130,7 +134,7 @@ public final class RegistryHolders implements RegistrySetProvider {
         @Override
         public RegistryHolderSetBuilder<T, E, B> add(T value) {
             // A registered value becomes a reference, others stay inline.
-            if (value instanceof InlineSound) {
+            if (value instanceof InlineSound || value instanceof InlineDialog) {
                 holders.add(new Inline<>(registryKey, value));
             } else {
                 holders.add(new Bound<>(TypedKey.create(registryKey, value.getKey())));

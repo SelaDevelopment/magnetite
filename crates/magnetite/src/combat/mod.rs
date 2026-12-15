@@ -1,5 +1,6 @@
 // Melee combat, with enchantment effects.
 
+mod aim;
 mod allies;
 mod attack;
 mod effects;
@@ -11,6 +12,8 @@ mod weapon;
 mod worn;
 
 #[cfg(test)]
+mod aim_tests;
+#[cfg(test)]
 mod hazard_tests;
 #[cfg(test)]
 mod kill_tests;
@@ -19,6 +22,7 @@ mod spear_tests;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use aim::Aim;
 pub(crate) use allies::{allied, can_harm_ids, is_tame, player_hit_allowed};
 pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
 pub(crate) use effects::{apply as apply_fired, ignite};
@@ -102,6 +106,25 @@ pub(crate) fn in_lease<R>(
         teams: Some(shared.scoreboard),
     };
     f(&arena)
+}
+
+/// Block and entity reach of a player, creative players reach further.
+pub(crate) fn click_reach(e: &GameEntity) -> (f64, f64) {
+    let Some(p) = e.player() else {
+        return (0.0, 0.0);
+    };
+    let far = p.game_mode == GameMode::Creative;
+    (
+        p.survival.attrs.value("block_interaction_range") + if far { 0.5 } else { 0.0 },
+        p.survival.attrs.value("entity_interaction_range") + if far { 2.0 } else { 0.0 },
+    )
+}
+
+/// What a player looks at, up to a distance for blocks and one for entities.
+pub(crate) fn aim(ctx: &crate::packets::PlayerCtx<'_, '_, '_>, blocks: f64, entities: f64) -> Aim {
+    in_lease(ctx.lease, ctx.shared, |a| {
+        aim::aim(a, ctx.player, blocks, entities)
+    })
 }
 
 /// The stab action of a spear.

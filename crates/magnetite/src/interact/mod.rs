@@ -1,6 +1,7 @@
 // Digging, placing, using items and blocks.
 
 mod actions;
+mod click;
 mod dig;
 mod inv;
 mod place;
@@ -40,6 +41,10 @@ pub(crate) fn correct_tool(held: &magnetite_protocol::types::ItemStack, state: u
 pub(crate) struct PlayerActions {
     dig: dig::Dig,
     using: Option<using::Using>,
+    // Tick of the last left click a dig told plugins about.
+    dug: Option<u64>,
+    // The last right click on a block plugins heard of, for the item use that follows it.
+    used_on: Option<click::UsedOn>,
     /// Sign the player may edit now.
     pub(crate) sign: Option<Pos>,
     // Highest block change sequence seen this tick and the one to confirm next tick.
@@ -159,6 +164,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
         sb::USE_ITEM_ON => place::handle(ctx, body),
         sb::USE_ITEM => using::handle(ctx, body),
         sb::PUNCH => {
+            click::punch(ctx);
             // Paper asks the arm swing event first, a cancel skips the swing and the reset.
             if crate::player_events::animation(ctx.id, false) {
                 return;

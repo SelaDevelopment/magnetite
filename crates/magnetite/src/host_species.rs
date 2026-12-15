@@ -702,18 +702,18 @@ impl crate::host::GameHost {
         let id = r.int().ok_or(-1)?;
         let key = r.str().ok_or(-1)?.to_owned();
         if r.int().ok_or(-1)? == 0 {
-            let v = crate::world_access::game(|g| {
-                // Safe because the main window runs with no stage touching entities.
-                match unsafe { g.entities.get_shared(id) } {
-                    Some(e) => read(g, e, &key),
-                    // An entity a plugin spawned this tick waits in the queue.
-                    None => self.ops.lock().pending.iter().find_map(|p| match p {
+            let live = crate::world_access::entity(id, |g, e| read(g, e, &key)).ok_or(-2)?;
+            let v = match live {
+                Some(v) => v,
+                // An entity a plugin spawned this tick waits in the queue.
+                None => crate::world_access::game(|g| {
+                    self.ops.lock().pending.iter().find_map(|p| match p {
                         Pending::Spawn(_, e) if e.id == id => read(g, e, &key),
                         _ => None,
-                    }),
-                }
-            })
-            .ok_or(-2)?
+                    })
+                })
+                .ok_or(-2)?,
+            }
             .ok_or(-1)?;
             v.write(w);
             return Ok(());

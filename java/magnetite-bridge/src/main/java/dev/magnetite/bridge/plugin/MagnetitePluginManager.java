@@ -716,8 +716,8 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                         && GeneratorHost.oldPopulators()) {
                     bits |= EventFlags.HAS_ANY | EventFlags.HAS_LEGACY;
                 }
-                // Players keep their last pack status and Adventure pack callbacks run without listeners.
-                if (event == GameEvent.RESOURCE_PACK_STATUS) {
+                // Pack status, pack callbacks and dialog callbacks run without listeners.
+                if (event == GameEvent.RESOURCE_PACK_STATUS || event == GameEvent.CUSTOM_CLICK) {
                     bits |= EventFlags.HAS_ANY;
                 }
                 flags.update(event.id(), (byte) bits);

@@ -89,7 +89,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 51 | player_menu | int, int id, int op, ptr data, int len | Any, deferred to the next player stage |
 
 - up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
-- player_menu op 0 opens a menu record, op 1 closes the open menu, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, and op 5 sets a window property.
+- player_menu op 0 opens a menu record, op 1 closes the open menu with a reason and a flag that is 1 when the client already knows, and without both it is a close by a plugin, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, and op 5 sets a window property.
 - Built menu views use ops 6 to 10. Op 6 opens the menu of the block at x, y, z with a reach flag, a single flag that keeps one half of a double chest, and a title. Op 10 sends a view token before an open, and the next menu that opens carries it.
 - Ops 7 to 9 start with a target, the window id or minus the token of a menu still opening. Op 7 sets an own slot with an int slot and an item, op 8 sets a typed field, and op 9 replaces the merchant level, experience and offers.
 - Op 8 fields are 1 repair item count, 2 repair cost, 3 maximum repair cost, 4 bypass of the enchantment level limit, 5 and 6 beacon primary and secondary effect, 7 a data slot with its index, 8 a crafter slot with its disabled flag, 9 the enchanting seed, 10 the three enchanting offers as key, level and cost, and 11 the lectern page.
@@ -169,7 +169,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 61 | Raids | world, sub op 0 list, 1 omen, 2 waves | raid records |
 | 70 | Remote console | sub op 0 state, 1 output text | 1 and the client address while an RCON command runs, or 0 |
 | 71 | Player entity | player, sub op 0 read a record of 44 longs, 1 write a field, 2 and 3 custom name, 4 and 5 cooldowns, 6 to 9 respawn and death spots, 10 action, 11 firework, 12 to 14 passengers, trackers and sent chunks, 15 and 16 waypoint, 17 to 19 shoulders | the record or the answer. A flags write takes the bit shifted left once plus the on bit |
-| 72 | Player client | player, sub op 0 to 18 | none, sent at once from any thread |
+| 72 | Player client | player, sub op 0 to 20 | none, sent at once from any thread |
 | 73 | Statistic | sub op, 0 with an entity id or 1 with a UUID, type key, value key, amount | the value |
 | 74 | Offline player | sub op, UUID | persistent data and saved spots. Offline reads need the main window |
 | 75 | Item | sub op 0 facts, 1 damage, 2 enchant, 3 and 4 to and from JSON, 5 modify, 6 craft, 7 saved form, 8 potion, 9 to 14 Paper data components, 15 the saved form of a stack, 16 the ticks it can be used for, 18 NBT text as JSON, 17 enchanting table offers from an item, a seed, a bookshelf count and a row count | for each row the cost, the enchantment name and the level, a row without an offer has cost 0 and an empty name |
@@ -239,7 +239,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 - The draw stub is one Java upcall that takes a draw kind from 0 to 2 and an int bound and returns a long. Rust asks it for every draw of a roll with a plugin random, so that random moves exactly as in Paper. Rolls without a plugin random never call it. An exception of the random is kept and thrown after the roll.
 
 - A mob record is id, type, uuid, world, position, velocity, yaw, pitch, health, max health, flags, target id, ticks lived, fire ticks, custom name JSON and the equipment items. Flags are 1 alive, 2 no AI, 4 name visible, 8 baby, 16 on ground and 32 living.
-- Op 105 values are a kind then the payload: 0 none, 1 long, 2 double bits as a long, 3 string. Booleans are 0 or 1, owners UUID strings, carried blocks state ids, and poses "x,y,z" in degrees. A read outside the main window fails with minus two, and writes there are queued.
+- Op 105 values are a kind then the payload: 0 none, 1 long, 2 double bits as a long, 3 string. Booleans are 0 or 1, owners UUID strings, carried blocks state ids, and poses "x,y,z" in degrees. Reads work wherever the Server thread runs plugin code and fail with minus two on other threads. Writes outside the main window are queued.
 - Op 105, 125 and 129 key and action names are in the key tables of host_species_table.rs, host_species_act.rs and plugin_thing.rs.
 - Op 105 keys:
   - every mob: glowing, invisible, silent, gravity, invulnerable, fire_ticks, freeze_ticks, fall_distance, persistent, vehicle, passengers, leash_holder, shooter, ride, unride, eject, leave;
@@ -325,7 +325,9 @@ Rust skips building an event when its byte is zero. When the join or quit byte i
 
 ## Game events
 
-Events fire on the Server thread. In the player, world and entity stages the worker lends its tile lease to the Server thread while it waits, and in the main window they run directly. In the result, flag bit 1 means cancelled.
+Events fire on the Server thread. In the player, world and entity stages of every world the worker lends its tile lease to the Server thread while it waits, and in the main window they run directly. In the result, flag bit 1 means cancelled.
+
+While a lent event runs, Java reads the blocks and entities of that lease at once. A read of anything else first stops every other tile, until the event ends. A tile that does not stop within 100 ms makes the read fail with minus two.
 
 A hit source is the attacker, the entity that dealt the hit, the damage type, the entity only the event names, a Bukkit cause or an empty text, the block and the place. Each entity is an id or minus one, a type and x, y, z, with an empty type when only the id is known. The block is 0 for none, 1 for a block that stands or 2 for one that is gone, then the world, then x, y, z unless it is 0, then the old block state for 2. The place is a flag and x, y, z when the flag is 1.
 
@@ -333,12 +335,12 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 |---|---|---|---|
 | 16 | BlockBreak | player, x, y, z, state | drop items int, exp int, minus one keeps vanilla |
 | 17 | BlockPlace | player, placed xyz, new state, old state, against xyz, hand, item | none |
-| 18 | PlayerInteract | player, action, hand, xyz, face, item | bit 2 denies the block, bit 4 denies the item |
+| 18 | PlayerInteract | player, action, hand, xyz, face, item. The action is 0 left click in the air, 1 left click on a block, 2 right click in the air and 3 right click on a block, once per click and hand | bit 2 denies the block, bit 4 denies the item |
 | 19 | DropItem | player, item | none |
 | 20 | EntityDamage | victim, hit source, damage | final damage |
 | 21 | PlayerDeath | player, hit source, message JSON, exp, keep flag, drops | bit 2 keep inventory, bit 4 keep level, bit 8 clear drops, then exp, message and drops |
 | 22 | InventoryClick | player, plugin flag, code, slot, button, mode, slots, clicked item, cursor | none |
-| 23 | InventoryClose | player, plugin flag, code, slots | none |
+| 23 | InventoryClose | player, plugin flag, code, slots, reason 0 plugin, 1 player, 2 another menu opens, 3 out of reach or gone, 4 death or the reason a plugin gave | none |
 | 24 | InventoryOpen | player, code, title JSON, slots, block mode 0 none, 1 items in the block or 2 menu only with x, y, z | none |
 | 25 | SignChange | player, xyz, front flag, four lines | four lines |
 | 26 | ToggleSneak | player, new state | none |
@@ -616,7 +618,7 @@ player_scoreboard_ops applies a batch of records to one client. Each record is a
 
 - World 0 is the overworld. Other ids return -1.
 - world_block_states takes x, y and z per position and writes a state id each, minus one when the chunk is not loaded.
-- Chunk data is not safe to read while tile stages run. Rust answers world_block_states only on the Server thread, outside the tile stages or inside a lent lease. A lent read may only touch chunks of that lease. Every other call returns -2 and Java falls back.
+- Chunk data is not safe to read while tile stages run. Rust answers world_block_states only on the Server thread, outside the tile stages or inside a lent lease. A lent read outside that lease stops the other tiles first. Every other call returns -2 and Java falls back.
 - world_set_blocks takes x, y, z and state id per record. Writes are deferred, each sends a BlockUpdate to players that see the chunk, and reads see them at once.
 - world_loaded_chunks writes keys with x in the low half and z in the high half. Rust refreshes the list in the commit phase when the chunk count changes and every twenty ticks.
 

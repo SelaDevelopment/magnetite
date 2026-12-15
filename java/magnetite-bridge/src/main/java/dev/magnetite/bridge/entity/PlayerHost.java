@@ -242,6 +242,8 @@ public final class PlayerHost {
     static final int C_TIME = 16;
     static final int C_WEATHER = 17;
     static final int C_LEVEL_EVENT = 18;
+    static final int C_DIALOG = 19;
+    static final int C_DELETE_MESSAGE = 20;
 
     private PlayerHost() {
     }

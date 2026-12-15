@@ -417,7 +417,7 @@ public final class MagnetiteWorld extends CraftWorld {
     public Collection<Entity> getNearbyEntities(BoundingBox box, @Nullable Predicate<? super Entity> filter) {
         List<Entity> out = new ArrayList<>();
         for (Entity entity : everyone()) {
-            if (box.contains(entity.getLocation().toVector()) && (filter == null || filter.test(entity))) {
+            if (box.overlaps(entity.getBoundingBox()) && (filter == null || filter.test(entity))) {
                 out.add(entity);
             }
         }

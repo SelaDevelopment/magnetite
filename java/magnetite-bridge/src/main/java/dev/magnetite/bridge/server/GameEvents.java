@@ -5,6 +5,7 @@ import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.ClientOptions;
+import dev.magnetite.bridge.entity.CloseReasons;
 import dev.magnetite.bridge.entity.MagnetiteDamageSource;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
@@ -1264,10 +1265,13 @@ final class GameEvents {
     }
 
     private InventoryView viewOf(MagnetitePlayer p, boolean plugin, int code, byte[][] own) {
-        InventoryView open = p.getOpenInventory();
+        InventoryView open = p.shownView();
         Inventory openTop = MenuViews.base(open.getTopInventory());
         if (plugin && openTop instanceof MagnetiteInventory inv && inv.menu() != null) {
-            inv.menu().receive(own);
+            // A menu that opens again already has newer contents than the window that closes.
+            if (open == p.getOpenInventory() || !p.shows(inv)) {
+                inv.menu().receive(own);
+            }
             return open;
         }
         // The typed view of the open menu.
@@ -1389,12 +1393,13 @@ final class GameEvents {
         boolean plugin = in.i32() != 0;
         int code = in.i32();
         byte[][] own = slots(in);
+        InventoryCloseEvent.Reason reason = CloseReasons.of(in.hasMore() ? in.i32() : 0);
         if (p == null) {
             return NONE;
         }
         InventoryView view = viewOf(p, plugin, code, own);
-        server.plugins().callEvent(new InventoryCloseEvent(view));
-        p.viewChanged(null);
+        server.plugins().callEvent(new InventoryCloseEvent(view, reason));
+        p.viewClosed(view);
         return NONE;
     }
 

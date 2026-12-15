@@ -3,12 +3,13 @@
 use crate::host::GameHost;
 use magnetite_jvm::wire::WireReader;
 use magnetite_protocol::packets::play::{
-    BlockDestruction, BlockEntityData, ClockUpdate, ContainerSetSlot, CustomChatCompletions,
-    EntityEvent, GameEvent, HurtAnimation, MapColorPatch, MapDecoration, MapItemData, OpenBook,
-    OpenSignEditor, PlayerInfoEntry, PlayerInfoUpdate, RemoveMobEffect, SetEquipment,
-    SetExperience, SetHealth, SetTime, UpdateMobEffect, info_action,
+    BlockDestruction, BlockEntityData, ClearDialogPlay, ClockUpdate, ContainerSetSlot,
+    CustomChatCompletions, DeleteChat, EntityEvent, GameEvent, HurtAnimation, MapColorPatch,
+    MapDecoration, MapItemData, MessageSignature, OpenBook, OpenSignEditor, PackedSignature,
+    PlayerInfoEntry, PlayerInfoUpdate, RemoveMobEffect, SetEquipment, SetExperience, SetHealth,
+    SetTime, ShowDialogPlay, UpdateMobEffect, info_action,
 };
-use magnetite_protocol::types::{BlockPos, ByteArray};
+use magnetite_protocol::types::{BlockPos, ByteArray, Holder};
 use magnetite_text::Component;
 
 /// Sub operations of the client host call.
@@ -32,6 +33,8 @@ pub(crate) mod sub {
     pub const TIME: i32 = 16;
     pub const WEATHER: i32 = 17;
     pub const LEVEL_EVENT: i32 = 18;
+    pub const DIALOG: i32 = 19;
+    pub const DELETE_MESSAGE: i32 = 20;
 }
 
 fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
@@ -330,6 +333,27 @@ impl GameHost {
                     state_id: 0,
                     slot,
                     item: before,
+                });
+            }
+            sub::DIALOG => {
+                // Zero closes the open dialog, one shows a registered one, two shows its NBT.
+                let dialog = match r.int().ok_or(-1)? {
+                    0 => {
+                        link.send(&ClearDialogPlay);
+                        return Ok(());
+                    }
+                    1 => magnetite_data::network::registry("minecraft:dialog")
+                        .and_then(|reg| reg.id_of(r.str()?))
+                        .map(|id| Holder::Reference(id as i32))
+                        .ok_or(-1)?,
+                    _ => Holder::Direct(nbt(r.bytes().ok_or(-1)?)?),
+                };
+                link.send(&ShowDialogPlay { dialog });
+            }
+            sub::DELETE_MESSAGE => {
+                let full = r.bytes().and_then(|b| b.try_into().ok()).ok_or(-1)?;
+                link.send(&DeleteChat {
+                    signature: PackedSignature::Full(Box::new(MessageSignature(full))),
                 });
             }
             sub::SIGN_EDITOR => {

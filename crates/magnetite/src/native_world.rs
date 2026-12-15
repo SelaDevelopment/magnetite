@@ -69,7 +69,7 @@ impl NativeWorld {
                 tile.world == self.id() && world_access::read_blocks(&flat, &mut put)
             }
             // The main window may read every loaded world.
-            _ if world_access::game(|_| ()).is_some() => {
+            _ if world_access::in_main_window() => {
                 if !self.loaded() {
                     return Err(Error::WorldNotLoaded(self.id()));
                 }

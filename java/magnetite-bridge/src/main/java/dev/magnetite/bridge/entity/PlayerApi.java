@@ -7,6 +7,7 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.dialog.DialogNbt;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.ItemOps;
 import dev.magnetite.bridge.inventory.MagnetiteInventoryView;
@@ -17,6 +18,9 @@ import dev.magnetite.bridge.server.Text;
 import dev.magnetite.bridge.world.StateBlockData;
 import dev.magnetite.bridge.world.TileSnapshot;
 import io.papermc.paper.ban.BanListType;
+import io.papermc.paper.datacomponent.DataComponentTypes;
+import io.papermc.paper.datacomponent.item.WrittenBookContent;
+import io.papermc.paper.dialog.Dialog;
 import io.papermc.paper.entity.PlayerGiveResult;
 import io.papermc.paper.math.Position;
 import java.net.InetAddress;
@@ -37,6 +41,9 @@ import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import net.kyori.adventure.chat.SignedMessage;
+import net.kyori.adventure.dialog.DialogLike;
+import net.kyori.adventure.inventory.Book;
 import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Axis;
@@ -375,6 +382,37 @@ public abstract class PlayerApi extends PlayerBase {
             throw new IllegalArgumentException("Book must be Material.WRITTEN_BOOK");
         }
         client(PlayerHost.C_BOOK, new Wire.Writer().bytes(ItemCodec.encode(book)));
+    }
+
+    @Override
+    public void openBook(Book book) {
+        ItemStack item = ItemStack.of(Material.WRITTEN_BOOK);
+        item.setData(DataComponentTypes.WRITTEN_BOOK_CONTENT,
+                WrittenBookContent.writtenBookContent(Text.toPlain(book.title()), Text.toPlain(book.author()))
+                        .addPages(book.pages())
+                        .build());
+        openBook(item);
+    }
+
+    @Override
+    public void showDialog(DialogLike dialog) {
+        if (!(dialog instanceof Dialog known)) {
+            throw new IllegalArgumentException("Not a dialog of the server, " + dialog);
+        }
+        Object written = DialogNbt.of(known);
+        Wire.Writer w = new Wire.Writer();
+        client(PlayerHost.C_DIALOG, written instanceof String key
+                ? w.i32(1).text(key) : w.i32(2).bytes(Nbt.encode(written)));
+    }
+
+    @Override
+    public void closeDialog() {
+        client(PlayerHost.C_DIALOG, new Wire.Writer().i32(0));
+    }
+
+    @Override
+    public void deleteMessage(SignedMessage.Signature signature) {
+        client(PlayerHost.C_DELETE_MESSAGE, new Wire.Writer().bytes(signature.bytes()));
     }
 
     @Override

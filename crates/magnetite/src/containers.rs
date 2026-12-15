@@ -27,6 +27,17 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Why a menu closes, as plugins see it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum CloseReason {
+    Plugin = 0,
+    Player = 1,
+    OpenNew = 2,
+    CantUse = 3,
+    Death = 4,
+    Disconnect = 5,
+}
+
 /// Where an open menu keeps its items.
 #[derive(Debug, Clone)]
 enum Backing {
@@ -581,7 +592,7 @@ fn lid_event(level: &mut dyn Level, pos: [i32; 3], count: i32, opened: bool, by:
 }
 
 fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
-    close_open(ctx, false);
+    close_open(ctx, false, CloseReason::OpenNew as i32);
     let from_plugin = sim(ctx).is_some_and(|s| std::mem::take(&mut s.menus.plugin_pending));
     if !from_plugin
         && crate::plugin_events::menu_open(ctx.id, &open.menu, backing_block(&open.backing))
@@ -658,7 +669,12 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
                 s.menus.plugin_pending = false;
             }
         }
-        1 => close_open(ctx, true),
+        1 => {
+            // The reason a plugin gave and whether the client already knows.
+            let mut r = magnetite_jvm::wire::WireReader::new(data);
+            let reason = r.int().unwrap_or(CloseReason::Plugin as i32);
+            close_open(ctx, r.int().is_none_or(|quiet| quiet == 0), reason);
+        }
         3 => plugin_open_station(ctx, data),
         4 => plugin_open_merchant(ctx, data),
         6..=10 => plugin_view_op(ctx, op, data),
@@ -1188,13 +1204,13 @@ pub(crate) fn open_merchant(
 }
 
 /// Closes the open menu, returning and dropping what it holds.
-fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool) {
+fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool, reason: i32) {
     let Some(mut open) = sim(ctx).and_then(|s| s.menus.open.take()) else {
         return;
     };
     let plugin = sim(ctx).is_some_and(|s| s.menus.plugin.take() == Some(open.menu.id));
     sync_in(ctx, &mut open);
-    crate::plugin_events::menu_close(ctx.id, plugin, &open.menu);
+    crate::plugin_events::menu_close(ctx.id, plugin, &open.menu, reason);
     open.menu.removed();
     sync_out(ctx, &mut open);
     if let Some(s) = sim(ctx) {
@@ -2016,7 +2032,7 @@ fn close(ctx: &mut PlayerCtx<'_, '_, '_>, cid: i32) {
         return;
     }
     if sim(ctx).is_some_and(|s| s.menus.open.as_ref().is_some_and(|o| o.menu.id == cid)) {
-        close_open(ctx, false);
+        close_open(ctx, false, CloseReason::Player as i32);
     }
 }
 
@@ -2093,7 +2109,7 @@ fn set_beacon(ctx: &mut PlayerCtx<'_, '_, '_>, p: SetBeacon) {
             }
         });
     }
-    close_open(ctx, true);
+    close_open(ctx, true, CloseReason::Player as i32);
 }
 
 fn place_recipe(ctx: &mut PlayerCtx<'_, '_, '_>, p: PlaceRecipe) {
@@ -2321,7 +2337,7 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
         send_init(ctx);
     }
     if crate::survival::is_dead(ctx.player) {
-        close_open(ctx, true);
+        close_open(ctx, true, CloseReason::Death as i32);
     }
     apply_pulses(ctx);
     let last = sim(ctx).map_or(0, |s| s.menus.last_conduit);
@@ -2365,7 +2381,7 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
         if let Some(s) = sim(ctx) {
             s.menus.open = Some(open);
         }
-        close_open(ctx, true);
+        close_open(ctx, true, CloseReason::CantUse as i32);
         return;
     }
     let reload = match open.backing {
@@ -3160,6 +3176,16 @@ pub(crate) struct Released {
     pub viewers: Vec<(String, [i32; 3])>,
     /// Stacks to drop where the player stood, the cursor and the crafting inputs.
     pub drops: Vec<ItemStack>,
+}
+
+/// Tells plugins that the open menu of a leaving player closes.
+pub(crate) fn quit_event(id: i32, e: &GameEntity) {
+    if let Some(p) = e.player()
+        && let Some(open) = &p.menus.open
+    {
+        let plugin = p.menus.plugin == Some(open.menu.id);
+        crate::plugin_events::menu_close(id, plugin, &open.menu, CloseReason::Disconnect as i32);
+    }
 }
 
 /// Takes the open menus from a leaving player like a disconnect close in vanilla.

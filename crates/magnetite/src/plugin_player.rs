@@ -650,11 +650,7 @@ impl GameHost {
         }
         match op {
             sub::READ => {
-                let live = crate::world_access::game(|g| {
-                    // Safe because the main window runs no stage that writes entities.
-                    let e = unsafe { g.entities.get_shared(id) }?;
-                    record_of(g, e)
-                });
+                let live = crate::world_access::entity(id, record_of).flatten();
                 let mut ops = self.player_ops.lock();
                 let mut rec = match live.flatten() {
                     Some(r) => {
@@ -696,9 +692,7 @@ impl GameHost {
                     w.str(n.as_deref().unwrap_or(""));
                     return Ok(());
                 }
-                let name = crate::world_access::game(|g| {
-                    // Safe because the main window runs no stage that writes entities.
-                    let e = unsafe { g.entities.get_shared(id) }?;
+                let name = crate::world_access::entity(id, |_, e| {
                     match e.meta.get(entity::DATA_CUSTOM_NAME.index) {
                         Some(MetaValue::OptionalComponent(Some(c))) => {
                             Some(c.to_json().to_string())
@@ -706,6 +700,7 @@ impl GameHost {
                         _ => Some(String::new()),
                     }
                 })
+                .flatten()
                 .flatten()
                 .unwrap_or_default();
                 w.str(&name);
@@ -731,11 +726,10 @@ impl GameHost {
                         });
                 let left = match queued {
                     Some(t) => t,
-                    None => crate::world_access::game(|g| {
-                        // Safe because the main window runs no stage that writes entities.
-                        let e = unsafe { g.entities.get_shared(id) }?;
+                    None => crate::world_access::entity(id, |g, e| {
                         Some(e.player()?.actions.cooldown_left(&group, g.tick))
                     })
+                    .flatten()
                     .flatten()
                     .unwrap_or(0),
                 };
@@ -765,12 +759,11 @@ impl GameHost {
                         });
                 let (spawn, death) = match queued {
                     Some(v) => v,
-                    None => crate::world_access::game(|g| {
-                        // Safe because the main window runs no stage that writes entities.
-                        let e = unsafe { g.entities.get_shared(id) }?;
+                    None => crate::world_access::entity(id, |_, e| {
                         let st = &e.player()?.survival;
                         Some((st.spawn.clone(), st.last_death))
                     })
+                    .flatten()
                     .flatten()
                     .ok_or(-2)?,
                 };
@@ -845,9 +838,10 @@ impl GameHost {
                         });
                 let tag = match queued {
                     Some(t) => t,
-                    None => crate::world_access::game(|g| {
-                        Some(g.ent(id)?.player()?.plugin.shoulders[side].clone())
+                    None => crate::world_access::entity(id, |_, e| {
+                        Some(e.player()?.plugin.shoulders[side].clone())
                     })
+                    .flatten()
                     .flatten()
                     .ok_or(-2)?,
                 };
@@ -922,17 +916,17 @@ impl GameHost {
                         });
                 let (color, style) = match queued {
                     Some(v) => v,
-                    None => crate::world_access::game(|g| {
-                        let uuid = g.ent(id)?.uuid;
+                    None => crate::world_access::entity(id, |g, e| {
                         Some(
                             g.world
                                 .cmd
                                 .waypoint_icons
-                                .get(&uuid)
+                                .get(&e.uuid)
                                 .cloned()
                                 .unwrap_or((None, None)),
                         )
                     })
+                    .flatten()
                     .flatten()
                     .ok_or(-2)?,
                 };
