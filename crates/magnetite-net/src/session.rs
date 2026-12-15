@@ -1820,9 +1820,20 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
 mod tests {
     use super::*;
 
+    type Payloads = (Arc<Vec<Vec<u8>>>, &'static [u8]);
+
+    // The payloads before any test adds entries of its own.
+    fn clean_payloads() -> &'static Payloads {
+        static CLEAN: OnceLock<Payloads> = OnceLock::new();
+        CLEAN.get_or_init(registry_payloads)
+    }
+
     #[test]
     fn registry_payloads_carry_full_entries() {
-        let (registries, tags) = registry_payloads();
+        let (registries, tags) = clean_payloads();
+        let added = b"session_test";
+        let clean = |p: &Vec<u8>| p.windows(added.len()).all(|w| w != added);
+        assert!(registries.iter().all(clean));
         assert!(registries.len() > 10);
         // Paper's raw chat type comes last among the chat types.
         let chat = network::registry("minecraft:chat_type").unwrap();
@@ -1838,7 +1849,7 @@ mod tests {
         // Writes the payloads for the vanilla codec checks when asked.
         if let Ok(path) = std::env::var("MAGNETITE_REGISTRY_PAYLOADS_OUT") {
             let mut out = Vec::new();
-            for p in registries.iter().map(Vec::as_slice).chain([tags]) {
+            for p in registries.iter().map(Vec::as_slice).chain([*tags]) {
                 out.extend_from_slice(&(p.len() as u32).to_le_bytes());
                 out.extend_from_slice(p);
             }
@@ -1927,6 +1938,7 @@ mod tests {
 
     #[test]
     fn data_pack_biomes_reach_the_registry_sync() {
+        clean_payloads();
         magnetite_data::biomes::add("session_test:glade", Default::default(), vec![10, 0]);
         let key = b"session_test:glade";
         for known in [true, false] {
@@ -1941,6 +1953,7 @@ mod tests {
 
     #[test]
     fn data_pack_enchantments_reach_the_registry_sync() {
+        clean_payloads();
         let id = magnetite_data::network::add_pack_entry(
             "minecraft:enchantment",
             "session_test:heavy",
