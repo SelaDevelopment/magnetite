@@ -1,6 +1,7 @@
 // Room on the stack for Java on threads that Rust made.
 
 use std::cell::Cell;
+#[cfg(windows)]
 use std::hint::black_box;
 
 thread_local! {
