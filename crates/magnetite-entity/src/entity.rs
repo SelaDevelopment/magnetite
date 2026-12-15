@@ -90,6 +90,10 @@ pub trait Level: BlockView {
     fn can_harm_player(&self, _attacker: i32, _victim: i32) -> bool {
         true
     }
+    /// False when two entities share a team without friendly fire.
+    fn teams_allow(&self, _a: i32, _b: i32) -> bool {
+        true
+    }
     /// Light level at a block including sky light.
     fn light_at(&self, _x: i32, _y: i32, _z: i32) -> i32 {
         15
@@ -703,6 +707,20 @@ pub enum GameOp {
     CreakingHurt {
         /// Heart block.
         heart: [i32; 3],
+    },
+    /// A puffed up puffer fish touches an entity.
+    Sting {
+        /// Puffer fish id.
+        fish: i32,
+        /// Entity it touches.
+        target: i32,
+        /// How blown up it is.
+        state: i32,
+    },
+    /// An elder guardian curses the players around it.
+    ElderCurse {
+        /// Elder guardian id.
+        mob: i32,
     },
     /// An evoker turns a blue sheep red.
     Wololo {
@@ -1514,7 +1532,7 @@ impl<P> Entity<P> {
         }
     }
 
-    fn block_pos(&self) -> [i32; 3] {
+    pub(crate) fn block_pos(&self) -> [i32; 3] {
         [
             mth::floor(self.pos.x),
             mth::floor(self.pos.y),

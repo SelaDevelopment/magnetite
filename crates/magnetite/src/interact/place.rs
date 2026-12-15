@@ -956,6 +956,19 @@ pub(crate) fn build_limit_message(p: &crate::game::GameEntity, too_high: bool, l
     }
 }
 
+/// The entity type a spawn egg brings.
+pub(crate) fn egg_kind(egg: &ItemStack) -> Option<&'static str> {
+    const DATA: &str = "minecraft:entity_data";
+    if let Some(ComponentValue::TypedData(d)) = stack::patched(egg, DATA) {
+        let kind = u32::try_from(d.kind).ok()?;
+        return magnetite_data::entities::by_id(kind).map(|k| k.name);
+    }
+    if egg.is_empty() || stack::removed(egg, DATA) {
+        return None;
+    }
+    stack::default_component(egg, DATA).and_then(|v| v["id"].as_str())
+}
+
 // Spawn eggs create their mob where the click lands.
 fn spawn_egg(
     ctx: &mut PlayerCtx<'_, '_, '_>,
@@ -963,21 +976,7 @@ fn spawn_egg(
     uctx: &mut UseContext,
     clicked: Pos,
 ) -> UseResult {
-    // The type the stack's entity data names.
-    let patched_kind = match stack::patched(&uctx.item, "minecraft:entity_data") {
-        Some(ComponentValue::TypedData(d)) => u32::try_from(d.kind)
-            .ok()
-            .and_then(magnetite_data::entities::by_id)
-            .map(|k| k.name),
-        _ => None,
-    };
-    let default_kind = || {
-        (!stack::removed(&uctx.item, "minecraft:entity_data"))
-            .then(|| stack::default_component(&uctx.item, "minecraft:entity_data"))
-            .flatten()
-            .and_then(|v| v["id"].as_str())
-    };
-    let Some(kind) = patched_kind.or_else(default_kind) else {
+    let Some(kind) = egg_kind(&uctx.item) else {
         return UseResult::Pass;
     };
     // An egg on a mob or trial spawner sets what it spawns.
@@ -1058,8 +1057,8 @@ const OP_ONLY_DATA: [&str; 3] = [
     "minecraft:spawner_minecart",
 ];
 
-// What the egg stack gives the new entity.
-fn egg_stack_config(
+/// What the egg stack gives the new entity.
+pub(crate) fn egg_stack_config(
     mut e: magnetite_entity::Entity<std::convert::Infallible>,
     item: &ItemStack,
     kind: &str,

@@ -42,6 +42,12 @@ impl Game {
             GameOp::HorseTamed { horse, player } => self.horse_tamed(horse, player),
             GameOp::VillagerGossip { villager, target } => self.villager_gossip(villager, target),
             GameOp::LevelEvent { event, pos, data } => self.entity_level_event(event, pos, data),
+            GameOp::Sting {
+                fish,
+                target,
+                state,
+            } => self.sting(fish, target, state),
+            GameOp::ElderCurse { mob } => self.elder_curse(mob),
             GameOp::Wololo { sheep } => self.wololo(sheep),
             GameOp::RaidLeader { mob } => self.raids.lead(mob),
             GameOp::UniversalAnger { mob } => self.universal_anger(mob),

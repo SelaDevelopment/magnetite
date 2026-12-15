@@ -3,14 +3,20 @@
 use crate::advancements::{Arg, DmgF, EntF};
 use crate::combat::is_tame;
 use crate::game::{Game, GameEntity};
-use crate::names::holder;
+use crate::names::{display_name, holder};
 use crate::scores::count;
 use crate::stats::{self, Kind};
+use crate::survival::CombatEntry;
+use crate::survival::damage::Striker;
+use crate::survival::death::death_message;
 use magnetite_block::flags;
 use magnetite_command::rules::id::MOB_GRIEFING;
 use magnetite_command::score::{COLORS, Scoreboard};
+use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_entity::{DamageSource, Effect, Kill, Store, Vec3, new_item};
+use magnetite_protocol::packets::play::SystemChat;
 use magnetite_protocol::types::ItemStack;
+use magnetite_text::Component;
 
 /// The same hit with the owner of the tame wolf behind it.
 pub(crate) fn with_tamer(entities: &mut Store<GameEntity>, mut src: DamageSource) -> DamageSource {
@@ -28,6 +34,20 @@ fn team_kill(board: &mut Scoreboard, prefix: &str, scorer: &str, other: &str) {
     if let Some(c) = color {
         count(board, &format!("{prefix}.{}", COLORS[c].name()), scorer);
     }
+}
+
+// Plugins may change or stop the message about a dead pet.
+fn pet_death(pet: &GameEntity, message: Component) -> Option<Component> {
+    let Some(mut a) = hooks::fire(ids::PET_DEATH, |p| {
+        p.entity(pet.id, pet.kind.name, pet.pos.to_array())
+            .str(&message.to_json().to_string());
+    }) else {
+        return Some(message);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    Some(a.str().map_or(message, |s| Component::from_json_str(&s)))
 }
 
 // What the kill triggers read.
@@ -57,6 +77,7 @@ impl Game {
         if player {
             count(&mut self.world.cmd.scoreboard, "deathCount", &name);
         }
+        self.tell_owner(kill.victim, &kill.src);
         let killer = kill.credit.and_then(|id| self.entities.get(id));
         let killer = killer.map(|k| (k.id, k.kind.name, k.is_player(), holder(k)));
         if let Some((id, killer_kind, by_player, killer_name)) = killer {
@@ -155,6 +176,54 @@ impl Game {
             if shown {
                 v.link.send_raw(message.clone());
             }
+        }
+    }
+
+    // The owner of a pet reads how it died.
+    fn tell_owner(&mut self, pet: i32, src: &DamageSource) {
+        if !crate::survival::rules::show_death_messages() {
+            return;
+        }
+        let Some(dead) = self.entities.get(pet) else {
+            return;
+        };
+        let Some(owner) = dead.owner_uuid() else {
+            return;
+        };
+        let Some(id) = self
+            .views
+            .iter()
+            .find(|(_, v)| v.link.uuid() == owner)
+            .map(|(id, _)| *id)
+        else {
+            return;
+        };
+        let teams = &self.world.cmd.scoreboard;
+        let tick = self.tick;
+        let blow = CombatEntry {
+            src: *src,
+            attacker: Striker::behind(teams, &mut self.entities, src),
+            fall_distance: 0.0,
+            tick,
+            damage: 1.0,
+            fall_location: None,
+        };
+        let Some(dead) = self.entities.get(pet) else {
+            return;
+        };
+        let blow = CombatEntry {
+            fall_distance: dead.fall_distance as f32,
+            ..blow
+        };
+        let message = death_message(&display_name(Some(teams), dead), &[blow], tick);
+        let Some(message) = pet_death(dead, message) else {
+            return;
+        };
+        if let Some(v) = self.views.get(&id) {
+            v.link.send(&SystemChat {
+                message,
+                overlay: false,
+            });
         }
     }
 

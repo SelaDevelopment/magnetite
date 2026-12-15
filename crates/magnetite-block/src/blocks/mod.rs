@@ -28,7 +28,8 @@ pub(crate) mod util;
 mod vault;
 
 pub use attached::{
-    facing_front, lectern_turned, segment, sign_clicks, sign_editable, sign_entity, wind_extinguish,
+    douse, facing_front, lectern_turned, segment, sign_clicks, sign_editable, sign_entity,
+    wind_extinguish,
 };
 pub use bed::{blow_up_bed, break_straw_bed, is_bed, is_straw_bed};
 pub use cauldron::{is_water_potion, water_potion_stack};

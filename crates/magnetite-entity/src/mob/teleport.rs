@@ -1,10 +1,13 @@
 // Enderman and shulker teleports with their game events.
 
+use crate::birth::SpawnReason;
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::gameevent::{GameEvent, containing};
 use crate::math::{Aabb, Vec3};
 use crate::mob_hooks::{self, escape};
 use magnetite_data::blocks::{self, Fluid};
+use magnetite_data::entity_data::shulker;
+use magnetite_protocol::types::MetaValue;
 
 fn tag_has(state: u32, tag: &str) -> bool {
     super::control::in_block_tag(state, tag)
@@ -63,10 +66,49 @@ impl<P> Entity<P> {
     }
 
     /// Notes damage a shulker may answer with a teleport.
-    pub(crate) fn shulker_hurt_note(&mut self) {
+    pub(crate) fn shulker_hurt_note(&mut self, src: &DamageSource) {
         let m = self.m();
         if m.health < m.max_health * 0.5 && self.rng.next_int(4) == 0 {
             self.m().x.teleports = 1;
+        } else if src.note.bullet && self.peek() != 0 {
+            let m = self.m();
+            m.x.teleports = 1;
+            m.x.duplicates = true;
+        }
+    }
+
+    // How far a shulker is open.
+    fn peek(&self) -> i8 {
+        match self.meta.get(shulker::DATA_PEEK_ID.index) {
+            Some(MetaValue::Byte(b)) => *b,
+            _ => 0,
+        }
+    }
+
+    // A shulker that got away from a bullet may leave another one behind.
+    fn shulker_duplicate(&mut self, level: &impl Level, old: Vec3, fx: &mut Vec<Effect>) {
+        let area = self.size().at(old).inflate(8.0, 8.0, 8.0);
+        let mut near = Vec::new();
+        level.entities_near(&area, &mut near);
+        let others = near
+            .iter()
+            .filter(|n| n.id != self.id && n.kind == self.kind.id && n.alive)
+            .filter(|n| n.bbox().intersects(&area))
+            .count();
+        let here = usize::from(self.bbox().intersects(&area));
+        if self.rng.next_float() < ((others + here) as f32 - 1.0) / 5.0 {
+            return;
+        }
+        let Some(mut child) = super::new_mob(0, self.kind, old, crate::entity::entity_rng()) else {
+            return;
+        };
+        let color = shulker::DATA_COLOR_ID.index;
+        if let Some(c) = self.meta.get(color) {
+            child.meta.init(color, c.clone());
+        }
+        child.birth.reason = SpawnReason::Breeding;
+        if let Some(child) = mob_hooks::shulker_duplicate(self, child) {
+            fx.push(Effect::Spawn(Box::new(child)));
         }
     }
 
@@ -199,13 +241,14 @@ impl<P> Entity<P> {
                 [-1, 0, 0],
                 [1, 0, 0],
             ];
-            let face = steps.iter().copied().find(|d| {
+            let face = steps.iter().position(|d| {
                 let s = level.block(t[0] + d[0], t[1] + d[1], t[2] + d[2]);
                 blocks::collision_boxes(s) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
             });
-            let Some(d) = face else {
+            let Some(face) = face else {
                 continue;
             };
+            let d = steps[face];
             let against = level.block(t[0] + d[0], t[1] + d[1], t[2] + d[2]);
             if tag_has(against, "minecraft:shulker_does_not_teleport_to") {
                 continue;
@@ -224,6 +267,12 @@ impl<P> Entity<P> {
             self.pos = Vec3::new(t[0] + 0.5, t[1], t[2] + 0.5);
             self.needs_sync = true;
             self.game_event_at(GameEvent::Teleport, crate::gameevent::center(old), None, fx);
+            self.meta.set(
+                shulker::DATA_ATTACH_FACE_ID.index,
+                MetaValue::Direction(face as i32),
+            );
+            self.meta
+                .set(shulker::DATA_PEEK_ID.index, MetaValue::Byte(0));
             self.set_target(level, None, crate::entity_events::reason::UNKNOWN);
             return true;
         }
@@ -251,7 +300,11 @@ impl<P> Entity<P> {
                 }
             }
             "shulker" if tries > 0 => {
-                self.shulker_teleport(level, fx);
+                let old = self.pos;
+                let duplicates = std::mem::take(&mut self.m().x.duplicates);
+                if self.shulker_teleport(level, fx) && duplicates {
+                    self.shulker_duplicate(level, old, fx);
+                }
             }
             _ => {}
         }

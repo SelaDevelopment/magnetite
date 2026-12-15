@@ -256,6 +256,26 @@ pub mod ids {
         GATEWAY_TRAVEL = 273;
         /// An entity comes out of a portal.
         PORTAL_EXIT = 274;
+        /// A player names an entity with a name tag.
+        NAME_ENTITY = 275;
+        /// A ridden horse starts a jump.
+        HORSE_JUMP = 276;
+        /// A player locks or unlocks the age of a baby.
+        AGE_LOCK = 277;
+        /// A bat falls asleep or wakes.
+        BAT_SLEEP = 278;
+        /// A puffer fish blows up or shrinks.
+        PUFF = 279;
+        /// A shulker makes another one.
+        SHULKER_DUPLICATE = 280;
+        /// An elder guardian curses a player.
+        ELDER_CURSE = 281;
+        /// A strider starts or stops shivering.
+        STRIDER_COLD = 282;
+        /// The owner of a pet is told how it died.
+        PET_DEATH = 283;
+        /// A water bottle breaks near entities.
+        WATER_SPLASH = 284;
     }
 
     /// A block spreads to another block.

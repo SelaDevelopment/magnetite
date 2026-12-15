@@ -293,6 +293,13 @@ impl Level for LeaseView<'_, '_> {
         crate::combat::can_harm_ids(Some(self.teams), attacker, victim)
     }
 
+    fn teams_allow(&self, a: i32, b: i32) -> bool {
+        match (self.covered_entity(a), self.covered_entity(b)) {
+            (Some(a), Some(b)) => crate::combat::teams_allow(self.teams, a, b),
+            _ => true,
+        }
+    }
+
     fn spectator(&self, id: i32) -> bool {
         self.covered_entity(id)
             .and_then(|e| e.player())

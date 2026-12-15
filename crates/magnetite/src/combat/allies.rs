@@ -58,6 +58,14 @@ fn same_team(teams: Option<&Scoreboard>, me: &GameEntity, other: &GameEntity) ->
     team(teams, me).is_some_and(|t| team(teams, other) == Some(t))
 }
 
+/// False when two entities share a team without friendly fire.
+pub(crate) fn teams_allow(teams: &Scoreboard, a: &GameEntity, b: &GameEntity) -> bool {
+    let Some(mine) = teams.team_of(&holder(a)) else {
+        return true;
+    };
+    mine.friendly_fire || team(Some(teams), b) != Some(mine.name.as_str())
+}
+
 // Whether one entity takes another for an ally.
 fn considers(teams: Option<&Scoreboard>, me: &GameEntity, other: &GameEntity) -> bool {
     if is_tame(me) {

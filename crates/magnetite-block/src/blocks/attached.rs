@@ -653,6 +653,38 @@ fn extinguish(level: &mut dyn Level, state: u32, pos: Pos) {
     crate::game_event(level, crate::GameEvent::BlockChange, pos, None, None);
 }
 
+/// Water puts out what burns at a block. The closure sees the new state and may refuse it.
+pub fn douse(
+    level: &mut dyn Level,
+    pos: Pos,
+    by: Option<i32>,
+    refuses: &mut dyn FnMut(u32) -> bool,
+) {
+    let s = level.block(pos);
+    if in_tag(s, "minecraft:fire") {
+        if !refuses(0) {
+            crate::update::destroy_block_by(level, pos, false, by, 512);
+        }
+        return;
+    }
+    let candle = magnetite_data::block_data::is_a(s, "AbstractCandleBlock");
+    let campfire = in_tag(s, "minecraft:campfires");
+    if !(candle || campfire) || !flag(s, "lit") {
+        return;
+    }
+    let out = with_flag(s, "lit", false);
+    if refuses(out) {
+        return;
+    }
+    if candle {
+        extinguish(level, s, pos);
+        return;
+    }
+    level.level_event(1009, pos, 0);
+    crate::game_event(level, crate::GameEvent::BlockChange, pos, by, None);
+    set(level, pos, out);
+}
+
 /// A wind burst puts out a lit candle or candle cake.
 pub fn wind_extinguish(level: &mut dyn Level, pos: Pos) -> bool {
     let s = level.block(pos);

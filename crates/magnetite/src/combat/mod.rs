@@ -23,12 +23,12 @@ mod spear_tests;
 mod tests;
 
 pub(crate) use aim::{Aim, clip_with_fluids};
-pub(crate) use allies::{allied, can_harm_ids, is_tame, player_hit_allowed};
+pub(crate) use allies::{allied, can_harm_ids, is_tame, player_hit_allowed, teams_allow};
 pub(crate) use attack::{Arena, SpinHit, gear_of, player_attack, smash_landing};
 pub(crate) use effects::{apply as apply_fired, ignite};
 pub(crate) use item_hit::item_hit;
 pub(crate) use magnetite_entity::item_info::swing_packet;
-pub(crate) use mob_melee::melee as mob_melee;
+pub(crate) use mob_melee::{hurt_player, melee as mob_melee};
 pub(crate) use spear::mob_charge;
 pub(crate) use strike::{strike, tint_arrow};
 pub(crate) use weapon::{creative, disable_blocking, mob_disables_blocking, pierces, wear_slot};

@@ -9,6 +9,7 @@ pub(crate) mod potions;
 mod riding;
 mod spin;
 mod throw;
+mod water;
 
 pub(crate) use interact::{attack, chest_read, chest_write, interact, packet, use_on_block};
 pub(crate) use interact::{bind_to_knot, consume_one, tick_leashed};

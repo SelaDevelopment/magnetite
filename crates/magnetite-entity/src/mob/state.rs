@@ -2,7 +2,7 @@
 
 use super::Species;
 use crate::birth::SpawnReason;
-use crate::entity::{DamageSource, Effect, Entity, Level};
+use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::math::Rng;
 use crate::orb::{new_orb, orb_value};
 use magnetite_data::entity_data::{ageable_mob, entity, piglin, zoglin, zombie};
@@ -10,6 +10,15 @@ use magnetite_protocol::types::MetaValue;
 
 /// Age of a newborn.
 pub const BABY_AGE: i32 = -24000;
+
+/// Age of a new baby of a type.
+pub fn baby_age(name: &str) -> i32 {
+    if name == "minecraft:sniffer" {
+        2 * BABY_AGE
+    } else {
+        BABY_AGE
+    }
+}
 /// Ticks of love after feeding.
 pub const LOVE_TICKS: i32 = 600;
 /// Cooldown after breeding.
@@ -138,6 +147,10 @@ pub struct MobState {
     pub(crate) cube: Option<Box<super::cube::CubeSteer>>,
     /// Raised spear and the entities it stabbed.
     pub charge: Option<Box<super::spear::Charge>>,
+    /// Ticks of particles after the age was locked or unlocked.
+    pub lock_show: i32,
+    /// A shulker that a bullet hit may make another one.
+    pub duplicates: bool,
 }
 
 impl MobState {
@@ -201,6 +214,8 @@ impl MobState {
             nautilus: None,
             convert: super::convert::state_for(name),
             charge: None,
+            lock_show: 0,
+            duplicates: false,
         }
     }
 }
@@ -391,6 +406,14 @@ impl<P> Entity<P> {
         }
     }
 
+    /// Turns a new mob into a baby. False for a type without babies.
+    pub fn make_baby(&mut self) -> bool {
+        if self.baby_slot().is_some() || super::nbt::saves_age(self.kind.name) {
+            self.apply_age(baby_age(self.kind.name));
+        }
+        self.is_young()
+    }
+
     /// Sets the growing age and the baby flag. Mobs that never grow up only take the flag.
     pub fn apply_age(&mut self, age: i32) {
         let baby = age < 0;
@@ -434,6 +457,7 @@ impl<P> Entity<P> {
                 self.broadcast_event(18, fx);
             }
         }
+        self.tick_age_lock(fx);
         self.tick_fire(level, tick, fx);
         self.tick_freezing(level, tick, fx);
         self.tick_air(level, fx);
@@ -463,7 +487,10 @@ impl<P> Entity<P> {
                     crate::math::mth::floor(self.pos.y),
                     crate::math::mth::floor(self.pos.z),
                 ];
-                fx.push(Effect::Game(crate::entity::GameOp::PlaceSnow(p)));
+                fx.push(Effect::Game(GameOp::PlaceSnow(p)));
+            }
+            "elder_guardian" if (self.age as i64 + i64::from(self.id)) % 1200 == 0 => {
+                fx.push(Effect::Game(GameOp::ElderCurse { mob: self.id }));
             }
             "warden" if self.age.is_multiple_of(120) => {
                 let Some(darkness) = magnetite_data::registries::MOB_EFFECT.id("darkness") else {
@@ -693,7 +720,8 @@ impl<P> Entity<P> {
         }
     }
 
-    fn extinguish(&mut self) {
+    /// Puts a burning mob out.
+    pub fn extinguish(&mut self) {
         self.m().x.fire_ticks = 0;
         let shown = self.fire_shown(false);
         self.set_shared_flag(0, shown);
@@ -738,7 +766,7 @@ pub fn breed_child<P>(a: &Entity<P>, b: &Entity<P>) -> Option<Entity<std::conver
         return None;
     }
     let mut child = super::new_mob(0, a.kind, a.pos, crate::entity::entity_rng())?;
-    child.apply_age(BABY_AGE);
+    child.apply_age(baby_age(a.kind.name));
     if let (Some(cm), Some(pa)) = (child.mob_mut(), a.mob()) {
         cm.sheep_color = pa.sheep_color;
         let color = cm.sheep_color;

@@ -217,6 +217,58 @@ pub fn splash(
     Some(out)
 }
 
+/// Entities a water bottle reaches.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct WaterSplash {
+    /// Entities water harms.
+    pub hurt: Vec<i32>,
+    /// Axolotls that get air.
+    pub wet: Vec<i32>,
+    /// Entities on fire.
+    pub put_out: Vec<i32>,
+}
+
+/// True when a plugin listens to water bottles.
+pub fn water_listening() -> bool {
+    hooks::listening(ids::WATER_SPLASH)
+}
+
+/// A water bottle broke. None when cancelled.
+pub fn water_splash(
+    potion: Named<'_>,
+    item: &ItemStack,
+    (victim, block): (Option<i32>, Option<([i32; 3], i32)>),
+    reached: &WaterSplash,
+    name: &dyn Fn(i32) -> Option<Named<'static>>,
+) -> Option<WaterSplash> {
+    let Some(mut a) = hooks::fire(ids::WATER_SPLASH, |p| {
+        potion.write(p);
+        p.item(item);
+        write_hit(p, victim, block);
+        for list in [&reached.hurt, &reached.wet, &reached.put_out] {
+            let names: Vec<_> = list.iter().filter_map(|&id| name(id)).collect();
+            p.int(names.len() as i32);
+            for n in names {
+                n.write(p);
+            }
+        }
+    }) else {
+        return Some(reached.clone());
+    };
+    if a.cancelled() {
+        return None;
+    }
+    let mut read = |old: &Vec<i32>| match a.int() {
+        Some(n) => (0..n.clamp(0, 1 << 16)).map_while(|_| a.int()).collect(),
+        None => old.clone(),
+    };
+    Some(WaterSplash {
+        hurt: read(&reached.hurt),
+        wet: read(&reached.wet),
+        put_out: read(&reached.put_out),
+    })
+}
+
 /// A lingering potion broke and is about to leave its cloud. True when cancelled.
 pub fn lingering(
     potion: Named<'_>,

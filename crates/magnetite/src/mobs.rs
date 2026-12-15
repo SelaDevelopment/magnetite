@@ -21,7 +21,7 @@ use magnetite_protocol::types::{ItemStack, MetaValue};
 use magnetite_world::ChunkPos;
 use std::sync::Arc;
 
-fn item_name(item: i32) -> &'static str {
+pub(crate) fn item_name(item: i32) -> &'static str {
     ITEM.name(item as u32)
         .map_or("", |n| n.strip_prefix("minecraft:").unwrap_or(n))
 }
@@ -280,6 +280,54 @@ pub(crate) fn fall_in_love(p: &mut GameEntity, e: &mut GameEntity, fx: &mut Vec<
     e.broadcast_love(fx);
 }
 
+/// A player names a living entity with the tag in the main hand. True when the tag is used up.
+pub(crate) fn name_tag(
+    lease: &TileLease<'_>,
+    shared: &Shared<'_>,
+    p: &mut GameEntity,
+    target: i32,
+    fx: &mut Vec<Effect>,
+) -> bool {
+    let Some((held, selected, creative)) = p.player().map(|s| {
+        let at = s.inventory.selected;
+        (s.inventory.slots[at].clone(), at, s.creative)
+    }) else {
+        return false;
+    };
+    let Some(name) = crate::mob_items::tag_name(&held) else {
+        return false;
+    };
+    let seen = shared.entities.published(target).map(|p| p.read());
+    if target == p.id
+        || seen.is_none_or(|s| !lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) || !s.alive)
+    {
+        return false;
+    }
+    // Safe because the target is in this lease and is not the player.
+    let Some(e) = (unsafe { shared.entities.get_unchecked(target) }) else {
+        return false;
+    };
+    let eye = p.pos + Vec3::new(0.0, p.eye_height(), 0.0);
+    if e.bbox().distance_sqr(eye) > 36.0 || !crate::mob_items::name_entity(p.id, e, name) {
+        return false;
+    }
+    if !creative {
+        let mut left = held;
+        left.count -= 1;
+        set_slot(p, selected, left);
+    }
+    if e.mob().is_some() {
+        fx.push(Effect::GameEvent(Box::new(
+            magnetite_entity::gameevent::Emission::new(
+                magnetite_entity::gameevent::GameEvent::EntityInteract,
+                e.pos.to_array(),
+            )
+            .by(Some(crate::gameevents::source_of(p))),
+        )));
+    }
+    true
+}
+
 /// A player uses their main hand item on a mob.
 pub(crate) fn interact(
     lease: &TileLease<'_>,
@@ -332,8 +380,20 @@ pub(crate) fn interact(
     };
     // Whether mobInteract consumed the click.
     let mut used = true;
-    // Gear comes first.
-    if let Some(h) = crate::mob_gear::click(p, e, &held, sneaking(p), creative, fx) {
+    // Eggs and flowers and gear come before what the mob does with the item.
+    if item.ends_with("_spawn_egg") && {
+        let op = shared.lists.lock().level(p.uuid) > 0;
+        crate::mob_items::egg_baby(e, &held, op, fx)
+    } {
+        consume(p);
+    } else if item == "golden_dandelion" && e.takes_golden_dandelion() {
+        if crate::mob_items::age_lock_stopped(pid, e, &held) {
+            crate::player_events::resync_hands(p);
+            return None;
+        }
+        e.toggle_age_lock(fx);
+        consume(p);
+    } else if let Some(h) = crate::mob_gear::click(p, e, &held, sneaking(p), creative, fx) {
         match h {
             crate::mob_gear::Held::Keep => {}
             crate::mob_gear::Held::Consume => consume(p),

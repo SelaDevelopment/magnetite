@@ -285,6 +285,9 @@ impl<P> Entity<P> {
         let Some(hooks) = hooks else {
             return self.hurt_inner(src, amount, tick, fx);
         };
+        if self.mob().is_some() && self.ignores_hit(src, amount) {
+            return false;
+        }
         let facts = crate::entity::HurtFacts {
             id: self.id,
             uuid: self.uuid,
@@ -364,6 +367,45 @@ impl<P> Entity<P> {
             .set(living_entity::DATA_HEALTH_ID.index, MetaValue::Float(h));
     }
 
+    // The size of a hit before armor.
+    fn hit_size(&mut self, src: &DamageSource, amount: f32) -> f32 {
+        let amount = self.armadillo_damage(amount);
+        let amount = if amount.is_finite() {
+            amount.max(0.0)
+        } else {
+            f32::MAX
+        };
+        let amount = amount * super::frost::freeze_damage_scale(self.kind.id, src);
+        if self.is_dragon() {
+            self.dragon_damage(amount)
+        } else {
+            amount
+        }
+    }
+
+    // True while the last hit protects the mob from one of this size.
+    fn still_safe(&mut self, src: &DamageSource, size: f32) -> bool {
+        let immunity = self.max_no_damage_ticks();
+        let m = self.m();
+        m.damage_cooldown as f32 > immunity as f32 / 2.0
+            && !src.bypasses_cooldown
+            && size <= m.last_hurt
+    }
+
+    /// True for a hit that does nothing. Plugins never hear of it.
+    pub(crate) fn ignores_hit(&mut self, src: &DamageSource, amount: f32) -> bool {
+        if self.removed || self.m().is_dead_or_dying() {
+            return true;
+        }
+        let m = self.m();
+        let safe = m.invulnerable || m.invulnerable_time > 0;
+        if safe && !src.is("minecraft:bypasses_invulnerability") && !src.creative {
+            return true;
+        }
+        let size = self.hit_size(src, amount);
+        self.enchant_immune(src) || self.still_safe(src, size)
+    }
+
     fn hurt_mob(
         &mut self,
         src: &DamageSource,
@@ -400,6 +442,7 @@ impl<P> Entity<P> {
         if self.kind.name == "minecraft:silverfish" {
             self.silverfish_hurt_note(src);
         }
+        self.wake_bat();
         if self.kind.name == "minecraft:creaking"
             && let Some(r) = self.creaking_hurt(src, fx)
         {
@@ -413,18 +456,22 @@ impl<P> Entity<P> {
         {
             return false;
         }
-        let amount = self.armadillo_damage(amount);
-        let amount = if amount.is_finite() {
-            amount.max(0.0)
-        } else {
-            f32::MAX
-        };
         self.m().no_action_time = 0;
-        let amount = amount * super::frost::freeze_damage_scale(self.kind.id, src);
-        let amount = if self.is_dragon() {
-            self.dragon_damage(amount)
-        } else {
-            amount
+        let size = self.hit_size(src, amount);
+        if self.still_safe(src, size) {
+            return false;
+        }
+        let immunity = self.max_no_damage_ticks();
+        let (full, amount) = {
+            let m = self.m();
+            let last = std::mem::replace(&mut m.last_hurt, size);
+            if m.damage_cooldown as f32 > immunity as f32 / 2.0 && !src.bypasses_cooldown {
+                (false, size - last)
+            } else {
+                m.damage_cooldown = immunity;
+                m.hurt_time = 10;
+                (true, size)
+            }
         };
         // Wolf armor takes the whole hit before any armor math.
         let absorbed = self.wolf_armor_absorbs(src);
@@ -438,7 +485,7 @@ impl<P> Entity<P> {
             amount * (1.0 - self.weapon_armor(src, a / 25.0))
         };
         // Protection enchantments on worn gear.
-        let amount = if absorbed
+        let dealt = if absorbed
             || amount <= 0.0
             || src.is("minecraft:bypasses_effects")
             || src.is("minecraft:bypasses_enchantments")
@@ -453,23 +500,6 @@ impl<P> Entity<P> {
             }
         };
         let hp_before = self.m().health;
-        let immunity = self.max_no_damage_ticks();
-        let (full, dealt) = {
-            let m = self.m();
-            if m.damage_cooldown as f32 > immunity as f32 / 2.0 && !src.bypasses_cooldown {
-                if amount <= m.last_hurt {
-                    return false;
-                }
-                let extra = amount - m.last_hurt;
-                m.last_hurt = amount;
-                (false, extra)
-            } else {
-                m.last_hurt = amount;
-                m.damage_cooldown = immunity;
-                m.hurt_time = 10;
-                (true, amount)
-            }
-        };
         if absorbed {
             self.wolf_armor_hurt(dealt, fx);
         } else {
@@ -508,7 +538,7 @@ impl<P> Entity<P> {
                 let (xd, zd) = src
                     .source_pos
                     .map_or((0.0, 0.0), |p| (p.x - self.pos.x, p.z - self.pos.z));
-                if !self.sulfur_knockback(src, xd, zd, amount, fx) {
+                if !self.sulfur_knockback(src, xd, zd, size, fx) {
                     let why = Push::damage(src.direct_entity());
                     self.knockback(0.4000000059604645, xd, zd, why);
                 }
@@ -523,7 +553,7 @@ impl<P> Entity<P> {
         if self.m().health < hp_before {
             self.game_event(crate::gameevent::GameEvent::EntityDamage, fx);
             if self.kind.name == "minecraft:shulker" {
-                self.shulker_hurt_note();
+                self.shulker_hurt_note(src);
             }
         }
         self.wither_hurt();

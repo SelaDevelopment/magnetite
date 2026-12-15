@@ -348,3 +348,49 @@ pub(crate) fn horse_trap<P>(e: &Entity<P>, players: &[i32]) -> bool {
         }
     })
 }
+
+/// A ridden horse starts a jump. True when cancelled.
+pub(crate) fn horse_jump<P>(e: &Entity<P>, power: f32) -> bool {
+    hooks::cancelled(ids::HORSE_JUMP, |p| {
+        put(p, e);
+        p.double(f64::from(power));
+    })
+}
+
+/// A bat wakes or falls asleep. True when cancelled.
+pub(crate) fn bat_sleep<P>(e: &Entity<P>, awake: bool) -> bool {
+    hooks::cancelled(ids::BAT_SLEEP, |p| {
+        put(p, e);
+        p.int(i32::from(awake));
+    })
+}
+
+/// A puffer fish blows up or shrinks to a state. True when cancelled.
+pub(crate) fn puff<P>(e: &Entity<P>, state: i32) -> bool {
+    hooks::cancelled(ids::PUFF, |p| {
+        put(p, e);
+        p.int(state);
+    })
+}
+
+/// A strider starts or stops shivering. True when cancelled.
+pub(crate) fn strider_cold<P>(e: &Entity<P>, cold: bool) -> bool {
+    hooks::cancelled(ids::STRIDER_COLD, |p| {
+        put(p, e);
+        p.int(i32::from(cold));
+    })
+}
+
+/// A shulker makes another one. None when cancelled.
+pub(crate) fn shulker_duplicate<P>(e: &Entity<P>, new: Fresh) -> Option<Fresh> {
+    if !hooks::listening(ids::SHULKER_DUPLICATE) {
+        return Some(new);
+    }
+    let (new, denied) = fresh::show(None, new, |what| {
+        hooks::cancelled(ids::SHULKER_DUPLICATE, |p| {
+            put(p, e);
+            named(p, what);
+        })
+    })?;
+    (!denied).then_some(new)
+}

@@ -1998,6 +1998,9 @@ impl Game {
             })?
         };
         e.birth.reason = reason;
+        if reason == SpawnReason::Command {
+            e.summon_awake();
+        }
         let id = self.add_entity(spawned(e));
         self.entities.get(id)?;
         self.summoned(id, info.name, pos);
@@ -2456,6 +2459,10 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 note(p);
                 continue;
             }
+            if !stand && crate::mobs::name_tag(lease, shared, p, target, &mut out.effects) {
+                note(p);
+                continue;
+            }
             if crate::vehicles::interact(lease, shared, id, p, target, &mut out) {
                 note(p);
                 continue;
@@ -2471,6 +2478,10 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 )
             {
                 crate::player_events::resync_hands(p);
+                continue;
+            }
+            if stand && crate::mobs::name_tag(lease, shared, p, target, &mut out.effects) {
+                note(p);
                 continue;
             }
             if let Some(m) = crate::mobs::interact(lease, shared, p, target, &mut out.effects) {

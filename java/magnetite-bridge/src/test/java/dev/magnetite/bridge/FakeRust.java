@@ -469,6 +469,7 @@ final class FakeRust {
                 item(w, "minecraft:gold_block", 64, 0, 4);
                 item(w, "minecraft:ice_ball", 16, 0, -1);
                 item(w, "minecraft:jukebox", 64, 0, 5);
+                item(w, "minecraft:splash_potion", 1, 0, -1);
             }
             case "magnetite:block_properties" -> {
                 String[] bool = {"true", "false"};

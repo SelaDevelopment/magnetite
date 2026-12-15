@@ -24,10 +24,12 @@ pub const MOUNTS: [&str; 11] = [
 impl<P> Entity<P> {
     /// True when a chested mount carries a chest.
     pub fn has_chest(&self) -> bool {
-        matches!(
-            self.meta.get(abstract_chested_horse::DATA_ID_CHEST.index),
-            Some(MetaValue::Boolean(true))
-        )
+        const CHESTED: [&str; 4] = ["donkey", "mule", "llama", "trader_llama"];
+        self.mob().is_some_and(|m| CHESTED.contains(&m.x.name))
+            && matches!(
+                self.meta.get(abstract_chested_horse::DATA_ID_CHEST.index),
+                Some(MetaValue::Boolean(true))
+            )
     }
 
     /// Chest columns of a mount.

@@ -1043,8 +1043,11 @@ impl GoalSelector {
                     s.add(1, TARGET, revenge());
                     s.add_anger(2, 3, true);
                 }
-                s.add(5, MOVE, Kind::Wander { wait: 0 });
-                s.add(6, LOOK, look(8.0));
+                // Bats steer themselves.
+                if name != "bat" {
+                    s.add(5, MOVE, Kind::Wander { wait: 0 });
+                    s.add(6, LOOK, look(8.0));
+                }
             }
             Species::Swimmer => {
                 if name == "axolotl" {

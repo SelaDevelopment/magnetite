@@ -16,6 +16,8 @@ pub struct HitNote {
     pub cause: Option<&'static str>,
     /// Owner of the tame wolf that dealt the hit.
     pub tamer: Option<i32>,
+    /// A shulker bullet dealt the hit.
+    pub bullet: bool,
 }
 
 /// Bukkit causes that a damage type alone does not tell.

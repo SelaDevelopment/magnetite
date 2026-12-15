@@ -312,6 +312,31 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).i32(event.isOverride() ? 1 : 0).toBytes();
     }
 
+    /** A potion that broke and what it hit. */
+    record Broken(ThrownPotion potion, @Nullable Entity hit, @Nullable Block block, @Nullable BlockFace face) {
+    }
+
+    static @Nullable Broken broken(EventIn e) {
+        Entity potion = e.entity();
+        ItemStack item = e.item();
+        Entity hit = e.byId(e.i32());
+        Block block = null;
+        BlockFace face = null;
+        if (e.flag()) {
+            block = e.block();
+            face = EventIn.face(e.i32());
+        }
+        if (!(potion instanceof ThrownPotion thrown)) {
+            return null;
+        }
+        try {
+            thrown.setItem(item);
+        } catch (UnsupportedOperationException ignored) {
+            // The snapshot keeps the default potion item.
+        }
+        return new Broken(thrown, hit, block, face);
+    }
+
     // Sub kind 0 splash.
     private static byte[] splash(EventIn e) {
         int sub = e.i32();
@@ -335,23 +360,14 @@ final class EntityHookEvents {
             }
             return out.toBytes();
         }
-        Entity potion = e.entity();
-        ItemStack item = e.item();
-        Entity hitEntity = e.byId(e.i32());
-        Block block = null;
-        BlockFace face = null;
-        if (e.flag()) {
-            block = e.block();
-            face = EventIn.face(e.i32());
-        }
-        if (!(potion instanceof ThrownPotion thrown)) {
+        Broken broken = broken(e);
+        if (broken == null) {
             return NONE;
         }
-        try {
-            thrown.setItem(item);
-        } catch (UnsupportedOperationException ignored) {
-            // The snapshot keeps the default potion item.
-        }
+        ThrownPotion thrown = broken.potion();
+        Entity hitEntity = broken.hit();
+        Block block = broken.block();
+        BlockFace face = broken.face();
         if (sub == 1) {
             Entity cloud = e.entity();
             if (!(cloud instanceof AreaEffectCloud c)) {

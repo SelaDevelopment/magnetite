@@ -1754,6 +1754,7 @@ class BridgeHarnessTest {
         MobEventHarness.run(BridgeHarnessTest::onServer);
         DeedEventHarness.run(BridgeHarnessTest::onServer);
         TouchEventHarness.run(BridgeHarnessTest::onServer);
+        AnimalEventHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test

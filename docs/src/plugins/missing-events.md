@@ -34,7 +34,7 @@ PlayerCodeOfConductSendEvent, PlayerConnectionInitialConfigureEvent, PlayerConne
 
 ## io.papermc.paper.event.entity
 
-ElderGuardianAppearanceEvent, EntityAttemptSmashAttackEvent, EntityAttemptSpinAttackEvent, EntityBreakByEntityEvent, EntityBreakEvent, EntityCollideWithEntityEvent, EntityConstructEvent, EntityDamageItemEvent, EntityEffectTickEvent, EntityFertilizeEggEvent, EntityLandEvent, EntityLungeEvent, EntityMoveEvent, EntityPotentSulfurLaunchEvent, EntityToggleSitEvent, FishHookStateChangeEvent, ItemTransportingEntitySortEvent, ItemTransportingEntityValidateTargetEvent, PufferFishStateChangeEvent, ShulkerDuplicateEvent, SulfurCubeSwallowItemEvent, TameableDeathMessageEvent, WardenAngerChangeEvent, WaterBottleSplashEvent.
+EntityAttemptSmashAttackEvent, EntityAttemptSpinAttackEvent, EntityBreakByEntityEvent, EntityBreakEvent, EntityCollideWithEntityEvent, EntityConstructEvent, EntityDamageItemEvent, EntityEffectTickEvent, EntityFertilizeEggEvent, EntityLandEvent, EntityLungeEvent, EntityMoveEvent, EntityPotentSulfurLaunchEvent, EntityToggleSitEvent, FishHookStateChangeEvent, ItemTransportingEntitySortEvent, ItemTransportingEntityValidateTargetEvent, SulfurCubeSwallowItemEvent, WardenAngerChangeEvent.
 
 ## io.papermc.paper.event.packet
 
@@ -42,7 +42,7 @@ ClientTickEndEvent, UncheckedSignChangeEvent.
 
 ## io.papermc.paper.event.player
 
-AsyncChatCommandDecorateEvent, AsyncChatDecorateEvent, AsyncPlayerSpawnLocationEvent, PlayerFailMoveEvent, PlayerMapFilledEvent, PlayerNameEntityEvent, PlayerServerFullCheckEvent, PlayerToggleEntityAgeLockEvent.
+AsyncChatCommandDecorateEvent, AsyncChatDecorateEvent, AsyncPlayerSpawnLocationEvent, PlayerFailMoveEvent, PlayerMapFilledEvent, PlayerServerFullCheckEvent.
 
 ## io.papermc.paper.event.server
 
@@ -70,7 +70,7 @@ UnknownCommandEvent.
 
 ## org.bukkit.event.entity
 
-ArrowBodyCountChangeEvent, BatToggleSleepEvent, EntityCreatePortalEvent, HorseJumpEvent, StriderTemperatureChangeEvent, TrialSpawnerSpawnEvent.
+ArrowBodyCountChangeEvent, EntityCreatePortalEvent, TrialSpawnerSpawnEvent.
 
 ## org.bukkit.event.inventory
 

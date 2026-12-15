@@ -4,7 +4,7 @@ mod actions;
 mod click;
 mod dig;
 mod inv;
-mod place;
+pub(crate) mod place;
 mod player;
 mod sign;
 mod using;

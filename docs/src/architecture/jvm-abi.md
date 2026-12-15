@@ -584,6 +584,16 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 272 | PortalTravel | entity, kind, target world, position and rotation, search radius, 1 when a portal may be built, build radius | the same values from the target world on |
 | 273 | GatewayTravel | entity, xyz of the gateway, target world, position and rotation | target world, position and rotation |
 | 274 | PortalExit | entity, target world, position and rotation, speed | target world, position and rotation, speed |
+| 275 | NameEntity | player, entity, name json | 1 when the plugin named another entity, name json, 1 when the mob stays |
+| 276 | HorseJump | horse, power as a double | |
+| 277 | AgeLock | player, baby, item, 1 when the age locks | |
+| 278 | BatSleep | bat, 1 when it wakes | |
+| 279 | Puff | puffer fish, new state | |
+| 280 | ShulkerDuplicate | parent, new shulker | |
+| 281 | ElderCurse | elder guardian, player | |
+| 282 | StriderCold | strider, 1 when it shivers | |
+| 283 | PetDeath | pet, message json | message json |
+| 284 | WaterSplash | potion, item, entity it hit, 1 with the block and face it hit, then counted entities it hurts, wets and puts out | the three lists as counted entity ids |
 
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.

@@ -414,6 +414,17 @@ pub(crate) fn hurt_blocking(
         *blocked = true;
         return false;
     }
+    let helmet = src.is("minecraft:damages_helmet")
+        && e.player()
+            .is_some_and(|p| !p.inventory.slots[39].is_empty());
+    let helmet = if helmet { 0.75 } else { 1.0 };
+    // Half the immunity blocks weaker hits. Plugins never hear of them.
+    let immunity = crate::plugin_player::max_no_damage(e);
+    let (cool, last) = state(e).map_or((0, 0.0), |s| (s.invul, s.last_hurt));
+    let safe = cool as f32 > immunity as f32 / 2.0 && !src.is("minecraft:bypasses_cooldown");
+    if safe && damage * helmet <= last {
+        return false;
+    }
     match crate::plugin_events::damage(e.id, &src, damage) {
         None => return false,
         Some(d) => damage = d,
@@ -427,20 +438,10 @@ pub(crate) fn hurt_blocking(
     }
     // Sleeping players wake up when hurt.
     super::sleep::wake(e, fx);
-    if src.is("minecraft:damages_helmet") {
-        let has_helmet = e
-            .player()
-            .is_some_and(|p| !p.inventory.slots[39].is_empty());
-        if has_helmet {
-            damage *= 0.75;
-        }
-    }
-    let (cool, last) = state(e).map_or((0, 0.0), |s| (s.invul, s.last_hurt));
-    // Half the immunity blocks weaker hits.
-    let immunity = crate::plugin_player::max_no_damage(e);
+    damage *= helmet;
     let mut full = true;
     let dealt;
-    if cool as f32 > immunity as f32 / 2.0 && !src.is("minecraft:bypasses_cooldown") {
+    if safe {
         if damage <= last {
             return false;
         }

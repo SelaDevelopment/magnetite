@@ -128,7 +128,7 @@ class BlockEventHarness {
         seen.clear();
     }
 
-    private static void refuse(Event event) {
+    static void refuse(Event event) {
         ((Cancellable) event).setCancelled(true);
     }
 

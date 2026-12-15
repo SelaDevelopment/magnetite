@@ -121,7 +121,7 @@ fn is_instant(spec: &EffectSpec) -> Option<bool> {
 }
 
 // The thrown potion of a splash.
-fn potion_named(hit: &SplashHit) -> Named<'static> {
+pub(super) fn potion_named(hit: &SplashHit) -> Named<'static> {
     Named {
         id: if hit.potion > 0 { hit.potion } else { -1 },
         kind: if hit.lingering {
@@ -134,7 +134,7 @@ fn potion_named(hit: &SplashHit) -> Named<'static> {
 }
 
 // An entity the splash reaches.
-fn named_of(game: &Game, id: i32) -> Option<Named<'static>> {
+pub(super) fn named_of(game: &Game, id: i32) -> Option<Named<'static>> {
     let s = game.entities.published(id)?.read();
     Some(Named {
         id,
@@ -148,6 +148,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
     let specs = effects_of(&hit.item);
     let color = color_of(&hit.item, &specs);
     let instant = specs.iter().any(|s| is_instant(s).is_some());
+    let potion = crate::plugin_things::potion_of(&hit.item);
     let mut scale_dur = 1.0f32;
     if hit.lingering {
         scale_dur = 0.25;
@@ -155,9 +156,17 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
     if let Some(ComponentValue::Float(f)) = item_info::patched(&hit.item, "potion_duration_scale") {
         scale_dur = *f;
     }
-    if hit.lingering {
+    let water = potion
+        .as_deref()
+        .is_some_and(|p| p.trim_start_matches("minecraft:") == "water");
+    if water && specs.is_empty() {
+        // A cancelled splash shows no particles.
+        if !super::water::splash(game, &hit) {
+            return;
+        }
+    } else if hit.lingering {
         // The cloud keeps the potion and scales durations as it applies them.
-        let potion = crate::plugin_things::potion_of(&hit.item);
+        let harmless = specs.is_empty();
         let base = potion
             .as_deref()
             .map_or(0, |p| crate::plugin_things::potion_table(p).len());
@@ -193,10 +202,12 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
         {
             return;
         }
-        game.add_entity(spawned(e));
-    } else if !specs.is_empty() {
-        let potion = Aabb::new(hit.pos, hit.pos).inflate(0.125, 0.0, 0.125);
-        let area = potion.inflate(4.0, 2.0, 4.0);
+        if !harmless {
+            game.add_entity(spawned(e));
+        }
+    } else if !specs.is_empty() || hooks::splash_listening() {
+        let bottle = Aabb::new(hit.pos, hit.pos).inflate(0.125, 0.0, 0.125);
+        let area = bottle.inflate(4.0, 2.0, 4.0);
         let mut targets = Vec::new();
         for id in game.entities.ids() {
             let Some(p) = game.entities.published(id) else {
@@ -213,7 +224,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
             if !b.intersects(&area) && !area.intersects(&b) {
                 continue;
             }
-            let d = box_distance_sqr(&potion, &b);
+            let d = box_distance_sqr(&bottle, &b);
             if d < 16.0 {
                 targets.push((id, 1.0 - d.sqrt() / 4.0));
             }

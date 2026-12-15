@@ -71,6 +71,14 @@ impl<P> Entity<P> {
             .set(base::DATA_AIR_SUPPLY_ID.index, MetaValue::Int(air));
     }
 
+    /// Gives an axolotl air for a while out of the water.
+    pub fn rehydrate(&mut self) {
+        const BREATH: i32 = 1800;
+        if self.kind.name == "minecraft:axolotl" {
+            self.set_air_supply((self.air_supply() + BREATH).min(self.max_air_supply()));
+        }
+    }
+
     /// Ticks of air a full breath gives.
     pub fn max_air_supply(&self) -> i32 {
         if let Some(air) = self.plugin_max_air() {

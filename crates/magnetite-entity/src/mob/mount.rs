@@ -262,6 +262,31 @@ impl<P> Entity<P> {
         }
     }
 
+    /// True when a player in the saddle steers the horse.
+    pub fn horse_driven(&self) -> bool {
+        self.mob().is_some_and(|m| HORSES.contains(&m.x.name))
+            && self.player_rider
+            && self.saddled()
+    }
+
+    /// The rider of a horse started a jump with a charge up to a hundred.
+    pub fn horse_start_jump(&mut self, charge: i32, fx: &mut Vec<Effect>) {
+        if charge <= 0 {
+            return;
+        }
+        let power = if charge >= 90 {
+            1.0
+        } else {
+            0.4 + 0.4 * charge as f32 / 90.0
+        };
+        if crate::mob_hooks::horse_jump(self, power) {
+            return;
+        }
+        self.horse().standing = 20;
+        self.set_horse_flag(FLAG_STANDING, true);
+        self.play_sound("minecraft:entity.horse.jump", 0.4, 1.0, fx);
+    }
+
     /// Rearing countdown and taming rides of horses.
     pub(crate) fn tick_horse(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.tick_horse_trap(level, fx);

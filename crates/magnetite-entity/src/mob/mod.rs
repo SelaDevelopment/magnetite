@@ -1,8 +1,10 @@
+mod age_lock;
 mod air;
 mod allay;
 pub mod anger;
 mod armadillo;
 mod attrs;
+mod bat;
 mod bee;
 mod boss;
 pub mod brain;
@@ -42,6 +44,7 @@ mod persist;
 pub mod pickup;
 pub mod piglin;
 mod plugin_api;
+mod pufferfish;
 mod random_pos;
 mod ravager;
 pub mod sniffer;
@@ -50,6 +53,7 @@ mod spells;
 mod stare;
 pub mod state;
 pub mod steer;
+mod strider;
 pub mod sulfur;
 pub mod sulfur_bucket;
 mod teleport;
@@ -481,7 +485,7 @@ pub fn new_mob(
         m.x.boss = Some(Box::new(Boss::new(short == "ender_dragon")));
     }
     m.x.fly_mode = match species {
-        Species::Flyer => 1,
+        Species::Flyer if short != "bat" => 1,
         Species::Boss if short == "wither" => 1,
         Species::Swimmer => 2,
         _ => 0,
@@ -536,6 +540,9 @@ pub fn new_mob(
     if short == "sulfur_cube" {
         e.init_sulfur();
     }
+    if short == "bat" {
+        e.set_bat_rests(true);
+    }
     if short == "mannequin" {
         e.init_mannequin();
     }
@@ -586,7 +593,8 @@ impl<P> Entity<P> {
             return;
         };
         let name = which(&m.sounds).clone();
-        let volume = m.species.sound_volume();
+        let bat = m.x.name == "bat";
+        let volume = if bat { 0.1 } else { m.species.sound_volume() };
         if name.is_empty() {
             return;
         }
@@ -597,7 +605,7 @@ impl<P> Entity<P> {
         }
         // Weathered copper golems creak in their own voice.
         let name = self.golem_voice(&name).unwrap_or(name);
-        let pitch = self.voice_pitch();
+        let pitch = self.voice_pitch() * if bat { 0.95 } else { 1.0 };
         self.play_sound(&name, volume, pitch, fx);
     }
 
@@ -831,6 +839,11 @@ impl<P> Entity<P> {
     pub fn tick_mob(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let tick = level.tick();
         self.age += 1;
+        match self.kind.name {
+            "minecraft:pufferfish" => self.tick_puff(fx),
+            "minecraft:strider" => self.tick_strider_warmth(level),
+            _ => {}
+        }
         self.make_room(level);
         self.shed_darts();
         self.old_pos = self.pos;
@@ -878,7 +891,10 @@ impl<P> Entity<P> {
             } else if self.kind.name == "minecraft:zombified_piglin" && self.raging(level) {
                 let pitch = self.voice_pitch();
                 self.play_sound("minecraft:entity.zombified_piglin.angry", 1.0, pitch, fx);
-            } else if !self.armadillo_scared() && !self.sniffer_quiet() {
+            } else if !(self.armadillo_scared()
+                || self.sniffer_quiet()
+                || self.bat_rests() && self.rng.next_int(4) != 0)
+            {
                 self.make_sound(|s| &s.ambient, fx);
             }
         }
@@ -915,6 +931,12 @@ impl<P> Entity<P> {
         }
         if !self.removed && self.kind.name == "minecraft:strider" {
             self.float_strider(level);
+        }
+        if !self.removed && self.kind.name == "minecraft:bat" {
+            self.settle_bat();
+        }
+        if !self.removed && self.kind.name == "minecraft:pufferfish" {
+            self.puff_touch(level, fx);
         }
         self.tick_spear(fx);
         self.after_ai_step(level, fx);
@@ -1114,6 +1136,12 @@ impl<P> Entity<P> {
         if self.m().x.name == "bee" {
             self.bee_ai(level, fx);
         }
+        if self.m().x.name == "bat" {
+            self.bat_ai(level, fx);
+        }
+        if self.m().x.name == "pufferfish" {
+            self.puff_ai(level);
+        }
         if self.m().x.name == "allay" {
             self.allay_ai(level, fx);
             self.allay_vibrations(level, fx);
@@ -1179,6 +1207,8 @@ impl<P> Entity<P> {
     }
 }
 
+#[cfg(test)]
+mod animal_event_tests;
 #[cfg(test)]
 mod behaviour_tests;
 #[cfg(test)]

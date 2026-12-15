@@ -345,7 +345,15 @@ pub(crate) fn clip_face(
     best
 }
 
-fn particles(name: &str, at: Vec3, count: i32, spread: f32, speed: f32, fx: &mut Vec<Effect>) {
+/// Shows particles at a point.
+pub(crate) fn particles(
+    name: &str,
+    at: Vec3,
+    count: i32,
+    spread: f32,
+    speed: f32,
+    fx: &mut Vec<Effect>,
+) {
     let packet = LevelParticles {
         particle: Particle::named(name, ParticleOptions::None),
         override_limiter: false,
@@ -895,13 +903,14 @@ impl<P> Entity<P> {
                 Hit::Entity { at, who } => {
                     self.redirect_hit(&who, fx);
                     let (owner, _) = self.owner_info();
-                    let src = DamageSource::projectile(
+                    let mut src = DamageSource::projectile(
                         "minecraft:mob_projectile",
                         owner,
                         false,
                         self.pos,
                     )
                     .dealt_by(self.id);
+                    src.note.bullet = true;
                     fx.push(Effect::Hurt {
                         target: who.id,
                         src,

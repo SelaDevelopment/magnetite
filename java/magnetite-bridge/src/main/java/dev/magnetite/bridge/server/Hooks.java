@@ -27,6 +27,7 @@ public final class Hooks {
         MobHooks.add();
         DeedHooks.add();
         TouchHooks.add();
+        AnimalHooks.add();
     }
 
     private Hooks() {

@@ -6,7 +6,7 @@ use crate::item_nbt::{item_from_nbt, item_to_nbt, uuid_from_tag, uuid_tag};
 use crate::potion::EffectSpec;
 use magnetite_data::entities::EntityTypeInfo;
 use magnetite_data::entity_data::{
-    abstract_cube_mob, ageable_mob, creeper, mob, sheep, tamable_animal,
+    abstract_cube_mob, ageable_mob, creeper, mob, pufferfish, sheep, tamable_animal,
 };
 use magnetite_data::registries::{MOB_EFFECT, VILLAGER_PROFESSION, VILLAGER_TYPE};
 use magnetite_nbt::{Compound, Tag};
@@ -868,6 +868,16 @@ impl<P> Entity<P> {
             {
                 self.meta.init(s.index, v);
             }
+        }
+        match short(name) {
+            // Saved bats without flags fly.
+            "bat" if !tag.is_empty() && !tag.contains_key("BatFlags") => self.set_bat_rests(false),
+            "pufferfish" => {
+                let state = self.puff_state().min(2);
+                self.meta
+                    .init(pufferfish::PUFF_STATE.index, MetaValue::Int(state));
+            }
+            _ => {}
         }
         if matches!(species, Species::Cow | Species::Pig | Species::Chicken)
             && let Some(sound) = tag.get("sound_variant").and_then(Tag::as_str)

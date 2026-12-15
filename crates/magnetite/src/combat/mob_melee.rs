@@ -11,6 +11,36 @@ use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gea
 use magnetite_entity::{Aabb, DamageSource, Effect, Rng, Vec3, VehicleOp};
 use magnetite_protocol::types::ItemStack;
 
+// Hurts a player while the loot of a kill sees the gear of the attacker.
+fn hurt_by(game: &mut Game, gear: KillerGear, target: i32, src: DamageSource, damage: f32) -> bool {
+    let tick = game.tick;
+    let entities = &mut game.entities;
+    let teams = &game.world.cmd.scoreboard;
+    let (fx, hurt) = crate::mobs::level_random(&game.world.cmd, |r| {
+        with_killer_gear(gear, || {
+            crate::survival::damage::apply_queued_hit(
+                (entities, teams),
+                target,
+                src,
+                damage,
+                tick,
+                r,
+            )
+        })
+    });
+    game.apply_effects(fx);
+    hurt
+}
+
+/// A mob hurts a player without a weapon. True when it did.
+pub(crate) fn hurt_player(game: &mut Game, target: i32, src: DamageSource, damage: f32) -> bool {
+    let Some(a) = src.attacker.and_then(|id| game.entities.get(id)) else {
+        return false;
+    };
+    let gear = attack::gear_of(a, &super::loot_of(a));
+    hurt_by(game, gear, target, src, damage)
+}
+
 // A blow of a mob with the weapon in its main hand.
 struct Blow {
     attacker: i32,
@@ -86,26 +116,10 @@ impl Blow {
     fn land(&mut self, game: &mut Game) -> bool {
         let (target, src, damage) = (self.target, self.src, self.damage);
         let player = game.entities.get(target).is_some_and(|t| t.is_player());
-        let Some(gear) = self.gear.take().filter(|_| player) else {
-            return game.hurt_entity_hit(target, src, damage);
-        };
-        let tick = game.tick;
-        let entities = &mut game.entities;
-        let teams = &game.world.cmd.scoreboard;
-        let (fx, hurt) = crate::mobs::level_random(&game.world.cmd, |r| {
-            with_killer_gear(gear, || {
-                crate::survival::damage::apply_queued_hit(
-                    (entities, teams),
-                    target,
-                    src,
-                    damage,
-                    tick,
-                    r,
-                )
-            })
-        });
-        game.apply_effects(fx);
-        hurt
+        match self.gear.take().filter(|_| player) {
+            Some(gear) => hurt_by(game, gear, target, src, damage),
+            None => game.hurt_entity_hit(target, src, damage),
+        }
     }
 
     // Pushes a living victim along the look of the attacker.

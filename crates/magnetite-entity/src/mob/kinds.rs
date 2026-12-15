@@ -31,6 +31,13 @@ pub enum Behaviour {
         /// It looks for the surface and land.
         searching: bool,
     },
+    /// Counters of a puffer fish.
+    PufferFish(super::pufferfish::Puff),
+    /// Flight of a bat.
+    Bat {
+        /// Block it flies to.
+        target: Option<[i32; 3]>,
+    },
 }
 
 impl Behaviour {
@@ -44,6 +51,8 @@ impl Behaviour {
             "happy_ghast" => Behaviour::HappyGhast(Box::default()),
             "sniffer" => Behaviour::Sniffer(Box::default()),
             "drowned" => Behaviour::Drowned { searching: false },
+            "pufferfish" => Behaviour::PufferFish(Default::default()),
+            "bat" => Behaviour::Bat { target: None },
             "copper_golem" => {
                 Behaviour::CopperGolem(Box::new(super::copper_golem::GolemState::new(rng)))
             }
@@ -126,10 +135,13 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when a ravager stands still to bite, stagger or roar.
+    /// True while a horse rears or a ravager bites or staggers.
     pub(crate) fn immobile(&self) -> bool {
-        self.stun_state()
-            .is_some_and(|s| s.attack > 0 || s.stunned > 0 || s.roar > 0)
+        let rears = self.mob().and_then(|m| m.x.horse.as_ref());
+        rears.is_some_and(|h| h.standing > 0)
+            || self
+                .stun_state()
+                .is_some_and(|s| s.attack > 0 || s.stunned > 0 || s.roar > 0)
     }
 
     /// Feeding puts the animal in love.
@@ -170,7 +182,8 @@ impl<P> Entity<P> {
             Some(Behaviour::HappyGhast(_)) => self.happy_ghast_tick(level, fx),
             Some(Behaviour::Sniffer(_)) => self.sniffer_tick(fx),
             Some(Behaviour::CopperGolem(_)) => self.golem_weathering(level, fx),
-            Some(Behaviour::Drowned { .. }) | None => {}
+            Some(Behaviour::Drowned { .. } | Behaviour::PufferFish(_) | Behaviour::Bat { .. })
+            | None => {}
         }
     }
 
