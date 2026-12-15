@@ -130,7 +130,7 @@ fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
         max_cost: menu.x.max_cost.unwrap_or(40),
         bypass: menu.x.bypass_levels,
     };
-    let Some((stack, now)) = pe::prepare_result(id, kind, &slots, &facts) else {
+    let Some((stack, now, resend)) = pe::prepare_result(id, kind, &slots, &facts) else {
         return;
     };
     menu.own[result] = stack;
@@ -144,6 +144,9 @@ fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
         if let Some(d) = menu.data.get_mut(0) {
             *d = now.cost;
         }
+    }
+    if resend {
+        menu.broadcast_full();
     }
 }
 

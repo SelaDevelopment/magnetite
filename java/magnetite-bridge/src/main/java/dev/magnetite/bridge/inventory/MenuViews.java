@@ -22,6 +22,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.block.Block;
 import org.bukkit.block.banner.PatternType;
+import org.bukkit.craftbukkit.inventory.view.CraftAnvilView;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.enchantments.EnchantmentOffer;
 import org.bukkit.entity.Entity;
@@ -77,6 +78,8 @@ public final class MenuViews {
     static final int OP_FIELD = 8;
     static final int OP_OFFERS = 9;
     static final int OP_EXPECT = 10;
+    static final int OP_RUN = 11;
+    static final int OP_RESEND = 12;
 
     static final int F_REPAIR_ITEM_COUNT = 1;
     static final int F_REPAIR_COST = 2;
@@ -93,7 +96,15 @@ public final class MenuViews {
     /** Menu code of the trading menu. */
     public static final int MERCHANT_CODE = 126;
 
+    // True once a plugin opened an anvil whose result it works out.
+    private static volatile boolean ownResults;
+
     private MenuViews() {
+    }
+
+    /** Tells whether a plugin runs anvils whose result it works out. */
+    public static boolean ownResults() {
+        return ownResults;
     }
 
     /** How a built view reaches the client. */
@@ -107,7 +118,9 @@ public final class MenuViews {
         /** The menu of a block in the world. */
         BLOCK,
         /** A trading menu. */
-        MERCHANT
+        MERCHANT,
+        /** A menu whose slots and rules a plugin keeps. */
+        RUN
     }
 
     /** The open menu of a player as Rust published it. */
@@ -199,7 +212,7 @@ public final class MenuViews {
     }
 
     /** Slots of the own container of a menu code. */
-    static int sizeOf(int code) {
+    public static int sizeOf(int code) {
         return switch (code) {
             case 1, 2, 3, 4, 5, 6 -> code * 9;
             case 100 -> 9;
@@ -243,9 +256,24 @@ public final class MenuViews {
         };
     }
 
+    /** The code of a menu type a plugin can run itself, zero for any other. */
+    public static int codeOf(String name) {
+        for (int code = 1; code < MERCHANT_CODE; code++) {
+            if (name.equals(menuName(code))) {
+                return code;
+            }
+        }
+        return 0;
+    }
+
     /** Registry name of the menu type of a code, null for the inventory and mount menus. */
     public static @Nullable String menuNameOf(int code) {
         return menuName(code);
+    }
+
+    /** Reads the slots of the inventory of a player, null when Rust cannot answer. */
+    public static byte @Nullable [][] carriedBy(int player) {
+        return new ContainerMirror(player, Abi.CONTAINER_PLAYER).read();
     }
 
     /** The plain inventory behind a narrowed menu inventory, or the inventory itself. */
@@ -281,7 +309,7 @@ public final class MenuViews {
     }
 
     /** Where a built view opens and how. */
-    static final class Plan {
+    public static final class Plan {
         Route route = Route.OPEN;
         int stationCode;
         @Nullable Location location;
@@ -289,6 +317,10 @@ public final class MenuViews {
         boolean single;
         @Nullable Merchant merchant;
         @Nullable Predicate<? super HumanEntity> validator;
+        @Nullable MenuBacking backing;
+
+        Plan() {
+        }
     }
 
     /** Slots of a menu Rust holds, read from the open menu and written through the slot op. */
@@ -395,6 +427,47 @@ public final class MenuViews {
             }
         }
 
+        /** Returns what keeps the menu when a plugin runs it, else null. */
+        public @Nullable MenuBacking backing() {
+            return plan.backing;
+        }
+
+        /** Returns the slots of the window, null while it is not open. */
+        public byte @Nullable [][] window() {
+            if (!(getPlayer() instanceof MagnetitePlayer p) || live() == null) {
+                return null;
+            }
+            return new ContainerMirror(p.id(), Abi.CONTAINER_MENU).read();
+        }
+
+        /** Shows the window of a menu a plugin runs, whose screen the client already has. */
+        public void openRun(int id, String titleJson, boolean keep, byte[][] slots) {
+            if (!(getPlayer() instanceof MagnetitePlayer p)) {
+                return;
+            }
+            bind(0);
+            Wire.Writer w = new Wire.Writer().i32(id).i32(keep ? 1 : 0).i32(code).text(titleJson).i32(slots.length);
+            for (byte[] slot : slots) {
+                w.bytes(slot);
+            }
+            handOver(p, OP_RUN, w);
+        }
+
+        /** Sets one slot of the window. */
+        public void setSlot(int slot, byte[] item) {
+            send(OP_SLOT, new Wire.Writer().i32(slot).bytes(item));
+        }
+
+        /** Sets one number the window shows. */
+        public void setData(int index, int value) {
+            send(OP_FIELD, new Wire.Writer().i32(F_DATA).i32(index).i32(value));
+        }
+
+        /** Sends the window to the client again. */
+        public void resend() {
+            send(OP_RESEND, new Wire.Writer());
+        }
+
         /** Returns the validator a builder gave. */
         public @Nullable Predicate<? super HumanEntity> validator() {
             return plan.validator;
@@ -447,6 +520,7 @@ public final class MenuViews {
                         pm.trader(p);
                     }
                 }
+                case RUN -> Objects.requireNonNull(plan.backing).open();
                 case OPEN -> throw new IllegalStateException("This view is already open");
             }
         }
@@ -512,14 +586,15 @@ public final class MenuViews {
     // Typed views
 
     /** Anvil view. */
-    public static final class Anvil extends Linked implements AnvilView {
+    public static class Anvil extends Linked implements AnvilView {
         private @Nullable String rename;
         private int itemCount;
         private int cost;
         private int max = 40;
         private boolean bypass;
 
-        Anvil(HumanEntity player, Inventory top, Component title, Plan plan) {
+        /** Creates the view. */
+        protected Anvil(HumanEntity player, Inventory top, Component title, Plan plan) {
             super(player, top, title, 114, plan);
         }
 
@@ -1032,7 +1107,7 @@ public final class MenuViews {
         Inventory top = TypedInventories.narrow(plain, inventoryClass(code), holder, ref);
         Linked view = switch (code) {
             case 110, 111, 112 -> new Furnace(player, top, title, code, plan);
-            case 114 -> new Anvil(player, top, title, plan);
+            case 114 -> new CraftAnvilView(player, top, title, plan);
             case 115 -> new Enchanting(player, top, title, plan);
             case 116 -> new Brewing(player, top, title, plan);
             case 117 -> new Beacon(player, top, title, plan);
@@ -1048,8 +1123,28 @@ public final class MenuViews {
         return view;
     }
 
-    /** A store of menu slots Rust holds, linked to its view once built. */
-    static MagnetiteInventory menuSlots(int code, MenuSlots slots) {
+    /** Builds the view of a menu whose slots and rules a plugin keeps. */
+    public static Linked run(MagnetitePlayer p, int code, Component title, MenuBacking backing) {
+        Plan plan = new Plan();
+        plan.route = Route.RUN;
+        plan.backing = backing;
+        ownResults |= backing.ownsResult();
+        SlotStore.Mirror slots = new SlotStore.Mirror() {
+            @Override
+            public byte @Nullable [][] read() {
+                return backing.read();
+            }
+
+            @Override
+            public void write(int slot, byte[] item) {
+                backing.write(slot, item);
+            }
+        };
+        return typed(p, code, menuSlots(code, slots), null, title, null, plan);
+    }
+
+    /** A store of menu slots kept elsewhere. */
+    static MagnetiteInventory menuSlots(int code, SlotStore.Mirror slots) {
         return new MagnetiteInventory(null, typeOf(code), new SlotStore(sizeOf(code), slots));
     }
 

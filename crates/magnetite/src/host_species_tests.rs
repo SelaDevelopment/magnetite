@@ -184,6 +184,30 @@ fn horses_take_colors_temper_jumps_and_riders() {
 }
 
 #[test]
+fn players_sit_on_entities_that_are_no_mobs() {
+    let (mut s, pid, y) = world("species-seats");
+    let seat = |s: &mut TestServer, id: i32| {
+        assert!(set(s, id, "ride", Val::Long(i64::from(pid))));
+        s.tick();
+        assert_eq!(get(s, pid, "vehicle"), Some(Val::Long(i64::from(id))));
+        let sits = s.game.ent(pid).expect("the player").pos.y;
+        assert!(set(s, pid, "leave", Val::None));
+        sits - y
+    };
+    let close = |a: f64, b: f64| (a - b).abs() < 1.0e-4;
+    // A player touches its seat 0.6 blocks above the feet.
+    let hitbox = spawn(&mut s, "interaction", 2.5, y);
+    assert!(close(seat(&mut s, hitbox), 0.4));
+    let stand = spawn(&mut s, "armor_stand", 2.5, y);
+    assert!(close(seat(&mut s, stand), 1.375));
+    let display = spawn(&mut s, "item_display", 2.5, y);
+    assert!(close(seat(&mut s, display), -0.6));
+    let marker = spawn(&mut s, "marker", 2.5, y);
+    set(&mut s, marker, "ride", Val::Long(i64::from(pid)));
+    assert_eq!(get(&mut s, pid, "vehicle"), Some(Val::Long(-1)));
+}
+
+#[test]
 fn villagers_change_profession_type_level_and_experience() {
     let (mut s, _, y) = world("species-villager");
     let v = spawn(&mut s, "villager", 2.5, y);

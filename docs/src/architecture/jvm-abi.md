@@ -91,7 +91,8 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 - up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
 - player_menu op 0 opens a menu record, op 1 closes the open menu with a reason and a flag that is 1 when the client already knows, and without both it is a close by a plugin, op 2 sets one slot with an int slot and an item, op 3 opens a work station with a code from 200 to 207, a title, a position and a reach flag, op 4 opens a merchant, and op 5 sets a window property.
 - Built menu views use ops 6 to 10. Op 6 opens the menu of the block at x, y, z with a reach flag, a single flag that keeps one half of a double chest, and a title. Op 10 sends a view token before an open, and the next menu that opens carries it.
-- Ops 7 to 9 start with a target, the window id or minus the token of a menu still opening. Op 7 sets an own slot with an int slot and an item, op 8 sets a typed field, and op 9 replaces the merchant level, experience and offers.
+- Op 11 shows a menu a plugin runs, with its window id, a flag that is 1 when the plugin looks after the items once the menu closes, and a menu record. The client got the screen from the plugin, so no open event and no open packet follow. Op 12 sends a menu to the client again.
+- Ops 7 to 9 and 12 start with a target, the window id or minus the token of a menu still opening. Op 7 sets an own slot with an int slot and an item, op 8 sets a typed field, and op 9 replaces the merchant level, experience and offers.
 - Op 8 fields are 1 repair item count, 2 repair cost, 3 maximum repair cost, 4 bypass of the enchantment level limit, 5 and 6 beacon primary and secondary effect, 7 a data slot with its index, 8 a crafter slot with its disabled flag, 9 the enchanting seed, 10 the three enchanting offers as key, level and cost, and 11 the lectern page.
 - The exact field order of every sub op is in the kind constants next to its handler, in host_level.rs, plugin_player.rs, plugin_client.rs, plugin_stats.rs, plugin_items.rs and plugin_server.rs.
 
@@ -406,7 +407,7 @@ Player events 66 to 89. Ids 66 to 69, 75 and 76 lead with the world index.
 | 84 | LocaleChange | player, locale | none |
 | 85 | EnchantItem | player, xyz, item, lapis, seed, cost, hint key, hint level, button, enchantments as key and level | cost, enchantments |
 | 86 | PrepareItemEnchant | player, xyz, item, lapis, seed, bonus, preset cancel flag, three offers as key, level and cost | three offers |
-| 87 | PrepareResult | player, menu kind, slots with the result last, then for anvils cost, repair count, rename text, maximum cost and bypass flag | bit 2 with a new item, then for anvils cost, count, maximum cost and bypass flag |
+| 87 | PrepareResult | player, menu kind, slots with the result last, then for anvils cost, repair count, rename text, maximum cost and bypass flag | bit 4 to send the whole menu again, bit 2 with a new item, then for anvils cost, count, maximum cost and bypass flag |
 | 88 | Trade | player, merchant, result, cost a, cost b, uses, max uses, 1, exp, price multiplier bits, demand, special price, 1 | reward flag, price increase, result, max uses, exp |
 | 89 | PickupExperience | player, orb, orb xyz, value | none |
 

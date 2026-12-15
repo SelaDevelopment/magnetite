@@ -26,7 +26,11 @@ public final class Items {
 
     /** Makes a Minecraft stack of a Bukkit one, the shared empty stack for nothing. */
     public static ItemStack toMinecraft(org.bukkit.inventory.@Nullable ItemStack stack) {
-        byte[] bytes = ItemCodec.encode(stack);
+        return toMinecraft(ItemCodec.encode(stack));
+    }
+
+    /** Makes a Minecraft stack of the network form, the shared empty stack for nothing. */
+    public static ItemStack toMinecraft(byte[] bytes) {
         if (bytes.length == 0) {
             return ItemStack.EMPTY;
         }

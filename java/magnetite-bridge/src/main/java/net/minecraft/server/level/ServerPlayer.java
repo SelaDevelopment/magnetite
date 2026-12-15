@@ -7,6 +7,7 @@ import net.minecraft.network.chat.RemoteChatSession;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.GameType;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
@@ -22,6 +23,7 @@ public class ServerPlayer extends Player {
     /** The name in the player list of a player a plugin made, or null for the plain name. */
     public @Nullable Component listName;
     private ClientInformation information;
+    private int windows;
 
     /** Creates a player that exists only for the packets a plugin sends. */
     @SuppressWarnings("this-escape")
@@ -47,6 +49,27 @@ public class ServerPlayer extends Player {
         this.information = settings;
         getEntityData().set(DATA_PLAYER_MODE_CUSTOMISATION, (byte) settings.modelCustomisation());
         getEntityData().set(DATA_PLAYER_MAIN_HAND, settings.mainHand());
+    }
+
+    /** Returns the next window id. */
+    public int nextContainerCounter() {
+        windows = windows % 100 + 1;
+        return windows;
+    }
+
+    /** Shows the slots of a menu whose screen the client already has. */
+    public void initMenu(AbstractContainerMenu menu) {
+        // A player that exists only in packets has no window.
+    }
+
+    @Override
+    public void closeContainer() {
+        doCloseContainer();
+    }
+
+    @Override
+    public void doCloseContainer() {
+        containerMenu = inventoryMenu;
     }
 
     /** Returns the client settings. */

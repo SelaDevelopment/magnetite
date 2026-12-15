@@ -10,6 +10,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.magnetite.bridge.Wire;
 import java.util.List;
 import java.util.Set;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
 import org.bukkit.Color;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -40,6 +42,25 @@ class ItemMetaTest {
         ItemMetaHandler handler = ItemMetaHandler.of(meta);
         assertNotNull(handler);
         return ItemMetaHandler.fromRecord(ItemMeta.class, new Wire.Reader(handler.toRecord()));
+    }
+
+    @Test
+    void everyNameMethodSharesOneName() {
+        ItemMeta meta = empty();
+        assertEquals("", meta.getDisplayName());
+        assertEquals("", meta.getItemName());
+        assertFalse(meta.hasDisplayName());
+        meta.setDisplayName("\u00a7aGreen");
+        assertTrue(meta.hasDisplayName() && meta.hasCustomName());
+        assertEquals(Component.text("Green", NamedTextColor.GREEN), meta.customName());
+        ItemMeta back = crossed(meta);
+        assertEquals("\u00a7aGreen", back.getDisplayName());
+        assertEquals(meta, back);
+        meta.customName(Component.text("Plain"));
+        assertEquals("Plain", meta.getDisplayName());
+        assertEquals("Plain", meta.getDisplayNameComponent()[0].toPlainText());
+        meta.setDisplayName(null);
+        assertFalse(meta.hasCustomName());
     }
 
     @Test

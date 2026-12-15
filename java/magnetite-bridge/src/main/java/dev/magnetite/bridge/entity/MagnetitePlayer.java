@@ -2107,6 +2107,9 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     /** Forgets a view whose menu Rust closed, a menu that opens next stays. */
     public void viewClosed(InventoryView view) {
+        if (view instanceof MenuViews.Linked run && run.backing() != null) {
+            run.backing().closed();
+        }
         leaving.remove(view);
         closingWindow = 0;
         InventoryView newest = openView;
@@ -2159,7 +2162,8 @@ public final class MagnetitePlayer extends CraftPlayer {
         return made;
     }
 
-    private InventoryView inventoryView() {
+    /** Returns the view of the inventory itself, without an open menu. */
+    public InventoryView inventoryView() {
         return new MagnetiteInventoryView(this, getInventory(), getInventory(), Component.empty());
     }
 
@@ -2177,8 +2181,11 @@ public final class MagnetitePlayer extends CraftPlayer {
         return null;
     }
 
-    /** Closes the open menu when the validator of its built view fails. */
+    /** Closes the open menu when the validator of its built view fails, and sends what a plugin changed in its own menu. */
     public void tickMenu() {
+        if (openView instanceof MenuViews.Linked run && run.backing() != null) {
+            run.backing().tick();
+        }
         if (openView instanceof MenuViews.Linked linked && linked.validator() != null
                 && !linked.pending(server.getCurrentTick()) && !linked.stillValid()) {
             closeInventory(InventoryCloseEvent.Reason.CANT_USE);
@@ -2243,13 +2250,18 @@ public final class MagnetitePlayer extends CraftPlayer {
 
     @Override
     public void closeInventory(InventoryCloseEvent.Reason reason) {
+        closeInventory(reason, true);
+    }
+
+    /** Closes the open menu, and tells the client unless it already knows. */
+    public void closeInventory(InventoryCloseEvent.Reason reason, boolean tell) {
         MenuViews.State state = online ? MenuViews.state(id) : null;
         if (state != null) {
             closingWindow = state.window();
             closingTick = server.getCurrentTick();
         }
         viewChanged(null);
-        Native.playerMenu(id, 1, new Wire.Writer().i32(CloseReasons.code(reason)).i32(0).toBytes());
+        Native.playerMenu(id, 1, new Wire.Writer().i32(CloseReasons.code(reason)).i32(tell ? 0 : 1).toBytes());
     }
 
     @Override

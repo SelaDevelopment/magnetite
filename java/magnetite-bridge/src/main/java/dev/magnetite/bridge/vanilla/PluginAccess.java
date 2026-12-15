@@ -34,6 +34,7 @@ import org.jspecify.annotations.Nullable;
 /** Finds the hidden Minecraft classes and members plugins name, since the server they compile against opens them. */
 final class PluginAccess {
 
+    private static final String JAVA = "java/";
     private static final int HIDDEN = ClassFile.ACC_PRIVATE | ClassFile.ACC_PROTECTED;
 
     /** A member as plugin code names it. */
@@ -46,6 +47,8 @@ final class PluginAccess {
     private final Map<String, Optional<ClassModel>> models = new HashMap<>();
     private final Set<String> types = new HashSet<>();
     private final Set<Member> members = new HashSet<>();
+    // Plugin classes with a parent, through which plugins also name members of that parent.
+    private final Map<String, ClassModel> children = new HashMap<>();
 
     /** Looks for classes below a package, named with slashes, read from a source. */
     PluginAccess(String prefix, Function<String, byte @Nullable []> source) {
@@ -91,10 +94,12 @@ final class PluginAccess {
         } catch (IllegalArgumentException e) {
             return;
         }
+        model.superclass().filter(up -> !up.asInternalName().startsWith(JAVA))
+                .ifPresent(up -> children.put(model.thisClass().asInternalName(), model));
         for (PoolEntry entry : model.constantPool()) {
             if (entry instanceof ClassEntry type && type.asInternalName().startsWith(prefix)) {
                 types.add(type.asInternalName());
-            } else if (entry instanceof MemberRefEntry ref && ref.owner().asInternalName().startsWith(prefix)) {
+            } else if (entry instanceof MemberRefEntry ref && !ref.owner().asInternalName().startsWith(JAVA)) {
                 members.add(new Member(ref.owner().asInternalName(), ref.name().stringValue(),
                         ref.type().stringValue(), ref instanceof FieldRefEntry));
             }
@@ -133,13 +138,14 @@ final class PluginAccess {
 
     // The class or parent that declares a member, or null when the member is open or missing.
     private @Nullable String declaring(String type, Member member) {
-        ClassModel model = type.startsWith(prefix) ? model(type).orElse(null) : null;
+        boolean plugin = !type.startsWith(prefix);
+        ClassModel model = plugin ? children.get(type) : model(type).orElse(null);
         if (model == null) {
             return null;
         }
         int flags = flags(model, member);
         if (flags >= 0) {
-            return (flags & ClassFile.ACC_PUBLIC) == 0 ? type : null;
+            return !plugin && (flags & ClassFile.ACC_PUBLIC) == 0 ? type : null;
         }
         String found = model.superclass().map(up -> declaring(up.asInternalName(), member)).orElse(null);
         for (ClassEntry up : model.interfaces()) {

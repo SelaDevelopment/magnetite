@@ -37,6 +37,13 @@ pub(super) fn deny_use(e: &mut GameEntity) {
     }
 }
 
+/// True when the last right click on a block denied only the item.
+pub(super) fn item_denied(e: &GameEntity) -> bool {
+    e.player()
+        .and_then(|p| p.actions.used_on.as_ref())
+        .is_some_and(|u| u.denied)
+}
+
 fn listening() -> bool {
     crate::plugin_events::listening(magnetite_jvm::events::PLAYER_INTERACT)
         || crate::native_plugins::current().is_some_and(|n| n.interact_listening())

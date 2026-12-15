@@ -10,6 +10,7 @@ import dev.magnetite.bridge.entity.AuthlibProfiles;
 import dev.magnetite.bridge.nbt.Nbt;
 import dev.magnetite.bridge.persistence.MagnetitePersistentDataContainer;
 import dev.magnetite.bridge.registry.Unimplemented;
+import dev.magnetite.bridge.server.BungeeText;
 import dev.magnetite.bridge.server.Text;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
@@ -27,6 +28,7 @@ import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
 import net.kyori.adventure.text.Component;
+import net.md_5.bungee.api.chat.BaseComponent;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.attribute.Attribute;
@@ -41,9 +43,10 @@ import org.bukkit.inventory.meta.SkullMeta;
 import org.jspecify.annotations.Nullable;
 
 /** Item meta held in Java as a property bag behind a dynamic proxy. Not thread safe. */
+@SuppressWarnings("deprecation")
 public final class ItemMetaHandler implements InvocationHandler {
 
-    private static final Set<String> TEXT = Set.of("displayName", "itemName", "customName");
+    private static final Set<String> TEXT = Set.of("itemName", "customName");
     private static final Set<String> TEXT_LISTS = Set.of("lore");
 
     private final Class<? extends ItemMeta> metaType;
@@ -127,7 +130,7 @@ public final class ItemMetaHandler implements InvocationHandler {
     /** Writes the meta record Rust applies to an item. */
     public byte[] toRecord() {
         Wire.Writer w = new Wire.Writer();
-        w.text(json(props.containsKey("customName") ? props.get("customName") : props.get("displayName"))).text(json(props.get("itemName")));
+        w.text(json(props.get("customName"))).text(json(props.get("itemName")));
         List<?> lore = props.get("lore") instanceof List<?> l ? l : List.of();
         w.i32(lore.size());
         lore.forEach(line -> w.text(json(line)));
@@ -390,6 +393,45 @@ public final class ItemMetaHandler implements InvocationHandler {
                 return attributes.entries().removeIf(
                         e -> e.getValue().getSlotGroup().test((EquipmentSlot) first));
             }
+            // The older names of the custom name.
+            case "getDisplayName", "getLocalizedName" -> {
+                return legacy(props.get("customName"));
+            }
+            case "getItemName" -> {
+                return legacy(props.get("itemName"));
+            }
+            case "setDisplayName" -> {
+                store("customName", first);
+                return null;
+            }
+            case "hasLocalizedName" -> {
+                return false;
+            }
+            case "setLocalizedName" -> {
+                return null;
+            }
+            case "getDisplayNameComponent" -> {
+                return props.get("customName") instanceof Component c ? bungee(c) : new BaseComponent[0];
+            }
+            case "setDisplayNameComponent" -> {
+                store("customName", first == null ? null : adventure((BaseComponent[]) first));
+                return null;
+            }
+            case "getLoreComponents" -> {
+                List<BaseComponent[]> lines = new ArrayList<>();
+                if (props.get("lore") instanceof List<?> lore) {
+                    lore.forEach(line -> lines.add(bungee((Component) line)));
+                }
+                return lines;
+            }
+            case "setLoreComponents" -> {
+                List<Component> lines = new ArrayList<>();
+                if (first instanceof List<?> lore) {
+                    lore.forEach(line -> lines.add(adventure((BaseComponent[]) line)));
+                }
+                store("lore", lines.isEmpty() ? null : lines);
+                return null;
+            }
             case "hasDamage" -> {
                 return props.get("damage") instanceof Integer damage && damage > 0;
             }
@@ -449,6 +491,18 @@ public final class ItemMetaHandler implements InvocationHandler {
             }
         }
         throw Unimplemented.of(metaType.getSimpleName() + "." + name);
+    }
+
+    private static BaseComponent[] bungee(Component text) {
+        return BungeeText.fromJson(Text.toJson(text));
+    }
+
+    private static Component adventure(BaseComponent[] text) {
+        return Text.fromJson(BungeeText.toJson(text));
+    }
+
+    private static String legacy(@Nullable Object text) {
+        return text instanceof Component component ? Text.toLegacy(component) : "";
     }
 
     private static String property(String name, int prefix) {

@@ -97,6 +97,9 @@ pub(crate) struct PlayerMenus {
     // Window id of the menu a plugin opened, and menu records plugins queued.
     plugin: Option<i32>,
     plugin_pending: bool,
+    // True while a menu a plugin runs opens, and the window id of one whose items the plugin keeps.
+    running: bool,
+    keeps: Option<i32>,
     plugin_ops: Vec<(i32, Vec<u8>)>,
     // What a trade listener changed for the take in progress.
     trade_fix: Option<crate::menu_events::TradeFix>,
@@ -594,7 +597,9 @@ fn lid_event(level: &mut dyn Level, pos: [i32; 3], count: i32, opened: bool, by:
 fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     close_open(ctx, false, CloseReason::OpenNew as i32);
     let from_plugin = sim(ctx).is_some_and(|s| std::mem::take(&mut s.menus.plugin_pending));
+    let running = sim(ctx).is_some_and(|s| std::mem::take(&mut s.menus.running));
     if !from_plugin
+        && !running
         && crate::plugin_events::menu_open(ctx.id, &open.menu, backing_block(&open.backing))
     {
         return;
@@ -602,11 +607,14 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     let Some(s) = sim(ctx) else { return };
     let seed = s.menus.enchant_seed;
     let menus = &mut s.menus;
-    open.menu.id = next_id(menus);
+    if !running {
+        open.menu.id = next_id(menus);
+    }
     open.menu.x.seed = seed;
     open.menu.creative = s.creative;
     open.menu.inv = s.inventory.slots.clone();
     match (open.menu.kind, &open.backing) {
+        _ if running => {}
         // Mount menus have no menu type, the client builds them for the entity.
         (Kind::Mount(cols), Backing::Entity(eid)) => {
             s.link
@@ -677,7 +685,8 @@ fn plugin_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
         }
         3 => plugin_open_station(ctx, data),
         4 => plugin_open_merchant(ctx, data),
-        6..=10 => plugin_view_op(ctx, op, data),
+        crate::plugin_menus::op::RUN => plugin_run_menu(ctx, data),
+        6..=12 => plugin_view_op(ctx, op, data),
         5 => {
             // A window property, for the menu that is open.
             let mut r = magnetite_jvm::wire::WireReader::new(data);
@@ -757,6 +766,34 @@ fn backing_block(b: &Backing) -> Option<([i32; 3], bool)> {
         Backing::Furnace(p, _) | Backing::Brewing(p) | Backing::Crafter(p) => Some((*p, true)),
         Backing::Lectern(p) | Backing::Beacon(p) => Some((*p, false)),
         Backing::None | Backing::Ender | Backing::Entity(_) => None,
+    }
+}
+
+// Opens a menu a plugin runs, without an event or an open screen.
+fn plugin_run_menu(ctx: &mut PlayerCtx<'_, '_, '_>, data: &[u8]) {
+    let Some(run) = crate::plugin_menus::run_menu(data) else {
+        return;
+    };
+    let mut menu = inv::new_menu(run.window, run.kind, run.title);
+    for (slot, item) in menu.own.iter_mut().zip(run.items) {
+        *slot = item;
+    }
+    let dim = with_level(ctx, |l| l.dimension().to_owned());
+    if let Some(s) = sim(ctx) {
+        s.menus.running = true;
+    }
+    finish_open(
+        ctx,
+        Open {
+            menu,
+            backing: Backing::None,
+            pos: None,
+            merchant: 0,
+            dim,
+        },
+    );
+    if let Some(s) = sim(ctx) {
+        s.menus.keeps = run.keeps.then_some(run.window);
     }
 }
 
@@ -1211,6 +1248,9 @@ fn close_open(ctx: &mut PlayerCtx<'_, '_, '_>, notify: bool, reason: i32) {
     let plugin = sim(ctx).is_some_and(|s| s.menus.plugin.take() == Some(open.menu.id));
     sync_in(ctx, &mut open);
     crate::plugin_events::menu_close(ctx.id, plugin, &open.menu, reason);
+    if sim(ctx).is_some_and(|s| s.menus.keeps.take() == Some(open.menu.id)) {
+        open.menu.own.fill(ItemStack::empty());
+    }
     open.menu.removed();
     sync_out(ctx, &mut open);
     if let Some(s) = sim(ctx) {

@@ -7,6 +7,7 @@ import dev.magnetite.bridge.NativeTable;
 import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.base.AbstractPluginManager;
 import dev.magnetite.bridge.generator.GeneratorHost;
+import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
 import dev.magnetite.bridge.server.GameEvent;
 import dev.magnetite.bridge.server.ServerRecipes;
@@ -707,6 +708,9 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
                         && Lifecycle.hasHandlers(
                                 LifecycleEvents.COMMANDS)) {
                     bits |= EventFlags.HAS_ANY;
+                }
+                if (event == GameEvent.PREPARE_RESULT && MenuViews.ownResults()) {
+                    bits |= EventFlags.HAS_ANY | EventFlags.HAS_LEGACY | EventFlags.NEEDS_RESULT;
                 }
                 if (event == GameEvent.RECIPE_CHOICE
                         && ServerRecipes.hasPredicates()) {

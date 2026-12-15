@@ -159,7 +159,7 @@ pub(crate) fn punched(id: i32, held: &ItemStack, target: Option<([i32; 3], Dir)>
         w.int(pos[0]).int(pos[1]).int(pos[2]).int(face.id() as i32);
         item(w, held);
     })
-    .is_some_and(|v| v.cancelled() || v.has(2))
+    .is_some_and(|v| v.has(2) || v.has(4))
 }
 
 /// What a right click listener denied, the block use and the item use.
@@ -187,8 +187,8 @@ pub(crate) fn right_click(
         return Denied::default();
     };
     Denied {
-        block: v.cancelled() || v.has(2),
-        item: v.cancelled() || v.has(4),
+        block: v.has(2),
+        item: v.has(4),
     }
 }
 

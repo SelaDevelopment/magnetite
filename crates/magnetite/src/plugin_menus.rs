@@ -1,7 +1,7 @@
 // Typed menu views of plugins, the open menu record Java reads and the view writes it queues.
 
 use crate::host::HostPlayer;
-use crate::plugin_events::{menu_code, parse_item};
+use crate::plugin_events::{menu_code, parse_item, parse_menu};
 use magnetite_inventory::{Kind, Menu};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemCost, ItemStack, MerchantOffer};
@@ -19,6 +19,10 @@ pub(crate) mod op {
     pub const OFFERS: i32 = 9;
     /// Names the view token the next menu opens for.
     pub const EXPECT: i32 = 10;
+    /// Shows a menu a plugin runs, whose screen the client already has.
+    pub const RUN: i32 = 11;
+    /// Sends the open menu to the client again.
+    pub const RESEND: i32 = 12;
 }
 
 /// Typed fields the field op sets.
@@ -212,6 +216,30 @@ pub(crate) fn expect(host: &HostPlayer, data: &[u8]) {
     }
 }
 
+/// A menu a plugin runs, with the window id it chose.
+pub(crate) struct RunMenu {
+    pub window: i32,
+    /// True when the plugin decides what happens to the items once the menu closes.
+    pub keeps: bool,
+    pub kind: Kind,
+    pub title: Component,
+    pub items: Vec<ItemStack>,
+}
+
+/// Reads the run op, the window id, the keep flag and a menu record.
+pub(crate) fn run_menu(data: &[u8]) -> Option<RunMenu> {
+    let mut r = WireReader::new(data);
+    let (window, keeps) = (r.int()?, r.int()? != 0);
+    let (kind, title, items) = parse_menu(data.get(8..)?)?;
+    Some(RunMenu {
+        window,
+        keeps,
+        kind,
+        title: Component::from_json_str(&title),
+        items,
+    })
+}
+
 /// Reads the block view open op, the position, the reach and single chest flags and the title or empty.
 pub(crate) fn block_view(data: &[u8]) -> Option<BlockView> {
     let mut r = WireReader::new(data);
@@ -243,6 +271,10 @@ pub(crate) fn write(m: &mut Menu, op: i32, data: &[u8]) -> bool {
         }
         op::FIELD => {
             set_field(m, &mut r);
+            false
+        }
+        op::RESEND => {
+            m.broadcast_full();
             false
         }
         op::OFFERS => {

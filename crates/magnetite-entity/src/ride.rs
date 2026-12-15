@@ -4,7 +4,6 @@ use crate::entity::Entity;
 use crate::ext::Ext;
 use crate::math::Vec3;
 use crate::size::{age_scale, baby_size, short};
-use crate::thing::ThingKind;
 use magnetite_data::entities::EntityTypeInfo;
 
 /// Riding change applied in the commit phase, where every entity is reachable.
@@ -189,14 +188,15 @@ impl<P> Entity<P> {
 
     /// True if this entity type may carry riders at all.
     pub fn can_carry(&self) -> bool {
-        match &self.body {
-            crate::Body::Mob(_) => true,
-            crate::Body::Thing(t) => match &t.kind {
-                ThingKind::Ext(x) => matches!(**x, Ext::Boat(_) | Ext::Cart(_)),
-                _ => false,
-            },
-            _ => false,
-        }
+        !matches!(short(self.kind), "marker" | "ominous_item_spawner")
+    }
+
+    /// True if entities ride this one only when forced, since its type is never saved.
+    pub fn carries_only_forced(&self) -> bool {
+        matches!(
+            short(self.kind),
+            "leash_knot" | "lightning_bolt" | "player" | "fishing_bobber"
+        )
     }
 
     /// Where a passenger sits relative to this vehicle's feet, before the rider's own offset.
@@ -251,6 +251,9 @@ impl<P> Entity<P> {
     pub fn seat(&self, index: usize) -> Vec3 {
         let young = self.is_young();
         let height = f64::from(self.size().height);
+        if self.mob().is_none() {
+            return Vec3::new(0.0, height, 0.0);
+        }
         let cube = self.mob().map_or(0, |m| m.x.size);
         if self.is_camel() {
             let age = if young { age_scale(self.kind) } else { 1.0 };
@@ -297,6 +300,31 @@ impl<P> Entity<P> {
 mod tests {
     use super::*;
     use crate::{Rng, new_boat, spawned};
+
+    #[test]
+    fn entities_carry_riders_unless_their_type_refuses() {
+        let carries = |name: &str| {
+            let kind = magnetite_data::entities::by_name(name).expect("a known type");
+            let e: Entity<()> =
+                Entity::new(kind, 1, Vec3::ZERO, Rng::new(1), crate::Body::Player(()));
+            (e.can_carry(), e.carries_only_forced())
+        };
+        for name in [
+            "armor_stand",
+            "interaction",
+            "item_display",
+            "item",
+            "arrow",
+        ] {
+            assert_eq!(
+                carries(&format!("minecraft:{name}")),
+                (true, false),
+                "{name}"
+            );
+        }
+        assert_eq!(carries("minecraft:player"), (true, true));
+        assert!(!carries("minecraft:marker").0);
+    }
 
     #[test]
     fn rider_sits_inside_the_boat() {

@@ -5,6 +5,7 @@ use crate::blocks::GameLevel;
 use crate::entities::LeaseView;
 use crate::game::Shared;
 use crate::packets::PlayerCtx;
+use crate::plugin_events::Denied;
 use magnetite_block::items::{self, blockentity, stack};
 use magnetite_block::state::{block_id, default_of, with};
 use magnetite_block::{
@@ -76,8 +77,13 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
             let lvl = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);
             magnetite_block::state::name(lvl.block(pos))
         };
-        if !(denied.block || denied.item) {
-            result = match map_on_banner(ctx, &held, pos) {
+        if !denied.block {
+            let mapped = if denied.item {
+                None
+            } else {
+                map_on_banner(ctx, &held, pos)
+            };
+            result = match mapped {
                 Some(r) => r,
                 None => interact(ctx, &m, hand, pos, face, hit, pkt.inside),
             };
@@ -246,6 +252,7 @@ fn interact(
         return UseResult::Fail;
     }
     let item = player::held(ctx.player, hand);
+    let item_denied = super::click::item_denied(ctx.player);
     let main = player::held(ctx.player, 0);
     let off = player::held(ctx.player, 1);
     let suppress = m.sneaking && (!main.is_empty() || !off.is_empty());
@@ -281,9 +288,11 @@ fn interact(
     let result = {
         let mut level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks)
             .acting_for(ctx.player);
-        use_item_on(
-            &mut level, ctx.shared, m, &mut uctx, pos, suppress, &mut plain,
-        )
+        let skip = Denied {
+            block: suppress,
+            item: item_denied,
+        };
+        use_item_on(&mut level, ctx.shared, m, &mut uctx, pos, skip, &mut plain)
     };
     if plain {
         crate::advancements::fire(ctx.player, "minecraft:default_block_use", || {
@@ -299,7 +308,7 @@ fn interact(
     }
     player::redirect_sounds(ctx.out, sounds_from, ctx.id);
     player::redirect_events(ctx.out, events_from, ctx.id);
-    let result = if result == UseResult::Pass {
+    let result = if result == UseResult::Pass && !item_denied {
         entity_item(ctx, m, &mut uctx, pos)
     } else {
         result
@@ -323,11 +332,11 @@ fn use_item_on(
     m: &Me,
     uctx: &mut UseContext,
     pos: Pos,
-    suppress: bool,
+    skip: Denied,
     plain: &mut bool,
 ) -> UseResult {
     let state = level.block(pos);
-    if !suppress {
+    if !skip.block {
         let b = behaviour(state);
         let mut r = b.use_item_on(level, state, pos, uctx);
         if !r.consumes() && r != UseResult::Fail {
@@ -347,7 +356,7 @@ fn use_item_on(
             }
         }
     }
-    if uctx.item.is_empty() {
+    if uctx.item.is_empty() || skip.item {
         return UseResult::Pass;
     }
     // Adventure players only place on and use items on blocks the item lists.

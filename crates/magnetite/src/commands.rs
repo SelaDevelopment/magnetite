@@ -703,7 +703,15 @@ impl Game {
         // Safe because commands run in the main window while no stage touches entities.
         let e = unsafe { self.entities.get_shared(id) }?;
         if e.is_player() {
-            return crate::storage::player_to_nbt(e);
+            let mut tag = crate::storage::player_to_nbt(e)?;
+            let held = e
+                .player()
+                .and_then(|p| p.inventory.slots.get(p.inventory.selected));
+            if let Some(held) = held.filter(|i| !i.is_empty()) {
+                let item = magnetite_entity::item_to_nbt(held);
+                tag.insert("SelectedItem".into(), magnetite_nbt::Tag::Compound(item));
+            }
+            return Some(tag);
         }
         self.entity_save_nbt(id)
     }

@@ -48,6 +48,12 @@ fn link_call(s: &TestServer, id: i32, op: i32, body: impl FnOnce(&mut WireWriter
     out.finish()
 }
 
+// Queues a menu op of a plugin for the next player stage.
+fn queue(s: &mut TestServer, id: i32, op: i32, data: Vec<u8>) {
+    let p = s.game.entities.get_mut(id).and_then(|e| e.player_mut());
+    p.expect("player").menus.queue_plugin(op, data);
+}
+
 // Runs a server call as plugin code in the main window, with the game bound.
 fn server_call(s: &TestServer, body: impl FnOnce(&mut WireWriter)) -> Vec<u8> {
     let host = s.game.host.clone();
@@ -262,6 +268,78 @@ fn maps_in_item_frames_list_their_tracking_players() {
         w.int(crate::plugin_server::sub::MAP_FRAMES).int(1).int(7);
     });
     assert_eq!(WireReader::new(&out).int(), Some(0));
+}
+
+#[test]
+fn menus_a_plugin_runs_use_its_window_and_keep_their_items() {
+    for keeps in [true, false] {
+        let mut s = TestServer::new(if keeps { "link-run-keep" } else { "link-run" });
+        s.join(0, 1, false);
+        for _ in 0..3 {
+            s.tick();
+        }
+        let id = ids(&s)[0];
+        let paper = magnetite_inventory::stack::make("minecraft:paper", 1);
+        let mut w = WireWriter::new();
+        w.int(120).int(i32::from(keeps));
+        w.int(114).str(r#"{"text":"Ask"}"#).int(1);
+        crate::plugin_events::item(&mut w, &paper);
+        s.drain();
+        queue(&mut s, id, crate::plugin_menus::op::RUN, w.finish());
+        s.tick();
+        let all = s.packets(0);
+        let count = |id: i32| {
+            let is = |p: &&std::sync::Arc<Vec<u8>>| {
+                magnetite_protocol::read_varint(&mut p.as_slice()).ok() == Some(id)
+            };
+            all.iter().filter(is).count()
+        };
+        assert_eq!(
+            count(OpenScreen::ID),
+            0,
+            "the plugin sends the screen itself"
+        );
+        assert!(count(play::ContainerSetContent::ID) > 0);
+        let mut w = WireWriter::new();
+        w.int(120);
+        queue(&mut s, id, crate::plugin_menus::op::RESEND, w.finish());
+        s.drain();
+        s.tick();
+        assert_eq!(raw(&mut s, 0, play::ContainerSetContent::ID).len(), 1);
+        let link = s.game.views[&id].link.clone();
+        let mut b = Vec::new();
+        play::ContainerCloseIn { container_id: 120 }.encode(&mut b);
+        link.inbound
+            .push(play::Inbound::Other(play::ContainerCloseIn::ID, b));
+        s.tick();
+        let p = s.game.entities.get(id).and_then(|e| e.player());
+        let slots = &p.expect("player").inventory.slots;
+        let back = slots.iter().any(|i| i.item == paper.item && !i.is_empty());
+        assert_eq!(back, !keeps, "the server returns only items it looks after");
+    }
+}
+
+#[test]
+fn data_of_a_player_names_the_held_item() {
+    let mut s = TestServer::new("link-held");
+    s.join(0, 1, false);
+    s.tick();
+    let id = ids(&s)[0];
+    let held = |s: &TestServer| {
+        s.game
+            .command_nbt(id)
+            .expect("data")
+            .get("SelectedItem")
+            .cloned()
+    };
+    assert_eq!(held(&s), None);
+    let p = s.game.entities.get_mut(id).and_then(|e| e.player_mut());
+    p.expect("player").inventory.slots[0] = magnetite_inventory::stack::make("minecraft:paper", 3);
+    let Some(Tag::Compound(c)) = held(&s) else {
+        panic!("no held item");
+    };
+    assert_eq!(c.get("id"), Some(&Tag::String("minecraft:paper".into())));
+    assert_eq!(c.get("count"), Some(&Tag::Int(3)));
 }
 
 #[test]

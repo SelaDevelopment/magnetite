@@ -24,6 +24,8 @@ class PluginAccessTest {
         public final int open = 1;
         private final String named = "named".toString();
         private final int kept = 7;
+        final String near = "near".toString();
+        final String own = "own".toString();
 
         private String join(String end) {
             return named + kept + end;
@@ -50,6 +52,15 @@ class PluginAccessTest {
         }
     }
 
+    /** Stands in for a plugin class with a Minecraft parent. */
+    static class PluginChild extends Base {
+        final String own = "mine".toString();
+
+        String use() {
+            return near + own;
+        }
+    }
+
     private static byte @Nullable [] read(String type) {
         try (InputStream in = PluginAccessTest.class.getClassLoader().getResourceAsStream(type + ".class")) {
             return in == null ? null : in.readAllBytes();
@@ -67,6 +78,13 @@ class PluginAccessTest {
                 "SHAREDLjava/lang/String;"), hidden.get(PREFIX + "Base"));
         assertTrue(hidden.containsKey(PREFIX + "Hidden"));
         assertTrue(!hidden.containsKey(PREFIX + "Child"), "open classes without hidden members stay as they are");
+    }
+
+    @Test
+    void findsTheHiddenMembersAPluginNamesThroughItsOwnClass() {
+        PluginAccess access = new PluginAccess(PREFIX + "Base", PluginAccessTest::read);
+        access.scan(read(PREFIX + "PluginChild"));
+        assertEquals(Map.of(PREFIX + "Base", Set.of("nearLjava/lang/String;")), access.hidden());
     }
 
     @Test

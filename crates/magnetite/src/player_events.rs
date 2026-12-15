@@ -541,13 +541,13 @@ pub(crate) fn prepare_result_listening() -> bool {
     listening(ev::PREPARE_RESULT)
 }
 
-/// The result of an anvil, smithing table or grindstone. Some when a listener changed it.
+/// The result a listener gave an anvil, smithing table or grindstone, and whether the client gets everything again.
 pub(crate) fn prepare_result(
     id: i32,
     menu: ResultMenu,
     slots: &[ItemStack],
     anvil: &AnvilFacts,
-) -> Option<(ItemStack, AnvilFacts)> {
+) -> Option<(ItemStack, AnvilFacts, bool)> {
     let v = fire(ev::PREPARE_RESULT, |w| {
         w.int(id).int(menu as i32).int(slots.len() as i32);
         for s in slots {
@@ -567,8 +567,9 @@ pub(crate) fn prepare_result(
         facts.max_cost = r.int().unwrap_or(anvil.max_cost);
         facts.bypass = r.int().map_or(anvil.bypass, |b| b != 0);
     }
-    let changed = v.has(2) || facts != *anvil;
-    changed.then_some((result, facts))
+    let resend = v.has(4);
+    let changed = v.has(2) || resend || facts != *anvil;
+    changed.then_some((result, facts, resend))
 }
 
 /// What trade listeners decided.

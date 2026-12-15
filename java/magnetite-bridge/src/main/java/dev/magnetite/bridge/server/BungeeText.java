@@ -15,4 +15,9 @@ public final class BungeeText {
     public static String toJson(BaseComponent... components) {
         return VersionedComponentSerializer.forVersion(ChatVersion.V1_21_5).toString(components);
     }
+
+    /** Reads components in the current chat format. */
+    public static BaseComponent[] fromJson(String json) {
+        return VersionedComponentSerializer.forVersion(ChatVersion.V1_21_5).parse(json);
+    }
 }

@@ -4,8 +4,11 @@ import com.destroystokyo.paper.event.inventory.PrepareResultEvent;
 import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
+import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.inventory.ItemCodec;
+import dev.magnetite.bridge.inventory.MenuBacking;
+import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.world.MagnetiteBlock;
 import dev.magnetite.bridge.world.Worlds;
 import io.papermc.paper.event.player.PlayerArmSwingEvent;
@@ -17,6 +20,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -85,6 +89,7 @@ final class PlayerActionEvents {
 
     private static final byte CANCELLED = 1;
     private static final byte CHANGED = 2;
+    private static final byte RESEND = 4;
     private static final byte[] NONE = new byte[0];
 
     static final int INTERACT_ENTITY = 37;
@@ -820,14 +825,16 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    // Player, kind 0 anvil, 1 smithing or 2 grindstone, slots and costs. Result bit 2 and costs.
+    // Player, kind 0 anvil, 1 smithing or 2 grindstone, slots and costs. Result bits 2 changed and 4 resend, the item and costs.
     private static byte[] prepareResult(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int kind = in.i32();
         int n = in.i32();
-        ItemStack[] slots = new ItemStack[Math.max(0, n)];
+        byte[][] sent = new byte[Math.max(0, n)][];
+        ItemStack[] slots = new ItemStack[sent.length];
         for (int i = 0; i < slots.length; i++) {
-            slots[i] = item(in);
+            sent[i] = in.bytes();
+            slots[i] = Objects.requireNonNullElseGet(ItemCodec.decode(sent[i]), ItemStack::empty);
         }
         MenuEventViews.AnvilState state = new MenuEventViews.AnvilState();
         if (kind == 0) {
@@ -840,6 +847,12 @@ final class PlayerActionEvents {
         }
         if (p == null || slots.length == 0) {
             return NONE;
+        }
+        // A menu a plugin runs works out the result without an event.
+        if (kind == 0 && p instanceof MagnetitePlayer player && player.shownView() instanceof MenuViews.Linked run
+                && run.backing() != null && run.backing().prepare(sent, state.rename) instanceof MenuBacking.Result own) {
+            return out(own.resend() ? CHANGED | RESEND : CHANGED).bytes(own.item()).i32(own.cost())
+                    .i32(state.repairItemCount).i32(state.maxRepairCost).i32(state.bypassLimit ? 1 : 0).toBytes();
         }
         ItemStack result = slots[slots.length - 1];
         ItemStack given = result.getType().isAir() ? null : result;

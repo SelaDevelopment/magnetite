@@ -3,6 +3,7 @@ package dev.magnetite.bridge.vanilla;
 import static net.kyori.adventure.text.Component.text;
 
 import com.mojang.authlib.GameProfile;
+import dev.magnetite.bridge.entity.MagnetitePlayer;
 import io.papermc.paper.adventure.PaperAdventure;
 import java.util.List;
 import java.util.UUID;
@@ -16,7 +17,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.EntityTypes;
 import net.minecraft.world.entity.HumanoidArm;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.PlayerModelPart;
+import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.item.component.ResolvableProfile;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.phys.Vec3;
@@ -24,6 +27,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.inventory.MainHand;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
@@ -31,9 +35,15 @@ import org.jspecify.annotations.Nullable;
 /** The server player of a Bukkit player, which reads what Rust keeps. */
 public final class LivePlayer extends ServerPlayer {
 
+    // Rust gives its menus the ids up to this one, and old clients take none above 127.
+    private static final int RUST_WINDOWS = 100;
+    private static final int OWN_WINDOWS = 26;
+
     private CraftPlayer bukkit;
     private @Nullable SyncedData synced;
     private volatile int syncedTick;
+    private @Nullable LiveInventory inventory;
+    private int windows;
 
     // Never runs, the bridge allocates live players without a constructor.
     private LivePlayer() {
@@ -83,6 +93,52 @@ public final class LivePlayer extends ServerPlayer {
     @Override
     public void onSyncedDataUpdated(List<SynchedEntityData.DataValue<?>> updatedItems) {
         // Rust owns what a change means.
+    }
+
+    @Override
+    public synchronized Inventory getInventory() {
+        LiveInventory known = inventory;
+        if (known == null) {
+            known = new LiveInventory(this);
+            inventory = known;
+        }
+        return known;
+    }
+
+    /** Returns the next window id of a menu a plugin runs, above the ids Rust gives. */
+    @Override
+    public synchronized int nextContainerCounter() {
+        windows = windows % OWN_WINDOWS + 1;
+        return RUST_WINDOWS + windows;
+    }
+
+    @Override
+    public void initMenu(AbstractContainerMenu menu) {
+        if (menu != inventoryMenu) {
+            MenuLink.show(menu);
+        }
+    }
+
+    @Override
+    public void closeContainer() {
+        containerMenu = inventoryMenu;
+        bukkit.closeInventory();
+    }
+
+    @Override
+    public void doCloseContainer() {
+        containerMenu = inventoryMenu;
+        endMenu(InventoryCloseEvent.Reason.UNKNOWN);
+    }
+
+    /** Closes the open menu for plugins and leaves the client to the caller. */
+    public void endMenu(InventoryCloseEvent.Reason reason) {
+        ((MagnetitePlayer) bukkit).closeInventory(reason, false);
+    }
+
+    @Override
+    public boolean hasInfiniteMaterials() {
+        return isCreative();
     }
 
     @Override

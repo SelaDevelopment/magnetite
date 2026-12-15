@@ -86,7 +86,11 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool) {
     if p_removed || v.removed || p_vehicle == Some(vehicle) || !v.can_carry() {
         return;
     }
-    if !force && (v.passengers.len() >= v.max_passengers() || cooldown > 0 || p_sneak) {
+    let refused = v.carries_only_forced()
+        || v.passengers.len() >= v.max_passengers()
+        || cooldown > 0
+        || p_sneak;
+    if !force && refused {
         return;
     }
     if p_mob_blocked && !p_player && !force {
@@ -429,6 +433,10 @@ fn send_passengers(game: &mut Game, vid: i32) {
             vehicle: vid,
             passengers: now.iter().map(|&p| VarInt(p)).collect(),
         };
+        // A player does not track itself but shows who sits on it.
+        if let Some(own) = game.views.get(&vid) {
+            own.link.send(&packet);
+        }
         game.outbox
             .push(Outgoing::Tracking(vid, Arc::new(packet.to_bytes())));
         *last = now.clone();

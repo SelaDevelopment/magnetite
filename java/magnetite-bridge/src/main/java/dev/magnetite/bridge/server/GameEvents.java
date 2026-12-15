@@ -377,14 +377,16 @@ final class GameEvents {
         PlayerInteractEvent event = new PlayerInteractEvent(p, a, held.getType().isAir() ? null : held,
                 hasBlock ? block : null, face, hand(hand));
         server.plugins().callEvent(event);
-        int bits = event.isCancelled() ? CANCELLED : 0;
-        if (event.useInteractedBlock() == Event.Result.DENY) {
-            bits |= 2;
-        }
-        if (event.useItemInHand() == Event.Result.DENY) {
-            bits |= 4;
-        }
+        int bits = denied(event);
         return bits == 0 ? NONE : new byte[] {(byte) bits};
+    }
+
+    /** What a click event denies, 2 for the block, 4 for the item and 1 on top for both. */
+    static int denied(PlayerInteractEvent event) {
+        // A click into the air always counts as cancelled, only its item can be denied.
+        boolean block = event.useInteractedBlock() == Event.Result.DENY;
+        boolean item = event.useItemInHand() == Event.Result.DENY;
+        return (block ? 2 : 0) | (item ? 4 : 0) | (block && item ? CANCELLED : 0);
     }
 
     private byte[] drop(Wire.Reader in) {

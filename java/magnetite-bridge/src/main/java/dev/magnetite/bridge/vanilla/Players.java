@@ -1,16 +1,21 @@
 package dev.magnetite.bridge.vanilla;
 
+import dev.magnetite.bridge.entity.MagnetitePlayer;
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import net.minecraft.network.Connection;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
+import net.minecraft.world.Container;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ChestMenu;
 import net.minecraft.world.inventory.InventoryMenu;
+import net.minecraft.world.inventory.MenuType;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
+import org.bukkit.inventory.InventoryView;
 
 /** Makes the server players and menus plugins read, without running a Minecraft constructor. */
 public final class Players {
@@ -60,7 +65,9 @@ public final class Players {
     public static ServerPlayer create(CraftPlayer bukkit) {
         LivePlayer player = allocate(LivePlayer.class);
         try {
-            INVENTORY_MENU.set(player, allocate(InventoryMenu.class));
+            OwnMenu own = allocate(OwnMenu.class);
+            own.player = (MagnetitePlayer) bukkit;
+            INVENTORY_MENU.set(player, own);
         } catch (IllegalAccessException e) {
             throw new IllegalStateException(e);
         }
@@ -110,13 +117,56 @@ public final class Players {
         player.connection = game;
     }
 
+    /** A menu Rust runs, of which plugins read the id and the view. */
+    interface Shown {
+
+        /** Returns the Bukkit view. */
+        InventoryView view();
+    }
+
+    private static final class OwnMenu extends InventoryMenu implements Shown {
+
+        private MagnetitePlayer player;
+
+        // Never runs, the bridge allocates these menus without a constructor.
+        private OwnMenu(Inventory inventory, Player player) {
+            super(inventory, true, player);
+            throw new IllegalStateException();
+        }
+
+        @Override
+        public InventoryView view() {
+            return player.inventoryView();
+        }
+    }
+
+    private static final class RustMenu extends ChestMenu implements Shown {
+
+        private CraftPlayer player;
+
+        // Never runs, the bridge allocates these menus without a constructor.
+        private RustMenu(Inventory inventory, Container items) {
+            super(MenuType.GENERIC_9x1, 0, inventory, items, 1);
+            throw new IllegalStateException();
+        }
+
+        @Override
+        public InventoryView view() {
+            return player.getOpenInventory();
+        }
+    }
+
     /** Records the menu the client shows, so plugins read its container id. */
     static void showMenu(ServerPlayer player, int containerId) {
+        if (player.containerMenu.containerId == containerId) {
+            return;
+        }
         if (containerId == 0) {
             player.containerMenu = player.inventoryMenu;
             return;
         }
-        ChestMenu menu = allocate(ChestMenu.class);
+        RustMenu menu = allocate(RustMenu.class);
+        menu.player = player.getBukkitEntity();
         try {
             CONTAINER_ID.setInt(menu, containerId);
         } catch (IllegalAccessException e) {
