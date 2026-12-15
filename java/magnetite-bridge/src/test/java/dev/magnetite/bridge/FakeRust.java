@@ -47,6 +47,9 @@ final class FakeRust {
 
     static final AtomicLong TICK = new AtomicLong(100);
     static final Map<Integer, FakePlayer> PLAYERS = new ConcurrentHashMap<>();
+    // Registry entries by registry and key.
+    static final Map<String, String> ENTRIES = new ConcurrentHashMap<>(Map.of(
+            "worldgen/structure minecraft:igloo", "{\"type\":\"minecraft:igloo\"}"));
     // Log lines without color codes.
     static final List<String> LOGS = new CopyOnWriteArrayList<>();
     // Log lines as Java sent them.
@@ -593,6 +596,10 @@ final class FakeRust {
             return fill(out, capacity, new Wire.Writer().i32(3).text("minecraft:lectern").text("minecraft:lectern")
                     .text("minecraft:oak_sign").text("minecraft:sign")
                     .text("minecraft:trial_spawner").text("minecraft:trial_spawner").toBytes());
+        }
+        if (op == HostCall.SERVER && request.i32() == 17) {
+            return fill(out, capacity, new Wire.Writer().text(ENTRIES.getOrDefault(request.text() + " " + request.text(),
+                    "")).toBytes());
         }
         if (op == HostCall.CONFIGURING) {
             return fill(out, capacity, new Wire.Writer().i32(1).toBytes());

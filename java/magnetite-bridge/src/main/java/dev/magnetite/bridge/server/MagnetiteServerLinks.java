@@ -60,6 +60,21 @@ public final class MagnetiteServerLinks implements ServerLinks {
         return null;
     }
 
+    /** Reads links of a UI links record. */
+    static MagnetiteServerLinks read(Wire.Reader in) {
+        int n = in.i32();
+        List<Link> links = new ArrayList<>();
+        Type[] types = Type.values();
+        for (int i = 0; i < n; i++) {
+            int type = in.i32();
+            String label = in.text();
+            URI url = URI.create(in.text());
+            links.add(type >= 0 && type < types.length ? Link.known(types[type], url)
+                    : new Link(null, label.isEmpty() ? Component.empty() : Text.fromJson(label), url));
+        }
+        return new MagnetiteServerLinks(false, links);
+    }
+
     /** Encodes links as the UI links record of the ABI. */
     public static byte[] record(ServerLinks links) {
         List<ServerLink> all = links.getLinks();

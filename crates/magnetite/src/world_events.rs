@@ -1,8 +1,11 @@
 // World events on the Server thread.
 
 use crate::game::Game;
+use crate::host::GameHost;
 use crate::plugin_events::{cancelled, fire, listening};
+use magnetite_entity::plugin_hooks::ids;
 use magnetite_jvm::events as ev;
+use std::sync::Arc;
 
 /// What the world events saw last.
 #[derive(Debug, Default)]
@@ -177,6 +180,19 @@ impl magnetite_net::ping::PingHook for PingHook {
 
     fn ping(&self, payload: &[u8]) -> Option<Vec<u8>> {
         self.0.event(ev::SERVER_PING, payload)
+    }
+}
+
+/// The hook of the server list query. Plugins start after the query does.
+pub(crate) struct QueryHook(pub(crate) Arc<GameHost>);
+
+impl magnetite_net::ping::PingHook for QueryHook {
+    fn listening(&self) -> bool {
+        self.0.bridge.get().is_some_and(|b| b.listening(ids::QUERY))
+    }
+
+    fn ping(&self, payload: &[u8]) -> Option<Vec<u8>> {
+        self.0.bridge.get()?.event(ids::QUERY, payload)
     }
 }
 

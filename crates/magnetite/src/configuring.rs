@@ -3,15 +3,13 @@
 use crate::host::GameHost;
 use crate::ui;
 use magnetite_data::packets::configuration::clientbound as cb;
-use magnetite_jvm::events as ev;
 use magnetite_jvm::wire::{WireReader, WireWriter};
-use magnetite_net::configure::{Answer, ConfigureHook, Configuring, Order};
+use magnetite_net::configure::Order;
 use magnetite_protocol::packets::config::CustomPayloadOut;
 use magnetite_protocol::packets::{ResetChat, StoreCookieConfig, TransferConfig};
 use magnetite_protocol::types::ByteArray;
 use magnetite_protocol::{Packet, read_varint, write_varint};
 use magnetite_text::Component;
-use std::net::SocketAddr;
 
 /// Host call that acts on a connection in configuration.
 pub(crate) const CONFIGURING: i32 = 167;
@@ -35,71 +33,6 @@ mod sub {
     pub const MESSAGE: i32 = 5;
     /// Clears the chat of the client.
     pub const RESET_CHAT: i32 = 6;
-}
-
-/// Runs the configuration listeners of plugins for the network layer.
-pub(crate) struct Hook(pub(crate) magnetite_jvm::Bridge);
-
-impl ConfigureHook for Hook {
-    fn listening(&self) -> bool {
-        self.0.listening(ev::CONFIGURE)
-    }
-
-    fn configure(&self, connection: &Configuring) {
-        self.0.event(ev::CONFIGURE, &describe(connection));
-    }
-
-    fn answer(&self, connection: i32, answer: Answer) {
-        let mut w = WireWriter::new();
-        w.int(connection);
-        match answer {
-            Answer::Pack { id, action } => {
-                let (hi, lo) = id.as_u64_pair();
-                w.int(0).long(hi as i64).long(lo as i64).int(action);
-            }
-            Answer::Cookie { key, data } => {
-                w.int(1).str(&key).int(i32::from(data.is_some()));
-                if let Some(d) = data {
-                    w.bytes(&d);
-                }
-            }
-            Answer::Closed => {
-                w.int(2);
-            }
-        }
-        self.0.event(ev::CONFIGURE_ANSWER, &w.finish());
-    }
-}
-
-// Everything plugins can read from the connection.
-fn describe(c: &Configuring) -> Vec<u8> {
-    let mut w = WireWriter::new();
-    let (hi, lo) = c.profile.id.as_u64_pair();
-    w.int(c.id).str(&c.profile.name);
-    w.long(hi as i64).long(lo as i64);
-    crate::plugin_profile::write_properties(&mut w, &c.profile.properties);
-    address(&mut w, Some(c.addr));
-    address(&mut w, c.haproxy);
-    w.str(&c.virtual_host)
-        .int(i32::from(c.transferred))
-        .str(&c.brand);
-    w.str(&c.info.language)
-        .int(i32::from(c.info.view_distance))
-        .int(c.info.chat_visibility)
-        .int(i32::from(c.info.chat_colors))
-        .int(i32::from(c.info.skin_parts))
-        .int(c.info.main_hand)
-        .int(i32::from(c.info.text_filtering))
-        .int(i32::from(c.info.allows_listing))
-        .int(c.info.particle_status);
-    w.finish()
-}
-
-fn address(w: &mut WireWriter, a: Option<SocketAddr>) {
-    match a {
-        Some(a) => w.int(1).str(&a.ip().to_string()).int(i32::from(a.port())),
-        None => w.int(0),
-    };
 }
 
 // The configuration copy of a UI packet.

@@ -1,6 +1,7 @@
 // Thrown eyes of ender. The stronghold search runs on a helper thread.
 
 use crate::game::Game;
+use crate::locating::{Search, Verdict, structures_named};
 use crate::view::Outgoing;
 use crossbeam::channel::{Receiver, Sender, unbounded};
 use crossbeam::queue::SegQueue;
@@ -20,12 +21,12 @@ struct Job {
     player: i32,
     hand: u8,
     dim: u8,
-    origin: [i32; 3],
+    search: Search,
     generator: &'static WorldGenerator,
 }
 
-// Answers by dimension and search origin.
-type Memo = Vec<((u8, [i32; 3]), Option<[i32; 3]>)>;
+// Answers by dimension and search.
+type Memo = Vec<((u8, Search), Option<[i32; 3]>)>;
 
 struct Found {
     player: i32,
@@ -63,13 +64,12 @@ impl EyeSearch {
 fn search(rx: Receiver<Job>, found: Arc<SegQueue<Found>>) {
     let mut memo: Memo = Vec::new();
     while let Ok(job) = rx.recv() {
-        let key = (job.dim, job.origin);
+        let key = (job.dim, job.search);
         let target = match memo.iter().find(|m| m.0 == key) {
             Some(m) => m.1,
             None => {
                 // The locate position sits at height zero.
-                let t = crate::cmd_host::locate_structure_in(job.generator, LOCATED, job.origin)
-                    .map(|(p, _)| [p[0], 0, p[2]]);
+                let t = key.1.run(job.generator).map(|(p, _)| [p[0], 0, p[2]]);
                 if memo.len() >= MEMO {
                     memo.remove(0);
                 }
@@ -116,14 +116,33 @@ impl Game {
         let Some(cg) = &self.chunkgen else {
             return;
         };
-        let job = Job {
+        let dim = self.dims.active;
+        let search = Search {
+            names: structures_named(LOCATED),
+            origin,
+            radius: 100,
+            unexplored: false,
+        };
+        let target = match search.ask() {
+            Verdict::Refused => None,
+            Verdict::Found(at, _) => Some([at[0], 0, at[2]]),
+            Verdict::Run(search) => {
+                self.eyes.send(Job {
+                    player,
+                    hand,
+                    dim,
+                    search,
+                    generator: cg.generator(),
+                });
+                return;
+            }
+        };
+        self.eyes.found.push(Found {
             player,
             hand,
-            dim: self.dims.active,
-            origin,
-            generator: cg.generator(),
-        };
-        self.eyes.send(job);
+            dim,
+            target,
+        });
     }
 
     /// Sends a level event that an entity asked for to players within sixty four blocks.

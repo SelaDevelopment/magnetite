@@ -2,6 +2,8 @@ package dev.magnetite.bridge.command;
 
 import static com.mojang.brigadier.Command.SINGLE_SUCCESS;
 
+import com.destroystokyo.paper.event.brigadier.CommandRegisteredEvent;
+import com.destroystokyo.paper.exception.ServerCommandException;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.ParseResults;
 import com.mojang.brigadier.arguments.StringArgumentType;
@@ -13,12 +15,15 @@ import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.suggestion.Suggestion;
 import com.mojang.brigadier.suggestion.Suggestions;
 import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+import com.mojang.brigadier.tree.ArgumentCommandNode;
 import com.mojang.brigadier.tree.CommandNode;
 import com.mojang.brigadier.tree.LiteralCommandNode;
 import com.mojang.brigadier.tree.RootCommandNode;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
+import dev.magnetite.bridge.server.Faults;
+import dev.magnetite.bridge.server.ServerHooks;
 import io.papermc.paper.command.brigadier.BasicCommand;
 import io.papermc.paper.command.brigadier.CommandRegistrationFlag;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -30,9 +35,11 @@ import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEven
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import java.lang.reflect.Field;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.IdentityHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -49,6 +56,7 @@ import net.kyori.adventure.text.format.TextDecoration;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.SimpleCommandMap;
+import org.bukkit.event.command.UnknownCommandEvent;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
@@ -63,6 +71,12 @@ public final class MagnetiteCommands implements Commands {
     // Root nodes registered through this registrar.
     private final Map<CommandNode<CommandSourceStack>, PluginMeta> owned = new HashMap<>();
     private final Map<String, String> descriptions = new HashMap<>();
+    // Bukkit commands whose event ran by label.
+    private final Map<String, Command> announced = new HashMap<>();
+    // Labels of Bukkit commands that listeners keep from the client.
+    private final Set<String> hidden = new HashSet<>();
+    // Labels of Bukkit commands with nodes from a listener. Raw ones only show them to the client.
+    private final Map<String, Boolean> shaped = new HashMap<>();
     private volatile @Nullable PluginMeta current;
     private volatile boolean valid;
     // Fingerprint of the commands in the last server wide tree sent to Rust.
@@ -120,6 +134,8 @@ public final class MagnetiteCommands implements Commands {
         }
         owned.clear();
         descriptions.clear();
+        announced.clear();
+        hidden.clear();
     }
 
     private void context(@Nullable LifecycleEventOwner owner) {
@@ -281,6 +297,7 @@ public final class MagnetiteCommands implements Commands {
     }
 
     private void remove(String label) {
+        shaped.remove(label);
         CommandNode<CommandSourceStack> old = dispatcher.getRoot().getChild(label);
         if (old != null) {
             owned.remove(old);
@@ -305,7 +322,7 @@ public final class MagnetiteCommands implements Commands {
         Map<String, Command> known = map.getKnownCommands();
         for (CommandNode<CommandSourceStack> node : dispatcher.getRoot().getChildren()) {
             String label = node.getName();
-            if (!(known.get(label) instanceof BrigadierCommand)) {
+            if (!(known.get(label) instanceof BrigadierCommand) && !shaped.containsKey(label)) {
                 PluginMeta owner = owned.get(node);
                 if (owner == null && current != null) {
                     owner = current;
@@ -314,6 +331,66 @@ public final class MagnetiteCommands implements Commands {
                 install(label, owner);
             }
         }
+    }
+
+    // Bukkit commands
+
+    /** Fires the registered event for Bukkit commands that are new. */
+    @SuppressWarnings("deprecation")
+    public synchronized void announce() {
+        if (CommandRegisteredEvent.getHandlerList().getRegisteredListeners().length == 0) {
+            return;
+        }
+        for (Map.Entry<String, Command> entry : new HashMap<>(map.getKnownCommands()).entrySet()) {
+            Command command = entry.getValue();
+            if (!(command instanceof BrigadierCommand) && announced.put(entry.getKey(), command) != command) {
+                announce(entry.getKey(), command);
+            }
+        }
+        syncRoots();
+    }
+
+    @SuppressWarnings({"deprecation", "unchecked", "rawtypes"})
+    private void announce(String label, Command command) {
+        hidden.remove(label);
+        if (shaped.containsKey(label)) {
+            remove(label);
+        }
+        BukkitNode bukkit = new BukkitNode(map, command);
+        ArgumentCommandNode<SourceStack, String> args = bukkit.arguments();
+        LiteralCommandNode<SourceStack> usual = bukkit.literal(label).then(args).build();
+        CommandRegisteredEvent<SourceStack> event = new CommandRegisteredEvent<>(label, bukkit, command,
+                (RootCommandNode) dispatcher.getRoot(), usual, args);
+        if (!event.callEvent()) {
+            hidden.add(label);
+            return;
+        }
+        LiteralCommandNode<SourceStack> chosen = event.getLiteral();
+        if (chosen == usual && chosen.getChildren().size() == 1 && args.getChildren().isEmpty()) {
+            return;
+        }
+        LiteralCommandNode<CommandSourceStack> node = (LiteralCommandNode) chosen;
+        dispatcher.getRoot().addChild(node.getLiteral().equals(label) ? node : copy(label, node));
+        shaped.put(label, event.isRawCommand());
+    }
+
+    /** Tells whether a listener keeps a Bukkit command from the client. */
+    public synchronized boolean hides(String label) {
+        return hidden.contains(label);
+    }
+
+    /** Tells whether the dispatcher has the nodes of a command. */
+    public synchronized boolean hasNodes(String label, @Nullable Command command) {
+        return command instanceof BrigadierCommand
+                || command != null && shaped.containsKey(label) && announced.get(label) == command;
+    }
+
+    /** The literal a command runs with in the dispatcher. Null when the command map runs it. */
+    public synchronized @Nullable String literal(String label, @Nullable Command command) {
+        if (command instanceof BrigadierCommand) {
+            return command.getName();
+        }
+        return hasNodes(label, command) && !shaped.get(label) ? label : null;
     }
 
     // The client tree
@@ -355,7 +432,7 @@ public final class MagnetiteCommands implements Commands {
         for (String label : labels) {
             Command command = known.get(label);
             CommandNode<CommandSourceStack> node;
-            if (command instanceof BrigadierCommand) {
+            if (hasNodes(label, command)) {
                 CommandNode<CommandSourceStack> real = dispatcher.getRoot().getChild(label);
                 if (!(real instanceof LiteralCommandNode<CommandSourceStack>) || !usable(real, source)) {
                     continue;
@@ -420,7 +497,7 @@ public final class MagnetiteCommands implements Commands {
         List<String> bukkit = new ArrayList<>();
         List<String> brigadier = new ArrayList<>();
         for (Map.Entry<String, Command> e : map.getKnownCommands().entrySet()) {
-            (e.getValue() instanceof BrigadierCommand ? brigadier : bukkit).add(e.getKey());
+            (hasNodes(e.getKey(), e.getValue()) ? brigadier : bukkit).add(e.getKey());
         }
         byte[] nodes;
         synchronized (this) {
@@ -480,6 +557,12 @@ public final class MagnetiteCommands implements Commands {
             source.sendFailure(Component.translatable("command.failed")
                     .hoverEvent(HoverEvent.showText(Component.text(text))));
             logger.log(Level.SEVERE, "Command exception: /" + line, e);
+            String[] words = line.split(" ", -1);
+            Command command = map.getCommand(words[0]);
+            if (command != null) {
+                Faults.report(new ServerCommandException(e, command, sender,
+                        Arrays.copyOfRange(words, 1, words.length)));
+            }
         }
         return 0;
     }
@@ -497,10 +580,30 @@ public final class MagnetiteCommands implements Commands {
     }
 
     private static void report(SourceStack source, CommandSyntaxException e, String line) {
-        source.sendFailure(ComponentMessages.component(e.getRawMessage()));
+        Component message = ComponentMessages.component(e.getRawMessage());
+        Component context = context(e, line);
+        if (UnknownCommandEvent.getHandlerList().getRegisteredListeners().length == 0) {
+            source.sendFailure(message);
+            if (context != null) {
+                source.sendFailure(context);
+            }
+            return;
+        }
+        Component usual = Component.text().color(NamedTextColor.RED).append(message).build();
+        if (context != null) {
+            usual = usual.append(Component.newline()).append(context);
+        }
+        Component shown = ServerHooks.unknownCommand(source, line, usual);
+        if (shown != null) {
+            source.sendFailure(shown);
+        }
+    }
+
+    // The end of the input with a pointer to the error.
+    private static @Nullable Component context(CommandSyntaxException e, String line) {
         String input = e.getInput();
         if (input == null || e.getCursor() < 0) {
-            return;
+            return null;
         }
         int cursor = Math.min(input.length(), e.getCursor());
         Component context = Component.empty().color(NamedTextColor.GRAY)
@@ -512,8 +615,7 @@ public final class MagnetiteCommands implements Commands {
         if (cursor < input.length()) {
             context = context.append(Component.text(input.substring(cursor), NamedTextColor.RED, TextDecoration.UNDERLINED));
         }
-        context = context.append(Component.translatable("command.context.here", NamedTextColor.RED, TextDecoration.ITALIC));
-        source.sendFailure(context);
+        return context.append(Component.translatable("command.context.here", NamedTextColor.RED, TextDecoration.ITALIC));
     }
 
     /** Suggests for a command line. */

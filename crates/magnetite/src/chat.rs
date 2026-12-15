@@ -156,10 +156,9 @@ impl Game {
                 .outgoing(message, &shared, content, &shown);
             v.link.send_raw(Arc::new(packet));
             if too_many {
-                v.link.disconnect(Component::translate(
-                    "multiplayer.disconnect.too_many_pending_chats",
-                    vec![],
-                ));
+                let reason =
+                    Component::translate("multiplayer.disconnect.too_many_pending_chats", vec![]);
+                v.link.expel(reason, "TOO_MANY_PENDING_CHATS");
             }
         }
         if fully_filtered {

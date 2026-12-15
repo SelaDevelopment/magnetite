@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.plugin;
 
+import com.destroystokyo.paper.exception.ServerEventException;
+import com.destroystokyo.paper.exception.ServerPluginEnableDisableException;
 import com.destroystokyo.paper.utils.PaperPluginLogger;
 import dev.magnetite.bridge.EventFlags;
 import dev.magnetite.bridge.EventKind;
@@ -9,6 +11,7 @@ import dev.magnetite.bridge.base.AbstractPluginManager;
 import dev.magnetite.bridge.generator.GeneratorHost;
 import dev.magnetite.bridge.inventory.MenuViews;
 import dev.magnetite.bridge.lifecycle.Lifecycle;
+import dev.magnetite.bridge.server.Faults;
 import dev.magnetite.bridge.server.GameEvent;
 import dev.magnetite.bridge.server.Hooks;
 import dev.magnetite.bridge.server.ServerRecipes;
@@ -431,6 +434,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         } catch (Throwable t) {
             logger.log(Level.SEVERE, "Error occurred while enabling " + plugin.getPluginMeta().getDisplayName()
                     + " (Is it up to date?)", t);
+            Faults.report(new ServerPluginEnableDisableException(t, plugin));
             disablePlugin(plugin);
             return;
         }
@@ -455,6 +459,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
             }
         } catch (Throwable t) {
             logger.log(Level.SEVERE, "Error occurred while disabling " + plugin.getPluginMeta().getDisplayName(), t);
+            Faults.report(new ServerPluginEnableDisableException(t, plugin));
         }
         host.releasePlugin(plugin);
         Lifecycle.unregister(plugin);
@@ -595,6 +600,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
             } catch (Throwable t) {
                 logger.log(Level.SEVERE, "Could not pass event " + event.getEventName() + " to "
                         + registration.getPlugin().getPluginMeta().getDisplayName(), t);
+                Faults.report(new ServerEventException(t, registration.getPlugin(), registration.getListener(), event));
             }
         }
     }

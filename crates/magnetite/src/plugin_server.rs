@@ -4,6 +4,7 @@ use crate::game::Game;
 use crate::host::GameHost;
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 
 /// Sub operations of the server host call.
 pub(crate) mod sub {
@@ -23,6 +24,18 @@ pub(crate) mod sub {
     pub const DAMAGE_TYPE: i32 = 13;
     pub const MAP_LINK: i32 = 14;
     pub const MAP_SYNC: i32 = 15;
+    pub const SETTINGS: i32 = 16;
+    pub const ENTRY: i32 = 17;
+    pub const TEXT: i32 = 18;
+}
+
+/// Server settings of a settings write.
+pub(crate) mod setting {
+    pub const NONE: i32 = -1;
+    pub const MAX_PLAYERS: i32 = 0;
+    pub const WHITELIST: i32 = 1;
+    pub const ENFORCE_WHITELIST: i32 = 2;
+    pub const RELOAD_WHITELIST: i32 = 3;
 }
 
 /// Flags of one map in a sync.
@@ -55,6 +68,7 @@ pub(crate) mod tick {
 #[derive(Default)]
 pub(crate) struct ServerOps {
     ticks: Vec<(i32, i64)>,
+    settings: Vec<(i32, i32)>,
     resources: bool,
     /// Advancements plugins loaded without a data pack.
     advancements: BTreeMap<String, serde_json::Value>,
@@ -185,7 +199,37 @@ fn ensure_pack(root: &std::path::Path) -> std::io::Result<()> {
     std::fs::write(meta, format!("{text:#}\n"))
 }
 
+// The data file of a registry entry.
+fn entry_json(registry: &str, key: &str) -> Option<serde_json::Value> {
+    let name = key.strip_prefix("minecraft:").unwrap_or(key);
+    magnetite_data::network::pack_json(&format!("minecraft:{registry}"), key)
+        .cloned()
+        .or_else(|| magnetite_data::files::data_json(&format!("{registry}/{name}.json")))
+}
+
 impl GameHost {
+    // Writes one server setting. Reads see it at once.
+    fn set_setting(&self, setting: i32, value: i32) -> Result<(), i32> {
+        match setting {
+            setting::NONE => return Ok(()),
+            setting::MAX_PLAYERS => {
+                self.max_players
+                    .store(value.max(0) as usize, Ordering::Relaxed);
+            }
+            setting::WHITELIST => self.lists.lock().whitelist_on = value != 0,
+            setting::ENFORCE_WHITELIST => {
+                self.enforce_whitelist.store(value != 0, Ordering::Relaxed);
+            }
+            setting::RELOAD_WHITELIST => {
+                self.lists.lock().reload();
+                return Ok(());
+            }
+            _ => return Err(-1),
+        }
+        self.server_ops.lock().settings.push((setting, value));
+        Ok(())
+    }
+
     /// Handles the server host call.
     pub(crate) fn plugin_server(
         &self,
@@ -238,6 +282,13 @@ impl GameHost {
                 self.server_ops.lock().ticks.push((field, value));
             }
             sub::UPDATE_RESOURCES => self.server_ops.lock().resources = true,
+            sub::SETTINGS => {
+                let (setting, value) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
+                self.set_setting(setting, value)?;
+                w.int(self.max_players.load(Ordering::Relaxed) as i32)
+                    .int(i32::from(self.lists.lock().whitelist_on))
+                    .int(i32::from(self.enforce_whitelist.load(Ordering::Relaxed)));
+            }
             sub::ADVANCEMENT_LOAD => {
                 let persist = r.int().ok_or(-1)? != 0;
                 let n = r.int().ok_or(-1)?.clamp(0, 4096);
@@ -383,6 +434,16 @@ impl GameHost {
                     .str(&info.scaling)
                     .str(&info.death_type)
                     .double(f64::from(info.exhaustion));
+            }
+            sub::ENTRY => {
+                let (registry, key) = (text(r)?, text(r)?);
+                let json = entry_json(&registry, &key).map(|j| j.to_string());
+                w.str(json.as_deref().unwrap_or_default());
+            }
+            sub::TEXT => {
+                let text = magnetite_command::lang::english(&text(r)?);
+                w.int(i32::from(text.is_some()))
+                    .str(text.unwrap_or_default());
             }
             _ => return Err(-1),
         }
@@ -568,16 +629,28 @@ impl Game {
 
     /// Applies the server writes plugins queued.
     pub(crate) fn apply_server_ops(&mut self) {
-        let (ticks, resources) = {
+        let (ticks, settings, resources) = {
             let mut ops = self.host.server_ops.lock();
-            if ops.ticks.is_empty() && !ops.resources {
+            if ops.ticks.is_empty() && ops.settings.is_empty() && !ops.resources {
                 return;
             }
             (
                 std::mem::take(&mut ops.ticks),
+                std::mem::take(&mut ops.settings),
                 std::mem::take(&mut ops.resources),
             )
         };
+        for (setting, value) in settings {
+            match setting {
+                setting::MAX_PLAYERS => self.config.max_players = value.max(0) as usize,
+                setting::WHITELIST => {
+                    self.config.white_list = value != 0;
+                    self.persist("white-list", if value != 0 { "true" } else { "false" });
+                }
+                _ => self.config.enforce_whitelist = value != 0,
+            }
+            self.sync_live();
+        }
         let t = &mut self.world.cmd.tick;
         for (f, v) in ticks {
             match f {

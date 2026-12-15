@@ -4,78 +4,20 @@ Plugins can listen to these events without an error, but Magnetite never sends t
 
 A plugin that loads without errors and still misses a feature often waits for one of these.
 
-## com.destroystokyo.paper.event.brigadier
+## Still to do
 
-AsyncPlayerSendSuggestionsEvent, CommandRegisteredEvent.
+| Event | What is missing |
+|---|---|
+| `AsyncServerDataFixerRemoveBlockEntityEvent` | Old block data that Minecraft no longer uses is removed without telling plugins. |
+| `LootableInventoryReplenishEvent` | There is no option to refill loot containers. Paper has one that is off by default. |
+| `PlayerConnectionReconfigureEvent` | A player cannot go back to the configuration phase yet. |
 
-## com.destroystokyo.paper.event.player
+## Not sent by Paper either
 
-IllegalPacketEvent, PlayerConnectionCloseEvent, PlayerHandshakeEvent.
-
-## com.destroystokyo.paper.event.profile
-
-FillProfileEvent, LookupProfileEvent, PreFillProfileEvent, PreLookupProfileEvent, ProfileWhitelistVerifyEvent.
-
-## com.destroystokyo.paper.event.server
-
-GS4QueryEvent, ServerExceptionEvent, WhitelistToggleEvent.
-
-## com.destroystokyo.paper.loottable
-
-LootableInventoryReplenishEvent.
-
-## io.papermc.paper.event.connection
-
-PlayerConnectionValidateLoginEvent.
-
-## io.papermc.paper.event.connection.configuration
-
-PlayerCodeOfConductSendEvent, PlayerConnectionInitialConfigureEvent, PlayerConnectionReconfigureEvent.
-
-## io.papermc.paper.event.packet
-
-ClientTickEndEvent, UncheckedSignChangeEvent.
-
-## io.papermc.paper.event.player
-
-AsyncChatCommandDecorateEvent, AsyncChatDecorateEvent, AsyncPlayerSpawnLocationEvent, PlayerServerFullCheckEvent.
-
-## io.papermc.paper.event.server
-
-AsyncServerDataFixerRemoveBlockEntityEvent, WhitelistStateUpdateEvent.
-
-## io.papermc.paper.event.world
-
-StructuresLocateEvent, WorldDifficultyChangeEvent, WorldGameRuleChangeEvent.
-
-## io.papermc.paper.event.world.border
-
-WorldBorderBoundsChangeEvent, WorldBorderBoundsChangeFinishEvent, WorldBorderCenterChangeEvent.
-
-## io.papermc.paper.threadedregions
-
-RegionizedServerInitEvent.
-
-## org.bukkit.event.command
-
-UnknownCommandEvent.
-
-## org.bukkit.event.entity
-
-EntityCreatePortalEvent.
-
-## org.bukkit.event.inventory
-
-InventoryEvent, PrepareInventoryResultEvent.
-
-## org.bukkit.event.player
-
-AsyncPlayerChatPreviewEvent, PlayerChatTabCompleteEvent, PlayerLinksSendEvent, PlayerPreLoginEvent.
-
-## org.bukkit.event.world
-
-AsyncStructureGenerateEvent, AsyncStructureSpawnEvent.
-
-## org.spigotmc.event.player
-
-PlayerSpawnLocationEvent.
+| Event | Why |
+|---|---|
+| `AsyncPlayerChatPreviewEvent` | Minecraft removed chat previews. |
+| `EntityCreatePortalEvent` | `PortalCreateEvent` replaced it. |
+| `IllegalPacketEvent` | Paper documents it as not used. |
+| `InventoryEvent` | It is only the base of other events, and those are sent. |
+| `PlayerChatTabCompleteEvent` | Clients no longer ask the server to complete chat words. |

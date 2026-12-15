@@ -302,8 +302,8 @@ pub trait Server {
     fn enforce_game_mode(&mut self) -> i32 {
         0
     }
-    /// Disconnects a player.
-    fn kick(&mut self, player: i32, reason: Component);
+    /// Disconnects a player for a cause of the kick event.
+    fn kick(&mut self, player: i32, reason: Component, cause: &str);
     /// Changes a player game mode.
     fn set_game_mode(&mut self, player: i32, mode: GameMode);
     /// Moves an entity.

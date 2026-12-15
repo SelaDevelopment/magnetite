@@ -162,22 +162,6 @@ impl Bridge {
             .is_some_and(|f| f(line.as_ptr(), line.len() as i32) == 1)
     }
 
-    /// Fires the async pre login event off the Server thread. Returns the kick reason as JSON.
-    pub fn pre_login(&self, uuid: [i64; 2], name: &str, address: &[u8]) -> Option<String> {
-        let f = leaf::gate(self.table.up_player_pre_login)?;
-        verdict(|out, cap| {
-            f(
-                uuid.as_ptr(),
-                name.as_ptr(),
-                name.len() as i32,
-                address.as_ptr(),
-                address.len() as i32,
-                out,
-                cap,
-            )
-        })
-    }
-
     /// Fires the login event before the player spawns. Returns the kick reason when denied.
     pub fn login(&self, id: i32) -> Option<String> {
         let f = leaf::gate(self.table.up_player_login)?;

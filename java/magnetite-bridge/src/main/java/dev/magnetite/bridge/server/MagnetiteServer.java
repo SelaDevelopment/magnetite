@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.server;
 
 import com.destroystokyo.paper.entity.ai.MobGoals;
+import com.destroystokyo.paper.event.server.WhitelistToggleEvent;
 import com.destroystokyo.paper.profile.PlayerProfile;
 import com.mojang.brigadier.StringReader;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
@@ -12,7 +13,6 @@ import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.base.AbstractServer;
-import dev.magnetite.bridge.command.BrigadierCommand;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.Selector;
 import dev.magnetite.bridge.command.SourceStack;
@@ -67,6 +67,7 @@ import io.papermc.paper.plugin.bootstrap.BootstrapContext;
 import io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent;
 import io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents;
 import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.threadedregions.RegionizedServerInitEvent;
 import io.papermc.paper.threadedregions.scheduler.AsyncScheduler;
 import io.papermc.paper.threadedregions.scheduler.GlobalRegionScheduler;
 import io.papermc.paper.threadedregions.scheduler.RegionScheduler;
@@ -260,6 +261,10 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     // The commands.yml settings.
     private volatile YamlConfiguration commandsConfig =
             new YamlConfiguration();
+    // The settings call of the host and its field that changes nothing.
+    private static final int SETTINGS = 16;
+    private static final int NO_SETTING = -1;
+
     private volatile int reloadCount;
     // Worlds appear only after STARTUP plugins are enabled.
     private volatile boolean worldsLoaded;
@@ -352,6 +357,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         server.commands.fire(Plugin.class,
                 ReloadableRegistrarEvent.Cause.INITIAL);
         BuiltInCommands.registerAfterPlugins(server);
+        server.commands.announce();
+        server.pluginManager.callEvent(new RegionizedServerInitEvent());
         server.pluginManager.callEvent(new ServerLoadEvent(ServerLoadEvent.LoadType.STARTUP));
         server.pluginManager.updateEventFlags();
         Plugin[] all = server.pluginManager.getPlugins();
@@ -597,7 +604,8 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return globalQueue;
     }
 
-    MagnetitePluginManager plugins() {
+    /** Returns the plugin manager. */
+    public MagnetitePluginManager plugins() {
         return pluginManager;
     }
 
@@ -880,12 +888,28 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public int getMaxPlayers() {
-        return maxPlayers;
+        int[] live = setting(NO_SETTING, 0);
+        return live == null ? maxPlayers : live[0];
     }
 
     @Override
     public void setMaxPlayers(int maxPlayers) {
         this.maxPlayers = maxPlayers;
+        setting(0, maxPlayers);
+    }
+
+    // Writes one setting and reads the player limit and the whitelist flags. Null without a running server.
+    private static int @Nullable [] setting(int field, int value) {
+        if (!HostCall.available()) {
+            return null;
+        }
+        HostCall.Result r = HostCall.call(HostCall.SERVER, 0,
+                new Wire.Writer().i32(SETTINGS).i32(field).i32(value).toBytes());
+        if (!r.ok()) {
+            return null;
+        }
+        Wire.Reader in = r.reader();
+        return new int[] {in.i32(), in.i32(), in.i32()};
     }
 
     @Override
@@ -1673,27 +1697,32 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public boolean hasWhitelist() {
-        return whitelist;
+        int[] live = setting(NO_SETTING, 0);
+        return live == null ? whitelist : live[1] != 0;
     }
 
     @Override
     public void setWhitelist(boolean value) {
+        pluginManager.callEventAnyThread(new WhitelistToggleEvent(value));
         whitelist = value;
+        setting(1, value ? 1 : 0);
     }
 
     @Override
     public boolean isWhitelistEnforced() {
-        return whitelistEnforced;
+        int[] live = setting(NO_SETTING, 0);
+        return live == null ? whitelistEnforced : live[2] != 0;
     }
 
     @Override
     public void setWhitelistEnforced(boolean value) {
         whitelistEnforced = value;
+        setting(2, value ? 1 : 0);
     }
 
     @Override
     public void reloadWhitelist() {
-        // Rust owns whitelist.json.
+        setting(3, 0);
     }
 
     @Override
@@ -1834,6 +1863,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         commands.fire(Plugin.class,
                 ReloadableRegistrarEvent.Cause.RELOAD);
         BuiltInCommands.registerAfterPlugins(this);
+        commands.announce();
         for (MagnetitePlayer player : players.online()) {
             player.updateCommands();
         }
@@ -2310,9 +2340,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             int space = line.indexOf(' ');
             String label = (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
             // Brigadier commands get the raw line.
-            if (commandMap.getCommand(label) instanceof BrigadierCommand brigadier) {
-                String literal = brigadier.getName();
-                brigadier.run(sender, space < 0 ? literal : literal + line.substring(space));
+            String literal = commands.literal(label, commandMap.getCommand(label));
+            if (literal != null) {
+                commands.run(sender, space < 0 ? literal : literal + line.substring(space));
                 return true;
             }
             if (commandMap.dispatch(sender, commandLine)) {

@@ -24,6 +24,9 @@ pub fn gamerule(c: &mut Ctx) -> R {
             if c.server.cmd().rules.get(i) == v {
                 return Err(tr("commands.gamerule.not_set", vec![text(id), text(v.text())]).into());
             }
+            let Some(v) = crate::events::rule_change(c.source.player, i, v) else {
+                return Ok(0);
+            };
             c.server.cmd_mut().rules.set(i, v);
             c.server.rule_changed(id, &v.text());
             c.ok(

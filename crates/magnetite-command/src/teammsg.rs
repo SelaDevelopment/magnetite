@@ -19,7 +19,7 @@ pub fn teammsg(c: &mut Ctx) -> R {
     let Some(team) = board.team_of(&sender.name).cloned() else {
         return Err(err("commands.teammsg.failed.noteam"));
     };
-    let message = c.arg("message").unwrap_or("").to_owned();
+    let message = crate::vanilla::said(c, "message");
     let n = all
         .iter()
         .filter(|p| team.players.contains(&p.name))
@@ -32,7 +32,7 @@ pub fn teammsg(c: &mut Ctx) -> R {
         };
         let m = tr(
             key,
-            vec![team.formatted(), text(&sender.name), text(&message)],
+            vec![team.formatted(), text(&sender.name), message.clone()],
         );
         c.server.tell(p.id, m);
     }

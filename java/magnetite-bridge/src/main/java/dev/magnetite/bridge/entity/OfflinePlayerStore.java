@@ -7,6 +7,9 @@ import com.google.gson.JsonParser;
 import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.server.MagnetiteServer;
+import io.papermc.paper.event.server.WhitelistStateUpdateEvent.WhitelistStatus;
+import io.papermc.paper.event.server.WhitelistStateUpdateEvent;
 import java.io.File;
 import java.io.IOException;
 import java.io.Reader;
@@ -28,7 +31,6 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
-import org.bukkit.Server;
 import org.bukkit.ban.IpBanList;
 import org.bukkit.ban.ProfileBanList;
 import org.jspecify.annotations.Nullable;
@@ -72,7 +74,7 @@ public final class OfflinePlayerStore {
         }
     }
 
-    private final Server server;
+    private final MagnetiteServer server;
     private final int opLevel;
     private final Map<UUID, Known> byUuid = new ConcurrentHashMap<>();
     private final Map<String, UUID> byName = new ConcurrentHashMap<>();
@@ -81,7 +83,7 @@ public final class OfflinePlayerStore {
     private final Map<Integer, List<String[]>> local = new ConcurrentHashMap<>();
 
     /** Creates the store from the Rust name cache. */
-    public OfflinePlayerStore(Server server, File folder, Logger logger, int opLevel) {
+    public OfflinePlayerStore(MagnetiteServer server, File folder, Logger logger, int opLevel) {
         this.server = server;
         this.opLevel = opLevel;
         if (NameCache.available()) {
@@ -356,6 +358,12 @@ public final class OfflinePlayerStore {
 
     /** Adds or removes an account from the whitelist. */
     public void setWhitelisted(UUID uuid, boolean listed) {
+        WhitelistStateUpdateEvent event = new WhitelistStateUpdateEvent(MagnetitePlayerProfile.of(uuid, nameOf(uuid)),
+                listed ? WhitelistStatus.ADDED : WhitelistStatus.REMOVED);
+        server.plugins().callEventAnyThread(event);
+        if (event.isCancelled()) {
+            return;
+        }
         edit(Abi.LIST_WHITELIST, listed ? Abi.LIST_ADD : Abi.LIST_REMOVE,
                 record(uuid.toString(), nameOf(uuid), "", "", ""));
     }

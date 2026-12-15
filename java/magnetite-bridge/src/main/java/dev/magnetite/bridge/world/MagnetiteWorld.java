@@ -20,6 +20,9 @@ import dev.magnetite.bridge.server.SyncLoadFinder;
 import io.papermc.paper.block.fluid.FluidData;
 import io.papermc.paper.entity.poi.PoiSearchResult;
 import io.papermc.paper.entity.poi.PoiType;
+import io.papermc.paper.event.world.StructuresLocateEvent;
+import io.papermc.paper.event.world.WorldDifficultyChangeEvent;
+import io.papermc.paper.event.world.WorldGameRuleChangeEvent;
 import io.papermc.paper.math.Position;
 import io.papermc.paper.raytracing.BlockCollisionMode;
 import io.papermc.paper.raytracing.PositionedRayTraceConfigurationBuilder;
@@ -78,6 +81,7 @@ import org.bukkit.SoundCategory;
 import org.bukkit.StructureType;
 import org.bukkit.Tag;
 import org.bukkit.TreeType;
+import org.bukkit.World;
 import org.bukkit.WorldBorder;
 import org.bukkit.WorldType;
 import org.bukkit.block.Biome;
@@ -1632,6 +1636,12 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public void setDifficulty(Difficulty difficulty) {
+        // Every world has the same difficulty.
+        if (WorldDifficultyChangeEvent.getHandlerList().getRegisteredListeners().length > 0) {
+            for (World world : Bukkit.getWorlds()) {
+                new WorldDifficultyChangeEvent(world, null, difficulty).callEvent();
+            }
+        }
         this.difficulty = difficulty;
         setInfo(Abi.WORLD_DIFFICULTY, difficulty.getValue());
     }
@@ -1687,10 +1697,23 @@ public final class MagnetiteWorld extends CraftWorld {
         return rule.getType().isInstance(value) ? rule.getType().cast(value) : rule.getDefaultValue();
     }
 
+    // The value listeners let a plugin set. Null when one refused.
+    private @Nullable String chosenValue(GameRule<?> rule, String value) {
+        if (WorldGameRuleChangeEvent.getHandlerList().getRegisteredListeners().length == 0) {
+            return value;
+        }
+        WorldGameRuleChangeEvent event = new WorldGameRuleChangeEvent(this, null, rule, value);
+        return event.callEvent() ? event.getValue() : null;
+    }
+
     @Override
     public <T> boolean setGameRule(GameRule<T> rule, T newValue) {
+        String value = chosenValue(rule, String.valueOf(newValue));
+        if (value == null) {
+            return false;
+        }
         if (HostCall.available()) {
-            byte[] input = new Wire.Writer().text(rule.getKey().getKey()).text(String.valueOf(newValue)).toBytes();
+            byte[] input = new Wire.Writer().text(rule.getKey().getKey()).text(value).toBytes();
             return HostCall.call(HostCall.RULE_SET, id, input).ok();
         }
         gameRules.put(rule.getKey().getKey(), newValue);
@@ -1712,10 +1735,12 @@ public final class MagnetiteWorld extends CraftWorld {
 
     @Override
     public boolean setGameRuleValue(String rule, String value) {
-        if (!HostCall.available()) {
+        GameRule<?> known = GameRule.getByName(rule);
+        String chosen = known == null ? value : chosenValue(known, value);
+        if (!HostCall.available() || chosen == null) {
             return false;
         }
-        byte[] input = new Wire.Writer().text(rule).text(value).toBytes();
+        byte[] input = new Wire.Writer().text(rule).text(chosen).toBytes();
         return HostCall.call(HostCall.RULE_SET, id, input).ok();
     }
 
@@ -1911,18 +1936,44 @@ public final class MagnetiteWorld extends CraftWorld {
         if (structure == null) {
             return null;
         }
-        Location at = new Location(this, found.x(), found.y(), found.z());
-        return new StructureSearchResult() {
-            @Override
-            public Structure getStructure() {
-                return structure;
-            }
+        return new FoundStructure(structure, new Location(this, found.x(), found.y(), found.z()));
+    }
 
-            @Override
-            public Location getLocation() {
-                return at.clone();
-            }
-        };
+    private record FoundStructure(Structure structure, Location at) implements StructureSearchResult {
+        @Override
+        public Structure getStructure() {
+            return structure;
+        }
+
+        @Override
+        public Location getLocation() {
+            return at.clone();
+        }
+    }
+
+    // Looks for structures or structure types after listeners saw the search.
+    private @Nullable StructureSearchResult search(int kind, Location origin, int radius, boolean unexplored,
+            List<String> names) {
+        if (StructuresLocateEvent.getHandlerList().getRegisteredListeners().length == 0) {
+            return structureFound(LevelCalls.locate(this, kind, origin, radius, new int[] {unexplored ? 1 : 0}, names));
+        }
+        List<Structure> structures = Registry.STRUCTURE.stream().filter(s -> names.contains(String.valueOf(
+                kind == LevelCalls.L_STRUCTURES ? Registry.STRUCTURE.getKey(s) : s.getStructureType().getKey())))
+                .toList();
+        StructuresLocateEvent event = new StructuresLocateEvent(this, origin.clone(), structures, radius, unexplored);
+        if (!event.callEvent()) {
+            return null;
+        }
+        StructuresLocateEvent.Result given = event.getResult();
+        if (given != null) {
+            return new FoundStructure(given.structure(), given.pos().toLocation(this));
+        }
+        List<String> chosen = new ArrayList<>();
+        for (Structure structure : event.getStructures()) {
+            chosen.add(String.valueOf(Registry.STRUCTURE.getKey(structure)));
+        }
+        return structureFound(LevelCalls.locate(this, LevelCalls.L_STRUCTURES, event.getOrigin(), event.getRadius(),
+                new int[] {event.shouldFindUnexplored() ? 1 : 0}, chosen));
     }
 
     @Override
@@ -1932,15 +1983,14 @@ public final class MagnetiteWorld extends CraftWorld {
         if (key == null) {
             return null;
         }
-        return structureFound(LevelCalls.locate(this, LevelCalls.L_STRUCTURES, origin, radius,
-                new int[] {findUnexplored ? 1 : 0}, List.of(key.toString())));
+        return search(LevelCalls.L_STRUCTURES, origin, radius, findUnexplored, List.of(key.toString()));
     }
 
     @Override
     public @Nullable StructureSearchResult locateNearestStructure(Location origin,
             org.bukkit.generator.structure.StructureType structureType, int radius, boolean findUnexplored) {
-        return structureFound(LevelCalls.locate(this, LevelCalls.L_STRUCTURE_TYPE, origin, radius,
-                new int[] {findUnexplored ? 1 : 0}, List.of(structureType.getKey().toString())));
+        return search(LevelCalls.L_STRUCTURE_TYPE, origin, radius, findUnexplored,
+                List.of(structureType.getKey().toString()));
     }
 
     // The old structure types map to the new ones.
@@ -1954,10 +2004,9 @@ public final class MagnetiteWorld extends CraftWorld {
             case "pillager_outpost", "bastion_remnant" -> List.of("minecraft:" + name);
             default -> null;
         };
-        LevelCalls.Found found;
+        StructureSearchResult found;
         if (structures != null) {
-            found = LevelCalls.locate(this, LevelCalls.L_STRUCTURES, origin, radius,
-                    new int[] {findUnexplored ? 1 : 0}, structures);
+            found = search(LevelCalls.L_STRUCTURES, origin, radius, findUnexplored, structures);
         } else {
             String type = switch (name) {
                 case "jungle_pyramid" -> "jungle_temple";
@@ -1965,10 +2014,10 @@ public final class MagnetiteWorld extends CraftWorld {
                 case "mansion" -> "woodland_mansion";
                 default -> name;
             };
-            found = LevelCalls.locate(this, LevelCalls.L_STRUCTURE_TYPE, origin, radius,
-                    new int[] {findUnexplored ? 1 : 0}, List.of("minecraft:" + type));
+            found = search(LevelCalls.L_STRUCTURE_TYPE, origin, radius, findUnexplored,
+                    List.of("minecraft:" + type));
         }
-        return found == null ? null : new Location(this, found.x(), found.y(), found.z());
+        return found == null ? null : found.getLocation();
     }
 
     @Override

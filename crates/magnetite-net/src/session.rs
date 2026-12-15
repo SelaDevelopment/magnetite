@@ -1,6 +1,6 @@
 use crate::auth::{KeyExchange, SERVER_NAME};
 use crate::chat::{self, ChatState, SessionChange, SessionData, Verified};
-use crate::configure::{Answer, Configuring, Listeners, Order, Step};
+use crate::configure::{Answer, Caller, Configuring, Order, Place, Shake, Shaken, Step, Talk};
 use crate::proxy::{self, Forwarded, ForwardedKey, ProxyMode, bungee_fields};
 use crate::{Join, Link, Net, Out, Reader, Writer, legacy, offline_uuid, split};
 use anyhow::{Context, Result, bail, ensure};
@@ -18,8 +18,9 @@ use magnetite_protocol::packets::login::{
 use magnetite_protocol::packets::play;
 use magnetite_protocol::packets::status::{PingRequest, PongResponse, StatusResponse};
 use magnetite_protocol::packets::{
-    CookieRequestConfig, CookieResponseConfig, CustomClickActionConfig, CustomQuery,
-    CustomQueryAnswer, ResourcePackConfig, ResourcePackPushConfig, ServerLinksConfig,
+    CookieRequestConfig, CookieRequestLogin, CookieResponseConfig, CookieResponseLogin,
+    CustomClickActionConfig, CustomQuery, CustomQueryAnswer, ResourcePackConfig,
+    ResourcePackPushConfig, ServerLinksConfig,
 };
 use magnetite_protocol::types::{GameProfile, KnownPack, Raw, VarInt};
 use magnetite_protocol::{Decode, Packet, decode_exact, read_string, read_varint, write_string};
@@ -32,10 +33,12 @@ use std::time::{Duration, Instant};
 use tokio::io::AsyncReadExt;
 use tokio::net::TcpStream;
 use tokio::sync::mpsc;
+use tokio::task::{JoinHandle, spawn_blocking};
 use tokio::time::timeout;
 use uuid::Uuid;
 
 pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAddr) -> Result<()> {
+    let socket = addr;
     // The proxy address of a PROXY header.
     let mut haproxy = None;
     if net.config.proxy.haproxy {
@@ -76,7 +79,8 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
         "expected handshake"
     );
     let bungee = net.config.proxy.mode == ProxyMode::Bungeecord;
-    let intent = parse_handshake(&body, bungee)?;
+    let reader = net.connections.get().filter(|h| h.reads_handshakes());
+    let intent = parse_handshake(&body, bungee || reader.is_some())?;
     let (virtual_host, fields) = bungee_fields(&intent.host);
     let (virtual_host, query) = crate::address::split(virtual_host);
     // Vanilla closes the connection without a word when the address lacks an allowed id.
@@ -119,34 +123,46 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
             if let Some(reason) = refused {
                 return end(&mut r, &mut w, Phase::Login, kick_with(reason)).await;
             }
-            let fields: Vec<String> = fields.into_iter().map(str::to_owned).collect();
-            let mut rate = RateTracker::new();
-            let login = login_phase(
-                &net,
-                &mut r,
-                &mut w,
-                &mut rate,
+            let mut visitor = Visitor {
                 addr,
-                bungee.then_some(fields),
-            );
-            let res = timeout(LOGIN_TIMEOUT, login).await;
-            let (profile, key, addr) = match res {
-                Ok(Ok(joined)) => joined,
-                Ok(Err(e)) => return end(&mut r, &mut w, Phase::Login, e).await,
-                Err(_) => {
-                    let e = kick("multiplayer.disconnect.slow_login");
-                    return end(&mut r, &mut w, Phase::Login, e).await;
-                }
-            };
-            let joined = Joined {
-                profile,
-                key,
-                addr,
+                socket,
                 haproxy,
-                host: format!("{}:{}", virtual_host, intent.port),
+                host: virtual_host.to_owned(),
+                port: intent.port,
                 transferred,
+                forwarding: Forwarding::None,
             };
-            configure(&net, r, w, rate, joined).await
+            if bungee {
+                let fields = fields.into_iter().map(str::to_owned).collect();
+                visitor.forwarding = Forwarding::Bungee(fields);
+            }
+            if reader.is_some() {
+                let shake = Shake {
+                    host: intent.host.clone(),
+                    socket: addr,
+                    proxied: bungee,
+                };
+                match net.hook(move |h| h.handshake(&shake)).await.flatten() {
+                    Some(Ok(shaken)) => visitor.heed(shaken),
+                    Some(Err(reason)) => {
+                        return end(&mut r, &mut w, Phase::Login, kick_with(reason)).await;
+                    }
+                    None => {}
+                }
+            }
+            let mut talk = Talk::open(&net);
+            let done = before_play(&net, &mut r, &mut w, visitor, &mut talk).await;
+            let passed = talk.passed.take();
+            talk.close(&net).await;
+            match done {
+                Ok((joined, done)) => play_phase(&net, r, w, joined, done).await,
+                Err((phase, e)) => {
+                    if let Some(caller) = passed {
+                        net.lost.push(caller);
+                    }
+                    end(&mut r, &mut w, phase, e).await
+                }
+            }
         }
         other => bail!("unknown intent {other}"),
     }
@@ -164,15 +180,45 @@ const LINGER: Duration = Duration::from_secs(5);
 const MAX_PAYLOAD: usize = 32767;
 const UNEXPECTED_QUERY: &str = "multiplayer.disconnect.unexpected_query_response";
 const TIMED_OUT: &str = "disconnect.timeout";
+const PACK_NEEDED: &str = "multiplayer.requiredTexturePrompt.disconnect";
+const ILLEGAL: &str = "ILLEGAL_CHARACTERS";
+const CHAT_FAILED: &str = "CHAT_VALIDATION_FAILED";
+
+/// A client that wants to log in.
+struct Visitor {
+    addr: SocketAddr,
+    socket: SocketAddr,
+    haproxy: Option<SocketAddr>,
+    host: String,
+    port: u16,
+    transferred: bool,
+    forwarding: Forwarding,
+}
+
+/// What the handshake says about the player.
+enum Forwarding {
+    None,
+    Bungee(Vec<String>),
+    Plugin(Shaken),
+}
+
+impl Visitor {
+    // Takes what a plugin read from the handshake.
+    fn heed(&mut self, shaken: Shaken) {
+        if let Some(host) = &shaken.host {
+            self.host.clone_from(host);
+        }
+        if let Some(ip) = shaken.address.as_ref().and_then(|a| a.parse().ok()) {
+            self.addr = SocketAddr::new(ip, self.addr.port());
+        }
+        self.forwarding = Forwarding::Plugin(shaken);
+    }
+}
 
 /// Who logged in.
 struct Joined {
-    profile: GameProfile,
+    caller: Caller,
     key: Option<ForwardedKey>,
-    addr: SocketAddr,
-    haproxy: Option<SocketAddr>,
-    host: String,
-    transferred: bool,
 }
 
 /// What configuration settled.
@@ -180,12 +226,25 @@ struct Configured {
     info: ClientInformation,
     brand: String,
     latency: i32,
+    place: Option<Place>,
+}
+
+impl Configured {
+    // What plugins see of the connection.
+    fn shown(&self, joined: &Joined) -> Configuring {
+        Configuring {
+            caller: joined.caller.clone(),
+            info: self.info.clone(),
+            brand: self.brand.clone(),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
 enum Phase {
     Login,
     Config,
+    Play,
 }
 
 /// A disconnect with a reason.
@@ -280,6 +339,7 @@ async fn end(r: &mut Reader, w: &mut Writer, phase: Phase, e: anyhow::Error) -> 
             }
             .to_bytes(),
             Phase::Config => config::Disconnect { reason }.to_bytes(),
+            Phase::Play => play::DisconnectPlay { reason }.to_bytes(),
         };
         close_with(r, w, &packet).await;
     }
@@ -491,9 +551,10 @@ async fn login_phase(
     r: &mut Reader,
     w: &mut Writer,
     rate: &mut RateTracker,
-    mut addr: SocketAddr,
-    bungee: Option<Vec<String>>,
-) -> Result<(GameProfile, Option<ForwardedKey>, SocketAddr)> {
+    visitor: Visitor,
+    talk: &mut Talk,
+) -> Result<Joined> {
+    let mut addr = visitor.addr;
     let (id, body) = read(net, r, rate).await?;
     if id != login::serverbound::HELLO {
         return Err(unexpected_login(id));
@@ -502,9 +563,21 @@ async fn login_phase(
     if !valid_name(&hello.name) {
         return Err(illegal_state("Invalid characters in username"));
     }
-    let forwarded = match (net.config.proxy.mode, bungee) {
+    let forwarded = match (net.config.proxy.mode, visitor.forwarding) {
         (ProxyMode::Velocity, _) => Some(velocity_login(net, r, w, rate).await?),
-        (ProxyMode::Bungeecord, Some(fields)) => {
+        (_, Forwarding::Plugin(shaken)) if !net.authenticate => {
+            let json = shaken.properties.as_deref().unwrap_or("[]");
+            Some(Forwarded {
+                ip: addr.ip(),
+                profile: GameProfile {
+                    id: shaken.id.unwrap_or_else(|| offline_uuid(&hello.name)),
+                    name: hello.name.clone(),
+                    properties: proxy::properties(json)?,
+                },
+                key: None,
+            })
+        }
+        (_, Forwarding::Bungee(fields)) => {
             let fields: Vec<&str> = fields.iter().map(String::as_str).collect();
             let guard = &net.config.proxy.bungeeguard_tokens;
             match proxy::parse_bungee(&hello.name, &fields, guard) {
@@ -594,19 +667,27 @@ async fn login_phase(
             properties: Vec::new(),
         },
     };
-    // Plugins may answer slowly.
-    let reason = match net.gate.get().cloned() {
-        Some(gate) => {
-            let p = profile.clone();
-            tokio::task::spawn_blocking(move || gate.check(&p, addr))
-                .await
-                .ok()
-                .flatten()
-        }
-        None => None,
+    let mut caller = Caller {
+        id: talk.id,
+        profile,
+        addr,
+        socket: visitor.socket,
+        haproxy: visitor.haproxy,
+        virtual_host: format!("{}:{}", visitor.host, visitor.port),
+        transferred: visitor.transferred,
     };
-    if let Some(reason) = reason {
-        return Err(kick_with(reason));
+    if let Some(gate) = net.gate.get().cloned() {
+        let (judge, seen) = (gate.clone(), caller.clone());
+        let job = spawn_blocking(move || judge.login(&seen));
+        caller.profile = judged(net, r, w, rate, talk, job)
+            .await?
+            .map_err(|reason| kick_with(*reason))?;
+        talk.passed = Some(caller.clone());
+        let seen = caller.clone();
+        let job = spawn_blocking(move || gate.admit(&seen));
+        if let Some(reason) = judged(net, r, w, rate, talk, job).await? {
+            return Err(kick_with(reason));
+        }
     }
     let threshold = net.config.compression_threshold;
     if let Some(t) = threshold {
@@ -618,7 +699,7 @@ async fn login_phase(
         r.compress_after(login::serverbound::LOGIN_ACKNOWLEDGED, t);
     }
     w.send(&LoginFinished {
-        profile: profile.clone(),
+        profile: caller.profile.clone(),
         session_id: net.session_id,
         options: if threshold.is_some() {
             OPTION_COMPRESSION
@@ -635,7 +716,81 @@ async fn login_phase(
     if threshold.is_some() {
         w.set_threshold(threshold);
     }
-    Ok((profile, key, addr))
+    Ok(Joined { caller, key })
+}
+
+// Waits for a check whose listeners may ask the client for cookies.
+async fn judged<R>(
+    net: &Net,
+    r: &mut Reader,
+    w: &mut Writer,
+    rate: &mut RateTracker,
+    talk: &mut Talk,
+    mut job: JoinHandle<R>,
+) -> Result<R> {
+    loop {
+        tokio::select! {
+            biased;
+            step = talk.step() => match step {
+                Step::Order(Order::AskCookie(key)) => {
+                    talk.ask(&key);
+                    w.send(&CookieRequestLogin { key }).await?;
+                }
+                Step::Order(Order::Kick(reason)) => return Err(kick_with(reason)),
+                // Other orders wait for the configuration.
+                Step::Order(Order::Send(_)) | Step::Done(_) => {}
+            },
+            done = &mut job => {
+                let Some(Order::Kick(reason)) = talk.waiting() else {
+                    return done.map_err(|_| illegal_state("The login check failed"));
+                };
+                return Err(kick_with(reason));
+            }
+            packet = read(net, r, rate) => {
+                let (id, body) = packet?;
+                if id != login::serverbound::COOKIE_RESPONSE {
+                    return Err(unexpected_login(id));
+                }
+                let cookie: CookieResponseLogin = decode_exact(&body)?;
+                if !talk.asked(&cookie.key) {
+                    return Err(unexpected_login(id));
+                }
+                let (key, data) = (cookie.key, cookie.payload.map(|b| b.0));
+                talk.answer(net, Answer::Cookie { key, data }).await;
+            }
+        }
+    }
+}
+
+// Runs login and configuration.
+async fn before_play(
+    net: &Arc<Net>,
+    r: &mut Reader,
+    w: &mut Writer,
+    visitor: Visitor,
+    talk: &mut Talk,
+) -> Result<(Joined, Configured), (Phase, anyhow::Error)> {
+    let mut rate = RateTracker::new();
+    let login = login_phase(net, r, w, &mut rate, visitor, talk);
+    let joined = match timeout(LOGIN_TIMEOUT, login).await {
+        Ok(done) => done.map_err(|e| (Phase::Login, e))?,
+        Err(_) => {
+            let e = kick("multiplayer.disconnect.slow_login");
+            return Err((Phase::Login, e));
+        }
+    };
+    let done = configuration(net, r, w, rate, &joined, talk)
+        .await
+        .map_err(|e| (Phase::Config, e))?;
+    if let Some(gate) = net.gate.get().cloned() {
+        let shown = done.shown(&joined);
+        let reason = spawn_blocking(move || gate.enter(&shown)).await;
+        if let Some(reason) = reason.ok().flatten() {
+            // The client already speaks the play protocol.
+            return Err((Phase::Play, kick_with(reason)));
+        }
+    }
+    Ok((joined, done))
 }
 
 fn core_pack() -> KnownPack {
@@ -808,24 +963,6 @@ fn default_info() -> ClientInformation {
     }
 }
 
-async fn configure(
-    net: &Arc<Net>,
-    mut r: Reader,
-    mut w: Writer,
-    rate: RateTracker,
-    joined: Joined,
-) -> Result<()> {
-    let mut plugins = None;
-    let done = configuration(net, &mut r, &mut w, rate, &joined, &mut plugins).await;
-    if let Some(p) = plugins {
-        p.close(net).await;
-    }
-    match done {
-        Ok(done) => play_phase(net, r, w, joined, done).await,
-        Err(e) => end(&mut r, &mut w, Phase::Config, e).await,
-    }
-}
-
 /// The configuration task that has to finish next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Task {
@@ -900,16 +1037,27 @@ async fn configuration(
     w: &mut Writer,
     mut rate: RateTracker,
     joined: &Joined,
-    plugins: &mut Option<Listeners>,
+    talk: &mut Talk,
 ) -> Result<Configured> {
     use magnetite_data::packets::configuration::serverbound as sb;
+    let mut done = Configured {
+        info: default_info(),
+        brand: String::new(),
+        latency: 0,
+        place: None,
+    };
+    let shown = done.shown(joined);
+    net.hook(move |h| h.begin(&shown)).await;
     let mut brand = Vec::new();
     write_string(&mut brand, "Magnetite");
     w.push(&CustomPayloadOut {
         channel: "minecraft:brand".into(),
         data: brand,
     });
-    let links = net.live.links();
+    let (links, shown) = (net.live.links(), done.shown(joined));
+    let given = links.clone();
+    let links = net.hook(move |h| h.links(&shown, given)).await;
+    let links = links.unwrap_or_else(|| net.live.links());
     if !links.is_empty() {
         w.push(&ServerLinksConfig { links });
     }
@@ -920,11 +1068,6 @@ async fn configuration(
         packs: vec![core_pack()],
     });
     w.flush().await?;
-    let mut done = Configured {
-        info: default_info(),
-        brand: String::new(),
-        latency: 0,
-    };
     let mut task = Task::Registries;
     let mut keep = KeepAlive {
         sent: Instant::now(),
@@ -948,17 +1091,18 @@ async fn configuration(
                 }
                 continue;
             }
-            step = Listeners::step(plugins) => {
+            step = talk.step() => {
                 match step {
+                    Step::Order(Order::Kick(reason)) => return Err(kick_with(reason)),
+                    // The client already waits for play packets.
+                    Step::Order(_) if task == Task::Join => {}
                     Step::Order(Order::Send(packet)) => w.push_raw(&packet),
                     Step::Order(Order::AskCookie(key)) => {
-                        if let Some(p) = plugins {
-                            p.ask(&key);
-                        }
+                        talk.ask(&key);
                         w.push(&CookieRequestConfig { key });
                     }
-                    Step::Order(Order::Kick(reason)) => return Err(kick_with(reason)),
-                    Step::Done => {
+                    Step::Done(place) => {
+                        done.place = place;
                         w.push(&FinishConfigurationOut);
                         task = Task::Join;
                     }
@@ -970,27 +1114,28 @@ async fn configuration(
         last_read = Instant::now();
         if id == sb::COOKIE_RESPONSE {
             let cookie: CookieResponseConfig = decode_exact(&body)?;
-            let asked = plugins.as_mut().is_some_and(|p| p.asked(&cookie.key));
-            let Some(p) = plugins.as_ref().filter(|_| asked) else {
+            if !talk.asked(&cookie.key) {
                 return Err(kick(UNEXPECTED_QUERY));
-            };
+            }
             let (key, data) = (cookie.key, cookie.payload.map(|b| b.0));
-            p.answer(Answer::Cookie { key, data }).await;
+            talk.answer(net, Answer::Cookie { key, data }).await;
             continue;
         }
         if id == sb::RESOURCE_PACK {
             let answer: ResourcePackConfig = decode_exact(&body)?;
             let (id, action) = (answer.id, answer.action);
-            pack_answer(net, &joined.profile.name, id, action)?;
-            // The server pack is settled before any plugin can offer one.
-            if let Some(p) = plugins {
-                p.answer(Answer::Pack { id, action }).await;
+            if pack_refused(net, &joined.caller.profile.name, id, action) {
+                return Err(kick(PACK_NEEDED));
+            }
+            // Only the server pack is a task of its own.
+            let ours = task == Task::Pack && net.live.pack().is_some_and(|p| p.id == id);
+            if !ours {
+                talk.answer(net, Answer::Pack { id, action }).await;
                 continue;
             }
             // Any answer but accepted or downloaded ends the pack task.
             if !matches!(action, PACK_ACCEPTED | PACK_DOWNLOADED) {
-                task.finish(Task::Pack)?;
-                (task, *plugins) = start_plugins(net, w, joined, &done);
+                task = start_plugins(net, w, joined, &done, talk);
                 w.flush().await?;
             }
             continue;
@@ -1030,22 +1175,21 @@ async fn configuration(
                     w.push_raw(packet);
                 }
                 w.push_raw(tags_packet());
-                task = match net.live.code_of_conduct(&done.info.language) {
+                let text = net.live.code_of_conduct(&done.info.language);
+                let (given, shown) = (text.clone(), done.shown(joined));
+                let settled = net.hook(move |h| h.conduct(&shown, given)).await;
+                task = match settled.unwrap_or(text) {
                     Some(text) => {
                         w.push(&CodeOfConduct { text });
                         Task::Conduct
                     }
-                    None => {
-                        let (next, listeners) = start_pack(net, w, joined, &done);
-                        *plugins = listeners;
-                        next
-                    }
+                    None => start_pack(net, w, joined, &done, talk),
                 };
                 w.flush().await?;
             }
             config::Inbound::AcceptCodeOfConduct => {
                 task.finish(Task::Conduct)?;
-                (task, *plugins) = start_pack(net, w, joined, &done);
+                task = start_pack(net, w, joined, &done, talk);
                 w.flush().await?;
             }
             config::Inbound::Finish => {
@@ -1068,7 +1212,8 @@ fn start_pack(
     w: &mut Writer,
     joined: &Joined,
     done: &Configured,
-) -> (Task, Option<Listeners>) {
+    talk: &mut Talk,
+) -> Task {
     match net.live.pack() {
         Some(p) => {
             w.push(&ResourcePackPushConfig {
@@ -1078,9 +1223,9 @@ fn start_pack(
                 required: p.required,
                 prompt: p.prompt,
             });
-            (Task::Pack, None)
+            Task::Pack
         }
-        None => start_plugins(net, w, joined, done),
+        None => start_plugins(net, w, joined, done, talk),
     }
 }
 
@@ -1090,22 +1235,13 @@ fn start_plugins(
     w: &mut Writer,
     joined: &Joined,
     done: &Configured,
-) -> (Task, Option<Listeners>) {
-    let listeners = Listeners::start(net, |id| Configuring {
-        id,
-        profile: joined.profile.clone(),
-        addr: joined.addr,
-        haproxy: joined.haproxy,
-        virtual_host: joined.host.clone(),
-        transferred: joined.transferred,
-        info: done.info.clone(),
-        brand: done.brand.clone(),
-    });
-    if listeners.is_some() {
-        return (Task::Plugins, listeners);
+    talk: &mut Talk,
+) -> Task {
+    if talk.hold(net, || done.shown(joined)) {
+        return Task::Plugins;
     }
     w.push(&FinishConfigurationOut);
-    (Task::Join, None)
+    Task::Join
 }
 
 /// Resource pack answer of a client that declined the pack.
@@ -1116,12 +1252,12 @@ const PACK_ACCEPTED: i32 = 3;
 const PACK_DOWNLOADED: i32 = 4;
 
 // A declined pack kicks the player when the server pack is required.
-fn pack_answer(net: &Net, name: &str, id: Uuid, action: i32) -> Result<()> {
-    if action == PACK_DECLINED && net.live.pack_required() {
+fn pack_refused(net: &Net, name: &str, id: Uuid, action: i32) -> bool {
+    let refused = action == PACK_DECLINED && net.live.pack_required();
+    if refused {
         tracing::info!("Disconnecting {name} due to resource pack {id} rejection");
-        return Err(kick("multiplayer.requiredTexturePrompt.disconnect"));
     }
-    Ok(())
+    refused
 }
 
 // The brand payload is one protocol string.
@@ -1141,25 +1277,27 @@ async fn play_phase(
         info,
         brand,
         latency,
+        place,
     } = done;
+    let caller = joined.caller;
     let (tx, mut rx) = mpsc::unbounded_channel::<Out>();
     // A pipeline that hooked the handshake learns that play packets follow.
     w.enter_play();
-    let mut chat = ChatState::new(joined.profile.id);
+    let mut chat = ChatState::new(caller.profile.id);
     if let Some(key) = joined.key {
         chat.set_forwarded_key(key);
     }
     let link = Arc::new(Link {
-        profile: joined.profile,
+        profile: caller.profile,
         inbound: Default::default(),
         out: tx,
         closed: AtomicBool::new(false),
         keepalive_ack: AtomicI64::new(0),
         latency: AtomicI32::new(latency),
         chunk_rate: AtomicU32::new(9.0f32.to_bits()),
-        addr: joined.addr,
-        haproxy_address: joined.haproxy,
-        virtual_host: joined.host,
+        addr: caller.addr,
+        haproxy_address: caller.haproxy,
+        virtual_host: caller.virtual_host,
         brand: parking_lot::Mutex::new(brand),
         chat: parking_lot::Mutex::new(chat),
         allows_listing: AtomicBool::new(info.allows_listing),
@@ -1168,8 +1306,9 @@ async fn play_phase(
         client_view: AtomicI32::new(i32::from(info.view_distance)),
         chat_synced: AtomicBool::new(false),
         quit_reason: std::sync::atomic::AtomicU8::new(0),
+        kicks: net.kicks.clone(),
         entity_id: AtomicI32::new(-1),
-        transferred: joined.transferred,
+        transferred: caller.transferred,
         cookie_wait: parking_lot::Mutex::default(),
         cookies: parking_lot::Mutex::default(),
         won_game: AtomicBool::new(false),
@@ -1181,6 +1320,7 @@ async fn play_phase(
     net.joins.push(Join {
         link: link.clone(),
         info,
+        place,
     });
 
     let writer_link = link.clone();
@@ -1238,8 +1378,11 @@ async fn play_phase(
                         && !link.won_game.load(Ordering::Relaxed)
                         && activity.idle() > Duration::from_secs(secs as u64)
                     {
-                        link.disconnect(Component::translate("multiplayer.disconnect.idling", vec![]));
-                        return Ok(());
+                        let reason = Component::translate("multiplayer.disconnect.idling", vec![]);
+                        if link.expel(reason, "IDLING") {
+                            return Ok(());
+                        }
+                        activity.last = Instant::now();
                     }
                     // A silent client is dropped without a reason.
                     if last_read.elapsed() >= READ_TIMEOUT {
@@ -1271,7 +1414,10 @@ async fn play_phase(
             }
             if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
                 tracing::warn!("{} exceeded rate-limit", link.profile.name);
-                link.disconnect(Component::translate("disconnect.exceeded_packet_rate", vec![]));
+                link.disconnect(Component::translate(
+                    "disconnect.exceeded_packet_rate",
+                    vec![],
+                ));
                 return Ok(());
             }
             // A cookie the server asked for is an answer.
@@ -1289,7 +1435,15 @@ async fn play_phase(
             }
             if id == magnetite_data::packets::play::serverbound::RESOURCE_PACK {
                 let answer: play::ResourcePackPlay = decode_exact(&body)?;
-                pack_answer(net, &link.profile.name, answer.id, answer.action)?;
+                let name = &link.profile.name;
+                if pack_refused(net, name, answer.id, answer.action)
+                    && link.expel(
+                        Component::translate(PACK_NEEDED, vec![]),
+                        "RESOURCE_PACK_REJECTION",
+                    )
+                {
+                    return Ok(());
+                }
             }
             if handle_chat(net, &link, id, &body)? {
                 // Signed chat and commands count as activity.
@@ -1309,8 +1463,10 @@ async fn play_phase(
             match &packet {
                 play::Inbound::Chat(c) => {
                     if illegal_chat(&c.message) {
-                        link.disconnect(illegal_reason());
-                        return Ok(());
+                        if link.expel(illegal_reason(), ILLEGAL) {
+                            return Ok(());
+                        }
+                        continue;
                     }
                     if chat_hidden(&link) {
                         continue;
@@ -1322,8 +1478,10 @@ async fn play_phase(
                 }
                 play::Inbound::ChatCommand(c) => {
                     if illegal_chat(c) {
-                        link.disconnect(illegal_reason());
-                        return Ok(());
+                        if link.expel(illegal_reason(), ILLEGAL) {
+                            return Ok(());
+                        }
+                        continue;
                     }
                     if net.enforce_secure_chat() && !net.signable_arguments(c).is_empty() {
                         send_red(&link, "chat.disabled.invalid_command_signature");
@@ -1334,7 +1492,8 @@ async fn play_phase(
                     }
                 }
                 play::Inbound::ClientInformation(i) => {
-                    link.allows_listing.store(i.allows_listing, Ordering::Relaxed);
+                    link.allows_listing
+                        .store(i.allows_listing, Ordering::Relaxed);
                     link.chat_visibility
                         .store(i.chat_visibility, Ordering::Relaxed);
                     link.text_filtering
@@ -1592,8 +1751,7 @@ fn spammed(net: &Net, link: &Link, command: bool) -> bool {
     };
     let over = link.chat.lock().spam(command, Instant::now(), seconds);
     if over && !net.is_op(&link.profile.id) {
-        link.disconnect(Component::translate("disconnect.spam", vec![]));
-        return true;
+        return link.expel(Component::translate("disconnect.spam", vec![]), "SPAM");
     }
     false
 }
@@ -1702,7 +1860,7 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
             let ack: ChatAck = decode_exact(body)?;
             if let Err(e) = link.chat.lock().apply_offset(ack.offset) {
                 tracing::error!("{}: bad chat acknowledgement, {e}", link.profile.name);
-                link.disconnect(validation_failed());
+                link.expel(validation_failed(), CHAT_FAILED);
             }
         }
         sb::CHAT_SESSION_UPDATE => {
@@ -1718,7 +1876,14 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
                     net.chat_events.push(link.clone());
                 }
                 SessionChange::Unchanged => {}
-                SessionChange::Kick(key) => link.disconnect(Component::translate(key, vec![])),
+                SessionChange::Kick(key) => {
+                    let cause = if key.ends_with("expired_public_key") {
+                        "EXPIRED_PROFILE_PUBLIC_KEY"
+                    } else {
+                        "INVALID_PUBLIC_KEY_SIGNATURE"
+                    };
+                    link.expel(Component::translate(key, vec![]), cause);
+                }
             }
         }
         sb::CHAT => {
@@ -1727,12 +1892,12 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
                 Ok(s) => s,
                 Err(e) => {
                     tracing::error!("{}: bad last seen update, {e}", link.profile.name);
-                    link.disconnect(validation_failed());
+                    link.expel(validation_failed(), CHAT_FAILED);
                     return Ok(true);
                 }
             };
             if illegal_chat(&c.message) {
-                link.disconnect(illegal_reason());
+                link.expel(illegal_reason(), ILLEGAL);
                 return Ok(true);
             }
             if chat_hidden(link) {
@@ -1772,12 +1937,12 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
                 Ok(s) => s,
                 Err(e) => {
                     tracing::error!("{}: bad last seen update, {e}", link.profile.name);
-                    link.disconnect(validation_failed());
+                    link.expel(validation_failed(), CHAT_FAILED);
                     return Ok(true);
                 }
             };
             if illegal_chat(&c.command) {
-                link.disconnect(illegal_reason());
+                link.expel(illegal_reason(), ILLEGAL);
                 return Ok(true);
             }
             let signable = net.signable_arguments(&c.command);
@@ -1819,6 +1984,9 @@ fn handle_chat(net: &Net, link: &Arc<Link>, id: i32, body: &[u8]) -> Result<bool
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::configure::ConnectionHook;
+    use magnetite_protocol::packets::ServerLinkEntry;
+    use magnetite_protocol::types::ByteArray;
 
     type Payloads = (Arc<Vec<Vec<u8>>>, &'static [u8]);
 
@@ -1982,7 +2150,7 @@ mod tests {
         }
     }
 
-    async fn listen() -> (Arc<Net>, SocketAddr) {
+    pub(super) async fn listen() -> (Arc<Net>, SocketAddr) {
         listen_compressed(None).await
     }
 
@@ -2021,12 +2189,13 @@ mod tests {
 
     /// What a raw client saw in configuration.
     #[derive(Debug, Default)]
-    struct Seen {
-        ids: Vec<i32>,
-        conduct: Option<String>,
+    pub(super) struct Seen {
+        pub name: String,
+        pub ids: Vec<i32>,
+        pub conduct: Option<String>,
         pack: Option<ResourcePackPushConfig>,
-        kicked: Option<String>,
-        finished: bool,
+        pub kicked: Option<String>,
+        pub finished: bool,
     }
 
     // Logs in offline and walks configuration.
@@ -2035,7 +2204,7 @@ mod tests {
     }
 
     // The same walk.
-    async fn configure_halves(
+    pub(super) async fn configure_halves(
         addr: SocketAddr,
         language: &str,
         pack_answers: &[i32],
@@ -2059,11 +2228,22 @@ mod tests {
         .await
         .unwrap();
         let mut threshold = None;
+        let mut seen = Seen::default();
         loop {
             let (id, body) = r.next().await.unwrap();
             if id == lcb::SETUP_COMPRESSION {
                 threshold = Some(read_varint(&mut body.as_slice()).unwrap() as usize);
+            } else if id == lcb::COOKIE_REQUEST {
+                let CookieRequestLogin { key } = decode_exact(&body).unwrap();
+                let payload = Some(ByteArray(vec![7]));
+                w.send(&CookieResponseLogin { key, payload }).await.unwrap();
+            } else if id == lcb::LOGIN_DISCONNECT {
+                let why: LoginDisconnect = decode_exact(&body).unwrap();
+                seen.kicked = Some(why.reason_json);
+                return (seen, r, w);
             } else if id == lcb::LOGIN_FINISHED {
+                let done: LoginFinished = decode_exact(&body).unwrap();
+                seen.name = done.profile.name;
                 break;
             }
         }
@@ -2074,7 +2254,6 @@ mod tests {
         let mut info = default_info();
         info.language = language.into();
         w.send(&info).await.unwrap();
-        let mut seen = Seen::default();
         loop {
             let Ok((id, body)) = r.next().await else {
                 return (seen, r, w);
@@ -2206,9 +2385,13 @@ mod tests {
     }
 
     async fn joined(net: &Net) -> Arc<Link> {
+        next_join(net).await.link
+    }
+
+    pub(super) async fn next_join(net: &Net) -> Join {
         for _ in 0..500 {
             if let Some(j) = net.joins.pop() {
-                return j.link;
+                return j;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
@@ -2311,6 +2494,12 @@ mod tests {
         assert!(!seen.ids.contains(&cb::RESOURCE_PACK_PUSH));
     }
 
+    const HOME: Place = Place {
+        world: 1,
+        pos: [1.0, 70.0, 2.0],
+        turn: [90.0, 0.0],
+    };
+
     // A plugin that offers a pack, waits for it, asks for a cookie and kicks when told to.
     struct PackPlugin {
         net: std::sync::Weak<Net>,
@@ -2327,7 +2516,7 @@ mod tests {
                 heard: Default::default(),
                 news: Default::default(),
             });
-            net.set_configure_hook(plugin.clone());
+            net.set_connection_hook(plugin.clone());
             plugin
         }
 
@@ -2340,14 +2529,33 @@ mod tests {
         }
     }
 
-    impl crate::configure::ConfigureHook for PackPlugin {
-        fn listening(&self) -> bool {
+    impl ConnectionHook for PackPlugin {
+        fn reads_handshakes(&self) -> bool {
+            false
+        }
+
+        fn handshake(&self, _: &Shake) -> Option<Result<Shaken, Component>> {
+            None
+        }
+
+        fn begin(&self, _: &Configuring) {}
+
+        fn links(&self, _: &Configuring, links: Vec<ServerLinkEntry>) -> Vec<ServerLinkEntry> {
+            links
+        }
+
+        fn conduct(&self, _: &Configuring, text: Option<String>) -> Option<String> {
+            text
+        }
+
+        fn holds(&self) -> bool {
             true
         }
 
-        fn configure(&self, connection: &Configuring) {
+        fn hold(&self, connection: &Configuring) -> Option<Place> {
             let net = self.net.upgrade().unwrap();
-            assert_eq!(connection.profile.name, "Tester");
+            let caller = &connection.caller;
+            assert_eq!(caller.profile.name, "Tester");
             assert_eq!(connection.info.language, "en_us");
             let offer = pack(true);
             let packet = ResourcePackPushConfig {
@@ -2357,15 +2565,16 @@ mod tests {
                 required: offer.required,
                 prompt: offer.prompt,
             };
-            assert!(net.order(connection.id, Order::Send(packet.to_bytes())));
+            assert!(net.order(caller.id, Order::Send(packet.to_bytes())));
             let id = offer.id;
             self.wait_for(&Answer::Pack { id, action: 0 });
-            assert!(net.order(connection.id, Order::AskCookie("shop:id".into())));
+            assert!(net.order(caller.id, Order::AskCookie("shop:id".into())));
             let (key, data) = ("shop:id".to_owned(), Some(vec![1, 2]));
             self.wait_for(&Answer::Cookie { key, data });
             if self.kick {
-                net.order(connection.id, Order::Kick(Component::text("Closed shop")));
+                net.order(caller.id, Order::Kick(Component::text("Closed shop")));
             }
+            Some(HOME)
         }
 
         fn answer(&self, _: i32, answer: Answer) {
@@ -2435,8 +2644,12 @@ mod tests {
         assert!(!net.live.pack_required());
         net.live.set_pack(Some(pack(true)));
         assert!(net.live.pack_required());
-        assert!(pack_answer(&net, "x", Uuid::nil(), 3).is_ok());
-        assert!(pack_answer(&net, "x", Uuid::nil(), 1).is_err());
+        assert!(!pack_refused(&net, "x", Uuid::nil(), 3));
+        assert!(pack_refused(&net, "x", Uuid::nil(), 1));
         assert_eq!(net.live.code_of_conduct("en_us"), None);
     }
 }
+
+#[cfg(test)]
+#[path = "door_tests.rs"]
+mod door_tests;

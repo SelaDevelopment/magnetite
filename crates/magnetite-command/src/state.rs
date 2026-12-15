@@ -294,7 +294,8 @@ impl CommandState {
         if dim == self.active_border_dim() {
             return;
         }
-        let next = self.other_borders.remove(dim).unwrap_or_default();
+        let next = self.other_borders.remove(dim);
+        let next = next.unwrap_or_else(|| WorldBorder::of(dim));
         let old = std::mem::replace(&mut self.border, next);
         let old_dim = self.active_border_dim().to_owned();
         self.other_borders.insert(old_dim, old);
@@ -315,7 +316,8 @@ impl CommandState {
         if dim == self.active_border_dim() {
             &mut self.border
         } else {
-            self.other_borders.entry(dim.to_owned()).or_default()
+            let others = self.other_borders.entry(dim.to_owned());
+            others.or_insert_with(|| WorldBorder::of(dim))
         }
     }
 

@@ -3,10 +3,13 @@ package dev.magnetite.bridge.server;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
+import dev.magnetite.bridge.entity.PlayerProfiles;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.world.MagnetiteBlock;
 import dev.magnetite.bridge.world.MagnetiteWorld;
 import dev.magnetite.bridge.world.StateBlockData;
+import java.net.InetSocketAddress;
+import java.util.logging.Logger;
 import org.bukkit.Location;
 import org.bukkit.block.Block;
 import org.bukkit.block.BlockFace;
@@ -75,6 +78,10 @@ final class EventIn {
         return data != null ? data : MagnetiteBlock.pending(world, 0, 0, 0, state).getBlockData();
     }
 
+    @Nullable InetSocketAddress address() {
+        return PlayerProfiles.readAddress(in);
+    }
+
     double[] vec() {
         return new double[] {f64(), f64(), f64()};
     }
@@ -137,6 +144,7 @@ final class EventIn {
         try {
             return Enum.valueOf(type, name);
         } catch (IllegalArgumentException e) {
+            Logger.getLogger("Magnetite").warning(type.getSimpleName() + " has no " + name);
             return fallback;
         }
     }

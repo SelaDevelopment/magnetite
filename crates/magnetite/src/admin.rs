@@ -2,9 +2,11 @@
 
 use crate::Config;
 use crate::game::Game;
+use crate::world_events::QueryHook;
+use magnetite_command::events::difficulty_change;
 use magnetite_command::server::changed;
 use magnetite_command::{Difficulty, GameMode};
-use magnetite_net::Net;
+use magnetite_net::{Link, Net};
 use magnetite_protocol::Packet;
 use magnetite_protocol::packets::play::{PlayerInfoEntry, PlayerInfoUpdate, info_action};
 use magnetite_protocol::packets::{ServerLinkEntry, ServerLinkKind};
@@ -73,6 +75,7 @@ pub(crate) fn start_remote(
             level_name: game.config.level_name.clone(),
             server_port: game.net.config.bind.port(),
             max_players: game.config.max_players,
+            hook: Some(Arc::new(QueryHook(game.host.clone()))),
         };
         runtime.block_on(crate::remote::start_query(&r.server_ip, r.query_port, info));
     }
@@ -495,6 +498,11 @@ pub(crate) struct FlyCheck {
     vehicle_ticks: i32,
 }
 
+fn kick_flying(link: &Link, cause: &str) {
+    let reason = Component::translate("multiplayer.disconnect.flying", vec![]);
+    crate::logins::kick(link.entity_id(), link, reason, cause);
+}
+
 /// Counts floating ticks and kicks after too many.
 pub(crate) fn fly_tick(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     use magnetite_data::entity_data::living_entity::{DATA_LIVING_ENTITY_FLAGS, SLEEPING_POS_ID};
@@ -544,10 +552,7 @@ pub(crate) fn fly_tick(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
         p.flying.ticks += 1;
         if p.flying.ticks > limit {
             tracing::warn!("{} was kicked for floating too long!", p.link.profile.name);
-            p.link.disconnect(Component::translate(
-                "multiplayer.disconnect.flying",
-                vec![],
-            ));
+            kick_flying(&p.link, "FLYING_PLAYER");
             return;
         }
     } else {
@@ -564,10 +569,7 @@ pub(crate) fn fly_tick(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
                     "{} was kicked for floating a vehicle too long!",
                     p.link.profile.name
                 );
-                p.link.disconnect(Component::translate(
-                    "multiplayer.disconnect.flying",
-                    vec![],
-                ));
+                kick_flying(&p.link, "FLYING_VEHICLE");
             }
         }
         Some(_) => {
@@ -694,7 +696,7 @@ impl Game {
                 }
                 let d = Difficulty::ALL[arg.parse::<usize>().unwrap_or(0) % 4];
                 if op {
-                    self.set_difficulty(d, false);
+                    self.set_difficulty(d, false, Some(id));
                 } else {
                     tracing::warn!(
                         "Player {name} tried to change difficulty to {} without required permissions",
@@ -870,6 +872,12 @@ impl Game {
             live.set_motd(&c.motd);
         }
         live.max_players.store(c.max_players, Ordering::Relaxed);
+        self.host
+            .max_players
+            .store(c.max_players, Ordering::Relaxed);
+        self.host
+            .enforce_whitelist
+            .store(c.enforce_whitelist, Ordering::Relaxed);
         live.enable_status.store(c.enable_status, Ordering::Relaxed);
         live.hide_online_players
             .store(c.hide_online_players, Ordering::Relaxed);
@@ -886,13 +894,15 @@ impl Game {
             return;
         }
         // Vanilla checks the whitelist file alone here.
-        for v in self.views.values() {
-            if !lists.whitelisted(v.link.uuid()) {
-                v.link.disconnect(Component::translate(
-                    "multiplayer.disconnect.not_whitelisted",
-                    vec![],
-                ));
-            }
+        let views = self.views.iter();
+        let gone: Vec<_> = views
+            .filter(|(_, v)| !lists.whitelisted(v.link.uuid()))
+            .map(|(&id, v)| (id, v.link.clone()))
+            .collect();
+        drop(lists);
+        for (id, link) in gone {
+            let reason = Component::translate("multiplayer.disconnect.not_whitelisted", vec![]);
+            crate::logins::kick(id, &link, reason, "WHITELIST");
         }
     }
 
@@ -926,15 +936,17 @@ impl Game {
     }
 
     /// Sets the difficulty unless locked.
-    pub(crate) fn set_difficulty(&mut self, d: Difficulty, ignore_lock: bool) {
+    pub(crate) fn set_difficulty(&mut self, d: Difficulty, ignore_lock: bool, by: Option<i32>) {
         if !ignore_lock && self.world.difficulty_locked {
             return;
         }
-        self.world.difficulty = if self.config.hardcore {
+        let d = if self.config.hardcore {
             Difficulty::Hard
         } else {
             d
         };
+        difficulty_change(&self.world_keys(), by, d as i32);
+        self.world.difficulty = d;
         self.world.changed |= changed::DIFFICULTY;
         self.apply_world_changes();
     }

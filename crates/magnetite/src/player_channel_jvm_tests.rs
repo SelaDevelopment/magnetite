@@ -61,6 +61,7 @@ fn join(s: &mut TestServer, i: usize) -> (Arc<Link>, UnboundedReceiver<Out>) {
             allows_listing: true,
             particle_status: 2,
         },
+        place: None,
     });
     (link, rx)
 }

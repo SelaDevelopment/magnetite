@@ -16,7 +16,7 @@ use magnetite_text::Component;
 use parking_lot::{Mutex, RwLock};
 use std::collections::HashMap;
 use std::net::IpAddr;
-use std::sync::atomic::{AtomicI32, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
@@ -232,6 +232,14 @@ pub(crate) struct GameHost {
     pub entity_ids: Arc<AtomicI32>,
     /// The running bridge.
     pub bridge: OnceLock<Bridge>,
+    /// Most players the server takes.
+    pub max_players: AtomicUsize,
+    /// Whether players off the whitelist are kicked.
+    pub enforce_whitelist: AtomicBool,
+    /// Work network threads wait for.
+    pub errands: SegQueue<crate::logins::Errand>,
+    /// Connections plugins met before their players joined.
+    pub met: Mutex<std::collections::HashSet<i32>>,
     /// The network layer.
     pub net: OnceLock<Arc<magnetite_net::Net>>,
     /// The name to UUID cache and the profile service.
@@ -326,6 +334,10 @@ impl GameHost {
             lists,
             entity_ids,
             bridge: OnceLock::new(),
+            max_players: AtomicUsize::new(0),
+            enforce_whitelist: AtomicBool::new(false),
+            errands: SegQueue::new(),
+            met: Mutex::default(),
             net: OnceLock::new(),
             profiles: OnceLock::new(),
             inbox: Arc::new(SegQueue::new()),

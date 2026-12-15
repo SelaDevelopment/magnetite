@@ -1,20 +1,19 @@
 package dev.magnetite.bridge;
 
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
-import static java.lang.foreign.ValueLayout.JAVA_LONG;
 
+import com.destroystokyo.paper.exception.ServerInternalException;
 import dev.magnetite.bridge.net.PlayerChannels;
+import dev.magnetite.bridge.server.Faults;
 import dev.magnetite.bridge.server.GameEvent;
+import dev.magnetite.bridge.server.Hooks;
 import java.lang.foreign.MemorySegment;
-import java.net.InetAddress;
-import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
-import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.logging.Level;
 import java.util.logging.Logger;
@@ -152,34 +151,6 @@ final class Upcalls {
         }
     }
 
-    // Runs on a Rust login thread.
-    @SuppressWarnings("restricted")
-    static int playerPreLogin(MemorySegment uuid, MemorySegment name, int nameLength, MemorySegment address,
-            int addressLength, MemorySegment out, int capacity) {
-        try {
-            MemorySegment bits = uuid.reinterpret(16);
-            UUID id = new UUID(bits.getAtIndex(JAVA_LONG, 0), bits.getAtIndex(JAVA_LONG, 1));
-            String player = utf8(name, nameLength);
-            String key = "prelogin#" + id;
-            byte[] reason = cached(key, player);
-            if (reason == null) {
-                UpcallHandler h = handler;
-                if (h == null) {
-                    return 0;
-                }
-                String json = h.preLogin(id, player, inet(address, addressLength));
-                if (json == null) {
-                    return 0;
-                }
-                reason = json.getBytes(StandardCharsets.UTF_8);
-            }
-            return answer(key, player, reason, out, capacity) + 1;
-        } catch (Throwable t) {
-            report("up_player_pre_login", t);
-            return 0;
-        }
-    }
-
     static int playerLogin(int id, MemorySegment out, int capacity) {
         try {
             String key = "login#" + id;
@@ -226,7 +197,8 @@ final class Upcalls {
             KeptEvent kept = KEPT_EVENT.get();
             KEPT_EVENT.remove();
             byte[] bytes = kept != null && kept.kind() == kind && Arrays.equals(kept.payload(), payload)
-                    ? kept.result() : handler("up_event", NETWORK_EVENTS.contains(kind)).event(kind, payload);
+                    ? kept.result() : handler("up_event", NETWORK_EVENTS.contains(kind) || Hooks.onNetwork(kind))
+                            .event(kind, payload);
             int n = Math.min(bytes.length, Math.max(capacity, 0));
             if (n > 0) {
                 MemorySegment.copy(bytes, 0, out.reinterpret(capacity), JAVA_BYTE, 0, n);
@@ -310,18 +282,6 @@ final class Upcalls {
     }
 
     @SuppressWarnings("restricted")
-    private static InetAddress inet(MemorySegment address, int length) {
-        if (length != 4 && length != 16) {
-            return InetAddress.getLoopbackAddress();
-        }
-        try {
-            return InetAddress.getByAddress(address.reinterpret(length).toArray(JAVA_BYTE));
-        } catch (UnknownHostException e) {
-            return InetAddress.getLoopbackAddress();
-        }
-    }
-
-    @SuppressWarnings("restricted")
     private static String utf8(MemorySegment text, int length) {
         if (length <= 0) {
             return "";
@@ -332,6 +292,7 @@ final class Upcalls {
     private static void report(String name, Throwable t) {
         try {
             LOGGER.log(Level.SEVERE, "Unhandled exception in " + name, t);
+            Faults.report(new ServerInternalException("Unhandled exception in " + name, t));
         } catch (Throwable nested) {
             t.printStackTrace();
         }

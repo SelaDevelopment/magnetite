@@ -69,6 +69,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
     private final BlockMapper blocks;
     private final BiomeMapper biomeMap;
     private final RegionStore store;
+    private final int buffer;
     private final List<Entity> added = new ArrayList<>();
     private int written;
     private int biomesWritten;
@@ -77,6 +78,13 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
     /** Creates the region. */
     GenLimitedRegion(World world, int centerX, int centerZ, int minY, int maxY, ChunkIo io, BlockMapper blocks,
             BiomeMapper biomeMap, RegionStore store) {
+        this(world, centerX, centerZ, minY, maxY, io, blocks, biomeMap, store, BUFFER);
+    }
+
+    /** Creates a region that reaches some blocks around its chunk. */
+    GenLimitedRegion(World world, int centerX, int centerZ, int minY, int maxY, ChunkIo io, BlockMapper blocks,
+            BiomeMapper biomeMap, RegionStore store, int buffer) {
+        this.buffer = buffer;
         this.world = world;
         this.centerX = centerX;
         this.centerZ = centerZ;
@@ -260,7 +268,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
 
     @Override
     public int getBuffer() {
-        return BUFFER;
+        return buffer;
     }
 
     @Override
@@ -270,9 +278,9 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
 
     @Override
     public boolean isInRegion(int x, int y, int z) {
-        int x0 = (centerX << 4) - BUFFER;
-        int z0 = (centerZ << 4) - BUFFER;
-        return x >= x0 && x < x0 + 16 + 2 * BUFFER && z >= z0 && z < z0 + 16 + 2 * BUFFER && y >= minY
+        int x0 = (centerX << 4) - buffer;
+        int z0 = (centerZ << 4) - buffer;
+        return x >= x0 && x < x0 + 16 + 2 * buffer && z >= z0 && z < z0 + 16 + 2 * buffer && y >= minY
                 && y < maxY;
     }
 

@@ -1,6 +1,7 @@
-// Plugins that act on a connection in the configuration phase.
+// Plugins that act on connections before their players join.
 
 use crate::Net;
+use magnetite_protocol::packets::ServerLinkEntry;
 use magnetite_protocol::packets::config::ClientInformation;
 use magnetite_protocol::types::GameProfile;
 use magnetite_text::Component;
@@ -11,21 +12,30 @@ use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, spawn_blocking};
 use uuid::Uuid;
 
-/// A connection about to join.
+/// A connection that logs in.
 #[derive(Debug, Clone)]
-pub struct Configuring {
+pub struct Caller {
     /// Number of the connection.
     pub id: i32,
     /// Player profile.
     pub profile: GameProfile,
     /// Address of the client.
     pub addr: SocketAddr,
+    /// Address the connection came from.
+    pub socket: SocketAddr,
     /// Address of the proxy in front.
     pub haproxy: Option<SocketAddr>,
     /// Host and port the client connected to.
     pub virtual_host: String,
     /// Another server sent the client here.
     pub transferred: bool,
+}
+
+/// A connection in the configuration phase.
+#[derive(Debug, Clone)]
+pub struct Configuring {
+    /// Who connects.
+    pub caller: Caller,
     /// Client settings.
     pub info: ClientInformation,
     /// Client brand.
@@ -64,73 +74,137 @@ pub enum Order {
     Kick(Component),
 }
 
-/// Plugin hook for the configuration phase.
-pub trait ConfigureHook: Send + Sync {
-    /// True when a plugin listens.
-    fn listening(&self) -> bool;
-    /// Runs the listeners.
-    fn configure(&self, connection: &Configuring);
+/// The handshake of a login.
+#[derive(Debug, Clone)]
+pub struct Shake {
+    /// Host field as the client sent it.
+    pub host: String,
+    /// Address the connection came from.
+    pub socket: SocketAddr,
+    /// The server reads proxy data from the host field by itself.
+    pub proxied: bool,
+}
+
+/// What a plugin read from a handshake.
+#[derive(Debug, Clone, Default)]
+pub struct Shaken {
+    /// Host the client connected to.
+    pub host: Option<String>,
+    /// Address of the client.
+    pub address: Option<String>,
+    /// Player id.
+    pub id: Option<Uuid>,
+    /// Profile properties as JSON.
+    pub properties: Option<String>,
+}
+
+/// Where a player enters the game.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Place {
+    /// World index.
+    pub world: i32,
+    /// Position.
+    pub pos: [f64; 3],
+    /// Yaw and pitch.
+    pub turn: [f32; 2],
+}
+
+/// Plugin listeners of connections. Every method but listening may block.
+pub trait ConnectionHook: Send + Sync {
+    /// True when a plugin listens to handshakes.
+    fn reads_handshakes(&self) -> bool;
+    /// Lets plugins read a handshake. None leaves it to the server.
+    fn handshake(&self, shake: &Shake) -> Option<Result<Shaken, Component>>;
+    /// A connection starts its configuration.
+    fn begin(&self, connection: &Configuring);
+    /// Settles the links the client gets.
+    fn links(&self, connection: &Configuring, links: Vec<ServerLinkEntry>) -> Vec<ServerLinkEntry>;
+    /// Settles the code of conduct the client gets.
+    fn conduct(&self, connection: &Configuring, text: Option<String>) -> Option<String>;
+    /// True when a plugin holds connections before the join.
+    fn holds(&self) -> bool;
+    /// Runs the listeners that hold a connection. Returns where its player enters.
+    fn hold(&self, connection: &Configuring) -> Option<Place>;
     /// Passes an answer of the client on.
     fn answer(&self, connection: i32, answer: Answer);
 }
 
-/// What the configuration loop has to do for the listeners next.
+/// What the configuration loop has to do for plugins next.
 pub(crate) enum Step {
     /// A plugin gave an order.
     Order(Order),
     /// Every listener returned.
-    Done,
+    Done(Option<Place>),
 }
 
-/// The listeners of one connection.
-pub(crate) struct Listeners {
-    id: i32,
-    hook: Arc<dyn ConfigureHook>,
+// The listeners that hold the connection.
+enum Hold {
+    None,
+    Running(JoinHandle<Option<Place>>),
+    Over(Option<Place>),
+}
+
+/// Plugin side of one connection until its player joins.
+pub(crate) struct Talk {
+    pub id: i32,
     orders: mpsc::UnboundedReceiver<Order>,
-    running: Option<JoinHandle<()>>,
-    // The end of the listeners was reported.
-    over: bool,
+    hold: Hold,
     asked: Vec<String>,
+    /// Who passed the login listeners.
+    pub passed: Option<Caller>,
 }
 
-impl Listeners {
-    /// Starts the listeners for a connection. None when no plugin listens.
-    pub(crate) fn start(net: &Net, make: impl FnOnce(i32) -> Configuring) -> Option<Self> {
+impl Talk {
+    /// Numbers a connection and lets plugins give it orders.
+    pub(crate) fn open(net: &Net) -> Self {
         static NEXT: AtomicI32 = AtomicI32::new(1);
-        let hook = net.configure.get().filter(|h| h.listening())?.clone();
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let (tx, orders) = mpsc::unbounded_channel();
         net.configuring.lock().insert(id, tx);
-        let (connection, runner) = (make(id), hook.clone());
-        Some(Self {
+        Self {
             id,
-            hook,
             orders,
-            running: Some(spawn_blocking(move || runner.configure(&connection))),
-            over: false,
+            hold: Hold::None,
             asked: Vec::new(),
-        })
+            passed: None,
+        }
+    }
+
+    /// Starts the listeners that hold the connection. False when there are none.
+    pub(crate) fn hold(&mut self, net: &Net, make: impl FnOnce() -> Configuring) -> bool {
+        let Some(hook) = net.connections.get().filter(|h| h.holds()).cloned() else {
+            return false;
+        };
+        let connection = make();
+        self.hold = Hold::Running(spawn_blocking(move || hook.hold(&connection)));
+        true
     }
 
     /// Waits for the next step. Orders come before the end of the listeners that gave them.
-    pub(crate) async fn step(this: &mut Option<Self>) -> Step {
-        let Some(s) = this.as_mut().filter(|s| !s.over) else {
-            return std::future::pending().await;
-        };
-        if let Some(running) = &mut s.running {
+    pub(crate) async fn step(&mut self) -> Step {
+        if let Hold::Running(running) = &mut self.hold {
             tokio::select! {
                 biased;
-                Some(order) = s.orders.recv() => return Step::Order(order),
-                _ = running => s.running = None,
+                Some(order) = self.orders.recv() => return Step::Order(order),
+                place = running => self.hold = Hold::Over(place.ok().flatten()),
             }
         }
-        match s.orders.try_recv() {
-            Ok(order) => Step::Order(order),
-            Err(_) => {
-                s.over = true;
-                Step::Done
+        if let Hold::Over(place) = self.hold {
+            if let Ok(order) = self.orders.try_recv() {
+                return Step::Order(order);
             }
+            self.hold = Hold::None;
+            return Step::Done(place);
         }
+        match self.orders.recv().await {
+            Some(order) => Step::Order(order),
+            None => std::future::pending().await,
+        }
+    }
+
+    /// An order that already waits.
+    pub(crate) fn waiting(&mut self) -> Option<Order> {
+        self.orders.try_recv().ok()
     }
 
     /// Remembers a cookie a plugin asked for.
@@ -148,29 +222,38 @@ impl Listeners {
     }
 
     /// Hands an answer of the client to the plugins.
-    pub(crate) async fn answer(&self, answer: Answer) {
-        let (id, hook) = (self.id, self.hook.clone());
-        let _ = spawn_blocking(move || hook.answer(id, answer)).await;
+    pub(crate) async fn answer(&self, net: &Net, answer: Answer) {
+        let id = self.id;
+        net.hook(move |h| h.answer(id, answer)).await;
     }
 
     /// Ends the hold of plugins on the connection.
     pub(crate) async fn close(self, net: &Net) {
         net.configuring.lock().remove(&self.id);
-        self.answer(Answer::Closed).await;
+        self.answer(net, Answer::Closed).await;
     }
 }
 
 impl Net {
-    /// Installs the configuration hook of plugins.
-    pub fn set_configure_hook(&self, hook: Arc<dyn ConfigureHook>) {
-        let _ = self.configure.set(hook);
+    /// Installs the connection hook of plugins.
+    pub fn set_connection_hook(&self, hook: Arc<dyn ConnectionHook>) {
+        let _ = self.connections.set(hook);
     }
 
-    /// Gives an order for a connection in configuration. False when it joined or left.
+    /// Gives an order to a connection. False when its player joined or left.
     pub fn order(&self, connection: i32, order: Order) -> bool {
         let orders = self.configuring.lock();
         orders
             .get(&connection)
             .is_some_and(|tx| tx.send(order).is_ok())
+    }
+
+    /// Runs plugin listeners on a thread that may block. None without plugins.
+    pub(crate) async fn hook<R: Send + 'static>(
+        &self,
+        run: impl FnOnce(&dyn ConnectionHook) -> R + Send + 'static,
+    ) -> Option<R> {
+        let hook = self.connections.get()?.clone();
+        spawn_blocking(move || run(hook.as_ref())).await.ok()
     }
 }

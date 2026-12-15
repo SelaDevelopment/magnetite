@@ -1,0 +1,577 @@
+// Login checks and the plugin events of connections before and after their players play.
+
+use crate::game::Game;
+use crate::host::GameHost;
+use crate::plugin_profile::{read_properties, write_properties};
+use crate::ui;
+use magnetite_command::Lists;
+use magnetite_command::lang::tr;
+use magnetite_entity::plugin_hooks::{self as hooks, ids};
+use magnetite_jvm::Bridge;
+use magnetite_jvm::events as ev;
+use magnetite_jvm::wire::{WireReader, WireWriter};
+use magnetite_net::configure::{Answer, Caller, Configuring, ConnectionHook, Place, Shake, Shaken};
+use magnetite_net::{Link, LoginGate};
+use magnetite_protocol::packets::{ServerLinkEntry, ServerLinkKind};
+use magnetite_protocol::types::GameProfile;
+use magnetite_text::Component;
+use parking_lot::Mutex;
+use std::net::{IpAddr, SocketAddr};
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::sync_channel;
+use std::time::{Duration, Instant};
+use uuid::Uuid;
+
+/// Longest wait of a login for the server thread.
+const PATIENCE: Duration = Duration::from_secs(30);
+/// Pause between looks for a double that has to leave.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
+const DOUBLE: &str = "multiplayer.disconnect.duplicate_login";
+
+/// Work a network thread hands to the server thread.
+pub(crate) type Errand = Box<dyn FnOnce(&mut Game) + Send>;
+
+impl GameHost {
+    /// Runs work on the server thread and waits for it. None when the server stopped.
+    pub(crate) fn on_server<R: Send + 'static>(
+        &self,
+        work: impl FnOnce(&mut Game) -> R + Send + 'static,
+    ) -> Option<R> {
+        let (tx, rx) = sync_channel(1);
+        self.errands.push(Box::new(move |g| {
+            let _ = tx.send(work(g));
+        }));
+        rx.recv_timeout(PATIENCE).ok()
+    }
+
+    // Runs listeners on the server thread and waits for their answer.
+    fn ask_server(&self, id: u16, payload: Vec<u8>) -> Option<Vec<u8>> {
+        self.on_server(move |_| hooks::fire_raw(id, payload))?
+    }
+
+    fn hears(&self, id: u16) -> bool {
+        self.bridge.get().is_some_and(|b| b.listening(id))
+    }
+
+    // Plugins may hold on to this connection from now on.
+    fn meet(&self, connection: i32) {
+        self.met.lock().insert(connection);
+    }
+}
+
+// The payload of an event. It starts with the world.
+fn payload(world: i32) -> WireWriter {
+    let mut w = WireWriter::new();
+    w.int(world);
+    w
+}
+
+fn write_address(w: &mut WireWriter, a: Option<SocketAddr>) {
+    match a {
+        Some(a) => w.int(1).str(&a.ip().to_string()).int(i32::from(a.port())),
+        None => w.int(0),
+    };
+}
+
+fn write_uuid(w: &mut WireWriter, id: Uuid) {
+    let (hi, lo) = id.as_u64_pair();
+    w.long(hi as i64).long(lo as i64);
+}
+
+/// Everything plugins can read from a connection that logs in.
+pub(crate) fn write_caller(w: &mut WireWriter, c: &Caller) {
+    w.int(c.id).str(&c.profile.name);
+    write_uuid(w, c.profile.id);
+    write_properties(w, &c.profile.properties);
+    write_address(w, Some(c.addr));
+    write_address(w, Some(c.socket));
+    write_address(w, c.haproxy);
+    w.str(&c.virtual_host).int(i32::from(c.transferred));
+}
+
+/// Everything plugins can read from a connection in configuration.
+pub(crate) fn write_configuring(w: &mut WireWriter, c: &Configuring) {
+    write_caller(w, &c.caller);
+    w.str(&c.brand)
+        .str(&c.info.language)
+        .int(i32::from(c.info.view_distance))
+        .int(c.info.chat_visibility)
+        .int(i32::from(c.info.chat_colors))
+        .int(i32::from(c.info.skin_parts))
+        .int(c.info.main_hand)
+        .int(i32::from(c.info.text_filtering))
+        .int(i32::from(c.info.allows_listing))
+        .int(c.info.particle_status);
+}
+
+fn json(reason: Option<&Component>) -> String {
+    reason.map_or_else(String::new, |r| r.to_json().to_string())
+}
+
+// Reads an optional text whose empty form means nothing.
+fn reason(r: &mut WireReader<'_>) -> Option<Component> {
+    let json = r.str()?;
+    (!json.is_empty()).then(|| Component::from_json_str(json))
+}
+
+fn flagged(r: &mut WireReader<'_>) -> bool {
+    r.byte().is_some_and(|b| b & 1 != 0)
+}
+
+/// Login checks of vanilla with the plugin events around them.
+pub(crate) struct Gate {
+    pub(crate) lists: Arc<Mutex<Lists>>,
+    pub(crate) online: Arc<AtomicUsize>,
+    pub(crate) host: Arc<GameHost>,
+    /// World folder.
+    pub(crate) world_dir: PathBuf,
+    pub(crate) prefetch: crate::storage::Prefetch,
+}
+
+/// What the checks of a login found.
+struct Facts {
+    ban: Option<Component>,
+    // The whitelist is on.
+    listed: bool,
+    op: bool,
+    welcome: bool,
+    ip_ban: Option<Component>,
+    full: bool,
+}
+
+impl Facts {
+    // The reason vanilla refuses the player with.
+    fn refusal(self) -> Option<Component> {
+        if self.ban.is_some() {
+            return self.ban;
+        }
+        if !self.welcome {
+            return Some(tr("multiplayer.disconnect.not_whitelisted", vec![]));
+        }
+        if self.ip_ban.is_some() {
+            return self.ip_ban;
+        }
+        self.full
+            .then(|| tr("multiplayer.disconnect.server_full", vec![]))
+    }
+
+    fn write(&self, w: &mut WireWriter) {
+        w.str(&json(self.ban.as_ref()))
+            .int(i32::from(self.listed))
+            .int(i32::from(self.op))
+            .int(i32::from(self.welcome))
+            .str(&json(self.ip_ban.as_ref()))
+            .int(i32::from(self.full));
+    }
+}
+
+impl Gate {
+    fn facts(&self, id: Uuid, ip: IpAddr) -> Facts {
+        let lists = self.lists.lock();
+        let op = lists.level(id) > 0;
+        let room = self.host.max_players.load(Ordering::Relaxed);
+        Facts {
+            ban: lists.banned(id).map(|b| crate::admin::ban_reason(b, false)),
+            listed: lists.whitelist_on,
+            op,
+            welcome: !lists.whitelist_on || op || lists.whitelisted(id),
+            ip_ban: lists
+                .ip_banned(&ip.to_string())
+                .map(|b| crate::admin::ban_reason(b, true)),
+            full: self.online.load(Ordering::Relaxed) >= room && !lists.bypasses_limit(id),
+        }
+    }
+
+    // The checks and what plugins say about them.
+    fn check(&self, caller: &Caller, settled: Option<&Configuring>) -> Option<Component> {
+        let facts = self.facts(caller.profile.id, caller.addr.ip());
+        if !self.host.hears(ids::CHECK_LOGIN) {
+            return facts.refusal();
+        }
+        self.host.meet(caller.id);
+        let mut w = payload(0);
+        match settled {
+            Some(c) => write_configuring(w.int(1), c),
+            None => write_caller(w.int(0), caller),
+        }
+        facts.write(&mut w);
+        match self.host.ask_server(ids::CHECK_LOGIN, w.finish()) {
+            Some(answer) if !answer.is_empty() => {
+                let mut r = WireReader::new(&answer);
+                let refused = flagged(&mut r);
+                let why = reason(&mut r);
+                refused.then(|| why.unwrap_or_else(kicked))
+            }
+            _ => facts.refusal(),
+        }
+    }
+
+    // Kicks an online player with the same id and waits until it left.
+    fn displace(&self, id: Uuid) {
+        let started = Instant::now();
+        while started.elapsed() < PATIENCE {
+            let players = self.host.players.read();
+            let double = players.iter().find(|(_, p)| p.link.uuid() == id);
+            let Some(player) = double.map(|(&player, _)| player) else {
+                return;
+            };
+            drop(players);
+            self.host.on_server(move |g| {
+                if let Some(v) = g.views.get(&player).filter(|v| !v.link.is_closed()) {
+                    kick(
+                        player,
+                        &v.link.clone(),
+                        tr(DOUBLE, vec![]),
+                        "DUPLICATE_LOGIN",
+                    );
+                }
+            });
+            std::thread::sleep(LOOK_AGAIN);
+        }
+    }
+}
+
+fn kicked() -> Component {
+    tr("multiplayer.disconnect.kicked", vec![])
+}
+
+impl LoginGate for Gate {
+    fn login(&self, caller: &Caller) -> Result<GameProfile, Box<Component>> {
+        self.prefetch.start(&self.world_dir, caller.profile.id);
+        let mut profile = caller.profile.clone();
+        let mut verdict = Verdict::default();
+        if let Some(bridge) = self
+            .host
+            .bridge
+            .get()
+            .filter(|b| b.listening(ids::PRE_LOGIN))
+        {
+            self.host.meet(caller.id);
+            let mut w = payload(0);
+            write_caller(&mut w, caller);
+            let answer = bridge.event(ids::PRE_LOGIN, &w.finish());
+            if let Some((given, said)) = answer.as_deref().and_then(read_pre_login) {
+                (profile, verdict) = (given, said);
+            }
+        }
+        if self.host.hears(ids::SYNC_PRE_LOGIN) {
+            let mut w = payload(0);
+            w.str(&profile.name);
+            write_uuid(&mut w, profile.id);
+            write_address(&mut w, Some(caller.addr));
+            w.str(&verdict.result).str(&json(verdict.reason.as_ref()));
+            let answer = self.host.ask_server(ids::SYNC_PRE_LOGIN, w.finish());
+            if let Some(said) = answer
+                .as_deref()
+                .and_then(|a| Verdict::read(&mut WireReader::new(a)))
+            {
+                verdict = said;
+            }
+        }
+        if !verdict.result.is_empty() {
+            return Err(Box::new(verdict.reason.unwrap_or_else(kicked)));
+        }
+        if profile.id != caller.profile.id {
+            self.prefetch.start(&self.world_dir, profile.id);
+        }
+        Ok(profile)
+    }
+
+    fn admit(&self, caller: &Caller) -> Option<Component> {
+        let refused = self.check(caller, None);
+        if refused.is_none() {
+            self.displace(caller.profile.id);
+        }
+        refused
+    }
+
+    fn enter(&self, connection: &Configuring) -> Option<Component> {
+        self.check(&connection.caller, Some(connection))
+    }
+}
+
+/// What login listeners decided.
+#[derive(Debug, Default)]
+struct Verdict {
+    // Empty when the player may join.
+    result: String,
+    reason: Option<Component>,
+}
+
+impl Verdict {
+    fn read(r: &mut WireReader<'_>) -> Option<Self> {
+        Some(Self {
+            result: r.str()?.to_owned(),
+            reason: reason(r),
+        })
+    }
+}
+
+// The profile to join with and the verdict.
+fn read_pre_login(answer: &[u8]) -> Option<(GameProfile, Verdict)> {
+    let mut r = WireReader::new(answer);
+    let name = r.str()?.to_owned();
+    let id = Uuid::from_u64_pair(r.long()? as u64, r.long()? as u64);
+    let properties = read_properties(&mut r).ok()?;
+    let verdict = Verdict::read(&mut r)?;
+    let profile = GameProfile {
+        id,
+        name,
+        properties,
+    };
+    Some((profile, verdict))
+}
+
+/// Runs the connection listeners of plugins for the network layer.
+pub(crate) struct Hook {
+    pub(crate) bridge: Bridge,
+    pub(crate) host: Arc<GameHost>,
+}
+
+impl ConnectionHook for Hook {
+    fn reads_handshakes(&self) -> bool {
+        self.bridge.listening(ids::HANDSHAKE)
+    }
+
+    fn handshake(&self, shake: &Shake) -> Option<Result<Shaken, Component>> {
+        let mut w = payload(0);
+        w.str(&shake.host)
+            .str(&shake.socket.ip().to_string())
+            .int(i32::from(shake.proxied));
+        read_shaken(&self.bridge.event(ids::HANDSHAKE, &w.finish())?)
+    }
+
+    fn begin(&self, connection: &Configuring) {
+        if self.bridge.listening(ids::BEGIN_CONFIGURE) {
+            self.host.meet(connection.caller.id);
+            let mut w = payload(0);
+            write_configuring(&mut w, connection);
+            self.bridge.event(ids::BEGIN_CONFIGURE, &w.finish());
+        }
+    }
+
+    fn links(&self, connection: &Configuring, links: Vec<ServerLinkEntry>) -> Vec<ServerLinkEntry> {
+        if !self.bridge.listening(ids::LINKS) {
+            return links;
+        }
+        self.host.meet(connection.caller.id);
+        let mut w = payload(0);
+        write_configuring(&mut w, connection);
+        write_links(&mut w, &links);
+        let answer = self.host.ask_server(ids::LINKS, w.finish());
+        let chosen = answer.filter(|a| !a.is_empty());
+        chosen.and_then(|a| ui::links(&a)).unwrap_or(links)
+    }
+
+    fn conduct(&self, connection: &Configuring, text: Option<String>) -> Option<String> {
+        if !self.bridge.listening(ids::CONDUCT) {
+            return text;
+        }
+        self.host.meet(connection.caller.id);
+        let mut w = payload(0);
+        write_configuring(&mut w, connection);
+        w.int(i32::from(text.is_some()))
+            .str(text.as_deref().unwrap_or_default());
+        let Some(answer) = self.host.ask_server(ids::CONDUCT, w.finish()) else {
+            return text;
+        };
+        let mut r = WireReader::new(&answer);
+        match r.int() {
+            Some(0) => None,
+            Some(_) => r.str().map(str::to_owned),
+            None => text,
+        }
+    }
+
+    fn holds(&self) -> bool {
+        self.bridge.listening(ev::CONFIGURE) || self.bridge.listening(ids::ENTRY_PLACE)
+    }
+
+    fn hold(&self, connection: &Configuring) -> Option<Place> {
+        self.host.meet(connection.caller.id);
+        if self.bridge.listening(ev::CONFIGURE) {
+            let mut w = WireWriter::new();
+            write_configuring(&mut w, connection);
+            self.bridge.event(ev::CONFIGURE, &w.finish());
+        }
+        if !self.bridge.listening(ids::ENTRY_PLACE) {
+            return None;
+        }
+        let player = connection.caller.profile.id;
+        let (place, known) = self.host.on_server(move |g| g.entry_place(player))?;
+        let mut w = payload(place.world);
+        write_configuring(&mut w, connection);
+        write_place(&mut w, place);
+        w.int(i32::from(!known));
+        let answer = self.bridge.event(ids::ENTRY_PLACE, &w.finish())?;
+        read_place(&mut WireReader::new(&answer)).filter(|p| *p != place)
+    }
+
+    fn answer(&self, connection: i32, answer: Answer) {
+        if !self.host.met.lock().contains(&connection) {
+            return;
+        }
+        let mut w = WireWriter::new();
+        w.int(connection);
+        match answer {
+            Answer::Pack { id, action } => {
+                write_uuid(w.int(0), id);
+                w.int(action);
+            }
+            Answer::Cookie { key, data } => {
+                w.int(1).str(&key).int(i32::from(data.is_some()));
+                if let Some(d) = data {
+                    w.bytes(&d);
+                }
+            }
+            Answer::Closed => {
+                w.int(2);
+                self.host.met.lock().remove(&connection);
+            }
+        }
+        self.bridge.event(ev::CONFIGURE_ANSWER, &w.finish());
+    }
+}
+
+// Cancelled means the server reads the handshake itself.
+fn read_shaken(answer: &[u8]) -> Option<Result<Shaken, Component>> {
+    let mut r = WireReader::new(answer);
+    if r.byte()? & 1 != 0 {
+        return None;
+    }
+    if r.int()? != 0 {
+        return Some(Err(reason(&mut r).unwrap_or_else(kicked)));
+    }
+    let mut text = || -> Option<Option<String>> {
+        let there = r.int()? != 0;
+        let s = r.str()?.to_owned();
+        Some(there.then_some(s))
+    };
+    let (host, address, id, properties) = (text()?, text()?, text()?, text()?);
+    Some(Ok(Shaken {
+        host,
+        address,
+        id: id.and_then(|i| Uuid::parse_str(&i).ok()),
+        properties,
+    }))
+}
+
+fn write_links(w: &mut WireWriter, links: &[ServerLinkEntry]) {
+    w.int(links.len() as i32);
+    for link in links {
+        match &link.kind {
+            ServerLinkKind::Known(id) => w.int(*id).str(""),
+            ServerLinkKind::Custom(name) => w.int(-1).str(&name.to_json().to_string()),
+        };
+        w.str(&link.url);
+    }
+}
+
+fn write_place(w: &mut WireWriter, p: Place) {
+    p.pos.iter().for_each(|&v| {
+        w.double(v);
+    });
+    p.turn.iter().for_each(|&v| {
+        w.double(f64::from(v));
+    });
+}
+
+fn read_place(r: &mut WireReader<'_>) -> Option<Place> {
+    let world = r.int()?;
+    let pos = [r.double()?, r.double()?, r.double()?];
+    let turn = [r.double()? as f32, r.double()? as f32];
+    let sane = pos.iter().all(|v| v.is_finite()) && turn.iter().all(|v| v.is_finite());
+    sane.then_some(Place { world, pos, turn })
+}
+
+/// Kicks a player unless a plugin objects. False when one did.
+pub(crate) fn kick(id: i32, link: &Link, reason: Component, cause: &str) -> bool {
+    let mut reason = reason;
+    if hooks::listening(ids::KICK) {
+        let mut w = payload(0);
+        w.int(id).str(&reason.to_json().to_string()).str(cause);
+        let answer = hooks::fire_raw(ids::KICK, w.finish());
+        if let Some(answer) = answer.filter(|a| !a.is_empty()) {
+            let mut r = WireReader::new(&answer);
+            if flagged(&mut r) {
+                return false;
+            }
+            if let Some(json) = r.str() {
+                reason = Component::from_json_str(json);
+            }
+        }
+    }
+    link.disconnect_for(reason, cause);
+    true
+}
+
+impl Game {
+    /// Runs what network threads wait for.
+    pub(crate) fn run_errands(&mut self) {
+        while let Some(errand) = self.host.errands.pop() {
+            errand(self);
+        }
+        let heard = hooks::listening(ids::KICK);
+        self.net.kicks.heard.store(heard, Ordering::Relaxed);
+        while let Some((id, reason, cause)) = self.net.kicks.waiting.pop() {
+            if let Some(v) = self.views.get(&id).filter(|v| !v.link.is_closed()) {
+                kick(id, &v.link, reason, cause);
+            }
+        }
+        while let Some(caller) = self.net.lost.pop() {
+            self.closed(&caller.profile, caller.addr);
+        }
+    }
+
+    /// Tells plugins that the connection of a player is gone.
+    pub(crate) fn closed(&self, profile: &GameProfile, addr: SocketAddr) {
+        if !hooks::listening(ids::CONNECTION_CLOSE) {
+            return;
+        }
+        let mut w = payload(0);
+        w.str(&profile.name);
+        write_uuid(&mut w, profile.id);
+        write_address(&mut w, Some(addr));
+        hooks::fire_raw(ids::CONNECTION_CLOSE, w.finish());
+    }
+
+    /// Where a player enters and whether it played here before.
+    pub(crate) fn entry_place(&self, player: Uuid) -> (Place, bool) {
+        let saved = self.store.peek_player(player);
+        let place = self.saved_place(saved.as_ref());
+        (place, saved.is_some())
+    }
+
+    /// The place saved with a player. New players start at the world spawn.
+    pub(crate) fn saved_place(&self, saved: Option<&magnetite_nbt::Compound>) -> Place {
+        let pos = saved.and_then(crate::storage::saved_pos);
+        let world = saved.and_then(crate::storage::saved_dimension);
+        Place {
+            world: i32::from(world.unwrap_or(crate::dimension::OVERWORLD)),
+            pos: pos.unwrap_or(self.spawn),
+            turn: saved
+                .and_then(crate::storage::saved_turn)
+                .unwrap_or_default(),
+        }
+    }
+
+    /// Lets plugins move a joining player before it enters its world.
+    pub(crate) fn join_place(&self, id: i32, place: Place) -> Place {
+        if !hooks::listening(ids::JOIN_PLACE) {
+            return place;
+        }
+        let mut w = payload(place.world);
+        w.int(id);
+        write_place(&mut w, place);
+        let answer = hooks::fire_raw(ids::JOIN_PLACE, w.finish());
+        answer
+            .and_then(|a| read_place(&mut WireReader::new(&a)))
+            .unwrap_or(place)
+    }
+}
+
+#[cfg(test)]
+#[path = "login_tests.rs"]
+mod login_tests;

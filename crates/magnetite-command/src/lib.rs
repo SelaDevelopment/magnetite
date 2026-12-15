@@ -36,6 +36,8 @@ pub mod dispatch;
 pub mod enchant;
 /// The environmentattribute command.
 pub mod environmentattribute;
+/// Plugin events of commands and server settings.
+pub mod events;
 /// The command executor.
 pub mod exec;
 /// The fetchprofile command.

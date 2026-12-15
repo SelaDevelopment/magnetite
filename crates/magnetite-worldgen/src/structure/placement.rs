@@ -210,90 +210,120 @@ fn find_preferred(
     result
 }
 
-fn has_start(sg: &StructureGenerator, structure: usize, cx: i32, cz: i32) -> bool {
-    sg.starts_in_chunk(ChunkPos::new(cx, cz))
-        .iter()
-        .any(|s| s.index == structure)
-}
-
-/// Nearest generated start of a structure.
+/// Finds the nearest accepted start of the named structures with the index of its name.
 pub fn locate(
     sg: &StructureGenerator,
-    structure: &str,
-    near: (i32, i32),
+    names: &[String],
+    origin: [i32; 3],
     radius: i32,
-) -> Option<(i32, i32)> {
-    locate_with(sg, structure, near, radius, &mut |_, _| true)
-}
-
-/// Nearest generated start of a structure whose start chunk the check accepts.
-pub fn locate_with(
-    sg: &StructureGenerator,
-    structure: &str,
-    near: (i32, i32),
-    radius: i32,
-    accept: &mut dyn FnMut(i32, i32) -> bool,
-) -> Option<(i32, i32)> {
+    accept: &mut dyn FnMut(usize, i32, i32) -> bool,
+) -> Option<([i32; 3], usize)> {
     let defs = sg.defs();
-    let si = defs.structure_index(structure)?;
-    let set = sg
-        .active_sets()
-        .iter()
-        .copied()
-        .find(|&s| defs.sets[s].structures.iter().any(|(i, _)| *i == si))?;
-    match &defs.sets[set].placement {
-        Placement::ConcentricRings { locate_offset, .. } => {
-            let mut best: Option<(i32, i32)> = None;
-            let mut closest = f64::MAX;
-            for p in sg.ring_positions() {
-                let (bx, bz) = (p.x * 16 + 8, p.z * 16 + 8);
-                let dx = (bx - near.0) as f64;
-                let dz = (bz - near.1) as f64;
-                let dy = 32.0;
-                let d = dx * dx + dy * dy + dz * dz;
-                if (best.is_none() || d < closest)
-                    && has_start(sg, si, p.x, p.z)
-                    && accept(p.x, p.z)
-                {
-                    best = Some((p.x * 16 + locate_offset.0, p.z * 16 + locate_offset.2));
-                    closest = d;
-                }
+    // Wanted structures of each set that this world can have.
+    let mut scans: Vec<(usize, Vec<(usize, usize)>)> = Vec::new();
+    for (name, id) in names.iter().enumerate() {
+        let Some(wanted) = defs.structure_index(id).filter(|&i| sg.fits_biomes(i)) else {
+            continue;
+        };
+        for &set in sg.active_sets() {
+            if !defs.sets[set].structures.iter().any(|s| s.0 == wanted) {
+                continue;
             }
-            best
-        }
-        Placement::RandomSpread {
-            spacing,
-            separation,
-            spread,
-            salt,
-            locate_offset,
-            ..
-        } => {
-            let (ox, oz) = (near.0 >> 4, near.1 >> 4);
-            for r in 0..=radius {
-                for x in -r..=r {
-                    let x_edge = x == -r || x == r;
-                    for z in -r..=r {
-                        let z_edge = z == -r || z == r;
-                        if !(x_edge || z_edge) {
-                            continue;
-                        }
-                        let (cx, cz) = potential_chunk(
-                            sg.seed(),
-                            ox + spacing * x,
-                            oz + spacing * z,
-                            *spacing,
-                            *separation,
-                            *spread,
-                            *salt,
-                        );
-                        if has_start(sg, si, cx, cz) && accept(cx, cz) {
-                            return Some((cx * 16 + locate_offset.0, cz * 16 + locate_offset.2));
-                        }
-                    }
-                }
+            match scans.iter_mut().find(|s| s.0 == set) {
+                Some(scan) => scan.1.push((name, wanted)),
+                None => scans.push((set, vec![(name, wanted)])),
             }
-            None
         }
     }
+    let mut start_at = |set: usize, wanted: &[(usize, usize)], x: i32, z: i32| {
+        wanted
+            .iter()
+            .find(|w| sg.has_start(set, w.1, x, z) && accept(w.0, x, z))
+            .map(|w| w.0)
+    };
+    let mut best = None;
+    let mut closest = f64::MAX;
+    for (set, wanted) in &scans {
+        let Placement::ConcentricRings { locate_offset, .. } = &defs.sets[*set].placement else {
+            continue;
+        };
+        let mut found = None;
+        let mut near = f64::MAX;
+        for p in sg.ring_positions() {
+            let away = distance([p.x * 16 + 8, 32, p.z * 16 + 8], origin);
+            if away < near
+                && let Some(name) = start_at(*set, wanted, p.x, p.z)
+            {
+                found = Some((place_of(p.x, p.z, *locate_offset), name));
+                near = away;
+            }
+        }
+        if let Some(found) = found
+            && distance(found.0, origin) < closest
+        {
+            closest = distance(found.0, origin);
+            best = Some(found);
+        }
+    }
+    let (ox, oz) = (origin[0] >> 4, origin[2] >> 4);
+    for r in 0..=radius {
+        let mut any = false;
+        for (set, wanted) in &scans {
+            let Placement::RandomSpread {
+                spacing,
+                separation,
+                spread,
+                salt,
+                locate_offset,
+                ..
+            } = &defs.sets[*set].placement
+            else {
+                continue;
+            };
+            let found = ring(r).find_map(|(x, z)| {
+                let (x, z) = potential_chunk(
+                    sg.seed(),
+                    ox.wrapping_add(spacing.wrapping_mul(x)),
+                    oz.wrapping_add(spacing.wrapping_mul(z)),
+                    *spacing,
+                    *separation,
+                    *spread,
+                    *salt,
+                );
+                let name = start_at(*set, wanted, x, z)?;
+                Some((place_of(x, z, *locate_offset), name))
+            });
+            if let Some(found) = found {
+                any = true;
+                if distance(found.0, origin) < closest {
+                    closest = distance(found.0, origin);
+                    best = Some(found);
+                }
+            }
+        }
+        if any {
+            break;
+        }
+    }
+    best
+}
+
+// The cells on the edge of a square.
+fn ring(r: i32) -> impl Iterator<Item = (i32, i32)> {
+    (-r..=r).flat_map(move |x| {
+        let step = if x.abs() == r { 1 } else { 2 * r };
+        (-r..=r).step_by(step.max(1) as usize).map(move |z| (x, z))
+    })
+}
+
+// The block a start chunk is located at.
+fn place_of(x: i32, z: i32, offset: (i32, i32, i32)) -> [i32; 3] {
+    [x * 16 + offset.0, offset.1, z * 16 + offset.2]
+}
+
+// The squared distance of two blocks.
+fn distance(a: [i32; 3], b: [i32; 3]) -> f64 {
+    (0..3)
+        .map(|i| (f64::from(a[i]) - f64::from(b[i])).powi(2))
+        .sum()
 }

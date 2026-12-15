@@ -450,9 +450,10 @@ impl Dispatcher {
             };
             let cursor = if w.steps.is_empty() { 0 } else { w.end };
             let env = source.env.clone();
+            let usual = [tr(key, vec![]), context(line, cursor)];
+            let shown = crate::events::unknown_command(source.src.player, line, usual);
             let mut ctx = Ctx::build(server, &source.src, env, tree, &w, line);
-            ctx.fail(tr(key, vec![]));
-            ctx.fail(context(line, cursor));
+            shown.into_iter().for_each(|m| ctx.fail(m));
             return 0;
         }
         self.run_line(server, source, line)
@@ -479,9 +480,10 @@ impl Dispatcher {
                 "command.unknown.argument"
             };
             let cursor = if w.steps.is_empty() { 0 } else { w.end };
+            let usual = [tr(key, vec![]), context(line, cursor)];
+            let shown = crate::events::unknown_command(source.player, line, usual);
             let mut ctx = Ctx::build(server, source, Default::default(), tree, &w, line);
-            ctx.fail(tr(key, vec![]));
-            ctx.fail(context(line, cursor));
+            shown.into_iter().for_each(|m| ctx.fail(m));
             return 0;
         }
         let parsed = std::rc::Rc::new(crate::exec::Parsed {

@@ -11,12 +11,13 @@ use magnetite_command::{Dispatcher, GameMode, Lists, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::entity_data::{avatar, living_entity};
 use magnetite_entity::birth::SpawnReason;
+use magnetite_entity::entity_hooks;
 use magnetite_entity::fresh::Fresh;
+use magnetite_entity::plugin_hooks::{self, ids};
 use magnetite_entity::{
     Body, Effect, Entity, Inventory, Store, Vec3, entity_rng, new_item, new_mob, player_type,
     spawned,
 };
-use magnetite_entity::{entity_hooks, plugin_hooks};
 use magnetite_jvm::{Bridge, EventKind, JvmConfig, Lending};
 use magnetite_lattice::{ChunkMap, Lattice, TickTimings, TileLease, TilePos};
 use magnetite_net::{Burst, Join, Link, Net};
@@ -328,10 +329,12 @@ impl Game {
                 let b = generator.biome_at(x >> 2, sea >> 2, z >> 2);
                 wet.contains(&*b.name)
             }) as crate::maps::WaterAt);
-            maps_locator = Some(std::sync::Arc::new(move |name: &str, near, radius| {
-                magnetite_worldgen::structure::StructureGenerator::new(generator)
-                    .locate(name, near, radius)
-            }) as crate::maps::Locator);
+            maps_locator = Some(
+                std::sync::Arc::new(move |search: &crate::locating::Search| {
+                    let (p, _) = search.run(generator)?;
+                    Some((p[0], p[2]))
+                }) as crate::maps::Locator,
+            );
             if !store.existed {
                 spawn = cg.spawn_point();
                 world.spawn = [
@@ -355,10 +358,13 @@ impl Game {
         crate::chat::install_hooks(&net, lists.clone(), host.plugin_tree.clone());
         let native = crate::native_plugins::NativeHost::new(host.clone(), &config);
         net.set_packet_tap(native.packet_tap());
-        net.set_gate(Arc::new(crate::commands::Gate {
+        host.max_players
+            .store(config.max_players, Ordering::Relaxed);
+        host.enforce_whitelist
+            .store(config.enforce_whitelist, Ordering::Relaxed);
+        net.set_gate(Arc::new(crate::logins::Gate {
             lists: lists.clone(),
             online: online.clone(),
-            max_players: config.max_players,
             host: host.clone(),
             world_dir: store.root.clone(),
             prefetch: store.prefetch.clone(),
@@ -525,11 +531,19 @@ impl Game {
                 let _ = self.host.bridge.set(b);
                 crate::plugin_events::init(b);
                 crate::fresh::init(self.host.clone());
+                crate::structure_events::init(b);
+                if let Some(p) = self.host.profiles.get() {
+                    p.events.install(Box::new(move |id, payload| {
+                        b.listening(id).then(|| b.event(id, payload)).flatten()
+                    }));
+                }
                 crate::pipelines::install(&self.net, b);
                 self.net
                     .set_ping_hook(Arc::new(crate::world_events::PingHook(b)));
-                self.net
-                    .set_configure_hook(Arc::new(crate::configuring::Hook(b)));
+                self.net.set_connection_hook(Arc::new(crate::logins::Hook {
+                    bridge: b,
+                    host: self.host.clone(),
+                }));
                 self.bridge = Some(b);
             }
             Err(e) => tracing::error!("plugins disabled, bridge failed to start: {e:#}"),
@@ -681,6 +695,7 @@ impl Game {
             self.join(join);
         }
         crate::world_access::bind(self);
+        self.run_errands();
         while let Some(line) = self.console.pop() {
             self.console_line(&line);
         }
@@ -1031,6 +1046,7 @@ impl Game {
         }
         c.lap(Part::Quits);
         self.enter(crate::dimension::OVERWORLD);
+        self.run_errands();
         self.ingest_world()
     }
 
@@ -1454,9 +1470,13 @@ impl Game {
     }
 
     fn join(&mut self, join: Join) {
-        let Join { link, info } = join;
+        let Join { link, info, place } = join;
         if self.view_uuids.contains(&link.uuid()) {
-            link.disconnect(Component::text("You are already connected"));
+            link.disconnect(Component::translate(
+                "multiplayer.disconnect.duplicate_login",
+                vec![],
+            ));
+            self.closed(&link.profile, link.addr);
             return;
         }
         let vd = self
@@ -1475,10 +1495,9 @@ impl Game {
                 .and_then(crate::storage::saved_game_mode)
                 .unwrap_or(self.world.default_game_mode)
         });
-        let start = saved
-            .as_ref()
-            .and_then(crate::storage::saved_pos)
-            .unwrap_or(self.spawn);
+        let usual = self.saved_place(saved.as_ref());
+        let mut place = place.unwrap_or(usual);
+        let start = place.pos;
         let hp = Arc::new(HostPlayer::new(
             link.clone(),
             mode,
@@ -1495,11 +1514,14 @@ impl Game {
         if !self.plugin_login(id, &link) {
             self.host.players.write().remove(&id);
             self.host.positions.write().remove(&id);
+            self.closed(&link.profile, link.addr);
             return;
         }
-        let dim = saved
-            .as_ref()
-            .and_then(crate::storage::saved_dimension)
+        place = self.join_place(id, place);
+        let moved = place != usual;
+        let start = place.pos;
+        let dim = u8::try_from(place.world)
+            .ok()
             .filter(|&d| self.enter(d))
             .unwrap_or(crate::dimension::OVERWORLD);
         self.enter(dim);
@@ -1554,12 +1576,16 @@ impl Game {
                 .cmd
                 .set_tags(e.uuid, crate::storage::read_tags(t));
         }
+        if moved {
+            crate::storage::put_player(&mut e, place);
+        }
         // The joining client knows none of its own data.
         crate::survival::resend_self_meta(&mut e);
         self.follow_player(&mut e);
         self.add_entity(e);
+        // A vehicle stays behind when a plugin moved its rider.
         if let Some(t) = &saved {
-            self.restore_player_links(id, t);
+            self.restore_player_links(id, t, !moved);
         }
 
         let dim_type = crate::dimension::network_type(dim);
@@ -1768,6 +1794,7 @@ impl Game {
         }
         self.tab_removes.push((id, view.link.uuid()));
         self.online.store(self.views.len(), Ordering::Relaxed);
+        self.closed(&view.link.profile, view.link.addr);
     }
 
     pub(crate) fn info_entry(&self, id: i32, link: &Link) -> PlayerInfoEntry {
@@ -2806,6 +2833,11 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
             }
             play::Inbound::ChatCommand(cmd) => shared.commands.push((id, cmd)),
+            play::Inbound::ClientTickEnd => {
+                plugin_hooks::fire(ids::CLIENT_TICK_END, |p| {
+                    p.int(id);
+                });
+            }
             play::Inbound::Other(pid, body) if !crate::packets::dropped(e, pid) => {
                 input
                     .steps

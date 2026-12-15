@@ -1,31 +1,25 @@
 use crate::Config;
 use crate::game::{Game, GameEntity};
-use crate::host::GameHost;
 use magnetite_command::dispatch::CommandError;
 use magnetite_command::lang::{render, tr};
 use magnetite_command::server::{SlotHolder, TitleKind, changed};
-use magnetite_command::{
-    Difficulty, GameMode, Lists, Server, Source, Target, TpsReport, WorldState,
-};
+use magnetite_command::{Difficulty, GameMode, Server, Source, Target, TpsReport, WorldState};
 use magnetite_data::entities as entity_types;
 use magnetite_data::network;
 use magnetite_entity::Vec3;
-use magnetite_jvm::EventKind;
-use magnetite_net::{Link, LoginGate};
+use magnetite_entity::plugin_hooks::{self as hooks, ids};
+use magnetite_net::Link;
 use magnetite_protocol::packets::play::{
     ChangeDifficulty, ClearTitles, ClockUpdate, CommandSuggestions, EntityEvent, GameEvent,
     PlayerInfoEntry, PlayerInfoUpdate, SetActionBarText, SetDefaultSpawnPosition, SetSubtitleText,
     SetTime, SetTitleText, SetTitlesAnimation, SuggestionEntry, SystemChat, TransferPlay,
     info_action,
 };
-use magnetite_protocol::types::{BlockPos, GameProfile, GlobalPos};
+use magnetite_protocol::types::{BlockPos, GlobalPos};
 use magnetite_text::Component;
 use magnetite_world::ChunkPos;
-use parking_lot::Mutex;
 use std::collections::VecDeque;
-use std::net::SocketAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 use uuid::Uuid;
 
@@ -109,59 +103,6 @@ impl TpsTracker {
     }
 }
 
-/// Vanilla join checks for bans, whitelist and a full server.
-pub(crate) struct Gate {
-    pub(crate) lists: Arc<Mutex<Lists>>,
-    pub(crate) online: Arc<AtomicUsize>,
-    pub(crate) max_players: usize,
-    pub(crate) host: Arc<GameHost>,
-    /// World folder.
-    pub(crate) world_dir: std::path::PathBuf,
-    pub(crate) prefetch: crate::storage::Prefetch,
-}
-
-impl LoginGate for Gate {
-    fn check(&self, profile: &GameProfile, addr: SocketAddr) -> Option<Component> {
-        if let Some(reason) = self.vanilla(profile, addr) {
-            return Some(reason);
-        }
-        self.prefetch.start(&self.world_dir, profile.id);
-        let bridge = self.host.bridge.get()?;
-        if !bridge.has(EventKind::PreLogin) {
-            return None;
-        }
-        let (hi, lo) = profile.id.as_u64_pair();
-        let ip = match addr.ip() {
-            std::net::IpAddr::V4(v) => v.octets().to_vec(),
-            std::net::IpAddr::V6(v) => v.octets().to_vec(),
-        };
-        let json = bridge.pre_login([hi as i64, lo as i64], &profile.name, &ip)?;
-        Some(Component::from_json_str(&json))
-    }
-}
-
-impl Gate {
-    fn vanilla(&self, profile: &GameProfile, addr: SocketAddr) -> Option<Component> {
-        let lists = self.lists.lock();
-        if let Some(b) = lists.banned(profile.id) {
-            return Some(crate::admin::ban_reason(b, false));
-        }
-        let op = lists.level(profile.id) > 0;
-        if lists.whitelist_on && !op && !lists.whitelisted(profile.id) {
-            return Some(tr("multiplayer.disconnect.not_whitelisted", vec![]));
-        }
-        if let Some(b) = lists.ip_banned(&addr.ip().to_string()) {
-            return Some(crate::admin::ban_reason(b, true));
-        }
-        if self.online.load(Ordering::Relaxed) >= self.max_players
-            && !lists.bypasses_limit(profile.id)
-        {
-            return Some(tr("multiplayer.disconnect.server_full", vec![]));
-        }
-        None
-    }
-}
-
 /// World settings from server.properties at startup.
 pub(crate) fn initial_world(config: &Config, spawn: [f64; 3]) -> WorldState {
     let seed = match config.level_seed.trim() {
@@ -200,6 +141,36 @@ fn clock_id() -> i32 {
     network::registry("minecraft:world_clock")
         .and_then(|r| r.id_of(OVERWORLD))
         .unwrap_or(0) as i32
+}
+
+/// The suggestions plugins let a client see. None when they want none sent.
+fn suggested(id: i32, typed: &str, mut packet: CommandSuggestions) -> Option<CommandSuggestions> {
+    let asked = hooks::fire(ids::SUGGESTIONS, |p| {
+        p.int(id).str(typed).int(packet.start).int(packet.length);
+        p.int(packet.suggestions.len() as i32);
+        for s in &packet.suggestions {
+            let tip = s.tooltip.as_ref().map(|t| t.to_json().to_string());
+            p.str(&s.text).str(tip.as_deref().unwrap_or_default());
+        }
+    });
+    let Some(mut a) = asked else {
+        return Some(packet);
+    };
+    if a.cancelled() {
+        return None;
+    }
+    if a.has(2) {
+        packet.start = a.int()?;
+        packet.length = a.int()?;
+        let n = a.int()?;
+        packet.suggestions.clear();
+        for _ in 0..n {
+            let (text, tip) = (a.str()?, a.str()?);
+            let tooltip = (!tip.is_empty()).then(|| Component::from_json_str(&tip));
+            packet.suggestions.push(SuggestionEntry { text, tooltip });
+        }
+    }
+    Some(packet)
 }
 
 impl Game {
@@ -414,21 +385,24 @@ impl Game {
             }
         };
         let s = magnetite_command::complete::to_packet(text, &found);
-        if let Some(v) = self.views.get(&id) {
-            v.link.send(&CommandSuggestions {
-                id: txn,
-                start: s.start as i32,
-                length: s.length as i32,
-                suggestions: s
-                    .list
-                    .into_iter()
-                    .zip(s.tooltips)
-                    .map(|(text, tip)| SuggestionEntry {
-                        text,
-                        tooltip: tip.map(|t| Component::from_json_str(&t)),
-                    })
-                    .collect(),
-            });
+        let packet = CommandSuggestions {
+            id: txn,
+            start: s.start as i32,
+            length: s.length as i32,
+            suggestions: s
+                .list
+                .into_iter()
+                .zip(s.tooltips)
+                .map(|(text, tip)| SuggestionEntry {
+                    text,
+                    tooltip: tip.map(|t| Component::from_json_str(&t)),
+                })
+                .collect(),
+        };
+        if let Some(packet) = suggested(id, text, packet)
+            && let Some(v) = self.views.get(&id)
+        {
+            v.link.send(&packet);
         }
     }
 
@@ -801,16 +775,7 @@ impl Server for Host<'_> {
     }
 
     fn kick_unlisted(&mut self) {
-        let lists = self.game.lists.lock();
-        if !self.game.config.enforce_whitelist || !lists.whitelist_on {
-            return;
-        }
-        for v in self.game.views.values() {
-            if !lists.whitelisted(v.link.uuid()) {
-                v.link
-                    .disconnect(tr("multiplayer.disconnect.not_whitelisted", vec![]));
-            }
-        }
+        self.game.kick_unlisted();
     }
 
     fn enforce_game_mode(&mut self) -> i32 {
@@ -823,10 +788,12 @@ impl Server for Host<'_> {
         Some(v.link.latency.load(std::sync::atomic::Ordering::Relaxed))
     }
 
-    fn kick(&mut self, player: i32, reason: Component) {
+    fn kick(&mut self, player: i32, reason: Component, cause: &str) {
         if let Some(v) = self.game.views.get(&player) {
-            tracing::info!("Kicked {}: {}", v.link.profile.name, render(&reason));
-            v.link.disconnect(reason);
+            let (name, why) = (v.link.profile.name.clone(), render(&reason));
+            if crate::logins::kick(player, &v.link, reason, cause) {
+                tracing::info!("Kicked {name}: {why}");
+            }
         }
     }
 

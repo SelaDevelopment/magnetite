@@ -7,8 +7,13 @@ use magnetite_worldgen::{Dimension, WorldGenerator};
 fn village_places_blocks() {
     let g = WorldGenerator::new(Dimension::Overworld, 12345).unwrap();
     let sg = StructureGenerator::new(&g);
-    let (bx, bz) = sg
-        .locate("minecraft:village_plains", (0, 0), 3)
+    let ([bx, _, bz], _) = sg
+        .locate(
+            &["minecraft:village_plains".into()],
+            [0; 3],
+            3,
+            |_, _, _| true,
+        )
         .expect("village");
     let start = sg
         .starts_in_chunk(ChunkPos::new(bx >> 4, bz >> 4))
@@ -47,8 +52,8 @@ fn village_places_blocks() {
 fn igloo_places_blocks() {
     let g = WorldGenerator::new(Dimension::Overworld, -7242911342975122821).unwrap();
     let sg = StructureGenerator::new(&g);
-    let (bx, bz) = sg
-        .locate("minecraft:igloo", (0, 0), 3)
+    let ([bx, _, bz], _) = sg
+        .locate(&["minecraft:igloo".into()], [0; 3], 3, |_, _, _| true)
         .expect("an igloo near the origin");
     let start = sg
         .starts_in_chunk(ChunkPos::new(bx >> 4, bz >> 4))

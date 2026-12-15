@@ -687,11 +687,15 @@ impl Game {
         use magnetite_command::border::{MAX_CENTER, MAX_SIZE};
         let border = self.world.cmd.border_of_mut(crate::dimension::name(dim));
         match field {
-            0 => border.set_center(
-                a.clamp(-MAX_CENTER, MAX_CENTER),
-                b.clamp(-MAX_CENTER, MAX_CENTER),
-            ),
-            1 => border.set_size(a.clamp(1.0, MAX_SIZE)),
+            0 => {
+                border.set_center(
+                    a.clamp(-MAX_CENTER, MAX_CENTER),
+                    b.clamp(-MAX_CENTER, MAX_CENTER),
+                );
+            }
+            1 => {
+                border.set_size(a.clamp(1.0, MAX_SIZE));
+            }
             2 => {
                 let from = border.size();
                 border.lerp_size(from, a.clamp(1.0, MAX_SIZE), b as i64);

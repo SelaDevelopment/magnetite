@@ -830,6 +830,13 @@ impl WorldStore {
         }
     }
 
+    /// Saved data of a player that stays read ahead.
+    pub(crate) fn peek_player(&self, uuid: uuid::Uuid) -> Option<Compound> {
+        let saved = self.read_player(uuid);
+        self.prefetch.map.lock().insert(uuid, saved.clone());
+        saved
+    }
+
     /// Queues the saved data of a player.
     pub(crate) fn write_player(&self, uuid: uuid::Uuid, tag: Compound) {
         self.files.write(self.player_path(uuid), tag, true);
@@ -1038,6 +1045,17 @@ pub(crate) fn saved_pos(tag: &Compound) -> Option<[f64; 3]> {
     read3(tag, "Pos")
 }
 
+/// Yaw and pitch saved with a player.
+pub(crate) fn saved_turn(tag: &Compound) -> Option<[f32; 2]> {
+    let Tag::List(r) = tag.get("Rotation")? else {
+        return None;
+    };
+    match r.as_slice() {
+        [Tag::Float(yaw), Tag::Float(pitch)] => Some([*yaw, *pitch]),
+        _ => None,
+    }
+}
+
 /// Game mode saved with a player.
 pub(crate) fn saved_game_mode(tag: &Compound) -> Option<GameMode> {
     GameMode::from_id(long(tag, "playerGameType")? as u8)
@@ -1046,6 +1064,16 @@ pub(crate) fn saved_game_mode(tag: &Compound) -> Option<GameMode> {
 /// Previous game mode id saved with a player.
 pub(crate) fn saved_previous_mode(tag: &Compound) -> i32 {
     long(tag, "previousPlayerGameType").map_or(-1, |v| v as i32)
+}
+
+/// Puts a joining player where a plugin wants it.
+pub(crate) fn put_player(e: &mut GameEntity, place: magnetite_net::configure::Place) {
+    e.pos = Vec3::from_array(place.pos);
+    e.old_pos = e.pos;
+    e.chunk = e.chunk_of_pos();
+    [e.yaw, e.pitch] = place.turn;
+    e.head_yaw = e.yaw;
+    e.body_yaw = e.yaw;
 }
 
 /// Applies saved player data to a new player entity.
@@ -1058,15 +1086,11 @@ pub(crate) fn apply_player(e: &mut GameEntity, tag: &Compound) {
     if let Some([x, y, z]) = read3(tag, "Motion") {
         e.vel = Vec3::new(x, y, z);
     }
-    if let Some(Tag::List(r)) = tag.get("Rotation") {
-        let f = |i: usize| match r.get(i) {
-            Some(Tag::Float(v)) => *v,
-            _ => 0.0,
-        };
-        e.yaw = f(0);
-        e.pitch = f(1);
-        e.head_yaw = e.yaw;
-        e.body_yaw = e.yaw;
+    if let Some([yaw, pitch]) = saved_turn(tag) {
+        e.yaw = yaw;
+        e.pitch = pitch;
+        e.head_yaw = yaw;
+        e.body_yaw = yaw;
     }
     e.on_ground = tag.get("OnGround").and_then(Tag::as_i64) == Some(1);
     if let Some(Tag::Double(d)) = tag.get("fall_distance") {
@@ -1624,9 +1648,10 @@ impl Game {
     }
 
     /// Puts back the mount and the flying ender pearls saved with a joining player.
-    pub(crate) fn restore_player_links(&mut self, id: i32, saved: &Compound) {
+    pub(crate) fn restore_player_links(&mut self, id: i32, saved: &Compound, mount: bool) {
         let uuid = self.held(id).map(|e| e.uuid);
-        if let Some(Tag::Compound(rv)) = saved.get("RootVehicle")
+        if mount
+            && let Some(Tag::Compound(rv)) = saved.get("RootVehicle")
             && let Some(Tag::Compound(entity)) = rv.get("Entity")
         {
             let attach = rv.get("Attach").and_then(read_uuid);

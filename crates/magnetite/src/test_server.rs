@@ -139,6 +139,7 @@ impl TestServer {
                     allows_listing: true,
                     particle_status: 2,
                 },
+                place: None,
             });
         }
         std::thread::sleep(std::time::Duration::from_millis(30));

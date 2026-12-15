@@ -22,13 +22,11 @@ import dev.magnetite.bridge.ServerThread;
 import dev.magnetite.bridge.UpcallHandler;
 import dev.magnetite.bridge.VanillaMode;
 import dev.magnetite.bridge.Wire;
-import dev.magnetite.bridge.command.BrigadierCommand;
 import dev.magnetite.bridge.command.ComponentMessages;
 import dev.magnetite.bridge.command.MagnetiteCommands;
 import dev.magnetite.bridge.command.VanillaCommands;
 import dev.magnetite.bridge.entity.EntityApis;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
-import dev.magnetite.bridge.entity.MagnetitePlayerProfile;
 import dev.magnetite.bridge.entity.NameCache;
 import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.generator.GeneratorHost;
@@ -49,7 +47,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeSet;
-import java.util.UUID;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
@@ -61,7 +58,6 @@ import org.bukkit.World;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
-import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerCommandPreprocessEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
@@ -148,10 +144,7 @@ public final class Dispatcher implements UpcallHandler {
         boolean fresh = server.players().get(id) == null;
         // A version 1 table has no login upcalls.
         if (fresh && !Native.abi2()) {
-            String reason = legacyPreLogin(id);
-            if (reason == null) {
-                reason = login(id);
-            }
+            String reason = login(id);
             if (reason != null) {
                 Native.kick(id, reason);
                 return;
@@ -173,44 +166,6 @@ public final class Dispatcher implements UpcallHandler {
         if (result != null) {
             server.broadcastToAll(result);
         }
-    }
-
-    // The async event runs inline on the Server thread.
-    private @Nullable String legacyPreLogin(int id) {
-        if (AsyncPlayerPreLoginEvent.getHandlerList().getRegisteredListeners().length == 0) {
-            return null;
-        }
-        String name = Native.playerName(id);
-        UUID uuid = Native.playerUuid(id);
-        if (name == null || uuid == null) {
-            return null;
-        }
-        return firePreLogin(uuid, name, InetAddress.getLoopbackAddress(), true);
-    }
-
-    @Override
-    public @Nullable String preLogin(UUID uuid, String name, InetAddress address) {
-        return firePreLogin(uuid, name, address, false);
-    }
-
-    @SuppressWarnings("removal")
-    private @Nullable String firePreLogin(UUID uuid, String name, InetAddress address, boolean anyThread) {
-        AsyncPlayerPreLoginEvent event = new AsyncPlayerPreLoginEvent(name, address, address, uuid, false,
-                MagnetitePlayerProfile.of(uuid, name));
-        try {
-            if (anyThread) {
-                server.plugins().callEventAnyThread(event);
-            } else {
-                server.plugins().callEvent(event);
-            }
-        } catch (RuntimeException e) {
-            server.getLogger().log(Level.SEVERE, "Pre login listeners failed for " + name, e);
-            return null;
-        }
-        if (event.getLoginResult() == AsyncPlayerPreLoginEvent.Result.ALLOWED) {
-            return null;
-        }
-        return reasonJson(event.kickMessage());
     }
 
     @Override
@@ -428,10 +383,11 @@ public final class Dispatcher implements UpcallHandler {
         }
         // Rust asks again after it changed operators.
         player.refreshOp();
+        server.commands().announce();
         Map<String, Command> known = server.getCommandMap().getKnownCommands();
         Set<String> labels = new TreeSet<>();
         for (Map.Entry<String, Command> entry : known.entrySet()) {
-            if (entry.getValue().testPermissionSilent(player)) {
+            if (entry.getValue().testPermissionSilent(player) && !server.commands().hides(entry.getKey())) {
                 labels.add(entry.getKey());
             }
         }
@@ -484,7 +440,7 @@ public final class Dispatcher implements UpcallHandler {
     }
 
     // Sorts the root children after both events.
-    private static List<String> eventLabels(RootCommandNode<CommandSourceStack> root, Set<String> before,
+    private List<String> eventLabels(RootCommandNode<CommandSourceStack> root, Set<String> before,
             Set<String> after, Map<String, CommandNode<CommandSourceStack>> placed, Set<String> usable,
             List<String> plugin, List<String> seen) {
         Map<String, Command> known = Bukkit.getCommandMap().getKnownCommands();
@@ -504,7 +460,7 @@ public final class Dispatcher implements UpcallHandler {
                 plugin.add(label);
             }
             boolean greedy = child == original && command != null
-                    && !(command instanceof BrigadierCommand)
+                    && !server.commands().hasNodes(label, command)
                     && MagnetiteCommands.greedyForm(child);
             if (!greedy && child instanceof LiteralCommandNode<CommandSourceStack>) {
                 real.add(label);
@@ -596,9 +552,10 @@ public final class Dispatcher implements UpcallHandler {
             return List.of(DECIDED);
         }
         List<String> out = new ArrayList<>();
-        if (target instanceof BrigadierCommand brigadier) {
+        String literal = server.commands().literal(label, target);
+        if (literal != null) {
             // The dispatcher knows the literal.
-            Suggestions found = server.commands().suggest(sender, brigadier.getName() + line.substring(space));
+            Suggestions found = server.commands().suggest(sender, literal + line.substring(space));
             out.add(USABLE + Integer.toString(found.getRange().getStart()));
             for (Suggestion s : found.getList()) {
                 Message tip = s.getTooltip();

@@ -121,9 +121,8 @@ public final class NativeTable {
         PLAYER_OP_LEVEL(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT), true, null, 2),
         /** Grants or revokes operator status. */
         PLAYER_SET_OP_LEVEL(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT), false, null, 2),
-        /** Async pre login on a Rust login thread. */
-        UP_PLAYER_PRE_LOGIN(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, ADDRESS, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT,
-                ADDRESS, JAVA_INT), false, "playerPreLogin", 2),
+        /** Not used. */
+        RESERVED(Kind.DATA, null, false, null, 2),
         /** Login before the player spawns. */
         UP_PLAYER_LOGIN(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false, "playerLogin", 2),
         /** Fills the sixteen long player state record. */

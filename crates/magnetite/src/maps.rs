@@ -1,6 +1,7 @@
 // Filled maps, saved map data, color updates, decorations and update packets.
 
 use crate::game::{Game, GameEntity};
+use crate::locating::{Search, Verdict};
 use magnetite_data::registries as reg;
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{MapColorPatch, MapDecoration, MapItemData};
@@ -797,7 +798,7 @@ pub(crate) fn watery_biomes() -> HashSet<String> {
 }
 
 /// Finds the nearest structure start.
-pub(crate) type Locator = Arc<dyn Fn(&str, (i32, i32), i32) -> Option<(i32, i32)> + Send + Sync>;
+pub(crate) type Locator = Arc<dyn Fn(&Search) -> Option<(i32, i32)> + Send + Sync>;
 
 impl MapStore {
     /// Sets how biomes are sampled for the preview of explorer maps.
@@ -992,25 +993,26 @@ pub(crate) fn resolve_exploration(maps: &Maps, s: &mut ItemStack, at: [f64; 2]) 
         return;
     };
     magnetite_entity::explore::clear(s);
+    let Some(loc) = maps.lock().locator.clone() else {
+        *s = ItemStack::empty();
+        return;
+    };
+    let search = Search {
+        names: structures_of(&ex.destination),
+        origin: [at[0].floor() as i32, 0, at[1].floor() as i32],
+        radius: ex.radius,
+        unexplored: true,
+    };
+    let best = match search.ask() {
+        Verdict::Refused => None,
+        Verdict::Found(p, _) => Some((p[0], p[2])),
+        Verdict::Run(s) => loc(&s),
+    };
+    let Some((x, z)) = best else {
+        *s = ItemStack::empty();
+        return;
+    };
     let mut store = maps.lock();
-    let Some(loc) = store.locator.clone() else {
-        *s = ItemStack::empty();
-        return;
-    };
-    let near = (at[0].floor() as i32, at[1].floor() as i32);
-    let mut best: Option<((i32, i32), i64)> = None;
-    for name in structures_of(&ex.destination) {
-        if let Some(p) = loc(&name, near, ex.radius) {
-            let d = i64::from(p.0 - near.0).pow(2) + i64::from(p.1 - near.1).pow(2);
-            if best.is_none_or(|b| d < b.1) {
-                best = Some((p, d));
-            }
-        }
-    }
-    let Some(((x, z), _)) = best else {
-        *s = ItemStack::empty();
-        return;
-    };
     let id = store.add(MapData::fresh(
         f64::from(x),
         f64::from(z),

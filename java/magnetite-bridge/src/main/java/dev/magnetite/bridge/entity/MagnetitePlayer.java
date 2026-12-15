@@ -1186,15 +1186,23 @@ public final class MagnetitePlayer extends CraftPlayer {
             }
             return;
         }
+        Component chosen = askKick(reason, cause);
+        if (chosen != null) {
+            Native.kick(id, Text.toJson(chosen));
+        }
+    }
+
+    /** Asks plugins about a kick. Returns the reason or null when one objects. */
+    public @Nullable Component askKick(Component reason, PlayerKickEvent.Cause cause) {
         Component leave = Component.translatable("multiplayer.player.left",
                 NamedTextColor.YELLOW, Component.text(name));
         PlayerKickEvent event = new PlayerKickEvent(this, reason, leave, cause);
         server.getPluginManager().callEvent(event);
         if (event.isCancelled()) {
-            return;
+            return null;
         }
         kickLeaveMessage = event.leaveMessage();
-        Native.kick(id, Text.toJson(event.reason()));
+        return event.reason();
     }
 
     /** Takes the leave message a kick chose for the quit event. */

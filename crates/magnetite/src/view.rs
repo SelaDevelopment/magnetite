@@ -1176,7 +1176,8 @@ impl View {
             if self.link.keepalive_ack.load(Ordering::Relaxed) == id {
                 self.keepalive_pending = None;
             } else if at.elapsed() > Duration::from_secs(30) {
-                self.link.disconnect(Component::text("Timed out"));
+                let reason = Component::translate("disconnect.timeout", vec![]);
+                self.link.expel(reason, "TIMEOUT");
                 return;
             }
         }

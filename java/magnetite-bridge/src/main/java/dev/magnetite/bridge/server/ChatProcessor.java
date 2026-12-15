@@ -5,6 +5,7 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import io.papermc.paper.chat.ChatRenderer;
+import io.papermc.paper.event.player.AsyncChatDecorateEvent;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.ChatEvent;
 import java.time.Instant;
@@ -133,7 +134,9 @@ final class ChatProcessor {
     }
 
     private Result run(MagnetitePlayer player, String text) throws Exception {
-        Component original = Component.text(text);
+        Component typed = Component.text(text);
+        Component original = decorated(player, typed);
+        String plain = original == typed ? text : Text.toLegacy(original);
         SignedMessage signed = new PlayerMessage(Identity.identity(player.getUniqueId()), Instant.now(), text);
         ChatRenderer renderer = ChatRenderer.defaultRenderer();
         Component message = original;
@@ -143,7 +146,7 @@ final class ChatProcessor {
         boolean legacySync = listens(PlayerChatEvent.getHandlerList());
         if (legacyAsync || legacySync) {
             Set<Player> recipients = new LinkedHashSet<>(server.players().online());
-            AsyncPlayerChatEvent async = new AsyncPlayerChatEvent(true, player, text, recipients);
+            AsyncPlayerChatEvent async = new AsyncPlayerChatEvent(true, player, plain, recipients);
             server.plugins().callEvent(async);
             String format = async.getFormat();
             String line = async.getMessage();
@@ -160,26 +163,36 @@ final class ChatProcessor {
             }
             renderer = legacyRenderer(format);
             // An untouched line stays the original.
-            message = line.equals(text) ? original : Text.fromLegacy(line);
+            message = line.equals(plain) ? original : Text.fromLegacy(line);
             viewers = new LinkedHashSet<>(targets);
             viewers.add(server.getConsoleSender());
         }
-        AsyncChatEvent event = new AsyncChatEvent(true, player, viewers, renderer, message, original, signed);
+        AsyncChatEvent event = new AsyncChatEvent(true, player, viewers, renderer, message, typed, signed);
         event.setCancelled(cancelled);
         server.plugins().callEvent(event);
         if (!listens(ChatEvent.getHandlerList())) {
-            return new Result(event.isCancelled(), event.renderer(), event.message(), original, event.viewers());
+            return new Result(event.isCancelled(), event.renderer(), event.message(), typed, event.viewers());
         }
-        ChatEvent sync = new ChatEvent(player, event.viewers(), event.renderer(), event.message(), original, signed);
+        ChatEvent sync = new ChatEvent(player, event.viewers(), event.renderer(), event.message(), typed, signed);
         sync.setCancelled(event.isCancelled());
         onServerThread(() -> server.plugins().callEvent(sync));
-        return new Result(sync.isCancelled(), sync.renderer(), sync.message(), original, sync.viewers());
+        return new Result(sync.isCancelled(), sync.renderer(), sync.message(), typed, sync.viewers());
     }
 
     private Set<Audience> everyone() {
         Set<Audience> out = new LinkedHashSet<>(server.players().online());
         out.add(server.getConsoleSender());
         return out;
+    }
+
+    // The message after plugins decorated it.
+    private Component decorated(MagnetitePlayer player, Component typed) {
+        if (!listens(AsyncChatDecorateEvent.getHandlerList())) {
+            return typed;
+        }
+        AsyncChatDecorateEvent event = new AsyncChatDecorateEvent(player, typed);
+        server.plugins().callEventAnyThread(event);
+        return event.isCancelled() || event.result().equals(typed) ? typed : event.result();
     }
 
     private static boolean listens(HandlerList handlers) {

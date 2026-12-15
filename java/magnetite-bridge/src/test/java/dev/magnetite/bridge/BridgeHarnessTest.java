@@ -139,7 +139,6 @@ import org.bukkit.event.Listener;
 import org.bukkit.event.entity.CreatureSpawnEvent;
 import org.bukkit.event.entity.SpawnerSpawnEvent;
 import org.bukkit.event.inventory.InventoryType;
-import org.bukkit.event.player.AsyncPlayerPreLoginEvent;
 import org.bukkit.event.player.PlayerBucketFillEvent;
 import org.bukkit.event.player.PlayerCommandSendEvent;
 import org.bukkit.event.player.PlayerEditBookEvent;
@@ -477,16 +476,7 @@ class BridgeHarnessTest {
         assertEquals("announce hello from CONSOLE", plain(FakeRust.BROADCASTS.getLast()));
         assertEquals(0, consoleLine("say hi"), "vanilla console commands go back to Rust");
 
-        // Pre login runs on the calling thread.
         onServer(() -> {
-            Bukkit.getPluginManager().registerEvent(AsyncPlayerPreLoginEvent.class,
-                    new Listener() { }, EventPriority.NORMAL, (listener, event) -> {
-                        var pre = (AsyncPlayerPreLoginEvent) event;
-                        if (pre.getName().equals("Mallory")) {
-                            pre.disallow(AsyncPlayerPreLoginEvent.Result.KICK_BANNED,
-                                    Component.text("no Mallory"));
-                        }
-                    }, plugin);
             Bukkit.getPluginManager().registerEvent(PlayerLoginEvent.class,
                     new Listener() { }, EventPriority.NORMAL, (listener, event) -> {
                         var login = (PlayerLoginEvent) event;
@@ -497,12 +487,7 @@ class BridgeHarnessTest {
                     }, plugin);
             return null;
         });
-        assertEquals(7, flags.get(JAVA_BYTE, EventKind.PRE_LOGIN.index()));
         assertEquals(7, flags.get(JAVA_BYTE, EventKind.LOGIN.index()));
-        assertEquals(0, preLogin(UUID.randomUUID(), "Bob"), "allowed");
-        String denied = preLoginReason(UUID.randomUUID(), "Mallory");
-        assertEquals("no Mallory", plain(denied));
-        assertFalse(Thread.currentThread().getName().equals(ServerThread.NAME));
 
         int kai = 20;
         int eve = 21;
@@ -1757,6 +1742,8 @@ class BridgeHarnessTest {
         AnimalEventHarness.run(BridgeHarnessTest::onServer);
         BodyEventHarness.run(BridgeHarnessTest::onServer);
         RoamEventHarness.run(BridgeHarnessTest::onServer);
+        LoginEventHarness.run(BridgeHarnessTest::onServer);
+        ServerEventHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test
@@ -2131,33 +2118,6 @@ class BridgeHarnessTest {
                         bytes.length);
             }
         });
-    }
-
-    // Calls pre login on the current thread and returns the reason when denied.
-    private static int preLogin(UUID uuid, String name) {
-        try (Arena arena = Arena.ofConfined()) {
-            byte[] bytes = name.getBytes(StandardCharsets.UTF_8);
-            MemorySegment id = arena.allocateFrom(JAVA_LONG, uuid.getMostSignificantBits(),
-                    uuid.getLeastSignificantBits());
-            MemorySegment address = arena.allocateFrom(JAVA_BYTE, (byte) 10, (byte) 0, (byte) 0, (byte) 7);
-            MemorySegment out = arena.allocate(256);
-            return (Integer) invoke(upcall(Slot.UP_PLAYER_PRE_LOGIN), id, arena.allocateFrom(JAVA_BYTE, bytes),
-                    bytes.length, address, 4, out, 256);
-        }
-    }
-
-    private static String preLoginReason(UUID uuid, String name) {
-        try (Arena arena = Arena.ofConfined()) {
-            byte[] bytes = name.getBytes(StandardCharsets.UTF_8);
-            MemorySegment id = arena.allocateFrom(JAVA_LONG, uuid.getMostSignificantBits(),
-                    uuid.getLeastSignificantBits());
-            MemorySegment address = arena.allocateFrom(JAVA_BYTE, (byte) 10, (byte) 0, (byte) 0, (byte) 7);
-            MemorySegment out = arena.allocate(256);
-            int code = (Integer) invoke(upcall(Slot.UP_PLAYER_PRE_LOGIN), id, arena.allocateFrom(JAVA_BYTE, bytes),
-                    bytes.length, address, 4, out, 256);
-            assertTrue(code > 1, "denied");
-            return new String(out.asSlice(0, code - 1).toArray(JAVA_BYTE), StandardCharsets.UTF_8);
-        }
     }
 
     private static int login(int id) throws Exception {

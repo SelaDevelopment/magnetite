@@ -445,3 +445,47 @@ fn plugin_advancements_join_the_registry_and_the_bukkit_pack() {
             .exists()
     );
 }
+
+#[test]
+fn plugins_change_server_settings_and_read_registry_data() {
+    use crate::plugin_server::{setting, sub};
+    let mut s = TestServer::new("plugin-settings");
+    let call = |s: &TestServer, request: WireWriter| {
+        let mut out = WireWriter::new();
+        s.game
+            .host
+            .plugin_server(&mut WireReader::new(&request.finish()), &mut out)
+            .expect("an answer");
+        out.finish()
+    };
+    let ask = |s: &TestServer, field: i32, value: i32| {
+        let mut w = WireWriter::new();
+        w.int(sub::SETTINGS).int(field).int(value);
+        let out = call(s, w);
+        let mut r = WireReader::new(&out);
+        (r.int(), r.int(), r.int())
+    };
+    let before = ask(&s, setting::NONE, 0);
+    assert_eq!((before.1, before.2), (Some(0), Some(0)));
+    assert_eq!(ask(&s, setting::MAX_PLAYERS, 77).0, Some(77));
+    ask(&s, setting::WHITELIST, 1);
+    assert_eq!(
+        ask(&s, setting::ENFORCE_WHITELIST, 1),
+        (Some(77), Some(1), Some(1))
+    );
+    s.game.apply_server_ops();
+    assert_eq!(s.game.config.max_players, 77);
+    assert!(s.game.config.white_list && s.game.config.enforce_whitelist);
+    assert_eq!(
+        ask(&s, setting::NONE, 0),
+        (Some(77), Some(1), Some(1)),
+        "the game keeps the settings"
+    );
+
+    let mut w = WireWriter::new();
+    w.int(sub::ENTRY).str("worldgen/structure");
+    w.str("minecraft:igloo");
+    let out = call(&s, w);
+    let json = WireReader::new(&out).str().expect("a text").to_owned();
+    assert!(json.contains("\"type\":\"minecraft:igloo\""));
+}

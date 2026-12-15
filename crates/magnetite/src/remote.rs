@@ -1,7 +1,9 @@
 // RCON and the GameSpy 4 query protocol.
 
 use crossbeam::queue::SegQueue;
+use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_net::Net;
+use magnetite_net::ping::PingHook;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::sync::Arc;
@@ -201,6 +203,66 @@ pub(crate) struct QueryInfo {
     pub server_port: u16,
     /// Max players at startup.
     pub max_players: usize,
+    /// Plugins that look at the answers.
+    pub hook: Option<Arc<dyn PingHook>>,
+}
+
+// What the status answers tell.
+#[derive(Debug, Clone, PartialEq)]
+struct Status {
+    motd: String,
+    version: String,
+    map: String,
+    players: i32,
+    max_players: i32,
+    host: String,
+    port: i32,
+    // Server version and plugins of the full answer.
+    plugins: String,
+    names: Vec<String>,
+}
+
+impl Status {
+    /// Lets plugins change the status.
+    fn asked(self, hook: Option<&Arc<dyn PingHook>>, full: bool, from: SocketAddr) -> Self {
+        let Some(hook) = hook.filter(|h| h.listening()) else {
+            return self;
+        };
+        let mut w = WireWriter::new();
+        w.int(0).int(i32::from(full)).str(&from.ip().to_string());
+        w.str(&self.motd).str(&self.version).str(&self.map);
+        w.int(self.players).int(self.max_players);
+        w.str(&self.host).int(self.port);
+        w.int(self.names.len() as i32);
+        for name in &self.names {
+            w.str(name);
+        }
+        let answer = hook.ping(&w.finish());
+        let changed = answer.and_then(|a| Self::read(&mut WireReader::new(&a)));
+        changed.unwrap_or(self)
+    }
+
+    // The status plugins chose. None when they left it alone.
+    fn read(r: &mut WireReader<'_>) -> Option<Self> {
+        if r.int()? == 0 {
+            return None;
+        }
+        let text = |r: &mut WireReader<'_>| Some(r.str()?.replace('\0', ""));
+        Some(Self {
+            motd: text(r)?,
+            version: text(r)?,
+            map: text(r)?,
+            players: r.int()?,
+            max_players: r.int()?,
+            host: text(r)?,
+            port: r.int()?,
+            plugins: text(r)?,
+            names: {
+                let n = r.int()?;
+                (0..n).map_while(|_| text(r)).collect()
+            },
+        })
+    }
 }
 
 /// One client challenge of the query protocol.
@@ -269,9 +331,9 @@ impl Query {
                 }
                 let ident = c.ident;
                 if packet.len() == 15 {
-                    Some(self.rules(ident, now))
+                    Some(self.rules(ident, now, from))
                 } else {
-                    Some(self.basic(ident))
+                    Some(self.basic(ident, from))
                 }
             }
             _ => None,
@@ -286,26 +348,43 @@ impl Query {
         }
     }
 
-    fn basic(&self, ident: [u8; 4]) -> Vec<u8> {
+    fn status(&self, full: bool, from: SocketAddr) -> Status {
         let net = &self.info.net;
+        let names = players(net);
+        Status {
+            motd: net.live.motd().1,
+            version: magnetite_data::version::VERSION_NAME.to_owned(),
+            map: self.info.level_name.clone(),
+            players: names.len() as i32,
+            max_players: self.info.max_players as i32,
+            host: self.host_ip.clone(),
+            port: i32::from(self.info.server_port),
+            plugins: String::new(),
+            names,
+        }
+        .asked(self.info.hook.as_ref(), full, from)
+    }
+
+    fn basic(&self, ident: [u8; 4], from: SocketAddr) -> Vec<u8> {
+        let status = self.status(false, from);
         let mut out = vec![0];
         out.extend_from_slice(&ident);
         for s in [
-            net.live.motd().1.as_str(),
+            status.motd.as_str(),
             "SMP",
-            self.info.level_name.as_str(),
-            &players(net).len().to_string(),
-            &self.info.max_players.to_string(),
+            status.map.as_str(),
+            &status.players.to_string(),
+            &status.max_players.to_string(),
         ] {
             put(&mut out, s);
         }
-        out.extend_from_slice(&self.info.server_port.to_le_bytes());
-        put(&mut out, &self.host_ip);
+        out.extend_from_slice(&(status.port as u16).to_le_bytes());
+        put(&mut out, &status.host);
         out
     }
 
     // The full answer.
-    fn rules(&mut self, ident: [u8; 4], now: Instant) -> Vec<u8> {
+    fn rules(&mut self, ident: [u8; 4], now: Instant, from: SocketAddr) -> Vec<u8> {
         if let Some(at) = self.rules_at
             && now.duration_since(at) < Duration::from_secs(5)
         {
@@ -313,23 +392,22 @@ impl Query {
             data[1..5].copy_from_slice(&ident);
             return data;
         }
-        let net = &self.info.net;
-        let names = players(net);
+        let status = self.status(true, from);
         let mut out = vec![0];
         out.extend_from_slice(&ident);
         put(&mut out, "splitnum");
         out.extend_from_slice(&[128, 0]);
         let pairs = [
-            ("hostname", net.live.motd().1),
+            ("hostname", status.motd),
             ("gametype", "SMP".to_owned()),
             ("game_id", "MINECRAFT".to_owned()),
-            ("version", magnetite_data::version::VERSION_NAME.to_owned()),
-            ("plugins", String::new()),
-            ("map", self.info.level_name.clone()),
-            ("numplayers", names.len().to_string()),
-            ("maxplayers", self.info.max_players.to_string()),
-            ("hostport", self.info.server_port.to_string()),
-            ("hostip", self.host_ip.clone()),
+            ("version", status.version),
+            ("plugins", status.plugins),
+            ("map", status.map),
+            ("numplayers", status.players.to_string()),
+            ("maxplayers", status.max_players.to_string()),
+            ("hostport", status.port.to_string()),
+            ("hostip", status.host),
         ];
         for (k, v) in pairs {
             put(&mut out, k);
@@ -338,7 +416,7 @@ impl Query {
         out.extend_from_slice(&[0, 1]);
         put(&mut out, "player_");
         out.push(0);
-        for n in &names {
+        for n in &status.names {
             put(&mut out, n);
         }
         out.push(0);
@@ -420,7 +498,23 @@ pub(crate) async fn start_query(server_ip: &str, port: i32, info: QueryInfo) -> 
             let Ok((n, from)) = socket.recv_from(&mut buf).await else {
                 continue;
             };
-            if let Some(reply) = query.answer(&buf[..n], from, Instant::now()) {
+            let hooked = query.info.hook.as_ref().is_some_and(|h| h.listening());
+            let reply = if hooked {
+                // Plugins may take their time.
+                let packet = buf[..n].to_vec();
+                let asked = tokio::task::spawn_blocking(move || {
+                    let reply = query.answer(&packet, from, Instant::now());
+                    (query, reply)
+                });
+                let Ok((back, reply)) = asked.await else {
+                    break;
+                };
+                query = back;
+                reply
+            } else {
+                query.answer(&buf[..n], from, Instant::now())
+            };
+            if let Some(reply) = reply {
                 let _ = socket.send_to(&reply, from).await;
             }
         }
@@ -479,6 +573,7 @@ mod tests {
             level_name: "world".into(),
             server_port: 25565,
             max_players: 20,
+            hook: None,
         }
     }
 
@@ -540,6 +635,36 @@ mod tests {
             (11, 0, "Unknown request 5".into())
         );
         worker.await.unwrap();
+    }
+
+    struct Rewrite;
+
+    impl PingHook for Rewrite {
+        fn listening(&self) -> bool {
+            true
+        }
+
+        fn ping(&self, payload: &[u8]) -> Option<Vec<u8>> {
+            let mut r = WireReader::new(payload);
+            let (_, full, from) = (r.int()?, r.int()?, r.str()?.to_owned());
+            assert_eq!((full, from.as_str()), (1, "127.0.0.1"));
+            let mut w = WireWriter::new();
+            w.int(1).str("New").str("1.0").str("map");
+            w.int(3).int(9).str("host").int(7).str("Plugins").int(1);
+            w.str("Ste\0ve");
+            Some(w.finish())
+        }
+    }
+
+    #[test]
+    fn plugins_change_the_query_answer() {
+        let mut info = query_info();
+        info.hook = Some(Arc::new(Rewrite));
+        let q = Query::new(info, "10.0.0.5".into());
+        let status = q.status(true, "127.0.0.1:5000".parse().unwrap());
+        assert_eq!((status.motd.as_str(), status.players), ("New", 3));
+        assert_eq!((status.port, status.plugins.as_str()), (7, "Plugins"));
+        assert_eq!(status.names, ["Steve"]);
     }
 
     #[test]

@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.command;
 
+import com.destroystokyo.paper.brigadier.BukkitBrigadierCommandSource;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
 import io.papermc.paper.command.brigadier.CommandSourceStack;
@@ -19,8 +20,9 @@ import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
 /** Command source of a Brigadier command. */
+@SuppressWarnings("removal")
 public record SourceStack(CommandSender sender, Location location, @Nullable Entity executor)
-        implements CommandSourceStack {
+        implements CommandSourceStack, BukkitBrigadierCommandSource {
 
     private static final SimpleCommandExceptionType NOT_PLAYER = new SimpleCommandExceptionType(
             new ComponentMessages.ComponentMessage(Component.translatable("permissions.requires.player")));
@@ -35,6 +37,26 @@ public record SourceStack(CommandSender sender, Location location, @Nullable Ent
         List<World> worlds = Bukkit.getWorlds();
         Location spawn = worlds.isEmpty() ? new Location(null, 0, 0, 0) : worlds.get(0).getSpawnLocation();
         return new SourceStack(sender, spawn, null);
+    }
+
+    @Override
+    public @Nullable Entity getBukkitEntity() {
+        return executor;
+    }
+
+    @Override
+    public @Nullable World getBukkitWorld() {
+        return location.getWorld();
+    }
+
+    @Override
+    public Location getBukkitLocation() {
+        return getLocation();
+    }
+
+    @Override
+    public CommandSender getBukkitSender() {
+        return sender;
     }
 
     @Override

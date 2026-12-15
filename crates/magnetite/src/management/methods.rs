@@ -3,6 +3,7 @@
 use super::dto::{self, PlayerRef, R};
 use super::rpc::RpcError;
 use crate::game::Game;
+use magnetite_command::events::{NOBODY, rule_change, whitelist_allows, whitelist_toggle};
 use magnetite_command::lists::{Ban, Lists, Profile, now};
 use magnetite_command::{Difficulty, GameMode};
 use magnetite_net::Link;
@@ -884,24 +885,29 @@ fn allowlist(game: &mut Game, _: u32) -> Out {
 }
 
 // Adds or replaces an allowlist entry.
-fn allow(lists: &mut Lists, p: Profile, caller: u32) {
+fn allow(game: &Game, p: Profile, caller: u32) {
     log(
         caller,
         format_args!("Add player '{}' to allowlist", name_and_id(&p)),
     );
-    if lists.whitelist.contains(&p) {
+    let known = game.lists.lock().whitelist.contains(&p);
+    if known || !whitelist_allows(&p, true) {
         return;
     }
+    let mut lists = game.lists.lock();
     lists.whitelist_remove(p.uuid);
     lists.whitelist_add(p);
 }
 
-fn disallow(lists: &mut Lists, p: &Profile, caller: u32) {
+fn disallow(game: &Game, p: &Profile, caller: u32) {
     log(
         caller,
         format_args!("Remove player '{}' from allowlist", name_and_id(p)),
     );
-    lists.whitelist_remove(p.uuid);
+    let known = game.lists.lock().whitelisted(p.uuid);
+    if known && whitelist_allows(p, false) {
+        game.lists.lock().whitelist_remove(p.uuid);
+    }
 }
 
 fn kick_unlisted(game: &mut Game, caller: u32) {
@@ -913,15 +919,12 @@ fn allowlist_set(game: &mut Game, p: &Value, caller: u32) -> Out {
     let refs = decode(dto::list_of(p, dto::player_of))?;
     let mut wanted = resolve_all(game, &refs);
     wanted.dedup();
-    {
-        let mut l = game.lists.lock();
-        let current = l.whitelist.clone();
-        for c in current.iter().filter(|c| !wanted.contains(c)) {
-            disallow(&mut l, c, caller);
-        }
-        for w in wanted.into_iter().filter(|w| !current.contains(w)) {
-            allow(&mut l, w, caller);
-        }
+    let current = game.lists.lock().whitelist.clone();
+    for c in current.iter().filter(|c| !wanted.contains(c)) {
+        disallow(game, c, caller);
+    }
+    for w in wanted.into_iter().filter(|w| !current.contains(w)) {
+        allow(game, w, caller);
     }
     kick_unlisted(game, caller);
     allowlist(game, caller)
@@ -930,11 +933,8 @@ fn allowlist_set(game: &mut Game, p: &Value, caller: u32) -> Out {
 fn allowlist_add(game: &mut Game, p: &Value, caller: u32) -> Out {
     let refs = decode(dto::list_of(p, dto::player_of))?;
     let wanted = resolve_all(game, &refs);
-    {
-        let mut l = game.lists.lock();
-        for w in wanted {
-            allow(&mut l, w, caller);
-        }
+    for w in wanted {
+        allow(game, w, caller);
     }
     allowlist(game, caller)
 }
@@ -942,11 +942,8 @@ fn allowlist_add(game: &mut Game, p: &Value, caller: u32) -> Out {
 fn allowlist_remove(game: &mut Game, p: &Value, caller: u32) -> Out {
     let refs = decode(dto::list_of(p, dto::player_of))?;
     let gone = resolve_all(game, &refs);
-    {
-        let mut l = game.lists.lock();
-        for g in &gone {
-            disallow(&mut l, g, caller);
-        }
+    for g in &gone {
+        disallow(game, g, caller);
     }
     kick_unlisted(game, caller);
     allowlist(game, caller)
@@ -954,12 +951,9 @@ fn allowlist_remove(game: &mut Game, p: &Value, caller: u32) -> Out {
 
 fn allowlist_clear(game: &mut Game, caller: u32) -> Out {
     log(caller, format_args!("Clear allowlist"));
-    {
-        let mut l = game.lists.lock();
-        let all: Vec<Uuid> = l.whitelist.iter().map(|p| p.uuid).collect();
-        for u in all {
-            l.whitelist_remove(u);
-        }
+    let all = game.lists.lock().whitelist.clone();
+    for p in all.iter().filter(|p| whitelist_allows(p, false)) {
+        game.lists.lock().whitelist_remove(p.uuid);
     }
     allowlist(game, caller)
 }
@@ -1020,11 +1014,9 @@ fn add_ban(lists: &mut Lists, b: Ban, caller: u32) {
 }
 
 fn kick_banned(game: &Game, uuid: Uuid) {
-    if let Some((_, link)) = by_uuid(game, uuid) {
-        link.disconnect(Component::translate(
-            "multiplayer.disconnect.banned",
-            vec![],
-        ));
+    if let Some((id, link)) = by_uuid(game, uuid) {
+        let reason = Component::translate("multiplayer.disconnect.banned", vec![]);
+        crate::logins::kick(id, &link, reason, "BANNED");
     }
 }
 
@@ -1147,12 +1139,10 @@ fn address(link: &Link) -> String {
 }
 
 fn kick_address(game: &Game, ips: &[String]) {
-    for (_, link) in online(game) {
+    for (id, link) in online(game) {
         if ips.contains(&address(&link)) {
-            link.disconnect(Component::translate(
-                "multiplayer.disconnect.ip_banned",
-                vec![],
-            ));
+            let reason = Component::translate("multiplayer.disconnect.ip_banned", vec![]);
+            crate::logins::kick(id, &link, reason, "IP_BANNED");
         }
     }
 }
@@ -1252,7 +1242,7 @@ fn players_kick(game: &mut Game, p: &Value, caller: u32) -> Out {
     let kicks = decode(dto::list_of(p, dto::kick_of))?;
     let mut kicked = Vec::new();
     for k in &kicks {
-        let Some((_, link)) = find_online(game, &k.player) else {
+        let Some((id, link)) = find_online(game, &k.player) else {
             continue;
         };
         log(
@@ -1264,8 +1254,9 @@ fn players_kick(game: &mut Game, p: &Value, caller: u32) -> Out {
             .as_ref()
             .and_then(dto::MessageIn::component)
             .unwrap_or_else(|| Component::translate("multiplayer.disconnect.kicked", vec![]));
-        link.disconnect(reason);
-        kicked.push(dto::player_ref_json(&k.player));
+        if crate::logins::kick(id, &link, reason, "UNKNOWN") {
+            kicked.push(dto::player_ref_json(&k.player));
+        }
     }
     Ok(Value::Array(kicked))
 }
@@ -1447,7 +1438,7 @@ fn set_difficulty(game: &mut Game, p: &Value, caller: u32) -> Out {
     );
     game.config.difficulty = d.name().into();
     game.persist("difficulty", d.name());
-    game.set_difficulty(d, true);
+    game.set_difficulty(d, true, Some(NOBODY));
     difficulty(game, caller)
 }
 
@@ -1465,6 +1456,7 @@ fn set_enforce_allowlist(game: &mut Game, p: &Value, caller: u32) -> Out {
         ),
     );
     game.config.enforce_whitelist = enforce;
+    game.sync_live();
     game.persist("enforce-whitelist", flag(enforce));
     game.kick_unlisted();
     enforce_allowlist(game, caller)
@@ -1481,6 +1473,7 @@ fn set_use_allowlist(game: &mut Game, p: &Value, caller: u32) -> Out {
         caller,
         format_args!("Update using allowlist from {was} to {on}"),
     );
+    whitelist_toggle(on);
     game.lists.lock().whitelist_on = on;
     game.config.white_list = on;
     game.persist("white-list", flag(on));
@@ -1809,6 +1802,9 @@ fn gamerules_update(game: &mut Game, p: &Value, caller: u32) -> Out {
     let (i, v) = decode(dto::rule_update_of(p))?;
     let id = magnetite_command::rules::RULES[i].id;
     let old = game.world.cmd.rules.get(i);
+    let Some(v) = rule_change(Some(NOBODY), i, v) else {
+        return Ok(dto::rule_json(i, old));
+    };
     game.world.cmd.rules.set(i, v);
     crate::survival::rules::set_rule(id, &v.text());
     log(

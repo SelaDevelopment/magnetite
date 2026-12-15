@@ -4,6 +4,7 @@ import com.destroystokyo.paper.profile.PlayerProfile;
 import com.destroystokyo.paper.profile.ProfileProperty;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.util.ArrayList;
 import java.util.Collection;
@@ -12,7 +13,7 @@ import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /** The profile host call for client visible properties and the PROXY header address. */
-final class PlayerProfiles {
+public final class PlayerProfiles {
 
     static final int GET = 0;
     static final int SET = 1;
@@ -26,7 +27,7 @@ final class PlayerProfiles {
     }
 
     /** Writes profile properties, each name, value and an optional signature. */
-    static Wire.Writer writeProperties(Wire.Writer w, Collection<ProfileProperty> properties) {
+    public static Wire.Writer writeProperties(Wire.Writer w, Collection<ProfileProperty> properties) {
         w.i32(properties.size());
         for (ProfileProperty p : properties) {
             w.text(p.getName()).text(p.getValue());
@@ -40,8 +41,13 @@ final class PlayerProfiles {
         return w;
     }
 
-    /** Reads profile properties written. */
-    static List<ProfileProperty> readProperties(Wire.Reader in) {
+    /** Reads an address that may be missing. */
+    public static @Nullable InetSocketAddress readAddress(Wire.Reader in) {
+        return in.i32() == 0 ? null : new InetSocketAddress(InetAddress.ofLiteral(in.text()), in.i32());
+    }
+
+    /** Reads profile properties. */
+    public static List<ProfileProperty> readProperties(Wire.Reader in) {
         int n = in.i32();
         List<ProfileProperty> out = new ArrayList<>(Math.max(n, 0));
         for (int i = 0; i < n; i++) {

@@ -1,4 +1,5 @@
 use crate::outbox::Outbox;
+use magnetite_entity::plugin_hooks::{self as hooks, ids};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::packets::play::{
     InitializeBorder, SetBorderCenter, SetBorderLerpSize, SetBorderSize, SetBorderWarningDelay,
@@ -53,6 +54,8 @@ pub struct WorldBorder {
     pub out: Outbox,
     /// Set when saved data changed.
     pub dirty: bool,
+    // The world plugins hear about.
+    world: i32,
 }
 
 impl Default for WorldBorder {
@@ -68,11 +71,20 @@ impl Default for WorldBorder {
             extent: Extent::Fixed(MAX_SIZE),
             out: Outbox::default(),
             dirty: false,
+            world: 0,
         }
     }
 }
 
 impl WorldBorder {
+    /// The border of a dimension that has none yet.
+    pub fn of(dim: &str) -> Self {
+        Self {
+            world: magnetite_data::dims::id_of(dim).map_or(0, i32::from),
+            ..Self::default()
+        }
+    }
+
     /// Current size.
     pub fn size(&self) -> f64 {
         match self.extent {
@@ -183,24 +195,64 @@ impl WorldBorder {
         }
     }
 
-    /// Sets the center.
-    pub fn set_center(&mut self, x: f64, z: f64) {
+    /// Sets the center. False when a plugin refused.
+    pub fn set_center(&mut self, x: f64, z: f64) -> bool {
+        let (mut x, mut z) = (x, z);
+        let old = [self.center_x, self.center_z];
+        if let Some(mut a) = hooks::fire_in(self.world, ids::BORDER_CENTER, |p| {
+            p.double(old[0]).double(old[1]).double(x).double(z);
+        }) {
+            if a.cancelled() {
+                return false;
+            }
+            (x, z) = (a.double().unwrap_or(x), a.double().unwrap_or(z));
+        }
         self.center_x = x;
         self.center_z = z;
         self.dirty = true;
         self.out.broadcast(&SetBorderCenter { x, z });
+        true
     }
 
-    /// Sets the size at once.
-    pub fn set_size(&mut self, size: f64) {
+    /// Sets the size at once. False when a plugin refused.
+    pub fn set_size(&mut self, size: f64) -> bool {
+        let from = self.size();
+        let Some((size, ticks)) = self.resized(false, from, size, 0) else {
+            return false;
+        };
+        if ticks > 0 {
+            self.start_move(from, size, ticks);
+            return true;
+        }
         self.extent = Extent::Fixed(size);
         self.dirty = true;
         self.out.broadcast(&SetBorderSize { size });
+        true
     }
 
-    /// Starts a resize over a number of ticks.
-    pub fn lerp_size(&mut self, from: f64, to: f64, ticks: i64) {
-        self.extent = if from == to {
+    /// Starts a resize over a number of ticks. False when a plugin refused.
+    pub fn lerp_size(&mut self, from: f64, to: f64, ticks: i64) -> bool {
+        let Some((to, ticks)) = self.resized(from != to, from, to, ticks) else {
+            return false;
+        };
+        self.start_move(from, to, ticks);
+        true
+    }
+
+    // Size and ticks plugins agree to.
+    fn resized(&self, moves: bool, from: f64, to: f64, ticks: i64) -> Option<(f64, i64)> {
+        let asked = hooks::fire_in(self.world, ids::BORDER_BOUNDS, |p| {
+            p.int(i32::from(moves)).double(from).double(to).long(ticks);
+        });
+        match asked {
+            Some(a) if a.cancelled() => None,
+            Some(mut a) => Some((a.double().unwrap_or(to), a.long().unwrap_or(ticks))),
+            None => Some((to, ticks)),
+        }
+    }
+
+    fn start_move(&mut self, from: f64, to: f64, ticks: i64) {
+        self.extent = if from == to || ticks <= 0 {
             Extent::Fixed(to)
         } else {
             Extent::Moving {
@@ -268,8 +320,11 @@ impl WorldBorder {
             };
             self.dirty = true;
             if *progress <= 0 {
-                let to = *to;
+                let (from, to, took) = (*from, *to, *duration);
                 self.extent = Extent::Fixed(to);
+                hooks::fire_in(self.world, ids::BORDER_FINISH, |p| {
+                    p.double(from).double(to).double(took);
+                });
             }
         }
     }

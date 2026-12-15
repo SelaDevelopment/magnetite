@@ -272,8 +272,14 @@ pub trait PacketTap: Send + Sync {
 
 /// Decides whether a player may join. Runs on a blocking worker.
 pub trait LoginGate: Send + Sync {
-    /// The disconnect reason when the player may not join.
-    fn check(&self, profile: &GameProfile, addr: SocketAddr) -> Option<Component>;
+    /// Lets plugins see a login first. Returns the profile to join with or the reason of a refusal.
+    fn login(&self, caller: &configure::Caller) -> Result<GameProfile, Box<Component>>;
+
+    /// Checks a login. Returns the reason of a refusal.
+    fn admit(&self, caller: &configure::Caller) -> Option<Component>;
+
+    /// Checks a configured connection once more. Returns the reason of a refusal.
+    fn enter(&self, connection: &configure::Configuring) -> Option<Component>;
 }
 
 /// Message from the game to a connection writer.
@@ -324,6 +330,8 @@ pub struct Link {
     pub chat_synced: AtomicBool,
     /// Why the connection ended.
     pub quit_reason: AtomicU8,
+    // Kicks that wait for plugins.
+    kicks: Arc<Kicks>,
     /// Entity id of the player.
     pub entity_id: AtomicI32,
     /// The player came with a transfer packet from another server.
@@ -374,6 +382,7 @@ impl Link {
             client_view: AtomicI32::new(32),
             chat_synced: AtomicBool::new(false),
             quit_reason: AtomicU8::new(0),
+            kicks: Arc::default(),
             entity_id: AtomicI32::new(-1),
             transferred: false,
             cookie_wait: Default::default(),
@@ -515,10 +524,25 @@ impl Link {
         self.quit_reason.load(Ordering::Relaxed)
     }
 
+    /// Kicks the player once plugins agree. False while the game asks them.
+    pub fn expel(&self, reason: Component, cause: &'static str) -> bool {
+        let player = self.entity_id();
+        if player >= 0 && self.kicks.heard.load(Ordering::Relaxed) {
+            self.kicks.waiting.push((player, reason, cause));
+            return false;
+        }
+        self.disconnect_for(reason, cause);
+        true
+    }
+
     /// Kicks the player.
     pub fn disconnect(&self, reason: Component) {
-        let timed_out = reason.plain_text() == "Timed out";
-        let kind = if timed_out {
+        self.disconnect_for(reason, "");
+    }
+
+    /// Kicks the player for a cause of the kick event.
+    pub fn disconnect_for(&self, reason: Component, cause: &str) {
+        let kind = if cause == "TIMEOUT" {
             Self::QUIT_TIMED_OUT
         } else {
             Self::QUIT_KICKED
@@ -551,12 +575,23 @@ impl Link {
     }
 }
 
+/// Kicks of network and view threads that plugins may stop.
+#[derive(Default)]
+pub struct Kicks {
+    /// Whether plugins want to hear about kicks.
+    pub heard: AtomicBool,
+    /// Player entity ids with the reason and the cause.
+    pub waiting: SegQueue<(i32, Component, &'static str)>,
+}
+
 /// A player who finished configuration.
 pub struct Join {
     /// Connection handle.
     pub link: Arc<Link>,
     /// Client settings.
     pub info: ClientInformation,
+    /// Where a plugin lets the player enter.
+    pub place: Option<configure::Place>,
 }
 
 /// Shared state for all connections.
@@ -565,10 +600,14 @@ pub struct Net {
     pub config: NetConfig,
     /// Players ready to enter the game.
     pub joins: SegQueue<Join>,
+    /// Connections that passed the login and ended before the join.
+    pub lost: SegQueue<configure::Caller>,
     /// Seconds without activity before a player is kicked.
     pub idle_timeout_secs: AtomicI32,
     /// Players that accepted a chat session and have to be announced to everyone.
     pub chat_events: SegQueue<Arc<Link>>,
+    /// Kicks the game asks plugins about.
+    pub kicks: Arc<Kicks>,
     /// Online players for the server list sample.
     pub listing: parking_lot::Mutex<Vec<Arc<Link>>>,
     /// Settings the game may change while running.
@@ -584,7 +623,7 @@ pub struct Net {
     tap: std::sync::OnceLock<Arc<dyn PacketTap>>,
     pipes: std::sync::OnceLock<Arc<dyn Pipelines>>,
     ping: std::sync::OnceLock<Arc<dyn ping::PingHook>>,
-    configure: std::sync::OnceLock<Arc<dyn configure::ConfigureHook>>,
+    connections: std::sync::OnceLock<Arc<dyn configure::ConnectionHook>>,
     // Connections plugins act on before their players join.
     configuring:
         parking_lot::Mutex<std::collections::HashMap<i32, mpsc::UnboundedSender<configure::Order>>>,
@@ -598,8 +637,10 @@ impl Net {
             live: Live::new(&config),
             config,
             joins: SegQueue::new(),
+            lost: SegQueue::new(),
             idle_timeout_secs: AtomicI32::new(0),
             chat_events: SegQueue::new(),
+            kicks: Arc::default(),
             listing: parking_lot::Mutex::new(Vec::new()),
             service_keys: std::sync::OnceLock::new(),
             hooks: std::sync::OnceLock::new(),
@@ -611,7 +652,7 @@ impl Net {
             tap: std::sync::OnceLock::new(),
             pipes: std::sync::OnceLock::new(),
             ping: std::sync::OnceLock::new(),
-            configure: std::sync::OnceLock::new(),
+            connections: std::sync::OnceLock::new(),
             configuring: parking_lot::Mutex::default(),
         }))
     }

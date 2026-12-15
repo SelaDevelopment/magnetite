@@ -1,5 +1,7 @@
 package dev.magnetite.bridge.scheduler;
 
+import com.destroystokyo.paper.exception.ServerSchedulerException;
+import dev.magnetite.bridge.server.Faults;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 import java.util.logging.Level;
@@ -74,6 +76,7 @@ final class SchedulerTask extends TickQueue.Entry implements BukkitTask {
         } catch (Throwable t) {
             Bukkit.getLogger().log(Level.WARNING,
                     "Task #" + id + " for " + owner.getPluginMeta().getDisplayName() + " generated an exception", t);
+            Faults.report(new ServerSchedulerException(t, this));
         } finally {
             if (worker != null) {
                 scheduler.stopped(worker);

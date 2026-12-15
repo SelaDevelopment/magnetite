@@ -31,9 +31,19 @@ public final class Hooks {
         BodyHooks.add();
         CreatureHooks.add();
         RoamHooks.add();
+        LoginHooks.add();
+        ServerHooks.add();
+        WorldHooks.add();
+        ProfileHooks.add();
     }
 
     private Hooks() {
+    }
+
+    /** Tells whether an event runs on network or world generation threads. */
+    public static boolean onNetwork(int id) {
+        return LoginHooks.NETWORK.contains(id) || ServerHooks.NETWORK.contains(id) || WorldHooks.NETWORK.contains(id)
+                || ProfileHooks.NETWORK.contains(id);
     }
 
     /** Builds one event from its payload, calls it and returns the result bytes. */

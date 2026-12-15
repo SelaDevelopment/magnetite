@@ -235,8 +235,8 @@ public final class MagnetiteStructure implements Structure {
         return data != null ? data : StateBlockData.ofMaterial(Material.AIR);
     }
 
-    // Runs the block transformers on one block.
-    private static BlockState transform(LimitedRegion region, int x, int y, int z, BlockState original,
+    /** Runs the block transformers on one block. */
+    public static BlockState transform(LimitedRegion region, int x, int y, int z, BlockState original,
             BlockState world, Collection<BlockTransformer> transformers) {
         BlockTransformer.TransformationState state = new BlockTransformer.TransformationState() {
             @Override
@@ -257,8 +257,9 @@ public final class MagnetiteStructure implements Structure {
         return current;
     }
 
-    // Runs the entity transformers on one entity.
-    private static boolean allowed(LimitedRegion region, Entity entity, Collection<EntityTransformer> transformers) {
+    /** Runs the entity transformers on one entity. */
+    public static boolean allowed(LimitedRegion region, Entity entity,
+            Collection<EntityTransformer> transformers) {
         Location at = entity.getLocation();
         boolean allowed = true;
         for (EntityTransformer t : transformers) {

@@ -7,7 +7,7 @@ Version 5. Rust and the Java bridge share one native table. Rust allocates it, J
 1. Rust loads jvm.dll or libjvm.so and creates the JVM on the tick thread.
 2. Rust calls the static method dev.magnetite.bridge.Bootstrap.init with the table address and ABI version 5.
 3. Java renames the calling thread to Server thread, binds the downcalls, writes upcall stubs into the table, loads and enables plugins.
-4. Every upcall runs on that same Server thread, except up_player_pre_login and the events ServerListPing, Configure and ConfigureAnswer, which run on network workers.
+4. Every upcall runs on that same Server thread, except the events ServerListPing, Configure, ConfigureAnswer, Handshake, PreLogin, BeginConfigure, EntryPlace, Query, the structure events and the profile events, which run on workers.
 
 ## Layout
 
@@ -56,7 +56,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 | 23 | up_console_command | int, ptr utf8, int len | Server thread |
 | 24 | player_op_level | int, int id | Any, leaf |
 | 25 | player_set_op_level | int, int id, int level | Any |
-| 26 | up_player_pre_login | int, ptr long uuid, ptr utf8 name, int len, ptr byte address, int addressLen, ptr out, int cap | Rust login worker, no lock held |
+| 26 | reserved | long | Not used, zero |
 | 27 | up_player_login | int, int id, ptr out, int cap | Server thread, before the player spawns |
 | 28 | player_state | int, int id, ptr long out | Any, leaf |
 | 29 | player_set_state | int, int id, int field, long value | Any |
@@ -85,7 +85,7 @@ All slots are 8 bytes. Slot i sits at byte offset 8 plus 8 times i. The table is
 
 | Slot | Name | Signature | Thread |
 |---|---|---|---|
-| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread, or a network worker for kinds 137, 153 and 154 |
+| 50 | up_event | int, int kind, ptr in, int len, ptr out, int cap | Server thread, or a worker for kinds 137, 153, 154, 310, 311, 314, 317, 321 and 335 to 341 |
 | 51 | player_menu | int, int id, int op, ptr data, int len | Any, deferred to the next player stage |
 
 - up_event fires one game event. The input is a little endian payload, the result is a flags byte followed by event fields, under the buffer rule. Java keeps a result that did not fit for the retry, so listeners never run twice.
@@ -174,7 +174,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 73 | Statistic | sub op, 0 with an entity id or 1 with a UUID, type key, value key, amount | the value |
 | 74 | Offline player | sub op, UUID | persistent data and saved spots. Offline reads need the main window |
 | 75 | Item | sub op 0 facts, 1 damage, 2 enchant, 3 and 4 to and from JSON, 5 modify, 6 craft, 7 saved form, 8 potion, 9 to 14 Paper data components, 15 the saved form of a stack, 16 the ticks it can be used for, 18 NBT text as JSON, 17 enchanting table offers from an item, a seed, a bookshelf count and a row count | for each row the cost, the enchantment name and the level, a row without an offer has cost 0 and an empty name |
-| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name, 14 map get that also shares the map, 15 sync of shared maps with the map id, flags 1 for pixels the server must send and 2 to save, and the changed rectangle of each | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion, sub op 15 answers for each map a found flag, the scale, the locked flag, the colors when the server drew, and the viewers when they changed |
+| 76 | Server | sub op 0 and 1 tick manager get and set, 2 resources, 3 and 4 advancement load and remove, 5 to 9 map create, get, set, render and explorer map, 10 and 11 item frame maps and merchant uses, 12 entity type facts from a registry name, 13 damage type facts from a registry name, 14 map get that also shares the map, 15 sync of shared maps with the map id, flags 1 for pixels the server must send and 2 to save, and the changed rectangle of each, 16 settings with a field and a value, where the field is -1 to only read, 0 player limit, 1 whitelist, 2 enforced whitelist and 3 whitelist reload, 17 the data of a registry entry from the registry and the key, 18 the English text of a translation key | sub op 12 answers a found flag, the spawn category, a living flag and each default attribute as name, base and final value, sub op 13 answers a found flag, the damage effect, the scaling, the death message type and the exhaustion, sub op 15 answers for each map a found flag, the scale, the locked flag, the colors when the server drew, and the viewers when they changed, sub op 16 answers the player limit, the whitelist flag and the enforced whitelist flag, sub op 17 answers JSON or an empty text, sub op 18 answers a found flag and the text |
 | 85 | Block facts | none, no world | per block its name, hardness, resistance, friction, speed and jump factors as float bits, flags, push reaction and instrument. Flags are 1 flammable, 2 burnable, 4 gravity, 8 interactable, 16 collision, 32 occluding and 64 needs a tool |
 | 86 | Block query | kind 0 power, 1 break speed, 2 can place, 3 tool, 4 suffocating, 5 climate with an optional biome and sea level that stand in for the stored biome, 6 fluid | the answer, for climate the biome, temperature and downfall |
 | 87 | Block act | kind 0 bone meal, 1 tick, 2 random tick, 3 fluid tick, 4 tree with name, seed and capture flag | the answer, queued outside the main window |
@@ -312,7 +312,7 @@ String and byte results use one rule. The call writes at most cap bytes and retu
 | 2 | Move | Listeners |
 | 3 | Chat | Listeners |
 | 4 | Command | Listeners or any plugin command |
-| 5 | PreLogin | AsyncPlayerPreLoginEvent listeners |
+| 5 | PreLogin | AsyncPlayerPreLoginEvent listeners. Rust reads the flag of event 311 instead |
 | 6 | Login | PlayerLoginEvent listeners |
 | 7 | TabComplete | AsyncTabCompleteEvent or TabCompleteEvent listeners, or a plugin command with a completer |
 | 8 | PluginMessage | Any registered incoming plugin channel |
@@ -462,7 +462,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 150 | ItemFrame | frame, player, 0 place, 1 remove or 2 rotate, item | bit 2 when changed, then the item |
 | 151 | ChunkEntities | chunk x, chunk z, 1 loaded or 0 about to unload, count and entity ids | none |
 | 152 | InventoryDrag | player, plugin flag, code, slots, 1 when each slot gets one item, carried item before and after, count of slots, each with its new item. No world index | bit 2 when changed, then the carried item |
-| 153 | Configure | connection, profile, client address, proxy address, virtual host, transferred flag, brand, client options. No world index | none, the client waits until it returns |
+| 153 | Configure | configuring connection. No world index | none, the client waits until it returns |
 | 154 | ConfigureAnswer | connection, then 0 with pack id and state, 1 with cookie key and data, or 2 when the phase ended. No world index | none, sent without a flag |
 | 155 | PlayerJump | player, from location, to location | the position to put the player back to when cancelled, with yaw and pitch |
 | 156 | Equipment | entity, count, then the slot, the old and the new stack of each changed slot | none |
@@ -619,7 +619,42 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 307 | MapFilled | player, empty map, filled map | filled map |
 | 308 | MapInit | map id | none |
 | 309 | FailMove | player, reason, 1 when it passes, 1 when it is logged, old position and rotation, new position and rotation | 1 when it passes, 1 when it is logged |
+| 310 | Handshake | host of the handshake, socket address, 1 when the proxy settings read it | 1 and a reason to refuse, or 0 and an optional host, address, player id and properties as JSON |
+| 311 | PreLogin | login connection | profile to join with, result name or empty, reason |
+| 312 | SyncPreLogin | name, player id, client address, result name or empty, reason | result name or empty, reason |
+| 313 | CheckLogin | 0 and a login connection or 1 and a configuring connection, ban reason, 1 when the whitelist is on, 1 for an operator, 1 when the whitelist lets the player in, address ban reason, 1 when the server is full | reason, with flag bit 1 for a refusal |
+| 314 | BeginConfigure | configuring connection | none |
+| 315 | Links | configuring connection, links record | links record |
+| 316 | Conduct | configuring connection, optional text | optional text |
+| 317 | EntryPlace | configuring connection, position, yaw, pitch, 1 for a new player | world, position, yaw, pitch |
+| 318 | JoinPlace | player, position, yaw, pitch | world, position, yaw, pitch |
+| 319 | ConnectionClose | name, player id, client address | none |
+| 320 | Kick | player, reason, cause | reason |
+| 321 | Query | 1 for the full answer, client address, text, version, map, players, player limit, host, port, names | 1 when it changed, text, version, map, players, player limit, host, port, plugins, names |
+| 322 | WhitelistToggle | 1 when it turns on | none |
+| 323 | WhitelistState | name, player id, 1 when added | |
+| 324 | UnknownCommand | sender, line, message, context | message or empty, with flag bit 2 when it changed |
+| 325 | ClientTickEnd | player | none |
+| 326 | UncheckedSign | player, xyz, 1 for the front, four lines | |
+| 327 | Suggestions | player, typed line, start, length, entries with an optional tooltip | start, length and entries, with flag bit 2 when they changed |
+| 328 | Decorate | sender, message | message, with flag bit 2 when it changed |
+| 329 | Locate | xyz, radius, 1 to skip known structures, structures | with flag bit 2 xyz and a structure, with flag bit 4 xyz, radius, 1 to skip known structures, structures |
+| 330 | Difficulty | sender, difficulty | none |
+| 331 | GameRule | sender, rule, value | value |
+| 332 | BorderBounds | 1 when it moves, old size, new size, ticks | new size, ticks |
+| 333 | BorderFinish | old size, new size, ticks | none |
+| 334 | BorderCenter | old x and z, new x and z | x, z |
+| 335 | StructureStart | structure, chunk x and z, box | |
+| 336 | StructurePlace | structure, chunk x and z, box, 1 for a command | token, 0 when nothing waits for the blocks |
+| 337 | StructureTransform | token, chunk x and z, lowest y, states of the chunk before, placed blocks, block entities and entities | states, 0 to drop 1 to keep and 2 to change each entity, block entities, changed and new entities |
+| 338 | BeforeLookup | name | 0, or 1 and a player id |
+| 339 | LookedUp | player id, name | none |
+| 340 | BeforeFill | player id, name | name, properties |
+| 341 | Filled | player id, name, properties | properties |
 
+- A login connection is an id, name, player id, properties, client address, socket address, proxy address, virtual host and transferred flag. A configuring connection adds the brand and the client options.
+- An address is 0 when it is missing, or 1 with the IP as text and the port. An optional text is 0 or 1 and the text. An empty reason means that there is none.
+- The events 310, 311, 314, 317, 321 and 338 to 341 run on network workers. The events 335 to 337 run on world generation workers. The answers of 311, 312, 315 to 318, 321, 336, 337, 338, 340 and 341 have no flag byte. A sender is a player, -1 for the console or -3 for nobody.
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
@@ -662,7 +697,8 @@ A menu record is an int code, the title as JSON text, an int slot count, then on
 
 ## Login
 
-- Rust runs the vanilla ban, whitelist and full checks on a blocking login worker, then up_player_pre_login when the PreLogin flag is set. The address is the 4 or 16 raw IP bytes.
+- A login fires PreLogin on a blocking worker, then SyncPreLogin on the Server thread, then runs the ban, whitelist, address ban and full checks of vanilla. CheckLogin runs those checks on the Server thread when a plugin listens, once at the login and once at the end of the configuration.
+- A player that is already online is kicked before the new connection goes on.
 - up_player_login runs on the Server thread after Rust reserves the entity id and before the player spawns, when the Login flag is set. A denial disconnects the player without a quit event.
 
 ## Player state
@@ -813,7 +849,7 @@ world_info fills sixteen longs.
 
 ## Threads
 
-- Upcalls run on the Server thread, except up_player_pre_login which runs on a Rust login worker.
+- Upcalls run on the Server thread, except the events that the table of up_event gives to network workers.
 - Move events fired during a tile pass reach the Server thread through lease lending. The tile worker waits until Java returns.
 - Downcalls may come from any Java thread. Writes are deferred to the commit phase, reads see pending writes.
 - Every upcall body catches Throwable, since an exception escaping an upcall kills the JVM.

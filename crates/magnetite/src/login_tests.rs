@@ -1,0 +1,216 @@
+// In process checks of logins and the places players enter at.
+
+use super::*;
+use crate::game::test_server::TestServer;
+use magnetite_entity::plugin_hooks::fake;
+use magnetite_net::offline_uuid;
+use magnetite_protocol::types::Property;
+
+fn caller(name: &str) -> Caller {
+    Caller {
+        id: 5,
+        profile: GameProfile {
+            id: offline_uuid(name),
+            name: name.into(),
+            properties: vec![Property {
+                name: "textures".into(),
+                value: "v".into(),
+                signature: None,
+            }],
+        },
+        addr: "10.0.0.9:7".parse().unwrap(),
+        socket: "127.0.0.1:8".parse().unwrap(),
+        haproxy: None,
+        virtual_host: "play.example:25565".into(),
+        transferred: false,
+    }
+}
+
+fn gate(s: &TestServer) -> Gate {
+    Gate {
+        lists: s.game.lists.clone(),
+        online: s.game.online.clone(),
+        host: s.game.host.clone(),
+        world_dir: s.game.store.root.clone(),
+        prefetch: s.game.store.prefetch.clone(),
+    }
+}
+
+fn why(reason: Option<Component>) -> String {
+    reason.map_or_else(String::new, |r| r.to_json().to_string())
+}
+
+#[test]
+fn checks_follow_the_vanilla_order() {
+    let s = TestServer::new("login-checks");
+    let (gate, p0) = (gate(&s), caller("p0"));
+    assert_eq!(why(gate.admit(&p0)), "");
+    s.game.host.max_players.store(0, Ordering::Relaxed);
+    assert!(why(gate.admit(&p0)).contains("server_full"));
+    s.game.lists.lock().whitelist_on = true;
+    assert!(why(gate.admit(&p0)).contains("not_whitelisted"));
+    s.game.lists.lock().op(magnetite_command::lists::Profile {
+        uuid: p0.profile.id,
+        name: "p0".into(),
+    });
+    assert!(why(gate.admit(&p0)).contains("server_full"));
+}
+
+#[test]
+fn a_second_login_replaces_the_player_that_is_still_online() {
+    let mut s = TestServer::new("login-double");
+    s.join(0, 1, false);
+    s.tick();
+    assert_eq!(s.game.views.len(), 1);
+    let gate = gate(&s);
+    let login = std::thread::spawn(move || why(gate.admit(&caller("p0"))));
+    for _ in 0..400 {
+        s.tick();
+        if login.is_finished() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(login.join().unwrap(), "");
+    assert!(s.game.views.is_empty(), "the old connection is gone");
+    assert!(told(&mut s, 0, "duplicate_login"));
+}
+
+fn told(s: &mut TestServer, player: usize, words: &str) -> bool {
+    let packets = s.packets(player);
+    packets
+        .iter()
+        .any(|p| String::from_utf8_lossy(p).contains(words))
+}
+
+#[test]
+fn plugins_may_stop_a_kick_or_change_its_reason() {
+    let mut s = TestServer::new("login-kick");
+    s.join(0, 1, false);
+    s.tick();
+    let (&id, view) = s.game.views.iter().next().expect("player");
+    let link = view.link.clone();
+    s.packets(0);
+    fake::listen();
+    fake::answer(ids::KICK, vec![1, 0, 0, 0, 0]);
+    let idle = || Component::translate("multiplayer.disconnect.idling", vec![]);
+    // Network threads leave the kick to the game once plugins listen.
+    let kicks = s.game.net.kicks.clone();
+    kicks.waiting.push((id, idle(), "IDLING"));
+    s.game.run_errands();
+    assert!(kicks.heard.load(Ordering::Relaxed));
+    assert!(!link.is_closed());
+    assert_eq!(fake::fired().iter().filter(|f| f.0 == ids::KICK).count(), 1);
+    fake::answer(ids::KICK, [&[0][..], &text("\"Sleep well\"")].concat());
+    assert!(kick(id, &link, idle(), "TIMEOUT"));
+    assert!(link.is_closed());
+    assert_eq!(link.quit_reason(), Link::QUIT_TIMED_OUT);
+    assert!(told(&mut s, 0, "Sleep well"));
+}
+
+#[test]
+fn ended_connections_are_reported() {
+    let mut s = TestServer::new("login-close");
+    s.join(0, 1, false);
+    s.tick();
+    fake::listen();
+    let closes = || {
+        let fired = fake::fired();
+        fired
+            .iter()
+            .filter(|f| f.0 == ids::CONNECTION_CLOSE)
+            .count()
+    };
+    s.game.net.lost.push(caller("p5"));
+    s.game.run_errands();
+    assert_eq!(closes(), 1);
+    let link = s.game.views.values().next().expect("player").link.clone();
+    link.disconnect(Component::text("Bye"));
+    s.tick();
+    assert!(s.game.views.is_empty());
+    assert_eq!(closes(), 1, "only the quit since the last look");
+}
+
+#[test]
+fn players_enter_where_plugins_want_them() {
+    let mut s = TestServer::new("login-place");
+    fake::listen();
+    let home = s.game.saved_place(None);
+    assert_eq!(home.pos, s.game.spawn);
+    // A listener of the join wins over the place of the network thread.
+    s.join(0, 1, false);
+    let mut join = s.game.net.joins.pop().expect("a join");
+    let chosen = Place {
+        world: 1,
+        pos: [20.5, 80.0, -4.5],
+        turn: [90.0, 10.0],
+    };
+    join.place = Some(chosen);
+    s.game.net.joins.push(join);
+    s.ingest();
+    let (&id, view) = s.game.views.iter().next().expect("player");
+    assert_eq!(view.dim, 1);
+    s.game.enter(1);
+    let e = s.game.entities.get(id).expect("entity");
+    assert_eq!([e.pos.x, e.pos.y, e.pos.z], chosen.pos);
+    assert_eq!([e.yaw, e.pitch], chosen.turn);
+}
+
+#[test]
+fn payloads_read_back() {
+    let mut w = WireWriter::new();
+    write_caller(&mut w, &caller("p0"));
+    let bytes = w.finish();
+    let mut r = WireReader::new(&bytes);
+    assert_eq!((r.int(), r.str()), (Some(5), Some("p0")));
+    let mut w = WireWriter::new();
+    w.str("Renamed");
+    write_uuid(&mut w, Uuid::from_u128(3));
+    write_properties(&mut w, &caller("p0").profile.properties);
+    w.str("KICK_OTHER").str("\"No\"");
+    let (profile, verdict) = read_pre_login(&w.finish()).expect("an answer");
+    assert_eq!(
+        (profile.name.as_str(), profile.id),
+        ("Renamed", Uuid::from_u128(3))
+    );
+    assert_eq!(profile.properties.len(), 1);
+    assert_eq!(verdict.result, "KICK_OTHER");
+    assert_eq!(verdict.reason.unwrap().plain_text(), "No");
+    let place = Place {
+        world: 2,
+        pos: [1.0, 2.0, 3.0],
+        turn: [4.0, 5.0],
+    };
+    let mut w = WireWriter::new();
+    write_place(w.int(place.world), place);
+    let bytes = w.finish();
+    assert_eq!(read_place(&mut WireReader::new(&bytes)), Some(place));
+}
+
+#[test]
+fn handshakes_are_left_to_the_server_or_settled_by_a_plugin() {
+    assert!(read_shaken(&[1]).is_none());
+    let failed = [&[0, 1, 0, 0, 0][..], &text("\"Go away\"")].concat();
+    let reason = read_shaken(&failed).expect("settled").expect_err("refused");
+    assert_eq!(reason.plain_text(), "Go away");
+    let mut w = WireWriter::new();
+    w.int(0).int(1).str("play.example").int(0).str("");
+    w.int(1)
+        .str(&Uuid::from_u128(4).to_string())
+        .int(1)
+        .str("[]");
+    let answer = [&[0][..], &w.finish()].concat();
+    let shaken = read_shaken(&answer).expect("settled").expect("accepted");
+    assert_eq!(shaken.host.as_deref(), Some("play.example"));
+    assert_eq!(
+        (shaken.address, shaken.id),
+        (None, Some(Uuid::from_u128(4)))
+    );
+    assert_eq!(shaken.properties.as_deref(), Some("[]"));
+}
+
+fn text(s: &str) -> Vec<u8> {
+    let mut w = WireWriter::new();
+    w.str(s);
+    w.finish()
+}

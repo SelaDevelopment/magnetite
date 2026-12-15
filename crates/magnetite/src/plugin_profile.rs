@@ -43,7 +43,7 @@ pub(crate) fn write_properties(w: &mut WireWriter, list: &[Property]) {
     }
 }
 
-fn read_properties(r: &mut WireReader<'_>) -> Result<Vec<Property>, i32> {
+pub(crate) fn read_properties(r: &mut WireReader<'_>) -> Result<Vec<Property>, i32> {
     let n = r.int().ok_or(-1)?.clamp(0, 64);
     let mut out = Vec::with_capacity(n as usize);
     for _ in 0..n {

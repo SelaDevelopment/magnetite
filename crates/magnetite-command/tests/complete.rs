@@ -70,7 +70,7 @@ impl Server for Mock {
     fn console(&mut self, line: String) {
         self.out.push(line);
     }
-    fn kick(&mut self, _: i32, _: Component) {}
+    fn kick(&mut self, _: i32, _: Component, _: &str) {}
     fn set_game_mode(&mut self, player: i32, mode: GameMode) {
         if let Some(p) = self.players.iter_mut().find(|p| p.id == player) {
             p.game_mode = Some(mode);

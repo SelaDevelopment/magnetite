@@ -3,6 +3,7 @@
 pub mod beard;
 pub mod column;
 pub mod defs;
+pub mod events;
 pub mod geom;
 pub mod jigsaw;
 pub mod legacy;
@@ -643,7 +644,7 @@ impl<'a> StructureGenerator<'a> {
             let set = &defs.sets[si];
             if set.structures.len() == 1 {
                 if let Some(s) = self.generate_start(set.structures[0].0, cx, cz) {
-                    out.push(s);
+                    out.extend(self.told(s));
                 }
                 continue;
             }
@@ -662,7 +663,7 @@ impl<'a> StructureGenerator<'a> {
                 }
                 let selected = options[index];
                 if let Some(s) = self.generate_start(selected.0, cx, cz) {
-                    out.push(s);
+                    out.extend(self.told(s));
                     break;
                 }
                 options.remove(index);
@@ -670,6 +671,12 @@ impl<'a> StructureGenerator<'a> {
             }
         }
         out
+    }
+
+    // A fresh start unless a plugin refuses it.
+    fn told(&self, start: StructureStart) -> Option<StructureStart> {
+        let events = self.gen_.structure_events();
+        events.is_none_or(|e| e.starts(&start)).then_some(start)
     }
 
     // The cache of made starts.
@@ -727,20 +734,47 @@ impl<'a> StructureGenerator<'a> {
         list
     }
 
-    /// Finds the nearest start of a structure around a block position.
-    pub fn locate(&self, structure: &str, near: (i32, i32), radius: i32) -> Option<(i32, i32)> {
-        placement::locate(self, structure, near, radius)
+    /// Finds the nearest start of the named structures that the check accepts.
+    pub fn locate(
+        &self,
+        names: &[String],
+        origin: [i32; 3],
+        radius: i32,
+        mut accept: impl FnMut(&str, i32, i32) -> bool,
+    ) -> Option<([i32; 3], String)> {
+        let mut accept = |name: usize, x, z| accept(&names[name], x, z);
+        let (place, name) = placement::locate(self, names, origin, radius, &mut accept)?;
+        Some((place, names[name].clone()))
     }
 
-    /// Locates a structure.
-    pub fn locate_with(
-        &self,
-        structure: &str,
-        near: (i32, i32),
-        radius: i32,
-        accept: &mut dyn FnMut(i32, i32) -> bool,
-    ) -> Option<(i32, i32)> {
-        placement::locate_with(self, structure, near, radius, accept)
+    // True when a biome of this world allows the structure.
+    pub(crate) fn fits_biomes(&self, structure: usize) -> bool {
+        let biomes = &self.defs().structures[structure].biomes;
+        biomes.iter().any(|b| self.shared.possible.contains(b))
+    }
+
+    // True when a structure of a set starts in a chunk.
+    pub(crate) fn has_start(&self, set: usize, structure: usize, x: i32, z: i32) -> bool {
+        self.is_structure_chunk(set, x, z)
+            && self.may_start(structure, x, z)
+            && self
+                .cached_starts(ChunkPos::new(x, z))
+                .iter()
+                .any(|s| s.index == structure)
+    }
+
+    // True when the terrain of a chunk lets a structure start.
+    fn may_start(&self, structure: usize, cx: i32, cz: i32) -> bool {
+        let def = &self.defs().structures[structure];
+        let mut ctx = GenCtx {
+            sg: self,
+            random: new_chunk_random(self.seed, cx, cz),
+            chunk_x: cx,
+            chunk_z: cz,
+            valid: Some(&def.biomes),
+        };
+        find_generation_point(&mut ctx, def)
+            .is_some_and(|s| ctx.is_valid_biome_at(s.pos.0, s.pos.1, s.pos.2))
     }
 }
 

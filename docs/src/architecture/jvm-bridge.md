@@ -146,8 +146,7 @@ Hot fields in the slab: position, rotation, velocity, health, flags, world.
 | Upcall | Detail |
 |---|---|
 | up_run_tasks | Runs Bukkit tasks due at the tick, then global region and region scheduler tasks, then entity tasks. The tick is the scheduler clock |
-| up_player_join | Reads name and UUID through the downcalls, fires PlayerJoinEvent, broadcasts the final message unless it is null. On a version 1 table it fires the pre login and login events first |
-| up_player_pre_login | Fires AsyncPlayerPreLoginEvent on the calling Rust login worker |
+| up_player_join | Reads name and UUID through the downcalls, fires PlayerJoinEvent, broadcasts the final message unless it is null. On a version 1 table it fires the login event first |
 | up_player_login | Creates the player and fires PlayerLoginEvent. A denial drops the player again |
 | up_commands, up_tab_complete | Keep an answer that did not fit, so the retry under the buffer rule runs no plugin code |
 | up_plugin_message | Tracks register and unregister channel lists, then dispatches through the Bukkit Messenger |

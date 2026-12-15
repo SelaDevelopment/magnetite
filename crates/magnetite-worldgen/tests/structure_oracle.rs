@@ -222,6 +222,10 @@ fn locate_matches_dump() {
     let (starts, _) = parse(&text);
     let g = WorldGenerator::new(Dimension::Overworld, seed).unwrap();
     let sg = StructureGenerator::new(&g);
+    let find = |id: &str, radius| {
+        let found = sg.locate(&[id.to_owned()], [0; 3], radius, |_, _, _| true);
+        found.map(|(p, _)| (p[0], p[2]))
+    };
     let defs = Defs::get();
     let mut checked = 0;
     for id in [
@@ -274,7 +278,7 @@ fn locate_matches_dump() {
                 }
             }
         }
-        let got = sg.locate(id, (0, 0), 3);
+        let got = find(id, 3);
         eprintln!("locate {id}: {got:?} want {want:?}");
         assert_eq!(got, want, "{id}");
         checked += 1;
@@ -286,7 +290,7 @@ fn locate_matches_dump() {
         i64::from(dx) * i64::from(dx) + 1024 + i64::from(dz) * i64::from(dz)
     });
     if let Some(p) = near
-        && let Some(found) = sg.locate("minecraft:stronghold", (0, 0), 100)
+        && let Some(found) = find("minecraft:stronghold", 100)
     {
         eprintln!("locate stronghold {found:?} nearest ring {p:?}");
         assert_eq!(found, (p.x * 16, p.z * 16));

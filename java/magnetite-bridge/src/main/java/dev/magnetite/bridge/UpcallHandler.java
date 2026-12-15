@@ -1,9 +1,7 @@
 package dev.magnetite.bridge;
 
 import java.lang.foreign.MemorySegment;
-import java.net.InetAddress;
 import java.util.List;
-import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
 /** Receives every upcall after the raw arguments are decoded. Runs on the Server thread. */
@@ -38,9 +36,6 @@ public interface UpcallHandler {
 
     /** Runs a console line. */
     int consoleCommand(String line);
-
-    /** Fires the async pre login event. Runs on a Rust login thread. */
-    @Nullable String preLogin(UUID uuid, String name, InetAddress address);
 
     /** Fires the login event before the player spawns. */
     @Nullable String login(int id);

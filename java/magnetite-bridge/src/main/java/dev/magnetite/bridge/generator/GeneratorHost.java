@@ -556,24 +556,7 @@ public final class GeneratorHost {
             @Override
             public void write(int chunkX, int chunkZ, Extras extras) {
                 Wire.Writer w = new Wire.Writer().i32(SUB_REGION_WRITE).i32(1).i32(chunkX).i32(chunkZ);
-                w.i32(extras.tiles.size());
-                for (Map.Entry<Long, Tile> e : extras.tiles.entrySet()) {
-                    int[] p = RegionStore.unkey(e.getKey());
-                    Tile t = e.getValue();
-                    w.i32(p[0]).i32(p[1]).i32(p[2]).text(t.kind).bytes(Nbt.encode(t.data));
-                    if (t.items == null) {
-                        w.i32(-1);
-                    } else {
-                        w.i32(t.items.length);
-                        for (ItemStack s : t.items) {
-                            w.bytes(ItemCodec.encode(s));
-                        }
-                    }
-                }
-                w.i32(extras.entities.size());
-                for (Saved s : extras.entities) {
-                    w.bytes(Nbt.encode(equipped(s)));
-                }
+                writeExtras(w, extras);
                 HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId, w.toBytes());
                 if (!r.ok()) {
                     LOGGER.warning("Could not keep the block entities and entities of chunk " + chunkX + " "
@@ -620,7 +603,7 @@ public final class GeneratorHost {
     }
 
     // Block entities and entities of one chunk as Rust writes them.
-    private static RegionStore.Extras extras(Wire.Reader in) {
+    static RegionStore.Extras extras(Wire.Reader in) {
         RegionStore.Extras out = new RegionStore.Extras();
         int tiles = in.i32();
         for (int i = 0; i < tiles; i++) {
@@ -643,6 +626,28 @@ public final class GeneratorHost {
             out.entities.add(new RegionStore.Saved(Nbt.decodeCompound(in.bytes())));
         }
         return out;
+    }
+
+    /** Writes the block entities and entities of one chunk. */
+    static void writeExtras(Wire.Writer w, RegionStore.Extras extras) {
+        w.i32(extras.tiles.size());
+        for (Map.Entry<Long, RegionStore.Tile> e : extras.tiles.entrySet()) {
+            int[] p = RegionStore.unkey(e.getKey());
+            RegionStore.Tile t = e.getValue();
+            w.i32(p[0]).i32(p[1]).i32(p[2]).text(t.kind).bytes(Nbt.encode(t.data));
+            if (t.items == null) {
+                w.i32(-1);
+            } else {
+                w.i32(t.items.length);
+                for (ItemStack s : t.items) {
+                    w.bytes(ItemCodec.encode(s));
+                }
+            }
+        }
+        w.i32(extras.entities.size());
+        for (RegionStore.Saved s : extras.entities) {
+            w.bytes(Nbt.encode(equipped(s)));
+        }
     }
 
     // What came with a grown feature.

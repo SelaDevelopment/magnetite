@@ -130,7 +130,7 @@ public final class MagnetiteInternalApi extends AbstractInternalApiBridge {
 
     @Override
     public ComponentFlattener componentFlattener() {
-        return ComponentFlattener.basic();
+        return Translations.FLATTENER;
     }
 
     @Override

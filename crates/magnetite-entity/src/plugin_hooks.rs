@@ -326,6 +326,70 @@ pub mod ids {
         MAP_INIT = 308;
         /// A player move is about to be refused.
         FAIL_MOVE = 309;
+        /// A login handshake arrives.
+        HANDSHAKE = 310;
+        /// A player logs in.
+        PRE_LOGIN = 311;
+        /// A player logs in and older plugins want to know.
+        SYNC_PRE_LOGIN = 312;
+        /// A player is checked against bans and limits.
+        CHECK_LOGIN = 313;
+        /// A connection starts its configuration.
+        BEGIN_CONFIGURE = 314;
+        /// Links are about to be sent.
+        LINKS = 315;
+        /// The code of conduct is about to be sent.
+        CONDUCT = 316;
+        /// The place where a player enters is picked.
+        ENTRY_PLACE = 317;
+        /// A joining player is about to enter its world.
+        JOIN_PLACE = 318;
+        /// The connection of a player ended.
+        CONNECTION_CLOSE = 319;
+        /// A player is about to be kicked.
+        KICK = 320;
+        /// The server list query is answered.
+        QUERY = 321;
+        /// The whitelist is turned on or off.
+        WHITELIST_TOGGLE = 322;
+        /// A player joins or leaves the whitelist.
+        WHITELIST_STATE = 323;
+        /// A command line does not parse.
+        UNKNOWN_COMMAND = 324;
+        /// The client of a player ended a tick.
+        CLIENT_TICK_END = 325;
+        /// A player sent the text of a sign.
+        UNCHECKED_SIGN = 326;
+        /// Command suggestions are about to be sent.
+        SUGGESTIONS = 327;
+        /// The message of a command is decorated.
+        DECORATE = 328;
+        /// A structure search starts.
+        LOCATE = 329;
+        /// The difficulty of a world changes.
+        DIFFICULTY = 330;
+        /// A game rule is about to change.
+        GAME_RULE = 331;
+        /// A world border is about to resize.
+        BORDER_BOUNDS = 332;
+        /// A world border stopped moving.
+        BORDER_FINISH = 333;
+        /// The center of a world border is about to move.
+        BORDER_CENTER = 334;
+        /// World generation made a structure start.
+        STRUCTURE_START = 335;
+        /// A structure start is about to be placed into a chunk.
+        STRUCTURE_PLACE = 336;
+        /// Plugins change what a structure start places.
+        STRUCTURE_TRANSFORM = 337;
+        /// The account of a name is about to be looked up.
+        BEFORE_LOOKUP = 338;
+        /// The account of a name was looked up.
+        LOOKED_UP = 339;
+        /// The properties of a profile are about to be fetched.
+        BEFORE_FILL = 340;
+        /// The properties of a profile were fetched.
+        FILLED = 341;
     }
 
     /// A block spreads to another block.
@@ -450,14 +514,22 @@ pub fn needs_result(kind: u16) -> bool {
 
 /// Fires an event. None when nobody listens.
 pub fn fire(kind: u16, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
-    let hooks = HOOKS.get()?;
-    if !(hooks.listening)(kind) {
-        return None;
-    }
+    fire_in(i32::from((HOOKS.get()?.dim)()), kind, build)
+}
+
+/// Fires an event of a world. None when nobody listens.
+pub fn fire_in(world: i32, kind: u16, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
+    let hooks = HOOKS.get().filter(|h| (h.listening)(kind))?;
     let mut p = Payload::default();
-    p.int(i32::from((hooks.dim)()));
+    p.int(world);
     build(&mut p);
     (hooks.fire)(kind, p.buf).map(Answer::parse)
+}
+
+/// Fires an event whose payload already names its world. None when nobody listens.
+pub fn fire_raw(kind: u16, payload: Vec<u8>) -> Option<Vec<u8>> {
+    let hooks = HOOKS.get().filter(|h| (h.listening)(kind))?;
+    (hooks.fire)(kind, payload)
 }
 
 /// True when a listener cancelled the event.

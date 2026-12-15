@@ -95,7 +95,7 @@ impl Server for Mock {
     fn console(&mut self, line: String) {
         self.out.push((None, line));
     }
-    fn kick(&mut self, player: i32, _reason: Component) {
+    fn kick(&mut self, player: i32, _reason: Component, _: &str) {
         self.kicked.push(player);
     }
     fn ping(&self, player: i32) -> Option<i32> {

@@ -3,6 +3,7 @@
 use crate::game::Game;
 use crate::host::GameHost;
 use crate::host_ops::NOT_NOW;
+use crate::structure_events::StructureWatch;
 use crate::worlds::{Gen, WorldDef, saved_spawn};
 use magnetite_anvil::{ProtoContent, block_entity_from, block_entity_tag};
 use magnetite_chunkgen::{ChunkGen, Plan, Stages};
@@ -203,13 +204,18 @@ struct JavaStages {
     base: Base,
 }
 
-/// Populator stages of a vanilla world.
-pub(crate) fn populate_only(world: u8, generator: &'static WorldGenerator) -> Arc<dyn Stages> {
-    // Trees populators grow and vanilla biome lookups use the generator.
+// Trees of populators, vanilla biome lookups and structure events use the generator.
+fn note(world: u8, generator: &'static WorldGenerator) {
+    generator.set_structure_events(Arc::new(StructureWatch { world }));
     GENERATORS
         .lock()
         .get_or_insert_with(HashMap::new)
         .insert(world, generator);
+}
+
+/// Populator stages of a vanilla world.
+pub(crate) fn populate_only(world: u8, generator: &'static WorldGenerator) -> Arc<dyn Stages> {
+    note(world, generator);
     Arc::new(JavaStages {
         world,
         vanilla: true,
@@ -585,10 +591,7 @@ pub(crate) fn build(
     if flags & GENERATOR != 0 {
         generator.set_plugin_hooks(Arc::new(JavaHooks { world }));
     }
-    GENERATORS
-        .lock()
-        .get_or_insert_with(HashMap::new)
-        .insert(world, generator);
+    note(world, generator);
     // A provider alone keeps vanilla stages.
     let vanilla = flags & GENERATOR == 0 && matches!(stage_base, Base::Noise);
     let stages: Arc<dyn Stages> = Arc::new(JavaStages {
@@ -734,7 +737,7 @@ fn lent_content<R>(
 }
 
 // Block entities as x. Entities as saved data.
-fn write_content(w: &mut WireWriter, content: &ProtoContent, chunk: ChunkPos) {
+pub(crate) fn write_content(w: &mut WireWriter, content: &ProtoContent, chunk: ChunkPos) {
     let bes: Vec<([i32; 3], BlockEntity)> = content
         .block_entities
         .iter()
@@ -767,7 +770,7 @@ fn write_content(w: &mut WireWriter, content: &ProtoContent, chunk: ChunkPos) {
 }
 
 // Reads the block entities and entities Java left in a chunk.
-fn read_content(
+pub(crate) fn read_content(
     r: &mut WireReader<'_>,
     chunk: ChunkPos,
 ) -> Result<(Vec<Compound>, Vec<Compound>), i32> {

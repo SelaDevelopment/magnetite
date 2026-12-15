@@ -497,11 +497,6 @@ impl Game {
         Some(value_per_layer(dim, attr, pos, self.moment(), &biome_at).describe())
     }
 
-    fn locate_structure(&self, id: &str, origin: [i32; 3]) -> Option<([i32; 3], String)> {
-        let cg = self.chunkgen.as_ref()?;
-        locate_structure_in(cg.generator(), id, origin)
-    }
-
     fn locate_biome(&self, id: &str, origin: [i32; 3]) -> Option<([i32; 3], String)> {
         let cg = self.chunkgen.as_ref()?;
         let g = cg.generator();
@@ -675,6 +670,9 @@ impl Game {
         let Some(value) = GameRules::parse(i, raw) else {
             return;
         };
+        let Some(value) = magnetite_command::events::rule_change(Some(id), i, value) else {
+            return;
+        };
         self.world.cmd.rules.set(i, value);
         let short = key.strip_prefix("minecraft:").unwrap_or(key);
         crate::survival::rules::set_rule(short, &value.text());
@@ -792,6 +790,7 @@ impl Game {
     fn place_structure(&mut self, id: &str, pos: [i32; 3]) -> Result<(), &'static str> {
         use magnetite_worldgen::random::{Random, WorldgenRandom};
         use magnetite_worldgen::structure::StructureGenerator;
+        use magnetite_worldgen::structure::events::PlacedBy;
         use magnetite_worldgen::structure::level::Placed;
         let Some(cg) = self.chunkgen.as_ref() else {
             return Err("commands.place.structure.failed");
@@ -823,7 +822,7 @@ impl Game {
             };
             // Safe because commands run in the main window while no stage holds chunks.
             let chunk = unsafe { cell.get_mut() };
-            sg.place_start(&start, chunk, &sg, &mut random, &mut out);
+            sg.place_start_told(&start, chunk, &sg, &mut random, &mut out, PlacedBy::Command);
             chunk.unsaved = true;
         }
         self.finish_placed(&touched, out);
@@ -1013,35 +1012,6 @@ impl Game {
             }
         }
     }
-}
-
-/// Nearest structure of a name or tag around a block.
-pub(crate) fn locate_structure_in(
-    generator: &magnetite_worldgen::WorldGenerator,
-    id: &str,
-    origin: [i32; 3],
-) -> Option<([i32; 3], String)> {
-    use magnetite_worldgen::structure::StructureGenerator;
-    let sg = StructureGenerator::new(generator);
-    let names: Vec<String> = match id.strip_prefix('#') {
-        Some(tag) => magnetite_data::files::list("worldgen/structure/")
-            .iter()
-            .filter_map(|p| p.strip_prefix("worldgen/structure/")?.strip_suffix(".json"))
-            .map(|n| format!("minecraft:{n}"))
-            .filter(|n| magnetite_command::cond::in_tag("worldgen/structure", tag, n))
-            .collect(),
-        None => vec![id.to_owned()],
-    };
-    let mut best: Option<(f64, [i32; 3], String)> = None;
-    for n in names {
-        if let Some((x, z)) = sg.locate(&n, (origin[0], origin[2]), 100) {
-            let d = f64::from(x - origin[0]).powi(2) + f64::from(z - origin[2]).powi(2);
-            if best.as_ref().is_none_or(|b| d < b.0) {
-                best = Some((d, [x, origin[1], z], n));
-            }
-        }
-    }
-    best.map(|(_, p, n)| (p, n))
 }
 
 #[cfg(test)]

@@ -49,7 +49,7 @@ impl Server for M {
     fn console(&mut self, line: String) {
         self.out.push(line);
     }
-    fn kick(&mut self, _: i32, _: Component) {}
+    fn kick(&mut self, _: i32, _: Component, _: &str) {}
     fn set_game_mode(&mut self, _: i32, _: GameMode) {}
     fn teleport(&mut self, _: i32, _: [f64; 3], _: Option<[f32; 2]>) {}
     fn summon(

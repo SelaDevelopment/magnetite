@@ -3,6 +3,8 @@
 use crate::game::Game;
 use crate::host::GameHost;
 use crate::management::Call;
+use crate::plugin_profile::write_properties;
+use crate::profile_events::ProfileEvents;
 use crate::remote::RconCommand;
 use magnetite_command::lists::{Profile, now_ms};
 use magnetite_command::usercache::{NameLookup, UserCache, name_key, valid_player_name};
@@ -171,6 +173,8 @@ pub(crate) struct Profiles {
     answers: Mutex<Option<Answers>>,
     // Former names of joining players for the Java join message.
     former: Mutex<HashMap<Uuid, String>>,
+    /// Plugins that watch the lookups.
+    pub(crate) events: ProfileEvents,
 }
 
 impl Profiles {
@@ -201,6 +205,7 @@ impl Profiles {
             parked: Mutex::default(),
             answers: Mutex::default(),
             former: Mutex::default(),
+            events: ProfileEvents::default(),
         })
     }
 
@@ -262,14 +267,18 @@ impl Profiles {
         let repo = self.repo.lock().clone();
         let (me, f, typed) = (self.clone(), flight.clone(), name.to_owned());
         self.runtime.spawn(async move {
-            let found = match repo.find_profile_by_name(&key).await {
-                Some((uuid, name)) => {
-                    let p = Profile { uuid, name };
-                    me.add(p.clone());
-                    Some(p)
-                }
-                None => me.unknown(&typed),
-            };
+            let mut found = me.events.before_lookup(&typed).await;
+            if found.is_none()
+                && let Some((uuid, name)) = repo.find_profile_by_name(&key).await
+            {
+                let p = Profile { uuid, name };
+                me.events.looked_up(&p).await;
+                found = Some(p);
+            }
+            if let Some(p) = &found {
+                me.add(p.clone());
+            }
+            let found = found.or_else(|| me.unknown(&typed));
             f.finish(found);
             me.flights.lock().remove(&key);
         });
@@ -288,7 +297,14 @@ impl Profiles {
         let repo = self.repo.lock().clone();
         let (me, f) = (self.clone(), flight.clone());
         self.runtime.spawn(async move {
-            f.finish(repo.fetch_profile(id).await);
+            let name = me.cache.lock().by_id(id).map(|p| p.name);
+            let mut found = me.events.before_fill(id, name.as_deref()).await;
+            if found.is_none()
+                && let Some(profile) = repo.fetch_profile(id).await
+            {
+                found = Some(me.events.filled(profile).await);
+            }
+            f.finish(found);
             me.fetches.lock().remove(&id);
         });
         flight
@@ -711,18 +727,7 @@ impl GameHost {
         };
         let (hi, lo) = found.id.as_u64_pair();
         w.int(1).str(&found.name).long(hi as i64).long(lo as i64);
-        w.int(found.properties.len() as i32);
-        for prop in &found.properties {
-            w.str(&prop.name).str(&prop.value);
-            match &prop.signature {
-                Some(s) => {
-                    w.int(1).str(s);
-                }
-                None => {
-                    w.int(0);
-                }
-            }
-        }
+        write_properties(w, &found.properties);
         Ok(())
     }
 }

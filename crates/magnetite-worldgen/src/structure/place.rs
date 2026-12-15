@@ -1,5 +1,6 @@
 // Places template and jigsaw pieces into a chunk.
 
+use super::events::{PlacedBy, Placement};
 use super::geom::{BoundingBox, Mirror, Pos, Rotation, transform};
 use super::jigsaw::{Element, PoolPiece, Projection, SingleElement};
 use super::legacy::template_piece::Ignore;
@@ -1159,6 +1160,34 @@ impl StructureGenerator<'_> {
         n
     }
 
+    /// Places a start and lets plugins change what it places.
+    pub fn place_start_told(
+        &self,
+        start: &StructureStart,
+        chunk: &mut Chunk,
+        heights: &dyn HeightProvider,
+        random: &mut WorldgenRandom,
+        out: &mut Placed,
+        by: PlacedBy<'_>,
+    ) -> usize {
+        let (features, command) = match by {
+            PlacedBy::World(features) => (features, false),
+            PlacedBy::Command => (None, true),
+        };
+        let g = self.generator();
+        let asked = g
+            .structure_events()
+            .and_then(|e| Some((e, e.places(start, chunk.pos, command)?)));
+        let Some((events, token)) = asked else {
+            return self.place_start_with(start, chunk, heights, random, out, features);
+        };
+        let placement = Placement::begin(chunk, g.min_y(), g.height());
+        let entities = out.entities.len();
+        let n = self.place_start_with(start, chunk, heights, random, out, features);
+        placement.finish(events, token, chunk, out, entities);
+        n
+    }
+
     /// Places every supported piece of a start into a chunk with default heights and random.
     pub fn place_in_chunk(&self, start: &StructureStart, chunk: &mut Chunk) -> usize {
         let mut random = WorldgenRandom::new(Random::new(false, 0));
@@ -1195,7 +1224,8 @@ impl StructureGenerator<'_> {
         let mut n = 0;
         for s in self.starts_reaching(chunk.pos) {
             if s.index == structure {
-                n += self.place_start_with(&s, chunk, heights, &mut random, out, features);
+                let by = PlacedBy::World(features);
+                n += self.place_start_told(&s, chunk, heights, &mut random, out, by);
             }
         }
         n

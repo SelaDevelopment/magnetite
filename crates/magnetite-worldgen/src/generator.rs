@@ -10,6 +10,7 @@ use crate::settings::NoiseGeneratorSettings;
 use crate::shape::GenTick;
 use crate::state::RandomState;
 use crate::structure::StructureGenerator;
+use crate::structure::events::StructureEvents;
 use crate::surface::SurfaceSystem;
 use crate::terrain::{NoiseChunk, NoiseColumn, SOLID};
 use magnetite_world::{BiomeUpscaler, Chunk, ChunkPos, ColumnBiomes};
@@ -235,6 +236,7 @@ pub struct WorldGenerator {
     feature_order: OnceLock<Result<FeatureOrder, String>>,
     structure_shared: OnceLock<Arc<crate::structure::Shared>>,
     plugin: OnceLock<Arc<dyn PluginHooks>>,
+    structure_events: OnceLock<Arc<dyn StructureEvents>>,
 }
 
 impl WorldGenerator {
@@ -304,6 +306,7 @@ impl WorldGenerator {
             feature_order: OnceLock::new(),
             structure_shared: OnceLock::new(),
             plugin: OnceLock::new(),
+            structure_events: OnceLock::new(),
             state,
         })
     }
@@ -340,6 +343,16 @@ impl WorldGenerator {
     /// Lets a plugin chunk generator answer base heights and structure chunks.
     pub fn set_plugin_hooks(&self, hooks: Arc<dyn PluginHooks>) {
         let _ = self.plugin.set(hooks);
+    }
+
+    /// Lets plugins watch the structures of this world.
+    pub fn set_structure_events(&self, events: Arc<dyn StructureEvents>) {
+        let _ = self.structure_events.set(events);
+    }
+
+    /// Plugins that watch the structures of this world.
+    pub fn structure_events(&self) -> Option<&dyn StructureEvents> {
+        self.structure_events.get().map(Arc::as_ref)
     }
 
     /// True unless a plugin chunk generator keeps structures out of a chunk.

@@ -224,6 +224,19 @@ struct BungeeProperty {
     signature: Option<String>,
 }
 
+/// Parses profile properties in the JSON form proxies use.
+pub(crate) fn properties(json: &str) -> Result<Vec<Property>> {
+    let list = serde_json::from_str::<Vec<BungeeProperty>>(json)
+        .context("bad forwarded properties")?
+        .into_iter()
+        .map(|p| Property {
+            name: p.name,
+            value: p.value,
+            signature: p.signature,
+        });
+    Ok(list.collect())
+}
+
 /// Splits a handshake host into the real host and the BungeeCord fields.
 pub fn bungee_fields(host: &str) -> (&str, Vec<&str>) {
     let mut parts = host.split('\0');
@@ -240,15 +253,7 @@ pub fn parse_bungee(name: &str, fields: &[&str], tokens: &[String]) -> Result<Fo
     let ip: IpAddr = fields[0].parse().context("bad forwarded address")?;
     let id = Uuid::parse_str(fields[1]).context("bad forwarded uuid")?;
     let mut properties: Vec<Property> = match fields.get(2) {
-        Some(json) => serde_json::from_str::<Vec<BungeeProperty>>(json)
-            .context("bad forwarded properties")?
-            .into_iter()
-            .map(|p| Property {
-                name: p.name,
-                value: p.value,
-                signature: p.signature,
-            })
-            .collect(),
+        Some(json) => self::properties(json)?,
         None => Vec::new(),
     };
     if !tokens.is_empty() {

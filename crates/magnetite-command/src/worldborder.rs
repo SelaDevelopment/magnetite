@@ -59,7 +59,9 @@ pub fn worldborder(c: &mut Ctx) -> R {
                 .into());
             }
             if ticks > 0 {
-                c.server.cmd_mut().border.lerp_size(cur, target, ticks);
+                if !c.server.cmd_mut().border.lerp_size(cur, target, ticks) {
+                    return Ok(0);
+                }
                 let key = if target > cur {
                     "commands.worldborder.set.grow"
                 } else {
@@ -67,7 +69,9 @@ pub fn worldborder(c: &mut Ctx) -> R {
                 };
                 c.ok(tr(key, vec![text(f1(target)), text(secs(ticks))]), true);
             } else {
-                c.server.cmd_mut().border.set_size(target);
+                if !c.server.cmd_mut().border.set_size(target) {
+                    return Ok(0);
+                }
                 c.ok(
                     tr("commands.worldborder.set.immediate", vec![text(f1(target))]),
                     true,
@@ -89,7 +93,9 @@ pub fn worldborder(c: &mut Ctx) -> R {
                 )
                 .into());
             }
-            c.server.cmd_mut().border.set_center(x, z);
+            if !c.server.cmd_mut().border.set_center(x, z) {
+                return Ok(0);
+            }
             c.ok(
                 tr(
                     "commands.worldborder.center.success",

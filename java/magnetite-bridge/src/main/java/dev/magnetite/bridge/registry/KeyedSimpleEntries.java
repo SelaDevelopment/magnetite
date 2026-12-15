@@ -1,5 +1,8 @@
 package dev.magnetite.bridge.registry;
 
+import com.google.gson.JsonElement;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import io.papermc.paper.registry.TypedKey;
 import io.papermc.paper.registry.tag.TagKey;
 import net.kyori.adventure.key.Key;
@@ -97,7 +100,7 @@ final class KeyedSimpleEntries {
         }
     }
 
-    /** Structure entry. Its type needs registry facts the ABI does not carry yet. */
+    /** Structure entry. */
     @SuppressWarnings({"deprecation", "removal"})
     static final class KeyedStructure extends Structure {
 
@@ -129,7 +132,13 @@ final class KeyedSimpleEntries {
 
         @Override
         public StructureType getStructureType() {
-            throw Unimplemented.of("Structure.getStructureType");
+            JsonElement type = EntryData.of("worldgen/structure", key).get("type");
+            StructureType found = type == null ? null : RegistryAccess.registryAccess()
+                    .getRegistry(RegistryKey.STRUCTURE_TYPE).get(NamespacedKey.fromString(type.getAsString()));
+            if (found == null) {
+                throw new IllegalStateException("The structure " + key + " has no known type");
+            }
+            return found;
         }
 
         @Override

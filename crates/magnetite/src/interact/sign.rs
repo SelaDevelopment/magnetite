@@ -157,6 +157,16 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Some(m) = me(ctx.player) else {
         return;
     };
+    let mut typed: Vec<String> = pkt.lines.iter().map(|l| strip_formatting(l)).collect();
+    let refused = hooks::cancelled(ids::UNCHECKED_SIGN, |p| {
+        p.int(ctx.id).pos(pos).int(i32::from(pkt.side == 1));
+        for line in &typed {
+            p.str(line);
+        }
+    });
+    if refused {
+        return;
+    }
     let editing = ctx.player.player().and_then(|p| p.actions.sign);
     if editing != Some(pos) || !m.in_reach(pos, 4.0) {
         return;
@@ -172,7 +182,6 @@ pub(super) fn update(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     if let Some(be) = level.block_entity_quiet(pos) {
         be.data.shift_remove(EDITOR);
     }
-    let mut typed: Vec<String> = pkt.lines.iter().map(|l| strip_formatting(l)).collect();
     match crate::plugin_events::sign_change(ctx.id, pos, pkt.side == 1, &typed) {
         Err(()) => {
             player::send_block(ctx.player, &level, pos);

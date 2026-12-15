@@ -263,18 +263,24 @@ fn broadcast(c: &mut Ctx, msg: Component) {
     c.server.console(render(&msg));
 }
 
+/// The message of a chat command after plugins decorated it.
+pub(crate) fn said(c: &Ctx, arg: &str) -> Component {
+    let message = text(expand(c, c.arg(arg).unwrap_or("")));
+    crate::events::decorated(c.source.player, message)
+}
+
 fn me(c: &mut Ctx) -> Result<i32, CommandError> {
-    let action = expand(c, c.arg("action").unwrap_or(""));
-    let msg = tr("chat.type.emote", vec![text(&c.source.name), text(action)]);
+    let action = said(c, "action");
+    let msg = tr("chat.type.emote", vec![text(&c.source.name), action]);
     broadcast(c, msg);
     Ok(1)
 }
 
 fn say(c: &mut Ctx) -> Result<i32, CommandError> {
-    let message = expand(c, c.arg("message").unwrap_or(""));
+    let message = said(c, "message");
     let msg = tr(
         "chat.type.announcement",
-        vec![text(&c.source.name), text(message)],
+        vec![text(&c.source.name), message],
     );
     broadcast(c, msg);
     Ok(1)
@@ -282,18 +288,18 @@ fn say(c: &mut Ctx) -> Result<i32, CommandError> {
 
 fn msg(c: &mut Ctx) -> Result<i32, CommandError> {
     let targets = c.targets("targets", true, false)?;
-    let message = expand(c, c.arg("message").unwrap_or(""));
+    let message = said(c, "message");
     for t in &targets {
         let incoming = tr(
             "commands.message.display.incoming",
-            vec![text(&c.source.name), text(&message)],
+            vec![text(&c.source.name), message.clone()],
         )
         .color(NamedColor::Gray)
         .italic(true);
         c.server.tell(t.id, incoming);
         let outgoing = tr(
             "commands.message.display.outgoing",
-            vec![text(&t.name), text(&message)],
+            vec![text(&t.name), message.clone()],
         )
         .color(NamedColor::Gray)
         .italic(true);
@@ -309,7 +315,7 @@ fn kick(c: &mut Ctx) -> Result<i32, CommandError> {
         None => tr("multiplayer.disconnect.kicked", vec![]),
     };
     for t in &targets {
-        c.server.kick(t.id, reason.clone());
+        c.server.kick(t.id, reason.clone(), "KICKED");
         c.ok(
             tr("commands.kick.success", vec![text(&t.name), reason.clone()]),
             true,
@@ -382,8 +388,8 @@ fn ban(c: &mut Ctx) -> Result<i32, CommandError> {
             true,
         );
         if let Some(online) = c.server.players().into_iter().find(|o| o.uuid == p.uuid) {
-            c.server
-                .kick(online.id, tr("multiplayer.disconnect.banned", vec![]));
+            let reason = tr("multiplayer.disconnect.banned", vec![]);
+            c.server.kick(online.id, reason, "BANNED");
         }
     }
     if n == 0 {
@@ -441,8 +447,8 @@ fn ban_ip(c: &mut Ctx) -> Result<i32, CommandError> {
             true,
         );
         for p in &affected {
-            c.server
-                .kick(p.id, tr("multiplayer.disconnect.ip_banned", vec![]));
+            let reason = tr("multiplayer.disconnect.ip_banned", vec![]);
+            c.server.kick(p.id, reason, "IP_BANNED");
         }
     }
     Ok(affected.len() as i32)
@@ -523,6 +529,7 @@ fn whitelist(c: &mut Ctx) -> Result<i32, CommandError> {
             )
             .into());
         }
+        crate::events::whitelist_toggle(on);
         c.server.lists().whitelist_on = on;
         c.server
             .set_property("white-list", if on { "true" } else { "false" });
@@ -573,11 +580,14 @@ fn whitelist(c: &mut Ctx) -> Result<i32, CommandError> {
     let profiles = c.profiles("targets")?;
     let mut n = 0;
     for p in profiles {
-        let done = if add {
-            c.server.lists().whitelist_add(p.clone())
-        } else {
-            c.server.lists().whitelist_remove(p.uuid)
-        };
+        let listed = c.server.lists().whitelisted(p.uuid);
+        let done = listed != add
+            && crate::events::whitelist_allows(&p, add)
+            && if add {
+                c.server.lists().whitelist_add(p.clone())
+            } else {
+                c.server.lists().whitelist_remove(p.uuid)
+            };
         if done {
             n += 1;
             let key = if add {
@@ -670,6 +680,8 @@ fn difficulty(c: &mut Ctx) -> Result<i32, CommandError> {
     if d == current {
         return Err(tr("commands.difficulty.failure", vec![text(d.name())]).into());
     }
+    let worlds = c.server.dimensions();
+    crate::events::difficulty_change(&worlds, c.source.player, d as i32);
     let w = c.server.world();
     w.difficulty = d;
     w.changed |= changed::DIFFICULTY;

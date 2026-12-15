@@ -1319,23 +1319,12 @@ fn nearest_structure(
     names: &[String],
     origin: Pos,
     radius: i32,
-    mut accept: impl FnMut(&str, i32, i32) -> bool,
+    accept: impl FnMut(&str, i32, i32) -> bool,
 ) -> Option<([i32; 3], String)> {
     use magnetite_worldgen::structure::StructureGenerator;
     let sg = StructureGenerator::new(generator);
-    let mut best: Option<(f64, [i32; 3], String)> = None;
-    for n in names {
-        let found = sg.locate_with(n, (origin[0], origin[2]), radius, &mut |cx, cz| {
-            accept(n, cx, cz)
-        });
-        if let Some((x, z)) = found {
-            let d = f64::from(x - origin[0]).powi(2) + f64::from(z - origin[2]).powi(2);
-            if best.as_ref().is_none_or(|b| d < b.0) {
-                best = Some((d, [x, 0, z], n.clone()));
-            }
-        }
-    }
-    best.map(|(_, p, n)| (p, n))
+    let (p, name) = sg.locate(names, origin, radius, accept)?;
+    Some(([p[0], 0, p[2]], name))
 }
 
 /// Heights a biome search tries.

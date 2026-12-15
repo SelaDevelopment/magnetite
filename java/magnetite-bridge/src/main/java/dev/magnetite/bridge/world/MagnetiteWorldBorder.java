@@ -73,13 +73,12 @@ public final class MagnetiteWorldBorder extends AbstractWorldBorder {
 
     @Override
     public synchronized void reset() {
-        centerX = 0;
-        centerZ = 0;
-        size = MAX_SIZE;
-        damageBuffer = 5;
-        damageAmount = 0.2;
-        warningTime = 15;
-        warningDistance = 5;
+        setCenter(0, 0);
+        setDamageAmount(0.2);
+        setDamageBuffer(5);
+        setWarningDistance(5);
+        setWarningTimeTicks(300);
+        setSize(MAX_SIZE);
     }
 
     @Override
