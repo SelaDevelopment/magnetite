@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.server;
 
 import com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent;
+import com.destroystokyo.paper.event.entity.ProjectileCollideEvent;
 import com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent;
 import com.destroystokyo.paper.event.player.PlayerClientOptionsChangeEvent;
 import com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent;
@@ -347,7 +348,7 @@ public enum GameEvent {
     /** A projectile is launched. */
     PROJECTILE_LAUNCH(117, EntitySpawnEvent::getHandlerList),
     /** A projectile hits a block or an entity. */
-    PROJECTILE_HIT(118, ProjectileHitEvent::getHandlerList),
+    PROJECTILE_HIT(118, ProjectileHitEvent::getHandlerList, ProjectileCollideEvent::getHandlerList),
     /** A non player entity teleports. */
     ENTITY_TELEPORT(119, EntityTeleportEvent::getHandlerList),
     /** An entity catches fire. */

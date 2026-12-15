@@ -708,7 +708,10 @@ impl<P> Entity<P> {
     }
 
     fn prime_cart(&mut self, data: &mut CartData, fx: &mut Vec<Effect>) {
-        data.fuse = 80;
+        let Some(fuse) = crate::mob_hooks::ignite(self, 80) else {
+            return;
+        };
+        data.fuse = fuse;
         self.broadcast_event(70, fx);
         self.play_sound_at("minecraft:entity.tnt.primed", 1.0, 1.0, fx);
     }
@@ -904,7 +907,9 @@ impl<P> Entity<P> {
         if data.kind == CartKind::Tnt && (ignites || speed >= 0.01) {
             if data.fuse < 0 {
                 self.prime_cart(data, fx);
-                data.fuse = self.rng.next_int(20) + self.rng.next_int(20);
+                if data.fuse >= 0 {
+                    data.fuse = self.rng.next_int(20) + self.rng.next_int(20);
+                }
             }
             return;
         }

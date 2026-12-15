@@ -146,7 +146,17 @@ impl<P> Entity<P> {
 
     // Twenty to thirty nine more seconds of anger.
     fn renew_anger(&mut self, now: i64) {
-        let ticks = 400 + self.rng.next_int(381);
+        let mut ticks = 400 + self.rng.next_int(381);
+        if self.kind.name == "minecraft:zombified_piglin" {
+            let at = self.anger().and_then(|a| a.at).and_then(|g| g.id);
+            let Some(left) = crate::mob_hooks::piglin_anger(self, at, ticks) else {
+                if let Some(a) = self.anger_mut() {
+                    a.at = None;
+                }
+                return;
+            };
+            ticks = left;
+        }
         self.set_anger_end(now + i64::from(ticks));
     }
 

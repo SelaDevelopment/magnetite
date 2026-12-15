@@ -207,6 +207,9 @@ pub(crate) fn prime(game: &mut Game, id: i32, imminent: bool, powered_only: bool
     } else {
         fuse
     };
+    let Some(fuse) = magnetite_entity::mob_hooks::ignite(e, fuse) else {
+        return;
+    };
     e.meta
         .set(sulfur_cube::MAX_FUSE.index, MetaValue::Int(fuse));
     crate::dispense_entity::save_fuse(e, fuse);

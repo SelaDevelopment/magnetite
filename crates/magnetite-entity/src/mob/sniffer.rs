@@ -435,7 +435,7 @@ impl<P> Entity<P> {
                 if let Some(p) = look
                     && self.pos.distance_sqr(p.pos) > 9.0
                 {
-                    super::nav::move_to(self, level, p.pos, 1.0);
+                    super::nav::head_for(self, level, p.pos, Some(p.id), 1.0);
                 }
                 false
             }
@@ -482,7 +482,7 @@ impl<P> Entity<P> {
                 if self.pos.distance_sqr(p.pos) < close * close {
                     self.m().nav.stop();
                 } else if self.m().nav.is_done() || self.age.is_multiple_of(10) {
-                    super::nav::move_to(self, level, p.pos, 1.25);
+                    super::nav::head_for(self, level, p.pos, Some(p.id), 1.25);
                 }
             }
             None => {

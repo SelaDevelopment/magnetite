@@ -1259,6 +1259,9 @@ pub fn entity_listener_radius(kind: &str) -> Option<i32> {
 impl<P> Entity<P> {
     /// A mob ate.
     pub fn ate(&mut self, fx: &mut Vec<Effect>) {
+        if self.kind.name == "minecraft:sheep" && crate::mob_hooks::regrow_wool(self) {
+            return;
+        }
         self.game_event(GameEvent::Eat, fx);
         let Some(m) = self.mob_mut() else {
             return;

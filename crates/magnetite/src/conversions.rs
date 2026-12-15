@@ -200,13 +200,15 @@ impl Game {
         let mut fx = Vec::new();
         match e.kind.name {
             "minecraft:mooshroom" => e.mooshroom_struck(uuid, &mut fx),
-            "minecraft:creeper" => e.charge_creeper(),
+            "minecraft:creeper" => e.charge_creeper(bolt),
             "minecraft:pig" | "minecraft:villager" => {
                 let pig = e.kind.name == "minecraft:pig";
                 let Some(new) = e.conversion_of(how, difficulty) else {
                     return;
                 };
-                let Some(new) = transform(e, reason::LIGHTNING, new) else {
+                let new = magnetite_entity::mob_hooks::zap(e, bolt, new)
+                    .and_then(|new| transform(e, reason::LIGHTNING, new));
+                let Some(new) = new else {
                     // A stopped pig zap spares the pig and a villager takes the hit.
                     if !pig {
                         self.thunder_hit(id, bolt, pos);

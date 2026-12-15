@@ -343,14 +343,15 @@ impl<P> Entity<P> {
         let area = self.bbox().inflate(4.0, 2.0, 4.0);
         let mut near = Vec::new();
         level.entities_near(&area, &mut near);
+        near.retain(|n| {
+            n.alive
+                && crate::entity::is_living_kind(n.kind)
+                && magnetite_data::entities::by_id(n.kind)
+                    .is_some_and(|k| Aabb::of_entity(n.pos, k.width, k.height).intersects(&area))
+        });
         // The cloud settles on the first living thing within four blocks.
         let at = near
             .iter()
-            .filter(|n| n.alive && crate::entity::is_living_kind(n.kind))
-            .filter(|n| {
-                magnetite_data::entities::by_id(n.kind)
-                    .is_some_and(|k| Aabb::of_entity(n.pos, k.width, k.height).intersects(&area))
-            })
             .map(|n| n.pos)
             .find(|p| p.distance_sqr(self.pos) < 16.0)
             .unwrap_or(self.pos);
@@ -388,6 +389,10 @@ impl<P> Entity<P> {
                 options: ParticleOptions::Power(1.0),
             }),
         );
+        let targets: Vec<i32> = near.iter().map(|n| n.id).collect();
+        let Some(cloud) = crate::mob_hooks::dragon_fireball(self, cloud, &targets) else {
+            return;
+        };
         let silent = matches!(
             self.meta.get(base::DATA_SILENT.index),
             Some(MetaValue::Boolean(true))

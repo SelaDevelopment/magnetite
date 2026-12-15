@@ -1,6 +1,7 @@
 // Natural mob spawning.
 
 use crate::entities::LeaseView;
+use crate::plugin_events::{PreSpawn, natural_spawns, pre_spawn};
 use groups::{Ctx, Group};
 use magnetite_data::blocks;
 use magnetite_data::entities::{self, EntityTypeInfo};
@@ -164,13 +165,12 @@ fn key_chunk(k: u64) -> ChunkPos {
 }
 
 impl SpawnState {
-    /// Starts a tick with the spawning players and their chunks. Returns the changed chunks.
+    /// Starts a tick with the spawning players and their radius. Returns the changed chunks.
     pub fn begin(
         &self,
-        players: &[[f64; 3]],
+        players: &[([f64; 3], i32)],
         counted: &[[f64; 3]],
         respawn: Option<[i32; 3]>,
-        radius: i32,
         refresh: bool,
     ) -> Vec<(ChunkPos, bool)> {
         for p in &self.pending {
@@ -185,7 +185,7 @@ impl SpawnState {
         let mut set = self.chunks.write();
         let centers = players
             .iter()
-            .map(|p| (ChunkPos::of_block(p[0], p[2]), radius));
+            .map(|(p, radius)| (ChunkPos::of_block(p[0], p[2]), *radius));
         self.cover.lock().update(centers, |c, on| {
             if on {
                 set.insert(chunk_key(c.x, c.z));
@@ -862,6 +862,11 @@ fn spawn_in_chunk(
                 continue;
             };
             let kind = e.kind;
+            match pre_spawn(kind.name, p, SpawnReason::Natural, None) {
+                PreSpawn::Try => {}
+                PreSpawn::Cancelled => continue,
+                PreSpawn::Abort => return,
+            }
             if !valid_for_type(level, cat, e, p, d2, rng)
                 || !within_budget(level, state, kind.id, p)
             {
@@ -933,6 +938,7 @@ impl crate::game::Game {
     pub(crate) fn begin_spawning(&self) {
         let mut all = Vec::new();
         let mut counted = Vec::new();
+        let radius = self.config.view_distance.clamp(2, 8);
         for (id, _) in self.world_views() {
             let Some(s) = self.entities.published(*id).map(|p| p.read()) else {
                 continue;
@@ -943,16 +949,22 @@ impl crate::game::Game {
             if !counts {
                 continue;
             }
-            all.push([s.x, s.y, s.z]);
             // Safe because this runs on the tick thread between the stages.
             let spectator = unsafe { self.entities.get_shared(*id) }
                 .and_then(|e| e.player())
                 .is_some_and(|p| p.game_mode == magnetite_command::GameMode::Spectator);
+            let Some(around) = (if spectator {
+                Some(radius)
+            } else {
+                natural_spawns(*id, radius)
+            }) else {
+                continue;
+            };
+            all.push(([s.x, s.y, s.z], around));
             if s.alive && !spectator {
                 counted.push([s.x, s.y, s.z]);
             }
         }
-        let radius = self.config.view_distance.clamp(2, 8);
         use magnetite_command::rules::id as rule;
         let r = &self.world.cmd.rules;
         let dim = self.dims.active;
@@ -964,7 +976,7 @@ impl crate::game::Game {
         let respawn = (dim == 0).then(|| self.spawn.map(|c| c.floor() as i32));
         let changes = self
             .mob_spawn
-            .begin(&all, &counted, respawn, radius, self.tick % 10 == 1);
+            .begin(&all, &counted, respawn, self.tick % 10 == 1);
         self.track_costed(changes);
         self.collect_charges(r.bool(rule::SPAWN_MOBS));
     }

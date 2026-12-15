@@ -13,6 +13,8 @@ const STUNG: i8 = 4;
 const NECTAR: i8 = 8;
 /// Ticks between two tries to sting.
 const REST: i32 = 20;
+/// Ticks a bee waits after a plugin kept it out of a hive.
+const BARRED: i32 = 400;
 /// Ticks under water a bee stands.
 const SOAKED: i32 = 20;
 
@@ -28,6 +30,8 @@ pub struct BeeState {
     since_sting: i32,
     // Ticks under water without a break.
     soaked: i32,
+    // Ticks it stays out of every hive.
+    barred: i32,
 }
 
 impl BeeState {
@@ -162,8 +166,9 @@ impl<P> Entity<P> {
             return;
         }
         st.timer -= 1;
+        st.barred = (st.barred - 1).max(0);
         let pos = self.pos;
-        if st.nectar && stung {
+        if st.nectar && (stung || st.barred > 0) {
             // A bee without its sting stays out of the hive.
         } else if st.nectar {
             if st.hive.is_none() && st.timer <= 0 {
@@ -175,7 +180,9 @@ impl<P> Entity<P> {
                 if !is_hive(level.block(h[0], h[1], h[2])) {
                     st.hive = None;
                 } else if at.distance_sqr(pos) < 4.0 {
-                    if let Some(tag) = crate::nbt::entity_to_nbt(self) {
+                    if crate::mob_hooks::enter_block(self, h) {
+                        st.barred = BARRED;
+                    } else if let Some(tag) = crate::nbt::entity_to_nbt(self) {
                         fx.push(Effect::HiveEnter {
                             pos: h,
                             nectar: true,

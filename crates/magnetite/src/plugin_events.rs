@@ -951,6 +951,37 @@ pub(crate) fn pre_spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i3
     }
 }
 
+/// The event before the server tries a spawn. Phantoms name the player they come for.
+pub(crate) fn pre_spawn(
+    kind: &str,
+    pos: [i32; 3],
+    reason: SpawnReason,
+    player: Option<i32>,
+) -> PreSpawn {
+    let Some(v) = hooks::fire(ids::PRE_SPAWN, |p| {
+        p.str(kind).pos(pos).str(reason.name());
+        p.int(player.unwrap_or(-1));
+    }) else {
+        return PreSpawn::Try;
+    };
+    match (v.cancelled(), v.has(ABORT_SPAWN)) {
+        (false, _) => PreSpawn::Try,
+        (true, false) => PreSpawn::Cancelled,
+        (true, true) => PreSpawn::Abort,
+    }
+}
+
+/// Whether mobs spawn around a player. Returns the radius in chunks and none when cancelled.
+pub(crate) fn natural_spawns(player: i32, radius: i32) -> Option<i32> {
+    let Some(mut a) = hooks::fire(ids::NATURAL_SPAWNS, |p| {
+        p.int(player).int(radius);
+    }) else {
+        return Some(radius);
+    };
+    let radius = a.int().unwrap_or(radius);
+    (!a.cancelled() && radius >= 0).then_some(radius)
+}
+
 /// What plugins say to a player that wants to sleep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum BedAnswer {

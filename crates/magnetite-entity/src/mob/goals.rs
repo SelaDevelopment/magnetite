@@ -98,9 +98,10 @@ enum Kind {
         dtype: &'static str,
         stationary: bool,
     },
-    CubeJump {
-        next: i32,
-    },
+    /// A hopping goal of a slime or magma cube.
+    Cube(super::cube::CubeGoal),
+    /// What an enderman does about players who look at it.
+    Stare(super::stare::StareGoal),
     FollowOwner {
         delay: i32,
     },
@@ -305,7 +306,6 @@ impl Kind {
         match self {
             Kind::Float => match mob {
                 "fox" => "fox_float",
-                "slime" | "magma_cube" => "cube_mob_float",
                 _ => "float",
             },
             Kind::Panic { .. } => match mob {
@@ -357,7 +357,8 @@ impl Kind {
             Kind::EatBlock { .. } => "eat_block",
             Kind::OfferFlower { .. } => "iron_golem_offer_flower",
             Kind::Caster { .. } => "ranged_attack",
-            Kind::CubeJump { .. } => "cube_mob_keep_on_jumping",
+            Kind::Cube(t) => t.name(),
+            Kind::Stare(t) => t.name(),
             Kind::FollowOwner { .. } => "follow_owner",
             Kind::Ram { .. } => "ram",
             Kind::RaidPath { .. } => "raider_pathfind_to_raid",
@@ -435,7 +436,8 @@ impl Kind {
             Kind::EatBlock { .. } => "EatBlockGoal",
             Kind::OfferFlower { .. } => "OfferFlowerGoal",
             Kind::Caster { .. } | Kind::Spell(_) => "RangedAttackGoal",
-            Kind::CubeJump { .. } => "SlimeKeepOnJumpingGoal",
+            Kind::Cube(t) => t.debug_name(),
+            Kind::Stare(t) => t.debug_name(),
             Kind::FollowOwner { .. } => "FollowOwnerGoal",
             Kind::Ram { .. } => "RamGoal",
             Kind::RaidPath { .. } => "PathfindToRaidGoal",
@@ -966,7 +968,12 @@ impl GoalSelector {
                     "wolf" => s.add_anger(4, 8, true),
                     "polar_bear" => s.add_anger(3, 5, false),
                     "iron_golem" => s.add_anger(3, 4, false),
-                    "enderman" => s.add_anger(1, 4, false),
+                    "enderman" => {
+                        use super::stare::StareGoal as L;
+                        s.add(1, JUMP | MOVE, Kind::Stare(L::Freeze));
+                        s.add(1, TARGET, Kind::Stare(L::find()));
+                        s.add_anger(1, 4, false);
+                    }
                     _ => {}
                 }
             }
@@ -990,13 +997,24 @@ impl GoalSelector {
                 s.add(2, TARGET, target(false));
             }
             Species::Cube => {
-                s.add(0, JUMP, Kind::Float);
-                s.add(1, JUMP, Kind::CubeJump { next: 20 });
-                s.add(3, MOVE | LOOK, melee());
-                s.add(5, MOVE, stroll(1.0));
-                s.add(6, LOOK, look(8.0));
-                s.add(1, TARGET, revenge());
-                s.add(2, TARGET, target(false));
+                use super::cube::CubeGoal as C;
+                use super::zombie_targets::{Prey, ZombieTarget as Z};
+                s.add(1, JUMP | MOVE, Kind::Cube(C::Float));
+                let turn = C::Turn {
+                    next: 0,
+                    chosen: None,
+                };
+                s.add(4, LOOK, Kind::Cube(turn));
+                s.add(5, JUMP | MOVE, Kind::Cube(C::Hop));
+                if name != "sulfur_cube" {
+                    s.add(2, LOOK, Kind::Cube(C::Attack { tired: 0 }));
+                    s.add(1, TARGET, target(false));
+                    s.add(
+                        3,
+                        TARGET,
+                        Kind::Zombie(Z::nearest(Prey::IronGolem, 10, true)),
+                    );
+                }
             }
             Species::Flyer => {
                 let style = match name {
@@ -1650,7 +1668,6 @@ fn every_tick(g: &Goal) -> bool {
             | Kind::Breed { .. }
             | Kind::Fly { .. }
             | Kind::Caster { .. }
-            | Kind::CubeJump { .. }
             | Kind::Ram { .. }
             | Kind::Boom { .. }
             | Kind::RaidPath { .. }
@@ -1661,6 +1678,7 @@ fn every_tick(g: &Goal) -> bool {
         || matches!(&g.kind, Kind::Grief(t) if t.every_tick())
         || matches!(&g.kind, Kind::Drowned(t) if t.every_tick())
         || matches!(&g.kind, Kind::BreakDoor(_))
+        || matches!(&g.kind, Kind::Cube(t) if t.every_tick())
 }
 
 pub(crate) fn should_panic<P>(e: &mut Entity<P>, now: u64) -> bool {
@@ -1678,13 +1696,13 @@ pub(crate) fn should_panic<P>(e: &mut Entity<P>, now: u64) -> bool {
 }
 
 // A ray between the eyes must not hit a block.
-fn line_of_sight<P>(e: &Entity<P>, level: &impl Level, p: &NearPlayer) -> bool {
+pub(super) fn line_of_sight<P>(e: &Entity<P>, level: &impl Level, p: &NearPlayer) -> bool {
     let from = Vec3::new(e.pos.x, e.pos.y + e.eye_height(), e.pos.z);
     let to = Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z);
     e.clip(level, from, to).is_none()
 }
 
-fn live_target<P>(e: &mut Entity<P>, level: &impl Level) -> Option<NearPlayer> {
+pub(super) fn live_target<P>(e: &mut Entity<P>, level: &impl Level) -> Option<NearPlayer> {
     let id = e.m().x.target?;
     level
         .player(id)
@@ -1793,20 +1811,7 @@ pub(crate) fn cube_wanders<P>(e: &Entity<P>) -> bool {
         != Some(0)
 }
 
-// The goals of a cube mob only run while it may wander.
-fn cube_held<P>(g: &Goal, e: &Entity<P>) -> bool {
-    e.mob().is_some_and(|m| m.species == Species::Cube)
-        && matches!(
-            g.kind,
-            Kind::Float | Kind::CubeJump { .. } | Kind::Melee { .. } | Kind::Stroll { .. }
-        )
-        && !cube_wanders(e)
-}
-
 fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
-    if cube_held(g, e) {
-        return false;
-    }
     match &mut g.kind {
         Kind::Turtle(t) => super::turtle::can_use(t, e, level),
         Kind::Spell(t) => super::spells::can_use(t, e, level),
@@ -1820,6 +1825,8 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
         Kind::Spear(_) => super::spear::can_use(e, level),
         Kind::Village(t) => t.can_use(e, level),
         Kind::BreakDoor(t) => t.can_use(e, level),
+        Kind::Cube(t) => super::cube::can_use(t, e, level),
+        Kind::Stare(t) => super::stare::can_use(t, e, level),
         Kind::Plugin(p) => {
             // Each answer serves one selection.
             p.asked |= ASKED_USE;
@@ -1898,7 +1905,7 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
             let Some(t) = live_target(e, level) else {
                 return false;
             };
-            *path = nav::plan(e, level, t.pos);
+            *path = nav::plan_for(e, level, t.pos, Some(t.id));
             (path.is_some() || within_reach(e, &t)) && super::drowned::may_attack(e, level)
         }
         Kind::Target {
@@ -1922,6 +1929,10 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
                 return false;
             };
             if *must_see && !line_of_sight(e, level, &p) {
+                return false;
+            }
+            // Cubes only hunt players on about their own height.
+            if e.hops() && (p.pos.y - e.pos.y).abs() > 4.0 {
                 return false;
             }
             // A drowned hunts players by day only in the water.
@@ -2068,7 +2079,6 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
         }
         Kind::Fly { .. } | Kind::Caster { .. } => live_target(e, level).is_some(),
         Kind::Wander { .. } => e.m().x.fly_to.is_none(),
-        Kind::CubeJump { .. } => true,
         Kind::FollowOwner { .. } => {
             if e.m().x.sitting {
                 return false;
@@ -2100,9 +2110,6 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
 }
 
 fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
-    if cube_held(g, e) {
-        return false;
-    }
     match &mut g.kind {
         Kind::Turtle(t) => super::turtle::can_continue(t, e, level),
         Kind::Spell(t) => super::spells::can_continue(t, e, level),
@@ -2116,6 +2123,8 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         Kind::Spear(t) => super::spear::can_continue(t, e, level),
         Kind::Village(t) => t.can_continue(e),
         Kind::BreakDoor(t) => t.can_continue(e, level),
+        Kind::Cube(t) => super::cube::can_continue(t, e, level),
+        Kind::Stare(t) => super::stare::can_continue(t, e, level),
         Kind::Plugin(p) => {
             p.asked |= ASKED_STAY;
             p.can_stay
@@ -2217,7 +2226,6 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
         }
         Kind::Fly { .. } | Kind::Caster { .. } => live_target(e, level).is_some(),
         Kind::Wander { .. } => e.m().x.fly_to.is_some(),
-        Kind::CubeJump { .. } => true,
         Kind::FollowOwner { .. } => {
             let Some(o) = e.m().x.owner else {
                 return false;
@@ -2245,6 +2253,8 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
         Kind::Spear(t) => super::spear::start(t, e),
         Kind::Village(t) => t.start(e),
         Kind::BreakDoor(t) => t.start(),
+        Kind::Cube(t) => super::cube::start(t),
+        Kind::Stare(t) => super::stare::start(t, e),
         Kind::Plugin(p) => {
             // A fresh run asks shouldActivate again before the next start.
             p.can_use = false;
@@ -2326,7 +2336,7 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
         }
         Kind::Breed { time, .. } => *time = 0,
         Kind::FollowParent { delay, .. } | Kind::FollowOwner { delay } => *delay = 0,
-        Kind::Fly { .. } | Kind::Caster { .. } | Kind::CubeJump { .. } => {}
+        Kind::Fly { .. } | Kind::Caster { .. } => {}
         Kind::Wander { wait } => *wait = 0,
     }
 }
@@ -2349,6 +2359,8 @@ fn stop<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Spear(_) => super::spear::stop(e, fx),
         Kind::Village(t) => t.stop(e),
         Kind::BreakDoor(t) => t.stop(e, fx),
+        Kind::Cube(_) => {}
+        Kind::Stare(t) => super::stare::stop(t, e, level),
         Kind::Plugin(p) => p.record(plugin_event::STOP),
         Kind::EatBlock { timer } => *timer = 0,
         Kind::OfferFlower { timer, gift } => {
@@ -2404,6 +2416,8 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
         Kind::Drowned(t) => super::drowned::tick(t, e, level),
         Kind::Spear(t) => super::spear::tick(t, e, level, fx),
         Kind::BreakDoor(t) => t.tick(e, level, fx),
+        Kind::Cube(t) => super::cube::tick(t, e, level),
+        Kind::Stare(t) => super::stare::tick(t, e, level, fx),
         Kind::Plugin(p) => p.record(plugin_event::TICK),
         Kind::OfferFlower { timer, gift } => {
             if let Some(at) = gift.and_then(|id| gift_pos(e, level, id)) {
@@ -2443,7 +2457,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             if e.m().x.fly_mode != 0 {
                 e.m().x.fly_to = Some(mid);
             } else if e.m().nav.is_done() || e.age.is_multiple_of(10) {
-                nav::move_to(e, level, t.pos, 1.2);
+                nav::chase(e, level, &t, 1.2);
             }
             if *cd <= 0 && e.pos.distance_sqr(t.pos) < *reach_sqr {
                 *cd = 20;
@@ -2516,7 +2530,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 return;
             }
             if *timer % 4 == 0 || e.m().nav.is_done() {
-                nav::move_to(e, level, t.pos, 3.0);
+                nav::chase(e, level, &t, 3.0);
             }
             if e.pos.distance_sqr(t.pos) < 3.5 {
                 let dmg = e.m().x.attack;
@@ -2622,7 +2636,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 } else if d > 256.0 {
                     *recalc += 5;
                 }
-                if !nav::move_to(e, level, t.pos, *speed) {
+                if !nav::chase(e, level, &t, *speed) {
                     *recalc += 15;
                 }
             }
@@ -2669,7 +2683,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             if d <= *radius_sqr && *see_time >= 20 {
                 e.m().nav.stop();
             } else if e.m().nav.is_done() {
-                nav::move_to(e, level, t.pos, *speed);
+                nav::chase(e, level, &t, *speed);
             }
             let eye = Vec3::new(t.pos.x, t.pos.y + t.eye_height, t.pos.z);
             e.m().look.set_look_at(eye);
@@ -2729,7 +2743,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 // Swimmers steer straight at the partner.
                 e.m().x.fly_to = Some(p.pos);
             } else if e.m().nav.is_done() || *time % 10 == 0 {
-                nav::move_to(e, level, p.pos, 1.0);
+                nav::head_for(e, level, p.pos, Some(p.id), 1.0);
             }
             *time += 1;
             if *time >= 60 && e.pos.distance_sqr(p.pos) < 9.0 {
@@ -2898,16 +2912,9 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                     if e.m().x.fly_mode != 0 {
                         e.m().x.fly_to = Some(t.pos + Vec3::new(0.0, 1.0, 0.0));
                     } else if e.m().nav.is_done() {
-                        nav::move_to(e, level, t.pos, 1.0);
+                        nav::chase(e, level, &t, 1.0);
                     }
                 }
-            }
-        }
-        Kind::CubeJump { next } => {
-            *next -= 1;
-            if *next <= 0 && e.on_ground {
-                *next = 20 + e.rng.next_int(40);
-                e.m().jump_requested = true;
             }
         }
         Kind::FollowOwner { delay } => {
@@ -2920,7 +2927,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                 e.m()
                     .look
                     .set_look_at(Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z));
-                nav::move_to(e, level, p.pos, 1.0);
+                nav::head_for(e, level, p.pos, Some(p.id), 1.0);
             }
         }
         Kind::FollowParent { parent, delay } => {
@@ -2935,7 +2942,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
             let mut near = Vec::new();
             near_kin(e, level, 8.0, &mut near);
             if let Some(p) = near.iter().find(|n| n.id == pid) {
-                nav::move_to(e, level, p.pos, 1.0);
+                nav::head_for(e, level, p.pos, Some(p.id), 1.0);
             }
         }
     }

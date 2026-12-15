@@ -725,19 +725,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<
         }
         "phase" if name == "ender_dragon" => {
             use magnetite_entity::mob::Phase;
-            let phase = match v.int()? {
-                0 => Phase::Hold,
-                1 => Phase::Strafe,
-                2 => Phase::LandingApproach,
-                3 => Phase::Landing,
-                4 => Phase::Takeoff,
-                5 => Phase::Flaming,
-                6 => Phase::Scanning,
-                7 => Phase::Attacking,
-                8 => Phase::Charging,
-                9 => Phase::Dying,
-                _ => return None,
-            };
+            let phase = Phase::of(v.int()?)?;
             e.mob()?.x.boss.as_ref()?;
             e.set_phase(phase);
         }

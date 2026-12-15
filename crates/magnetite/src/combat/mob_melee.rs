@@ -165,6 +165,13 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
             smash(game, attacker, target, fall);
         }
         let mut fx = blow.after_hit(game);
+        // A hit of a slime squelches.
+        if let Some(a) = game.entities.get_mut(attacker)
+            && matches!(a.kind.name, "minecraft:slime" | "minecraft:magma_cube")
+        {
+            let pitch = (a.rng.next_float() - a.rng.next_float()) * 0.2 + 1.0;
+            a.play_sound("minecraft:entity.slime.attack", 1.0, pitch, &mut fx);
+        }
         // A frostbite hit chills what it hurt.
         let frostbite = game
             .entities

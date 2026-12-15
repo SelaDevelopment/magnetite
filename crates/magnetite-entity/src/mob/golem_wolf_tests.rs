@@ -3,9 +3,9 @@
 use super::copper_golem::{MobWork, WAXED, put_into, take_from};
 use super::wolf_armor::crackiness;
 use crate::entity::{
-    ContainerFacts, DamageSource, Effect, Entity, GameOp, Level, NearPlayer, spawned,
+    ContainerFacts, DamageSource, Effect, Entity, GameOp, Level, NearEntity, NearPlayer, spawned,
 };
-use crate::math::{Rng, Vec3};
+use crate::math::{Aabb, Rng, Vec3};
 use crate::mob::equip::{BODY, MAINHAND};
 use crate::mob::new_mob;
 use crate::physics::BlockView;
@@ -65,6 +65,20 @@ impl Level for World {
     }
     fn player(&self, id: i32) -> Option<NearPlayer> {
         self.player.filter(|p| p.id == id)
+    }
+    fn entities_near(&self, _: &Aabb, out: &mut Vec<NearEntity>) {
+        let kind = magnetite_data::entities::by_name("player").unwrap();
+        out.extend(self.player.map(|p| NearEntity {
+            id: p.id,
+            kind: kind.id,
+            size: crate::Size::of_id(kind.id),
+            pos: p.pos,
+            alive: true,
+            attackable: p.attackable,
+            is_player: true,
+            love: false,
+            adult: true,
+        }));
     }
     fn containers_near(&self, _c: [i32; 3], _h: i32, _v: i32, out: &mut Vec<ContainerFacts>) {
         out.extend(self.chests.borrow().iter().cloned());

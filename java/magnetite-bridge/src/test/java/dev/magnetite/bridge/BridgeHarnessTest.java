@@ -1751,6 +1751,7 @@ class BridgeHarnessTest {
     void blockEventsReadThePayloadsRustBuilds() throws Exception {
         BlockEventHarness.run(BridgeHarnessTest::onServer);
         MenuEventHarness.run(BridgeHarnessTest::onServer);
+        MobEventHarness.run(BridgeHarnessTest::onServer);
     }
 
     @Test

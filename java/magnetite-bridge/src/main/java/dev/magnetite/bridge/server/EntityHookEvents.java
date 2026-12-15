@@ -1,5 +1,6 @@
 package dev.magnetite.bridge.server;
 
+import com.destroystokyo.paper.event.entity.ProjectileCollideEvent;
 import dev.magnetite.bridge.Wire;
 import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.inventory.ItemCodec;
@@ -22,6 +23,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Item;
 import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Piglin;
+import org.bukkit.entity.Player;
 import org.bukkit.entity.Projectile;
 import org.bukkit.entity.ThrownPotion;
 import org.bukkit.event.Event;
@@ -207,8 +209,21 @@ final class EntityHookEvents {
             return NONE;
         }
         ProjectileHitEvent event = new ProjectileHitEvent(p, hitEntity, block, face);
-        MagnetiteMob.duringShot(p, shooter, () -> call(e, event));
+        MagnetiteMob.duringShot(p, shooter, () -> {
+            event.setCancelled(hitEntity != null && passes(e, p, hitEntity));
+            call(e, event);
+        });
         return EventIn.result(event.isCancelled()).toBytes();
+    }
+
+    // True when a projectile flies through an entity. It never hits players its shooter can not see.
+    private static boolean passes(EventIn e, Projectile projectile, Entity hit) {
+        if (projectile.getShooter() instanceof Player by && hit instanceof Player other && !by.canSee(other)) {
+            return true;
+        }
+        ProjectileCollideEvent event = new ProjectileCollideEvent(projectile, hit);
+        call(e, event);
+        return event.isCancelled();
     }
 
     // Entity. Result cancel and new target.

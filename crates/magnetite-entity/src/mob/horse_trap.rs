@@ -50,10 +50,19 @@ impl<P> Entity<P> {
         if self.m().x.no_ai {
             return;
         }
-        let near = level
-            .nearest_player(self.pos, TRAP_RANGE)
-            .filter(|p| !level.spectator(p.id));
-        if near.is_none() {
+        if level.nearest_player(self.pos, TRAP_RANGE).is_none() {
+            return;
+        }
+        let mut near = Vec::new();
+        let area = self.bbox().inflate(TRAP_RANGE, TRAP_RANGE, TRAP_RANGE);
+        level.entities_near(&area, &mut near);
+        let players: Vec<i32> = near
+            .iter()
+            .filter(|n| n.is_player && n.alive && !level.spectator(n.id))
+            .filter(|n| n.pos.distance_sqr(self.pos) < TRAP_RANGE * TRAP_RANGE)
+            .map(|n| n.id)
+            .collect();
+        if players.is_empty() || crate::mob_hooks::horse_trap(self, &players) {
             return;
         }
         // The trap springs.

@@ -2,6 +2,7 @@
 
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::math::{Aabb, Vec3, mth};
+use crate::mob_hooks;
 use magnetite_data::entity_data::{ender_dragon, wither_boss};
 use magnetite_protocol::types::MetaValue;
 use magnetite_text::Component;
@@ -37,6 +38,27 @@ pub enum Phase {
     Charging = 8,
     /// Dying with beams of light.
     Dying = 9,
+}
+
+impl Phase {
+    /// The phase with a network id.
+    pub fn of(id: i32) -> Option<Self> {
+        use Phase::*;
+        [
+            Hold,
+            Strafe,
+            LandingApproach,
+            Landing,
+            Takeoff,
+            Flaming,
+            Scanning,
+            Attacking,
+            Charging,
+            Dying,
+        ]
+        .into_iter()
+        .find(|p| *p as i32 == id)
+    }
 }
 
 /// Purple.
@@ -134,7 +156,7 @@ fn perch_y(level: &impl Level, x: i32, z: i32) -> f64 {
 }
 
 impl<P> Entity<P> {
-    fn boss(&mut self) -> &mut Boss {
+    pub(super) fn boss(&mut self) -> &mut Boss {
         self.m().x.boss.as_deref_mut().expect("boss state")
     }
 
@@ -157,6 +179,15 @@ impl<P> Entity<P> {
 
     /// Switches the dragon to a phase.
     pub fn set_phase(&mut self, phase: Phase) {
+        let old = self.boss().phase;
+        let phase = if old == phase {
+            phase
+        } else {
+            match mob_hooks::dragon_phase(self, old as i32, phase as i32) {
+                Some(to) => Phase::of(to).unwrap_or(phase),
+                None => return,
+            }
+        };
         self.boss().phase = phase;
         self.boss().timer = 0;
         self.boss().shot = false;
@@ -177,6 +208,11 @@ impl<P> Entity<P> {
     pub(crate) fn dragon_dies(&mut self) {
         self.m().dead = true;
         self.set_phase(Phase::Dying);
+        // A dragon kept out of its last phase lives on.
+        if self.boss().phase != Phase::Dying {
+            self.m().dead = false;
+            self.set_health(1.0);
+        }
     }
 
     fn dragon_ai(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
@@ -241,7 +277,9 @@ impl<P> Entity<P> {
                             false,
                             crate::entity::entity_rng(),
                         );
-                        fx.push(Effect::Spawn(Box::new(ball)));
+                        if let Some(ball) = mob_hooks::dragon_breath(self, ball) {
+                            fx.push(Effect::Spawn(Box::new(ball)));
+                        }
                         self.play_sound("minecraft:entity.ender_dragon.shoot", 5.0, 1.0, fx);
                     }
                     if self.boss().shot && timer > 40 || timer > 200 {
@@ -385,12 +423,10 @@ impl<P> Entity<P> {
             particle: particle as i32,
         };
         let at = Vec3::new(self.pos.x, self.pos.y, self.pos.z);
-        fx.push(Effect::Spawn(Box::new(crate::potion::new_cloud(
-            0,
-            at,
-            data,
-            crate::entity::entity_rng(),
-        ))));
+        let cloud = crate::potion::new_cloud(0, at, data, crate::entity::entity_rng());
+        if let Some(cloud) = mob_hooks::dragon_breath(self, cloud) {
+            fx.push(Effect::Spawn(Box::new(cloud)));
+        }
     }
 
     // Players touching the wings are hit and thrown.

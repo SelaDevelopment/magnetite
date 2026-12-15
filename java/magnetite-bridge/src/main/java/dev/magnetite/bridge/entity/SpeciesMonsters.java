@@ -14,6 +14,7 @@ import static dev.magnetite.bridge.entity.MobState.text;
 import static dev.magnetite.bridge.entity.SpeciesCommon.kind;
 
 import com.destroystokyo.paper.entity.RangedEntity;
+import com.destroystokyo.paper.event.entity.CreeperIgniteEvent;
 import dev.magnetite.bridge.inventory.MobInventories;
 import dev.magnetite.bridge.world.StateBlockData;
 import java.util.Arrays;
@@ -73,6 +74,8 @@ import org.bukkit.entity.Witch;
 import org.bukkit.entity.Wither;
 import org.bukkit.entity.Zombie;
 import org.bukkit.entity.ZombieVillager;
+import org.bukkit.event.entity.CreeperPowerEvent.PowerCause;
+import org.bukkit.event.entity.CreeperPowerEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.material.MaterialData;
 import org.jspecify.annotations.Nullable;
@@ -99,15 +102,30 @@ final class SpeciesMonsters {
         cubes();
     }
 
+    // Lights or puts out a creeper unless a plugin stops it.
+    private static @Nullable Object light(int id, Creeper creeper, boolean lit) {
+        if (flag(id, "ignited") == lit) {
+            return null;
+        }
+        CreeperIgniteEvent event = new CreeperIgniteEvent(creeper, lit);
+        return event.callEvent() ? put(id, "ignited", event.isIgnited()) : null;
+    }
+
     private static void creeper() {
         Class<?> c = Creeper.class;
-        bool(c, "isPowered", "setPowered", "powered");
-        bool(c, "isIgnited", "setIgnited", "ignited");
-        on(c, "ignite", 0, (id, s, a) -> put(id, "ignited", true));
+        on(c, "isPowered", 0, (id, s, a) -> flag(id, "powered"));
+        on(c, "setPowered", 1, (id, s, a) -> {
+            boolean powered = (Boolean) a[0];
+            PowerCause cause = powered ? PowerCause.SET_ON : PowerCause.SET_OFF;
+            return new CreeperPowerEvent((Creeper) s, cause).callEvent() ? put(id, "powered", powered) : null;
+        });
+        on(c, "isIgnited", 0, (id, s, a) -> flag(id, "ignited"));
+        on(c, "setIgnited", 1, (id, s, a) -> light(id, (Creeper) s, (Boolean) a[0]));
+        on(c, "ignite", 0, (id, s, a) -> light(id, (Creeper) s, true));
         on(c, "ignite", 1, (id, s, a) -> {
             Entity by = (Entity) Objects.requireNonNull(a[0], "entity");
             putLocal(id, "igniter", by.getEntityId());
-            return put(id, "ignited", true);
+            return light(id, (Creeper) s, true);
         });
         on(c, "getIgniter", 0, (id, s, a) -> MobState.entity(((Number) local(id, "igniter", -1)).longValue()));
         integer(c, "getFuseTicks", "setFuseTicks", "fuse_ticks", 0);

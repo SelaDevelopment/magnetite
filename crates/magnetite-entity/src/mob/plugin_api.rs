@@ -285,11 +285,12 @@ impl<P> Entity<P> {
 
     /// Experience a player kill gives.
     pub fn mob_xp_reward(&mut self) -> i32 {
-        let Some((species, name)) = self.mob().map(|m| (m.species, m.x.name)) else {
+        let Some((species, name, size)) = self.mob().map(|m| (m.species, m.x.name, m.x.size))
+        else {
             return 0;
         };
         let baby = self.is_young();
-        super::state::base_xp(species, name, baby, &mut self.rng)
+        super::state::base_xp(species, name, baby, size, &mut self.rng)
     }
 
     /// Melee damage of the mob.

@@ -6,6 +6,7 @@ use super::random_pos::{self, bottom_center};
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::gameevent::{GameEvent, center, containing};
 use crate::math::{Vec3, mth};
+use crate::mob_hooks::{TurtleAct, turtle};
 use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::turtle::{HAS_EGG, LAYING_EGG};
 use magnetite_protocol::types::MetaValue;
@@ -379,7 +380,8 @@ pub(crate) fn can_use<P>(g: &mut TurtleGoal, e: &mut Entity<P>, level: &impl Lev
         TurtleGoal::GoHome { .. } => {
             return !baby
                 && (egg
-                    || e.rng.next_int(reduced(700)) == 0 && !near_center(home.pos, e.pos, 64.0));
+                    || e.rng.next_int(reduced(700)) == 0 && !near_center(home.pos, e.pos, 64.0))
+                && turtle(e, TurtleAct::GoHome, home.pos, 0).is_some();
         }
         TurtleGoal::Travel { .. } => return !home.going_home && !egg && e.in_water,
     };
@@ -570,15 +572,18 @@ fn lay_egg_tick<P>(m: MoveToBlock, e: &mut Entity<P>, level: &impl Level, fx: &m
     }
     let counter = e.home_state().map_or(0, |h| h.lay_counter);
     if counter < 1 {
-        e.set_laying_egg(true);
+        let dig = turtle(e, TurtleAct::Dig, m.target, 0).is_some();
+        e.set_laying_egg(dig);
     } else if counter > 200 {
         let at = containing(e.pos.to_array());
         let pitch = 0.9 + e.rng.next_float() * 0.2;
         let seed = e.rng.next_long();
         let egg = [m.target[0], m.target[1] + 1, m.target[2]];
         let eggs = e.rng.next_int(4) + 1;
-        let state = blocks::by_name("turtle_egg")
-            .and_then(|b| b.state_with(&[("eggs", &eggs.to_string()), ("hatch", "0")]));
+        let state = turtle(e, TurtleAct::Lay, egg, eggs).and_then(|eggs| {
+            blocks::by_name("turtle_egg")
+                .and_then(|b| b.state_with(&[("eggs", &eggs.to_string()), ("hatch", "0")]))
+        });
         // A turtle needs leave to lay.
         let who = crate::entity_events::Who::of(e);
         let allowed = state.filter(|&s| !crate::entity_events::change_block(who, egg, s));

@@ -38,6 +38,7 @@ mod math;
 mod meta;
 mod missile;
 pub mod mob;
+pub mod mob_hooks;
 pub mod nbt;
 mod orb;
 mod owner;

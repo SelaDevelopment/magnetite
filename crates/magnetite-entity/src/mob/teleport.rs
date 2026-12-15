@@ -3,6 +3,7 @@
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::gameevent::{GameEvent, containing};
 use crate::math::{Aabb, Vec3};
+use crate::mob_hooks::{self, escape};
 use magnetite_data::blocks::{self, Fluid};
 
 fn tag_has(state: u32, tag: &str) -> bool {
@@ -234,7 +235,15 @@ impl<P> Entity<P> {
         let name = self.m().x.name;
         let tries = std::mem::take(&mut self.m().x.teleports);
         match name {
-            "enderman" => {
+            "enderman" if tries > 0 => {
+                let why = if tries > 1 {
+                    escape::INDIRECT
+                } else {
+                    escape::CRITICAL_HIT
+                };
+                if mob_hooks::enderman_escape(self, why) {
+                    return;
+                }
                 for _ in 0..tries {
                     if self.enderman_teleport(level, fx) {
                         break;
@@ -254,13 +263,15 @@ impl<P> Entity<P> {
         if self.m().x.name != "enderman" {
             return;
         }
+        self.enderman_rage();
         let p = containing(self.pos.to_array());
         let bright = level.light_at(p[0], p[1], p[2]) as f32 / 15.0;
         if level.is_day()
-            && self.age >= 600
+            && self.age >= self.m().x.provoked + 600
             && bright > 0.5
             && level.sees_sky(p[0], p[1], p[2])
             && self.rng.next_float() * 30.0 < (bright - 0.4) * 2.0
+            && !mob_hooks::enderman_escape(self, escape::RUNAWAY)
         {
             self.set_target(level, None, crate::entity_events::reason::UNKNOWN);
             self.enderman_teleport(level, fx);

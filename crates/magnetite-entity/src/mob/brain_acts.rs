@@ -499,8 +499,9 @@ impl<P> Entity<P> {
             self.broadcast_event(14, fx);
             if self.profession() == "none"
                 && let Some(p) = level.poi_at(pot).and_then(|h| profession_for(&h.kind.name))
+                && let Some(p) = crate::mob_hooks::career(self, p, true)
             {
-                self.set_profession(p);
+                self.set_profession(&p);
                 self.refresh_brain(b, level, now, fx);
             }
         }
@@ -509,8 +510,11 @@ impl<P> Entity<P> {
                 .mob()
                 .and_then(|m| m.x.trading.as_deref())
                 .is_some_and(|t| t.xp == 0 && t.level <= 1);
-            if !matches!(self.profession(), "none" | "nitwit") && level_ok {
-                self.set_profession("none");
+            if !matches!(self.profession(), "none" | "nitwit")
+                && level_ok
+                && let Some(p) = crate::mob_hooks::career(self, "none", false)
+            {
+                self.set_profession(&p);
                 self.refresh_brain(b, level, now, fx);
             }
         }

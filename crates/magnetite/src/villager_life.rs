@@ -1,6 +1,7 @@
 // The game side of villager brains.
 
 use crate::game::Game;
+use crate::plugin_events::{PreSpawn, pre_spawn};
 use magnetite_data::entity_data::villager as vdata;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
@@ -391,6 +392,11 @@ impl Game {
                 && (1..3).all(|dy| empty_spawn_block(self.bs([at[0], at[1] + dy, at[2]]), true));
             if !fits {
                 continue;
+            }
+            match pre_spawn(kind.name, at, SpawnReason::VillageDefense, None) {
+                PreSpawn::Try => {}
+                PreSpawn::Cancelled => continue,
+                PreSpawn::Abort => return false,
             }
             let pos = Vec3::new(at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5);
             if let Some(mut golem) = new_mob(0, kind, pos, entity_rng()) {

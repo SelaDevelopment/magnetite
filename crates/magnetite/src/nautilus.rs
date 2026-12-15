@@ -5,7 +5,6 @@ use crate::packets::PlayerCtx;
 use magnetite_data::entity_data::ageable_mob;
 use magnetite_data::registries::ITEM;
 use magnetite_entity::mob::nautilus::nautilus_bucket_food;
-use magnetite_entity::mob::state::LOVE_TICKS;
 use magnetite_entity::{Effect, Vec3, entity_rng, new_item};
 use magnetite_protocol::read_varint;
 use magnetite_protocol::types::{ItemStack, MetaValue};
@@ -113,16 +112,7 @@ fn animal_feed(
     let (age, love) = e.mob().map_or((0, 0), |m| (m.x.age, m.x.love));
     if age == 0 && love <= 0 {
         use_food(p, held, fx);
-        if let Some(m) = e.mob_mut() {
-            m.x.love = LOVE_TICKS;
-        }
-        let id = e.id;
-        if let Some(sim) = p.player_mut() {
-            sim.stats.fed.retain(|&f| f != id);
-            sim.stats.fed.push(id);
-            sim.stats.fed.truncate(16);
-        }
-        e.broadcast_love(fx);
+        crate::mobs::fall_in_love(p, e, fx);
         e.nautilus_eat_sound(fx);
         return true;
     }

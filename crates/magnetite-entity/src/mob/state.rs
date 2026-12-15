@@ -132,6 +132,10 @@ pub struct MobState {
     pub nautilus: Option<Box<super::nautilus::NautilusState>>,
     /// Conversion counters of mobs that turn into others on their own.
     pub convert: Option<Box<super::convert::ConvertState>>,
+    /// Age at which an enderman last got a target.
+    pub(crate) provoked: u32,
+    /// Steering of slimes and magma cubes.
+    pub(crate) cube: Option<Box<super::cube::CubeSteer>>,
     /// Raised spear and the entities it stabbed.
     pub charge: Option<Box<super::spear::Charge>>,
 }
@@ -188,6 +192,8 @@ impl MobState {
             teleports: 0,
             behaviour: None,
             sulfur: None,
+            provoked: 0,
+            cube: None,
             caster: None,
             did_spit: false,
             breeze: None,
@@ -305,7 +311,7 @@ pub fn can_breed(name: &str) -> bool {
 }
 
 /// Base experience of a kill.
-pub fn base_xp(species: Species, name: &str, baby: bool, rng: &mut Rng) -> i32 {
+pub fn base_xp(species: Species, name: &str, baby: bool, size: i32, rng: &mut Rng) -> i32 {
     match species {
         Species::Cow | Species::Pig | Species::Sheep | Species::Chicken | Species::Animal => {
             if baby || !can_breed(name) {
@@ -339,24 +345,25 @@ pub fn base_xp(species: Species, name: &str, baby: bool, rng: &mut Rng) -> i32 {
         }
         _ if baby && name.contains("zombie") => 12,
         Species::Melee | Species::Archer | Species::Creeper | Species::Caster => 5,
-        Species::Cube | Species::Flyer => 5,
+        // A slime is worth its size.
+        Species::Cube => size,
+        Species::Flyer => 5,
         Species::Neutral | Species::Swimmer => 0,
     }
 }
 
 impl<P> Entity<P> {
-    /// Splits experience into orbs.
-    pub(crate) fn award_xp(&mut self, mut amount: i32, fx: &mut Vec<Effect>) {
+    /// Splits experience into orbs that fly roughly one way.
+    pub(crate) fn award_xp_toward(
+        &mut self,
+        mut amount: i32,
+        way: crate::math::Vec3,
+        fx: &mut Vec<Effect>,
+    ) {
         while amount > 0 {
             let v = orb_value(amount);
             amount -= v;
-            let orb = new_orb(
-                0,
-                self.pos,
-                crate::math::Vec3::ZERO,
-                v,
-                crate::entity::entity_rng(),
-            );
+            let orb = new_orb(0, self.pos, way, v, crate::entity::entity_rng());
             fx.push(Effect::Spawn(Box::new(orb)));
         }
     }

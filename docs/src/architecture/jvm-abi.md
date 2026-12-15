@@ -536,6 +536,33 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 223 | SlotChange | player, menu slot, old item, new item | 1 to count for advancements |
 | 224 | BeaconChoice | player, block, primary effect key or empty, secondary effect key or empty | both effect keys, 1 to use up the item |
 | 225 | EntityPlace | entity, player, block, face, hand | none |
+| 226 | EntityJump | entity | none |
+| 227 | Pathfind | entity, position, target entity or -1 | none |
+| 228 | CubeMove | entity, 0 to wander or 1 to swim or 2 to turn or 3 for a target, yaw, target entity or -1 | yaw |
+| 229 | Turtle | entity, 0 to go home or 1 to dig or 2 to lay, block, eggs | eggs |
+| 230 | WitchPotion | entity, 0 to drink or 1 to ready or 2 to throw, target entity or -1, potion | potion |
+| 231 | DragonPhase | entity, old phase, new phase | new phase |
+| 232 | DragonBreath | entity, fireball or cloud entity | none |
+| 233 | DragonFireball | fireball entity, cloud entity, number of targets, target entities | none |
+| 234 | CreeperPower | entity, lightning entity | none |
+| 235 | CreeperIgnite | entity | 1 to burn |
+| 236 | EndermanEscape | entity, reason name | none |
+| 237 | EndermanAttack | entity, player, 1 when the player stares | none |
+| 238 | EnterBlock | entity, block | none |
+| 239 | LoveMode | entity, player or -1, ticks | ticks |
+| 240 | SpellCast | entity, spell number | none |
+| 241 | ExpBottle | entity, hit entity or -1, 1 for a hit block with block and face, experience | experience, 1 to show the splash |
+| 242 | FireworkExplode | entity | none |
+| 243 | Zap | entity, lightning entity, new entity | none |
+| 244 | PiglinAnger | entity, target entity or -1, ticks | ticks |
+| 245 | WoolRegrow | entity | none |
+| 246 | Career | entity, profession, 1 when it takes the job | profession |
+| 247 | EggHatch | entity, player or -1, 1 when it hatches, number, entity type | 1 when it hatches, number, entity type |
+| 248 | OrbMerge | orb entity, taken orb entity | none |
+| 249 | HorseTrap | entity, number of players, players | none |
+| 250 | EntityIgnite | entity, fuse in ticks | fuse in ticks |
+| 251 | PreSpawn | entity type, block, reason name, player a phantom comes for or -1 | bit 2 to stop the whole group |
+| 252 | NaturalSpawns | player, radius in chunks | radius in chunks |
 
 - A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.

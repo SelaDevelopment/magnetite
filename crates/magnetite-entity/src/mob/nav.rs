@@ -1,4 +1,4 @@
-use crate::entity::{Entity, Level};
+use crate::entity::{Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
 use crate::physics::BlockView;
 use magnetite_data::blocks::{self, Fluid};
@@ -471,6 +471,19 @@ pub(crate) fn plan<P>(
     level: &impl Level,
     target: Vec3,
 ) -> Option<Vec<[i32; 3]>> {
+    plan_for(e, level, target, None)
+}
+
+/// Plans a path to the place of an entity.
+pub(crate) fn plan_for<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    target: Vec3,
+    of: Option<i32>,
+) -> Option<Vec<[i32; 3]>> {
+    if crate::mob_hooks::pathfind(e, target, of) {
+        return None;
+    }
     let height = tall(e);
     let start = start_node(e, level);
     let goal = block_at(target);
@@ -496,7 +509,28 @@ pub(crate) fn follow_path<P>(e: &mut Entity<P>, path: Vec<[i32; 3]>, speed: f64)
 
 /// Plans a path to a position and starts following it.
 pub(crate) fn move_to<P>(e: &mut Entity<P>, level: &impl Level, target: Vec3, speed: f64) -> bool {
-    match plan(e, level, target) {
+    head_for(e, level, target, None, speed)
+}
+
+/// Plans a path to an entity and starts following it.
+pub(crate) fn chase<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    target: &NearPlayer,
+    speed: f64,
+) -> bool {
+    head_for(e, level, target.pos, Some(target.id), speed)
+}
+
+/// Plans a path to a place and names the entity that stands there.
+pub(crate) fn head_for<P>(
+    e: &mut Entity<P>,
+    level: &impl Level,
+    target: Vec3,
+    of: Option<i32>,
+    speed: f64,
+) -> bool {
+    match plan_for(e, level, target, of) {
         Some(path) => {
             follow_path(e, path, speed);
             e.m().nav.wanted = Some(block_at(target));

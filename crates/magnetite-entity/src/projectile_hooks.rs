@@ -129,6 +129,18 @@ pub fn face_id(normal: Vec3) -> i32 {
     }
 }
 
+/// The way a face with a network id points.
+pub(crate) fn face_normal(face: i32) -> Vec3 {
+    match face {
+        0 => Vec3::new(0.0, -1.0, 0.0),
+        1 => Vec3::new(0.0, 1.0, 0.0),
+        2 => Vec3::new(0.0, 0.0, -1.0),
+        3 => Vec3::new(0.0, 0.0, 1.0),
+        4 => Vec3::new(-1.0, 0.0, 0.0),
+        _ => Vec3::new(1.0, 0.0, 0.0),
+    }
+}
+
 /// The block and face a move enters first.
 pub fn block_hit(view: &impl BlockView, from: Vec3, to: Vec3) -> Option<([i32; 3], i32)> {
     crate::missile::clip_face(view, from, to, &crate::physics::Shaper::NONE)

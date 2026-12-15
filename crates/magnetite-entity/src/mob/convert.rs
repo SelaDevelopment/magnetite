@@ -816,8 +816,11 @@ impl<P> Entity<P> {
         self.play_sound("minecraft:entity.mooshroom.convert", 2.0, 1.0, fx);
     }
 
-    /// Lightning charges a creeper.
-    pub fn charge_creeper(&mut self) {
+    /// A lightning bolt charges a creeper.
+    pub fn charge_creeper(&mut self, bolt: i32) {
+        if crate::mob_hooks::creeper_power(self, bolt) {
+            return;
+        }
         let Some(m) = self.mob_mut() else {
             return;
         };

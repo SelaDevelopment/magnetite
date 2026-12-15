@@ -310,3 +310,63 @@ fn owners_dye_the_collars_of_their_pets() {
     click(&mut s, id, pet, false);
     assert_eq!(collar(&mut s), 11);
 }
+
+// Uses the held item on a mob while plugins answer one event with these bytes.
+fn use_on(s: &mut TestServer, id: i32, mob: i32, kind: u16, answer: &[u8]) -> Vec<Vec<u8>> {
+    let seen = std::sync::Mutex::new(Vec::new());
+    on_tile(s, id, &|lease, shared| {
+        fake::listen();
+        fake::answer(kind, answer.to_vec());
+        // Safe because the test runs this one tile alone.
+        let p = unsafe { shared.entities.get_unchecked(id) }.expect("player");
+        let mut out = TileOut::new(2, lease.tile());
+        crate::mobs::interact(lease, shared, p, mob, &mut out.effects);
+        seen.lock().unwrap().extend(fired(kind));
+        fake::clear_answers();
+    });
+    seen.into_inner().unwrap()
+}
+
+fn held(s: &mut TestServer, id: i32) -> ItemStack {
+    let sim = s.game.entities.get_mut(id).unwrap().player_mut().unwrap();
+    sim.inventory.slots[sim.inventory.selected].clone()
+}
+
+#[test]
+fn feeding_asks_before_an_animal_falls_in_love() {
+    let (mut s, id) = server("event-love");
+    let at = s.game.entities.get(id).unwrap().pos.to_array();
+    let cow = s.game.summon("minecraft:cow", at).unwrap();
+    let love = |s: &mut TestServer| s.game.ent(cow).unwrap().mob().unwrap().x.love;
+    hold(&mut s, id, "minecraft:wheat");
+    let seen = use_on(&mut s, id, cow, ids::LOVE_MODE, &[CANCELLED]);
+    assert_eq!(seen.len(), 1);
+    assert_eq!(love(&mut s), 0);
+    assert_eq!(held(&mut s, id).count, 3, "the food is eaten all the same");
+    let mut ticks = vec![0];
+    ticks.extend(90i32.to_le_bytes());
+    use_on(&mut s, id, cow, ids::LOVE_MODE, &ticks);
+    assert_eq!(love(&mut s), 90);
+    assert_eq!(held(&mut s, id).count, 2);
+}
+
+#[test]
+fn flint_and_steel_and_fire_charges_light_creepers() {
+    let (mut s, id) = server("event-creeper");
+    let at = s.game.entities.get(id).unwrap().pos.to_array();
+    let creeper = s.game.summon("minecraft:creeper", at).unwrap();
+    let lit = |s: &mut TestServer| s.game.ent(creeper).unwrap().mob().unwrap().x.ignited;
+    hold(&mut s, id, "minecraft:stick");
+    assert!(use_on(&mut s, id, creeper, ids::CREEPER_IGNITE, &[0]).is_empty());
+    hold(&mut s, id, "minecraft:fire_charge");
+    let seen = use_on(&mut s, id, creeper, ids::CREEPER_IGNITE, &[CANCELLED]);
+    assert_eq!(seen.len(), 1);
+    assert!(!lit(&mut s));
+    assert_eq!(held(&mut s, id).count, 3);
+    let sim = s.game.entities.get_mut(id).unwrap().player_mut().unwrap();
+    let slot = sim.inventory.selected;
+    sim.inventory.slots[slot] = stack("minecraft:flint_and_steel");
+    use_on(&mut s, id, creeper, ids::CREEPER_IGNITE, &[]);
+    assert!(lit(&mut s));
+    assert_eq!(magnetite_entity::item_info::damage(&held(&mut s, id)), 1);
+}

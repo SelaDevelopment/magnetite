@@ -158,6 +158,60 @@ pub mod ids {
         BEACON_CHOICE = 224;
         /// A player places an entity.
         ENTITY_PLACE = 225;
+        /// A mob jumps.
+        ENTITY_JUMP = 226;
+        /// A mob looks for a path.
+        PATHFIND = 227;
+        /// A slime or another cube decides where to go.
+        CUBE_MOVE = 228;
+        /// A turtle goes home or digs or lays eggs.
+        TURTLE = 229;
+        /// A witch readies or drinks or throws a potion.
+        WITCH_POTION = 230;
+        /// The dragon changes its phase.
+        DRAGON_PHASE = 231;
+        /// The dragon shoots a fireball or breathes a cloud.
+        DRAGON_BREATH = 232;
+        /// A dragon fireball leaves its cloud.
+        DRAGON_FIREBALL = 233;
+        /// Lightning charges a creeper.
+        CREEPER_POWER = 234;
+        /// A creeper is lit.
+        CREEPER_IGNITE = 235;
+        /// An enderman teleports away.
+        ENDERMAN_ESCAPE = 236;
+        /// An enderman decides whether a player stares at it.
+        ENDERMAN_ATTACK = 237;
+        /// A bee enters a hive.
+        ENTER_BLOCK = 238;
+        /// An animal falls in love.
+        LOVE_MODE = 239;
+        /// A mob casts a spell.
+        SPELL_CAST = 240;
+        /// A bottle of experience breaks.
+        EXP_BOTTLE = 241;
+        /// A firework rocket explodes.
+        FIREWORK_EXPLODE = 242;
+        /// Lightning turns an entity into another one.
+        ZAP = 243;
+        /// A zombified piglin gets angry.
+        PIGLIN_ANGER = 244;
+        /// A sheep grows its wool back.
+        WOOL_REGROW = 245;
+        /// A villager takes or loses a job.
+        CAREER = 246;
+        /// A thrown egg breaks.
+        EGG_HATCH = 247;
+        /// Two experience orbs merge.
+        ORB_MERGE = 248;
+        /// A skeleton horse trap springs.
+        HORSE_TRAP = 249;
+        /// A minecart or a sulfur cube is lit.
+        ENTITY_IGNITE = 250;
+        /// The server is about to try a spawn.
+        PRE_SPAWN = 251;
+        /// Mobs may spawn around a player this tick.
+        NATURAL_SPAWNS = 252;
     }
 
     /// A block spreads to another block.

@@ -2,11 +2,14 @@
 
 use crate::entities::LeaseView;
 use crate::game::{Game, GameEntity, Shared};
+use magnetite_block::items::stack::in_tag;
 use magnetite_data::entity_data::{cat, sheep, wolf};
 use magnetite_data::registries::ITEM;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::entity_hooks;
 use magnetite_entity::fresh;
+use magnetite_entity::mob::state::LOVE_TICKS;
+use magnetite_entity::mob_hooks;
 use magnetite_entity::{
     Aabb, DamageSource, Effect, Pickup, Rng, ThingKind, Vec3, breed_child, entity_rng,
     finish_breeding, is_breeding_food, new_orb, player_type, sound_packet, spawned,
@@ -240,6 +243,23 @@ fn sound(e: &mut GameEntity, name: &str, fx: &mut Vec<Effect>) {
     }
 }
 
+/// An animal a player fed falls in love unless a plugin stops it.
+pub(crate) fn fall_in_love(p: &mut GameEntity, e: &mut GameEntity, fx: &mut Vec<Effect>) {
+    let Some(ticks) = mob_hooks::love_mode(e, Some(p.id), LOVE_TICKS) else {
+        return;
+    };
+    let id = e.id;
+    if let Some(m) = e.mob_mut() {
+        m.x.love = ticks;
+    }
+    if let Some(sim) = p.player_mut() {
+        sim.stats.fed.retain(|&f| f != id);
+        sim.stats.fed.push(id);
+        sim.stats.fed.truncate(16);
+    }
+    e.broadcast_love(fx);
+}
+
 /// A player uses their main hand item on a mob.
 pub(crate) fn interact(
     lease: &TileLease<'_>,
@@ -363,6 +383,24 @@ pub(crate) fn interact(
         } else {
             used = false;
         }
+    } else if name == "creeper" && in_tag("minecraft:item", "minecraft:creeper_igniters", held.item)
+    {
+        let sound = if item == "fire_charge" {
+            "minecraft:item.firecharge.use"
+        } else {
+            "minecraft:item.flintandsteel.use"
+        };
+        let pitch = e.rng.next_float() * 0.4 + 0.8;
+        e.play_sound(sound, 1.0, pitch, fx);
+        e.ignite_creeper();
+        if !magnetite_entity::enchant_fx::damageable(&held) {
+            consume(p);
+        } else if !creative {
+            let mut s = held.clone();
+            let rng = &mut p.rng;
+            magnetite_entity::player_hooks::hurt(pid, &mut s, 1, &mut |b| rng.next_int(b));
+            set_slot(p, selected, s);
+        }
     } else if name == "tadpole" && e.feed_tadpole(&held, fx) {
         // Frog food brings a tadpole closer to a frog.
         consume(p);
@@ -404,16 +442,8 @@ pub(crate) fn interact(
     } else if is_breeding_food(name, item) {
         let age = e.mob().map_or(0, |m| m.x.age);
         if age == 0 && e.can_fall_in_love() {
-            if let Some(m) = e.mob_mut() {
-                m.x.love = magnetite_entity::mob::state::LOVE_TICKS;
-            }
-            if let Some(sim) = p.player_mut() {
-                sim.stats.fed.retain(|&f| f != target);
-                sim.stats.fed.push(target);
-                sim.stats.fed.truncate(16);
-            }
             consume(p);
-            e.broadcast_love(fx);
+            fall_in_love(p, e, fx);
         } else if age < 0 {
             // Feeding takes a tenth of the time left in whole seconds.
             let seconds = ((-age / 20) as f32 * 0.1) as i32;

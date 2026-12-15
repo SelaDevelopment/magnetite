@@ -216,6 +216,10 @@ impl<P> Entity<P> {
         by_player: bool,
         fx: &mut Vec<Effect>,
     ) {
+        if crate::mob_hooks::firework(self) {
+            self.remove(fx);
+            return;
+        }
         self.broadcast_event(17, fx);
         let n = explosions(&d.item);
         if n > 0 {

@@ -444,3 +444,35 @@ fn a_cancelled_transform_keeps_the_zombie_and_starts_over() {
     assert_eq!(items(&mut s, "red_mushroom"), 0);
     fake::clear_answers();
 }
+
+#[test]
+fn a_stopped_zap_spares_the_pig_and_hurts_the_villager() {
+    let (mut s, at) = world("conv-zap");
+    let p = center(at);
+    let pig = summon(&mut s, "minecraft:pig", p, &[]);
+    let villager = summon(&mut s, "minecraft:villager", [p[0] + 1.0, p[1], p[2]], &[]);
+    set_difficulty(&mut s, Difficulty::Normal);
+    fake::listen();
+    fake::answer(ids::ZAP, vec![CANCELLED]);
+    fake::fired();
+    s.game.summon("minecraft:lightning_bolt", p).expect("bolt");
+    let mut zaps = 0;
+    for _ in 0..3 {
+        s.tick();
+        let fired = fake::fired();
+        zaps += fired.iter().filter(|(k, _)| *k == ids::ZAP).count();
+    }
+    fake::clear_answers();
+    assert!(zaps >= 2, "{zaps} zaps");
+    let health = |s: &mut TestServer, id: i32| {
+        let m = s
+            .game
+            .entities
+            .get(id)
+            .and_then(|e| e.mob())
+            .expect("it stays");
+        m.health - m.max_health
+    };
+    assert!(health(&mut s, pig) > -4.0, "only the fire burns it");
+    assert!(health(&mut s, villager) <= -4.0);
+}

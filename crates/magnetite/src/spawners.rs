@@ -1,6 +1,7 @@
 // World spawners that run on a timer.
 
 use crate::game::Game;
+use crate::plugin_events::{PreSpawn, pre_spawn};
 use crate::stats::Kind;
 use magnetite_command::rules::id as rule;
 use magnetite_entity::Rng;
@@ -105,6 +106,11 @@ fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
         }
         let uuid = game.ent(player).map(|p| p.uuid);
         for _ in 0..1 + rng.next_int(difficulty + 1) {
+            match pre_spawn("minecraft:phantom", at, SpawnReason::Natural, Some(player)) {
+                PreSpawn::Try => {}
+                PreSpawn::Cancelled => continue,
+                PreSpawn::Abort => break,
+            }
             let id = game.spawn_kind(
                 "minecraft:phantom",
                 [at[0] as f64 + 0.5, at[1] as f64, at[2] as f64 + 0.5],

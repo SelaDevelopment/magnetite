@@ -35,7 +35,11 @@ impl<P> Entity<P> {
 
     pub(crate) fn jump_from_ground(&mut self, level: &impl BlockView) {
         let strength = self.m().jump_strength as f32;
-        let power = strength * self.block_jump_factor(level);
+        let mut power = strength * self.block_jump_factor(level);
+        // Bigger magma cubes jump higher.
+        if self.kind.name == "minecraft:magma_cube" {
+            power += self.m().x.size as f32 * 0.1;
+        }
         if power > 1.0e-5 {
             self.vel.y = (power as f64).max(self.vel.y);
             self.needs_sync = true;
@@ -638,6 +642,7 @@ impl<P> Entity<P> {
             )
         };
         let baby = self.is_young();
+        let size = self.cube_size();
         // Babies of ageable mobs drop no loot.
         let ageable_baby = baby && super::nbt::saves_age(self.kind.name);
         let loot = !ageable_baby && !no_drops;
@@ -692,7 +697,7 @@ impl<P> Entity<P> {
         // A chest and its items always drop.
         self.drop_mount_items(&mut drops);
         let mut xp = if by_player && gives_xp && !no_drops {
-            super::state::base_xp(species, name, baby, &mut self.rng)
+            super::state::base_xp(species, name, baby, size, &mut self.rng)
         } else {
             0
         };
@@ -712,7 +717,7 @@ impl<P> Entity<P> {
         }
         self.split_cube(fx);
         // The death event carries the experience.
-        let reward = super::state::base_xp(species, name, baby, &mut self.rng);
+        let reward = super::state::base_xp(species, name, baby, size, &mut self.rng);
         let mut source = self.game_source();
         source.xp_reward = if gives_xp { reward } else { 0 };
         source.xp_drop = xp.max(0);

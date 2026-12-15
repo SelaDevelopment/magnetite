@@ -67,6 +67,9 @@ fn merge(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Eff
         if o.removed || ov != value || !other_box.intersects(&area) {
             continue;
         }
+        if magnetite_entity::mob_hooks::orb_merge(e, o) {
+            continue;
+        }
         if let Some(me) = e.orb_mut() {
             me.count += oc;
             me.age = me.age.min(oa);

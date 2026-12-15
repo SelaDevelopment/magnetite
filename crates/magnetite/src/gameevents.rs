@@ -2,6 +2,7 @@
 
 use crate::blocks::BlockOut;
 use crate::game::{Game, GameEntity};
+use crate::plugin_events::{PreSpawn, pre_spawn};
 use magnetite_block::sculk::{self, SculkCall};
 use magnetite_block::{Level, Pos};
 use magnetite_command::GameMode;
@@ -913,6 +914,11 @@ impl Game {
             }
             if !clear {
                 continue;
+            }
+            match pre_spawn(kind.name, p, SpawnReason::Natural, None) {
+                PreSpawn::Try => {}
+                PreSpawn::Cancelled => continue,
+                PreSpawn::Abort => return false,
             }
             if let Some(id) = self.spawn_kind(kind.name, at, SpawnReason::Natural) {
                 let mut fx = Vec::new();

@@ -4,6 +4,7 @@ use crate::birth::SpawnReason;
 use crate::entity::{Effect, Entity, GameOp, Level, NearPlayer};
 use crate::gameevent::GameEvent;
 use crate::math::{Axis, Vec3, mth};
+use crate::mob_hooks::{self, WitchAct};
 use crate::potion::EffectSpec;
 use magnetite_data::entity_data::{shulker, spellcaster_illager, witch};
 use magnetite_nbt::{Compound, Tag};
@@ -128,6 +129,9 @@ impl<P> Entity<P> {
 
     /// Casts a spell when its warmup ends.
     pub(crate) fn cast_spell(&mut self, spell: u8, level: &impl Level, fx: &mut Vec<Effect>) {
+        if mob_hooks::spell(self, spell) {
+            return;
+        }
         match spell {
             FANGS => {
                 if let Some(t) = self
@@ -354,6 +358,10 @@ impl<P> Entity<P> {
             "minecraft:harming"
         };
         let item = potion_stack("minecraft:splash_potion", potion);
+        let item = mob_hooks::witch(self, WitchAct::Throw(t.id), item);
+        if item.is_empty() {
+            return;
+        }
         let from = Vec3::new(
             self.pos.x,
             self.pos.y + self.eye_height() - 0.10000000149011612,
@@ -409,7 +417,8 @@ impl<P> Entity<P> {
                 .set(witch::DATA_USING_ITEM.index, MetaValue::Boolean(false));
             let held = self.equipment(super::equip::MAINHAND);
             self.set_equipment(super::equip::MAINHAND, ItemStack::empty());
-            match potion_of(&held).as_deref() {
+            let drunk = mob_hooks::witch(self, WitchAct::Drink, held);
+            match potion_of(&drunk).as_deref() {
                 Some("minecraft:healing") => {
                     self.heal_mob(4.0, crate::entity_events::regain::MAGIC)
                 }
@@ -458,6 +467,7 @@ impl<P> Entity<P> {
         };
         if let Some(p) = potion {
             let item = potion_stack("minecraft:potion", p);
+            let item = mob_hooks::witch(self, WitchAct::Ready, item);
             self.set_equipment(super::equip::MAINHAND, item);
             self.caster().drinking = 32;
             self.meta
@@ -970,7 +980,7 @@ pub(crate) fn tick<P>(
             if d2 <= *radius * *radius && *see_time >= 5 {
                 e.m().nav.stop();
             } else if e.m().nav.is_done() || e.age.is_multiple_of(10) {
-                super::nav::move_to(e, level, t.pos, *speed);
+                super::nav::chase(e, level, &t, *speed);
             }
             e.m()
                 .look
@@ -1002,7 +1012,7 @@ pub(crate) fn tick<P>(
             *see_time = if seen { *see_time + 1 } else { 0 };
             // It keeps walking at the target while it throws.
             if e.m().nav.is_done() || e.age.is_multiple_of(10) {
-                super::nav::move_to(e, level, t.pos, *speed);
+                super::nav::chase(e, level, &t, *speed);
             }
             e.m()
                 .look

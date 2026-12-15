@@ -16,6 +16,7 @@ mod control;
 pub mod convert;
 pub mod copper_golem;
 mod creaking;
+mod cube;
 mod cure;
 mod drowned;
 pub mod equip;
@@ -46,6 +47,7 @@ mod ravager;
 pub mod sniffer;
 pub mod spear;
 mod spells;
+mod stare;
 pub mod state;
 pub mod steer;
 pub mod sulfur;
@@ -565,7 +567,7 @@ impl<P> Entity<P> {
         self.mob_mut().expect("mob entity")
     }
 
-    pub(crate) fn play_sound(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
+    pub fn play_sound(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
         let seed = self.rng.next_long();
         if let Some(packet) = sound_packet(name, NEUTRAL, self.pos, volume, pitch, seed) {
             fx.push(Effect::Sound {
@@ -626,6 +628,19 @@ impl<P> Entity<P> {
         self.m().x.swell_dir = dir;
         self.meta
             .set(creeper::DATA_SWELL_DIR.index, MetaValue::Int(dir));
+    }
+
+    /// Lights the fuse of a creeper unless a plugin stops it.
+    pub fn ignite_creeper(&mut self) {
+        if self.mob().is_none_or(|m| m.x.ignited) {
+            return;
+        }
+        let Some(lit) = crate::mob_hooks::creeper_ignite(self) else {
+            return;
+        };
+        self.m().x.ignited = lit;
+        self.meta
+            .set(creeper::DATA_IS_IGNITED.index, MetaValue::Boolean(lit));
     }
 
     fn tick_creeper(&mut self, fx: &mut Vec<Effect>) {
@@ -903,6 +918,9 @@ impl<P> Entity<P> {
         }
         self.tick_spear(fx);
         self.after_ai_step(level, fx);
+        if !self.removed && self.hops() {
+            self.cube_touch(level, fx);
+        }
         self.tick_body_rotation();
     }
 
@@ -970,7 +988,8 @@ impl<P> Entity<P> {
             return;
         }
         // Cube mobs only move while they are in the air.
-        if self.m().species == Species::Cube && self.on_ground && !self.m().jump_requested_now() {
+        let sulfur = self.m().x.name == "sulfur_cube";
+        if sulfur && self.on_ground && !self.m().jump_requested_now() {
             self.m().zza = 0.0;
         }
         self.handle_jump(level);
@@ -1108,7 +1127,11 @@ impl<P> Entity<P> {
         }
         self.anger_tick(level, fx);
         if !leads {
-            control::move_tick(self, level);
+            if self.hops() {
+                self.cube_steer(fx);
+            } else {
+                control::move_tick(self, level);
+            }
         }
         control::look_tick(self);
         let m = self.m();
@@ -1135,9 +1158,18 @@ impl<P> Entity<P> {
         if !in_water_deep || self.on_ground && height <= threshold {
             if !self.in_lava || self.on_ground && self.lava_height <= threshold {
                 if (self.on_ground || in_water_deep && height <= threshold) && no_delay == 0 {
+                    if crate::mob_hooks::jump(self) {
+                        self.m().jumping = false;
+                        return;
+                    }
                     self.jump_from_ground(level);
                     self.m().no_jump_delay = 10;
                 }
+            } else if self.kind.name == "minecraft:magma_cube" {
+                // A magma cube leaps out of lava.
+                let size = self.m().x.size as f32;
+                self.vel.y = f64::from(0.22 + size * 0.05);
+                self.needs_sync = true;
             } else {
                 self.vel.y += 0.03999999910593033;
             }
@@ -1163,6 +1195,8 @@ mod hero_tests;
 mod life_event_tests;
 #[cfg(test)]
 mod loot_party_tests;
+#[cfg(test)]
+mod mob_hook_tests;
 #[cfg(test)]
 mod show_tests;
 #[cfg(test)]

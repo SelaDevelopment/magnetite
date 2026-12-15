@@ -4,10 +4,12 @@ use crate::birth::SpawnReason;
 use crate::entity::{Body, DamageSource, Effect, Entity, Explosion, GameOp, Level, NearEntity};
 use crate::gameevent::GameEvent;
 use crate::math::{Aabb, Rng, Vec3, mth};
+use crate::mob_hooks::Hatch;
 use crate::physics::{clip_box, clip_entering};
 use crate::sound::{NEUTRAL, sound_packet};
 use magnetite_data::entities::{self, EntityTypeInfo};
-use magnetite_data::entity_data::{abstract_arrow, primed_tnt, throwable_item_projectile};
+use magnetite_data::entity_data::{abstract_arrow, chicken, primed_tnt, throwable_item_projectile};
+use magnetite_nbt::Tag;
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use std::convert::Infallible;
 
@@ -1011,7 +1013,7 @@ impl<P> Entity<P> {
                 }
                 self.redirect_hit(&n, fx);
                 self.game_event_at(GameEvent::ProjectileLand, self.pos.to_array(), None, fx);
-                self.thrown_hit(what, Some(n), fx);
+                self.thrown_hit(what, Some(n), None, fx);
             }
             Some(Hit::Block(t)) => {
                 let delta = to - self.pos;
@@ -1026,7 +1028,8 @@ impl<P> Entity<P> {
                     projectile: self.id,
                 });
                 self.pos = self.pos + delta * t;
-                self.thrown_hit(what, None, fx);
+                let block = crate::projectile_hooks::block_hit(level, from, to);
+                self.thrown_hit(what, None, block, fx);
             }
             None => {
                 self.pos = to;
@@ -1040,7 +1043,13 @@ impl<P> Entity<P> {
         self.thing().map_or(0.0, Thing::gravity)
     }
 
-    fn thrown_hit(&mut self, what: Throwable, entity: Option<NearEntity>, fx: &mut Vec<Effect>) {
+    fn thrown_hit(
+        &mut self,
+        what: Throwable,
+        entity: Option<NearEntity>,
+        block: Option<([i32; 3], i32)>,
+        fx: &mut Vec<Effect>,
+    ) {
         let (owner, by_player) = self
             .thing()
             .map_or((None, false), |t| (t.owner, t.owner_is_player));
@@ -1086,23 +1095,7 @@ impl<P> Entity<P> {
                         amount: 0.0,
                     });
                 }
-                if self.rng.next_int(8) == 0 {
-                    let mut n = 1;
-                    if self.rng.next_int(32) == 0 {
-                        n = 4;
-                    }
-                    for _ in 0..n {
-                        if let Some(kind) = entities::by_name("minecraft:chicken")
-                            && let Some(mut c) =
-                                crate::mob::new_mob(0, kind, self.pos, crate::entity::entity_rng())
-                        {
-                            c.apply_age(-24000);
-                            c.yaw = self.yaw;
-                            c.birth.reason = SpawnReason::Egg;
-                            fx.push(Effect::Spawn(Box::new(c)));
-                        }
-                    }
-                }
+                self.egg_breaks(owner.filter(|_| by_player), fx);
             }
             Throwable::EnderPearl => {
                 if let Some(o) = owner {
@@ -1123,12 +1116,95 @@ impl<P> Entity<P> {
             }
             Throwable::ExperienceBottle => {
                 let amount = 3 + self.rng.next_int(5) + self.rng.next_int(5);
-                self.award_xp(amount, fx);
+                let victim = entity.map(|n| n.id);
+                let (amount, splash) = crate::mob_hooks::exp_bottle(self, victim, block, amount);
+                let cell = crate::gameevent::containing(self.pos.to_array());
+                let mut show = |event, data| {
+                    fx.push(Effect::Game(GameOp::LevelEvent {
+                        event,
+                        pos: cell,
+                        data,
+                    }));
+                };
+                if splash {
+                    show(POTION_SPLASH, EXPERIENCE_COLOR);
+                }
+                if !self.is_silent() {
+                    show(GLASS_BREAKS, 0);
+                }
+                // The orbs fly away from what the bottle hit.
+                let way = match block {
+                    Some((_, face)) => crate::projectile_hooks::face_normal(face),
+                    None => self.vel * -1.0,
+                };
+                self.award_xp_toward(amount, way, fx);
             }
         }
         self.remove(fx);
     }
 }
+
+impl<P> Entity<P> {
+    // One egg in eight hatches and one of those in thirty two hatches four.
+    fn egg_breaks(&mut self, thrower: Option<i32>, fx: &mut Vec<Effect>) {
+        let hatching = self.rng.next_int(8) == 0;
+        let count = match hatching {
+            true if self.rng.next_int(32) == 0 => 4,
+            true => 1,
+            false => 0,
+        };
+        let hatch = Hatch {
+            hatching,
+            count,
+            kind: "minecraft:chicken".into(),
+        };
+        let hatch = crate::mob_hooks::egg_hatch(self, thrower, hatch);
+        let Some(kind) = entities::by_name(&hatch.kind).filter(|_| hatch.hatching) else {
+            return;
+        };
+        let variant = self.egg_variant();
+        for _ in 0..hatch.count {
+            let Some(mut c) = crate::mob::new_mob(0, kind, self.pos, crate::entity::entity_rng())
+            else {
+                return;
+            };
+            c.apply_age(-24000);
+            c.yaw = self.yaw;
+            c.birth.reason = SpawnReason::Egg;
+            if kind.name == "minecraft:chicken"
+                && let Some(v) = variant
+            {
+                c.meta
+                    .set(chicken::DATA_VARIANT_ID.index, MetaValue::ChickenVariant(v));
+            }
+            fx.push(Effect::Spawn(Box::new(c)));
+        }
+    }
+
+    // The chicken variant the thrown egg item names.
+    fn egg_variant(&self) -> Option<i32> {
+        let item = thrown_item(self, Throwable::Egg);
+        let tag = crate::item_nbt::item_to_nbt(&item);
+        let own = tag
+            .get("components")
+            .and_then(Tag::as_compound)
+            .and_then(|c| c.get("minecraft:chicken/variant"))
+            .and_then(Tag::as_str);
+        let name = match own {
+            Some(name) => name,
+            None => crate::item_info::default_component(&item, "chicken/variant")?.as_str()?,
+        };
+        let known = magnetite_data::network::registry("minecraft:chicken_variant")?;
+        known.id_of(name).map(|id| id as i32)
+    }
+}
+
+/// Level event of a breaking potion.
+const POTION_SPLASH: i32 = 2002;
+/// Color of a breaking bottle of experience.
+const EXPERIENCE_COLOR: i32 = -13083194;
+/// Level event of the sound of a breaking bottle.
+const GLASS_BREAKS: i32 = 1053;
 
 /// Damage of a ball projectile.
 pub fn ball_damage(what: Throwable, hit: &NearEntity, vel: Vec3) -> f32 {
