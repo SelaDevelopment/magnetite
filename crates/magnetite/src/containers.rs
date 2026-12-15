@@ -3,6 +3,7 @@
 use crate::blocks::GameLevel;
 use crate::game::{GameEntity, PlayerSim};
 use crate::packets::PlayerCtx;
+use crate::plugin_menus::Behind;
 use magnetite_block::{Dir, Level, flags, state as bs};
 use magnetite_data::packets::play::serverbound as sb;
 use magnetite_inventory::furnace::{Brewing, Furnace, read_items, write_items};
@@ -600,7 +601,7 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
     let running = sim(ctx).is_some_and(|s| std::mem::take(&mut s.menus.running));
     if !from_plugin
         && !running
-        && crate::plugin_events::menu_open(ctx.id, &open.menu, backing_block(&open.backing))
+        && crate::plugin_events::menu_open(ctx.id, &open.menu, behind(&open))
     {
         return;
     }
@@ -644,8 +645,7 @@ fn finish_open(ctx: &mut PlayerCtx<'_, '_, '_>, mut open: Open) {
         });
     }
     s.menus.plugin = from_plugin.then_some(open.menu.id);
-    let block = backing_block(&open.backing);
-    crate::plugin_menus::publish(&s.host, &open.menu, block, open.merchant);
+    crate::plugin_menus::publish(&s.host, &open.menu, behind(&open), open.merchant);
     s.menus.open = Some(open);
 }
 
@@ -759,13 +759,16 @@ fn plugin_view_op(ctx: &mut PlayerCtx<'_, '_, '_>, op: i32, data: &[u8]) {
     }
 }
 
-// Block behind a menu for plugin views.
-fn backing_block(b: &Backing) -> Option<([i32; 3], bool)> {
-    match b {
-        Backing::Chest(l) => l.first().map(|&p| (p, l.len() == 1)),
-        Backing::Furnace(p, _) | Backing::Brewing(p) | Backing::Crafter(p) => Some((*p, true)),
-        Backing::Lectern(p) | Backing::Beacon(p) => Some((*p, false)),
-        Backing::None | Backing::Ender | Backing::Entity(_) => None,
+// What plugins find behind a menu.
+fn behind(open: &Open) -> Behind {
+    match &open.backing {
+        Backing::Chest(l) => l.first().map_or(Behind::Nothing, |&p| Behind::Items(p)),
+        Backing::Furnace(p, _) | Backing::Brewing(p) | Backing::Crafter(p) => Behind::Items(*p),
+        Backing::Lectern(p) | Backing::Beacon(p) => Behind::Block(*p),
+        Backing::Ender => open.pos.map_or(Behind::Nothing, Behind::EnderChest),
+        Backing::Entity(id) => Behind::Entity(*id),
+        Backing::None if open.merchant > 0 => Behind::Entity(open.merchant),
+        Backing::None => open.pos.map_or(Behind::Nothing, Behind::Station),
     }
 }
 
@@ -2439,8 +2442,7 @@ pub(crate) fn tick_player(ctx: &mut PlayerCtx<'_, '_, '_>) {
     open.menu.broadcast_changes();
     if let Some(s) = sim(ctx) {
         send_out(s, &mut open.menu);
-        let block = backing_block(&open.backing);
-        crate::plugin_menus::publish(&s.host, &open.menu, block, open.merchant);
+        crate::plugin_menus::publish(&s.host, &open.menu, behind(&open), open.merchant);
         s.menus.open = Some(open);
     }
 }

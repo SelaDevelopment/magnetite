@@ -43,6 +43,40 @@ mod field {
 /// A block menu a plugin view opens.
 pub(crate) type BlockView = ([i32; 3], Option<Component>, bool, bool);
 
+/// What stands behind an open menu.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) enum Behind {
+    #[default]
+    Nothing,
+    /// A block that holds the items of the menu.
+    Items([i32; 3]),
+    /// A block with a state but without the items of the menu.
+    Block([i32; 3]),
+    Entity(i32),
+    /// The ender chest of the player and the block it opened from.
+    EnderChest([i32; 3]),
+    /// A block without a state like an anvil.
+    Station([i32; 3]),
+}
+
+impl Behind {
+    /// Appends the mode and the place or id.
+    pub(crate) fn put(self, w: &mut WireWriter) {
+        let (mode, at) = match self {
+            Self::Nothing => {
+                w.int(0);
+                return;
+            }
+            Self::Items(at) => (1, at),
+            Self::Block(at) => (2, at),
+            Self::Entity(id) => (3, [id, 0, 0]),
+            Self::EnderChest(at) => (4, at),
+            Self::Station(at) => (5, at),
+        };
+        w.int(mode).int(at[0]).int(at[1]).int(at[2]);
+    }
+}
+
 /// What plugins see of the open menu of a player.
 #[derive(Debug, Default)]
 pub(crate) struct MenuMirror {
@@ -51,7 +85,7 @@ pub(crate) struct MenuMirror {
     pending: i32,
     code: i32,
     title: String,
-    block: Option<([i32; 3], bool)>,
+    behind: Behind,
     merchant: i32,
     data: Vec<i32>,
     ints: Vec<i32>,
@@ -67,12 +101,7 @@ impl MenuMirror {
 }
 
 /// Records the open menu for plugin reads.
-pub(crate) fn publish(
-    host: &HostPlayer,
-    menu: &Menu,
-    block: Option<([i32; 3], bool)>,
-    merchant: i32,
-) {
+pub(crate) fn publish(host: &HostPlayer, menu: &Menu, behind: Behind, merchant: i32) {
     let (ints, strs) = typed_state(menu);
     let mut m = host.menu.lock();
     if m.window != menu.id {
@@ -81,7 +110,7 @@ pub(crate) fn publish(
         m.title = menu.title.to_json().to_string();
     }
     m.code = menu_code(menu.kind);
-    m.block = block;
+    m.behind = behind;
     m.merchant = merchant;
     if m.data != menu.data {
         m.data.clone_from(&menu.data);
@@ -174,17 +203,7 @@ pub(crate) fn read(host: Option<&HostPlayer>, w: &mut WireWriter) -> Result<(), 
     };
     let m = host.menu.lock();
     w.int(m.window).int(m.token).int(m.code).str(&m.title);
-    match m.block {
-        Some((p, items)) => {
-            w.int(if items { 1 } else { 2 })
-                .int(p[0])
-                .int(p[1])
-                .int(p[2]);
-        }
-        None => {
-            w.int(0);
-        }
-    }
+    m.behind.put(w);
     w.int(m.merchant);
     w.int(m.data.len() as i32);
     for &d in &m.data {
@@ -441,7 +460,7 @@ mod tests {
         let mut anvil = magnetite_inventory::new_menu(3, Kind::Anvil, Component::text("A"));
         anvil.x.text = Some("Sword".into());
         anvil.x.cost = 5;
-        publish(&h, &anvil, None, 0);
+        publish(&h, &anvil, Behind::Nothing, 0);
         let mut w = WireWriter::new();
         read(Some(&h), &mut w).unwrap();
         let bytes = w.finish();

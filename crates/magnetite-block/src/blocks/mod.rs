@@ -26,7 +26,7 @@ mod tests;
 mod trial;
 pub(crate) mod util;
 
-pub use attached::{facing_front, lectern_turned, ring, segment, sign_entity, wind_extinguish};
+pub use attached::{facing_front, lectern_turned, segment, sign_entity, wind_extinguish};
 pub use bed::{blow_up_bed, break_straw_bed, is_bed, is_straw_bed};
 pub use cauldron::{is_water_potion, water_potion_stack};
 pub use command::{
@@ -34,7 +34,7 @@ pub use command::{
     command_mode_switched, command_success, fresh_command_data, mark_condition_met,
     schedule_command_block, set_command_auto, set_command_success,
 };
-pub(crate) use containers::drop_honeycomb;
+pub(crate) use containers::honeycomb;
 pub use containers::{
     chest_state_at, drop_items, jukebox_eject, jukebox_playing, jukebox_playlist_mode,
     jukebox_playlist_position, jukebox_reload, jukebox_start, jukebox_stop, saved_items,

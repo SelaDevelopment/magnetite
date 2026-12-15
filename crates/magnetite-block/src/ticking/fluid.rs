@@ -334,7 +334,10 @@ fn spread_to(
     }
     if !is_air(state) {
         match kind {
-            Kind::Water => super::util::drop_resources(level, pos, state),
+            Kind::Water => {
+                let from = offset(pos, dir.opposite());
+                crate::update::drop_broken(level, state, pos, from);
+            }
             Kind::Lava => level.level_event(1501, pos, 0),
         }
     }

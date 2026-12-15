@@ -903,7 +903,13 @@ impl Behaviour for Campfire {
         }
         if let Some(be) = level.block_entity_mut(pos) {
             let mut fire = magnetite_inventory::furnace::Campfire::load(&be.data);
-            if fire.place(&ctx.item) {
+            if let Some(slot) = fire.place(&ctx.item) {
+                let recipe = magnetite_inventory::furnace::campfire_recipe(&ctx.item);
+                let ticks = fire.totals[slot];
+                let mut one = ctx.item.clone();
+                one.count = 1;
+                fire.totals[slot] =
+                    crate::asks::cook_start(pos, &one, recipe.unwrap_or_default(), ticks);
                 fire.save(&mut be.data);
                 if !ctx.creative {
                     ctx.item.count -= 1;
@@ -913,13 +919,6 @@ impl Behaviour for Campfire {
         }
         UseResult::TryEmptyHand
     }
-}
-
-/// Rings the bell at a position from a direction.
-pub fn ring(level: &mut dyn Level, pos: Pos, dir: Dir) {
-    let id = state::block_id(level.block(pos));
-    level.block_event(pos, id, 1, dir.id() as u8);
-    play(level, pos, "minecraft:block.bell.use", 2.0, 1.0);
 }
 
 /// Lecterns.
@@ -1047,6 +1046,9 @@ impl Behaviour for Lectern {
         if in_item_tag(name, "minecraft:lectern_books") {
             let mut book = ctx.item.clone();
             book.count = 1;
+            let Some(book) = crate::asks::lectern_insert(ctx.player, pos, &book) else {
+                return UseResult::Pass;
+            };
             if let Some(be) = level.block_entity_mut(pos) {
                 be.data.insert(
                     "Book".into(),

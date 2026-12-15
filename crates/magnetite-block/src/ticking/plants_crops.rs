@@ -510,9 +510,8 @@ impl Behaviour for Berry {
             st,
             ("sweet_berry_bush", "sweet_berry_bush"),
             picked,
-            ctx.player,
-        );
-        UseResult::Success
+            (ctx.player, ctx.hand),
+        )
     }
 }
 
@@ -525,8 +524,8 @@ pub(super) fn pick(
     st: u32,
     (table, sound): (&str, &str),
     picked: u32,
-    player: i32,
-) {
+    (player, hand): (i32, u8),
+) -> UseResult {
     let be = level.block_entity(pos).cloned();
     let params = crate::loot::LootParams {
         interacting: Some(player),
@@ -534,7 +533,11 @@ pub(super) fn pick(
         ..Default::default()
     };
     let path = format!("loot_table/harvest/{table}.json");
-    for item in crate::loot::roll_path(level, &path, st, pos, &params) {
+    let items = crate::loot::roll_path(level, &path, st, pos, &params);
+    let Some(items) = crate::asks::harvest(player, pos, hand, items) else {
+        return UseResult::Success;
+    };
+    for item in items {
         crate::pop_resource(level, pos, item);
     }
     let pitch = 0.8 + level.next_float() * 0.4;
@@ -557,6 +560,7 @@ pub(super) fn pick(
         Some(player),
         Some(picked),
     );
+    UseResult::Success
 }
 
 // Cocoa pods.

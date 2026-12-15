@@ -128,7 +128,8 @@ fn plugins_change_and_refuse_sheared_drops() {
     let (mut s, id) = server("event-shear");
     let cow = s.game.summon("minecraft:sheep", [2.5, 100.0, 2.5]).unwrap();
     let e = s.game.entities.get_mut(cow).unwrap();
-    let drops = crate::dispense_entity::shear_drops(e);
+    let mut rng = magnetite_entity::Rng::new(5);
+    let drops = crate::dispense_entity::shear_drops(e, &mut rng);
     assert!(!drops.is_empty() && drops.iter().all(|d| !d.is_empty()));
     fake::listen();
     let tool = stack("minecraft:shears");

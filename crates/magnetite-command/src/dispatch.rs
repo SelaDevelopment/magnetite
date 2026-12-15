@@ -534,6 +534,9 @@ pub(crate) fn candidates(
     } else {
         server.entities()
     };
+    if sel.living_only() {
+        all.retain(|t| server.is_living(t.id));
+    }
     if sel.world_limited() {
         all.retain(|t| server.dimension_of(t.id) == dim);
     }

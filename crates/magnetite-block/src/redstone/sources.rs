@@ -578,6 +578,9 @@ impl Behaviour for Target {
         let duration = if is_arrow(shot.kind) { 20 } else { 8 };
         let id = block_id(s);
         if !level.has_scheduled_tick(pos, id) {
+            let Some(strength) = crate::asks::target_hit(shot.id, pos, face, strength) else {
+                return;
+            };
             set_block(level, pos, state::with_int(s, "power", strength), 3);
             level.schedule_tick(pos, id, duration, 0);
         }
@@ -1175,7 +1178,7 @@ pub fn explosion_hit(level: &mut dyn Level, pos: Pos) {
             button_for(prefix).press(level, s, pos, None);
         }
     } else if name == "minecraft:bell" {
-        super::consumers::ring_bell(level, pos, None);
+        super::consumers::ring_bell(level, pos, None, None);
     }
 }
 

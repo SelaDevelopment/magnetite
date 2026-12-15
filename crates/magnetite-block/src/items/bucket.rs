@@ -1,5 +1,6 @@
 // Buckets, picking up and placing water.
 
+use crate::asks::set_cauldron;
 use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, flags, offset};
 use crate::state::{self, default_of, is_air};
@@ -493,8 +494,11 @@ fn cauldron_use(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -
             let Some((bucket, sound)) = full else {
                 return UseResult::TryEmptyHand;
             };
+            let empty = default_of("minecraft:cauldron");
+            if !set_cauldron(level, pos, empty, Some(ctx.player), "BUCKET_FILL") {
+                return UseResult::Success;
+            }
             swap_held(ctx, bucket);
-            crate::ticking::util::set(level, pos, default_of("minecraft:cauldron"));
             level.sound(center(pos), sound, 1.0, 1.0);
             crate::game_event(
                 level,
@@ -510,8 +514,10 @@ fn cauldron_use(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -
     if matches!(content, Content::Lava | Content::PowderSnow) && under_water(level, pos) {
         return UseResult::Consume;
     }
+    if !set_cauldron(level, pos, new, Some(ctx.player), "BUCKET_EMPTY") {
+        return UseResult::Success;
+    }
     swap_held(ctx, item("bucket"));
-    crate::ticking::util::set(level, pos, new);
     play_empty(level, pos, content);
     crate::game_event(
         level,

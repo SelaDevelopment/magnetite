@@ -359,7 +359,7 @@ fn check_burn_out(level: &mut dyn Level, pos: Pos, chance: i32, age: i32, source
             remove(level, pos);
         }
         if state::is(old, "minecraft:tnt") {
-            crate::redstone::prime_tnt(level, pos);
+            crate::redstone::prime_tnt(level, pos, crate::asks::Primer::Fire);
         }
     }
 }

@@ -173,7 +173,7 @@ pub(crate) struct BlockOut {
     /// Piston steps that move entities.
     pub pushes: Vec<magnetite_block::PistonPush>,
     /// Dispenser uses on entities by id with the item.
-    pub entity_uses: Vec<(i32, magnetite_block::EntityUse, ItemStack)>,
+    pub entity_uses: Vec<crate::dispense_entity::EntityAct>,
     /// Block explosions by center, power, fire, damage type, water shielded cell and lost block.
     pub explosions: Vec<BlockExplosion>,
     /// Hives emptied of honey whose bees leave.
@@ -401,6 +401,54 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
     }
 
     // Entity ids listed in the chunks around a box.
+    // The first entity in a cell a dispenser may use an item on.
+    fn pick_entity(
+        &self,
+        pos: Pos,
+        item: &ItemStack,
+        how: magnetite_block::EntityUse,
+        taken: &[i32],
+    ) -> Option<i32> {
+        let store = self.entities?;
+        let min = pos.map(f64::from);
+        let max = min.map(|v| v + 1.0);
+        let ids = self.entity_ids(min, max);
+        let near = if how == magnetite_block::EntityUse::Shear {
+            self.entity_ids(min.map(|v| v - 16.0), max.map(|v| v + 16.0))
+        } else {
+            Vec::new()
+        };
+        crate::dispense_entity::pick(store, &ids, &near, pos, item, how, taken)
+    }
+
+    // What a dispenser shears off an entity. None when plugins refuse.
+    fn dispenser_shears(
+        &mut self,
+        from: Pos,
+        id: i32,
+        tool: &ItemStack,
+        how: magnetite_block::EntityUse,
+    ) -> Option<Vec<ItemStack>> {
+        if how != magnetite_block::EntityUse::Shear {
+            return Some(Vec::new());
+        }
+        // Safe because entities do not change while block code runs.
+        let e = unsafe { self.entities?.get_shared(id) }?;
+        let near = {
+            let (min, max) = (e.pos.to_array(), e.pos.to_array());
+            self.entity_ids(min.map(|v| v - 16.0), max.map(|v| v + 16.0))
+        };
+        let store = self.entities?;
+        if crate::dispense_entity::leash_links(store, &near, e)
+            || !crate::dispense_entity::ready_for_shearing(e)
+        {
+            return Some(Vec::new());
+        }
+        let mut rng = magnetite_entity::Rng::new(self.rng.next_long() as u64);
+        let drops = crate::dispense_entity::shear_drops(e, &mut rng);
+        magnetite_block::asks::dispenser_shear(from, id, tool, drops)
+    }
+
     fn entity_ids(&self, min: [f64; 3], max: [f64; 3]) -> Vec<i32> {
         let mut out = Vec::new();
         let (x0, x1) = (
@@ -644,8 +692,8 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
 
     fn plugin_move_item(
         &mut self,
-        from: Pos,
-        to: Pos,
+        from: magnetite_block::asks::Holder,
+        to: magnetite_block::asks::Holder,
         by_source: bool,
         item: &ItemStack,
     ) -> Option<ItemStack> {
@@ -1021,32 +1069,39 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         self.out.pushes.push(push);
     }
 
+    fn entity_to_use_on(
+        &self,
+        pos: Pos,
+        item: &ItemStack,
+        how: magnetite_block::EntityUse,
+    ) -> Option<i32> {
+        let taken: Vec<i32> = self.out.entity_uses.iter().map(|u| u.id).collect();
+        self.pick_entity(pos, item, how, &taken)
+    }
+
     fn use_on_entity(
         &mut self,
+        from: Pos,
         pos: Pos,
         item: &ItemStack,
         how: magnetite_block::EntityUse,
     ) -> bool {
-        let Some(store) = self.entities else {
-            return false;
-        };
-        let min = [pos[0] as f64, pos[1] as f64, pos[2] as f64];
-        let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
-        let ids = self.entity_ids(min, max);
-        let near = if how == magnetite_block::EntityUse::Shear {
-            let lo = [min[0] - 16.0, min[1] - 16.0, min[2] - 16.0];
-            self.entity_ids(lo, [max[0] + 16.0, max[1] + 16.0, max[2] + 16.0])
-        } else {
-            Vec::new()
-        };
-        let taken: Vec<i32> = self.out.entity_uses.iter().map(|u| u.0).collect();
-        match crate::dispense_entity::pick(store, &ids, &near, pos, item, how, &taken) {
-            Some(id) => {
-                self.out.entity_uses.push((id, how, item.clone()));
-                true
+        let mut taken: Vec<i32> = self.out.entity_uses.iter().map(|u| u.id).collect();
+        while let Some(id) = self.pick_entity(pos, item, how, &taken) {
+            if let Some(drops) = self.dispenser_shears(from, id, item, how) {
+                self.out
+                    .entity_uses
+                    .push(crate::dispense_entity::EntityAct {
+                        id,
+                        how,
+                        item: item.clone(),
+                        drops,
+                    });
+                return true;
             }
-            None => false,
+            taken.push(id);
         }
+        false
     }
 
     fn explode(
@@ -1338,8 +1393,8 @@ impl Game {
         for &(pos, player) in &out.bee_releases {
             self.release_hive(pos, player);
         }
-        for (id, how, item) in &out.entity_uses {
-            self.dispense_on_entity(*id, *how, item);
+        for act in &out.entity_uses {
+            self.dispense_on_entity(act);
         }
         for &(at, power, fire, damage, shield, gone) in &out.explosions {
             let ex = magnetite_entity::Explosion {
@@ -1397,6 +1452,7 @@ impl Game {
             }
             if handled && b0 == 1 && crate::villager_life::is_bell(block) {
                 self.bell_heard(pos);
+                self.bell_rang(pos);
             }
             self.apply_block_out(out);
         }

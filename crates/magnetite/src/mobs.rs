@@ -435,7 +435,8 @@ pub(crate) fn interact(
         }
     } else if item == "shears" && crate::dispense_entity::ready_for_shearing(e) {
         // Sheep, mooshrooms, snow golems and bogged.
-        let drops = crate::dispense_entity::shear_drops(e);
+        let mut rng = magnetite_entity::Rng::new(e.rng.next_long() as u64);
+        let drops = crate::dispense_entity::shear_drops(e, &mut rng);
         let Some(drops) = crate::life_events::shear(pid, e, &held, drops) else {
             crate::player_events::resync_hands(p);
             return None;

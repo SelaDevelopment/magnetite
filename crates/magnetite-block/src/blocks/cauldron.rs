@@ -1,6 +1,7 @@
 // Empty, water, lava and powder snow cauldrons.
 
 use super::util::*;
+use crate::asks::set_cauldron;
 use crate::behaviour::{Behaviour, UseAction, UseContext, UseResult};
 use crate::level::{Level, Pos};
 use crate::state::{int, with_int};
@@ -58,14 +59,15 @@ fn swap_held(ctx: &mut UseContext, new: ItemStack) {
     }
 }
 
-fn lower_fill(level: &mut dyn Level, state: u32, pos: Pos) {
+// Takes one level out when plugins allow it.
+fn lower_fill(level: &mut dyn Level, state: u32, pos: Pos, player: i32, reason: &str) -> bool {
     let l = int(state, "level") - 1;
     let s = if l == 0 {
         block_default("minecraft:cauldron")
     } else {
         with_int(state, "level", l)
     };
-    set(level, pos, s);
+    set_cauldron(level, pos, s, Some(player), reason)
 }
 
 impl Cauldron {
@@ -96,26 +98,30 @@ impl Behaviour for Cauldron {
         match name {
             "minecraft:potion" if is_water_potion(&ctx.item) => match kind {
                 "empty" => {
+                    let wet = block_default("minecraft:water_cauldron");
+                    if !set_cauldron(level, pos, wet, Some(ctx.player), "BOTTLE_EMPTY") {
+                        return UseResult::Success;
+                    }
                     swap_held(ctx, stack("minecraft:glass_bottle", 1));
-                    set(level, pos, block_default("minecraft:water_cauldron"));
                     play(level, pos, "minecraft:item.bottle.empty", 1.0, 1.0);
                     return UseResult::Success;
                 }
                 "water" if !full => {
+                    let more = with_int(state, "level", int(state, "level") + 1);
+                    if !set_cauldron(level, pos, more, Some(ctx.player), "BOTTLE_EMPTY") {
+                        return UseResult::Success;
+                    }
                     swap_held(ctx, stack("minecraft:glass_bottle", 1));
-                    set(
-                        level,
-                        pos,
-                        with_int(state, "level", int(state, "level") + 1),
-                    );
                     play(level, pos, "minecraft:item.bottle.empty", 1.0, 1.0);
                     return UseResult::Success;
                 }
                 _ => return UseResult::TryEmptyHand,
             },
             "minecraft:glass_bottle" if kind == "water" => {
+                if !lower_fill(level, state, pos, ctx.player, "BOTTLE_FILL") {
+                    return UseResult::Success;
+                }
                 swap_held(ctx, water_potion_stack());
-                lower_fill(level, state, pos);
                 play(level, pos, "minecraft:item.bottle.fill", 1.0, 1.0);
                 return UseResult::Success;
             }
@@ -123,10 +129,12 @@ impl Behaviour for Cauldron {
         }
         if kind == "water" {
             if name.ends_with("shulker_box") && name != "minecraft:shulker_box" {
+                if !lower_fill(level, state, pos, ctx.player, "SHULKER_WASH") {
+                    return UseResult::Success;
+                }
                 ctx.item.item = magnetite_data::registries::ITEM
                     .id("minecraft:shulker_box")
                     .unwrap_or(0) as i32;
-                lower_fill(level, state, pos);
                 return UseResult::Success;
             }
             if name.ends_with("_banner") {
@@ -145,13 +153,15 @@ impl Behaviour for Cauldron {
                     }
                 }
                 if removed {
+                    if !lower_fill(level, state, pos, ctx.player, "BANNER_WASH") {
+                        return UseResult::Success;
+                    }
                     ctx.item.count -= 1;
                     if ctx.item.count <= 0 {
                         ctx.item = cleaned;
                     } else {
                         ctx.actions.push(UseAction::Give(cleaned));
                     }
-                    lower_fill(level, state, pos);
                     return UseResult::Success;
                 }
             }
@@ -159,10 +169,10 @@ impl Behaviour for Cauldron {
                 let dyed = magnetite_data::registries::DATA_COMPONENT_TYPE
                     .id("minecraft:dyed_color")
                     .unwrap_or(0) as i32;
-                let before = ctx.item.components.added.len();
-                ctx.item.components.added.retain(|c| c.kind != dyed);
-                if ctx.item.components.added.len() != before {
-                    lower_fill(level, state, pos);
+                if ctx.item.components.added.iter().any(|c| c.kind == dyed) {
+                    if lower_fill(level, state, pos, ctx.player, "ARMOR_WASH") {
+                        ctx.item.components.added.retain(|c| c.kind != dyed);
+                    }
                     return UseResult::Success;
                 }
             }

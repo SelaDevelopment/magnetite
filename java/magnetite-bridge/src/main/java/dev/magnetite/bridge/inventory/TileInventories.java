@@ -1,6 +1,7 @@
 package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.nbt.Nbt;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -75,7 +76,7 @@ public final class TileInventories {
     }
 
     /** Opens the live inventory of a placed container. */
-    public static @Nullable Inventory live(int world, int x, int y, int z, @Nullable InventoryHolder holder) {
+    public static @Nullable Inventory live(MagnetiteWorld world, int x, int y, int z, @Nullable InventoryHolder holder) {
         Inventory plain = BlockInventories.of(world, x, y, z, holder);
         return plain == null ? null : typed(plain, holder);
     }

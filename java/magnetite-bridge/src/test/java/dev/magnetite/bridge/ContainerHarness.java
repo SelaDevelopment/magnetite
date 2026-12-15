@@ -10,8 +10,10 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import dev.magnetite.bridge.inventory.BlockInventories;
 import dev.magnetite.bridge.inventory.ItemCodec;
 import dev.magnetite.bridge.inventory.ThingInventories;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.lang.reflect.Field;
 import java.util.ListIterator;
+import org.bukkit.Bukkit;
 import org.bukkit.Material;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
@@ -99,7 +101,7 @@ final class ContainerHarness {
     private void seal() {
         slots = new byte[SIZE][0];
         sealed = true;
-        box = BlockInventories.of(0, 1, 2, 3, null);
+        box = BlockInventories.of((MagnetiteWorld) Bukkit.getWorlds().getFirst(), 1, 2, 3, null);
         assertTrue(sealed, "opening the view of a block rolls nothing");
     }
 

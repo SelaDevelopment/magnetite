@@ -345,13 +345,24 @@ pub fn destroy_block_by(
         return false;
     }
     let remainder = fluid_remainder(state);
-    if !matches!(
+    let none = magnetite_protocol::types::ItemStack::empty();
+    let how = crate::asks::Destroy {
+        effect: state,
+        shown: true,
+        drop,
+        xp: crate::loot::block_xp(level, state, &none),
+    };
+    let Some(how) = crate::asks::block_destroy(pos, remainder, how) else {
+        return false;
+    };
+    let silent = matches!(
         crate::state::name(state),
         "minecraft:fire" | "minecraft:soul_fire"
-    ) {
-        level.level_event(2001, pos, state as i32);
+    );
+    if how.shown && !silent {
+        level.level_event(2001, pos, how.effect as i32);
     }
-    if drop {
+    if how.drop {
         let be = level.block_entity(pos).cloned();
         let params = crate::loot::LootParams {
             be: be.as_ref(),
@@ -361,8 +372,8 @@ pub fn destroy_block_by(
         for item in crate::loot::drops_with(level, state, pos, &params) {
             crate::registry::pop_resource(level, pos, item);
         }
-        let none = magnetite_protocol::types::ItemStack::empty();
         crate::blocks::spawn_after_break(level, state, pos, &none);
+        crate::loot::pop_xp(level, pos, how.xp);
     }
     let destroyed = set_block_limited(level, pos, remainder, flags::ALL, limit);
     if destroyed {
@@ -417,4 +428,18 @@ pub(crate) fn drop_resources(level: &mut dyn Level, state: u32, pos: Pos) {
     for item in crate::registry::drops(level, state, pos, be.as_ref()) {
         crate::registry::pop_resource(level, pos, item);
     }
+}
+
+/// Drops what a block gives when another block breaks it.
+pub(crate) fn drop_broken(level: &mut dyn Level, state: u32, pos: Pos, source: Pos) {
+    let none = magnetite_protocol::types::ItemStack::empty();
+    let be = level.block_entity(pos).cloned();
+    let drops = crate::registry::drops(level, state, pos, be.as_ref());
+    let xp = crate::loot::block_xp(level, state, &none);
+    let (drops, xp) = crate::asks::block_broken(pos, source, drops, xp);
+    for item in drops {
+        crate::registry::pop_resource(level, pos, item);
+    }
+    crate::blocks::spawn_after_break(level, state, pos, &none);
+    crate::loot::pop_xp(level, pos, xp);
 }

@@ -195,7 +195,7 @@ final class MagnetiteBlockState implements InvocationHandler {
             InventoryHolder holder = state() instanceof InventoryHolder h ? h : null;
             if (!snapshot) {
                 if (live == null) {
-                    live = TileInventories.live(live(), x(), y(), z(), holder);
+                    live = TileInventories.live(block.world(), x(), y(), z(), holder);
                 }
                 if (live != null) {
                     return live;

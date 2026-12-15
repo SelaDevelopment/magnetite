@@ -150,8 +150,8 @@ impl Level for Capture<'_> {
 
     fn plugin_move_item(
         &mut self,
-        from: Pos,
-        to: Pos,
+        from: crate::asks::Holder,
+        to: crate::asks::Holder,
         by_source: bool,
         item: &ItemStack,
     ) -> Option<ItemStack> {
@@ -279,8 +279,12 @@ impl Level for Capture<'_> {
         self.inner.release_bees(pos, player);
     }
 
-    fn use_on_entity(&mut self, pos: Pos, item: &ItemStack, how: EntityUse) -> bool {
-        self.inner.use_on_entity(pos, item, how)
+    fn entity_to_use_on(&self, pos: Pos, item: &ItemStack, how: EntityUse) -> Option<i32> {
+        self.inner.entity_to_use_on(pos, item, how)
+    }
+
+    fn use_on_entity(&mut self, from: Pos, pos: Pos, item: &ItemStack, how: EntityUse) -> bool {
+        self.inner.use_on_entity(from, pos, item, how)
     }
 
     fn explode(

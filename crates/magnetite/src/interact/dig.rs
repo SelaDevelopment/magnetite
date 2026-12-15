@@ -4,7 +4,7 @@ use super::player::{self, Me, bpos, me, set_hand, tracking};
 use crate::game::GameEntity;
 use crate::packets::PlayerCtx;
 use magnetite_block::items::stack;
-use magnetite_block::loot::{LootParams, drops_with};
+use magnetite_block::loot::{LootParams, block_xp, drops_with, pop_xp};
 use magnetite_block::state::{block_id, is_air, name};
 use magnetite_block::{Dir, Level, Pos, behaviour, flags, set_block};
 use magnetite_command::GameMode;
@@ -127,6 +127,7 @@ pub(super) fn destroy_progress(
 }
 
 fn progress_packet(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, progress: i32) {
+    magnetite_block::asks::break_progress(ctx.id, pos, progress);
     let packet = BlockDestruction {
         id: ctx.id,
         pos: bpos(pos),
@@ -328,6 +329,8 @@ fn abort(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
         progress_packet(ctx, old, -1);
     }
     progress_packet(ctx, pos, -1);
+    let held = player::held(ctx.player, 0);
+    magnetite_block::asks::damage_abort(ctx.id, pos, &held);
 }
 
 fn destroy_and_ack(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
@@ -343,21 +346,6 @@ fn remainder(state: u32) -> u32 {
         Fluid::Lava => magnetite_block::state::default_of("minecraft:lava"),
         Fluid::None => 0,
     }
-}
-
-// Experience a mined block drops.
-fn xp_amount(level: &mut dyn Level, state: u32, tool: &ItemStack) -> i32 {
-    let n = name(state);
-    if n == "minecraft:spawner" {
-        return 15 + level.next_int(15) + level.next_int(15);
-    }
-    let Some((min, max)) = magnetite_data::item_components::block_xp(n) else {
-        return 0;
-    };
-    if stack::enchant_level(tool, "minecraft:silk_touch") > 0 {
-        return 0;
-    }
-    min + level.next_int(max - min + 1)
 }
 
 // Break particles and sound for everyone but the breaker.
@@ -408,7 +396,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
             let state = level.block(pos);
             let pays = !m.creative() && correct_tool(&held, state);
             let xp = if pays {
-                xp_amount(&mut level, state, &held)
+                block_xp(&mut level, state, &held)
             } else {
                 0
             };
@@ -535,19 +523,12 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         }
         if changed {
             // The amount a plugin leaves counts for every tool.
-            let mut xp = match plugin_xp {
+            let xp = match plugin_xp {
                 Some(xp) => xp,
-                None if correct => xp_amount(&mut level, state, &held),
+                None if correct => block_xp(&mut level, state, &held),
                 None => 0,
             };
-            let at = player::center(pos);
-            while xp > 0 {
-                let v = magnetite_entity::orb_value(xp);
-                xp -= v;
-                let mut data = magnetite_nbt::Compound::new();
-                data.insert("Value".into(), magnetite_nbt::Tag::Short(v as i16));
-                level.spawn_entity("minecraft:experience_orb", at, data);
-            }
+            pop_xp(&mut level, pos, xp);
         }
         if changed && correct {
             magnetite_block::ticking::ice_player_destroy(&mut level, state, pos, &held);

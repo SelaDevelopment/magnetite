@@ -2,7 +2,12 @@ package dev.magnetite.bridge.inventory;
 
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.world.MagnetiteWorld;
 import java.util.Arrays;
+import java.util.function.BiFunction;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Chest;
 import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
@@ -90,6 +95,37 @@ public final class BlockInventories {
         }
     }
 
+    /** Opens the inventory of one block of a double chest. */
+    static Inventory half(Block block, boolean left) {
+        int world = block.getWorld() instanceof MagnetiteWorld w ? w.rustId() : 0;
+        Mirror all = new Mirror(world, block.getX(), block.getY(), block.getZ());
+        return new MagnetiteInventory(block, InventoryType.CHEST, new SlotStore(Half.SIZE, new Half(all, left)));
+    }
+
+    /** Opens the inventory of a container block with its state as the holder. */
+    public static @Nullable Inventory at(Block block) {
+        Inventory plain = block.getWorld() instanceof MagnetiteWorld world
+                ? open(world, block.getX(), block.getY(), block.getZ(), (type, slots) -> new MagnetiteInventory(block, type, slots))
+                : null;
+        return plain == null ? null : TileInventories.typed(plain, null);
+    }
+
+    // The two blocks of a double chest in the order of their slots.
+    private static Block @Nullable [] blocks(Block block) {
+        if (!(block.getBlockData() instanceof Chest chest) || chest.getType() == Chest.Type.SINGLE) {
+            return null;
+        }
+        boolean left = chest.getType() == Chest.Type.LEFT;
+        BlockFace side = switch (chest.getFacing()) {
+            case NORTH -> BlockFace.EAST;
+            case EAST -> BlockFace.SOUTH;
+            case SOUTH -> BlockFace.WEST;
+            default -> BlockFace.NORTH;
+        };
+        Block other = block.getRelative(left ? side : side.getOppositeFace());
+        return left ? new Block[] {other, block} : new Block[] {block, other};
+    }
+
     /** Opens the inventory of one chest block. */
     static Inventory half(int world, int x, int y, int z, boolean left, @Nullable InventoryHolder holder) {
         return new MagnetiteInventory(holder, InventoryType.CHEST,
@@ -120,11 +156,17 @@ public final class BlockInventories {
     }
 
     /** Opens the inventory of a container block. */
-    public static @Nullable Inventory of(int world, int x, int y, int z, @Nullable InventoryHolder holder) {
+    public static @Nullable Inventory of(MagnetiteWorld world, int x, int y, int z, @Nullable InventoryHolder holder) {
+        return open(world, x, y, z, (type, slots) -> new MagnetiteInventory(holder, type, slots));
+    }
+
+    private static @Nullable Inventory open(MagnetiteWorld world, int x, int y, int z,
+            BiFunction<InventoryType, SlotStore, Inventory> maker) {
         if (!HostCall.available()) {
             return null;
         }
-        HostCall.Result r = HostCall.call(HostCall.BLOCK_ITEMS, world, new Wire.Writer().i32(x).i32(y).i32(z).toBytes());
+        HostCall.Result r = HostCall.call(HostCall.BLOCK_ITEMS, world.rustId(),
+                new Wire.Writer().i32(x).i32(y).i32(z).toBytes());
         if (!r.ok()) {
             return null;
         }
@@ -132,7 +174,9 @@ public final class BlockInventories {
         String kind = in.text();
         int size = in.i32();
         InventoryType type = typeOf(kind);
-        return new MagnetiteInventory(holder, type == null ? InventoryType.CHEST : type,
-                new SlotStore(size, new Mirror(world, x, y, z)));
+        SlotStore slots = new SlotStore(size, new Mirror(world.rustId(), x, y, z));
+        Block[] chest = type == InventoryType.CHEST && size == 2 * Half.SIZE ? blocks(world.getBlockAt(x, y, z)) : null;
+        return chest == null ? maker.apply(type == null ? InventoryType.CHEST : type, slots)
+                : new DoubleChestSlots(slots, chest[0], chest[1]);
     }
 }

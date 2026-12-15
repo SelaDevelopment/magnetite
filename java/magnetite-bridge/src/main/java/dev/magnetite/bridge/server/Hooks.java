@@ -21,6 +21,7 @@ public final class Hooks {
     static {
         PlayerHooks.add();
         LifeHooks.add();
+        BlockHooks.add();
     }
 
     private Hooks() {

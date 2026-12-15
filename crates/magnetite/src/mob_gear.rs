@@ -317,7 +317,14 @@ fn chest_transfer(game: &mut Game, golem: i32, pos: [i32; 3], take: bool) {
     }
 }
 
-fn sound_at(game: &mut Game, name: &str, category: i32, pos: Vec3, volume: f32, pitch: f32) {
+pub(crate) fn sound_at(
+    game: &mut Game,
+    name: &str,
+    category: i32,
+    pos: Vec3,
+    volume: f32,
+    pitch: f32,
+) {
     let mut rng = magnetite_entity::Rng::new(game.tick ^ pos.x.to_bits() ^ pos.z.to_bits());
     if let Some(packet) =
         magnetite_entity::sound_packet(name, category, pos, volume, pitch, rng.next_long())

@@ -10,6 +10,8 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockState;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.HumanEntity;
 import org.bukkit.entity.Player;
@@ -19,12 +21,16 @@ import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
 /** An inventory held in Java. */
-public final class MagnetiteInventory extends AbstractInventory {
+public sealed class MagnetiteInventory extends AbstractInventory permits DoubleChestSlots {
 
     private final SlotStore store;
     private final InventoryType type;
     private final @Nullable InventoryHolder holder;
+    // The container block of an inventory without a holder.
+    private final @Nullable Block block;
     private final @Nullable PluginMenu menu;
+    // The block an ender chest is open from.
+    private volatile @Nullable Block lid;
     private Component title = Component.empty();
 
     /** Creates an inventory. */
@@ -39,6 +45,7 @@ public final class MagnetiteInventory extends AbstractInventory {
         this.store = new SlotStore(size, menu);
         this.type = type;
         this.holder = holder;
+        this.block = null;
         if (title != null) {
             this.title = title;
         }
@@ -48,6 +55,16 @@ public final class MagnetiteInventory extends AbstractInventory {
         this.store = store;
         this.type = type;
         this.holder = holder;
+        this.block = null;
+        this.menu = null;
+    }
+
+    /** Creates the inventory of a block whose state is only read when asked for. */
+    MagnetiteInventory(Block block, InventoryType type, SlotStore store) {
+        this.store = store;
+        this.type = type;
+        this.holder = null;
+        this.block = block;
         this.menu = null;
     }
 
@@ -257,12 +274,12 @@ public final class MagnetiteInventory extends AbstractInventory {
 
     @Override
     public @Nullable InventoryHolder getHolder() {
-        return holder;
+        return getHolder(true);
     }
 
     @Override
     public @Nullable InventoryHolder getHolder(boolean useSnapshot) {
-        return holder;
+        return block != null && block.getState(useSnapshot) instanceof InventoryHolder found ? found : holder;
     }
 
     @Override
@@ -275,8 +292,28 @@ public final class MagnetiteInventory extends AbstractInventory {
         return store.iterator(index < 0 ? index + store.size() + 1 : index);
     }
 
+    /** Sets the block an ender chest is open from. */
+    public void openedFrom(@Nullable Block from) {
+        lid = from;
+    }
+
     @Override
     public @Nullable Location getLocation() {
-        return holder instanceof Entity entity ? entity.getLocation() : null;
+        // An inventory a plugin made is nowhere.
+        if (menu != null) {
+            return null;
+        }
+        Block at = type == InventoryType.ENDER_CHEST ? lid : block;
+        if (at != null) {
+            return at.getLocation();
+        }
+        if (type == InventoryType.ENDER_CHEST) {
+            return null;
+        }
+        return switch (holder) {
+            case Entity entity -> entity.getLocation();
+            case BlockState state when state.isPlaced() -> state.getLocation();
+            case null, default -> null;
+        };
     }
 }

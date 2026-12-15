@@ -417,7 +417,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
             if (!(p.getWorld() instanceof MagnetiteWorld w)) {
                 return null;
             }
-            return BlockInventories.of(w.rustId(), block.getX(), block.getY(), block.getZ(), holder);
+            return BlockInventories.of(w, block.getX(), block.getY(), block.getZ(), holder);
         }
     }
 

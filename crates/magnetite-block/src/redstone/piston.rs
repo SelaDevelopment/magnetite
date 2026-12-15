@@ -592,7 +592,7 @@ impl Base {
         let mut updated: Vec<u32> = Vec::new();
         for &p in to_destroy.iter().rev() {
             let s = level.block(p);
-            crate::update::drop_resources(level, s, p);
+            crate::update::drop_broken(level, s, p, piston);
             set_block(level, p, 0, 18);
             updated.push(s);
         }

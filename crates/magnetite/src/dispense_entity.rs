@@ -228,12 +228,22 @@ fn chest_ready(e: &GameEntity) -> bool {
 }
 
 // True when the entity holds a lead or other entities are tied to it.
-fn leash_links(store: &Store<GameEntity>, near: &[i32], e: &GameEntity) -> bool {
+pub(crate) fn leash_links(store: &Store<GameEntity>, near: &[i32], e: &GameEntity) -> bool {
     e.leash.is_some()
         || near.iter().any(|&id| {
             // Safe because entities do not change while block code runs.
             unsafe { store.get_shared(id) }.is_some_and(|o| !o.removed && o.leash == Some(e.id))
         })
+}
+
+/// Something a dispenser does to an entity.
+#[derive(Debug, Clone)]
+pub struct EntityAct {
+    pub id: i32,
+    pub how: EntityUse,
+    pub item: ItemStack,
+    /// What shears take off a ready mob.
+    pub drops: Vec<ItemStack>,
 }
 
 /// The first entity in a cell a dispenser use applies to.
@@ -285,15 +295,14 @@ fn sound(e: &mut GameEntity, name: &str, source: i32, fx: &mut Vec<Effect>) {
 }
 
 // Rolls a shearing or interaction loot table of an entity.
-pub(crate) fn loot(e: &mut GameEntity, table: &str) -> Vec<ItemStack> {
+pub(crate) fn loot(e: &GameEntity, table: &str, rng: &mut Rng) -> Vec<ItemStack> {
     let this = e.loot_entity();
     let ctx = LootContext {
         this: Some(&this),
         origin: Some(e.pos.to_array()),
         ..Default::default()
     };
-    let mut rng = Rng::new(e.rng.next_long() as u64);
-    roll_loot(table, &ctx, &mut rng)
+    roll_loot(table, &ctx, rng)
 }
 
 // One particle at a point for the players around it.
@@ -359,15 +368,15 @@ const DYES: [&str; 16] = [
 ];
 
 /// Rolls what shearing a ready mob gives.
-pub(crate) fn shear_drops(e: &mut GameEntity) -> Vec<ItemStack> {
+pub(crate) fn shear_drops(e: &GameEntity, rng: &mut Rng) -> Vec<ItemStack> {
     match mob_name(e) {
         "sheep" => {
             let color = e.mob().map_or(0, |m| m.sheep_color) as usize & 15;
-            loot(e, &format!("shearing/sheep/{}", DYES[color]))
+            loot(e, &format!("shearing/sheep/{}", DYES[color]), rng)
         }
-        "snow_golem" => loot(e, "shearing/snow_golem"),
-        "bogged" => loot(e, "shearing/bogged"),
-        "mooshroom" => loot(e, crate::conversions::mooshroom_table(e)),
+        "snow_golem" => loot(e, "shearing/snow_golem", rng),
+        "bogged" => loot(e, "shearing/bogged", rng),
+        "mooshroom" => loot(e, crate::conversions::mooshroom_table(e), rng),
         "copper_golem" => vec![e.equipment(equip::SADDLE)],
         _ => Vec::new(),
     }
@@ -472,7 +481,8 @@ pub(crate) fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> Stri
 
 impl Game {
     /// Carries out a dispenser use on an entity in the commit phase.
-    pub(crate) fn dispense_on_entity(&mut self, id: i32, how: EntityUse, item: &ItemStack) {
+    pub(crate) fn dispense_on_entity(&mut self, act: &EntityAct) {
+        let (id, how, item) = (act.id, act.how, &act.item);
         if how == EntityUse::Ignite {
             crate::sulfur::prime(self, id, false, false);
             return;
@@ -506,8 +516,7 @@ impl Game {
                     }
                     sound(e, "minecraft:item.shears.snip", 4, &mut fx);
                 } else if ready_for_shearing(e) {
-                    let drops = shear_drops(e);
-                    shear(e, 4, drops, &mut fx);
+                    shear(e, 4, act.drops.clone(), &mut fx);
                 }
             }
             EntityUse::Equip => {

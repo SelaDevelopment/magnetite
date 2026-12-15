@@ -324,7 +324,22 @@ impl Level for TestLevel {
         self.sculk_calls.push(call);
     }
 
-    fn use_on_entity(&mut self, pos: Pos, _item: &ItemStack, how: crate::level::EntityUse) -> bool {
+    fn entity_to_use_on(
+        &self,
+        _pos: Pos,
+        _item: &ItemStack,
+        _how: crate::level::EntityUse,
+    ) -> Option<i32> {
+        self.use_answer.then_some(1)
+    }
+
+    fn use_on_entity(
+        &mut self,
+        _from: Pos,
+        pos: Pos,
+        _item: &ItemStack,
+        how: crate::level::EntityUse,
+    ) -> bool {
         self.uses.push((pos, how));
         self.use_answer
     }

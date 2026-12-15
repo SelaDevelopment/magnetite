@@ -1385,8 +1385,8 @@ mod tests {
             items: vec![ItemStack::empty(); 4],
             ..Default::default()
         };
-        assert!(!fire.place(&plain));
-        assert!(fire.place(&key));
+        assert_eq!(fire.place(&plain), None);
+        assert!(fire.place(&key).is_some());
         let mut m = crate::new_menu(1, crate::menu::Kind::Stonecutter, Default::default());
         m.own[0] = plain;
         crate::workstations::stonecutter_changed(&mut m);

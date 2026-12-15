@@ -126,8 +126,8 @@ const SLOTS: [(&str, usize); 8] = [
     ("saddle", equip::SADDLE),
 ];
 
-// Registry ids of the raider types.
-fn is_raider(kind: u32) -> bool {
+/// True for a type that joins raids.
+pub fn is_raider(kind: u32) -> bool {
     static IDS: OnceLock<Vec<u32>> = OnceLock::new();
     IDS.get_or_init(|| {
         RAIDERS

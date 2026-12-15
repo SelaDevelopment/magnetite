@@ -5,8 +5,9 @@ use super::super::container::Cont;
 use super::super::hopper::{insert, insert_into_entity};
 use super::{
     Outcome, consume_with_remainder, dir_yaw, dispense_listening, dispense_position, drop_one,
-    facing, gate, hurt_tool, item_of, pass, pass_entity, shoot, step_vec, target_vec,
+    facing, gate, gate_for, hurt_tool, item_of, pass, pass_entity, shoot, step_vec, target_vec,
 };
+use crate::asks::{Holder, Primer};
 use crate::behaviour::{PlaceContext, behaviour};
 use crate::items::bucket::{self, Content};
 use crate::items::transform;
@@ -251,7 +252,7 @@ fn brush_armadillo(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -
         return Outcome::Success;
     }
     let item = me.items[slot].clone();
-    if !level.use_on_entity(at.target, &item, EntityUse::Brush) {
+    if !level.use_on_entity(at.pos, at.target, &item, EntityUse::Brush) {
         return Outcome::Failure;
     }
     hurt_tool(level, me, slot, 16);
@@ -363,11 +364,15 @@ fn empty_bucket(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> O
 }
 
 fn equip(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
-    if !pass_entity(level, at.pos, at.s, me, slot) {
+    let item = me.items[slot].clone();
+    let Some(wearer) = level.entity_to_use_on(at.target, &item, EntityUse::Equip) else {
+        return Outcome::Failure;
+    };
+    let aim = ([0.0; 3], Some(wearer));
+    if gate_for(level, at.pos, at.s, me, slot, aim).is_none() {
         return Outcome::Success;
     }
-    let item = me.items[slot].clone();
-    if !level.use_on_entity(at.target, &item, EntityUse::Equip) {
+    if !level.use_on_entity(at.pos, at.target, &item, EntityUse::Equip) {
         return Outcome::Failure;
     }
     shrink(me, slot);
@@ -383,7 +388,7 @@ fn equip_chest(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Ou
         return Outcome::Success;
     }
     let item = me.items[slot].clone();
-    if !level.use_on_entity(at.target, &item, EntityUse::Chest) {
+    if !level.use_on_entity(at.pos, at.target, &item, EntityUse::Chest) {
         return Outcome::Failure;
     }
     shrink(me, slot);
@@ -403,7 +408,7 @@ fn equip_sulfur_cube(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize)
         return Outcome::Success;
     }
     let item = me.items[slot].clone();
-    if !level.use_on_entity(at.target, &item, EntityUse::Swallow) {
+    if !level.use_on_entity(at.pos, at.target, &item, EntityUse::Swallow) {
         return Outcome::Failure;
     }
     shrink(me, slot);
@@ -468,7 +473,7 @@ fn ignite(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome
     let item = me.items[slot].clone();
     let target = at.target;
     let ts = level.block(target);
-    let lit = if level.use_on_entity(target, &item, EntityUse::Ignite) {
+    let lit = if level.use_on_entity(at.pos, target, &item, EntityUse::Ignite) {
         // An explosive sulfur cube was lit.
         true
     } else if crate::ticking::fire_can_be_placed_at(level, target) {
@@ -484,7 +489,9 @@ fn ignite(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome
         set_block(level, target, state::with_flag(ts, "lit", true), 3);
         crate::game_event(level, crate::GameEvent::BlockChange, target, None, None);
         true
-    } else if state::is(ts, "minecraft:tnt") && consumers::prime_tnt(level, target) {
+    } else if state::is(ts, "minecraft:tnt")
+        && consumers::prime_tnt(level, target, Primer::Dispenser(at.pos))
+    {
         crate::update::remove_block(level, target, false);
         true
     } else {
@@ -500,10 +507,15 @@ fn ignite(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome
 fn insert_into_container(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome {
     let mut one = me.items[slot].clone();
     one.count = 1;
+    let from = Holder::Block(at.pos);
     let rest = if Cont::at(level, at.target).is_some() {
+        let to = Holder::Block(at.target);
+        let Some(one) = level.plugin_move_item(from, to, true, &one) else {
+            return Outcome::Stop;
+        };
         insert(level, Some(at.pos), at.target, one, Some(at.dir.opposite()))
     } else {
-        match insert_into_entity(level, at.target, one) {
+        match insert_into_entity(level, from, at.target, one) {
             Some(rest) => rest,
             None => return Outcome::Failure,
         }
@@ -789,11 +801,13 @@ fn shear(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Outcome 
     let item = me.items[slot].clone();
     let sheared = if full_hive(ts) {
         level.sound(center(target), "minecraft:block.beehive.shear", 1.0, 1.0);
-        crate::blocks::drop_honeycomb(level, ts, target, &item, None);
+        for drop in crate::blocks::honeycomb(level, ts, target, &item, None) {
+            crate::registry::pop_resource(level, target, drop);
+        }
         reset_hive(level, target, ts);
         true
     } else {
-        level.use_on_entity(target, &item, EntityUse::Shear)
+        level.use_on_entity(at.pos, target, &item, EntityUse::Shear)
     };
     if !sheared {
         return Outcome::Failure;

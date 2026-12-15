@@ -110,13 +110,19 @@ fn same_stack(a: &ItemStack, b: &ItemStack) -> bool {
 }
 
 // Fires the dispense event for a one item copy of a slot. None when a listener cancelled it.
-fn ask(pos: Pos, me: &Cont, slot: usize, v: [f64; 3]) -> Option<(ItemStack, [f64; 3])> {
+fn ask(
+    pos: Pos,
+    me: &Cont,
+    slot: usize,
+    v: [f64; 3],
+    wearer: Option<i32>,
+) -> Option<(ItemStack, [f64; 3])> {
     let one = one_of(me, slot);
     if !dispense_listening() {
         return Some((one, v));
     }
     ASKED.with(|a| a.set(true));
-    crate::plugin::dispense(pos, &one, v).filter(|(item, _)| !item.is_empty())
+    crate::plugin::dispense(pos, &one, v, wearer).filter(|(item, _)| !item.is_empty())
 }
 
 /// What one dispense behaviour did.
@@ -152,11 +158,23 @@ fn gate(
     slot: usize,
     v: [f64; 3],
 ) -> Option<([f64; 3], ItemStack, bool)> {
+    gate_for(level, pos, s, me, slot, (v, None))
+}
+
+// The gate with the entity that gets the item on.
+fn gate_for(
+    level: &mut dyn Level,
+    pos: Pos,
+    s: u32,
+    me: &mut Cont,
+    slot: usize,
+    (v, wearer): ([f64; 3], Option<i32>),
+) -> Option<([f64; 3], ItemStack, bool)> {
     let one = one_of(me, slot);
     if !dispense_listening() {
         return Some((v, one, true));
     }
-    let (item, v) = ask(pos, me, slot, v)?;
+    let (item, v) = ask(pos, me, slot, v, wearer)?;
     let same = same_stack(&item, &one);
     if !same && of_stack(&item) != of_stack(&one) {
         chain(level, pos, s, me, slot, item);
@@ -259,7 +277,7 @@ fn drop_one(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize)
     let dir = facing(s);
     let one = one_of(me, slot);
     let [p, m] = item_launch(level, 6, dir, dispense_position(pos, dir, 0.7, [0.0; 3]));
-    let Some((item, m)) = ask(pos, me, slot, m) else {
+    let Some((item, m)) = ask(pos, me, slot, m, None) else {
         return;
     };
     if item.item != one.item {
@@ -391,10 +409,15 @@ fn dispense_from(level: &mut dyn Level, s: u32, pos: Pos, dropper: bool) {
         }
     }
     let Some(slot) = slot else {
-        level.level_event(1001, pos, 0);
+        if crate::asks::failed_dispense(pos) {
+            level.level_event(1001, pos, 0);
+        }
         crate::game_event(level, crate::GameEvent::BlockActivate, pos, None, Some(s));
         return;
     };
+    if crate::asks::pre_dispense(pos, &me.items[slot], slot) {
+        return;
+    }
     if dropper {
         run(level, pos, s, &mut me, slot, &dropper_list());
     } else {

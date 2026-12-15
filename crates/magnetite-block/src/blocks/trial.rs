@@ -1126,6 +1126,8 @@ fn roll(level: &mut dyn Level, table: &str) -> Vec<ItemStack> {
 // The items leave upward from above the spawner.
 fn eject(level: &mut dyn Level, pos: Pos, table: &str) {
     let drops = roll(level, table);
+    let asked = crate::asks::dispense_loot(pos, None, table, drops);
+    let drops = asked.unwrap_or_default();
     if drops.is_empty() {
         return;
     }
@@ -1247,6 +1249,11 @@ impl Behaviour for Vault {
             );
             return UseResult::Success;
         }
+        let drops = roll(level, &table);
+        let asked = crate::asks::dispense_loot(pos, Some(ctx.player), &table, drops);
+        let Some(drops) = asked else {
+            return UseResult::Success;
+        };
         rewarded.push(who);
         if rewarded.len() > MAX_REWARDED {
             rewarded.remove(0);
@@ -1259,7 +1266,7 @@ impl Behaviour for Vault {
             ctx.item.count -= key.count;
         }
         let c = center(pos);
-        for stack in roll(level, &table) {
+        for stack in drops {
             level.spawn_item([c[0], c[1] + 0.9, c[2]], stack);
         }
         level.sound(c, "minecraft:block.vault.eject_item", 1.0, 1.0);

@@ -131,9 +131,9 @@ impl Game {
                     magnetite_block::destroy_block_by(l, pos, true, Some(by), 512);
                 });
             }
-            GameOp::RingBell { pos } => {
+            GameOp::RingBell { pos, by } => {
                 self.with_level(|l| {
-                    magnetite_block::redstone::ring_bell(l, pos, None);
+                    magnetite_block::redstone::ring_bell(l, pos, None, Some(by));
                 });
             }
             GameOp::VillagerBreed { a, b, bed } => self.villager_breed(a, b, bed),
@@ -175,7 +175,11 @@ impl Game {
     /// Ids of living villagers whose box touches an area.
     pub(crate) fn villagers_in(&self, area: &Aabb) -> Vec<i32> {
         let villager = kind_id("minecraft:villager");
-        let info = magnetite_data::entities::by_id(villager);
+        self.living_in(area, |kind| kind == villager)
+    }
+
+    /// Ids of living entities of some types whose box touches an area.
+    pub(crate) fn living_in(&self, area: &Aabb, wanted: impl Fn(u32) -> bool) -> Vec<i32> {
         let mut out = Vec::new();
         let (x0, x1) = (
             mth::floor(area.min.x - 2.0) >> 4,
@@ -195,9 +199,10 @@ impl Game {
                     let Some(s) = self.entities.published(id).map(|p| p.read()) else {
                         continue;
                     };
-                    if s.kind != villager || !s.alive {
+                    if !wanted(s.kind) || !s.alive {
                         continue;
                     }
+                    let info = magnetite_data::entities::by_id(s.kind);
                     let (w, h) = info.map_or((0.6, 1.95), |k| (k.width, k.height));
                     if Aabb::of_entity(Vec3::new(s.x, s.y, s.z), w, h).intersects(area) {
                         out.push(id);

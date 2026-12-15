@@ -5,6 +5,7 @@ import dev.magnetite.bridge.Abi;
 import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
+import dev.magnetite.bridge.entity.MagnetiteMob;
 import dev.magnetite.bridge.entity.MagnetitePlayer;
 import dev.magnetite.bridge.entity.PluginMerchant;
 import dev.magnetite.bridge.server.Text;
@@ -22,6 +23,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.bukkit.block.Block;
 import org.bukkit.block.banner.PatternType;
+import org.bukkit.block.data.type.Chest;
 import org.bukkit.craftbukkit.inventory.view.CraftAnvilView;
 import org.bukkit.enchantments.Enchantment;
 import org.bukkit.enchantments.EnchantmentOffer;
@@ -35,6 +37,7 @@ import org.bukkit.inventory.BrewerInventory;
 import org.bukkit.inventory.CartographyInventory;
 import org.bukkit.inventory.CrafterInventory;
 import org.bukkit.inventory.CraftingInventory;
+import org.bukkit.inventory.DoubleChestInventory;
 import org.bukkit.inventory.EnchantingInventory;
 import org.bukkit.inventory.FurnaceInventory;
 import org.bukkit.inventory.GrindstoneInventory;
@@ -95,6 +98,18 @@ public final class MenuViews {
 
     /** Menu code of the trading menu. */
     public static final int MERCHANT_CODE = 126;
+    private static final int CRAFTING_CODE = 113;
+
+    /** The menu of a container block with its items. */
+    public static final int BLOCK_ITEMS = 1;
+    /** The menu of a block that has a state but not these items. */
+    public static final int BLOCK_STATE = 2;
+    /** The menu of an entity whose id is x. */
+    public static final int ENTITY = 3;
+    /** The ender chest of the player opened from a block. */
+    public static final int ENDER_CHEST = 4;
+    /** The menu of a block without a state. */
+    public static final int STATION = 5;
 
     // True once a plugin opened an anvil whose result it works out.
     private static volatile boolean ownResults;
@@ -1103,7 +1118,11 @@ public final class MenuViews {
     /** Builds the typed view of a menu code over a top inventory. */
     static Linked typed(HumanEntity player, int code, Inventory plain, @Nullable InventoryHolder holder, Component title,
             @Nullable Merchant merchant, Plan plan) {
-        TypedInventories.Ref ref = new TypedInventories.Ref();
+        return typed(player, code, plain, holder, title, merchant, plan, new TypedInventories.Ref());
+    }
+
+    private static Linked typed(HumanEntity player, int code, Inventory plain, @Nullable InventoryHolder holder,
+            Component title, @Nullable Merchant merchant, Plan plan, TypedInventories.Ref ref) {
         Inventory top = TypedInventories.narrow(plain, inventoryClass(code), holder, ref);
         Linked view = switch (code) {
             case 110, 111, 112 -> new Furnace(player, top, title, code, plan);
@@ -1145,28 +1164,65 @@ public final class MenuViews {
 
     /** A store of menu slots kept elsewhere. */
     static MagnetiteInventory menuSlots(int code, SlotStore.Mirror slots) {
-        return new MagnetiteInventory(null, typeOf(code), new SlotStore(sizeOf(code), slots));
+        return new MagnetiteInventory((InventoryHolder) null, typeOf(code), new SlotStore(sizeOf(code), slots));
+    }
+
+    /** Tells whether the menu of an open event gets a typed view. */
+    public static boolean viewable(int code, int mode) {
+        return menuName(code) != null || mode == ENTITY;
+    }
+
+    private static @Nullable InventoryHolder stateOf(Block block) {
+        return block.getState() instanceof InventoryHolder h ? h : null;
+    }
+
+    // The items of a container block as a menu of this code shows them.
+    private static @Nullable Inventory itemsOf(MagnetiteWorld world, Block block, int code) {
+        Inventory all = BlockInventories.of(world, block.getX(), block.getY(), block.getZ(), stateOf(block));
+        if (all instanceof DoubleChestInventory && sizeOf(code) < all.getSize()
+                && block.getBlockData() instanceof Chest chest) {
+            return BlockInventories.half(block, chest.getType() == Chest.Type.LEFT);
+        }
+        return all;
     }
 
     /** Builds a view of a menu Rust holds. */
     public static Linked world(MagnetitePlayer p, int code, Component title, byte @Nullable [][] own,
             @Nullable State state) {
         Plan plan = new Plan();
+        TypedInventories.Ref ref = new TypedInventories.Ref();
         Inventory plain = null;
         InventoryHolder holder = null;
-        if (state != null && state.blockMode() == 1) {
-            Block b = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
-            holder = b.getState() instanceof InventoryHolder h ? h : null;
-            if (p.getWorld() instanceof MagnetiteWorld w) {
-                plain = BlockInventories.of(w.rustId(), state.x(), state.y(), state.z(), holder);
+        Block block = null;
+        int mode = state == null ? 0 : state.blockMode();
+        switch (mode) {
+            case BLOCK_ITEMS -> {
+                block = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
+                plain = p.getWorld() instanceof MagnetiteWorld w ? itemsOf(w, block, code) : null;
+                holder = plain == null ? stateOf(block) : plain.getHolder();
             }
-        } else if (state != null && state.blockMode() == 2) {
-            Block b = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
-            holder = b.getState() instanceof InventoryHolder h ? h : null;
+            case BLOCK_STATE -> {
+                block = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
+                holder = stateOf(block);
+            }
+            case ENTITY -> {
+                holder = MagnetiteMob.byId(state.x()) instanceof InventoryHolder h ? h : null;
+                // The slots of a villager are not its trading menu.
+                plain = holder == null || code == MERCHANT_CODE ? null : holder.getInventory();
+            }
+            case ENDER_CHEST -> plain = p.enderChestAt(p.getWorld().getBlockAt(state.x(), state.y(), state.z()));
+            case STATION -> {
+                block = p.getWorld().getBlockAt(state.x(), state.y(), state.z());
+                holder = code == CRAFTING_CODE ? p : new StationHolder(block, ref);
+            }
+            default -> {
+            }
         }
         MenuSlots slots = new MenuSlots();
         if (plain == null) {
-            MagnetiteInventory inv = menuSlots(code, slots);
+            SlotStore store = new SlotStore(sizeOf(code), slots);
+            MagnetiteInventory inv = block != null ? new MagnetiteInventory(block, typeOf(code), store)
+                    : new MagnetiteInventory(holder, typeOf(code), store);
             for (int i = 0; own != null && i < own.length && i < inv.getSize(); i++) {
                 ItemStack s = ItemCodec.decode(own[i]);
                 if (s != null) {
@@ -1175,7 +1231,7 @@ public final class MenuViews {
             }
             plain = inv;
         }
-        Linked view = typed(p, code, plain, holder, title, null, plan);
+        Linked view = typed(p, code, plain, holder, title, null, plan, ref);
         slots.view = view;
         return view;
     }

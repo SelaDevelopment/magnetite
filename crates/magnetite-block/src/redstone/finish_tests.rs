@@ -184,7 +184,7 @@ fn armor_goes_on_an_entity_or_drops() {
     let mut l = world();
     dispenser(&mut l, [0, 1, 0], "east", stack("minecraft:saddle", 1));
     fire(&mut l, [0, 1, 1]);
-    assert_eq!(l.uses, vec![([1, 1, 0], EntityUse::Equip)]);
+    assert!(l.uses.is_empty());
     assert_eq!(l.spawned[0].0, "minecraft:item");
 }
 

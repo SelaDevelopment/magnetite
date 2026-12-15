@@ -250,6 +250,7 @@ impl BreakDoor {
 
     // The crack stage of the door for the players around.
     fn cracks<P>(&self, e: &Entity<P>, stage: i32, fx: &mut Vec<Effect>) {
+        crate::entity_hooks::break_progress(e.id, self.door, stage);
         let [x, y, z] = self.door;
         let packet = BlockDestruction {
             id: e.id,

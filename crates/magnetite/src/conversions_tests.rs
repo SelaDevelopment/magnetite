@@ -14,6 +14,19 @@ fn state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).expect("block")
 }
 
+// Shears a mob like a dispenser.
+fn dispenser_shears(s: &mut TestServer, id: i32, shears: &ItemStack) {
+    let e = s.game.entities.get(id).expect("mob");
+    let drops = crate::dispense_entity::shear_drops(e, &mut magnetite_entity::Rng::new(3));
+    s.game
+        .dispense_on_entity(&crate::dispense_entity::EntityAct {
+            id,
+            how: EntityUse::Shear,
+            item: shears.clone(),
+            drops,
+        });
+}
+
 fn set_difficulty(s: &mut TestServer, d: Difficulty) {
     s.game.world.difficulty = d;
     crate::survival::rules::set_difficulty(d as u8);
@@ -263,7 +276,7 @@ fn a_sheared_mooshroom_turns_into_a_cow() {
     );
     // The flat world may have cows of its own.
     let before = all(&mut s, "minecraft:cow");
-    s.game.dispense_on_entity(m, EntityUse::Shear, &shears);
+    dispenser_shears(&mut s, m, &shears);
     assert!(s.game.entities.get(m).is_none());
     let cows = all(&mut s, "minecraft:cow");
     let cow = *cows.iter().find(|c| !before.contains(c)).expect("cow");
@@ -425,7 +438,7 @@ fn a_cancelled_transform_keeps_the_zombie_and_starts_over() {
         magnetite_data::registries::ITEM.id("shears").expect("item") as i32,
         1,
     );
-    s.game.dispense_on_entity(m, EntityUse::Shear, &shears);
+    dispenser_shears(&mut s, m, &shears);
     assert_eq!(transforms().len(), 1);
     assert!(s.game.entities.get(m).is_some());
     assert_eq!(items(&mut s, "red_mushroom"), 0);

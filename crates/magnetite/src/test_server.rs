@@ -10,6 +10,7 @@ use crate::Config;
 use magnetite_lattice::{TileLease, TilePos};
 use magnetite_net::{Join, Link, Out};
 use magnetite_protocol::packets::config::ClientInformation;
+use magnetite_protocol::packets::play::Inbound;
 use magnetite_protocol::types::{GameProfile, Property};
 use magnetite_world::ChunkPos;
 use std::path::PathBuf;
@@ -123,6 +124,7 @@ impl TestServer {
                 .start(&self.game.store.root, profile.id);
             let addr = "127.0.0.1:1".parse().expect("address");
             let (link, rx) = Link::detached(profile, addr);
+            link.inbound.push(Inbound::PlayerLoaded);
             self.rx.push(rx);
             self.game.net.joins.push(Join {
                 link,

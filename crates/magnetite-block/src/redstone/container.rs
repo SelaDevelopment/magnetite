@@ -174,10 +174,13 @@ impl Cont {
         };
         let chance = crate::blocks::compost_chance(item.item).unwrap_or(0) as f64 / 100.0;
         let mut new = s;
-        if (lvl == 0 && chance > 0.0) || level.next_double() < chance {
-            new = state::with_int(s, "level", lvl + 1);
+        let add = (lvl == 0 && chance > 0.0) || level.next_double() < chance;
+        let levels = crate::asks::compost(pos, &item, i32::from(add), None).unwrap_or(0);
+        if levels > 0 {
+            let full = (lvl + levels).min(7);
+            new = state::with_int(s, "level", full);
             crate::update::set_block(level, pos, new, 3);
-            if lvl + 1 == 7 {
+            if full == 7 {
                 level.schedule_tick(pos, block_id(s), 20, 0);
             }
         }

@@ -3,6 +3,7 @@ mod advancements;
 mod ansi;
 mod area;
 mod authlib;
+mod bells;
 mod block_effects;
 mod blocks;
 mod borders;

@@ -2019,6 +2019,21 @@ public final class MagnetitePlayer extends CraftPlayer {
         return current;
     }
 
+    /** Returns the ender chest while it is open from a block. */
+    public Inventory enderChestAt(Block from) {
+        Inventory chest = getEnderChest();
+        ((MagnetiteInventory) chest).openedFrom(from);
+        return chest;
+    }
+
+    /** Forgets the block of the ender chest once a view no longer shows it. */
+    public void lidClosed(InventoryView view) {
+        MagnetiteInventory chest = enderChest;
+        if (chest != null && view.getTopInventory() == chest) {
+            chest.openedFrom(null);
+        }
+    }
+
     @Override
     public ItemStack getItemInHand() {
         return getInventory().getItemInMainHand();
@@ -2111,6 +2126,7 @@ public final class MagnetitePlayer extends CraftPlayer {
             run.backing().closed();
         }
         leaving.remove(view);
+        lidClosed(view);
         closingWindow = 0;
         InventoryView newest = openView;
         if (newest == view

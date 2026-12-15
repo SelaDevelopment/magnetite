@@ -7,7 +7,7 @@ use magnetite_entity::entity_events::{self, Burner, Who};
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::life_events::{self, reason};
 use magnetite_entity::mob::convert::{self, Conversion};
-use magnetite_entity::{DamageSource, Effect, Vec3, VehicleOp, mth, spawned};
+use magnetite_entity::{DamageSource, Effect, Rng, Vec3, VehicleOp, mth, spawned};
 use magnetite_protocol::types::MetaValue;
 use uuid::Uuid;
 
@@ -78,7 +78,10 @@ pub(crate) fn mooshroom_table(e: &GameEntity) -> &'static str {
 // What shearing a mooshroom drops.
 fn mooshroom_drops(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     let shorn = e.mob_mut().and_then(|m| m.x.equip.shorn.take());
-    let drops = shorn.unwrap_or_else(|| crate::dispense_entity::loot(e, mooshroom_table(e)));
+    let drops = shorn.unwrap_or_else(|| {
+        let mut rng = Rng::new(e.rng.next_long() as u64);
+        crate::dispense_entity::loot(e, mooshroom_table(e), &mut rng)
+    });
     let h = f64::from(e.size().height);
     let at = e.pos + Vec3::new(0.0, h * 0.5, 0.0);
     crate::dispense_entity::particle("minecraft:explosion", at, fx);

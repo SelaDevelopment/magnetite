@@ -213,9 +213,8 @@ impl Behaviour for Grow {
             st,
             ("cave_vine", "cave_vines"),
             picked,
-            ctx.player,
-        );
-        crate::behaviour::UseResult::Success
+            (ctx.player, ctx.hand),
+        )
     }
 }
 

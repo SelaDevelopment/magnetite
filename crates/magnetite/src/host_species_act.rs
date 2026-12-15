@@ -409,7 +409,8 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     ) {
                         return None;
                     }
-                    let drops = crate::dispense_entity::shear_drops(e);
+                    let mut rng = magnetite_entity::Rng::new(e.rng.next_long() as u64);
+                    let drops = crate::dispense_entity::shear_drops(e, &mut rng);
                     crate::dispense_entity::shear(e, source, drops, &mut fx);
                     Val::None
                 }

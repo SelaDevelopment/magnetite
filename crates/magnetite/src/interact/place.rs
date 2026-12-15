@@ -5,9 +5,9 @@ use crate::blocks::GameLevel;
 use crate::entities::LeaseView;
 use crate::game::Shared;
 use crate::packets::PlayerCtx;
-use crate::plugin_events::Denied;
+use crate::plugin_events::{Denied, Placed};
 use magnetite_block::items::{self, blockentity, stack};
-use magnetite_block::state::{block_id, default_of, with};
+use magnetite_block::state::{block_id, default_of, prop, with};
 use magnetite_block::{
     Dir, Level, PlaceContext, Pos, UseContext, UseResult, behaviour, flags, offset, set_block,
 };
@@ -541,8 +541,18 @@ fn place_block_item(
     {
         return UseResult::Fail;
     }
-    if crate::plugin_events::block_place(m.id, at, state, existing, clicked, uctx.hand, &uctx.item)
-    {
+    let block = Placed {
+        at,
+        new: state,
+        old: existing,
+    };
+    let other = other_half(state, at).map(|(at, new)| Placed {
+        at,
+        new,
+        old: level.block(at),
+    });
+    let (hand, held) = (uctx.hand, &uctx.item);
+    if crate::plugin_events::block_place(m.id, &block, other.as_ref(), clicked, hand, held) {
         return UseResult::Fail;
     }
     if !set_block(level, at, state, flags::ALL_IMMEDIATE) {
@@ -594,6 +604,18 @@ fn place_block_item(
         uctx.item.count -= 1;
     }
     UseResult::Success
+}
+
+// The second block a door, bed or tall plant is made of.
+fn other_half(state: u32, at: Pos) -> Option<(Pos, u32)> {
+    if prop(state, "half") == Some("lower") {
+        return Some((offset(at, Dir::Up), with(state, "half", "upper")));
+    }
+    if prop(state, "part") == Some("foot") {
+        let facing = Dir::from_name(prop(state, "facing")?)?;
+        return Some((offset(at, facing), with(state, "part", "head")));
+    }
+    None
 }
 
 // Standing or wall variant for signs, torches and banners.

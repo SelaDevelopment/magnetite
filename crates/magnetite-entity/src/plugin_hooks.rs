@@ -54,6 +54,52 @@ pub mod ids {
         PICK = 172;
         /// An item of a player starts to cool down.
         COOLDOWN = 173;
+        /// A bell is about to ring.
+        BELL_RING = 174;
+        /// A bell resonates for raiders around it.
+        BELL_RESONATE = 175;
+        /// A tnt block is about to be lit.
+        TNT_PRIME = 176;
+        /// The game is about to destroy a block.
+        BLOCK_DESTROY = 177;
+        /// A piston or a fluid breaks a block.
+        BLOCK_BREAK_BLOCK = 178;
+        /// The content of a cauldron changes.
+        CAULDRON = 179;
+        /// An item goes into a composter.
+        COMPOST = 180;
+        /// A player puts a plant in a flower pot or takes it out.
+        FLOWER_POT = 181;
+        /// A player puts a book on a lectern.
+        LECTERN_INSERT = 182;
+        /// A player picks berries off a block.
+        HARVEST = 183;
+        /// A player shears a block.
+        SHEAR_BLOCK = 184;
+        /// A dispenser shears an entity.
+        DISPENSER_SHEAR = 185;
+        /// A dispenser or dropper chose a slot.
+        PRE_DISPENSE = 186;
+        /// A dispenser or dropper has nothing to give.
+        FAILED_DISPENSE = 187;
+        /// A vault or trial spawner gives loot.
+        DISPENSE_LOOT = 188;
+        /// A sculk catalyst blooms.
+        SCULK_BLOOM = 189;
+        /// A hopper picks up an item entity.
+        HOPPER_PICKUP = 190;
+        /// A hopper looks for a container.
+        HOPPER_SEARCH = 191;
+        /// A hopper is about to move an item.
+        HOPPER_TRANSFER = 192;
+        /// A projectile hits a target block.
+        TARGET_HIT = 193;
+        /// A campfire starts to cook an item.
+        COOK_START = 194;
+        /// A player lets go of a block before it breaks.
+        DAMAGE_ABORT = 195;
+        /// The cracks in a block change.
+        BREAK_PROGRESS = 196;
     }
 
     /// A block spreads to another block.

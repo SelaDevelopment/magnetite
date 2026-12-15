@@ -53,6 +53,11 @@ impl Behaviour for FlowerPot {
         if plant_of_pot(state).is_some() {
             return UseResult::Consume;
         }
+        let mut plant = ctx.item.clone();
+        plant.count = 1;
+        if crate::asks::flower_pot(ctx.player, pos, &plant, true) {
+            return UseResult::Consume;
+        }
         set(level, pos, potted);
         crate::game_event(
             level,
@@ -78,6 +83,9 @@ impl Behaviour for FlowerPot {
             return UseResult::Pass;
         };
         let item = stack(&format!("minecraft:{plant}"), 1);
+        if crate::asks::flower_pot(ctx.player, pos, &item, false) {
+            return UseResult::Consume;
+        }
         if ctx.item.count <= 0 {
             ctx.item = item;
         } else {
@@ -140,9 +148,15 @@ impl Behaviour for Composter {
         {
             if lvl < 7 {
                 let add = lvl == 0 || level.next_int(100) < chance;
+                let mut one = ctx.item.clone();
+                one.count = 1;
+                let asked = crate::asks::compost(pos, &one, i32::from(add), Some(ctx.player));
+                let Some(levels) = asked else {
+                    return UseResult::Pass;
+                };
                 let mut new = state;
-                if add {
-                    new = with_int(state, "level", (lvl + 1).min(7));
+                if levels > 0 {
+                    new = with_int(state, "level", (lvl + levels).min(7));
                     set(level, pos, new);
                     crate::game_event(
                         level,

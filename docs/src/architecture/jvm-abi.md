@@ -212,7 +212,7 @@ host_call follows the buffer rule. Rust keeps an answer that did not fit for the
 | 145 | Profile cache | sub op 0 by name, 1 by UUID as two longs, 2 list, 3 former name of a UUID. Never blocks | found flag, then the name and UUID, or the former name, which is dropped once read; a list is most recent first |
 | 146 | Profile lookup | name | found flag, name and UUID. Looks the name up at Mojang in online mode and may block the caller |
 | 147 | Profile fetch | UUID as two longs | found flag, then name, UUID, a count and per property its name, value, signature flag and signature. Fetches signed textures from the session server, may block the caller, and caches the account |
-| 148 | Menu view | player | window, view token, menu code, title JSON, block mode 0 none, 1 items in the block or 2 menu only with x, y, z, merchant id, data slots, typed ints and typed texts |
+| 148 | Menu view | player | window, view token, menu code, title JSON, what stands behind the menu as mode 0 nothing, 1 a block with its items, 2 a block with a state, 3 an entity with its id as x, 4 the ender chest with the block it opened from or 5 a block without a state, then x, y, z unless the mode is 0, merchant id, data slots, typed ints and typed texts |
 | 149 | Loot | table, then mode 0 roll, 1 place, 2 context keys or 3 draw with its fields below | by mode |
 | 151 | Block entity action | kind, xyz, argument, then the fields of the kind below | by kind |
 
@@ -335,14 +335,14 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 | Id | Event | Payload | Result after the flags byte |
 |---|---|---|---|
 | 16 | BlockBreak | player, x, y, z, state, exp | drop items int, exp int |
-| 17 | BlockPlace | player, placed xyz, new state, old state, against xyz, hand, item | none |
+| 17 | BlockPlace | player, placed xyz, new state, old state, against xyz, hand, item, then xyz, new state and old state of the other half of a door, bed or tall plant | none |
 | 18 | PlayerInteract | player, action, hand, xyz, face, item. The action is 0 left click in the air, 1 left click on a block, 2 right click in the air and 3 right click on a block, once per click and hand | bit 2 denies the block, bit 4 denies the item |
 | 19 | DropItem | player, item, id and xyz of the item entity | bit 2 when changed, then the item |
 | 20 | EntityDamage | victim, hit source, damage | final damage |
 | 21 | PlayerDeath | player, hit source, message JSON, exp, keep flag, drops | bit 2 keep inventory, bit 4 keep level, bit 8 clear drops, then exp, message and drops |
 | 22 | InventoryClick | player, plugin flag, code, slot, button, mode, slots, clicked item, cursor | none |
 | 23 | InventoryClose | player, plugin flag, code, slots, reason 0 plugin, 1 player, 2 another menu opens, 3 out of reach or gone, 4 death or the reason a plugin gave | none |
-| 24 | InventoryOpen | player, code, title JSON, slots, block mode 0 none, 1 items in the block or 2 menu only with x, y, z | none |
+| 24 | InventoryOpen | player, code, title JSON, slots, the mode and place behind the menu as in host call 148 | none |
 | 25 | SignChange | player, xyz, front flag, four lines | four lines |
 | 26 | ToggleSneak | player, new state | none |
 | 27 | ToggleSprint | player, new state | none |
@@ -371,7 +371,7 @@ A hit source is the attacker, the entity that dealt the hit, the damage type, th
 | 52 | PrepareCraft | player, menu code, result, grid items | bit 2 with a new result item |
 | 53 | FurnaceSmelt | world, xyz, source item, result item | result item |
 | 54 | FurnaceBurn | world, xyz, fuel item, burn time | burn time |
-| 55 | MoveItem | world, from xyz, to xyz, by source flag, item | item |
+| 55 | MoveItem | world, source container, target container, by source flag, item | item |
 | 56 | Crafter | world, xyz, result item | result item |
 | 57 | Teleport | player, cause, from world and location, to world and location | bit 2 with a new target, then world, x, y, z, yaw, pitch |
 | 58 | DataReload | none | none |
@@ -419,7 +419,7 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 101, 102, 103 | BlockForm, BlockGrow, BlockFade | block, state | state |
 | 104 | BlockIgnite | block, cause 0 lava, 1 flint, 2 spread, 3 lightning, 4 fireball, 5 crystal, 6 explosion or 7 arrow, then a source block, an entity, or id minus one | none |
 | 105 | BlockPhysics | block, state, source block | none. Queued into 139 when no listener needs the result |
-| 106 | BlockDispense | block, item, velocity | item, velocity |
+| 106 | BlockDispense | block, item, velocity, the entity that puts the item on or minus one | item, velocity |
 | 107 | BlockFertilize | block, player or minus one, changed blocks as block and state | changed blocks |
 | 108 | BlockCanBuild | block, player, state, buildable flag, hand | buildable flag |
 | 109, 111 | FluidLevelChange, MoistureChange | block, state | state |
@@ -485,7 +485,31 @@ Block, entity and world events 100 to 139 lead with the world index, except 137.
 | 171 | PreAttack | player, entity, 1 when the hit counts | none |
 | 172 | Pick | player, 0 with a block or 1 with an entity, item, data flag, hotbar slot, slot of the item or minus one | hotbar slot, slot of the item or minus one |
 | 173 | Cooldown | player, item, cooldown group, ticks | ticks |
+| 174 | BellRing | block, face, ringing entity or minus one | none |
+| 175 | BellResonate | block, count and ids of the raiders | a count and the ids that glow |
+| 176 | TntPrime | block, cause, entity or minus one, 1 with the dispenser position or 0 | none |
+| 177 | BlockDestroy | block, new state, state of the particles, experience, drop flag | state of the particles, experience, drop flag, 1 to play the effect |
+| 178 | BlockBreakBlock | block, position of the block that breaks it, experience, count and the drops | experience, a count and the stacks to drop |
+| 179 | Cauldron | block, new state, entity or minus one, reason | new state |
+| 180 | Compost | block, item, levels it adds, entity or minus one | levels |
+| 181 | FlowerPot | player, block, item, 1 when it goes in | none |
+| 182 | LecternInsert | player, block, book | book |
+| 183 | Harvest | player, block, hand, count and the stacks | a count and the stacks to drop |
+| 184 | ShearBlock | player, block, tool, hand, count and the drops | a count and the stacks to drop |
+| 185 | DispenserShear | block, entity, tool, count and the drops | a count and the stacks to drop |
+| 186 | PreDispense | block, item, slot | none |
+| 187 | FailedDispense | block | 1 to play the click |
+| 188 | DispenseLoot | block, player or minus one, table, count and the stacks | a count and the stacks to give |
+| 189 | SculkBloom | block, charge | charge |
+| 190 | HopperPickup | container, item entity | none |
+| 191 | HopperSearch | hopper block, searched block, 1 for the source, 1 with the container it found or 0 | 0 to keep it, 1 for none or 2 with a block |
+| 192 | HopperTransfer | source container, target container, 1 when the source moves the item | a count and the source slots it may not use |
+| 193 | TargetHit | projectile, block, face, signal | signal |
+| 194 | CookStart | block, item, recipe key, ticks | ticks |
+| 195 | DamageAbort | player, block, held item | none |
+| 196 | BreakProgress | entity, block, progress from 0 to 1 | none |
 
+- A container is 1 with a block position or 0 with the id of an entity such as a hopper minecart.
 - A location is x, y, z, yaw and pitch, and an effect is a flag, key, duration, amplifier, ambient, particles and icon.
 
 - Items are length prefixed item codec bytes. Doubles travel as their 64 bit patterns.

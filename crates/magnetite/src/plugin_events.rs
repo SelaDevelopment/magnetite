@@ -2,6 +2,8 @@
 
 use crate::game::Shared;
 use crate::life_events::Respawning;
+use crate::plugin_menus::Behind;
+use magnetite_block::asks::Holder;
 use magnetite_entity::birth::SpawnReason;
 use magnetite_entity::fresh::{self, Fresh};
 use magnetite_entity::projectile_hooks::Named;
@@ -194,23 +196,32 @@ pub(crate) fn right_click(
     }
 }
 
-/// A block about to be placed. True when a listener cancelled it.
-#[allow(clippy::too_many_arguments)]
+/// One block that changes when a player places something.
+pub(crate) struct Placed {
+    pub at: [i32; 3],
+    pub new: u32,
+    pub old: u32,
+}
+
+/// A block about to be placed with its other half. True when a listener cancelled it.
 pub(crate) fn block_place(
     id: i32,
-    at: [i32; 3],
-    new_state: u32,
-    old_state: u32,
+    block: &Placed,
+    other: Option<&Placed>,
     against: [i32; 3],
     hand: u8,
     held: &ItemStack,
 ) -> bool {
     cancelled(ev::BLOCK_PLACE, |w| {
-        w.int(id).int(at[0]).int(at[1]).int(at[2]);
-        w.int(new_state as i32).int(old_state as i32);
+        w.int(id).int(block.at[0]).int(block.at[1]).int(block.at[2]);
+        w.int(block.new as i32).int(block.old as i32);
         w.int(against[0]).int(against[1]).int(against[2]);
         w.int(i32::from(hand));
         item(w, held);
+        if let Some(o) = other {
+            w.int(o.at[0]).int(o.at[1]).int(o.at[2]);
+            w.int(o.new as i32).int(o.old as i32);
+        }
     })
 }
 
@@ -398,22 +409,12 @@ pub(crate) fn menu_close(id: i32, plugin: bool, menu: &Menu, reason: i32) {
 }
 
 /// A menu about to open for a player. True when cancelled.
-pub(crate) fn menu_open(id: i32, menu: &Menu, block: Option<([i32; 3], bool)>) -> bool {
+pub(crate) fn menu_open(id: i32, menu: &Menu, behind: Behind) -> bool {
     cancelled(ev::INVENTORY_OPEN, |w| {
         w.int(id).int(menu_code(menu.kind));
         w.str(&menu.title.to_json().to_string());
         own_items(w, menu);
-        match block {
-            Some((p, items)) => {
-                w.int(if items { 1 } else { 2 })
-                    .int(p[0])
-                    .int(p[1])
-                    .int(p[2]);
-            }
-            None => {
-                w.int(0);
-            }
-        }
+        behind.put(w);
     })
 }
 
@@ -1206,15 +1207,19 @@ pub(crate) fn furnace_burn(dim: u8, pos: [i32; 3], fuel: &ItemStack, ticks: i32)
 /// A hopper moving an item. None when cancelled.
 pub(crate) fn move_item(
     dim: u8,
-    from: [i32; 3],
-    to: [i32; 3],
+    from: Holder,
+    to: Holder,
     by_source: bool,
     stack: &ItemStack,
 ) -> Option<ItemStack> {
     let Some(v) = fire(ev::MOVE_ITEM, |w| {
         w.int(i32::from(dim));
-        w.int(from[0]).int(from[1]).int(from[2]);
-        w.int(to[0]).int(to[1]).int(to[2]);
+        for holder in [from, to] {
+            match holder {
+                Holder::Block(at) => w.int(1).int(at[0]).int(at[1]).int(at[2]),
+                Holder::Entity(id) => w.int(0).int(id),
+            };
+        }
         w.int(i32::from(by_source));
         item(w, stack);
     }) else {

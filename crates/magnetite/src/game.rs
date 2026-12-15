@@ -198,6 +198,8 @@ pub(crate) struct Game {
     pub(crate) maps: crate::maps::Maps,
     /// Running raids.
     pub(crate) raids: crate::raids::Raids,
+    /// Bells that rang a moment ago.
+    pub(crate) bells: Vec<crate::bells::Rung>,
     /// Boss bars of dragons and withers.
     pub(crate) boss_bars: crate::bosses::BossBars,
     /// What scoreboard objectives follow of the players.
@@ -414,6 +416,7 @@ impl Game {
                 m
             })),
             raids: crate::raids::Raids::load(&store.root),
+            bells: Vec::new(),
             boss_bars: Default::default(),
             following: Default::default(),
             spawners: Default::default(),
@@ -854,6 +857,7 @@ impl Game {
         crate::maps::tick(self);
         c.lap(Part::Maps);
         crate::raids::tick(self);
+        self.bells_tick();
         c.lap(Part::Raids);
         crate::traders::tick(self);
         c.lap(Part::Traders);
@@ -2571,7 +2575,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
             }
             play::Inbound::Move(m) => {
-                if awaiting.is_some() {
+                if awaiting.is_some() || !crate::player_events::ready(e) {
                     continue;
                 }
                 if let Some([yaw, pitch]) = m.rot
@@ -2595,12 +2599,14 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
             }
             play::Inbound::PlayerLoaded => crate::player_events::client_loaded(e, false),
-            play::Inbound::Attack(a) => input.attacks.push(a.entity_id),
+            play::Inbound::Attack(a) if crate::player_events::ready(e) => {
+                input.attacks.push(a.entity_id)
+            }
             play::Inbound::Punch => input.packets.push((
                 magnetite_data::packets::play::serverbound::PUNCH,
                 Vec::new(),
             )),
-            play::Inbound::Interact(i) => {
+            play::Inbound::Interact(i) if crate::player_events::ready(e) => {
                 // The off hand only gets the plugin events.
                 let off = !matches!(i.hand, magnetite_protocol::packets::play::EntityHand::Main);
                 let at = [i.location.x, i.location.y, i.location.z];
@@ -2615,7 +2621,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     .commands
                     .push((id, format!("gamemode {}", mode.name())));
             }
-            play::Inbound::PlayerCommand { action, data } => {
+            play::Inbound::PlayerCommand { action, data } if crate::player_events::ready(e) => {
                 // Riding jumps and the mount inventory go to the vehicle in the players stage.
                 if matches!(action, 3..=5) {
                     let mut body = Vec::new();
@@ -2668,7 +2674,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     ));
                 }
                 // The shift key bit means sneaking.
-                if let Some(p) = e.player() {
+                if let Some(p) = e.player().filter(|_| crate::player_events::ready(e)) {
                     let on = keys & 0x20 != 0;
                     let was = p.host.flags.load(Ordering::Relaxed) & flag::SNEAKING != 0;
                     if on == was
@@ -2759,7 +2765,9 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 }
             }
             play::Inbound::ChatCommand(cmd) => shared.commands.push((id, cmd)),
-            play::Inbound::Other(pid, body) => input.packets.push((pid, body)),
+            play::Inbound::Other(pid, body) if !crate::packets::dropped(e, pid) => {
+                input.packets.push((pid, body));
+            }
             _ => {}
         }
     }

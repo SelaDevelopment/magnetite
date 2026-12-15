@@ -366,8 +366,8 @@ pub trait Level {
     /// Asks plugins about an item a hopper moves.
     fn plugin_move_item(
         &mut self,
-        _from: Pos,
-        _to: Pos,
+        _from: crate::asks::Holder,
+        _to: crate::asks::Holder,
         _by_source: bool,
         item: &ItemStack,
     ) -> Option<ItemStack> {
@@ -476,8 +476,12 @@ pub trait Level {
     fn piston_push(&mut self, _push: PistonPush) {}
     /// Lets the bees out of a hive whose honey was taken.
     fn release_bees(&mut self, _pos: Pos, _player: Option<i32>) {}
-    /// Uses an item on the first fitting entity in a cell.
-    fn use_on_entity(&mut self, _pos: Pos, _item: &ItemStack, _how: EntityUse) -> bool {
+    /// The entity in a cell a dispenser would use an item on.
+    fn entity_to_use_on(&self, _pos: Pos, _item: &ItemStack, _how: EntityUse) -> Option<i32> {
+        None
+    }
+    /// Uses an item of a dispenser on the first fitting entity in a cell.
+    fn use_on_entity(&mut self, _from: Pos, _pos: Pos, _item: &ItemStack, _how: EntityUse) -> bool {
         false
     }
     /// The explosion of a block that is gone by now. A shielded cell resists like water.

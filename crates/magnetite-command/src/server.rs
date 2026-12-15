@@ -269,8 +269,12 @@ pub trait Server {
     fn ping(&self, _player: i32) -> Option<i32> {
         None
     }
-    /// Every entity.
+    /// Every living entity.
     fn entities(&self) -> Vec<Target>;
+    /// Whether an entity is alive.
+    fn is_living(&self, _id: i32) -> bool {
+        true
+    }
     /// Sends a system message to a player.
     fn tell(&mut self, player: i32, msg: Component);
     /// Writes a line to the console.

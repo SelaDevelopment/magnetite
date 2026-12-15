@@ -425,6 +425,11 @@ pub struct Campfire {
 /// Saved flags of the stopped campfire slots.
 const STOPPED: &str = "Paper.StopCooking";
 
+/// Id of the campfire recipe that takes an item.
+pub fn campfire_recipe(s: &ItemStack) -> Option<&'static str> {
+    Some(&recipes().cook(Cook::Campfire, s)?.id)
+}
+
 impl Campfire {
     /// Reads the campfire from block entity data.
     pub fn load(data: &Compound) -> Campfire {
@@ -460,22 +465,18 @@ impl Campfire {
         );
     }
 
-    /// Puts one item on the fire when a campfire recipe takes it.
-    pub fn place(&mut self, s: &ItemStack) -> bool {
-        let Some(r) = recipes().cook(Cook::Campfire, s) else {
-            return false;
-        };
+    /// Puts one item on the fire when a campfire recipe takes it. Returns its slot.
+    pub fn place(&mut self, s: &ItemStack) -> Option<usize> {
+        let r = recipes().cook(Cook::Campfire, s)?;
         let time = match &r.kind {
             crate::recipe::Kind::Cooking { time, .. } => *time,
             _ => 600,
         };
-        let Some(i) = self.items.iter().position(ItemStack::is_empty) else {
-            return false;
-        };
+        let i = self.items.iter().position(ItemStack::is_empty)?;
         self.totals[i] = time;
         self.times[i] = 0;
         self.items[i] = stack::with_count(s, 1);
-        true
+        Some(i)
     }
 
     /// One tick.
@@ -539,8 +540,8 @@ mod tests {
             items: vec![ItemStack::empty(); 4],
             ..Default::default()
         };
-        assert!(c.place(&make("minecraft:beef", 1)));
-        assert!(!c.place(&make("minecraft:stone", 1)));
+        assert_eq!(c.place(&make("minecraft:beef", 1)), Some(0));
+        assert_eq!(c.place(&make("minecraft:stone", 1)), None);
         let mut out = Vec::new();
         for _ in 0..610 {
             out.extend(c.tick(true).0);

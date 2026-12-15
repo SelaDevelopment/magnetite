@@ -271,6 +271,11 @@ impl Selector {
         self.kind == Some('s')
     }
 
+    /// Whether this only finds living entities.
+    pub fn living_only(&self) -> bool {
+        matches!(self.kind, Some('e' | 'n'))
+    }
+
     /// Whether a position filter limits this to the world of the source.
     pub fn world_limited(&self) -> bool {
         self.distance.is_some()

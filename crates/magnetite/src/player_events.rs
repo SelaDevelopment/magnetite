@@ -55,6 +55,11 @@ pub(crate) fn client_loaded(e: &mut crate::game::GameEntity, timeout: bool) {
     }
 }
 
+/// Whether the player is alive and the client shows its world.
+pub(crate) fn ready(e: &crate::game::GameEntity) -> bool {
+    e.is_alive() && e.player().is_some_and(|p| p.loading == 0)
+}
+
 /// Counts the wait for a client down by one tick.
 pub(crate) fn loading_tick(e: &mut crate::game::GameEntity) {
     match e.player_mut() {
@@ -680,3 +685,7 @@ mod tests {
         assert!(!super::spammy("minecraft:jump"));
     }
 }
+
+#[cfg(test)]
+#[path = "ready_tests.rs"]
+mod ready_tests;

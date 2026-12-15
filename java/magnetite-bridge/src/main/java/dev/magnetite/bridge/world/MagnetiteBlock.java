@@ -134,6 +134,10 @@ public final class MagnetiteBlock extends AbstractBlock {
         world.setBlockState(x, y, z, StateBlockData.stateOf(Objects.requireNonNull(data, "data")), applyPhysics);
     }
 
+    MagnetiteWorld world() {
+        return world;
+    }
+
     int rustWorld() {
         return world.rustId();
     }

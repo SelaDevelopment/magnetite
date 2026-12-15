@@ -180,7 +180,10 @@ impl<P> Entity<P> {
             && magnetite_data::blocks::block_of_state(level.block(bell[0], bell[1], bell[2]))
                 .is_some_and(|k| k.name == "minecraft:bell")
         {
-            fx.push(Effect::Game(GameOp::RingBell { pos: bell }));
+            fx.push(Effect::Game(GameOp::RingBell {
+                pos: bell,
+                by: self.id,
+            }));
         }
         let r = &mut b.level_rng;
         let order = if r.next_float().powf(1.0 / 6.0) > r.next_float().powf(0.5) {
@@ -548,12 +551,19 @@ impl<P> Entity<P> {
                 if l >= 7 {
                     break 'slots;
                 }
+                let add = l == 0 || self.rng.next_double() < 0.3;
+                let mut one = b.inventory[i].clone();
+                one.count = 1;
+                let asked = crate::entity_hooks::compost(pos, &one, i32::from(add), Some(self.id));
+                let Some(levels) = asked else {
+                    continue;
+                };
                 b.inventory[i].count -= 1;
                 if b.inventory[i].count <= 0 {
                     b.inventory[i] = ItemStack::empty();
                 }
-                if l == 0 || self.rng.next_double() < 0.3 {
-                    cur = with_level(cur, l + 1);
+                if levels > 0 {
+                    cur = with_level(cur, (l + levels).min(7));
                 }
                 if level_of(cur) == 7 {
                     break 'slots;

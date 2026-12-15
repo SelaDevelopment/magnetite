@@ -64,6 +64,7 @@ import org.bukkit.event.block.BlockBurnEvent;
 import org.bukkit.event.block.BlockDamageEvent;
 import org.bukkit.event.block.BlockExplodeEvent;
 import org.bukkit.event.block.BlockFromToEvent;
+import org.bukkit.event.block.BlockMultiPlaceEvent;
 import org.bukkit.event.block.BlockPistonEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
@@ -121,6 +122,7 @@ import org.bukkit.event.world.WorldSaveEvent;
 import org.bukkit.inventory.CraftingInventory;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.Inventory;
+import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.InventoryView;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
@@ -360,15 +362,24 @@ final class GameEvents {
         int y = in.i32();
         int z = in.i32();
         int state = in.i32();
-        in.i32();
+        int old = in.i32();
         Block against = block(in.i32(), in.i32(), in.i32());
         int hand = in.i32();
         ItemStack held = item(in);
         if (p == null) {
             return NONE;
         }
-        Block placed = MagnetiteBlock.pending(server.world(), x, y, z, state);
-        BlockPlaceEvent event = new BlockPlaceEvent(placed, null, against, held, p, true, hand(hand));
+        MagnetiteWorld world = server.world(Worlds.playerWorld(p.getEntityId()));
+        MagnetiteBlock placed = MagnetiteBlock.pending(world, x, y, z, state);
+        BlockState before = placed.lostState(old);
+        BlockPlaceEvent event;
+        // The other half of a door, bed or tall plant.
+        if (in.hasMore()) {
+            BlockState other = MagnetiteBlock.pending(world, in.i32(), in.i32(), in.i32(), in.i32()).lostState(in.i32());
+            event = new BlockMultiPlaceEvent(List.of(before, other), against, held, p, true, hand(hand));
+        } else {
+            event = new BlockPlaceEvent(placed, before, against, held, p, true, hand(hand));
+        }
         server.plugins().callEvent(event);
         return flags(event.isCancelled() || !event.canBuild());
     }
@@ -930,15 +941,21 @@ final class GameEvents {
                 .bytes(ItemCodec.encode(event.getResult())).toBytes();
     }
 
-    // World, source and destination positions. Result cancel and the item.
+    // A container block or a cart with slots.
+    private @Nullable Inventory container(Wire.Reader in) {
+        if (in.i32() != 0) {
+            return BlockInventories.at(block(in.i32(), in.i32(), in.i32()));
+        }
+        return MagnetiteMob.byId(in.i32()) instanceof InventoryHolder cart ? cart.getInventory() : null;
+    }
+
+    // World, source and destination containers. Result cancel and the item.
     private byte[] moveItem(Wire.Reader in) {
-        int dim = in.i32();
-        int[] from = {in.i32(), in.i32(), in.i32()};
-        int[] to = {in.i32(), in.i32(), in.i32()};
+        eventDim = in.i32();
+        Inventory source = container(in);
+        Inventory dest = container(in);
         boolean bySource = in.i32() != 0;
         ItemStack stack = item(in);
-        Inventory source = BlockInventories.of(dim, from[0], from[1], from[2], null);
-        Inventory dest = BlockInventories.of(dim, to[0], to[1], to[2], null);
         if (source == null || dest == null) {
             return NONE;
         }
@@ -1466,7 +1483,7 @@ final class GameEvents {
         InventoryView shown;
         if (pending != null) {
             shown = pending;
-        } else if (MenuViews.menuNameOf(code) != null) {
+        } else if (MenuViews.viewable(code, mode)) {
             MenuViews.State block = new MenuViews.State(0, 0,
                     code, title, mode, at[0], at[1], at[2], 0, new int[0], new int[0], new String[0]);
             MenuViews.Linked made = MenuViews.world(p, code,
@@ -1480,6 +1497,7 @@ final class GameEvents {
         InventoryOpenEvent event = new InventoryOpenEvent(shown);
         server.plugins().callEvent(event);
         if (event.isCancelled()) {
+            p.lidClosed(shown);
             if (pending != null) {
                 p.viewChanged(null);
             }

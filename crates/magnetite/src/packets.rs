@@ -18,6 +18,19 @@ pub(crate) struct PlayerCtx<'a, 'l, 's> {
     pub out: &'a mut TileOut,
 }
 
+/// Whether the server ignores a packet of a player that is dead or still loading the world.
+pub(crate) fn dropped(e: &GameEntity, id: i32) -> bool {
+    match id {
+        sb::PLAYER_ACTION
+        | sb::USE_ITEM_ON
+        | sb::USE_ITEM
+        | sb::MOVE_VEHICLE
+        | sb::SPECTATOR_ACTION => !crate::player_events::ready(e),
+        sb::CONTAINER_CLICK => !e.is_alive(),
+        _ => false,
+    }
+}
+
 /// Hands one packet to its owner.
 pub(crate) fn route(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     match id {

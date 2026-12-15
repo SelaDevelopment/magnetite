@@ -1,0 +1,289 @@
+// What the answers of plugins change about blocks.
+
+use crate::behaviour::{UseContext, UseResult, behaviour};
+use crate::level::{Dir, Level, Pos};
+use crate::redstone::container::{read_items, write_items};
+use crate::redstone::testlevel::TestLevel;
+use crate::state::default_of;
+use crate::ticking::testlevel::stack;
+use magnetite_entity::plugin_hooks::{CANCELLED, fake, ids};
+use magnetite_protocol::types::ItemStack;
+use magnetite_world::BlockEntity;
+
+const AT: Pos = [0, 1, 0];
+
+fn world() -> TestLevel {
+    fake::listen();
+    fake::clear_answers();
+    let mut l = TestLevel::new();
+    l.floor(-6..=6, -6..=6);
+    l
+}
+
+fn using(item: ItemStack) -> UseContext {
+    UseContext {
+        player: 7,
+        hand: 0,
+        item,
+        creative: false,
+        sneaking: false,
+        face: Dir::Up,
+        hit: [0.5, 2.0, 0.5],
+        inside: false,
+        yaw: 0.0,
+        pitch: 0.0,
+        eye: [0.5, 3.0, 0.5],
+        actions: Vec::new(),
+    }
+}
+
+fn use_item(l: &mut TestLevel, item: ItemStack) -> (UseResult, UseContext) {
+    let state = l.block(AT);
+    let mut ctx = using(item);
+    let result = behaviour(state).use_item_on(l, state, AT, &mut ctx);
+    (result, ctx)
+}
+
+// The payloads of one event since the last look.
+fn fired(id: u16) -> Vec<Vec<u8>> {
+    let all = fake::fired().into_iter();
+    all.filter(|(k, _)| *k == id).map(|(_, p)| p).collect()
+}
+
+fn fill(l: &mut TestLevel, pos: Pos, items: &[ItemStack], size: usize) {
+    let mut slots = vec![ItemStack::empty(); size];
+    slots[..items.len()].clone_from_slice(items);
+    write_items(l.block_entity_mut(pos).expect("a container"), &slots);
+}
+
+fn count(l: &TestLevel, pos: Pos, size: usize) -> i32 {
+    let be = l.block_entity(pos).expect("a container");
+    read_items(be, size).iter().map(|s| s.count).sum()
+}
+
+fn chest(l: &mut TestLevel, pos: Pos) {
+    l.put(pos, "chest", &[]);
+    l.set_block_entity(pos, BlockEntity::new("minecraft:chest"));
+}
+
+#[test]
+fn powered_tnt_asks_with_its_cause() {
+    let mut l = world();
+    fake::answer(ids::TNT_PRIME, vec![CANCELLED]);
+    l.put(AT, "tnt", &[]);
+    l.put([1, 1, 0], "redstone_block", &[]);
+    l.run(1);
+    assert_eq!(l.name(AT), "minecraft:tnt");
+    let asked = fired(ids::TNT_PRIME);
+    let mut r = fake::read(&asked[0]);
+    assert_eq!([r.int(), r.int(), r.int()], [Some(0), Some(1), Some(0)]);
+    assert_eq!(r.str().as_deref(), Some("REDSTONE"));
+    fake::clear_answers();
+    l.put([1, 1, 0], "air", &[]);
+    l.put([1, 1, 0], "redstone_block", &[]);
+    l.run(1);
+    assert_eq!(l.name(AT), "minecraft:air");
+    assert_eq!(l.spawned.len(), 1);
+}
+
+#[test]
+fn a_refused_bell_stays_silent() {
+    let mut l = world();
+    l.put(AT, "bell", &[("attachment", "floor"), ("facing", "north")]);
+    fake::answer(ids::BELL_RING, vec![CANCELLED]);
+    assert!(!crate::redstone::ring_bell(&mut l, AT, None, Some(7)));
+    assert!(l.sounds.is_empty());
+    fake::clear_answers();
+    assert!(crate::redstone::ring_bell(&mut l, AT, None, None));
+    assert!(!l.sounds.is_empty());
+    let asked = fired(ids::BELL_RING);
+    let mut r = fake::read(&asked[0]);
+    let all: Vec<_> = (0..5).filter_map(|_| r.int()).collect();
+    assert_eq!((all.len(), all[4]), (5, 7), "{all:?}");
+}
+
+#[test]
+fn bottles_only_change_when_the_cauldron_may() {
+    let mut l = world();
+    l.put(AT, "water_cauldron", &[("level", "3")]);
+    fake::answer(ids::CAULDRON, vec![CANCELLED]);
+    let (_, ctx) = use_item(&mut l, stack("minecraft:glass_bottle", 1));
+    assert_eq!(l.int(AT, "level"), 3);
+    assert_eq!(ctx.item, stack("minecraft:glass_bottle", 1));
+    fake::clear_answers();
+    let (_, ctx) = use_item(&mut l, stack("minecraft:glass_bottle", 1));
+    assert_eq!(l.int(AT, "level"), 2);
+    assert_ne!(ctx.item, stack("minecraft:glass_bottle", 1));
+    let asked = fired(ids::CAULDRON);
+    let mut r = fake::read(&asked[1]);
+    let _ = (r.int(), r.int(), r.int(), r.int());
+    assert_eq!(r.int(), Some(7));
+    assert_eq!(r.str().as_deref(), Some("BOTTLE_FILL"));
+    // A listener may pick the state itself.
+    fake::answer_with(ids::CAULDRON, 0, |p| {
+        p.int(default_of("minecraft:cauldron") as i32);
+    });
+    use_item(&mut l, stack("minecraft:glass_bottle", 1));
+    assert_eq!(l.name(AT), "minecraft:cauldron");
+    fake::clear_answers();
+}
+
+#[test]
+fn plugins_choose_how_much_a_composter_fills() {
+    let mut l = world();
+    l.put(AT, "composter", &[]);
+    fake::answer_with(ids::COMPOST, 0, |p| {
+        p.int(3);
+    });
+    use_item(&mut l, stack("minecraft:wheat_seeds", 2));
+    assert_eq!(l.int(AT, "level"), 3);
+    fake::answer(ids::COMPOST, vec![CANCELLED]);
+    let (_, ctx) = use_item(&mut l, stack("minecraft:wheat_seeds", 2));
+    assert_eq!(l.int(AT, "level"), 3);
+    assert_eq!(ctx.item.count, 2, "a refused item stays in the hand");
+    fake::clear_answers();
+}
+
+#[test]
+fn a_refused_plant_stays_out_of_the_pot() {
+    let mut l = world();
+    l.put(AT, "flower_pot", &[]);
+    fake::answer(ids::FLOWER_POT, vec![CANCELLED]);
+    let (_, ctx) = use_item(&mut l, stack("minecraft:poppy", 1));
+    assert_eq!(l.name(AT), "minecraft:flower_pot");
+    assert_eq!(ctx.item.count, 1);
+    fake::clear_answers();
+    use_item(&mut l, stack("minecraft:poppy", 1));
+    assert_eq!(l.name(AT), "minecraft:potted_poppy");
+}
+
+#[test]
+fn a_lectern_takes_the_book_a_listener_gives() {
+    let mut l = world();
+    l.put(AT, "lectern", &[]);
+    l.set_block_entity(AT, BlockEntity::new("minecraft:lectern"));
+    fake::answer(ids::LECTERN_INSERT, vec![CANCELLED]);
+    use_item(&mut l, stack("minecraft:writable_book", 1));
+    assert_eq!(l.prop(AT, "has_book"), Some("false"));
+    fake::answer_with(ids::LECTERN_INSERT, 0, |p| {
+        p.item(&stack("minecraft:written_book", 1));
+    });
+    use_item(&mut l, stack("minecraft:writable_book", 1));
+    fake::clear_answers();
+    assert_eq!(l.prop(AT, "has_book"), Some("true"));
+    let saved = format!("{:?}", l.block_entity(AT).expect("a lectern").data);
+    assert!(saved.contains("written_book"), "{saved}");
+}
+
+#[test]
+fn berries_drop_what_a_listener_leaves() {
+    let mut l = world();
+    l.put(AT, "sweet_berry_bush", &[("age", "3")]);
+    let pick = |l: &mut TestLevel| {
+        let state = l.block(AT);
+        let mut ctx = using(ItemStack::empty());
+        behaviour(state).use_without_item(l, state, AT, &mut ctx);
+    };
+    fake::answer(ids::HARVEST, vec![CANCELLED]);
+    pick(&mut l);
+    assert_eq!(l.int(AT, "age"), 3);
+    assert!(l.drops.is_empty());
+    fake::answer_with(ids::HARVEST, 0, |p| {
+        p.int(1).item(&stack("minecraft:diamond", 2));
+    });
+    pick(&mut l);
+    fake::clear_answers();
+    assert_eq!(l.int(AT, "age"), 1);
+    assert_eq!(l.drops, vec![stack("minecraft:diamond", 2)]);
+}
+
+#[test]
+fn a_dispenser_asks_about_its_slot_and_its_empty_click() {
+    let mut l = world();
+    l.put(AT, "dispenser", &[("facing", "east")]);
+    fill(&mut l, AT, &[stack("minecraft:snowball", 2)], 9);
+    fake::answer(ids::PRE_DISPENSE, vec![CANCELLED]);
+    l.put([0, 1, 1], "redstone_block", &[]);
+    l.run(6);
+    assert_eq!(count(&l, AT, 9), 2);
+    assert!(l.spawned.is_empty());
+    assert_eq!(fired(ids::PRE_DISPENSE).len(), 1);
+    fill(&mut l, AT, &[], 9);
+    fake::answer_with(ids::FAILED_DISPENSE, 0, |p| {
+        p.int(0);
+    });
+    l.level_events.clear();
+    l.put([0, 1, 1], "air", &[]);
+    l.run(6);
+    l.put([0, 1, 1], "redstone_block", &[]);
+    l.run(6);
+    fake::clear_answers();
+    assert!(l.level_events.is_empty(), "{:?}", l.level_events);
+}
+
+#[test]
+fn a_hopper_obeys_the_search_and_the_denied_slots() {
+    let mut l = world();
+    chest(&mut l, AT);
+    chest(&mut l, [3, 1, 0]);
+    l.put([0, 2, 0], "hopper", &[("facing", "down")]);
+    let items = [stack("minecraft:stone", 2), stack("minecraft:dirt", 2)];
+    fill(&mut l, [0, 2, 0], &items, 5);
+    // No container at all.
+    fake::answer_with(ids::HOPPER_SEARCH, 0, |p| {
+        p.int(1);
+    });
+    l.run(10);
+    assert_eq!(count(&l, [0, 2, 0], 5), 4);
+    // The chest at another place.
+    fake::answer_with(ids::HOPPER_SEARCH, 0, |p| {
+        p.int(2).pos([3, 1, 0]);
+    });
+    fake::answer_with(ids::HOPPER_TRANSFER, 0, |p| {
+        p.int(1).int(0);
+    });
+    l.run(40);
+    fake::clear_answers();
+    assert_eq!(count(&l, AT, 27), 0);
+    assert_eq!(count(&l, [3, 1, 0], 27), 2);
+    let left = read_items(l.block_entity([0, 2, 0]).expect("a hopper"), 5);
+    assert_eq!(left[0].count, 2, "a denied slot keeps its items");
+}
+
+#[test]
+fn a_piston_breaks_a_block_with_the_drops_a_listener_leaves() {
+    let mut l = world();
+    l.put(AT, "piston", &[("facing", "east")]);
+    l.put([1, 1, 0], "poppy", &[]);
+    fake::answer_with(ids::BLOCK_BREAK_BLOCK, 0, |p| {
+        p.int(3).int(1).item(&stack("minecraft:diamond", 1));
+    });
+    l.put([-1, 1, 0], "redstone_block", &[]);
+    l.run(4);
+    fake::clear_answers();
+    assert_eq!(l.drops, vec![stack("minecraft:diamond", 1)]);
+    assert_eq!(l.spawned.len(), 1, "the experience {:?}", l.spawned);
+    let asked = fired(ids::BLOCK_BREAK_BLOCK);
+    let mut r = fake::read(&asked[0]);
+    let all: Vec<_> = (0..6).filter_map(|_| r.int()).collect();
+    assert_eq!(all, [1, 1, 0, 0, 1, 0]);
+}
+
+#[test]
+fn a_refused_destroy_keeps_the_block() {
+    let mut l = world();
+    l.put(AT, "stone", &[]);
+    fake::answer(ids::BLOCK_DESTROY, vec![CANCELLED]);
+    assert!(!crate::destroy_block(&mut l, AT, true, 512));
+    assert_eq!(l.name(AT), "minecraft:stone");
+    // Some experience but no particles.
+    fake::answer_with(ids::BLOCK_DESTROY, 0, |p| {
+        p.int(default_of("minecraft:stone") as i32).int(5);
+        p.int(1).int(0);
+    });
+    l.level_events.clear();
+    assert!(crate::destroy_block(&mut l, AT, true, 512));
+    fake::clear_answers();
+    assert!(l.level_events.is_empty());
+    assert!(l.spawned.iter().any(|s| s.0 == "minecraft:experience_orb"));
+}

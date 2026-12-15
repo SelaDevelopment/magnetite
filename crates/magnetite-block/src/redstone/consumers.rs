@@ -2,6 +2,7 @@
 
 use super::data::{instrument, instrument_works_above};
 use super::has_neighbor_signal;
+use crate::asks::Primer;
 use crate::behaviour::{Behaviour, PlaceContext, Shot, UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, offset};
 use crate::state::{self, block_id};
@@ -206,13 +207,18 @@ fn spawn_owned_tnt(level: &mut dyn Level, pos: Pos, fuse: i16, owner: Option<u12
 }
 
 /// Primes the tnt block at a position without removing it.
-pub fn prime_tnt(level: &mut dyn Level, pos: Pos) -> bool {
-    prime_tnt_by(level, pos, None)
+pub fn prime_tnt(level: &mut dyn Level, pos: Pos, primer: Primer) -> bool {
+    prime_tnt_by(level, pos, primer, None)
 }
 
 /// Primes the tnt block for an entity that lit it.
-pub fn prime_tnt_by(level: &mut dyn Level, pos: Pos, by: Option<(i32, u128)>) -> bool {
-    if level.rule("tnt_explodes") == 0 {
+pub fn prime_tnt_by(
+    level: &mut dyn Level,
+    pos: Pos,
+    primer: Primer,
+    by: Option<(i32, u128)>,
+) -> bool {
+    if level.rule("tnt_explodes") == 0 || crate::asks::tnt_prime(pos, primer) {
         return false;
     }
     spawn_owned_tnt(level, pos, 80, by.map(|b| b.1));
@@ -226,21 +232,11 @@ pub fn prime_tnt_by(level: &mut dyn Level, pos: Pos, by: Option<(i32, u128)>) ->
     true
 }
 
-/// A tnt block was blown up.
-pub fn tnt_exploded(level: &mut dyn Level, pos: Pos) {
-    if level.rule("tnt_explodes") == 0 {
-        return;
-    }
-    let fuse = level.next_int(80 / 4) + 80 / 8;
-    let at = [pos[0] as f64 + 0.5, pos[1] as f64, pos[2] as f64 + 0.5];
-    let mut data = Compound::new();
-    data.insert("fuse".into(), Tag::Short(fuse as i16));
-    level.spawn_entity("minecraft:tnt", at, data);
-}
-
 impl Behaviour for Tnt {
     fn on_place(&self, level: &mut dyn Level, s: u32, pos: Pos, old: u32, _moved: bool) {
-        if block_id(old) != block_id(s) && has_neighbor_signal(level, pos) && prime_tnt(level, pos)
+        if block_id(old) != block_id(s)
+            && has_neighbor_signal(level, pos)
+            && prime_tnt(level, pos, Primer::Redstone)
         {
             remove_block(level, pos, false);
         }
@@ -254,7 +250,7 @@ impl Behaviour for Tnt {
         _source: u32,
         _moved: bool,
     ) {
-        if has_neighbor_signal(level, pos) && prime_tnt(level, pos) {
+        if has_neighbor_signal(level, pos) && prime_tnt(level, pos, Primer::Redstone) {
             remove_block(level, pos, false);
         }
     }
@@ -264,11 +260,11 @@ impl Behaviour for Tnt {
         level: &mut dyn Level,
         s: u32,
         pos: Pos,
-        _player: i32,
+        player: i32,
         creative: bool,
     ) {
         if !creative && state::flag(s, "unstable") {
-            prime_tnt(level, pos);
+            prime_tnt(level, pos, Primer::Break(player));
         }
     }
 
@@ -285,7 +281,7 @@ impl Behaviour for Tnt {
             return UseResult::TryEmptyHand;
         }
         let lighter = level.player_facts(ctx.player).map(|f| (ctx.player, f.uuid));
-        if prime_tnt_by(level, pos, lighter) {
+        if prime_tnt_by(level, pos, Primer::Player(ctx.player), lighter) {
             set_block(level, pos, 0, 11);
             if fire_charge && !ctx.creative {
                 ctx.item.count -= 1;
@@ -312,7 +308,12 @@ impl Behaviour for Tnt {
         if !shot.burning || !shot.may_interact || shot.adventure {
             return;
         }
-        if prime_tnt_by(level, pos, shot.owner) {
+        if prime_tnt_by(
+            level,
+            pos,
+            Primer::Projectile(shot.owner.map(|o| o.0)),
+            shot.owner,
+        ) {
             remove_block(level, pos, false);
         }
     }
@@ -333,16 +334,19 @@ fn can_attach(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
     super::face_sturdy(level, offset(pos, dir), dir.opposite())
 }
 
-/// Rings a bell.
-pub fn ring_bell(level: &mut dyn Level, pos: Pos, dir: Option<Dir>) -> bool {
+/// Rings a bell for the entity that hit it.
+pub fn ring_bell(level: &mut dyn Level, pos: Pos, dir: Option<Dir>, by: Option<i32>) -> bool {
     let s = level.block(pos);
     if !state::is(s, "minecraft:bell") {
         return false;
     }
     let dir = dir.unwrap_or_else(|| dir_of(s, "facing"));
+    if crate::asks::bell_ring(pos, dir, by) {
+        return false;
+    }
     level.block_event(pos, block_id(s), 1, dir.id() as u8);
     level.sound(center(pos), "minecraft:block.bell.use", 2.0, 1.0);
-    crate::game_event(level, crate::GameEvent::BlockChange, pos, None, None);
+    crate::game_event(level, crate::GameEvent::BlockChange, pos, by, None);
     let now = level.game_time();
     let mut rung = rung_bells();
     rung.retain(|_, at| (0..BELL_SHAKE).contains(&(now - *at)));
@@ -475,7 +479,7 @@ impl Behaviour for Bell {
         let signal = has_neighbor_signal(level, pos);
         if signal != state::flag(s, "powered") {
             if signal {
-                ring_bell(level, pos, None);
+                ring_bell(level, pos, None, None);
             }
             set_block(level, pos, state::with_flag(s, "powered", signal), 3);
         }
@@ -489,7 +493,7 @@ impl Behaviour for Bell {
         ctx: &mut UseContext,
     ) -> UseResult {
         if proper_hit(s, ctx.face, ctx.hit[1] - pos[1] as f64) {
-            ring_bell(level, pos, Some(ctx.face));
+            ring_bell(level, pos, Some(ctx.face), Some(ctx.player));
             UseResult::Success
         } else {
             UseResult::Pass
@@ -503,10 +507,10 @@ impl Behaviour for Bell {
         pos: Pos,
         hit: [f64; 3],
         face: Dir,
-        _shot: &Shot<'_>,
+        shot: &Shot<'_>,
     ) {
         if proper_hit(s, face, hit[1] - pos[1] as f64) {
-            ring_bell(level, pos, Some(face));
+            ring_bell(level, pos, Some(face), shot.owner.map(|o| o.0));
         }
     }
 

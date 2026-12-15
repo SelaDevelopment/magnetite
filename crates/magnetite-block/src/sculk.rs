@@ -293,6 +293,9 @@ pub fn catalyst_bloom(level: &mut dyn Level, pos: Pos, from: Pos, charge: i32) -
     if !state::is(s, "minecraft:sculk_catalyst") {
         return false;
     }
+    let Some(charge) = crate::asks::sculk_bloom(pos, charge) else {
+        return false;
+    };
     let mut cursors = read_cursors(level, pos);
     add_cursors(&mut cursors, from, charge);
     write_cursors(level, pos, &cursors);
@@ -337,8 +340,9 @@ pub fn catalyst_hear(level: &mut dyn Level, pos: Pos, e: &Emission) -> Option<Bl
     let mut out = Bloom::default();
     if src.xp_reward > 0 {
         let at = containing([e.pos[0], e.pos[1] + 0.5, e.pos[2]]);
+        let charge = crate::asks::sculk_bloom(pos, src.xp_reward)?;
         let mut cursors = read_cursors(level, pos);
-        add_cursors(&mut cursors, at, src.xp_reward);
+        add_cursors(&mut cursors, at, charge);
         write_cursors(level, pos, &cursors);
         out.took_xp = true;
     }

@@ -13,9 +13,11 @@ import org.bukkit.block.Block;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.LivingEntity;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.BlockCanBuildEvent;
+import org.bukkit.event.block.BlockDispenseArmorEvent;
 import org.bukkit.event.block.BlockDispenseEvent;
 import org.bukkit.event.block.BlockFadeEvent;
 import org.bukkit.event.block.BlockFertilizeEvent;
@@ -123,7 +125,9 @@ final class BlockHookEvents {
         Block block = e.block();
         ItemStack item = e.item();
         double[] v = e.vec();
-        BlockDispenseEvent event = new BlockDispenseEvent(block, item, new Vector(v[0], v[1], v[2]));
+        Vector aim = new Vector(v[0], v[1], v[2]);
+        BlockDispenseEvent event = e.byId(e.i32()) instanceof LivingEntity wearer
+                ? new BlockDispenseArmorEvent(block, item, wearer) : new BlockDispenseEvent(block, item, aim);
         call(e, event);
         Vector to = event.getVelocity();
         Wire.Writer out = EventIn.result(event.isCancelled())

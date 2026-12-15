@@ -3,6 +3,7 @@
 use crate::entity::Entity;
 use crate::math::Vec3;
 use crate::plugin_hooks::{self as hooks, Payload, ids};
+use magnetite_protocol::types::ItemStack;
 
 /// Who pushes an entity and why.
 #[derive(Debug, Clone, Copy)]
@@ -53,6 +54,24 @@ pub fn push<P>(e: &Entity<P>, why: Push, strength: f64, add: Vec3) -> Option<Vec
         (Some(x), Some(y), Some(z)) => Some(Vec3::new(x, y, z)),
         _ => Some(add),
     }
+}
+
+/// An item goes into a composter. Returns the levels it adds. None when cancelled.
+pub fn compost(pos: [i32; 3], item: &ItemStack, levels: i32, by: Option<i32>) -> Option<i32> {
+    let Some(mut a) = hooks::fire(ids::COMPOST, |p| {
+        p.pos(pos).item(item).int(levels).int(by.unwrap_or(-1));
+    }) else {
+        return Some(levels);
+    };
+    (!a.cancelled()).then(|| a.int().unwrap_or(levels).max(0))
+}
+
+/// The cracks an entity makes in a block change.
+pub fn break_progress(entity: i32, pos: [i32; 3], stage: i32) {
+    hooks::fire(ids::BREAK_PROGRESS, |p| {
+        p.int(entity).pos(pos);
+        p.double(f64::from(stage.clamp(0, 10)) / 10.0);
+    });
 }
 
 /// True when plugins let a player tie an entity to a holder.

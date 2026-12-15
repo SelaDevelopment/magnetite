@@ -808,6 +808,8 @@ pub enum GameOp {
     RingBell {
         /// Bell position.
         pos: [i32; 3],
+        /// The villager.
+        by: i32,
     },
     /// Two villagers try for a baby.
     VillagerBreed {

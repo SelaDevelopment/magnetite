@@ -2,6 +2,7 @@
 
 use crate::blocks::ChunkAccess;
 use crate::game::Game;
+use magnetite_block::asks::Primer;
 use magnetite_block::{Level as _, flags};
 use magnetite_data::block_data::explosion_resistance;
 use magnetite_data::blocks::{self, Fluid};
@@ -279,6 +280,9 @@ impl Game {
             let (fire, breaks) = (ex.fire, ex.breaks_blocks);
             // The living entity behind the blast takes the blame.
             let blamed = self.explosion_cause(ex);
+            let player_caused = blamed
+                .and_then(|id| self.entities.get(id))
+                .is_some_and(|e| e.is_player());
             let cause_uuid = blamed
                 .and_then(|id| self.entities.get(id))
                 .map(|e| e.uuid.as_u128());
@@ -296,6 +300,9 @@ impl Game {
                     if magnetite_block::state::is(state, "minecraft:tnt") {
                         if !tnt_chains {
                             magnetite_block::set_block(lvl, p, 0, flags::ALL);
+                            continue;
+                        }
+                        if magnetite_block::asks::tnt_prime(p, Primer::Explosion(blamed)) {
                             continue;
                         }
                         let mut tag = Compound::new();
@@ -319,6 +326,10 @@ impl Game {
                     let be = lvl.block_entity(p).cloned();
                     let none = magnetite_protocol::types::ItemStack::empty();
                     magnetite_block::blocks::spawn_after_break(lvl, state, p, &none);
+                    if player_caused {
+                        let xp = magnetite_block::loot::block_xp(lvl, state, &none);
+                        magnetite_block::loot::pop_xp(lvl, p, xp);
+                    }
                     // The table itself decays its drops by the radius.
                     let params = magnetite_block::loot::LootParams {
                         entity: ex.direct_source(),

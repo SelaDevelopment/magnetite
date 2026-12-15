@@ -322,7 +322,7 @@ impl Game {
                 let face = usize::try_from(call.a)
                     .ok()
                     .and_then(|i| Dir::ALL.get(i).copied());
-                let rung = self.with_level(|l| redstone::ring_bell(l, pos, face));
+                let rung = self.with_level(|l| redstone::ring_bell(l, pos, face, None));
                 w.int(i32::from(rung));
             }
             act::BELL_TICKS => {

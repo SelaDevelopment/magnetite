@@ -1,7 +1,7 @@
 // Rain and snow on a column.
 
 use super::fluid::{FluidState, fluid_of, is_liquid_block};
-use super::util::set;
+use crate::asks::set_cauldron;
 use crate::behaviour::behaviour;
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{self, default_of, is_air};
@@ -45,6 +45,9 @@ pub fn should_snow(level: &dyn Level, pos: Pos) -> bool {
     false
 }
 
+// Why weather and dripping water fill a cauldron.
+const NATURAL: &str = "NATURAL_FILL";
+
 /// Rain or snow reaching a block.
 pub fn handle_precipitation(level: &mut dyn Level, pos: Pos, s: u32, snow: bool) {
     let chance = if snow { 0.1 } else { 0.05 };
@@ -55,7 +58,7 @@ pub fn handle_precipitation(level: &mut dyn Level, pos: Pos, s: u32, snow: bool)
             } else {
                 "minecraft:water_cauldron"
             };
-            set(level, pos, default_of(to));
+            set_cauldron(level, pos, default_of(to), None, NATURAL);
         }
     } else if (state::is(s, "water_cauldron") && !snow
         || state::is(s, "powder_snow_cauldron") && snow)
@@ -63,7 +66,7 @@ pub fn handle_precipitation(level: &mut dyn Level, pos: Pos, s: u32, snow: bool)
         && state::int(s, "level") != 3
     {
         let new = state::with_int(s, "level", state::int(s, "level") + 1);
-        set(level, pos, new);
+        set_cauldron(level, pos, new, None, NATURAL);
     }
 }
 
@@ -103,20 +106,19 @@ pub fn tick_precipitation(level: &mut dyn Level, x: i32, z: i32) {
 pub fn receive_drip(level: &mut dyn Level, pos: Pos, fluid: FluidState) {
     let s = level.block(pos);
     if state::is(s, "cauldron") {
-        if fluid.is_water() {
-            set(level, pos, default_of("minecraft:water_cauldron"));
-            level.level_event(1047, pos, 0);
+        let (to, event) = if fluid.is_water() {
+            ("minecraft:water_cauldron", 1047)
         } else {
-            set(level, pos, default_of("minecraft:lava_cauldron"));
-            level.level_event(1046, pos, 0);
+            ("minecraft:lava_cauldron", 1046)
+        };
+        if set_cauldron(level, pos, default_of(to), None, NATURAL) {
+            level.level_event(event, pos, 0);
         }
     } else if state::is(s, "water_cauldron") && fluid.is_water() && state::int(s, "level") < 3 {
-        set(
-            level,
-            pos,
-            state::with_int(s, "level", state::int(s, "level") + 1),
-        );
-        level.level_event(1047, pos, 0);
+        let more = state::with_int(s, "level", state::int(s, "level") + 1);
+        if set_cauldron(level, pos, more, None, NATURAL) {
+            level.level_event(1047, pos, 0);
+        }
     }
 }
 

@@ -64,6 +64,33 @@ pub fn drops_with(
     roll_path(level, &path, state, pos, params)
 }
 
+/// Experience a block drops when it breaks.
+pub fn block_xp(level: &mut dyn Level, state: u32, tool: &ItemStack) -> i32 {
+    let name = crate::state::name(state);
+    if name == "minecraft:spawner" {
+        return 15 + level.next_int(15) + level.next_int(15);
+    }
+    let Some((min, max)) = magnetite_data::item_components::block_xp(name) else {
+        return 0;
+    };
+    if crate::items::stack::enchant_level(tool, "minecraft:silk_touch") > 0 {
+        return 0;
+    }
+    min + level.next_int(max - min + 1)
+}
+
+/// Drops experience orbs in the middle of a block.
+pub fn pop_xp(level: &mut dyn Level, pos: Pos, mut xp: i32) {
+    let at = pos.map(|v| f64::from(v) + 0.5);
+    while xp > 0 {
+        let v = magnetite_entity::orb_value(xp);
+        xp -= v;
+        let mut data = Compound::new();
+        data.insert("Value".into(), Tag::Short(v as i16));
+        level.spawn_entity("minecraft:experience_orb", at, data);
+    }
+}
+
 /// Rolls any loot table of the data pack by its path.
 pub fn roll_path(
     level: &mut dyn Level,

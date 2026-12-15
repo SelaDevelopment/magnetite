@@ -151,8 +151,8 @@ pub fn parse_target(
         }
         "entity" => {
             let sel = crate::selector::Selector::parse(arg)?;
-            let all = server.entities();
-            let found = sel.resolve(src, &all, 1);
+            let all = crate::dispatch::candidates(server, &sel, false, dim);
+            let found = sel.resolve_with(src, &all, 1, server);
             let t = found
                 .into_iter()
                 .next()

@@ -671,7 +671,8 @@ impl Game {
     pub(crate) fn command_target(&self, id: i32) -> Option<Target> {
         let g = self;
         let s = g.entities.published(id)?.read();
-        if !s.alive {
+        // Commands still reach players on the death screen.
+        if !s.alive && !g.views.contains_key(&id) {
             return None;
         }
         // Safe because commands run in the main window while no stage touches entities.
@@ -724,11 +725,17 @@ impl Server for Host<'_> {
         ids.into_iter().filter_map(|id| self.target(id)).collect()
     }
 
+    fn is_living(&self, id: i32) -> bool {
+        let e = self.game.entities.published(id);
+        e.is_some_and(|e| e.read().alive)
+    }
+
     fn entities(&self) -> Vec<Target> {
         self.game
             .entities
             .ids()
             .into_iter()
+            .filter(|&id| self.is_living(id))
             .filter_map(|id| self.target(id))
             .collect()
     }

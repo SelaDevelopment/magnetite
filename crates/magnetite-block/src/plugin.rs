@@ -115,14 +115,16 @@ pub fn physics(pos: Pos, state: u32, source: Pos) -> bool {
     hooks::cancelled(ids::BLOCK_PHYSICS, build)
 }
 
-/// What a dispense listener decided.
+/// What a dispense listener decided. The wearer is the entity that gets an item on.
 pub fn dispense(
     pos: Pos,
     item: &magnetite_protocol::types::ItemStack,
     velocity: [f64; 3],
+    wearer: Option<i32>,
 ) -> Option<(magnetite_protocol::types::ItemStack, [f64; 3])> {
     let Some(mut a) = hooks::fire(ids::BLOCK_DISPENSE, |p| {
         p.pos(pos).item(item).vec(velocity);
+        p.int(wearer.unwrap_or(-1));
     }) else {
         return Some((item.clone(), velocity));
     };

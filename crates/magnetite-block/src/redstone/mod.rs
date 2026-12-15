@@ -35,11 +35,11 @@ mod tests;
 
 pub use consumers::{
     bell_shaking, crafter_front, crafter_signal, crafter_start_crafting, prime_tnt, ring_bell,
-    set_crafter_hook, step_on_ore, tnt_exploded,
+    set_crafter_hook, step_on_ore,
 };
 pub use data::{Push, instrument, push_reaction};
 pub use dispenser::dispense_now;
-pub use hopper::tick_hopper;
+pub use hopper::{suck_into_cart, tick_hopper};
 pub use piston::{Resolver, is_pushable};
 pub use sculk::step_on as sculk_step_on;
 pub(crate) use sculk::{hear as sculk_hear, tick_listener as sculk_tick};

@@ -1748,6 +1748,12 @@ class BridgeHarnessTest {
 
     @Test
     @Order(9)
+    void blockEventsReadThePayloadsRustBuilds() throws Exception {
+        BlockEventHarness.run(BridgeHarnessTest::onServer);
+    }
+
+    @Test
+    @Order(9)
     void menuTypeBuildersMakeTypedViewsBackedByTheOpenMenu() throws Exception {
         MenuViewHarness.run(BridgeHarnessTest::onServer);
     }

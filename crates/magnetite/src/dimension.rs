@@ -1671,6 +1671,7 @@ impl Game {
             self.portal_tick();
             self.end_tick();
             crate::raids::tick(self);
+            self.bells_tick();
             self.save_tick();
         }
         self.enter(OVERWORLD);

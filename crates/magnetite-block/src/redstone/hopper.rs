@@ -2,6 +2,7 @@
 
 use super::container::Cont;
 use super::has_neighbor_signal;
+use crate::asks::{Found, Holder};
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
 use crate::container_loot::opened;
 use crate::level::{Dir, EntityRef, Level, Pos, offset};
@@ -86,9 +87,14 @@ pub(super) fn insert(
 }
 
 // A container entity in a cell picked at random.
-fn entity_cont(level: &mut dyn Level, cell: Pos) -> Option<(i32, Vec<ItemStack>)> {
+fn entity_cont(
+    level: &mut dyn Level,
+    cell: Pos,
+    without: Option<i32>,
+) -> Option<(i32, Vec<ItemStack>)> {
     let min = [cell[0] as f64, cell[1] as f64, cell[2] as f64];
     let mut all = level.container_entities_in_box(min, [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0]);
+    all.retain(|(id, _)| Some(*id) != without);
     if all.is_empty() {
         return None;
     }
@@ -125,10 +131,14 @@ fn add_to(slots: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
 /// Puts a stack into a container entity in a cell.
 pub(super) fn insert_into_entity(
     level: &mut dyn Level,
+    from: Holder,
     cell: Pos,
     stack: ItemStack,
 ) -> Option<ItemStack> {
-    let (id, mut items) = entity_cont(level, cell)?;
+    let (id, mut items) = entity_cont(level, cell, None)?;
+    let Some(stack) = level.plugin_move_item(from, Holder::Entity(id), true, &stack) else {
+        return Some(stack);
+    };
     let rest = add_to(&mut items, stack.clone());
     if rest.count < stack.count {
         level.set_container_entity(id, items);
@@ -136,17 +146,59 @@ pub(super) fn insert_into_entity(
     Some(rest)
 }
 
-// Pushes one item from the hopper into a container entity in front of it.
-fn eject_entity(level: &mut dyn Level, me: &mut Cont, target: Pos) -> bool {
-    let Some((id, mut items)) = entity_cont(level, target) else {
-        return false;
+/// A container next to a hopper.
+enum Near {
+    Nothing,
+    Block(Pos, Cont),
+    Entity(i32, Vec<ItemStack>),
+}
+
+// The container a hopper finds in a cell or the one plugins name.
+fn container_near(
+    level: &mut dyn Level,
+    hopper: Pos,
+    cell: Pos,
+    source: bool,
+    cart: Option<i32>,
+) -> Near {
+    let near = if let Some(c) = opened(level, cell) {
+        Near::Block(cell, c)
+    } else if let Some((id, items)) = entity_cont(level, cell, cart) {
+        Near::Entity(id, items)
+    } else {
+        Near::Nothing
     };
+    let found = match &near {
+        Near::Nothing => None,
+        Near::Block(at, _) => Some(Holder::Block(*at)),
+        Near::Entity(id, _) => Some(Holder::Entity(*id)),
+    };
+    match crate::asks::hopper_search(hopper, cell, source, found) {
+        Found::Same => near,
+        Found::Nothing => Near::Nothing,
+        Found::Other(at) => opened(level, at).map_or(Near::Nothing, |c| Near::Block(at, c)),
+    }
+}
+
+// Pushes one item from the hopper into a container entity in front of it.
+fn eject_entity(
+    level: &mut dyn Level,
+    pos: Pos,
+    me: &mut Cont,
+    (id, mut items): (i32, Vec<ItemStack>),
+) -> bool {
+    let (from, to) = (Holder::Block(pos), Holder::Entity(id));
+    let denied = crate::asks::hopper_transfer(from, to, true);
     for slot in 0..me.size() {
-        if me.items[slot].count <= 0 {
+        if me.items[slot].count <= 0 || denied.contains(&slot) {
             continue;
         }
         let backup = me.items[slot].clone();
         let one = me.take_one(slot);
+        let Some(one) = level.plugin_move_item(from, to, true, &one) else {
+            me.items[slot] = backup;
+            continue;
+        };
         if add_to(&mut items, one).count <= 0 {
             level.set_container_entity(id, items);
             return true;
@@ -156,18 +208,41 @@ fn eject_entity(level: &mut dyn Level, me: &mut Cont, target: Pos) -> bool {
     false
 }
 
+/// The hopper block or minecart that pulls items in.
+struct Puller<'a> {
+    holder: Holder,
+    /// Block the hopper is in.
+    at: Pos,
+    items: &'a mut [ItemStack],
+}
+
+impl Puller<'_> {
+    fn cart(&self) -> Option<i32> {
+        match self.holder {
+            Holder::Entity(id) => Some(id),
+            Holder::Block(_) => None,
+        }
+    }
+}
+
 // Pulls one item from a container entity above the hopper.
-fn suck_entity(level: &mut dyn Level, me: &mut Cont, above: Pos) -> bool {
-    let Some((id, mut items)) = entity_cont(level, above) else {
-        return false;
-    };
+fn suck_entity(
+    level: &mut dyn Level,
+    me: &mut Puller<'_>,
+    (id, mut items): (i32, Vec<ItemStack>),
+) -> bool {
+    let (from, to) = (Holder::Entity(id), me.holder);
+    let denied = crate::asks::hopper_transfer(from, to, false);
     for slot in 0..items.len() {
-        if items[slot].count <= 0 {
+        if items[slot].count <= 0 || denied.contains(&slot) {
             continue;
         }
         let mut one = items[slot].clone();
         one.count = 1;
-        if me.add_item(one, None).count <= 0 {
+        let Some(one) = level.plugin_move_item(from, to, false, &one) else {
+            continue;
+        };
+        if add_to(me.items, one).count <= 0 {
             items[slot].count -= 1;
             if items[slot].count <= 0 {
                 items[slot] = ItemStack::empty();
@@ -180,22 +255,25 @@ fn suck_entity(level: &mut dyn Level, me: &mut Cont, above: Pos) -> bool {
 }
 
 fn eject(level: &mut dyn Level, pos: Pos, me: &mut Cont, f: Dir) -> bool {
-    let target = offset(pos, f);
-    let Some(container) = opened(level, target) else {
-        return eject_entity(level, me, target);
+    let (target, container) = match container_near(level, pos, offset(pos, f), false, None) {
+        Near::Nothing => return false,
+        Near::Entity(id, items) => return eject_entity(level, pos, me, (id, items)),
+        Near::Block(at, c) => (at, c),
     };
     let dir = f.opposite();
     if container.is_full(dir) {
         return false;
     }
     drop(container);
+    let (from, to) = (Holder::Block(pos), Holder::Block(target));
+    let denied = crate::asks::hopper_transfer(from, to, true);
     for slot in 0..me.size() {
-        if me.items[slot].count <= 0 {
+        if me.items[slot].count <= 0 || denied.contains(&slot) {
             continue;
         }
         let backup = me.items[slot].clone();
         let one = me.take_one(slot);
-        let Some(one) = level.plugin_move_item(pos, target, true, &one) else {
+        let Some(one) = level.plugin_move_item(from, to, true, &one) else {
             me.items[slot] = backup;
             continue;
         };
@@ -214,27 +292,31 @@ fn full_hopper(me: &Cont) -> bool {
         .all(|s| s.count > 0 && s.count >= max_stack_size(s.item))
 }
 
-fn suck_from_container(level: &mut dyn Level, me: &mut Cont, source: Pos) -> Option<bool> {
-    let mut c = opened(level, source)?;
+fn suck_from_container(
+    level: &mut dyn Level,
+    me: &mut Puller<'_>,
+    (source, mut c): (Pos, Cont),
+) -> bool {
+    let (from, to) = (Holder::Block(source), me.holder);
+    let denied = crate::asks::hopper_transfer(from, to, false);
     for slot in c.slots_for_face(Dir::Down) {
         let item = c.items[slot].clone();
-        if item.count <= 0 || !c.can_take(slot, &item, Dir::Down) {
+        if item.count <= 0 || denied.contains(&slot) || !c.can_take(slot, &item, Dir::Down) {
             continue;
         }
         let one = c.take_one(slot);
-        let below = offset(source, Dir::Down);
-        let Some(one) = level.plugin_move_item(source, below, false, &one) else {
+        let Some(one) = level.plugin_move_item(from, to, false, &one) else {
             c.items[slot] = item;
             continue;
         };
-        let rest = me.add_item(one, None);
+        let rest = add_to(me.items, one);
         if rest.count <= 0 {
             c.store(level);
-            return Some(true);
+            return true;
         }
         c.items[slot] = item;
     }
-    Some(false)
+    false
 }
 
 fn suck_aabb(pos: Pos) -> ([f64; 3], [f64; 3]) {
@@ -245,27 +327,46 @@ fn suck_aabb(pos: Pos) -> ([f64; 3], [f64; 3]) {
     )
 }
 
-fn add_entity(level: &mut dyn Level, me: &mut Cont, id: i32, stack: ItemStack) -> bool {
-    let rest = me.add_item(stack, None);
-    if rest.count <= 0 {
-        level.set_item_entity(id, None);
-        true
-    } else {
-        level.set_item_entity(id, Some(rest));
-        false
+// Pulls from the container above. None without one.
+fn suck_above(level: &mut dyn Level, me: &mut Puller<'_>) -> Option<bool> {
+    let above = offset(me.at, Dir::Up);
+    match container_near(level, me.at, above, true, me.cart()) {
+        Near::Block(at, c) => Some(suck_from_container(level, me, (at, c))),
+        Near::Entity(id, items) => Some(suck_entity(level, me, (id, items))),
+        Near::Nothing => None,
     }
 }
 
-fn suck_items(level: &mut dyn Level, pos: Pos, me: &mut Cont, only: Option<i32>) -> bool {
-    let above = offset(pos, Dir::Up);
-    if only.is_none() {
-        if let Some(done) = suck_from_container(level, me, above) {
-            return done;
+// Picks up item entities until one fits whole.
+fn pick_up(
+    level: &mut dyn Level,
+    me: &mut Puller<'_>,
+    (min, max): ([f64; 3], [f64; 3]),
+    only: Option<i32>,
+) -> bool {
+    for (id, stack) in level.item_entities_in_box(min, max) {
+        if only.is_some_and(|o| o != id) || crate::asks::hopper_pickup(me.holder, id) {
+            continue;
         }
-        if suck_entity(level, me, above) {
+        let count = stack.count;
+        let rest = add_to(me.items, stack);
+        if rest.count <= 0 {
+            level.set_item_entity(id, None);
             return true;
         }
-        let s = level.block(above);
+        if rest.count < count {
+            level.set_item_entity(id, Some(rest));
+        }
+    }
+    false
+}
+
+fn suck_items(level: &mut dyn Level, me: &mut Puller<'_>, only: Option<i32>) -> bool {
+    if only.is_none() {
+        if let Some(done) = suck_above(level, me) {
+            return done;
+        }
+        let s = level.block(offset(me.at, Dir::Up));
         let blocked = magnetite_data::blocks::collision_boxes(s)
             .contains(&[0.0, 0.0, 0.0, 1.0, 1.0, 1.0])
             && !matches!(state::name(s), "minecraft:beehive" | "minecraft:bee_nest");
@@ -273,16 +374,37 @@ fn suck_items(level: &mut dyn Level, pos: Pos, me: &mut Cont, only: Option<i32>)
             return false;
         }
     }
-    let (min, max) = suck_aabb(pos);
-    for (id, stack) in level.item_entities_in_box(min, max) {
-        if only.is_some_and(|o| o != id) {
-            continue;
-        }
-        if add_entity(level, me, id, stack) {
-            return true;
-        }
+    let area = suck_aabb(me.at);
+    pick_up(level, me, area, only)
+}
+
+/// One pull of a hopper minecart from its position and box.
+pub fn suck_into_cart(
+    level: &mut dyn Level,
+    cart: i32,
+    pos: [f64; 3],
+    (min, max): ([f64; 3], [f64; 3]),
+    items: &mut [ItemStack],
+) {
+    let mut me = Puller {
+        holder: Holder::Entity(cart),
+        at: [pos[0], pos[1] + 0.5, pos[2]].map(|v| v.floor() as i32),
+        items,
+    };
+    let done = suck_above(level, &mut me).unwrap_or_else(|| {
+        let area = (
+            [pos[0] - 0.5, pos[1] + 11.0 / 16.0, pos[2] - 0.5],
+            [pos[0] + 0.5, pos[1] + 2.0, pos[2] + 0.5],
+        );
+        pick_up(level, &mut me, area, None)
+    });
+    if !done {
+        let area = (
+            [min[0] - 0.25, min[1], min[2] - 0.25],
+            [max[0] + 0.25, max[1], max[2] + 0.25],
+        );
+        pick_up(level, &mut me, area, None);
     }
-    false
 }
 
 fn try_move_items(level: &mut dyn Level, pos: Pos, s: u32, only: Option<i32>) -> bool {
@@ -297,7 +419,12 @@ fn try_move_items(level: &mut dyn Level, pos: Pos, s: u32, only: Option<i32>) ->
         changed = eject(level, pos, &mut me, facing(s));
     }
     if !full_hopper(&me) {
-        changed |= suck_items(level, pos, &mut me, only);
+        let mut to = Puller {
+            holder: Holder::Block(pos),
+            at: pos,
+            items: &mut me.items,
+        };
+        changed |= suck_items(level, &mut to, only);
     }
     if changed {
         me.touch();

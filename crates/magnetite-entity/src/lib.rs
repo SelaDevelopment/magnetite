@@ -97,6 +97,7 @@ pub use loot::{
     LootContext, SequenceHook, pack_loot_table, roll_loot, roll_loot_seeded, roll_with_sequence,
     set_pack_loot_tables, set_sequence_hook,
 };
+pub use loot_entity::is_raider;
 pub use math::{Aabb, Axis, Rng, Vec3, mth};
 pub use meta::Meta;
 pub use missile::{

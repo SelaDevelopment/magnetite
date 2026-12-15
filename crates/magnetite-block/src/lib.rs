@@ -1,5 +1,8 @@
 #![doc = "Vanilla block behaviour on any world that implements Level."]
 
+#[cfg(test)]
+mod ask_tests;
+pub mod asks;
 mod behaviour;
 pub mod blocks;
 pub mod container_loot;

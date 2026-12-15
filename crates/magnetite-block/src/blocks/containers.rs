@@ -849,13 +849,13 @@ fn pop_out(level: &mut dyn Level, pos: Pos) {
 }
 
 /// Rolls the harvest table of a full hive that was sheared.
-pub(crate) fn drop_honeycomb(
+pub(crate) fn honeycomb(
     level: &mut dyn Level,
     state: u32,
     pos: Pos,
     tool: &ItemStack,
     by: Option<i32>,
-) {
+) -> Vec<ItemStack> {
     let be = level.block_entity(pos).cloned();
     let params = crate::loot::LootParams {
         tool: Some(tool),
@@ -864,9 +864,7 @@ pub(crate) fn drop_honeycomb(
         ..Default::default()
     };
     let table = "loot_table/harvest/beehive.json";
-    for item in crate::loot::roll_path(level, table, state, pos, &params) {
-        crate::registry::pop_resource(level, pos, item);
-    }
+    crate::loot::roll_path(level, table, state, pos, &params)
 }
 
 /// Beehives and bee nests give honey comb and bottles.
@@ -893,9 +891,16 @@ impl Behaviour for Beehive {
         let name = item_name(&ctx.item);
         let reset = state::with_int(state, "honey_level", 0);
         if name == "minecraft:shears" {
+            let drops = honeycomb(level, state, pos, &ctx.item, Some(ctx.player));
+            let asked = crate::asks::shear_block(ctx.player, pos, &ctx.item, ctx.hand, drops);
+            let Some(drops) = asked else {
+                return UseResult::Pass;
+            };
             play(level, pos, "minecraft:block.beehive.shear", 1.0, 1.0);
             crate::game_event(level, crate::GameEvent::Shear, pos, Some(ctx.player), None);
-            drop_honeycomb(level, state, pos, &ctx.item, Some(ctx.player));
+            for item in drops {
+                crate::registry::pop_resource(level, pos, item);
+            }
             crate::items::hurt_held(level, ctx, 1);
         } else if name == "minecraft:glass_bottle" {
             play(level, pos, "minecraft:item.bottle.fill", 1.0, 1.0);
