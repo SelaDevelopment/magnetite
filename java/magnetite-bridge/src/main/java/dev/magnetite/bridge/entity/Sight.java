@@ -31,13 +31,13 @@ public final class Sight {
         return self.getWorld().rayTraceBlocks(eye, eye.getDirection(), maxDistance, fluids, false);
     }
 
-    /** The block hit along the view, or null. */
+    /** The block hit along the view. */
     public static @Nullable Block targetBlockExact(LivingEntity self, int maxDistance, FluidCollisionMode fluids) {
         RayTraceResult hit = rayTraceBlocks(self, maxDistance, fluids);
         return hit == null ? null : hit.getHitBlock();
     }
 
-    /** The face of the block hit along the view, or null. */
+    /** The face of the block hit along the view. */
     public static @Nullable BlockFace targetBlockFace(LivingEntity self, int maxDistance, FluidCollisionMode fluids) {
         RayTraceResult hit = rayTraceBlocks(self, maxDistance, fluids);
         return hit == null ? null : hit.getHitBlockFace();
@@ -99,13 +99,13 @@ public final class Sight {
         return line;
     }
 
-    /** The entity along the view, blocks in the way or not. */
+    /** The entity along the view. */
     public static @Nullable Entity targetEntity(LivingEntity self, int maxDistance, boolean ignoreBlocks) {
         RayTraceResult hit = rayTraceEntities(self, maxDistance, ignoreBlocks);
         return hit == null ? null : hit.getHitEntity();
     }
 
-    /** Traces the entities along the view, a closer block hiding the entity. */
+    /** Traces the entities along the view. */
     public static @Nullable RayTraceResult rayTraceEntities(LivingEntity self, int maxDistance, boolean ignoreBlocks) {
         Location eye = self.getEyeLocation();
         int id = self.getEntityId();
@@ -132,7 +132,7 @@ public final class Sight {
         return new TargetEntityInfo(hit.getHitEntity(), hit.getHitPosition());
     }
 
-    /** Whether the eyes see another entity, using its eyes when it has any. */
+    /** Whether the eyes see another entity. */
     public static boolean hasLineOfSight(LivingEntity self, Entity other) {
         if (other.getWorld() != self.getWorld()) {
             return false;

@@ -60,7 +60,7 @@ public final class MagnetiteCommands implements Commands {
     private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
     private final SimpleCommandMap map;
     private final Logger logger;
-    // Root nodes registered through this registrar, the rest count as vanilla like nodes.
+    // Root nodes registered through this registrar.
     private final Map<CommandNode<CommandSourceStack>, PluginMeta> owned = new HashMap<>();
     private final Map<String, String> descriptions = new HashMap<>();
     private volatile @Nullable PluginMeta current;
@@ -93,7 +93,7 @@ public final class MagnetiteCommands implements Commands {
 
     // Lifecycle
 
-    /** Fires LifecycleEvents COMMANDS to one owner kind, with the registrar open for the event. */
+    /** Fires LifecycleEvents COMMANDS to one owner kind. */
     public void fire(Class<?> ownerType, ReloadableRegistrarEvent.Cause cause) {
         valid = true;
         try {
@@ -112,7 +112,7 @@ public final class MagnetiteCommands implements Commands {
         fire(Plugin.class, ReloadableRegistrarEvent.Cause.RELOAD);
     }
 
-    /** Drops every Brigadier command and its label in the command map, before a reload. */
+    /** Drops every Brigadier command and its label in the command map. */
     public synchronized void clear() {
         map.getKnownCommands().values().removeIf(c -> c instanceof BrigadierCommand);
         for (CommandNode<CommandSourceStack> node : List.copyOf(dispatcher.getRoot().getChildren())) {
@@ -383,7 +383,7 @@ public final class MagnetiteCommands implements Commands {
         return children.size() == 1 && node.getChild("args") != null && node.getChild("args").getChildren().isEmpty();
     }
 
-    // Copies a node and the children the source may use, redirects pointing at copies of their targets.
+    // Copies a node and the children the source may use.
     private CommandNode<CommandSourceStack> copy(CommandNode<CommandSourceStack> node, CommandSourceStack source,
             Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> copies) {
         CommandNode<CommandSourceStack> known = copies.get(node);
@@ -393,7 +393,7 @@ public final class MagnetiteCommands implements Commands {
         ArgumentBuilder<CommandSourceStack, ?> builder = node.createBuilder();
         CommandNode<CommandSourceStack> redirect = builder.getRedirect();
         if (redirect != null && redirect != node) {
-            // The target is copied too, so listeners never reach the real dispatcher nodes.
+            // The target is copied too.
             builder.redirect(copies.containsKey(redirect) ? copies.get(redirect) : copy(redirect, source, copies));
         }
         CommandNode<CommandSourceStack> out = builder.build();
@@ -415,7 +415,7 @@ public final class MagnetiteCommands implements Commands {
         }
     }
 
-    // Every command with no requirement checks, Bukkit labels greedy, sent when anything changed.
+    // Every command with no requirement checks.
     private void sendServerTree() {
         List<String> bukkit = new ArrayList<>();
         List<String> brigadier = new ArrayList<>();
@@ -454,7 +454,7 @@ public final class MagnetiteCommands implements Commands {
         }
     }
 
-    /** Runs a command line, with parse errors and their context in red. */
+    /** Runs a command line. */
     public int run(CommandSender sender, String line) {
         SourceStack source = SourceStack.of(sender);
         ParseResults<CommandSourceStack> parse = dispatcher.parse(line, source);
@@ -516,7 +516,7 @@ public final class MagnetiteCommands implements Commands {
         source.sendFailure(context);
     }
 
-    /** Suggests for a command line, with every suggestion on one shared range. */
+    /** Suggests for a command line. */
     public Suggestions suggest(CommandSender sender, String line) {
         try {
             return dispatcher.getCompletionSuggestions(dispatcher.parse(line, SourceStack.of(sender)), line.length())

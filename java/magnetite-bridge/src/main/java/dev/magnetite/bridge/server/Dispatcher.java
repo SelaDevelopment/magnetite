@@ -73,7 +73,7 @@ import org.bukkit.event.server.ServerCommandEvent;
 import org.bukkit.event.server.TabCompleteEvent;
 import org.jspecify.annotations.Nullable;
 
-/** Turns upcalls into Bukkit events and task runs on the Server thread, except pre login. */
+/** Turns upcalls into Bukkit events and task runs on the Server thread. */
 public final class Dispatcher implements UpcallHandler {
 
     private final MagnetiteServer server;
@@ -146,7 +146,7 @@ public final class Dispatcher implements UpcallHandler {
     @Override
     public void playerJoin(int id) {
         boolean fresh = server.players().get(id) == null;
-        // A version 1 table has no login upcalls, so both events fire here.
+        // A version 1 table has no login upcalls.
         if (fresh && !Native.abi2()) {
             String reason = legacyPreLogin(id);
             if (reason == null) {
@@ -175,7 +175,7 @@ public final class Dispatcher implements UpcallHandler {
         }
     }
 
-    // Version 1 fallback, the async event runs inline on the Server thread.
+    // The async event runs inline on the Server thread.
     private @Nullable String legacyPreLogin(int id) {
         if (AsyncPlayerPreLoginEvent.getHandlerList().getRegisteredListeners().length == 0) {
             return null;
@@ -296,7 +296,7 @@ public final class Dispatcher implements UpcallHandler {
         }
     }
 
-    // Rust records why the connection ended, the host call reads it before the player is gone.
+    // Rust records why the connection ended.
     private static PlayerQuitEvent.QuitReason quitReason(int id) {
         if (!HostCall.available()) {
             return PlayerQuitEvent.QuitReason.DISCONNECTED;
@@ -355,7 +355,7 @@ public final class Dispatcher implements UpcallHandler {
                 && Float.compare(a.getPitch(), b.getPitch()) == 0;
     }
 
-    /** Hands a chat line to the async chat pipeline, returning 1 if Java sends it. */
+    /** Hands a chat line to the async chat pipeline. */
     @Override
     public int playerChat(int id, String message) {
         MagnetitePlayer player = server.players().getOrCreate(id);
@@ -371,7 +371,7 @@ public final class Dispatcher implements UpcallHandler {
         if (player == null) {
             return 1;
         }
-        // The wire form has no leading slash, so a second one belongs to the label.
+        // The wire form has no leading slash.
         String line = "/" + command;
         PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(player, line,
                 new LinkedHashSet<>(server.players().online()));
@@ -403,18 +403,18 @@ public final class Dispatcher implements UpcallHandler {
         server.stop();
     }
 
-    // Commands, completion and the console, bound to the version 2 upcalls.
+    // Commands, completion and the console.
 
-    /** Leads a completion request that only asks the plugin command, without the async event. */
+    /** Leads a completion request that only asks the plugin command. */
     public static final char PLUGIN_ONLY = '\u0001';
 
-    /** Marks a vanilla label the player sees, and splits a completion from its tooltip JSON. */
+    /** Marks a vanilla label the player sees. */
     public static final char VISIBLE = '\u0001';
 
-    /** Marks a vanilla label the player may run, and leads the UTF-16 start of a completion answer. */
+    /** Marks a vanilla label the player may run. */
     public static final char USABLE = '\u0002';
 
-    /** The last line of a command list, and the whole answer when no plugin handled a completion. */
+    /** The last line of a command list. */
     public static final String DECIDED = "\u0003";
 
     /** Lists what a player may see and run for the client command tree. */
@@ -426,7 +426,7 @@ public final class Dispatcher implements UpcallHandler {
         if (player == null) {
             return "";
         }
-        // Rust asks again after it changed operators, so stale op defaults are dropped first.
+        // Rust asks again after it changed operators.
         player.refreshOp();
         Map<String, Command> known = server.getCommandMap().getKnownCommands();
         Set<String> labels = new TreeSet<>();
@@ -446,7 +446,7 @@ public final class Dispatcher implements UpcallHandler {
             }
             labels.addAll(usable);
         }
-        // The root goes to AsyncPlayerSendCommandsEvent first, on the Server thread.
+        // The root goes to AsyncPlayerSendCommandsEvent first.
         RootCommandNode<CommandSourceStack> root = null;
         Map<String, CommandNode<CommandSourceStack>> placed = new HashMap<>();
         if (AsyncPlayerSendCommandsEvent.getHandlerList().getRegisteredListeners().length > 0) {
@@ -467,7 +467,7 @@ public final class Dispatcher implements UpcallHandler {
                     plugin.add(label);
                 }
             }
-            // Brigadier commands reach the client as real nodes, the rest stay greedy.
+            // Brigadier commands reach the client as real nodes.
             server.commands().sendTree(playerId, player, plugin);
         } else {
             server.commands().sendTree(playerId, root, eventLabels(root, before, labels, placed, usable, plugin, seen));
@@ -483,7 +483,7 @@ public final class Dispatcher implements UpcallHandler {
         return String.join("\n", out);
     }
 
-    // Sorts the root children after both events, keeping Rust form for untouched nodes.
+    // Sorts the root children after both events.
     private static List<String> eventLabels(RootCommandNode<CommandSourceStack> root, Set<String> before,
             Set<String> after, Map<String, CommandNode<CommandSourceStack>> placed, Set<String> usable,
             List<String> plugin, List<String> seen) {
@@ -513,7 +513,7 @@ public final class Dispatcher implements UpcallHandler {
         return real;
     }
 
-    // Java labels the console may use for completion, with no marks since it runs every command.
+    // Java labels the console may use for completion.
     private String consoleCommands() {
         CommandSender console = server.getConsoleSender();
         Set<String> labels = new TreeSet<>();
@@ -525,13 +525,13 @@ public final class Dispatcher implements UpcallHandler {
         return String.join("\n", labels);
     }
 
-    // The level Rust gives the player, or the Bukkit op flag on an old table.
+    // The level Rust gives the player.
     private static int opLevel(MagnetitePlayer player) {
         int level = Native.opLevel(player.getEntityId());
         return level >= 0 ? level : player.isOp() ? 4 : 0;
     }
 
-    /** Answers a completion request from Rust, firing AsyncTabCompleteEvent. */
+    /** Answers a completion request from Rust. */
     @Override
     public List<String> tabComplete(int playerId, String buffer) {
         CommandSender sender = playerId < 0 ? server.getConsoleSender() : server.players().getOrCreate(playerId);
@@ -568,7 +568,7 @@ public final class Dispatcher implements UpcallHandler {
         return out;
     }
 
-    /** Completes the plugin command at the start of a line, or answers mark three. */
+    /** Completes the plugin command at the start of a line. */
     public List<String> pluginComplete(CommandSender sender, String line) {
         if (ServerThread.isCurrent()) {
             return syncComplete(sender, line);
@@ -597,7 +597,7 @@ public final class Dispatcher implements UpcallHandler {
         }
         List<String> out = new ArrayList<>();
         if (target instanceof BrigadierCommand brigadier) {
-            // The dispatcher knows the literal, which only differs from the typed label in case.
+            // The dispatcher knows the literal.
             Suggestions found = server.commands().suggest(sender, brigadier.getName() + line.substring(space));
             out.add(USABLE + Integer.toString(found.getRange().getStart()));
             for (Suggestion s : found.getList()) {
@@ -637,7 +637,7 @@ public final class Dispatcher implements UpcallHandler {
         return out;
     }
 
-    // Adds one completion line, leaving out text equal to the typed word unless it is a number.
+    // Adds one completion line.
     private static void add(List<String> out, @Nullable String text, @Nullable Component tooltip,
             @Nullable String remaining) {
         if (text == null || text.isEmpty() || text.indexOf('\n') >= 0 || text.indexOf(VISIBLE) >= 0) {
@@ -658,7 +658,7 @@ public final class Dispatcher implements UpcallHandler {
         }
     }
 
-    /** Runs a command line as the console after ServerCommandEvent, returning 1 if Java took it. */
+    /** Runs a command line as the console after ServerCommandEvent. */
     @Override
     public int consoleCommand(String line) {
         // An RCON line gets the remote console sender and its own event.
@@ -677,7 +677,7 @@ public final class Dispatcher implements UpcallHandler {
             return 1;
         }
         if (!command.equals(line)) {
-            // A listener turned the line into another vanilla command, which runs as the sender.
+            // A listener turned the line into another vanilla command.
             server.dispatchCommand(console, command);
             return 1;
         }

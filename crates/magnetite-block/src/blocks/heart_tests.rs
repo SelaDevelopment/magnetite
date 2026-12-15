@@ -130,7 +130,7 @@ impl Level for Grove {
     }
 }
 
-// An awake heart guarded by a creaking ten blocks away, with pale oak logs around it.
+// An awake heart guarded by a creaking ten blocks away.
 fn grove() -> Grove {
     let mut l = TestLevel::new();
     let heart = with(

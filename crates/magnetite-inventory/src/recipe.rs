@@ -1,4 +1,4 @@
-// Recipes loaded from the vanilla data files, with matching and assembly.
+// Recipes loaded from the vanilla data files.
 
 use crate::stack::{self, item_id, make};
 use magnetite_data::files;
@@ -15,9 +15,9 @@ pub struct Ingredient {
     pub ids: Vec<i32>,
     /// Tag name when the ingredient is one tag.
     pub tag: Option<String>,
-    /// Stacks of a plugin exact choice, matched with components at any count.
+    /// Stacks of a plugin exact choice.
     pub exact: Vec<ItemStack>,
-    /// Java id of a plugin predicate choice, which decides every match.
+    /// Java id of a plugin predicate choice.
     pub predicate: Option<i32>,
 }
 
@@ -31,7 +31,7 @@ pub type PredicateTest = fn(i32, &ItemStack) -> bool;
 
 static PREDICATE_TEST: OnceLock<PredicateTest> = OnceLock::new();
 
-/// Sets how predicate choices are tested, once, when plugins can run.
+/// Sets how predicate choices are tested.
 pub fn set_predicate_test(test: PredicateTest) {
     let _ = PREDICATE_TEST.set(test);
 }
@@ -51,7 +51,7 @@ impl Ingredient {
         self.exact.iter().any(|e| stack::same_stack(e, s))
     }
 
-    /// True when the item type is in the set, the test clients and slot rules use.
+    /// True when the item type is in the set.
     pub fn has_item(&self, item: i32) -> bool {
         self.ids.binary_search(&item).is_ok()
     }
@@ -139,7 +139,7 @@ impl Grid<'_> {
         self.cells.iter().filter(|c| !c.is_empty()).collect()
     }
 
-    /// Bounds of the filled area, none for an empty grid.
+    /// Bounds of the filled area.
     fn bounds(&self) -> Option<(usize, usize, usize, usize)> {
         let (mut x0, mut y0, mut x1, mut y1) = (usize::MAX, usize::MAX, 0, 0);
         for y in 0..self.h {
@@ -163,7 +163,7 @@ pub struct Shaped {
     pub w: usize,
     /// Height.
     pub h: usize,
-    /// Ingredients row by row, none for blanks.
+    /// Ingredients row by row.
     pub cells: Vec<Option<Ingredient>>,
 }
 
@@ -289,11 +289,11 @@ pub struct Recipe {
     pub display_id: i32,
     pub kind: Kind,
     pub result: ItemStack,
-    /// Group name, empty for none.
+    /// Group name.
     pub group: String,
     /// Recipe book category name.
     pub category: String,
-    /// Smithing keeps the components of the base, false for plugin recipes that turn it off.
+    /// Smithing keeps the components of the base.
     pub copy_components: bool,
 }
 
@@ -307,12 +307,12 @@ pub struct Brew {
     pub id: String,
     /// Items the bottle may be.
     pub input: Ingredient,
-    /// Potion registry ids the bottle must hold, none takes any bottle.
+    /// Potion registry ids the bottle must hold.
     pub input_potions: Option<Vec<i32>>,
     pub reagent: Ingredient,
     /// The brewed stack.
     pub output: ItemStack,
-    /// A plugin added it, so it is tried first.
+    /// A plugin added it.
     pub plugin: bool,
 }
 
@@ -330,7 +330,7 @@ impl Brew {
             && self.reagent.test(reagent)
     }
 
-    /// The bottle side as one choice, a vanilla potion predicate turned into exact stacks.
+    /// The bottle side as one choice.
     pub fn input_choice(&self) -> Ingredient {
         let Some(potions) = &self.input_potions else {
             return self.input.clone();
@@ -355,7 +355,7 @@ impl Brew {
 /// All recipes.
 #[derive(Debug, Default)]
 pub struct Recipes {
-    /// Every recipe in load order, display id is the index.
+    /// Every recipe in load order.
     pub all: Vec<Recipe>,
     /// Brewing recipes.
     pub brewing: Vec<Brew>,
@@ -372,11 +372,11 @@ pub struct Recipes {
     groups: Vec<String>,
 }
 
-/// Recipes with data pack recipes merged in, null while only the vanilla recipes apply.
+/// Recipes with data pack recipes merged in.
 static PACK: AtomicPtr<Recipes> = AtomicPtr::new(std::ptr::null_mut());
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// The loaded recipes, data pack recipes included after a reload.
+/// The loaded recipes.
 pub fn recipes() -> &'static Recipes {
     let p = PACK.load(Ordering::Acquire);
     if p.is_null() {
@@ -391,12 +391,12 @@ fn vanilla() -> &'static Recipes {
     R.get_or_init(|| build(vanilla_entries()))
 }
 
-/// Recipes of the loaded data packs and of plugins, merged over vanilla in that order.
+/// Recipes of the loaded data packs and of plugins.
 struct Layers {
     pack: Vec<(String, Value)>,
-    /// Plugin recipes by id, null removes the recipe with that id.
+    /// Plugin recipes by id.
     plugin: Vec<(String, Value)>,
-    /// Plugins removed every recipe, so vanilla and pack recipes are left out.
+    /// Plugins removed every recipe.
     cleared: bool,
 }
 
@@ -421,7 +421,7 @@ pub fn set_pack_recipes(pack: Vec<(String, Value)>) {
 pub enum PluginRecipe {
     /// Adds or replaces a recipe from its vanilla JSON.
     Set(String, Value),
-    /// Removes the recipe with this id, vanilla ones included.
+    /// Removes the recipe with this id.
     Remove(String),
     /// Removes every recipe.
     Clear,
@@ -527,7 +527,7 @@ pub fn recipes_generation() -> u64 {
 }
 
 fn vanilla_entries() -> Vec<(String, Value)> {
-    // Read once, since plugin changes build the set again each time.
+    // Read once.
     static ENTRIES: OnceLock<Vec<(String, Value)>> = OnceLock::new();
     ENTRIES
         .get_or_init(|| {
@@ -785,7 +785,7 @@ fn parse_shaped(v: &Value) -> Option<Kind> {
     Some(Kind::Shaped(Shaped { w, h, cells }))
 }
 
-// A potion holder set, one id, a list of ids or a tag of the potion registry.
+// A potion holder set.
 fn potion_set(v: &Value) -> Option<Vec<i32>> {
     let reg = &magnetite_data::registries::POTION;
     let one = |s: &str| -> Vec<i32> {
@@ -805,7 +805,7 @@ fn potion_set(v: &Value) -> Option<Vec<i32>> {
     }
 }
 
-// The output template, a plugin stack from its codec bytes or an id with a potion.
+// The output template.
 fn brew_output(v: &Value) -> Option<ItemStack> {
     if let Some(s) = v
         .get("magnetite:item")
@@ -892,7 +892,7 @@ pub fn keep_components(result: &ItemStack, input: &ItemStack) -> ItemStack {
     out
 }
 
-/// Crafting remainder of an item, such as a bucket for a lava bucket.
+/// Crafting remainder of an item.
 pub fn remainder_of(s: &ItemStack) -> ItemStack {
     let name = stack::item_name(s.item);
     match name {
@@ -955,7 +955,7 @@ impl Recipes {
         })
     }
 
-    /// Stonecutting recipes the client lists for an input, matched by item type.
+    /// Stonecutting recipes the client lists for an input.
     pub fn stonecut(&self, input: &ItemStack) -> Vec<&Recipe> {
         if input.is_empty() {
             return Vec::new();
@@ -988,7 +988,7 @@ impl Recipes {
             })
     }
 
-    /// Brewing recipe of a bottle and a reagent, plugin recipes first.
+    /// Brewing recipe of a bottle and a reagent.
     pub fn brew_recipe(&self, bottle: &ItemStack, reagent: &ItemStack) -> Option<&Brew> {
         if bottle.is_empty() || reagent.is_empty() {
             return None;
@@ -1010,7 +1010,7 @@ impl Recipes {
         self.brewing.iter().find(|b| b.id == id)
     }
 
-    /// True when a recipe of any kind has the id, brewing included.
+    /// True when a recipe of any kind has the id.
     pub fn contains(&self, id: &str) -> bool {
         self.get(id).is_some() || self.brew_by_id(id).is_some()
     }
@@ -1065,7 +1065,7 @@ pub fn set_potion(s: &mut ItemStack, potion: i32) {
 }
 
 impl Recipe {
-    /// Ingredients the recipe book needs, empty for special recipes.
+    /// Ingredients the recipe book needs.
     pub fn ingredients(&self) -> Vec<&Ingredient> {
         match &self.kind {
             Kind::Shaped(s) => s.cells.iter().flatten().collect(),
@@ -1205,7 +1205,7 @@ mod tests {
         assert!(!ing.test(&named("minecraft:blaze_rod", 1, "Key")));
         assert!(!ing.test(&ItemStack::empty()));
         assert!(ing.has_item(item_id("minecraft:stick")));
-        // Several stacks match any of them, a list of ids still ignores components.
+        // Several stacks match any of them.
         let either = Ingredient::parse(&exact(&[&key, &make("minecraft:blaze_rod", 1)]));
         assert!(either.test(&make("minecraft:blaze_rod", 2)));
         assert!(!either.test(&named("minecraft:blaze_rod", 1, "Key")));
@@ -1326,7 +1326,7 @@ mod tests {
         let base = named("minecraft:stick", 1, "Key");
         let r = set.smith(&t, &base, &a).expect("smith");
         assert!(set.smith(&t, &plain, &a).is_none());
-        // The result takes the base components, then its own name.
+        // The result takes the base components.
         let out = keep_components(&r.result, &base);
         assert_eq!(out.item, gem.item);
         assert_eq!(out.count, 2);
@@ -1416,7 +1416,7 @@ mod tests {
             vec![example.item],
             "slot rules use the example type"
         );
-        // The predicate decides alone, so another item type with a name matches too.
+        // The predicate decides alone.
         assert!(ing.test(&named("minecraft:blaze_rod", 1, "Any")));
         assert!(!ing.test(&make("minecraft:stick", 1)));
         assert!(!ing.test(&ItemStack::empty()));

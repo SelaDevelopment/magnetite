@@ -1,4 +1,4 @@
-// Magnetite's own server object under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+// Magnetite's own server object under the Minecraft name. Not Mojang code.
 package net.minecraft.server;
 
 import dev.magnetite.bridge.ServerThread;
@@ -44,12 +44,12 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
         return connection;
     }
 
-    /** Returns the registries clients get, built from the same data Rust sends. */
+    /** Returns the registries clients get. */
     public RegistryAccess.Frozen registryAccess() {
         return VanillaRuntime.registries();
     }
 
-    /** Returns the scoreboard of plugin entities, which is empty since Rust keeps the teams. */
+    /** Returns the scoreboard of plugin entities. */
     public ServerScoreboard getScoreboard() {
         ServerScoreboard known = scoreboard;
         if (known == null) {
@@ -59,7 +59,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
         return known;
     }
 
-    /** Returns who gets debug data, which is nobody. */
+    /** Returns who gets debug data. */
     public ServerDebugSubscribers debugSubscribers() {
         ServerDebugSubscribers known = debugSubscribers;
         if (known == null) {
@@ -69,7 +69,7 @@ public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTa
         return known;
     }
 
-    /** Returns the current server tick, counted since startup. */
+    /** Returns the current server tick. */
     public int getTickCount() {
         return Bukkit.getCurrentTick();
     }

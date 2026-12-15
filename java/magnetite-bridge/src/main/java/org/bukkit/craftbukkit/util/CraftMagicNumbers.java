@@ -10,10 +10,10 @@ import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Material;
 import org.bukkit.Registry;
 
-/** The unsafe values under their CraftBukkit name, with the block and item conversions. */
+/** The unsafe values under their CraftBukkit name. */
 public final class CraftMagicNumbers extends MagnetiteUnsafe {
 
-    /** The single instance, returned by Bukkit getUnsafe. */
+    /** The single instance. */
     public static final CraftMagicNumbers INSTANCE = new CraftMagicNumbers();
 
     private CraftMagicNumbers() {
@@ -44,7 +44,7 @@ public final class CraftMagicNumbers extends MagnetiteUnsafe {
         return Registry.MATERIAL.getOrThrow(Keys.of(BuiltInRegistries.ITEM, item));
     }
 
-    /** Returns the old data value of a state, zero since Magnetite keeps no such values. */
+    /** Returns the old data value of a state. */
     public static byte toLegacyData(BlockState data) {
         return 0;
     }

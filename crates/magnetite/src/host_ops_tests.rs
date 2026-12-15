@@ -1,4 +1,4 @@
-// In process checks of the container ops of plugins, which reads roll loot that was never rolled.
+// In process checks of the container ops of plugins.
 
 use super::{op, reach};
 use crate::game::test_server::TestServer;
@@ -8,7 +8,7 @@ use magnetite_world::ChunkPos;
 
 const CHEST: &str = "minecraft:chests/simple_dungeon";
 
-// A server with the chunks around the spawn loaded, and the block east of the spawn.
+// A server with the chunks around the spawn loaded.
 fn server(name: &str) -> (TestServer, [i32; 3]) {
     let mut s = TestServer::new(name);
     let sp = s.game.spawn.map(|v| v.floor() as i32);
@@ -37,7 +37,7 @@ fn items(r: &mut WireReader) -> Vec<ItemStack> {
         .collect()
 }
 
-// Reads a container block, how none sends the request of an inventory that only opens.
+// Reads a container block.
 fn read(s: &TestServer, at: [i32; 3], how: Option<(i32, i32)>) -> Vec<ItemStack> {
     let mut w = WireWriter::new();
     w.int(at[0]).int(at[1]).int(at[2]);
@@ -57,7 +57,7 @@ fn put(s: &TestServer, at: [i32; 3], slot: i32, item: &ItemStack) {
     call(s, op::BLOCK_SLOT_SET, w).expect("queued");
 }
 
-// Rolls the drops of a block with an empty hand, how many items there are.
+// Rolls the drops of a block with an empty hand.
 fn drops(s: &TestServer, at: [i32; 3], entity: Option<i32>) -> i32 {
     let mut w = WireWriter::new();
     w.int(at[0]).int(at[1]).int(at[2]);
@@ -88,7 +88,7 @@ fn drops_know_the_entity_a_plugin_gave() {
         .summon("minecraft:cow", at.map(f64::from))
         .expect("cow");
     assert_eq!(drops(&s, at, Some(cow)), 2);
-    // A tile worker reads no entities, so the table only learns that there is one.
+    // A tile worker reads no entities.
     crate::world_access::open(&s.game.chunks);
     let empty = ItemStack::empty();
     let read = |who| crate::world_access::drops(0, at, &empty, who).map(|d| d.len());
@@ -154,7 +154,7 @@ fn a_double_chest_rolls_the_halves_a_read_reaches() {
     // Opening the inventory of either half rolls nothing.
     assert_eq!(read(&s, second, None).len(), 54);
     assert!(sealed(&mut s, first) && sealed(&mut s, second));
-    // One slot rolls the half that holds it, asked through either half.
+    // One slot rolls the half that holds it.
     let seen = read(&s, first, Some((reach::SLOT, 30)));
     assert!(sealed(&mut s, first) && !sealed(&mut s, second));
     assert_eq!(filled(&seen[..27]), 0);
@@ -166,7 +166,7 @@ fn a_double_chest_rolls_the_halves_a_read_reaches() {
     let [first, second] = double(&mut s, at, "minecraft:empty");
     read(&s, second, Some((reach::EMPTY, 0)));
     assert!(!sealed(&mut s, first) && !sealed(&mut s, second));
-    // The whole contents of a double chest come slot by slot, so both halves roll.
+    // The whole contents of a double chest come slot by slot.
     let [first, second] = double(&mut s, at, CHEST);
     let seen = read(&s, first, Some((reach::CONTENTS, 0)));
     assert!(!sealed(&mut s, first) && !sealed(&mut s, second));
@@ -178,7 +178,7 @@ fn queued_writes_keep_their_slot_in_a_double_chest() {
     let (mut s, at) = server("reads-queued");
     let [first, second] = double(&mut s, at, CHEST);
     let stone = magnetite_data::registries::ITEM.id("stone").expect("stone") as i32;
-    // Slot numbers count through both halves, whichever half the plugin holds.
+    // Slot numbers count through both halves.
     put(&s, second, 2, &ItemStack::new(stone, 5));
     let seen = read(&s, first, None);
     assert_eq!((seen[2].item, seen[2].count), (stone, 5));

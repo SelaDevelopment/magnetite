@@ -185,7 +185,7 @@ fn structures_with_tags_and_offsets() {
         run(&d, &mut m, &c, "/locate structure vil"),
         (18, 3, strs(VILLAGES))
     );
-    // matchesSubStr also matches after an underscore, and a namespace matches the full id.
+    // matchesSubStr also matches after an underscore.
     assert!(
         list(&d, &mut m, &c, "/locate structure plains")
             .contains(&"minecraft:village_plains".into())
@@ -320,7 +320,7 @@ fn explicit_providers() {
         list(&d, &mut m, &c, "/execute store result storage d"),
         strs(&["demo:data"])
     );
-    // Schedule clear lists scheduled ids, not functions.
+    // Schedule clear lists scheduled ids.
     assert_eq!(
         list(&d, &mut m, &c, "/schedule clear "),
         strs(&["demo:tick"])
@@ -379,7 +379,7 @@ fn datapack_names_are_quoted() {
         list(&d, &mut m, &c, "/datapack enable "),
         strs(&["\"file/beta pack\""])
     );
-    // An open quote does not parse, so the suggestion starts at the quote.
+    // An open quote does not parse.
     let line = "/datapack enable \"file/be";
     assert_eq!(
         run(&d, &mut m, &c, line),
@@ -434,7 +434,7 @@ fn tags_triggers_and_scores() {
     assert_eq!(start, 24);
     assert_eq!(sel, strs(&["@a", "@e", "@n", "@p", "@r", "@s"]));
     let keys = list(&d, &mut m, &c, "/scoreboard players set @e[");
-    // parseOptions replaces the key or close state at once, so only keys come back.
+    // parseOptions replaces the key or close state at once.
     assert!(!keys.contains(&"]".to_string()) && keys.contains(&"limit=".to_string()));
     assert_eq!(
         list(&d, &mut m, &c, "/scoreboard players set @e[sort=ne"),
@@ -503,11 +503,11 @@ fn namespaced_aliases_resolve_and_follow_permissions() {
     let r = d.execute(&mut m, &c, "minecraft:gamemode creative Steve");
     assert_eq!(r, 1, "{:?}", m.out);
     assert_eq!(m.players[0].game_mode, Some(GameMode::Creative));
-    // The alias redirects to the flattened target, so arguments complete through it.
+    // The alias redirects to the flattened target.
     assert_eq!(list(&d, &mut m, &c, "/minecraft:tp Ste"), strs(&["Steve"]));
     let alex = m.player(2, 0);
     assert_eq!(d.execute(&mut m, &alex, "gamemode creative"), 0);
-    // A permission plugin grants gamemode, the player tree and execution follow it.
+    // A permission plugin grants gamemode.
     let granted = d.root_set(["gamemode", "minecraft:gamemode", "help", "list"]);
     let tree = d.player_tree(0, Some(&granted));
     assert!(tree.names().contains(&"gamemode"));

@@ -1,4 +1,4 @@
-// Server numbers behind the Paper subcommands mobcaps, chunkinfo and fixlight, host op 100.
+// Server numbers behind the Paper subcommands mobcaps, chunkinfo and fixlight.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -8,7 +8,7 @@ use magnetite_world::{BitMask, ChunkPos};
 
 /// Sub operations of the Paper information host call.
 pub(crate) mod sub {
-    /// Spawnable chunks, mob counts per category and the entity types of each category.
+    /// Spawnable chunks.
     pub const MOBCAPS: i32 = 0;
     /// Loaded chunks of a world by how far they tick.
     pub const CHUNK_INFO: i32 = 1;
@@ -16,7 +16,7 @@ pub(crate) mod sub {
     pub const FIX_LIGHT: i32 = 2;
 }
 
-/// Mob categories in the order Paper lists them, the last one never spawns naturally.
+/// Mob categories in the order Paper lists them.
 pub(crate) const CATEGORIES: [&str; 8] = [
     "monster",
     "creature",
@@ -50,7 +50,7 @@ pub(crate) fn spiral(x: i32, z: i32, radius: i32) -> Vec<ChunkPos> {
 }
 
 impl GameHost {
-    /// Op 100, see sub. Every sub operation reads the game, so it only works in the main window.
+    /// See sub. Every sub operation reads the game.
     pub(crate) fn paper_info(
         &self,
         world: i32,
@@ -83,7 +83,7 @@ impl GameHost {
 }
 
 impl Game {
-    // Spawnable chunks and mob counts of the last spawn pass, with hover text keys.
+    // Spawnable chunks and mob counts of the last spawn pass.
     fn mobcaps(&self, dim: u8, w: &mut WireWriter) -> Result<(), i32> {
         let (_, spawn) = self.peek_world(dim).ok_or(-3)?;
         w.int(spawn.spawnable());

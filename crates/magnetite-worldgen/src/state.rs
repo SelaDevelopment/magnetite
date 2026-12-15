@@ -43,7 +43,7 @@ pub struct RandomState {
 }
 
 impl RandomState {
-    /// Builds the state for a seed and noise settings, with vertical anchors over the noise height range.
+    /// Builds the state for a seed and noise settings.
     pub fn new(seed: i64, settings: NoiseGeneratorSettings) -> Res<Self> {
         let (min_y, height) = (settings.min_y, settings.height);
         Self::for_height(seed, settings, min_y, height)

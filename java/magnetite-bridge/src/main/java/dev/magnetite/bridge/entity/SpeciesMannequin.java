@@ -24,7 +24,7 @@ import org.bukkit.inventory.MainHand;
 import org.bukkit.profile.PlayerTextures;
 import org.jspecify.annotations.Nullable;
 
-/** The Paper Mannequin methods, with the profile as vanilla codec JSON. */
+/** The Paper Mannequin methods. */
 public final class SpeciesMannequin {
 
     /** The poses a mannequin may hold. */
@@ -69,7 +69,7 @@ public final class SpeciesMannequin {
             }
             return put(id, "main_hand", a[0] == MainHand.LEFT ? 0 : 1);
         });
-        // Only the mannequin poses are allowed, the entity API sets the pose itself.
+        // Only the mannequin poses are allowed.
         on(c, "setPose", (id, s, a) -> {
             if (!(a[0] instanceof Pose p) || !VALID_POSES.contains(p)) {
                 throw new IllegalArgumentException("Invalid pose for mannequin: " + a[0]);
@@ -97,7 +97,7 @@ public final class SpeciesMannequin {
         return s == null ? null : Key.key(s);
     }
 
-    /** Reads the JSON form of a profile, empty for the empty profile. */
+    /** Reads the JSON form of a profile. */
     static ResolvableProfile profile(String json) {
         ResolvableProfile.Builder b = ResolvableProfile.resolvableProfile();
         if (json.isEmpty()) {

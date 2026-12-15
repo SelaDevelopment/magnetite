@@ -40,7 +40,7 @@ pub fn skipped_report() -> BTreeMap<String, u64> {
         .clone()
 }
 
-/// A feature type without a port, it places nothing.
+/// A feature type without a port.
 pub struct Unsupported(pub String);
 
 impl Feature for Unsupported {
@@ -131,7 +131,7 @@ pub fn parse_placed(v: &Value) -> Arc<PlacedFeature> {
     }
 }
 
-/// Parses a configured feature reference, a name or an inline feature.
+/// Parses a configured feature reference.
 pub fn feature_ref(v: &Value) -> Arc<dyn Feature> {
     match v {
         Value::String(s) => configured(s),
@@ -153,7 +153,7 @@ pub struct BiomeFeatures {
     pub set: HashSet<String>,
 }
 
-/// Feature lists of every biome by network id, data pack biomes included.
+/// Feature lists of every biome by network id.
 pub fn biome_features() -> &'static Vec<BiomeFeatures> {
     static T: magnetite_data::biomes::Table<Vec<BiomeFeatures>> =
         magnetite_data::biomes::Table::new();
@@ -177,7 +177,7 @@ pub fn biome_features() -> &'static Vec<BiomeFeatures> {
     })
 }
 
-// Placed feature names of one step like the holder set codec, a tag or a list of ids.
+// Placed feature names of one step like the holder set codec.
 fn step_names(biome: u32, step: usize, v: &Value, out: &mut Vec<String>) {
     match v {
         Value::String(s) => match s.strip_prefix('#') {
@@ -198,7 +198,7 @@ fn step_names(biome: u32, step: usize, v: &Value, out: &mut Vec<String>) {
     }
 }
 
-// An inline placed feature under a name only it has, each one is its own feature.
+// An inline placed feature under a name only it has.
 fn inline_placed(biome: u32, step: usize, index: usize, v: &Value) -> String {
     let name = format!("#inline/{biome}/{step}/{index}");
     let mut pf = parse_placed_object(v);
@@ -210,7 +210,7 @@ fn inline_placed(biome: u32, step: usize, index: usize, v: &Value) -> String {
     name
 }
 
-// Members of a placed feature tag in tag order, nested tags in place and each name once.
+// Members of a placed feature tag in tag order.
 fn tag_names(tag: &str, out: &mut Vec<String>, depth: u32) {
     if depth > 16 {
         return;
@@ -230,7 +230,7 @@ fn tag_names(tag: &str, out: &mut Vec<String>, depth: u32) {
             tag_names(nested, out, depth + 1);
             continue;
         }
-        // A missing optional entry is left out, a missing required one too rather than failing.
+        // A missing optional entry is left out.
         let name = short(id).to_owned();
         let known = || {
             magnetite_data::files::data(&format!("worldgen/placed_feature/{name}.json")).is_some()
@@ -258,7 +258,7 @@ pub fn place_configured(
     placed(placed_name).feature.place(r, rng, origin)
 }
 
-/// Places a configured feature by its own name, none when the data has no such feature.
+/// Places a configured feature by its own name.
 pub fn try_place_configured(
     r: &mut Region,
     rng: &mut WorldgenRandom,

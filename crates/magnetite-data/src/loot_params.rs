@@ -11,7 +11,7 @@ pub struct ParamSet {
     pub name: String,
     /// Keys a roll must have.
     pub required: Vec<String>,
-    /// Keys a roll may have, the required ones included.
+    /// Keys a roll may have.
     pub allowed: Vec<String>,
 }
 
@@ -67,7 +67,7 @@ pub fn by_name(name: &str) -> Option<&'static ParamSet> {
     }
 }
 
-/// The set of a loot table type field, the default set when it is missing or unknown like the lenient codec.
+/// The set of a loot table type field.
 pub fn of_type(kind: Option<&str>) -> Option<&'static ParamSet> {
     kind.and_then(by_name).or_else(|| by_name(&table().default))
 }

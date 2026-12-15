@@ -5,7 +5,7 @@ use crate::packets::PlayerCtx;
 use magnetite_entity::{Aabb, Ext};
 use magnetite_protocol::types::ItemStack;
 
-/// Uses a glass bottle on a dragon breath cloud near the player, true when a bottle was filled.
+/// Uses a glass bottle on a dragon breath cloud near the player.
 pub(crate) fn bottle_breath(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8) -> bool {
     let Some(particle) = magnetite_data::registries::PARTICLE_TYPE.id("dragon_breath") else {
         return false;

@@ -1,4 +1,4 @@
-// Rain and water on mobs, the drowning of water sensitive mobs and the wolf shake.
+// Rain and water on mobs.
 
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::gameevent::GameEvent;
@@ -11,7 +11,7 @@ pub struct Shake {
     pub wet: bool,
     /// Shaking the water off.
     pub shaking: bool,
-    /// Shake progress, done past two.
+    /// Shake progress.
     pub anim: f32,
     /// Shake progress one tick ago.
     pub anim_o: f32,
@@ -65,7 +65,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Water wets the fur and stops a shake, else the shake runs on.
+    // Water wets the fur and stops a shake.
     pub(crate) fn wolf_shake_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;

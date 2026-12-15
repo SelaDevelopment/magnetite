@@ -54,7 +54,7 @@ final class DamageTypeFacts {
         return facts;
     }
 
-    /** Answers a damage type getter, null when the method is not one or the type is unknown. */
+    /** Answers a damage type getter. */
     static @Nullable Object answer(NamespacedKey key, String method) {
         DamageTypeFacts facts = switch (method) {
             case "getDamageEffect", "getDamageScaling", "getDeathMessageType", "getExhaustion" -> of(key);

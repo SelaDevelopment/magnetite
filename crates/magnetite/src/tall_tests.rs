@@ -1,4 +1,4 @@
-// In process checks of data pack dimension types taller and shorter than the overworld, with no bots.
+// In process checks of data pack dimension types taller and shorter than the overworld.
 
 use super::*;
 use crate::game::test_server::TestServer;
@@ -11,7 +11,7 @@ fn state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).unwrap()
 }
 
-// A data pack dimension with its own build height, flat layers from its bottom.
+// A data pack dimension with its own build height.
 fn pack_world(s: &mut TestServer, key: &str, min_y: i32, height: i32) -> u8 {
     let mut ty = dims::type_of(dims::OVERWORLD).json.clone();
     ty["min_y"] = json!(min_y);

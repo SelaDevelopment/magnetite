@@ -167,7 +167,7 @@ fn berry_bush_ages_and_bone_meal() {
     let pos = [0, 1, 0];
     let mut l = ears();
     l.l.put([0, 0, 0], "minecraft:grass_block");
-    // Age two gives one or two berries, age one and below give nothing.
+    // Age two gives one or two berries.
     let two = with_int(default_of("minecraft:sweet_berry_bush"), "age", 2);
     l.l.put_state(pos, two);
     let r = behaviour(two).use_without_item(&mut l, two, pos, &mut hand(ItemStack::empty()));
@@ -178,7 +178,7 @@ fn berry_bush_ages_and_bone_meal() {
     let r = behaviour(one).use_without_item(&mut l, one, pos, &mut hand(ItemStack::empty()));
     assert_eq!(r, UseResult::Pass, "nothing to pick");
     assert_eq!(l.sounds.len(), 1);
-    // Bone meal on an unripe bush goes to the item, other items fall through to picking.
+    // Bone meal on an unripe bush goes to the item.
     let meal = stack("bone_meal", 1);
     let r = behaviour(one).use_item_on(&mut l, one, pos, &mut hand(meal.clone()));
     assert_eq!(r, UseResult::Pass);

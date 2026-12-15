@@ -50,17 +50,17 @@ pub struct TestLevel {
     pub explosions: Vec<Blast>,
     /// Fluid ticks asked for.
     pub fluid_ticks: Vec<Pos>,
-    /// Entity uses asked for, the answer is the use_answer field.
+    /// Entity uses asked for.
     pub uses: Vec<(Pos, crate::level::EntityUse)>,
     /// What entities answer to a use.
     pub use_answer: bool,
     /// Item drops.
     pub drops: Vec<ItemStack>,
-    /// Dimension name, the overworld when unset.
+    /// Dimension name.
     pub dim: Option<&'static str>,
-    /// Hives whose bees were let out, with the player.
+    /// Hives whose bees were let out.
     pub bee_releases: Vec<(Pos, Option<i32>)>,
-    /// Neighbor update chain limit, none for the vanilla million.
+    /// Neighbor update chain limit.
     pub neighbor_limit: Option<i32>,
     /// First skipped positions of chains that hit the limit.
     pub chain_cuts: Vec<Pos>,
@@ -85,7 +85,7 @@ impl TestLevel {
         }
     }
 
-    /// Sets a block like the setblock command, without placement state or placed by.
+    /// Sets a block like the setblock command.
     pub fn put_raw(&mut self, pos: Pos, name: &str, props: &[(&str, &str)]) {
         let info = magnetite_data::blocks::by_name(name).expect("block");
         let state = info.state_with(props).expect("state");

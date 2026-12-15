@@ -289,7 +289,7 @@ fn light_matches_vanilla() {
             total.3.nibbles += d.nibbles;
         }
 
-        // The production job for the center chunk, lit from its neighbourhood alone.
+        // The production job for the center chunk.
         let at = |dx: i32, dz: i32| &dump.chunks[((dz + 2) * 5 + dx + 2) as usize];
         let n = Neighbourhood {
             center: c,

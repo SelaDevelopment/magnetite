@@ -19,7 +19,7 @@ pub struct VillagerData {
     pub level: i32,
 }
 
-/// One synched entity data value, by serializer.
+/// One synched entity data value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum MetaValue {
     /// Serializer 0.
@@ -46,13 +46,13 @@ pub enum MetaValue {
     BlockPos(BlockPos),
     /// Serializer 11.
     OptionalBlockPos(Option<BlockPos>),
-    /// Serializer 12, direction id.
+    /// Direction id.
     Direction(i32),
-    /// Serializer 13, referenced living entity.
+    /// Referenced living entity.
     OptionalLivingEntity(Option<Uuid>),
-    /// Serializer 14, block state id.
+    /// Block state id.
     BlockState(i32),
-    /// Serializer 15, block state id or zero for none.
+    /// Block state id or zero for none.
     OptionalBlockState(i32),
     /// Serializer 16.
     Particle(Particle),
@@ -62,43 +62,43 @@ pub enum MetaValue {
     VillagerData(VillagerData),
     /// Serializer 19.
     OptionalUnsignedInt(Option<i32>),
-    /// Serializer 20, pose id.
+    /// Pose id.
     Pose(i32),
-    /// Serializer 21, registry id.
+    /// Registry id.
     CatVariant(i32),
-    /// Serializer 22, registry id.
+    /// Registry id.
     CatSoundVariant(i32),
-    /// Serializer 23, registry id.
+    /// Registry id.
     CowVariant(i32),
-    /// Serializer 24, registry id.
+    /// Registry id.
     CowSoundVariant(i32),
-    /// Serializer 25, registry id.
+    /// Registry id.
     WolfVariant(i32),
-    /// Serializer 26, registry id.
+    /// Registry id.
     WolfSoundVariant(i32),
-    /// Serializer 27, registry id.
+    /// Registry id.
     FrogVariant(i32),
-    /// Serializer 28, registry id.
+    /// Registry id.
     PigVariant(i32),
-    /// Serializer 29, registry id.
+    /// Registry id.
     PigSoundVariant(i32),
-    /// Serializer 30, registry id.
+    /// Registry id.
     ChickenVariant(i32),
-    /// Serializer 31, registry id.
+    /// Registry id.
     ChickenSoundVariant(i32),
-    /// Serializer 32, registry id.
+    /// Registry id.
     ZombieNautilusVariant(i32),
     /// Serializer 33.
     OptionalGlobalPos(Option<GlobalPos>),
     /// Serializer 34.
     PaintingVariant(Box<Holder<PaintingDef>>),
-    /// Serializer 35, state id.
+    /// State id.
     SnifferState(i32),
-    /// Serializer 36, state id.
+    /// State id.
     ArmadilloState(i32),
-    /// Serializer 37, state id.
+    /// State id.
     CopperGolemState(i32),
-    /// Serializer 38, state id.
+    /// State id.
     WeatheringCopperState(i32),
     /// Serializer 39.
     Vector3(f32, f32, f32),
@@ -106,9 +106,9 @@ pub enum MetaValue {
     Quaternion(f32, f32, f32, f32),
     /// Serializer 41.
     ResolvableProfile(ResolvableProfile),
-    /// Serializer 42, arm id.
+    /// Arm id.
     HumanoidArm(i32),
-    /// Serializer 43, dye color id.
+    /// Dye color id.
     DyeColor(i32),
 }
 

@@ -3,7 +3,7 @@
 use magnetite_data::light as data;
 use std::sync::OnceLock;
 
-/// Direction offsets in vanilla order, down, up, north, south, west and east.
+/// Direction offsets in vanilla order.
 pub(crate) const DIRS: [(i32, i32, i32); 6] = [
     (0, -1, 0),
     (0, 1, 0),
@@ -60,7 +60,7 @@ pub(crate) fn air() -> Info {
     info(0)
 }
 
-/// Info of bedrock, which vanilla reads for chunks that are not loaded.
+/// Info of bedrock.
 pub(crate) fn bedrock() -> Info {
     static B: OnceLock<Info> = OnceLock::new();
     *B.get_or_init(|| info(magnetite_data::blocks::default_state("bedrock").unwrap_or(0)))

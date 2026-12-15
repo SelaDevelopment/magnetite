@@ -156,7 +156,7 @@ final class DumpUtil {
         return (T) unsafeCall("allocateInstance", new Class<?>[] {Class.class}, c);
     }
 
-    /** Builds a ServerLevel that features and structures can run against, with an idle light engine. */
+    /** Builds a ServerLevel that features and structures can run against. */
     static LevelStub serverLevel(VanillaContext vc, RegistryAccess access, Holder<DimensionType> dimension,
             NoiseBasedChunkGenerator generator, long seed, String tmpPrefix) throws Exception {
         ServerLevel level = alloc(ServerLevel.class);
@@ -200,7 +200,7 @@ final class DumpUtil {
         return new LevelStub(level, templates);
     }
 
-    /** The last fallback block of the material rule, which replaced the default block in 26.4. */
+    /** The last fallback block of the material rule. */
     static BlockState solidBlock(NoiseGeneratorSettings settings) {
         MaterialRule rule = settings.materialRule().value();
         while (rule instanceof SequenceRule sequence) {
@@ -212,14 +212,14 @@ final class DumpUtil {
         throw new IllegalStateException("material rule ends without a block " + rule);
     }
 
-    /** Opens the noise chunk of a chunk, with the given Beardifier and no blending. */
+    /** Opens the noise chunk of a chunk. */
     static NoiseChunk noiseChunk(NoiseGeneratorSettings settings, RandomState rs, Aquifer.FluidPicker fluidPicker, DensityVolume volume,
             Beardifier beard) {
         ContextMap fields = ContextMap.builder().set(Beardifier.CONTEXT_KEY, beard).build();
         return new NoiseChunk(rs, volume, fields, settings.noiseRouter().finalDensity(), settings.aquifers().orElse(null), fluidPicker);
     }
 
-    /** Writes the bare noise columns into a chunk, solid cells as the given block. */
+    /** Writes the bare noise columns into a chunk. */
     static void fillNoise(ChunkAccess chunk, NoiseChunk nc, BlockState solid) {
         DensityVolume volume = nc.volume();
         for (int z = 0; z < volume.sizeZ(); z++) {
@@ -239,7 +239,7 @@ final class DumpUtil {
         }
     }
 
-    /** Runs the vanilla terrain status on a chunk with filled biomes, with carvers when asked. */
+    /** Runs the vanilla terrain status on a chunk with filled biomes. */
     static void buildTerrain(NoiseBasedChunkGenerator generator, NoiseGeneratorSettings settings, RandomState rs, ChunkAccess chunk,
             NoiseChunk nc, boolean carvers) throws ReflectiveOperationException {
         CarvingMask mask = null;
@@ -260,7 +260,7 @@ final class DumpUtil {
         Heightmap.copyHeightmap(chunk, Heightmap.Types.OCEAN_FLOOR, Heightmap.Types.OCEAN_FLOOR_WG);
     }
 
-    /** Finds the nearest sampled position of each named biome, logging each hit. */
+    /** Finds the nearest sampled position of each named biome. */
     static List<int[]> chooseTargets(BiomeSource biomeSource, RandomState rs, int[] ys, String[] names) {
         NoiseBiomeResolver resolver = biomeSource.createUncachedResolver(rs);
         List<int[]> out = new ArrayList<>();
@@ -296,7 +296,7 @@ final class DumpUtil {
         return out;
     }
 
-    /** Picks chunks that cover many distinct biomes, nearest to the origin first. */
+    /** Picks chunks that cover many distinct biomes. */
     static List<int[]> sampleChunks(BiomeSource biomeSource, RandomState rs, int[] ys, int range, int step, int cap,
             int max, int min) {
         NoiseBiomeResolver resolver = biomeSource.createUncachedResolver(rs);

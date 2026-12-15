@@ -7,7 +7,7 @@ use magnetite_worldgen::biome::BiomeSource;
 use magnetite_worldgen::generator::WorldGenerator;
 use magnetite_worldgen::settings::NoiseGeneratorSettings;
 
-/// Worldgen threads of the main world, half the cores unless set.
+/// Worldgen threads of the main world.
 pub(crate) fn threads(config: &Config) -> usize {
     match config.worldgen_threads {
         0 => (std::thread::available_parallelism().map_or(4, |n| n.get()) / 2).max(1),
@@ -15,7 +15,7 @@ pub(crate) fn threads(config: &Config) -> usize {
     }
 }
 
-/// The vanilla dimension a world resembles, for raw light and structure rules.
+/// The vanilla dimension a world resembles.
 pub(crate) fn flavor(def: &WorldDef) -> Dimension {
     let ty = magnetite_data::dims::type_of(def.id);
     match def.env {
@@ -27,7 +27,7 @@ pub(crate) fn flavor(def: &WorldDef) -> Dimension {
     }
 }
 
-/// Chunk sources of a world, vanilla terrain or the flat and debug generators.
+/// Chunk sources of a world.
 pub(crate) fn build(
     def: &WorldDef,
     threads: usize,
@@ -86,7 +86,7 @@ fn sources(def: &WorldDef, threads: usize) -> Result<(Option<ChunkGen>, FlatGene
     }
 }
 
-/// Starts the generation of the main world, a flat world has none.
+/// Starts the generation of the main world.
 pub(crate) fn start(config: &Config, def: &WorldDef) -> (Option<ChunkGen>, FlatGenerator) {
     let threads = threads(config);
     match build(def, threads) {

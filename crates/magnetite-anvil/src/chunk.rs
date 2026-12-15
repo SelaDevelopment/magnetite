@@ -37,7 +37,7 @@ fn err<T>(msg: impl Into<String>) -> Result<T, ChunkError> {
     Err(ChunkError(msg.into()))
 }
 
-/// A copy of everything a chunk saves, turned into NBT on the IO thread.
+/// A copy of everything a chunk saves.
 pub struct ChunkSnapshot {
     pos: ChunkPos,
     game_time: i64,
@@ -147,7 +147,7 @@ fn unpack(longs: &[i64], bits: usize, count: usize) -> Option<Vec<u32>> {
     )
 }
 
-// A default state is its block name alone, any other state has an id and properties.
+// A default state is its block name alone.
 fn state_tag(state: u32) -> Tag {
     let Some(b) = blocks::block_of_state(state) else {
         return Tag::from("minecraft:air");
@@ -211,7 +211,7 @@ fn state_from_tag(tag: &Tag, info: &mut HashMap<String, &'static BlockInfo>) -> 
     }
 }
 
-// Biomes are saved by key, so data pack biomes keep their place across restarts.
+// Biomes are saved by key.
 fn biome_name(id: u32) -> &'static str {
     magnetite_data::biomes::name_of(id).unwrap_or("minecraft:plains")
 }
@@ -223,7 +223,7 @@ fn biome_id_of(name: &str) -> u32 {
     })
 }
 
-// Palette and packed indices of 4096 block states or biomes, or 64 noise biomes.
+// Palette and packed indices of 4096 block states or biomes.
 fn container_tag(values: &[u32], min_bits: usize, entry: impl Fn(u32) -> Tag) -> Compound {
     let mut palette: Vec<u32> = Vec::new();
     let mut at: HashMap<u32, u32> = HashMap::new();
@@ -248,7 +248,7 @@ fn container_tag(values: &[u32], min_bits: usize, entry: impl Fn(u32) -> Tag) ->
     tag
 }
 
-// Values of a saved container, with the palette entries decoded by the caller.
+// Values of a saved container.
 fn read_container(
     tag: &Compound,
     count: usize,
@@ -467,28 +467,28 @@ fn write_chunk(s: &ChunkSnapshot) -> Compound {
 /// How far a saved chunk got in generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
-    /// Terrain and carvers, not decorated yet.
+    /// Terrain and carvers.
     Terrain,
-    /// Decorated, but neighbours may still write into it.
+    /// Decorated.
     Decorated,
     /// Complete.
     Full,
-    /// Saved before the build height grew, the ground below zero still to generate.
+    /// Saved before the build height grew.
     BelowZero,
 }
 
 /// What the vanilla retrogen still does for a chunk saved before the build height grew.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BelowZero {
-    /// Columns whose old floor had a hole, a set bit by z times sixteen plus x.
+    /// Columns whose old floor had a hole.
     pub missing_bedrock: Vec<u64>,
     /// True while the terrain below zero is not generated yet.
     pub needs_terrain: bool,
-    /// True when decoration still runs while the chunk upgrades, so it writes only below zero.
+    /// True when decoration still runs while the chunk upgrades.
     pub caps_writes: bool,
 }
 
-/// Below zero retrogen of a saved chunk, none for chunks without it.
+/// Below zero retrogen of a saved chunk.
 pub fn below_zero_of(tag: &Compound) -> Option<BelowZero> {
     let tag = &*upgraded(tag, magnetite_data::dims::OVERWORLD);
     below_zero_in(tag)
@@ -523,7 +523,7 @@ fn below_zero_in(tag: &Compound) -> Option<BelowZero> {
     })
 }
 
-// The status and retrogen data of a saved chunk in the current layout, without reading the rest.
+// The status and retrogen data of a saved chunk in the current layout.
 fn fixed_head(tag: &Compound) -> Cow<'_, Compound> {
     if data_version(tag) >= NOISE_BIOMES_VERSION {
         return Cow::Borrowed(tag);
@@ -545,7 +545,7 @@ pub struct SavedStructures {
     pub structures: Compound,
     /// True when the chunk still has to run the structure starts step.
     pub rerun: bool,
-    /// True while the chunk upgrades, when only new starts below zero are kept.
+    /// True while the chunk upgrades.
     pub upgrading: bool,
 }
 
@@ -562,7 +562,7 @@ impl SavedStructures {
     }
 }
 
-/// Reads the structure data a saved chunk brings, none when its starts come from the seed.
+/// Reads the structure data a saved chunk brings.
 pub fn saved_structures(tag: &Compound) -> Option<SavedStructures> {
     if data_version(tag) < CONFIGURED_STRUCTURES_VERSION {
         return None;
@@ -584,7 +584,7 @@ pub fn saved_structures(tag: &Compound) -> Option<SavedStructures> {
     (complete || saved.has_starts()).then_some(saved)
 }
 
-/// True while vanilla still runs steps again for a chunk of an older version, so it is no complete chunk yet.
+/// True while vanilla still runs steps again for a chunk of an older version.
 pub fn is_upgrading(tag: &Compound) -> bool {
     fixed_head(tag)
         .get("retrogen")
@@ -592,7 +592,7 @@ pub fn is_upgrading(tag: &Compound) -> bool {
         .is_some()
 }
 
-// Retrogen data of a chunk that has its biomes again, none when no step is left to skip or rerun.
+// Retrogen data of a chunk that has its biomes again.
 fn retrogen_after_biomes(tag: &Compound) -> Option<Compound> {
     let r = tag.get("retrogen")?.as_compound()?;
     if below_zero_in(tag).is_some() {
@@ -601,7 +601,7 @@ fn retrogen_after_biomes(tag: &Compound) -> Option<Compound> {
     if !skips_spawn(r) {
         return None;
     }
-    // The light is made again here, so vanilla has to make it too when it reads this chunk.
+    // The light is made again here.
     let mut r = r.clone();
     let rerun = ["minecraft:initialize_light", "minecraft:light"].map(Tag::from);
     r.insert("statuses_to_rerun".into(), Tag::List(rerun.to_vec()));
@@ -614,13 +614,13 @@ fn skips_spawn(retrogen: &Compound) -> bool {
 }
 
 impl ProtoData {
-    /// True when the first animals of the chunk were made long ago, so the spawn step skips it.
+    /// True when the first animals of the chunk were made long ago.
     pub fn spawned(&self) -> bool {
         self.retrogen.is_some()
     }
 }
 
-/// Status of a saved chunk, none when it is too early to use. Chunks that rebuild their biomes count at their target.
+/// Status of a saved chunk. Chunks that rebuild their biomes count at their target.
 pub fn stage_of(tag: &Compound) -> Option<Stage> {
     let head = fixed_head(tag);
     let tag = &*head;
@@ -653,7 +653,7 @@ pub fn stage_of(tag: &Compound) -> Option<Stage> {
 pub struct BiomeUpgrade<'a> {
     /// Biome zoom seed of the world.
     pub zoom_seed: i64,
-    /// Noise biomes of another chunk by quart y, then z, then x over the build height, none to repeat the nearest edge.
+    /// Noise biomes of another chunk by quart y.
     pub neighbour: &'a dyn Fn(ChunkPos) -> Option<Vec<u32>>,
 }
 
@@ -702,7 +702,7 @@ fn upscale(pos: ChunkPos, min_y: i32, height: i32, own: &[u32], up: &BiomeUpgrad
     scaler.column()
 }
 
-// The saved chunk in the current layout, fixed on a copy when it is older.
+// The saved chunk in the current layout.
 fn upgraded(tag: &Compound, dim: u8) -> Cow<'_, Compound> {
     if !is_old(tag) {
         return Cow::Borrowed(tag);
@@ -712,7 +712,7 @@ fn upgraded(tag: &Compound, dim: u8) -> Cow<'_, Compound> {
     Cow::Owned(t)
 }
 
-/// Noise biomes of a saved chunk by quart y, then z, then x over a build height, none before it has biomes.
+/// Noise biomes of a saved chunk by quart y.
 pub fn noise_biomes_of(tag: &Compound, min_y: i32, height: i32) -> Option<Vec<u32>> {
     let old = data_version(tag) < NOISE_BIOMES_VERSION;
     let status = tag
@@ -758,7 +758,7 @@ pub fn noise_biomes_of(tag: &Compound, min_y: i32, height: i32) -> Option<Vec<u3
     any.then_some(out)
 }
 
-/// Noise biomes at the quart corners of block biomes, which vanilla reads from chunks past decoration.
+/// Noise biomes at the quart corners of block biomes.
 pub fn corner_biomes(biomes: &ColumnBiomes, min_y: i32, height: i32) -> Vec<u32> {
     let quarts = (height >> 2).max(0) as usize;
     let max_y = min_y + height - 1;
@@ -779,7 +779,7 @@ pub struct BlendingInfo {
     pub max_section: i32,
     /// Saved heights of the sixteen edge columns.
     pub heights: Option<Vec<f32>>,
-    /// True once the chunk reached the noise biomes status, counting the target of its retrogen.
+    /// True once the chunk reached the noise biomes status.
     pub has_noise_biomes: bool,
 }
 
@@ -826,18 +826,18 @@ fn blending_info(b: &Compound, has_noise_biomes: bool) -> Option<BlendingInfo> {
     })
 }
 
-/// What blending samples from a complete old chunk the game holds, copied from its blocks as they are now.
+/// What blending samples from a complete old chunk the game holds.
 pub struct HeldOld {
     /// The blending data of the chunk.
     pub blending: BlendingInfo,
     min_y: i32,
     height: i32,
-    // The sixteen border columns at quart corners, which are all that blending reads, each from bottom to top.
+    // The sixteen border columns at quart corners.
     states: Vec<u32>,
 }
 
 impl HeldOld {
-    /// Copies the border columns of a chunk, none for a chunk without blending data.
+    /// Copies the border columns of a chunk.
     pub fn of(chunk: &Chunk) -> Option<Self> {
         let blending = blending_info(chunk.meta.blending_data.as_ref()?, true)?;
         let (min_y, height) = (chunk.min_y(), chunk.sections.len() as i32 * 16);
@@ -866,7 +866,7 @@ impl HeldOld {
         })
     }
 
-    // Number of a border column at a quart corner, none for every other column.
+    // Number of a border column at a quart corner.
     fn column(x: i32, z: i32) -> Option<usize> {
         if !magnetite_world::is_border_sample(x as usize, z as usize) {
             return None;
@@ -880,7 +880,7 @@ impl HeldOld {
         })
     }
 
-    /// Block at a border column and a world y, air everywhere else.
+    /// Block at a border column and a world y.
     pub fn block(&self, x: i32, y: i32, z: i32) -> u32 {
         let i = y - self.min_y;
         match Self::column(x, z) {
@@ -892,7 +892,7 @@ impl HeldOld {
     }
 }
 
-/// Keeps the heights blending found in saved blending data, true when they changed.
+/// Keeps the heights blending found in saved blending data.
 pub fn set_blend_heights(blending: &mut Compound, heights: &[f32]) -> bool {
     let list = Tag::List(heights.iter().map(|&h| Tag::Float(h)).collect());
     if blending.get("heights") == Some(&list) {
@@ -902,7 +902,7 @@ pub fn set_blend_heights(blending: &mut Compound, heights: &[f32]) -> bool {
     true
 }
 
-/// Blending data of a saved chunk of a dimension, read after the fixers, none for chunks without it.
+/// Blending data of a saved chunk of a dimension.
 pub fn blending_of(tag: &Compound, dim: u8) -> Option<BlendingInfo> {
     blending_in(&upgraded(tag, dim))
 }
@@ -911,17 +911,17 @@ pub fn blending_of(tag: &Compound, dim: u8) -> Option<BlendingInfo> {
 pub struct OldChunkData {
     /// The saved blending data.
     pub blending: BlendingInfo,
-    /// Block states by y, then z, then x over the build height.
+    /// Block states by y.
     pub states: Vec<u32>,
-    /// Noise biomes by quart y, then z, then x while the chunk still waits before its biomes.
+    /// Noise biomes by quart y.
     pub noise_biomes: Option<Vec<u32>>,
     /// Block biomes over the build height.
     pub biomes: ColumnBiomes,
-    /// First free y of the saved generation surface heightmap, z then x, kept by chunks before they are full.
+    /// First free y of the saved generation surface heightmap.
     pub world_surface_wg: Option<Vec<i32>>,
 }
 
-/// Reads a saved chunk with blending data over a build height, after the fixers.
+/// Reads a saved chunk with blending data over a build height.
 pub fn read_old(tag: &Compound, dim: u8, min_y: i32, height: i32) -> Option<OldChunkData> {
     let tag = &*upgraded(tag, dim);
     let blending = blending_in(tag)?;
@@ -981,7 +981,7 @@ pub fn read_old(tag: &Compound, dim: u8, min_y: i32, height: i32) -> Option<OldC
     })
 }
 
-/// True when vanilla counts a saved chunk as generated by an older version, for the blending check around new chunks.
+/// True when vanilla counts a saved chunk as generated by an older version.
 pub fn is_blending_old(tag: &Compound) -> bool {
     data_version(tag) < crate::upgrade::BLENDING_VERSION
         || tag
@@ -1005,7 +1005,7 @@ pub fn block_entity_tag(pos: [i32; 3], be: &BlockEntity) -> Compound {
     c
 }
 
-/// Position and data of a block entity in its saved form, none when it is not in the chunk.
+/// Position and data of a block entity in its saved form.
 pub fn block_entity_from(c: &Compound, pos: ChunkPos) -> Option<([i32; 3], BlockEntity)> {
     let int = |k: &str| c.get(k).and_then(Tag::as_i64).map(|v| v as i32);
     let at = [int("x")?, int("y")?, int("z")?];
@@ -1064,7 +1064,7 @@ fn nibbles_from(t: Option<&Tag>) -> Option<Nibbles> {
     })
 }
 
-/// Reads a full chunk of the overworld, old biomes upscaled without neighbours. Position and game time come from the caller.
+/// Reads a full chunk of the overworld. Position and game time come from the caller.
 pub fn read_chunk(tag: &Compound, pos: ChunkPos, game_time: i64) -> Result<Chunk, ChunkError> {
     read_chunk_in(
         tag,
@@ -1075,7 +1075,7 @@ pub fn read_chunk(tag: &Compound, pos: ChunkPos, game_time: i64) -> Result<Chunk
     )
 }
 
-/// Reads a full chunk of a dimension over its build height, dropping outside sections.
+/// Reads a full chunk of a dimension over its build height.
 pub fn read_chunk_in(
     tag: &Compound,
     pos: ChunkPos,
@@ -1173,16 +1173,16 @@ pub fn read_chunk_in(
     Ok(chunk)
 }
 
-/// What a chunk in generation holds beside its terrain, kept in the saved form until the chunk is complete.
+/// What a chunk in generation holds beside its terrain.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct ProtoContent {
     /// Block entities with their id and position.
     pub block_entities: Vec<Compound>,
     /// Entities that spawn with the complete chunk.
     pub entities: Vec<Compound>,
-    /// Scheduled block ticks, due after their delay.
+    /// Scheduled block ticks.
     pub block_ticks: Vec<ScheduledTick>,
-    /// Scheduled fluid ticks, due after their delay.
+    /// Scheduled fluid ticks.
     pub fluid_ticks: Vec<ScheduledTick>,
     /// Ticks players spent near the chunk.
     pub inhabited_time: i64,
@@ -1249,7 +1249,7 @@ impl ProtoContent {
         *self == ProtoContent::default()
     }
 
-    /// Adds a block entity in its saved form, in place of the one at its position.
+    /// Adds a block entity in its saved form.
     pub fn put_block_entity(&mut self, be: Compound) {
         let at = |c: &Compound| ["x", "y", "z"].map(|k| c.get(k).and_then(Tag::as_i64));
         match self.block_entities.iter_mut().find(|b| at(b) == at(&be)) {
@@ -1258,7 +1258,7 @@ impl ProtoContent {
         }
     }
 
-    /// Adds ticks that are due at once by position, registry id and priority, each one once.
+    /// Adds ticks that are due at once by position, registry id and priority.
     pub fn schedule(&mut self, fluid: bool, ticks: impl IntoIterator<Item = ([i32; 3], u32, i8)>) {
         let list = if fluid {
             &mut self.fluid_ticks
@@ -1313,7 +1313,7 @@ fn default_block_entities(chunk: &mut Chunk) {
     let mut found: Vec<(u32, &'static str)> = Vec::new();
     for (i, section) in chunk.sections.iter().enumerate() {
         let bottom = chunk.min_y() + i as i32 * 16;
-        // A large palette may list states the section lost, so each cell is asked.
+        // A large palette may list states the section lost.
         if section.is_empty() || !section.blocks.maybe_has(holds) {
             continue;
         }
@@ -1333,7 +1333,7 @@ fn default_block_entities(chunk: &mut Chunk) {
     chunk.block_entities.extend(found);
 }
 
-/// Generation state of a chunk that is not complete, in flat arrays over the whole height.
+/// Generation state of a chunk that is not complete.
 pub struct ProtoData {
     /// Position.
     pub pos: ChunkPos,
@@ -1341,21 +1341,21 @@ pub struct ProtoData {
     pub decorated: bool,
     /// Lowest generated y.
     pub min_y: i32,
-    /// Block states by y, then z, then x.
+    /// Block states by y.
     pub states: Vec<u32>,
-    /// First free y per column of the world surface heightmap, z then x.
+    /// First free y per column of the world surface heightmap.
     pub world_surface: Vec<i32>,
-    /// First free y per column of the ocean floor heightmap, z then x.
+    /// First free y per column of the ocean floor heightmap.
     pub ocean_floor: Vec<i32>,
     /// Block biomes over the build height.
     pub biomes: ColumnBiomes,
-    /// Noise biomes by quart y, then z, then x, kept until decoration.
+    /// Noise biomes by quart y.
     pub noise_biomes: Option<Vec<u32>>,
     /// Section range of old terrain that vanilla blends new chunks against.
     pub blending_data: Option<Compound>,
     /// Blocks vanilla updates once the chunk starts ticking.
     pub post_processing: Vec<[i32; 3]>,
-    /// Retrogen data of a chunk that still upgrades, saved as it was read.
+    /// Retrogen data of a chunk that still upgrades.
     pub retrogen: Option<Compound>,
     /// Structure starts and references.
     pub structures: Compound,
@@ -1363,7 +1363,7 @@ pub struct ProtoData {
     pub content: ProtoContent,
 }
 
-/// Saved form of block positions to post process, one list of packed offsets per section.
+/// Saved form of block positions to post process.
 fn post_processing_tag(list: &[[i32; 3]], min_section: i32, count: usize) -> Tag {
     let mut out = vec![Vec::new(); count];
     for &[x, y, z] in list {
@@ -1377,7 +1377,7 @@ fn post_processing_tag(list: &[[i32; 3]], min_section: i32, count: usize) -> Tag
     Tag::List(out.into_iter().map(Tag::List).collect())
 }
 
-/// Block positions a saved chunk marked for post processing, section by section.
+/// Block positions a saved chunk marked for post processing.
 fn post_processing_of(tag: &Compound, pos: ChunkPos, min_section: i32) -> Vec<[i32; 3]> {
     let Some(Tag::List(lists)) = tag.get("PostProcessing") else {
         return Vec::new();
@@ -1472,7 +1472,7 @@ pub fn write_proto(p: &ProtoData, game_time: i64) -> Compound {
     tag
 }
 
-// Saved structure data, with both maps present.
+// Saved structure data.
 fn structures_tag(structures: &Compound) -> Tag {
     let mut st = structures.clone();
     for k in ["starts", "References"] {
@@ -1482,7 +1482,7 @@ fn structures_tag(structures: &Compound) -> Tag {
     Tag::Compound(st)
 }
 
-// First free y per column above the highest block, and above the highest block that stops motion.
+// First free y per column above the highest block.
 fn derive_heightmaps(states: &[u32], min_y: i32) -> (Vec<i32>, Vec<i32>) {
     let mut surface = vec![min_y; 256];
     let mut floor = vec![min_y; 256];
@@ -1545,7 +1545,7 @@ pub fn read_proto(
                 .copy_from_slice(&v);
         }
     }
-    // Sections below zero of a chunk saved before the build height grew may be missing, they are air.
+    // Sections below zero of a chunk saved before the build height grew may be missing.
     if seen != count && !matches!(stage, Stage::BelowZero | Stage::Full) {
         return err("proto chunk misses sections");
     }
@@ -1755,7 +1755,7 @@ mod tests {
         assert_eq!(noise_biomes_of(&tag, MIN_Y, HEIGHT), Some(quarts));
     }
 
-    // A chunk as an older version saved it, with noise biomes in the section biomes.
+    // A chunk as an older version saved it.
     fn old_chunk(status: &str, quarts: &[u32], dim_sections: usize, min_section: i32) -> Compound {
         let mut tag = Compound::new();
         tag.insert("DataVersion".into(), Tag::Int(4700));
@@ -1891,7 +1891,7 @@ mod tests {
         assert_eq!(back.noise_biomes, p.noise_biomes);
     }
 
-    // A dimension with its own build height, registered once per key.
+    // A dimension with its own build height.
     fn dim_of(key: &str, min_y: i32, height: i32) -> u8 {
         use magnetite_data::dims;
         let mut json = dims::type_of(dims::OVERWORLD).json.clone();
@@ -2030,7 +2030,7 @@ mod tests {
             content: ProtoContent::default(),
         };
         let tag = write_proto(&p, 0);
-        // Terrain below zero is done once the chunk is saved at the terrain status, decoration still waits.
+        // Terrain below zero is done once the chunk is saved at the terrain status.
         assert_eq!(stage_of(&tag), Some(Stage::Terrain));
         let below = below_zero_of(&tag).unwrap();
         assert!(!below.needs_terrain && below.caps_writes);

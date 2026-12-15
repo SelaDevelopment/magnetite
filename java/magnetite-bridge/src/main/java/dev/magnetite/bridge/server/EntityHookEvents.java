@@ -63,7 +63,7 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.projectiles.ProjectileSource;
 import org.jspecify.annotations.Nullable;
 
-/** Entity events 113 to 131, payloads after the world index as the ABI document lists them. */
+/** Entity events 113 to 131. */
 @SuppressWarnings({"deprecation", "removal"})
 final class EntityHookEvents {
 
@@ -106,7 +106,7 @@ final class EntityHookEvents {
         return entity == null ? -1 : entity.getEntityId();
     }
 
-    // Entity, target or none, reason name. Result cancel, then the target id or minus one.
+    // Entity, target or none. Result cancel.
     private static byte[] target(EventIn e) {
         Entity entity = e.entity();
         Entity target = e.entity();
@@ -122,7 +122,7 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).i32(idOf(event.getTarget())).toBytes();
     }
 
-    // Entity, block, new state, then flags for events that start cancelled and for a door a mob breaks. Result cancel.
+    // Entity. Result cancel.
     private static byte[] changeBlock(EventIn e) {
         Entity entity = e.entity();
         Block block = e.block();
@@ -140,7 +140,7 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // Entity, amount, reason name, fast flag. Result cancel and the amount.
+    // Entity. Result cancel and the amount.
     private static byte[] regain(EventIn e) {
         Entity entity = e.entity();
         double amount = e.f64();
@@ -155,7 +155,7 @@ final class EntityHookEvents {
         return EventIn.dbl(EventIn.result(event.isCancelled()), event.getAmount()).toBytes();
     }
 
-    // Shooter, bow, consumable, projectile, hand, force, consume flag. Result cancel and the consume flag.
+    // Shooter. Result cancel and the consume flag.
     private static byte[] shootBow(EventIn e) {
         Entity shooter = e.entity();
         ItemStack bow = e.item();
@@ -173,7 +173,7 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).i32(event.shouldConsumeItem() ? 1 : 0).toBytes();
     }
 
-    // Projectile, then its shooter id or minus one. Result cancel.
+    // Projectile. Result cancel.
     private static byte[] launch(EventIn e) {
         Entity projectile = e.entity();
         Entity shooter = e.byId(e.i32());
@@ -192,7 +192,7 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // Projectile, hit entity id or minus one, a block flag with the block and face, then the shooter id. Result cancel.
+    // Projectile, hit entity id or minus one. Result cancel.
     private static byte[] hit(EventIn e) {
         Entity projectile = e.entity();
         Entity hitEntity = e.byId(e.i32());
@@ -211,7 +211,7 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // Entity, from and to with yaw and pitch, then world indexes. Result cancel and new target.
+    // Entity. Result cancel and new target.
     private static byte[] teleport(EventIn e) {
         Entity entity = e.entity();
         Location from = e.rotated();
@@ -244,7 +244,7 @@ final class EntityHookEvents {
         return out.toBytes();
     }
 
-    // Entity, seconds, then 0 for no cause, 1 with a block or 2 with an entity. Result cancel and seconds.
+    // Entity. Result cancel and seconds.
     private static byte[] combust(EventIn e) {
         Entity entity = e.entity();
         float seconds = (float) e.f64();
@@ -275,7 +275,7 @@ final class EntityHookEvents {
         return type == null ? null : new PotionEffect(type, duration, amplifier, ambient, particles, icon);
     }
 
-    // Entity, action, cause, source, old and new effect and override flag. Result cancel, override.
+    // Entity, action, cause, source, old and new effect and override flag. Result cancel.
     private static byte[] effect(EventIn e) {
         Entity entity = e.entity();
         EntityPotionEffectEvent.Action action = EventIn.named(EntityPotionEffectEvent.Action.class, e.text(),
@@ -295,7 +295,7 @@ final class EntityHookEvents {
         return EventIn.result(event.isCancelled()).i32(event.isOverride() ? 1 : 0).toBytes();
     }
 
-    // Sub kind 0 splash, 1 lingering, 2 cloud apply.
+    // Sub kind 0 splash.
     private static byte[] splash(EventIn e) {
         int sub = e.i32();
         if (sub == 2) {
@@ -364,7 +364,7 @@ final class EntityHookEvents {
         return out.toBytes();
     }
 
-    // Sub kind 0 is breed and sub kind 1 is tame. Both return cancel, breed also experience.
+    // Sub kind 0 is breed and sub kind 1 is tame. Both return cancel.
     private static byte[] breedTame(EventIn e) {
         int sub = e.i32();
         if (sub == 1) {
@@ -522,7 +522,7 @@ final class EntityHookEvents {
         return EventIn.dbl(out, r.getPriceMultiplier()).i32(r.getDemand()).i32(r.getSpecialPrice());
     }
 
-    // Sub kind 0 acquire or 1 replenish, the villager and the recipe. Result cancel, then the recipe.
+    // Sub kind 0 acquire or 1 replenish. Result cancel.
     private static byte[] trade(EventIn e) {
         int sub = e.i32();
         Entity villager = e.entity();
@@ -540,7 +540,7 @@ final class EntityHookEvents {
         return recipe(EventIn.result(event.isCancelled()), event.getRecipe()).toBytes();
     }
 
-    // Sub kind 0 is transform and sub kind 1 is slime split. Result cancel, split also count.
+    // Sub kind 0 is transform and sub kind 1 is slime split. Result cancel.
     private static byte[] transform(EventIn e) {
         int sub = e.i32();
         Entity entity = e.entity();

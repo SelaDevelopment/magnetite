@@ -15,7 +15,7 @@ import org.bukkit.attribute.AttributeModifier;
 import org.bukkit.inventory.EquipmentSlotGroup;
 import org.jspecify.annotations.Nullable;
 
-/** One entity attribute, read through the host call once per tick and after each write. */
+/** One entity attribute. */
 public final class MagnetiteAttributeInstance implements AttributeInstance {
 
     /** Base value, final value and modifiers as Rust sends them. */
@@ -62,7 +62,7 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
         };
     }
 
-    /** Maps a Bukkit operation to the vanilla id, 0 add value, 1 add multiplied base, 2 total. */
+    /** Maps a Bukkit operation to the vanilla id. */
     static int operationId(AttributeModifier.Operation op) {
         return switch (op) {
             case ADD_NUMBER -> 0;
@@ -152,7 +152,7 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
         add(modifier, true);
     }
 
-    /** Writes the modifier add request, where the trailing flag marks a transient modifier. */
+    /** Writes the modifier add request. */
     static Wire.Writer addRequest(int id, String attribute, AttributeModifier modifier, boolean transientOnly) {
         Wire.Writer w = EntityState.request(id, EntityState.MODIFIER_ADD).text(attribute)
                 .text(modifier.getKey().toString());
@@ -160,7 +160,7 @@ public final class MagnetiteAttributeInstance implements AttributeInstance {
                 .i32(transientOnly ? 1 : 0);
     }
 
-    // Permanent modifiers stay in the player data, transient ones do not.
+    // Permanent modifiers stay in the player data.
     private void add(AttributeModifier modifier, boolean transientOnly) {
         if (getModifier(modifier.getKey()) != null) {
             throw new IllegalArgumentException("Modifier is already applied on this attribute!");

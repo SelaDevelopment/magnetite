@@ -1,4 +1,4 @@
-// Background chunk generation in vanilla status order, final once its 3x3 square is decorated.
+// Background chunk generation in vanilla status order.
 
 use magnetite_anvil::{
     BelowZero, BiomeUpgrade, BlendingInfo, ChunkStorage, HeldOld, OldChunkData, ProtoContent,
@@ -26,7 +26,7 @@ use std::sync::Arc;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
 
-// Cheap hash for chunk positions, the scheduler looks up many of them while holding the lock.
+// Cheap hash for chunk positions.
 #[derive(Default)]
 struct Fx(u64);
 
@@ -80,10 +80,10 @@ struct State {
     masks: Map<ChunkPos, BitMask>,
     lighting: Set<ChunkPos>,
     lit: Set<ChunkPos>,
-    // Disk checks of wanted chunks, running and finished.
+    // Disk checks of wanted chunks.
     probing: Set<ChunkPos>,
     probed: Set<ChunkPos>,
-    // Chunks that are complete on disk, so they count as decorated.
+    // Chunks that are complete on disk.
     disk_full: Set<ChunkPos>,
     // Final blocks read from disk only to light a neighbour.
     disk_blocks: Set<ChunkPos>,
@@ -92,13 +92,13 @@ struct State {
     entities: Map<ChunkPos, Vec<Compound>>,
     // Generation frontier chunks that changed since they were saved.
     dirty: Set<ChunkPos>,
-    // Ores that landed in the copy of a complete chunk, until a chunk the game gets has them too.
+    // Ores that landed in the copy of a complete chunk.
     landed: Map<ChunkPos, Ores>,
     // Ores that landed in chunks the game holds.
     sent_ores: Vec<(ChunkPos, Ores)>,
 }
 
-/// Blocks a vanilla ore wrote into a complete chunk, with their positions.
+/// Blocks a vanilla ore wrote into a complete chunk.
 pub type Ores = Vec<([i32; 3], u32)>;
 
 fn land(chunk: &mut Chunk, ores: Ores) {
@@ -108,7 +108,7 @@ fn land(chunk: &mut Chunk, ores: Ores) {
 }
 
 impl State {
-    // Takes in a chunk past its last decoration, which waits for light.
+    // Takes in a chunk past its last decoration.
     fn finish(
         &mut self,
         chunk: Chunk,
@@ -140,9 +140,9 @@ impl State {
 // What the disk holds for a chunk.
 enum Disk {
     Nothing,
-    // Complete chunk, with its entities when asked for.
+    // Complete chunk.
     Full(Option<Box<Chunk>>, Vec<Compound>),
-    // Generation state, with the decorated flag and the section mask.
+    // Generation state.
     Proto(PackedTerrain, bool, BitMask),
 }
 
@@ -184,7 +184,7 @@ impl Plan {
     };
 }
 
-/// Plugin generation around the vanilla stages like a Paper chunk generator, called concurrently.
+/// Plugin generation around the vanilla stages like a Paper chunk generator.
 pub trait Stages: Send + Sync {
     /// The vanilla stages to keep for a chunk.
     fn plan(&self, pos: ChunkPos) -> Plan;
@@ -197,7 +197,7 @@ pub trait Stages: Send + Sync {
         states: &mut [u32],
         biomes: &mut ColumnBiomes,
     );
-    /// Runs block populators for a center chunk over its 3x3 square and what it holds, returning the changed chunks and their ticks.
+    /// Runs block populators for a center chunk over its 3x3 square and what it holds.
     fn populate(
         &self,
         center: ChunkPos,
@@ -206,7 +206,7 @@ pub trait Stages: Send + Sync {
         biomes: &mut [Arc<ColumnBiomes>],
         content: &mut [ProtoContent],
     ) -> Grown;
-    /// The first free y of a column before decoration, none to keep the vanilla height.
+    /// The first free y of a column before decoration.
     fn base_height(&self, x: i32, z: i32, kind: HeightmapKind) -> Option<i32>;
     /// True when terrain and decoration stay vanilla and only populate runs.
     fn populate_only(&self) -> bool {
@@ -227,7 +227,7 @@ struct Inner {
     jobs: AtomicUsize,
     decorations: AtomicUsize,
     storage: OnceLock<Storage>,
-    // Jobs waiting for a free worker, the one nearest to a player runs first.
+    // Jobs waiting for a free worker.
     queue: Mutex<Queue>,
     running: AtomicUsize,
     workers: usize,
@@ -235,11 +235,11 @@ struct Inner {
     focus: Mutex<Vec<Focus>>,
     // Bumped whenever the focus list changes.
     focus_gen: AtomicU64,
-    // Blending data of saved chunks from older versions, sampled once like a loaded vanilla chunk.
+    // Blending data of saved chunks from older versions.
     old: Mutex<Map<ChunkPos, OldSlot>>,
-    // Noise biomes of chunks before decoration, blended where old chunks are near.
+    // Noise biomes of chunks before decoration.
     noise: Mutex<Map<ChunkPos, Arc<Vec<u32>>>>,
-    // Blending data and post processing of chunks in generation, saved with them like a vanilla proto chunk.
+    // Blending data and post processing of chunks in generation.
     proto: Mutex<Map<ChunkPos, ProtoMeta>>,
 }
 
@@ -247,11 +247,11 @@ struct Inner {
 struct ProtoMeta {
     blending: Option<Compound>,
     retrogen: Option<Compound>,
-    // Decoration writes only below zero, the chunk still upgrades.
+    // Decoration writes only below zero.
     cap: bool,
     // The vanilla spawn step skips a chunk that still upgrades.
     upgrading: bool,
-    // Structure data a saved chunk had, its references stay beside the ones found again.
+    // Structure data a saved chunk had.
     structures: Compound,
     // Block entities, entities and ticks of the chunk so far.
     content: ProtoContent,
@@ -298,7 +298,7 @@ impl OldChunk for OldView<'_> {
     }
 }
 
-// An old chunk the game holds as blending samples it, past its biomes step and without generation heightmaps.
+// An old chunk the game holds as blending samples it.
 struct HeldView<'a> {
     blocks: &'a HeldOld,
     biomes: &'a ColumnBiomes,
@@ -383,7 +383,7 @@ const REFRESH: std::time::Duration = std::time::Duration::from_millis(250);
 struct Queue {
     heap: std::collections::BinaryHeap<Queued>,
     index: FocusIndex,
-    // Focus generation the index was built from, and when.
+    // Focus generation the index was built from.
     built: u64,
     built_at: Option<std::time::Instant>,
 }
@@ -411,7 +411,7 @@ impl PartialOrd for Queued {
 }
 
 impl Ord for Queued {
-    // The heap pops the greatest, so a lower priority and an earlier arrival compare greater.
+    // The heap pops the greatest.
     fn cmp(&self, o: &Self) -> std::cmp::Ordering {
         o.prio.total_cmp(&self.prio).then(o.seq.cmp(&self.seq))
     }
@@ -426,7 +426,7 @@ struct Focus {
     dz: f32,
 }
 
-// Lower is sooner, chunks ahead of the player count as nearer than chunks behind.
+// Lower is sooner.
 fn priority(pos: ChunkPos, bias: f32, focus: &[Focus]) -> f32 {
     let mut best = f32::MAX;
     for f in focus {
@@ -449,7 +449,7 @@ fn cell_of(x: f32, z: f32) -> (i32, i32) {
     ((x / CELL).floor() as i32, (z / CELL).floor() as i32)
 }
 
-// Player focus bucketed by area, so a priority only looks at players nearby.
+// Player focus bucketed by area.
 #[derive(Default)]
 struct FocusIndex {
     all: Vec<Focus>,
@@ -465,7 +465,7 @@ impl FocusIndex {
         Self { all, cells }
     }
 
-    // Same value as priority over every player, searching rings of cells outward.
+    // Same value as priority over every player.
     fn priority(&self, pos: ChunkPos, bias: f32) -> f32 {
         if self.all.len() <= 32 {
             return priority(pos, bias, &self.all);
@@ -483,7 +483,7 @@ impl FocusIndex {
                     }
                 }
             }
-            // Players in cells further out are at least this far away, and a score is never below the distance.
+            // Players in cells further out are at least this far away.
             if best <= ring as f32 * CELL {
                 return best - bias;
             }
@@ -514,12 +514,12 @@ pub struct GenStats {
 // What a decoration job writes back for one chunk of its square.
 enum WriteBack {
     Terrain(PackedTerrain),
-    // Terrain that decoration did not touch, so it needs no new save.
+    // Terrain that decoration did not touch.
     Same(PackedTerrain),
     Final(Box<Chunk>, Arc<Vec<Section>>, BitMask, Vec<Compound>),
 }
 
-// Structure starts of older saved chunks, which the generator uses in place of its own.
+// Structure starts of older saved chunks.
 fn saved_starts(chunks: &ChunkStorage, pos: ChunkPos) -> Option<SavedStarts> {
     let s = chunks.saved_structures(pos)?;
     let (lo, hi) = magnetite_worldgen::retrogen::UPGRADE_HEIGHT;
@@ -530,7 +530,7 @@ fn saved_starts(chunks: &ChunkStorage, pos: ChunkPos) -> Option<SavedStarts> {
     })
 }
 
-// Saved structure data of a chunk, the references of every start that reaches it and the ones it had.
+// Saved structure data of a chunk.
 fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos, saved: &Compound) -> Compound {
     use magnetite_nbt::Tag;
     let mut refs: std::collections::BTreeMap<String, Vec<i64>> = Default::default();
@@ -552,7 +552,7 @@ fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos, saved: &Comp
             list.push(packed);
         }
     }
-    // Starts that begin in this chunk, left out when a piece has no saved form.
+    // Starts that begin in this chunk.
     let mut starts = Compound::new();
     for s in sg.cached_starts(pos).iter() {
         let id = if s.structure.contains(':') {
@@ -581,7 +581,7 @@ fn structure_references(sg: &StructureGenerator<'_>, pos: ChunkPos, saved: &Comp
     out
 }
 
-/// A generator kept for the whole process by key, since it holds large caches shared per world.
+/// A generator kept for the whole process by key.
 pub fn cached_generator(
     key: &str,
     make: impl FnOnce() -> Result<WorldGenerator, String>,
@@ -621,7 +621,7 @@ impl ChunkGen {
         Self::build(generator, threads, dim, None)
     }
 
-    /// Pipeline of a plugin world, whose stages run around the vanilla ones of the generator.
+    /// Pipeline of a plugin world.
     pub fn with_stages(
         generator: &'static WorldGenerator,
         threads: usize,
@@ -678,7 +678,7 @@ impl ChunkGen {
         Ok(me)
     }
 
-    /// Tells the pipeline where players stand as x, z and yaw degrees, so nearby chunks come first.
+    /// Tells the pipeline where players stand as x, z and yaw degrees.
     pub fn set_focus(&self, players: &[(f64, f64, f32)]) {
         let list: Vec<Focus> = players
             .iter()
@@ -699,7 +699,7 @@ impl ChunkGen {
         }
     }
 
-    // Rebuilds the focus index and queued priorities when players moved, at most once per refresh.
+    // Rebuilds the focus index and queued priorities when players moved.
     fn refresh(&self, q: &mut Queue) {
         let gen_now = self.inner.focus_gen.load(Ordering::Relaxed);
         if gen_now == q.built || q.built_at.is_some_and(|t| t.elapsed() < REFRESH) {
@@ -716,7 +716,7 @@ impl ChunkGen {
         q.heap = jobs.into();
     }
 
-    // Queues a job and starts it when a worker is free, nearest chunks first.
+    // Queues a job and starts it when a worker is free.
     fn spawn_prio(&self, pos: ChunkPos, bias: f32, job: impl FnOnce() + Send + 'static) {
         let seq = self.inner.seq.fetch_add(1, Ordering::Relaxed);
         {
@@ -766,14 +766,14 @@ impl ChunkGen {
         self.inner.generator.random_state().settings().sea_level
     }
 
-    /// Feet position on dry land near the origin, measured on the finished chunk.
+    /// Feet position on dry land near the origin.
     pub fn spawn_point(&self) -> [f64; 3] {
         let [x, y, z] = self.find_spawn();
         let chunk = self.generate_now(ChunkPos::new(x >> 4, z >> 4));
         let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
         let g = self.inner.generator;
         let top = g.min_y() + g.height() - 1;
-        // Plugin terrain may sit at any height, so the whole column counts there.
+        // Plugin terrain may sit at any height.
         let low = if self
             .inner
             .stages
@@ -784,7 +784,7 @@ impl ChunkGen {
         } else {
             y - 8
         };
-        // Stand on the highest block with a collision shape, so plants do not count.
+        // Stand on the highest block with a collision shape.
         let feet = (low..=top)
             .rev()
             .find(|&yy| {
@@ -827,7 +827,7 @@ impl ChunkGen {
         ]
     }
 
-    /// Asks for a finished chunk, which poll returns later.
+    /// Asks for a finished chunk.
     pub fn request(&self, pos: ChunkPos) {
         self.request_all([pos]);
     }
@@ -845,7 +845,7 @@ impl ChunkGen {
         }
     }
 
-    /// Chunks of a list with a chunk beside them that nothing made yet, whose decoration reads their saved blocks.
+    /// Chunks of a list with a chunk beside them that nothing made yet.
     pub fn beside_missing(&self, mut list: Vec<ChunkPos>) -> Vec<ChunkPos> {
         let Some(st) = self.inner.storage.get() else {
             return Vec::new();
@@ -872,11 +872,11 @@ impl ChunkGen {
         self.poll_up_to(usize::MAX)
     }
 
-    /// At most this many finished chunks, those nearest the players first. The rest wait for the next call.
+    /// At most this many finished chunks nearest the players. The rest wait for the next call.
     pub fn poll_up_to(&self, max: usize) -> Vec<Chunk> {
         let focus = (max < usize::MAX).then(|| self.inner.focus.lock().clone());
         let mut s = self.inner.state.lock();
-        // Walk the smaller side, usually the finished chunks.
+        // Walk the smaller side.
         let mut ready: Vec<ChunkPos> = if s.finals.len() <= s.wanted.len() {
             s.finals
                 .keys()
@@ -915,7 +915,7 @@ impl ChunkGen {
         out
     }
 
-    // Notes the biomes of a chunk the game now holds and the blocks of an old one, which later generation reads.
+    // Notes the biomes of a chunk the game now holds and the blocks of an old one.
     fn note_loaded(&self, c: &Chunk) {
         if let Some(st) = self.inner.storage.get() {
             st.chunks.set_loaded_biomes(c.pos, Some(c.column_biomes()));
@@ -926,7 +926,7 @@ impl ChunkGen {
         }
     }
 
-    /// Where chunks and generation state are saved, with the game time that tick delays count from.
+    /// Where chunks and generation state are saved.
     pub fn set_storage(&self, chunks: Arc<ChunkStorage>, time: Arc<AtomicI64>) {
         let saved = chunks.clone();
         if self.inner.storage.set(Storage { chunks, time }).is_ok() {
@@ -936,7 +936,7 @@ impl ChunkGen {
         }
     }
 
-    /// Saved entities of a chunk that poll just delivered, taken once.
+    /// Saved entities of a chunk that poll just delivered.
     pub fn take_entities(&self, pos: ChunkPos) -> Vec<Compound> {
         self.inner
             .state
@@ -946,7 +946,7 @@ impl ChunkGen {
             .unwrap_or_default()
     }
 
-    /// Tells the pipeline the game unloaded a chunk after saving it, so a later request loads it again.
+    /// Tells the pipeline the game unloaded a chunk after saving it.
     pub fn release(&self, chunk: &Chunk) {
         let mut s = self.inner.state.lock();
         s.delivered.remove(&chunk.pos);
@@ -962,7 +962,7 @@ impl ChunkGen {
         }
     }
 
-    /// Takes back a chunk so a later request delivers it again, used for the spawn chunk.
+    /// Takes back a chunk so a later request delivers it again.
     pub fn store(&self, chunk: Chunk) {
         let mut s = self.inner.state.lock();
         s.delivered.remove(&chunk.pos);
@@ -1001,7 +1001,7 @@ impl ChunkGen {
         let decorated = std::mem::take(&mut s.decorated);
         let dirty = std::mem::take(&mut s.dirty);
         let persisted = self.inner.storage.get().is_some();
-        // With saving on, state that reached the disk is read back when needed.
+        // State that reached the disk is read back when needed with saving on.
         s.terrain.retain(|p, slot| {
             keep(*p)
                 || !matches!(slot, Slot::Ready(_))
@@ -1043,7 +1043,7 @@ impl ChunkGen {
             .retain(|p, _| keep(*p) || terrain.contains_key(p));
     }
 
-    /// Queues the generation state that changed since the last save, without waiting for it.
+    /// Queues the generation state that changed since the last save.
     pub fn save_frontier(&self) {
         let Some(st) = self.inner.storage.get() else {
             return;
@@ -1099,7 +1099,7 @@ impl ChunkGen {
         }
     }
 
-    /// Stops generating, waits for running jobs and saves every piece of generation state.
+    /// Stops generating.
     pub fn finish(&self) {
         let Some(st) = self.inner.storage.get() else {
             return;
@@ -1122,7 +1122,7 @@ impl ChunkGen {
                     .done
                     .wait_for(&mut s, std::time::Duration::from_millis(50));
             }
-            // Finished chunks nobody took still hold generation work, so they are saved too.
+            // Finished chunks nobody took still hold generation work.
             let time = st.time.load(Ordering::Relaxed);
             let dim = self.inner.dim;
             let s = &mut *s;
@@ -1137,12 +1137,12 @@ impl ChunkGen {
         st.chunks.flush();
     }
 
-    /// Chunks decorated so far, including those loaded as decorated from disk.
+    /// Chunks decorated so far.
     pub fn decorated(&self) -> HashSet<ChunkPos> {
         self.inner.state.lock().decorated.iter().copied().collect()
     }
 
-    /// Decoration jobs this pipeline ran, not counting chunks that were already decorated on disk.
+    /// Decoration jobs this pipeline ran.
     pub fn decoration_jobs(&self) -> usize {
         self.inner.decorations.load(Ordering::Relaxed)
     }
@@ -1165,7 +1165,7 @@ impl ChunkGen {
         }
     }
 
-    // Starts every job whose inputs became ready, with the lock held and only near changes.
+    // Starts every job whose inputs became ready.
     fn schedule(&self, s: &mut State) {
         let storage = self.inner.storage.get();
         let pending = std::mem::take(&mut s.pending);
@@ -1175,7 +1175,7 @@ impl ChunkGen {
             }
             // A saved chunk is read before anything is generated for it.
             if storage.is_some() && !s.probed.contains(&w) {
-                // Generation state in memory is newer than the save, so the save is not read again.
+                // Generation state in memory is newer than the save.
                 let held = !s.disk_full.contains(&w)
                     && (s.terrain.contains_key(&w) || s.unlit.contains_key(&w));
                 if !held {
@@ -1189,16 +1189,16 @@ impl ChunkGen {
                 }
                 s.probed.insert(w);
             }
-            // Light needs the eight neighbours final, so their squares are decorated too.
+            // Light needs the eight neighbours final.
             for center in square(w, 2) {
                 if s.decorated.contains(&center) || s.decorating.contains(&center) {
                     continue;
                 }
-                // The disk check of a chunk also brings its terrain, so no second job reads it.
+                // The disk check of a chunk also brings its terrain.
                 if s.probing.contains(&center) {
                     continue;
                 }
-                // Saved state tells whether the chunk was decorated, so it is read before its neighbours.
+                // Saved state tells whether the chunk was decorated.
                 if let Some(st) = storage
                     && !s.terrain.contains_key(&center)
                     && st.chunks.exists(center)
@@ -1266,7 +1266,7 @@ impl ChunkGen {
         }
     }
 
-    // Gives a chunk past its last decoration everything beside its blocks, and returns its entities.
+    // Gives a chunk past its last decoration everything beside its blocks.
     fn complete(&self, chunk: &mut Chunk) -> Vec<Compound> {
         let pos = chunk.pos;
         let meta = self.inner.proto.lock().remove(&pos).unwrap_or_default();
@@ -1286,7 +1286,7 @@ impl ChunkGen {
         entities
     }
 
-    // Completes a saved chunk whose whole square was decorated before, which no decoration will do.
+    // Completes a saved chunk whose whole square was decorated before.
     fn spawn_complete(&self, pos: ChunkPos, terrain: PackedTerrain) {
         let me = self.clone();
         self.inner.jobs.fetch_add(1, Ordering::Relaxed);
@@ -1306,7 +1306,7 @@ impl ChunkGen {
         });
     }
 
-    // Reads what the disk holds for a chunk, on a worker thread.
+    // Reads what the disk holds for a chunk.
     fn read_disk(&self, pos: ChunkPos, want_chunk: bool) -> Disk {
         let Some(st) = self.inner.storage.get() else {
             return Disk::Nothing;
@@ -1392,7 +1392,7 @@ impl ChunkGen {
                         noise_biomes: noise,
                         post: p.post_processing,
                     };
-                    // A full chunk of an older version has its features, only its neighbours still add theirs.
+                    // A full chunk of an older version has its features.
                     let decorated = matches!(stage, Stage::Decorated | Stage::Full);
                     Disk::Proto(PackedTerrain::pack(&t), decorated, mask)
                 }
@@ -1497,13 +1497,13 @@ impl ChunkGen {
                     s.blocks.remove(&p);
                 }
             }
-            // A lit chunk unblocks no other job, poll picks it up.
+            // A lit chunk unblocks no other job.
             me.inner.jobs.fetch_sub(1, Ordering::Relaxed);
             me.inner.done.notify_all();
         });
     }
 
-    // Terrain for a chunk, read from disk when saved. A complete chunk is only noted as decorated.
+    // Terrain for a chunk. A complete chunk is only noted as decorated.
     fn spawn_terrain(&self, pos: ChunkPos, need_terrain: bool) {
         let me = self.clone();
         self.inner.jobs.fetch_add(1, Ordering::Relaxed);
@@ -1577,7 +1577,7 @@ impl ChunkGen {
         )
     }
 
-    // Saved blending data of a chunk, read once, or that of the chunk the game holds.
+    // Saved blending data of a chunk.
     fn old_info(&self, pos: ChunkPos) -> Option<BlendingInfo> {
         let st = self.inner.storage.get();
         if let Some(h) = st.and_then(|st| st.chunks.held_old(pos)) {
@@ -1600,7 +1600,7 @@ impl ChunkGen {
         info
     }
 
-    // Blending data of an old chunk sampled once from its current blocks, with the sides that face new chunks.
+    // Blending data of an old chunk sampled once from its current blocks.
     fn blending_data(&self, pos: ChunkPos) -> Option<Arc<BlendingData>> {
         let info = self.old_info(pos).filter(|i| i.has_noise_biomes)?;
         if let Some(d) = self.inner.old.lock().get(&pos).and_then(|s| s.data.clone()) {
@@ -1621,7 +1621,7 @@ impl ChunkGen {
         }
         let mut data =
             BlendingData::new(info.min_section, info.max_section, info.heights.as_deref());
-        // A chunk the game holds is read as it is now like a live vanilla chunk, others from their save.
+        // A chunk the game holds is read as it is now like a live vanilla chunk.
         let held = st.chunks.held_old(pos).zip(st.chunks.loaded_biomes(pos));
         if let Some((blocks, biomes)) = &held {
             let view = HeldView {
@@ -1662,7 +1662,7 @@ impl ChunkGen {
         Some(data)
     }
 
-    /// Heights blending found for a chunk from before blending, which the chunk saves.
+    /// Heights blending found for a chunk from before blending.
     pub fn blend_heights(&self, pos: ChunkPos) -> Option<[f32; 16]> {
         self.inner
             .old
@@ -1673,12 +1673,12 @@ impl ChunkGen {
             .saved_heights()
     }
 
-    // The blender of a chunk, none far from old chunks.
+    // The blender of a chunk.
     fn blender(&self, pos: ChunkPos) -> Option<Arc<Blender>> {
         Blender::of(pos, &Saved(self))
     }
 
-    // Noise biomes the noise biomes step makes for a chunk, kept until the chunk is decorated.
+    // Noise biomes the noise biomes step makes for a chunk.
     fn chunk_noise_biomes(&self, pos: ChunkPos) -> Arc<Vec<u32>> {
         if let Some(n) = self.inner.noise.lock().get(&pos) {
             return n.clone();
@@ -1696,7 +1696,7 @@ impl ChunkGen {
         let corners =
             |b: &ColumnBiomes| Arc::new(magnetite_anvil::corner_biomes(b, g.min_y(), g.height()));
         let st = self.inner.storage.get();
-        // A chunk the game holds is complete, so vanilla reads its block biomes at the quart corners.
+        // A chunk the game holds is complete.
         if let Some(b) = st.and_then(|st| st.chunks.loaded_biomes(pos)) {
             return corners(&b);
         }
@@ -1732,7 +1732,7 @@ impl ChunkGen {
         self.chunk_noise_biomes(pos)
     }
 
-    // The vanilla retrogen of a chunk saved before the build height grew, its old blocks kept above zero.
+    // The vanilla retrogen of a chunk saved before the build height grew.
     fn below_zero_terrain(&self, pos: ChunkPos, p: ProtoData, below: &BelowZero) -> TerrainChunk {
         use magnetite_worldgen::retrogen;
         let g = self.inner.generator;
@@ -1779,7 +1779,7 @@ impl ChunkGen {
         }
     }
 
-    // Noise biomes, block biomes and blender of a new chunk, the biome steps before its terrain.
+    // Noise biomes, block biomes and blender of a new chunk.
     fn terrain_input(&self, pos: ChunkPos) -> TerrainInput {
         let g = self.inner.generator;
         let near_old = self
@@ -1803,7 +1803,7 @@ impl ChunkGen {
         }
     }
 
-    // Terrain of a new chunk, with the plugin steps in a plugin world.
+    // Terrain of a new chunk.
     fn terrain(&self, pos: ChunkPos) -> TerrainChunk {
         let g = self.inner.generator;
         let input = self.terrain_input(pos);
@@ -1823,7 +1823,7 @@ impl ChunkGen {
         })
     }
 
-    // Decorates a center chunk, with the plugin plan and block populators in a plugin world.
+    // Decorates a center chunk.
     fn decorate(
         &self,
         center: ChunkPos,
@@ -1908,7 +1908,7 @@ impl ChunkGen {
         }
     }
 
-    /// Ores that landed in chunks the game holds since the last call, which it writes without saving or sending.
+    /// Ores that landed in chunks the game holds since the last call.
     pub fn take_ores(&self) -> Vec<(ChunkPos, Ores)> {
         std::mem::take(&mut self.inner.state.lock().sent_ores)
     }
@@ -1925,7 +1925,7 @@ impl ChunkGen {
                 .flatten()
                 .map(PackedTerrain::unpack)
                 .collect();
-            // Heightmaps and biomes are fixed after the terrain stage, so keep them for write back.
+            // Heightmaps and biomes are fixed after the terrain stage.
             let kept: Vec<_> = nine
                 .iter()
                 .map(|t| {
@@ -1939,7 +1939,7 @@ impl ChunkGen {
                     )
                 })
                 .collect();
-            // Complete chunks on disk only lend their blocks, decoration never writes them back.
+            // Complete chunks on disk only lend their blocks.
             let full: [bool; 9] = {
                 let s = me.inner.state.lock();
                 let mut around = square(center, 1);
@@ -1951,7 +1951,7 @@ impl ChunkGen {
             {
                 r.add_post(0, 0, ticks);
             }
-            // Plugin populators may change biomes, which then go back with the terrain.
+            // Plugin populators may change biomes.
             let kept: Vec<_> = kept
                 .into_iter()
                 .enumerate()
@@ -1981,7 +1981,7 @@ impl ChunkGen {
                         .map(|r| states_mask(r.states(dx, dz)))
                 })
                 .collect();
-            // Lent chunks stay busy until written back, so no other job changes which are final.
+            // Lent chunks stay busy until written back.
             me.inner.noise.lock().remove(&center);
             let finals: Vec<bool> = {
                 let mut s = me.inner.state.lock();
@@ -2001,7 +2001,7 @@ impl ChunkGen {
                     if full[i]
                         && let Some(t) = originals[i].take()
                     {
-                        // Ores stay in the lent copy, so the decorations after this one see them.
+                        // Ores stay in the lent copy.
                         WriteBack::Same(match ores.get(&pos) {
                             Some(list) => with_ores(&t, list),
                             None => t,
@@ -2075,7 +2075,7 @@ impl ChunkGen {
                 }
             }
             me.inner.jobs.fetch_sub(1, Ordering::Relaxed);
-            // The square changed terrain, decoration and final blocks that wanted chunks up to four away read.
+            // The square changed terrain.
             s.touch(center, 4);
             me.schedule(&mut s);
             me.inner.done.notify_all();
@@ -2126,7 +2126,7 @@ mod tests {
             assert!(!found.is_empty());
             found
         };
-        // The game holds the chunk after a player built it up, so blending sees the new top.
+        // The game holds the chunk after a player built it up.
         let held = old_stone(pos, 99);
         let copy = HeldOld::of(&held).unwrap();
         storage.set_loaded_biomes(pos, Some(held.column_biomes()));
@@ -2143,7 +2143,7 @@ mod tests {
             &mut saved,
             &g.blend_heights(pos).unwrap()
         ));
-        // Once the game lets it go, blending samples the save again like a chunk vanilla loads anew.
+        // Blending samples the save again once the game lets it go.
         g.release(&held);
         storage.set_held_old(pos, None);
         storage.set_loaded_biomes(pos, None);
@@ -2157,7 +2157,7 @@ mod tests {
 
     #[test]
     fn focus_changes_generation_order() {
-        // One worker, the far chunk is requested first but the player stands next to the other.
+        // One worker.
         let g = ChunkGen::new(Dimension::Overworld, 12345, 1).unwrap();
         let far = ChunkPos::new(400, 400);
         let near = ChunkPos::new(-400, -400);
@@ -2279,7 +2279,7 @@ mod tests {
             got.values()
                 .all(|c| c.light.lit && c.light.sources.len() == 256)
         );
-        // The center has all neighbour writes, so it is a full vanilla chunk.
+        // The center has all neighbour writes.
         let c = &got[&center];
         let solid = (0..16)
             .flat_map(|x| (0..16).map(move |z| (x, z)))
@@ -2295,7 +2295,7 @@ mod tests {
         let [x, y, z] = g.spawn_point();
         assert!(y > g.sea_level() as f64, "spawn {x} {y} {z}");
         let pos = ChunkPos::new((x as i32) >> 4, (z as i32) >> 4);
-        // The spawn chunk was handed back, so a request delivers it.
+        // The spawn chunk was handed back.
         g.request(pos);
         let c = g
             .poll()
@@ -2343,7 +2343,7 @@ mod tests {
         got
     }
 
-    // A flat plugin world, no vanilla stage, a glowstone pillar from its populator.
+    // A flat plugin world.
     #[derive(Default)]
     struct FlatStages {
         calls: StdMutex<Vec<(ChunkPos, u32)>>,
@@ -2411,7 +2411,7 @@ mod tests {
             assert_eq!(c.block(8, -54, 8), state("minecraft:glowstone"));
             assert!(c.light.lit);
         }
-        // Without vanilla stages in between, every chunk takes all steps in one call.
+        // Every chunk takes all steps in one call without vanilla stages in between.
         assert!(
             stages
                 .calls
@@ -2421,11 +2421,11 @@ mod tests {
                 .all(|&(_, s)| s == steps::NOISE | steps::SURFACE | steps::CAVES)
         );
         assert!(stages.populated.load(Ordering::Relaxed) >= 9);
-        // The spawn stands on the populator block, found by searching the whole plugin column.
+        // The spawn stands on the populator block.
         assert_eq!(g.spawn_point()[1], -53.0);
     }
 
-    // Keeps vanilla noise and surface, then lays glass on top in the later steps.
+    // Keeps vanilla noise and surface.
     #[derive(Default)]
     struct GlassStages {
         calls: StdMutex<Vec<u32>>,
@@ -2486,7 +2486,7 @@ mod tests {
         assert_eq!(c.block(7, 300, 9), state("minecraft:glass"));
         assert_ne!(c.block(7, -60, 9), 0, "vanilla terrain below");
         let calls = stages.calls.lock().unwrap();
-        // Noise runs before the vanilla surface, the later steps share one call.
+        // Noise runs before the vanilla surface.
         assert!(calls.contains(&steps::NOISE));
         assert!(calls.contains(&(steps::SURFACE | steps::CAVES)));
         assert!(!calls.contains(&(steps::NOISE | steps::SURFACE | steps::CAVES)));
@@ -2568,7 +2568,7 @@ mod tests {
         let asked = c.block_ticks.iter().filter(|t| t.pos == at);
         let dues: Vec<i64> = asked.map(|t| t.due).collect();
         assert_eq!(dues.len(), 1, "the same tick is kept once");
-        // Every center in the square wrote its north neighbour desert, which covers this chunk.
+        // Every center in the square wrote its north neighbour desert.
         let desert = magnetite_world::biome_id("minecraft:desert");
         assert!(c.sections.iter().all(|s| s.biomes.get(0) == desert));
         let pigs = g.take_entities(center);
@@ -2662,7 +2662,7 @@ mod tests {
                     continue;
                 }
                 let p = ChunkPos::new(x, z);
-                // Blending samples chunks up to eight away, the ring past them only counts as old.
+                // Blending samples chunks up to eight away.
                 let near = targets
                     .iter()
                     .any(|t| (t.x - x).pow(2) + (t.z - z).pow(2) <= 64);
@@ -2802,12 +2802,12 @@ mod tests {
         g.set_storage(storage.clone(), Arc::new(AtomicI64::new(0)));
         let c = g.generate_now(pos);
         let deepslate = state("minecraft:deepslate");
-        // The old blocks stay, decoration writes nothing above zero and the old floor turns to deepslate.
+        // The old blocks stay.
         assert_eq!(c.block(0, 10, 0), glass);
         assert_eq!(c.block(7, 30, 7), stone);
         assert_eq!(c.block(1, 0, 0), deepslate);
         assert_eq!(c.block(5, 0, 0), 0);
-        // Below zero is new ground on a bedrock floor, except under the hole in the old floor.
+        // Below zero is new ground on a bedrock floor.
         assert_eq!(c.block(1, -64, 0), bedrock);
         assert!((-64..0).all(|y| c.block(5, y, 0) == 0));
         assert!((-50..-10).filter(|&y| c.block(8, y, 8) != 0).count() > 10);
@@ -2817,7 +2817,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&world);
     }
 
-    // A fresh world folder with its storage, which the test removes.
+    // A fresh world folder with its storage.
     fn test_world(name: &str) -> (std::path::PathBuf, Arc<ChunkStorage>) {
         let world = std::env::temp_dir().join(format!("magnetite-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&world);
@@ -2832,7 +2832,7 @@ mod tests {
         g
     }
 
-    // A chunk of stone up to y 60 with forest biomes, so trees and ores of its neighbours reach into it.
+    // A chunk of stone up to y 60 with forest biomes.
     fn stone_block(pos: ChunkPos) -> Chunk {
         let forest = magnetite_world::biome_id("minecraft:forest");
         let mut c = Chunk::with_height(pos, forest, -64, 384);
@@ -2950,7 +2950,7 @@ mod tests {
         }
         storage.flush();
         let g = pipeline(&storage);
-        // The game holds one neighbour before the chunk in the middle is made, the others come later.
+        // The game holds one neighbour before the chunk in the middle is made.
         let held = around[0];
         let mut first = g.generate_now(held);
         assert!(differences(&stone_block(held), &first).is_empty());
@@ -3023,7 +3023,7 @@ mod tests {
         let changed = differences(&old, &c);
         assert!(changed.len() > 50, "only {} writes landed", changed.len());
         assert!(g.take_ores().is_empty());
-        // What the chunk held before stays, and its first animals are not made again.
+        // What the chunk held before stays.
         assert_eq!(c.block(8, 61, 8), chest);
         let be = c.block_entity(8, 61, 8).expect("the chest keeps its data");
         assert_eq!(
@@ -3081,7 +3081,7 @@ mod tests {
         }
         storage.flush();
         let g = pipeline(&storage);
-        // No decoration is left to run around the chunk, so only the saved state can complete it.
+        // No decoration is left to run around the chunk.
         g.request(pos);
         let start = Instant::now();
         let c = loop {

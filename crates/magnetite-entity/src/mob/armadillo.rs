@@ -1,4 +1,4 @@
-// Armadillo rolling up when scared, unrolling and its scutes.
+// Armadillo rolling up when scared.
 
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::gameevent::GameEvent;
@@ -26,7 +26,7 @@ pub struct Roll {
     pub in_state: i64,
     /// Ticks until the next scute falls off.
     pub scute_time: i32,
-    /// Ticks the danger memory has left, none without danger.
+    /// Ticks the danger memory has left.
     pub danger: Option<i64>,
     sensor: i32,
     panic_activity: bool,
@@ -61,7 +61,7 @@ fn next_peek(rng: &mut Rng) -> i32 {
 }
 
 impl<P> Entity<P> {
-    /// Synched armadillo state, idle for anything else.
+    /// Synched armadillo state.
     pub fn armadillo_state(&self) -> i32 {
         if self.kind.name != "minecraft:armadillo" {
             return IDLE;
@@ -92,7 +92,7 @@ impl<P> Entity<P> {
         self.mob().is_some_and(|m| m.goals.panicking())
     }
 
-    // Vanilla canStayRolledUp, not fleeing, swimming, leashed or riding.
+    // Vanilla canStayRolledUp.
     fn can_stay_rolled_up(&self) -> bool {
         !self.armadillo_panicking()
             && !self.in_water
@@ -102,21 +102,21 @@ impl<P> Entity<P> {
             && self.passengers.is_empty()
     }
 
-    /// Curls up, unless it already is.
+    /// Curls up.
     pub fn armadillo_roll_up(&mut self, fx: &mut Vec<Effect>) {
         if self.kind.name == "minecraft:armadillo" {
             self.roll_up(fx);
         }
     }
 
-    /// Comes out of the shell, when it is curled up.
+    /// Comes out of the shell.
     pub fn armadillo_roll_out(&mut self, fx: &mut Vec<Effect>) {
         if self.kind.name == "minecraft:armadillo" {
             self.roll_out(fx);
         }
     }
 
-    // Vanilla rollUp, stops in place and curls into the shell.
+    // Stops in place and curls into the shell.
     fn roll_up(&mut self, fx: &mut Vec<Effect>) {
         if self.armadillo_scared() {
             return;
@@ -134,7 +134,7 @@ impl<P> Entity<P> {
         self.switch_roll_state(ROLLING);
     }
 
-    // Vanilla rollOut, comes out of the shell at once.
+    // Comes out of the shell at once.
     fn roll_out(&mut self, fx: &mut Vec<Effect>) {
         if !self.armadillo_scared() {
             return;
@@ -171,7 +171,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Vanilla isScaredBy, undead, the last attacker and players that sprint or ride.
+    // Undead.
     fn scary_near(&self, level: &impl Level) -> bool {
         let area = self.bbox().inflate(7.0, 2.0, 7.0);
         let mut near = Vec::new();
@@ -201,7 +201,7 @@ impl<P> Entity<P> {
         let Some(r) = self.roll_mut() else {
             return false;
         };
-        // Memories age first, then the scare sensor looks around every five ticks.
+        // Memories age first.
         r.danger = match r.danger {
             Some(t) if t <= 0 => None,
             other => other.map(|t| t - 1),
@@ -258,7 +258,7 @@ impl<P> Entity<P> {
         self.armadillo_scared()
     }
 
-    // Vanilla ArmadilloBallUp tick, settling into the shell, peeking and unrolling.
+    // Vanilla ArmadilloBallUp tick.
     fn ball_up_tick(&mut self, fx: &mut Vec<Effect>) {
         let state = self.armadillo_state();
         let on_ground = self.on_ground;
@@ -330,7 +330,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Drops a gift or interaction table at the feet, true when anything dropped.
+    // Drops a gift or interaction table at the feet.
     pub(crate) fn drop_loot_table(&mut self, table: &str, fx: &mut Vec<Effect>) -> bool {
         let this = self.loot_entity();
         let ctx = LootContext {

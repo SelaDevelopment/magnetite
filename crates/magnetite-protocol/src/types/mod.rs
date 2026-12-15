@@ -202,7 +202,7 @@ impl Decode for LpVec3 {
     }
 }
 
-/// Section bit mask as little endian bytes with trailing zeros dropped, up to 256 bits.
+/// Section bit mask as little endian bytes with trailing zeros dropped.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Hash)]
 pub struct BitMask(pub [u64; 4]);
 
@@ -237,7 +237,7 @@ impl BitMask {
         i < Self::BITS && self.0[i >> 6] >> (i & 63) & 1 != 0
     }
 
-    /// Sets bit i, ignoring bits past the end.
+    /// Sets bit i.
     #[inline]
     pub fn set(&mut self, i: usize) {
         if i < Self::BITS {
@@ -296,7 +296,7 @@ impl std::ops::Shr<usize> for BitMask {
 impl std::ops::Shl<usize> for BitMask {
     type Output = Self;
 
-    /// The bits moved n places away from bit zero, dropping those past the end.
+    /// The bits moved n places away from bit zero.
     fn shl(self, n: usize) -> Self {
         let (words, bits) = (n / 64, n % 64);
         let mut out = Self::EMPTY;

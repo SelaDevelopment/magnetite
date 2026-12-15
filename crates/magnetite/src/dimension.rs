@@ -1,4 +1,4 @@
-// Every loaded world side by side, and the travel between them.
+// Every loaded world side by side.
 
 use crate::game::{Game, GameEntity, run_tiles, teleport};
 use crate::native_plugins::Stage;
@@ -26,12 +26,12 @@ pub(crate) fn name(dim: u8) -> &'static str {
     magnetite_data::dims::key_of(dim)
 }
 
-/// Dimension id of a namespaced key, the world may belong to another server in the process.
+/// Dimension id of a namespaced key.
 pub(crate) fn from_name(name: &str) -> Option<u8> {
     magnetite_data::dims::id_of(name)
 }
 
-/// True when a world has rain and thunder, open to the sky and not the end.
+/// True when a world has rain and thunder.
 pub(crate) fn has_weather(dim: u8) -> bool {
     let t = magnetite_data::dims::type_of(dim);
     dim != END && t.has_skylight && !t.has_ceiling
@@ -42,15 +42,15 @@ pub(crate) fn network_type(dim: u8) -> i32 {
     magnetite_data::dims::type_of(dim).network_id as i32
 }
 
-/// Vanilla end spawn block, the platform sits one below.
+/// Vanilla end spawn block.
 const END_SPAWN: [i32; 3] = [100, 50, 0];
 
 /// Per world state that is not one of the plain Game fields.
 #[derive(Default)]
 pub(crate) struct Extra {
-    /// Nether portal blocks by chunk, the poi index of the portal forcer.
+    /// Nether portal blocks by chunk.
     pub portals: HashMap<ChunkPos, Vec<[i32; 3]>>,
-    /// Chunks that stay loaded, from the forceload command.
+    /// Chunks that stay loaded.
     pub forced: BTreeSet<[i32; 2]>,
     /// Ender pearl tickets by chunk with the tick they run out.
     pub pearl_tickets: HashMap<ChunkPos, u64>,
@@ -112,13 +112,13 @@ pub(crate) struct Arrival {
     pub pos: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
-    /// Added to the yaw, for portals turned by a quarter.
+    /// Added to the yaw.
     pub keep: u8,
 }
 
-/// Requests from stage code, handled in the commit phase.
+/// Requests from stage code.
 pub(crate) enum Request {
-    /// The credits are over, the player wants to come back.
+    /// The credits are over.
     CreditsDone(i32),
 }
 
@@ -140,7 +140,7 @@ pub(crate) struct Dims {
 }
 
 impl Dims {
-    /// The per world state of a loaded world, the active one or a waiting one.
+    /// The per world state of a loaded world.
     pub fn extra_mut(&mut self, dim: u8) -> Option<&mut Extra> {
         if dim == self.active {
             return Some(&mut self.cur);
@@ -151,7 +151,7 @@ impl Dims {
             .map(|s| &mut s.extra)
     }
 
-    /// The per world state of a loaded world, read only.
+    /// The per world state of a loaded world.
     pub fn extra(&self, dim: u8) -> Option<&Extra> {
         if dim == self.active {
             return Some(&self.cur);
@@ -193,7 +193,7 @@ fn ids() -> &'static BlockIds {
     })
 }
 
-// Finds the portal block an entity touches, the first in scan order.
+// Finds the portal block an entity touches.
 fn touching_portal(e: &GameEntity, bs: impl Fn([i32; 3]) -> u32) -> Option<(PortalKind, [i32; 3])> {
     let size = e.size();
     let (hw, h) = (f64::from(size.width) / 2.0 - 1.0e-5, f64::from(size.height));
@@ -420,7 +420,7 @@ impl Game {
         name(self.dims.active)
     }
 
-    /// Keys of every world of the server, for the login packet and commands.
+    /// Keys of every world of the server.
     pub(crate) fn world_keys(&self) -> Vec<String> {
         self.worlds.keys()
     }
@@ -494,7 +494,7 @@ impl Game {
             load_requests: Mutex::new(HashSet::new()),
             outbox: Vec::new(),
             mob_spawn: Default::default(),
-            // Far away, so no spawn chunks stay loaded and no spawn protection applies.
+            // Far away.
             spawn: [1.0e9, 64.0, 1.0e9],
             disk,
             entity_chunks: HashSet::new(),
@@ -503,7 +503,7 @@ impl Game {
         })
     }
 
-    /// Makes a dimension the active world, loading it when needed. False when it cannot load.
+    /// Makes a dimension the active world. False when it cannot load.
     pub(crate) fn enter(&mut self, dim: u8) -> bool {
         if self.dims.active == dim {
             return true;
@@ -530,7 +530,7 @@ impl Game {
         true
     }
 
-    /// Loaded chunks and spawn state of a loaded world, active or parked, without entering it.
+    /// Loaded chunks and spawn state of a loaded world.
     pub(crate) fn peek_world(&self, dim: u8) -> Option<(&ChunkMap, &crate::spawning::SpawnState)> {
         if dim == self.dims.active {
             return Some((&self.chunks, &self.mob_spawn));
@@ -539,7 +539,7 @@ impl Game {
         Some((&slot.chunks, &slot.mob_spawn))
     }
 
-    /// Loaded chunks and chunk generator of a loaded world, active or parked, without entering it.
+    /// Loaded chunks and chunk generator of a loaded world.
     pub(crate) fn peek_world_gen(&self, dim: u8) -> Option<(&ChunkMap, Option<&ChunkGen>)> {
         if dim == self.dims.active {
             return Some((&self.chunks, self.chunkgen.as_ref()));
@@ -548,7 +548,7 @@ impl Game {
         Some((&slot.chunks, slot.chunkgen.as_ref()))
     }
 
-    /// Runs code in another world and comes back, none when that world cannot load.
+    /// Runs code in another world and comes back.
     pub(crate) fn with_dim<R>(&mut self, dim: u8, f: impl FnOnce(&mut Game) -> R) -> Option<R> {
         let before = self.dims.active;
         if !self.enter(dim) {
@@ -649,7 +649,7 @@ impl Game {
         }
     }
 
-    /// Block state at a position, air when the chunk is not loaded.
+    /// Block state at a position.
     pub(crate) fn bs(&self, p: [i32; 3]) -> u32 {
         match self.chunks.get(&chunk_of(p)) {
             // Safe because this runs on the tick thread outside the stages.
@@ -756,11 +756,11 @@ impl Game {
         true
     }
 
-    /// Builds a portal, returns the min corner.
+    /// Builds a portal.
     fn create_portal(&mut self, origin: [i32; 3], axis: usize) -> Option<[i32; 3]> {
         use magnetite_block::{flags, set_block};
         let dir = if axis == 0 { [1, 0] } else { [0, 1] };
-        // Clockwise seen from above, east turns to south and south to west.
+        // Clockwise seen from above.
         let cw = if axis == 0 { [0, 1] } else { [-1, 0] };
         let (min_y, max_y) = y_range(self.dims.active);
         let max_placeable = max_y.min(min_y + logical_height(self.dims.active) - 1);
@@ -867,7 +867,7 @@ impl Game {
         Some(corner)
     }
 
-    /// Where an entity arrives through a nether portal, creating the exit when needed.
+    /// Where an entity arrives through a nether portal.
     fn nether_arrival(&mut self, id: i32, entry: [i32; 3]) -> Option<Arrival> {
         let from = self.dims.active;
         let to = if from == NETHER { OVERWORLD } else { NETHER };
@@ -1014,7 +1014,7 @@ impl Game {
         }
     }
 
-    /// Obsidian platform of the end spawn, rebuilt on every arrival.
+    /// Obsidian platform of the end spawn.
     pub(crate) fn make_end_platform(&mut self) {
         use magnetite_block::{destroy_block, flags, set_block};
         let origin = [END_SPAWN[0], END_SPAWN[1] - 1, END_SPAWN[2]];
@@ -1040,7 +1040,7 @@ impl Game {
         });
     }
 
-    // Seconds an entity must stand in a nether portal, in ticks.
+    // Seconds an entity must stand in a nether portal.
     fn portal_delay(&self, e: &GameEntity) -> i32 {
         let Some(p) = e.player() else {
             return 0;
@@ -1076,13 +1076,13 @@ impl Game {
         p.cooldown = ticks;
     }
 
-    /// Runs portal contact, waiting time and the teleport for the entities of the active world.
+    /// Runs portal contact.
     pub(crate) fn portal_tick(&mut self) {
         let dim = self.dims.active;
         let mut go: Vec<(i32, PortalKind, [i32; 3])> = Vec::new();
         let mut procs = std::mem::take(&mut self.dims.procs);
         let ids = self.entities.ids();
-        // Portal contact only reads the world, so the workers look first, in id order.
+        // Portal contact only reads the world.
         let world = crate::scan::World::new(&self.entities, &self.chunks);
         let touches = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
@@ -1189,7 +1189,7 @@ impl Game {
             }),
         };
         self.enter(from);
-        // A non player entity asks the teleport event at a gateway, keeping rotation.
+        // A non player entity asks the teleport event at a gateway.
         let arrival = match arrival {
             Some(mut a) if kind == PortalKind::Gateway && !self.views.contains_key(&id) => {
                 let here = [a.pos[0], a.pos[1], a.pos[2], 0.0, 0.0];
@@ -1271,7 +1271,7 @@ impl Game {
             v.dim = a.dim;
             self.host.player_dims.write().insert(id, a.dim);
         }
-        // The cooldown goes along, the waiting time starts over.
+        // The cooldown goes along.
         if let Some(p) = self.dims.procs.get_mut(&id) {
             p.time = 0;
             p.inside = false;
@@ -1342,7 +1342,7 @@ impl Game {
         }
     }
 
-    // Packets of ServerPlayer.teleport for a changed dimension, the active world is the new one.
+    // Packets of ServerPlayer.teleport for a changed dimension.
     fn send_dimension_change(&mut self, id: i32, keep: u8, changed: bool, old: u8, root: [f64; 3]) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
@@ -1440,7 +1440,7 @@ impl Game {
         }
     }
 
-    /// Credits are over, the player goes to the respawn point with everything kept.
+    /// Credits are over.
     fn finish_credits(&mut self, id: i32) {
         let ok = self
             .entities
@@ -1499,7 +1499,7 @@ impl Game {
         }
     }
 
-    /// Saves a waiting world and drops it, leaving the overworld active.
+    /// Saves a waiting world and drops it.
     pub(crate) fn unload_dim(&mut self, dim: u8) {
         if dim == OVERWORLD || !self.enter(dim) {
             return;
@@ -1512,12 +1512,12 @@ impl Game {
             self.store.files.write(path, tag, false);
         }
         self.store.flush();
-        // The slot goes away, the swap leaves the overworld active again.
+        // The slot goes away.
         self.enter(OVERWORLD);
         self.drop_slot(dim, true);
     }
 
-    /// Drops the waiting slot of a world, ending its generation. With save off, unsaved state goes.
+    /// Drops the waiting slot of a world. Unsaved state goes with save off.
     pub(crate) fn drop_slot(&mut self, dim: u8, save: bool) {
         if let Some(i) = self.dims.others.iter().position(|s| s.dim == dim) {
             let slot = self.dims.others.swap_remove(i);
@@ -1533,7 +1533,7 @@ impl Game {
         }
     }
 
-    /// Saves every chunk of the active world, used before it unloads.
+    /// Saves every chunk of the active world.
     fn save_world_chunks(&mut self) {
         let all: Vec<ChunkPos> = self.chunks.keys().copied().collect();
         for p in all {
@@ -1544,7 +1544,7 @@ impl Game {
         }
     }
 
-    // True when a waiting world has players, forced chunks or pearl tickets to tick.
+    // True when a waiting world has players.
     fn slot_busy(s: &WorldSlot, peopled: &[u64; 4]) -> bool {
         !s.extra.forced.is_empty()
             || !s.extra.pearl_tickets.is_empty()
@@ -1552,7 +1552,7 @@ impl Game {
             || peopled[s.dim as usize >> 6] & (1 << (s.dim & 63)) != 0
     }
 
-    // Worlds with players as a bit set, one pass over the views.
+    // Worlds with players as a bit set.
     fn peopled_dims(&self) -> [u64; 4] {
         let mut set = [0u64; 4];
         for v in self.views.values() {
@@ -1655,7 +1655,7 @@ impl Game {
         }
     }
 
-    /// Moves a dead player into another world without packets, the respawn sends them.
+    /// Moves a dead player into another world without packets.
     fn silent_move(&mut self, id: i32, dim: u8) {
         let from = self.dim_of(id);
         self.enter(from);
@@ -1674,7 +1674,7 @@ impl Game {
         }
     }
 
-    /// Teleports an entity to a position in a named dimension, for commands and plugins.
+    /// Teleports an entity to a position in a named dimension.
     pub(crate) fn teleport_dimension(
         &mut self,
         id: i32,
@@ -1739,7 +1739,7 @@ pub(crate) fn respawn_elsewhere(game: &mut Game, id: i32) -> bool {
 }
 
 impl Game {
-    /// Points of interest of a loaded dimension, the active one or a waiting one.
+    /// Points of interest of a loaded dimension.
     pub(crate) fn pois_of(&self, dim: u8) -> Option<&crate::poi::PoiIndex> {
         if self.dims.active == dim {
             return Some(&self.dims.cur.pois);
@@ -1751,7 +1751,7 @@ impl Game {
             .map(|s| &s.extra.pois)
     }
 
-    /// Chunks of a loaded dimension, the active one or a waiting one, with its per world state.
+    /// Chunks of a loaded dimension.
     pub(crate) fn extra_of(&mut self, dim: u8) -> Option<&mut Extra> {
         self.dims.extra_mut(dim)
     }
@@ -1777,7 +1777,7 @@ impl Game {
         for (d, pos, state) in writes {
             by_dim.entry(d).or_default().push((pos, state));
         }
-        // One batch per world, so light runs once and viewers get section updates.
+        // One batch per world.
         for (d, list) in by_dim {
             self.with_dim(d, |g| {
                 for (pos, _) in &list {

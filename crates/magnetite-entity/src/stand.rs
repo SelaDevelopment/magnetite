@@ -30,13 +30,13 @@ const FILTER: [i32; 6] = [0, 5, 1, 2, 3, 4];
 /// Equipment and locks of an armor stand.
 #[derive(Debug, Clone)]
 pub struct StandData {
-    /// Items by slot ordinal, main hand, off hand, feet, legs, chest, head.
+    /// Items by slot ordinal.
     pub equipment: [ItemStack; 6],
-    /// Locked slots, with taking at plus eight and putting at plus sixteen.
+    /// Locked slots.
     pub disabled: i32,
     /// Tick of the last hit.
     pub last_hit: i32,
-    /// Health, twenty for a new stand, fire burns it away at half a point.
+    /// Health.
     pub health: f32,
     /// Fire ticks left.
     pub fire: i32,
@@ -71,7 +71,7 @@ pub enum StandUse {
     Pass,
     /// Refused.
     Fail,
-    /// Done, the held stack becomes this one.
+    /// Done.
     Done(ItemStack),
 }
 
@@ -89,7 +89,7 @@ pub fn new_stand(id: i32, pos: Vec3, rng: Rng) -> Entity<Infallible> {
     e
 }
 
-/// Equipment slot a stand puts an item in, the main hand when the item is not worn.
+/// Equipment slot a stand puts an item in.
 pub fn slot_for_item(item: &ItemStack) -> usize {
     match crate::item_info::equip_slot(item) {
         Some("head") => HEAD,
@@ -115,12 +115,12 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Boots of an armor stand, none for other entities.
+    /// Boots of an armor stand.
     pub(crate) fn stand_feet(&self) -> Option<&ItemStack> {
         self.stand().map(|s| &s.equipment[FEET])
     }
 
-    /// Stack in a stand slot by ordinal, none for other entities.
+    /// Stack in a stand slot by ordinal.
     pub(crate) fn stand_item(&self, slot: usize) -> Option<ItemStack> {
         self.stand()?.equipment.get(slot).cloned()
     }
@@ -131,7 +131,7 @@ impl<P> Entity<P> {
             .is_some_and(|s| slot < s.equipment.len() && self.slot_disabled(s, slot))
     }
 
-    /// Equipment of a stand as packet slots, empty slots left out unless asked for.
+    /// Equipment of a stand as packet slots.
     pub fn stand_slots(&self, all: bool) -> Vec<(u8, ItemStack)> {
         let Some(s) = self.stand() else {
             return Vec::new();
@@ -290,7 +290,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Burns or hurts a stand, which breaks at half a point of health.
+    // Burns or hurts a stand.
     fn stand_damage(&mut self, s: &mut StandData, amount: f32, fx: &mut Vec<Effect>) {
         s.health -= amount;
         if s.health <= 0.5 {
@@ -318,7 +318,7 @@ impl<P> Entity<P> {
         .unwrap_or(false)
     }
 
-    /// Fire ticks left of a stand, none for other entities.
+    /// Fire ticks left of a stand.
     pub fn stand_fire(&self) -> Option<i32> {
         self.stand().map(|s| s.fire)
     }
@@ -333,12 +333,12 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Health of a stand, none for other entities.
+    /// Health of a stand.
     pub fn stand_health(&self) -> Option<f32> {
         self.stand().map(|s| s.health)
     }
 
-    /// True unless a plugin keeps the stand in place, always true for other entities.
+    /// True unless a plugin keeps the stand in place.
     pub fn stand_moves(&self) -> bool {
         self.stand().is_none_or(|s| s.moves)
     }
@@ -360,7 +360,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Drops the stand item when asked and all it wears, then removes it with the break sound.
+    // Drops the stand item when asked and all it wears.
     fn break_stand(&mut self, s: &mut StandData, with_stand: bool, fx: &mut Vec<Effect>) {
         self.play_sound("minecraft:entity.armor_stand.break", 1.0, 1.0, fx);
         if with_stand && let Some(id) = magnetite_data::registries::ITEM.id("armor_stand") {
@@ -375,7 +375,7 @@ impl<P> Entity<P> {
         self.discard(fx);
     }
 
-    /// Sets the stand items from saved data, with locks.
+    /// Sets the stand items from saved data.
     pub fn stand_load(&mut self, items: [ItemStack; 6], disabled: i32) {
         if let Some(Ext::Stand(s)) = self.ext_mut() {
             s.equipment = items;
@@ -407,7 +407,7 @@ impl<P> Entity<P> {
             != Some(0)
     }
 
-    /// True for a marker armor stand, which nothing hits.
+    /// True for a marker armor stand.
     pub fn is_marker(&self) -> bool {
         self.stand().is_some() && self.stand_flags() & MARKER != 0
     }
@@ -495,7 +495,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Moves by the velocity, unless a plugin keeps the stand in place.
+    // Moves by the velocity.
     fn stand_move(&mut self, level: &impl Level) {
         if self.stand_moves() {
             self.move_self(level, self.vel, STEP, true);

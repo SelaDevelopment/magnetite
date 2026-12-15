@@ -87,7 +87,7 @@ import org.bukkit.event.world.TimeSkipEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.plugin.Plugin;
 
-/** Payloads of the world hook events as Rust builds them, read by real listeners. */
+/** Payloads of the world hook events as Rust builds them. */
 @SuppressWarnings({"deprecation", "removal"})
 final class HookEventHarness {
 
@@ -148,7 +148,7 @@ final class HookEventHarness {
         });
     }
 
-    // A ride fires the vehicle event and the entity event, and frames and chunks name what changes.
+    // A ride fires the vehicle event and the entity event.
     private void ridesAndFrames() throws Exception {
         on(VehicleEnterEvent.class, e -> seen.add("enter " + e.getVehicle().getType()));
         on(VehicleExitEvent.class, e -> seen.add("exit " + e.isCancellable()));
@@ -186,7 +186,7 @@ final class HookEventHarness {
                 .i64(0).i64(0);
     }
 
-    // A refused jump answers the changed place, gear changes name their slots and a plugin can stand in for a totem.
+    // A refused jump answers the changed place.
     private void jumpsAndGear() throws Exception {
         on(PlayerJumpEvent.class, e -> {
             seen.add("jump " + e.getFrom().getY() + " " + e.getTo().getY());
@@ -285,7 +285,7 @@ final class HookEventHarness {
         }
     }
 
-    // A listener offers a pack and asks for a cookie, and the answers reach it until the phase ends.
+    // A listener offers a pack and asks for a cookie.
     private Void configuration() throws Exception {
         UUID pack = new UUID(1, 2);
         List<PlayerConfigurationConnection> held = new CopyOnWriteArrayList<>();
@@ -318,7 +318,7 @@ final class HookEventHarness {
         return null;
     }
 
-    // Fires one event on this thread, as the network workers do.
+    // Fires one event on this thread.
     private static void fireAsync(int kind, Wire.Writer payload) {
         byte[] bytes = payload.toBytes();
         try (Arena arena = Arena.ofConfined()) {
@@ -368,7 +368,7 @@ final class HookEventHarness {
         return new Wire.Reader(Arrays.copyOfRange(bytes, 1, bytes.length));
     }
 
-    // Grow and fade carry the new state, which listeners may change, and a spread names its source.
+    // Grow and fade carry the new state.
     private void blockChanges() throws Exception {
         on(BlockGrowEvent.class, e -> {
             seen.add("grow " + e.getNewState().getType());
@@ -397,7 +397,7 @@ final class HookEventHarness {
         seen.clear();
     }
 
-    // Ignite with a source block and no entity, and a neighbour update naming the changed block.
+    // Ignite with a source block and no entity.
     private void igniteAndPhysics() throws Exception {
         on(BlockIgniteEvent.class, e -> {
             Block from = e.getIgnitingBlock();
@@ -421,7 +421,7 @@ final class HookEventHarness {
         seen.clear();
     }
 
-    // A sponge listener may drop blocks from the list, and only the kept ones come back.
+    // A sponge listener may drop blocks from the list.
     private void spongeList() throws Exception {
         on(SpongeAbsorbEvent.class, e -> {
             seen.add("sponge " + spot(e.getBlock()) + " " + e.getBlocks().size());
@@ -457,7 +457,7 @@ final class HookEventHarness {
         seen.clear();
     }
 
-    // A redirected teleport, a changed vehicle damage and a shorter time skip come back.
+    // A redirected teleport.
     private void movesAndClocks() throws Exception {
         on(EntityTeleportEvent.class, e -> {
             seen.add("teleport " + e.getTo().getY());
@@ -490,7 +490,7 @@ final class HookEventHarness {
         seen.clear();
     }
 
-    /** Hook answers for breeding, taming, explosives and trades, each reporting what changed. */
+    /** Hook answers for breeding. */
     private void lifeEvents() throws Exception {
         on(EntityBreedEvent.class, e -> {
             seen.add("breed " + e.getEntity().getType() + " " + e.getMother().getType() + " " + e.getExperience());
@@ -596,12 +596,12 @@ final class HookEventHarness {
         return dbl(dbl(dbl(w.i32(id).text(type), 0.5), 64), 0.5);
     }
 
-    // The rest of a hit source without an event damager, a cause, a block or a place.
+    // The rest of a hit source without an event damager.
     private static Wire.Writer plain(Wire.Writer w) {
         return known(w, -1, "").text("").i32(0).i32(0).i32(0);
     }
 
-    // A hit names the entity that dealt it and who is behind it, and a broken door is its own event.
+    // A hit names the entity that dealt it and who is behind it.
     private void hitsAndDoors() throws Exception {
         on(EntityDamageEvent.class, e -> {
             DamageSource s = e.getDamageSource();
@@ -644,7 +644,7 @@ final class HookEventHarness {
         seen.clear();
     }
 
-    // A weather change cancels directly, and records in a batch reach their listeners in order.
+    // A weather change cancels directly.
     private void weatherAndBatch() throws Exception {
         on(WeatherChangeEvent.class, e -> {
             seen.add("weather " + e.toWeatherState() + " " + e.getCause());

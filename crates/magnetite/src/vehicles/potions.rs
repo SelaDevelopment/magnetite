@@ -258,7 +258,7 @@ pub(crate) fn splash(game: &mut Game, hit: SplashHit) {
     level_event(game, if instant { 1054 } else { 1053 }, hit.pos, 0);
 }
 
-/// Sets an entity on fire, players burn with the survival rules and others show the flame.
+/// Sets an entity on fire.
 pub(crate) fn ignite(game: &mut Game, target: i32, seconds: f32) {
     let Some(e) = game.entities.get_mut(target) else {
         return;
@@ -317,7 +317,7 @@ pub(crate) fn apply_effect(game: &mut Game, a: EffectApply) {
     game.apply_effects(fx);
 }
 
-// Damage of an instant harming effect, magic by the thrower for clouds.
+// Damage of an instant harming effect.
 fn harm_source(game: &mut Game, a: &EffectApply) -> DamageSource {
     let Some(origin) = a.origin else {
         return DamageSource::named("magic");
@@ -362,7 +362,7 @@ fn apply_instant(
     }
 }
 
-// Squared gap between two boxes, zero when they touch.
+// Squared gap between two boxes.
 fn box_distance_sqr(a: &Aabb, b: &Aabb) -> f64 {
     let gap = |amin: f64, amax: f64, bmin: f64, bmax: f64| (bmin - amax).max(amin - bmax).max(0.0);
     let (x, y, z) = (

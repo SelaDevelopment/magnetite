@@ -152,7 +152,7 @@ class TileMap {
     this.lit = new Map();
   }
 
-  // Cell coordinates to pixels, with the height in blocks.
+  // Cell coordinates to pixels.
   project(x, z, y) {
     return [
       this.originX + (x - z) * this.cell,
@@ -267,7 +267,7 @@ class TileMap {
     context.stroke();
   }
 
-  // The bright picture of one tile, without the parts that hills in front of it hide.
+  // The bright picture of one tile.
   litTile(tx, tz) {
     const key = `${tx},${tz}`;
     const known = this.lit.get(key);
@@ -297,7 +297,7 @@ class TileMap {
     return tile;
   }
 
-  // Every tile within four chunks of a player, by its group.
+  // Every tile within four chunks of a player.
   activeTiles() {
     const groups = [new Map(), new Map(), new Map(), new Map()];
     for (const player of this.players) {

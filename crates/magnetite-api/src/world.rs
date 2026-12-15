@@ -90,7 +90,7 @@ impl Direction {
 pub struct BlockPos {
     /// East is positive.
     pub x: i32,
-    /// Up is positive, the world floor is min_y.
+    /// Up is positive and the world floor is min_y.
     pub y: i32,
     /// South is positive.
     pub z: i32,
@@ -153,9 +153,9 @@ impl fmt::Display for BlockPos {
 /// Chunk coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub struct ChunkPos {
-    /// Chunk column along X, the block X divided by 16 rounded down.
+    /// Chunk column along X.
     pub x: i32,
-    /// Chunk column along Z, the block Z divided by 16 rounded down.
+    /// Chunk column along Z.
     pub z: i32,
 }
 
@@ -185,7 +185,7 @@ impl ChunkPos {
         (self.x >> 5, self.z >> 5)
     }
 
-    /// Packed form used by vanilla, with X in the low half and Z in the high half.
+    /// Packed form used by vanilla.
     pub const fn to_long(self) -> i64 {
         ((self.x as u32) as u64 | (((self.z as u32) as u64) << 32)) as i64
     }
@@ -275,7 +275,7 @@ pub struct Location {
     pub world: WorldId,
     /// Position in blocks.
     pub position: Vec3,
-    /// Yaw in degrees, zero faces south and it grows clockwise seen from above.
+    /// Yaw in degrees.
     pub yaw: f32,
     /// Pitch in degrees, negative looks up and positive looks down.
     pub pitch: f32,
@@ -309,7 +309,7 @@ impl Location {
         self.block_pos().chunk()
     }
 
-    /// Squared distance, or None if the worlds differ.
+    /// Squared distance.
     pub fn distance_squared(&self, other: &Location) -> Option<f64> {
         (self.world == other.world).then(|| self.position.distance_squared(other.position))
     }
@@ -386,7 +386,7 @@ pub trait World: Send + Sync {
     /// Block state at a position. Fails if the chunk is not loaded.
     fn block(&self, pos: BlockPos) -> Result<BlockState>;
 
-    /// Sets a block. Immediate inside your lease, deferred to P5 elsewhere.
+    /// Sets a block. Immediate inside your lease.
     fn set_block(&self, pos: BlockPos, state: BlockState) -> Result<WriteOutcome>;
 
     /// Sets a block now or fails with an out of lease error. Never defers.
@@ -395,7 +395,7 @@ pub trait World: Send + Sync {
     /// Players in this world.
     fn players(&self) -> Vec<PlayerHandle>;
 
-    /// Entities within a radius, from published positions.
+    /// Entities within a radius.
     fn entities_near(&self, center: Vec3, radius: f64) -> Vec<EntityHandle>;
 
     /// Spawns an entity. Returns an embryo whose setters apply before it appears.
@@ -404,7 +404,7 @@ pub trait World: Send + Sync {
     /// Consistent copy of a block region from the last published tick.
     fn snapshot_region(&self, min: BlockPos, max: BlockPos) -> Result<RegionSnapshot>;
 
-    /// Queues a bulk edit. Applied natively in P5, or at once inside your lease.
+    /// Queues a bulk edit. Applied natively in P5.
     fn apply_batch(&self, batch: BlockBatch) -> Result<BatchReceipt>;
 }
 

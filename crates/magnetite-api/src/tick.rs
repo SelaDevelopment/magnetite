@@ -6,11 +6,11 @@ use crate::tile::TileId;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum Phase {
-    /// P0 Ingest. Promotes loaded chunks, rebuilds the active tile set and drains input.
+    /// P0 Ingest. Promotes loaded chunks.
     Ingest = 0,
     /// P1 Global. Time, weather, world border, raids and global tasks.
     Global = 1,
-    /// P2 Players. Movement, digging, placing and commands, in four color sub-steps.
+    /// P2 Players. Movement, digging, placing and commands.
     Players = 2,
     /// P3 World. Block and fluid ticks, random ticks, spawning and tile tasks.
     World = 3,
@@ -56,7 +56,7 @@ impl Phase {
         }
     }
 
-    /// True for P2, P3 and P4, which run as four color sub-steps.
+    /// True for P2, P3 and P4.
     pub const fn is_colored(self) -> bool {
         matches!(self, Phase::Players | Phase::World | Phase::Entities)
     }
@@ -80,13 +80,13 @@ pub enum ExecutionContext {
         /// True when the Server thread borrows a blocked worker's lease.
         lent: bool,
     },
-    /// P1. World level state is live, chunks and entities are not.
+    /// P1. World level state is live.
     Global,
-    /// P5 with a whole world lease, replaying escaped operations.
+    /// P5 with a whole world lease.
     Commit,
     /// P6 on the Server thread. Everything is live and writable.
     MainWindow,
-    /// The Server thread between phases, holding no lease.
+    /// The Server thread between phases.
     ServerThread,
     /// The async pool.
     Async,
@@ -97,7 +97,7 @@ pub enum ExecutionContext {
 }
 
 impl ExecutionContext {
-    /// True on the Server thread, including while it borrows a lease.
+    /// True on the Server thread.
     pub const fn is_server_thread(self) -> bool {
         matches!(
             self,
@@ -115,7 +115,7 @@ impl ExecutionContext {
         )
     }
 
-    /// Phase this context belongs to, if any.
+    /// Phase this context belongs to.
     pub const fn phase(self) -> Option<Phase> {
         match self {
             ExecutionContext::Tile { phase, .. } => Some(phase),
@@ -151,10 +151,10 @@ impl fmt::Display for ExecutionContext {
 /// Which thread runs a listener or command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum Affinity {
-    /// Runs on the thread that fires it, under that thread's lease, with no handoff.
+    /// Runs on the thread that fires it.
     #[default]
     Inline,
-    /// Runs on the Server thread through lease lending, in order with legacy plugins.
+    /// Runs on the Server thread through lease lending.
     ServerThread,
 }
 

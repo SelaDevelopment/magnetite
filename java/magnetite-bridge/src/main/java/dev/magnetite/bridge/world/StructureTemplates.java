@@ -14,7 +14,7 @@ import java.util.concurrent.TimeoutException;
 import org.bukkit.Bukkit;
 import org.jspecify.annotations.Nullable;
 
-/** The host calls of op 138, the structure templates behind the structure manager. */
+/** The host calls of op 138. */
 public final class StructureTemplates {
 
     private static final int LOAD = 0;
@@ -71,11 +71,11 @@ public final class StructureTemplates {
         }
     }
 
-    /** The blocks and entities a placement makes, after palette, integrity, rotation and mirror. */
+    /** The blocks and entities a placement makes. */
     record Processed(List<BlockInfo> blocks, List<byte[]> entities) {
     }
 
-    /** How a plugin wants a template placed, the random parts already drawn. */
+    /** How a plugin wants a template placed. */
     record Request(int x, int y, int z, byte[] nbt, int palette, byte[] keep, int rotation, int mirror,
             boolean entities, long seed) {
 
@@ -107,7 +107,7 @@ public final class StructureTemplates {
         return r;
     }
 
-    /** Loads a template through the cache, then the generated folder, then the data packs. */
+    /** Loads a template through the cache. */
     static @Nullable Info load(String name, boolean register, boolean onlyCached) {
         HostCall.Result r = HostCall.call(HostCall.TEMPLATE, 0, new Wire.Writer().i32(LOAD).text(name)
                 .i32(register ? 1 : 0).i32(onlyCached ? 1 : 0).toBytes());
@@ -180,7 +180,7 @@ public final class StructureTemplates {
         return r.reader().i32() != 0;
     }
 
-    /** Works out what a placement would make, without changing a world. */
+    /** Works out what a placement would make. */
     static Processed process(Request request) {
         HostCall.Result r = HostCall.call(HostCall.TEMPLATE, 0, request.write(new Wire.Writer().i32(PROCESS)).toBytes());
         check(r, "process a structure");

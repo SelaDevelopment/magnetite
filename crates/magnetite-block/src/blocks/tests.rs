@@ -9,7 +9,7 @@ use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 use std::collections::HashMap;
 
-// Stone below y zero, air above, everything loaded.
+// Stone below y zero.
 struct Mem {
     blocks: HashMap<Pos, u32>,
     entities: HashMap<Pos, BlockEntity>,
@@ -127,7 +127,7 @@ fn ctx(pos: Pos, face: Dir, yaw: f32) -> PlaceContext {
     }
 }
 
-// Places a block like an item would, true when it went in.
+// Places a block like an item would.
 fn place(level: &mut Mem, name: &str, c: &PlaceContext) -> Option<u32> {
     let default = default_of(name);
     let b = behaviour(default);
@@ -157,7 +157,7 @@ fn use_ctx() -> UseContext {
     }
 }
 
-// South facing player, yaw zero.
+// South facing player.
 const SOUTH: f32 = 0.0;
 
 #[test]
@@ -208,7 +208,7 @@ fn slab_bottom_top_double() {
 #[test]
 fn stairs_make_corners() {
     let mut l = Mem::new();
-    // A stair facing north, then one to its west facing west makes a corner shape.
+    // A stair facing north.
     let a = place(
         &mut l,
         "minecraft:oak_stairs",
@@ -224,10 +224,10 @@ fn stairs_make_corners() {
     )
     .unwrap();
     assert_eq!(prop(b, "facing"), Some("west"));
-    // The second stair sits in front of the first, turned to the west, so the first gets an inner left corner.
+    // The second stair sits in front of the first.
     assert_eq!(prop(l.block([0, 1, 0]), "shape"), Some("inner_left"));
     assert_eq!(prop(l.block([0, 1, 1]), "shape"), Some("straight"));
-    // A stair behind the first one, turned to the east, makes an outer right corner.
+    // A stair behind the first one.
     let mut l = Mem::new();
     place(
         &mut l,

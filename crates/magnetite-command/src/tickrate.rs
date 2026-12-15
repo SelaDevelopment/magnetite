@@ -20,7 +20,7 @@ pub struct TickState {
     was_frozen: bool,
     /// Packets to send.
     pub out: Outbox,
-    /// Sprint reports waiting for the game, ticks per second and milliseconds per tick.
+    /// Sprint reports waiting for the game.
     pub reports: Vec<(i32, String)>,
 }
 
@@ -76,7 +76,7 @@ impl TickState {
         self.out.broadcast(&p);
     }
 
-    /// Sets the rate, at least one tick per second.
+    /// Sets the rate.
     pub fn set_rate(&mut self, rate: f32) {
         self.rate = rate.max(1.0);
         self.send_state();
@@ -88,7 +88,7 @@ impl TickState {
         self.send_state();
     }
 
-    /// Runs ticks while frozen, false when not frozen.
+    /// Runs ticks while frozen.
     pub fn step(&mut self, ticks: i32) -> bool {
         if !self.frozen {
             return false;
@@ -98,7 +98,7 @@ impl TickState {
         true
     }
 
-    /// Stops stepping, false when not stepping.
+    /// Stops stepping.
     pub fn stop_step(&mut self) -> bool {
         if self.steps > 0 {
             self.steps = 0;
@@ -109,7 +109,7 @@ impl TickState {
         }
     }
 
-    /// Starts a sprint, true when it interrupted another.
+    /// Starts a sprint.
     pub fn start_sprint(&mut self, ticks: i32) -> bool {
         let interrupted = self.sprint_left > 0;
         self.sprint_spent_ns = 0;
@@ -120,7 +120,7 @@ impl TickState {
         interrupted
     }
 
-    /// Stops a sprint, false when none runs.
+    /// Stops a sprint.
     pub fn stop_sprint(&mut self) -> bool {
         if self.sprint_left > 0 {
             self.finish_sprint();
@@ -147,7 +147,7 @@ impl TickState {
         self.set_frozen(f);
     }
 
-    /// Called at the start of every tick, true when the tick should run without waiting.
+    /// Called at the start of every tick.
     pub fn begin_tick(&mut self) -> bool {
         self.runs = !self.frozen || self.steps > 0;
         if self.steps > 0 {

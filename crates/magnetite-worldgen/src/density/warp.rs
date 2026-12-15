@@ -1,4 +1,4 @@
-// The domain warp density function, which samples its input at offset positions.
+// The domain warp density function.
 
 use super::DensityVolume;
 use super::sampler::{Sampler, SamplerContext, SamplerRef};
@@ -35,7 +35,7 @@ impl Sampler for ConstWarpSampler {
     }
 }
 
-/// Warp by sampled offsets, where a flat input ignores y.
+/// Warp by sampled offsets.
 pub(crate) struct WarpSampler {
     pub input: SamplerRef,
     pub offset_x: SamplerRef,

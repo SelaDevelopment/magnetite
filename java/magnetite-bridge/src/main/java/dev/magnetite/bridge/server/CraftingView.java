@@ -12,7 +12,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.jspecify.annotations.Nullable;
 
-/** A crafting grid for craft events, where slot 0 is the result like the menu in Rust. */
+/** A crafting grid for craft events. */
 final class CraftingView implements InvocationHandler {
 
     private final Inventory inner;
@@ -23,7 +23,7 @@ final class CraftingView implements InvocationHandler {
         this.small = small;
     }
 
-    /** Builds the grid, small for the 2x2 player inventory grid. */
+    /** Builds the grid. */
     static CraftingInventory of(boolean small, ItemStack result, ItemStack[] grid) {
         Inventory inner = new MagnetiteInventory(null, small ? InventoryType.CRAFTING : InventoryType.WORKBENCH,
                 small ? 5 : 10, null);

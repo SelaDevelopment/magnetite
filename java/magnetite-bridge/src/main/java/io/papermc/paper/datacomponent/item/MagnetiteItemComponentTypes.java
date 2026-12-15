@@ -25,7 +25,7 @@ public final class MagnetiteItemComponentTypes implements ItemComponentTypesBrid
     public MagnetiteItemComponentTypes() {
     }
 
-    /** Builds block state properties, which the API builder cannot fill. */
+    /** Builds block state properties. */
     public static BlockItemDataProperties blockState(Map<String, String> properties) {
         ItemComponentValues.BlockStateBuilder b = new ItemComponentValues.BlockStateBuilder();
         properties.forEach(b::property);

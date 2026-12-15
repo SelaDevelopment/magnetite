@@ -87,18 +87,18 @@ import net.minecraft.world.level.levelgen.structure.pieces.StructurePieceSeriali
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 import net.minecraft.world.level.storage.ServerLevelData;
 
-/** Upgrades region files of older versions with the vanilla fixers and generation tasks, and keeps the saves before and after. */
+/** Upgrades region files of older versions with the vanilla fixers and generation tasks. */
 public final class RetroDump {
     private RetroDump() {}
 
-    /** Data version of 1.17.1, the last one before the build height grew. */
+    /** Data version of 1.17.1. */
     private static final int BEFORE_HEIGHT = 2730;
-    /** Data version of 1.18.2, the form the tall chunks are handed over in. */
+    /** Data version of 1.18.2. */
     private static final int AFTER_HEIGHT = 2975;
-    /** Data version of 26.3, the last one whose full chunks rebuild their biomes. */
+    /** Data version of 26.3. */
     private static final int BEFORE_NOISE_BIOMES = 5023;
 
-    /** Blocks an untouched chunk of the older version may hold, everything else turns to stone. */
+    /** Blocks an untouched chunk of the older version may hold. */
     private static Set<Block> oldBlocks;
 
     private static NoiseBasedChunkGenerator generator;
@@ -108,7 +108,7 @@ public final class RetroDump {
     private static WorldGenContext context;
     private static BlendDump.World old;
 
-    /** The chunk map the level answers from, which only knows the random state and the region files. */
+    /** The chunk map the level answers from. */
     static final class SavedMap extends ChunkMap {
         private RandomState random;
         private ChunkGeneratorStructureState structures;
@@ -144,7 +144,7 @@ public final class RetroDump {
         public void checkConsistencyWithBlocks(final SectionPos sectionPos, final LevelChunkSection blockSection) {}
     }
 
-    /** A light engine that takes no work, since only blocks and biomes are compared. */
+    /** A light engine that takes no work. */
     static final class Dark extends ThreadedLevelLightEngine {
         private Dark(final LightChunkGetter chunks) {
             super(chunks, null, true, null, null);
@@ -184,7 +184,7 @@ public final class RetroDump {
         }
     }
 
-    /** One server run over a folder of region files, driven by the vanilla generation tasks. */
+    /** One server run over a folder of region files. */
     static final class Session implements GeneratingChunkMap {
         private final SimpleRegionStorage disk;
         private final Map<Long, Slot> slots = new HashMap<>();
@@ -195,7 +195,7 @@ public final class RetroDump {
             chunkMap.disk = disk;
         }
 
-        /** Brings a chunk to a status, with everything it needs around it. */
+        /** Brings a chunk to a status. */
         void run(final ChunkStatus target, final ChunkPos pos) {
             ChunkGenerationTask task = ChunkGenerationTask.create(this, target, pos);
             while (true) {
@@ -243,7 +243,7 @@ public final class RetroDump {
             } catch (Throwable t) {
                 done = CompletableFuture.failedFuture(t);
             }
-            // A failed step would leave the task waiting forever, so the tool ends here.
+            // A failed step would leave the task waiting forever.
             return done.whenComplete((chunk, error) -> {
                 if (error != null) {
                     DumpUtil.log("step " + step.targetStatus() + " of " + holder.getPos() + " failed");
@@ -284,7 +284,7 @@ public final class RetroDump {
         return SerializableChunkData.copyOf(level, chunk).write();
     }
 
-    /** A full chunk as 26.3 saved it, with its biomes per section and no blending data. */
+    /** A full chunk as 26.3 saved it. */
     private static CompoundTag chunkBeforeNoiseBiomes(final int x, final int z) {
         CompoundTag tag = save(old.oldChunk(x, z));
         for (Tag entry : tag.getListOrEmpty("sections")) {
@@ -309,7 +309,7 @@ public final class RetroDump {
         return tag;
     }
 
-    /** A full chunk as 1.17 saved it, sixteen sections above a floor of bedrock with a hole, a chest and maybe a mineshaft start. */
+    /** A full chunk as 1.17 saved it. */
     private static CompoundTag chunkBeforeHeight(final int x, final int z, final CompoundTag structures) {
         ProtoChunk chunk = old.oldChunk(x, z);
         BlockPos.MutableBlockPos at = new BlockPos.MutableBlockPos();
@@ -393,7 +393,7 @@ public final class RetroDump {
             level.getServer().getStructureTemplateManager(), seed, pos, level, anyBiome ? biome -> true : structure.value().biomes()::contains);
     }
 
-    /** The nearest chunk that starts a structure wholly below zero, which an upgrading chunk keeps. */
+    /** The nearest chunk that starts a structure wholly below zero. */
     private static ChunkPos buriedStart(final String name, final long seed) {
         Holder<StructureSet> set = access.lookupOrThrow(Registries.STRUCTURE_SET)
             .getOrThrow(ResourceKey.create(Registries.STRUCTURE_SET, Identifier.withDefaultNamespace(name)));
@@ -434,7 +434,7 @@ public final class RetroDump {
             });
     }
 
-    /** Entry point, the seed of the world and the seed its old chunks were made with. */
+    /** The seed of the world and the seed its old chunks were made with. */
     @SuppressWarnings("unchecked")
     public static void run(final String[] args) throws Exception {
         long seed = Long.parseLong(args[0]);
@@ -474,7 +474,7 @@ public final class RetroDump {
         System.exit(0);
     }
 
-    /** Fills in what loading, saving and the generation steps read from the level and its server. */
+    /** Fills in what loading. */
     private static void prepareLevel(final VanillaContext ctx, final DumpUtil.LevelStub stub, final RandomState random, final long seed)
             throws Exception {
         DumpUtil.set(level.getServer(), "registries", ctx.registries());
@@ -496,7 +496,7 @@ public final class RetroDump {
         DumpUtil.set(level.getChunkSource(), "lightEngine", new Dark(chunks));
     }
 
-    /** Chunks of 1.17 lie southwest of the middle, full chunks of 26.3 northwest, and the east is not generated yet. */
+    /** Chunks of 1.17 lie southwest of the middle. */
     private static void dump(final ChunkPos middle, final long seed, final long oldSeed) throws Exception {
         Path root = Path.of("oracle", "worldgen", "retro_" + seed + "_" + oldSeed);
         Map<ChunkPos, CompoundTag> saved = new LinkedHashMap<>();

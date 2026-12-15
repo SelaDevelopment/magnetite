@@ -1,4 +1,4 @@
-// Credit for a death, the statistics, scores and triggers of the killer and the rose of a wither.
+// Credit for a death.
 
 use crate::advancements::{Arg, DmgF, EntF};
 use crate::combat::is_tame;
@@ -12,7 +12,7 @@ use magnetite_command::score::{COLORS, Scoreboard};
 use magnetite_entity::{DamageSource, Effect, Kill, Store, Vec3, new_item};
 use magnetite_protocol::types::ItemStack;
 
-/// The same hit with the owner of the tame wolf behind it, who takes the credit.
+/// The same hit with the owner of the tame wolf behind it.
 pub(crate) fn with_tamer(entities: &mut Store<GameEntity>, mut src: DamageSource) -> DamageSource {
     let biter = src.attacker.and_then(|a| entities.get(a));
     if let Some(wolf) = biter.filter(|e| e.kind.name == "minecraft:wolf" && is_tame(e)) {
@@ -30,7 +30,7 @@ fn team_kill(board: &mut Scoreboard, prefix: &str, scorer: &str, other: &str) {
     }
 }
 
-// What the kill triggers read, the other side of the kill and the killing blow.
+// What the kill triggers read.
 fn facts(other: &GameEntity, src: &DamageSource) -> Vec<(&'static str, Arg)> {
     let blow = DmgF {
         kind: crate::survival::info::damage_info(src.kind).name,
@@ -158,7 +158,7 @@ impl Game {
         }
     }
 
-    // A wither leaves a rose where its victim died, or drops one.
+    // A wither leaves a rose where its victim died.
     fn wither_rose(&mut self, pos: Vec3) {
         let at = [
             pos.x.floor() as i32,

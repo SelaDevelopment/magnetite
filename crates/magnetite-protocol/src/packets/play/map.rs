@@ -26,7 +26,7 @@ pub struct MapDecoration {
 /// Changed rectangle of map colors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MapColorPatch {
-    /// Width, never zero.
+    /// Width.
     pub width: u8,
     pub height: u8,
     pub start_x: u8,
@@ -43,7 +43,7 @@ pub struct MapItemData {
     pub scale: i8,
     /// Map is locked.
     pub locked: bool,
-    /// Markers, none to leave unchanged.
+    /// Markers.
     pub decorations: Option<Vec<MapDecoration>>,
     /// Color changes.
     pub color_patch: Option<MapColorPatch>,

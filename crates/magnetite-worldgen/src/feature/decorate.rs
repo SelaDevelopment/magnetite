@@ -1,4 +1,4 @@
-// Biome decoration, the feature sorter and the step loop of the chunk generator.
+// Biome decoration.
 
 use super::placement::PlacedFeature;
 use super::pos::p;

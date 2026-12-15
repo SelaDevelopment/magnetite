@@ -90,7 +90,7 @@ public final class ItemCodec {
         return out.toByteArray();
     }
 
-    /** Finds the Magnetite stack behind a paper-api ItemStack, whose clone is its delegate. */
+    /** Finds the Magnetite stack behind a paper-api ItemStack. */
     static ItemStack unwrap(ItemStack stack) {
         if (stack instanceof StackMirror mirror) {
             return mirror.view();

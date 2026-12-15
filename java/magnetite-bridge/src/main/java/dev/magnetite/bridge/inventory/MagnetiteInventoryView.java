@@ -11,7 +11,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MenuType;
 import org.jspecify.annotations.Nullable;
 
-/** The open menu of a player, a top inventory over the player inventory. */
+/** The open menu of a player. */
 @SuppressWarnings({"deprecation", "removal"})
 public class MagnetiteInventoryView implements InventoryView {
 
@@ -25,9 +25,9 @@ public class MagnetiteInventoryView implements InventoryView {
     private final @Nullable MenuType menuType;
     /** Number Rust echoes for the menu this view opens. */
     final int token = TOKENS.incrementAndGet();
-    /** Window id of the Rust menu this view shows, zero until it opened. */
+    /** Window id of the Rust menu this view shows. */
     volatile int window;
-    /** Tick the open of this view was queued, minus one when not queued. */
+    /** Tick the open of this view was queued. */
     volatile long queued = -1;
 
     /** Creates a view. */
@@ -35,7 +35,7 @@ public class MagnetiteInventoryView implements InventoryView {
         this(player, top, bottom, title, null);
     }
 
-    /** Tells whether this view shows the open menu of a record, binding it on first sight. */
+    /** Tells whether this view shows the open menu of a record. */
     public boolean binds(MenuViews.State state) {
         if (state.window() == 0) {
             return false;
@@ -140,7 +140,7 @@ public class MagnetiteInventoryView implements InventoryView {
         if (rawSlot < n) {
             return rawSlot;
         }
-        // The bottom part lists main rows first, then the hotbar.
+        // The bottom part lists main rows first.
         int i = rawSlot - n;
         return i < 27 ? i + 9 : i - 27;
     }

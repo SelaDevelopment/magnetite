@@ -220,7 +220,7 @@ fn passable(view: &impl BlockView, x: i32, y: i32, z: i32) -> bool {
     !blocks::is_solid(s) && blocks::fluid(s) == blocks::Fluid::None
 }
 
-// Finds a spot, dropping to the ground below the random height.
+// Finds a spot.
 fn find_teleport(view: &impl BlockView, e: &mut GameEntity, diameter: f32) -> Option<Vec3> {
     let ty = magnetite_data::dims::type_of(e.dim);
     let (min_y, top) = (ty.min_y, ty.min_y + ty.logical_height - 1);
@@ -298,7 +298,7 @@ fn teleport_to(ctx: &mut PlayerCtx<'_, '_, '_>, to: Vec3) -> bool {
     true
 }
 
-/// Applies a finished food or drink, its nutrition and effects.
+/// Applies a finished food or drink.
 pub(crate) fn consume(ctx: &mut PlayerCtx<'_, '_, '_>, item: &ItemStack) {
     let tick = ctx.shared.tick;
     crate::advancements::fire(ctx.player, "minecraft:consume_item", || {

@@ -1,4 +1,4 @@
-// CRC32C component hashes, for the hashed stacks of container clicks.
+// CRC32C component hashes.
 
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::{ComponentValue, HashedStack, ItemStack};
@@ -22,7 +22,7 @@ fn table() -> &'static [u32; 256] {
     })
 }
 
-/// Incremental CRC32C, numbers little endian.
+/// Incremental CRC32C.
 #[derive(Default)]
 struct Hasher(Vec<u8>);
 
@@ -164,7 +164,7 @@ fn enchant_name(id: i32) -> Option<String> {
         .map(|e| e.id.clone())
 }
 
-/// Codec shaped node of a component, none for kinds without a mapping here.
+/// Codec shaped node of a component.
 pub fn component_node(name: &str, v: &ComponentValue) -> Option<Node> {
     Some(match (name, v) {
         (
@@ -527,13 +527,13 @@ fn attribute_node(a: &magnetite_protocol::types::AttributeEntry) -> Option<Node>
     Some(Node::Map(m))
 }
 
-/// Hash of a stack component, none when its codec form is not known here.
+/// Hash of a stack component.
 pub fn component_hash(kind: i32, v: &ComponentValue) -> Option<i32> {
     let name = magnetite_data::registries::DATA_COMPONENT_TYPE.name(kind as u32)?;
     component_node(name.trim_start_matches("minecraft:"), v).map(|n| hash(&n) as i32)
 }
 
-/// True when the client hashes describe the stack, comparing every component hash we can compute.
+/// True when the client hashes describe the stack.
 pub fn matches_hashed(h: &HashedStack, s: &ItemStack) -> bool {
     match h {
         HashedStack::Empty => s.is_empty(),

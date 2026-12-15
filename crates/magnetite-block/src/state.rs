@@ -27,7 +27,7 @@ pub fn is(state: u32, block: &str) -> bool {
     n == block || n.strip_prefix("minecraft:") == Some(block)
 }
 
-/// Default state of a block by name, air when unknown.
+/// Default state of a block by name.
 pub fn default_of(name: &str) -> u32 {
     blocks::default_state(name).unwrap_or(0)
 }
@@ -56,17 +56,17 @@ pub fn has(state: u32, key: &str) -> bool {
     info(state).properties.iter().any(|(k, _)| *k == key)
 }
 
-/// Boolean property, false when missing.
+/// Boolean property.
 pub fn flag(state: u32, key: &str) -> bool {
     prop(state, key) == Some("true")
 }
 
-/// Integer property, zero when missing.
+/// Integer property.
 pub fn int(state: u32, key: &str) -> i32 {
     prop(state, key).and_then(|v| v.parse().ok()).unwrap_or(0)
 }
 
-/// The state with one property changed, unchanged when the property or value is unknown.
+/// The state with one property changed.
 pub fn with(state: u32, key: &str, value: &str) -> u32 {
     let b = info(state);
     let mut stride = 1;

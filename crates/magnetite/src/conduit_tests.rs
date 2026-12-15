@@ -1,4 +1,4 @@
-// In process checks of conduits, their frame, the power they give and the mobs they hunt.
+// In process checks of conduits.
 
 use super::*;
 use crate::game::test_server::TestServer;
@@ -12,10 +12,10 @@ fn state(name: &str) -> u32 {
     default_state(name).expect("block")
 }
 
-// Every server of the process shares the pulses, so these checks run one after another.
+// Every server of the process shares the pulses.
 static TURN: Mutex<()> = Mutex::new(());
 
-// A pool with a conduit in the middle, the frame blocks come first in the order of the cube.
+// A pool with a conduit in the middle.
 fn pool(name: &str, frame: usize) -> (MutexGuard<'static, ()>, TestServer, i32, Pos) {
     let turn = TURN.lock();
     PULSES.lock().clear();

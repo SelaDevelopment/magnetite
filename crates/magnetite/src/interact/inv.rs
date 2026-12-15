@@ -15,7 +15,7 @@ use magnetite_protocol::types::{ComponentValue, ItemStack, TypedEntityData};
 use magnetite_world::ChunkPos;
 use std::sync::atomic::Ordering;
 
-/// Drops a stack as an item entity at the player, thrown along their view from a hand.
+/// Drops a stack as an item entity at the player.
 pub(super) fn throw(ctx: &mut PlayerCtx<'_, '_, '_>, item: ItemStack, from_hand: bool) {
     if item.is_empty() {
         return;
@@ -162,7 +162,7 @@ fn try_pick(ctx: &mut PlayerCtx<'_, '_, '_>, picked: ItemStack) {
     }
 }
 
-/// Handles pick block, middle click on a block.
+/// Handles pick block.
 pub(super) fn pick_block(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Ok(pkt) = PickItemFromBlock::decode(&mut &body[..]) else {
         return;
@@ -206,7 +206,7 @@ pub(super) fn pick_block(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     try_pick(ctx, picked);
 }
 
-// Item that picks an entity, spawn eggs for mobs and the item of dropped stacks.
+// Item that picks an entity.
 fn pick_result(ctx: &PlayerCtx<'_, '_, '_>, id: i32, kind: &str, chunk: ChunkPos) -> ItemStack {
     if kind == "minecraft:item" && ctx.lease.covers(chunk) {
         // Safe because the entity is in this lease and is not the player.
@@ -230,7 +230,7 @@ fn pick_result(ctx: &PlayerCtx<'_, '_, '_>, id: i32, kind: &str, chunk: ChunkPos
     ItemStack::empty()
 }
 
-/// Handles pick entity, middle click on an entity.
+/// Handles pick entity.
 pub(super) fn pick_entity(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let Ok(pkt) = PickItemFromEntity::decode(&mut &body[..]) else {
         return;

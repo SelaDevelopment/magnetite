@@ -1,4 +1,4 @@
-// Saves of older versions upgraded chunk by chunk, compared with the vanilla fixers and generation steps.
+// Saves of older versions upgraded chunk by chunk.
 
 use magnetite_anvil::{BiomeUpgrade, ChunkStorage, Compression, ProtoData, read_proto, stage_of};
 use magnetite_chunkgen::ChunkGen;
@@ -23,7 +23,7 @@ fn fixture() -> PathBuf {
         .join(format!("retro_{SEED}_{OLD_SEED}"))
 }
 
-// The middle chunk of a case, none without the vanilla data.
+// The middle chunk of a case.
 fn case(name: &str) -> Option<ChunkPos> {
     let Ok(list) = std::fs::read_to_string(fixture().join("cases.txt")) else {
         magnetite_data::skip_test("the retrogen saves are missing, run cargo xtask fixtures");
@@ -35,7 +35,7 @@ fn case(name: &str) -> Option<ChunkPos> {
     Some(ChunkPos::new(next(), next()))
 }
 
-// The chunks around the middle as the pipeline delivers them, with the ores that landed later.
+// The chunks around the middle as the pipeline delivers them.
 fn deliver(cg: &ChunkGen, middle: ChunkPos) -> HashMap<ChunkPos, Chunk> {
     let want =
         (-1..=1).flat_map(|dx| (-1..=1).map(move |dz| ChunkPos::new(middle.x + dx, middle.z + dz)));
@@ -73,7 +73,7 @@ fn ticks(list: &[ScheduledTick]) -> BTreeSet<([i32; 3], u32, i64)> {
     list.iter().map(|t| (t.pos, t.kind, t.due)).collect()
 }
 
-// Structure starts with their piece count, then the chunks every reference points to.
+// Structure starts with their piece count.
 type Structures = (BTreeSet<(String, usize)>, BTreeSet<(String, i64)>);
 
 fn structures(tag: &Compound) -> Structures {

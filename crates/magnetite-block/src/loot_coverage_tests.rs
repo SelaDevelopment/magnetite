@@ -104,7 +104,7 @@ fn every_vanilla_block_table_condition_kind_is_supported() {
             check(&mut level, c, &path, &mut missing);
         }
     }
-    // Predicate files are whole conditions, block loot and block contexts read them.
+    // Predicate files are whole conditions.
     for path in files::list("predicate/") {
         let Some(p) = files::data_json(&path) else {
             continue;

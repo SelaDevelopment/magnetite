@@ -20,7 +20,7 @@ pub struct EntitySnapshot {
     pub location: Location,
     /// Velocity in blocks per tick.
     pub velocity: Vec3,
-    /// Health, if the entity has health.
+    /// Health.
     pub health: Option<f32>,
     /// Tick the values were published in.
     pub tick: u64,
@@ -39,7 +39,7 @@ pub struct PlayerSnapshot {
     pub ping: Duration,
 }
 
-/// Block states of a box from one published tick, stored by Y, then Z, then X.
+/// Block states of a box from one published tick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RegionSnapshot {
     min: BlockPos,
@@ -74,7 +74,7 @@ impl RegionSnapshot {
         self.min
     }
 
-    /// Highest corner, inclusive.
+    /// Highest corner.
     pub fn max(&self) -> BlockPos {
         self.max
     }
@@ -119,7 +119,7 @@ impl RegionSnapshot {
         Some((dy * sz as usize + dz) * sx as usize + dx)
     }
 
-    /// State at a position, or None outside the box.
+    /// State at a position.
     pub fn get(&self, pos: BlockPos) -> Option<BlockState> {
         self.index(pos).map(|i| self.states[i])
     }

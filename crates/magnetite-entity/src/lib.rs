@@ -201,12 +201,12 @@ impl<T> Default for Store<T> {
 }
 
 impl<T> Store<T> {
-    /// Reserves a fresh network id, never reused, from any thread.
+    /// Reserves a fresh network id.
     pub fn reserve_id(&self) -> i32 {
         self.next_id.fetch_add(1, Ordering::Relaxed)
     }
 
-    /// The id counter, shared with code that reserves ids outside the store.
+    /// The id counter.
     pub fn id_source(&self) -> Arc<AtomicI32> {
         self.next_id.clone()
     }
@@ -254,7 +254,7 @@ impl<T> Store<T> {
         self.slots[s as usize].data.get_mut().as_mut()
     }
 
-    /// Exclusive access to two entities at once, none when one is gone or both are the same.
+    /// Exclusive access to two entities at once.
     pub fn get_pair(&mut self, a: i32, b: i32) -> Option<(&mut T, &mut T)> {
         let at = |id| self.index.get(&id).map(|s| *s as usize);
         let (a, b) = (at(a)?, at(b)?);
@@ -265,13 +265,13 @@ impl<T> Store<T> {
     /// # Safety
     #[allow(clippy::mut_from_ref)]
     pub unsafe fn get_unchecked(&self, id: i32) -> Option<&mut T> {
-        // Exclusive access through a shared borrow, sound while the caller owns the entity lease.
+        // Exclusive access through a shared borrow.
         unsafe { (&mut *self.slot(id)?.data.get()).as_mut() }
     }
 
     /// # Safety
     pub unsafe fn get_shared(&self, id: i32) -> Option<&T> {
-        // Shared access through a shared borrow, sound while no thread mutates the entity.
+        // Shared access through a shared borrow.
         unsafe { (&*self.slot(id)?.data.get()).as_ref() }
     }
 

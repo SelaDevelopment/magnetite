@@ -21,7 +21,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.inventory.MerchantRecipe;
 import org.junit.jupiter.api.Test;
 
-/** Profile records, plugin merchant trades and item frame map viewers as the host calls send them. */
+/** Profile records. */
 class PlayerLinkTest {
 
     private static Player player(int id) {
@@ -61,7 +61,7 @@ class PlayerLinkTest {
         shop.trader(steve);
         assertSame(shop, PluginMerchant.tradingWith(steve));
         assertNull(PluginMerchant.tradingWith(player(8)));
-        /** Player 7 traded the first offer twice and the second once, player 9 never trades. */
+        /** Player 7 traded the first offer twice and the second once. */
         Wire.Writer w = new Wire.Writer().i32(2);
         w.i32(7).i32(1).i32(3);
         w.i32(0).i32(1).i32(-1);

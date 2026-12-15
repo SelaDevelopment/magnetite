@@ -15,7 +15,7 @@ use magnetite_protocol::packets::play::BlockDestruction;
 const BREAKS_DOORS: &str = "CanBreakDoors";
 /// Level event of a zombie banging on a wooden door.
 const BANG: i32 = 1019;
-/// Swing ticks of an attack, a swinging zombie does not swing again.
+/// Swing ticks of an attack.
 const SWING: i32 = 6;
 /// Ticks a door lasts.
 const DOOR_TICKS: i32 = 240;
@@ -26,7 +26,7 @@ const LOOK_AGAIN: u64 = 20;
 /// Blocks around a spot that are searched for a point of interest.
 const POI_RANGE: i32 = 10;
 
-// Vanilla closerToCenterThan, the block center lies within a distance.
+// The block center lies within a distance.
 fn near_center(p: [i32; 3], to: Vec3, dist: f64) -> bool {
     Vec3::from_array(center(p)).distance_sqr(to) < dist * dist
 }
@@ -40,7 +40,7 @@ fn section(p: [i32; 3]) -> [i32; 3] {
 pub(crate) struct VillageWalk {
     // The point it walks to.
     poi: [i32; 3],
-    // Points it has been to, the oldest first.
+    // Points it has been to.
     visited: Vec<[i32; 3]>,
     path: Vec<[i32; 3]>,
     // Section and tick of the last search that found no village.
@@ -48,7 +48,7 @@ pub(crate) struct VillageWalk {
 }
 
 impl VillageWalk {
-    /// Vanilla canUse, finds a point of the village and a path to it.
+    /// Finds a point of the village and a path to it.
     pub(crate) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
         if self.visited.len() > 15 {
             self.visited.remove(0);
@@ -124,7 +124,7 @@ impl VillageWalk {
         true
     }
 
-    /// Vanilla canContinueToUse, until it is close to the point.
+    /// Vanilla canContinueToUse.
     pub(crate) fn can_continue<P>(&self, e: &mut Entity<P>) -> bool {
         let reach = f64::from(e.size().width) + 4.0;
         !e.m().nav.is_done() && !near_center(self.poi, e.pos, reach)
@@ -135,7 +135,7 @@ impl VillageWalk {
         nav::follow_path(e, std::mem::take(&mut self.path), 1.0);
     }
 
-    /// Vanilla stop, the point counts as visited unless something else came up.
+    /// The point counts as visited unless something else came up.
     pub(crate) fn stop<P>(&mut self, e: &mut Entity<P>) {
         if e.m().nav.is_done() || near_center(self.poi, e.pos, 4.0) {
             self.visited.push(self.poi);
@@ -143,7 +143,7 @@ impl VillageWalk {
     }
 }
 
-// The way to a block or as close as it gets, at least the block the mob stands on.
+// The way to a block or as close as it gets.
 fn path_to<P>(e: &mut Entity<P>, level: &impl Level, to: [i32; 3]) -> Vec<[i32; 3]> {
     let here = containing(e.pos.to_array());
     nav::plan(e, level, random_pos::bottom_center(to)).unwrap_or_else(|| vec![here])
@@ -176,7 +176,7 @@ impl BreakDoor {
         nav::mob_door(s) && prop(s, "open") == Some("false")
     }
 
-    /// Vanilla canUse, the mob bumped into a closed door on its path.
+    /// The mob bumped into a closed door on its path.
     pub(crate) fn can_use<P>(&mut self, e: &mut Entity<P>, level: &impl Level) -> bool {
         if !e.horizontal_collision || e.m().nav.is_done() {
             return false;
@@ -214,12 +214,12 @@ impl BreakDoor {
         self.time = 0;
     }
 
-    /// Vanilla stop, the cracks go away.
+    /// The cracks go away.
     pub(crate) fn stop<P>(&self, e: &Entity<P>, fx: &mut Vec<Effect>) {
         self.cracks(e, -1, fx);
     }
 
-    /// Vanilla tick, bangs on the door until it falls.
+    /// Bangs on the door until it falls.
     pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
         self.swing = (self.swing - 1).max(0);
         if e.rng.next_int(20) == 0 {

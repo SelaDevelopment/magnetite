@@ -1,9 +1,9 @@
-// Libraries folders for the JVM tests, made from the bridge bundle.
+// Libraries folders for the JVM tests.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// The authlib jar cached for tests, the plugin cache copy or the one the vanilla extract unpacked.
+/// The authlib jar cached for tests.
 pub(crate) fn cached_authlib() -> Option<PathBuf> {
     let generated = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../generated");
     let v = crate::authlib::VERSION;
@@ -17,7 +17,7 @@ pub(crate) fn cached_authlib() -> Option<PathBuf> {
     .find(|p| p.is_file())
 }
 
-/// Ends the whole test process when the test runs five minutes, dropping the sender stops the watch.
+/// Ends the whole test process when the test runs five minutes.
 pub(crate) fn watchdog(what: &str) -> std::sync::mpsc::Sender<()> {
     let what = what.to_owned();
     let (alive, watch) = std::sync::mpsc::channel::<()>();
@@ -32,7 +32,7 @@ pub(crate) fn watchdog(what: &str) -> std::sync::mpsc::Sender<()> {
     alive
 }
 
-/// A fresh libraries folder with the bridge jars, the fallback markers and this authlib jar.
+/// A fresh libraries folder with the bridge jars.
 pub(crate) fn with_authlib(bundle: &Path, dir: &Path, authlib: &Path) -> PathBuf {
     let _ = fs::remove_dir_all(dir);
     link_jars(bundle, dir);

@@ -4,17 +4,17 @@ use serde_json::json;
 use std::net::SocketAddr;
 use uuid::Uuid;
 
-/// Plugin hook for server list pings, called on a network thread.
+/// Plugin hook for server list pings.
 pub trait PingHook: Send + Sync {
-    /// True when a plugin listens to pings, checked before any payload is built.
+    /// True when a plugin listens to pings.
     fn listening(&self) -> bool;
-    /// Fires the ping event. None when nobody could answer, else the answer, flags first.
+    /// Fires the ping event. None when nobody could answer.
     fn ping(&self, payload: &[u8]) -> Option<Vec<u8>>;
 }
 
-/// Result flag of a ping, a listener cancelled it and the client gets no answer.
+/// A listener cancelled it and the client gets no answer.
 pub const CANCELLED: u8 = 1;
-/// Result flag of a ping, the player list is hidden.
+/// The player list is hidden.
 pub const HIDE_PLAYERS: u8 = 2;
 
 /// What a status answer says.
@@ -30,9 +30,9 @@ pub struct Status {
     pub version: String,
     /// Protocol number.
     pub protocol: i32,
-    /// Server icon as a data URL, empty for none.
+    /// Server icon as a data URL.
     pub favicon: String,
-    /// How to reach the server owner, empty for none.
+    /// How to reach the server owner.
     pub contact: String,
     /// Listed names with their ids.
     pub sample: Vec<(String, Uuid)>,
@@ -40,12 +40,12 @@ pub struct Status {
     pub hide_players: bool,
 }
 
-/// Who asked, from the connection and its handshake.
+/// Who asked.
 #[derive(Debug, Clone)]
 pub struct Client<'a> {
     /// Remote address.
     pub addr: SocketAddr,
-    /// Host the client typed, empty when unknown.
+    /// Host the client typed.
     pub host: &'a str,
     /// Port the client typed.
     pub port: u16,
@@ -103,7 +103,7 @@ impl In<'_> {
     }
 }
 
-/// The ping event payload, the client then the answer the server would give.
+/// The ping event payload.
 pub fn payload(client: &Client<'_>, s: &Status) -> Vec<u8> {
     let mut o = Out(Vec::new());
     let ip = match client.addr.ip() {

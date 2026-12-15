@@ -10,7 +10,7 @@ fn read_json(path: &str) -> Option<serde_json::Value> {
     magnetite_data::files::data_json(path)
 }
 
-// Whether an item id is in a supported_items style value, an id, a tag or a list.
+// Whether an item id is in a supported_items style value.
 fn matches_items(v: &serde_json::Value, item: &str) -> bool {
     match v {
         serde_json::Value::String(s) => match s.strip_prefix('#') {

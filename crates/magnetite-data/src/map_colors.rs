@@ -24,7 +24,7 @@ fn table() -> &'static Table {
     })
 }
 
-/// Map color id of a block state, zero for no color.
+/// Map color id of a block state.
 pub fn of_state(state: u32) -> u8 {
     table().states.get(state as usize).copied().unwrap_or(0)
 }

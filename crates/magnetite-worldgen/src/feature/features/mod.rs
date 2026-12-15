@@ -26,7 +26,7 @@ pub(crate) use crate::feature::region::Region;
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Parses a configured feature of the given type, none when the type is not ported.
+/// Parses a configured feature of the given type.
 pub fn parse(t: &str, v: &Value) -> Option<Arc<dyn Feature>> {
     Some(match t {
         "ore" => ore::parse_ore(v),

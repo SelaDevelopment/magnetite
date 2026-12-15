@@ -30,7 +30,7 @@ public final class EntityTypeTag implements Tag<EntityType> {
         this.values = Collections.unmodifiableSet(values);
     }
 
-    // Every entity type tag by key, read once from the registry and tag snapshots.
+    // Every entity type tag by key.
     private static Map<NamespacedKey, EntityTypeTag> tags() {
         Map<NamespacedKey, EntityTypeTag> out = loaded;
         if (out != null) {
@@ -54,7 +54,7 @@ public final class EntityTypeTag implements Tag<EntityType> {
             names = Native.registrySnapshot(REGISTRY);
             tags = Native.tagSnapshot(REGISTRY);
         } catch (RuntimeException | LinkageError e) {
-            // No native table, such as in unit tests, means no tags.
+            // No native table means no tags.
             return null;
         }
         if (names == null || tags == null) {

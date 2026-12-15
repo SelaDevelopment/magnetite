@@ -4,7 +4,7 @@ use crate::selector::Target;
 use magnetite_text::Component;
 use uuid::Uuid;
 
-/// Access to the server lists. Servers lock them per use, so plugins can read them meanwhile.
+/// Access to the server lists. Servers lock them per use.
 pub type ListsGuard<'a> = Box<dyn std::ops::DerefMut<Target = Lists> + 'a>;
 
 /// World difficulty.
@@ -63,11 +63,11 @@ pub struct WeatherData {
     pub raining: bool,
     /// The thunder the cycle aims for.
     pub thundering: bool,
-    /// Rain level now, from zero to one.
+    /// Rain level now.
     pub rain_level: f32,
     /// Rain level of the last tick.
     pub o_rain_level: f32,
-    /// Thunder level now, from zero to one.
+    /// Thunder level now.
     pub thunder_level: f32,
     /// Thunder level of the last tick.
     pub o_thunder_level: f32,
@@ -79,7 +79,7 @@ impl WeatherData {
         self.rain_level > 0.2
     }
 
-    /// True when the sky thunders, the thunder level weighed by the rain.
+    /// True when the sky thunders.
     pub fn is_thundering(&self) -> bool {
         f64::from(self.thunder_level * self.rain_level) > 0.9
     }
@@ -151,7 +151,7 @@ pub struct WorldState {
     pub spawn: [i32; 3],
     /// World spawn yaw and pitch.
     pub spawn_rot: [f32; 2],
-    /// Idle kick minutes, zero for never.
+    /// Idle kick minutes.
     pub idle_timeout: i32,
     /// Whether autosave runs.
     pub autosave: bool,
@@ -222,14 +222,14 @@ pub struct TpsReport {
     pub uptime: u64,
 }
 
-/// Memory of the server process for the memory command, in bytes.
+/// Memory of the server process for the memory command.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct MemoryReport {
-    /// Resident memory of the process as panels and top show it, None where unknown.
+    /// Resident memory of the process as panels and top show it.
     pub resident: Option<u64>,
     /// Highest resident memory since start.
     pub peak: Option<u64>,
-    /// What the Java side last reported, when plugins run.
+    /// What the Java side last reported.
     pub java: Option<JavaMemory>,
     /// Online players.
     pub players: usize,
@@ -239,18 +239,18 @@ pub struct MemoryReport {
     pub chunks: usize,
 }
 
-/// Memory the Java side of the plugin bridge holds, in bytes.
+/// Memory the Java side of the plugin bridge holds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct JavaMemory {
     /// Heap in use, live objects and garbage not collected yet.
     pub heap_used: u64,
     /// Heap the JVM holds from the system.
     pub heap_committed: u64,
-    /// Largest heap allowed, the Xmx setting.
+    /// Largest heap allowed.
     pub heap_max: u64,
     /// Classes, compiled code and other JVM memory outside the heap.
     pub non_heap: u64,
-    /// Direct and mapped buffers, such as Netty's.
+    /// Direct and mapped buffers.
     pub buffers: u64,
 }
 
@@ -269,13 +269,13 @@ pub trait Server {
     fn ping(&self, _player: i32) -> Option<i32> {
         None
     }
-    /// Every entity, players included.
+    /// Every entity.
     fn entities(&self) -> Vec<Target>;
     /// Sends a system message to a player.
     fn tell(&mut self, player: i32, msg: Component);
     /// Writes a line to the console.
     fn console(&mut self, line: String);
-    /// Writes a line to the server log, even while the console source is RCON.
+    /// Writes a line to the server log.
     fn log(&mut self, line: String) {
         self.console(line);
     }
@@ -289,7 +289,7 @@ pub trait Server {
     }
     /// Kicks players off the whitelist when it is enforced.
     fn kick_unlisted(&mut self) {}
-    /// Puts players in the default game mode when it is forced, returns how many changed.
+    /// Puts players in the default game mode when it is forced.
     fn enforce_game_mode(&mut self) -> i32 {
         0
     }
@@ -297,7 +297,7 @@ pub trait Server {
     fn kick(&mut self, player: i32, reason: Component);
     /// Changes a player game mode.
     fn set_game_mode(&mut self, player: i32, mode: GameMode);
-    /// Moves an entity, keeping its rotation when none is given.
+    /// Moves an entity.
     fn teleport(&mut self, id: i32, pos: [f64; 3], rot: Option<[f32; 2]>);
     /// Spawns an entity.
     fn summon(
@@ -307,7 +307,7 @@ pub trait Server {
     ) -> Result<Target, crate::dispatch::CommandError>;
     /// Kills an entity.
     fn kill(&mut self, id: i32);
-    /// Sets a block, false outside the loaded world.
+    /// Sets a block.
     fn set_block(&mut self, pos: [i32; 3], state: u32) -> bool;
     /// Block state at a position.
     fn block(&self, pos: [i32; 3]) -> Option<u32>;
@@ -319,7 +319,7 @@ pub trait Server {
     fn title(&mut self, player: i32, kind: TitleKind);
     /// Stops the server.
     fn stop(&mut self);
-    /// Saves the world, false on failure.
+    /// Saves the world.
     fn save(&mut self, flush: bool) -> bool;
     /// Player slots.
     fn max_players(&self) -> usize;
@@ -333,11 +333,11 @@ pub trait Server {
     fn set_property(&mut self, key: &str, value: &str);
     /// World settings.
     fn world(&mut self) -> &mut WorldState;
-    /// Asks plugins about a clock jump of the time command. None when cancelled, else the ticks.
+    /// Asks plugins about a clock jump of the time command. None when cancelled.
     fn time_skip(&mut self, ticks: i64) -> Option<i64> {
         Some(ticks)
     }
-    /// Operators, whitelist and bans, held only while the guard lives.
+    /// Operators, whitelist and bans.
     fn lists(&mut self) -> ListsGuard<'_>;
     /// The account a profile argument name stands for.
     fn profile_by_name(&mut self, name: &str) -> crate::usercache::NameLookup {
@@ -380,30 +380,30 @@ pub trait Server {
     fn memory(&self) -> MemoryReport {
         MemoryReport::default()
     }
-    /// Gives items to a player, what does not fit is dropped.
+    /// Gives items to a player.
     fn give_item(&mut self, _player: i32, _item: &str, _count: i32) {}
-    /// Counts or removes items by id or tag, a negative max only counts, zero tests.
+    /// Counts or removes items by id or tag.
     fn clear_items(&mut self, _player: i32, _item: Option<&str>, _max: i32) -> i32 {
         0
     }
-    /// Sets a slot by vanilla slot name such as hotbar.0, false for an invalid slot.
+    /// Sets a slot by vanilla slot name such as hotbar.0.
     fn set_slot(&mut self, _player: i32, _slot: &str, _item: &str, _count: i32) -> bool {
         false
     }
-    /// Unlocks or locks recipes, no names means all, returns how many changed.
+    /// Unlocks or locks recipes.
     fn recipes(&mut self, _player: i32, _unlock: bool, _names: &[String]) -> i32 {
         0
     }
-    /// Carries out an effect, experience, damage or attribute request, answering with a value.
+    /// Carries out an effect, experience, damage or attribute request.
     fn survival(
         &mut self,
         _op: crate::survival::SurvivalOp,
     ) -> Result<f64, crate::dispatch::CommandError> {
         Err(crate::lang::text("Not supported by this server").into())
     }
-    /// World settings, read only.
+    /// World settings.
     fn world_ref(&self) -> &WorldState;
-    /// The command state, read only.
+    /// The command state.
     fn cmd(&self) -> &crate::state::CommandState {
         &self.world_ref().cmd
     }
@@ -411,11 +411,11 @@ pub trait Server {
     fn cmd_mut(&mut self) -> &mut crate::state::CommandState {
         &mut self.world().cmd
     }
-    /// Saved data of an entity, none for unknown entities.
+    /// Saved data of an entity.
     fn entity_nbt(&self, _id: i32) -> Option<magnetite_nbt::Compound> {
         None
     }
-    /// Replaces saved data of an entity, false when not possible.
+    /// Replaces saved data of an entity.
     fn set_entity_nbt(&mut self, _id: i32, _tag: &magnetite_nbt::Compound) -> bool {
         false
     }
@@ -423,7 +423,7 @@ pub trait Server {
     fn block_entity_nbt(&self, _pos: [i32; 3]) -> Option<magnetite_nbt::Compound> {
         None
     }
-    /// Replaces the saved data of a block entity, false when there is none.
+    /// Replaces the saved data of a block entity.
     fn set_block_entity_nbt(&mut self, _pos: [i32; 3], _tag: &magnetite_nbt::Compound) -> bool {
         false
     }
@@ -431,7 +431,7 @@ pub trait Server {
     fn eye_height(&self, _id: i32) -> f64 {
         1.62
     }
-    /// Height of a heightmap at a column, none when the chunk is not loaded.
+    /// Height of a heightmap at a column.
     fn height(&self, _heightmap: &str, _x: i32, _z: i32) -> Option<i32> {
         None
     }
@@ -443,15 +443,15 @@ pub trait Server {
     fn biome_at(&self, _pos: [i32; 3]) -> Option<String> {
         None
     }
-    /// Tests an environment attribute check at a position, false when it cannot be read.
+    /// Tests an environment attribute check at a position.
     fn attribute_check(&self, _check: &serde_json::Value, _pos: [f64; 3]) -> bool {
         false
     }
-    /// One entity by id, none when it is not loaded or dead.
+    /// One entity by id.
     fn entity(&self, id: i32) -> Option<Target> {
         self.entities().into_iter().find(|t| t.id == id)
     }
-    /// Entities related to an entity, such as vehicle, passengers, owner or target.
+    /// Entities related to an entity.
     fn relation(&self, _id: i32, _relation: &str) -> Vec<i32> {
         Vec::new()
     }
@@ -459,7 +459,7 @@ pub trait Server {
     fn dimension_of(&self, _id: i32) -> String {
         "minecraft:overworld".to_owned()
     }
-    /// Moves an entity to a position in another dimension, false when it cannot.
+    /// Moves an entity to a position in another dimension.
     fn teleport_to_dimension(
         &mut self,
         _id: i32,
@@ -482,9 +482,9 @@ pub trait Server {
     ) -> Result<Target, crate::dispatch::CommandError> {
         self.summon(kind, pos)
     }
-    /// Rolls the loot an owner still holds back, before a command reads its slots.
+    /// Rolls the loot an owner still holds back.
     fn open_slots(&mut self, _owner: magnetite_entity::slot_source::SlotOwner) {}
-    /// Saved form of the stack in a numbered slot, empty for an empty slot, none when there is no such slot.
+    /// Saved form of the stack in a numbered slot.
     fn item_slot(
         &self,
         _owner: magnetite_entity::slot_source::SlotOwner,
@@ -492,7 +492,7 @@ pub trait Server {
     ) -> Option<magnetite_nbt::Compound> {
         None
     }
-    /// Puts a saved stack into a numbered slot, false when the slot refuses it.
+    /// Puts a saved stack into a numbered slot.
     fn set_item_slot(
         &mut self,
         _owner: magnetite_entity::slot_source::SlotOwner,
@@ -501,7 +501,7 @@ pub trait Server {
     ) -> bool {
         false
     }
-    /// Writes back a saved stack whose contents changed where it lies, a plain set by default.
+    /// Writes back a saved stack whose contents changed where it lies.
     fn put_item_slot(
         &mut self,
         owner: magnetite_entity::slot_source::SlotOwner,
@@ -514,15 +514,15 @@ pub trait Server {
     fn is_container(&self, _pos: [i32; 3]) -> bool {
         false
     }
-    /// Concrete slot names a slot or wildcard such as container.* stands for, none when invalid.
+    /// Concrete slot names a slot or wildcard such as container.* stands for.
     fn slot_names(&self, _holder: &SlotHolder, _slots: &str) -> Option<Vec<String>> {
         None
     }
-    /// Saved form of the stack in a slot, empty for an empty slot, none for an invalid one.
+    /// Saved form of the stack in a slot.
     fn get_slot(&self, _holder: &SlotHolder, _slot: &str) -> Option<magnetite_nbt::Compound> {
         None
     }
-    /// Puts a saved stack into a slot, none empties it, false for an invalid slot.
+    /// Puts a saved stack into a slot.
     fn put_slot(
         &mut self,
         _holder: &SlotHolder,
@@ -531,7 +531,7 @@ pub trait Server {
     ) -> bool {
         false
     }
-    /// Gives a saved stack to a player, what does not fit drops, false when the item is invalid.
+    /// Gives a saved stack to a player.
     fn give_stack(&mut self, _player: i32, _item: &magnetite_nbt::Compound) -> bool {
         false
     }
@@ -539,17 +539,17 @@ pub trait Server {
     fn spawn_item(&mut self, _pos: [f64; 3], _item: &magnetite_nbt::Compound) -> bool {
         false
     }
-    /// Makes an entity ride another, errors with the language key of the failure.
+    /// Makes an entity ride another.
     fn mount(&mut self, _passenger: i32, _vehicle: i32) -> Result<(), &'static str> {
         Err("commands.ride.mount.failure.generic")
     }
-    /// Makes an entity leave its vehicle, false when it rides nothing.
+    /// Makes an entity leave its vehicle.
     fn dismount(&mut self, _passenger: i32) -> bool {
         false
     }
     /// Plays the arm swing of an entity.
     fn swing(&mut self, _id: i32, _offhand: bool) {}
-    /// Puts a spectator in the view of an entity, none returns it to its own view, false when the target is gone.
+    /// Puts a spectator in the view of an entity.
     fn spectate(&mut self, _player: i32, _target: Option<i32>) -> bool {
         true
     }
@@ -557,19 +557,19 @@ pub trait Server {
     fn world_dir(&self) -> Option<std::path::PathBuf> {
         None
     }
-    /// Folder of the server, where the debug reports go.
+    /// Folder of the server.
     fn server_dir(&self) -> Option<std::path::PathBuf> {
         None
     }
-    /// Earns one criterion or all remaining ones of an advancement, false when nothing changed.
+    /// Earns one criterion or all remaining ones of an advancement.
     fn adv_award(&mut self, _player: i32, _advancement: &str, _criterion: Option<&str>) -> bool {
         false
     }
-    /// Loses one criterion or all earned ones of an advancement, false when nothing changed.
+    /// Loses one criterion or all earned ones of an advancement.
     fn adv_revoke(&mut self, _player: i32, _advancement: &str, _criterion: Option<&str>) -> bool {
         false
     }
-    /// Sets the biome of every quart cell inside a block box, optionally only where the filter matches.
+    /// Sets the biome of every quart cell inside a block box.
     fn fill_biome(
         &mut self,
         _min: [i32; 3],
@@ -579,11 +579,11 @@ pub trait Server {
     ) -> Result<i32, &'static str> {
         Err("commands.fillbiome.no_changes")
     }
-    /// Finds the nearest structure, biome or point of interest of an id or tag from a position.
+    /// Finds the nearest structure.
     fn locate(&self, _kind: &str, _id: &str, _origin: [i32; 3]) -> Option<([i32; 3], String)> {
         None
     }
-    /// Every layer of an environment attribute at a position in the current dimension, none when unknown.
+    /// Every layer of an environment attribute at a position in the current dimension.
     fn environment_attribute(&self, _id: &str, _pos: [f64; 3]) -> Option<AttributeLayers> {
         None
     }
@@ -591,7 +591,7 @@ pub trait Server {
     fn roll_loot(&mut self, _table: &str, _req: &LootReq) -> Vec<magnetite_nbt::Compound> {
         Vec::new()
     }
-    /// Places a feature, structure or template, errors with the language key of the failure.
+    /// Places a feature, structure or template.
     fn place(&mut self, _op: &PlaceOp) -> Result<(), &'static str> {
         Err("commands.place.feature.failed")
     }
@@ -599,7 +599,7 @@ pub trait Server {
     fn current_dimension(&self) -> String {
         "minecraft:overworld".to_owned()
     }
-    /// Makes commands act on the chunks of a dimension, false when it does not exist.
+    /// Makes commands act on the chunks of a dimension.
     fn enter_dimension(&mut self, _dim: &str) -> bool {
         true
     }
@@ -618,11 +618,11 @@ pub trait Server {
 /// One layer of an environment attribute value.
 #[derive(Debug, Clone, PartialEq)]
 pub struct AttributeLayer {
-    /// Position among the layers, none for the base value.
+    /// Position among the layers.
     pub index: Option<usize>,
-    /// What the layer is, such as Biome or Timeline.
+    /// What the layer is.
     pub kind: String,
-    /// The modifier with its argument, when the layer describes one.
+    /// The modifier with its argument.
     pub modifier: Option<String>,
     /// The value once this layer applied.
     pub value: String,
@@ -635,7 +635,7 @@ pub struct AttributeLayer {
 pub struct AttributeLayers {
     /// The final value as debug text.
     pub value: String,
-    /// The base value first, then every layer in order.
+    /// The base value first.
     pub layers: Vec<AttributeLayer>,
 }
 
@@ -646,16 +646,16 @@ pub enum LootReq {
     Plain {
         /// Origin of the roll.
         pos: [f64; 3],
-        /// Entity running the command, the this entity of the roll.
+        /// Entity running the command.
         by: Option<i32>,
     },
     /// The drops of an entity.
     Entity {
         /// Entity id.
         id: i32,
-        /// Entity running the command, the killer, none for the console.
+        /// Entity running the command.
         killer: Option<i32>,
-        /// Where the command runs, the origin of the roll.
+        /// Where the command runs.
         at: [f64; 3],
     },
     /// The drops of a block broken with a tool.
@@ -664,14 +664,14 @@ pub enum LootReq {
         pos: [i32; 3],
         /// Tool in saved form.
         tool: Option<magnetite_nbt::Compound>,
-        /// Entity running the command, the this entity of the roll.
+        /// Entity running the command.
         by: Option<i32>,
     },
     /// A fishing catch.
     Fish {
         /// Hook position.
         pos: [i32; 3],
-        /// Entity running the command, the this entity of the roll.
+        /// Entity running the command.
         by: Option<i32>,
     },
 }
@@ -710,9 +710,9 @@ pub enum PlaceOp {
         id: String,
         /// Block position.
         pos: [i32; 3],
-        /// Rotation, none, 90, 180 and minus 90 clockwise as zero to three.
+        /// Rotation.
         rotation: u8,
-        /// Mirror, none, left right and front back as zero to two.
+        /// Mirror.
         mirror: u8,
         /// Share of blocks kept.
         integrity: f32,

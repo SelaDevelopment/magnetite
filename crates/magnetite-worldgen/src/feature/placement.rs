@@ -317,7 +317,7 @@ impl std::fmt::Debug for PlacedFeature {
 }
 
 impl PlacedFeature {
-    /// Places with the vanilla modifier stack, optionally checking the biome.
+    /// Places with the vanilla modifier stack.
     pub fn place(&self, r: &mut Region, rng: &mut Rng, origin: Pos, biome_check: bool) -> bool {
         let ctx = Ctx {
             top: if biome_check { Some(self) } else { None },

@@ -63,7 +63,7 @@ pub enum MobWork {
         golem: i32,
         /// Pose index.
         pose: u8,
-        /// Horizontal facing as a yaw step, zero south, one west, two north and three east.
+        /// Horizontal facing as a yaw step.
         facing: u8,
     },
     /// An iron golem gives the poppy it offered to a copper golem without one.
@@ -104,11 +104,11 @@ enum Interaction {
 /// Weathering, chest work and memories of a copper golem.
 #[derive(Debug, Clone)]
 pub struct GolemState {
-    /// Game time of the next oxidation step, minus one unset and minus two waxed.
+    /// Game time of the next oxidation step.
     pub next_weather_age: i64,
     /// Ticks before it looks for chests again.
     pub transport_cooldown: i32,
-    /// Chest it works at, with the lid it holds open.
+    /// Chest it works at.
     pub opened: Option<[i32; 3]>,
     target: Option<[i32; 3]>,
     phase: Phase,
@@ -158,7 +158,7 @@ pub fn is_destination(state: u32) -> bool {
         .is_some_and(|b| matches!(b.name, "minecraft:chest" | "minecraft:trapped_chest"))
 }
 
-/// Items a golem takes from the first stack of a container, at most sixteen.
+/// Items a golem takes from the first stack of a container.
 pub fn take_from(items: &mut [ItemStack]) -> ItemStack {
     for s in items.iter_mut() {
         if !s.is_empty() {
@@ -175,7 +175,7 @@ pub fn take_from(items: &mut [ItemStack]) -> ItemStack {
     ItemStack::empty()
 }
 
-/// Puts a held stack into a container, returning what is left.
+/// Puts a held stack into a container.
 pub fn put_into(items: &mut [ItemStack], held: ItemStack) -> ItemStack {
     let mut held = held;
     for s in items.iter_mut() {
@@ -222,7 +222,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Oxidation stage of a copper golem, zero unaffected to three oxidized.
+    /// Oxidation stage of a copper golem.
     pub fn golem_weather(&self) -> i32 {
         match self.meta.get(DATA_WEATHER_STATE.index) {
             Some(MetaValue::WeatheringCopperState(s)) => *s,
@@ -259,7 +259,7 @@ impl<P> Entity<P> {
             .is_some_and(|g| g.next_weather_age == WAXED)
     }
 
-    /// Waxes or unwaxes the golem, false when it already was so.
+    /// Waxes or unwaxes the golem.
     pub fn set_golem_waxed(&mut self, waxed: bool) -> bool {
         if self.golem_waxed() == waxed {
             return false;
@@ -268,7 +268,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// One oxidation stage back, from an axe or lightning, false when unaffected.
+    /// One oxidation stage back.
     pub fn scrape_golem(&mut self) -> bool {
         let stage = self.golem_weather();
         if stage == 0 {
@@ -725,7 +725,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of the copper golem brain, true when the transport keeps it busy.
+    /// One tick of the copper golem brain.
     pub(crate) fn copper_golem_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         let panicking = self.m().goals.panicking();
         let cooldown = self.golem().transport_cooldown;

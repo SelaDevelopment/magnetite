@@ -22,7 +22,7 @@ use magnetite_world::{BlockEntity, Chunk, ChunkPos};
 use std::cell::RefCell;
 use std::rc::Rc;
 
-/// Command block work the stages hand to the main thread, where commands may run.
+/// Command block work the stages hand to the main thread.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Work {
     /// The scheduled tick of a command block.
@@ -44,9 +44,9 @@ pub(crate) struct BaseCommand {
     pub track: bool,
     /// The last message with its time.
     pub last_output: Option<Component>,
-    /// The last run is remembered, so a block runs once a tick at most.
+    /// The last run is remembered.
     pub update_last_execution: bool,
-    /// Game time of the last run, minus one for none.
+    /// Game time of the last run.
     pub last_execution: i64,
 }
 
@@ -105,7 +105,7 @@ impl BaseCommand {
         }
     }
 
-    /// A new command, which resets the success count.
+    /// A new command.
     fn set_command(&mut self, command: &str, track: bool) {
         self.command = command.to_owned();
         self.success = 0;
@@ -116,7 +116,7 @@ impl BaseCommand {
     }
 }
 
-/// Who runs a command block command, which plugins see as the sender.
+/// Who runs a command block command.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Sender {
     /// A command block at a position.
@@ -145,7 +145,7 @@ fn data(game: &Game, pos: Pos) -> Option<&Compound> {
         .map(|b| &b.data)
 }
 
-// Saved data to change quietly, command blocks send clients nothing.
+// Saved data to change quietly.
 fn data_mut(game: &mut Game, pos: Pos) -> Option<&mut Compound> {
     let c = game
         .chunks
@@ -162,7 +162,7 @@ fn write(game: &mut Game, pos: Pos, base: &BaseCommand) {
     }
 }
 
-// Block code on the whole world with facts read once, then its effects.
+// Block code on the whole world with facts read once.
 fn with<R>(
     game: &mut Game,
     info: WorldInfo,
@@ -184,7 +184,7 @@ fn set_success(game: &mut Game, pos: Pos, n: i32) {
     }
 }
 
-// Yaw of a facing, up and down give the east value.
+// Yaw of a facing.
 fn yaw(d: Dir) -> f32 {
     match d {
         Dir::South => 0.0,
@@ -244,7 +244,7 @@ pub(crate) fn tick(game: &mut Game, pos: Pos) {
     });
 }
 
-// Runs the block, then the chain in front of it.
+// Runs the block.
 fn execute(game: &mut Game, info: WorldInfo, pos: Pos, state: u32, command_set: bool) {
     if command_set {
         perform_block(game, pos);
@@ -301,7 +301,7 @@ fn local_clock() -> [u32; 3] {
     [t.hour, t.minute, t.second]
 }
 
-// Where the messages of one run go, stamped with the local time.
+// Where the messages of one run go.
 fn output(track: bool) -> Rc<RefCell<BlockOutput>> {
     Rc::new(RefCell::new(BlockOutput {
         track,
@@ -310,7 +310,7 @@ fn output(track: bool) -> Rc<RefCell<BlockOutput>> {
     }))
 }
 
-// The plain text of a saved custom name, the at sign without one.
+// The plain text of a saved custom name.
 fn name_of(d: &Compound) -> String {
     d.get("CustomName")
         .map(|t| magnetite_command::util::component_from_nbt(t).plain_text())
@@ -354,7 +354,7 @@ fn perform_block(game: &mut Game, pos: Pos) -> bool {
         };
         let out = output(base.track);
         let n = run(game, Sender::Block(pos), source, &base.command, &out);
-        // The command may have changed or removed the block, the block as it is now counts.
+        // The command may have changed or removed the block.
         let Some(d) = data(game, pos) else {
             return true;
         };
@@ -387,7 +387,7 @@ pub(crate) fn perform_cart(game: &mut Game, cart: i32) {
     if now == base.last_execution {
         return;
     }
-    // Searge answers without a run, so the time of the last run stays.
+    // Searge answers without a run.
     if base.command.eq_ignore_ascii_case("Searge") {
         base.last_output = Some(Component::text("#itzlipofutzli"));
         base.success = 1;
@@ -437,7 +437,7 @@ fn save_cart(game: &mut Game, cart: i32, base: &BaseCommand) {
     }
 }
 
-// Runs a line for a command block sender, native then Java plugins, then vanilla.
+// Runs a line for a command block sender.
 fn run(
     game: &mut Game,
     sender: Sender,
@@ -461,7 +461,7 @@ fn run(
             return n;
         }
     }
-    // A minecart sends its block position and id, so Java makes it the sender.
+    // A minecart sends its block position and id.
     let (pos, cart) = match sender {
         Sender::Block(pos) => (pos, None),
         Sender::Cart(id) => (source.pos.map(|c| c.floor() as i32), Some(id)),
@@ -523,7 +523,7 @@ fn tell(game: &Game, player: i32, message: Component) {
     }
 }
 
-// The answer to a set command, success or disabled.
+// The answer to a set command.
 fn set_message(game: &Game, player: i32, command: &str) {
     if command.is_empty() {
         return;

@@ -1,4 +1,4 @@
-// Block placement of nether fortress pieces, ported from the vanilla piece classes.
+// Block placement of nether fortress pieces.
 
 use crate::random::{LegacyRandomSource, RandomSource, WorldgenRandom};
 use crate::structure::geom::{BoundingBox, Pos};
@@ -9,7 +9,7 @@ use crate::structure::{Piece, PiecePlacer, states};
 /// Per piece state of a fortress piece.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Fort {
-    /// Chest still to place, corridor turns only.
+    /// Chest still to place.
     pub chest: bool,
     /// Private seed of the bridge end filler.
     pub seed: i32,

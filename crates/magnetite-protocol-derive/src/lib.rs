@@ -1,4 +1,4 @@
-// Encode and Decode write named fields in order, with options varint, varlong, max and rest in mc.
+// Encode and Decode write named fields in order.
 
 use proc_macro::TokenStream;
 use quote::quote;

@@ -174,7 +174,7 @@ fn expiry(ticks: i32) -> i32 {
     ticks + 1
 }
 
-/// Anger level name of a value, calm, agitated or angry.
+/// Anger level name of a value.
 fn listening_sound(anger: i32) -> &'static str {
     if anger >= AGITATED {
         "minecraft:entity.warden.listening_angry"
@@ -215,12 +215,12 @@ impl<P> Entity<P> {
             .set(entity::DATA_POSE.index, MetaValue::Pose(pose));
     }
 
-    /// Knockback resistance of a mob, zero for other entities.
+    /// Knockback resistance of a mob.
     pub fn knockback_resistance(&self) -> f64 {
         self.mob().map_or(0.0, |m| m.knockback_resistance)
     }
 
-    // Vanilla doPush from pushEntities, a touch angers the warden and marks the spot.
+    // Vanilla doPush from pushEntities.
     fn warden_touch(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.m().x.no_ai || self.brain_ref().is_some_and(|b| b.touch_cooldown > 0) {
             return;
@@ -271,7 +271,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Vanilla getActiveAnger, anger at the target or the highest anger.
+    // Anger at the target or the highest anger.
     fn active_anger(&self) -> i32 {
         let Some(b) = self.brain_ref() else {
             return 0;
@@ -352,7 +352,7 @@ impl<P> Entity<P> {
         b.boom_cooldown = expiry(200);
     }
 
-    /// Notes damage for the next brain tick, true when the warden ignores it while hidden.
+    /// Notes damage for the next brain tick.
     pub(crate) fn warden_hurt_note(&mut self, src: &DamageSource) -> bool {
         if self.warden_hidden() && !src.is("minecraft:bypasses_invulnerability") {
             return true;
@@ -364,7 +364,7 @@ impl<P> Entity<P> {
         false
     }
 
-    // Vanilla hurtServer anger, more anger at the attacker and a fight when it is close.
+    // Vanilla hurtServer anger.
     fn warden_hurt(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some((attacker, direct)) = self.warden_brain().hurt_by.take() else {
             return;
@@ -529,7 +529,7 @@ impl<P> Entity<P> {
             self.meta
                 .set(warden::CLIENT_ANGER_LEVEL.index, MetaValue::Int(a));
         }
-        // Ambient sounds follow the anger and stop while roaring, digging or emerging.
+        // Ambient sounds follow the anger and stop while roaring.
         let quiet = matches!(self.warden_brain().pose, ROARING | DIGGING | EMERGING);
         let ambient = if quiet {
             ""
@@ -680,7 +680,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Timed behaviours that run to their end, emerging, digging, roaring, sniffing and the boom.
+    // Timed behaviours that run to their end.
     fn tick_running(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let b = self.warden_brain();
         if b.emerge_left > 0 {
@@ -870,7 +870,7 @@ impl<P> Entity<P> {
         particle_effect(Particle::named(name, ParticleOptions::None), at, fx);
     }
 
-    /// Saved warden fields, the anger list and the vibration listener of wardens and allays.
+    /// Saved warden fields.
     pub fn save_warden(&self, tag: &mut Compound) {
         if self.kind.name == "minecraft:allay" {
             if let Some(v) = self.mob().and_then(|m| m.x.vibrations.as_deref()) {
@@ -987,7 +987,7 @@ fn in_melee_reach<P>(e: &Entity<P>, t: &NearPlayer) -> bool {
     b.intersects(&Aabb::of_entity(t.pos, 0.6, (t.eye_height + 0.18) as f32))
 }
 
-// Vanilla canTargetEntity, a living entity that is not creative, spectating or dead.
+// A living entity that is not creative.
 fn can_target(level: &impl Level, id: i32) -> Option<NearPlayer> {
     if level.kind_of(id).is_some_and(|k| !targetable_kind(k)) {
         return None;

@@ -26,16 +26,16 @@ public interface Lease {
     /** Tells whether this lease is still usable on the current thread. */
     boolean isValid();
 
-    /** Returns the lowest leased chunk X, halo included. */
+    /** Returns the lowest leased chunk X. */
     int minChunkX();
 
-    /** Returns the lowest leased chunk Z, halo included. */
+    /** Returns the lowest leased chunk Z. */
     int minChunkZ();
 
-    /** Returns the highest leased chunk X, halo included. */
+    /** Returns the highest leased chunk X. */
     int maxChunkX();
 
-    /** Returns the highest leased chunk Z, halo included. */
+    /** Returns the highest leased chunk Z. */
     int maxChunkZ();
 
     /** Tells whether a chunk of the leased world is inside this lease. */

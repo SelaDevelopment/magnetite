@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 import org.bukkit.block.Skull;
 import org.jspecify.annotations.Nullable;
 
-/** The head block state as a real class, so plugins can reflect on its profile field. */
+/** The head block state as a real class. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class CraftSkull extends ForwardingSkull implements Forwarding {
 
@@ -22,9 +22,9 @@ public final class CraftSkull extends ForwardingSkull implements Forwarding {
     private static final Method TO_STRING = Forwarding.method(Object.class, "toString");
 
     private final InvocationHandler handler;
-    // The game profile of the head, which plugins read and replace by reflection.
+    // The game profile of the head.
     private @Nullable GameProfile profile;
-    // The profile the handler holds, to tell a reflective write apart.
+    // The profile the handler holds.
     private @Nullable GameProfile held;
 
     /** Wraps a block state handler. */

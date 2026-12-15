@@ -1,4 +1,4 @@
-// Display names, the name of an entity in its team colors with a tooltip and a whisper link.
+// Display names.
 
 use crate::game::GameEntity;
 use magnetite_command::score::{COLORS, Scoreboard, Team};
@@ -11,7 +11,7 @@ use magnetite_protocol::types::{ComponentValue, ItemStack};
 use magnetite_text::{ClickEvent, Component, HoverEvent, NamedColor};
 use std::sync::Arc;
 
-/// How a team dresses the names of its members, copied so every stage can read it.
+/// How a team dresses the names of its members.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Look {
     prefix: Component,
@@ -42,7 +42,7 @@ impl Look {
     }
 }
 
-/// Scoreboard holder name of an entity, the player name or the UUID.
+/// Scoreboard holder name of an entity.
 pub(crate) fn holder(e: &GameEntity) -> String {
     match e.player() {
         Some(p) => p.link.profile.name.clone(),
@@ -72,7 +72,7 @@ fn decorate(
     out
 }
 
-// The display name of a player, which a click turns into a whisper.
+// The display name of a player.
 fn of_player(look: Option<&Look>, uuid: uuid::Uuid, name: &str) -> Component {
     let text = Component::text(name);
     let mut out = decorate(look, text, "minecraft:player", uuid, name.to_owned());
@@ -106,7 +106,7 @@ pub(crate) fn display_name(teams: Option<&Scoreboard>, e: &GameEntity) -> Compon
     )
 }
 
-// The color of the rarity of a stack, which enchantments raise.
+// The color of the rarity of a stack.
 fn rarity(stack: &ItemStack) -> NamedColor {
     let base = match component(stack, "rarity") {
         Some(ComponentValue::VarInt(n)) => *n,
@@ -133,7 +133,7 @@ fn rarity(stack: &ItemStack) -> NamedColor {
     }
 }
 
-/// The bracketed name of a renamed stack with its tooltip, none when it was never renamed.
+/// The bracketed name of a renamed stack with its tooltip.
 pub(crate) fn renamed_item(stack: &ItemStack) -> Option<Component> {
     if stack.is_empty() {
         return None;

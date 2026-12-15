@@ -34,7 +34,7 @@ final class PluginScanner {
             return description.getName();
         }
 
-        // Dependencies that must exist, the hard ones plus Paper's required ones of any order.
+        // Dependencies that must exist.
         List<String> required() {
             if (paper == null) {
                 return description.getDepend();

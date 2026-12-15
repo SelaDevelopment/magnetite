@@ -1,4 +1,4 @@
-// Dimension ids, keys and types shared by every crate. Ids index a fixed table, no lock.
+// Dimension ids, keys and types shared by every crate. Ids index a fixed table.
 
 use serde_json::Value;
 use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
@@ -26,7 +26,7 @@ const VANILLA: [(&str, &str); 3] = [
     ("minecraft:the_end", "minecraft:the_end"),
 ];
 
-/// A dimension type, the vanilla fields Magnetite reads plus the whole JSON.
+/// A dimension type.
 #[derive(Debug)]
 pub struct DimType {
     /// Registry key.
@@ -86,7 +86,7 @@ impl DimType {
         self.json.get("attributes")?.get(name)
     }
 
-    /// A true or false environment attribute, the default when unset.
+    /// A true or false environment attribute.
     pub fn attribute_flag(&self, name: &str, default: bool) -> bool {
         self.attribute(name)
             .and_then(Value::as_bool)
@@ -127,7 +127,7 @@ fn leak(s: &str) -> &'static str {
 struct State {
     types: Vec<&'static DimType>,
     live: [bool; MAX],
-    // Registration order of each id, so the oldest free id is reused first.
+    // Registration order of each id.
     freed_at: [u64; MAX],
     clock: u64,
 }
@@ -185,7 +185,7 @@ fn ready() {
     });
 }
 
-/// The dimension with an id, none when the id was never used.
+/// The dimension with an id.
 pub fn get(id: u8) -> Option<&'static DimDesc> {
     ready();
     let p = SLOTS[id as usize].load(Ordering::Acquire);
@@ -193,12 +193,12 @@ pub fn get(id: u8) -> Option<&'static DimDesc> {
     (!p.is_null()).then(|| unsafe { &*p })
 }
 
-/// Key of a dimension id, the overworld for unknown ids.
+/// Key of a dimension id.
 pub fn key_of(id: u8) -> &'static str {
     get(id).map_or(VANILLA[0].0, |d| d.key)
 }
 
-/// Id of a key, registered or retired.
+/// Id of a key.
 pub fn id_of(key: &str) -> Option<u8> {
     ready();
     (0..MAX).find_map(|i| {
@@ -208,7 +208,7 @@ pub fn id_of(key: &str) -> Option<u8> {
     })
 }
 
-/// Dimension type of an id, the overworld type for unknown ids.
+/// Dimension type of an id.
 pub fn type_of(id: u8) -> &'static DimType {
     get(id)
         .or_else(|| get(OVERWORLD))
@@ -224,7 +224,7 @@ pub fn dim_type(key: &str) -> Option<&'static DimType> {
     lock().types.iter().find(|t| t.key == key).copied()
 }
 
-/// Adds a data pack dimension type with its network NBT, keeping an existing one.
+/// Adds a data pack dimension type with its network NBT.
 pub fn add_type(key: &str, json: Value, nbt: Vec<u8>) -> &'static DimType {
     let mut s = lock();
     if let Some(t) = s.types.iter().find(|t| t.key == key) {
@@ -237,7 +237,7 @@ pub fn add_type(key: &str, json: Value, nbt: Vec<u8>) -> &'static DimType {
     t
 }
 
-/// Types clients do not know, in network order, with their NBT.
+/// Types clients do not know.
 pub fn custom_types() -> Vec<(&'static str, &'static [u8])> {
     lock()
         .types
@@ -251,7 +251,7 @@ pub fn types_generation() -> u64 {
     GENERATION.load(Ordering::Relaxed)
 }
 
-/// Registers a dimension or brings back a retired one, returning its id.
+/// Registers a dimension or brings back a retired one.
 pub fn register(key: &str, type_key: &str) -> Result<u8, String> {
     let ty = dim_type(type_key).ok_or_else(|| format!("unknown dimension type {type_key}"))?;
     let mut s = lock();
@@ -260,7 +260,7 @@ pub fn register(key: &str, type_key: &str) -> Result<u8, String> {
         Some(i) => i,
         None => {
             let free = (0..MAX).filter(|&i| !s.live[i]);
-            // Never used ids come first, then the one retired longest ago.
+            // Never used ids come first.
             let never = free
                 .clone()
                 .find(|&i| SLOTS[i].load(Ordering::Acquire).is_null());
@@ -300,7 +300,7 @@ pub fn retire(id: u8) {
     s.freed_at[id as usize] = at;
 }
 
-/// Lowest and highest build y of a dimension, both inside the build height.
+/// Lowest and highest build y of a dimension.
 pub fn y_range(id: u8) -> (i32, i32) {
     let t = type_of(id);
     (t.min_y, t.max_y())

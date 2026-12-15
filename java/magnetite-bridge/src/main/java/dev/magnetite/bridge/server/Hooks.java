@@ -8,7 +8,7 @@ import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
 import org.jspecify.annotations.Nullable;
 
-/** The events with ids from 155 on, each with its handler lists and the code that builds it. */
+/** The events with ids from 155 on. */
 public final class Hooks {
 
     /** The id of the first event in this table. */
@@ -35,7 +35,7 @@ public final class Hooks {
     public record Hook(int id, String name, Handler handler, List<Supplier<HandlerList>> lists) {
     }
 
-    /** Adds the next event, the ids count up in the order of the calls. */
+    /** Adds the next event. */
     @SafeVarargs
     @SuppressWarnings("varargs")
     static void on(int id, String name, Handler handler, Supplier<HandlerList>... lists) {
@@ -50,7 +50,7 @@ public final class Hooks {
         return Collections.unmodifiableList(ALL);
     }
 
-    /** Returns the event of an id, null for other ids. */
+    /** Returns the event of an id. */
     static @Nullable Hook of(int id) {
         int at = id - FIRST;
         return at >= 0 && at < ALL.size() ? ALL.get(at) : null;

@@ -6,10 +6,10 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
-/** Identity of the Server thread, the one JVM-attached thread that runs all legacy plugin code. */
+/** Identity of the Server thread. */
 public final class ServerThread {
 
-    /** Thread name, identical to Paper's. */
+    /** Thread name. */
     public static final String NAME = "Server thread";
 
     private static volatile @Nullable Thread thread;
@@ -41,7 +41,7 @@ public final class ServerThread {
         return t;
     }
 
-    /** Runs a task on the Server thread, at once when called there, else at the next tick. */
+    /** Runs a task on the Server thread. */
     public static void execute(Runnable task) {
         if (isCurrent()) {
             task.run();
@@ -50,7 +50,7 @@ public final class ServerThread {
         }
     }
 
-    /** Runs the tasks queued from other threads. Server thread only, called every tick. */
+    /** Runs the tasks queued from other threads. Server thread only. */
     public static void runQueued() {
         for (Runnable task = QUEUED.poll(); task != null; task = QUEUED.poll()) {
             try {

@@ -3,7 +3,7 @@ package dev.magnetite.bridge.entity;
 import org.bukkit.OfflinePlayer;
 import org.bukkit.metadata.MetadataStoreBase;
 
-/** Plugin metadata on players, keyed by account so it survives a rejoin. */
+/** Plugin metadata on players. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class PlayerMetadataStore extends MetadataStoreBase<OfflinePlayer> {
 

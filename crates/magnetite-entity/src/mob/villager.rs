@@ -7,7 +7,7 @@ use magnetite_data::registries::{ITEM, VILLAGER_PROFESSION, VILLAGER_TYPE};
 use magnetite_protocol::types::{ItemCost, ItemStack, MerchantOffer, MetaValue, VillagerData};
 use serde_json::Value;
 
-/// Ticks between two fadings of gossip, a day.
+/// Ticks between two fadings of gossip.
 const GOSSIP_DECAY_TICKS: i64 = 24000;
 /// Ticks before a villager chats again.
 const GOSSIP_COOLDOWN: i64 = 1200;
@@ -30,9 +30,9 @@ pub struct Trading {
     pub gossips: Gossips,
     /// Game time of the last chat with another villager.
     pub last_gossip: i64,
-    /// Game time gossip last faded, zero before the first tick.
+    /// Game time gossip last faded.
     pub last_decay: i64,
-    /// Ticks until a wandering trader leaves, zero to stay.
+    /// Ticks until a wandering trader leaves.
     pub despawn_delay: i32,
     /// Block a wandering trader walks to.
     pub wander_target: Option<[i32; 3]>,
@@ -40,20 +40,20 @@ pub struct Trading {
     pub trading_player: Option<i32>,
     /// Block and radius a wandering trader stays near.
     pub home: Option<([i32; 3], i32)>,
-    /// Ticks left of the drink a wandering trader holds, zero when it drinks nothing.
+    /// Ticks left of the drink a wandering trader holds.
     pub using: i32,
 }
 
 /// Kinds of gossip with weight and maximum.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GossipType {
-    /// Major negative, from killing villagers.
+    /// Major negative.
     MajorNegative,
-    /// Minor negative, from hurting villagers.
+    /// Minor negative.
     MinorNegative,
-    /// Minor positive, from curing.
+    /// Minor positive.
     MinorPositive,
-    /// Major positive, from curing.
+    /// Major positive.
     MajorPositive,
     Trading,
 }
@@ -123,12 +123,12 @@ impl GossipType {
 /// Gossip values per player and type.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Gossips {
-    /// Target, type and value, values below two are dropped.
+    /// Target, type and value.
     pub entries: Vec<(uuid::Uuid, GossipType, i32)>,
 }
 
 impl Gossips {
-    /// Adds gossip about a player, capped at the type maximum.
+    /// Adds gossip about a player.
     pub fn add(&mut self, target: uuid::Uuid, kind: GossipType, amount: i32) {
         match self
             .entries
@@ -282,7 +282,7 @@ pub fn special_prices(
     out
 }
 
-/// Synched villager data for a profession and level, plains type like new villagers.
+/// Synched villager data for a profession and level.
 pub fn villager_meta(profession: &str, level: i32) -> MetaValue {
     MetaValue::VillagerData(VillagerData {
         kind: VILLAGER_TYPE.id("plains").unwrap_or(2) as i32,
@@ -324,7 +324,7 @@ fn cost(v: &Value) -> Option<ItemCost> {
     })
 }
 
-// Trade ids named by a trade set, resolving the tag form.
+// Trade ids named by a trade set.
 fn trade_ids(set: &Value) -> Vec<String> {
     match &set["trades"] {
         Value::String(s) => match s.strip_prefix('#') {
@@ -380,7 +380,7 @@ fn offer_of(id: &str) -> Option<MerchantOffer> {
     })
 }
 
-/// Offers a profession adds at a level, picked.
+/// Offers a profession adds at a level.
 pub fn level_offers(profession: &str, level: i32, rng: &mut Rng) -> Vec<MerchantOffer> {
     let Some(set) = data_json(&format!("trade_set/{profession}/level_{level}.json")) else {
         return Vec::new();
@@ -399,7 +399,7 @@ pub fn level_offers(profession: &str, level: i32, rng: &mut Rng) -> Vec<Merchant
 }
 
 impl<P> Entity<P> {
-    /// Sets up a new villager without a profession and its brain, or a wandering trader.
+    /// Sets up a new villager without a profession and its brain.
     pub(crate) fn init_villager(&mut self, trader: bool) {
         let prof = if trader { "wandering_trader" } else { "none" };
         let level = 1;
@@ -422,7 +422,7 @@ impl<P> Entity<P> {
         }));
     }
 
-    /// Offers, level and experience to show a player, built on first use.
+    /// Offers, level and experience to show a player.
     pub fn trade_offers(&mut self) -> Option<(Vec<MerchantOffer>, i32, i32)> {
         let (prof, empty, level) = {
             let t = self.mob()?.x.trading.as_ref()?;
@@ -495,7 +495,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Forgets a player whose trading screen closed, and a villager without offers stops trading.
+    // Forgets a player whose trading screen closed.
     pub(crate) fn check_trading_player(&mut self, level: &impl crate::entity::Level) {
         let id = self.id;
         let villager = self.villager_brain().is_some();
@@ -601,7 +601,7 @@ impl<P> Entity<P> {
         }
         if changed && prof != "wandering_trader" {
             let index = magnetite_data::entity_data::villager::DATA_VILLAGER_DATA.index;
-            // The villager keeps its type, a loaded desert villager stays one.
+            // The villager keeps its type.
             let kind = match self.meta.get(index) {
                 Some(MetaValue::VillagerData(d)) => d.kind,
                 _ => VILLAGER_TYPE.id("plains").unwrap_or(2) as i32,
@@ -630,7 +630,7 @@ mod tests {
         a.add(p, GossipType::MinorPositive, 25);
         let mut b = Gossips::default();
         b.transfer_from(&a, &mut Rng::new(1), 10);
-        // Major positive loses twenty when passed on, so only the minor kind arrives.
+        // Major positive loses twenty when passed on.
         assert_eq!(b.entries, vec![(p, GossipType::MinorPositive, 20)]);
         a.decay();
         assert_eq!(a.reputation(p), 20 * 5 + 24);

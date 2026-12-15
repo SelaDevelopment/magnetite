@@ -11,7 +11,7 @@ use std::collections::HashMap;
 
 const PLAYER: i32 = 50;
 
-// A flat world with players, how well they are seen and what they hold.
+// A flat world with players.
 struct Square {
     blocks: TestWorld,
     now: Cell<u64>,
@@ -204,7 +204,7 @@ fn a_close_player_is_shown_what_its_hand_item_buys() {
     let b = v.villager_brain().unwrap();
     assert_eq!(b.interaction, Some(PLAYER));
     assert!(matches!(b.look, Some(super::brain::Track::Mob(PLAYER))));
-    // An emerald buys bread and pie, the sold out apple is left out, and they take turns.
+    // An emerald buys bread and pie.
     w.hands.borrow_mut().insert(PLAYER, item("emerald"));
     think(&mut v, &w, &mut fx);
     assert_eq!(held(&v), item("bread"));
@@ -220,7 +220,7 @@ fn a_close_player_is_shown_what_its_hand_item_buys() {
         vec![item("bread"), item("pumpkin_pie"), item("bread")],
         "forty ticks each"
     );
-    // An empty hand puts the item away, the look runs out and the player is let go.
+    // An empty hand puts the item away.
     w.hands.borrow_mut().remove(&PLAYER);
     think(&mut v, &w, &mut fx);
     assert_eq!(held(&v), 0);
@@ -279,13 +279,13 @@ fn sneaking_and_invisible_players_are_seen_closer() {
     v.sense_players(&mut b, &w);
     assert!(b.near.iter().any(|s| s.id == PLAYER && s.visible));
     assert_eq!(b.nearest_player, Some(PLAYER));
-    // Sneaking sees the player from twelve point eight, not fourteen.
+    // Sneaking sees the player from twelve point eight.
     w.seen.borrow_mut().insert(PLAYER, 0.8);
     v.sense_living(&mut b, &w);
     v.sense_players(&mut b, &w);
     assert!(b.near.iter().any(|s| s.id == PLAYER && !s.visible));
     assert_eq!(b.nearest_player, None);
-    // Nearly invisible, only from two blocks.
+    // Nearly invisible.
     w.seen.borrow_mut().insert(PLAYER, 0.01);
     w.players.borrow_mut()[0].1 = Vec3::new(2.4, 0.0, 0.5);
     v.sense_living(&mut b, &w);
@@ -304,7 +304,7 @@ fn a_trader_does_not_flee_a_zombie_it_cannot_see() {
     w.mobs
         .replace(vec![near("minecraft:zombie", 60, Vec3::new(5.5, 0.0, 0.5))]);
     assert!((0..30).find_map(|_| t.flee_path(&w, 0)).is_some());
-    // An invisible bare zombie counts a tenth of armor, so it shows from two blocks.
+    // An invisible bare zombie counts a tenth of armor.
     w.seen.borrow_mut().insert(60, 0.7 * 0.1);
     assert!((0..30).find_map(|_| t.flee_path(&w, 0)).is_none());
 }
@@ -325,7 +325,7 @@ fn brain_rolls_draw_from_the_level_random() {
         think(&mut v, &w, &mut fx);
     }
     assert_eq!(held(&v), item("emerald"));
-    // The show length came from the level, the stand in stayed put.
+    // The show length came from the level.
     assert_eq!(
         format!("{:?}", v.villager_brain().unwrap().level_rng),
         format!("{before:?}")

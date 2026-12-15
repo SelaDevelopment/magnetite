@@ -13,7 +13,7 @@ import org.bukkit.Tag;
 import org.bukkit.entity.EntityType;
 import org.jspecify.annotations.Nullable;
 
-/** A vanilla block or item tag from the Rust tag snapshot, read only and thread safe. */
+/** A vanilla block or item tag from the Rust tag snapshot. */
 public final class MaterialTag implements Tag<Material> {
 
     private final NamespacedKey key;
@@ -43,7 +43,7 @@ public final class MaterialTag implements Tag<Material> {
         };
     }
 
-    /** Finds a tag Rust knows, or null when Rust has no such tag. */
+    /** Finds a tag Rust knows. */
     public static <T extends Keyed> @Nullable Tag<T> find(String registry, NamespacedKey key, Class<T> type) {
         if (Tag.REGISTRY_ENTITY_TYPES.equals(registry) && type == EntityType.class) {
             EntityTypeTag tag = EntityTypeTag.find(key);
@@ -74,7 +74,7 @@ public final class MaterialTag implements Tag<Material> {
         return out;
     }
 
-    // Callers ask with the member class of the tag, checked before.
+    // Callers ask with the member class of the tag.
     @SuppressWarnings("unchecked")
     private static <T extends Keyed> Tag<T> typed(Tag<?> tag) {
         return (Tag<T>) tag;

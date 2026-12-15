@@ -9,7 +9,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.entity.SpawnCategory;
 import org.jspecify.annotations.Nullable;
 
-/** What the host knows about an entity type, read once through the server host call. */
+/** What the host knows about an entity type. */
 public final class EntityTypeFacts {
 
     private static final int ENTITY_TYPE = 12;
@@ -29,7 +29,7 @@ public final class EntityTypeFacts {
         this.attributes = attributes;
     }
 
-    /** Reads the facts of a type, null when the host has no such type. */
+    /** Reads the facts of a type. */
     public static @Nullable EntityTypeFacts of(NamespacedKey key) {
         EntityTypeFacts known = CACHE.get(key);
         if (known != null) {

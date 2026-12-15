@@ -1,4 +1,4 @@
-// In process checks of horns and food, what others hear and how long they take.
+// In process checks of horns and food.
 
 use crate::game::test_server::TestServer;
 use magnetite_protocol::packets::play::{self, Inbound, Sound};

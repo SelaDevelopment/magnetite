@@ -1,4 +1,4 @@
-// Magnetite's own connection class under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+// Magnetite's own connection class under the Minecraft name. Not Mojang code.
 package net.minecraft.network;
 
 import dev.magnetite.bridge.net.ConnectionHandler;
@@ -13,10 +13,10 @@ import net.minecraft.network.protocol.PacketFlow;
 import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.jspecify.annotations.Nullable;
 
-/** One client connection, the packet_handler of its Netty pipeline. */
+/** One client connection. */
 public class Connection extends ConnectionHandler {
 
-    /** The Netty channel, null only before the player joined. Plugins may swap it. */
+    /** The Netty channel. Plugins may swap it. */
     public volatile @Nullable Channel channel;
     /** The client address. */
     public volatile @Nullable SocketAddress address;
@@ -43,7 +43,7 @@ public class Connection extends ConnectionHandler {
         }
     }
 
-    /** Sends a packet to the client. The listener is not called, since Rust owns the socket. */
+    /** Sends a packet to the client. The listener is not called. */
     public void send(Packet<?> packet, @Nullable ChannelFutureListener listener) {
         send(packet);
     }

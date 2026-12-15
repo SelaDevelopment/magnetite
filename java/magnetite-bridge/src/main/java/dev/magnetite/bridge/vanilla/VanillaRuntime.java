@@ -41,12 +41,12 @@ import net.minecraft.tags.TagLoader;
 import net.minecraft.tags.TagNetworkSerialization;
 import org.jspecify.annotations.Nullable;
 
-/** Starts Mojang server classes and keeps the registries clients get, matching Rust ids. */
+/** Starts Mojang server classes and keeps the registries clients get. */
 public final class VanillaRuntime {
 
-    /** The host call that returns the registry generation and, when asked, the registry frames. */
+    /** The host call that returns the registry generation and. */
     public static final int REGISTRY_DATA = 162;
-    /** A file of registry frames tests use instead of Rust, each with a little endian length. */
+    /** A file of registry frames tests use instead of Rust. */
     public static final String TEST_PAYLOADS = "magnetite.test.registry-payloads";
 
     private enum Layer { STATIC, REMOTE }
@@ -62,7 +62,7 @@ public final class VanillaRuntime {
     private VanillaRuntime() {
     }
 
-    /** Starts the Minecraft classes for these plugin jars and builds the registries. Server thread only, once. */
+    /** Starts the Minecraft classes for these plugin jars and builds the registries. Server thread only. */
     public static PacketLayer start(Collection<File> jars) {
         ClassPatch patch = new ClassPatch();
         WorldField.add(patch);
@@ -79,7 +79,7 @@ public final class VanillaRuntime {
             SharedConstants.tryDetectVersion();
             Bootstrap.bootStrap();
         } finally {
-            // Minecraft sets these for the whole JVM, the bridge keeps its own.
+            // Minecraft sets these for the whole JVM.
             System.setOut(out);
             System.setErr(err);
             CommandSyntaxException.BUILT_IN_EXCEPTIONS = brigadier;
@@ -93,7 +93,7 @@ public final class VanillaRuntime {
         return new VanillaLayer();
     }
 
-    /** Rebuilds the registries when Rust changed them, on the Server thread when a player joins. */
+    /** Rebuilds the registries when Rust changed them. */
     public static void refresh() {
         if (protocols == null || payloads(false).generation() == generation) {
             return;
@@ -105,7 +105,7 @@ public final class VanillaRuntime {
         }
     }
 
-    /** Returns the registries clients get, failing before the Minecraft classes started. */
+    /** Returns the registries clients get. */
     public static RegistryAccess.Frozen registries() {
         return protocols().access;
     }

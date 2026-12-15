@@ -43,7 +43,7 @@ pub(crate) struct PlayerActions {
     using: Option<using::Using>,
     // Tick of the last left click a dig told plugins about.
     dug: Option<u64>,
-    // The last right click on a block plugins heard of, for the item use that follows it.
+    // The last right click on a block plugins heard of.
     used_on: Option<click::UsedOn>,
     /// Sign the player may edit now.
     pub(crate) sign: Option<Pos>,
@@ -52,7 +52,7 @@ pub(crate) struct PlayerActions {
     ack_due: Option<i32>,
     // Item ids on cooldown with the tick they are ready again.
     cooldowns: Vec<(i32, u64)>,
-    // Use cooldown groups that name no item, with the tick they are ready again.
+    // Use cooldown groups that name no item.
     groups: Vec<(String, u64)>,
     /// A riptide spin attack in progress.
     pub(crate) spin: Option<crate::vehicles::Spin>,
@@ -61,7 +61,7 @@ pub(crate) struct PlayerActions {
 }
 
 impl PlayerActions {
-    /// Hand of the item in use, zero main and one off, none when nothing is in use.
+    /// Hand of the item in use.
     pub(crate) fn using_hand(&self) -> Option<u8> {
         self.using.as_ref().map(|u| u.hand)
     }
@@ -78,7 +78,7 @@ impl PlayerActions {
         }
     }
 
-    /// Ticks left on a cooldown group, an item id or a use cooldown group.
+    /// Ticks left on a cooldown group.
     pub(crate) fn cooldown_left(&self, group: &str, tick: u64) -> i32 {
         let until = match magnetite_data::registries::ITEM.id(group) {
             Some(item) => self
@@ -97,7 +97,7 @@ impl PlayerActions {
         until.map_or(0, |u| u.saturating_sub(tick) as i32)
     }
 
-    /// Starts a cooldown group for some ticks, zero clears it.
+    /// Starts a cooldown group for some ticks.
     pub(crate) fn set_cooldown(&mut self, group: &str, tick: u64, ticks: i32) {
         let until = tick + ticks.max(0) as u64;
         match magnetite_data::registries::ITEM.id(group) {
@@ -118,7 +118,7 @@ impl PlayerActions {
     }
 }
 
-/// Drops the held item for a plugin, the whole stack when asked.
+/// Drops the held item for a plugin.
 pub(crate) fn plugin_drop(ctx: &mut PlayerCtx<'_, '_, '_>, all: bool) {
     inv::drop_selected(ctx, all);
 }
@@ -165,7 +165,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
         sb::USE_ITEM => using::handle(ctx, body),
         sb::PUNCH => {
             click::punch(ctx);
-            // Paper asks the arm swing event first, a cancel skips the swing and the reset.
+            // Paper asks the arm swing event first.
             if crate::player_events::animation(ctx.id, false) {
                 return;
             }
@@ -201,7 +201,7 @@ fn player_action(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     }
 }
 
-/// Per tick work of one player, after its packets.
+/// Per tick work of one player.
 pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let due = match ctx.player.player_mut() {
         Some(p) => {

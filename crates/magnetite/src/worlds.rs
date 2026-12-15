@@ -1,4 +1,4 @@
-// The worlds of a server, the vanilla three, data pack dimensions and plugin worlds.
+// The worlds of a server.
 
 use magnetite_data::dims;
 use magnetite_nbt::{Compound, Tag};
@@ -56,7 +56,7 @@ impl DimSet {
         }
     }
 
-    /// Every dimension in the set, in id order.
+    /// Every dimension in the set.
     pub fn list(&self) -> Vec<u8> {
         (0..dims::MAX)
             .map(|d| d as u8)
@@ -105,7 +105,7 @@ impl Env {
         }
     }
 
-    // Environment of a data pack dimension, by its type.
+    // Environment of a data pack dimension.
     fn of_type(ty: &str) -> Self {
         match ty {
             "minecraft:overworld" | "minecraft:overworld_caves" => Env::Normal,
@@ -119,7 +119,7 @@ impl Env {
 /// How a world makes new chunks.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Gen {
-    /// Vanilla noise terrain with settings by name or inline, and a biome source.
+    /// Vanilla noise terrain with settings by name or inline.
     Noise { settings: Value, biomes: Value },
     /// Superflat layers from the bottom up in one biome.
     Flat {
@@ -128,7 +128,7 @@ pub(crate) enum Gen {
     },
     /// Every block state on a grid.
     Debug,
-    /// A plugin chunk generator or biome provider over a vanilla one, saved as the vanilla one.
+    /// A plugin chunk generator or biome provider over a vanilla one.
     Plugin { base: Box<Gen>, flags: u32 },
 }
 
@@ -303,7 +303,7 @@ pub(crate) struct WorldDef {
     pub hardcore: bool,
     pub env: Env,
     pub source: Source,
-    /// Own spawn block and yaw, none until first asked for.
+    /// Own spawn block and yaw.
     pub spawn: Option<([i32; 3], f32)>,
 }
 
@@ -318,7 +318,7 @@ pub(crate) fn folder(dim: u8) -> String {
     folder_of_key(dims::key_of(dim))
 }
 
-/// File name part for per world files of a dimension, overworld for the overworld.
+/// File name part for per world files of a dimension.
 pub(crate) fn file_part(dim: u8) -> String {
     let key = dims::key_of(dim);
     let (ns, path) = key.split_once(':').unwrap_or(("minecraft", key));
@@ -344,7 +344,7 @@ pub(crate) fn bukkit_name(key: &str, level: &str) -> String {
     }
 }
 
-/// True for a key vanilla accepts, a namespace and a path of the allowed characters.
+/// True for a key vanilla accepts.
 pub(crate) fn valid_key(key: &str) -> bool {
     let Some((ns, path)) = key.split_once(':') else {
         return false;
@@ -365,7 +365,7 @@ pub(crate) fn valid_key(key: &str) -> bool {
 #[derive(Default)]
 pub(crate) struct Worlds {
     pub defs: BTreeMap<u8, WorldDef>,
-    /// Bumped on every change, so mirrors know to rebuild.
+    /// Bumped on every change.
     pub generation: u64,
 }
 
@@ -395,7 +395,7 @@ impl Worlds {
         d
     }
 
-    /// Keys of every world, the overworld first.
+    /// Keys of every world.
     pub fn keys(&self) -> Vec<String> {
         self.defs.values().map(|d| d.key.clone()).collect()
     }
@@ -430,7 +430,7 @@ pub(crate) fn vanilla(config: &crate::Config, seed: i64, hardcore: bool) -> Vec<
     .collect()
 }
 
-// Overlay key of a pack file, the namespace moved onto the entry name outside minecraft.
+// Overlay key of a pack file.
 fn overlay_key(ns: &str, rest: &str) -> Option<String> {
     let segments = if rest.starts_with("tags/worldgen/") {
         3
@@ -460,7 +460,7 @@ fn type_nbt(json: &Value) -> Vec<u8> {
     out
 }
 
-// The build height fields of a dimension type, refused.
+// The build height fields of a dimension type.
 fn check_type(json: &Value) -> Result<(), String> {
     let get = |k: &str| {
         json.get(k)
@@ -483,7 +483,7 @@ pub(crate) fn load_type(key: &str, json: Value) -> Result<&'static dims::DimType
     Ok(add_type(key, json))
 }
 
-// Environment attributes clients get with a biome, the vanilla syncable ones.
+// Environment attributes clients get with a biome.
 const SYNCED_ATTRIBUTES: [&str; 34] = [
     "visual/fog_color",
     "visual/fog_start_distance",
@@ -521,14 +521,14 @@ const SYNCED_ATTRIBUTES: [&str; 34] = [
     "gameplay/creaking_active",
 ];
 
-// Attributes that never depend on the position, which biomes may not set.
+// Attributes that never depend on the position.
 const WORLD_ATTRIBUTES: [&str; 2] = ["gameplay/sky_light_level", "gameplay/fast_lava"];
 
 fn attribute_path(name: &str) -> &str {
     name.strip_prefix("minecraft:").unwrap_or(name)
 }
 
-// Network NBT of a biome, its climate, effects and syncable attributes.
+// Network NBT of a biome.
 fn biome_nbt(json: &Value) -> Vec<u8> {
     let mut net = serde_json::Map::new();
     for k in [
@@ -556,7 +556,7 @@ fn biome_nbt(json: &Value) -> Vec<u8> {
     type_nbt(&Value::Object(net))
 }
 
-// Checks a data pack biome, with every feature and carver it names.
+// Checks a data pack biome.
 fn check_biome(json: &Value, exists: &dyn Fn(&str) -> bool) -> Result<(), String> {
     let num = |k: &str| {
         json.get(k)
@@ -609,7 +609,7 @@ fn check_biome(json: &Value, exists: &dyn Fn(&str) -> bool) -> Result<(), String
     Ok(())
 }
 
-// A tag file of a pack laid over the one below, replace drops it.
+// A tag file of a pack laid over the one below.
 fn merge_tag(below: Option<&[u8]>, file: &[u8]) -> Vec<u8> {
     let parse = |b: &[u8]| serde_json::from_slice::<Value>(b).ok();
     let Some(top) = parse(file) else {
@@ -640,7 +640,7 @@ struct PackWorlds {
     enchantments: BTreeMap<String, Value>,
 }
 
-// Reads the worldgen files of the packs, later over earlier. Failing biomes leave the overlay.
+// Reads the worldgen files of the packs. Failing biomes leave the overlay.
 fn read_packs(packs: &[magnetite_command::datapack::Pack]) -> PackWorlds {
     let mut out = PackWorlds::default();
     let mut biome_files = BTreeMap::new();
@@ -719,7 +719,7 @@ fn read_packs(packs: &[magnetite_command::datapack::Pack]) -> PackWorlds {
     out
 }
 
-// Puts data pack biomes in the registry after vanilla ones, a vanilla key replaces that biome.
+// Puts data pack biomes in the registry after vanilla ones.
 fn register_biomes(biomes: BTreeMap<String, Value>) {
     for (key, json) in biomes {
         let nbt = biome_nbt(&json);
@@ -756,7 +756,7 @@ fn check_enchantment(json: &Value) -> Result<(), String> {
     Ok(())
 }
 
-// Puts data pack enchantments in the registry after vanilla ones, a vanilla key replaces it.
+// Puts data pack enchantments in the registry after vanilla ones.
 fn register_enchantments(list: BTreeMap<String, Value>) {
     for (key, json) in list {
         let nbt = type_nbt(&json);
@@ -767,7 +767,7 @@ fn register_enchantments(list: BTreeMap<String, Value>) {
     }
 }
 
-/// Reads the dimensions, dimension types and biomes of the enabled packs over vanilla data.
+/// Reads the dimensions.
 pub(crate) fn load_packs(
     root: &Path,
     enabled: Option<&[String]>,
@@ -821,7 +821,7 @@ pub(crate) fn load_packs(
     out
 }
 
-// A data pack dimension, registered under the next free id.
+// A data pack dimension.
 fn stem_def(
     key: &str,
     bytes: &[u8],
@@ -871,7 +871,7 @@ pub(crate) struct Creator {
     pub settings: String,
     pub structures: bool,
     pub hardcore: bool,
-    /// Plugin generator flag bits from plugin_gen, zero for a vanilla world.
+    /// Plugin generator flag bits from plugin_gen.
     pub plugin: u32,
 }
 
@@ -893,7 +893,7 @@ fn unwrap(tag: Option<Compound>) -> Option<Compound> {
     tag?.get("data")?.as_compound().cloned()
 }
 
-/// A plugin world from its creator, using the saved settings when the world exists.
+/// A plugin world from its creator.
 pub(crate) fn plugin_def(
     root: &Path,
     files: &crate::storage::FileWriter,
@@ -1051,7 +1051,7 @@ const FAILED: i32 = -4;
 /// Host call code of a world that still has players.
 const OCCUPIED: i32 = -5;
 
-/// A world as plugins see it, published for the host calls.
+/// A world as plugins see it.
 #[derive(Clone, Debug)]
 pub(crate) struct HostWorld {
     pub id: u8,
@@ -1161,7 +1161,7 @@ pub(crate) fn read_creator(r: &mut magnetite_jvm::wire::WireReader<'_>) -> Optio
 }
 
 impl crate::game::Game {
-    /// Seed of a world, the level seed for every world but plugin ones.
+    /// Seed of a world.
     pub(crate) fn world_seed(&self, dim: u8) -> i64 {
         self.worlds.get(dim).map_or(self.world.seed, |d| d.seed)
     }
@@ -1182,7 +1182,7 @@ impl crate::game::Game {
         *self.host.world_list.write() = std::sync::Arc::new(list);
     }
 
-    // Spawn of a new world, dry land near the origin like the initial spawn search.
+    // Spawn of a new world.
     pub(crate) fn find_world_spawn(&mut self) -> ([i32; 3], f32) {
         if self.dims.active == dims::END {
             return ([100, 49, 0], 0.0);
@@ -1212,7 +1212,7 @@ impl crate::game::Game {
         ([0, y, 0], 0.0)
     }
 
-    /// Creates or loads a plugin world, the WorldCreator call. Errors with a host call code.
+    /// Creates or loads a plugin world. Errors with a host call code.
     pub(crate) fn plugin_create_world(&mut self, c: &Creator) -> Result<HostWorld, i32> {
         if let Some(d) = self
             .worlds
@@ -1264,7 +1264,7 @@ impl crate::game::Game {
         crate::host_world_queries::reset_world(id);
         self.worlds.insert(def);
         crate::borders::load_one(&self.store.root, &c.key, &mut self.world.cmd);
-        // A plugin generator world loads once Java holds its generator, Java then asks for the spawn.
+        // A plugin generator world loads once Java holds its generator.
         if c.plugin == 0 {
             let spawn = self.with_dim(id, |g| {
                 let s = g.worlds.get(id).and_then(|d| d.spawn);
@@ -1340,7 +1340,7 @@ impl crate::game::Game {
         if dim == dims::OVERWORLD || !self.enter(dim) {
             return;
         }
-        // Light owed to block edits is finished, so no work for this world stays queued.
+        // Light owed to block edits is finished.
         self.flush_light();
         let all: Vec<magnetite_world::ChunkPos> = self.chunks.keys().copied().collect();
         for pos in all {
@@ -1404,7 +1404,7 @@ fn name_of(g: &crate::game::Game, dim: u8) -> String {
         .map_or_else(String::new, |d| d.name.clone())
 }
 
-// The data pack definition of a key, so a pack dimension a plugin unloaded loads again.
+// The data pack definition of a key.
 fn load_pack_def(key: &str, level: &str, seed: i64, structures: bool) -> Option<WorldDef> {
     let (ns, path) = key.split_once(':')?;
     let bytes = magnetite_data::files::data(&if ns == "minecraft" {

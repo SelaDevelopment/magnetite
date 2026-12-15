@@ -19,7 +19,7 @@ import org.bukkit.entity.Raider;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.jspecify.annotations.Nullable;
 
-/** A raid of a world, where every getter reads the live raid again. */
+/** A raid of a world. */
 final class MagnetiteRaid implements Raid {
 
     private static final int LIST = 0;
@@ -69,7 +69,7 @@ final class MagnetiteRaid implements Raid {
         this.last = rec;
     }
 
-    /** Lists the raid records of a world, empty when Rust cannot answer now. */
+    /** Lists the raid records of a world. */
     static List<Rec> records(MagnetiteWorld world) {
         List<Rec> out = new ArrayList<>();
         HostCall.Result r = HostCall.call(HostCall.RAIDS, world.rustId(), new Wire.Writer().i32(LIST).toBytes());
@@ -110,7 +110,7 @@ final class MagnetiteRaid implements Raid {
         return best == null ? null : new MagnetiteRaid(world, best);
     }
 
-    /** Finds a raid by id, or null. */
+    /** Finds a raid by id. */
     static @Nullable Raid byId(MagnetiteWorld world, int id) {
         for (Rec rec : records(world)) {
             if (rec.id() == id) {
@@ -120,12 +120,12 @@ final class MagnetiteRaid implements Raid {
         return null;
     }
 
-    /** Wraps a raid record an event sent, live through its id afterwards. */
+    /** Wraps a raid record an event sent. */
     static Raid fromRecord(MagnetiteWorld world, Wire.Reader in) {
         return new MagnetiteRaid(world, Rec.read(in));
     }
 
-    // The live record, the last one read when the raid is gone or Rust cannot answer now.
+    // The live record.
     private Rec rec() {
         for (Rec rec : records(world)) {
             if (rec.id() == id) {
@@ -235,7 +235,7 @@ final class MagnetiteRaid implements Raid {
         return id;
     }
 
-    // Raid data plugins keep, for as long as the server runs.
+    // Raid data plugins keep.
     private static final Map<Long, PersistentDataContainer> DATA =
             new ConcurrentHashMap<>();
 

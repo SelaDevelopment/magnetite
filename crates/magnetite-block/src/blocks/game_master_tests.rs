@@ -8,7 +8,7 @@ use crate::update::set_block;
 use magnetite_protocol::types::ItemStack;
 use std::collections::HashMap;
 
-// Air everywhere unless set, every chunk loaded, master calls kept.
+// Air everywhere unless set.
 #[derive(Default)]
 struct Mem {
     blocks: HashMap<Pos, u32>,
@@ -127,7 +127,7 @@ fn structure_block_defaults_author_and_editor() {
     assert_eq!(d.get("seed"), Some(&Tag::Long(0)));
     behaviour(save).placed_by(&mut level, save, pos, Some(7));
     assert_eq!(level.calls, vec![MasterCall::StructureAuthor(pos, 7)]);
-    // Only a creative player gets the screen, the operator check is the game's.
+    // Only a creative player gets the screen.
     let b = behaviour(save);
     assert_eq!(
         b.use_without_item(&mut level, save, pos, &mut use_ctx(true)),
@@ -216,7 +216,7 @@ fn test_block_modes_log_and_power() {
         flags::ALL,
     );
     assert_eq!(level.calls, vec![MasterCall::TestLog(log)]);
-    // A powered start block gives a signal, a tick resets it.
+    // A powered start block gives a signal.
     let start_pos = [5, 1, 0];
     let start = state::with(default, "mode", "start");
     set_block(&mut level, start_pos, start, flags::ALL);

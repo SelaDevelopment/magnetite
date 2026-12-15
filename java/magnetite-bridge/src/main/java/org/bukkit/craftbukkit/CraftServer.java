@@ -36,7 +36,7 @@ public final class CraftServer extends MagnetiteServer {
         return known;
     }
 
-    /** Makes the Minecraft server object, or a Minecraft-free stand in when classes are missing. */
+    /** Makes the Minecraft server object. */
     public void startConsole() {
         if (console == null) {
             console = new DedicatedServer(this);

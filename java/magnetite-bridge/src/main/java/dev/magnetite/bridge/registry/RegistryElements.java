@@ -8,7 +8,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.key.Keyed;
 import org.bukkit.Registry;
 
-/** The key and tag checks of registry elements, shared by every registry entry the bridge makes. */
+/** The key and tag checks of registry elements. */
 public final class RegistryElements {
 
     private RegistryElements() {
@@ -24,7 +24,7 @@ public final class RegistryElements {
         return is(entry, key.key());
     }
 
-    /** Tells whether a tag of the registry of the entry holds it, false for a tag Rust did not send. */
+    /** Tells whether a tag of the registry of the entry holds it. */
     @SuppressWarnings({"unchecked", "rawtypes"})
     public static boolean is(Keyed entry, TagKey<?> tag) {
         RegistryKey registryKey = tag.registryKey();

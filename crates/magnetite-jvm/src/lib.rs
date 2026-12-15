@@ -34,7 +34,7 @@ pub struct Bridge {
 
 static STARTED: OnceLock<()> = OnceLock::new();
 
-// Calls an upcall under the buffer rule, retrying once with the full length.
+// Calls an upcall under the buffer rule.
 fn sized_call(
     mut call: impl FnMut(*mut u8, i32) -> i32,
     length: impl Fn(i32) -> Option<usize>,
@@ -52,7 +52,7 @@ fn sized_call(
     exhausted
 }
 
-// The upcall returns the byte length, or a negative value when it has no answer.
+// The upcall returns the byte length.
 fn buffered(call: impl FnMut(*mut u8, i32) -> i32) -> Option<Vec<u8>> {
     sized_call(call, |n| usize::try_from(n).ok(), None)
 }
@@ -65,7 +65,7 @@ fn lines(bytes: Vec<u8>) -> Vec<String> {
         .collect()
 }
 
-// Login upcalls return zero to allow, or the reason length plus one.
+// Login upcalls return zero to allow.
 fn verdict(call: impl FnMut(*mut u8, i32) -> i32) -> Option<String> {
     let reason = sized_call(
         call,
@@ -132,7 +132,7 @@ impl Bridge {
         cancelled.into_iter().map(|c| c != 0).collect()
     }
 
-    /// Fires the chat pipeline. Zero leaves the line to Rust, one means Java handled it.
+    /// Fires the chat pipeline. Zero leaves the line to Rust.
     pub fn player_chat(&self, id: i32, message: &str) -> i32 {
         leaf::gate(self.table.up_player_chat)
             .map_or(0, |f| f(id, message.as_ptr(), message.len() as i32))
@@ -197,17 +197,17 @@ impl Bridge {
         }
     }
 
-    /// True when some plugin listens to a game event, by its flag index from the events module.
+    /// True when some plugin listens to a game event.
     pub fn listening(&self, id: u16) -> bool {
         self.flags[id as usize].load(Ordering::Relaxed) & HAS_ANY != 0
     }
 
-    /// The flag byte of a game event, bit 4 when a listener may change the result.
+    /// The flag byte of a game event.
     pub fn flags(&self, id: u16) -> u8 {
         self.flags[id as usize].load(Ordering::Relaxed)
     }
 
-    /// Fires a game event kind with its payload. Returns result bytes, None if Java cannot answer.
+    /// Fires a game event kind with its payload. Returns result bytes.
     pub fn event(&self, id: u16, payload: &[u8]) -> Option<Vec<u8>> {
         let f = leaf::gate(self.table.up_event)?;
         buffered(|out, cap| {

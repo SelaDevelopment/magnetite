@@ -13,11 +13,11 @@ use serde_json::Value;
 pub struct SlotArg {
     /// The slot source.
     pub source: SlotSource,
-    /// Slot range name or registered id, none for an inline definition.
+    /// Slot range name or registered id.
     pub name: Option<String>,
 }
 
-/// Reads a slot source argument, a slot range, a registered id or an inline definition.
+/// Reads a slot source argument.
 pub fn parse(server: &dyn Server, raw: &str) -> Result<SlotArg, CommandError> {
     if let Some(slots) = slot_range(raw) {
         return Ok(SlotArg {
@@ -62,7 +62,7 @@ pub fn validate(server: &dyn Server, arg: &SlotArg) -> Result<(), CommandError> 
     Ok(())
 }
 
-/// Slots as a command sees them, the container is the target and this is the source entity.
+/// Slots as a command sees them.
 pub struct CmdStore<'s> {
     /// The game.
     pub server: &'s mut dyn Server,
@@ -70,7 +70,7 @@ pub struct CmdStore<'s> {
     pub container: SlotOwner,
     /// Entity running the command.
     pub this: Option<i32>,
-    /// Item modifier the modify mode runs on each stack, with who runs it.
+    /// Item modifier the modify mode runs on each stack.
     pub modifier: Option<(&'s Value, &'s crate::selector::Source)>,
 }
 
@@ -110,7 +110,7 @@ impl SlotStore for CmdStore<'_> {
     }
 }
 
-/// Copies of the stacks a slot source reaches in each owner, empty slots included.
+/// Copies of the stacks a slot source reaches in each owner.
 pub fn copies(
     server: &mut dyn Server,
     this: Option<i32>,

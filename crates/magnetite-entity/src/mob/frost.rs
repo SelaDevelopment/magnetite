@@ -9,12 +9,12 @@ use magnetite_protocol::types::MetaValue;
 pub const TICKS_TO_FREEZE: i32 = 140;
 /// Id of the slowness frost puts on the movement speed.
 pub const FROST_SPEED_ID: &str = "minecraft:powder_snow";
-// Damage of a full freeze, and of one under the freezing effect.
+// Damage of a full freeze.
 const FREEZE_DAMAGE: f32 = 1.0;
 const EFFECT_FREEZE_DAMAGE: f32 = 1.5;
 
 impl<P> Entity<P> {
-    /// Ticks the mob has been freezing, from the synched data.
+    /// Ticks the mob has been freezing.
     pub fn ticks_frozen(&self) -> i32 {
         match self.meta.get(entity::DATA_TICKS_FROZEN.index) {
             Some(MetaValue::Int(t)) => *t,
@@ -45,7 +45,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of freezing in powder snow or under the freezing effect, with the slowdown and damage.
+    /// One tick of freezing in powder snow or under the freezing effect.
     pub(crate) fn tick_freezing(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;
@@ -56,7 +56,7 @@ impl<P> Entity<P> {
             self.remove_mob_modifier("movement_speed", FROST_SPEED_ID);
             return;
         }
-        // The effect tick runs first, then the powder snow block.
+        // The effect tick runs first.
         if effect {
             self.freeze_for_ticks(1);
         }
@@ -106,7 +106,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// The speed a freeze takes away, five hundredths at a full freeze.
+/// The speed a freeze takes away.
 pub fn frost_slowdown(ticks: i32) -> f32 {
     let percent = ticks.min(TICKS_TO_FREEZE) as f32 / TICKS_TO_FREEZE as f32;
     -0.05 * percent

@@ -1,4 +1,4 @@
-// Test blocks and test instance blocks, editing, saving and placing without the GameTest runner.
+// Test blocks and test instance blocks.
 
 use super::jigsaw::identifier;
 use super::{
@@ -70,7 +70,7 @@ pub(crate) struct TestDef {
     pub kind: String,
     /// Test function of a function test.
     pub function: Option<String>,
-    /// Environment name, unregistered for one written inline.
+    /// Environment name.
     pub environment: String,
     /// Structure template.
     pub structure: String,
@@ -85,7 +85,7 @@ pub(crate) struct TestDef {
 }
 
 impl TestDef {
-    /// Reads a test instance like the registry codec, none when it is missing or broken.
+    /// Reads a test instance like the registry codec.
     pub fn parse(v: &Value) -> Option<TestDef> {
         let id = |k: &str| v.get(k).and_then(Value::as_str).and_then(identifier);
         let environment = match v.get("environment")? {
@@ -184,13 +184,13 @@ fn rotation_name(r: Rotation) -> &'static str {
 }
 
 impl Instance {
-    /// Data of a packet, none when the test name is not an identifier.
+    /// Data of a packet.
     pub fn of_packet(d: &TestInstanceData) -> Option<Instance> {
         let test = match &d.test {
             Some(t) => Some(identifier(t)?),
             None => None,
         };
-        // Sizes stay in a range whose boxes fit an int, vanilla takes any value.
+        // Sizes stay in a range whose boxes fit an int.
         let size = |v: i32| v.clamp(0, MAX_SIZE);
         Some(Instance {
             test,
@@ -447,7 +447,7 @@ pub(crate) fn remove_barriers(game: &mut Game, pos: Pos, inst: &Instance) {
     });
 }
 
-/// Places the test structure, false without a test or template.
+/// Places the test structure.
 pub(crate) fn place_structure(game: &mut Game, pos: Pos, inst: &Instance) -> bool {
     let Some(def) = inst.def() else {
         return false;
@@ -523,7 +523,7 @@ fn clear_space(game: &mut Game, lo: Pos, hi: Pos) {
     }
 }
 
-/// Saves the structure of a test, and gives the template name.
+/// Saves the structure of a test.
 fn save(game: &mut Game, pos: Pos, player: i32) -> Option<String> {
     let inst = read(game, pos)?;
     let def = inst.def();
@@ -552,7 +552,7 @@ fn save(game: &mut Game, pos: Pos, player: i32) -> Option<String> {
     Some(name)
 }
 
-/// Saves the test, then exports it, which is off outside the test tools.
+/// Saves the test.
 fn export(game: &mut Game, pos: Pos, player: i32) {
     if save(game, pos, player).is_some() {
         tell(
@@ -563,7 +563,7 @@ fn export(game: &mut Game, pos: Pos, player: i32) {
     }
 }
 
-/// Prepares a test run, the GameTest runner itself is not part of this server.
+/// Prepares a test run.
 fn run(game: &mut Game, pos: Pos, player: i32) {
     let Some(inst) = read(game, pos) else {
         return;

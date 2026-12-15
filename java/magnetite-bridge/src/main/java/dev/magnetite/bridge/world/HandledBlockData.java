@@ -5,7 +5,7 @@ import java.lang.reflect.Method;
 import org.bukkit.block.data.BlockData;
 import org.jspecify.annotations.Nullable;
 
-/** Block data whose methods run in a handler, the parent of the classes BlockDataClasses makes. */
+/** Block data whose methods run in a handler. */
 public abstract class HandledBlockData implements BlockData {
 
     private final InvocationHandler handler;
@@ -22,7 +22,7 @@ public abstract class HandledBlockData implements BlockData {
         return handler.invoke(this, methods[method], args);
     }
 
-    /** Returns the handler of block data the bridge made, null for anything else. */
+    /** Returns the handler of block data the bridge made. */
     static @Nullable InvocationHandler handlerOf(@Nullable Object data) {
         return data instanceof HandledBlockData handled ? handled.handler : null;
     }

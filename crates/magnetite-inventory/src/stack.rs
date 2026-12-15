@@ -6,7 +6,7 @@ use magnetite_protocol::types::{
 };
 use magnetite_text::Component;
 
-/// Registry id of an item by name, zero when unknown.
+/// Registry id of an item by name.
 pub fn item_id(name: &str) -> i32 {
     ITEM.id(name).map_or(0, |i| i as i32)
 }
@@ -31,7 +31,7 @@ pub fn in_tag(item: i32, tag: &str) -> bool {
     tag_ids(tag).binary_search(&item).is_ok()
 }
 
-/// Sorted item ids of an item tag, empty when the tag is unknown.
+/// Sorted item ids of an item tag.
 pub fn tag_ids(tag: &str) -> &'static [i32] {
     use std::collections::HashMap;
     use std::sync::OnceLock;
@@ -66,7 +66,7 @@ pub fn component<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentVa
         .map(|c| &c.value)
 }
 
-/// True when the stack has a component, from the patch or the item defaults.
+/// True when the stack has a component.
 pub fn has(stack: &ItemStack, name: &str) -> bool {
     let k = kind(name);
     if stack.components.removed.contains(&k) {
@@ -77,7 +77,7 @@ pub fn has(stack: &ItemStack, name: &str) -> bool {
             .is_some()
 }
 
-/// Sets a component, replacing an earlier value.
+/// Sets a component.
 pub fn set_component(stack: &mut ItemStack, name: &str, value: ComponentValue) {
     let k = kind(name);
     if k < 0 {
@@ -97,7 +97,7 @@ pub fn clear_component(stack: &mut ItemStack, name: &str) {
     stack.components.added.retain(|c| c.kind != k);
 }
 
-/// Same item, ignoring components.
+/// Same item.
 pub fn same_item(a: &ItemStack, b: &ItemStack) -> bool {
     !a.is_empty() && !b.is_empty() && a.item == b.item
 }
@@ -118,7 +118,7 @@ fn same_patch(a: &ItemStack, b: &ItemStack) -> bool {
         && x.removed.iter().all(|c| y.removed.contains(c))
 }
 
-/// Max stack size of a stack, with a component override.
+/// Max stack size of a stack.
 pub fn max_stack(stack: &ItemStack) -> i32 {
     if stack.is_empty() {
         return 64;
@@ -129,7 +129,7 @@ pub fn max_stack(stack: &ItemStack) -> i32 {
     magnetite_data::items::max_stack_size(stack.item).clamp(1, 99)
 }
 
-/// Max durability, zero when the stack has none.
+/// Max durability.
 pub fn max_damage(stack: &ItemStack) -> i32 {
     if stack.is_empty() {
         return 0;
@@ -191,7 +191,7 @@ pub fn repair_cost(stack: &ItemStack) -> i32 {
     }
 }
 
-/// Custom name text, if set.
+/// Custom name text.
 pub fn custom_name(stack: &ItemStack) -> Option<&Component> {
     match component(stack, "custom_name") {
         Some(ComponentValue::Text(t)) => Some(t),
@@ -199,7 +199,7 @@ pub fn custom_name(stack: &ItemStack) -> Option<&Component> {
     }
 }
 
-/// Enchantments of a stack, from the enchantments or stored enchantments component.
+/// Enchantments of a stack.
 pub fn enchantments(stack: &ItemStack, stored: bool) -> Vec<EnchantmentLevel> {
     let name = if stored {
         "stored_enchantments"
@@ -212,7 +212,7 @@ pub fn enchantments(stack: &ItemStack, stored: bool) -> Vec<EnchantmentLevel> {
     }
 }
 
-/// Writes enchantments, removing the component when empty.
+/// Writes enchantments.
 pub fn set_enchantments(stack: &mut ItemStack, list: Vec<EnchantmentLevel>, stored: bool) {
     let name = if stored {
         "stored_enchantments"
@@ -231,7 +231,7 @@ pub fn is_enchanted(stack: &ItemStack) -> bool {
     !enchantments(stack, false).is_empty()
 }
 
-/// Equipment slot of an item, 0 feet, 1 legs, 2 chest, 3 head, 4 off hand, none otherwise.
+/// Equipment slot of an item.
 pub fn equip_slot(item: i32) -> Option<u8> {
     let slot = magnetite_data::item_components::by_id(item, "minecraft:equippable")?
         .get("slot")?

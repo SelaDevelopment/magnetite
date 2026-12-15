@@ -1,4 +1,4 @@
-// In process checks of the name cache with local stand in services, so no test reaches Mojang.
+// In process checks of the name cache with local stand in services.
 
 use crate::game::test_server::TestServer;
 use magnetite_command::lists::Profile;
@@ -139,7 +139,7 @@ fn rishon() -> Profile {
     }
 }
 
-// An online mode server whose lookups go to the stand in, with one operator player.
+// An online mode server whose lookups go to the stand in.
 fn online(name: &str, service: &FakeService) -> (TestServer, i32) {
     online_with(name, service, |_| {})
 }
@@ -151,7 +151,7 @@ fn online_with(
 ) -> (TestServer, i32) {
     let mut s = TestServer::with_config(name, |c| {
         c.online_mode = true;
-        // Trusted chat keys up front, so the server fetches none from Mojang.
+        // Trusted chat keys up front.
         c.chat_service_keys = vec![crate::game::test_server::service_key_der()];
         edit(&c.server_dir);
     });
@@ -189,7 +189,7 @@ fn command(s: &TestServer, id: i32, line: &str) {
         .push(play::Inbound::ChatCommand(line.into()));
 }
 
-// Ticks until a check passes, gathering player chat, at most ten seconds.
+// Ticks until a check passes.
 fn tick_until(s: &mut TestServer, seen: &mut Vec<String>, done: impl Fn(&[String]) -> bool) {
     let start = Instant::now();
     while start.elapsed() < Duration::from_secs(10) && !done(seen) {
@@ -210,7 +210,7 @@ fn whitelist_add_waits_for_the_lookup_while_ticks_run() {
     command(&s, id, "whitelist add ItsRishon");
     let ticks = s.game.tick;
     let mut seen = Vec::new();
-    // The service holds its answer, so ticks run on until the request reached it, at least twenty.
+    // The service holds its answer.
     let start = Instant::now();
     let mut ran = 0;
     while ran < 20 || (service.paths().is_empty() && start.elapsed() < Duration::from_secs(10)) {
@@ -231,7 +231,7 @@ fn whitelist_add_waits_for_the_lookup_while_ticks_run() {
     tick_until(&mut s, &mut seen, |c| !c.is_empty());
     assert_eq!(seen, ["Added ItsRishon to the whitelist"]);
     assert_eq!(whitelisted(&s), [rishon()]);
-    // The cache answers the next line in the same tick, with no request.
+    // The cache answers the next line in the same tick.
     command(&s, id, "whitelist remove itsrishon");
     s.tick();
     assert_eq!(chat(&mut s), ["Removed ItsRishon from the whitelist"]);
@@ -276,11 +276,11 @@ fn unknown_names_fail_once_the_service_answers() {
     assert_eq!(seen, ["That player does not exist"]);
     assert_eq!(service.paths(), ["/users/profiles/minecraft/nosuchplayer"]);
     assert_eq!(s.game.lists.lock().ops.len(), 1);
-    // A name no account can have fails at once, with no request.
+    // A name no account can have fails at once.
     command(&s, id, "whitelist add seventeen_letters");
     s.tick();
     assert_eq!(chat(&mut s), ["That player does not exist"]);
-    // A miss is not cached, so the next line asks again.
+    // A miss is not cached.
     command(&s, id, "ban NoSuchPlayer");
     let mut seen = Vec::new();
     tick_until(&mut s, &mut seen, |c| !c.is_empty());
@@ -373,7 +373,7 @@ fn offline_mode_makes_offline_accounts_without_asking() {
     assert!(service.paths().is_empty());
 }
 
-// One host call of the name cache, the found flag, name and UUID read back.
+// One host call of the name cache.
 fn call(s: &TestServer, op: i32, input: &WireWriter) -> Option<Profile> {
     let bytes = input.clone().finish();
     let out = s.game.host.host_call(op, 0, &bytes).expect("host call");

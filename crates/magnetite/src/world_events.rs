@@ -1,16 +1,16 @@
-// World events on the Server thread, weather, lightning, spawn and time skips, plus ping.
+// World events on the Server thread.
 
 use crate::game::Game;
 use crate::plugin_events::{cancelled, fire};
 use magnetite_jvm::events as ev;
 
-/// What the world events saw last, so changes made by commands are noticed once.
+/// What the world events saw last.
 #[derive(Debug, Default)]
 pub(crate) struct WorldEvents {
     // The raining and thundering flags of the weather data.
     weather: Option<(bool, bool)>,
     spawn: Option<([i32; 3], [f32; 2])>,
-    /// Cause of the next bolt the summon path adds, the command when none.
+    /// Cause of the next bolt the summon path adds.
     pub(crate) bolt_cause: Option<&'static str>,
 }
 
@@ -66,7 +66,7 @@ fn flag_cancelled(sub: i32, to: bool, cause: &str) -> bool {
     })
 }
 
-/// A lightning bolt about to strike, before it exists. True when a listener cancelled it.
+/// A lightning bolt about to strike. True when a listener cancelled it.
 pub(crate) fn lightning(dim: u8, id: i32, pos: [f64; 3], cause: &str) -> bool {
     cancelled(ev::WEATHER, |w| {
         w.int(i32::from(dim)).int(LIGHTNING);
@@ -78,7 +78,7 @@ pub(crate) fn lightning(dim: u8, id: i32, pos: [f64; 3], cause: &str) -> bool {
     })
 }
 
-/// A jump of the overworld clock. None when cancelled, else the ticks to skip.
+/// A jump of the overworld clock. None when cancelled.
 pub(crate) fn time_skip(reason: &str, ticks: i64) -> Option<i64> {
     let Some(v) = fire(ev::WORLD_CHANGE, |w| {
         w.int(overworld()).int(TIME_SKIP).str(reason).long(ticks);
@@ -91,7 +91,7 @@ pub(crate) fn time_skip(reason: &str, ticks: i64) -> Option<i64> {
     Some(v.reader().long().unwrap_or(ticks))
 }
 
-// The world spawn moved, with where it was.
+// The world spawn moved.
 fn spawn_changed(prev: [i32; 3], rot: [f32; 2]) {
     fire(ev::WORLD_CHANGE, |w| {
         w.int(overworld()).int(SPAWN_CHANGE);
@@ -133,7 +133,7 @@ impl Game {
         self.set_thundering(false, cause);
     }
 
-    /// A plugin wrote the weather flags, the plugin cause of Paper setStorm and setThundering.
+    /// A plugin wrote the weather flags.
     pub(crate) fn plugin_weather(&mut self, raining: bool, thundering: bool) {
         self.set_raining(raining, weather_cause::PLUGIN);
         self.set_thundering(thundering, weather_cause::PLUGIN);
@@ -187,7 +187,7 @@ impl Game {
         !(vehicle && create(Ref::of(e)))
     }
 
-    /// Work after the summon path added an entity, a real bolt sets its fire.
+    /// Work after the summon path added an entity.
     pub(crate) fn summoned(&mut self, id: i32, kind: &str, pos: [f64; 3]) {
         if kind == "minecraft:lightning_bolt" {
             self.lightning_fire(id, pos);

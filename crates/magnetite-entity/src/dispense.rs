@@ -1,4 +1,4 @@
-// Data driven dispense behaviours of items, read from the dispense behavior component and its registry.
+// Data driven dispense behaviours of items.
 
 use crate::item_info;
 use crate::item_nbt::{item_to_nbt, tag_to_json};
@@ -13,7 +13,7 @@ pub enum FloatProvider {
     Constant(f32),
     /// Uniform between a minimum and an exclusive maximum.
     Uniform(f32, f32),
-    /// Normal with a mean and deviation, clamped to a minimum and maximum.
+    /// Normal with a mean and deviation.
     ClampedNormal(f32, f32, f32, f32),
     /// Trapezoid between a minimum and maximum with a flat plateau.
     Trapezoid(f32, f32, f32),
@@ -65,7 +65,7 @@ fn short(id: &str) -> &str {
 }
 
 impl FloatProvider {
-    /// Reads a plain number or a typed provider object, none when malformed.
+    /// Reads a plain number or a typed provider object.
     pub fn parse(v: &Value) -> Option<FloatProvider> {
         if let Some(n) = number(v) {
             return Some(FloatProvider::Constant(n as f32));
@@ -145,7 +145,7 @@ pub struct Shoot {
     pub uncertainty: f32,
     /// Speed of the shot.
     pub power: f32,
-    /// Sound of a shot, the dispenser launch sound when none.
+    /// Sound of a shot.
     pub sound: Option<DispenseSound>,
 }
 
@@ -189,7 +189,7 @@ impl Shoot {
 pub enum Kind {
     /// Brushes a scute off an armadillo.
     BrushArmadillo,
-    /// Charges a respawn anchor, stopping the list when it is full.
+    /// Charges a respawn anchor.
     ChargeRespawnAnchor,
     /// Turns dirt into mud with a water bottle.
     ConvertToMud,
@@ -211,7 +211,7 @@ pub enum Kind {
     GrowPlant,
     /// Lights fire, candles, campfires, tnt or a sulfur cube.
     Ignite,
-    /// Puts one item into the container in front, stopping the list when it is full.
+    /// Puts one item into the container in front.
     InsertIntoContainer,
     /// Places an armor stand.
     PlaceArmorStand,
@@ -233,12 +233,12 @@ pub enum Kind {
     SpawnTnt,
     /// Finishes a wither with a wither skeleton skull.
     SpawnWitherFromWitherSkeletonSkull,
-    /// Runs a block transformer, an id or an inline list.
+    /// Runs a block transformer.
     TransformBlock(Value),
 }
 
 impl Kind {
-    /// Reads one behaviour object, none for an unknown type or bad fields.
+    /// Reads one behaviour object.
     pub fn parse(v: &Value) -> Option<Kind> {
         Some(match short(v.get("type")?.as_str()?) {
             "brush_armadillo" => Kind::BrushArmadillo,
@@ -273,7 +273,7 @@ impl Kind {
     }
 }
 
-/// Behaviours of a list, entries that do not parse are left out.
+/// Behaviours of a list.
 pub fn parse_list(v: &Value) -> Vec<Kind> {
     v.as_array()
         .into_iter()
@@ -282,7 +282,7 @@ pub fn parse_list(v: &Value) -> Vec<Kind> {
         .collect()
 }
 
-/// Data file path of a registry entry, the namespace kept for other packs like the data overlay.
+/// Data file path of a registry entry.
 pub fn registry_path(dir: &str, id: &str) -> String {
     match id.split_once(':') {
         None | Some(("minecraft", _)) => format!("{dir}/{}.json", short(id)),
@@ -290,13 +290,13 @@ pub fn registry_path(dir: &str, id: &str) -> String {
     }
 }
 
-/// Behaviours of a dispense behavior registry entry, data packs included, none when missing.
+/// Behaviours of a dispense behavior registry entry.
 pub fn registry_entry(id: &str) -> Option<Vec<Kind>> {
     let v = magnetite_data::files::data_json(&registry_path("dispense_behavior", id))?;
     Some(parse_list(&v))
 }
 
-/// Behaviours a component value names, a registry id or an inline list.
+/// Behaviours a component value names.
 pub fn resolve(v: &Value) -> Vec<Kind> {
     match v {
         Value::String(id) => registry_entry(id).unwrap_or_default(),
@@ -305,7 +305,7 @@ pub fn resolve(v: &Value) -> Vec<Kind> {
     }
 }
 
-/// Behaviours of a stack from its own component or its item default, empty without one.
+/// Behaviours of a stack from its own component or its item default.
 pub fn of_stack(stack: &ItemStack) -> Vec<Kind> {
     match item_info::patched(stack, "dispense_behavior") {
         Some(ComponentValue::Nbt(t)) => resolve(&tag_to_json(t)),
@@ -316,7 +316,7 @@ pub fn of_stack(stack: &ItemStack) -> Vec<Kind> {
     }
 }
 
-/// The first shot of a stack, the default shot when it has none.
+/// The first shot of a stack.
 pub fn first_shot(stack: &ItemStack) -> Shoot {
     of_stack(stack)
         .into_iter()
@@ -327,7 +327,7 @@ pub fn first_shot(stack: &ItemStack) -> Shoot {
         .unwrap_or(Shoot::DEFAULT)
 }
 
-/// Entity type an item flies as, none for other items.
+/// Entity type an item flies as.
 pub fn projectile_entity(stack: &ItemStack) -> Option<&'static str> {
     let name = magnetite_data::registries::ITEM.name(u32::try_from(stack.item).ok()?)?;
     Some(match short(name) {
@@ -347,7 +347,7 @@ pub fn projectile_entity(stack: &ItemStack) -> Option<&'static str> {
     })
 }
 
-/// Saved data of a projectile an item became, with its motion and a one item copy of the stack.
+/// Saved data of a projectile an item became.
 pub fn projectile_data(kind: &str, stack: &ItemStack, motion: [f64; 3]) -> Compound {
     let mut one = stack.clone();
     one.count = 1;

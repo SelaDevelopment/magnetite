@@ -8,7 +8,7 @@ use crate::region::{Layer, Region};
 use magnetite_world::Nibbles;
 use std::collections::VecDeque;
 
-// Queue entry bits, laid out.
+// Queue entry bits.
 const LEVEL_MASK: u16 = 15;
 const DIRECTIONS_MASK: u16 = 0b11_1111 << 4;
 const FROM_EMPTY_SHAPE: u16 = 1 << 10;
@@ -111,7 +111,7 @@ impl<'r, 'a> Engine<'r, 'a> {
         Self { region, layer, q }
     }
 
-    /// Hands back the queue memory, empty after a run.
+    /// Hands back the queue memory.
     pub fn into_queues(self) -> Queues {
         self.q
     }
@@ -560,7 +560,7 @@ impl<'r, 'a> Engine<'r, 'a> {
         }
     }
 
-    // A section where every block is a source holds fifteen everywhere, the same bytes vanilla sends.
+    // A section where every block is a source holds fifteen everywhere.
     fn fill_section(&mut self, cx: i32, cz: i32, li: usize) {
         let track = self.region.track;
         if let Some(s) = self.region.slot_mut(cx, cz) {

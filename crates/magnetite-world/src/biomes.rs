@@ -7,7 +7,7 @@ pub fn biome_index(x: usize, y: usize, z: usize) -> usize {
     (y << 8) | (z << 4) | x
 }
 
-/// Block biomes of a chunk column, one container per section from the lowest.
+/// Block biomes of a chunk column.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColumnBiomes {
     /// Lowest block y.
@@ -32,7 +32,7 @@ impl ColumnBiomes {
         self.sections.len() as i32 * 16
     }
 
-    /// Biome at a block, y clamped to the column and x and z wrapped like a vanilla chunk.
+    /// Biome at a block.
     pub fn get(&self, x: i32, y: i32, z: i32) -> u32 {
         if self.sections.is_empty() {
             return 0;
@@ -57,7 +57,7 @@ impl ColumnBiomes {
         );
     }
 
-    /// Biome at each quart corner by quart y, then z, then x from the lowest quart.
+    /// Biome at each quart corner by quart y.
     pub fn quarts(&self) -> Vec<u32> {
         let mut out = Vec::with_capacity(self.sections.len() * 64);
         for s in &self.sections {
@@ -87,7 +87,7 @@ impl ColumnBiomes {
         }
     }
 
-    /// Column filled from quart biomes by quart y, then z, then x, each quart covering four blocks a side.
+    /// Column filled from quart biomes by quart y.
     pub fn from_quarts(min_y: i32, quarts: &[u32]) -> Self {
         let sections = quarts
             .chunks(64)

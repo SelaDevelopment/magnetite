@@ -70,7 +70,7 @@ import org.bukkit.plugin.SimplePluginManager;
 import org.bukkit.plugin.java.JavaPlugin;
 import org.jspecify.annotations.Nullable;
 
-/** Loads plugin jars, enables and disables them, registers listeners and calls events. */
+/** Loads plugin jars, enables and disables them. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetitePluginManager extends AbstractPluginManager {
 
@@ -106,7 +106,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         }
     };
 
-    /** A Paper plugin after its bootstrap, waiting to be created. */
+    /** A Paper plugin after its bootstrap. */
     private record Prepared(MagnetitePluginClassLoader loader, PaperBootstrap bootstrap) {
     }
 
@@ -125,7 +125,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
 
     // Loading
 
-    // Community adapter jars of the plugin set, whose data folders sit in the plugins folder.
+    // Community adapter jars of the plugin set.
     private final Set<File> adapterJars = ConcurrentHashMap.newKeySet();
     private volatile @Nullable File adapterDataRoot;
 
@@ -161,7 +161,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         return loaded != null && adapterJars.contains(loaded.loader().file());
     }
 
-    // The data folder of a candidate, next to its jar or in the plugins folder for an adapter.
+    // The data folder of a candidate.
     private File dataRoot(PluginScanner.Candidate candidate) {
         File root = adapterDataRoot;
         return root != null && adapterJars.contains(candidate.file()) ? root : candidate.file().getParentFile();
@@ -180,7 +180,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
     public Plugin[] loadPlugins(File[] files) {
         PluginScanner scanner = new PluginScanner(logger);
         List<PluginScanner.Candidate> read = scanner.read(files);
-        // Paper plugins bootstrap first, in bootstrap dependency order, before any plugin exists.
+        // Paper plugins bootstrap first.
         List<PluginScanner.Candidate> paper = new ArrayList<>();
         for (PluginScanner.Candidate c : read) {
             if (c.paper() != null) {
@@ -350,7 +350,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         JavaPlugin create() throws Exception;
     }
 
-    // Creates the plugin instance and records it, or releases the loader when that fails.
+    // Creates the plugin instance and records it.
     private @Nullable JavaPlugin create(PluginScanner.Candidate candidate, MagnetitePluginClassLoader loader,
             Creator creator) {
         PluginDescriptionFile description = candidate.description();
@@ -379,7 +379,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         return t instanceof InvocationTargetException ite && ite.getCause() != null ? ite.getCause() : t;
     }
 
-    /** Calls onLoad on every loaded plugin, in load order. */
+    /** Calls onLoad on every loaded plugin. */
     public void callOnLoad() {
         for (Loaded loaded : plugins) {
             JavaPlugin plugin = loaded.plugin();
@@ -787,7 +787,7 @@ public final class MagnetitePluginManager extends AbstractPluginManager {
         return bits;
     }
 
-    // Plugin commands run in Java, and only those with a completer count for tab completion.
+    // Plugin commands run in Java.
     private int commandBits(boolean completers) {
         int bits = 0;
         Collection<Command> commands = host.server().getCommandMap().getKnownCommands().values();

@@ -12,7 +12,7 @@ public interface ThreadingService {
     /** Tells whether the caller is the Server thread. Matches the Bukkit primary thread check. */
     boolean isServerThread();
 
-    /** Returns the Server thread, which runs all legacy plugin code. */
+    /** Returns the Server thread. */
     Thread serverThread();
 
     /** Returns the lease held or borrowed by the current thread. */

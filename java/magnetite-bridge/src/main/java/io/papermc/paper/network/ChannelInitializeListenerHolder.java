@@ -9,7 +9,7 @@ import java.util.logging.Logger;
 import net.kyori.adventure.key.Key;
 import org.jspecify.annotations.Nullable;
 
-/** The channel initialize listeners of all plugins, keyed by the plugin chosen key. */
+/** The channel initialize listeners of all plugins. */
 public final class ChannelInitializeListenerHolder {
 
     private static final Logger LOGGER = Logger.getLogger("Magnetite");
@@ -43,7 +43,7 @@ public final class ChannelInitializeListenerHolder {
         }
     }
 
-    /** Removes a listener by key and returns it, null when none was registered. */
+    /** Removes a listener by key and returns it. */
     public static @Nullable ChannelInitializeListener removeListener(Key key) {
         synchronized (LOCK) {
             Map<Key, ChannelInitializeListener> next = new LinkedHashMap<>(listeners);
@@ -59,7 +59,7 @@ public final class ChannelInitializeListenerHolder {
             try {
                 entry.getValue().afterInitChannel(channel);
             } catch (RuntimeException | LinkageError e) {
-                // The listener object may be a proxy, so only its key is printed.
+                // The listener object may be a proxy.
                 LOGGER.log(Level.WARNING, "Channel initialize listener " + entry.getKey().asString() + " failed", e);
             }
         }

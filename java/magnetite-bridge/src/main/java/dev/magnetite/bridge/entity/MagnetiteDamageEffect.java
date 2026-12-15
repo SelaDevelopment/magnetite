@@ -4,7 +4,7 @@ import org.bukkit.Sound;
 import org.bukkit.damage.DamageEffect;
 import org.jspecify.annotations.Nullable;
 
-/** The damage effects of vanilla, each with the sound a player makes when hurt. */
+/** The damage effects of vanilla. */
 public enum MagnetiteDamageEffect implements DamageEffect {
     HURT,
     THORNS,
@@ -13,7 +13,7 @@ public enum MagnetiteDamageEffect implements DamageEffect {
     POKING,
     FREEZING;
 
-    /** Finds an effect by its vanilla name, ignoring case. */
+    /** Finds an effect by its vanilla name. */
     public static @Nullable MagnetiteDamageEffect byId(String id) {
         for (MagnetiteDamageEffect effect : values()) {
             if (effect.name().equalsIgnoreCase(id)) {

@@ -42,7 +42,7 @@ public final class Particles {
         return Keys.find(BuiltInRegistries.PARTICLE_TYPE, particle.getKey());
     }
 
-    /** Makes the options of a particle, whose data must be of the type the particle names. */
+    /** Makes the options of a particle. */
     public static ParticleOptions options(Particle particle, @Nullable Object data) {
         ParticleType<?> type = type(particle);
         if (type instanceof SimpleParticleType simple) {

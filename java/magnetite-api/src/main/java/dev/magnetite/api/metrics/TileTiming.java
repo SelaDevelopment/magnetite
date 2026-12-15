@@ -3,7 +3,7 @@ package dev.magnetite.api.metrics;
 import dev.magnetite.api.tile.TilePos;
 import java.util.UUID;
 
-/** Cost of one tile over a window, summed over P2 to P4. */
+/** Cost of one tile over a window. */
 public record TileTiming(
         UUID worldId,
         TilePos pos,

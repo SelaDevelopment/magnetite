@@ -8,10 +8,10 @@ use magnetite_data::packets::play::{clientbound as cb, serverbound as sb};
 /// One statistic value.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct StatEntry {
-    /// Stat type registry id, such as custom or mined.
+    /// Stat type registry id.
     #[mc(varint)]
     pub stat_type: i32,
-    /// Id in the registry of that stat type, such as custom stat or block.
+    /// Id in the registry of that stat type.
     #[mc(varint)]
     pub value: i32,
     #[mc(varint)]

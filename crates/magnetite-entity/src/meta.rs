@@ -24,7 +24,7 @@ impl Meta {
         }
     }
 
-    /// Sets a value without marking it dirty, for state before the entity is tracked.
+    /// Sets a value without marking it dirty.
     pub fn init(&mut self, index: u8, value: MetaValue) {
         self.set(index, value);
         self.dirty.retain(|&i| i != index);
@@ -51,7 +51,7 @@ impl Meta {
             .map(|v| &v.value)
     }
 
-    /// Every value set so far, sent when a player starts tracking.
+    /// Every value set so far.
     pub fn values(&self) -> &[DataValue] {
         &self.values
     }
@@ -61,10 +61,10 @@ impl Meta {
         !self.dirty.is_empty()
     }
 
-    /// Changed values in index order, clearing the dirty set.
+    /// Changed values in index order.
     pub fn take_dirty(&mut self) -> Vec<DataValue> {
         let dirty = std::mem::take(&mut self.dirty);
-        // Values are kept sorted, so filtering keeps index order.
+        // Values are kept sorted.
         self.values
             .iter()
             .filter(|v| dirty.contains(&v.index))

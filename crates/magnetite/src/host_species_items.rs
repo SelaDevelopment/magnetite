@@ -1,4 +1,4 @@
-// Inventories of mobs as plugins see them, such as a mount saddle, body armor and chest.
+// Inventories of mobs as plugins see them.
 
 use super::Val;
 use crate::game::GameEntity;
@@ -14,7 +14,7 @@ fn kind(e: &GameEntity) -> &'static str {
     e.kind.name.trim_start_matches("minecraft:")
 }
 
-/// The slots of the inventory of a mob, none for mobs without one.
+/// The slots of the inventory of a mob.
 pub(super) fn slots(e: &GameEntity) -> Option<Vec<ItemStack>> {
     if e.mount_columns().is_some() {
         let mut out = vec![e.equipment(SADDLE), e.equipment(BODY)];
@@ -25,7 +25,7 @@ pub(super) fn slots(e: &GameEntity) -> Option<Vec<ItemStack>> {
     match name {
         "villager" => Some(e.villager_brain()?.inventory.clone()),
         "allay" => {
-            // An allay carries more of the item it holds, kept as a count.
+            // An allay carries more of the item it holds.
             let carry = e.mob()?.x.carry;
             let mut held = e.equipment(MAINHAND);
             held.count = carry;
@@ -39,7 +39,7 @@ pub(super) fn slots(e: &GameEntity) -> Option<Vec<ItemStack>> {
     }
 }
 
-/// Sets one slot of the inventory of a mob, none when it has no such slot or cannot hold it.
+/// Sets one slot of the inventory of a mob.
 pub(super) fn set_slot(e: &mut GameEntity, slot: usize, stack: ItemStack) -> Option<()> {
     if e.mount_columns().is_some() {
         match slot {
@@ -90,7 +90,7 @@ fn swallow(e: &mut GameEntity, stack: &ItemStack, fx: &mut Vec<magnetite_entity:
     true
 }
 
-/// A queued slot write as a property, a slot key with the stack.
+/// A queued slot write as a property.
 pub(super) fn slot_write(key: &str, v: &Val, e: &mut GameEntity) -> Option<()> {
     let slot = key.strip_prefix(SLOT)?.parse().ok()?;
     match v {
@@ -100,7 +100,7 @@ pub(super) fn slot_write(key: &str, v: &Val, e: &mut GameEntity) -> Option<()> {
 }
 
 impl crate::host::GameHost {
-    /// Op 127, reads every slot of a mob inventory, sets one, or makes a sulfur cube swallow.
+    /// Reads every slot of a mob inventory.
     pub(crate) fn mob_items(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         use crate::host_ops::Pending;
         let id = r.int().ok_or(-1)?;

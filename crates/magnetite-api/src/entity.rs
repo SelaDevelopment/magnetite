@@ -37,7 +37,7 @@ impl EntityId {
         self.generation
     }
 
-    /// Packs into the 64 bit handle the Java bridge uses, generation in the high half.
+    /// Packs into the 64 bit handle the Java bridge uses.
     pub const fn to_bits(self) -> u64 {
         ((self.generation as u64) << 32) | self.index as u64
     }
@@ -60,14 +60,14 @@ impl fmt::Display for EntityId {
 /// Player game mode.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum GameMode {
-    /// Survival, id 0, with health, hunger and block breaking time.
+    /// Survival.
     #[default]
     Survival,
-    /// Creative, id 1, with flight and instant block breaking.
+    /// Creative.
     Creative,
-    /// Adventure, id 2, where blocks only break with the right tools.
+    /// Adventure.
     Adventure,
-    /// Spectator, id 3, with no collision and no block interaction.
+    /// Spectator.
     Spectator,
 }
 
@@ -104,7 +104,7 @@ pub enum Hand {
     Off,
 }
 
-/// An entity, safe from any thread. Writes outside the owning lease wait for P5.
+/// An entity. Writes outside the owning lease wait for P5.
 pub trait Entity: Send + Sync {
     /// Generational id.
     fn id(&self) -> EntityId;
@@ -127,10 +127,10 @@ pub trait Entity: Send + Sync {
     /// Velocity in blocks per tick.
     fn velocity(&self) -> Result<Vec3>;
 
-    /// Health, or None for entities without health.
+    /// Health.
     fn health(&self) -> Result<Option<f32>>;
 
-    /// Custom name, if any.
+    /// Custom name.
     fn custom_name(&self) -> Result<Option<Component>>;
 
     /// Moves the entity. Moves beyond the lease or across worlds always go through P5.
@@ -184,7 +184,7 @@ pub trait Player: Entity {
     /// Latest round trip time.
     fn ping(&self) -> Duration;
 
-    /// Client locale, such as en_us.
+    /// Client locale.
     fn locale(&self) -> String;
 
     /// Client view distance in chunks.

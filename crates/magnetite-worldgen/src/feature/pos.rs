@@ -214,7 +214,7 @@ pub fn normal<R: RandomSource>(r: &mut R, mean: f32, dev: f32) -> f32 {
 
 pub use crate::math::{mth_cos as cos, mth_sin as sin};
 
-/// Positions of a box in vanilla betweenClosed order, x fastest then y then z.
+/// Positions of a box in vanilla betweenClosed order.
 pub fn between_closed(a: Pos, b: Pos) -> Vec<Pos> {
     let (w, h, d) = (b.x - a.x + 1, b.y - a.y + 1, b.z - a.z + 1);
     let mut out = Vec::with_capacity((w.max(0) * h.max(0) * d.max(0)) as usize);

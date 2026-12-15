@@ -101,7 +101,7 @@ impl Event for PlayerQuitEvent {
     };
 }
 
-/// A player moved or turned. Fires in P2, batched so a lease is lent once per tile.
+/// A player moved or turned. Fires in P2.
 #[derive(Debug, Clone)]
 pub struct PlayerMoveEvent {
     player: PlayerHandle,
@@ -132,7 +132,7 @@ impl PlayerMoveEvent {
         self.from
     }
 
-    /// True if the position changed, not only the rotation.
+    /// True if the position changed.
     pub fn has_changed_position(&self) -> bool {
         self.from.world != self.to.world || self.from.position != self.to.position
     }
@@ -157,7 +157,7 @@ impl Event for PlayerMoveEvent {
 
 cancellable!(PlayerMoveEvent);
 
-/// A player sent a chat message. Fires on the async pool, never on a tile.
+/// A player sent a chat message. Fires on the async pool.
 #[derive(Debug, Clone)]
 pub struct PlayerChatEvent {
     player: PlayerHandle,
@@ -354,7 +354,7 @@ impl Event for BlockPlaceEvent {
 
 cancellable!(BlockPlaceEvent);
 
-/// An entity is about to take damage. Fires in P2 for player attacks, otherwise in P4.
+/// An entity is about to take damage. Fires in P2 for player attacks.
 #[derive(Debug, Clone)]
 pub struct EntityDamageEvent {
     entity: EntityHandle,
@@ -392,7 +392,7 @@ impl EntityDamageEvent {
         &self.damage_type
     }
 
-    /// Entity responsible, if any.
+    /// Entity responsible.
     pub fn attacker(&self) -> Option<&EntityHandle> {
         self.attacker.as_ref()
     }
@@ -470,7 +470,7 @@ impl Event for ServerTickEvent {
     };
 }
 
-/// A player ran a command. Fires on the Server thread, and listeners may cancel or rewrite it.
+/// A player ran a command. Fires on the Server thread.
 #[derive(Debug, Clone)]
 pub struct PlayerCommandEvent {
     player: PlayerHandle,
@@ -559,7 +559,7 @@ impl PlayerInteractEvent {
         self.action
     }
 
-    /// The clicked block, if any.
+    /// The clicked block.
     pub fn block(&self) -> Option<BlockPos> {
         self.block
     }
@@ -584,7 +584,7 @@ impl Event for PlayerInteractEvent {
 
 cancellable!(PlayerInteractEvent);
 
-/// A living entity died. Fires in P2 or P4 on its tile, after the death is certain.
+/// A living entity died. Fires in P2 or P4 on its tile.
 #[derive(Debug, Clone)]
 pub struct EntityDeathEvent {
     entity: EntityHandle,
@@ -612,7 +612,7 @@ impl EntityDeathEvent {
         &self.damage_type
     }
 
-    /// The killer, if any.
+    /// The killer.
     pub fn killer(&self) -> Option<&EntityHandle> {
         self.killer.as_ref()
     }
@@ -659,12 +659,12 @@ impl InventoryClickEvent {
         &self.player
     }
 
-    /// Window id, zero for the player inventory.
+    /// Window id.
     pub fn window(&self) -> i32 {
         self.window
     }
 
-    /// Clicked slot, negative outside the window.
+    /// Negative outside the window.
     pub fn slot(&self) -> i32 {
         self.slot
     }
@@ -674,7 +674,7 @@ impl InventoryClickEvent {
         self.button
     }
 
-    /// Click mode as the protocol sends it, zero is a plain click.
+    /// Click mode as the protocol sends it.
     pub fn mode(&self) -> i32 {
         self.mode
     }
@@ -694,7 +694,7 @@ impl Event for InventoryClickEvent {
 
 cancellable!(InventoryClickEvent);
 
-/// A player used an entity, for example a villager or a boat. Fires in P2 on their tile.
+/// A player used an entity. Fires in P2 on their tile.
 #[derive(Debug, Clone)]
 pub struct PlayerInteractEntityEvent {
     player: PlayerHandle,
@@ -782,7 +782,7 @@ impl ExplosionEvent {
         self.position
     }
 
-    /// Power, four for TNT.
+    /// Power.
     pub fn power(&self) -> f32 {
         self.power
     }

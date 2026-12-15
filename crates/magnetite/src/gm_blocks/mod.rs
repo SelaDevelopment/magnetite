@@ -1,4 +1,4 @@
-// Structure, jigsaw and test blocks, and the tag queries of the debug screen.
+// Structure, jigsaw and test blocks.
 
 pub(crate) mod jigsaw;
 pub(crate) mod live;
@@ -21,11 +21,11 @@ use magnetite_world::ChunkPos;
 /// Permission level of the gamemaster commands.
 const GAMEMASTER: u8 = 2;
 
-/// Work for the commit phase, where the whole world of the active dimension is at hand.
+/// Work for the commit phase.
 pub(crate) enum Work {
     /// Work a game master block asked for.
     Block(MasterCall),
-    /// A packet of a player, by player id, packet id and body.
+    /// A packet of a player.
     Packet(i32, i32, Vec<u8>),
 }
 
@@ -52,7 +52,7 @@ pub(crate) fn apply(game: &mut Game, work: Vec<Work>) {
 }
 
 fn run_packet(game: &mut Game, player: i32, id: i32, body: &[u8]) {
-    // The packet acts on the world the player is in, which is the active one here.
+    // The packet acts on the world the player is in.
     if game.ent(player).is_none_or(|e| e.dim != game.dims.active) {
         return;
     }
@@ -75,7 +75,7 @@ fn op_level(game: &Game, player: i32) -> u8 {
         .map_or(0, |v| game.lists.lock().level(v.link.uuid()))
 }
 
-/// Vanilla canUseGameMasterBlocks, a creative player with the gamemaster permission.
+/// A creative player with the gamemaster permission.
 pub(crate) fn can_use_game_master_blocks(game: &Game, player: i32) -> bool {
     game.ent(player)
         .and_then(|e| e.player())
@@ -101,7 +101,7 @@ fn chunk_of(pos: Pos) -> ChunkPos {
     ChunkPos::new(pos[0] >> 4, pos[2] >> 4)
 }
 
-/// Saved data of a block entity of a kind, none when another or none is there.
+/// Saved data of a block entity of a kind.
 fn be_data(game: &Game, pos: Pos, kind: &str) -> Option<Compound> {
     let cell = game.chunks.get(&chunk_of(pos))?;
     // Safe because this runs in the commit phase while no stage holds chunks.
@@ -110,7 +110,7 @@ fn be_data(game: &Game, pos: Pos, kind: &str) -> Option<Compound> {
     (be.kind == kind).then(|| be.data.clone())
 }
 
-/// Replaces the data of a block entity of a kind, sending it to clients when asked.
+/// Replaces the data of a block entity of a kind.
 fn put_be_data(game: &mut Game, pos: Pos, kind: &str, data: Compound, send: bool) -> bool {
     game.with_level(|level| {
         use magnetite_block::Level;
@@ -129,7 +129,7 @@ fn put_be_data(game: &mut Game, pos: Pos, kind: &str, data: Compound, send: bool
     })
 }
 
-/// Block state at a position of the active world, air when its chunk is not loaded.
+/// Block state at a position of the active world.
 fn block_at(game: &Game, pos: Pos) -> u32 {
     if !crate::dimension::in_build_height(game.dims.active, pos[1]) {
         return 0;

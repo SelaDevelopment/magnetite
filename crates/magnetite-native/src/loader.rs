@@ -36,7 +36,7 @@ pub enum LoadError {
 pub struct LoadReport {
     /// The file.
     pub path: PathBuf,
-    /// The plugin name and version, or the refusal.
+    /// The plugin name and version.
     pub result: Result<(String, String), LoadError>,
 }
 
@@ -78,7 +78,7 @@ pub struct Runtime {
     pub sched: Arc<Scheduler>,
     /// Commands.
     pub cmds: Arc<CommandTable>,
-    /// The server tick, kept by the game.
+    /// The server tick.
     pub tick: Arc<AtomicU64>,
     /// Time plugins spend per tick.
     pub timing: Arc<crate::timing::Timing>,
@@ -127,7 +127,7 @@ impl Runtime {
 
     fn open(path: &Path) -> Result<Candidate, LoadError> {
         let lib_err = |what: &str, e: libloading::Error| LoadError::Library(format!("{what}: {e}"));
-        // Loading a library runs its initializers, which is what a plugin is.
+        // Loading a library runs its initializers.
         let lib = unsafe { Library::new(path) }.map_err(|e| lib_err("cannot open", e))?;
         // The symbols are statics and functions written by the magnetite_plugin macro.
         unsafe {
@@ -138,7 +138,7 @@ impl Runtime {
             AbiStamp::CURRENT
                 .check_plugin(&stamp)
                 .map_err(LoadError::Abi)?;
-            // The stamp holds API version, rustc version and hash, with no type probe.
+            // The stamp holds API version, rustc version and hash.
             let descriptor: libloading::Symbol<*const PluginDescriptor> = lib
                 .get(format!("{}\0", symbols::DESCRIPTOR).as_bytes())
                 .map_err(|e| lib_err("missing descriptor", e))?;
@@ -156,7 +156,7 @@ impl Runtime {
         }
     }
 
-    /// Loads and enables every plugin library in a folder, in dependency order.
+    /// Loads and enables every plugin library in a folder.
     pub fn load_dir(
         &self,
         server: &Arc<dyn Server>,
@@ -186,7 +186,7 @@ impl Runtime {
                 }
             }
         }
-        // Dependencies first, then startup plugins before the rest.
+        // Dependencies first.
         while !pending.is_empty() {
             let loaded: Vec<String> = self.plugin_names();
             let names: Vec<&str> = pending.iter().map(|c| c.descriptor.name).collect();
@@ -266,7 +266,7 @@ impl Runtime {
             plugin.on_load(&ctx)?;
             plugin.on_enable(&ctx)
         }));
-        // The library stays loaded for the life of the process, since closures it gave us live on.
+        // The library stays loaded for the life of the process.
         std::mem::forget(c.lib);
         let failure = match started {
             Ok(Ok(())) => None,
@@ -305,7 +305,7 @@ impl Runtime {
                     tracing::warn!("{} did not disable cleanly", p.name);
                 }
                 self.cleanup(p.id);
-                // The plugin value came from the library, which is never unloaded.
+                // The plugin value came from the library.
                 std::mem::forget(plugin);
             }
         }

@@ -80,7 +80,7 @@ fn copper_sync(level: &dyn Level, pos: Pos, s: u32) -> u32 {
     state::copy_props(s, state::default_state(pick))
 }
 
-/// Tells a container block that its number of viewers changed, for lids, barrels and trapped chests.
+/// Tells a container block that its number of viewers changed.
 pub fn viewers_changed(level: &mut dyn Level, pos: Pos, count: i32) {
     let s = level.block(pos);
     let id = state::block_id(s);
@@ -120,7 +120,7 @@ pub enum Kind {
 /// Blocks with a container block entity.
 pub struct Container(pub Kind);
 
-// Chests that join into a double chest, with any two copper chests.
+// Chests that join into a double chest.
 fn chest_joins(this: u32, other: u32) -> bool {
     if short(this).ends_with("copper_chest") {
         short(other).ends_with("copper_chest")
@@ -266,7 +266,7 @@ impl Behaviour for Container {
         out
     }
     fn player_will_destroy(&self, level: &mut dyn Level, _s: u32, pos: Pos, player: i32, _c: bool) {
-        // A shulker box keeps its items, so its loot is rolled before it drops.
+        // A shulker box keeps its items.
         if self.0 == Kind::Shulker {
             let who = level.loot_party(player);
             crate::container_loot::unpack(level, pos, who.as_ref());
@@ -329,7 +329,7 @@ fn shulker_can_open(level: &dyn Level, state: u32, pos: Pos) -> bool {
         })
 }
 
-/// Blocks that only open a menu, with an optional placement rule.
+/// Blocks that only open a menu.
 pub struct Workbench(pub Bench);
 
 /// Placement rule of a workbench.
@@ -519,7 +519,7 @@ fn with_playlist_mode(level: &dyn Level, state: u32, pos: Pos) -> u32 {
     state::with_flag(state, "playlist_mode", jukebox_playlist_mode(level, pos))
 }
 
-/// Playlist slot of a jukebox for its menu data slot, minus one when there is none.
+/// Playlist slot of a jukebox for its menu data slot.
 pub fn jukebox_playlist_position(level: &dyn Level, pos: Pos) -> i32 {
     playlist_position(level, pos).unwrap_or(-1)
 }
@@ -551,7 +551,7 @@ fn is_music_disc(stack: &ItemStack) -> bool {
     !stack.is_empty() && crate::items::stack::has_component(stack, "minecraft:jukebox_playable")
 }
 
-// Next slot after a start slot that holds a disc, wrapping around.
+// Next slot after a start slot that holds a disc.
 fn next_playlist_position(items: &[ItemStack], start: i32) -> Option<usize> {
     let size = items.len() as i32;
     let start = start.clamp(-1, size);
@@ -560,7 +560,7 @@ fn next_playlist_position(items: &[ItemStack], start: i32) -> Option<usize> {
         .find(|&slot| is_music_disc(&items[slot]))
 }
 
-// Song a disc plays, from its jukebox playable component.
+// Song a disc plays.
 fn song_of(disc: &ItemStack) -> Option<String> {
     if let Some(magnetite_protocol::types::ComponentValue::Jukebox(h)) =
         crate::items::stack::patched(disc, "minecraft:jukebox_playable")
@@ -577,7 +577,7 @@ fn song_of(disc: &ItemStack) -> Option<String> {
         .map(str::to_owned)
 }
 
-// Song length in ticks and comparator output, read once.
+// Song length in ticks and comparator output.
 fn song_facts(song: &str) -> (i64, i32) {
     static FACTS: OnceLock<Mutex<HashMap<String, (i64, i32)>>> = OnceLock::new();
     let cache = FACTS.get_or_init(Default::default);
@@ -606,7 +606,7 @@ pub fn jukebox_playing(level: &dyn Level, pos: Pos) -> bool {
     state::is(level.block(pos), "minecraft:jukebox") && is_playing(level, pos)
 }
 
-/// Plays the disc inside from the start, false without a disc or while a song plays.
+/// Plays the disc inside from the start.
 pub fn jukebox_start(level: &mut dyn Level, pos: Pos) -> bool {
     if !state::is(level.block(pos), "minecraft:jukebox") || is_playing(level, pos) {
         return false;
@@ -627,7 +627,7 @@ pub fn jukebox_stop(level: &mut dyn Level, pos: Pos) {
     }
 }
 
-/// Throws the disc out, false without one.
+/// Throws the disc out.
 pub fn jukebox_eject(level: &mut dyn Level, pos: Pos) -> bool {
     let full = state::is(level.block(pos), "minecraft:jukebox")
         && record_of(level, pos).is_some_and(|d| !d.is_empty());
@@ -637,7 +637,7 @@ pub fn jukebox_eject(level: &mut dyn Level, pos: Pos) -> bool {
     full
 }
 
-/// Puts the saved disc in again after its data changed, so its song starts over.
+/// Puts the saved disc in again after its data changed.
 pub fn jukebox_reload(level: &mut dyn Level, pos: Pos) {
     if state::is(level.block(pos), "minecraft:jukebox") {
         let disc = record_of(level, pos).unwrap_or_default();
@@ -767,7 +767,7 @@ fn try_advance_playlist(level: &mut dyn Level, pos: Pos, replay: bool) {
     }
 }
 
-/// One tick of a jukebox, its song plays on and a playlist moves to the next disc.
+/// One tick of a jukebox.
 pub fn tick_jukebox(level: &mut dyn Level, pos: Pos) {
     let state = level.block(pos);
     if !state::is(state, "minecraft:jukebox") {
@@ -824,13 +824,13 @@ fn tick_song(level: &mut dyn Level, pos: Pos, state: u32) {
             level.particles(p, at, 0, [color, 0.0, 0.0], 1.0);
         }
     }
-    // The counter is server data, so no block entity packet goes out.
+    // The counter is server data.
     if let Some(be) = level.block_entity_quiet(pos) {
         be.data.insert(SONG_TICKS.into(), Tag::Long(ticks + 1));
     }
 }
 
-// Throws the disc out, over the chest in playlist mode.
+// Throws the disc out.
 fn pop_out(level: &mut dyn Level, pos: Pos) {
     let Some(item) = record_of(level, pos).filter(|i| !i.is_empty()) else {
         return;

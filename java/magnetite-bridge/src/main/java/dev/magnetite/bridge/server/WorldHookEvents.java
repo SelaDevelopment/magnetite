@@ -111,7 +111,7 @@ final class WorldHookEvents {
         };
     }
 
-    // A container fill between its roll and its placement, with the loot to place as the answer.
+    // A container fill between its roll and its placement.
     private static byte[] lootGenerate(EventIn e) {
         NamespacedKey key = NamespacedKey.fromString(e.text());
         int fill = e.i32();
@@ -146,7 +146,7 @@ final class WorldHookEvents {
         e.server.plugins().callEvent(event);
     }
 
-    // A count, then the kind and bytes of each queued record. Results are dropped.
+    // A count. Results are dropped.
     private static byte[] batch(MagnetiteServer server, byte[] payload) {
         Wire.Reader in = new Wire.Reader(payload);
         int n = in.i32();
@@ -186,7 +186,7 @@ final class WorldHookEvents {
                 Pointers.empty());
     }
 
-    // Sub kind, the vehicle, then the fields of each kind as the ABI document lists them.
+    // The vehicle.
     private static byte[] vehicle(EventIn e) {
         int sub = e.i32();
         Entity entity = e.entity();
@@ -233,7 +233,7 @@ final class WorldHookEvents {
         }
     }
 
-    // Vehicles ask about living riders first, then every entity asks about every rider.
+    // Vehicles ask about living riders first.
     private static byte[] mount(EventIn e, @Nullable Entity mount, @Nullable Entity rider) {
         if (mount == null || rider == null) {
             return NONE;
@@ -266,7 +266,7 @@ final class WorldHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // The frame, the player, what it does and the item. Bit 2 when a listener set another item, which follows.
+    // The frame, the player, what it does and the item. Bit 2 when a listener set another item.
     private static byte[] itemFrame(EventIn e) {
         Entity entity = e.entity();
         MagnetitePlayer player = e.player(e.i32());
@@ -298,7 +298,7 @@ final class WorldHookEvents {
         return NONE;
     }
 
-    // The vehicle, then from and to with yaw and pitch. Always batched, never cancelled.
+    // The vehicle.
     private static byte[] vehicleMove(EventIn e) {
         Entity entity = e.entity();
         Location from = e.rotated();
@@ -309,7 +309,7 @@ final class WorldHookEvents {
         return NONE;
     }
 
-    // Sub kind 0 is place with player, block, face and item, 1 is break with cause. Result cancel.
+    // Sub kind 0 is place with player, block, face and item. Result cancel.
     private static byte[] hanging(EventIn e) {
         int sub = e.i32();
         Entity entity = e.entity();
@@ -340,7 +340,7 @@ final class WorldHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // Sub kind 0 weather, 1 thunder with new state and cause, 2 lightning bolt. Result cancel.
+    // Sub kind 0 weather. Result cancel.
     private static byte[] weather(EventIn e) {
         int sub = e.i32();
         if (sub == 2) {
@@ -377,7 +377,7 @@ final class WorldHookEvents {
         return out;
     }
 
-    // A world clock of the dimension, the overworld clock for every world with a day cycle.
+    // A world clock of the dimension.
     private static WorldClock clock(EventIn e) {
         return e.world.getEnvironment() == World.Environment.THE_END ? WorldClocks.THE_END
                 : WorldClocks.OVERWORLD;
@@ -438,7 +438,7 @@ final class WorldHookEvents {
         return out;
     }
 
-    // Sub kind, raid record, then 0 trigger, 1 wave, 2 finish or 3 stop. Result cancel on trigger.
+    // Raid record. Result cancel on trigger.
     private static byte[] raid(EventIn e) {
         int sub = e.i32();
         Raid raid = Worlds.raid(e.world, e.in);

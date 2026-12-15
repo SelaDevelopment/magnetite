@@ -1,4 +1,4 @@
-// Events of mob lives through plugin hooks, costing one load without listeners.
+// Events of mob lives through plugin hooks.
 
 use crate::entity_events::Who;
 use crate::plugin_hooks::{self as hooks, Answer, Payload, ids};
@@ -44,7 +44,7 @@ pub fn listening_breed_tame() -> bool {
     hooks::listening(ids::BREED_TAME)
 }
 
-/// Asks plugins about a baby two animals make. None when cancelled, else the experience to drop.
+/// Asks plugins about a baby two animals make. None when cancelled.
 pub fn breed(
     child: Who<'_>,
     mother: Who<'_>,
@@ -82,7 +82,7 @@ pub fn listening_prime() -> bool {
     hooks::listening(ids::EXPLOSION_PRIME)
 }
 
-/// Asks plugins about an explosive about to go off. None when cancelled, else radius and fire.
+/// Asks plugins about an explosive about to go off. None when cancelled.
 pub fn prime(who: Who<'_>, radius: f32, fire: bool) -> Option<(f32, bool)> {
     let Some(mut a) = hooks::fire(ids::EXPLOSION_PRIME, |p| {
         put(p, who);
@@ -98,7 +98,7 @@ pub fn prime(who: Who<'_>, radius: f32, fire: bool) -> Option<(f32, bool)> {
     Some((radius, fire))
 }
 
-/// The prime event of an entity, asked only when a plugin listens. None when cancelled.
+/// The prime event of an entity. None when cancelled.
 pub fn prime_entity<P>(
     e: &crate::entity::Entity<P>,
     radius: f32,
@@ -168,7 +168,7 @@ fn put_offer(p: &mut Payload, o: &MerchantOffer) {
     p.int(o.demand).int(o.special_price_diff);
 }
 
-// The recipe listeners left, none when they took every ingredient or the result away.
+// The recipe listeners left.
 fn read_offer(a: &mut Answer) -> Option<MerchantOffer> {
     let result = a.item()?;
     let n = a.int()?.clamp(0, 16);
@@ -221,7 +221,7 @@ pub fn acquire_trade(villager: Who<'_>, offer: &MerchantOffer) -> Option<Merchan
     trade(ACQUIRE, villager, offer)
 }
 
-/// Asks plugins about an offer a villager restocks. None when cancelled, else the offer.
+/// Asks plugins about an offer a villager restocks. None when cancelled.
 pub fn replenish_trade(villager: Who<'_>, offer: &MerchantOffer) -> Option<MerchantOffer> {
     trade(REPLENISH, villager, offer)
 }

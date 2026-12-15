@@ -1,4 +1,4 @@
-// The world stage, scheduled ticks, random ticks and block entity ticks.
+// The world stage.
 
 use crate::blocks::{BlockOut, ChunkAccess, GameLevel};
 use crate::entities::TileOut;
@@ -50,7 +50,7 @@ fn random_ticking() -> &'static [bool] {
     })
 }
 
-// Vanilla block random position, a small linear congruential generator.
+// Vanilla block random position.
 struct PosRng(u32);
 
 impl PosRng {
@@ -65,7 +65,7 @@ fn chunk_of(pos: Pos) -> ChunkPos {
     ChunkPos::new(pos[0] >> 4, pos[2] >> 4)
 }
 
-/// Configured flower features a biome places, used by bone meal on grass.
+/// Configured flower features a biome places.
 pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
     use std::collections::HashMap;
     use std::sync::Mutex;
@@ -98,7 +98,7 @@ pub(crate) fn biome_flowers(biome: &str) -> Vec<String> {
     out
 }
 
-/// Biome info at a block position, none where nothing is loaded.
+/// Biome info at a block position.
 pub(crate) fn biome_at<A: ChunkAccess>(chunks: &A, pos: Pos) -> Option<&'static BiomeInfo> {
     let c = chunks.chunk(chunk_of(pos))?;
     c.section_index(pos[1])?;
@@ -336,7 +336,7 @@ fn tick_chunk<A: ChunkAccess>(
     }
 }
 
-/// Lands or expires a falling block after its physics step, writing the block through the level.
+/// Lands or expires a falling block after its physics step.
 pub(crate) fn finish_falling(
     lease: &mut TileLease<'_>,
     shared: &Shared<'_>,
@@ -451,9 +451,9 @@ pub(crate) struct GrownFeature {
     pub changes: Vec<(Pos, u32)>,
     /// Ticks the new blocks asked for.
     ticks: Vec<magnetite_worldgen::shape::GenTick>,
-    // Data of new block entities, such as the bees of a nest.
+    // Data of new block entities.
     block_entities: Vec<magnetite_worldgen::structure::level::BlockEntity>,
-    /// New entities in their saved form, such as the crystal of an end spike.
+    /// New entities in their saved form.
     pub entities: Vec<magnetite_nbt::Compound>,
 }
 
@@ -486,7 +486,7 @@ impl GrownFeature {
     }
 }
 
-/// Blocks, block entities and ticks a feature makes around a position, computed on a copy of nine chunks.
+/// Blocks, block entities and ticks a feature makes around a position.
 pub(crate) fn feature_changes(
     chunks: &ChunkMap,
     feature: &str,
@@ -554,7 +554,7 @@ pub(crate) fn feature_changes(
         y: pos[1],
         z: pos[2],
     };
-    // Plants that grow into the feature leave their block first, a failed growth keeps it.
+    // Plants that grow into the feature leave their block first.
     let here = chunks.get(&center).map(|c| {
         unsafe { c.get() }.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize)
     })?;

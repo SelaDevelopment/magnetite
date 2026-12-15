@@ -120,7 +120,7 @@ fn fiddles(seed: i64, xr: i32, yr: i32, zr: i32) -> [f64; 3] {
     [fx, fy, fz]
 }
 
-/// Lattice offsets of one chunk column range, so zooming many blocks does not redo the hashing.
+/// Lattice offsets of one chunk column range.
 pub struct ZoomTable {
     seed: i64,
     cx0: i32,

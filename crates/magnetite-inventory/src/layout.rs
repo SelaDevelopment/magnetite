@@ -228,7 +228,7 @@ fn is_shulker(s: &ItemStack) -> bool {
     stack::item_name(s.item).ends_with("shulker_box")
 }
 
-/// Burn time of a fuel item in a furnace kind in ticks, zero when it is no fuel.
+/// Burn time of a fuel item in a furnace kind in ticks.
 pub fn fuel_ticks(s: &ItemStack, kind: u8) -> i32 {
     let Some(f) = magnetite_data::item_components::by_id(s.item, "minecraft:cooking_fuel") else {
         return 0;
@@ -260,7 +260,7 @@ fn cook_of(kind: u8) -> Cook {
     }
 }
 
-/// True when the stack can be fuel, a bucket counts too.
+/// True when the stack can be fuel.
 pub fn is_fuel(s: &ItemStack, kind: u8) -> bool {
     fuel_ticks(s, kind) > 0 || is(s, "minecraft:bucket")
 }
@@ -321,7 +321,7 @@ pub fn may_place(m: &Menu, i: usize, s: &ItemStack) -> bool {
     }
 }
 
-/// Click overrides such as bundles, none yet.
+/// Click overrides such as bundles.
 pub fn click_override(
     _m: &mut Menu,
     _i: usize,
@@ -600,7 +600,7 @@ pub fn quick_move(m: &mut Menu, i: usize) -> ItemStack {
         m.move_to(&mut s, 0, 1, false);
         return finish_move(m, i, s, clicked, false);
     }
-    // Own slots first, then the player slots, the crafter result sits at the very end.
+    // Own slots first.
     let inv_start = m
         .slots
         .iter()
@@ -616,7 +616,7 @@ pub fn quick_move(m: &mut Menu, i: usize) -> ItemStack {
         let order: Vec<usize> = match m.kind {
             Kind::Brewing => vec![4, 3, 0, 1, 2],
             Kind::Stonecutter if recipes().stonecut(&s).is_empty() => vec![],
-            // Only a single item goes into the payment slot, handled above.
+            // Only a single item goes into the payment slot.
             Kind::Beacon => vec![],
             Kind::Furnace(k) => {
                 if recipes().cook_input(cook_of(k), s.item) {

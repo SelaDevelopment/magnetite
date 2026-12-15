@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 /** A dispenser that launches projectiles out of its front. */
 public record BlockLauncher(Block block) implements BlockProjectileSource {
 
-    /** How a dispenser shoots, with the height and the distance from the middle of the block it starts at. */
+    /** How a dispenser shoots. */
     private record Shot(float power, float uncertainty, double ahead, double up) {
     }
 

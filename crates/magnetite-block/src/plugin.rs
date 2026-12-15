@@ -1,4 +1,4 @@
-// Plugin events of block code through the hooks of magnetite-entity, one load when unused.
+// Plugin events of block code through the hooks of magnetite-entity.
 
 use crate::level::{Level, Pos};
 use magnetite_entity::plugin_hooks::{self as hooks, ids};
@@ -23,7 +23,7 @@ pub mod cause {
     pub const ARROW: i32 = 7;
 }
 
-/// An entity an event names, its id, type and position.
+/// An entity an event names.
 #[derive(Debug, Clone, Copy)]
 pub struct Who<'a> {
     /// Network id.
@@ -39,7 +39,7 @@ pub fn listening(kind: u16) -> bool {
     hooks::listening(kind)
 }
 
-/// Asks plugins about a block that changes by itself. None when cancelled, else the state to set.
+/// Asks plugins about a block that changes by itself. None when cancelled.
 pub fn change(kind: u16, pos: Pos, state: u32) -> Option<u32> {
     answer_state(
         hooks::fire(kind, |p| {
@@ -115,7 +115,7 @@ pub fn physics(pos: Pos, state: u32, source: Pos) -> bool {
     hooks::cancelled(ids::BLOCK_PHYSICS, build)
 }
 
-/// What a dispense listener decided, None when cancelled.
+/// What a dispense listener decided.
 pub fn dispense(
     pos: Pos,
     item: &magnetite_protocol::types::ItemStack,
@@ -138,7 +138,7 @@ pub fn dispense(
     Some((stack, v))
 }
 
-/// Offers a list of changed blocks to plugins. None when cancelled, else the blocks listeners kept.
+/// Offers a list of changed blocks to plugins. None when cancelled.
 pub fn block_list(
     kind: u16,
     head: impl FnOnce(&mut hooks::Payload),
@@ -169,7 +169,7 @@ pub fn block_list(
     Some(out)
 }
 
-/// A note block about to play. None when cancelled, else the instrument and note to play.
+/// A note block about to play. None when cancelled.
 pub fn note_play(pos: Pos, instrument: &str, note: i32) -> Option<(String, i32)> {
     let Some(mut a) = hooks::fire(ids::NOTE_PLAY, |p| {
         p.pos(pos).str(instrument).int(note);
@@ -190,12 +190,12 @@ pub fn entity_change_block(by: Who<'_>, pos: Pos, state: u32) -> bool {
     })
 }
 
-/// Who grows a feature, so a tree carries the cause into its structure grow and fertilize events.
+/// Who grows a feature.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Grower {
     /// True when bone meal grew it.
     pub bonemeal: bool,
-    /// Player who used the bone meal, minus one for none.
+    /// Player who used the bone meal.
     pub player: i32,
 }
 
@@ -216,7 +216,7 @@ pub fn grower() -> Grower {
     GROWER.with(std::cell::Cell::get)
 }
 
-/// Runs block code with a grower, so the features it places carry it.
+/// Runs block code with a grower.
 pub fn with_grower<R>(by: Grower, f: impl FnOnce() -> R) -> R {
     let old = GROWER.with(|c| c.replace(by));
     let out = f();
@@ -281,7 +281,7 @@ pub fn grown(
     Some(kept)
 }
 
-/// The structure grow event of a tree feature, other features pass unasked. None when cancelled.
+/// The structure grow event of a tree feature. None when cancelled.
 pub fn structure_grown(
     feature: &str,
     pos: Pos,

@@ -50,7 +50,7 @@ final class ComponentResolver {
         this.subject = subject != null ? subject : source == null ? null : source.executor();
     }
 
-    /** Resolves a component for a sender, where the scoreboard subject stands in for the star score name. */
+    /** Resolves a component for a sender. */
     static Component resolve(Component component, @Nullable CommandSender sender, @Nullable Entity subject,
             boolean bypassPermissions) throws IOException {
         try {
@@ -144,7 +144,7 @@ final class ComponentResolver {
         return result;
     }
 
-    // The team formats the name, with the entity hover and the uuid as insertion.
+    // The team formats the name.
     private static Component display(Entity entity) {
         Component name = entity.name();
         Team team = Bukkit.getScoreboardManager().getMainScoreboard().getEntityTeam(entity);
@@ -180,7 +180,7 @@ final class ComponentResolver {
         };
     }
 
-    // A name that selects one entity scores that entity, the star scores the subject, anything else is a plain name.
+    // A name that selects one entity scores that entity.
     private String holder(String name) throws CommandSyntaxException {
         List<Entity> found;
         try {

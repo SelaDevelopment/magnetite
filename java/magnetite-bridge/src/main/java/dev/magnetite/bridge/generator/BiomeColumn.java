@@ -3,7 +3,7 @@ package dev.magnetite.bridge.generator;
 import java.util.function.Supplier;
 import org.jspecify.annotations.Nullable;
 
-/** Block biomes of the chunk a terrain step runs on, one per block, read from Rust when first used. */
+/** Block biomes of the chunk a terrain step runs on. */
 final class BiomeColumn {
 
     private final int minY;
@@ -12,7 +12,7 @@ final class BiomeColumn {
     private int @Nullable [] ids;
     private boolean changed;
 
-    /** Creates a column whose ids the source gives in block order, y then z then x from the lowest. */
+    /** Creates a column whose ids the source gives in block order. */
     BiomeColumn(int minY, int height, Supplier<int[]> source) {
         this.minY = minY;
         this.height = height;
@@ -28,7 +28,7 @@ final class BiomeColumn {
         return minY;
     }
 
-    /** Returns the ids, reading them on first use. */
+    /** Returns the ids. */
     synchronized int[] ids() {
         int[] b = ids;
         if (b == null) {

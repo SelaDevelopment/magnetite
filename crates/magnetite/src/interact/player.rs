@@ -1,4 +1,4 @@
-// Shared helpers for the interaction code, levels, player facts and inventory writes.
+// Shared helpers for the interaction code.
 
 use crate::blocks::{BlockOut, GameLevel};
 use crate::game::{GameEntity, Shared};
@@ -15,7 +15,7 @@ use std::sync::atomic::Ordering;
 /// Block interaction range of a survival player.
 pub(super) const REACH: f64 = 4.5;
 
-/// Level over the lease of the player, the side effects go to the out block.
+/// Level over the lease of the player.
 pub(super) fn level<'a, 'l>(
     lease: &'a mut TileLease<'l>,
     shared: &Shared<'_>,
@@ -58,7 +58,7 @@ impl Me {
         self.creative() && shared.lists.lock().level(self.uuid) >= 2
     }
 
-    /// Block interaction range, creative players reach half a block further.
+    /// Block interaction range.
     pub fn reach(&self) -> f64 {
         if self.creative() { REACH + 0.5 } else { REACH }
     }
@@ -96,7 +96,7 @@ pub(super) fn me(e: &GameEntity) -> Option<Me> {
     })
 }
 
-/// Inventory index of a hand, zero main and one off.
+/// Inventory index of a hand.
 pub(super) fn hand_slot(selected: usize, hand: u8) -> usize {
     if hand == 0 {
         selected
@@ -139,7 +139,7 @@ pub(super) fn set_hand(e: &mut GameEntity, hand: u8, stack: ItemStack) {
     set_slot(e, hand_slot(selected, hand), stack);
 }
 
-/// Sends the real state of a block to one player, which also corrects client predictions.
+/// Sends the real state of a block to one player.
 pub(super) fn send_block(e: &GameEntity, level: &dyn Level, pos: Pos) {
     let Some(p) = e.player() else {
         return;
@@ -154,11 +154,11 @@ pub(super) fn send_block(e: &GameEntity, level: &dyn Level, pos: Pos) {
     });
 }
 
-/// Moves sounds a block action queued to everyone but the actor, whose client plays its own.
+/// Moves sounds a block action queued to everyone but the actor.
 pub(super) fn redirect_sounds(out: &mut crate::entities::TileOut, from: usize, actor: i32) {
     let moved: Vec<_> = out.blocks.sounds.drain(from..).collect();
     for (at, name, volume, pitch) in moved {
-        // Picking berries plays only on the server in vanilla, so the picker hears it too.
+        // Picking berries plays only on the server in vanilla.
         if name.ends_with(".pick_berries") {
             out.blocks.sounds.push((at, name, volume, pitch));
         } else {
@@ -169,7 +169,7 @@ pub(super) fn redirect_sounds(out: &mut crate::entities::TileOut, from: usize, a
     }
 }
 
-/// Moves level events to everyone but the actor, except those vanilla sends the actor too.
+/// Moves level events to everyone but the actor.
 pub(super) fn redirect_events(out: &mut crate::entities::TileOut, from: usize, actor: i32) {
     let moved: Vec<_> = out.blocks.level_events.drain(from..).collect();
     for (kind, pos, data) in moved {
@@ -213,7 +213,7 @@ pub(super) fn tracking<P: Packet>(id: i32, p: &P) -> Effect {
     }
 }
 
-/// True when the player may change the block, outside spawn protection and inside the border.
+/// True when the player may change the block.
 pub(super) fn may_interact(ctx: &crate::packets::PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     !ctx.shared.world.outside_border(pos) && !under_spawn_protection(ctx, pos)
 }

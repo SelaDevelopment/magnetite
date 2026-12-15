@@ -9,7 +9,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_world::{Chunk, ChunkPos};
 use std::sync::Arc;
 
-/// First free y per column of the generation heightmaps, indexed z then x.
+/// First free y per column of the generation heightmaps.
 #[derive(Debug, Clone)]
 pub struct ChunkHeights {
     /// World surface heightmap.
@@ -18,7 +18,7 @@ pub struct ChunkHeights {
     pub ocean_floor_wg: Vec<i32>,
 }
 
-/// Supplies terrain data of chunks around the one being placed, such as from the terrain stage.
+/// Supplies terrain data of chunks around the one being placed.
 pub trait HeightProvider {
     /// Heightmaps of a chunk.
     fn heights(&self, chunk: ChunkPos) -> Arc<ChunkHeights>;
@@ -28,7 +28,7 @@ pub trait HeightProvider {
     fn takes_writes(&self, _x: i32, _z: i32) -> bool {
         true
     }
-    /// True when blocks of a y may change, which an upgrading chunk refuses above its new part.
+    /// True when blocks of a y may change.
     fn may_write(&self, _y: i32) -> bool {
         true
     }
@@ -44,7 +44,7 @@ pub trait HeightProvider {
 
 /// Runs placed features for jigsaw feature elements.
 pub trait FeatureRunner {
-    /// Places a placed feature at a position with the shared random, returns true when it placed.
+    /// Places a placed feature at a position with the shared random.
     fn run(
         &self,
         level: &mut Level<'_, '_>,
@@ -158,7 +158,7 @@ impl EntitySpawn {
         }
     }
 
-    /// Saved form of the entity, standing in the middle of its block when its data holds no position.
+    /// Saved form of the entity.
     pub fn to_nbt(&self) -> Compound {
         let mut c = self.nbt.clone().unwrap_or_default();
         c.insert("id".into(), Tag::String(self.id.clone()));
@@ -181,11 +181,11 @@ pub struct Placed {
     pub block_entities: Vec<BlockEntity>,
     /// Entities to spawn.
     pub entities: Vec<EntitySpawn>,
-    /// Block writes into the eight chunks around the chunk being placed, in write order.
+    /// Block writes into the eight chunks around the chunk being placed.
     pub spill: Vec<(Pos, u32)>,
-    /// Positions marked for post processing, in mark order.
+    /// Positions marked for post processing.
     pub post: Vec<Pos>,
-    /// Scheduled ticks in order, a tick may come more than once.
+    /// Scheduled ticks in order.
     pub ticks: Vec<GenTick>,
 }
 
@@ -220,9 +220,9 @@ pub struct Level<'a, 'g> {
     own: Arc<ChunkHeights>,
     /// Collected block entities and entities.
     pub out: &'a mut Placed,
-    /// Runner for feature elements, none places nothing for them.
+    /// Runner for feature elements.
     pub features: Option<&'a dyn FeatureRunner>,
-    /// Jigsaw blocks stay instead of turning into their final state, for the jigsaw block.
+    /// Jigsaw blocks stay instead of turning into their final state.
     pub keep_jigsaws: bool,
     bx: i32,
     bz: i32,
@@ -275,7 +275,7 @@ impl<'a, 'g> Level<'a, 'g> {
         (self.bx..self.bx + 16).contains(&x) && (self.bz..self.bz + 16).contains(&z)
     }
 
-    /// Block state, read from the terrain provider outside the chunk.
+    /// Block state.
     pub fn get(&self, x: i32, y: i32, z: i32) -> u32 {
         if y < self.min_y || y > self.max_y {
             return 0;
@@ -296,7 +296,7 @@ impl<'a, 'g> Level<'a, 'g> {
         ((x >> 4) - (self.bx >> 4)).abs() <= 1 && ((z >> 4) - (self.bz >> 4)).abs() <= 1
     }
 
-    /// Sets a block and keeps the block entity, for state updates of the same block.
+    /// Sets a block and keeps the block entity.
     pub fn update_state(&mut self, x: i32, y: i32, z: i32, s: u32) -> bool {
         let ok = self.write(x, y, z, s, false);
         if ok {
@@ -305,7 +305,7 @@ impl<'a, 'g> Level<'a, 'g> {
         ok
     }
 
-    /// Sets a block in the chunk or records it for a neighbour chunk, returns false outside the region.
+    /// Sets a block in the chunk or records it for a neighbour chunk.
     pub fn set(&mut self, x: i32, y: i32, z: i32, s: u32) -> bool {
         let ok = self.write(x, y, z, s, true);
         if ok {
@@ -333,7 +333,7 @@ impl<'a, 'g> Level<'a, 'g> {
         }
     }
 
-    /// Schedules a tick of the fluid at a position, nothing without fluid.
+    /// Schedules a tick of the fluid at a position.
     pub fn schedule_fluid(&mut self, x: i32, y: i32, z: i32) {
         if let Some(tick) = GenTick::fluid([x, y, z], self.get(x, y, z)) {
             self.schedule(tick);

@@ -1,4 +1,4 @@
-// RCON and the GameSpy 4 query protocol, ported from vanilla RconThread, RconClient and QueryThreadGs4.
+// RCON and the GameSpy 4 query protocol.
 
 use crossbeam::queue::SegQueue;
 use magnetite_net::Net;
@@ -20,20 +20,20 @@ const SERVERDATA_AUTH_RESPONSE: i32 = 2;
 /// Characters of command output per RCON response packet.
 const RESPONSE_CHUNK: usize = 4096;
 
-/// An RCON command waiting for the main window, with where its output goes.
+/// An RCON command waiting for the main window.
 pub(crate) struct RconCommand {
     /// The command line.
     pub line: String,
-    /// Address of the RCON client, which plugins see.
+    /// Address of the RCON client.
     pub peer: SocketAddr,
     /// Receives the output.
     pub reply: oneshot::Sender<String>,
 }
 
-/// Commands from RCON clients, drained by the game in the main window.
+/// Commands from RCON clients.
 pub(crate) type RconQueue = Arc<SegQueue<RconCommand>>;
 
-/// Address a listener binds, server-ip or every interface.
+/// Address a listener binds.
 fn bind_ip(server_ip: &str) -> String {
     if server_ip.is_empty() {
         "0.0.0.0".to_owned()
@@ -42,7 +42,7 @@ fn bind_ip(server_ip: &str) -> String {
     }
 }
 
-/// Starts RCON, none when the port or password is unusable.
+/// Starts RCON.
 pub(crate) async fn start_rcon(
     server_ip: &str,
     port: i32,
@@ -126,7 +126,7 @@ async fn run(queue: &SegQueue<RconCommand>, peer: SocketAddr, line: String) -> O
     rx.await.ok()
 }
 
-/// Reads one RCON packet, none when the client is gone or sent a bad size.
+/// Reads one RCON packet.
 pub(crate) async fn read_rcon(stream: &mut TcpStream) -> Option<(i32, i32, String)> {
     let size = stream.read_i32_le().await.ok()?;
     // Vanilla needs at least ten bytes and reads one buffer of at most 1460.
@@ -171,7 +171,7 @@ async fn send_auth_failure(stream: &mut TcpStream) -> std::io::Result<()> {
     send_rcon(stream, -1, SERVERDATA_AUTH_RESPONSE, "").await
 }
 
-// Output in pieces of 4096 characters, always at least one packet.
+// Output in pieces of 4096 characters.
 async fn send_response(stream: &mut TcpStream, request: i32, output: &str) -> std::io::Result<()> {
     for piece in response_pieces(output) {
         send_rcon(stream, request, SERVERDATA_RESPONSE_VALUE, &piece).await?;
@@ -191,7 +191,7 @@ pub(crate) fn response_pieces(output: &str) -> Vec<String> {
         .collect()
 }
 
-/// What the query protocol reports, read from the network layer.
+/// What the query protocol reports.
 pub(crate) struct QueryInfo {
     /// Network state with the motd, counts and online players.
     pub net: Arc<Net>,
@@ -199,7 +199,7 @@ pub(crate) struct QueryInfo {
     pub level_name: String,
     /// Game port.
     pub server_port: u16,
-    /// Max players at startup, vanilla reads it once.
+    /// Max players at startup.
     pub max_players: usize,
 }
 
@@ -221,7 +221,7 @@ pub(crate) struct Query {
 }
 
 impl Query {
-    /// Query state, host ip is the address reported to clients.
+    /// Query state.
     pub(crate) fn new(info: QueryInfo, host_ip: String) -> Self {
         Self {
             info,
@@ -233,7 +233,7 @@ impl Query {
         }
     }
 
-    /// The answer to one datagram, none when vanilla stays silent.
+    /// The answer to one datagram.
     pub(crate) fn answer(
         &mut self,
         packet: &[u8],
@@ -304,7 +304,7 @@ impl Query {
         out
     }
 
-    // The full answer, cached for five seconds with the ident patched in.
+    // The full answer.
     fn rules(&mut self, ident: [u8; 4], now: Instant) -> Vec<u8> {
         if let Some(at) = self.rules_at
             && now.duration_since(at) < Duration::from_secs(5)
@@ -363,7 +363,7 @@ fn put(out: &mut Vec<u8>, s: &str) {
     out.push(0);
 }
 
-/// Big endian int at an offset, zero when the packet is too short.
+/// Big endian int at an offset.
 fn network_int(b: &[u8], at: usize) -> i32 {
     b.get(at..at + 4)
         .and_then(|s| s.try_into().ok())
@@ -375,7 +375,7 @@ fn rand_token() -> i32 {
     (uuid::Uuid::new_v4().as_u128() % 16_777_216) as i32
 }
 
-/// The address vanilla reports without server-ip, the local address of the host.
+/// The address vanilla reports without server-ip.
 fn local_host_ip() -> String {
     let probe = std::net::UdpSocket::bind("0.0.0.0:0")
         .and_then(|s| s.connect("192.0.2.1:9").map(|_| s))
@@ -500,7 +500,7 @@ mod tests {
                 .await
                 .is_none()
         );
-        // Port zero is refused, so bind a free port first and reuse it.
+        // Port zero is refused.
         let free = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let port = free.local_addr().unwrap().port();
         drop(free);

@@ -1,6 +1,6 @@
 include!(concat!(env!("OUT_DIR"), "/items.rs"));
 
-/// Max stack size of an item by registry id, one for unknown ids.
+/// Max stack size of an item by registry id.
 pub fn max_stack_size(item: i32) -> i32 {
     usize::try_from(item)
         .ok()

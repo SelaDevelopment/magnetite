@@ -1,4 +1,4 @@
-// Magnetite's own game listener under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+// Magnetite's own game listener under the Minecraft name. Not Mojang code.
 package net.minecraft.server.network;
 
 import com.mojang.authlib.GameProfile;
@@ -8,7 +8,7 @@ import net.minecraft.network.Connection;
 import net.minecraft.network.chat.Component;
 import net.minecraft.server.level.ServerPlayer;
 
-/** The packet listener of a player in the game, what the connection field of a player holds. */
+/** The packet listener of a player in the game. */
 public class ServerGamePacketListenerImpl extends ServerCommonPacketListenerImpl {
 
     /** The player this listener belongs to. */

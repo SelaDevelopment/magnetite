@@ -17,7 +17,7 @@ fn offers_tag(offers: &[magnetite_protocol::types::MerchantOffer]) -> Tag {
 }
 
 impl<P> Entity<P> {
-    /// Writes the fields only some species save, such as villager, zombie villager, allay and horse data.
+    /// Writes the fields only some species save.
     pub(crate) fn save_species_fields(&self, tag: &mut Compound) {
         let Some(m) = self.mob() else {
             return;

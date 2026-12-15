@@ -1,4 +1,4 @@
-// In process checks of the species and riding properties plugins read and write, no bots.
+// In process checks of the species and riding properties plugins read and write.
 
 use super::{Val, apply, read};
 use crate::game::test_server::TestServer;
@@ -158,7 +158,7 @@ fn horses_take_colors_temper_jumps_and_riders() {
     assert_eq!(get(&mut s, h, "jump_strength"), Some(Val::Double(0.9)));
     assert!(set(&mut s, h, "tamed", yes()));
     assert_eq!(get(&mut s, h, "tamed"), Some(yes()));
-    // The player boards, then leaves.
+    // The player boards.
     assert!(set(&mut s, h, "ride", Val::Long(i64::from(pid))));
     assert_eq!(
         get(&mut s, h, "passengers"),
@@ -167,7 +167,7 @@ fn horses_take_colors_temper_jumps_and_riders() {
     assert_eq!(get(&mut s, pid, "vehicle"), Some(Val::Long(i64::from(h))));
     assert!(set(&mut s, pid, "leave", Val::None));
     assert_eq!(get(&mut s, h, "passengers"), Some(Val::Text(String::new())));
-    // A zombie rides, then the horse ejects it.
+    // A zombie rides.
     let z = spawn(&mut s, "zombie", 2.5, y);
     assert!(set(&mut s, h, "ride", Val::Long(i64::from(z))));
     assert_eq!(get(&mut s, z, "vehicle"), Some(Val::Long(i64::from(h))));
@@ -804,7 +804,7 @@ fn zombie_villagers_keep_their_villager_data_slot() {
     );
     assert_eq!(get(&mut s, zv, "villager_level"), Some(Val::Long(3)));
     let e = s.game.entities.get_mut(zv).expect("zombie villager");
-    // The slot before the data is the converting flag, which stays a boolean.
+    // The slot before the data is the converting flag.
     assert!(matches!(
         e.meta
             .get(magnetite_data::entity_data::zombie_villager::DATA_CONVERTING_ID.index),

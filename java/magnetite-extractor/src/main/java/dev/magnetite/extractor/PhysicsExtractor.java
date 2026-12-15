@@ -38,7 +38,7 @@ public final class PhysicsExtractor {
         writeItems(out);
     }
 
-    /** Entity type sizes, tracking, category and default attributes. */
+    /** Entity type sizes. */
     @SuppressWarnings("unchecked")
     private static void writeEntityTypes(Path out) throws Exception {
         JsonObject root = new JsonObject();
@@ -71,7 +71,7 @@ public final class PhysicsExtractor {
         Json.write(out.resolve("entity_types.json"), root);
     }
 
-    /** Collision boxes, flags, light and fluid per block state, plus friction and factors per block. */
+    /** Collision boxes, flags, light and fluid per block state. */
     @SuppressWarnings("deprecation")
     private static void writeBlockPhysics(Path out) throws Exception {
         JsonObject blocks = new JsonObject();

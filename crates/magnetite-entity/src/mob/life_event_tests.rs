@@ -1,4 +1,4 @@
-// Unit tests of the life events through the fake hooks, such as air, cube splits and trades.
+// Unit tests of the life events through the fake hooks.
 
 use super::new_mob;
 use crate::entity::{DamageSource, Effect, Entity, spawned};

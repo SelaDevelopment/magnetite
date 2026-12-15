@@ -1,4 +1,4 @@
-// The falling block entity, sand, gravel, anvils and the like while they fall.
+// The falling block entity.
 
 use crate::entity::{Body, Effect, Entity, Level};
 use crate::math::{Rng, Vec3, mth};
@@ -73,7 +73,7 @@ fn is_anvil(state: u32) -> bool {
     })
 }
 
-/// Block state from its saved form, a block id alone or an id with properties.
+/// Block state from its saved form.
 pub fn state_from_tag(tag: &Tag) -> Option<u32> {
     match tag {
         Tag::String(s) => blocks::default_state(s),
@@ -82,7 +82,7 @@ pub fn state_from_tag(tag: &Tag) -> Option<u32> {
     }
 }
 
-/// Saved form of a block state, the id alone for a default state.
+/// Saved form of a block state.
 pub fn state_tag(state: u32) -> Tag {
     let Some(b) = blocks::block_of_state(state) else {
         return Tag::from("minecraft:air");
@@ -102,7 +102,7 @@ pub fn state_tag(state: u32) -> Tag {
     Tag::Compound(st)
 }
 
-/// Block state from a compound with an id and properties, or the older name form.
+/// Block state from a compound with an id and properties.
 pub fn state_from_nbt(tag: &Compound) -> Option<u32> {
     let name = tag.get("id").or_else(|| tag.get("Name"))?.as_str()?;
     let info = blocks::by_name(name)?;
@@ -214,7 +214,7 @@ fn prop_of(state: u32, key: &str) -> Option<&'static str> {
 }
 
 impl<P> Entity<P> {
-    /// Falling block data, if this is a falling block.
+    /// Falling block data.
     pub fn falling(&self) -> Option<&FallingData> {
         match &self.body {
             Body::Falling(f) => Some(f),
@@ -222,7 +222,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of a falling block, up to the landing.
+    /// One tick of a falling block.
     pub fn tick_falling(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> FallStep {
         let Body::Falling(f) = &mut self.body else {
             return FallStep::Falling;
@@ -244,7 +244,7 @@ impl<P> Entity<P> {
         let mut stuck =
             concrete && blocks::fluid(level.block(pos[0], pos[1], pos[2])) == Fluid::Water;
         if concrete && !stuck && self.vel.length_sqr() > 1.0 {
-            // A fast fall can skip over water, so sweep along the path like a fluid clip.
+            // A fast fall can skip over water.
             for i in 1..=16 {
                 let t = i as f64 / 16.0;
                 let p = self.old_pos + (self.pos - self.old_pos) * t;

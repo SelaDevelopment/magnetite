@@ -15,7 +15,7 @@ use magnetite_text::{ClickEvent, Component, HoverEvent};
 
 const OVERWORLD: &str = "minecraft:overworld";
 
-/// Loot table of players, which vanilla leaves empty.
+/// Loot table of players.
 pub(super) const PLAYER_TABLE: &str = "entities/player";
 
 fn fall_message(victim: &Component, entries: &[CombatEntry], knock: usize) -> Component {
@@ -24,7 +24,7 @@ fn fall_message(victim: &Component, entries: &[CombatEntry], knock: usize) -> Co
     let is_fall =
         ke.src.is("minecraft:is_fall") || ke.src.is("minecraft:always_most_significant_fall");
     if is_fall {
-        // The fall location language key, generic when the hit had none.
+        // The fall location language key.
         let at = ke.fall_location.unwrap_or("generic");
         return Component::translate(format!("death.fell.accident.{at}"), vec![victim.clone()]);
     }
@@ -41,7 +41,7 @@ fn fall_message(victim: &Component, entries: &[CombatEntry], knock: usize) -> Co
     }
 }
 
-// A message that names who did it, and its weapon when that was renamed.
+// A message that names who did it.
 fn named_message(key: &str, victim: &Component, by: &Striker) -> Component {
     let mut args = vec![victim.clone(), by.name.clone()];
     match &by.weapon {
@@ -53,7 +53,7 @@ fn named_message(key: &str, victim: &Component, by: &Striker) -> Component {
     }
 }
 
-// A bed or anchor that blew up, which the game blames on its own design.
+// A bed or anchor that blew up.
 fn design_message(id: &str, victim: &Component) -> Component {
     const BUG: &str = "MCPE-28723";
     let link = Component::translate(format!("{id}.link"), vec![]);
@@ -64,7 +64,7 @@ fn design_message(id: &str, victim: &Component) -> Component {
     Component::translate(format!("{id}.message"), vec![victim.clone(), link])
 }
 
-// The hit whose striker takes the credit, the last player or else the last mob.
+// The hit whose striker takes the credit.
 fn credited(entries: &[CombatEntry], tick: u64) -> Option<&CombatEntry> {
     const MEMORY: u64 = 100;
     let recent = || {
@@ -78,7 +78,7 @@ fn credited(entries: &[CombatEntry], tick: u64) -> Option<&CombatEntry> {
         .or_else(|| recent().find(|c| !c.src.is("minecraft:no_anger")))
 }
 
-// Vanilla getMostSignificantFall, the hit that decides a fall message.
+// The hit that decides a fall message.
 pub(crate) fn most_significant_fall(entries: &[CombatEntry]) -> Option<usize> {
     let mut result = None;
     let mut best = 0.0f32;
@@ -141,7 +141,7 @@ fn drop_stack(e: &GameEntity, stack: ItemStack, fx: &mut Vec<Effect>) {
     fx.push(Effect::Spawn(Box::new(item)));
 }
 
-// What the loot table of players gives, which is empty unless a data pack fills it.
+// What the loot table of players gives.
 fn table_drops(e: &mut GameEntity, hit: &Hit, player: i32) -> Vec<ItemStack> {
     use magnetite_entity::loot::{LootContext, LootExtra, kill_attack, killer_gear};
     if !rules::mob_drops() || magnetite_entity::pack_loot_table(PLAYER_TABLE).is_none() {
@@ -173,7 +173,7 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, fx: &mut Vec<Effect>) {
         uuid: e.uuid,
         pos: e.pos,
     }));
-    // Native plugin event first, the Java PlayerDeathEvent call goes after it.
+    // Native plugin event first.
     if let Some(n) = crate::native_plugins::current() {
         n.death(
             id,
@@ -281,7 +281,7 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, fx: &mut Vec<Effect>) {
     for stack in verdict.drops {
         drop_stack(e, stack, fx);
     }
-    // The death event carries the experience, a sculk catalyst may take it instead.
+    // The death event carries the experience.
     let mut source = crate::gameevents::source_of(e);
     source.living = true;
     source.xp_reward = vanilla_exp;
@@ -327,7 +327,7 @@ pub(crate) fn die(e: &mut GameEntity, hit: &Hit, fx: &mut Vec<Effect>) {
     }
 }
 
-/// Per tick work while dead, the client waits for the respawn request.
+/// Per tick work while dead.
 pub(crate) fn dead_tick(e: &mut GameEntity, _fx: &mut [Effect]) {
     if let Some(st) = state(e) {
         st.death_time += 1;
@@ -444,7 +444,7 @@ fn reset_state(st: &mut PlayerState, keep: bool) {
         (st.xp_level, st.xp_progress, st.xp_total, st.score) = (0, 0.0, 0, 0);
     }
     st.effects.clear();
-    // Bases survive death, modifiers do not.
+    // Bases survive death.
     let old = std::mem::replace(&mut st.attrs, Attributes::player());
     for a in old.all() {
         st.attrs.set_base(a.name, a.base);
@@ -469,7 +469,7 @@ fn reset_state(st: &mut PlayerState, keep: bool) {
     st.mirror = [0; 8];
 }
 
-/// Respawns a dead player, called in the commit phase. Nothing happens for living players.
+/// Respawns a dead player. Nothing happens for living players.
 pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     if crate::dimension::respawn_elsewhere(game, id) {
         return;
@@ -523,7 +523,7 @@ pub(crate) fn respawn_player(game: &mut Game, id: i32) {
     if let Some(st) = state(e) {
         reset_state(st, keep);
     }
-    // The respawned client entity starts from default data, skin layers included.
+    // The respawned client entity starts from default data.
     super::resend_self_meta(e);
     let Some(p) = e.player_mut() else {
         return;

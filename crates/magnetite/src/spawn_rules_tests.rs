@@ -215,12 +215,12 @@ fn ground_water_and_lava_spots() {
 fn monsters_need_the_dark_and_any_light_ones_do_not() {
     let dark = Mock::new().floor("stone");
     assert!(passes(&dark, "minecraft:zombie") > 0);
-    // A torch lights the spot, the overworld allows no block light at all.
+    // A torch lights the spot.
     let torch = Mock::new().floor("stone").lit(0, 1);
     assert!(never(&torch, "minecraft:zombie"));
     assert!(always(&torch, "minecraft:blaze"));
     assert!(always(&torch, "minecraft:zoglin"));
-    // Daylight keeps them away, the night darkens the sky.
+    // Daylight keeps them away.
     let day = Mock::new().floor("stone").lit(15, 0);
     assert!(never(&day, "minecraft:skeleton"));
     let mut night = Mock::new().floor("stone").lit(15, 0);
@@ -291,7 +291,7 @@ fn slimes_come_from_slime_chunks_and_moonlit_swamps() {
             .filter(|&s| rules_ok(&level, k, p, &mut Rng::xoroshiro(s)))
             .count()
     };
-    // Deep in a slime chunk about one try in ten passes, elsewhere none.
+    // Deep in a slime chunk about one try in ten passes.
     let deep = count([at(-8, 10)[0], 10, 5]);
     assert!((15..80).contains(&deep), "{deep}");
     assert_eq!(count([at(-9, 10)[0], 10, 5]), 0);
@@ -300,7 +300,7 @@ fn slimes_come_from_slime_chunks_and_moonlit_swamps() {
         0,
         "too high for the slime chunk"
     );
-    // A swamp brings them up at full moon, never at new moon.
+    // A swamp brings them up at full moon.
     let mut swamp = Mock::new().biome("minecraft:swamp");
     swamp.set([at(-9, 64)[0], 63, 5], "grass_block");
     let p = [at(-9, 64)[0], 64, 5];
@@ -329,7 +329,7 @@ fn the_moon_and_the_regional_difficulty() {
     assert_eq!(moon_phase(0, 0), 0);
     assert_eq!(moon_phase(0, 24000 * 4 + 5), 4);
     assert_eq!(moon_phase(0, 192_000 + 24000), 1);
-    // The nether runs no moon, it stays full.
+    // The nether runs no moon.
     assert_eq!(moon_phase(1, 24000 * 4), 0);
     assert_eq!(surface_slime_chance(0, 0), 0.5);
     assert_eq!(surface_slime_chance(0, 24000 * 4), 0.0);
@@ -388,7 +388,7 @@ fn animals_want_their_floor_and_the_light() {
     // Ocelots pass two tries in three wherever they stand.
     let o = passes(&Mock::new(), "minecraft:ocelot");
     assert!((200..330).contains(&o), "{o}");
-    // Polar bears in frozen oceans want ice, elsewhere grass.
+    // Polar bears in frozen oceans want ice.
     let ice = bright("ice").biome("minecraft:frozen_ocean");
     assert!(always(&ice, "minecraft:polar_bear"));
     assert!(never(&bright("ice"), "minecraft:polar_bear"));
@@ -445,7 +445,7 @@ fn water_mobs_by_depth_light_and_floor() {
 
 #[test]
 fn bats_endermites_and_pillagers() {
-    // Bats under the surface in the dark on stone, about half the tries.
+    // Bats under the surface in the dark on stone.
     let cave = Mock::new().floor("stone");
     let b = passes(&cave, "minecraft:bat");
     assert!((100..300).contains(&b), "{b}");
@@ -493,7 +493,7 @@ fn drowned_and_guardians_in_their_water() {
 #[test]
 fn created_mobs_check_their_walk_target_and_the_space() {
     let at = Vec3::new(0.5, 64.0, 0.5);
-    // Monsters want dark spots, animals grass or light.
+    // Monsters want dark spots.
     let lit = Mock::new().floor("stone").lit(15, 0);
     assert!(!mob_ok(&lit, kind("minecraft:zombie"), AT));
     assert!(mob_ok(

@@ -6,7 +6,7 @@ use crate::level::{Level, Pos, center, flags, offset};
 use crate::state;
 use magnetite_data::block_data;
 
-// Asks plugins whether the player may light a fire here, true when cancelled.
+// Asks plugins whether the player may light a fire here.
 fn ignite_cancelled(at: Pos, cause: i32, ctx: &UseContext) -> bool {
     if !crate::plugin::listening(crate::plugin::kinds::BLOCK_IGNITE) {
         return false;

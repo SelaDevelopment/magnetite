@@ -41,7 +41,7 @@ class ScratchTest {
         }
     }
 
-    // A real downcall with a buffer argument, so only the buffer strategy differs.
+    // A real downcall with a buffer argument.
     @Test
     @SuppressWarnings("restricted")
     void benchmarkAgainstConfinedArena() throws Throwable {

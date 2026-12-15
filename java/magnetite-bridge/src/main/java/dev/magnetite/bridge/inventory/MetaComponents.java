@@ -54,7 +54,7 @@ import org.jspecify.annotations.Nullable;
 @SuppressWarnings({"deprecation", "removal"})
 final class MetaComponents {
 
-    /** Returned when no typed meta handles the call, so the generic property bag answers. */
+    /** Returned when no typed meta handles the call. */
     static final Object UNHANDLED = new Object();
 
     private static final int DEFAULT_LEATHER = 0xA06540;
@@ -117,7 +117,7 @@ final class MetaComponents {
         return c == null ? Nbt.compound() : c;
     }
 
-    // Stores a compound, or drops the component when it has no field left.
+    // Stores a compound.
     private static void save(Map<String, Object> raw, String key, Map<String, Object> value) {
         if (value.isEmpty()) {
             raw.remove(key);
@@ -166,7 +166,7 @@ final class MetaComponents {
         return value instanceof String s ? NamespacedKey.fromString(s) : null;
     }
 
-    // Text components cross as JSON converted to NBT, since booleans are bytes there.
+    // Text components cross as JSON converted to NBT.
 
     private static Object jsonToNbt(JsonElement e) {
         if (e instanceof JsonObject o) {
@@ -177,7 +177,7 @@ final class MetaComponents {
         if (e instanceof JsonArray a) {
             List<Object> out = new ArrayList<>();
             a.forEach(item -> out.add(jsonToNbt(item)));
-            // An NBT list holds one tag type, so text parts mixing strings and objects become objects.
+            // An NBT list holds one tag type.
             boolean mixed = out.stream().map(Object::getClass).distinct().count() > 1;
             if (mixed) {
                 out.replaceAll(v -> {
@@ -565,7 +565,7 @@ final class MetaComponents {
         }
     }
 
-    // Books. A written book holds text components, a writable book holds plain strings.
+    // Books. A written book holds text components.
 
     private static boolean written(Map<String, Object> raw) {
         return raw.containsKey("written_book_content");
@@ -946,7 +946,7 @@ final class MetaComponents {
         return out;
     }
 
-    // A plain int list, which Rust reads where vanilla may also write an int array.
+    // A plain int list.
     static List<Object> rgbs(List<Color> colors) {
         List<Object> out = new ArrayList<>(colors.size());
         colors.forEach(c -> out.add(c.asRGB()));
@@ -1185,7 +1185,7 @@ final class MetaComponents {
         }
     }
 
-    // Bundle and crossbow stacks keep their components through Rust, else only id and count.
+    // Bundle and crossbow stacks keep their components through Rust.
 
     @SuppressWarnings("unchecked")
     static @Nullable Map<String, Object> itemToNbt(@Nullable ItemStack stack) {

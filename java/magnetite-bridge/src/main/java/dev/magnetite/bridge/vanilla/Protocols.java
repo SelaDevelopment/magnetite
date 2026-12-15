@@ -31,7 +31,7 @@ import net.minecraft.network.protocol.status.StatusProtocols;
 import net.minecraft.resources.Identifier;
 import org.jspecify.annotations.Nullable;
 
-/** The Minecraft codecs of every protocol state and direction, with the packet type of each id. */
+/** The Minecraft codecs of every protocol state and direction. */
 final class Protocols {
 
     static final int HANDSHAKE = 0;
@@ -90,11 +90,11 @@ final class Protocols {
 
     final RegistryAccess.Frozen access;
     private final Table[][] tables = new Table[5][2];
-    /** Play ids of the packets that open and close menus, looked up once. */
+    /** Play ids of the packets that open and close menus. */
     final int openScreen;
     final int clientClose;
     final int serverClose;
-    /** The bundle delimiter frame, the same bytes every time. */
+    /** The bundle delimiter frame. */
     final byte[] delimiterFrame;
 
     Protocols(RegistryAccess.Frozen access) {
@@ -102,7 +102,7 @@ final class Protocols {
         GameProtocols.Context context = new GameProtocols.Context() {
             @Override
             public boolean hasInfiniteMaterials() {
-                // Rust checks creative slots itself, so decoding stays lenient.
+                // Rust checks creative slots itself.
                 return true;
             }
 
@@ -170,7 +170,7 @@ final class Protocols {
         };
     }
 
-    // The packet class of every packet type, from the generic type of the type constants.
+    // The packet class of every packet type.
     private static Map<PacketType<?>, Class<?>> classes() {
         Map<PacketType<?>, Class<?>> out = new HashMap<>();
         for (Class<?> holder : new Class<?>[] {GamePacketTypes.class, CommonPacketTypes.class,

@@ -24,7 +24,7 @@ const DEEP_SLEEP: i32 = 100;
 /// Sky darkening from which beds can be used.
 const DARK: i32 = 4;
 
-/// Monsters that keep players around from sleeping, zombified piglins only while angry.
+/// Monsters that keep players around from sleeping.
 const MONSTERS: &[&str] = &[
     "blaze",
     "bogged",
@@ -63,7 +63,7 @@ const MONSTERS: &[&str] = &[
     "zombified_piglin",
 ];
 
-/// Why a player does not fall asleep, numbered for plugins.
+/// Why a player does not fall asleep.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Problem {
     /// Nobody sleeps in this world.
@@ -223,7 +223,7 @@ fn monsters_near(ctx: &PlayerCtx<'_, '_, '_>, bed: [i32; 3]) -> bool {
     })
 }
 
-// The first thing that keeps a player from sleeping, the respawn point is set on the way.
+// The first thing that keeps a player from sleeping.
 fn find_problem(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     pos: [i32; 3],
@@ -327,7 +327,7 @@ fn set_pose(e: &mut GameEntity, pose: i32, bed: Option<[i32; 3]>) {
     );
 }
 
-/// Stops sleeping unless a plugin keeps the player in bed, the game then moves it beside the bed.
+/// Stops sleeping unless a plugin keeps the player in bed.
 pub(crate) fn wake(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     let Some(bed) = state(e).and_then(|s| s.sleeping) else {
         return;
@@ -344,7 +344,7 @@ pub(crate) fn wake(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     fx.push(Effect::Game(GameOp::LeaveBed { player: e.id, bed }));
 }
 
-/// Sets the respawn point to a bed or anchor, telling the player when it changed.
+/// Sets the respawn point to a bed or anchor.
 pub(crate) fn set_spawn(ctx: &mut PlayerCtx<'_, '_, '_>, pos: [i32; 3], cause: &str) {
     let dim = ctx.player.dim;
     let new = SpawnPoint {
@@ -379,7 +379,7 @@ pub(crate) struct SleepStatus {
 }
 
 impl SleepStatus {
-    // Sleepers the rule asks for, at least one.
+    // Sleepers the rule asks for.
     fn needed(self, percent: i32) -> usize {
         let share = (self.active as f32 * percent as f32 / 100.0).ceil();
         (share as usize).max(1)
@@ -571,7 +571,7 @@ impl Game {
         }
     }
 
-    /// Gets a villager out of a taken bed, or tells the player that it is taken.
+    /// Gets a villager out of a taken bed.
     pub(crate) fn bed_taken(&mut self, player: i32, bed: [i32; 3]) {
         let corner = Vec3::new(f64::from(bed[0]), f64::from(bed[1]), f64::from(bed[2]));
         let area = Aabb::new(corner, corner + Vec3::new(1.0, 1.0, 1.0));

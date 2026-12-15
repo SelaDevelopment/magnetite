@@ -24,7 +24,7 @@ pub(crate) struct Hit {
     pub src: DamageSource,
     /// Damage before armor.
     pub amount: f32,
-    /// Who death messages name, the attacker or the thing that dealt the hit.
+    /// Who death messages name.
     pub attacker: Option<Striker>,
     /// Server tick.
     pub tick: u64,
@@ -37,7 +37,7 @@ pub(crate) struct Striker {
     pub name: Component,
     /// Name of its weapon when that was renamed.
     pub weapon: Option<Component>,
-    /// False for a thing nobody stands behind, such as an arrow of a dispenser.
+    /// False for a thing nobody stands behind.
     pub causer: bool,
 }
 
@@ -52,7 +52,7 @@ impl Striker {
         }
     }
 
-    /// Who to name for a hit, none when nothing is left of who dealt it.
+    /// Who to name for a hit.
     pub(crate) fn behind(
         teams: &Scoreboard,
         entities: &mut Store<GameEntity>,
@@ -80,7 +80,7 @@ pub(crate) fn remember_name(id: i32, name: &str) {
     names().write().insert(id, name.to_owned());
 }
 
-/// Name of an online player by entity id, its scoreboard holder name.
+/// Name of an online player by entity id.
 pub(crate) fn remembered_name(id: i32) -> Option<String> {
     names().read().get(&id).cloned()
 }
@@ -100,7 +100,7 @@ pub(crate) fn heal(e: &mut GameEntity, amount: f32, reason: &str, fast: bool) {
     }
 }
 
-/// Instant health heals, instant damage hurts, both with the magic type.
+/// Instant health heals.
 pub(crate) fn heal_or_harm(
     e: &mut GameEntity,
     amount: f32,
@@ -153,12 +153,12 @@ pub(crate) fn tick_cooldowns(e: &mut GameEntity) {
     }
 }
 
-/// Protection points of worn enchantments against a source, capped at twenty.
+/// Protection points of worn enchantments against a source.
 fn enchantment_protection(e: &GameEntity, src: &DamageSource) -> f32 {
     crate::combat::protection(e, src).clamp(0.0, 20.0)
 }
 
-// Armor worn out by a hit, each piece loses a quarter of the damage and at least one.
+// Armor worn out by a hit.
 fn hurt_armor(e: &mut GameEntity, amount: f32) {
     let wear = ((amount / 4.0).floor() as i32).max(1);
     let pid = e.id;
@@ -275,7 +275,7 @@ fn spend_totem(e: &mut GameEntity, slot: usize) -> ItemStack {
     item
 }
 
-// A totem in either hand saves the player once, or a plugin does.
+// A totem in either hand saves the player once.
 fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Effect>) -> bool {
     if src.is("minecraft:bypasses_invulnerability") {
         return false;
@@ -288,7 +288,7 @@ fn try_totem(e: &mut GameEntity, src: &DamageSource, tick: u64, fx: &mut Vec<Eff
     }
     let item = match slot {
         Some(slot) => spend_totem(e, slot),
-        // A plugin saved a player without a totem, which works like one.
+        // A plugin saved a player without a totem.
         None => ItemStack::new(item_id("minecraft:totem_of_undying"), 1),
     };
     if let Some(st) = state(e) {
@@ -355,7 +355,7 @@ pub(crate) fn hurt(e: &mut GameEntity, hit: Hit, fx: &mut Vec<Effect>) -> bool {
     hurt_blocking(e, hit, fx, &mut false)
 }
 
-/// Same as hurt, also telling whether a raised shield blocked the hit.
+/// Same as hurt.
 pub(crate) fn hurt_blocking(
     e: &mut GameEntity,
     hit: Hit,
@@ -416,7 +416,7 @@ pub(crate) fn hurt_blocking(
         None => return false,
         Some(d) => damage = d,
     }
-    // Native plugin event first, the Java EntityDamageEvent call goes after it.
+    // Native plugin event first.
     if let Some(n) = crate::native_plugins::current() {
         let name = info::damage_info(src.kind).name;
         if n.damage(e.id, &name, src.attacker, &mut damage).cancelled {
@@ -543,7 +543,7 @@ pub(crate) fn hurt_blocking(
     true
 }
 
-/// Pushes a player away from a direction, and tells the client.
+/// Pushes a player away from a direction.
 pub(crate) fn knockback(e: &mut GameEntity, power: f64, dx: f64, dz: f64, send: bool) {
     let resist = state(e).map_or(0.0, |s| s.attrs.value("knockback_resistance"));
     let power = power * (1.0 - resist);
@@ -578,7 +578,7 @@ pub(crate) fn mode_of(e: &GameEntity) -> GameMode {
     e.player().map_or(GameMode::Survival, |p| p.game_mode)
 }
 
-/// Applies hits an entity tick queued for players, in the commit phase.
+/// Applies hits an entity tick queued for players.
 pub(crate) fn apply_queued(
     who: (&mut Store<GameEntity>, &Scoreboard),
     id: i32,
@@ -590,7 +590,7 @@ pub(crate) fn apply_queued(
     apply_queued_hit(who, id, src, amount, tick, level_rng).0
 }
 
-// Everyone behind a hit with their gear, none while no loot table for players reads it.
+// Everyone behind a hit with their gear.
 fn gear_behind(
     entities: &mut Store<GameEntity>,
     id: i32,
@@ -610,7 +610,7 @@ fn gear_behind(
     Some(gear)
 }
 
-/// Same as apply_queued, also true when the player took the hit.
+/// Same as apply_queued.
 pub(crate) fn apply_queued_hit(
     (entities, teams): (&mut Store<GameEntity>, &Scoreboard),
     id: i32,
@@ -658,7 +658,7 @@ pub(crate) fn apply_queued_hit(
             crate::combat::disable_blocking(e, secs, tick, level_rng, &mut fx);
         }
     }
-    // A blocked bite tells the attacker, a ravager staggers and adult hoglins throw the defender.
+    // A blocked bite tells the attacker.
     let push = if blocked && !src.is("minecraft:is_projectile") {
         entities
             .get_mut(at)

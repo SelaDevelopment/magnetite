@@ -37,19 +37,19 @@ public record TilePos(int x, int z) {
         return (x & 0xFFFFFFFFL) | ((long) z << 32);
     }
 
-    /** Returns the lowest chunk X this tile owns, halo excluded. */
+    /** Returns the lowest chunk X this tile owns. */
     public int minChunkX(int tileSize) {
         checkSize(tileSize);
         return x * tileSize;
     }
 
-    /** Returns the lowest chunk Z this tile owns, halo excluded. */
+    /** Returns the lowest chunk Z this tile owns. */
     public int minChunkZ(int tileSize) {
         checkSize(tileSize);
         return z * tileSize;
     }
 
-    /** Tells whether this tile owns a chunk, halo excluded. */
+    /** Tells whether this tile owns a chunk. */
     public boolean ownsChunk(int chunkX, int chunkZ, int tileSize) {
         return equals(ofChunk(chunkX, chunkZ, tileSize));
     }

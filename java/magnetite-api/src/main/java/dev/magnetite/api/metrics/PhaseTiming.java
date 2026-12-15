@@ -6,7 +6,7 @@ import dev.magnetite.api.threading.TickPhase;
 public record PhaseTiming(
         TickPhase phase, MetricsWindow window, double meanMillis, double maxMillis, double workerMillis) {
 
-    /** Returns the effective parallelism, worker time over wall time, or 0 when idle. */
+    /** Returns the effective parallelism. */
     public double parallelism() {
         return meanMillis == 0 ? 0 : workerMillis / meanMillis;
     }

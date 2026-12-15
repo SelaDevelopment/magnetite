@@ -1,4 +1,4 @@
-// Server wide state plugins read and change, such as the tick manager and advancements.
+// Server wide state plugins read and change.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -25,7 +25,7 @@ pub(crate) mod sub {
     pub const MAP_SYNC: i32 = 15;
 }
 
-/// Flags of one map in a sync, what the plugin left to the server.
+/// Flags of one map in a sync.
 pub(crate) mod drawn {
     pub const UNSENT: i32 = 1;
     pub const SAVE: i32 = 2;
@@ -56,11 +56,11 @@ pub(crate) mod tick {
 pub(crate) struct ServerOps {
     ticks: Vec<(i32, i64)>,
     resources: bool,
-    /// Advancements plugins loaded without a data pack, by id.
+    /// Advancements plugins loaded without a data pack.
     advancements: BTreeMap<String, serde_json::Value>,
-    /// Last tick state a main window read saw, for reads elsewhere.
+    /// Last tick state a main window read saw.
     last_tick: Option<[i64; 5]>,
-    /// The map store, kept from the first main window that asked.
+    /// The map store.
     maps: Option<crate::maps::Maps>,
 }
 
@@ -142,7 +142,7 @@ fn sync_maps(
     Ok(())
 }
 
-// Makes an explorer map like Server createExplorerMap and writes it, empty when nothing is near.
+// Makes an explorer map like Server createExplorerMap and writes it.
 fn explorer(
     maps: &crate::maps::Maps,
     destination: &str,
@@ -195,7 +195,7 @@ impl GameHost {
         let op = r.int().ok_or(-1)?;
         match op {
             sub::TICK_GET => {
-                // Rate as float bits, frozen, steps left, whether game elements run, sprinting.
+                // Rate as float bits.
                 let live = crate::world_access::game(|g| {
                     let t = &g.world.cmd.tick;
                     [
@@ -272,7 +272,7 @@ impl GameHost {
                 let decoration = text(r)?;
                 let radius = r.int().ok_or(-1)?;
                 let destination = if by_type {
-                    // Every structure of a structure type, the nearest of them wins.
+                    // Every structure of a structure type.
                     let list: Vec<String> = magnetite_data::files::list("worldgen/structure/")
                         .into_iter()
                         .filter(|p| {
@@ -310,7 +310,7 @@ impl GameHost {
                 sync_maps(&maps, r, w)?;
             }
             sub::MAP_FRAMES => {
-                // Item frames holding these maps with their tracking players, for the map update.
+                // Item frames holding these maps with their tracking players.
                 let n = r.int().ok_or(-1)?.clamp(0, 4096);
                 let mut wanted = std::collections::HashSet::new();
                 for _ in 0..n {
@@ -327,7 +327,7 @@ impl GameHost {
                 }
             }
             sub::MERCHANT_TRADES => {
-                // Trades in plugin merchant menus since the last call, so Java counts the uses.
+                // Trades in plugin merchant menus since the last call.
                 let n = r.int().ok_or(-1)?.clamp(0, 4096);
                 let mut ids = Vec::with_capacity(n as usize);
                 for _ in 0..n {
@@ -358,7 +358,7 @@ impl GameHost {
                 }
             }
             sub::ENTITY_TYPE => {
-                // Spawn category and default attributes of an entity type, by registry name.
+                // Spawn category and default attributes of an entity type.
                 let Some(info) = magnetite_data::entities::by_name(&text(r)?) else {
                     w.int(0);
                     return Ok(());
@@ -373,7 +373,7 @@ impl GameHost {
                 }
             }
             sub::DAMAGE_TYPE => {
-                // The data of a damage type, none for a name the registry lacks.
+                // The data of a damage type.
                 let Some(info) = crate::survival::info::damage_info_named(&text(r)?) else {
                     w.int(0);
                     return Ok(());
@@ -389,7 +389,7 @@ impl GameHost {
         Ok(())
     }
 
-    // The shared map store, which lives as long as the server.
+    // The shared map store.
     fn map_store(&self) -> Option<crate::maps::Maps> {
         let mut ops = self.server_ops.lock();
         if ops.maps.is_none() {
@@ -451,7 +451,7 @@ impl GameHost {
                 w.int(1);
             }
             _ => {
-                // The saved colors and markers, what the vanilla renderer draws.
+                // The saved colors and markers.
                 w.int(1).bytes(&m.colors);
                 let decos = m.decorations();
                 w.int(decos.len() as i32);
@@ -518,14 +518,14 @@ impl GameHost {
         loaded
     }
 
-    /// Forgets the advancements plugins loaded, a data pack reload builds the registry anew.
+    /// Forgets the advancements plugins loaded.
     pub(crate) fn clear_plugin_advancements(&self) {
         self.server_ops.lock().advancements.clear();
     }
 }
 
 impl Game {
-    /// Item frames of loaded worlds holding these maps, with the players tracking each.
+    /// Item frames of loaded worlds holding these maps.
     pub(crate) fn frame_viewers(
         &mut self,
         wanted: &std::collections::HashSet<i32>,

@@ -12,9 +12,9 @@ use magnetite_protocol::packets::play::{SetPlayerInventory, TakeItemEntity};
 use magnetite_world::ChunkPos;
 use std::sync::{Arc, OnceLock};
 
-/// Work one tile produced in a parallel stage, applied in the commit phase.
+/// Work one tile produced in a parallel stage.
 pub(crate) struct TileOut {
-    /// Stage number and tile, the order of application.
+    /// Stage number and tile.
     pub order: (u8, TilePos),
     /// Spawns, removals, packets and sounds.
     pub effects: Vec<Effect>,
@@ -54,7 +54,7 @@ fn state_pos(s: &PubState) -> Vec3 {
     Vec3::new(s.x, s.y, s.z)
 }
 
-/// The world as an entity sees it during a stage, limited to one lease.
+/// The world as an entity sees it during a stage.
 pub(crate) struct LeaseView<'a, 'l> {
     pub lease: &'a TileLease<'l>,
     pub entities: &'a Store<GameEntity>,
@@ -63,7 +63,7 @@ pub(crate) struct LeaseView<'a, 'l> {
     pub pois: &'a crate::poi::PoiIndex,
     /// Level random of the tile in the entity stage.
     pub rng: Option<&'a std::cell::RefCell<magnetite_entity::Rng>>,
-    /// Teams of the scoreboard, for the players an arrow may harm.
+    /// Teams of the scoreboard.
     pub teams: &'a magnetite_command::score::Scoreboard,
 }
 
@@ -86,7 +86,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         self
     }
 
-    /// Ids listed in loaded lease chunks near an area, with a margin for wide entities.
+    /// Ids listed in loaded lease chunks near an area.
     pub fn ids_near(&self, area: &Aabb, out: &mut Vec<i32>) {
         out.clear();
         let x0 = mth::floor(area.min.x - 2.0) >> 4;
@@ -106,7 +106,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
         self.entities.published(id).map(|p| p.read())
     }
 
-    // The lowest vehicle under an entity, itself when it rides nothing.
+    // The lowest vehicle under an entity.
     fn ride_root(&self, id: i32) -> i32 {
         let mut at = id;
         for _ in 0..32 {
@@ -150,7 +150,7 @@ impl<'a, 'l> LeaseView<'a, 'l> {
             })
     }
 
-    // An entity in a chunk this lease covers, read only.
+    // An entity in a chunk this lease covers.
     pub(crate) fn covered_entity(&self, id: i32) -> Option<&GameEntity> {
         let s = self.state(id)?;
         if !self.lease.covers(ChunkPos::new(s.chunk_x, s.chunk_z)) {
@@ -608,7 +608,7 @@ impl Level for LeaseView<'_, '_> {
     }
 
     fn rain_at(&self, x: i32, y: i32, z: i32) -> bool {
-        // Sea level sixty three, the one block code uses for the snow line.
+        // Sea level sixty three.
         crate::blocks::rain_falls(self.lease, self.world.raining, [x, y, z], 63)
     }
 
@@ -857,7 +857,7 @@ impl Level for LeaseView<'_, '_> {
     }
 }
 
-/// P4 work for one tile, ticking items and mobs in the chunks it owns.
+/// P4 work for one tile.
 pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     let _tile = crate::loot_world::enter(shared, lease);
     let mut out = TileOut::new(4, lease.tile());
@@ -955,7 +955,7 @@ pub(crate) fn entities_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
     }
 }
 
-/// Moves an entity to the chunk list of its position, or defers it to the commit phase.
+/// Moves an entity to the chunk list of its position.
 pub(crate) fn rehome(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, later: &mut Vec<i32>) {
     let target = e.chunk_of_pos();
     if target == e.chunk {
@@ -971,7 +971,7 @@ pub(crate) fn rehome(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, lat
     }
 }
 
-// Vanilla mergeWithNeighbours, items inside the grown box join the larger stack.
+// Items inside the grown box join the larger stack.
 fn merge_neighbours(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     let area = e.merge_area();
     let mut ids = Vec::new();

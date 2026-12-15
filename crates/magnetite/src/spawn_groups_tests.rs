@@ -1,4 +1,4 @@
-// Spawn groups share their data, on a level of one biome.
+// Spawn groups share their data.
 
 use super::*;
 use crate::spawning::rules::Facts;
@@ -65,7 +65,7 @@ impl SpawnLevel for Biome {
     }
 }
 
-/// Finalizes a group of mobs of one type, the mobs and the effects that followed them.
+/// Finalizes a group of mobs of one type.
 fn group_of(l: &Biome, name: &str, n: usize, seed: u64) -> (Vec<NewMob>, Group, Vec<Effect>) {
     let k = kind(name).unwrap_or_else(|| panic!("{name}"));
     let mut rng = Rng::xoroshiro(seed as i64);
@@ -260,7 +260,7 @@ fn farm_animals_take_the_climate_variant() {
 
 #[test]
 fn variants_pick_the_highest_priority_that_holds() {
-    // A cat outside a swamp hut at full moon may be all black, beside the plain ones.
+    // A cat outside a swamp hut at full moon may be all black.
     let mut l = level("minecraft:plains");
     let black = variant_id("minecraft:cat_variant", "minecraft:all_black") as u32;
     let picks: Vec<u32> = (0..200)

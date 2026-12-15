@@ -1,4 +1,4 @@
-// Little endian records shared with Java, see the buffer formats in jvm-abi.md.
+// Little endian records shared with Java.
 
 /// Builds a record buffer.
 #[derive(Debug, Default, Clone)]

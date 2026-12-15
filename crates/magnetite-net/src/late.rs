@@ -1,4 +1,4 @@
-// Hooks a connection into the plugin packet pipeline after play, at the next packet boundary.
+// Hooks a connection into the plugin packet pipeline after play.
 
 use crate::pipe::{self, Down, Pipelines, Up, Wire};
 use parking_lot::Mutex;
@@ -9,7 +9,7 @@ use tokio::sync::{Notify, mpsc};
 /// Why a connection could not be hooked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HookError {
-    /// Nothing carries this connection that could route it, such as a plain test link.
+    /// Nothing carries this connection that could route it.
     NotHookable,
     /// The connection already closed.
     Closed,
@@ -24,14 +24,14 @@ struct Pending {
 
 /// Pipeline state of one link.
 pub(crate) struct LateState {
-    // The pipeline id once hooked, at the handshake or later, zero before.
+    // The pipeline id once hooked.
     pipe: AtomicU64,
     // The id a passive channel uses until the connection is hooked.
     reserved: AtomicU64,
     pending: Mutex<Option<Pending>>,
     wake: Notify,
     hookable: bool,
-    // The compression threshold or minus one, then the encryption flag.
+    // The compression threshold or minus one.
     threshold: AtomicI64,
     encrypted: AtomicBool,
 }
@@ -111,7 +111,7 @@ impl LateState {
         Ok(id)
     }
 
-    // The writer half of a switch, once.
+    // The writer half of a switch.
     pub(crate) fn take_writer(&self) -> Option<(Arc<Wire>, mpsc::UnboundedReceiver<Down>)> {
         let mut pending = self.pending.lock();
         let p = pending.as_mut()?;
@@ -123,7 +123,7 @@ impl LateState {
         Some((wire, down))
     }
 
-    // The reader half of a switch, once.
+    // The reader half of a switch.
     pub(crate) fn take_reader(&self) -> Option<(Arc<Wire>, mpsc::UnboundedReceiver<Up>)> {
         let mut pending = self.pending.lock();
         let p = pending.as_mut()?;
@@ -139,19 +139,19 @@ impl LateState {
         &self.wake
     }
 
-    // Closes a switch no task picked up, so its channel does not wait forever.
+    // Closes a switch no task picked up.
     pub(crate) fn abandon(&self) {
         if let Some(p) = self.pending.lock().take()
             && p.down.is_some()
         {
-            // The writer never switched, so nothing else owns the wire.
+            // The writer never switched.
             p.wire.close();
             pipe::forget_wire(&p.wire);
         }
     }
 }
 
-/// Carries packets of a detached hookable link to its receiver, via the plugin pipeline if hooked.
+/// Carries packets of a detached hookable link to its receiver.
 pub(crate) fn pump(
     link: std::sync::Weak<crate::Link>,
     mut rx: mpsc::UnboundedReceiver<crate::Out>,
@@ -196,7 +196,7 @@ pub(crate) fn pump(
     }
 }
 
-// Hands what leaves the pipeline of a detached link to its receiver, one packet per message.
+// Hands what leaves the pipeline of a detached link to its receiver.
 fn forward(
     wire: Arc<Wire>,
     mut down: mpsc::UnboundedReceiver<Down>,
@@ -233,7 +233,7 @@ mod tests {
     use std::time::Duration;
     use tokio::net::{TcpListener, TcpStream};
 
-    // A pipeline that bumps the packet id of every frame it carries, answering at once.
+    // A pipeline that bumps the packet id of every frame it carries.
     struct Bump;
 
     fn bumped(batch: &[u8]) -> Vec<u8> {

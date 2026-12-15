@@ -35,7 +35,7 @@ public record MagnetiteCombatEntry(DamageSource damageSource, float damage, @Nul
         return fallDistance;
     }
 
-    /** Finds a fall location by its vanilla id, null for none or an unknown id. */
+    /** Finds a fall location by its vanilla id. */
     static @Nullable FallLocationType fallLocation(String id) {
         return switch (id) {
             case "generic" -> FallLocationType.GENERIC;

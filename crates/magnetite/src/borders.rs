@@ -1,4 +1,4 @@
-// World borders of every dimension, saved in the dimension folders.
+// World borders of every dimension.
 
 use crate::game::Game;
 use magnetite_command::state::CommandState;
@@ -6,7 +6,7 @@ use magnetite_nbt::{Compound, Tag};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-/// The vanilla dimensions, whose borders an older single border splits into.
+/// The vanilla dimensions.
 const DIMS: [&str; 3] = [
     "minecraft:overworld",
     "minecraft:the_nether",
@@ -25,7 +25,7 @@ fn data_of(path: &Path) -> Option<Compound> {
         .cloned()
 }
 
-// The single border of an older save, from the old server data file or level.dat.
+// The single border of an older save.
 fn legacy(root: &Path, level: &Compound) -> Option<Compound> {
     if let Some(d) = data_of(&root.join("data/minecraft/world_border.dat")) {
         return Some(d);
@@ -80,7 +80,7 @@ fn scaled(c: &Compound, divider: f64) -> Compound {
     c
 }
 
-/// Loads the border of every dimension, splitting an older single border.
+/// Loads the border of every dimension.
 pub(crate) fn load(root: &Path, level: &Compound, cmd: &mut CommandState) {
     let old = legacy(root, level);
     for (i, id) in DIMS.iter().enumerate() {
@@ -97,7 +97,7 @@ pub(crate) fn load(root: &Path, level: &Compound, cmd: &mut CommandState) {
     }
 }
 
-/// Loads the saved border of a world that came after startup, such as a plugin world.
+/// Loads the saved border of a world that came after startup.
 pub(crate) fn load_one(root: &Path, key: &str, cmd: &mut CommandState) {
     if let Some(data) = data_of(&file(root, key)) {
         let b = cmd.border_of_mut(key);

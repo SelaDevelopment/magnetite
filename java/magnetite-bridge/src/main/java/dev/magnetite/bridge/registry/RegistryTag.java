@@ -12,7 +12,7 @@ import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 
-/** A Paper registry tag from the Rust tag snapshot, a fixed list of member keys. */
+/** A Paper registry tag from the Rust tag snapshot. */
 final class RegistryTag<T extends Keyed> implements Tag<T> {
 
     private final TagKey<T> tagKey;

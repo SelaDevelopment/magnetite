@@ -91,7 +91,7 @@ fn set_camera(ctx: &mut PlayerCtx<'_, '_, '_>, camera: Option<i32>, at: Vec3) {
     }
 }
 
-/// Keeps a spectating player on its camera, ends it on sneak, death or leaving spectator mode.
+/// Keeps a spectating player on its camera.
 pub(crate) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let Some(cam) = ctx.player.player().and_then(|p| p.camera) else {
         return;
@@ -118,7 +118,7 @@ pub(crate) fn tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
 }
 
 impl Game {
-    /// Teleports a spectator to a player by uuid, from the spectator menu.
+    /// Teleports a spectator to a player by uuid.
     pub(crate) fn spectate_teleport(&mut self, id: i32, uuid: &str) {
         let Ok(uuid) = uuid.trim().parse::<uuid::Uuid>() else {
             return;

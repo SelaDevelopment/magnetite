@@ -1,6 +1,6 @@
 #![doc = include_str!("../README.md")]
 #![deny(missing_docs)]
-// The export macro needs no_mangle, an unsafe attribute, so unsafe is denied not forbidden.
+// The export macro needs no_mangle.
 #![deny(unsafe_code)]
 
 /// Bulk block edits applied natively.

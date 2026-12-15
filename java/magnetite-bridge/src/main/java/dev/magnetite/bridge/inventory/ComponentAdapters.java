@@ -138,7 +138,7 @@ final class ComponentAdapters {
         Object write(T value);
     }
 
-    /** Paper types without a value, set like a flag. */
+    /** Paper types without a value. */
     static final Set<String> NON_VALUED = Set.of("minecraft:unbreakable", "minecraft:intangible_projectile",
             "minecraft:glider", "minecraft:waxed");
 
@@ -234,7 +234,7 @@ final class ComponentAdapters {
         return null;
     }
 
-    // A sound event holder, a registry name or an inline definition with its sound id and range.
+    // A sound event holder.
     static @Nullable Sound sound(@Nullable Object nbt) {
         if (nbt instanceof Map<?, ?> m) {
             Key id = key(m.get("sound_id"));
@@ -248,7 +248,7 @@ final class ComponentAdapters {
         return registered != null ? registered : new InlineSound(k, null);
     }
 
-    // A registered sound by its name, any other as an inline definition.
+    // A registered sound by its name.
     static Object soundNbt(Sound sound) {
         if (!(sound instanceof InlineSound inline)) {
             return sound.location().asString();
@@ -269,7 +269,7 @@ final class ComponentAdapters {
         return MetaComponents.componentToNbt(component);
     }
 
-    // Text as a compound, so lists of text never mix strings and compounds.
+    // Text as a compound.
     static Object textCompound(Component component) {
         Object nbt = textNbt(component);
         if (nbt instanceof Map<?, ?>) {
@@ -296,7 +296,7 @@ final class ComponentAdapters {
         return value.getKey().toString();
     }
 
-    // A tag Java has no members for, kept so it goes back to Rust unchanged.
+    // A tag Java has no members for.
     private record UnresolvedTag<T extends Keyed>(TagKey<T> tagKey) implements Tag<T> {
         @Override
         public RegistryKey<T> registryKey() {
@@ -319,7 +319,7 @@ final class ComponentAdapters {
         }
     }
 
-    // A holder set, a tag, one registry name or a list of names.
+    // A holder set.
     static <T extends Keyed> @Nullable RegistryKeySet<T> keySet(RegistryKey<T> registry, @Nullable Object nbt) {
         if (nbt instanceof String v && v.startsWith("#")) {
             TagKey<T> tag = TagKey.create(registry, Key.key(v.substring(1)));
@@ -389,7 +389,7 @@ final class ComponentAdapters {
         return out;
     }
 
-    // A color, a packed int or three floats.
+    // A color.
     static @Nullable Color color(@Nullable Object nbt) {
         if (nbt instanceof Number n) {
             return Color.fromRGB(n.intValue() & 0xFFFFFF);
@@ -534,7 +534,7 @@ final class ComponentAdapters {
         };
     }
 
-    // An enum saved by name, the names listed in the order of the Bukkit constants.
+    // An enum saved by name.
     private static <E extends Enum<E>> Adapter<E> named(Class<E> type, String... names) {
         E[] all = type.getEnumConstants();
         return new Adapter<>() {
@@ -1692,7 +1692,7 @@ final class ComponentAdapters {
             public Object write(WritableBookContent value) {
                 Map<String, Object> m = Nbt.compound();
                 if (!value.pages().isEmpty()) {
-                    // A list holds one tag type, so one filtered page makes every page a compound.
+                    // A list holds one tag type.
                     boolean full = value.pages().stream().anyMatch(p -> p.filtered() != null);
                     List<Object> pages = new ArrayList<>();
                     for (Filtered<String> p : value.pages()) {

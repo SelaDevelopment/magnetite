@@ -14,7 +14,7 @@ fn enchanted(s: &ItemStack) -> bool {
         )
 }
 
-/// Brings enchantment modifiers and location effects in step with worn items, true if changed.
+/// Brings enchantment modifiers and location effects in step with worn items.
 pub(crate) fn sync_worn(e: &mut GameEntity) -> bool {
     let Some(p) = e.player_mut() else {
         return false;
@@ -218,7 +218,7 @@ fn stop_all(e: &mut GameEntity) {
     }
 }
 
-// The damage of a hit as conditions see it, the attacker gear known while its hit runs.
+// The damage of a hit as conditions see it.
 fn attack_of(src: &DamageSource) -> magnetite_entity::loot::LootAttack {
     let gear = src.attacker.and_then(magnetite_entity::loot::killer_gear);
     magnetite_entity::loot::kill_attack(src, gear.as_ref())

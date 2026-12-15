@@ -11,7 +11,7 @@ use magnetite_protocol::types::command::{
 };
 use std::collections::BTreeSet;
 
-/// Element ids and tag ids of a registry, data packs included, both as full ids.
+/// Element ids and tag ids of a registry.
 pub fn registry(server: &dyn Server, key: &str) -> (Vec<String>, Vec<String>) {
     let path = key.strip_prefix("minecraft:").unwrap_or(key);
     let lib = &server.cmd().library;
@@ -65,7 +65,7 @@ fn file_ids(dir: &str, ext: &str) -> BTreeSet<String> {
         .collect()
 }
 
-// Vanilla recipes the recipe command may give, special ones left out.
+// Vanilla recipes the recipe command may give.
 fn learnable(v: Option<&serde_json::Value>) -> bool {
     let ty = v
         .and_then(|v| v.get("type"))
@@ -154,7 +154,7 @@ impl Args<'_> {
     }
 }
 
-// Entities an entity argument picks, none when it does not resolve.
+// Entities an entity argument picks.
 fn resolve(server: &dyn Server, source: &Source, text: &str, players: bool) -> Option<Vec<Target>> {
     let sel = Selector::parse(text).ok()?;
     if text.starts_with('@') && source.level < 2 {
@@ -166,7 +166,7 @@ fn resolve(server: &dyn Server, source: &Source, text: &str, players: bool) -> O
     (!found.is_empty()).then_some(found)
 }
 
-// Score holder names of an argument, the wildcard meaning every tracked name.
+// Score holder names of an argument.
 fn holder_names(server: &dyn Server, source: &Source, text: &str) -> Vec<String> {
     if text == "*" {
         return server.cmd().scoreboard.tracked_players();

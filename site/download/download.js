@@ -39,7 +39,7 @@ function readCache() {
     const saved = JSON.parse(sessionStorage.getItem(CACHE_KEY));
     if (saved && Date.now() - saved.at < CACHE_MS) return saved.releases;
   } catch {
-    // Private browsing can refuse storage, so the page just fetches again.
+    // Private browsing can refuse storage.
   }
   return null;
 }
@@ -48,7 +48,7 @@ function writeCache(releases) {
   try {
     sessionStorage.setItem(CACHE_KEY, JSON.stringify({ at: Date.now(), releases }));
   } catch {
-    // The cache only saves requests, the page works without it.
+    // The cache only saves requests.
   }
 }
 

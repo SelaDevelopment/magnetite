@@ -1,4 +1,4 @@
-// Plugins that act on a connection in the configuration phase, before its player joins.
+// Plugins that act on a connection in the configuration phase.
 
 use crate::Net;
 use magnetite_protocol::packets::config::ClientInformation;
@@ -11,16 +11,16 @@ use tokio::sync::mpsc;
 use tokio::task::{JoinHandle, spawn_blocking};
 use uuid::Uuid;
 
-/// A connection about to join, as plugins see it.
+/// A connection about to join.
 #[derive(Debug, Clone)]
 pub struct Configuring {
-    /// Number of the connection, which orders and answers name.
+    /// Number of the connection.
     pub id: i32,
     /// Player profile.
     pub profile: GameProfile,
     /// Address of the client.
     pub addr: SocketAddr,
-    /// Address of the proxy in front, when it sent one.
+    /// Address of the proxy in front.
     pub haproxy: Option<SocketAddr>,
     /// Host and port the client connected to.
     pub virtual_host: String,
@@ -28,7 +28,7 @@ pub struct Configuring {
     pub transferred: bool,
     /// Client settings.
     pub info: ClientInformation,
-    /// Client brand, empty when unknown.
+    /// Client brand.
     pub brand: String,
 }
 
@@ -46,7 +46,7 @@ pub enum Answer {
     Cookie {
         /// Cookie key.
         key: String,
-        /// Cookie data, none when the client has no such cookie.
+        /// Cookie data.
         data: Option<Vec<u8>>,
     },
     /// The player joined or the connection ended.
@@ -56,7 +56,7 @@ pub enum Answer {
 /// What a plugin does with a connection.
 #[derive(Debug)]
 pub enum Order {
-    /// Sends a configuration packet, its id and body.
+    /// Sends a configuration packet.
     Send(Vec<u8>),
     /// Asks for a cookie.
     AskCookie(String),
@@ -64,11 +64,11 @@ pub enum Order {
     Kick(Component),
 }
 
-/// Plugin hook for the configuration phase, called on blocking workers.
+/// Plugin hook for the configuration phase.
 pub trait ConfigureHook: Send + Sync {
-    /// True when a plugin listens, checked before anything is built.
+    /// True when a plugin listens.
     fn listening(&self) -> bool;
-    /// Runs the listeners, the client waits until they return.
+    /// Runs the listeners.
     fn configure(&self, connection: &Configuring);
     /// Passes an answer of the client on.
     fn answer(&self, connection: i32, answer: Answer);
@@ -82,7 +82,7 @@ pub(crate) enum Step {
     Done,
 }
 
-/// The listeners of one connection, from their start until the player joined.
+/// The listeners of one connection.
 pub(crate) struct Listeners {
     id: i32,
     hook: Arc<dyn ConfigureHook>,
@@ -147,7 +147,7 @@ impl Listeners {
         })
     }
 
-    /// Hands an answer of the client to the plugins, in the order the client sent them.
+    /// Hands an answer of the client to the plugins.
     pub(crate) async fn answer(&self, answer: Answer) {
         let (id, hook) = (self.id, self.hook.clone());
         let _ = spawn_blocking(move || hook.answer(id, answer)).await;

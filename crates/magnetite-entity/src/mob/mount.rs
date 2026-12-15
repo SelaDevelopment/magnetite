@@ -1,4 +1,4 @@
-// Saddled and harnessed mounts a player steers, and horses tamed by riding them.
+// Saddled and harnessed mounts a player steers.
 
 use crate::entity::{Effect, Entity, GameOp, Level};
 use crate::math::Vec3;
@@ -14,7 +14,7 @@ const FLAG_TAME: i8 = 2;
 const FLAG_STANDING: i8 = 32;
 /// Highest temper of a horse.
 const MAX_TEMPER: i32 = 100;
-/// Ticks between taming checks, the goal delay of fifty halved for goals that skip ticks.
+/// Ticks between taming checks.
 const TAME_DELAY: i32 = 25;
 
 /// Temper and owner of a horse.
@@ -89,7 +89,7 @@ impl<P> Entity<P> {
             .set(abstract_horse::DATA_ID_FLAGS.index, MetaValue::Byte(new));
     }
 
-    /// True for a tamed horse, donkey or mule, camels always count as tamed.
+    /// True for a tamed horse, donkey or mule.
     pub fn horse_tamed(&self) -> bool {
         self.is_camel() || self.horse_flags() & FLAG_TAME != 0
     }
@@ -124,7 +124,7 @@ impl<P> Entity<P> {
         !self.equipment(super::equip::SADDLE).is_empty()
     }
 
-    /// True when the first passenger, a player holding these items, steers the mount.
+    /// True when the first passenger.
     pub fn steered_by_rider(&self, held: &[ItemStack]) -> bool {
         let Some(m) = self.mob() else {
             return false;
@@ -157,7 +157,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Starts a speed boost of a ridden pig or strider, false while one runs.
+    /// Starts a speed boost of a ridden pig or strider.
     pub fn steer_boost(&mut self) -> bool {
         let index = match self.mob().map(|m| m.x.name) {
             Some("pig") => magnetite_data::entity_data::pig::DATA_BOOST_TIME.index,
@@ -195,13 +195,13 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True while a rider's client moves the mob, so its own movement stops.
+    /// True while a rider's client moves the mob.
     pub(crate) fn driven(&self, tick: u64) -> bool {
         self.mob()
             .is_some_and(|m| m.x.driven > 0 && m.x.driven + 1 >= tick && self.player_rider)
     }
 
-    /// What a right click with an item does to a mount, after equipping saddles and harnesses.
+    /// What a right click with an item does to a mount.
     pub fn mount_use(&mut self, item: &ItemStack, food: bool, sneaking: bool) -> MountUse {
         let Some(m) = self.mob() else {
             return MountUse::Pass;

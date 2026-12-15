@@ -25,7 +25,7 @@ final class Upcalls {
 
     private static final Logger LOGGER = Logger.getLogger("Magnetite");
 
-    // Answers too large for the caller buffer, kept for the retry under the buffer rule.
+    // Answers too large for the caller buffer.
     private static final Map<String, Answer> PENDING = new ConcurrentHashMap<>();
 
     private static volatile @Nullable UpcallHandler handler;
@@ -109,7 +109,7 @@ final class Upcalls {
     }
 
     static void noop() {
-        // Benchmark upcall, does nothing.
+        // Benchmark upcall.
     }
 
     static int commands(int id, MemorySegment out, int capacity) {
@@ -152,7 +152,7 @@ final class Upcalls {
         }
     }
 
-    // Runs on a Rust login thread, never on the Server thread.
+    // Runs on a Rust login thread.
     @SuppressWarnings("restricted")
     static int playerPreLogin(MemorySegment uuid, MemorySegment name, int nameLength, MemorySegment address,
             int addressLength, MemorySegment out, int capacity) {
@@ -208,17 +208,17 @@ final class Upcalls {
         }
     }
 
-    // A result longer than the buffer, kept for the retry that follows at once on the same thread.
+    // A result longer than the buffer.
     private record KeptEvent(int kind, byte[] payload, byte[] result) {
     }
 
     private static final ThreadLocal<@Nullable KeptEvent> KEPT_EVENT = new ThreadLocal<>();
 
-    // Events of clients that have not joined, which network workers fire.
+    // Events of clients that have not joined.
     private static final Set<Integer> NETWORK_EVENTS = Set.of(GameEvent.SERVER_PING.id(), GameEvent.CONFIGURE.id(),
             GameEvent.CONFIGURE_ANSWER.id());
 
-    // A long result is kept for the retry of Rust, so listeners never run twice.
+    // A long result is kept for the retry of Rust.
     @SuppressWarnings("restricted")
     static int event(int kind, MemorySegment in, int length, MemorySegment out, int capacity) {
         try {
@@ -296,7 +296,7 @@ final class Upcalls {
         return answer != null && Objects.equals(answer.input(), input) ? answer.bytes() : null;
     }
 
-    // Writes what fits and returns the full length, keeping the rest for the retry.
+    // Writes what fits and returns the full length.
     @SuppressWarnings("restricted")
     private static int answer(String key, String input, byte[] bytes, MemorySegment out, int capacity) {
         int n = Math.min(bytes.length, Math.max(capacity, 0));

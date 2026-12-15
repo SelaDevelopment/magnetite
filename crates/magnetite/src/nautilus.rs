@@ -35,7 +35,7 @@ fn give_or_drop(p: &mut GameEntity, stack: ItemStack, fx: &mut Vec<Effect>) {
     }
 }
 
-// Eats one of the held food, a bucket of fish leaves its water.
+// Eats one of the held food.
 fn use_food(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
     let (slot, creative) = selected(p);
     if !nautilus_bucket_food(held) {
@@ -70,7 +70,7 @@ fn use_food(p: &mut GameEntity, held: &ItemStack, fx: &mut Vec<Effect>) {
     }
 }
 
-// Health a food heals a nautilus, twice its nutrition.
+// Health a food heals a nautilus.
 fn heal_of(held: &ItemStack) -> f32 {
     magnetite_entity::item_info::default_component(held, "food")
         .and_then(|f| f.get("nutrition"))
@@ -140,7 +140,7 @@ fn animal_feed(
     false
 }
 
-/// A right click on a nautilus or zombie nautilus, true when the click was used.
+/// A right click on a nautilus or zombie nautilus.
 pub(crate) fn click(
     p: &mut GameEntity,
     e: &mut GameEntity,
@@ -156,7 +156,7 @@ pub(crate) fn click(
         return animal_feed(p, e, held, fx);
     }
     let tame = e.nautilus_tame();
-    // The mount menu opened before this, see mount_menu interact.
+    // The mount menu opened before this.
     if tame && sneaking {
         return true;
     }
@@ -177,7 +177,7 @@ pub(crate) fn click(
             return true;
         }
     }
-    // Saddles and armor go on by hand, then a tamed nautilus takes its rider.
+    // Saddles and armor go on by hand.
     if let Some(took) = crate::mounts::click(p, e, held, food, sneaking, fx) {
         if took {
             // Equippable equipOnTarget splits the stack even for creative players.
@@ -195,7 +195,7 @@ pub(crate) fn click(
     animal_feed(p, e, held, fx)
 }
 
-/// A riding jump of a player steering a saddled nautilus, which starts a dash.
+/// A riding jump of a player steering a saddled nautilus.
 pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
     let r = &mut &body[..];
     let (Ok(action), Ok(data)) = (read_varint(r), read_varint(r)) else {

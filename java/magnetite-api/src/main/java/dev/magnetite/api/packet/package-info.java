@@ -1,4 +1,4 @@
-/** Packet listening and sending without NMS, with packets named by their vanilla registry key. */
+/** Packet listening and sending without NMS. */
 @NullMarked
 package dev.magnetite.api.packet;
 

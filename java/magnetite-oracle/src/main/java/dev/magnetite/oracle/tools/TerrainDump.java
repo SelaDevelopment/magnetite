@@ -44,7 +44,7 @@ import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
-/** Dumps noise terrain without surface, carvers or features, with biomes and base heights of chunks. */
+/** Dumps noise terrain without surface, carvers or features. */
 public final class TerrainDump {
     private TerrainDump() {}
 

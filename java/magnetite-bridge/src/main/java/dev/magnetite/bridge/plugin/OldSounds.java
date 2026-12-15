@@ -11,7 +11,7 @@ public final class OldSounds {
     private OldSounds() {
     }
 
-    /** Returns the sound of a key, also one that only a resource pack knows. */
+    /** Returns the sound of a key. */
     public static @Nullable Sound sound(@Nullable Key key) {
         if (key == null) {
             return null;

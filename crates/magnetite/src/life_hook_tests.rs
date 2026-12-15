@@ -1,4 +1,4 @@
-// Life and gap events of the game side through the fake hooks, run on the test thread.
+// Life and gap events of the game side through the fake hooks.
 
 use crate::game::test_server::TestServer;
 use magnetite_entity::plugin_hooks::{Answer, CANCELLED, fake, ids};
@@ -209,7 +209,7 @@ fn bone_meal_on_grass_fires_one_fertilize_event() {
     fake::listen();
     fake::fired();
     let mut flowers = false;
-    // Bone meal may roll no flower, so it tries a few times like a player would.
+    // Bone meal may roll no flower.
     for _ in 0..8 {
         s.game.with_level(|level| {
             let pos = [6, y, 6];
@@ -234,7 +234,7 @@ fn bone_meal_on_grass_fires_one_fertilize_event() {
         for _ in 0..n {
             let (_, _, _) = (r.int(), r.int(), r.int());
             let state = r.int().unwrap() as u32;
-            // The grass grows directly while flowers come from features, both in one list.
+            // The grass grows directly while flowers come from features.
             flowers |= magnetite_block::ticking::in_tag(state, "minecraft:flowers");
         }
     }

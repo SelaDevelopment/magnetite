@@ -20,22 +20,22 @@ use uuid::Uuid;
 
 /// Sub operations of the cache read host call.
 mod sub {
-    /// The entry of a name, expired or not.
+    /// The entry of a name.
     pub const BY_NAME: i32 = 0;
     /// The entry of a UUID.
     pub const BY_ID: i32 = 1;
-    /// The entries the file keeps, most recently used first.
+    /// The entries the file keeps.
     pub const LIST: i32 = 2;
-    /// The name a joining player had before, taken once for the join message.
+    /// The name a joining player had before.
     pub const FORMER_NAME: i32 = 3;
 }
 
-// Longest wait of a caller that blocks, past the connect and read timeouts of a lookup.
+// Longest wait of a caller that blocks.
 const MAX_WAIT: Duration = Duration::from_secs(30);
 // Shortest time between two background writes of the file.
 const SAVE_EVERY: Duration = Duration::from_secs(1);
 
-/// One lookup in flight, which any number of callers share.
+/// One lookup in flight.
 pub(crate) struct Flight<T> {
     result: Mutex<Option<Option<T>>>,
     done: Condvar,
@@ -89,7 +89,7 @@ enum Queue {
     Management(u32),
 }
 
-// What waits for lookups, a command line or a management call.
+// What waits for lookups.
 enum Who {
     Console(String),
     Player(i32, String),
@@ -151,7 +151,7 @@ fn account(g: &GameProfile) -> Profile {
     }
 }
 
-/// The name cache, the profile and session services and the work waiting for them.
+/// The name cache.
 pub(crate) struct Profiles {
     cache: Arc<Mutex<UserCache>>,
     repo: Mutex<ProfileRepository>,
@@ -164,12 +164,12 @@ pub(crate) struct Profiles {
     fetches: Mutex<HashMap<Uuid, Arc<Flight<GameProfile>>>>,
     dirty: AtomicBool,
     next_save: Mutex<Instant>,
-    // Snapshot numbers, so a slow background write never covers a newer one.
+    // Snapshot numbers.
     taken: Arc<AtomicU64>,
     written: Arc<Mutex<u64>>,
     parked: Mutex<VecDeque<Parked>>,
     answers: Mutex<Option<Answers>>,
-    // Former names of joining players for the Java join message, by UUID.
+    // Former names of joining players for the Java join message.
     former: Mutex<HashMap<Uuid, String>>,
 }
 
@@ -204,13 +204,13 @@ impl Profiles {
         })
     }
 
-    /// Sends later lookups to other services, local responders in tests.
+    /// Sends later lookups to other services.
     #[cfg(test)]
     pub(crate) fn use_repository(&self, repo: ProfileRepository) {
         *self.repo.lock() = repo;
     }
 
-    /// The cached account of a name, an expired entry dropped.
+    /// The cached account of a name.
     pub(crate) fn cached(&self, name: &str) -> Option<Profile> {
         let (found, changed) = self.cache.lock().get(name, now_ms());
         if changed {
@@ -225,7 +225,7 @@ impl Profiles {
         self.dirty.store(true, Ordering::Relaxed);
     }
 
-    // What get answers with no lookup, None when only the profile service can tell.
+    // What get answers with no lookup.
     fn without_lookup(&self, name: &str) -> Option<Option<Profile>> {
         if let Some(p) = self.cached(name) {
             return Some(Some(p));
@@ -236,7 +236,7 @@ impl Profiles {
         None
     }
 
-    // A name without an account, cached like any answer.
+    // A name without an account.
     fn unknown(&self, name: &str) -> Option<Profile> {
         if !self.offline {
             return None;
@@ -249,7 +249,7 @@ impl Profiles {
         Some(p)
     }
 
-    /// Starts the lookup of a name on the network runtime, or joins the one in flight.
+    /// Starts the lookup of a name on the network runtime.
     pub(crate) fn start(self: &Arc<Self>, name: &str) -> Arc<Flight<Profile>> {
         let key = name_key(name);
         let mut flights = self.flights.lock();
@@ -276,7 +276,7 @@ impl Profiles {
         flight
     }
 
-    /// Starts the session server fetch of a UUID, or joins the one in flight.
+    /// Starts the session server fetch of a UUID.
     pub(crate) fn fetch(self: &Arc<Self>, id: Uuid) -> Arc<Flight<GameProfile>> {
         let mut fetches = self.fetches.lock();
         if let Some(f) = fetches.get(&id) {
@@ -294,7 +294,7 @@ impl Profiles {
         flight
     }
 
-    /// Resolves a name, waiting for the profile service on a miss.
+    /// Resolves a name.
     pub(crate) fn resolve_blocking(self: &Arc<Self>, name: &str) -> Option<Profile> {
         match self.without_lookup(name) {
             Some(known) => known,
@@ -302,14 +302,14 @@ impl Profiles {
         }
     }
 
-    /// Fetches the profile of a UUID with signed textures, waits, then caches the account.
+    /// Fetches the profile of a UUID with signed textures.
     pub(crate) fn fetch_blocking(self: &Arc<Self>, id: Uuid) -> Option<GameProfile> {
         let found = self.fetch(id).wait()?;
         self.add(account(&found));
         Some(found)
     }
 
-    // A name for work that cannot wait, from the cache or nothing while a lookup fills it.
+    // A name for work that cannot wait.
     fn resolve_now(self: &Arc<Self>, name: &str) -> Option<Profile> {
         if let Some(answer) = self.answer_name(name) {
             return answer;
@@ -320,7 +320,7 @@ impl Profiles {
         })
     }
 
-    /// Puts a joining player in the cache, returning a stale cached name.
+    /// Puts a joining player in the cache.
     pub(crate) fn joined(&self, uuid: Uuid, name: &str) -> Option<String> {
         let old = self.cache.lock().by_id(uuid).map(|p| p.name);
         self.add(Profile {
@@ -358,7 +358,7 @@ impl Profiles {
             .any(|p| p.who.queue() == Some(queue))
     }
 
-    // Parked work whose lookups all answered, each queue in order.
+    // Parked work whose lookups all answered.
     fn take_ready(&self) -> Vec<Parked> {
         let mut parked = self.parked.lock();
         let mut ready = Vec::new();
@@ -379,7 +379,7 @@ impl Profiles {
         ready
     }
 
-    /// Writes the file on a blocking thread when changed, at most once a second.
+    /// Writes the file on a blocking thread when changed.
     pub(crate) fn flush(&self) {
         let now = Instant::now();
         let mut next = self.next_save.lock();
@@ -393,7 +393,7 @@ impl Profiles {
             .spawn_blocking(move || save(&cache, &taken, &written));
     }
 
-    /// Writes the file now, for the server stop.
+    /// Writes the file now.
     pub(crate) fn save_now(&self) {
         self.dirty.store(false, Ordering::Relaxed);
         save(&self.cache, &self.taken, &self.written);
@@ -445,14 +445,14 @@ impl Game {
         self.profiles()?.resolve_now(name)
     }
 
-    /// A management player by UUID, from the cache or session server.
+    /// A management player by UUID.
     pub(crate) fn user_by_id(&self, id: Uuid) -> Option<Profile> {
         let p = self.profiles()?;
         let cached = p.cache.lock().by_id(id);
         cached.or_else(|| p.answer_id(id).flatten())
     }
 
-    // Lookups the game profile names of a line need, none in offline mode.
+    // Lookups the game profile names of a line need.
     fn lookups_for(
         &self,
         p: &Arc<Profiles>,
@@ -560,7 +560,7 @@ impl Game {
         None
     }
 
-    /// Runs parked work whose lookups answered, in order, then saves the cache.
+    /// Runs parked work whose lookups answered.
     pub(crate) fn profile_lookups(&mut self) {
         let Some(p) = self.profiles() else {
             return;
@@ -610,7 +610,7 @@ impl Game {
     }
 }
 
-// Lookups the names need, one per name, none for names known without one.
+// Lookups the names need.
 fn name_flights<'a>(
     p: &Arc<Profiles>,
     names: impl IntoIterator<Item = &'a str>,
@@ -645,7 +645,7 @@ fn read_uuid(r: &mut WireReader<'_>) -> Result<Uuid, i32> {
 }
 
 impl GameHost {
-    /// The cache read call, which never waits.
+    /// The cache read call.
     pub(crate) fn profile_cache(
         &self,
         r: &mut WireReader<'_>,

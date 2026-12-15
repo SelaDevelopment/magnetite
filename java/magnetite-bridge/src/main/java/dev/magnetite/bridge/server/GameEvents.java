@@ -299,7 +299,7 @@ final class GameEvents {
         return cancelled ? new byte[] {CANCELLED} : NONE;
     }
 
-    // Player of the event being built, whose world the blocks belong to.
+    // Player of the event being built.
     private int worldOwner = -1;
 
     private @Nullable MagnetitePlayer player(int id) {
@@ -307,7 +307,7 @@ final class GameEvents {
         return server.players().getOrCreate(id);
     }
 
-    // World of the blocks of events that have no player, read from the payload.
+    // World of the blocks of events that have no player.
     private int eventDim;
 
     private MagnetiteBlock block(int x, int y, int z) {
@@ -369,7 +369,7 @@ final class GameEvents {
         return flags(event.isCancelled() || !event.canBuild());
     }
 
-    // Result bit 2 denies the block, bit 4 denies the item, bit 1 denies both.
+    // Result bit 2 denies the block.
     private byte[] interact(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         int action = in.i32();
@@ -394,9 +394,9 @@ final class GameEvents {
         return bits == 0 ? NONE : new byte[] {(byte) bits};
     }
 
-    /** What a click event denies, 2 for the block, 4 for the item and 1 on top for both. */
+    /** What a click event denies. */
     static int denied(PlayerInteractEvent event) {
-        // A click into the air always counts as cancelled, only its item can be denied.
+        // A click into the air always counts as cancelled.
         boolean block = event.useInteractedBlock() == Event.Result.DENY;
         boolean item = event.useItemInHand() == Event.Result.DENY;
         return (block ? 2 : 0) | (item ? 4 : 0) | (block && item ? CANCELLED : 0);
@@ -448,7 +448,7 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        // The items are what each hand gets after the swap, listeners may change both.
+        // The items are what each hand gets after the swap.
         PlayerSwapHandItemsEvent event = new PlayerSwapHandItemsEvent(p, main, off);
         server.plugins().callEvent(event);
         if (event.isCancelled()) {
@@ -460,7 +460,7 @@ final class GameEvents {
                 .toBytes();
     }
 
-    // Result cancel, then the level to use.
+    // Result cancel.
     private byte[] food(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         int level = in.i32();
@@ -480,7 +480,7 @@ final class GameEvents {
         if (p == null) {
             return NONE;
         }
-        // Result bit 2 with the item to consume instead, bit 4 with the item the hand keeps.
+        // Result bit 2 with the item to consume instead.
         PlayerItemConsumeEvent event = new PlayerItemConsumeEvent(p, stack, hand(hand));
         server.plugins().callEvent(event);
         if (event.isCancelled()) {
@@ -535,7 +535,7 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    // Player, item, count left.
+    // Player.
     private byte[] pickup(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         ItemStack stack = item(in);
@@ -548,7 +548,7 @@ final class GameEvents {
         return flags(event.isCancelled());
     }
 
-    // The mob snapshot at the start of a mob event, null for types plugins cannot see.
+    // The mob snapshot at the start of a mob event.
     private @Nullable LivingEntity mob(Wire.Reader in, boolean dead) {
         int id = in.i32();
         String type = in.text();
@@ -559,7 +559,7 @@ final class GameEvents {
         return MagnetiteMob.of(id, type, uuid, server.world(), at, health, dead);
     }
 
-    // An entity behind a hit, an online player, a live entity or a snapshot of one that is gone.
+    // An entity behind a hit.
     private @Nullable Entity dealer(Wire.Reader in) {
         int id = in.i32();
         String type = in.text();
@@ -600,7 +600,7 @@ final class GameEvents {
         }
     }
 
-    // Attacker, the entity that dealt it, damage type, event damager, cause, block and place.
+    // Attacker.
     private Hit hit(Wire.Reader in) {
         Entity causing = dealer(in);
         Entity direct = dealer(in);
@@ -626,7 +626,7 @@ final class GameEvents {
                 cause.isEmpty() ? null : EntityDamageEvent.DamageCause.valueOf(cause), block, lost);
     }
 
-    // Calls the event of a hit, a projectile that dealt it knows its shooter meanwhile.
+    // Calls the event of a hit.
     private void callHit(Event event, Hit hit) {
         if (hit.source().direct() instanceof Projectile shot) {
             MagnetiteMob.duringShot(shot, hit.source().causing(),
@@ -636,7 +636,7 @@ final class GameEvents {
         }
     }
 
-    // Mob, hit source, damage. Result cancel then the final damage.
+    // Mob. Result cancel then the final damage.
     private byte[] mobDamage(Wire.Reader in) {
         LivingEntity victim = mob(in, false);
         Hit hit = hit(in);
@@ -654,7 +654,7 @@ final class GameEvents {
                 .i64(Double.doubleToLongBits(event.getFinalDamage())).toBytes();
     }
 
-    // Mob, hit source, experience, drops. Result the experience and drops to use.
+    // Mob. Result the experience and drops to use.
     private byte[] mobDeath(Wire.Reader in) {
         LivingEntity victim = mob(in, true);
         Hit hit = hit(in);
@@ -680,7 +680,7 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    // World, source entity id or minus one, its type, position, power, fire flag, block positions.
+    // World, source entity id or minus one.
     private byte[] explode(Wire.Reader in) {
         int dim = in.i32();
         int sourceId = in.i32();
@@ -751,7 +751,7 @@ final class GameEvents {
         };
     }
 
-    // Result bit of a spawn by a spawner, the spawner event was cancelled.
+    // Result bit of a spawn by a spawner.
     private static final byte SPAWNER_CANCELLED = 2;
 
     // Entity type, spawn reason, world, position and spawner. Result cancel or the spawner bit.
@@ -825,7 +825,7 @@ final class GameEvents {
         return out;
     }
 
-    // Player, menu code, slot, button, click mode, result, grid. Result cancel.
+    // Player. Result cancel.
     private byte[] craft(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         int code = in.i32();
@@ -846,7 +846,7 @@ final class GameEvents {
         return flags(event.isCancelled() || event.getResult() == Event.Result.DENY);
     }
 
-    // Player, menu code, result, grid. Result bit 2 and the result item when a listener changed it.
+    // Player. Result bit 2 and the result item when a listener changed it.
     private byte[] prepareCraft(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         int code = in.i32();
@@ -894,7 +894,7 @@ final class GameEvents {
                 .toBytes();
     }
 
-    // World, crafter position, result. Result cancel and the result item.
+    // World. Result cancel and the result item.
     private byte[] crafter(Wire.Reader in) {
         eventDim = in.i32();
         Block crafter = block(in.i32(), in.i32(), in.i32());
@@ -906,7 +906,7 @@ final class GameEvents {
                 .bytes(ItemCodec.encode(event.getResult())).toBytes();
     }
 
-    // World, source and destination positions, whether the source moved it, the item. Result cancel and the item.
+    // World, source and destination positions. Result cancel and the item.
     private byte[] moveItem(Wire.Reader in) {
         int dim = in.i32();
         int[] from = {in.i32(), in.i32(), in.i32()};
@@ -1000,7 +1000,7 @@ final class GameEvents {
         return NONE;
     }
 
-    // Player, from and to world, portal kind then the target position.
+    // Player.
     private byte[] portal(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         World from = server.world(in.i32());
@@ -1022,7 +1022,7 @@ final class GameEvents {
         return flags(event.isCancelled());
     }
 
-    // Player, cause, then from and to locations. Result bit 2 when a listener moved the target.
+    // Player. Result bit 2 when a listener moved the target.
     private byte[] teleport(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         int cause = in.i32();
@@ -1056,7 +1056,7 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    // Player and client options, which Rust stores afterwards.
+    // Player and client options.
     private byte[] clientOptions(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         String locale = in.text();
@@ -1100,7 +1100,7 @@ final class GameEvents {
         return NONE;
     }
 
-    // Chunk x and z, the new chunk flag, then the world index.
+    // Chunk x and z.
     private byte[] chunk(Wire.Reader in, boolean load) {
         int x = in.i32();
         int z = in.i32();
@@ -1114,7 +1114,7 @@ final class GameEvents {
         return NONE;
     }
 
-    // A chunk generated just now runs the old block populators, then the event.
+    // A chunk generated just now runs the old block populators.
     private byte[] populate(Wire.Reader in) {
         World world = server.world(in.i32());
         Chunk chunk = world.getChunkAt(in.i32(), in.i32());
@@ -1167,7 +1167,7 @@ final class GameEvents {
         return flags(event.isCancelled());
     }
 
-    // Piston block, direction id, extend flag, moved block count then positions.
+    // Piston block.
     private byte[] piston(Wire.Reader in) {
         eventDim = in.i32();
         Block piston = block(in.i32(), in.i32(), in.i32());
@@ -1185,7 +1185,7 @@ final class GameEvents {
         return flags(event.isCancelled());
     }
 
-    // Victim, hit source, damage bits. Result cancel then final damage bits.
+    // Victim. Result cancel then final damage bits.
     private byte[] entityDamage(Wire.Reader in) {
         MagnetitePlayer victim = player(in.i32());
         Hit hit = hit(in);
@@ -1246,7 +1246,7 @@ final class GameEvents {
         return out.toBytes();
     }
 
-    // Result bit 2 when a listener moved the respawn point, then its three doubles.
+    // Result bit 2 when a listener moved the respawn point.
     private byte[] respawn(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         double x = Double.longBitsToDouble(in.i64());
@@ -1318,7 +1318,7 @@ final class GameEvents {
         return new MagnetiteInventoryView(p, top, p.getInventory(), Component.empty(), menuType);
     }
 
-    // Plugin flag, window code, slot, button, click mode, own slots, clicked item and cursor.
+    // Window code, slot, button, click mode, own slots, clicked item and cursor.
     private byte[] click(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         boolean plugin = in.i32() != 0;
@@ -1342,7 +1342,7 @@ final class GameEvents {
         return flags(event.isCancelled() || event.getResult() == Event.Result.DENY);
     }
 
-    // The menu, then what the drag leaves. Bit 2 when a listener set another carried item, which follows.
+    // The menu. Bit 2 when a listener set another carried item.
     private byte[] drag(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         boolean plugin = in.i32() != 0;
@@ -1418,7 +1418,7 @@ final class GameEvents {
         return NONE;
     }
 
-    // A menu about to open, window code, title as JSON, slots and the block behind it.
+    // A menu about to open.
     private byte[] open(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         int code = in.i32();
@@ -1482,7 +1482,7 @@ final class GameEvents {
         return flags(false);
     }
 
-    // Player, advancement and criterion, fired after the grant.
+    // Player, advancement and criterion.
     private byte[] advancementGrant(Wire.Reader in) {
         MagnetitePlayer p = player(in.i32());
         NamespacedKey key = NamespacedKey.fromString(in.text());
@@ -1518,7 +1518,7 @@ final class GameEvents {
         return NONE;
     }
 
-    /** A dropped item stack for events, a thin entity view with the item and a position. */
+    /** A dropped item stack for events. */
     private static final class DroppedItem {
         static Item of(World world, Location at, ItemStack stack) {
             UUID id = UUID.randomUUID();

@@ -8,15 +8,15 @@ pub mod packets {
     include!(concat!(env!("OUT_DIR"), "/packets.rs"));
 }
 
-/// Biome ids and keys, vanilla and data pack biomes.
+/// Biome ids and keys.
 pub mod biomes;
 pub mod block_data;
 pub mod blocks;
 /// Dimension ids, keys and dimension types.
 pub mod dims;
-/// Entity type sizes, tracking values and default attributes.
+/// Entity type sizes.
 pub mod entities;
-/// Vanilla data files embedded at build time, such as worldgen JSON and structure templates.
+/// Vanilla data files embedded at build time.
 pub mod files;
 /// Default data components of every item.
 pub mod item_components;
@@ -56,7 +56,7 @@ pub mod entity_data {
     pub use generated::*;
 }
 
-/// Notes why a test skips, or fails it when MAGNETITE_REQUIRE_FIXTURES is set as it is on CI.
+/// Notes why a test skips.
 #[doc(hidden)]
 pub fn skip_test(why: &str) {
     assert!(

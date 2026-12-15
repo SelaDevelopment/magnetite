@@ -7,7 +7,7 @@ use magnetite_entity::{Aabb, Vec3, mth};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::ChunkPos;
 
-// Adds as much of a stack as fits into slots, giving back what is left.
+// Adds as much of a stack as fits into slots.
 fn add_stack(slots: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
     for cur in slots.iter_mut() {
         if stack.count <= 0 {
@@ -55,7 +55,7 @@ fn ids_near(game: &Game, area: &Aabb) -> Vec<i32> {
     out
 }
 
-// A container entity like a chest minecart in a cell, picked at random.
+// A container entity like a chest minecart in a cell.
 fn entity_container(game: &mut Game, cell: [i32; 3], me: i32) -> Option<(i32, Vec<ItemStack>)> {
     let min = Vec3::new(cell[0] as f64, cell[1] as f64, cell[2] as f64);
     let area = Aabb::new(min, min + Vec3::new(1.0, 1.0, 1.0));
@@ -150,7 +150,7 @@ pub(crate) fn suck(game: &mut Game, cart: i32) {
         mth::floor(pos.y + 0.5) + 1,
         mth::floor(pos.z),
     ];
-    // A block container above gives one item, Some of None when it gave nothing.
+    // A block container above gives one item.
     let block = game.with_level(|l| {
         let mut c = Cont::at(l, above)?;
         for slot in c.slots_for_face(Dir::Down) {

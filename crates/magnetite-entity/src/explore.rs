@@ -10,7 +10,7 @@ const KEY: &str = "magnetite_explore";
 /// What an exploration map should point at.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Exploration {
-    /// Structure or structure tag, such as a hash tag name.
+    /// Structure or structure tag.
     pub destination: String,
     /// Map decoration type name.
     pub decoration: String,
@@ -57,7 +57,7 @@ pub fn mark(stack: &mut ItemStack, f: &Value) {
     });
 }
 
-/// The marker of a stack, none for ordinary stacks.
+/// The marker of a stack.
 pub fn read(stack: &ItemStack) -> Option<Exploration> {
     let k = kind();
     let v = stack.components.added.iter().find(|c| c.kind == k)?;

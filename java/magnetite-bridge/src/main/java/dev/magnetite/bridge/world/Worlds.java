@@ -44,7 +44,7 @@ public final class Worlds {
         CACHE.remove(player);
     }
 
-    /** Forgets the cached answer of a player, after a change of world. */
+    /** Forgets the cached answer of a player. */
     public static void changed(int player) {
         CACHE.remove(player);
     }

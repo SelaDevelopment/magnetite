@@ -1,4 +1,4 @@
-// Container fills from loot tables, with the plugin event between the roll and the placement.
+// Container fills from loot tables.
 
 use crate::loot::{
     KillerGear, LootContext, LootExtra, LootWorld, fill_loot, loot_table, mob_env, place_in_slots,
@@ -12,7 +12,7 @@ use serde_json::Value;
 use std::sync::atomic::{AtomicI32, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-/// The container of a fill, which the loot event gives as its inventory holder.
+/// The container of a fill.
 #[derive(Debug, Clone, Copy)]
 pub enum Holder<'a> {
     /// A container block.
@@ -21,21 +21,21 @@ pub enum Holder<'a> {
     Entity(i32, &'a str),
 }
 
-/// The random of one roll, the random sequence of the table while it has none of its own.
+/// The random of one roll.
 #[derive(Default)]
 pub struct Source {
     own: Option<Rng>,
 }
 
 impl Source {
-    /// The random of a saved seed, where zero asks for the random sequence.
+    /// The random of a saved seed.
     pub fn seeded(seed: i64) -> Self {
         Self {
             own: (seed != 0).then(|| Rng::new(seed as u64)),
         }
     }
 
-    /// Runs some draws, with the fallback random for a table without a random sequence.
+    /// Runs some draws.
     pub fn with(
         &mut self,
         table: &Value,
@@ -49,7 +49,7 @@ impl Source {
     }
 }
 
-// Randoms of the fills whose event runs, by the number the event carries.
+// Randoms of the fills whose event runs.
 static FILLS: Mutex<Vec<(i32, Source)>> = Mutex::new(Vec::new());
 static NEXT_FILL: AtomicI32 = AtomicI32::new(1);
 
@@ -57,7 +57,7 @@ fn fills() -> MutexGuard<'static, Vec<(i32, Source)>> {
     FILLS.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Runs draws on the random of a fill whose event runs, false once the fill is over.
+/// Runs draws on the random of a fill whose event runs.
 pub fn draw_from_fill(
     id: i32,
     table: &Value,
@@ -72,7 +72,7 @@ pub fn draw_from_fill(
     true
 }
 
-/// Fills the free slots of a container, with the loot event between roll and placement.
+/// Fills the free slots of a container.
 pub fn fill(
     table: &str,
     ctx: &LootContext<'_>,
@@ -111,7 +111,7 @@ pub fn fill(
     placed
 }
 
-// Fires the loot event of a fill, none when a plugin cancelled it, else the stacks to place.
+// Fires the loot event of a fill.
 fn ask(
     table: &str,
     ctx: &LootContext<'_>,
@@ -147,7 +147,7 @@ fn ask(
     Some(changed().unwrap_or(rolled))
 }
 
-/// Takes the loot table and its seed out of saved data, a container forgets both before its fill.
+/// Takes the loot table and its seed out of saved data.
 pub fn take_table(data: &mut Compound) -> Option<(String, i64)> {
     let table = data.get("LootTable").and_then(Tag::as_str)?.to_owned();
     data.shift_remove("LootTable");

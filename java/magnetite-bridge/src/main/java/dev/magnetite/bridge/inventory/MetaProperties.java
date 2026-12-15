@@ -25,7 +25,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.tag.DamageTypeTags;
 import org.jspecify.annotations.Nullable;
 
-/** Item meta settings every item has, read from and written to its raw components. */
+/** Item meta settings every item has. */
 @SuppressWarnings({"deprecation", "removal"})
 final class MetaProperties {
 
@@ -62,7 +62,7 @@ final class MetaProperties {
     private MetaProperties() {
     }
 
-    /** Handles one call, or returns the unhandled marker of the typed metas. */
+    /** Handles one call. */
     static @Nullable Object handle(Map<String, Object> raw, String name, Object[] args) {
         if (args.length == 1) {
             return write(raw, name, args[0]);
@@ -118,7 +118,7 @@ final class MetaProperties {
         };
     }
 
-    // Writes one setting, where null takes the component off the item.
+    // Writes one setting.
     private static @Nullable Object write(Map<String, Object> raw, String name, @Nullable Object value) {
         switch (name) {
             case "setCustomModelData" -> {
@@ -244,7 +244,7 @@ final class MetaProperties {
         put(raw, component, predicates.isEmpty() ? null : predicates);
     }
 
-    // Item flags, which hide the tooltip lines of components.
+    // Item flags.
 
     private static Set<String> hidden(ItemFlag flag) {
         return switch (flag) {

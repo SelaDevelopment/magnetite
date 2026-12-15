@@ -11,7 +11,7 @@ import org.bukkit.enchantments.EnchantmentOffer;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** Rolls enchanting table offers through the item host call, with the code of the Rust table menu. */
+/** Rolls enchanting table offers through the item host call. */
 final class EnchantOffers {
 
     private static final int ENCHANT_OFFERS = 17;
@@ -19,7 +19,7 @@ final class EnchantOffers {
     private EnchantOffers() {
     }
 
-    /** Rolls the offers of a table, a row without an offer is null. */
+    /** Rolls the offers of a table. */
     static @Nullable EnchantmentOffer[] roll(ItemStack stack, int seed, int bookshelves, int amount) {
         @Nullable EnchantmentOffer[] offers = new EnchantmentOffer[amount];
         HostCall.Result r = HostCall.call(HostCall.ITEM, 0, new Wire.Writer().i32(ENCHANT_OFFERS)

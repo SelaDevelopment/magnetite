@@ -14,7 +14,7 @@ use magnetite_text::Component;
 use std::collections::VecDeque;
 use std::sync::Arc;
 
-/// Plugin command nodes in packet form, with the bytes they came from as the cache key.
+/// Plugin command nodes in packet form.
 pub(crate) struct Graft {
     pub bytes: Vec<u8>,
     pub nodes: Vec<CommandNode>,
@@ -24,7 +24,7 @@ pub(crate) struct Graft {
 /// Most nodes one plugin tree may carry.
 const MAX_NODES: usize = 1 << 16;
 
-// Parser from its registry name and network properties, none when either is unknown.
+// Parser from its registry name and network properties.
 fn parser(name: &str, props: &[u8]) -> Option<ArgumentParser> {
     let id = magnetite_data::registries::COMMAND_ARGUMENT_TYPE.id(name)?;
     let mut bytes = Vec::with_capacity(props.len() + 2);
@@ -35,7 +35,7 @@ fn parser(name: &str, props: &[u8]) -> Option<ArgumentParser> {
     r.is_empty().then_some(p)
 }
 
-/// Reads the node list Java wrote, see HostCall COMMAND_TREE.
+/// Reads the node list Java wrote.
 pub(crate) fn parse_graft(blob: &[u8]) -> Option<Graft> {
     let mut r = WireReader::new(blob);
     let n = usize::try_from(r.int()?).ok().filter(|n| *n <= MAX_NODES)?;
@@ -111,7 +111,7 @@ pub(crate) mod signed {
     pub const SEND: i32 = 1;
 }
 
-/// Most signed messages plugins may hold at once, older tickets stop working.
+/// Most signed messages plugins may hold at once.
 const HELD: usize = 1024;
 
 /// One send of a held message to one player.
@@ -124,7 +124,7 @@ pub(crate) struct SignedOut {
     unsigned: String,
 }
 
-/// Signed command arguments plugins hold as tickets, and the sends they queued.
+/// Signed command arguments plugins hold as tickets.
 #[derive(Default)]
 pub(crate) struct SignedStore {
     next: i64,
@@ -142,7 +142,7 @@ fn chat_type_index(key: &str) -> Option<i32> {
 }
 
 impl GameHost {
-    /// Op 50, the plugin nodes of one player, or with player minus one the server wide tree.
+    /// The plugin nodes of one player.
     pub(crate) fn plugin_command_tree(&self, r: &mut WireReader<'_>) -> Result<(), i32> {
         let player = r.int().ok_or(-1)?;
         let count = r.int().ok_or(-1)?.max(0);
@@ -164,7 +164,7 @@ impl GameHost {
         Ok(())
     }
 
-    /// Op 53, top level vanilla commands. Gates are 0 vanilla, 1 permission only, 2 open.
+    /// Top level vanilla commands. Gates are 0 vanilla.
     pub(crate) fn vanilla_commands(&self, w: &mut WireWriter) {
         let roots = self.command_roots.get().map_or(&[][..], |r| &r[..]);
         w.int(roots.len() as i32);
@@ -189,7 +189,7 @@ impl GameHost {
             .filter(|g| !g.roots.is_empty())
     }
 
-    /// Op 51, resolves a signed command argument into a ticket or sends a held message.
+    /// Resolves a signed command argument into a ticket or sends a held message.
     pub(crate) fn plugin_signed(
         &self,
         r: &mut WireReader<'_>,
@@ -250,7 +250,7 @@ impl Game {
         }
     }
 
-    /// Sends the signed messages plugins passed on, each as a player chat packet.
+    /// Sends the signed messages plugins passed on.
     pub(crate) fn deliver_signed(&self) {
         let sends: Vec<(SignedOut, i32, Verified)> = {
             let mut st = self.host.signed.lock();
@@ -266,7 +266,7 @@ impl Game {
                 .collect()
         };
         for (o, sender, v) in sends {
-            // The chat packet names the sender connection, so a message whose sender left is dropped.
+            // The chat packet names the sender connection.
             let Some(link) = self.views.get(&sender).map(|v| v.link.clone()) else {
                 continue;
             };

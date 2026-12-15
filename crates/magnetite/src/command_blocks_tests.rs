@@ -1,4 +1,4 @@
-// Command blocks and command block minecarts on a small flat world, no bots.
+// Command blocks and command block minecarts on a small flat world.
 
 use super::*;
 use crate::game::test_server::TestServer;
@@ -49,7 +49,7 @@ fn saved(s: &TestServer, at: Pos) -> BaseCommand {
     BaseCommand::load(data(&s.game, at).expect("command block entity"))
 }
 
-// Runs whole ticks until a check holds, false when it never did.
+// Runs whole ticks until a check holds.
 fn ticks_until(s: &mut TestServer, n: usize, check: impl Fn(&TestServer) -> bool) -> bool {
     for _ in 0..n {
         s.tick();
@@ -117,7 +117,7 @@ fn saved_commands_keep_the_vanilla_keys() {
     let mut out = Compound::new();
     b.save(&mut out);
     assert!(!out.contains_key("LastOutput"));
-    // A new block keeps the defaults, automatic only for chains.
+    // A new block keeps the defaults.
     let chain = cb::fresh_command_data(state("chain_command_block", "north", false));
     assert_eq!(chain.get("auto"), Some(&Tag::Byte(1)));
     let impulse = cb::fresh_command_data(state("command_block", "north", false));
@@ -136,7 +136,7 @@ fn an_impulse_block_runs_once_a_tick_after_a_rising_edge() {
         "setblock ~ ~2 ~ minecraft:stone",
     );
     set(&mut s, [3, y, 0], "redstone_block");
-    // Power alone runs nothing yet, the block waits one tick.
+    // Power alone runs nothing yet.
     assert_eq!(name_at(&s, mark), "minecraft:air");
     assert!(ticks_until(&mut s, 3, |s| name_at(s, mark) == "minecraft:stone"));
     let b = saved(&s, at);
@@ -183,7 +183,7 @@ fn chains_run_in_order_and_conditional_blocks_need_success() {
     let up = |p: Pos| [p[0], p[1] + 2, p[2]];
     set(&mut s, [0, y, 3], "redstone_block");
     assert!(ticks_until(&mut s, 3, |s| name_at(s, up(c)) == "minecraft:gold_block"));
-    // No cow died, so the conditional block behind the impulse block did not run.
+    // No cow died.
     assert_eq!(saved(&s, a).success, 0);
     assert_eq!(name_at(&s, up(b)), "minecraft:air");
     assert_eq!(saved(&s, b).success, 0);
@@ -338,7 +338,7 @@ fn the_set_packet_needs_an_operator_in_creative() {
             .iter()
             .any(|k| k == "advMode.setCommand.success")
     );
-    // The mode turned it into a repeating block facing the same way, automatic and running.
+    // The mode turned it into a repeating block facing the same way.
     assert_eq!(name_at(&s, at), "minecraft:repeating_command_block");
     let st = state_at(&s.game, at);
     assert_eq!(cb::command_facing(st), Dir::South);
@@ -400,7 +400,7 @@ fn searge_says_its_name() {
     );
 }
 
-// Right clicks the top face of a block with the main hand, then runs a tick.
+// Right clicks the top face of a block with the main hand.
 fn click(s: &mut TestServer, pid: i32, at: Pos) {
     let p = UseItemOn {
         hand: 0,
@@ -436,7 +436,7 @@ fn feet(s: &mut TestServer, pid: i32) -> Pos {
 fn only_creative_operators_place_and_open_game_master_blocks() {
     let (mut s, pid, _) = world("gm");
     s.game.run_command(None, "gamemode creative p0");
-    // The client confirmed the join teleport, so its clicks count.
+    // The client confirmed the join teleport.
     if let Some(p) = s.game.entities.get_mut(pid).and_then(|e| e.player_mut()) {
         p.awaiting_teleport = None;
     }
@@ -468,7 +468,7 @@ fn only_creative_operators_place_and_open_game_master_blocks() {
     click(&mut s, pid, ground);
     assert_eq!(name_at(&s, above), "minecraft:command_block");
 
-    // The editor opens for the operator only, others pass.
+    // The editor opens for the operator only.
     s.game.run_command(
         None,
         "item replace entity p0 weapon.mainhand with minecraft:air",

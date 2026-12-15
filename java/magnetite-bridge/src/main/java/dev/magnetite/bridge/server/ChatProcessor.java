@@ -30,7 +30,7 @@ import org.bukkit.event.player.AsyncPlayerChatEvent;
 import org.bukkit.event.player.PlayerChatEvent;
 import org.jspecify.annotations.Nullable;
 
-/** Paper chat pipeline run per player on an async thread, legacy events first. */
+/** Paper chat pipeline run per player on an async thread. */
 @SuppressWarnings("deprecation")
 final class ChatProcessor {
 
@@ -53,7 +53,7 @@ final class ChatProcessor {
         });
     }
 
-    /** A player message as Paper SignedMessage, without the signature bytes Rust keeps. */
+    /** A player message as Paper SignedMessage. */
     private record PlayerMessage(Identity identity, Instant timestamp, String message) implements SignedMessage {
         @Override
         public long salt() {
@@ -71,7 +71,7 @@ final class ChatProcessor {
         }
     }
 
-    /** Queues a chat line, server thread only. Returns the ticket Rust keeps, or 1. */
+    /** Queues a chat line. Returns the ticket Rust keeps. */
     int submit(MagnetitePlayer player, String message) {
         // A conversation takes the line instead.
         if (player.isConversing()) {
@@ -159,7 +159,7 @@ final class ChatProcessor {
                 cancelled = sync.isCancelled();
             }
             renderer = legacyRenderer(format);
-            // An untouched line stays the original, so its signature still holds.
+            // An untouched line stays the original.
             message = line.equals(text) ? original : Text.fromLegacy(line);
             viewers = new LinkedHashSet<>(targets);
             viewers.add(server.getConsoleSender());

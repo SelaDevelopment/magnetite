@@ -1,4 +1,4 @@
-// Mounting, dismounting and rider positions, run in the commit phase.
+// Mounting, dismounting and rider positions.
 
 use crate::game::{Game, GameEntity};
 use crate::host::flag;
@@ -19,7 +19,7 @@ impl BlockView for View<'_> {
     }
 }
 
-// Shared read of an entity, safe because nothing ticks entities in the commit phase.
+// Shared read of an entity.
 fn peek(game: &Game, id: i32) -> Option<&GameEntity> {
     // Safe because the commit phase is single threaded.
     unsafe { game.entities.get_shared(id) }
@@ -136,7 +136,7 @@ fn mount(game: &mut Game, passenger: i32, vehicle: i32, force: bool) {
     );
 }
 
-// Mount and dismount events sit at the vehicle, caused by the rider.
+// Mount and dismount events sit at the vehicle.
 fn ride_event(
     game: &mut Game,
     rider: i32,
@@ -152,7 +152,7 @@ fn ride_event(
     game.queue_game_event(magnetite_entity::gameevent::Emission::new(event, at).by(Some(src)));
 }
 
-// Collision free box test for a rider's feet position, shaped for the rider.
+// Collision free box test for a rider's feet position.
 fn can_stand(view: &View<'_>, at: Vec3, size: (f32, f32), s: &magnetite_entity::Shaper) -> bool {
     magnetite_entity::collect_boxes_for(view, &Aabb::of_entity(at, size.0, size.1), s).is_empty()
 }
@@ -164,7 +164,7 @@ fn top_of(view: &View<'_>, x: i32, y: i32, z: i32) -> Option<f64> {
         .reduce(f64::max)
 }
 
-// Height of the floor in a cell, infinite when there is none.
+// Height of the floor in a cell.
 fn floor_height(view: &View<'_>, x: i32, y: i32, z: i32) -> f64 {
     match top_of(view, x, y, z) {
         Some(t) => t,
@@ -259,7 +259,7 @@ fn dismount_pos(
     Some(found.unwrap_or(top))
 }
 
-// Takes a rider off its vehicle, false when it stays because a listener cancelled the exit.
+// Takes a rider off its vehicle.
 fn dismount(game: &mut Game, passenger: i32) -> bool {
     let Some(p) = peek(game, passenger) else {
         return false;
@@ -322,7 +322,7 @@ fn publish(game: &mut Game, id: i32) {
     }
 }
 
-/// Per tick work, keeps riders on their vehicles and tells clients about changes.
+/// Per tick work.
 pub(crate) fn tick(game: &mut Game) {
     super::spin::tick(game);
     crate::dispense_entity::tick_fuses(game);
@@ -446,7 +446,7 @@ fn send_passengers(game: &mut Game, vid: i32) {
     }
 }
 
-// The vehicle is gone, so its riders are free where they are.
+// The vehicle is gone.
 fn release_all(game: &mut Game, vid: i32) {
     game.ridden.remove(&vid);
     let ids: Vec<i32> = game

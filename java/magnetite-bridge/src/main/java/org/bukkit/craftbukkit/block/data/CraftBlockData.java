@@ -6,7 +6,7 @@ import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.Method;
 import net.minecraft.world.level.block.state.BlockState;
 
-/** Block data under its CraftBukkit name, with the Minecraft state behind it. */
+/** Block data under its CraftBukkit name. */
 public abstract class CraftBlockData extends HandledBlockData {
 
     /** Creates the data with the methods its class numbers. */

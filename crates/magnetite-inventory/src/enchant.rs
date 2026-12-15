@@ -226,7 +226,7 @@ pub fn select(rng: &mut JRandom, s: &ItemStack, cost: i32) -> Vec<EnchantmentLev
     select_from(rng, s, cost, None)
 }
 
-/// Selects from a set of enchantment ids, using the table set when none is given.
+/// Selects from a set of enchantment ids.
 pub fn select_from(
     rng: &mut JRandom,
     s: &ItemStack,

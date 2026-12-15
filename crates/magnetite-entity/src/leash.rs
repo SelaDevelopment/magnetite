@@ -1,4 +1,4 @@
-// Leads, the pull of a leashed entity towards its holder.
+// Leads.
 
 use crate::entity::{Effect, Entity};
 use crate::math::Vec3;
@@ -24,7 +24,7 @@ pub struct Holder {
     pub id: i32,
     /// The holder ties four leads to the corners of quad leashed entities.
     pub quad: bool,
-    /// Holder movement of the last tick, zero for mobs without AI.
+    /// Holder movement of the last tick.
     pub motion: Vec3,
 }
 
@@ -33,7 +33,7 @@ pub fn quad_leash_holder(kind: &str) -> bool {
     matches!(kind, "minecraft:happy_ghast" | "minecraft:ghast")
 }
 
-// Points the leads pull at, in box units.
+// Points the leads pull at.
 const ENTITY_POINT: [[f64; 3]; 1] = [[0.0, 0.5, 0.5]];
 const LEASHER_POINT: [[f64; 3]; 1] = [[0.0, 0.5, 0.0]];
 const QUAD_POINTS: [[f64; 3]; 4] = [
@@ -67,7 +67,7 @@ impl<P> Entity<P> {
         });
     }
 
-    /// Unties this entity, dropping the lead item when asked.
+    /// Unties this entity.
     pub fn unleash(&mut self, drop_lead: bool, fx: &mut Vec<Effect>) {
         self.leash_save = None;
         let Some(holder) = self.leash.take() else {
@@ -168,7 +168,7 @@ impl<P> Entity<P> {
         self.leash_spin *= friction;
     }
 
-    // The springs of the leads, four at the corners for a quad pair. True when a lead pulled.
+    // The springs of the leads. True when a lead pulled.
     fn leash_pull(&mut self, h: &Holder, quad: bool, slack: f64, w: f64, ht: f64) -> bool {
         let (mine, theirs): (&[[f64; 3]], &[[f64; 3]]) = if quad {
             (&QUAD_POINTS, &QUAD_POINTS)

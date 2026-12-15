@@ -33,7 +33,7 @@ import org.bukkit.inventory.meta.components.ToolComponent;
 import org.bukkit.inventory.meta.components.UseCooldownComponent;
 import org.jspecify.annotations.Nullable;
 
-/** The editable item components of the item meta API, each a snapshot over its saved form. */
+/** The editable item components of the item meta API. */
 final class MetaViews {
 
     private static final String DEFAULT_SONG = "minecraft:13";
@@ -41,7 +41,7 @@ final class MetaViews {
     private MetaViews() {
     }
 
-    /** Copies a saved value, so changes to one side never reach the other. */
+    /** Copies a saved value. */
     static Map<String, Object> copy(@Nullable Object saved) {
         return ComponentAdapters.map(Nbt.decode(Nbt.encode(ComponentAdapters.map(saved))));
     }
@@ -52,7 +52,7 @@ final class MetaViews {
         return ((View) component).saved();
     }
 
-    // Registered values of a saved set, with tags resolved.
+    // Registered values of a saved set.
     private static <K extends Keyed, T extends Keyed> Set<T> members(RegistryKey<K> registry, @Nullable Object saved,
             Registry<T> values) {
         Set<T> out = new LinkedHashSet<>();
@@ -68,14 +68,14 @@ final class MetaViews {
         return out;
     }
 
-    // Names of some values, or the one name alone.
+    // Names of some values.
     private static Object names(Collection<? extends Keyed> values) {
         List<Object> names = new ArrayList<>();
         values.forEach(v -> names.add(v.getKey().toString()));
         return names.size() == 1 ? names.getFirst() : names;
     }
 
-    // A tag the server knows by its name, any other tag as the names of its members.
+    // A tag the server knows by its name.
     private static <T extends Keyed> Object tagNames(String registry, Tag<T> tag, Class<T> type) {
         return Bukkit.getTag(registry, tag.getKey(), type) == null ? names(tag.getValues()) : "#" + tag.getKey();
     }
@@ -270,7 +270,7 @@ final class MetaViews {
         }
     }
 
-    /** The song a jukebox plays for an item, saved as its name alone. */
+    /** The song a jukebox plays for an item. */
     static final class JukeboxView extends View implements JukeboxPlayableComponent {
 
         JukeboxView(@Nullable Object saved) {
@@ -532,7 +532,7 @@ final class MetaViews {
         }
     }
 
-    /** One mining rule, editing the tool it came from. */
+    /** One mining rule. */
     static final class RuleView extends View implements ToolComponent.ToolRule {
 
         RuleView(Map<String, Object> nbt) {

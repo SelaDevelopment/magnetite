@@ -42,7 +42,7 @@ final class ApiRewriter {
 
     /** Rewrites one class of a plugin if it needs it. */
     byte[] rewrite(byte[] bytes, ClassLoader plugin) {
-        // Stack maps need the supertypes of plugin classes, unknown ones count as plain objects.
+        // Stack maps need the supertypes of plugin classes.
         ClassFile files = ClassFile.of(ClassFile.ClassHierarchyResolverOption.of(ClassHierarchyResolver
                 .ofResourceParsing(plugin).orElse(type -> ClassHierarchyResolver.ClassHierarchyInfo.ofInterface())));
         ClassModel model;
@@ -51,7 +51,7 @@ final class ApiRewriter {
         } catch (IllegalArgumentException e) {
             return bytes;
         }
-        // With Minecraft classes, hooked connections decode the packets plugin classes name.
+        // Hooked connections decode the packets plugin classes name with Minecraft classes.
         if (PlayerChannels.layer() != null) {
             for (PoolEntry entry : model.constantPool()) {
                 if (entry instanceof Utf8Entry text && text.length() > 20) {

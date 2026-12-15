@@ -18,10 +18,10 @@ public interface EntitySnapshot {
     /** Returns the entity UUID. */
     UUID uniqueId();
 
-    /** Returns the network entity id, the same id Bukkit reports. */
+    /** Returns the network entity id. */
     int entityId();
 
-    /** Returns the vanilla entity type, never null. */
+    /** Returns the vanilla entity type. */
     EntityType type();
 
     /** Returns the UUID of the world the entity was in. */
@@ -30,10 +30,10 @@ public interface EntitySnapshot {
     /** Returns the position in blocks at sub block precision. */
     FinePosition position();
 
-    /** Returns the yaw in degrees, where 0 faces south. */
+    /** Returns the yaw in degrees. */
     float yaw();
 
-    /** Returns the pitch in degrees, negative looking up. */
+    /** Returns the pitch in degrees. */
     float pitch();
 
     /** Returns the velocity as a new vector in blocks per tick. */
@@ -42,7 +42,7 @@ public interface EntitySnapshot {
     /** Returns the tile that owned the entity. */
     TilePos tile();
 
-    /** Returns the health of a living entity, empty for non living ones. */
+    /** Returns the health of a living entity. */
     OptionalDouble health();
 
     /** Tells whether the entity was on the ground. */

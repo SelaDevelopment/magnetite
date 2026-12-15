@@ -113,7 +113,7 @@ fn kills(s: &mut TestServer, pid: i32) -> i32 {
 fn the_twitch_counts_the_tick_the_heart_broke() {
     let (mut s, pid, id, heart) = grove("twitch-time");
     settle(&mut s, id);
-    // A break in the player stage lands after the entity stage, yet counts this tick.
+    // A break in the player stage lands after the entity stage.
     s.game
         .with_level(|lvl| magnetite_block::blocks::twitch_protector(lvl, heart, Some(pid), false));
     let dt = |s: &mut TestServer| {
@@ -154,7 +154,7 @@ fn a_blast_blames_the_living_entity_behind_it() {
     );
     assert_eq!(kills(&mut s, pid), 0);
 
-    // A player behind the blast gets the kill, a tnt that nobody lit blames nobody.
+    // A player behind the blast gets the kill.
     let (mut s, pid, id, _) = grove("twitch-blame-player");
     s.game.creaking_twitch(id, Some(pid), true);
     assert_eq!(kills(&mut s, pid), 1);

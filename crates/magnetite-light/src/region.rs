@@ -10,18 +10,18 @@ pub(crate) enum Layer {
     Block,
 }
 
-/// One loaded chunk in a region, its light split into the parts the engine uses.
+/// One loaded chunk in a region.
 pub(crate) struct Slot<'a> {
     pub blocks: &'a [Section],
     /// Sky layers per light section.
     pub sky: &'a mut [Option<Nibbles>],
     /// Block layers per light section.
     pub block: &'a mut [Option<Nibbles>],
-    /// Lowest sky source per column in raw form, empty until computed.
+    /// Lowest sky source per column in raw form.
     pub sources: &'a [i32],
     /// True once light sources are on.
     pub lit: &'a mut bool,
-    /// One past the highest sky layer index, zero without layers.
+    /// One past the highest sky layer index.
     pub top: usize,
     /// Changed light sections for sky and block.
     pub changed: [BitMask; 2],
@@ -79,13 +79,13 @@ pub(crate) struct Region<'a> {
     pub min_cx: i32,
     pub min_cz: i32,
     pub size: i32,
-    /// Loaded chunks, filled only through put so every slot spans the light sections.
+    /// Loaded chunks.
     pub slots: Vec<Option<Slot<'a>>>,
     /// Records changed sections for light updates.
     pub track: bool,
-    /// Block bounds of the only chunk whose light matters, for pruning.
+    /// Block bounds of the only chunk whose light matters.
     pub target: Option<[i32; 4]>,
-    /// Lowest block y of the world, every chunk of a region shares the build height.
+    /// Lowest block y of the world.
     pub min_y: i32,
     /// Section y of the lowest light section.
     pub min_light: i32,
@@ -109,7 +109,7 @@ impl<'a> Region<'a> {
         }
     }
 
-    /// Light section index of a section y, if inside the light range.
+    /// Light section index of a section y.
     #[inline]
     pub fn light_index(&self, sy: i32) -> Option<usize> {
         // One unsigned compare covers both ends.
@@ -134,7 +134,7 @@ impl<'a> Region<'a> {
         unsafe { s.layers(layer).get_unchecked(i) }
     }
 
-    // The layer at a light index from light_index, for writing.
+    // The layer at a light index from light_index.
     #[inline]
     fn layer_mut<'s>(s: &'s mut Slot<'_>, layer: Layer, i: usize) -> &'s mut Option<Nibbles> {
         // Safe for the same reason as layer.
@@ -166,7 +166,7 @@ impl<'a> Region<'a> {
         )
     }
 
-    /// Light info of a block, bedrock in missing chunks.
+    /// Light info of a block.
     #[inline]
     pub fn state(&self, x: i32, y: i32, z: i32) -> Info {
         let Some(s) = self.slot(x >> 4, z >> 4) else {
@@ -198,7 +198,7 @@ impl<'a> Region<'a> {
         self.storing(layer, x >> 4, y >> 4, z >> 4)
     }
 
-    /// Stored level, zero without storage.
+    /// Stored level.
     #[inline]
     pub fn level(&self, layer: Layer, x: i32, y: i32, z: i32) -> i32 {
         match (self.slot(x >> 4, z >> 4), self.light_index(y >> 4)) {
@@ -229,7 +229,7 @@ impl<'a> Region<'a> {
     // Marks the sections around a block whose light changed.
     fn mark_around(&mut self, layer: Layer, x: i32, y: i32, z: i32) {
         let bit = layer as usize;
-        // Word and bit of the one or two light sections, set straight into the masks.
+        // Word and bit of the one or two light sections.
         let at = |i: Option<usize>| i.map_or((0, 0), |i| (i >> 6, 1u64 << (i & 63)));
         let (lo, hi) = ((y - 1) >> 4, (y + 1) >> 4);
         let (w0, b0) = at(self.light_index(lo));
@@ -270,7 +270,7 @@ impl<'a> Region<'a> {
         self.slot(cx, cz).is_some_and(|s| *s.lit)
     }
 
-    /// Lowest sky source of a column, or the default in missing chunks.
+    /// Lowest sky source of a column.
     #[inline]
     pub fn lowest_source(&self, x: i32, z: i32, default: i32) -> i32 {
         match self.slot(x >> 4, z >> 4) {
@@ -283,7 +283,7 @@ impl<'a> Region<'a> {
         }
     }
 
-    /// Section y one above the highest sky layer, none without sky layers.
+    /// Section y one above the highest sky layer.
     #[inline]
     pub fn top_section(&self, cx: i32, cz: i32) -> Option<i32> {
         self.slot(cx, cz)
@@ -297,7 +297,7 @@ impl<'a> Region<'a> {
         self.top_section(cx, cz).is_none_or(|t| sy >= t)
     }
 
-    /// Horizontal steps from a block to the target chunk, zero inside or without a target.
+    /// Horizontal steps from a block to the target chunk.
     #[inline]
     pub fn reach(&self, x: i32, z: i32) -> i32 {
         match self.target {

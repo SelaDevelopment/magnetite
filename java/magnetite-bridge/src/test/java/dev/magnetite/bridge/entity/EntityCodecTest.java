@@ -78,7 +78,7 @@ class EntityCodecTest {
         pdc.remove(new NamespacedKey("test", "absent"));
         assertEquals(3, writes.get(), "removing nothing writes nothing");
 
-        // The saved form is the BukkitValues compound, read back after a rejoin.
+        // The saved form is the BukkitValues compound.
         byte[] saved = Nbt.encode(pdc.toNbt());
         MagnetitePersistentDataContainer back = MagnetitePersistentDataContainer.fromNbt(Nbt.decodeCompound(saved));
         assertEquals(42, back.get(visits, PersistentDataType.INTEGER));

@@ -1,4 +1,4 @@
-// Critical downcalls must never call back into Java, so leaf calls mark their thread.
+// Critical downcalls must never call back into Java.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -23,7 +23,7 @@ impl Drop for Leaf {
     }
 }
 
-/// The upcall with the stack ready for it, or none inside a leaf downcall where calling Java would crash the JVM.
+/// The upcall with the stack ready for it.
 pub(crate) fn gate<F>(upcall: Option<F>) -> Option<F> {
     if DEPTH.with(Cell::get) == 0 {
         crate::stack::ready();

@@ -37,7 +37,7 @@ impl VillageSpawners {
     }
 }
 
-/// Spawn rules over the whole loaded active world, for the world spawners.
+/// Spawn rules over the whole loaded active world.
 struct GameSpawn<'a> {
     game: &'a Game,
     facts: Facts,
@@ -153,7 +153,7 @@ impl Seen {
     }
 }
 
-// Players of the active world, dead ones and spectators too.
+// Players of the active world.
 fn players(game: &Game) -> Vec<Seen> {
     let mut out = Vec::new();
     for (&id, _) in game.world_views() {
@@ -276,7 +276,7 @@ fn tick_cats(game: &mut Game) {
         return;
     }
     s.cat_tick = CAT_TICK_DELAY;
-    // Any living player, spectators too.
+    // Any living player.
     let list: Vec<Vec3> = players(game)
         .into_iter()
         .filter(|p| !p.dead)
@@ -529,7 +529,7 @@ pub(crate) fn trap_roll(spawn_mobs: bool, difficulty: f32, roll: f64, below: u32
         )
 }
 
-// Stands in for the FnEnv of item functions, numbers are constants and every condition holds.
+// Stands in for the FnEnv of item functions.
 struct Env<'r>(&'r mut Rng);
 
 impl magnetite_entity::item_fn::FnEnv for Env<'_> {
@@ -637,7 +637,7 @@ pub(crate) fn spring_trap(game: &mut Game, horse: i32) {
         tame_trap_horse(h);
     }
     spawn_visual_bolt(game, at);
-    // The first horseman rides the trap horse, three more come on horses of their own.
+    // The first horseman rides the trap horse.
     let Some(first) = trap_skeleton(game, at, special, &mut rng) else {
         return;
     };

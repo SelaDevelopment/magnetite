@@ -57,7 +57,7 @@ impl Drop for SamplerContext {
     }
 }
 
-/// Mutable state used while sampling, such as caches and scratch buffers.
+/// Mutable state used while sampling.
 pub struct SamplerContext {
     user: [Option<SamplerRef>; 3],
     blender: Option<Arc<crate::blending::Blender>>,

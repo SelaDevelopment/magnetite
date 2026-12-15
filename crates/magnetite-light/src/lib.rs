@@ -12,7 +12,7 @@ use region::{Layer, Region, Slot};
 use std::collections::{BTreeMap, HashMap};
 use std::hash::BuildHasher;
 
-/// Bits of the non empty block sections of a chunk, bottom first.
+/// Bits of the non empty block sections of a chunk.
 pub fn section_mask(sections: &[Section]) -> BitMask {
     let mut m = BitMask::EMPTY;
     for (i, s) in sections.iter().enumerate() {
@@ -29,7 +29,7 @@ fn layer_bits(neighbourhood_mask: BitMask, light_sections: usize) -> BitMask {
     (m | m << 1 | m >> 1) & BitMask::low(light_sections)
 }
 
-/// Lowest sky source per column for loaded blocks from min_y, in the raw vanilla form.
+/// Lowest sky source per column for loaded blocks from min_y.
 pub fn sky_sources(blocks: &[Section], min_y: i32) -> Vec<i32> {
     sources::fill(blocks, min_y)
 }
@@ -45,7 +45,7 @@ fn fresh_light(blocks: &[Section], min_y: i32, neighbourhood_mask: BitMask) -> C
     light
 }
 
-// Queues sources of the chosen chunks and runs block light, then sky light.
+// Queues sources of the chosen chunks and runs block light.
 fn propagate(region: &mut Region<'_>, lit: &[ChunkPos]) {
     let mut block = Engine::new(region, Layer::Block);
     for p in lit {
@@ -59,15 +59,15 @@ fn propagate(region: &mut Region<'_>, lit: &[ChunkPos]) {
     sky.run();
 }
 
-/// Blocks around one chunk, enough to light it exactly.
+/// Blocks around one chunk.
 pub struct Neighbourhood<'a> {
     /// The chunk to light.
     pub center: ChunkPos,
-    /// Lowest block y of the world, every chunk shares the build height.
+    /// Lowest block y of the world.
     pub min_y: i32,
-    /// Block sections of the three by three square, rows from north to south, the center at index four.
+    /// Block sections of the three by three square.
     pub blocks: [Option<&'a [Section]>; 9],
-    /// Non empty section masks of the five by five square in the same order, empty where unknown.
+    /// Non empty section masks of the five by five square in the same order.
     pub masks: [BitMask; 25],
 }
 
@@ -135,7 +135,7 @@ pub fn light_area(chunks: &mut [&mut Chunk], lit: &[ChunkPos]) {
 
 /// Loaded chunks the light engine may read and write.
 pub trait ChunkStore {
-    /// Pointer to a loaded chunk, used only while the store is borrowed mutably.
+    /// Pointer to a loaded chunk.
     fn chunk_ptr(&self, pos: ChunkPos) -> Option<*mut Chunk>;
 }
 
@@ -156,7 +156,7 @@ pub struct Changed {
     pub block: BitMask,
 }
 
-// Lowest block y and section count of a loaded chunk. Safety, the caller holds the store mutably.
+// Lowest block y and section count of a loaded chunk.
 unsafe fn height_at<S: ChunkStore>(store: &S, pos: ChunkPos) -> (i32, usize) {
     match store.chunk_ptr(pos) {
         // Safe by the contract above.
@@ -168,7 +168,7 @@ unsafe fn height_at<S: ChunkStore>(store: &S, pos: ChunkPos) -> (i32, usize) {
     }
 }
 
-// A region over the loaded chunks around a center. Safety, the caller holds the store mutably.
+// A region over the loaded chunks around a center.
 unsafe fn store_region<'a, S: ChunkStore>(store: &'a S, center: ChunkPos) -> Region<'a> {
     let ptrs: [Option<*mut Chunk>; 9] = std::array::from_fn(|i| {
         let (dx, dz) = (i as i32 % 3 - 1, i as i32 / 3 - 1);
@@ -191,7 +191,7 @@ unsafe fn store_region<'a, S: ChunkStore>(store: &'a S, center: ChunkPos) -> Reg
     region.track = true;
     for (i, ptr) in ptrs.into_iter().enumerate() {
         if let Some(p) = ptr {
-            // Safe by the contract above, positions are distinct so the borrows are disjoint.
+            // Safe by the contract above.
             let chunk = unsafe { &mut *p };
             // A chunk of another build height never shares light with this one.
             if !chunk.light.lit || chunk.min_y() != min_y || chunk.sections.len() != sections {
@@ -206,7 +206,7 @@ unsafe fn store_region<'a, S: ChunkStore>(store: &'a S, center: ChunkPos) -> Reg
     region
 }
 
-// True when every lit neighbour already holds both layers. Safety, the store is held mutably.
+// True when every lit neighbour already holds both layers.
 unsafe fn neighbours_have_layers<S: ChunkStore>(store: &S, chunk: &Chunk, mask: BitMask) -> bool {
     let need = layer_bits(mask, chunk.light.sections());
     (-1..=1)
@@ -257,7 +257,7 @@ fn finish<S: ChunkStore>(store: &mut S, changed: BTreeMap<ChunkPos, [BitMask; 2]
         .collect()
 }
 
-/// A block already written, for light updates after the fact.
+/// A block already written.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BlockChange {
     /// World position.
@@ -268,7 +268,7 @@ pub struct BlockChange {
     pub section_was_empty: bool,
 }
 
-/// Sets blocks with light updates, giving the old state per write and the changed light.
+/// Sets blocks with light updates.
 pub fn set_blocks<S: ChunkStore + Sync>(
     store: &mut S,
     writes: &[([i32; 3], u32)],
@@ -302,12 +302,12 @@ pub fn set_blocks<S: ChunkStore + Sync>(
     (olds, blocks_changed(store, &changes))
 }
 
-/// Updates light for blocks that were already written, giving the changed light.
+/// Updates light for blocks that were already written.
 pub fn blocks_changed<S: ChunkStore + Sync>(
     store: &mut S,
     changes: &[BlockChange],
 ) -> Vec<Changed> {
-    // Checks and the first emptiness of touched sections, per chunk.
+    // Checks and the first emptiness of touched sections.
     type Work = (Vec<[i32; 3]>, BTreeMap<usize, bool>);
     let mut work: BTreeMap<ChunkPos, Work> = BTreeMap::new();
     for c in changes {
@@ -336,7 +336,7 @@ pub fn blocks_changed<S: ChunkStore + Sync>(
             w.0.push(pos);
         }
     }
-    // Sections that gained or lost all blocks, and the masks lost sections need, before any region exists.
+    // Sections that gained or lost all blocks.
     let mut jobs: Vec<Relight> = Vec::with_capacity(work.len());
     let mut masks: HashMap<ChunkPos, BitMask> = HashMap::new();
     for (cpos, (checks, first_empty)) in work {
@@ -375,7 +375,7 @@ pub fn blocks_changed<S: ChunkStore + Sync>(
             lost,
         });
     }
-    // A chunk waits for earlier chunks with overlapping regions, so disjoint ones run in parallel.
+    // A chunk waits for earlier chunks with overlapping regions.
     let mut wave_of: HashMap<ChunkPos, usize> = HashMap::new();
     let mut waves: Vec<Vec<Relight>> = Vec::new();
     for job in jobs {
@@ -431,7 +431,7 @@ thread_local! {
     static QUEUES: std::cell::RefCell<engine::Queues> = Default::default();
 }
 
-// Runs the checks of one chunk in its region. Safety, no other thread touches the region.
+// Runs the checks of one chunk in its region.
 unsafe fn relight<S: ChunkStore>(
     store: &S,
     job: &Relight,
@@ -493,7 +493,7 @@ unsafe fn relight<S: ChunkStore>(
 
 const FACES: [(i32, i32); 4] = [(0, -1), (0, 1), (-1, 0), (1, 0)];
 
-/// Blocks a generator gives every chunk, with their light made once.
+/// Blocks a generator gives every chunk.
 pub struct Uniform {
     blocks: Vec<Section>,
     min_y: i32,
@@ -502,7 +502,7 @@ pub struct Uniform {
 }
 
 impl Uniform {
-    /// The blocks of every chunk the generator makes, the lowest section at min_y.
+    /// The blocks of every chunk the generator makes.
     pub fn new(blocks: Vec<Section>, min_y: i32) -> Self {
         Self {
             mask: section_mask(&blocks),
@@ -540,7 +540,7 @@ enum Missing<'a, F> {
     Uniform(&'a Uniform),
 }
 
-/// Lights new chunks and repairs borders with edited chunks, giving changes in older chunks.
+/// Lights new chunks and repairs borders with edited chunks.
 pub fn chunks_added<S: ChunkStore, F>(store: &mut S, added: &[ChunkPos], make: F) -> Vec<Changed>
 where
     F: Fn(ChunkPos) -> Option<Chunk> + Sync,
@@ -645,15 +645,15 @@ where
 // What light needs to know about one chunk near an unlit one.
 struct Near<'a> {
     blocks: &'a [Section],
-    // Index of the section mask, kept apart so the map stays small.
+    // Index of the section mask.
     mask: u32,
-    // Holds the uniform blocks, or is missing and counts as them.
+    // Holds the uniform blocks.
     same: bool,
     // Has the section mask of the uniform blocks.
     same_mask: bool,
 }
 
-// Lights chunks in parallel, each from its neighbourhood.
+// Lights chunks in parallel.
 fn light_unlit<S: ChunkStore, F>(store: &mut S, unlit: &[ChunkPos], missing: Missing<'_, F>)
 where
     F: Fn(ChunkPos) -> Option<Chunk> + Sync,

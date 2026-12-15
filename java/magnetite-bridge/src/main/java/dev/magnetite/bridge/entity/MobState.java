@@ -21,7 +21,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** Species, riding and projectile methods of mobs over HostCall.MOB_STATE, one property each. */
+/** Species, riding and projectile methods of mobs over HostCall.MOB_STATE. */
 final class MobState {
 
     /** Returned when a method is not one of these. */
@@ -35,7 +35,7 @@ final class MobState {
     /** A species method body. */
     @FunctionalInterface
     interface Call {
-        /** Answers the method, null for a void method. */
+        /** Answers the method. */
         @Nullable Object run(int id, Object self, Object[] a);
     }
 
@@ -44,7 +44,7 @@ final class MobState {
 
     private static final Map<String, List<Entry>> CALLS = new HashMap<>();
 
-    // Paper state that no save keeps, by entity id.
+    // Paper state that no save keeps.
     private static final Map<Integer, Map<String, Object>> LOCAL = new ConcurrentHashMap<>();
 
     /** The projectile an event is about with its shooter. */
@@ -68,7 +68,7 @@ final class MobState {
         on(on, name, -1, call);
     }
 
-    /** Registers a method of an interface with a given argument count, minus one for any. */
+    /** Registers a method of an interface with a given argument count. */
     static void on(Class<?> on, String name, int args, Call call) {
         CALLS.computeIfAbsent(name, k -> new ArrayList<>()).add(new Entry(on, args, call));
     }
@@ -150,13 +150,13 @@ final class MobState {
         }
     }
 
-    /** Looks up a registry entry by key text, or null. */
+    /** Looks up a registry entry by key text. */
     static <T extends Keyed> @Nullable T entry(RegistryKey<T> registry, String key) {
         NamespacedKey k = NamespacedKey.fromString(key);
         return k == null ? null : RegistryAccess.registryAccess().getRegistry(registry).get(k);
     }
 
-    /** Reads one property as a Long, Double or String, or null when the entity has none. */
+    /** Reads one property as a Long, Double or String. */
     static @Nullable Object get(int id, String key) {
         HostCall.Result r = HostCall.call(HostCall.MOB_STATE, 0,
                 new Wire.Writer().i32(id).text(key).i32(0).toBytes());
@@ -196,7 +196,7 @@ final class MobState {
         return HostCall.call(HostCall.MOB_STATE, 0, w.toBytes()).ok();
     }
 
-    /** Runs an entity action in the main window through HostCall.MOB_ACTION, null when it failed. */
+    /** Runs an entity action in the main window through HostCall.MOB_ACTION. */
     static @Nullable Object act(int id, String action, @Nullable Object arg) {
         Wire.Writer w = value(new Wire.Writer().i32(id).text(action), arg);
         HostCall.Result r = HostCall.call(HostCall.MOB_ACTION, 0, w.toBytes());
@@ -208,7 +208,7 @@ final class MobState {
         return get(id, key) instanceof Number n ? n.longValue() : fallback;
     }
 
-    /** Shooter of a projectile, from the running event while Rust may not read the projectile. */
+    /** Shooter of a projectile. */
     static @Nullable Entity shooter(int id) {
         if (get(id, "shooter") instanceof Number n) {
             return entity(n.longValue());
@@ -237,12 +237,12 @@ final class MobState {
         return get(id, key) instanceof Number n ? n.doubleValue() : fallback;
     }
 
-    /** Reads a boolean property, false when Rust has none. */
+    /** Reads a boolean property. */
     static boolean flag(int id, String key) {
         return num(id, key, 0) != 0;
     }
 
-    /** Reads a text property, empty when Rust has none. */
+    /** Reads a text property. */
     static String text(int id, String key) {
         return get(id, key) instanceof String s ? s : "";
     }
@@ -260,7 +260,7 @@ final class MobState {
         return v == null ? fallback : v;
     }
 
-    /** Sets Paper state that no save keeps, null to forget it. */
+    /** Sets Paper state that no save keeps. */
     static @Nullable Object putLocal(int id, String key, @Nullable Object value) {
         if (value == null) {
             Map<String, Object> m = LOCAL.get(id);
@@ -273,7 +273,7 @@ final class MobState {
         return null;
     }
 
-    /** Finds a live entity by id, players included. */
+    /** Finds a live entity by id. */
     static @Nullable Entity entity(long id) {
         if (id < 0) {
             return null;
@@ -286,12 +286,12 @@ final class MobState {
         return MagnetiteMob.byId((int) id);
     }
 
-    /** Parses a uuid text, null for empty. */
+    /** Parses a uuid text. */
     static @Nullable UUID uuid(String s) {
         return s.isEmpty() ? null : UUID.fromString(s);
     }
 
-    /** The player of a uuid, online or not. */
+    /** The player of a uuid. */
     static @Nullable AnimalTamer tamer(@Nullable UUID uuid) {
         if (uuid == null) {
             return null;
@@ -300,18 +300,18 @@ final class MobState {
         return online != null ? online : Bukkit.getOfflinePlayer(uuid);
     }
 
-    /** The key text of a keyed value, or null. */
+    /** The key text of a keyed value. */
     static @Nullable String key(@Nullable Object keyed) {
         return keyed instanceof Keyed k ? k.getKey().toString() : null;
     }
 
-    /** A block position property as a location in the world of the entity, or null. */
+    /** A block position property as a location in the world of the entity. */
     static @Nullable Location location(int id, Object self, String key) {
         int[] p = block(text(id, key));
         return p == null ? null : new Location(((Entity) self).getWorld(), p[0], p[1], p[2]);
     }
 
-    /** Parses x,y,z, or null when the text is not one. */
+    /** Parses x,y,z. */
     static int @Nullable [] block(String s) {
         String[] parts = s.split(",");
         if (parts.length < 3) {
@@ -321,7 +321,7 @@ final class MobState {
             Integer.parseInt(parts[2].trim())};
     }
 
-    /** The block position text of a location, empty for null. */
+    /** The block position text of a location. */
     static String blockText(@Nullable Location at) {
         return at == null ? "" : at.getBlockX() + "," + at.getBlockY() + "," + at.getBlockZ();
     }
@@ -344,7 +344,7 @@ final class MobState {
         return v;
     }
 
-    /** Answers a species, riding or projectile method, or SKIP when it is none of these. */
+    /** Answers a species. */
     static @Nullable Object invoke(int id, Object proxy, Method m, Object[] a) {
         if (id < 0) {
             return SKIP;

@@ -3,7 +3,7 @@
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use std::sync::OnceLock;
 
-/// The legacy tables, block keys with their states and item ids with data and item name.
+/// The legacy tables.
 struct Legacy {
     blocks: Vec<(i32, u32)>,
     items: Vec<(i32, i32, String)>,
@@ -41,7 +41,7 @@ fn legacy() -> &'static Legacy {
     })
 }
 
-/// Op 136 kind 6, the legacy block keys with their states, then legacy items with their names.
+/// Op 136 kind 6.
 pub(crate) fn write_table(w: &mut WireWriter) {
     let t = legacy();
     w.int(t.blocks.len() as i32);
@@ -61,7 +61,7 @@ struct Shapes {
     states: Vec<(u32, u32, u8, f32, f32)>,
 }
 
-// Flag bits of a state, the offset kind in the low two bits.
+// Flag bits of a state.
 const OUTLINE_MOVES: u8 = 4;
 const VISUAL_MOVES: u8 = 8;
 
@@ -130,7 +130,7 @@ pub(crate) fn offset(kind: u8, max_h: f32, max_v: f32, x: i32, z: i32) -> [f64; 
     [ox, oy, oz]
 }
 
-/// Boxes of a state by mode, zero collision, one outline, two visual, moved by the block offset.
+/// Boxes of a state by mode.
 pub(crate) fn boxes(state: u32, mode: i32, at: [i32; 3]) -> (bool, Vec<[f64; 6]>) {
     let t = shapes();
     let collision = || magnetite_data::blocks::collision_boxes(state).to_vec();
@@ -157,7 +157,7 @@ pub(crate) fn boxes(state: u32, mode: i32, at: [i32; 3]) -> (bool, Vec<[f64; 6]>
     (moves, out)
 }
 
-/// Op 136 kind 7, the boxes of a state by mode at a block.
+/// Op 136 kind 7.
 pub(crate) fn shape(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let state = u32::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
     if state >= magnetite_data::blocks::STATE_COUNT {

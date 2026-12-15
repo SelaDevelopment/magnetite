@@ -12,13 +12,13 @@ use magnetite_worldgen::structure::template::parse_id;
 
 const KIND: &str = "minecraft:jigsaw";
 
-/// Full name of an identifier, none when it is not one.
+/// Full name of an identifier.
 pub(crate) fn identifier(s: &str) -> Option<String> {
     let (ns, path) = parse_id(s)?;
     Some(format!("{ns}:{path}"))
 }
 
-/// Writes the settings of a jigsaw packet into block entity data, false for bad identifiers.
+/// Writes the settings of a jigsaw packet into block entity data.
 pub(crate) fn apply_settings(data: &mut Compound, p: &SetJigsawBlock) -> bool {
     let (Some(name), Some(target), Some(pool)) = (
         identifier(&p.name),
@@ -60,7 +60,7 @@ pub(super) fn set(game: &mut Game, player: i32, body: &[u8]) {
     }
 }
 
-/// The block in front of a jigsaw block, where its pool starts.
+/// The block in front of a jigsaw block.
 pub(crate) fn start_of(state: u32, pos: Pos) -> Pos {
     let front = magnetite_block::state::prop(state, "orientation")
         .and_then(|o| o.split('_').next())
@@ -98,7 +98,7 @@ pub(super) fn generate(game: &mut Game, player: i32, body: &[u8]) {
     );
 }
 
-/// Terrain generator of the active world, or a plain one for worlds without noise terrain.
+/// Terrain generator of the active world.
 pub(crate) fn generator(game: &Game) -> Option<&'static WorldGenerator> {
     if let Some(cg) = &game.chunkgen {
         return Some(cg.generator());

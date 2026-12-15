@@ -20,7 +20,7 @@ pub(crate) const GIFT_IDLE: usize = 2;
 const FIRST_GIFT: i32 = 600;
 // Shortest wait between gifts.
 const MIN_GIFT_WAIT: i32 = 600;
-// Spread of the wait between gifts, the longest wait is the two added.
+// Spread of the wait between gifts.
 const GIFT_SPREAD: i32 = 6000;
 // Ticks a gift run lasts at most.
 const GIFT_RUN: i64 = 100;
@@ -28,7 +28,7 @@ const GIFT_RUN: i64 = 100;
 const HEAD_TURN: i64 = 20;
 // Ticks a celebration lasts at most.
 const CELEBRATION: i64 = 600;
-// Professions with their own gift table, the rest give the unemployed gift.
+// Professions with their own gift table.
 const GIFTS: [&str; 13] = [
     "armorer",
     "butcher",
@@ -78,7 +78,7 @@ impl Default for Gift {
 pub(crate) struct Celebration {
     /// Time it times out.
     pub end: i64,
-    /// Where it started, which finds the same raid again.
+    /// Where it started.
     pub at: [i32; 3],
 }
 
@@ -139,7 +139,7 @@ impl<P> Entity<P> {
         let eye = self.pos + Vec3::new(0.0, self.eye_height(), 0.0);
         let player_eye = crate::entity::player_type().eye_height as f64;
         let me_kind = self.kind.id;
-        // The nearest player in plain sight, a sneaking or invisible one only up close.
+        // The nearest player in plain sight.
         b.nearest_player = found
             .iter()
             .find(|n| {
@@ -279,7 +279,7 @@ impl<P> Entity<P> {
             origin: Some(self.pos.to_array()),
             ..Default::default()
         };
-        // The level rolls the gift, so the villager random stays untouched.
+        // The level rolls the gift.
         let gifts = level_draw_or(level, &mut b.level_rng, |r| {
             crate::loot::roll_loot(&table, &ctx, r)
         });

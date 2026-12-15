@@ -24,12 +24,12 @@ public final class Items {
     private Items() {
     }
 
-    /** Makes a Minecraft stack of a Bukkit one, the shared empty stack for nothing. */
+    /** Makes a Minecraft stack of a Bukkit one. */
     public static ItemStack toMinecraft(org.bukkit.inventory.@Nullable ItemStack stack) {
         return toMinecraft(ItemCodec.encode(stack));
     }
 
-    /** Makes a Minecraft stack of the network form, the shared empty stack for nothing. */
+    /** Makes a Minecraft stack of the network form. */
     public static ItemStack toMinecraft(byte[] bytes) {
         if (bytes.length == 0) {
             return ItemStack.EMPTY;
@@ -47,13 +47,13 @@ public final class Items {
         return ByteBufUtil.getBytes(out);
     }
 
-    /** Makes a Bukkit stack of the network form, an air stack for nothing. */
+    /** Makes a Bukkit stack of the network form. */
     public static MagnetiteItemStack toBukkit(byte[] bytes) {
         MagnetiteItemStack stack = ItemCodec.decode(bytes);
         return stack == null ? new MagnetiteItemStack(Material.AIR, 0) : stack;
     }
 
-    /** Changes a stack to equal another and returns it, or the other one when the item differs. */
+    /** Changes a stack to equal another and returns it. */
     public static ItemStack update(@Nullable ItemStack held, ItemStack wanted) {
         if (held == null || held.isEmpty() || held.getItem() != wanted.getItem()) {
             return wanted;
@@ -66,7 +66,7 @@ public final class Items {
         return held;
     }
 
-    /** Returns the tooltip of a stack, attribute lines as they read without a player. */
+    /** Returns the tooltip of a stack. */
     public static List<Component> tooltip(org.bukkit.inventory.ItemStack stack, TooltipContext context) {
         TooltipFlag.Default flag = context.isAdvanced() ? TooltipFlag.ADVANCED : TooltipFlag.NORMAL;
         if (context.isCreative()) {

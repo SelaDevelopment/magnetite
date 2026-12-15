@@ -1,4 +1,4 @@
-// Lets plugins act on a connection in the configuration phase, before its player joins.
+// Lets plugins act on a connection in the configuration phase.
 
 use crate::host::GameHost;
 use crate::ui;
@@ -102,7 +102,7 @@ fn address(w: &mut WireWriter, a: Option<SocketAddr>) {
     };
 }
 
-// The configuration copy of a UI packet, which has the same body under another id.
+// The configuration copy of a UI packet.
 fn ui_packet(kind: i32, data: &[u8]) -> Option<Vec<u8>> {
     let id = match kind {
         ui::kind::PACK_PUSH => cb::RESOURCE_PACK_PUSH,

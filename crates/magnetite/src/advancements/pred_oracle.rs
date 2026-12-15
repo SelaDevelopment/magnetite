@@ -1,4 +1,4 @@
-// The JSON interpreter the compiled predicates replaced, kept as the oracle of their test.
+// The JSON interpreter the compiled predicates replaced.
 
 use super::facts::{Arg, DmgF, EntF, Event, ItemF};
 use crate::game::Game;
@@ -33,7 +33,7 @@ fn split_id(s: &str) -> (&str, &str) {
     s.split_once(':').unwrap_or(("minecraft", s))
 }
 
-// Same as comparing both normalized ids, without building strings.
+// Same as comparing both normalized ids.
 fn same_id(a: &str, b: &str) -> bool {
     split_id(a) == split_id(b)
 }

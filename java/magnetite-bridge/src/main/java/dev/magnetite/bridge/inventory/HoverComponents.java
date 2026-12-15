@@ -12,7 +12,7 @@ import net.kyori.adventure.text.serializer.gson.GsonDataComponentValue;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** The item components inside hover events, readable as JSON and as NBT text. */
+/** The item components inside hover events. */
 public final class HoverComponents implements DataComponentValueConverterRegistry.Provider {
 
     private static final Key ID = Key.key("magnetite", "components");
@@ -30,7 +30,7 @@ public final class HoverComponents implements DataComponentValueConverterRegistr
                                 JsonParser.parseString(ItemOps.snbtToJson(value.asBinaryTag().string())))));
     }
 
-    /** Returns the components a stack changes from its item, a removed one marked as such. */
+    /** Returns the components a stack changes from its item. */
     static Map<Key, DataComponentValue> of(ItemStack stack) {
         Map<Key, DataComponentValue> out = new LinkedHashMap<>();
         if (ItemOps.toSaved(stack).get("components") instanceof Map<?, ?> components) {
@@ -46,7 +46,7 @@ public final class HoverComponents implements DataComponentValueConverterRegistr
         return out;
     }
 
-    /** Returns a component value as NBT text, or null for a kind nobody can read. */
+    /** Returns a component value as NBT text. */
     public static @Nullable String text(DataComponentValue value) {
         return switch (value) {
             case DataComponentValue.Removed ignored -> "{}";

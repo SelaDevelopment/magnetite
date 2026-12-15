@@ -20,7 +20,7 @@ enum LookAt {
     Nothing,
 }
 
-// Children of the activity run one groups, picked by weight.
+// Children of the activity run one groups.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Pick {
     WorkAtPoi,
@@ -78,7 +78,7 @@ fn section(p: [i32; 3]) -> [i32; 3] {
     [p[0] >> 4, p[1] >> 4, p[2] >> 4]
 }
 
-// Sections to the nearest occupied village section, six when none is close.
+// Sections to the nearest occupied village section.
 fn village_dist(list: &[[i32; 3]], s: [i32; 3]) -> i32 {
     list.iter()
         .map(|v| (0..3).map(|i| (v[i] - s[i]).abs()).max().unwrap_or(0))
@@ -221,7 +221,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Sensors, each on its own scan rate.
+    // Sensors.
     pub(super) fn sense(&mut self, b: &mut VillagerBrain, level: &impl Level, now: i64) {
         let mut due = [false; 9];
         for (i, d) in due.iter_mut().enumerate() {
@@ -299,7 +299,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Living entities within the follow range, nearest first.
+    // Living entities within the follow range.
     pub(super) fn sense_living(&mut self, b: &mut VillagerBrain, level: &impl Level) {
         let range = self.m().follow_range;
         let area = self.bbox().inflate(range, range, range);
@@ -352,7 +352,7 @@ impl<P> Entity<P> {
         (tagged || villager_food(stack) > 0 || requested) && b.can_add(stack)
     }
 
-    /// Takes an item a villager touches into its inventory, the count taken.
+    /// Takes an item a villager touches into its inventory.
     pub fn villager_pick_up(&mut self, stack: &ItemStack) -> i32 {
         if !self.villager_wants(stack) {
             return 0;
@@ -427,7 +427,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Position a track points at now, an entity by its feet.
+    // Position a track points at now.
     pub(super) fn track_pos(&self, level: &impl Level, t: Track) -> Option<Vec3> {
         match t {
             Track::Block(p) => Some(bottom_center(p)),
@@ -443,7 +443,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The core activity, run every tick in vanilla priority order.
+    // The core activity.
     pub(super) fn core(
         &mut self,
         b: &mut VillagerBrain,
@@ -931,7 +931,7 @@ impl<P> Entity<P> {
 
     // Random land position near the mob.
     pub(crate) fn land_pos(&mut self, level: &impl Level, h: i32, v: i32) -> Option<Vec3> {
-        // Every attempt draws, the first good spot wins since all weigh the same.
+        // Every attempt draws.
         let mut found = None;
         for _ in 0..10 {
             let d = [
@@ -1236,7 +1236,7 @@ impl<P> Entity<P> {
         let me = self.my_block();
         let s = section(me);
         let mut villages = Vec::new();
-        // A village next door settles it, the wide search is only for villagers far from one.
+        // A village next door settles it.
         level.village_sections(s, 1, &mut villages);
         if villages.is_empty() {
             level.village_sections(s, 8, &mut villages);

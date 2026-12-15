@@ -1,4 +1,4 @@
-// Compressed frames of packets that many connections send, made once per packet.
+// Compressed frames of packets that many connections send.
 
 use magnetite_protocol::frame::encode_frame;
 use parking_lot::Mutex;
@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
 struct Entry {
-    // The packet the frame belongs to, alive while anyone still sends it.
+    // The packet the frame belongs to.
     raw: Weak<Vec<u8>>,
     frame: Arc<OnceLock<Vec<u8>>>,
 }
@@ -15,11 +15,11 @@ struct Entry {
 struct Cache {
     map: HashMap<(usize, usize), Entry>,
     added: usize,
-    // Raw size of the cached packets, an upper bound of the frames kept.
+    // Raw size of the cached packets.
     bytes: usize,
 }
 
-// Frames kept at most, by raw packet size, so the cache never holds much memory.
+// Frames kept at most.
 const LIMIT: usize = 64 << 20;
 
 fn cache() -> &'static Mutex<Cache> {
@@ -27,7 +27,7 @@ fn cache() -> &'static Mutex<Cache> {
     C.get_or_init(Default::default)
 }
 
-/// Appends the compressed frame of a packet, compressing once while shared with other connections.
+/// Appends the compressed frame of a packet.
 pub(crate) fn push_frame(packet: &Arc<Vec<u8>>, threshold: usize, shared: bool, out: &mut Vec<u8>) {
     // Packets below the threshold or held by one sender gain nothing from the cache.
     if packet.len() < threshold || (!shared && Arc::strong_count(packet) < 2) {
@@ -55,7 +55,7 @@ pub(crate) fn push_frame(packet: &Arc<Vec<u8>>, threshold: usize, shared: bool, 
                 );
                 c.added += 1;
                 c.bytes += packet.len();
-                // Frames of packets nobody holds any more go now and then, all of them past the limit.
+                // Frames of packets nobody holds any more go now and then.
                 if c.added >= 1024 || c.bytes > LIMIT {
                     c.added = 0;
                     c.map.retain(|_, e| e.raw.strong_count() > 0);

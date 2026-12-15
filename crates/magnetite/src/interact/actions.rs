@@ -64,7 +64,7 @@ fn shelf_swap(ctx: &mut PlayerCtx<'_, '_, '_>, pos: magnetite_block::Pos) {
     }
 }
 
-/// Gives an item to the player, what does not fit drops at their feet.
+/// Gives an item to the player.
 pub(super) fn give(ctx: &mut PlayerCtx<'_, '_, '_>, mut item: ItemStack) {
     let creative = ctx.player.player().is_some_and(|p| p.creative);
     let changed = match ctx.player.player_mut() {

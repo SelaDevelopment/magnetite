@@ -1,4 +1,4 @@
-// Mojang authlib for plugins, never shipped. It is downloaded at first start.
+// Mojang authlib for plugins. It is downloaded at first start.
 
 use std::fs;
 use std::io;
@@ -7,7 +7,7 @@ use std::time::Duration;
 
 /// The authlib version the official 26.4 version manifest lists.
 pub(crate) const VERSION: &str = "13.0.85";
-// The manifest path, kept below the libraries folder like the launcher keeps it.
+// The manifest path.
 const PATH: &str = "com/mojang/authlib/13.0.85/authlib-13.0.85.jar";
 const URL: &str = "https://libraries.minecraft.net/com/mojang/authlib/13.0.85/authlib-13.0.85.jar";
 const SHA1: &str = "5ceeb61aaf1ee92d3c019711a6d9755535b9aa22";
@@ -19,7 +19,7 @@ fn genuine(data: &[u8]) -> bool {
     data.len() == SIZE && magnetite_net::fetch::sha1_hex(data) == SHA1
 }
 
-/// The verified jar below a libraries folder, None when it is missing or damaged.
+/// The verified jar below a libraries folder.
 pub(crate) fn locate(libraries: &Path) -> Option<PathBuf> {
     let path = libraries.join(PATH);
     let data = fs::read(&path).ok()?;
@@ -69,7 +69,7 @@ pub(crate) fn fetch(libraries: &Path) {
     }
 }
 
-/// Downloads a file whole on a short lived runtime of its own thread, away from any caller runtime.
+/// Downloads a file whole on a short lived runtime of its own thread.
 pub(crate) fn download(url: &'static str, timeout: Duration) -> anyhow::Result<Vec<u8>> {
     std::thread::spawn(move || {
         tokio::runtime::Builder::new_current_thread()
@@ -114,7 +114,7 @@ mod tests {
 
     #[test]
     fn nothing_is_fetched_without_bridge_libraries() {
-        // A build with embedded libraries would download, which no test may do.
+        // A build with embedded libraries would download.
         if crate::libraries::embedded() {
             return;
         }

@@ -1,4 +1,4 @@
-// In process checks of armor stands in fire, lava and water, Paper canMove and mannequin eggs.
+// In process checks of armor stands in fire, lava and water.
 
 use super::super::{Val, apply};
 use crate::game::test_server::TestServer;
@@ -49,7 +49,7 @@ fn alive(s: &TestServer, id: i32) -> bool {
 #[test]
 fn stands_burn_in_fire_and_after_lava_and_water_puts_them_out() {
     let (mut s, _, y) = world("stand-fire");
-    // Fire sets the stand alight, then burns it a little each tick and four points a second.
+    // Fire sets the stand alight.
     let lit = stand(&mut s, 4.5, y, 4.5);
     s.game
         .run_command(None, &format!("setblock 4 {y} 4 minecraft:fire"));
@@ -82,7 +82,7 @@ fn stands_burn_in_fire_and_after_lava_and_water_puts_them_out() {
         .run_command(None, &format!("setblock 8 {y} 4 minecraft:fire"));
     ticks(&mut s, 30);
     assert_eq!(health(&s, tough), Some(20.0));
-    // Lava lights the stand, which only burns once it is out of the lava.
+    // Lava lights the stand.
     let dipped = stand(&mut s, 14.5, y, 4.5);
     s.game
         .run_command(None, &format!("setblock 14 {y} 4 minecraft:lava"));
@@ -142,7 +142,7 @@ fn water_pushes_stands_unless_a_plugin_keeps_them_in_place() {
     let hx = s.game.ent(held).expect("stand").pos.x;
     assert!(fx > 7.0, "the current carried the stand east to {fx}");
     assert!((hx - 6.5).abs() < 1.0e-9, "the held stand stayed at {hx}");
-    // Held in the air it does not fall either, and it may move again later.
+    // Held in the air it does not fall either.
     let high = stand(&mut s, 2.5, y + 4, 2.5);
     assert!(apply(&mut s.game, high, "can_move", &Val::Long(0)).is_some());
     ticks(&mut s, 20);

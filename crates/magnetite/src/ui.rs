@@ -1,4 +1,4 @@
-// Turns plugin UI and scoreboard records into packets, see jvm-abi.md.
+// Turns plugin UI and scoreboard records into packets.
 
 use magnetite_jvm::wire::WireReader;
 use magnetite_protocol::Packet;
@@ -37,7 +37,7 @@ fn json(data: &[u8]) -> Component {
     Component::from_json_str(std::str::from_utf8(data).unwrap_or(""))
 }
 
-/// Packet for a kind that only concerns its player, none for unknown or shared kinds.
+/// Packet for a kind that only concerns its player.
 pub(crate) fn self_packet(k: i32, data: &[u8]) -> Option<Vec<u8>> {
     Some(match k {
         kind::ACTION_BAR => SetActionBarText { text: json(data) }.to_bytes(),
@@ -81,7 +81,7 @@ pub(crate) fn self_packet(k: i32, data: &[u8]) -> Option<Vec<u8>> {
     })
 }
 
-// A resource pack offer, the id, url, hash, required flag and prompt as JSON or empty.
+// A resource pack offer.
 fn pack_push(data: &[u8]) -> Option<ResourcePackPushPlay> {
     let mut r = WireReader::new(data);
     let id = Uuid::from_u64_pair(r.long()? as u64, r.long()? as u64);
@@ -98,7 +98,7 @@ fn pack_push(data: &[u8]) -> Option<ResourcePackPushPlay> {
     })
 }
 
-/// Server links, a count then each known type id or minus one with a JSON label, and the url.
+/// Server links.
 pub(crate) fn links(data: &[u8]) -> Option<Vec<ServerLinkEntry>> {
     let mut r = WireReader::new(data);
     let n = r.int()?;

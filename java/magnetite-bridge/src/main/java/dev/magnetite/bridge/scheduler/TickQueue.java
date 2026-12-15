@@ -7,7 +7,7 @@ import java.util.PriorityQueue;
 import java.util.concurrent.ConcurrentLinkedQueue;
 import java.util.function.Predicate;
 
-/** Tick ordered task queue with CraftScheduler rules, tasks added while running wait a tick. */
+/** Tick ordered task queue with CraftScheduler rules. */
 final class TickQueue<E extends TickQueue.Entry> {
 
     /** Base of every queued task. */
@@ -30,7 +30,7 @@ final class TickQueue<E extends TickQueue.Entry> {
         incoming.add(entry);
     }
 
-    /** Runs every entry due at a tick, server thread only. The runner returns true to repeat. */
+    /** Runs every entry due at a tick. The runner returns true to repeat. */
     void runDue(long tick, Predicate<E> runner) {
         for (E e = incoming.poll(); e != null; e = incoming.poll()) {
             due.add(e);

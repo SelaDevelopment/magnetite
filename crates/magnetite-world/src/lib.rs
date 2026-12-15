@@ -16,12 +16,12 @@ pub use palette::{Kind, PalettedContainer};
 
 use std::sync::OnceLock;
 
-/// Overworld bottom. Other dimensions keep their own, read it from the chunk or the dimension type.
+/// Overworld bottom. Other dimensions keep their own.
 pub const MIN_Y: i32 = -64;
-/// Overworld height. Other dimensions keep their own, read it from the chunk or the dimension type.
+/// Overworld height. Other dimensions keep their own.
 pub const HEIGHT: i32 = 384;
 
-/// Number of synced biomes, data pack biomes included.
+/// Number of synced biomes.
 pub fn biome_count() -> usize {
     magnetite_data::biomes::count()
 }

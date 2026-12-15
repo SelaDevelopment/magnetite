@@ -52,7 +52,7 @@ pub fn find<'a>(ctx: &mut GenCtx<'a>) -> Option<Stub<'a>> {
     })
 }
 
-/// The monument piece, a saved one keeps its direction and builds the rooms again.
+/// The monument piece.
 pub fn building(
     random: &mut impl RandomSource,
     west: i32,

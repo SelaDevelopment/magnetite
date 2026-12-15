@@ -15,7 +15,7 @@ pub(crate) struct WeaponFacts {
     pub disable_seconds: f32,
 }
 
-/// The weapon component of a stack, none for items without one.
+/// The weapon component of a stack.
 pub(crate) fn weapon(item: &ItemStack) -> Option<WeaponFacts> {
     if item.is_empty() {
         return None;
@@ -138,7 +138,7 @@ pub(crate) fn smash_bonus(item: &ItemStack, attacker: &GameEntity, per_block: f3
     (damage + f64::from(per_block) * fall) as f32
 }
 
-/// True when the item is a mace that smashes, so its hit runs the smash effects.
+/// True when the item is a mace that smashes.
 pub(crate) fn smashes(item: &ItemStack, attacker: &GameEntity) -> bool {
     is_mace(item) && can_smash(attacker)
 }
@@ -184,7 +184,7 @@ fn mob_index(slot: &str) -> Option<usize> {
     })
 }
 
-/// Wears the item in a slot of a player or mob, with the break event.
+/// Wears the item in a slot of a player or mob.
 pub(crate) fn wear_slot(
     e: &mut GameEntity,
     slot: &'static str,
@@ -236,7 +236,7 @@ pub(crate) fn wear_slot(
     }
 }
 
-// The stack a player raises to block, with the blocks attacks settings.
+// The stack a player raises to block.
 fn blocking_item(e: &GameEntity) -> Option<ItemStack> {
     let p = e.player()?;
     let hand = p.actions.using_hand()?;

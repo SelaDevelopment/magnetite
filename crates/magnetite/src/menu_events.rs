@@ -21,13 +21,13 @@ fn enchant_id(key: &str) -> Option<i32> {
         .map(|i| i as i32)
 }
 
-/// The inputs of a menu a prepare event depends on, taken before a change.
+/// The inputs of a menu a prepare event depends on.
 pub(crate) struct Inputs {
     own: Vec<ItemStack>,
     text: Option<String>,
 }
 
-/// Takes the inputs of a menu with a prepare event, none when no plugin listens to it.
+/// Takes the inputs of a menu with a prepare event.
 pub(crate) fn inputs(menu: &Menu) -> Option<Inputs> {
     let n = match menu.kind {
         Kind::Enchanting if pe::prepare_enchant_listening() => 2,
@@ -41,7 +41,7 @@ pub(crate) fn inputs(menu: &Menu) -> Option<Inputs> {
     })
 }
 
-/// Fires the prepare event of a menu whose inputs changed, and applies results.
+/// Fires the prepare event of a menu whose inputs changed.
 pub(crate) fn prepare(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, before: Option<Inputs>) {
     let Some(before) = before else {
         return;
@@ -118,7 +118,7 @@ fn prepare_enchant(id: i32, pos: [i32; 3], menu: &mut Menu) {
     }
 }
 
-// The result of an anvil, smithing table or grindstone.
+// The result of an anvil.
 fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
     let Some(slots) = menu.own.get(..=result).map(<[ItemStack]>::to_vec) else {
         return;
@@ -150,7 +150,7 @@ fn prepare_result(id: i32, kind: ResultMenu, menu: &mut Menu, result: usize) {
     }
 }
 
-/// A new trade result for the Paper trade result update event, with the active offer.
+/// A new trade result for the Paper trade result update event.
 pub(crate) fn trade_result(id: i32, menu: &Menu, offer: Option<usize>, result: &ItemStack) {
     crate::plugin_events::fire(magnetite_jvm::events::TRADE_RESULT, |w| {
         w.int(id).int(menu.id).int(offer.map_or(-1, |i| i as i32));
@@ -158,7 +158,7 @@ pub(crate) fn trade_result(id: i32, menu: &Menu, offer: Option<usize>, result: &
     });
 }
 
-/// A click on an enchanting row with the Paper enchant event, which may change cost and enchants.
+/// A click on an enchanting row with the Paper enchant event.
 pub(crate) fn enchant_click(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, row: i32) {
     let Some(list) = inv::enchant_list(menu, row) else {
         return;
@@ -194,7 +194,7 @@ pub(crate) fn enchant_click(id: i32, pos: Option<[i32; 3]>, menu: &mut Menu, row
     inv::enchant_apply(menu, row, list);
 }
 
-/// What a trade listener changed, applied once the take happened.
+/// What a trade listener changed.
 #[derive(Debug, Clone)]
 pub(crate) struct TradeFix {
     pub offer: usize,

@@ -6,7 +6,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 
-/** Runs the dump tools a file names with their arguments, one per line, so vanilla starts once, then deletes the file. */
+/** Runs the dump tools a file names with their arguments. */
 public final class BatchDump {
     private static final String PACKAGE = "dev.magnetite.oracle.tools.";
 
@@ -29,7 +29,7 @@ public final class BatchDump {
         Files.delete(list);
     }
 
-    /** Loads the tools anew, since each keeps its state in static fields. */
+    /** Loads the tools anew. */
     private static final class FreshTools extends ClassLoader {
         FreshTools() {
             super(BatchDump.class.getClassLoader());

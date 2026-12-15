@@ -22,7 +22,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.server.level.ServerPlayer;
 import org.jspecify.annotations.Nullable;
 
-/** Sends packets plugins build to a player, written by the Minecraft codec and sent by Rust. */
+/** Sends packets plugins build to a player. */
 public final class PacketSender {
 
     /** The host call that sends ready frames to one player. */
@@ -30,7 +30,7 @@ public final class PacketSender {
 
     // Drops the frames Rust keeps for further players.
     private static final int PACKETS_FORGET = 166;
-    // The frame count that stands for the frames Rust keeps, and the answer when it has none.
+    // The frame count that stands for the frames Rust keeps.
     private static final int KEPT = -1;
     private static final int NOT_KEPT = -4;
 
@@ -67,14 +67,14 @@ public final class PacketSender {
         }
     }
 
-    /** Sends a play packet to a player, with nothing sent to a player who left. */
+    /** Sends a play packet to a player. */
     public static void send(ServerPlayer player, Packet<?> packet) {
         Written known = packet instanceof Record ? WRITTEN.get(packet) : null;
         Written written = known != null ? known : write(packet);
         if (written == null) {
             return;
         }
-        // A plugin that wraps the channel gets this very object back, not a copy read from the frames.
+        // A plugin that wraps the channel gets this very object back.
         PlayerChannel channel = PlayerChannels.of(player.getUUID());
         VanillaLayer.Session session = channel != null && channel.isWrapped()
                 && channel.session() instanceof VanillaLayer.Session s ? s : null;
@@ -107,7 +107,7 @@ public final class PacketSender {
         return written;
     }
 
-    // Rust keeps the frames from the second player on, so the next ones only need the key.
+    // Rust keeps the frames from the second player on.
     private static HostCall.Result deliver(int player, Written written, boolean again) {
         if (again && written.inRust) {
             Wire.Writer w = new Wire.Writer().i32(player).i64(written.key).i32(KEPT);
@@ -128,7 +128,7 @@ public final class PacketSender {
         return result;
     }
 
-    /** Writes the frames of a play packet for the client, a varint id then the body each. */
+    /** Writes the frames of a play packet for the client. */
     public static void frames(Packet<?> packet, List<byte[]> out) {
         Protocols.Table table = VanillaRuntime.protocols().table(Protocols.PLAY, Protocols.CLIENTBOUND);
         if (packet instanceof BundlePacket<?> bundle) {

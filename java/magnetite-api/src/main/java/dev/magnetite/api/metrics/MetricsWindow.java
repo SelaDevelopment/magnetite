@@ -1,6 +1,6 @@
 package dev.magnetite.api.metrics;
 
-/** Rolling sample windows, counted in ticks. A lagging server covers more wall time. */
+/** Rolling sample windows. A lagging server covers more wall time. */
 public enum MetricsWindow {
     /** Last 100 ticks. */
     SECONDS_5(100),

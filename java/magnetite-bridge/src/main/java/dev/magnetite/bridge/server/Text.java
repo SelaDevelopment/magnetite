@@ -12,7 +12,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 /** Component conversions used at the bridge boundary. */
 public final class Text {
 
-    // Web links in legacy messages, the pattern CraftBukkit uses, without trailing punctuation.
+    // Web links in legacy messages.
     private static final Pattern LINK = Pattern.compile(
             "(?:https?://)?[-\\w_.]{2,}\\.[a-z]{2,4}.*?(?=[.?!,;:]?(?:\\s|$))", Pattern.CASE_INSENSITIVE);
     private static final TextReplacementConfig LINKS = TextReplacementConfig.builder()
@@ -35,7 +35,7 @@ public final class Text {
     private Text() {
     }
 
-    /** Parses a legacy message the way CraftBukkit sends one, with web links clickable. */
+    /** Parses a legacy message the way CraftBukkit sends one. */
     public static Component fromLegacyMessage(String legacy) {
         Component c = fromLegacy(legacy);
         return legacy.indexOf('.') < 0 ? c : c.replaceText(LINKS);
@@ -46,7 +46,7 @@ public final class Text {
         return LegacyComponentSerializer.legacySection().deserialize(legacy);
     }
 
-    /** Renders a component as legacy section sign text, hex colors with their six digits. */
+    /** Renders a component as legacy section sign text. */
     public static String toLegacy(Component component) {
         return HEX.serialize(component);
     }
@@ -66,14 +66,14 @@ public final class Text {
         return PlainTextComponentSerializer.plainText().serialize(component);
     }
 
-    // Section sign codes with hex colors, which the Rust console turns into terminal colors.
+    // Section sign codes with hex colors.
     private static final LegacyComponentSerializer HEX = LegacyComponentSerializer.builder()
             .character(LegacyComponentSerializer.SECTION_CHAR)
             .hexColors()
             .useUnusualXRepeatedCharacterHexFormat()
             .build();
 
-    /** Renders a component for the console, keeping its colors as section sign codes. */
+    /** Renders a component for the console. */
     public static String toConsole(Component component) {
         return HEX.serialize(component);
     }

@@ -1,4 +1,4 @@
-// Minecraft formatting codes in console lines, turned into ANSI colors or stripped.
+// Minecraft formatting codes in console lines.
 
 use tracing::Level;
 
@@ -8,7 +8,7 @@ const SECTION: char = '\u{a7}';
 /// Ends every colored line so the next one starts plain.
 const RESET: &str = "\x1b[0m";
 
-/// Whether a terminal shows colors, off with NO_COLOR or a dumb terminal, on with FORCE_COLOR.
+/// Whether a terminal shows colors.
 pub(crate) fn wanted(var: impl Fn(&str) -> Option<String>, terminal: bool) -> bool {
     if var("NO_COLOR").is_some_and(|v| !v.is_empty()) {
         return false;
@@ -23,7 +23,7 @@ pub(crate) fn wanted(var: impl Fn(&str) -> Option<String>, terminal: bool) -> bo
     terminal || var("P_SERVER_UUID").is_some()
 }
 
-/// Turns on ANSI escapes in the Windows console, false when it cannot show them.
+/// Turns on ANSI escapes in the Windows console.
 #[cfg(windows)]
 pub(crate) fn enable() -> bool {
     use windows_sys::Win32::System::Console::{
@@ -34,7 +34,7 @@ pub(crate) fn enable() -> bool {
     unsafe {
         let out = GetStdHandle(STD_OUTPUT_HANDLE);
         let mut mode = 0;
-        // Output that is not a console, such as a pipe, passes the escapes on untouched.
+        // Output that is not a console.
         if GetConsoleMode(out, &mut mode) == 0 {
             return true;
         }
@@ -48,13 +48,13 @@ pub(crate) fn enable() -> bool {
     true
 }
 
-/// One formatting code, or None when the character after the section sign is not a code.
+/// One formatting code.
 fn code(c: char) -> Option<char> {
     let c = c.to_ascii_lowercase();
     matches!(c, '0'..='9' | 'a'..='f' | 'k'..='o' | 'r' | 'x').then_some(c)
 }
 
-/// Removes formatting codes, for the log file and terminals without colors.
+/// Removes formatting codes.
 pub(crate) fn strip(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut chars = line.chars().peekable();
@@ -68,7 +68,7 @@ pub(crate) fn strip(line: &str) -> String {
     out
 }
 
-/// The ANSI escape of a color or format code, the sixteen colors.
+/// The ANSI escape of a color or format code.
 fn escape(code: char) -> &'static str {
     match code {
         '0' => "\x1b[0;30m",
@@ -96,7 +96,7 @@ fn escape(code: char) -> &'static str {
     }
 }
 
-/// The color a whole line starts in, yellow for warnings and red for errors.
+/// The color a whole line starts in.
 fn base(level: Level) -> &'static str {
     match level {
         Level::ERROR => "\x1b[31;1m",
@@ -149,7 +149,7 @@ pub(crate) fn colorize(line: &str, level: Level) -> String {
                 out.push_str(base);
             }
             'x' => {
-                // A hex color takes six more section sign pairs, a broken one is dropped like an unknown code.
+                // A hex color takes six more section sign pairs.
                 if let Some((r, g, b)) = hex(&body[i..]) {
                     out.push_str(&format!("\x1b[0;38;2;{r};{g};{b}m"));
                     i += 6 * (SECTION.len_utf8() + 1);

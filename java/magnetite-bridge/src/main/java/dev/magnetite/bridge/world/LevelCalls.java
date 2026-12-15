@@ -23,22 +23,22 @@ import org.bukkit.entity.Entity;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** Host calls behind the general World, Block, Chunk and BlockType methods, ops 85 to 91. */
+/** Host calls behind the general World, Block, Chunk and BlockType methods. */
 public final class LevelCalls {
 
-    /** Fact bit, lava can set the block alight. */
+    /** Lava can set the block alight. */
     public static final int FLAMMABLE = 1;
-    /** Fact bit, fire can burn the block away. */
+    /** Fire can burn the block away. */
     public static final int BURNABLE = 2;
-    /** Fact bit, the block falls like sand. */
+    /** The block falls like sand. */
     public static final int GRAVITY = 4;
-    /** Fact bit, the block class handles a use. */
+    /** The block class handles a use. */
     public static final int INTERACTABLE = 8;
-    /** Fact bit, the block has collision. */
+    /** The block has collision. */
     public static final int COLLISION = 16;
-    /** Fact bit, the default state conducts redstone like a full block. */
+    /** The default state conducts redstone like a full block. */
     public static final int OCCLUDING = 32;
-    /** Fact bit, drops need the right tool. */
+    /** Drops need the right tool. */
     public static final int REQUIRES_TOOL = 64;
 
     // Kinds of the block query, action, world action, chunk, locate and settings operations.
@@ -67,57 +67,57 @@ public final class LevelCalls {
     public static final int ACT_FLUID_TICK = 3;
     /** A configured tree feature. */
     static final int ACT_TREE = 4;
-    /** World action kind, the lightning rod near a block. */
+    /** World action kind. */
     static final int W_LIGHTNING_ROD = 4;
-    /** World action kind, where a thunderstorm strikes near a block. */
+    /** World action kind. */
     static final int W_LIGHTNING_TARGET = 5;
-    /** Settings kind, reads the day clock rate. */
+    /** Reads the day clock rate. */
     static final int S_CLOCK_RATE = 4;
-    /** Settings kind, sets the day clock rate. */
+    /** Sets the day clock rate. */
     static final int S_SET_CLOCK_RATE = 5;
-    /** Settings kind, reads the clear, rain and thunder timers. */
+    /** Reads the clear, rain and thunder timers. */
     static final int S_WEATHER = 6;
-    /** Settings kind, sets one weather timer. */
+    /** Sets one weather timer. */
     static final int S_SET_WEATHER_TIME = 7;
 
-    /** Chunk kind, tells whether a chunk is forced. */
+    /** Tells whether a chunk is forced. */
     static final int C_FORCED = 0;
-    /** Chunk kind, forces or frees a chunk. */
+    /** Forces or frees a chunk. */
     static final int C_SET_FORCED = 1;
-    /** Chunk kind, lists the forced chunks. */
+    /** Lists the forced chunks. */
     static final int C_FORCED_LIST = 2;
-    /** Chunk kind, adds a plugin ticket. */
+    /** Adds a plugin ticket. */
     static final int C_TICKET_ADD = 3;
-    /** Chunk kind, removes a plugin ticket. */
+    /** Removes a plugin ticket. */
     static final int C_TICKET_REMOVE = 4;
-    /** Chunk kind, removes every ticket of a plugin. */
+    /** Removes every ticket of a plugin. */
     static final int C_TICKETS_CLEAR = 5;
-    /** Chunk kind, lists the plugin tickets. */
+    /** Lists the plugin tickets. */
     static final int C_TICKET_LIST = 6;
-    /** Chunk kind, unloads a chunk. */
+    /** Unloads a chunk. */
     static final int C_UNLOAD = 7;
-    /** Chunk kind, loads a chunk. */
+    /** Loads a chunk. */
     static final int C_LOAD = 8;
-    /** Chunk kind, reads the inhabited time. */
+    /** Reads the inhabited time. */
     static final int C_INHABITED = 9;
-    /** Chunk kind, sets the inhabited time. */
+    /** Sets the inhabited time. */
     static final int C_SET_INHABITED = 10;
-    /** Chunk kind, reads the load level. */
+    /** Reads the load level. */
     static final int C_LOAD_LEVEL = 11;
-    /** Chunk kind, reads the plugin data. */
+    /** Reads the plugin data. */
     static final int C_VALUES = 12;
-    /** Chunk kind, writes the plugin data. */
+    /** Writes the plugin data. */
     static final int C_SET_VALUES = 13;
-    /** Chunk kind, tells whether a chunk was generated. */
+    /** Tells whether a chunk was generated. */
     static final int C_GENERATED = 14;
 
-    /** Locate kind, structures by name or tag. */
+    /** Structures by name or tag. */
     static final int L_STRUCTURES = 0;
-    /** Locate kind, structures by structure type. */
+    /** Structures by structure type. */
     static final int L_STRUCTURE_TYPE = 1;
-    /** Locate kind, biomes. */
+    /** Biomes. */
     static final int L_BIOME = 2;
-    /** Locate kind, points of interest. */
+    /** Points of interest. */
     static final int L_POI = 3;
 
     private static volatile @Nullable Map<NamespacedKey, Facts> facts;
@@ -125,7 +125,7 @@ public final class LevelCalls {
     private LevelCalls() {
     }
 
-    /** Facts of a block type shared by its states, with the push reaction in vanilla order. */
+    /** Facts of a block type shared by its states. */
     public record Facts(float hardness, float resistance, float friction, float speed, float jump, int flags,
             int push, String instrument) {
 
@@ -135,7 +135,7 @@ public final class LevelCalls {
         }
     }
 
-    /** Returns the facts of a block, read from Rust once, or null when Rust cannot answer. */
+    /** Returns the facts of a block. */
     public static @Nullable Facts facts(NamespacedKey block) {
         Map<NamespacedKey, Facts> known = facts;
         if (known == null) {
@@ -163,7 +163,7 @@ public final class LevelCalls {
         return known.get(block);
     }
 
-    /** Returns the index of a face, six for the block, or minus one for faces between axes. */
+    /** Returns the index of a face. */
     static int face(BlockFace face) {
         return switch (face) {
             case DOWN -> 0;
@@ -198,7 +198,7 @@ public final class LevelCalls {
         return out;
     }
 
-    /** Reads the break progress per tick a player makes on a block, zero if Rust cannot say. */
+    /** Reads the break progress per tick a player makes on a block. */
     static float breakSpeed(MagnetiteWorld world, int x, int y, int z, int player) {
         HostCall.Result r = world.call(HostCall.BLOCK_QUERY, at(Q_BREAK_SPEED, x, y, z).i32(player).toBytes(),
                 block(x, y, z));
@@ -231,7 +231,7 @@ public final class LevelCalls {
         return climate(world, at(Q_CLIMATE, x, y, z), block(x, y, z));
     }
 
-    /** Reads the climate a biome has at a block for a sea level, without reading the world. */
+    /** Reads the climate a biome has at a block for a sea level. */
     static double @Nullable [] climate(MagnetiteWorld world, int x, int y, int z, int biome, int seaLevel) {
         return climate(world, at(Q_CLIMATE, x, y, z).i32(biome).i32(seaLevel), block(x, y, z));
     }
@@ -255,7 +255,7 @@ public final class LevelCalls {
         return w.i64(Double.doubleToLongBits(v));
     }
 
-    /** Strikes a lightning bolt, visual only when it just flashes. */
+    /** Strikes a lightning bolt. */
     static @Nullable Entity lightning(MagnetiteWorld world, Location at, boolean visual) {
         Wire.Writer w = new Wire.Writer().i32(W_LIGHTNING);
         dbl(dbl(dbl(w, at.getX()), at.getY()), at.getZ()).i32(visual ? 1 : 0);
@@ -263,7 +263,7 @@ public final class LevelCalls {
         return r.ok() ? MagnetiteMob.fromRecord(r.reader()) : null;
     }
 
-    /** Makes an explosion, returning false when a rule or a plugin stopped it. */
+    /** Makes an explosion. */
     static boolean explode(MagnetiteWorld world, double x, double y, double z, float power, boolean fire,
             boolean breaks, int source, boolean spare) {
         Wire.Writer w = new Wire.Writer().i32(W_EXPLODE);
@@ -273,7 +273,7 @@ public final class LevelCalls {
         return r.ok() && r.reader().i32() != 0;
     }
 
-    /** Sends a vanilla level event, with a negative radius reaching every player of the world. */
+    /** Sends a vanilla level event. */
     static void levelEvent(int world, int event, int x, int y, int z, int data, double radius, int target,
             String song) {
         Wire.Writer w = at(W_LEVEL_EVENT, event, x, y).i32(z).i32(data).i32(0);
@@ -300,7 +300,7 @@ public final class LevelCalls {
     record Found(int x, int y, int z, String name) {
     }
 
-    /** Finds the nearest structure or biome, or null when there is none. */
+    /** Finds the nearest structure or biome. */
     static @Nullable Found locate(MagnetiteWorld world, int kind, Location origin, int radius, int[] extra,
             List<String> names) {
         Wire.Writer w = at(kind, origin.getBlockX(), origin.getBlockY(), origin.getBlockZ()).i32(radius);
@@ -323,11 +323,11 @@ public final class LevelCalls {
         return new Found(in.i32(), in.i32(), in.i32(), in.text());
     }
 
-    /** Spawn settings of a world, with limits of minus one meaning the vanilla cap. */
+    /** Spawn settings of a world. */
     record Spawn(int[] limits, int[] vanilla, long[] ticks, int flags) {
     }
 
-    /** Reads the spawn settings of a world, vanilla ones when Rust cannot answer. */
+    /** Reads the spawn settings of a world. */
     static Spawn spawn(MagnetiteWorld world) {
         int[] limits = new int[7];
         int[] vanilla = {70, 10, 15, 5, 5, 5, 20};
@@ -347,13 +347,13 @@ public final class LevelCalls {
         return new Spawn(limits, vanilla, ticks, in.i32());
     }
 
-    /** Changes one spawn setting, with field zero limit, one ticks and two flags. */
+    /** Changes one spawn setting. */
     static void setSpawn(MagnetiteWorld world, int field, int category, long value) {
         HostCall.call(HostCall.WORLD_SETTINGS, world.rustId(),
                 new Wire.Writer().i32(S_SET_SPAWN).i32(field).i32(category).i64(value).toBytes());
     }
 
-    /** Saves the worlds, optionally waiting for the files. */
+    /** Saves the worlds. */
     static void save(MagnetiteWorld world, boolean flush) {
         HostCall.call(HostCall.WORLD_SETTINGS, world.rustId(), new Wire.Writer().i32(S_SAVE).i32(flush ? 1 : 0)
                 .toBytes());
@@ -418,7 +418,7 @@ public final class LevelCalls {
         return 0;
     }
 
-    /** Returns the jukebox song a record effect plays, empty for other effects. */
+    /** Returns the jukebox song a record effect plays. */
     static String effectSong(Effect effect, @Nullable Object data) {
         if (effect != Effect.RECORD_PLAY || data == null) {
             return "";

@@ -31,7 +31,7 @@ val apiBases = linkedMapOf(
     "org.bukkit.Chunk" to "AbstractChunk",
     "org.bukkit.block.Block" to "AbstractBlock",
     "org.bukkit.generator.LimitedRegion" to "AbstractLimitedRegion",
-    // Forwarding bases hand every call to one method, for real classes that stand in for proxies.
+    // Forwarding bases hand every call to one method.
     "org.bukkit.inventory.meta.SkullMeta" to "ForwardingSkullMeta:forward",
     "org.bukkit.block.Skull" to "ForwardingSkull:forward",
 )
@@ -60,7 +60,7 @@ val apiGen: Configuration by configurations.creating {
 
 dependencies {
     implementation(project(":magnetite-api"))
-    // The version the 26.4 version manifest lists. Compile only, never bundled.
+    // The version the 26.4 version manifest lists.
     compileOnly("com.mojang:authlib:13.0.85") {
         isTransitive = false
     }
@@ -69,12 +69,12 @@ dependencies {
     compileOnly(fileTree(vanillaLibraries) {
         include("**/datafixerupper-*.jar", "**/logging-*.jar")
     })
-    // Routes SLF4J and the Log4j API, both exposed by paper-api, into java.util.logging.
+    // Routes SLF4J and the Log4j API.
     runtimeOnly("org.slf4j:slf4j-jdk14:2.0.20")
     runtimeOnly("org.apache.logging.log4j:log4j-to-jul:2.26.1")
     // Paper ships the SQLite driver on its class path and plugins open it.
     runtimeOnly("org.xerial:sqlite-jdbc:3.54.1.0")
-    // Paper ships the MySQL driver too, so plugins that open a jdbc:mysql URL find it.
+    // Paper ships the MySQL driver too.
     runtimeOnly("com.mysql:mysql-connector-j:26.10.0")
     // Paper ships json-simple on the server class path and older plugins use it.
     runtimeOnly("com.googlecode.json-simple:json-simple:1.1.1") {
@@ -82,12 +82,12 @@ dependencies {
     }
     // Paper ships the old commons-lang next to commons-lang3 and older plugins use it.
     runtimeOnly("commons-lang:commons-lang:2.6")
-    // The version Mojang's 26.4 server needs, above the one paper-api brings.
+    // The version Mojang's 26.4 server needs.
     runtimeOnly("org.apache.commons:commons-lang3:3.22.0")
-    // The version Mojang's 26.4 server needs for its login keys, above the one the Maven resolver brings.
+    // The version Mojang's 26.4 server needs for its login keys.
     runtimeOnly("commons-codec:commons-codec:1.23.0")
 
-    // The Maven resolver pieces that paper-api brings at run time, used to fetch plugin.yml libraries.
+    // The Maven resolver pieces that paper-api brings at run time.
     implementation("org.apache.maven.resolver:maven-resolver-connector-basic:1.9.18")
     implementation("org.apache.maven.resolver:maven-resolver-transport-http:1.9.18")
     // Apache 2.0 Netty for the per player channel facade. Paper ships it on its class path too.
@@ -119,7 +119,7 @@ val generateApiBases by tasks.registering(JavaExec::class) {
     doFirst { outDir.get().asFile.deleteRecursively() }
 }
 
-// The Minecraft release of this branch, read from the workspace metadata in the root Cargo.toml.
+// The Minecraft release of this branch.
 val minecraftRelease: Map<String, String> = run {
     val text = rootProject.layout.projectDirectory.file("../Cargo.toml").asFile.readText()
     val header = "[workspace.metadata.minecraft]"
@@ -186,7 +186,7 @@ tasks.named<Jar>("jar") {
 
 tasks.withType<Javadoc>().configureEach {
     (options as StandardJavadocDocletOptions).apply {
-        // Docs stay one line each, so the shared lint without the missing tag check applies.
+        // Docs stay one line each.
         addBooleanOption("Werror", true)
         windowTitle = "Magnetite Bridge"
         docTitle = "Magnetite Bridge ${project.version}"
@@ -226,7 +226,7 @@ val vanillaAbsentJar by tasks.registering(Jar::class) {
     from(vanillaAbsent.output)
 }
 
-// The server jar without its signature, for the vanilla tests.
+// The server jar without its signature.
 val vanillaUnsigned by tasks.registering(Zip::class) {
     archiveFileName.set("server-unsigned.jar")
     destinationDirectory.set(layout.buildDirectory.dir("vanilla"))
@@ -235,7 +235,7 @@ val vanillaUnsigned by tasks.registering(Zip::class) {
     }
 }
 
-// Everything the Rust host puts on the class path, plus the marker used only without authlib.
+// Everything the Rust host puts on the class path.
 val bundle by tasks.registering(Sync::class) {
     group = "distribution"
     description = "Copies the bridge jar and its runtime classpath into build/bundle."
@@ -248,7 +248,7 @@ val bundle by tasks.registering(Sync::class) {
         into("fallback")
     }
     into(layout.buildDirectory.dir("bundle"))
-    // Release binaries embed this folder, so a file left there by hand must never survive.
+    // Release binaries embed this folder.
     doNotTrackState("the bundle must hold exactly the bridge jar and its runtime classpath")
 }
 

@@ -36,7 +36,7 @@ public final class CommandTrees {
         try (VanillaContext _ = VanillaContext.load()) {
             Commands commands = Commands.createVanilla(Commands.CommandSelection.DEDICATED,
                     CommandBuildContext.simple(FeatureFlags.DEFAULT_FLAGS));
-            // Vanilla sends players the suggestion tree, not the full command tree.
+            // Vanilla sends players the suggestion tree.
             SuggestionBox box = commands.suggestionBox();
             Field dispatcherField = CommandBox.class.getDeclaredField("dispatcher");
             dispatcherField.setAccessible(true);
@@ -61,7 +61,7 @@ public final class CommandTrees {
         }
     }
 
-    // Node requirements only read the permission set, so the rest of the context can stay empty.
+    // Node requirements only read the permission set.
     private static SuggestionContext permissionsOnly(PermissionSet permissions) {
         return (SuggestionContext) Proxy.newProxyInstance(CommandTrees.class.getClassLoader(), new Class<?>[] {SuggestionContext.class},
             (proxy, method, a) -> {

@@ -33,7 +33,7 @@ pub enum BatchOp {
     Fill {
         /// Lowest corner.
         min: BlockPos,
-        /// Highest corner, inclusive.
+        /// Highest corner.
         max: BlockPos,
         /// New state.
         state: BlockState,
@@ -56,7 +56,7 @@ impl BatchOp {
 /// Callback run once a batch is applied.
 pub type BatchCallback = Box<dyn FnOnce(BatchReport) + Send>;
 
-/// A bulk block edit for one world, applied natively in the order the edits were added.
+/// A bulk block edit for one world.
 pub struct BlockBatch {
     world: WorldId,
     ops: Vec<BatchOp>,
@@ -126,7 +126,7 @@ impl BlockBatch {
         self.ops.is_empty()
     }
 
-    /// Total blocks written, counting overlaps more than once.
+    /// Total blocks written.
     pub fn block_count(&self) -> u64 {
         self.ops.iter().map(BatchOp::block_count).sum()
     }
@@ -168,7 +168,7 @@ impl fmt::Debug for BlockBatch {
 /// Receipt for a submitted batch.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BatchReceipt {
-    /// Batch id, repeated in the report.
+    /// Batch id.
     pub batch_id: u64,
     /// Blocks the batch will write.
     pub blocks: u64,

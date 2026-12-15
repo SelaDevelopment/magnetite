@@ -14,11 +14,11 @@ pub const COMMAND_BLOCK: &str = "minecraft:command_block";
 /// How a command block runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CommandMode {
-    /// A chain block, run by the block behind it.
+    /// A chain block.
     Sequence,
-    /// A repeating block, every tick while active.
+    /// A repeating block.
     Auto,
-    /// An impulse block, once per activation.
+    /// An impulse block.
     Redstone,
 }
 
@@ -42,7 +42,7 @@ impl CommandMode {
     }
 }
 
-/// The mode of a command block state, none for other blocks.
+/// The mode of a command block state.
 pub fn command_mode(s: u32) -> Option<CommandMode> {
     Some(match state::name(s) {
         "minecraft:command_block" => CommandMode::Redstone,
@@ -78,7 +78,7 @@ pub fn command_success(be: &BlockEntity) -> i32 {
         .map_or(0, |v| v as i32)
 }
 
-/// The data of a new command block entity, automatic only for chain blocks.
+/// The data of a new command block entity.
 pub fn fresh_command_data(s: u32) -> Compound {
     let mut c = Compound::new();
     c.insert("Command".into(), Tag::String(String::new()));
@@ -203,7 +203,7 @@ impl Behaviour for CommandBlock {
     }
 
     fn placed_by(&self, level: &mut dyn Level, s: u32, pos: Pos, _player: Option<i32>) {
-        // An item without block entity data leaves the fresh data, which then follows the rules.
+        // An item without block entity data leaves the fresh data.
         let fresh = level
             .block_entity(pos)
             .is_some_and(|b| b.data == fresh_command_data(s));
@@ -246,7 +246,7 @@ impl Behaviour for CommandBlock {
     }
 }
 
-/// Mob spawner blocks, whose block entity ticks in the game.
+/// Mob spawner blocks.
 pub struct SpawnerBlock;
 
 impl Behaviour for SpawnerBlock {

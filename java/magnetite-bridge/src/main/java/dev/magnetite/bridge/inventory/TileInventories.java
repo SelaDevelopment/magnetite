@@ -20,7 +20,7 @@ import org.bukkit.inventory.LecternInventory;
 import org.bukkit.inventory.ShelfInventory;
 import org.jspecify.annotations.Nullable;
 
-/** Items and inventories of block states, live in the world or in the saved data of the state. */
+/** Items and inventories of block states. */
 public final class TileInventories {
 
     private static final String ITEMS = "Items";
@@ -29,17 +29,17 @@ public final class TileInventories {
     private TileInventories() {
     }
 
-    /** Returns the stack of a saved item, null for none. */
+    /** Returns the stack of a saved item. */
     public static @Nullable ItemStack item(@Nullable Object tag) {
         return tag == null ? null : ComponentStore.fromNbt(List.of(tag)).getFirst();
     }
 
-    /** Returns the saved form of a stack, null for an empty one. */
+    /** Returns the saved form of a stack. */
     public static @Nullable Object tag(@Nullable ItemStack stack) {
         return stack == null || stack.isEmpty() ? null : ComponentStore.toNbt(List.of(stack)).getFirst();
     }
 
-    /** Returns the stack in a slot of a saved item list, null for none. */
+    /** Returns the stack in a slot of a saved item list. */
     public static @Nullable ItemStack savedItem(Map<String, Object> data, int slot) {
         return item(entry(data, slot));
     }
@@ -74,7 +74,7 @@ public final class TileInventories {
         return null;
     }
 
-    /** Opens the live inventory of a placed container, null when the block is none. */
+    /** Opens the live inventory of a placed container. */
     public static @Nullable Inventory live(int world, int x, int y, int z, @Nullable InventoryHolder holder) {
         Inventory plain = BlockInventories.of(world, x, y, z, holder);
         return plain == null ? null : typed(plain, holder);
@@ -85,18 +85,18 @@ public final class TileInventories {
         return BlockInventories.half(world, x, y, z, left, holder);
     }
 
-    /** Creates an empty inventory of a container type that is not linked to a block, null for other types. */
+    /** Creates an empty inventory of a container type that is not linked to a block. */
     public static @Nullable Inventory menu(String kind, @Nullable InventoryHolder holder) {
         InventoryType type = BlockInventories.typeOf(kind);
         return type == null ? null : typed(new MagnetiteInventory(holder, type, sizeOf(type)), holder);
     }
 
-    // The crafter type counts the result slot, which the block does not save.
+    // The crafter type counts the result slot.
     private static int sizeOf(InventoryType type) {
         return type == InventoryType.CRAFTER ? 9 : type.getDefaultSize();
     }
 
-    /** Opens an inventory over the saved data of a container, null for a type without one. */
+    /** Opens an inventory over the saved data of a container. */
     public static @Nullable Inventory saved(String kind, Supplier<Map<String, Object>> data, Runnable changed,
             @Nullable InventoryHolder holder) {
         InventoryType type = BlockInventories.typeOf(kind);
@@ -114,7 +114,7 @@ public final class TileInventories {
         return typed(new MagnetiteInventory(holder, type, store), holder);
     }
 
-    /** Narrows an inventory to the interface of its type, such as FurnaceInventory. */
+    /** Narrows an inventory to the interface of its type. */
     public static Inventory typed(Inventory plain, @Nullable InventoryHolder holder) {
         Class<? extends Inventory> type = switch (plain.getType()) {
             case FURNACE, BLAST_FURNACE, SMOKER -> FurnaceInventory.class;
@@ -129,14 +129,14 @@ public final class TileInventories {
         return TypedInventories.narrow(plain, type, holder, new TypedInventories.Ref());
     }
 
-    /** Reads and writes the items in saved block entity data, a list of slots or one item under its own key. */
+    /** Reads and writes the items in saved block entity data. */
     private static final class Saved implements SlotStore.Mirror {
 
         private final Supplier<Map<String, Object>> data;
         private final Runnable changed;
         private final @Nullable String single;
         private final int size;
-        // What the slots were last made from, so the same data is not turned into items twice.
+        // What the slots were last made from.
         private byte[] seen = new byte[0];
         private byte[][] slots = new byte[0][];
 

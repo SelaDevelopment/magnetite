@@ -100,7 +100,7 @@ pub struct SetupCompression {
 }
 packet!(SetupCompression, Login, Clientbound, cb::SETUP_COMPRESSION);
 
-/// Asks the client to turn on connection options, answered by options applied.
+/// Asks the client to turn on connection options.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct ApplyOptions {
     /// Option flags.
@@ -109,7 +109,7 @@ pub struct ApplyOptions {
 packet!(ApplyOptions, Login, Clientbound, cb::APPLY_OPTIONS);
 
 empty_packet!(
-    /// The client turned on the options it was asked to, and both sides switch now.
+    /// The client turned on the options it was asked to.
     OptionsApplied
 );
 packet!(OptionsApplied, Login, Serverbound, sb::OPTIONS_APPLIED);
@@ -154,7 +154,7 @@ crate::state_copies!("Asks the client for a cookie." {
 crate::state_copies!("Cookie sent back by the client." {
     /// Cookie key.
     key: String,
-    /// Cookie data, absent if unknown.
+    /// Cookie data.
     payload: Option<ByteArray>,
 } =>
     CookieResponseLogin Login Serverbound sb::COOKIE_RESPONSE;
@@ -177,7 +177,7 @@ packet!(CustomQuery, Login, Clientbound, cb::CUSTOM_QUERY);
 #[derive(Debug, Clone, PartialEq)]
 pub struct CustomQueryAnswer {
     pub transaction_id: i32,
-    /// Payload, none if the client did not understand the query.
+    /// Payload.
     pub payload: Option<Vec<u8>>,
 }
 
@@ -308,7 +308,7 @@ pub(crate) fn samples(out: &mut Vec<crate::samples::Sample>) {
             payload: None,
         },
     );
-    // Vanilla discards query data, so samples carry none.
+    // Vanilla discards query data.
     add(
         out,
         "login/custom_query",

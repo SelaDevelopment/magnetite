@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicI32, AtomicI64, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
 use uuid::Uuid;
 
-/// Player state record fields, see jvm-abi.md.
+/// Player state record fields.
 pub(crate) mod field {
     pub const GAME_MODE: usize = 0;
     pub const PREVIOUS_GAME_MODE: usize = 1;
@@ -55,22 +55,22 @@ pub(crate) type Payload = (i32, String, Vec<u8>);
 /// Encoded command trees by operator level and plugin labels.
 type TreeCache = HashMap<(u8, Vec<String>, Vec<u8>), Arc<Vec<u8>>>;
 
-/// Online player as seen by plugins, shared with the player simulation.
+/// Online player as seen by plugins.
 pub(crate) struct HostPlayer {
     pub link: Arc<Link>,
     /// State record, flags and held slot live in their atomics.
     pub state: Mutex<[i64; PLAYER_STATE_LEN]>,
-    /// State flag bits, also written by tile workers.
+    /// State flag bits.
     pub flags: AtomicI64,
     /// Selected hotbar slot.
     pub held: AtomicI32,
     /// Client locale.
     pub locale: Mutex<String>,
-    /// Every client option the client sent last, none before the join applied them.
+    /// Every client option the client sent last.
     pub options: Mutex<Option<magnetite_protocol::packets::config::ClientInformation>>,
-    /// Mirror of the inventory for plugin reads, in vanilla slot order.
+    /// Mirror of the inventory for plugin reads.
     pub inventory: Mutex<Vec<ItemStack>>,
-    /// Ender chest, kept for the session.
+    /// Ender chest.
     pub ender: Mutex<Vec<ItemStack>>,
     /// Stack on the cursor as plugins set it.
     pub cursor: Mutex<ItemStack>,
@@ -88,7 +88,7 @@ pub(crate) struct HostPlayer {
     pub meta: Mutex<Arc<Vec<DataValue>>>,
 }
 
-// A client option as text by its info kind, three to ten like the Abi constants of the bridge.
+// A client option as text by its info kind.
 pub(crate) fn client_option(
     o: &magnetite_protocol::packets::config::ClientInformation,
     kind: i32,
@@ -170,7 +170,7 @@ impl HostPlayer {
         }
     }
 
-    /// Records a game mode change, false when it is already the mode.
+    /// Records a game mode change.
     pub fn change_mode(&self, mode: GameMode) -> bool {
         let mut s = self.state.lock();
         let id = mode.id() as i64;
@@ -219,7 +219,7 @@ pub(crate) struct GameHost {
     pub positions: RwLock<HashMap<i32, [f64; 5]>>,
     /// Teleports waiting for the commit phase.
     pub pending: Mutex<Vec<(i32, [f64; 5])>>,
-    /// Pending destinations, so plugins read their own writes.
+    /// Pending destinations.
     pub overlay: Mutex<HashMap<i32, [f64; 5]>>,
     /// Plugin log lines at error level.
     pub errors: AtomicUsize,
@@ -227,37 +227,37 @@ pub(crate) struct GameHost {
     pub lists: Arc<Mutex<Lists>>,
     /// The entity id counter.
     pub entity_ids: Arc<AtomicI32>,
-    /// The running bridge, for upcalls off the tick thread.
+    /// The running bridge.
     pub bridge: OnceLock<Bridge>,
-    /// The network layer, for server wide settings plugins change.
+    /// The network layer.
     pub net: OnceLock<Arc<magnetite_net::Net>>,
     /// The name to UUID cache and the profile service.
     pub profiles: OnceLock<Arc<crate::profiles::Profiles>>,
     /// Plugin messages from every player.
     pub inbox: Arc<SegQueue<Payload>>,
-    /// World info record, published each tick.
+    /// World info record.
     pub world: Mutex<[i64; WORLD_INFO_LEN]>,
     /// World info writes for the commit phase.
     pub world_writes: Mutex<Vec<(usize, i64)>>,
-    /// Block writes in worlds other than the overworld, by dimension id.
+    /// Block writes in worlds other than the overworld.
     pub dim_writes: Mutex<Vec<(u8, [i32; 3], u32)>>,
     /// Dimensions whose world is loaded right now.
     pub worlds_loaded: crate::worlds::DimSet,
-    /// Every world of the server, loaded or not.
+    /// Every world of the server.
     pub world_list: RwLock<Arc<Vec<crate::worlds::HostWorld>>>,
     /// Spawn changes plugins made to worlds with their own spawn.
     pub spawn_writes: Mutex<Vec<(u8, [i32; 3], f32)>>,
     /// Block writes for the commit phase.
     pub block_writes: Mutex<Vec<([i32; 3], u32)>>,
-    /// Block writes that run vanilla neighbour updates, applied in the main window.
+    /// Block writes that run vanilla neighbour updates.
     pub physics_writes: Mutex<Vec<([i32; 3], u32)>>,
-    /// Pending block states by dimension id, so plugins read their own writes.
+    /// Pending block states by dimension id.
     pub block_overlay: crate::worlds::PerDim<Mutex<HashMap<[i32; 3], u32>>>,
     /// Loaded chunk keys.
     pub loaded: RwLock<Arc<Vec<i64>>>,
-    /// Last tick durations in nanoseconds, newest first.
+    /// Last tick durations in nanoseconds.
     pub tick_times: Mutex<Vec<i64>>,
-    /// State fields written by plugins, applied in the commit phase.
+    /// State fields written by plugins.
     pub state_writes: Mutex<Vec<(i32, usize)>>,
     /// Player inventory slots written by plugins.
     pub inventory_writes: Mutex<Vec<(i32, usize, ItemStack)>>,
@@ -267,17 +267,17 @@ pub(crate) struct GameHost {
     pub shutdown: Mutex<Option<String>>,
     /// Encoded command trees by level and plugin labels.
     pub trees: Mutex<TreeCache>,
-    /// Plugin menu opens and closes, by player, op and record.
+    /// Plugin menu opens and closes.
     pub menu_ops: Mutex<Vec<(i32, i32, Vec<u8>)>>,
     /// Mirrors and queued writes of the ABI 4 host call.
     pub ops: Mutex<crate::host_ops::Ops>,
     /// Dimension index of each online player.
     pub player_dims: RwLock<HashMap<i32, u8>>,
-    /// Chat lines the Java chat pipeline holds, by ticket.
+    /// Chat lines the Java chat pipeline holds.
     pub chat_held: Mutex<HashMap<i32, crate::plugins::HeldChat>>,
-    /// Chat results from Java, sent in the next plugin sync.
+    /// Chat results from Java.
     pub chat_out: Mutex<Vec<crate::plugins::ChatOut>>,
-    /// Vanilla command lines plugins dispatched, by player or none for the console.
+    /// Vanilla command lines plugins dispatched.
     pub plugin_commands: Mutex<Vec<(Option<i32>, String)>>,
     /// Entity mirrors and queued entity writes of the entity host call.
     pub entity_ops: Mutex<crate::plugin_entity::EntityOps>,
@@ -287,23 +287,23 @@ pub(crate) struct GameHost {
     pub entity_api: Mutex<crate::plugin_entity_api::ApiOps>,
     /// Tick manager writes, resource resends and advancements plugins loaded.
     pub server_ops: Mutex<crate::plugin_server::ServerOps>,
-    /// Persistent data of online players as network NBT, saved as BukkitValues.
+    /// Persistent data of online players as network NBT.
     pub pdc: Mutex<HashMap<Uuid, Vec<u8>>>,
-    /// Recipes as players last got them, kept from the first plugin change until sent.
+    /// Recipes as players last got them.
     pub recipes_before: Mutex<Option<&'static magnetite_inventory::Recipes>>,
-    /// Set after the first data pack load, later loads are reloads.
+    /// Set after the first data pack load.
     pub packs_loaded: std::sync::atomic::AtomicBool,
     /// Plugin Brigadier nodes Java sent for the next command tree of a player.
     pub command_grafts: Mutex<HashMap<i32, Arc<crate::plugin_commands::Graft>>>,
-    /// Vanilla tree with every plugin command, walked to find signed command arguments.
+    /// Vanilla tree with every plugin command.
     pub plugin_tree: Arc<RwLock<Option<Arc<magnetite_command::Tree>>>>,
     /// Signed command arguments plugins hold and the sends they queued.
     pub signed: Mutex<crate::plugin_commands::SignedStore>,
     /// Players whose tab list entry changed since the last global phase.
     pub tab_dirty: Mutex<Vec<i32>>,
-    /// Top level vanilla commands with how each is allowed, for Java permission checks.
+    /// Top level vanilla commands with how each is allowed.
     pub command_roots: OnceLock<Vec<magnetite_command::RootCommand>>,
-    /// What the Java side last said it holds, for the memory command.
+    /// What the Java side last said it holds.
     pub java_memory: Mutex<Option<magnetite_command::JavaMemory>>,
     /// Packets plugins send to several players within this tick.
     pub kept_frames: Mutex<crate::plugin_packets::KeptFrames>,
@@ -724,7 +724,7 @@ impl magnetite_jvm::Host for GameHost {
             })
         };
         let ok = read(&mut missing);
-        // The main window loads chunks a plugin reads, so Java loads first and retries.
+        // The main window loads chunks a plugin reads.
         if ok && !missing.is_empty() && world_access::in_main_window() {
             return -2;
         }
@@ -981,13 +981,13 @@ impl magnetite_jvm::Host for GameHost {
 }
 
 impl GameHost {
-    /// Dimension id of a world id plugins pass, none for a world the server lacks.
+    /// Dimension id of a world id plugins pass.
     pub(crate) fn world_dim(&self, world: i32) -> Option<u8> {
         let d = u8::try_from(world).ok()?;
         (d == 0 || self.world_list.read().iter().any(|w| w.id == d)).then_some(d)
     }
 
-    // Spawn writes of a world other than the overworld, which keeps its own spawn.
+    // Spawn writes of a world other than the overworld.
     fn set_own_spawn(&self, world: i32, f: i32, value: i64) -> i32 {
         let Some(dim) = self.world_dim(world) else {
             return -1;

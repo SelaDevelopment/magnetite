@@ -19,7 +19,7 @@ import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.PluginLoadOrder;
 import org.jspecify.annotations.Nullable;
 
-/** A parsed paper-plugin.yml, with Paper's keys, defaults and dependency rules. */
+/** A parsed paper-plugin.yml. */
 public final class PaperPluginMeta implements PluginMeta {
 
     private static final Pattern NAME = Pattern.compile("^[A-Za-z0-9_.-]+$");
@@ -103,7 +103,7 @@ public final class PaperPluginMeta implements PluginMeta {
     /** Parses paper-plugin.yml bytes. */
     public static PaperPluginMeta parse(byte[] bytes) throws InvalidDescriptionException {
         YamlConfiguration yaml = new YamlConfiguration();
-        // Permission and plugin names hold dots, so paths split on a character no key uses.
+        // Permission and plugin names hold dots.
         yaml.options().pathSeparator(SEPARATOR);
         try {
             yaml.loadFromString(new String(bytes, StandardCharsets.UTF_8));
@@ -163,7 +163,7 @@ public final class PaperPluginMeta implements PluginMeta {
         return out;
     }
 
-    /** Builds the PluginDescriptionFile Paper hands to the plugin, without YAML commands. */
+    /** Builds the PluginDescriptionFile Paper hands to the plugin. */
     PluginDescriptionFile toDescription() {
         return new PluginDescriptionFile(name, name, provides, main, "", getPluginDependencies(),
                 getPluginSoftDependencies(), getLoadBeforePlugins(), version, Map.of(), description, authors,
@@ -191,12 +191,12 @@ public final class PaperPluginMeta implements PluginMeta {
         return folia;
     }
 
-    /** Returns the dependencies of the bootstrapper, keyed by plugin name. */
+    /** Returns the dependencies of the bootstrapper. */
     public Map<String, Dependency> bootstrapDependencies() {
         return bootstrapDependencies;
     }
 
-    /** Returns the dependencies of the plugin itself, keyed by plugin name. */
+    /** Returns the dependencies of the plugin itself. */
     public Map<String, Dependency> serverDependencies() {
         return serverDependencies;
     }
@@ -211,7 +211,7 @@ public final class PaperPluginMeta implements PluginMeta {
         return List.copyOf(out);
     }
 
-    /** Lists every required server dependency, whatever its load order. */
+    /** Lists every required server dependency. */
     public List<String> requiredServerDependencies() {
         List<String> out = new ArrayList<>();
         for (Map.Entry<String, Dependency> e : serverDependencies.entrySet()) {
@@ -222,7 +222,7 @@ public final class PaperPluginMeta implements PluginMeta {
         return out;
     }
 
-    /** Lists the plugins whose classes this one may load, from both dependency phases. */
+    /** Lists the plugins whose classes this one may load. */
     public List<String> classpathDependencies() {
         List<String> out = new ArrayList<>();
         for (Map<String, Dependency> deps : List.of(serverDependencies, bootstrapDependencies)) {

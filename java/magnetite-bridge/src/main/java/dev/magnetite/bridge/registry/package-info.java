@@ -1,4 +1,4 @@
-/** Registries for the RegistryAccess service, with entries named by paper-api constants. */
+/** Registries for the RegistryAccess service. */
 @NullMarked
 package dev.magnetite.bridge.registry;
 

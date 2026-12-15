@@ -1,4 +1,4 @@
-// Item meta records for plugins, holding name, lore, enchantments, damage and raw components.
+// Item meta records for plugins.
 
 use magnetite_entity::{item_from_nbt, item_to_nbt, text_from_tag};
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -6,7 +6,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ItemStack;
 use magnetite_text::Component;
 
-// Components Java owns through the generic trailer of the record, each as network NBT.
+// Components Java owns through the generic trailer of the record.
 const RAW: &[&str] = &[
     "custom_data",
     "attribute_modifiers",
@@ -165,7 +165,7 @@ pub(crate) fn set(stack: &ItemStack, r: &mut WireReader<'_>) -> Option<ItemStack
     if repair >= 0 {
         c.insert("repair_cost".into(), Tag::Int(repair));
     }
-    // Older records end here, newer ones carry the raw components Java manages.
+    // Older records end here.
     if !r.is_empty() {
         for key in RAW {
             c.shift_remove(*key);

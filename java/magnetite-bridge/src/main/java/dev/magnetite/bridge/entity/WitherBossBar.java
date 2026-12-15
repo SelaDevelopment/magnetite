@@ -12,7 +12,7 @@ import org.bukkit.boss.BossBar;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** The boss bar of a wither, read and changed through mob state properties. */
+/** The boss bar of a wither. */
 final class WitherBossBar implements BossBar {
 
     private static final int DARKEN = 1;

@@ -1,4 +1,4 @@
-// Magnetite's own server player under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+// Magnetite's own server player under the Minecraft name. Not Mojang code.
 package net.minecraft.server.level;
 
 import com.mojang.authlib.GameProfile;
@@ -16,11 +16,11 @@ import org.jspecify.annotations.Nullable;
 /** A server player. Plugins make their own to show players that exist only in packets. */
 public class ServerPlayer extends Player {
 
-    /** The game packet listener, which holds the connection. Set before plugins see an online player. */
+    /** The game packet listener. Set before plugins see an online player. */
     public ServerGamePacketListenerImpl connection;
     /** The game mode state. */
     public ServerPlayerGameMode gameMode;
-    /** The name in the player list of a player a plugin made, or null for the plain name. */
+    /** The name in the player list of a player a plugin made. */
     public @Nullable Component listName;
     private ClientInformation information;
     private int windows;
@@ -33,13 +33,13 @@ public class ServerPlayer extends Player {
         updateOptions(information);
     }
 
-    /** Never runs, the bridge allocates online players without a constructor. */
+    /** Never runs. */
     protected ServerPlayer() {
         super(null, null);
         throw new IllegalStateException();
     }
 
-    /** Returns the Bukkit player, which only online players have. */
+    /** Returns the Bukkit player. */
     public CraftPlayer getBukkitEntity() {
         throw new IllegalStateException(getGameProfile().name() + " exists only in packets and has no Bukkit player");
     }
@@ -107,7 +107,7 @@ public class ServerPlayer extends Player {
         return 0;
     }
 
-    /** Returns the chat session. Rust keeps chat keys, so plugins get none. */
+    /** Returns the chat session. Rust keeps chat keys. */
     public @Nullable RemoteChatSession getChatSession() {
         return null;
     }

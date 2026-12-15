@@ -1,4 +1,4 @@
-// Tests of ice, frosted ice and brittle ice.
+// Tests of ice.
 
 use super::spread_ice::{brittle_ice_step_on, ice_player_destroy, is_brittle_ice};
 use crate::level::{EntityRef, Level, Pos, flags};
@@ -188,10 +188,10 @@ fn brittle_ice_cracks_under_a_player() {
     assert_eq!(l.events[0].state, Some(brittle(0)));
     let t = l.l.block_ticks.iter().find(|t| t.3 == ICE).unwrap();
     assert_eq!((t.0 - l.l.time, t.4), (24, id));
-    // The scheduled tick works as a cooldown, so standing on it again does nothing.
+    // The scheduled tick works as a cooldown.
     brittle_ice_step_on(&mut l, ICE, &entity("minecraft:player", true), Some(false));
     assert_eq!(l.block(ICE), brittle(1));
-    // The tick itself does nothing, the next step cracks it again.
+    // The tick itself does nothing.
     l.l.run(24);
     assert_eq!(l.block(ICE), brittle(1));
     brittle_ice_step_on(&mut l, ICE, &entity("minecraft:player", true), Some(false));

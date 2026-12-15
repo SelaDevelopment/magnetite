@@ -1,4 +1,4 @@
-// Optional fine timing inside the slow tick phases, logged next to the tick stats.
+// Optional fine timing inside the slow tick phases.
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
@@ -146,13 +146,13 @@ const NAMES: [&str; COUNT] = [
 
 const COUNT: usize = Part::TrackLeft as usize + 1;
 
-// One counter per cache line, so threads adding to different parts do not collide.
+// One counter per cache line.
 #[repr(align(64))]
 struct Slot(AtomicU64);
 
 static ON: AtomicBool = AtomicBool::new(false);
 static SLOTS: [Slot; COUNT] = [const { Slot(AtomicU64::new(0)) }; COUNT];
-// The longest log line write since the last report, in nanoseconds.
+// The longest log line write since the last report.
 static LOG_MAX: AtomicU64 = AtomicU64::new(0);
 
 /// Notes how long writing one log line took.
@@ -172,14 +172,14 @@ pub(crate) fn enable(on: bool) {
     ON.store(on, Ordering::Relaxed);
 }
 
-/// Adds to a counted part, the packets one view sent for example.
+/// Adds to a counted part.
 pub(crate) fn count(part: Part, n: u64) {
     if n > 0 && ON.load(Ordering::Relaxed) {
         SLOTS[part as usize].0.fetch_add(n, Ordering::Relaxed);
     }
 }
 
-/// Times consecutive parts, doing nothing while the fine timing is off.
+/// Times consecutive parts.
 pub(crate) struct Clock(Option<Instant>);
 
 impl Clock {
@@ -198,7 +198,7 @@ impl Clock {
     }
 }
 
-// The part totals when the current tick began, and the parts of the slowest tick since the last report.
+// The part totals when the current tick began.
 struct Slowest {
     start: [u64; COUNT],
     ms: f32,
@@ -236,7 +236,7 @@ pub(crate) fn tick_end(ms: f32) {
     }
 }
 
-// The biggest timed parts of the slowest tick, then starts over.
+// The biggest timed parts of the slowest tick.
 fn slowest_parts() -> String {
     let mut s = SLOWEST.lock();
     let mut top: Vec<(&str, u64)> = NAMES
@@ -257,7 +257,7 @@ fn slowest_parts() -> String {
     line
 }
 
-/// Milliseconds per tick of every part since the last report. A star sums workers, a hash counts.
+/// Milliseconds per tick of every part since the last report. A star sums workers.
 pub(crate) fn report(ticks: u64) -> Option<String> {
     if !ON.load(Ordering::Relaxed) || ticks == 0 {
         return None;

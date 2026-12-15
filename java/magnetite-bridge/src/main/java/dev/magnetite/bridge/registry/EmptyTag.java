@@ -5,7 +5,7 @@ import org.bukkit.Keyed;
 import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
 
-/** A tag with no members, used for tags Rust does not send and on a version 1 table. */
+/** A tag with no members. */
 public final class EmptyTag<T extends Keyed> implements Tag<T> {
 
     private final NamespacedKey key;

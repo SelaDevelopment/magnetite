@@ -46,22 +46,22 @@ interface BlockMapper {
         }
     };
 
-    /** Returns the default state of a block material, minus one for a non block. */
+    /** Returns the default state of a block material. */
     int state(Material material);
 
     /** Returns the state of block data. */
     int state(BlockData data);
 
-    /** Returns the material of a state, AIR when unknown. */
+    /** Returns the material of a state. */
     Material material(int state);
 
     /** Returns the block data of a state. */
     BlockData data(int state);
 
-    /** Tells whether a state blocks motion, for the ocean floor heightmap. */
+    /** Tells whether a state blocks motion. */
     boolean solid(int state);
 
-    /** Returns the block entity type of a state, null for blocks without one. */
+    /** Returns the block entity type of a state. */
     @Nullable String tileKind(int state);
 
     /** Tells whether a state counts for a heightmap. */

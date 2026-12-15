@@ -1,4 +1,4 @@
-// A background thread that writes chunk data, so the tick thread never touches disk.
+// A background thread that writes chunk data.
 
 use crate::storage::RegionStorage;
 use magnetite_nbt::Compound;
@@ -42,7 +42,7 @@ struct Shared {
     idle: Condvar,
 }
 
-/// Asynchronous writes in front of a region folder, with reads that see queued writes.
+/// Asynchronous writes in front of a region folder.
 pub struct IoWorker {
     shared: Arc<Shared>,
     thread: Mutex<Option<JoinHandle<()>>>,
@@ -87,7 +87,7 @@ impl IoWorker {
         self.shared.wake.notify_one();
     }
 
-    /// Queues a write, replacing a queued one for the same chunk.
+    /// Queues a write.
     pub fn store(&self, x: i32, z: i32, payload: Arc<dyn Savable>) {
         self.put(x, z, Some(payload));
     }
@@ -97,7 +97,7 @@ impl IoWorker {
         self.put(x, z, None);
     }
 
-    /// Reads a chunk, preferring data that is queued but not yet written.
+    /// Reads a chunk.
     pub fn load(&self, x: i32, z: i32) -> Result<Option<Compound>> {
         let queued = {
             let st = self.shared.state.lock();
@@ -178,7 +178,7 @@ fn run(s: &Shared) {
         if st.pending.get(&key).is_some_and(|p| p.version == version) {
             st.pending.remove(&key);
         } else {
-            // Rewritten while saving, so it is queued again.
+            // Rewritten while saving.
             st.queue.push_back(key);
         }
         if st.pending.is_empty() {

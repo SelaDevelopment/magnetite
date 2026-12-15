@@ -8,13 +8,13 @@ use std::process::Command;
 /// Where to find Java, the bridge libraries and plugins.
 #[derive(Debug, Clone, Default)]
 pub struct JvmConfig {
-    /// Java home, empty means detect it.
+    /// Java home.
     pub java_home: Option<PathBuf>,
     /// Folder whose jars form the class path.
     pub libraries: PathBuf,
-    /// Jars put on the class path ahead of the folder, so a downloaded library wins by name.
+    /// Jars put on the class path ahead of the folder.
     pub extra_jars: Vec<PathBuf>,
-    /// Jars put on the class path after the folder, so bridge classes win over the same names.
+    /// Jars put on the class path after the folder.
     pub tail_jars: Vec<PathBuf>,
     /// System properties for the bridge.
     pub properties: Vec<(String, String)>,

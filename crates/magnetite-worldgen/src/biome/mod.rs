@@ -31,7 +31,7 @@ impl Biome {
         }
     }
 
-    /// Looks up a biome, an error for one neither vanilla nor a data pack has.
+    /// Looks up a biome.
     pub fn checked(name: &str) -> Res<Self> {
         let name = magnetite_data::biomes::full(name);
         magnetite_data::biomes::id_of(&name)
@@ -43,14 +43,14 @@ impl Biome {
     }
 }
 
-/// Ids of the biomes in a vanilla biome tag, empty for an unknown tag.
+/// Ids of the biomes in a vanilla biome tag.
 pub(crate) fn tag_ids(tag: &str) -> Vec<u32> {
     let mut names = Vec::new();
     let _ = biome_names(&Value::String(format!("#{tag}")), &mut names, 0);
     names.iter().map(|n| magnetite_world::biome_id(n)).collect()
 }
 
-// Biome names of a list or a biome tag, tags resolved from the biome tag files.
+// Biome names of a list or a biome tag.
 fn biome_names(v: &Value, out: &mut Vec<String>, depth: u32) -> Res<()> {
     match v {
         Value::Array(list) => {
@@ -151,7 +151,7 @@ impl ParameterList {
         })
     }
 
-    /// The preset by name, overworld or nether.
+    /// The preset by name.
     pub fn preset(name: &str) -> Res<Self> {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
         let bytes =
@@ -178,11 +178,11 @@ pub struct EndBiomes {
 
 /// Biomes a plugin picks.
 pub trait PluginBiomes: Send + Sync {
-    /// True when the plugin reads climate values, so they are sampled for it.
+    /// True when the plugin reads climate values.
     fn wants_climate(&self) -> bool;
-    /// Biome id at a quart position, with the six climate values when wanted.
+    /// Biome id at a quart position.
     fn biome(&self, qx: i32, qy: i32, qz: i32, climate: Option<[f32; 6]>) -> u32;
-    /// Biome ids of a chunk by quart y, then z, then x, with climate values per quart when wanted.
+    /// Biome ids of a chunk by quart y.
     fn chunk(
         &self,
         chunk_x: i32,
@@ -203,7 +203,7 @@ pub struct PluginSource {
     pub vanilla: Box<BiomeSource>,
 }
 
-// Biome of a network id, plains for ids the registry lacks.
+// Biome of a network id.
 fn biome_of_id(id: u32) -> Biome {
     let name = magnetite_data::biomes::name_of(id).unwrap_or("minecraft:plains");
     Biome {
@@ -232,7 +232,7 @@ pub enum BiomeSource {
     End(EndBiomes),
     /// A single biome.
     Fixed(Biome),
-    /// Biomes in diagonal stripes, with the quart shift of the stripe size.
+    /// Biomes in diagonal stripes.
     Checkerboard(Vec<Biome>, i32),
     /// A plugin biome provider.
     Plugin(PluginSource),
@@ -394,7 +394,7 @@ impl BiomeSource {
         }
     }
 
-    /// Biomes of a chunk column in section order, indexed by quart y, then z, then x.
+    /// Biomes of a chunk column in section order.
     pub fn fill_chunk(
         &self,
         router: &Router,
@@ -462,7 +462,7 @@ impl BiomeSource {
             .collect()
     }
 
-    // Biome ids of a chunk from a plugin provider, one call for the whole chunk.
+    // Biome ids of a chunk from a plugin provider.
     fn plugin_chunk(
         p: &PluginSource,
         router: &Router,
@@ -493,7 +493,7 @@ impl BiomeSource {
         ids
     }
 
-    /// Fills a chunk and returns the ids only, which skips the shared name clones.
+    /// Fills a chunk and returns the ids only.
     pub fn fill_chunk_ids(
         &self,
         router: &Router,

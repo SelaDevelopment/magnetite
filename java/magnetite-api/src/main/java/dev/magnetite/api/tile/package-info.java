@@ -1,4 +1,4 @@
-/** Lattice tiles are fixed squares of chunks, ticked in four checkerboard colors. */
+/** Lattice tiles are fixed squares of chunks. */
 @NullMarked
 package dev.magnetite.api.tile;
 

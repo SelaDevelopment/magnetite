@@ -44,7 +44,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.RegisteredListener;
 import org.jspecify.annotations.Nullable;
 
-/** Paper paper command with the subcommands that work on Magnetite, each with a permission. */
+/** Paper paper command with the subcommands that work on Magnetite. */
 final class PaperCommand extends Command {
 
     private static final String BASE_PERM = "bukkit.command.paper.";
@@ -192,7 +192,7 @@ final class PaperCommand extends Command {
         }
     }
 
-    // Magnetite keeps no Paper configuration files, so only the messages remain.
+    // Magnetite keeps no Paper configuration files.
     private static void reload(CommandSender sender) {
         Command.broadcastCommandMessage(sender, Component.text("Please note that this command is not supported and may cause issues.",
                 NamedTextColor.RED));
@@ -387,7 +387,7 @@ final class PaperCommand extends Command {
                 .append(Component.space())
                 .append(Component.text(parent.toString(), NamedTextColor.WHITE)));
         StringBuilder out = new StringBuilder();
-        // Handler lists do not know their event class, so each list goes by its position.
+        // Handler lists do not know their event class.
         int index = 0;
         for (HandlerList list : HandlerList.getHandlerLists()) {
             RegisteredListener[] listeners = list.getRegisteredListeners();

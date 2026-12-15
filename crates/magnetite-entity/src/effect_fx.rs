@@ -8,7 +8,7 @@ use magnetite_protocol::types::{MetaValue, Particle, ParticleOptions};
 /// Alpha of the particles of an ambient effect such as a beacon effect.
 const AMBIENT_ALPHA: u32 = 38;
 
-/// Effect color as vanilla MobEffect defines it, by name without the namespace.
+/// Effect color as vanilla MobEffect defines it.
 pub fn effect_color(name: &str) -> i32 {
     match name {
         "speed" => 3402751,
@@ -60,7 +60,7 @@ pub fn effect_color(name: &str) -> i32 {
 pub fn effect_particle(effect: i32, ambient: bool) -> Option<Particle> {
     let name = MOB_EFFECT.name(effect as u32)?;
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
-    // The omens and freezing show their own particle, every other effect a tinted swirl.
+    // The omens and freezing show their own particle.
     if matches!(short, "trial_omen" | "raid_omen" | "freezing") {
         return Some(Particle {
             kind: PARTICLE_TYPE.id(name)? as i32,
@@ -75,7 +75,7 @@ pub fn effect_particle(effect: i32, ambient: bool) -> Option<Particle> {
     })
 }
 
-/// Sound an effect plays where it lands, by name without the namespace.
+/// Sound an effect plays where it lands.
 pub fn added_sound(name: &str) -> Option<String> {
     matches!(name, "bad_omen" | "trial_omen" | "raid_omen" | "freezing")
         .then(|| format!("minecraft:event.mob_effect.{name}"))
@@ -148,7 +148,7 @@ impl<P> Entity<P> {
             .is_some_and(|i| self.mob_effects.iter().any(|f| f.effect == i as i32))
     }
 
-    /// Removes a running mob effect by name, true when it was present.
+    /// Removes a running mob effect by name.
     pub fn remove_mob_effect(&mut self, name: &str) -> bool {
         let Some(id) = MOB_EFFECT.id(name) else {
             return false;

@@ -5,7 +5,7 @@ import java.util.List;
 import org.bukkit.block.BlockFace;
 import org.jspecify.annotations.Nullable;
 
-/** The Bell methods, where the bell never resonates because raiders do not glow yet. */
+/** The Bell methods. */
 final class BellCode implements TileCode {
 
     // Faces in the order Rust numbers directions.

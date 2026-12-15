@@ -62,7 +62,7 @@ public final class ComponentRegistry implements Registry<DataComponentType> {
         } catch (RuntimeException e) {
             LOGGER.log(Level.WARNING, "Could not read the data component types, using the Paper ones", e);
         }
-        // The Paper types, for a table without the host call.
+        // The Paper types.
         Set<String> paper = new LinkedHashSet<>(ComponentAdapters.valuedNames());
         paper.addAll(ComponentAdapters.NON_VALUED);
         for (String name : paper) {

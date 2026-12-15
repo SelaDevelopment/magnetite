@@ -62,7 +62,7 @@ import org.bukkit.inventory.view.builder.LocationInventoryViewBuilder;
 import org.bukkit.inventory.view.builder.MerchantInventoryViewBuilder;
 import org.bukkit.plugin.Plugin;
 
-/** Menu type builders, typed views and the 26.4 events against a fake host. */
+/** Menu type builders. */
 @SuppressWarnings({"deprecation", "removal"})
 final class MenuViewHarness {
 
@@ -395,7 +395,7 @@ final class MenuViewHarness {
         assertEquals(1, op(ops.get(0)), "a failing validator closes the menu");
     }
 
-    // A close as Rust reports it, a plugin menu of one row holding one item.
+    // A close as Rust reports it.
     private static Wire.Writer closing(ItemStack first, int reason) {
         Wire.Writer w = new Wire.Writer().i32(STEVE).i32(1).i32(1).i32(9).bytes(ItemCodec.encode(first));
         for (int i = 1; i < 9; i++) {

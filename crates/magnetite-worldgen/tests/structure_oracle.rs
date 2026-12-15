@@ -18,7 +18,7 @@ fn dir_name(d: Option<Direction>) -> &'static str {
     d.map_or("-", Direction::name)
 }
 
-// Renders a start in the oracle format, one line per piece.
+// Renders a start in the oracle format.
 fn render(s: &StructureStart) -> Vec<String> {
     let b = &s.bbox;
     let mut out = vec![format!(

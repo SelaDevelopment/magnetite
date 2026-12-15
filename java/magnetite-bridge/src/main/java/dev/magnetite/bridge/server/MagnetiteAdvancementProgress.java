@@ -14,7 +14,7 @@ import org.bukkit.advancement.AdvancementProgress;
 import org.bukkit.advancement.AdvancementRequirement;
 import org.jspecify.annotations.Nullable;
 
-/** One player progress on one advancement, read live from Rust with awards queued and shown. */
+/** One player progress on one advancement. */
 public final class MagnetiteAdvancementProgress implements AdvancementProgress {
 
     private final int player;
@@ -28,7 +28,7 @@ public final class MagnetiteAdvancementProgress implements AdvancementProgress {
         this.advancement = advancement;
     }
 
-    // Awarded criteria with their times, with the changes made through this object.
+    // Awarded criteria with their times.
     private synchronized Map<String, Long> awarded() {
         PlayerData.Progress p = PlayerData.progress(player, advancement.getKey().toString());
         Map<String, Long> out = new LinkedHashMap<>(p == null ? Map.of() : p.awarded());

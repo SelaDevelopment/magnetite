@@ -10,7 +10,7 @@ import java.lang.reflect.Method;
 import org.bukkit.inventory.meta.SkullMeta;
 import org.jspecify.annotations.Nullable;
 
-/** Skull meta as a real class, so plugins can reflect on its profile field. */
+/** Skull meta as a real class. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class CraftMetaSkull extends ForwardingSkullMeta implements Forwarding {
 
@@ -22,9 +22,9 @@ public final class CraftMetaSkull extends ForwardingSkullMeta implements Forward
     private static final Method TO_STRING = Forwarding.method(Object.class, "toString");
 
     private final InvocationHandler handler;
-    // The game profile of the head, which plugins read and replace by reflection.
+    // The game profile of the head.
     private @Nullable GameProfile profile;
-    // The profile the handler holds, to tell a reflective write apart.
+    // The profile the handler holds.
     private @Nullable GameProfile held;
 
     /** Wraps an item meta handler. */

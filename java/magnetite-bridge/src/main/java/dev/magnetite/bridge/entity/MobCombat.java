@@ -12,10 +12,10 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
 import org.jspecify.annotations.Nullable;
 
-/** The combat tracker of a non player living entity, reset a while after the last hit. */
+/** The combat tracker of a non player living entity. */
 final class MobCombat {
 
-    // Ticks after the last hit when the combat ends, in combat with a living attacker and not.
+    // Ticks after the last hit when the combat ends.
     private static final int COMBAT_RESET = 300;
     private static final int DAMAGE_RESET = 100;
 
@@ -168,7 +168,7 @@ final class MobCombat {
         return custom != null ? custom : Component.translatable(e.getType().translationKey());
     }
 
-    // The message of the last hit, with its attacker when it has one.
+    // The message of the last hit.
     private synchronized Component deathMessage(LivingEntity victim) {
         if (entries.isEmpty()) {
             return Component.translatable("death.attack.generic", name(victim));

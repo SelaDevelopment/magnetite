@@ -7,15 +7,15 @@ use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 use std::collections::HashMap;
 
-/// Item stack by item name, the name must exist.
+/// Item stack by item name.
 pub(crate) fn stack(name: &str, count: i32) -> ItemStack {
     let id = magnetite_data::registries::ITEM.id(name).unwrap();
     ItemStack::new(id as i32, count)
 }
 
-/// A flat world with stone up to a ground height, everything above is air.
+/// A flat world with stone up to a ground height.
 pub struct TestLevel {
-    /// Written blocks, everything else follows the flat ground.
+    /// Written blocks.
     pub blocks: HashMap<Pos, u32>,
     /// Highest ground block.
     pub ground: i32,
@@ -40,7 +40,7 @@ pub struct TestLevel {
     pub raining: bool,
     /// Light level reported everywhere.
     pub light: i32,
-    /// Dimension name, the overworld when unset.
+    /// Dimension name.
     pub dim: Option<&'static str>,
     /// Entities loot tables find by id.
     pub party: Vec<magnetite_entity::loot::KillerGear>,

@@ -1,4 +1,4 @@
-// Wind charge bursts, the knockback explosions of wind charges and breezes.
+// Wind charge bursts.
 
 use crate::explosion::{Reader, exploded_positions_with, seen_percent};
 use crate::game::{Game, GameEntity};
@@ -27,7 +27,7 @@ pub(crate) struct Burst {
     pub source: i32,
     pub owner: Option<i32>,
     pub breeze: bool,
-    /// Settings of an enchantment explosion such as wind burst, none for wind charges.
+    /// Settings of an enchantment explosion such as wind burst.
     pub custom: Option<BurstSpec>,
 }
 
@@ -39,9 +39,9 @@ pub(crate) struct BurstSpec {
     pub sound: i32,
     pub small: i32,
     pub large: i32,
-    /// Damage it deals to entities, none for a pure push.
+    /// Damage it deals to entities.
     pub damage: Option<DamageSource>,
-    /// Block ids that stop the rays, none for the vanilla resistances.
+    /// Block ids that stop the rays.
     pub immune: Option<Vec<u32>>,
     /// What it does to blocks.
     pub interaction: ExplosionInteraction,
@@ -50,7 +50,7 @@ pub(crate) struct BurstSpec {
 }
 
 impl BurstSpec {
-    // True when it breaks blocks, so items and other block like entities feel it.
+    // True when it breaks blocks.
     fn destroys(&self) -> bool {
         matches!(
             self.interaction,
@@ -59,7 +59,7 @@ impl BurstSpec {
     }
 }
 
-// Blocks in this tag stop the rays, everything else lets them through.
+// Blocks in this tag stop the rays.
 fn wind_resistance(state: u32) -> Option<f32> {
     magnetite_block::ticking::in_tag(state, "minecraft:blocks_wind_charge_explosions")
         .then_some(3_600_000.0)
@@ -237,7 +237,7 @@ impl Game {
         self.blow_blocks(&ex, cells, keep, tnt_chains);
     }
 
-    // Pushes entities away from the burst, returns the knockback each player takes.
+    // Pushes entities away from the burst.
     fn wind_push(&mut self, b: &Burst, radius: f32) -> Vec<(i32, Vec3)> {
         let diameter = radius as f64 * 2.0;
         let area = Aabb::new(

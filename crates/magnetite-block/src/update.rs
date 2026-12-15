@@ -14,12 +14,12 @@ pub(crate) fn fluid_remainder(state: u32) -> u32 {
     }
 }
 
-/// Sets a block with vanilla side effects, true when the world changed.
+/// Sets a block with vanilla side effects.
 pub fn set_block(level: &mut dyn Level, pos: Pos, state: u32, flags: u32) -> bool {
     set_block_limited(level, pos, state, flags, flags::LIMIT)
 }
 
-/// Places a block like the setblock command, with shape updates from the neighbours.
+/// Places a block like the setblock command.
 pub fn command_set_block(level: &mut dyn Level, pos: Pos, state: u32, strict: bool) -> bool {
     let mut state = state;
     if strict {
@@ -190,7 +190,7 @@ fn queue(level: &mut dyn Level, update: Update) {
     }
 }
 
-// Position an update starts from, for the skipped chain message.
+// Position an update starts from.
 fn update_pos(update: &Update) -> Pos {
     match update {
         Update::Simple(p, _) | Update::Multi(p, ..) => *p,
@@ -243,7 +243,7 @@ fn for_each_updated(update: &Update, mut f: impl FnMut(Pos)) {
     }
 }
 
-// Runs one step of an update, true when more steps remain.
+// Runs one step of an update.
 fn run_next(level: &mut dyn Level, update: &mut Update) -> bool {
     match update {
         Update::Simple(pos, source) => {
@@ -315,7 +315,7 @@ pub fn update_neighbour_shapes(level: &mut dyn Level, pos: Pos, state: u32, fl: 
     }
 }
 
-/// Applies a shape update result, breaking the block when it became air.
+/// Applies a shape update result.
 pub fn update_or_destroy(level: &mut dyn Level, old: u32, new: u32, pos: Pos, fl: u32, limit: i32) {
     if new == old {
         return;
@@ -327,12 +327,12 @@ pub fn update_or_destroy(level: &mut dyn Level, old: u32, new: u32, pos: Pos, fl
     }
 }
 
-/// Breaks a block with particles and optional drops, true when something broke.
+/// Breaks a block with particles and optional drops.
 pub fn destroy_block(level: &mut dyn Level, pos: Pos, drop: bool, limit: i32) -> bool {
     destroy_block_by(level, pos, drop, None, limit)
 }
 
-/// Breaks a block for an entity, the game event source and the this entity of its loot.
+/// Breaks a block for an entity.
 pub fn destroy_block_by(
     level: &mut dyn Level,
     pos: Pos,

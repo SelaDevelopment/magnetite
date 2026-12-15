@@ -25,7 +25,7 @@ public final class PluginMerchant implements Merchant {
     private final Component title;
     private final List<MerchantRecipe> recipes = Collections.synchronizedList(new ArrayList<>());
     private volatile @Nullable Player trader;
-    // True once Rust showed the menu open, so a later closed answer ends the trading.
+    // True once Rust showed the menu open.
     private volatile boolean seenOpen;
 
     /** Creates a merchant. */
@@ -45,7 +45,7 @@ public final class PluginMerchant implements Merchant {
         TRADING.put(player.getEntityId(), this);
     }
 
-    /** Counts the trades made in plugin merchant menus, once per tick while any trades. */
+    /** Counts the trades made in plugin merchant menus. */
     public static void tick() {
         if (TRADING.isEmpty() || !HostCall.available()) {
             return;
@@ -60,7 +60,7 @@ public final class PluginMerchant implements Merchant {
         }
     }
 
-    /** Applies a trades call answer, per player the open menu flag and the trades it made. */
+    /** Applies a trades call answer. */
     static void apply(Wire.Reader in) {
         int n = in.i32();
         for (int i = 0; i < n; i++) {
@@ -92,7 +92,7 @@ public final class PluginMerchant implements Merchant {
         }
     }
 
-    /** Counts one trade of an offer, honoring listener limits. */
+    /** Counts one trade of an offer. */
     void traded(int offer, boolean counts, int max) {
         synchronized (recipes) {
             if (offer < 0 || offer >= recipes.size()) {
@@ -108,7 +108,7 @@ public final class PluginMerchant implements Merchant {
         }
     }
 
-    /** The plugin merchant a player trades with now, or null. */
+    /** The plugin merchant a player trades with now. */
     public static @Nullable PluginMerchant tradingWith(Player player) {
         PluginMerchant m = TRADING.get(player.getEntityId());
         Player p = m == null ? null : m.trader;

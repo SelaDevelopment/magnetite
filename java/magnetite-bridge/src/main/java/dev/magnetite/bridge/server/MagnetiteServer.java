@@ -191,14 +191,14 @@ import org.bukkit.util.permissions.DefaultPermissions;
 import org.jspecify.annotations.Nullable;
 import org.yaml.snakeyaml.Yaml;
 
-/** The Bukkit server, a CraftServer subclass because plugins read the CraftBukkit package. */
+/** The Bukkit server. */
 @SuppressWarnings({"deprecation", "removal"})
 public abstract class MagnetiteServer extends AbstractServer implements PluginHost {
 
     /** System property naming the plugins folder. */
     public static final String PLUGINS_PROPERTY = "magnetite.plugins";
 
-    /** System property naming the community adapters folder, whose jars load with the plugins. */
+    /** System property naming the community adapters folder. */
     public static final String ADAPTERS_PROPERTY = "magnetite.adapters";
 
     /** System property holding the player limit reported to plugins. */
@@ -206,9 +206,9 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     private final Logger logger = Logger.getLogger(NativeLogHandler.SERVER_LOGGER);
     private final File pluginsFolder;
-    // Community adapter jars that extend other plugins, none when Rust names no folder.
+    // Community adapter jars that extend other plugins.
     private final @Nullable File adaptersFolder = configuredAdapters();
-    // The server folder Rust runs in, which holds the level folder.
+    // The server folder Rust runs in.
     private final File worldContainer = new File(System.getProperty("magnetite.server-dir", "."));
     private final ServerConfig config;
     private final OfflinePlayerStore accounts;
@@ -217,7 +217,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     private final Queue<Runnable> internalTasks = new ConcurrentLinkedQueue<>();
     private final EventFlags flags;
     private final MagnetiteWorld world;
-    // Every world by Rust id, the overworld first.
+    // Every world by Rust id.
     private final ConcurrentSkipListMap<Integer, MagnetiteWorld> worldMap =
             new ConcurrentSkipListMap<>();
     private final PlayerRegistry players;
@@ -257,7 +257,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
     };
     private final MagnetiteScoreboardManager scoreboards = new MagnetiteScoreboardManager();
     private final MagnetiteHelpMap helpMap = new MagnetiteHelpMap(worldContainer);
-    // The commands.yml settings, the aliases section feeds the command map.
+    // The commands.yml settings.
     private volatile YamlConfiguration commandsConfig =
             new YamlConfiguration();
     private volatile int reloadCount;
@@ -324,7 +324,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         server.loadCommandsConfig();
         // Warns once at start when Mojang authlib is missing.
         Authlib.present();
-        // Mojang's classes start before plugins load, never while a class is being defined.
+        // Mojang's classes start before plugins load.
         VanillaMode.start(server.logger, pluginsFolder, server.adaptersFolder);
         ((CraftServer) server).startConsole();
         for (int id : Native.onlinePlayers()) {
@@ -340,7 +340,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (adapters != null && !adapters.isDirectory() && !adapters.mkdirs()) {
             server.logger.warning("Could not create adapters folder " + adapters.getPath());
         }
-        // Paper and Spigot commands come before plugins, which only get those labels with a prefix.
+        // Paper and Spigot commands come before plugins.
         BuiltInCommands.registerBeforePlugins(server);
         server.pluginManager.loadPluginSet(pluginsFolder, adapters);
         server.pluginManager.callOnLoad();
@@ -361,14 +361,14 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return server;
     }
 
-    // The adapters folder Rust names, none when the property is missing.
+    // The adapters folder Rust names.
     private static @Nullable File configuredAdapters() {
         String path = System.getProperty(ADAPTERS_PROPERTY, "");
         return path.isEmpty() ? null : new File(path);
     }
 
     private void loadWorlds() {
-        // GameRule must initialize before GameRules, whose rules build on the legacy constants.
+        // GameRule must initialize before GameRules.
         try {
             Class.forName("org.bukkit.GameRule", true, World.class.getClassLoader());
         } catch (ClassNotFoundException | LinkageError e) {
@@ -414,12 +414,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
                 }));
     }
 
-    // The worlds Rust runs, the overworld first.
+    // The worlds Rust runs.
     private List<World> worlds() {
         return List.copyOf(worldMap.values());
     }
 
-    /** Returns a world by its Rust id, or the overworld for unknown ids. */
+    /** Returns a world by its Rust id. */
     MagnetiteWorld world(int id) {
         MagnetiteWorld w = worldMap.get(id);
         if (w == null && id > 0) {
@@ -429,7 +429,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return w != null ? w : world;
     }
 
-    // Syncs the world list with Rust, keeping the objects of worlds that stay.
+    // Syncs the world list with Rust.
     private void refreshWorlds() {
         if (!HostCall.available()) {
             return;
@@ -449,7 +449,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             }
         }
         worldMap.keySet().removeIf(id -> id != 0 && !seen.contains(id));
-        // A world Rust made after startup loads like a new Paper level, init before load.
+        // A world Rust made after startup loads like a new Paper level.
         if (worldsLoaded && pluginManager != null && isPrimaryThread()) {
             for (MagnetiteWorld w : fresh) {
                 pluginManager.callEvent(new WorldInitEvent(w));
@@ -458,7 +458,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         }
     }
 
-    // The world object of a record, made new when the id now names another world.
+    // The world object of a record.
     private MagnetiteWorld adopt(WorldRecord rec) {
         MagnetiteWorld w = rec.id() == 0 ? world : worldMap.get(rec.id());
         if (w == null || !w.getKey().equals(rec.key()) || !w.getName().equals(rec.name())) {
@@ -477,12 +477,12 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return players.online();
     }
 
-    // The server folder, when Rust named one. Config files are only written there.
+    // The server folder. Config files are only written there.
     private static boolean ownsServerDir() {
         return System.getProperty("magnetite.server-dir") != null;
     }
 
-    // Reads commands.yml, writing the defaults when the file is missing.
+    // Reads commands.yml.
     private void loadCommandsConfig() {
         File file = new File(worldContainer, "commands.yml");
         YamlConfiguration loaded =
@@ -507,7 +507,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         commandsConfig = loaded;
     }
 
-    /** Adds the permissions of permissions.yml, creating it if missing. */
+    /** Adds the permissions of permissions.yml. */
     @SuppressWarnings("unchecked")
     void loadCustomPermissions() {
         File file = new File(worldContainer, "permissions.yml");
@@ -553,14 +553,14 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         internalTasks.add(task);
     }
 
-    /** Stops the server, kicking everyone with a message. */
+    /** Stops the server. */
     void stopWith(Component message) {
         if (!Native.requestShutdown(Text.toJson(message))) {
             logger.warning("A version 1 table cannot stop the server so it keeps running");
         }
     }
 
-    /** Tells whether a bootstrapper registered a COMMANDS handler, so Paper refuses reloads. */
+    /** Tells whether a bootstrapper registered a COMMANDS handler. */
     public boolean blocksPluginReloading() {
         return Lifecycle.hasHandlers(
                 LifecycleEvents.COMMANDS,
@@ -613,7 +613,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return pool;
     }
 
-    /** Runs work on the Server thread, inline when already there, else at the next tick. */
+    /** Runs work on the Server thread. */
     public <T> CompletableFuture<T> onServerThread(Callable<T> work) {
         CompletableFuture<T> future = new CompletableFuture<>();
         Runnable task = () -> {
@@ -861,7 +861,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (player != null) {
             return player.getUniqueId();
         }
-        // Only proxy online mode asks the name cache, which may block on a lookup.
+        // Only proxy online mode asks the name cache.
         if (!getServerConfig().isProxyOnlineMode()) {
             return offlineUuid(playerName);
         }
@@ -1122,7 +1122,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return new FeedbackSender(this, feedback);
     }
 
-    // A creator for a world that exists returns it, otherwise Rust makes or loads the world.
+    // A creator for a world that exists returns it.
     @Override
     public @Nullable World createWorld(WorldCreator creator) {
         if (!worldsLoaded) {
@@ -1190,7 +1190,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return created;
     }
 
-    // Loot tables are known by key, Rust rolls them when a plugin asks.
+    // Loot tables are known by key.
     @Override
     public LootTable getLootTable(NamespacedKey key) {
         return new KeyLootTable(key);
@@ -1208,7 +1208,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return w != null && unloadWorld(w, save);
     }
 
-    // The overworld and worlds with players stay, and a cancelled event keeps the world.
+    // The overworld and worlds with players stay.
     @Override
     public boolean unloadWorld(World world, boolean save) {
         if (!(world instanceof MagnetiteWorld w) || worldMap.get(w.rustId()) != w || w.rustId() == 0) {
@@ -1506,7 +1506,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return motd;
     }
 
-    // The status-contact-details property, which the server list shows.
+    // The status-contact-details property.
     @Override
     public @Nullable String getContact() {
         String contact = config.string("status-contact-details", "");
@@ -1617,7 +1617,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (online != null) {
             return online;
         }
-        // Only proxy online mode asks the name cache, which may block on a lookup.
+        // Only proxy online mode asks the name cache.
         if (getServerConfig().isProxyOnlineMode()) {
             NameCache.Account found = accounts.resolve(name);
             if (found != null) {
@@ -1643,7 +1643,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         if (online != null) {
             return online;
         }
-        // The name cache only, never a lookup.
+        // The name cache only.
         UUID known = accounts.uuidOf(name);
         return known == null ? null : accounts.get(known, null);
     }
@@ -1790,7 +1790,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     // Lifecycle requests that Rust owns
 
-    /** Reloads plugins, refused when a bootstrapper registered a COMMANDS handler. */
+    /** Reloads plugins. */
     @Override
     public void reload() {
         if (blocksPluginReloading()) {
@@ -1823,7 +1823,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
                     "This plugin is not properly shutting down its async tasks when it is being reloaded.  "
                             + "This may cause conflicts with the newly loaded version of the plugin"));
         }
-        // Bootstrappers run again with the plugins, so their old handlers go first.
+        // Bootstrappers run again with the plugins.
         Lifecycle.unregisterAll(BootstrapContext.class);
         pluginManager.loadPluginSet(pluginsFolder, adaptersFolder);
         pluginManager.callOnLoad();
@@ -1918,7 +1918,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
         return command instanceof PluginCommand pluginCommand ? pluginCommand : null;
     }
 
-    // Recipes and advancements, through the recipe and player data host calls
+    // Recipes and advancements
 
     @Override
     public boolean addRecipe(@Nullable Recipe recipe) {
@@ -2287,7 +2287,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
 
     @Override
     public void updateRecipes() {
-        // Rust sends the recipe list again after every change, so there is nothing left to send.
+        // Rust sends the recipe list again after every change.
     }
 
     @Override
@@ -2309,7 +2309,7 @@ public abstract class MagnetiteServer extends AbstractServer implements PluginHo
             String line = commandLine.startsWith("/") ? commandLine.substring(1) : commandLine;
             int space = line.indexOf(' ');
             String label = (space < 0 ? line : line.substring(0, space)).toLowerCase(Locale.ROOT);
-            // Brigadier commands get the raw line, so spacing and case reach the dispatcher intact.
+            // Brigadier commands get the raw line.
             if (commandMap.getCommand(label) instanceof BrigadierCommand brigadier) {
                 String literal = brigadier.getName();
                 brigadier.run(sender, space < 0 ? literal : literal + line.substring(space));

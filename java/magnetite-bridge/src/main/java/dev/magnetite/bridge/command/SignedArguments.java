@@ -21,7 +21,7 @@ public final class SignedArguments {
     private SignedArguments() {
     }
 
-    /** A message from a player command argument, held by Rust under a ticket. */
+    /** A message from a player command argument. */
     record PlayerSigned(Identity identity, Instant timestamp, long salt, SignedMessage.@Nullable Signature signature,
             String message, long ticket) implements SignedMessage {
 

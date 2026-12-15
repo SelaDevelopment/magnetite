@@ -9,7 +9,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.nbt.api.BinaryTagHolder;
 import org.jspecify.annotations.Nullable;
 
-/** Paper custom click event, with the tag as SNBT and the dialog response as network NBT. */
+/** Paper custom click event. */
 final class MagnetiteCustomClickEvent extends PlayerCustomClickEvent {
 
     private final @Nullable BinaryTagHolder tag;
@@ -19,7 +19,7 @@ final class MagnetiteCustomClickEvent extends PlayerCustomClickEvent {
             byte @Nullable [] nbt) {
         super(identifier, connection);
         this.tag = snbt == null ? null : BinaryTagHolder.binaryTagHolder(snbt);
-        // Only a compound payload, which dialogs send, has a response view.
+        // Only a compound payload has a response view.
         this.view = tag != null && nbt != null && Nbt.decode(nbt) instanceof Map<?, ?> map
                 ? new ResponseView(tag, map) : null;
     }

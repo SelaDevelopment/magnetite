@@ -121,7 +121,7 @@ fn calibrated_sensor_filters_by_back_input() {
     let mut l = world();
     let sensor = [0, 1, 0];
     l.put_raw(sensor, "calibrated_sculk_sensor", &[("facing", "north")]);
-    // The back of a north facing sensor is south, a lever there gives full power.
+    // The back of a north facing sensor is south.
     l.put_raw([0, 1, 1], "redstone_block", &[]);
     let time = l.game_time();
     assert_eq!(

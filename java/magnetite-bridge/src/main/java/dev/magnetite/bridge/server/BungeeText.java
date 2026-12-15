@@ -4,7 +4,7 @@ import net.md_5.bungee.api.chat.BaseComponent;
 import net.md_5.bungee.chat.ChatVersion;
 import net.md_5.bungee.chat.VersionedComponentSerializer;
 
-/** Bungee components as JSON in the current chat format, for plugins that hook Gson. */
+/** Bungee components as JSON in the current chat format. */
 @SuppressWarnings("deprecation")
 public final class BungeeText {
 

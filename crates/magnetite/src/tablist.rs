@@ -1,4 +1,4 @@
-// Tab list entries encoded once per player, so a join tick encodes only the joiners.
+// Tab list entries encoded once per player.
 
 use magnetite_protocol::packets::play::info_action::{
     ADD_PLAYER, UPDATE_DISPLAY_NAME, UPDATE_GAME_MODE, UPDATE_HAT, UPDATE_LATENCY, UPDATE_LISTED,
@@ -16,17 +16,17 @@ pub(crate) const JOIN_ACTIONS: u8 = ADD_PLAYER
     | UPDATE_DISPLAY_NAME
     | UPDATE_HAT;
 
-/// Encoded join entries of the online players, in join order.
+/// Encoded join entries of the online players.
 #[derive(Default)]
 pub(crate) struct TabCache {
     index: HashMap<Uuid, usize>,
     entries: Vec<(Uuid, Vec<u8>)>,
-    // Every entry back to back, rebuilt only after a leave or a change.
+    // Every entry back to back.
     body: Vec<u8>,
     stale: bool,
 }
 
-/// One entry as the join packet writes it, without the packet header.
+/// One entry as the join packet writes it.
 pub(crate) fn encode_entry(e: PlayerInfoEntry) -> Vec<u8> {
     let mut out = Vec::with_capacity(64);
     PlayerInfoUpdate {
@@ -64,7 +64,7 @@ impl TabCache {
         self.entries.push((uuid, entry));
     }
 
-    /// Forgets a player that left, the last entry takes its place.
+    /// Forgets a player that left.
     pub fn remove(&mut self, uuid: &Uuid) {
         let Some(i) = self.index.remove(uuid) else {
             return;
@@ -124,7 +124,7 @@ mod tests {
         }
     }
 
-    // The join packet as it was encoded before the cache, every entry at once.
+    // The join packet as it was encoded before the cache.
     fn whole(list: Vec<PlayerInfoEntry>) -> Vec<u8> {
         PlayerInfoUpdate {
             actions: JOIN_ACTIONS,

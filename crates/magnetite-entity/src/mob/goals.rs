@@ -133,7 +133,7 @@ enum Kind {
     Turtle(super::turtle::TurtleGoal),
     /// Ranged attacks, shulker shells and evoker spells.
     Spell(super::spells::SpellGoal),
-    /// Wandering trader drinks, trading, fleeing and strolls.
+    /// Wandering trader drinks.
     Trader(super::trader::TraderGoal),
     /// Enderman, silverfish, rabbit, fox and zombie goals that change blocks.
     Grief(super::grief::GriefGoal),
@@ -157,7 +157,7 @@ enum Kind {
     Plugin(PluginGoal),
 }
 
-/// Plugin goal events for Java, in the order the selector ran them.
+/// Plugin goal events for Java.
 pub mod plugin_event {
     /// The goal started.
     pub const START: u8 = 1;
@@ -172,7 +172,7 @@ pub const ASKED_USE: u8 = 1;
 /// The selector read the cached shouldStayActive answer of a plugin goal.
 pub const ASKED_STAY: u8 = 2;
 
-// Events kept for Java at most, ticks past it are dropped while Java is behind.
+// Events kept for Java at most.
 const MOST_EVENTS: usize = 64;
 
 /// A goal a plugin added. Java answers its checks in the main window and runs it there.
@@ -197,15 +197,15 @@ impl PluginGoal {
 pub struct GoalInfo {
     /// Stable number of the goal within its mob.
     pub uid: u32,
-    /// Vanilla goal key name, such as float.
+    /// Vanilla goal key name.
     pub key: &'static str,
-    /// Priority, lower runs first.
+    /// Priority.
     pub priority: i32,
     /// Bits of the move, look, jump, target and unknown flags.
     pub flags: u8,
     /// True while the goal runs.
     pub running: bool,
-    /// Java id of a plugin goal, none for vanilla goals.
+    /// Java id of a plugin goal.
     pub plugin: Option<i32>,
 }
 
@@ -216,18 +216,18 @@ pub struct PluginGoalState {
     pub id: i32,
     /// True while the goal runs.
     pub running: bool,
-    /// Which cached answers the selector read, see ASKED_USE and ASKED_STAY.
+    /// Which cached answers the selector read.
     pub asked: u8,
-    /// Events in order, see plugin_event.
+    /// Events in order.
     pub events: Vec<u8>,
 }
 
 /// A method of a vanilla goal a plugin runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum GoalCall {
-    /// shouldActivate, the vanilla canUse.
+    /// shouldActivate.
     CanUse,
-    /// shouldStayActive, the vanilla canContinueToUse.
+    /// shouldStayActive.
     CanContinue,
     Start,
     Stop,
@@ -261,7 +261,7 @@ pub(crate) struct GoalSelector {
     next_uid: u32,
     // Goals were marked removed and wait for the next selector tick to stop and go.
     removals: bool,
-    // Vanilla goals plugins removed, kept so they can be added back like the same Goal object.
+    // Vanilla goals plugins removed.
     detached: Vec<Goal>,
     /// The goal that breaks doors is in the list.
     pub breaks_doors: bool,
@@ -270,7 +270,7 @@ pub(crate) struct GoalSelector {
 // Removed vanilla goals kept for adding back at most.
 const MOST_DETACHED: usize = 32;
 
-// Ram cooldown of a goat a plugin told to ram, which starts on the next selection.
+// Ram cooldown of a goat a plugin told to ram.
 const RAM_ASKED: i32 = i32::MIN;
 
 // Goal tick delays are halved because goals update every other tick.
@@ -411,7 +411,7 @@ impl Kind {
         }
     }
 
-    // The vanilla class name of the goal this kind plays, for the goal selector debug value.
+    // The vanilla class name of the goal this kind plays.
     fn debug_name(&self) -> &'static str {
         match self {
             Kind::Float => "FloatGoal",
@@ -457,7 +457,7 @@ impl Kind {
 }
 
 impl GoalSelector {
-    /// Priority, running flag and class name of each non target goal, for the debug value.
+    /// Priority, running flag and class name of each non target goal.
     pub(crate) fn debug_goals(&self) -> Vec<(i32, bool, &'static str)> {
         self.goals
             .iter()
@@ -487,7 +487,7 @@ impl GoalSelector {
         uid
     }
 
-    /// Goals as plugins see them, in selector order, removed ones left out.
+    /// Goals as plugins see them.
     pub(crate) fn infos(&self, mob: &str) -> Vec<GoalInfo> {
         self.goals
             .iter()
@@ -543,7 +543,7 @@ impl GoalSelector {
             if !g.removed {
                 return false;
             }
-            // A goal not yet dropped never stopped, so a running one keeps its flags.
+            // A goal not yet dropped never stopped.
             g.removed = false;
             g.priority = priority;
             return true;
@@ -612,7 +612,7 @@ impl GoalSelector {
             .collect()
     }
 
-    /// Stores the answers Java gave for a plugin goal, read by the next selection.
+    /// Stores the answers Java gave for a plugin goal.
     pub(crate) fn answer_plugin(&mut self, id: i32, can_use: Option<bool>, can_stay: Option<bool>) {
         for g in &mut self.goals {
             if let Kind::Plugin(p) = &mut g.kind
@@ -628,7 +628,7 @@ impl GoalSelector {
         }
     }
 
-    // Stops removed goals that still run and drops them, the locks follow the goals left.
+    // Stops removed goals that still run and drops them.
     fn apply_removals<P>(&mut self, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
         if !std::mem::take(&mut self.removals) {
             return;
@@ -861,7 +861,7 @@ impl GoalSelector {
                         },
                     );
                 }
-                // Striders stand on lava instead of swimming, so they have no float goal.
+                // Striders stand on lava instead of swimming.
                 if name != "strider" {
                     s.add(0, JUMP, Kind::Float);
                 }
@@ -1215,7 +1215,7 @@ impl GoalSelector {
         }
     }
 
-    // Vanilla Fox and Rabbit goals without look around, so strolling ranks below berries.
+    // Vanilla Fox and Rabbit goals without look around.
     fn fox_rabbit_goals(&mut self, name: &str) {
         let look = |range: f64| Kind::LookAtPlayer {
             range,
@@ -1256,7 +1256,7 @@ impl GoalSelector {
         }
     }
 
-    // Vanilla Turtle goals taking no flags, then casters and llamas in vanilla order.
+    // Vanilla Turtle goals taking no flags.
     fn caster_goals(&mut self, name: &str) -> bool {
         use super::spells::{FANGS, SUMMON_VEX, SpellGoal, WOLOLO};
         let look = |range: f64| Kind::LookAtPlayer {
@@ -1381,7 +1381,7 @@ impl GoalSelector {
         }
     }
 
-    // Vanilla WanderingTrader registerGoals, the drinks take no flags.
+    // The drinks take no flags.
     fn trader_goals(&mut self) {
         use super::trader::{THREATS, TraderGoal};
         let t = Kind::Trader;
@@ -1454,7 +1454,7 @@ impl GoalSelector {
         }
     }
 
-    /// The block changing goals, removed ones too.
+    /// The block changing goals.
     pub(crate) fn griefs_mut(&mut self) -> impl Iterator<Item = &mut super::grief::GriefGoal> {
         self.goals
             .iter_mut()
@@ -1465,7 +1465,7 @@ impl GoalSelector {
             })
     }
 
-    /// The block changing goals to read, removed ones too.
+    /// The block changing goals to read.
     pub(crate) fn griefs(&self) -> impl Iterator<Item = &super::grief::GriefGoal> {
         self.goals
             .iter()
@@ -1617,7 +1617,7 @@ fn grazeable<P>(e: &Entity<P>, level: &impl Level) -> bool {
             .is_some_and(|b| b.name == "minecraft:grass_block")
 }
 
-// The change block event of a grazing sheep, cancelled without griefing.
+// The change block event of a grazing sheep.
 fn grazing_cancelled<P>(e: &Entity<P>, level: &impl Level, p: [i32; 3]) -> bool {
     let griefing = level.mob_griefing();
     if !crate::entity_events::listening_change_block() {
@@ -1821,7 +1821,7 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
         Kind::Village(t) => t.can_use(e, level),
         Kind::BreakDoor(t) => t.can_use(e, level),
         Kind::Plugin(p) => {
-            // Each answer serves one selection, so a stale yes never starts the goal later.
+            // Each answer serves one selection.
             p.asked |= ASKED_USE;
             std::mem::take(&mut p.can_use)
         }
@@ -1982,7 +1982,7 @@ fn can_use<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool {
             let Some(p) = level.nearest_attackable(e.pos, range) else {
                 return false;
             };
-            // Walking makes vibrations through walls, sneaking is only smelled up close.
+            // Walking makes vibrations through walls.
             if level.quiet(p.id) && p.pos.distance_sqr(e.pos) > 36.0 {
                 return false;
             }
@@ -2162,7 +2162,7 @@ fn can_continue<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level) -> bool 
                     *unseen = 0;
                 } else {
                     *unseen += 1;
-                    // Checks run every other tick, so sixty ticks of memory.
+                    // Checks run every other tick.
                     if *unseen > reduced(60) {
                         return false;
                     }
@@ -2252,7 +2252,7 @@ fn start<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Ef
             p.record(plugin_event::START);
         }
         Kind::EatBlock { timer } => {
-            // One more than the eating time, the first tick sends the head down animation.
+            // One more than the eating time.
             *timer = reduced(40) + 1;
             e.m().nav.stop();
         }
@@ -2785,7 +2785,7 @@ fn tick<P>(g: &mut Goal, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Eff
                     let range = if ghast { 64.0 } else { 24.0 };
                     if sees && e.pos.distance_sqr(t.pos) < range * range {
                         *cd += 1;
-                        // A ghast charges for twenty ticks, a blaze fires bursts of three.
+                        // A ghast charges for twenty ticks.
                         let fire = if ghast {
                             *cd >= 20
                         } else {

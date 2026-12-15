@@ -37,7 +37,7 @@ pub fn loot(c: &mut Ctx) -> R {
         .copied()
         .unwrap_or("loot");
     let origin = c.source.pos;
-    // Tool of fish and mine, an item or the held item of the source.
+    // Tool of fish and mine.
     let tool: Option<Compound> = if lits.contains(&"mainhand") || lits.contains(&"offhand") {
         let slot = if lits.contains(&"offhand") {
             "weapon.offhand"

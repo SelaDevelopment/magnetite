@@ -14,7 +14,7 @@ use std::sync::{Arc, OnceLock, Weak};
 
 enum Handler {
     Inline(InlineHandler),
-    // Server thread listeners run on the calling thread, one at a time.
+    // Server thread listeners run on the calling thread.
     Serial(Mutex<magnetite_api::event::SerialHandler>),
 }
 
@@ -28,7 +28,7 @@ struct Entry {
 /// Which listeners a dispatch runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Band {
-    /// Lowest to highest, the listeners that may change the event.
+    /// Lowest to highest.
     Changing,
     /// Monitor only.
     Monitor,

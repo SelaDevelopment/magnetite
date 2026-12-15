@@ -20,7 +20,7 @@ crate::state_copies!("Asks the client for a cookie." {
 crate::state_copies!("Cookie sent back by the client." {
     /// Cookie key.
     key: String,
-    /// Cookie data, absent if unknown.
+    /// Cookie data.
     payload: Option<ByteArray>,
 } =>
     CookieResponsePlay Play Serverbound sb::COOKIE_RESPONSE;
@@ -64,7 +64,7 @@ crate::state_copies!("Post processing effects to apply." {
 );
 
 crate::state_copies!("Removes a resource pack or all of them." {
-    /// Pack id, none for all.
+    /// Pack id.
     id: Option<Uuid>,
 } =>
     ResourcePackPopPlay Play Clientbound cb::RESOURCE_PACK_POP;
@@ -75,7 +75,7 @@ crate::state_copies!("Offers a resource pack." {
     id: Uuid,
     /// Download url.
     url: String,
-    /// Sha1 hash in hex, up to 40 chars.
+    /// Sha1 hash in hex.
     #[mc(max = 40)]
     hash: String,
     /// Client must accept it.
@@ -113,7 +113,7 @@ crate::state_copies!("Moves the client to another server." {
 crate::state_copies!("Client resource pack status." {
     /// Pack id.
     id: Uuid,
-    /// 0 loaded, 1 declined, 2 failed download, 3 accepted, 4 downloaded, 5 invalid url, 6 failed reload, 7 discarded.
+    /// 0 loaded.
     #[mc(varint)]
     action: i32,
 } =>
@@ -142,20 +142,20 @@ crate::state_copies!("Client settings, same body as in configuration." {
     language: String,
     /// View distance in chunks.
     view_distance: i8,
-    /// 0 full, 1 system, 2 hidden.
+    /// 0 full.
     #[mc(varint)]
     chat_visibility: i32,
     /// Colored chat.
     chat_colors: bool,
     /// Skin layer mask.
     skin_parts: u8,
-    /// 0 left, 1 right.
+    /// 0 left.
     #[mc(varint)]
     main_hand: i32,
     text_filtering: bool,
     /// Shown in server listing.
     allows_listing: bool,
-    /// 0 all, 1 decreased, 2 minimal.
+    /// 0 all.
     #[mc(varint)]
     particle_status: i32,
 } =>

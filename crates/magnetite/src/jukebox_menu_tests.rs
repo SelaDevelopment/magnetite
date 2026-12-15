@@ -1,4 +1,4 @@
-// A single chest on a jukebox opens the jukebox menu and its data slot follows the playlist, no bots.
+// A single chest on a jukebox opens the jukebox menu and its data slot follows the playlist.
 
 use super::*;
 use crate::game::test_server::TestServer;
@@ -19,7 +19,7 @@ fn of<P: Packet + Decode>(list: &[Arc<Vec<u8>>]) -> Vec<P> {
         .collect()
 }
 
-// Right clicks the top face of a block with an empty hand, then runs a tick.
+// Right clicks the top face of a block with an empty hand.
 fn click(s: &mut TestServer, pid: i32, at: [i32; 3]) {
     let p = UseItemOn {
         hand: 0,
@@ -78,7 +78,7 @@ fn a_chest_on_a_jukebox_opens_the_jukebox_menu_with_the_playlist_slot() {
     s.join(0, 1, false);
     s.ingest();
     let pid = *s.game.views.keys().next().expect("player");
-    // The client confirmed the join teleport, so its clicks count.
+    // The client confirmed the join teleport.
     if let Some(p) = s.game.entities.get_mut(pid).and_then(|e| e.player_mut()) {
         p.awaiting_teleport = None;
     }

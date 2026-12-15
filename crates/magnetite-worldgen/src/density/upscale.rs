@@ -1,4 +1,4 @@
-// The upscale density function, which samples its input on a coarse grid and interpolates between cells.
+// The upscale density function.
 
 use super::DensityVolume;
 use super::sampler::{Sampler, SamplerContext, SamplerRef};

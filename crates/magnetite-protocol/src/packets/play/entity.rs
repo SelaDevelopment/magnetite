@@ -355,7 +355,7 @@ pub struct SetEntityMotion {
 }
 packet!(SetEntityMotion, Play, Clientbound, cb::SET_ENTITY_MOTION);
 
-/// Adds velocity to an entity the receiving player moves, such as explosion knockback.
+/// Adds velocity to an entity the receiving player moves.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct AddEntityMotion {
     /// Entity id.
@@ -444,7 +444,7 @@ pub struct AttributeSnapshot {
 pub struct UpdateAttributes {
     #[mc(varint)]
     pub entity_id: i32,
-    /// Attributes, at most 128.
+    /// Attributes.
     pub attributes: Vec<AttributeSnapshot>,
 }
 packet!(UpdateAttributes, Play, Clientbound, cb::UPDATE_ATTRIBUTES);

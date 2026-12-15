@@ -132,7 +132,7 @@ fn place_in_region(
     for ((x, y, z), s) in placed.spill {
         r.set_known_shape(Pos { x, y, z }, s);
     }
-    // The template level marked what its writes ask for, in write order.
+    // The template level marked what its writes ask for.
     for (x, y, z) in placed.post {
         r.mark(Pos { x, y, z });
     }
@@ -181,7 +181,7 @@ fn whole_region(r: &Region) -> BoundingBox {
     )
 }
 
-// One draw for the palette pick of a placement, only single palettes occur in the data.
+// One draw for the palette pick of a placement.
 fn palette_draw(rng: &mut Rng, tpl: &Template) {
     rng.next_int_bound(tpl.palettes.len().max(1) as i32);
 }
@@ -430,7 +430,7 @@ impl Feature for TemplateFeature {
             return false;
         };
         let off = |axis_x: bool| -> (i32, i32) {
-            // The negative direction of the axis rotated, scaled by half the size.
+            // The negative direction of the axis rotated.
             let (dx, dz) = if axis_x { (-1, 0) } else { (0, -1) };
             let (rx, rz) = match rot {
                 Rotation::None => (dx, dz),

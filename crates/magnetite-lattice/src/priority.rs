@@ -1,6 +1,6 @@
 // Thread priority of the tick threads.
 
-/// Raises the calling thread, Windows only.
+/// Raises the calling thread.
 pub fn raise_tick_thread() {
     if std::thread::available_parallelism().map_or(1, |n| n.get()) > 4 {
         os::raise();
@@ -17,7 +17,7 @@ mod os {
         fn SetThreadPriority(thread: *mut c_void, priority: i32) -> i32;
     }
 
-    // THREAD_PRIORITY_ABOVE_NORMAL, what the JVM uses for Java priority 8.
+    // THREAD_PRIORITY_ABOVE_NORMAL.
     const ABOVE_NORMAL: i32 = 1;
 
     pub(super) fn raise() {

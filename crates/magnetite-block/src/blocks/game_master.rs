@@ -1,4 +1,4 @@
-// Structure, jigsaw, test and test instance blocks, the game master blocks an operator edits.
+// Structure, jigsaw, test and test instance blocks.
 
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos};
@@ -8,7 +8,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::ComponentValue;
 use magnetite_world::BlockEntity;
 
-/// Work a game master block asks of the game, which sees the whole world.
+/// Work a game master block asks of the game.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MasterCall {
     /// A structure block got a rising redstone edge and runs its mode.
@@ -29,7 +29,7 @@ fn byte(on: bool) -> Tag {
     Tag::Byte(on as i8)
 }
 
-/// Saved data of a new structure block, every field at its vanilla default.
+/// Saved data of a new structure block.
 pub fn structure_defaults(mode: &str) -> Compound {
     let mut c = Compound::new();
     for k in ["name", "author", "metadata"] {
@@ -80,7 +80,7 @@ pub fn test_defaults(mode: &str) -> Compound {
     c
 }
 
-/// Saved data of a new test instance block, no test and a cleared status.
+/// Saved data of a new test instance block.
 pub fn test_instance_defaults() -> Compound {
     let mut d = Compound::new();
     d.insert("size".into(), Tag::IntArray(vec![0, 0, 0]));
@@ -100,7 +100,7 @@ fn powered(level: &dyn Level, pos: Pos) -> bool {
         .is_some_and(|v| v != 0)
 }
 
-// Writes the powered flag, vanilla setPowered sends nothing to clients.
+// Writes the powered flag.
 fn set_powered(level: &mut dyn Level, pos: Pos, on: bool) {
     if let Some(be) = level.block_entity_quiet(pos) {
         be.data.insert("powered".into(), byte(on));
@@ -111,7 +111,7 @@ fn has_entity(level: &dyn Level, pos: Pos, kind: &str) -> bool {
     level.block_entity(pos).is_some_and(|be| be.kind == kind)
 }
 
-// The server side of useWithoutItem, the client opens the screen itself.
+// The server side of useWithoutItem.
 fn open(level: &dyn Level, pos: Pos, ctx: &UseContext, kind: &str) -> UseResult {
     if has_entity(level, pos, kind) && ctx.creative {
         UseResult::Success

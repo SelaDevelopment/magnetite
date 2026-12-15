@@ -42,7 +42,7 @@ impl BlockView for Shielded<'_> {
     }
 }
 
-/// Resistance a block gives against a ray, none for plain air.
+/// Resistance a block gives against a ray.
 pub(crate) fn block_resistance(state: u32) -> Option<f32> {
     let fluid = blocks::fluid(state) != Fluid::None;
     if blocks::is_air_state(state) && !fluid {
@@ -52,7 +52,7 @@ pub(crate) fn block_resistance(state: u32) -> Option<f32> {
     Some(if fluid { r.max(100.0) } else { r })
 }
 
-/// Blocks the rays of an explosion reach, up to the build limits.
+/// Blocks the rays of an explosion reach.
 pub(crate) fn exploded_positions(
     view: &impl BlockView,
     bounds: (i32, i32),
@@ -63,7 +63,7 @@ pub(crate) fn exploded_positions(
     exploded_positions_with(view, bounds, center, radius, rng, block_resistance)
 }
 
-/// Exploded positions with a resistance rule, none for blocks that do not slow the rays.
+/// Exploded positions with a resistance rule.
 pub(crate) fn exploded_positions_with(
     view: &impl BlockView,
     bounds: (i32, i32),
@@ -170,7 +170,7 @@ impl Game {
         self.explode_checked(ex, shield, false);
     }
 
-    /// Carries out an explosion, false when stopped. A spared source takes no damage or push.
+    /// Carries out an explosion. A spared source takes no damage or push.
     pub(crate) fn explode_checked(
         &mut self,
         mut ex: Explosion,
@@ -228,7 +228,7 @@ impl Game {
         };
         let mut blocks_out: Vec<[i32; 3]> = positions.into_iter().collect();
         blocks_out.sort_unstable();
-        // Native plugin explosion event first, the Java EntityExplodeEvent call goes after it.
+        // Native plugin explosion event first.
         if self.native.is_active() {
             let at = [ex.pos.x, ex.pos.y, ex.pos.z];
             if self
@@ -392,7 +392,7 @@ impl Game {
         })
     }
 
-    // Damages and pushes entities, returns the knockback each player takes.
+    // Damages and pushes entities.
     fn hurt_by_explosion(&mut self, ex: &Explosion, spare_source: bool) -> Vec<(i32, Vec3)> {
         let diameter = ex.power as f64 * 2.0;
         let area =
@@ -487,7 +487,7 @@ impl Game {
         players
     }
 
-    // Sends knockback to the players it hits, then the particle and sound to players within range.
+    // Sends knockback to the players it hits.
     fn send_explosion(&mut self, ex: &Explosion, count: usize, knock: Vec<(i32, Vec3)>) {
         let small = ex.power < 2.0 || !ex.breaks_blocks;
         let sound = sound_id("minecraft:entity.generic.explode").unwrap_or(0);

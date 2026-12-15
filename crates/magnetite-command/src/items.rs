@@ -4,7 +4,7 @@ use crate::util::num;
 use magnetite_data::registries::ITEM;
 use magnetite_text::Component;
 
-/// Item id of an argument such as stone or minecraft:stone[damage=3], components are ignored.
+/// Item id of an argument such as stone.
 fn item_name(raw: &str) -> Result<String, CommandError> {
     let id = raw.split(['[', '{']).next().unwrap_or("");
     let id = if id.contains(':') {

@@ -96,7 +96,7 @@ pub fn state_to_nbt(state: u32) -> Compound {
     c
 }
 
-/// The anvil state after one more fall, none when it is already damaged and breaks.
+/// The anvil state after one more fall.
 pub fn damaged_anvil(state: u32) -> Option<u32> {
     let next = if state::is(state, "anvil") {
         "minecraft:chipped_anvil"
@@ -174,7 +174,7 @@ fn should_solidify(level: &dyn Level, pos: Pos, replaced: u32) -> bool {
     can_solidify(replaced) || touches_liquid(level, pos)
 }
 
-/// A falling block reached the ground, runs the onLand hook of its block.
+/// A falling block reached the ground.
 pub fn falling_block_landed(level: &mut dyn Level, pos: Pos, state: u32, replaced: u32) {
     if in_tag(state, "minecraft:concrete_powders") {
         if should_solidify(level, pos, replaced) {
@@ -186,7 +186,7 @@ pub fn falling_block_landed(level: &mut dyn Level, pos: Pos, state: u32, replace
     }
 }
 
-/// A falling block broke instead of landing, runs the onBrokenAfterFall hook.
+/// A falling block broke instead of landing.
 pub fn falling_block_broke(level: &mut dyn Level, pos: Pos, state: u32) {
     if in_tag(state, "minecraft:anvil") {
         level.level_event(1029, pos, 0);
@@ -202,11 +202,11 @@ pub enum Landing {
     Placed,
     /// Broke and maybe dropped an item.
     Broke,
-    /// A piston is moving there, the entity keeps falling.
+    /// A piston is moving there.
     Wait,
 }
 
-/// Lands a falling block, naming the entity for the change event.
+/// Lands a falling block.
 pub fn land(
     level: &mut dyn Level,
     pos: Pos,

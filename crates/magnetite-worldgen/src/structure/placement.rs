@@ -183,7 +183,7 @@ pub fn ring_positions(sg: &StructureGenerator) -> Vec<ChunkPos> {
     out
 }
 
-// Biome search on a square, picking a random match.
+// Biome search on a square.
 fn find_preferred(
     sg: &StructureGenerator,
     ox: i32,

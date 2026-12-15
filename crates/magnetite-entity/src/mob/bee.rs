@@ -41,7 +41,7 @@ impl BeeState {
         (self.hive, self.flower)
     }
 
-    /// State of a bee loaded from a save, with its nectar, hive and flower.
+    /// State of a bee loaded from a save.
     pub fn saved(nectar: bool, hive: Option<[i32; 3]>, flower: Option<[i32; 3]>) -> Self {
         Self {
             nectar,
@@ -151,7 +151,7 @@ impl Sting {
 }
 
 impl<P> Entity<P> {
-    /// One tick of bee behaviour, steering toward flowers and the hive.
+    /// One tick of bee behaviour.
     pub(crate) fn bee_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let mut st = self.m().x.bee.take().unwrap_or_default();
         let (angry, stung) = (self.raging(level), self.has_stung());
@@ -213,7 +213,7 @@ impl<P> Entity<P> {
         self.m().x.bee = Some(st);
     }
 
-    // Water harms a bee, and one that stung dies some time later.
+    // Water harms a bee.
     fn wear_out(&mut self, st: &mut BeeState, tick: u64, stung: bool, fx: &mut Vec<Effect>) {
         st.soaked = if self.in_water { st.soaked + 1 } else { 0 };
         if st.soaked > SOAKED {
@@ -249,7 +249,7 @@ impl<P> Entity<P> {
         self.raging(level) && !self.has_stung() && bee_target(self, level).is_some()
     }
 
-    /// Leaves the sting of a bee in what it hurt, with its poison, and calms the bee.
+    /// Leaves the sting of a bee in what it hurt.
     pub fn lose_sting(&mut self, target: i32, living: bool, difficulty: u8, fx: &mut Vec<Effect>) {
         let seconds = match difficulty {
             2 => 10,

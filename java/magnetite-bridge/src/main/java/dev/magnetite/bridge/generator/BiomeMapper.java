@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 /** Maps Bukkit biomes to the network ids Rust stores. Tests use their own mapping. */
 interface BiomeMapper {
 
-    /** The mapping of the running server, read from the Rust biome registry on first use. */
+    /** The mapping of the running server. */
     BiomeMapper GAME = new BiomeMapper() {
         private volatile @Nullable Table table;
 
@@ -51,10 +51,10 @@ interface BiomeMapper {
         }
     };
 
-    /** Returns the network id of a biome, minus one when Rust does not know it. */
+    /** Returns the network id of a biome. */
     int id(Biome biome);
 
-    /** Returns the biome of a network id, null when unknown. */
+    /** Returns the biome of a network id. */
     @Nullable Biome biome(int id);
 
     /** Returns the number of biomes. */

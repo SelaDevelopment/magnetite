@@ -27,7 +27,7 @@ fn tick_mem(m: &mut Mem) {
     }
 }
 
-/// State of a breeze brain, its memories and running behaviours.
+/// State of a breeze brain.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct BreezeBrain {
     attack_target: Option<i32>,
@@ -56,7 +56,7 @@ pub struct BreezeBrain {
 }
 
 impl BreezeBrain {
-    /// The attack target and the jump target, for the breeze debug value.
+    /// The attack target and the jump target.
     pub fn debug_targets(&self) -> (Option<i32>, Option<[i32; 3]>) {
         (self.attack_target, self.jump_target)
     }
@@ -323,7 +323,7 @@ impl<P> Entity<P> {
         self.head_yaw = self.yaw;
     }
 
-    // Vanilla Slide start, a walk target near or behind the target.
+    // A walk target near or behind the target.
     fn breeze_slide(&mut self, level: &impl Level, t: &NearPlayer) {
         let center = Vec3::new(
             mth::floor(self.pos.x) as f64 + 0.5,
@@ -370,7 +370,7 @@ impl<P> Entity<P> {
         t.pos + mth::view_vector(angle, 0.0) * r
     }
 
-    // Vanilla LongJump canRun, picks a landing spot behind the target.
+    // Picks a landing spot behind the target.
     fn long_jump_ready(&mut self, level: &impl Level, t: &NearPlayer) -> bool {
         if !self.on_ground && !self.in_water {
             return false;
@@ -545,7 +545,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Vanilla Shoot tick, a breeze wind charge aimed at the target.
+    // Vanilla Shoot tick.
     fn shoot_wind_charge(&mut self, level: &impl Level, t: &NearPlayer, fx: &mut Vec<Effect>) {
         let riding = level.player_motion(t.id).is_some_and(|(_, r)| r);
         let h = height_of(level.kind_of(t.id).unwrap_or(0));

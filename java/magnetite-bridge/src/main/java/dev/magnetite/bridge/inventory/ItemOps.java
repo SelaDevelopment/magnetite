@@ -11,7 +11,7 @@ import java.util.Map;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** Item changes through the item host call, each answered by the Rust item code. */
+/** Item changes through the item host call. */
 public final class ItemOps {
 
     private static final int DAMAGE = 1;
@@ -39,7 +39,7 @@ public final class ItemOps {
         return s;
     }
 
-    /** Wears a stack, unbreaking included. */
+    /** Wears a stack. */
     public static ItemStack damage(ItemStack stack, int amount) {
         HostCall.Result r = call(new Wire.Writer().i32(DAMAGE).bytes(ItemCodec.encode(stack)).i32(amount));
         if (!r.ok()) {
@@ -82,7 +82,7 @@ public final class ItemOps {
         return r.ok() ? decode(r.reader().bytes()) : null;
     }
 
-    /** A stack as a map for configuration files, each component as SNBT text. */
+    /** A stack as a map for configuration files. */
     static Map<String, Object> toSaved(ItemStack stack) {
         Map<String, Object> out = new LinkedHashMap<>();
         if (stack.isEmpty()) {
@@ -108,7 +108,7 @@ public final class ItemOps {
         return out;
     }
 
-    /** A stack from its configuration map, or null when it is not readable. */
+    /** A stack from its configuration map. */
     public static @Nullable ItemStack fromSaved(String id, int count, Map<?, ?> components) {
         Wire.Writer w = new Wire.Writer().i32(FROM_SAVED).text(id).i32(count).i32(components.size());
         for (Map.Entry<?, ?> e : components.entrySet()) {
@@ -157,7 +157,7 @@ public final class ItemOps {
         return out;
     }
 
-    /** Ticks a stack can be used for, zero for an item that only clicks. */
+    /** Ticks a stack can be used for. */
     static int useTicks(ItemStack stack) {
         HostCall.Result r = call(new Wire.Writer().i32(USE_TICKS).bytes(ItemCodec.encode(stack)));
         return r.ok() ? r.reader().i32() : 0;

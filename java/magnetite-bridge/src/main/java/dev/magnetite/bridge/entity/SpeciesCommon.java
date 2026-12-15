@@ -51,7 +51,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.EulerAngle;
 import org.jspecify.annotations.Nullable;
 
-/** Riding and flags every entity shares, plus armor stand, projectile and shared species. */
+/** Riding and flags every entity shares. */
 final class SpeciesCommon {
 
     private static final int SMALL = 1;
@@ -62,7 +62,7 @@ final class SpeciesCommon {
     private SpeciesCommon() {
     }
 
-    /** The vanilla name of the entity type, such as zombie_villager. */
+    /** The vanilla name of the entity type. */
     static String kind(Object self) {
         return ((Entity) self).getType().getKey().getKey();
     }
@@ -198,7 +198,7 @@ final class SpeciesCommon {
         return e;
     }
 
-    // Disabled slots, each slot locks all three ways.
+    // Disabled slots.
     private static @Nullable Object disable(int id, Set<EquipmentSlot> slots) {
         int disabled = 0;
         for (EquipmentSlot slot : slots) {
@@ -301,7 +301,7 @@ final class SpeciesCommon {
         on(c, "removeEquipmentLock", 2,
                 (id, s, a) -> put(id, "stand_disabled", num(id, "stand_disabled", 0) & ~lockBit(a[0], a[1])));
         on(c, "hasEquipmentLock", 2, (id, s, a) -> (num(id, "stand_disabled", 0) & lockBit(a[0], a[1])) != 0);
-        // Paper saves the tick switch once a plugin set it, no save keeps the move switch.
+        // Paper saves the tick switch once a plugin set it.
         bool(c, "canMove", "setCanMove", "can_move");
         bool(c, "canTick", "setCanTick", "can_tick");
     }
@@ -342,7 +342,7 @@ final class SpeciesCommon {
                 return put(id, "collar_color", ((DyeColor) a[0]).ordinal());
             });
         }
-        // The growing age, minus one for a baby zombie or piglin.
+        // The growing age.
         on(Ageable.class, "getAge", 0, (id, s, a) -> num(id, "age", 0));
         on(Ageable.class, "setAge", 1, (id, s, a) -> put(id, "age", a[0]));
         on(Animals.class, "getLoveModeTicks", 0, (id, s, a) -> num(id, "love_ticks", 0));
@@ -419,7 +419,7 @@ final class SpeciesCommon {
         });
     }
 
-    /** The uuid text of a tamer or player, empty for none. */
+    /** The uuid text of a tamer or player. */
     static String uuidText(@Nullable Object who) {
         if (who instanceof AnimalTamer t) {
             return t.getUniqueId().toString();

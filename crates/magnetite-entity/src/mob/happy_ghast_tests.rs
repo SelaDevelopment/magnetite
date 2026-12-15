@@ -1,4 +1,4 @@
-// Unit tests of happy ghasts and ghastlings, their goals, stillness, riding rules and saves.
+// Unit tests of happy ghasts and ghastlings.
 
 use super::happy_ghast::{tempts, wrap_degrees_90};
 use crate::entity::{Effect, Entity, Level, NearEntity, NearPlayer, spawned};

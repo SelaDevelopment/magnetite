@@ -21,7 +21,7 @@ fn try_schedule_bubble(level: &mut dyn Level, pos: Pos, below: u32, block: u32) 
     }
 }
 
-// Lava next to water becomes stone, lava over soul soil next to blue ice becomes basalt.
+// Lava next to water becomes stone.
 fn should_spread(level: &mut dyn Level, kind: Kind, pos: Pos) -> bool {
     if kind != Kind::Lava {
         return true;
@@ -36,7 +36,7 @@ fn should_spread(level: &mut dyn Level, kind: Kind, pos: Pos) -> bool {
             } else {
                 dflt!("minecraft:cobblestone")
             };
-            // The block form event may stop the block, the liquid then stays.
+            // The block form event may stop the block.
             let form = crate::plugin::kinds::BLOCK_FORM;
             if crate::plugin::set_if(level, form, pos, to, crate::level::flags::ALL) {
                 level.level_event(1501, pos, 0);
@@ -164,7 +164,7 @@ pub fn update_column(level: &mut dyn Level, at: Pos, below: u32) {
     }
 }
 
-// Flag two write, client update without neighbour notification.
+// Flag two write.
 fn set_quiet(level: &mut dyn Level, pos: Pos, state: u32) -> bool {
     crate::update::set_block(level, pos, state, crate::level::flags::CLIENTS)
 }

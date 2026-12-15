@@ -41,7 +41,7 @@ final class PaperBootstrap implements BootstrapContext {
         this.lifecycle = new LifecycleManager<>(this, () -> open);
     }
 
-    /** Runs the plugin loader, which lists the class path libraries. */
+    /** Runs the plugin loader. */
     List<URL> classpath(ClassLoader server) throws Exception {
         String name = meta.loader();
         List<URL> out = new ArrayList<>();
@@ -49,7 +49,7 @@ final class PaperBootstrap implements BootstrapContext {
             return out;
         }
         List<Path> paths = new ArrayList<>();
-        // The loader runs before the libraries exist, so it gets a loader over the jar alone.
+        // The loader runs before the libraries exist.
         try (URLClassLoader simple = new URLClassLoader(meta.getName() + " loader",
                 new URL[] {file.toURI().toURL()}, server)) {
             PluginLoader loader = create(name, PluginLoader.class, simple);
@@ -94,7 +94,7 @@ final class PaperBootstrap implements BootstrapContext {
         }
     }
 
-    /** Creates the plugin through the bootstrapper, or from the main class when there is none. */
+    /** Creates the plugin through the bootstrapper. */
     JavaPlugin createPlugin(ClassLoader loader) throws Exception {
         PluginBootstrap created = bootstrapper;
         if (created != null) {
@@ -103,7 +103,7 @@ final class PaperBootstrap implements BootstrapContext {
         return create(meta.getMainClass(), JavaPlugin.class, loader);
     }
 
-    // Paper ProviderUtil, any declared no argument constructor works.
+    // Any declared no argument constructor works.
     private static <T> T create(String name, Class<T> type, ClassLoader loader) throws Exception {
         Class<?> found = Class.forName(name, true, loader);
         if (!type.isAssignableFrom(found)) {

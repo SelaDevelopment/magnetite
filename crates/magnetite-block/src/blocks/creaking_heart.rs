@@ -1,4 +1,4 @@
-// Creaking hearts, the pale oak block that spawns and guards a creaking.
+// Creaking hearts.
 
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext};
@@ -23,9 +23,9 @@ const CREAKING_ORANGE: i32 = 16545810;
 const CREAKING_GRAY: i32 = 6250335;
 /// Width and height of a creaking box.
 const CREAKING_SIZE: [f64; 2] = [0.9, 2.7];
-/// Ticks left of the hurt call, kept in data clients never see.
+/// Ticks left of the hurt call.
 const HURT_CALL: &str = "hurt_call";
-/// Where the hurt call last found the creaking, the center of its box.
+/// Where the hurt call last found the creaking.
 const HURT_CALL_TARGET: &str = "hurt_call_target";
 
 fn axis_dirs(state: u32) -> [Dir; 2] {
@@ -105,7 +105,7 @@ pub fn set_creaking(level: &mut dyn Level, pos: Pos, uuid: Option<u128>) {
     }
 }
 
-// The guarding creaking with its id and position, none when it is not around.
+// The guarding creaking with its id and position.
 fn protector(level: &dyn Level, pos: Pos) -> Option<(i32, [f64; 3])> {
     let uuid = creaking_uuid(level, pos)?;
     let r = TOO_FAR + 16.0;
@@ -280,7 +280,7 @@ pub fn tick_creaking_heart(level: &mut dyn Level, pos: Pos) {
     }
 }
 
-/// Comparator signal of a heart, stronger the closer its creaking is.
+/// Comparator signal of a heart.
 pub fn heart_signal(level: &dyn Level, state: u32, pos: Pos) -> i32 {
     if prop(state, "creaking_heart_state").is_none_or(|s| s == "uprooted") {
         return 0;
@@ -428,7 +428,7 @@ pub fn creaking_hurt(level: &mut dyn Level, pos: Pos) {
         }
     }
     set_hurt_call(level, pos, HURT_CALL_TICKS, Some(creaking_center(feet)));
-    // The heart ticks after the creaking in a vanilla tick, so the first call goes out now.
+    // The heart ticks after the creaking in a vanilla tick.
     hurt_call_step(level, pos);
 }
 
@@ -440,7 +440,7 @@ pub fn twitch_protector(level: &mut dyn Level, pos: Pos, player: Option<i32>, ex
     set_creaking(level, pos, None);
 }
 
-/// A blast reaching a heart twitches its creaking to death, blamed on the cause.
+/// A blast reaching a heart twitches its creaking to death.
 pub fn heart_exploded(level: &mut dyn Level, pos: Pos, cause: Option<i32>) {
     let state = level.block(pos);
     if !crate::state::is(state, "minecraft:creaking_heart") {

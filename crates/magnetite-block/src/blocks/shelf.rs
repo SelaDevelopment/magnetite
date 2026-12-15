@@ -52,7 +52,7 @@ fn disconnected_left(p: &str) -> &'static str {
     }
 }
 
-// The chain part of a shelf facing the same way, none for anything else.
+// The chain part of a shelf facing the same way.
 fn neighbor(level: &dyn Level, pos: Pos, f: Dir) -> Option<&'static str> {
     let s = level.block(pos);
     (connectable(s) && facing(s) == f).then(|| part(s))
@@ -70,7 +70,7 @@ fn set_part(level: &mut dyn Level, pos: Pos, p: &str) {
     }
 }
 
-/// Shelves chained to one, left to right.
+/// Shelves chained to one.
 pub fn connected(level: &dyn Level, pos: Pos) -> Vec<Pos> {
     let s = level.block(pos);
     if !connectable(s) {
@@ -185,7 +185,7 @@ fn write(level: &mut dyn Level, pos: Pos, items: &[ItemStack; 3]) {
     crate::update::update_neighbour_for_output_signal(level, pos, id);
 }
 
-/// Swaps a powered shelf chain with the end of the hotbar, true when anything moved.
+/// Swaps a powered shelf chain with the end of the hotbar.
 pub fn swap_hotbar(level: &mut dyn Level, pos: Pos, hotbar: &mut [ItemStack]) -> bool {
     let chain = connected(level, pos);
     let mut any = false;
@@ -217,7 +217,7 @@ pub fn swap_hotbar(level: &mut dyn Level, pos: Pos, hotbar: &mut [ItemStack]) ->
     any
 }
 
-/// Comparator output of a shelf read from a direction, one bit per filled slot from behind only.
+/// Comparator output of a shelf read from a direction.
 pub fn signal(level: &dyn Level, s: u32, pos: Pos, from: Dir) -> i32 {
     if from != facing(s).opposite() {
         return 0;

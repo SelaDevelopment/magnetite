@@ -135,7 +135,7 @@ impl Decode for ChatFilterMask {
 pub struct LastSeenUpdate {
     /// Offset of acknowledged messages.
     pub offset: i32,
-    /// Twenty acknowledged bits, lowest bit first.
+    /// Twenty acknowledged bits.
     pub acknowledged: u32,
     /// Checksum of the last seen list or zero to skip.
     pub checksum: i8,
@@ -260,7 +260,7 @@ impl Decode for ScoreNumberFormat {
     }
 }
 
-/// One boss bar operation, its color and overlay ids being the vanilla enum ordinals.
+/// One boss bar operation.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BossEventOp {
     /// Adds a bar.
@@ -415,7 +415,7 @@ pub struct Commands {
 }
 packet!(Commands, Play, Clientbound, cb::COMMANDS);
 
-/// Changes the custom chat completions, with action ids add zero, remove one and set two.
+/// Changes the custom chat completions.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct CustomChatCompletions {
     /// Action id.
@@ -1161,7 +1161,7 @@ fn command_tree() -> Commands {
         let name = format!("{p:?}").to_lowercase();
         args.push(arg_node(&name, ArgumentParser::Plain(*p), None));
     }
-    // Node 0 is the root, node 1 a literal holding every argument, node 2 a redirect.
+    // Node 0 is the root.
     let mut root = node(CommandNodeKind::Root);
     root.children = vec![1, 2];
     let mut lit = node(CommandNodeKind::Literal("test".into()));

@@ -40,7 +40,7 @@ pub(crate) mod data {
     pub const ADVANCEMENT_INFO: i32 = 9;
 }
 
-// Lists every advancement id, or describes one, from the loaded advancement registry.
+// Lists every advancement id.
 fn advancement_info(op: i32, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let reg = magnetite_command::advancement::registry();
     if op == data::ADVANCEMENTS {
@@ -105,7 +105,7 @@ struct EffectRec {
     flags: i32,
 }
 
-/// What a plugin may read about an entity, each attribute with its final value.
+/// What a plugin may read about an entity.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct EntityMirror {
     effects: Vec<EffectRec>,
@@ -130,7 +130,7 @@ enum EntityWrite {
     EffectAdd(magnetite_entity::EffectSpec),
     EffectRemove(String),
     Base(String, f64),
-    /// Attribute, modifier and whether it is transient, so player data leaves it out.
+    /// Attribute, modifier and whether it is transient.
     ModifierAdd(String, Modifier, bool),
     ModifierRemove(String, String),
     Damage {
@@ -181,7 +181,7 @@ enum Want<'a> {
     Velocity,
 }
 
-// Builds what a read needs from the live entity, or one still waiting to spawn without a game.
+// Builds what a read needs from the live entity.
 fn mirror_of(g: Option<&Game>, e: &GameEntity, want: Want<'_>) -> EntityMirror {
     let mut m = EntityMirror {
         vel: e.vel.to_array(),
@@ -252,7 +252,7 @@ fn edit_attr(m: &mut EntityMirror, name: &str, f: impl FnOnce(&mut magnetite_ent
     }
 }
 
-// Shows the writes plugins queued for this entity, so a read right after a write sees it.
+// Shows the writes plugins queued for this entity.
 fn overlay(m: &mut EntityMirror, id: i32, writes: &[(i32, EntityWrite)]) {
     for (_, w) in writes.iter().filter(|(e, _)| *e == id) {
         match w {
@@ -355,7 +355,7 @@ fn write_read(
 }
 
 impl GameHost {
-    /// Handles the entity host call, reads at once and writes queued.
+    /// Handles the entity host call.
     pub(crate) fn plugin_entity(
         &self,
         r: &mut WireReader<'_>,
@@ -378,7 +378,7 @@ impl GameHost {
                 (sub::VELOCITY_GET, _) => Want::Velocity,
                 (_, n) => Want::Attribute(n.unwrap_or("")),
             };
-            // The Server thread reads the live entity, other threads the last mirror.
+            // The Server thread reads the live entity.
             let live = crate::world_access::entity(id, |g, e| mirror_of(Some(g), e, want));
             // An entity a plugin spawned this tick waits in the host queue.
             let queued = || self.queued_spawn(id, want);
@@ -461,7 +461,7 @@ impl GameHost {
         })
     }
 
-    /// Handles the player data host call, persistent data, recipes and advancements.
+    /// Handles the player data host call.
     pub(crate) fn plugin_player_data(
         &self,
         r: &mut WireReader<'_>,
@@ -498,7 +498,7 @@ impl GameHost {
                     keys.push(text(r)?);
                 }
                 let add = op == data::RECIPES_ADD;
-                // How many would change, known only in the main window, else minus one.
+                // How many would change.
                 let changes = crate::world_access::game(|g| {
                     // Safe because the main window runs no stage that writes entities.
                     let e = unsafe { g.entities.get_shared(id) }?;
@@ -529,7 +529,7 @@ impl GameHost {
                 } else {
                     String::new()
                 };
-                // Both live in the player entity, so only the Server thread gets an answer.
+                // Both live in the player entity.
                 crate::world_access::entity(id, |_, e| {
                     if op == data::RECIPES {
                         let ids = crate::containers::known_recipe_ids_in(e, self.book_recipes());
@@ -557,7 +557,7 @@ impl GameHost {
         Ok(())
     }
 
-    // The recipe list the player recipe books point into, older while a change waits.
+    // The recipe list the player recipe books point into.
     fn book_recipes(&self) -> &'static magnetite_inventory::Recipes {
         self.recipes_before
             .lock()
@@ -602,7 +602,7 @@ fn clamp_health(st: &mut crate::survival::PlayerState) {
 }
 
 impl Game {
-    /// Rebuilds the mirrors plugins read outside the main window, for recently read entities.
+    /// Rebuilds the mirrors plugins read outside the main window.
     pub(crate) fn refresh_entity_mirrors(&self) {
         let mut ops = self.host.entity_ops.lock();
         if ops.wanted.is_empty() && ops.mirrors.is_empty() {
@@ -624,7 +624,7 @@ impl Game {
 
     /// Applies the entity and player data writes plugins queued.
     pub(crate) fn apply_entity_writes(&mut self) {
-        // Recipe book writes name recipes of the new list, so books move to it first.
+        // Recipe book writes name recipes of the new list.
         self.resend_recipes();
         let (writes, player) = {
             let mut ops = self.host.entity_ops.lock();
@@ -793,7 +793,7 @@ impl Game {
                 e.vel = Vec3::new(v[0], v[1], v[2]);
                 e.needs_sync = true;
                 e.sync_velocity = true;
-                // The client moves its own player, so it gets the motion directly.
+                // The client moves its own player.
                 crate::player_events::send_motion(e);
             }
             EntityWrite::TagAdd(t) => self.edit_tag(id, t, true),
@@ -829,10 +829,10 @@ pub(crate) mod recipe {
     pub const RESET: i32 = 5;
 }
 
-/// Marks a predicate choice in recipe descriptions, followed by its id and example stack.
+/// Marks a predicate choice in recipe descriptions.
 const PREDICATE: i32 = i32::MIN;
 
-/// Tests a stack against a plugin predicate recipe choice, false when no plugin can answer here.
+/// Tests a stack against a plugin predicate recipe choice.
 pub(crate) fn predicate_choice(id: i32, s: &magnetite_protocol::types::ItemStack) -> bool {
     crate::plugin_events::fire(magnetite_jvm::events::RECIPE_CHOICE, |w| {
         w.int(id);
@@ -841,7 +841,7 @@ pub(crate) fn predicate_choice(id: i32, s: &magnetite_protocol::types::ItemStack
     .is_some_and(|v| v.has(2))
 }
 
-// Item ids, or for an exact choice the negated count and then each stack.
+// Item ids.
 pub(crate) fn ingredient(w: &mut WireWriter, i: &magnetite_inventory::Ingredient) {
     if let Some(id) = i.predicate {
         w.int(PREDICATE).int(id);
@@ -866,7 +866,7 @@ pub(crate) fn ingredient(w: &mut WireWriter, i: &magnetite_inventory::Ingredient
     }
 }
 
-// Describes a recipe, its kind, result, group and category, then the kind data.
+// Describes a recipe, its kind, result, group and category.
 fn describe(r: &magnetite_inventory::Recipe, w: &mut WireWriter) {
     use magnetite_inventory::recipe::Kind;
     let kind = match &r.kind {
@@ -1013,7 +1013,7 @@ impl GameHost {
             recipe::RESET => PluginRecipe::Reset,
             _ => return Err(-1),
         };
-        // Players know recipes by their place in the list they got, so that list is kept.
+        // Players know recipes by their place in the list they got.
         self.recipes_before
             .lock()
             .get_or_insert_with(magnetite_inventory::recipes);
@@ -1085,7 +1085,7 @@ mod tests {
         s.join(0, 1, false);
         s.ingest();
         let id = *s.game.views.keys().next().expect("player");
-        // An old bridge sends no flag, which means a permanent modifier.
+        // An old bridge sends no flag.
         call(
             &s,
             modifier(id, "minecraft:max_health", "plugin:boost", 4.0, None),

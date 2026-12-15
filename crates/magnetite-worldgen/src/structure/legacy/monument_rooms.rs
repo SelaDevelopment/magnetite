@@ -1,4 +1,4 @@
-// Room graph of ocean monuments, the vanilla MonumentBuilding constructor.
+// Room graph of ocean monuments.
 
 use crate::random::RandomSource;
 use crate::structure::geom::{BoundingBox, Direction, shuffle};
@@ -117,7 +117,7 @@ pub struct Child {
     pub kind: Kind,
     /// Bounding box in the world.
     pub bbox: BoundingBox,
-    /// Arena index of the room, unused for wings and the penthouse.
+    /// Arena index of the room.
     pub room: usize,
     /// Random design choice of simple rooms and wings.
     pub design: i32,

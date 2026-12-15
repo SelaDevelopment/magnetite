@@ -9,7 +9,7 @@ pub fn compute(c: &mut Ctx) -> R {
     let lits = c.lits();
     let is_float = lits.contains(&"float");
     let raw = c.arg("provider").unwrap_or("").trim().to_owned();
-    // A provider is a number, an inline object or the id of a data pack or vanilla provider.
+    // A provider is a number.
     let (name, json) = if raw.starts_with('{') || raw.starts_with('[') {
         (
             None,

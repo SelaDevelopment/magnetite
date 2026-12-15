@@ -95,7 +95,7 @@ pub(in crate::mob) fn item(name: &str) -> ItemStack {
     ItemStack::new(id as i32, 1)
 }
 
-/// Items that fell into the world, in order.
+/// Items that fell into the world.
 pub(in crate::mob) fn dropped(fx: &[Effect]) -> Vec<&'static str> {
     fx.iter()
         .filter_map(|f| match f {
@@ -115,7 +115,7 @@ fn damaged(name: &str, damage: i32) -> ItemStack {
     s
 }
 
-// Offers an item, returns how many the mob took.
+// Offers an item.
 fn offer(e: &mut Entity<Infallible>, s: &ItemStack, fx: &mut Vec<Effect>) -> i32 {
     let Some(plan) = e.plan_pickup(s) else {
         return 0;

@@ -1,4 +1,4 @@
-// Mojang's server jar for plugins that use Minecraft classes, downloaded and never shipped.
+// Mojang's server jar for plugins that use Minecraft classes.
 
 use crate::config::Config;
 use anyhow::{Context, Result, bail};
@@ -18,7 +18,7 @@ const URL: &str =
 const SHA1: &str = "61082a6d523bb729ae1e775a0c3c74bdee576c27";
 const SIZE: usize = 64_185_881;
 const TIMEOUT: Duration = Duration::from_secs(600);
-// Libraries of the server the bridge bundle lacks, by group and name.
+// Libraries of the server the bridge bundle lacks.
 const LIBRARIES: [&str; 5] = [
     "com.mojang:datafixerupper",
     "com.mojang:logging",
@@ -26,7 +26,7 @@ const LIBRARIES: [&str; 5] = [
     "commons-io:commons-io",
     "at.yawk.lz4:lz4-java",
 ];
-// The folder below the libraries folder, and the record of what it holds.
+// The folder below the libraries folder.
 const DIR: &str = "minecraft";
 const STAMP: &str = ".magnetite-vanilla";
 const SCAN_CACHE: &str = ".magnetite-plugin-scan";
@@ -103,7 +103,7 @@ pub(crate) fn jars() -> Option<&'static [PathBuf]> {
     JARS.get().map(Vec::as_slice)
 }
 
-/// Reads eula.txt, writing it with eula=false when missing.
+/// Reads eula.txt and writes it when missing.
 pub(crate) fn eula_accepted(path: &Path) -> io::Result<bool> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(text
@@ -128,7 +128,7 @@ pub(crate) fn eula_accepted(path: &Path) -> io::Result<bool> {
     }
 }
 
-// Plugin jars whose classes name Minecraft classes, cached by size and modification time.
+// Plugin jars whose classes name Minecraft classes.
 fn plugins_naming_minecraft(dirs: &[PathBuf], cache: &Path) -> Vec<String> {
     let old: HashMap<String, (u64, u128, bool)> = fs::read_to_string(cache)
         .unwrap_or_default()
@@ -203,7 +203,7 @@ fn contains(hay: &[u8], needle: &[u8]) -> bool {
     hay.windows(needle.len()).any(|w| w == needle)
 }
 
-// The jars a verified install wrote, None when any is missing or another version is there.
+// The jars a verified install wrote.
 fn locate(libraries: &Path) -> Option<Vec<PathBuf>> {
     locate_stamped(libraries, SHA1)
 }
@@ -233,7 +233,7 @@ fn install(libraries: &Path, bundler: &[u8]) -> Result<Vec<PathBuf>> {
     install_from(libraries, bundler, SHA1)
 }
 
-// One line of a bundler list, its SHA-256, id and path.
+// One line of a bundler list.
 struct Listed {
     sha256: String,
     id: String,
@@ -266,7 +266,7 @@ fn install_from(libraries: &Path, bundler: &[u8], stamp: &str) -> Result<Vec<Pat
         files.push((name.to_owned(), checked(&mut zip, "libraries", entry)?));
     }
     let dir = libraries.join(DIR);
-    // Files of another version go first, so two versions of one jar never meet.
+    // Files of another version go first.
     let old = fs::read_to_string(dir.join(STAMP)).unwrap_or_default();
     for name in old.lines().skip(1).filter_map(|l| l.split('\t').next()) {
         if let Some(name) = plain_name(name) {
@@ -329,7 +329,7 @@ fn checked(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, kind: &str, e: &Listed) -> 
     Ok(data)
 }
 
-// The server jar without its signature, so the bridge can add classes to its packages.
+// The server jar without its signature.
 fn strip_signature(jar: &[u8]) -> Result<Vec<u8>> {
     let mut zip = zip::ZipArchive::new(Cursor::new(jar))?;
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(jar.len())));
@@ -345,7 +345,7 @@ fn strip_signature(jar: &[u8]) -> Result<Vec<u8>> {
         if name.eq_ignore_ascii_case("META-INF/MANIFEST.MF") {
             let mut text = String::new();
             zip.by_index(i)?.read_to_string(&mut text)?;
-            // Only the main section stays, the digests of each entry belong to the signature.
+            // Only the main section stays.
             let main = text.replace("\r\n", "\n");
             let main = main.split("\n\n").next().unwrap_or_default().trim_end();
             out.start_file(name, zip::write::SimpleFileOptions::default())?;
@@ -405,7 +405,7 @@ mod tests {
 
     const SIGNED_MANIFEST: &[u8] = b"Manifest-Version: 1.0\r\nMain-Class: net.minecraft.server.Main\r\n\r\nName: net/minecraft/server/Bootstrap.class\r\nSHA-384-Digest: abc\r\n\r\n";
 
-    // A bundler, with one library hash broken when asked.
+    // A bundler.
     fn bundler(broken: bool) -> Vec<u8> {
         let server = jar(&[
             ("META-INF/MANIFEST.MF", SIGNED_MANIFEST),
@@ -535,7 +535,7 @@ mod tests {
 
     #[test]
     fn nothing_is_prepared_without_bridge_libraries() {
-        // A build with embedded libraries would download, which no test may do.
+        // A build with embedded libraries would download.
         if crate::libraries::embedded() {
             return;
         }

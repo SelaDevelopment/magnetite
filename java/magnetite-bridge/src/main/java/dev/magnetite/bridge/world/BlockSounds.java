@@ -13,13 +13,13 @@ import org.bukkit.util.BoundingBox;
 import org.bukkit.util.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
-/** Sound groups and collision shapes of block states, read from Rust through the host call. */
+/** Sound groups and collision shapes of block states. */
 final class BlockSounds {
 
     private BlockSounds() {
     }
 
-    // Sound sets that leave a sound out send an empty name, which Paper reports as null.
+    // Sound sets that leave a sound out send an empty name.
     private static @Nullable Sound sound(String key) {
         if (key.isEmpty()) {
             return null;

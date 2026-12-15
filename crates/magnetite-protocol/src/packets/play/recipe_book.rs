@@ -76,7 +76,7 @@ packet!(PlaceRecipe, Play, Serverbound, sb::PLACE_RECIPE);
 /// Client changes recipe book settings.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct RecipeBookChangeSettings {
-    /// 0 crafting, 1 furnace, 2 blast furnace, 3 smoker.
+    /// 0 crafting.
     #[mc(varint)]
     pub book_type: i32,
     /// Book is open.
@@ -324,7 +324,7 @@ pub(crate) fn samples(out: &mut Vec<Sample>) {
         "play/update_recipes",
         UpdateRecipes {
             item_sets: vec![
-                // One item, since vanilla keeps the set in an order that changes every run.
+                // One item.
                 ("minecraft:furnace_input".into(), vec![VarInt(plank)]),
                 ("minecraft:smithing_base".into(), vec![]),
             ],

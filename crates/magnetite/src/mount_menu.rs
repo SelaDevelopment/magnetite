@@ -48,7 +48,7 @@ fn facts(e: &GameEntity) -> MountFacts {
     }
     let name = name_of(e);
     let llama = matches!(name, "llama" | "trader_llama");
-    // Horses, llamas and the undead horses may always use the saddle slot.
+    // Horses.
     let use_saddle = match name {
         "horse" | "llama" | "trader_llama" | "skeleton_horse" | "zombie_horse" => true,
         _ => e.is_alive() && adult(e) && e.horse_tamed(),
@@ -60,7 +60,7 @@ fn facts(e: &GameEntity) -> MountFacts {
     }
 }
 
-/// Saddle, body armor and chest items of a mount in menu order.
+/// Saddle.
 pub(crate) fn read(e: &GameEntity) -> Option<Vec<ItemStack>> {
     e.mount_columns()?;
     let mut out = vec![e.equipment(SADDLE), e.equipment(BODY)];
@@ -68,7 +68,7 @@ pub(crate) fn read(e: &GameEntity) -> Option<Vec<ItemStack>> {
     Some(out)
 }
 
-/// Writes the menu items back to the mount, playing the equip sound of a new saddle or armor.
+/// Writes the menu items back to the mount.
 pub(crate) fn write(e: &mut GameEntity, items: &[ItemStack], fx: &mut Vec<Effect>) {
     if e.mount_columns().is_none() || items.len() < 2 {
         return;
@@ -113,7 +113,7 @@ pub(crate) fn open(ctx: &mut PlayerCtx<'_, '_, '_>, mount: &GameEntity) -> bool 
     true
 }
 
-/// A right click on a mount, opening its inventory or putting on a chest.
+/// A right click on a mount.
 pub(crate) fn interact(
     ctx: &mut PlayerCtx<'_, '_, '_>,
     mount: &mut GameEntity,

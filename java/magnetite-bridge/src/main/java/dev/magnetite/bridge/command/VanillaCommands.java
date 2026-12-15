@@ -9,12 +9,12 @@ import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.util.permissions.DefaultPermissions;
 
-/** The top level commands Rust runs, with the permission Paper checks for each. */
+/** The top level commands Rust runs. */
 public final class VanillaCommands {
 
-    /** Gate of a vanilla command, the level or the permission. */
+    /** Gate of a vanilla command. */
     public static final int GATE_VANILLA = 0;
-    /** Gate of a Bukkit style command, the permission only. */
+    /** Gate of a Bukkit style command. */
     public static final int GATE_PERMISSION = 1;
     /** Gate of a command everyone may use. */
     public static final int GATE_OPEN = 2;
@@ -38,7 +38,7 @@ public final class VanillaCommands {
         }
     }
 
-    /** Returns the commands Rust told about, read once through host call 53. */
+    /** Returns the commands Rust told about. */
     public static List<Root> roots() {
         List<Root> known = roots;
         if (known != null) {
@@ -66,12 +66,12 @@ public final class VanillaCommands {
         return List.copyOf(out);
     }
 
-    /** Sets the commands, for tests and for a server without the host call. */
+    /** Sets the commands. */
     public static void set(List<Root> list) {
         roots = List.copyOf(list);
     }
 
-    /** Registers the vanilla permissions, with level zero commands open to all. */
+    /** Registers the vanilla permissions. */
     public static void registerPermissions() {
         Permission parent = DefaultPermissions.registerPermission("minecraft",
                 "Gives the user the ability to use all vanilla utilities and commands");

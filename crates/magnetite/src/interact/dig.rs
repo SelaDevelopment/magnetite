@@ -106,7 +106,7 @@ pub(super) fn correct_tool(held: &ItemStack, state: u32) -> bool {
         || stack::tool(held).is_some_and(|t| t.correct_for_drops(block_id(state)))
 }
 
-/// Break progress per tick of a block for a player, zero for unbreakable blocks.
+/// Break progress per tick of a block for a player.
 pub(super) fn destroy_progress(
     level: &dyn Level,
     p: &GameEntity,
@@ -135,7 +135,7 @@ fn progress_packet(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, progress: i32) {
     ctx.out.effects.push(tracking(ctx.id, &packet));
 }
 
-// Updates the crack stage seen by others, returns the total progress.
+// Updates the crack stage seen by others.
 fn increment(ctx: &mut PlayerCtx<'_, '_, '_>, state: u32, pos: Pos, spent: i32) -> f32 {
     let Some(m) = me(ctx.player) else {
         return 0.0;
@@ -205,7 +205,7 @@ fn start(ctx: &mut PlayerCtx<'_, '_, '_>, m: &Me, pos: Pos, face: Dir) {
         refuse(ctx, pos);
         return;
     }
-    // Native plugin interact event first, the Java PlayerInteractEvent call goes after it.
+    // Native plugin interact event first.
     if let Some(n) = crate::native_plugins::current()
         && n.interact(
             ctx.id,
@@ -328,7 +328,7 @@ fn destroy_and_ack(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) {
     }
 }
 
-// Block left behind when a block is removed, the fluid it held.
+// Block left behind when a block is removed.
 fn remainder(state: u32) -> u32 {
     match fluid(state) {
         Fluid::Water => magnetite_block::state::default_of("minecraft:water"),
@@ -337,7 +337,7 @@ fn remainder(state: u32) -> u32 {
     }
 }
 
-// Experience a mined block drops, none with silk touch except spawners.
+// Experience a mined block drops.
 fn xp_amount(level: &mut dyn Level, state: u32, tool: &ItemStack) -> i32 {
     let n = name(state);
     if n == "minecraft:spawner" {
@@ -362,7 +362,7 @@ fn push_break_event(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, state: Option<u32
     }
 }
 
-/// Breaks a block, true when the player may.
+/// Breaks a block.
 pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let Some(m) = me(ctx.player) else {
         return false;
@@ -373,7 +373,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
     let mut exhaustion = false;
     let first_sound = ctx.out.blocks.sounds.len();
     let mut break_event: Option<u32> = None;
-    // Java BlockBreakEvent verdict, whether items drop and the experience or minus one for vanilla.
+    // Java BlockBreakEvent verdict.
     let (mut plugin_drops, mut plugin_xp) = (true, -1);
     if crate::plugin_events::listening(magnetite_jvm::events::BLOCK_BREAK) {
         let state =
@@ -416,7 +416,7 @@ pub(super) fn destroy(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos) -> bool {
         if restricted(&m, &held, state) {
             return false;
         }
-        // Native plugin event first, the Java BlockBreakEvent call goes after it.
+        // Native plugin event first.
         if let Some(n) = crate::native_plugins::current()
             && n.block_break(ctx.id, pos, state).cancelled
         {

@@ -1,4 +1,4 @@
-// Unit tests of fish, axolotls and tadpoles going into a bucket and coming back out.
+// Unit tests of fish.
 
 use super::*;
 use crate::entity::spawned;
@@ -32,7 +32,7 @@ fn data(bucket: &ItemStack) -> Compound {
 #[test]
 fn a_tropical_fish_comes_back_with_its_pattern_colors_and_name() {
     let mut f = mob("tropical_fish");
-    // Betty, red on white.
+    // Betty.
     let variant = 0x401 | (14 << 16);
     f.meta.set(
         tropical_fish::DATA_ID_TYPE_VARIANT.index,

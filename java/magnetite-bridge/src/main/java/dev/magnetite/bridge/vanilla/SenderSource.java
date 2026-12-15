@@ -19,7 +19,7 @@ import org.bukkit.craftbukkit.entity.CraftPlayer;
 /** A Minecraft command source that answers through a Bukkit sender. */
 public record SenderSource(CommandSender sender) implements CommandSource {
 
-    /** Returns the command source stack of a sender, at its position with its permissions. */
+    /** Returns the command source stack of a sender. */
     public static CommandSourceStack stack(CommandSender sender) {
         Location at = switch (sender) {
             case org.bukkit.entity.Entity e -> e.getLocation();

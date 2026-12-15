@@ -1,4 +1,4 @@
-// Piglins and the items they want, with admiring, bartering, eating and their inventory.
+// Piglins and the items they want.
 
 use super::equip::{MAINHAND, OFFHAND};
 use super::sulfur::item_in_tag;
@@ -17,7 +17,7 @@ const ADMIRE: i32 = 119;
 const OFFENDED: i32 = 400;
 /// Ticks until a piglin eats again.
 const FULL: i32 = 200;
-/// Ticks a piglin tries to reach an item, and stays away from items after that.
+/// Ticks a piglin tries to reach an item.
 const PATIENCE: i32 = 200;
 /// How far a piglin walks for an item.
 const WALK: f64 = 9.0;
@@ -41,7 +41,7 @@ pub struct PiglinState {
     tries: i32,
     // Ticks until it eats again.
     full: i32,
-    // Where the nearest wanted item in sight is, with whether the piglin loves it.
+    // Where the nearest wanted item in sight is.
     wanted: Option<(Vec3, bool)>,
     // Attacker of a hit it has not answered yet.
     struck: Option<i32>,
@@ -213,7 +213,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of what a piglin does about items, before its goals.
+    /// One tick of what a piglin does about items.
     pub(super) fn piglin_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let Some(p) = self.piglin_mut() else {
             return;
@@ -290,7 +290,7 @@ impl<P> Entity<P> {
         (at.distance_sqr(self.pos) < WALK * WALK).then_some(at)
     }
 
-    // Empties the offhand. Adults trade gold, the rest is worn or stowed.
+    // Empties the offhand. Adults trade gold.
     fn let_go(&mut self, barter: bool, level: &impl Level, fx: &mut Vec<Effect>) {
         let held = self.equipment(OFFHAND);
         self.set_equipment(OFFHAND, ItemStack::empty());
@@ -336,7 +336,7 @@ impl<P> Entity<P> {
         self.throw_around(vec![left], level, fx);
     }
 
-    // Throws items to the nearest player in sight, or anywhere without one.
+    // Throws items to the nearest player in sight.
     fn throw_to_player(&mut self, items: Vec<ItemStack>, level: &impl Level, fx: &mut Vec<Effect>) {
         let range = self.m().follow_range;
         let player = level
@@ -367,7 +367,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// What a piglin about to zombify drops, the item it admires and its inventory.
+    /// What a piglin about to zombify drops.
     pub fn piglin_gives_up(&mut self) -> Vec<ItemStack> {
         let mut out = Vec::new();
         if self.admiring() {
@@ -380,7 +380,7 @@ impl<P> Entity<P> {
     }
 }
 
-// True for shields, which a piglin keeps in its offhand.
+// True for shields.
 fn blocks(s: &ItemStack) -> bool {
     let n = "blocks_attacks";
     item_info::patched(s, n).is_some() || item_info::default_component(s, n).is_some()

@@ -1,4 +1,4 @@
-// Snow golems, iron golems and withers built from blocks, checked where blocks change.
+// Snow golems, iron golems and withers built from blocks.
 
 use crate::game::Game;
 use magnetite_block::flags;

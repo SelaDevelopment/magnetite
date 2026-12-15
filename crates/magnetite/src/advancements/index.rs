@@ -1,10 +1,10 @@
-// Criteria of one trigger grouped by the ids they need, so judging only looks at likely ones.
+// Criteria of one trigger grouped by the ids they need.
 
 use super::facts::{Arg, Event};
 use super::pred::{Cx, Need, TriggerP, norm};
 use std::collections::HashMap;
 
-/// Criteria grouped by an id, with those not narrowed down by it.
+/// Criteria grouped by an id.
 #[derive(Default)]
 struct Ids {
     open: Vec<u32>,
@@ -40,7 +40,7 @@ struct ByArg {
     items: Ids,
 }
 
-/// The compiled criteria of one trigger in registry order, with the index over them.
+/// The compiled criteria of one trigger in registry order.
 pub(super) struct Table {
     pub preds: Vec<Option<TriggerP>>,
     open: Vec<u32>,
@@ -93,7 +93,7 @@ impl Table {
         }
     }
 
-    /// The criteria that can hold for an event in registry order, none for every one.
+    /// The criteria that can hold for an event in registry order.
     pub(super) fn candidates(&self, cx: &Cx, ev: &Event) -> Option<Vec<u32>> {
         if self.by_arg.is_empty() && self.biome.by_id.is_empty() {
             return None;

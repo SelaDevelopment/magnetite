@@ -1,4 +1,4 @@
-// Player statistics, counters at gameplay hooks, AwardStats and stats/<uuid>.json files.
+// Player statistics and their files.
 
 use crate::game::GameEntity;
 use magnetite_data::registries as reg;
@@ -38,9 +38,9 @@ pub(crate) struct PlayerStats {
     values: HashMap<(i32, i32), i32>,
     dirty: HashSet<(i32, i32)>,
     veh_last: Option<[f64; 2]>,
-    /// Animals this player fed recently, for breeding credit.
+    /// Animals this player fed recently.
     pub fed: Vec<i32>,
-    /// Entities this player killed, with where, for raid credit.
+    /// Entities this player killed.
     pub kills: Vec<(i32, magnetite_entity::Vec3)>,
     /// What scoreboard objectives still have to see.
     pub tally: crate::scores::Tally,
@@ -83,7 +83,7 @@ impl PlayerStats {
         self.tally.cleared(key);
     }
 
-    /// Takes the changed stats as a packet, none when nothing changed.
+    /// Takes the changed stats as a packet.
     pub fn take_packet(&mut self) -> AwardStats {
         let stats = self
             .dirty
@@ -170,7 +170,7 @@ fn path(root: &Path, uuid: uuid::Uuid) -> PathBuf {
     root.join(format!("players/stats/{uuid}.json"))
 }
 
-/// Reads the saved stats of a player, empty for a new player.
+/// Reads the saved stats of a player.
 pub(crate) fn load(root: &Path, uuid: uuid::Uuid) -> PlayerStats {
     crate::textsave::read(&path(root, uuid))
         .and_then(|b| serde_json::from_slice::<Value>(&b).ok())
@@ -188,7 +188,7 @@ pub(crate) fn kind_named(name: &str) -> Option<Kind> {
     kind_of(reg::STAT_TYPE.id(name)? as i32)
 }
 
-/// Registry id of what a stat counts, a block, item, entity type or custom stat.
+/// Registry id of what a stat counts.
 pub(crate) fn value_id(kind: Kind, name: &str) -> Option<i32> {
     kind.registry().id(name).map(|v| v as i32)
 }
@@ -199,7 +199,7 @@ pub(crate) fn save(root: &Path, e: &GameEntity) {
     if p.stats.values.is_empty() {
         return;
     }
-    // The write runs on a background thread, the tick only builds the text.
+    // The write runs on a background thread.
     crate::textsave::write(path(root, e.uuid), p.stats.to_json().to_string());
 }
 
@@ -215,7 +215,7 @@ fn award(e: &mut GameEntity, kind: Kind, value: i32, amount: i32) {
     }
 }
 
-/// Adds to a stat of a player after the Paper increment event, whose cancel keeps the old value.
+/// Adds to a stat of a player after the Paper increment event.
 pub(crate) fn add_for(id: i32, s: &mut PlayerStats, kind: Kind, value: i32, amount: i32) {
     if amount <= 0 || value < 0 {
         return;
@@ -343,7 +343,7 @@ pub(crate) fn moved(e: &mut GameEntity, dx: f64, dy: f64, dz: f64) {
     }
 }
 
-/// Stat of opening a block menu, by block name without the namespace.
+/// Stat of opening a block menu.
 pub(crate) fn opened(e: &mut GameEntity, block: &str) {
     let name = match block {
         "chest" => "open_chest",
@@ -376,7 +376,7 @@ pub(crate) fn opened(e: &mut GameEntity, block: &str) {
     custom(e, &format!("minecraft:{name}"), 1);
 }
 
-/// Stats of using an item on a block with a successful result, by block and held item names.
+/// Stats of using an item on a block with a successful result.
 pub(crate) fn used_on(e: &mut GameEntity, block: &str, held: &str) {
     let name = match block {
         "note_block" => "tune_noteblock",
@@ -420,7 +420,7 @@ fn ride_stat(kind: &str) -> Option<&'static str> {
     })
 }
 
-/// Distance ridden in vehicles, counted in the serial phase.
+/// Distance ridden in vehicles.
 pub(crate) fn vehicle_tick(game: &mut crate::game::Game) {
     let ids: Vec<i32> = game.views.keys().copied().collect();
     for id in ids {
@@ -449,7 +449,7 @@ pub(crate) fn vehicle_tick(game: &mut crate::game::Game) {
     }
 }
 
-/// Sends the changed stats to the client, for the stats screen.
+/// Sends the changed stats to the client.
 pub(crate) fn send(e: &mut GameEntity) {
     let Some(p) = e.player_mut() else { return };
     let packet = p.stats.take_packet();

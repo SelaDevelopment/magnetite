@@ -21,7 +21,7 @@ tasks.withType<JavaCompile>().configureEach {
 
 tasks.withType<Javadoc>().configureEach {
     (options as StandardJavadocDocletOptions).apply {
-        // Docs stay one line each, so the shared lint without the missing tag check applies.
+        // Docs stay one line each.
         addBooleanOption("Werror", true)
         windowTitle = "Magnetite API"
         docTitle = "Magnetite API ${project.version}"

@@ -35,7 +35,7 @@ impl Local {
     }
 }
 
-/// Civil date of days since 1970, the algorithm of Howard Hinnant.
+/// Civil date of days since 1970.
 fn civil(days: i64) -> (i32, u32, u32) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -120,7 +120,7 @@ mod os {
     use super::Local;
     use std::ffi::c_int;
 
-    // The leading fields of struct tm, padded for the platform specific tail.
+    // The leading fields of struct tm.
     #[repr(C)]
     #[derive(Default)]
     struct Tm {
@@ -163,7 +163,7 @@ mod os {
     }
 }
 
-/// Local time of a moment, UTC when the platform cannot tell.
+/// Local time of a moment.
 pub(crate) fn local_at(t: SystemTime) -> Local {
     let secs = match t.duration_since(UNIX_EPOCH) {
         Ok(d) => d.as_secs() as i64,
@@ -188,7 +188,7 @@ impl LogFile {
     fn open(dir: &Path) -> Self {
         let _ = std::fs::create_dir_all(dir);
         let latest = dir.join("latest.log");
-        // Vanilla rolls a non empty latest.log at startup, dated by its last write.
+        // Vanilla rolls a non empty latest.log at startup.
         if let Ok(meta) = std::fs::metadata(&latest)
             && meta.len() > 0
         {
@@ -230,7 +230,7 @@ impl LogFile {
     }
 }
 
-/// The next free name of a rolled log, date then an index from one.
+/// The next free name of a rolled log.
 pub(crate) fn rolled_name(dir: &Path, date: &str) -> PathBuf {
     let mut index = 1;
     if let Ok(entries) = std::fs::read_dir(dir) {
@@ -249,7 +249,7 @@ pub(crate) fn rolled_name(dir: &Path, date: &str) -> PathBuf {
     dir.join(format!("{date}-{index}.log.gz"))
 }
 
-/// Moves latest.log to its dated gzip name, in the background when asked.
+/// Moves latest.log to its dated gzip name.
 fn roll(dir: &Path, date: &str, background: bool) -> std::io::Result<()> {
     let target = rolled_name(dir, date);
     let plain = target.with_extension("");
@@ -273,12 +273,12 @@ fn roll(dir: &Path, date: &str, background: bool) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Where console lines go, stdout or the line editor.
+/// Where console lines go.
 type ConsoleSink = Box<dyn FnMut(String) + Send>;
 
 static SINK: Mutex<Option<ConsoleSink>> = Mutex::new(None);
 static FILE: Mutex<Option<LogFile>> = Mutex::new(None);
-/// Whether console lines carry ANSI colors, decided once at start.
+/// Whether console lines carry ANSI colors.
 static COLORS: AtomicBool = AtomicBool::new(false);
 
 /// Sends console lines through a line editor while it shows a prompt.
@@ -286,7 +286,7 @@ pub(crate) fn set_console_sink(sink: Option<ConsoleSink>) {
     *SINK.lock() = sink;
 }
 
-/// One formatted line, the time it was logged and its level.
+/// One formatted line.
 struct Line {
     text: String,
     now: Local,
@@ -296,14 +296,14 @@ struct Line {
 /// Lines on their way to the log thread.
 static LINES: LogQueue<Line> = LogQueue::new();
 
-/// Hands one formatted line to the log thread, or writes it here while none runs.
+/// Hands one formatted line to the log thread.
 fn emit(text: String, now: Local, level: tracing::Level) {
     if let Err(line) = LINES.push(Line { text, now, level }) {
         write_lines(&[line]);
     }
 }
 
-/// Writes lines to the log file and the console, the file never gets color codes.
+/// Writes lines to the log file and the console.
 fn write_lines(lines: &[Line]) {
     let started = crate::tick_detail::log_start();
     if let Some(f) = FILE.lock().as_mut() {
@@ -333,12 +333,12 @@ fn write_lines(lines: &[Line]) {
     crate::tick_detail::log_write(started);
 }
 
-/// Waits until the log thread wrote every line, before the process ends.
+/// Waits until the log thread wrote every line.
 pub fn flush() {
     LINES.flush(Duration::from_secs(5));
 }
 
-/// The vanilla pattern, the time, thread and level, then the message.
+/// The vanilla pattern, the time, thread and level.
 struct VanillaFormat;
 
 impl<S, N> tracing_subscriber::fmt::FormatEvent<S, N> for VanillaFormat
@@ -365,7 +365,7 @@ where
     }
 }
 
-/// The thread name vanilla shows, the tick thread is the Server thread.
+/// The thread name vanilla shows.
 fn thread_name(name: Option<&str>) -> &str {
     match name {
         Some("magnetite-tick") => "Server thread",
@@ -374,7 +374,7 @@ fn thread_name(name: Option<&str>) -> &str {
     }
 }
 
-/// Writer of one event and its level, sent on drop.
+/// Writer of one event and its level.
 struct EventWriter(Vec<u8>, tracing::Level);
 
 impl Write for EventWriter {
@@ -412,7 +412,7 @@ impl<'a> tracing_subscriber::fmt::MakeWriter<'a> for EventWriters {
     }
 }
 
-/// Sets up vanilla logging with logs/latest.log in a folder, once.
+/// Sets up vanilla logging with logs/latest.log in a folder.
 pub fn init(dir: &Path) {
     *FILE.lock() = Some(LogFile::open(&dir.join("logs")));
     use std::io::IsTerminal;
@@ -432,7 +432,7 @@ pub fn init(dir: &Path) {
         .try_init();
 }
 
-/// Set once a crash report was written, so the process exits with an error.
+/// Set once a crash report was written.
 static CRASHED: AtomicBool = AtomicBool::new(false);
 
 /// Whether the server crashed.
@@ -484,7 +484,7 @@ pub(crate) struct CrashReport {
     pub title: String,
     /// The error and its stack.
     pub error: String,
-    /// Extra categories, each a title and its details.
+    /// Extra categories.
     pub categories: Vec<(String, Vec<(String, String)>)>,
     /// Details of the System Details category.
     pub system: Vec<(String, String)>,
@@ -587,7 +587,7 @@ impl CrashReport {
     }
 }
 
-/// Writes the crash report of a tick thread that ended in a panic, unless the hook already did.
+/// Writes the crash report of a tick thread that ended in a panic.
 pub(crate) fn tick_thread_crashed(server_dir: &Path, payload: &(dyn std::any::Any + Send)) {
     if crashed() {
         return;

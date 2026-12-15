@@ -12,7 +12,7 @@ import org.bukkit.block.DecoratedPot;
 import org.bukkit.block.DecoratedPot.Side;
 import org.jspecify.annotations.Nullable;
 
-/** The DecoratedPot methods over the saved sherds, where a brick stands for none. */
+/** The DecoratedPot methods over the saved sherds. */
 final class PotCode implements TileCode {
 
     private static final String SHERDS = "sherds";

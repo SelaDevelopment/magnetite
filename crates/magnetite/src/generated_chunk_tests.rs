@@ -1,4 +1,4 @@
-// In process checks of generated, upgraded and reloaded chunks in the running game, with no bots.
+// In process checks of generated.
 
 use super::Game;
 use super::test_server::TestServer;
@@ -10,17 +10,17 @@ use magnetite_world::{BlockEntity, Chunk, ChunkPos, ScheduledTick, biome_id};
 use magnetite_worldgen::HeightmapKind;
 use std::path::{Path, PathBuf};
 
-// A world seed whose igloo at this chunk has its laboratory, with a loot chest and two captives.
+// A world seed whose igloo at this chunk has its laboratory.
 const SEED: i64 = 8;
 const IGLOO: ChunkPos = ChunkPos { x: -42, z: -57 };
 
 // The data version of 26.3.
 const OLD_VERSION: i32 = 5023;
-// The grass layer of the old chunks, far above the land around them.
+// The grass layer of the old chunks.
 const OLD_TOP: i32 = 140;
 // The chest of each old chunk.
 const CHEST: [i32; 3] = [5, OLD_TOP + 1, 5];
-// Corner of the square of old chunks, sixteen in all, with new land west of it.
+// Corner of the square of old chunks.
 const OLD: ChunkPos = ChunkPos { x: 10, z: 10 };
 const NEW: ChunkPos = ChunkPos { x: 9, z: 11 };
 
@@ -75,7 +75,7 @@ fn put(g: &mut Game, [x, y, z]: [i32; 3], state: u32) {
     c.land_block((x & 15) as usize, y, (z & 15) as usize, state);
 }
 
-// What a chunk holds beside its blocks, in an order that compares.
+// What a chunk holds beside its blocks.
 #[derive(Debug, Clone, PartialEq)]
 struct Content {
     block_entities: Vec<([i32; 3], String, Compound)>,
@@ -221,10 +221,10 @@ fn marks_run_once_and_generated_fluid_ticks_run() {
     assert_ne!(fluids(g), wet, "the fluids flowed");
 }
 
-// Writes a square of grown chunks like 26.3 saved them, each with a chest and a cow.
+// Writes a square of grown chunks like 26.3 saved them.
 fn write_old_chunks(dir: &Path, scratch: &Path, list: &[ChunkPos]) {
     let world = ChunkStorage::open(dir, Compression::Zlib);
-    // Entity files share the region format, so they are written as regions and moved.
+    // Entity files share the region format.
     let entities = ChunkStorage::open(scratch, Compression::Zlib);
     let (stone, grass) = (state("minecraft:stone"), state("minecraft:grass_block"));
     let chest_at = (CHEST[2] * 16 + CHEST[0], CHEST[1]);
@@ -363,7 +363,7 @@ fn chunks_of_26_3_load_upgrade_and_blend_with_new_land() {
         let chests = c.data_of("minecraft:chest").into_iter();
         let saved = chests.filter(|d| d.get("LootTable") == Some(&saved));
         assert_eq!(saved.count(), 1, "the saved chest stays once");
-        // Veins of the neighbours end before the middle, so ore there means the chunk got its features twice.
+        // Veins of the neighbours end before the middle.
         let (coal, old) = (state("minecraft:coal_ore"), chunk(g, p));
         let middle = (0..OLD_TOP).flat_map(|y| (6..10).map(move |i| (y, i)));
         let ores = middle.filter(|&(y, i)| (6..10).any(|z| old.block(i, y, z) == coal));
@@ -397,7 +397,7 @@ fn chunks_of_26_3_load_upgrade_and_blend_with_new_land() {
         assert_eq!(&Content::of(g, *p), c, "a restart keeps everything once");
     }
     assert!(chunk(g, OLD).column_biomes() == biomes);
-    // The same chunks would get animals as new ones, so the counts above mean something.
+    // The same chunks would get animals as new ones.
     let count = |g: &mut Game| -> usize {
         let all = old_square();
         all.iter().map(|&p| chunk(g, p).entities.len()).sum()
@@ -409,7 +409,7 @@ fn chunks_of_26_3_load_upgrade_and_blend_with_new_land() {
     assert!(count(g) > before, "fresh chunks here get first animals");
 }
 
-// Writes a complete chunk of this version, stone up to a chest.
+// Writes a complete chunk of this version.
 fn write_complete_chunk(dir: &Path, pos: ChunkPos) {
     let mut c = Chunk::new(pos, biome_id("minecraft:plains"));
     let stone = state("minecraft:stone");
@@ -497,7 +497,7 @@ fn new_neighbours_see_the_blocks_a_held_chunk_has_now() {
     assert_eq!(ores, 0, "ores only replace stone");
 }
 
-// A flat world with one forced chunk, a block of stone in it and a hole in its side.
+// A flat world with one forced chunk.
 fn rock(name: &str) -> TestServer {
     let mut s = TestServer::new(name);
     let g = &mut s.game;

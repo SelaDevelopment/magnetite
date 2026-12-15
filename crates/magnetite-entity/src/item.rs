@@ -22,7 +22,7 @@ pub struct ItemData {
     pub stack: ItemStack,
     /// Ticks before players may pick it up.
     pub pickup_delay: i32,
-    /// Ticks lived, despawns at the lifetime.
+    /// Ticks lived.
     pub age: i32,
     /// Hit points.
     pub health: i32,
@@ -39,7 +39,7 @@ fn item_type() -> &'static EntityTypeInfo {
     T.get_or_init(|| entities::by_name("minecraft:item").expect("item type"))
 }
 
-/// New item entity, with the vanilla random toss when no velocity is given.
+/// New item entity.
 pub fn new_item(
     id: i32,
     pos: Vec3,
@@ -89,7 +89,7 @@ const DROP: i32 = 1;
 // A piglin trades gold.
 const BARTER: i32 = 2;
 
-// Id of an entity for an event, minus one before it has one.
+// Id of an entity for an event.
 fn named_id<P>(e: &Entity<P>) -> i32 {
     if e.id > 0 { e.id } else { -1 }
 }
@@ -118,7 +118,7 @@ impl ItemData {
 }
 
 impl<P> Entity<P> {
-    /// Item data, if this is an item.
+    /// Item data.
     pub fn item(&self) -> Option<&ItemData> {
         match &self.body {
             Body::Item(i) => Some(i),
@@ -126,7 +126,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Mutable item data, if this is an item.
+    /// Mutable item data.
     pub fn item_mut(&mut self) -> Option<&mut ItemData> {
         match &mut self.body {
             Body::Item(i) => Some(i),
@@ -283,7 +283,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// The goods a piglin throws for gold after plugins saw them, none when one cancelled the barter.
+    /// The goods a piglin throws for gold after plugins saw them.
     pub(crate) fn barter_outcome(
         &self,
         gold: &ItemStack,
@@ -348,7 +348,7 @@ pub fn try_merge<P>(a: &mut Entity<P>, b: &mut Entity<P>, fx: &mut Vec<Effect>) 
         return false;
     }
     let (to, from) = if sb.count < sa.count { (a, b) } else { (b, a) };
-    // The item that moves is the source of the merge event, a cancel keeps both.
+    // The item that moves is the source of the merge event.
     if from.item_event(ids::ITEM_MERGE, Some(&*to)) {
         return false;
     }
@@ -381,7 +381,7 @@ fn merge_into<P>(to: &mut Entity<P>, from: &mut Entity<P>, fx: &mut Vec<Effect>)
 /// Player inventory with the main slots and the off hand.
 #[derive(Debug, Clone)]
 pub struct Inventory {
-    /// Slots by inventory index, hotbar first, off hand at index forty.
+    /// Slots by inventory index.
     pub slots: Vec<ItemStack>,
     /// Selected hotbar slot.
     pub selected: usize,

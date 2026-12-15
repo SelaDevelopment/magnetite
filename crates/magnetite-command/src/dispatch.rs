@@ -17,7 +17,7 @@ const EXTRA: &[(&str, u8, &str, &str)] = &[
     ("memory", 1, "magnetite.command.memory", "magnetite"),
 ];
 
-/// Error a command returns, boxed to keep results small.
+/// Error a command returns.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandError(pub Box<Component>);
 
@@ -32,7 +32,7 @@ impl From<Component> for CommandError {
 pub enum Gate {
     /// A vanilla command and its level. Level zero ones need a permission everyone has by default.
     Vanilla(u8),
-    /// A Bukkit style command only its permission allows, operators have it by default.
+    /// A Bukkit style command only its permission allows.
     Permission,
     /// Everyone may use it.
     Open,
@@ -46,11 +46,11 @@ pub struct RootCommand {
     pub node: usize,
     /// How it is allowed.
     pub gate: Gate,
-    /// Permission the way Paper names it, empty for open commands.
+    /// Permission the way Paper names it.
     pub permission: String,
 }
 
-/// Top level commands one player may use, by position in the root list.
+/// Top level commands one player may use.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash)]
 pub struct RootSet(Vec<u64>);
 
@@ -72,7 +72,7 @@ impl RootSet {
 /// Runs commands against the vanilla trees plus Magnetite commands.
 pub struct Dispatcher {
     base: Tree,
-    // Level each node needs, for nodes below the root only beyond what its parent needs.
+    // Level each node needs.
     required: Vec<u8>,
     roots: Vec<RootCommand>,
     root_pos: Vec<usize>,
@@ -91,7 +91,7 @@ impl Default for Dispatcher {
     }
 }
 
-/// Suggestions for a partial command line, offsets in UTF-16 units like the packet.
+/// Suggestions for a partial command line.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Suggestions {
     /// Start offset in the line.
@@ -100,7 +100,7 @@ pub struct Suggestions {
     pub length: usize,
     /// Candidates.
     pub list: Vec<String>,
-    /// Tooltip of each candidate as JSON text, matching the list.
+    /// Tooltip of each candidate as JSON text.
     pub tooltips: Vec<Option<String>>,
 }
 
@@ -124,7 +124,7 @@ fn vanilla_levels() -> &'static [u8] {
     })
 }
 
-/// The vanilla tree of a level with the node indices of the level four tree, so walks agree.
+/// The vanilla tree of a level with the node indices of the level four tree.
 pub fn level_tree(level: u8) -> &'static Tree {
     static TREES: OnceLock<Vec<Tree>> = OnceLock::new();
     let trees = TREES.get_or_init(|| {
@@ -160,7 +160,7 @@ fn relative_levels(base: &Tree, absolute: &[u8]) -> Vec<u8> {
     own
 }
 
-// Marks the nodes of the full tree that a smaller tree also holds, matched by name.
+// Marks the nodes of the full tree that a smaller tree also holds.
 fn mark(base: &Tree, b: usize, other: &Tree, o: usize, seen: &mut [bool]) {
     if seen[b] {
         return;
@@ -202,17 +202,17 @@ fn add_root(
 }
 
 impl Dispatcher {
-    /// Builds the trees for every permission level, with every Magnetite command.
+    /// Builds the trees for every permission level.
     pub fn new() -> Self {
         Self::with_options(true, false)
     }
 
-    /// Builds the trees, with or without the ping command.
+    /// Builds the trees.
     pub fn with_ping(ping: bool) -> Self {
         Self::with_options(ping, false)
     }
 
-    /// Builds the trees. Namespaced adds the prefixed aliases Paper sends, such as minecraft:tp.
+    /// Builds the trees. Namespaced adds the prefixed aliases Paper sends.
     pub fn with_options(ping: bool, namespaced: bool) -> Self {
         let mut base = Tree::vanilla(4).clone();
         let mut required = vanilla_levels().to_vec();
@@ -237,7 +237,7 @@ impl Dispatcher {
             };
             add_root(&base, &mut required, &mut roots, *level, root);
         }
-        // Vanilla registers this only in debug builds, Magnetite offers it to game masters.
+        // Vanilla registers this only in debug builds.
         base.add_environment_attribute();
         let root = RootCommand {
             label: "environmentattribute".into(),
@@ -330,12 +330,12 @@ impl Dispatcher {
         t
     }
 
-    /// Top level commands with how each is allowed, in tree order.
+    /// Top level commands with how each is allowed.
     pub fn roots(&self) -> &[RootCommand] {
         &self.roots
     }
 
-    /// The set of top level commands with these labels, unknown labels skipped.
+    /// The set of top level commands with these labels.
     pub fn root_set<'a>(&self, labels: impl IntoIterator<Item = &'a str>) -> RootSet {
         let mut set = RootSet::default();
         for l in labels {
@@ -346,7 +346,7 @@ impl Dispatcher {
         set
     }
 
-    /// Tree for a level, or with the top level commands a player may use when plugins decide.
+    /// Tree for a level.
     pub fn player_tree(&self, level: u8, roots: Option<&RootSet>) -> Arc<Tree> {
         let level = level.min(4);
         let Some(set) = roots else {
@@ -364,7 +364,7 @@ impl Dispatcher {
         t
     }
 
-    /// A player tree with plugin labels as greedy commands, cached for completion.
+    /// A player tree with plugin labels as greedy commands.
     pub fn player_tree_with(
         &self,
         level: u8,
@@ -388,7 +388,7 @@ impl Dispatcher {
         t
     }
 
-    /// Encoded commands packet for a level without plugin commands, built once.
+    /// Encoded commands packet for a level without plugin commands.
     pub fn packet_bytes(&self, level: u8) -> Arc<Vec<u8>> {
         self.encoded[level.min(4) as usize].clone()
     }
@@ -398,7 +398,7 @@ impl Dispatcher {
         &self.trees[level.min(4) as usize]
     }
 
-    /// Commands packet for a player, with plugin commands merged in.
+    /// Commands packet for a player.
     pub fn packet(&self, level: u8, plugins: &[String]) -> Commands {
         if plugins.is_empty() {
             return self.tree(level).packet();
@@ -433,7 +433,7 @@ impl Dispatcher {
         t
     }
 
-    /// Runs a line for a full source, so a bad line reaches the output the source has.
+    /// Runs a line for a full source.
     pub fn execute_as(
         &self,
         server: &mut dyn Server,
@@ -463,7 +463,7 @@ impl Dispatcher {
         self.execute_in(server, source, line, self.tree(source.level))
     }
 
-    /// Runs a command line against a tree from this dispatcher, such as a player tree.
+    /// Runs a command line against a tree from this dispatcher.
     pub fn execute_in(
         &self,
         server: &mut dyn Server,
@@ -509,7 +509,7 @@ impl Dispatcher {
         crate::complete::to_packet(line, &found)
     }
 
-    /// Completes a line against a tree, plugin nodes past the dispatcher nodes going to the hook.
+    /// Completes a line against a tree.
     pub fn complete(
         &self,
         server: &mut dyn Server,
@@ -522,7 +522,7 @@ impl Dispatcher {
     }
 }
 
-/// Entities a selector may match, only those of the source dimension when a position filter limits it.
+/// Entities a selector may match.
 pub(crate) fn candidates(
     server: &dyn Server,
     sel: &Selector,
@@ -650,7 +650,7 @@ impl<'a> Ctx<'a> {
         self.tree
     }
 
-    /// Sends a message to the source, or to the debug trace that runs it.
+    /// Sends a message to the source.
     pub fn send(&mut self, msg: Component) {
         if let Some(t) = &self.env.trace {
             t.borrow_mut().message(&render(&msg));
@@ -671,7 +671,7 @@ impl<'a> Ctx<'a> {
         self.send(msg.color(NamedColor::Red));
     }
 
-    /// Reports success, and tells other operators when broadcast is set.
+    /// Reports success.
     pub fn ok(&mut self, msg: Component, broadcast: bool) {
         if self.env.silent {
             return;
@@ -787,7 +787,7 @@ impl<'a> Ctx<'a> {
     }
 }
 
-/// Player names of the game profile arguments of a line, selectors left out.
+/// Player names of the game profile arguments of a line.
 pub fn profile_names(tree: &Tree, line: &str) -> Vec<String> {
     use magnetite_protocol::types::command::{ArgumentParser, PlainParser};
     let w = walk(tree, line);

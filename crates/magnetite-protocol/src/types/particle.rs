@@ -23,7 +23,7 @@ pub enum PositionSource {
     },
 }
 
-/// Options of a particle, by wire shape.
+/// Options of a particle.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ParticleOptions {
     /// No options.

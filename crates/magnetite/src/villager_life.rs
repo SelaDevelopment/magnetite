@@ -1,4 +1,4 @@
-// The game side of villager brains, point of interest tickets, beds, bells, babies and golems.
+// The game side of villager brains.
 
 use crate::game::Game;
 use magnetite_data::entity_data::villager as vdata;
@@ -206,7 +206,7 @@ impl Game {
         out
     }
 
-    /// A bell rang, villagers that heard it go hide.
+    /// A bell rang.
     pub(crate) fn bell_heard(&mut self, pos: [i32; 3]) {
         let now = self.world.game_time;
         let c = Vec3::new(
@@ -270,7 +270,7 @@ impl Game {
         let Some(mut child) = new_mob(0, kind, at, entity_rng()) else {
             return;
         };
-        // Paper asks the breed event, then the spawn event, and a cancel frees the bed.
+        // Paper asks the breed event.
         if !villager_birth_allowed(parents, at, dim) {
             self.dims.cur.pois.release(bed);
             return;
@@ -400,7 +400,7 @@ type Parents = (
     magnetite_entity::entity_events::Who<'static>,
 );
 
-// The breed and spawn events of a villager baby, true when both let it be born.
+// The breed and spawn events of a villager baby.
 fn villager_birth_allowed(parents: Parents, at: Vec3, dim: u8) -> bool {
     use magnetite_entity::life_events;
     if life_events::listening_breed_tame() {
@@ -486,7 +486,7 @@ mod tests {
         opened.into_inner().unwrap()
     }
 
-    // The menu tick of the player, then the merchant its screen shows.
+    // The menu tick of the player.
     fn menu_tick(s: &mut TestServer, pid: i32) -> Option<i32> {
         let shown = Mutex::new(None);
         on_tile(s, pid, &|lease, shared| {

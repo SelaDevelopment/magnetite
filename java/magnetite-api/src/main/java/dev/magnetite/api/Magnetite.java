@@ -6,14 +6,14 @@ import org.bukkit.Server;
 import org.bukkit.plugin.RegisteredServiceProvider;
 import org.jspecify.annotations.Nullable;
 
-/** Static entry point to the API, found through Bukkit services. Compile only, never shade. */
+/** Static entry point to the API. */
 public final class Magnetite {
     private static volatile @Nullable MagnetiteServer cached;
 
     private Magnetite() {
     }
 
-    /** Returns the running server, or throws IllegalStateException if not Magnetite. */
+    /** Returns the running server. */
     public static MagnetiteServer server() {
         MagnetiteServer server = cached;
         if (server != null) {
@@ -27,7 +27,7 @@ public final class Magnetite {
                 "Not running on Magnetite, server is " + bukkit.getName() + " " + bukkit.getVersion()));
     }
 
-    /** Looks up the Magnetite server without throwing, empty when not running on Magnetite. */
+    /** Looks up the Magnetite server without throwing. */
     public static Optional<MagnetiteServer> find() {
         MagnetiteServer server = cached;
         if (server != null) {

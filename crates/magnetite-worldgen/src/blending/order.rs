@@ -38,7 +38,7 @@ pub(crate) fn visit_order(keys: &[i64]) -> Vec<usize> {
         } else {
             place(&mut table, k, i);
         }
-        // The map grows after the insert that reaches its fill limit, reinserting from the top slot down.
+        // The map grows after the insert that reaches its fill limit.
         if i >= fill {
             let mut next = vec![None; array_size(i + 2)];
             for &j in table.iter().rev().flatten() {

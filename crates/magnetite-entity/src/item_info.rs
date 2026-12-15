@@ -1,4 +1,4 @@
-// Item facts read from the vanilla default components, such as food, armor and enchantments.
+// Item facts read from the vanilla default components.
 
 use magnetite_data::registries::{DATA_COMPONENT_TYPE, ITEM};
 use magnetite_protocol::types::{ComponentValue, ItemStack, PotionContents, TypedComponent};
@@ -19,7 +19,7 @@ pub fn item_name(item: i32) -> &'static str {
     n.strip_prefix("minecraft:").unwrap_or(n)
 }
 
-/// Default components of an item as JSON, an empty object for unknown items.
+/// Default components of an item as JSON.
 pub fn defaults(item: i32) -> &'static Value {
     static EMPTY: OnceLock<Value> = OnceLock::new();
     let empty = EMPTY.get_or_init(|| Value::Object(Default::default()));
@@ -54,7 +54,7 @@ pub fn patched<'a>(stack: &'a ItemStack, name: &str) -> Option<&'a ComponentValu
         .map(|c| &c.value)
 }
 
-/// The potion contents an item carries, empty ones when it has none.
+/// The potion contents an item carries.
 pub fn potion_contents(item: &ItemStack) -> PotionContents {
     match patched(item, "potion_contents") {
         Some(ComponentValue::PotionContents(pc)) => pc.clone(),
@@ -67,7 +67,7 @@ pub fn potion_contents(item: &ItemStack) -> PotionContents {
     }
 }
 
-/// Replaces the potion contents of an item, dropping the component when nothing is left.
+/// Replaces the potion contents of an item.
 pub fn set_potion_contents(item: &mut ItemStack, pc: PotionContents) {
     let Some(kind) = component_id("potion_contents") else {
         return;
@@ -97,7 +97,7 @@ pub fn default_component(stack: &ItemStack, name: &str) -> Option<&'static Value
     defaults(stack.item).get(format!("minecraft:{name}"))
 }
 
-/// Ticks, own speed and relative speed a charge needs for one of its effects.
+/// Ticks.
 pub type KineticCondition = (i32, f32, f32);
 
 /// Charge settings of a spear.
@@ -124,7 +124,7 @@ impl Kinetic {
     }
 }
 
-/// Charge settings of a stack, from the stack or the item defaults.
+/// Charge settings of a stack.
 pub fn kinetic_weapon(item: &ItemStack) -> Option<Kinetic> {
     if let Some(ComponentValue::KineticWeapon(k)) = patched(item, "kinetic_weapon") {
         let c = |c: &Option<magnetite_protocol::types::KineticCondition>| {
@@ -195,7 +195,7 @@ pub fn food(stack: &ItemStack) -> Option<Food> {
     })
 }
 
-/// Equipment slot name an item is worn in, from the equippable component.
+/// Equipment slot name an item is worn in.
 pub fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
     let v = default_component(stack, "equippable")?;
     match v.get("slot")?.as_str()? {
@@ -218,7 +218,7 @@ pub struct ItemModifier {
     /// Modifier id.
     pub id: String,
     pub amount: f64,
-    /// Operation, zero add, one multiply base, two multiply total.
+    /// Zero add.
     pub op: u8,
     /// Slot group name such as mainhand, head or armor.
     pub slot: String,
@@ -234,7 +234,7 @@ fn group_name(id: i32) -> &'static str {
     .unwrap_or("any")
 }
 
-/// Attribute modifiers of a stack, from the stack or the item defaults.
+/// Attribute modifiers of a stack.
 pub fn attribute_modifiers(stack: &ItemStack) -> Vec<ItemModifier> {
     if let Some(ComponentValue::AttributeModifiers(list)) = patched(stack, "attribute_modifiers") {
         return list
@@ -315,7 +315,7 @@ pub fn enchantment_level(stack: &ItemStack, name: &str) -> i32 {
         .map_or(0, |(_, l)| l)
 }
 
-/// Maximum durability of an item, zero when it does not wear out.
+/// Maximum durability of an item.
 pub fn max_damage(stack: &ItemStack) -> i32 {
     if let Some(ComponentValue::VarInt(v)) = patched(stack, "max_damage") {
         return *v;

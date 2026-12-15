@@ -275,7 +275,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
             return MenuViews.typed(p, code, inv, null, shown, null, plan(MenuViews.Route.RECORD));
         }
 
-        // A menu Rust holds, opened through the station, block or merchant op.
+        // A menu Rust holds.
         InventoryView linked(MagnetitePlayer p, Component shown, MenuViews.Plan plan, @Nullable Merchant merchant,
                 @Nullable Inventory blockItems, @Nullable InventoryHolder holder) {
             MenuViews.MenuSlots slots = new MenuViews.MenuSlots();
@@ -375,7 +375,7 @@ public final class MagnetiteMenuType implements MenuType.Typed<InventoryView, In
                 plan.location = block.getLocation();
                 plan.single = true;
                 InventoryHolder holder = holder(block);
-                // Containers keep their items in the block, the lectern and beacon only in the menu.
+                // Containers keep their items in the block.
                 Inventory items = type.code == 117 || type.code == 123 ? null
                         : blockItems(p, block, holder);
                 return linked(p, titleOr(nameOr(block, fallback)), plan, null, items, holder);

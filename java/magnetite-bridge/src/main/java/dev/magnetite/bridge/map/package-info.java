@@ -1,4 +1,4 @@
-/** Map views over the saved maps of the Rust server, with plugin renderers and canvases. */
+/** Map views over the saved maps of the Rust server. */
 @NullMarked
 package dev.magnetite.bridge.map;
 

@@ -4,10 +4,10 @@ import net.minecraft.server.level.ServerPlayerGameMode;
 import net.minecraft.world.level.GameType;
 import org.bukkit.GameMode;
 
-/** The game mode state of an online player, which Rust keeps. */
+/** The game mode state of an online player. */
 final class LiveGameMode extends ServerPlayerGameMode {
 
-    // Never runs, the bridge allocates the state without a constructor.
+    // Never runs.
     private LiveGameMode() {
         super(null);
         throw new IllegalStateException();

@@ -4,7 +4,7 @@ import net.minecraft.resources.Identifier;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
 
-/** Converts between Bukkit keys and Minecraft identifiers, under the CraftBukkit name. */
+/** Converts between Bukkit keys and Minecraft identifiers. */
 public final class CraftNamespacedKey {
 
     private CraftNamespacedKey() {
@@ -20,12 +20,12 @@ public final class CraftNamespacedKey {
         return new NamespacedKey(id.getNamespace(), id.getPath());
     }
 
-    /** Reads a key from text, failing for text that is no key. */
+    /** Reads a key from text. */
     public static NamespacedKey fromString(String text) {
         return fromMinecraft(Identifier.parse(text));
     }
 
-    /** Reads a key from text, or returns null for missing text and text that is no key. */
+    /** Reads a key from text. */
     public static @Nullable NamespacedKey fromStringOrNull(@Nullable String text) {
         Identifier id = text == null || text.isEmpty() ? null : Identifier.tryParse(text);
         return id == null ? null : fromMinecraft(id);

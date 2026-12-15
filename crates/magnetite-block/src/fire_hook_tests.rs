@@ -1,4 +1,4 @@
-// Fire, lava, flint and steel and neighbour update events through the fake plugin hooks.
+// Fire.
 
 use crate::behaviour::{UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, flags};
@@ -20,7 +20,7 @@ fn light(lvl: &mut TestLevel, pos: Pos) {
     crate::update::set_block(lvl, pos, f, 3);
 }
 
-// Ignite payloads of one cause, each the block, the source flag and source block.
+// Ignite payloads of one cause.
 fn ignites(fired: &[(u16, Vec<u8>)], want: i32) -> Vec<(Pos, Option<Pos>)> {
     let mut out = Vec::new();
     for (k, p) in fired {

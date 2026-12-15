@@ -1,7 +1,7 @@
 use super::{ComponentPatch, ItemStack};
 use crate::{Decode, DecodeResult, Encode, read_len, read_varint, write_varint};
 
-/// An item stack from an untrusted client, with every component value length prefixed.
+/// An item stack from an untrusted client.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct UntrustedItemStack(pub ItemStack);
 

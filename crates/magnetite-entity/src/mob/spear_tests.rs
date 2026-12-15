@@ -1,4 +1,4 @@
-// Unit tests of the spear goal of zombies, the approach, the charge and the retreat.
+// Unit tests of the spear goal of zombies.
 
 use super::super::{equip, new_mob};
 use crate::entity::{Effect, Entity, GameOp, Level, NearPlayer, spawned};
@@ -66,7 +66,7 @@ fn run(e: &mut Entity<()>, f: &Field, ticks: u64) -> Vec<Effect> {
     fx
 }
 
-// Ticks of use the game was told about, in order.
+// Ticks of use the game was told about.
 fn charges(fx: &[Effect]) -> Vec<i32> {
     fx.iter()
         .filter_map(|f| match f {

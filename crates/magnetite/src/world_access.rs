@@ -18,7 +18,7 @@ enum View {
 thread_local! {
     // The game while the Server thread runs plugin code in the main window.
     static GAME: Cell<*const Game> = const { Cell::new(std::ptr::null()) };
-    // The game for the whole tick, for reads from events outside the main window.
+    // The game for the whole tick.
     static TICKING: Cell<*const Game> = const { Cell::new(std::ptr::null()) };
     // What holds the tile workers back while a stage runs.
     static STAGE: Cell<*const Lending> = const { Cell::new(std::ptr::null()) };
@@ -27,7 +27,7 @@ thread_local! {
     static ACTIVE: Cell<u8> = const { Cell::new(0) };
 }
 
-/// Records which dimension is swapped into the game, so reads of other ones go through it.
+/// Records which dimension is swapped into the game.
 pub(crate) fn set_active(dim: u8) {
     ACTIVE.with(|a| a.set(dim));
 }
@@ -66,7 +66,7 @@ pub(crate) fn end_tick() {
     TICKING.with(|g| g.set(std::ptr::null()));
 }
 
-/// Marks that tile workers run on other threads, none after the stage.
+/// Marks that tile workers run on other threads.
 pub(crate) fn set_stage(lending: Option<&Lending>) {
     STAGE.with(|s| s.set(lending.map_or(std::ptr::null(), std::ptr::from_ref)));
 }
@@ -76,7 +76,7 @@ pub(crate) fn in_main_window() -> bool {
     !GAME.with(Cell::get).is_null()
 }
 
-// The game for reads. During a stage the other tiles stop first, until the event ends.
+// The game for reads. During a stage the other tiles stop first.
 fn reader<'a>() -> Option<&'a Game> {
     let mut game = GAME.with(Cell::get);
     if game.is_null() {
@@ -96,12 +96,12 @@ pub(crate) fn unbind() {
     GAME.with(|g| g.set(std::ptr::null()));
 }
 
-/// Reads the game, none unless the Server thread runs plugin code.
+/// Reads the game.
 pub(crate) fn game<R>(f: impl FnOnce(&Game) -> R) -> Option<R> {
     reader().map(f)
 }
 
-/// Reads one entity and the blocks next to it, none when this thread may not and Some(None) when it is gone.
+/// Reads one entity and the blocks next to it.
 pub(crate) fn entity<R>(
     id: i32,
     f: impl FnOnce(&Game, &crate::game::GameEntity) -> R,
@@ -125,7 +125,7 @@ pub(crate) fn entity<R>(
     game(|g| unsafe { g.entities.get_shared(id) }.map(|e| f(g, e)))
 }
 
-/// Changes the game from plugin code, none unless the Server thread runs it in the main window.
+/// Changes the game from plugin code.
 pub(crate) fn game_mut<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
     let game = GAME.with(Cell::get);
     if game.is_null() {
@@ -135,7 +135,7 @@ pub(crate) fn game_mut<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
     Some(f(unsafe { &mut *game.cast_mut() }))
 }
 
-/// Loads chunks of a world plugin code reads, true when it could. Only the main window loads.
+/// Loads chunks of a world plugin code reads. Only the main window loads.
 pub(crate) fn load_chunks(dim: u8, chunks: &[ChunkPos]) -> bool {
     // Kept small so one read never stalls the tick for long.
     const MOST: usize = 16;
@@ -150,7 +150,7 @@ pub(crate) fn load_chunks(dim: u8, chunks: &[ChunkPos]) -> bool {
     .unwrap_or(false)
 }
 
-/// Reads blocks of another dimension, false when the world is not loaded or not bound.
+/// Reads blocks of another dimension.
 pub(crate) fn read_blocks_dim(
     dim: u8,
     positions: &[[i32; 3]],
@@ -178,7 +178,7 @@ pub(crate) fn read_blocks_dim(
     true
 }
 
-/// Runs a closure on a readable chunk. Err is minus two if unreadable, minus three if unloaded.
+/// Runs a closure on a readable chunk. Err is minus two if unreadable.
 pub(crate) fn with_chunk<R>(
     dim: u8,
     chunk: [i32; 2],
@@ -208,12 +208,12 @@ pub(crate) fn with_chunk<R>(
     map.get(&pos).map(|c| f(unsafe { c.get() })).ok_or(-3)
 }
 
-// Chunks this thread may read, with every write dropped.
+// Chunks this thread may read.
 struct ReadOnly(u8);
 
 impl crate::blocks::ChunkAccess for ReadOnly {
     fn chunk(&self, pos: ChunkPos) -> Option<&magnetite_world::Chunk> {
-        // Safe because the view stays open while plugin code runs, and nothing writes then.
+        // Safe because the view stays open while plugin code runs.
         with_chunk(self.0, [pos.x, pos.z], |c| unsafe {
             &*std::ptr::from_ref::<magnetite_world::Chunk>(c)
         })
@@ -278,7 +278,7 @@ fn roll_drops<A: crate::blocks::ChunkAccess>(
     drops_with(level, state, pos, &params)
 }
 
-/// Rolls the drops of a block for a tool and the entity that breaks it, if any. Outside the main window every write is discarded.
+/// Rolls the drops of a block for a tool and the entity that breaks it. Outside the main window every write is discarded.
 pub(crate) fn drops(
     dim: u8,
     pos: [i32; 3],
@@ -307,7 +307,7 @@ pub(crate) fn close() {
     VIEW.with(|v| v.set(View::Closed));
 }
 
-/// Runs a closure that may read the chunks of one lease, then restores the previous view.
+/// Runs a closure that may read the chunks of one lease.
 pub(crate) fn with_lease<R>(lease: LeaseChunks<'_>, f: impl FnOnce() -> R) -> R {
     // Safe because the view is restored before the lease borrow ends.
     let lease: LeaseChunks<'static> = unsafe { std::mem::transmute(lease) };
@@ -322,7 +322,7 @@ pub(crate) fn with_lease<R>(lease: LeaseChunks<'_>, f: impl FnOnce() -> R) -> R 
     f()
 }
 
-/// Reads blocks, or returns false when any of them may not be read here.
+/// Reads blocks.
 pub(crate) fn read_blocks(positions: &[[i32; 3]], mut out: impl FnMut(usize, Read)) -> bool {
     let view = VIEW.with(Cell::get);
     let chunk_of = |p: &[i32; 3]| ChunkPos::new(p[0] >> 4, p[2] >> 4);

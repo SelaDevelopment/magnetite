@@ -22,7 +22,7 @@ import org.bukkit.permissions.Permission;
 import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.Plugin;
 
-/** Listeners and commands the bridge harness checks, owned by its dummy plugin. */
+/** Listeners and commands the bridge harness checks. */
 @SuppressWarnings("deprecation")
 final class HarnessCommands implements Listener {
 

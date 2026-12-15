@@ -23,9 +23,9 @@ public final class ListenerChannel extends AbstractServerChannel {
         this.config = new DefaultChannelConfig(this);
     }
 
-    /** Tells whether a plugin added a handler, so new connections must pass through Java. */
+    /** Tells whether a plugin added a handler. */
     public boolean isHooked() {
-        // The names list of Netty 4.2 also holds the tail, the map only the handlers.
+        // The names list of Netty 4.2 also holds the tail.
         for (String name : pipeline().toMap().keySet()) {
             if (!name.equals(ACCEPTOR)) {
                 return true;
@@ -76,7 +76,7 @@ public final class ListenerChannel extends AbstractServerChannel {
 
     @Override
     protected void doBeginRead() {
-        // Rust offers connections, there is nothing to accept here.
+        // Rust offers connections.
     }
 
     @Override

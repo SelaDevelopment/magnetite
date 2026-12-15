@@ -63,9 +63,9 @@ pub struct BoatData {
     pub above_bubble: bool,
     /// The column pulls down.
     pub bubble_down: bool,
-    /// Chest contents, twenty seven slots for a chest boat.
+    /// Chest contents.
     pub items: Vec<ItemStack>,
-    /// Bukkit boat fields, kept for plugins and unused by the physics.
+    /// Bukkit boat fields.
     pub api: BoatApi,
 }
 
@@ -76,7 +76,7 @@ pub struct BoatApi {
     pub max_speed: f64,
     /// Slowdown with a rider.
     pub occupied_deceleration: f64,
-    /// Slowdown without a rider, minus one for none.
+    /// Slowdown without a rider.
     pub unoccupied_deceleration: f64,
     /// Moves on land like on water.
     pub work_on_land: bool,
@@ -133,7 +133,7 @@ pub fn new_boat(id: i32, name: &str, pos: Vec3, yaw: f32, rng: Rng) -> Entity<In
     e
 }
 
-/// How water covers the top of a boat, none while it floats.
+/// How water covers the top of a boat.
 pub(crate) fn submerged(view: &impl BlockView, b: &Aabb) -> Option<BoatStatus> {
     let max_y = b.max.y + 0.001;
     let (x0, x1) = (mth::floor(b.min.x), b.max.x.ceil() as i32);
@@ -157,7 +157,7 @@ pub(crate) fn submerged(view: &impl BlockView, b: &Aabb) -> Option<BoatStatus> {
     under.then_some(BoatStatus::UnderWater)
 }
 
-// Water in a cell as its surface height, counting the full cell under more water, and whether it is a source.
+// Water in a cell as its surface height.
 fn water_at(view: &impl BlockView, x: i32, y: i32, z: i32) -> Option<(f64, bool)> {
     let s = view.block(x, y, z);
     if blocks::fluid(s) != Fluid::Water {
@@ -206,7 +206,7 @@ impl<P> Entity<P> {
         in_water
     }
 
-    // Average friction of the blocks under the boat, NaN when nothing is below.
+    // Average friction of the blocks under the boat.
     fn ground_friction(&self, view: &impl BlockView) -> f32 {
         let bb = self.bbox();
         let below = Aabb::new(
@@ -430,7 +430,7 @@ impl<P> Entity<P> {
         self.boat_crowd(view, data, fx);
     }
 
-    // Other entities are pushed away, or board when the boat has room.
+    // Other entities are pushed away.
     fn boat_crowd(&mut self, view: &impl Level, data: &BoatData, fx: &mut Vec<Effect>) {
         let area = self.bbox().inflate(0.2, -0.01, 0.2);
         let mut near = Vec::new();

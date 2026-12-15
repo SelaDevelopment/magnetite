@@ -11,7 +11,7 @@ use uuid::Uuid;
 
 const RAID_TIMEOUT: i64 = 48_000;
 const MAX_OMEN: i32 = 5;
-// Counts of raiders per wave, by raider type, indexed by wave.
+// Counts of raiders per wave.
 const SPAWNS: [[i32; 8]; 5] = [
     [0, 0, 2, 0, 1, 4, 2, 5],
     [0, 0, 0, 0, 0, 1, 1, 2],
@@ -39,7 +39,7 @@ mod event {
     pub(super) const STOP: i32 = 3;
 }
 
-/// Why a raid stops, by the Bukkit names.
+/// Why a raid stops.
 mod stop_reason {
     /// The difficulty is peaceful.
     pub(super) const PEACE: &str = "PEACE";
@@ -77,7 +77,7 @@ enum Status {
 
 /// One raid on a village.
 pub(crate) struct Raid {
-    // Id raiders save to find their raid again, stable for the life of the raid.
+    // Id raiders save to find their raid again.
     id: i32,
     center: [i32; 3],
     started: bool,
@@ -186,7 +186,7 @@ impl Raid {
         self.status = Status::Stopped;
     }
 
-    // Tells plugins why the raid stops, then stops it.
+    // Tells plugins why the raid stops.
     fn stop_for(&mut self, dim: u8, reason: &str) {
         raid_event(dim, event::STOP, self, |w| {
             w.str(reason);
@@ -194,7 +194,7 @@ impl Raid {
         self.stop();
     }
 
-    // Id, center, flags, ticks, omen level, groups, waves, health bits, status, heroes, raiders.
+    // Id.
     fn describe(&self, w: &mut magnetite_jvm::wire::WireWriter) {
         let flags = i32::from(self.started) | i32::from(self.active) << 1;
         let status = match self.status {
@@ -228,14 +228,14 @@ impl Raid {
     }
 }
 
-/// The raids of one world, what its raids.dat holds.
+/// The raids of one world.
 #[derive(Default)]
 struct WorldRaids {
     raids: Vec<Raid>,
     dirty: bool,
     // Last raid id handed out.
     next_id: i32,
-    // Ticks of the world, saved.
+    // Ticks of the world.
     ticks: i32,
 }
 
@@ -246,12 +246,12 @@ pub(crate) struct Raids {
     worlds: HashMap<u8, WorldRaids>,
     // World the raid tick works on.
     active: u8,
-    // Where each player got raid omen, kept across worlds.
+    // Where each player got raid omen.
     omen_pos: HashMap<i32, [i32; 3]>,
 }
 
 impl Raids {
-    /// Centers and states of the running raids of a world, what villagers know about them.
+    /// Centers and states of the running raids of a world.
     pub(crate) fn facts(&self, dim: u8) -> [Option<([i32; 3], magnetite_entity::RaidFacts)>; 8] {
         let mut out = [None; 8];
         let Some(w) = self.worlds.get(&dim) else {
@@ -274,14 +274,14 @@ impl Raids {
         out
     }
 
-    /// Centers of every raid of a loaded world, for the raids debug subscription.
+    /// Centers of every raid of a loaded world.
     pub(crate) fn centers(&self, dim: u8) -> Vec<[i32; 3]> {
         self.worlds
             .get(&dim)
             .map_or_else(Vec::new, |w| w.raids.iter().map(|r| r.center).collect())
     }
 
-    // The raids of a world, read from its raids.dat the first time.
+    // The raids of a world.
     fn world(&mut self, dim: u8) -> &mut WorldRaids {
         let root = &self.root;
         self.worlds
@@ -296,13 +296,13 @@ impl Raids {
             .map_or(&[][..], |w| w.raids.as_slice())
     }
 
-    // Raids of the world the tick works on, for changes.
+    // Raids of the world the tick works on.
     fn cur_mut(&mut self) -> &mut Vec<Raid> {
         &mut self.world(self.active).raids
     }
 }
 
-// Village points of interest in one chunk, the village poi tag read from the poi index.
+// Village points of interest in one chunk.
 fn chunk_poi(game: &mut Game, pos: ChunkPos) -> Vec<[i32; 3]> {
     game.dims
         .cur
@@ -320,7 +320,7 @@ fn chunk_poi(game: &mut Game, pos: ChunkPos) -> Vec<[i32; 3]> {
         .collect()
 }
 
-// True when a villager lives within range, which makes a point of interest occupied.
+// True when a villager lives within range.
 fn villager_near(game: &mut Game, at: [i32; 3], range: f64) -> bool {
     let Some(kind) = magnetite_data::entities::by_name("minecraft:villager") else {
         return false;
@@ -397,7 +397,7 @@ fn dist2(a: [i32; 3], b: [i32; 3]) -> i64 {
     (0..3).map(|i| i64::from(a[i] - b[i]).pow(2)).sum()
 }
 
-/// Raid index at a position, the nearest active raid within ninety six blocks.
+/// Raid index at a position.
 fn raid_at(game: &Game, at: [i32; 3]) -> Option<usize> {
     let mut best = None;
     let mut best_d = 9216;
@@ -419,7 +419,7 @@ fn block_pos(e: &crate::game::GameEntity) -> [i32; 3] {
     ]
 }
 
-/// True when a raid may start at a block, the dimension attribute first, then the biome.
+/// True when a raid may start at a block.
 pub(crate) fn can_start_raid(game: &Game, at: [i32; 3]) -> bool {
     const NAME: &str = "minecraft:gameplay/can_start_raid";
     let ty = magnetite_data::dims::type_of(game.dims.active);
@@ -507,7 +507,7 @@ fn rule_enabled(game: &Game) -> bool {
     magnetite_command::rules::index_of("raids").is_none_or(|i| game.world.cmd.rules.bool(i))
 }
 
-// Highest non air block of a column plus one, none when the chunk is not loaded.
+// Highest non air block of a column plus one.
 fn surface(game: &Game, x: i32, z: i32) -> Option<i32> {
     crate::maps::surface_y(&game.chunks, x, z)
 }
@@ -1141,7 +1141,7 @@ fn kills(game: &mut Game) {
     }
 }
 
-// Bad omen becomes raid omen in a village, then starts a raid where the omen began.
+// Bad omen becomes raid omen in a village.
 fn omens(game: &mut Game) {
     let ids: Vec<i32> = game.world_views().map(|(&id, _)| id).collect();
     let tick = game.tick;
@@ -1344,7 +1344,7 @@ fn raids_file(root: &std::path::Path, dim: u8) -> std::path::PathBuf {
         .join("data/minecraft/raids.dat")
 }
 
-// The raids a world saved, older overworlds kept them in the root data folder.
+// The raids a world saved.
 fn load_world(root: &std::path::Path, dim: u8) -> WorldRaids {
     use magnetite_nbt::Tag;
     // A world without the file starts dirty so its raids.dat gets written.
@@ -1410,7 +1410,7 @@ impl WorldRaids {
 }
 
 impl Raids {
-    /// Raids of a world folder, each world read when it first ticks.
+    /// Raids of a world folder.
     pub(crate) fn load(root: &std::path::Path) -> Self {
         Self {
             root: root.to_owned(),
@@ -1430,7 +1430,7 @@ impl Raids {
         out
     }
 
-    /// Forgets the raids of a world that unloads, with the file to write when it saves.
+    /// Forgets the raids of a world that unloads.
     pub(crate) fn unload(
         &mut self,
         dim: u8,
@@ -1454,7 +1454,7 @@ impl Raids {
         }
     }
 
-    /// The raid id, wave and captain flag of a raider, for its save.
+    /// The raid id, wave and captain flag of a raider.
     pub(crate) fn membership(&self, id: i32) -> Option<(i32, i32, bool)> {
         for r in self.worlds.values().flat_map(|w| &w.raids) {
             for (wave, ids) in &r.raiders {
@@ -1466,7 +1466,7 @@ impl Raids {
         None
     }
 
-    /// The raids host call. Sub op 0 lists raids, 1 sets the omen level, 2 the wave count.
+    /// The raids host call. 1 sets the omen level.
     pub(crate) fn host_op(
         &mut self,
         dim: u8,
@@ -1493,7 +1493,7 @@ impl Raids {
             2 => {
                 let (id, waves) = (r.int().ok_or(-1)?, r.int().ok_or(-1)?);
                 let raid = world.raids.iter_mut().find(|x| x.id == id).ok_or(-1)?;
-                // At least one wave, at most the seven of hard, not below those spawned.
+                // At least one wave and at most the seven of hard.
                 if !(1..=7).contains(&waves) || waves < raid.groups_spawned {
                     return Err(-1);
                 }
@@ -1505,7 +1505,7 @@ impl Raids {
         Ok(())
     }
 
-    /// Puts a raider loaded in a world back into its saved raid, false when that raid is gone.
+    /// Puts a raider loaded in a world back into its saved raid.
     pub(crate) fn rejoin(&mut self, dim: u8, raid: i32, wave: i32, id: i32, leader: bool) -> bool {
         let w = self.world(dim);
         let Some(r) = w.raids.iter_mut().find(|r| r.id == raid) else {
@@ -1694,7 +1694,7 @@ mod tests {
                 .iter()
                 .any(|(p, _)| p.ends_with("dimensions/raids_test/town/data/minecraft/raids.dat"))
         );
-        // Its own world ticks it, and with no village there it stops.
+        // Its own world ticks it.
         s.game.with_dim(town, tick);
         assert!(s.game.raids.world(town).raids.is_empty());
         // The town saves its raids when it unloads.

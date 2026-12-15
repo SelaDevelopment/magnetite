@@ -1,4 +1,4 @@
-// Points of interest of loaded chunks, saved when chunks unload.
+// Points of interest of loaded chunks.
 
 use magnetite_anvil::{IoWorker, RegionStorage};
 use magnetite_data::poi::{self, PoiType};
@@ -36,7 +36,7 @@ pub(crate) struct PoiIndex {
     // Chunks whose records changed since they were written.
     dirty: HashSet<ChunkPos>,
     io: Option<Arc<IoWorker>>,
-    /// Positions whose record changed, kept only while an operator watches points of interest.
+    /// Positions whose record changed.
     pub(crate) debug_log: Option<Vec<[i32; 3]>>,
 }
 
@@ -95,13 +95,13 @@ fn chunk_tag(records: &[PoiRecord]) -> Compound {
     root
 }
 
-// True for points villages are made of, the village point of interest tag.
+// True for points villages are made of.
 fn is_village(kind: &PoiType) -> bool {
     magnetite_command::cond::in_tag("point_of_interest_type", "minecraft:village", &kind.name)
 }
 
 impl PoiIndex {
-    /// Opens the poi region folder of a dimension folder, once.
+    /// Opens the poi region folder of a dimension folder.
     pub(crate) fn open(&mut self, dim_dir: &Path, compression: magnetite_anvil::Compression) {
         if self.io.is_none() {
             let storage = RegionStorage::new(dim_dir.join("poi"), compression);
@@ -123,7 +123,7 @@ impl PoiIndex {
         }
     }
 
-    /// Queues every changed chunk, for a full save.
+    /// Queues every changed chunk.
     pub(crate) fn save_all(&mut self) {
         let all: Vec<ChunkPos> = self.dirty.iter().copied().collect();
         for p in all {
@@ -211,7 +211,7 @@ impl PoiIndex {
         self.by_chunk.get(&pos).map_or(&[], Vec::as_slice)
     }
 
-    /// Matching records within a radius, in the search order of the vanilla getInRange.
+    /// Matching records within a radius.
     pub(crate) fn in_range(
         &self,
         wanted: impl Fn(&PoiType) -> bool,

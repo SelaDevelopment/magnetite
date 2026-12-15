@@ -7,7 +7,7 @@ import java.util.concurrent.ThreadFactory;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** Threads for async plugin work, shared by the Bukkit and Paper schedulers. */
+/** Threads for async plugin work. */
 public final class AsyncPool {
 
     private final ExecutorService workers;
@@ -29,7 +29,7 @@ public final class AsyncPool {
         return timer;
     }
 
-    /** Stops both executors, waiting a bounded time for running work. */
+    /** Stops both executors. */
     public void shutdown(long waitMillis) {
         timer.shutdownNow();
         workers.shutdown();

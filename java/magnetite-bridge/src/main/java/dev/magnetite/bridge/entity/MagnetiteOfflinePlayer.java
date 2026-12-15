@@ -145,7 +145,7 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
         return online == null ? null : online.getLocation();
     }
 
-    // The saved respawn point and death spot, two records after the call.
+    // The saved respawn point and death spot.
     private @Nullable Location[] spots() {
         Location[] out = new Location[2];
         HostCall.Result r = HostCall.call(
@@ -216,7 +216,7 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
         return pdc;
     }
 
-    // Statistics, online players count live and offline players in their stats file.
+    // Statistics.
 
     private Statistics.Target target() {
         Player online = getPlayer();
@@ -315,7 +315,7 @@ public final class MagnetiteOfflinePlayer extends AbstractOfflinePlayer {
         Statistics.take(target(), statistic, null, entityType, amount);
     }
 
-    // Bans, without a kick.
+    // Bans.
 
     @SuppressWarnings("unchecked")
     private <E extends BanEntry<? super PlayerProfile>> @Nullable E profileBan(@Nullable String reason,

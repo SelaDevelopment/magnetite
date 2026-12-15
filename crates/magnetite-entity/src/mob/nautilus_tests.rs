@@ -1,4 +1,4 @@
-// Unit tests of nautilus food, taming, riding, dashing, breeding and saves.
+// Unit tests of nautilus food.
 
 use crate::entity::{Effect, Entity, Level, NearEntity, NearPlayer, spawned};
 use crate::math::{Rng, Vec3};
@@ -327,7 +327,7 @@ fn a_free_tamed_nautilus_makes_its_spot_home_and_moves_it_when_far() {
     assert_eq!(n.nautilus_home(), Some(([0, 1, 0], 32)));
     assert!(n.nautilus_within_home([31, 1, 0]));
     assert!(!n.nautilus_within_home([32, 1, 0]));
-    // Within radius plus eight the home stays, past it the home follows.
+    // Within radius plus eight the home stays.
     n.pos = Vec3::new(39.5, 1.0, 0.5);
     n.nautilus_check_restriction();
     assert_eq!(n.nautilus_home(), Some(([0, 1, 0], 32)));
@@ -384,7 +384,7 @@ fn the_home_is_saved_and_strolls_stay_inside_it() {
     let back: Entity<()> = spawned(crate::nbt::entity_from_tag(&tag, 7).expect("loaded"));
     assert_eq!(back.nautilus_home(), Some(([0, 1, 0], 3)));
 
-    // A small home inside a wide pool keeps strolls near it, and a wild one keeps its given home.
+    // A small home inside a wide pool keeps strolls near it.
     let mut n = nautilus("nautilus", 2, Vec3::new(0.5, 1.0, 0.5));
     n.set_nautilus_home(Some(([0, 1, 0], 3)));
     let mut w = World::new();

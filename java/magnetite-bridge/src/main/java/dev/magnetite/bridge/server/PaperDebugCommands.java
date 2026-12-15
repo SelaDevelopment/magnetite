@@ -53,7 +53,7 @@ final class PaperDebugCommands {
             ThreadLocal.withInitial(() -> new DecimalFormat("#,##0.0"));
     private static final DateTimeFormatter FILE_TIME = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH.mm.ss");
 
-    // Vanilla mob categories with their Paper colors and Bukkit spawn categories, in Paper order.
+    // Vanilla mob categories with their Paper colors and Bukkit spawn categories.
     private static final Map<String, TextColor> COLORS = new LinkedHashMap<>();
     private static final Map<String, SpawnCategory> SPAWN = Map.of(
             "monster", SpawnCategory.MONSTER,
@@ -354,7 +354,7 @@ final class PaperDebugCommands {
         }
     }
 
-    // The answer of the Paper information call for a world, null when Rust could not answer.
+    // The answer of the Paper information call for a world.
     private static Wire.@Nullable Reader call(World world, Wire.Writer input) {
         if (!HostCall.available() || !(world instanceof MagnetiteWorld w)) {
             return null;

@@ -1,4 +1,4 @@
-/** Paper's Adventure to vanilla component conversions, written from scratch. */
+/** Paper's Adventure to vanilla component conversions. */
 @NullMarked
 package io.papermc.paper.adventure;
 

@@ -9,7 +9,7 @@ import org.bukkit.potion.PotionBrewer;
 import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionType;
 
-/** The potion brewer, where potion mixes are brewing recipes. */
+/** The potion brewer. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetitePotionBrewer implements PotionBrewer {
 

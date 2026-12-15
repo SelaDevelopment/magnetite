@@ -1,4 +1,4 @@
-/** Immutable thread-safe snapshots of published world state, stamped with their tick. */
+/** Immutable thread-safe snapshots of published world state. */
 @NullMarked
 package dev.magnetite.api.snapshot;
 

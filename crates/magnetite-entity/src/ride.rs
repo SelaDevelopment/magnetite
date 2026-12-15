@@ -1,4 +1,4 @@
-// Riding rules, attachment points and the requests entities send to the commit phase.
+// Riding rules.
 
 use crate::entity::Entity;
 use crate::ext::Ext;
@@ -6,7 +6,7 @@ use crate::math::Vec3;
 use crate::size::{age_scale, baby_size, short};
 use magnetite_data::entities::EntityTypeInfo;
 
-/// Riding change applied in the commit phase, where every entity is reachable.
+/// Riding change applied in the commit phase.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VehicleOp {
     /// A passenger tries to board a vehicle.
@@ -23,7 +23,7 @@ pub enum VehicleOp {
         /// Entity that leaves.
         passenger: i32,
     },
-    /// Two minecarts bump, the first is the one being pushed by the second.
+    /// Two minecarts bump.
     CartPush {
         /// Cart that is pushed.
         this: i32,
@@ -191,7 +191,7 @@ impl<P> Entity<P> {
         !matches!(short(self.kind), "marker" | "ominous_item_spawner")
     }
 
-    /// True if entities ride this one only when forced, since its type is never saved.
+    /// True if entities ride this one only when forced.
     pub fn carries_only_forced(&self) -> bool {
         matches!(
             short(self.kind),
@@ -199,7 +199,7 @@ impl<P> Entity<P> {
         )
     }
 
-    /// Where a passenger sits relative to this vehicle's feet, before the rider's own offset.
+    /// Where a passenger sits relative to this vehicle's feet.
     fn passenger_attachment(&self, passenger: &EntityTypeInfo, index: usize) -> Vec3 {
         let animal = passenger.category == "creature";
         match self.ext() {

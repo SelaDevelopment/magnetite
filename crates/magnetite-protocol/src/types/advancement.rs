@@ -10,9 +10,9 @@ pub struct DisplayInfo {
     pub title: Component,
     pub description: Component,
     pub icon: SlotStackTemplate,
-    /// Frame, 0 task, 1 challenge, 2 goal.
+    /// Frame.
     pub frame: i32,
-    /// Background texture, root advancements only.
+    /// Background texture.
     pub background: Option<String>,
     /// Show a toast on completion.
     pub show_toast: bool,
@@ -65,9 +65,9 @@ impl Decode for DisplayInfo {
 pub struct AdvancementData {
     /// Parent advancement id.
     pub parent: Option<String>,
-    /// Display, if shown.
+    /// Display.
     pub display: Option<DisplayInfo>,
-    /// Criteria groups, any group is enough.
+    /// Criteria groups.
     pub requirements: Vec<Vec<String>>,
     /// Telemetry flag.
     pub sends_telemetry_event: bool,

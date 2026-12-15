@@ -1,4 +1,4 @@
-// Component tests on saved stacks, exact values and the kinds of DataComponentPredicates.
+// Component tests on saved stacks.
 
 use crate::item_fn::{json_to_nbt, members_into};
 use crate::item_nbt::{component_from_nbt, tag_to_json};
@@ -8,7 +8,7 @@ use std::sync::OnceLock;
 
 type SnbtParser = fn(&str) -> Option<Compound>;
 
-// Reads snbt compounds, set by the game that has the parser.
+// Reads snbt compounds.
 static PARSER: OnceLock<SnbtParser> = OnceLock::new();
 
 /// Sets the function that reads snbt compounds inside definitions.
@@ -24,7 +24,7 @@ fn full(id: &str) -> String {
     }
 }
 
-/// Custom data as a compound, where its codec also takes snbt text.
+/// Custom data as a compound.
 pub fn custom_data(t: &Tag) -> Tag {
     match t {
         Tag::String(s) => PARSER
@@ -35,7 +35,7 @@ pub fn custom_data(t: &Tag) -> Tag {
     }
 }
 
-/// Partial compare, a pattern matches when all its entries are in the value.
+/// A pattern matches when all its entries are in the value.
 pub fn nbt_matches(pattern: &Tag, actual: Option<&Tag>) -> bool {
     let Some(actual) = actual else {
         return false;
@@ -57,7 +57,7 @@ pub fn nbt_matches(pattern: &Tag, actual: Option<&Tag>) -> bool {
     }
 }
 
-// Equal saved values where numbers compare by value, for components no codec here reads.
+// Equal saved values where numbers compare by value.
 fn alike(a: &Tag, b: &Tag) -> bool {
     match (a, b) {
         (Tag::Compound(x), Tag::Compound(y)) => {
@@ -73,7 +73,7 @@ fn alike(a: &Tag, b: &Tag) -> bool {
     }
 }
 
-/// Whether a stack has exactly this component value, read through the codec so forms and number types do not matter.
+/// Whether a stack has exactly this component value.
 pub fn component_is(item: &Compound, id: &str, want: &Tag) -> bool {
     let id = full(id);
     let Some(have) = component(item, id.strip_prefix("minecraft:").unwrap_or(&id)) else {
@@ -107,12 +107,12 @@ fn tag_num(t: &Tag) -> Option<f64> {
     }
 }
 
-// A saved flag, a byte that is not zero.
+// A saved flag.
 fn tag_flag(c: &Compound, key: &str, default: bool) -> bool {
     c.get(key).and_then(Tag::as_i64).map_or(default, |v| v != 0)
 }
 
-// Whether a wanted flag, when given, equals the saved one.
+// Whether a wanted flag equals the saved one.
 fn flag_is(want: Option<&Value>, have: bool) -> bool {
     want.is_none_or(|w| w.as_bool() == Some(have))
 }
@@ -155,7 +155,7 @@ fn collection<T>(p: &Value, values: &[T], test: impl Fn(&Value, &T) -> bool) -> 
     contains && counts && size
 }
 
-/// Saved form of a component by short name, explicit first then the item default, none when removed or absent.
+/// Saved form of a component by short name.
 pub fn component(item: &Compound, kind: &str) -> Option<Tag> {
     let id = format!("minecraft:{kind}");
     if let Some(Tag::Compound(c)) = item.get("components") {
@@ -170,7 +170,7 @@ pub fn component(item: &Compound, kind: &str) -> Option<Tag> {
     crate::item_info::default_component(&stack, kind).map(json_to_nbt)
 }
 
-// One effect a potion gives, with what a predicate looks at.
+// One effect a potion gives.
 struct Effect {
     id: String,
     amplifier: f64,
@@ -179,7 +179,7 @@ struct Effect {
     visible: bool,
 }
 
-// The potion and every effect of potion contents, the potion effects first.
+// The potion and every effect of potion contents.
 fn potion_effects(c: &Tag) -> (Option<String>, Vec<Effect>) {
     let (potion, custom) = match c {
         Tag::String(s) => (Some(full(s)), &[][..]),
@@ -214,7 +214,7 @@ fn potion_effects(c: &Tag) -> (Option<String>, Vec<Effect>) {
     (potion, all)
 }
 
-// A mob effects predicate on one effect, its own effect must be listed.
+// A mob effects predicate on one effect.
 fn effect_matches(p: &Value, e: &Effect) -> bool {
     let Some(map) = p.as_object() else {
         return false;
@@ -260,7 +260,7 @@ fn modifier(p: &Value, e: &Compound) -> bool {
             .is_none_or(|want| want == slot)
 }
 
-// The raw text of a filterable string, saved bare or with raw and filtered.
+// The raw text of a filterable string.
 fn raw_text(t: &Tag) -> Option<String> {
     match t {
         Tag::String(s) => Some(s.clone()),
@@ -269,7 +269,7 @@ fn raw_text(t: &Tag) -> Option<String> {
     }
 }
 
-// A text component in one form, so a bare string equals a text object.
+// A text component in one form.
 fn text_norm(v: &Value) -> Value {
     match v {
         Value::String(s) => serde_json::json!({ "text": s }),
@@ -277,7 +277,7 @@ fn text_norm(v: &Value) -> Value {
     }
 }
 
-// The raw component of a written book page, saved bare or with raw and filtered.
+// The raw component of a written book page.
 fn raw_page(t: &Tag) -> Value {
     let raw = match t {
         Tag::Compound(c) if c.contains_key("raw") => c.get("raw").unwrap_or(t),
@@ -293,7 +293,7 @@ fn items_of(tags: &[Tag]) -> Vec<&Compound> {
         .collect()
 }
 
-/// Whether a stack passes a component predicate, false when it lacks the component.
+/// Whether a stack passes a component predicate.
 pub(crate) fn test(kind: &str, v: &Value, item: &Compound) -> bool {
     // Missing custom data reads as an empty compound.
     if kind == "custom_data" {

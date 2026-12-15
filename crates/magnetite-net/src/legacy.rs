@@ -21,16 +21,16 @@ pub(crate) async fn is_legacy_ping(stream: &TcpStream) -> io::Result<bool> {
     })
 }
 
-/// What an old client asked, read from its ping.
+/// What an old client asked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Asked {
-    /// Only the beta form, which takes the message, the online count and the most players.
+    /// Only the beta form.
     pub beta: bool,
-    /// Protocol of a 1.6 client, 127.
+    /// Protocol of a 1.6 client.
     pub protocol: i32,
-    /// Host a 1.6 client typed, empty otherwise.
+    /// Host a 1.6 client typed.
     pub host: String,
-    /// Port of that host, zero otherwise.
+    /// Port of that host.
     pub port: u16,
 }
 
@@ -41,7 +41,7 @@ pub(crate) async fn read(stream: &mut TcpStream) -> io::Result<Asked> {
     Ok(parse(&buf[..n]))
 }
 
-// The ping bytes, with the 1.6 host block after the plugin channel name when present.
+// The ping bytes.
 fn parse(b: &[u8]) -> Asked {
     let mut asked = Asked {
         beta: b.len() <= 1,
@@ -49,7 +49,7 @@ fn parse(b: &[u8]) -> Asked {
         host: String::new(),
         port: 0,
     };
-    // The 1.6 form is FE 01 FA, the channel name, the data length, then its fields.
+    // The 1.6 form is FE 01 FA.
     let at = 3 + 2 + 22 + 2;
     if b.get(2) != Some(&0xFA) || b.len() < at + 3 {
         return asked;
@@ -99,7 +99,7 @@ pub(crate) async fn answer(mut stream: TcpStream, asked: &Asked, a: &Answer<'_>)
     stream.shutdown().await
 }
 
-// Legacy text without its section codes, for the beta form.
+// Legacy text without its section codes.
 fn strip_codes(s: &str) -> String {
     let mut out = String::new();
     let mut chars = s.chars();

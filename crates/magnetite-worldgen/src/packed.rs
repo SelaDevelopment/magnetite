@@ -4,7 +4,7 @@ use crate::generator::{NoiseBlocks, TerrainBlocks, TerrainChunk};
 use std::sync::Arc;
 
 thread_local! {
-    // Maps a state to its palette slot, valid when the stamp part matches.
+    // Maps a state to its palette slot.
     static TABLE: std::cell::RefCell<StampTable> = std::cell::RefCell::new(StampTable::new());
 }
 
@@ -57,7 +57,7 @@ enum Section {
     Raw(Vec<u16>),
 }
 
-/// A terrain chunk with sections stored as uniform, paletted or plain 16 bit blocks.
+/// A terrain chunk with sections stored as uniform.
 #[derive(Clone)]
 pub struct PackedTerrain {
     min_y: i32,
@@ -146,7 +146,7 @@ impl PackedTerrain {
         self.noise_biomes = None;
     }
 
-    /// Approximate heap bytes, the shared biome table not counted.
+    /// Approximate heap bytes.
     pub fn heap_bytes(&self) -> usize {
         self.sections
             .iter()

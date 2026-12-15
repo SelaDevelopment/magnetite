@@ -119,21 +119,21 @@ final class PlayerActionEvents {
     static final int TRADE = 88;
     static final int PICKUP_EXP = 89;
 
-    /** What the events need from the server, so tests can stand in for it. */
+    /** What the events need from the server. */
     interface Env {
-        /** Returns the player of an id, or null. */
+        /** Returns the player of an id. */
         @Nullable Player player(int id);
 
-        /** Returns any entity of an id, players included, or null. */
+        /** Returns any entity of an id. */
         @Nullable Entity entity(int id);
 
-        /** Returns an entity that has no id yet, near a player. */
+        /** Returns an entity that has no id yet. */
         @Nullable Entity embryo(String type, Player near, double[] at);
 
         /** Returns a block in the world of a player. */
         Block block(Player near, int x, int y, int z);
 
-        /** Returns an advancement by key, or null. */
+        /** Returns an advancement by key. */
         @Nullable Advancement advancement(NamespacedKey key);
 
         /** Returns an empty written book meta. */
@@ -146,7 +146,7 @@ final class PlayerActionEvents {
     private PlayerActionEvents() {
     }
 
-    /** Tells whether this class handles a game event id, which is 37 and 65 to 99. */
+    /** Tells whether this class handles a game event id. */
     static boolean owns(int kind) {
         return kind == INTERACT_ENTITY || kind >= 65 && kind < 100;
     }
@@ -265,7 +265,7 @@ final class PlayerActionEvents {
         };
     }
 
-    // Equipment slot of a Rust equipment index, main hand, off hand, feet, legs, chest and head.
+    // Equipment slot of a Rust equipment index.
     private static EquipmentSlot slot(int index) {
         return switch (index) {
             case 1 -> EquipmentSlot.OFF_HAND;
@@ -278,7 +278,7 @@ final class PlayerActionEvents {
         };
     }
 
-    // Player, target, hand, hit position and mode. Each event guards its own step, bit 2 is at.
+    // Player, target, hand, hit position and mode. Each event guards its own step.
     private static byte[] interactEntity(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int target = in.i32();
@@ -323,7 +323,7 @@ final class PlayerActionEvents {
         return flags(event.isCancelled());
     }
 
-    // World, player, block, clicked block, face, hand, bucket, item. Result cancel and hand item.
+    // World. Result cancel and hand item.
     private static byte[] bucket(Env env, Wire.Reader in, boolean fill) {
         in.i32();
         Player p = env.player(in.i32());
@@ -346,7 +346,7 @@ final class PlayerActionEvents {
         return out(event.isCancelled() ? CANCELLED : 0).bytes(ItemCodec.encode(now)).toBytes();
     }
 
-    // World, player, mob, original bucket, filled bucket, hand. Result cancel and the filled bucket.
+    // World. Result cancel and the filled bucket.
     private static byte[] bucketEntity(Env env, Wire.Reader in) {
         in.i32();
         Player p = env.player(in.i32());
@@ -370,7 +370,7 @@ final class PlayerActionEvents {
         PlayerFishEvent.State.BITE, PlayerFishEvent.State.LURED,
     };
 
-    // World, player, hook, state, hand, caught entity and item, exp. Result cancel, exp and item.
+    // World, player, hook, state, hand, caught entity and item. Result cancel, exp and item.
     private static byte[] fish(Env env, Wire.Reader in) {
         in.i32();
         Player p = env.player(in.i32());
@@ -409,7 +409,7 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    /** A caught item entity for the fish event, whose stack a listener may replace. */
+    /** A caught item entity for the fish event. */
     static Item droppedItem(Location at, ItemStack first) {
         UUID id = UUID.randomUUID();
         ItemStack[] stack = {first};
@@ -440,7 +440,7 @@ final class PlayerActionEvents {
                 });
     }
 
-    // Player, orb or minus one, amount, orb position. Result the amount to give.
+    // Player, orb or minus one. Result the amount to give.
     private static byte[] expChange(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int orb = in.i32();
@@ -502,7 +502,7 @@ final class PlayerActionEvents {
         return flags(event.isCancelled());
     }
 
-    // World, player, item, damage after unbreaking, damage before it. Result cancel and the damage.
+    // World. Result cancel and the damage.
     private static byte[] itemDamage(Env env, Wire.Reader in) {
         in.i32();
         Player p = env.player(in.i32());
@@ -528,7 +528,7 @@ final class PlayerActionEvents {
         return NONE;
     }
 
-    // Player, item, slot, orb, orb position, repair amount, experience. Result cancel and repair.
+    // Player. Result cancel and repair.
     private static byte[] itemMend(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         ItemStack stack = item(in);
@@ -591,7 +591,7 @@ final class PlayerActionEvents {
         Statistic.DROP, Statistic.KILL_ENTITY, Statistic.ENTITY_KILLED_BY,
     };
 
-    /** Returns the Bukkit statistic of a vanilla custom stat key, or null. */
+    /** Returns the Bukkit statistic of a vanilla custom stat key. */
     static @Nullable Statistic custom(String key) {
         String path = key.startsWith("minecraft:") ? key.substring(10) : key;
         String name = RENAMED.getOrDefault(path, path.toUpperCase(Locale.ROOT));
@@ -663,7 +663,7 @@ final class PlayerActionEvents {
         return meta;
     }
 
-    // Player, slot, signing flag, old and new pages, title and author. Result cancel, bit 2 signed.
+    // Player, slot, signing flag, old and new pages. Result cancel.
     private static byte[] editBook(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int slot = in.i32();
@@ -691,7 +691,7 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    // Player and velocity. Result cancel, bit 2 with the new velocity.
+    // Player and velocity. Result cancel.
     private static byte[] velocity(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         Vector v = new Vector(dbl(in), dbl(in), dbl(in));
@@ -711,7 +711,7 @@ final class PlayerActionEvents {
                 .i64(Double.doubleToLongBits(now.getZ())).toBytes();
     }
 
-    // Player, recipe key, notification flag. Result cancel, bit 2 hides the notification.
+    // Player. Result cancel.
     private static byte[] recipeDiscover(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         NamespacedKey key = NamespacedKey.fromString(in.text());
@@ -725,7 +725,7 @@ final class PlayerActionEvents {
         return bits == 0 ? NONE : new byte[] {(byte) bits};
     }
 
-    // Player and the new main hand, 0 left and 1 right.
+    // Player and the new main hand.
     private static byte[] mainHand(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int hand = in.i32();
@@ -753,7 +753,7 @@ final class PlayerActionEvents {
         return e == null ? "" : e.getKey().toString();
     }
 
-    // Player, table, item, lapis, seed, cost, hint, button, enchantments. Result cancel and adds.
+    // Player. Result cancel and adds.
     private static byte[] enchantItem(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int[] at = {in.i32(), in.i32(), in.i32()};
@@ -825,7 +825,7 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    // Player, kind 0 anvil, 1 smithing or 2 grindstone, slots and costs. Result bits 2 changed and 4 resend, the item and costs.
+    // Player, kind 0 anvil, 1 smithing or 2 grindstone. Result bits 2 changed and 4 resend, the item and costs.
     private static byte[] prepareResult(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int kind = in.i32();
@@ -873,7 +873,7 @@ final class PlayerActionEvents {
         return w.toBytes();
     }
 
-    // Player, merchant, result, costs, uses, exp, price, demand. Result cancel, flags and result.
+    // Player. Result cancel, flags and result.
     private static byte[] trade(Env env, Wire.Reader in) {
         Player p = env.player(in.i32());
         int merchant = in.i32();
@@ -903,7 +903,7 @@ final class PlayerActionEvents {
         if (e instanceof AbstractVillager villager) {
             event = new PlayerTradeEvent(p, villager, recipe, reward, increase);
         } else if (PluginMerchant.tradingWith(p) instanceof Merchant m) {
-            // A plugin merchant asks the purchase event, which rewards no experience.
+            // A plugin merchant asks the purchase event.
             event = new PlayerPurchaseEvent(p, m, recipe, false, increase);
         } else {
             return NONE;

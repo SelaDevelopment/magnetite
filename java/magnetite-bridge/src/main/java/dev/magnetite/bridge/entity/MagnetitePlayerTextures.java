@@ -16,7 +16,7 @@ import java.util.Objects;
 import org.bukkit.profile.PlayerTextures;
 import org.jspecify.annotations.Nullable;
 
-/** The skin and cape of a profile, read from and written to its textures property. */
+/** The skin and cape of a profile. */
 final class MagnetitePlayerTextures implements PlayerTextures {
 
     static final String PROPERTY = "textures";
@@ -71,7 +71,7 @@ final class MagnetitePlayerTextures implements PlayerTextures {
         }
     }
 
-    // Writes a new property, unsigned and without a time, since only Mojang can sign one.
+    // Writes a new property.
     private void write(@Nullable URL skin, @Nullable SkinModel model, @Nullable URL cape) {
         if (skin == null && cape == null) {
             profile.removeProperty(PROPERTY);
@@ -110,7 +110,7 @@ final class MagnetitePlayerTextures implements PlayerTextures {
         return Objects.equals(a == null ? null : a.toExternalForm(), b == null ? null : b.toExternalForm());
     }
 
-    /** Takes over the textures of another profile, keeping a signature made for the same account. */
+    /** Takes over the textures of another profile. */
     void copyFrom(PlayerTextures other) {
         if (other instanceof MagnetitePlayerTextures from) {
             ProfileProperty held = from.profile.property(PROPERTY);
@@ -181,7 +181,7 @@ final class MagnetitePlayerTextures implements PlayerTextures {
         return content().timestamp();
     }
 
-    // Clients check the signature themselves, here it only counts whether there is one.
+    // Clients check the signature themselves.
     @Override
     public boolean isSigned() {
         ProfileProperty held = profile.property(PROPERTY);

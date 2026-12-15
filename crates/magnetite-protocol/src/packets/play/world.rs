@@ -58,7 +58,7 @@ pub fn pack_section_pos(x: i32, y: i32, z: i32) -> i64 {
     ((x as i64 & 0x3F_FFFF) << 42) | (y as i64 & 0xF_FFFF) | ((z as i64 & 0x3F_FFFF) << 20)
 }
 
-/// Sound categories in vanilla order, listing every vanilla value.
+/// Sound categories in vanilla order.
 pub mod sound_source {
     pub const MASTER: i32 = 0;
     pub const MUSIC: i32 = 1;
@@ -87,7 +87,7 @@ pub mod block_face_id {
     pub const EAST: i32 = 5;
 }
 
-/// Player action ids, listing every vanilla value.
+/// Player action ids.
 pub mod player_action_kind {
     /// Start digging.
     pub const START_DESTROY_BLOCK: i32 = 0;
@@ -144,7 +144,7 @@ pub struct BlockDestruction {
     pub id: i32,
     /// Position.
     pub pos: BlockPos,
-    /// Progress from zero to nine, other values clear it.
+    /// Progress from zero to nine.
     pub progress: u8,
 }
 packet!(BlockDestruction, Play, Clientbound, cb::BLOCK_DESTRUCTION);
@@ -257,7 +257,7 @@ pub struct Explode {
     pub block_count: i32,
     /// Main particle.
     pub particle: Option<Particle>,
-    /// Explosion sound, none when the source is silent.
+    /// Explosion sound.
     pub sound: Option<SoundEvent>,
     pub block_particles: Vec<ExplosionBlockParticle>,
 }
@@ -323,7 +323,7 @@ pub struct LevelParticles {
     /// Particle count.
     #[mc(varint)]
     pub count: i32,
-    /// Randomization, zero default, one alternative, two alternative with speed.
+    /// Randomization.
     #[mc(varint)]
     pub randomization: i32,
 }
@@ -348,7 +348,7 @@ packet!(LightUpdate, Play, Clientbound, cb::LIGHT_UPDATE);
 pub struct OpenSignEditor {
     /// Position.
     pub pos: BlockPos,
-    /// Side id, zero back and one front.
+    /// Side id.
     #[mc(varint)]
     pub side: i32,
 }
@@ -671,7 +671,7 @@ pub struct SetCommandBlock {
     /// Mode id, sequence auto or redstone.
     #[mc(varint)]
     pub mode: i32,
-    /// Flags, one track output, two conditional, four automatic.
+    /// Flags.
     pub flags: u8,
 }
 packet!(SetCommandBlock, Play, Serverbound, sb::SET_COMMAND_BLOCK);
@@ -737,7 +737,7 @@ pub struct SetStructureBlock {
     pub integrity: f32,
     #[mc(varlong)]
     pub seed: i64,
-    /// Flags, one ignore entities, two show air, four show box, eight strict.
+    /// Flags.
     pub flags: u8,
 }
 packet!(
@@ -766,7 +766,7 @@ pub struct SignUpdate {
     pub pos: BlockPos,
     /// Four lines.
     pub lines: [String; 4],
-    /// Side id, zero back and one front.
+    /// Side id.
     pub side: i32,
 }
 

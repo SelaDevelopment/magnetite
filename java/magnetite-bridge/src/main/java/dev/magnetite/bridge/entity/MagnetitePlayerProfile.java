@@ -19,7 +19,7 @@ import org.bukkit.configuration.serialization.SerializableAs;
 import org.bukkit.profile.PlayerTextures;
 import org.jspecify.annotations.Nullable;
 
-/** A game profile, names resolved by the Rust name cache. */
+/** A game profile. */
 @SerializableAs("PlayerProfile")
 @SuppressWarnings({"deprecation", "removal"})
 public class MagnetitePlayerProfile extends AbstractPlayerProfile {
@@ -42,7 +42,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         this.name = name;
     }
 
-    /** Creates a profile from saved data with properties, a later one replacing an earlier. */
+    /** Creates a profile from saved data with properties. */
     protected MagnetitePlayerProfile(@Nullable UUID id, @Nullable String name,
             Collection<ProfileProperty> properties) {
         this(id, name, false);
@@ -51,7 +51,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         }
     }
 
-    /** Creates a profile of the class the server hands plugins, CraftPlayerProfile if authlib. */
+    /** Creates a profile of the class the server hands plugins. */
     public static MagnetitePlayerProfile of(@Nullable UUID id, @Nullable String name) {
         if (id == null && name == null) {
             throw new IllegalArgumentException("Name and ID cannot both be null");
@@ -59,7 +59,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         return create(id, name);
     }
 
-    /** Creates a profile from saved data such as a head profile, or null when it holds nothing. */
+    /** Creates a profile from saved data such as a head profile. */
     public static @Nullable MagnetitePlayerProfile ofData(@Nullable UUID id, @Nullable String name,
             Collection<ProfileProperty> properties) {
         if (id == null && name == null && properties.isEmpty()) {
@@ -118,7 +118,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         }
     }
 
-    /** Returns a property by name, or null. */
+    /** Returns a property by name. */
     synchronized @Nullable ProfileProperty property(String name) {
         return properties.get(name);
     }
@@ -160,7 +160,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         return id != null && name != null;
     }
 
-    // Paper proxy online mode, which decides whether names have real accounts.
+    // Paper proxy online mode.
     private static boolean proxyOnlineMode() {
         return Bukkit.getServer() == null || Bukkit.getServer().getServerConfig().isProxyOnlineMode();
     }
@@ -175,7 +175,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
         return completeFromCache(false, onlineMode);
     }
 
-    // A name gets its account from the name cache, offline mode the offline UUID.
+    // A name gets its account from the name cache.
     @Override
     public boolean completeFromCache(boolean lookupUUID, boolean onlineMode) {
         String currentName = name;
@@ -243,7 +243,7 @@ public class MagnetitePlayerProfile extends AbstractPlayerProfile {
 
     @Override
     public CompletableFuture<PlayerProfile> update() {
-        // A copy completes off the calling thread, since a lookup may block.
+        // A copy completes off the calling thread.
         return CompletableFuture.supplyAsync(() -> {
             PlayerProfile copy = clone();
             copy.complete(true);

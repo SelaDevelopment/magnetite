@@ -6,7 +6,7 @@ use magnetite_entity::Vec3;
 use magnetite_protocol::packets::play::SetEntityData;
 use magnetite_protocol::{Decode, Packet};
 
-// Two players next to each other on the flat world, the first one is tested.
+// Two players next to each other on the flat world.
 fn world(name: &str) -> (TestServer, i32) {
     let mut s = TestServer::new(&format!("pose-{name}"));
     s.join(0, 2, false);

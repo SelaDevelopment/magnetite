@@ -11,7 +11,7 @@ use magnetite_text::Component;
 
 type R = Result<i32, CommandError>;
 
-// Splits at top level commas, keeping brackets and quotes together.
+// Splits at top level commas.
 fn split_top(s: &str) -> Vec<&str> {
     let mut out = Vec::new();
     let (mut depth, mut quote, mut start) = (0i32, None::<char>, 0usize);
@@ -218,7 +218,7 @@ fn container(c: &Ctx, a: &Access, key: &str) -> Result<(), CommandError> {
     }
 }
 
-// The error for a slot source that selected no slot, named when the argument had a name.
+// The error for a slot source that selected no slot.
 fn no_slot(key: &str, arg: &SlotArg) -> CommandError {
     match &arg.name {
         Some(n) => failed(key, text(n)),
@@ -292,7 +292,7 @@ pub fn item(c: &mut Ctx) -> R {
                     apply_modifier(&*c.server, c.source, &m, it);
                 }
             }
-            // Replace and fill need a source slot, override takes none as empty.
+            // Replace and fill need a source slot.
             if items.is_empty() && mode != "override" {
                 return Err(no_slot("commands.item.source.no_such_slot", src));
             }

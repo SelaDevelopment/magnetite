@@ -68,7 +68,7 @@ import net.minecraft.world.level.levelgen.densityfunction.DensityVolume;
 import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
 import net.minecraft.world.level.levelgen.synth.NormalNoise;
 
-/** Dumps the chunk data and chunk biome data vanilla sends for terrain chunks, fresh, after a save and load, and with blocks placed on top. */
+/** Dumps the chunk data and chunk biome data vanilla sends for terrain chunks. */
 public final class ChunkPacketDump {
     private ChunkPacketDump() {}
 
@@ -167,9 +167,9 @@ public final class ChunkPacketDump {
         out.writeBytes(blob);
     }
 
-    /** The packet chunk data of the sections, with the client heightmaps of the chunk in id order and no block entities. */
+    /** The packet chunk data of the sections. */
     private static byte[] chunkData(ProtoChunk chunk, LevelChunkSection[] sections) throws Exception {
-        // Vanilla collects the heightmaps into a hash map, so the wire order of the three entries is not fixed.
+        // Vanilla collects the heightmaps into a hash map.
         Map<Heightmap.Types, long[]> heightmaps = new EnumMap<>(Heightmap.Types.class);
         for (Map.Entry<Heightmap.Types, Heightmap> e : chunk.getHeightmaps()) {
             if (e.getKey().sendToClient()) {
@@ -197,7 +197,7 @@ public final class ChunkPacketDump {
         return ByteBufUtil.getBytes(out);
     }
 
-    /** One chunk entry of the chunks biomes packet, every section biome container in order. */
+    /** One chunk entry of the chunks biomes packet. */
     private static byte[] biomeData(ChunkPos pos, LevelChunkSection[] sections) {
         FriendlyByteBuf buf = new FriendlyByteBuf(Unpooled.buffer());
         for (LevelChunkSection s : sections) {
@@ -227,7 +227,7 @@ public final class ChunkPacketDump {
     /** One block placed relative to the highest non air block of a column before any placement. */
     private record Step(int x, int z, int dy, BlockState state) {}
 
-    /** Places blocks over the terrain the way features do, so the three client heightmaps part, and lists them. */
+    /** Places blocks over the terrain the way features do. */
     private static List<int[]> decorate(ProtoChunk chunk) {
         // From the features status on every placement updates the final heightmaps like a feature write.
         chunk.setPersistedStatus(ChunkStatus.FEATURES);

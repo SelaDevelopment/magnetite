@@ -10,7 +10,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** A scheduled task with the idle, running, cancelled and finished states of the Paper scheduler API. */
+/** A scheduled task with the idle. */
 final class ScheduledTaskImpl extends TickQueue.Entry implements ScheduledTask {
 
     private static final AtomicLong ORDER = new AtomicLong();
@@ -61,7 +61,7 @@ final class ScheduledTaskImpl extends TickQueue.Entry implements ScheduledTask {
         return false;
     }
 
-    /** Cancels an idle task because its entity is gone, then runs the retired callback. */
+    /** Cancels an idle task because its entity is gone. */
     void retire() {
         if (state.compareAndSet(ExecutionState.IDLE, ExecutionState.CANCELLED)) {
             stopTimer();

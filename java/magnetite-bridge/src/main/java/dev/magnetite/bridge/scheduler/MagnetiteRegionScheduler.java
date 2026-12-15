@@ -7,7 +7,7 @@ import java.util.function.Consumer;
 import org.bukkit.World;
 import org.bukkit.plugin.Plugin;
 
-/** Region scheduler. The spike has one region, so it shares the global queue. */
+/** Region scheduler. The spike has one region. */
 public final class MagnetiteRegionScheduler implements RegionScheduler {
 
     private final ScheduledTaskQueue queue;

@@ -30,7 +30,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Passive player channels, their switch to pass through Java and the frames they carry. */
+/** Passive player channels. */
 class PassiveChannelTest {
 
     private static final AtomicLong IDS = new AtomicLong(5000);

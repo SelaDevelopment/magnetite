@@ -1,4 +1,4 @@
-// Chest and mob loot against the items vanilla rolled with the same randoms, from the LootDump oracle tool.
+// Chest and mob loot against the items vanilla rolled with the same randoms.
 
 use magnetite_entity::loot::{
     LootEnv, LootExtra, fill_loot, roll_loot_with, roll_table_raw, split_stacks,
@@ -21,7 +21,7 @@ fn enchants(t: Option<&Tag>) -> Option<String> {
     (!out.is_empty()).then(|| out.join("+"))
 }
 
-// The same text the oracle prints, the id, the count and the changed components.
+// The same text the oracle prints.
 fn show(s: &ItemStack) -> String {
     let nbt = item_to_nbt(s);
     let id = nbt

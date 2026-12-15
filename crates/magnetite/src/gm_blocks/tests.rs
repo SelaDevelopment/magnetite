@@ -1,4 +1,4 @@
-// Structure, jigsaw and test block checks in process, with a detached player and no bots.
+// Structure, jigsaw and test block checks in process.
 
 use super::*;
 use crate::game::test_server::TestServer;
@@ -179,7 +179,7 @@ fn structure_save_writes_a_file_and_load_places_it() {
     let t = Template::read_file(&file).expect("saved file");
     assert_eq!(t.size, (2, 2, 2));
     assert_eq!(t.palettes[0].len(), 8, "air is kept");
-    // A load block elsewhere first takes the size, then places the copy.
+    // A load block elsewhere first takes the size.
     let load = [8, y, 0];
     put(&mut s, load, st("minecraft:structure_block"));
     let mut p = structure_packet(load, 2, 1, name, v3(0, 1, 0), v3(0, 0, 0), 1.0, 0);
@@ -347,7 +347,7 @@ fn integrity_drops_blocks_like_the_seeded_random() {
     let p = structure_packet(loader, 2, 1, name, v3(0, 1, 2), v3(4, 1, 4), 0.5, 12345);
     send(&mut s, pid, sb::SET_STRUCTURE_BLOCK, &p);
     assert!(said(&mut s).contains(&"structure_block.load_success".to_owned()));
-    // The palette pick draws first, then every block draws once, in template order.
+    // The palette pick draws first.
     let mut r = LegacyRandomSource::new(12345);
     r.next_int_bound(1);
     let t = Template::load(name).expect("template");
@@ -389,7 +389,7 @@ fn jigsaw_settings_and_generation() {
         data(&s, block).get("pool").and_then(Tag::as_str),
         Some("minecraft:village/plains/town_centers")
     );
-    // The start piece sits on the block in front, its jigsaws stay when asked.
+    // The start piece sits on the block in front.
     let count = |s: &TestServer| {
         let mut n = 0;
         for x in -16..=16 {
@@ -534,7 +534,7 @@ fn test_instance_query_set_reset_and_save() {
             .message_json()
             .contains("test_instance.description.no_test")
     );
-    // Set stores the data, reset places the empty structure above it.
+    // Set stores the data.
     send(
         &mut s,
         pid,
@@ -576,7 +576,7 @@ fn test_instance_query_set_reset_and_save() {
         "air stays out of test structures"
     );
     Template::forget("minecraft:empty");
-    // Running needs the GameTest runner, the block says so after its checks.
+    // Running needs the GameTest runner.
     send(
         &mut s,
         pid,
@@ -606,7 +606,7 @@ fn tag_queries_answer_operators_only() {
         panic!("chest data");
     };
     assert!(c.get("Lock").is_some());
-    // No block entity still answers, with no data.
+    // No block entity still answers.
     let q = BlockEntityTagQuery {
         transaction_id: 8,
         pos: bpos([3, y, 3]),

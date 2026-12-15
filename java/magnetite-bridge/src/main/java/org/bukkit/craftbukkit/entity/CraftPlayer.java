@@ -21,7 +21,7 @@ public abstract class CraftPlayer extends CraftHumanEntity {
     protected CraftPlayer() {
     }
 
-    /** Returns the Minecraft server player, made on first use with a channel-less connection. */
+    /** Returns the Minecraft server player. */
     public ServerPlayer getHandle() {
         if (!VanillaMode.ready()) {
             throw new UnsupportedOperationException(VanillaMode.ABSENT);
@@ -57,13 +57,13 @@ public abstract class CraftPlayer extends CraftHumanEntity {
         }
     }
 
-    /** Returns the authlib game profile with the signed skin, or throws without authlib. */
+    /** Returns the authlib game profile with the signed skin. */
     public GameProfile getProfile() {
         // The cast resolves the profile type only once authlib was found.
         return (GameProfile) Authlib.gameProfile(getPlayerProfile());
     }
 
-    /** Records that the client listens on a plugin channel, firing the register event once. */
+    /** Records that the client listens on a plugin channel. */
     public void addChannel(String channel) {
         String name = StandardMessenger.validateAndCorrectChannel(channel);
         if (!getListeningPluginChannels().contains(name)) {
@@ -81,6 +81,6 @@ public abstract class CraftPlayer extends CraftHumanEntity {
         }
     }
 
-    /** Records a channel the client registered or unregistered, without events. */
+    /** Records a channel the client registered or unregistered. */
     public abstract void listenChannel(String channel, boolean listen);
 }

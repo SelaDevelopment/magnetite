@@ -26,7 +26,7 @@ pub struct CasterState {
     pub wololo: Option<i32>,
     /// Ticks a witch still drinks.
     pub drinking: i32,
-    /// Ticks a summoned vex has left, none when it lives on.
+    /// Ticks a summoned vex has left.
     pub life: Option<i32>,
     /// Point an evoker flees to.
     pub flee: Option<Vec3>,
@@ -34,7 +34,7 @@ pub struct CasterState {
     pub peek: Option<i32>,
     /// Prepare sound of a spell that started without an effect list.
     pub prepare: Option<&'static str>,
-    /// Ticks until a witch picks another raider to heal, players wait for it too.
+    /// Ticks until a witch picks another raider to heal.
     pub heal_cooldown: i32,
 }
 
@@ -83,7 +83,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// Starts a spell, returns the warmup.
+    /// Starts a spell.
     pub(crate) fn start_spell(&mut self, spell: u8) -> i32 {
         let (casting, prepare) = match spell {
             SUMMON_VEX => (100, "minecraft:entity.evoker.prepare_summon"),
@@ -96,7 +96,7 @@ impl<P> Entity<P> {
         if spell == WOLOLO { 40 } else { 20 }
     }
 
-    /// Picks a blue sheep for the wololo spell, true when one is near.
+    /// Picks a blue sheep for the wololo spell.
     pub(crate) fn find_wololo(&mut self, level: &impl Level) -> bool {
         let mut near = Vec::new();
         level.entities_near(&self.bbox().inflate(16.0, 4.0, 16.0), &mut near);
@@ -115,7 +115,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// The wololo target, cleared when it is gone.
+    /// The wololo target.
     pub(crate) fn wololo_target(&mut self) -> Option<i32> {
         self.mob()?.x.caster.as_ref()?.wololo
     }
@@ -259,7 +259,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Counts down the life of a summoned vex, which then hurts itself each second.
+    /// Counts down the life of a summoned vex.
     pub(crate) fn tick_vex_life(&mut self, tick: u64, fx: &mut Vec<Effect>) {
         let Some(left) = self
             .mob()
@@ -306,7 +306,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Llama spit, then the llama calms down.
+    // Llama spit.
     fn spit_at(&mut self, t: &NearPlayer, level: &impl Level, fx: &mut Vec<Effect>) {
         let h = level
             .kind_of(t.id)
@@ -561,7 +561,7 @@ pub(crate) fn sturdy_top(state: u32) -> bool {
         .any(|b| b[0] <= 0.0 && b[2] <= 0.0 && b[3] >= 1.0 && b[4] >= 1.0 && b[5] >= 1.0)
 }
 
-/// Goals of llamas, witches, evokers and shulkers, run by the goal selector.
+/// Goals of llamas, witches, evokers and shulkers.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum SpellGoal {
     /// Vanilla RangedAttackGoal.
@@ -573,7 +573,7 @@ pub(crate) enum SpellGoal {
         attack_time: i32,
         see_time: i32,
     },
-    /// Vanilla RangedZombieRangedAttackGoal, which only runs while a throw beats a swing.
+    /// Vanilla RangedZombieRangedAttackGoal.
     RangedZombie {
         speed: f64,
         radius: f64,
@@ -1068,7 +1068,7 @@ pub(crate) fn tick<P>(
 }
 
 impl<P> Entity<P> {
-    /// Ticks until a witch may pick another raider to heal, players are left alone meanwhile.
+    /// Ticks until a witch may pick another raider to heal.
     pub(crate) fn witch_heal_cooldown(&self) -> i32 {
         self.mob()
             .filter(|m| m.x.name == "witch")

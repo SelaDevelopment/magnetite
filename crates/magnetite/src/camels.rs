@@ -20,7 +20,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     let Some(v) = (unsafe { ctx.shared.entities.get_unchecked(vid) }) else {
         return;
     };
-    // Only the controlling rider, a player in the saddle, steers or jumps.
+    // Only the controlling rider.
     if !v.camel_driven() || v.passengers.first() != Some(&ctx.id) {
         return;
     }
@@ -32,7 +32,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
             let (Ok(action), Ok(data)) = (read_varint(r), read_varint(r)) else {
                 return;
             };
-            // Start riding jump, the stop needs nothing from a camel.
+            // Start riding jump.
             if action == 3 {
                 v.camel_start_jump(data, now, &mut fx);
             }

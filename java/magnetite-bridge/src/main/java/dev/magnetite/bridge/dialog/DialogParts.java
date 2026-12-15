@@ -27,7 +27,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** The values a dialog is made of, each checked against what the client accepts. */
+/** The values a dialog is made of. */
 final class DialogParts {
 
     private static final int MAX_WIDTH = 1024;

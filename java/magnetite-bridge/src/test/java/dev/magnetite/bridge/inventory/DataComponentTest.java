@@ -72,10 +72,10 @@ import org.bukkit.potion.PotionType;
 import org.bukkit.profile.PlayerTextures;
 import org.junit.jupiter.api.Test;
 
-/** The Paper data component types, their builders and the saved form each value maps to. */
+/** The Paper data component types. */
 class DataComponentTest {
 
-    // Writes a value, sends the saved form through the NBT codec and reads it back.
+    // Writes a value.
     @SuppressWarnings("unchecked")
     private static <T> T roundTrip(DataComponentType.Valued<T> type, T value) {
         ComponentType.WithValue<T> valued = (ComponentType.WithValue<T>) ComponentRegistry.get()
@@ -106,7 +106,7 @@ class DataComponentTest {
 
     @Test
     void dispenseBehaviorStaysAnUntouchedNamedType() {
-        // Paper gives it no value, so the saved registry key is kept as it is.
+        // Paper gives it no value.
         ComponentType type = ComponentType.of(NamespacedKey.minecraft("dispense_behavior"), true);
         assertInstanceOf(ComponentType.Other.class, type);
         assertEquals("minecraft:dispense_behavior", type.name());

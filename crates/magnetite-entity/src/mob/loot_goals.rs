@@ -1,4 +1,4 @@
-// Goals of mobs that walk to items, raiders, piglins, foxes, dolphins and pandas.
+// Goals of mobs that walk to items.
 
 use super::equip::MAINHAND;
 use super::goals::{LOOK, MOVE, reduced};
@@ -350,7 +350,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // A dolphin throws what it holds ahead, false when it holds nothing.
+    // A dolphin throws what it holds ahead.
     fn dolphin_throw(&mut self, fx: &mut Vec<Effect>) -> bool {
         let held = self.equipment(MAINHAND);
         if held.is_empty() {
@@ -408,7 +408,7 @@ impl<P> Entity<P> {
         )
     }
 
-    // Ticks a panda has been eating, zero while it is not.
+    // Ticks a panda has been eating.
     fn panda_bites(&self) -> i32 {
         match self.meta.get(panda::EAT_COUNTER.index) {
             Some(MetaValue::Int(n)) => *n,

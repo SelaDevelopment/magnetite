@@ -1,4 +1,4 @@
-// Generation in dimensions taller or shorter than the overworld, with the noise range.
+// Generation in dimensions taller or shorter than the overworld.
 
 use magnetite_world::ChunkPos;
 use magnetite_worldgen::biome::BiomeSource;
@@ -50,7 +50,7 @@ fn a_tall_world_with_overworld_noise_keeps_terrain_in_the_noise_range() {
         assert_eq!(col[64], bedrock, "bedrock floor at y -64");
         assert!(col[448..].iter().all(|&s| s == 0), "air above the noise");
     }
-    // Terrain matches the vanilla overworld in the shared range, while features may differ deeper.
+    // Terrain matches the vanilla overworld in the shared range.
     let ow = WorldGenerator::new(Dimension::Overworld, 12345).unwrap();
     let (t, v) = (
         deep.generate_terrain(ChunkPos::new(2, 3)),
@@ -87,7 +87,7 @@ fn a_short_world_cuts_the_noise_to_its_build_height() {
     let mut floor = 0;
     for x in 0..16 {
         for z in 0..16 {
-            // Caves may open at the new bottom, the rest of it is bedrock.
+            // Caves may open at the new bottom.
             floor += usize::from(c.block(x, 0, z) == bedrock);
             assert_eq!(c.block(x, -1, z), 0);
         }

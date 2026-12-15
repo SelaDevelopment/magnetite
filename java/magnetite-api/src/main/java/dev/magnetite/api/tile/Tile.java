@@ -13,7 +13,7 @@ public interface Tile {
     /** Returns the tile coordinates. */
     TilePos pos();
 
-    /** Returns the checkerboard color, bit 0 the X parity and bit 1 the Z parity. */
+    /** Returns the checkerboard color. */
     default int color() {
         return pos().color();
     }
@@ -21,16 +21,16 @@ public interface Tile {
     /** Tells whether this tile was ticked in the last tick. */
     boolean isActive();
 
-    /** Tells whether this tile is quarantined, meaning over budget and ticked every other tick. */
+    /** Tells whether this tile is quarantined. */
     boolean isQuarantined();
 
-    /** Returns the mean time this tile took per tick over the last 100 ticks, in milliseconds. */
+    /** Returns the mean time this tile took per tick over the last 100 ticks. */
     double msptAverage();
 
     /** Returns the number of loaded chunks this tile owns. */
     int loadedChunkCount();
 
-    /** Returns the number of entities this tile owns, players included. */
+    /** Returns the number of entities this tile owns. */
     int entityCount();
 
     /** Returns the number of players this tile owns. */

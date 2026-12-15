@@ -1,4 +1,4 @@
-// Profile and connection facts of a player for plugins, the profile host call.
+// Profile and connection facts of a player for plugins.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -22,7 +22,7 @@ pub(crate) mod sub {
 /// Respawn flags that keep attributes and entity data.
 const KEEP_ALL_DATA: u8 = 3;
 
-/// The profile properties clients see for a player, those a plugin set or those of the login.
+/// The profile properties clients see for a player.
 pub(crate) fn properties(host: &GameHost, id: i32, link: &Link) -> Vec<Property> {
     host.player_ops
         .lock()
@@ -81,7 +81,7 @@ impl GameHost {
                 write_properties(w, &properties(self, id, link));
             }
             sub::PROFILE_SET => {
-                // The name and UUID stay, the properties are replaced.
+                // The name and UUID stay.
                 let list = read_properties(r)?;
                 self.player_ops.lock().set_profile(id, list);
             }
@@ -100,9 +100,9 @@ impl GameHost {
 }
 
 impl Game {
-    /// Shows a player with new profile properties, then refreshes it.
+    /// Shows a player with new profile properties.
     pub(crate) fn refresh_profile(&mut self, id: i32) {
-        // The world of the player holds its entity, so the work runs there.
+        // The world of the player holds its entity.
         let Some(dim) = self.views.get(&id).map(|v| v.dim) else {
             return;
         };
@@ -121,7 +121,7 @@ impl Game {
         let entry = crate::tablist::encode_entry(self.info_entry(id, &link));
         let add = Arc::new(crate::tablist::packet(1, &entry));
         let remove = Arc::new(PlayerInfoRemove { uuids: vec![uuid] }.to_bytes());
-        // A new entry has no chat session, so it goes again.
+        // A new entry has no chat session.
         let session = crate::chat::session_update(&link);
         for v in self.views.values() {
             v.link.send_raw(remove.clone());
@@ -132,7 +132,7 @@ impl Game {
         }
         // Players that join later get the new entry from the tab list cache.
         self.host.tab_dirty.lock().push(id);
-        // The entry comes first, so the entity spawns again with the new skin.
+        // The entry comes first.
         let gone = Arc::new(
             RemoveEntities {
                 ids: vec![VarInt(id)],

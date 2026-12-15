@@ -23,7 +23,7 @@ enum Test {
     Sub(String, Value),
 }
 
-/// A parsed item predicate, every group must hold and one test of a group is enough.
+/// A parsed item predicate.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ItemPred {
     base: Base,
@@ -200,7 +200,7 @@ fn in_range(r: &Value, n: i64) -> bool {
     }
 }
 
-// One kind of component predicate, shared with the item predicates of loot tables.
+// One kind of component predicate.
 fn sub(kind: &str, v: &Value, item: &Compound) -> bool {
     let preds = serde_json::json!({ "predicates": { kind: v } });
     magnetite_entity::loot::item_predicate(&preds, Some(item))
@@ -220,7 +220,7 @@ fn holds(t: &Test, item: &Compound) -> bool {
 }
 
 impl ItemPred {
-    /// Whether a saved stack passes, an empty slot never does.
+    /// Whether a saved stack passes.
     pub fn test(&self, item: &Compound) -> bool {
         let id = item
             .get("id")

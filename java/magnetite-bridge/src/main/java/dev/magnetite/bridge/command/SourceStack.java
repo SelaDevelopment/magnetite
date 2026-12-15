@@ -27,7 +27,7 @@ public record SourceStack(CommandSender sender, Location location, @Nullable Ent
     private static final SimpleCommandExceptionType NOT_ENTITY = new SimpleCommandExceptionType(
             new ComponentMessages.ComponentMessage(Component.translatable("permissions.requires.entity")));
 
-    /** Builds the source for a sender, at the player position or the overworld spawn. */
+    /** Builds the source for a sender. */
     public static SourceStack of(CommandSender sender) {
         if (sender instanceof Entity entity) {
             return new SourceStack(sender, entity.getLocation(), entity);
@@ -100,7 +100,7 @@ public record SourceStack(CommandSender sender, Location location, @Nullable Ent
         sender.sendMessage(Component.empty().append(message.asComponent()).color(NamedTextColor.RED));
     }
 
-    // Vanilla broadcastToAdmins, with Paper's feedback permission in place of the op check.
+    // Vanilla broadcastToAdmins.
     private void informAdmins(Component message, boolean feedback) {
         Component line = Component.translatable("chat.type.admin", sender.name(), message)
                 .color(NamedTextColor.GRAY).decorate(TextDecoration.ITALIC);
@@ -116,7 +116,7 @@ public record SourceStack(CommandSender sender, Location location, @Nullable Ent
         }
     }
 
-    // Reads send_command_feedback or log_admin_commands, true when unknown.
+    // Reads send_command_feedback or log_admin_commands.
     private boolean rule(boolean feedback) {
         try {
             List<World> worlds = Bukkit.getWorlds();

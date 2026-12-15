@@ -27,7 +27,7 @@ fn is_true(t: Option<&Tag>) -> bool {
     t.and_then(Tag::as_i64).is_some_and(|v| v != 0)
 }
 
-/// The sulfur cube bucket an adult sulfur cube goes into with its state, none for others.
+/// The sulfur cube bucket an adult sulfur cube goes into with its state.
 pub fn sulfur_cube_bucket<P>(e: &Entity<P>) -> Option<ItemStack> {
     let m = e.mob()?;
     if e.kind.name != "minecraft:sulfur_cube" || m.x.age < 0 || e.sulfur_primed() {

@@ -1,4 +1,4 @@
-// Furnace and brewing stand ticking over plain state, plus block entity item lists.
+// Furnace and brewing stand ticking over plain state.
 
 use crate::layout::{fuel_speed, fuel_ticks};
 use crate::recipe::{Cook, recipes};
@@ -291,7 +291,7 @@ pub struct Brewing {
     pub total: i32,
     /// Charges the last fuel item gave.
     pub total_fuel: i32,
-    /// Brewing speed, a plugin or a data pack fuel may change it.
+    /// Brewing speed.
     pub speed: f32,
 }
 
@@ -418,7 +418,7 @@ pub struct Campfire {
     pub times: [i32; 4],
     /// Ticks each item needs.
     pub totals: [i32; 4],
-    /// Slots a plugin stopped, they do not cook on.
+    /// Slots a plugin stopped.
     pub stopped: [bool; 4],
 }
 
@@ -478,7 +478,7 @@ impl Campfire {
         true
     }
 
-    /// One tick, returns the finished results.
+    /// One tick.
     pub fn tick(&mut self, lit: bool) -> (Vec<ItemStack>, bool) {
         let mut done = Vec::new();
         let mut changed = false;

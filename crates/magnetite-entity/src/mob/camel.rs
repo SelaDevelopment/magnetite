@@ -8,7 +8,7 @@ use magnetite_protocol::types::MetaValue;
 const SIT_TICKS: i64 = 40;
 /// Ticks of the standing up animation.
 const STAND_TICKS: i64 = 52;
-/// Least time in a pose before a camel changes it on its own, twenty seconds.
+/// Least time in a pose before a camel changes it on its own.
 const MIN_POSE_TICKS: i64 = 20 * 20;
 /// Ticks one idle behaviour of the camel brain runs before another is picked.
 const IDLE_BEHAVIOUR: i32 = 60;
@@ -16,10 +16,10 @@ const IDLE_BEHAVIOUR: i32 = 60;
 const STANDING: i32 = 0;
 const SITTING: i32 = 10;
 
-/// Sitting and dashing state of a camel, the pose time lives in its synched data.
+/// Sitting and dashing state of a camel.
 #[derive(Debug, Clone, Default)]
 pub struct CamelState {
-    /// The first tick ran, which settles a new camel standing.
+    /// The first tick ran.
     pub started: bool,
     /// The dash flag clients animate.
     pub dashing: bool,
@@ -75,7 +75,7 @@ impl<P> Entity<P> {
         self.pose_time(now) < limit
     }
 
-    /// True while the camel refuses to move, sitting or changing its pose.
+    /// True while the camel refuses to move.
     pub fn camel_refuses_to_move(&self, now: i64) -> bool {
         self.camel_sitting() || self.in_pose_transition(now)
     }
@@ -85,7 +85,7 @@ impl<P> Entity<P> {
         !self.equipment(super::equip::SADDLE).is_empty()
     }
 
-    /// True when a player in the saddle steers the camel, its client moves it.
+    /// True when a player in the saddle steers the camel.
     pub fn camel_driven(&self) -> bool {
         self.is_camel() && self.player_rider && self.camel_saddled()
     }
@@ -122,7 +122,7 @@ impl<P> Entity<P> {
         self.set_pose_tick((now - STAND_TICKS - 1).max(0));
     }
 
-    /// The rider started a jump, which a camel turns into a dash.
+    /// The rider started a jump.
     pub fn camel_start_jump(&mut self, data: i32, now: i64, fx: &mut Vec<Effect>) -> bool {
         if !self.camel_saddled() || self.camel_refuses_to_move(now) || data <= 0 {
             return false;
@@ -134,7 +134,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// The rider pressed forward, which stands a sitting camel up.
+    /// The rider pressed forward.
     pub fn camel_forward(&mut self, now: i64, fx: &mut Vec<Effect>) {
         if self.camel_sitting() && !self.in_pose_transition(now) {
             self.stand_up(now, fx);
@@ -152,7 +152,7 @@ impl<P> Entity<P> {
         self.no_collision(level, &b)
     }
 
-    /// One tick of camel behaviour, the dash flag, water and random sitting.
+    /// One tick of camel behaviour.
     pub(crate) fn tick_camel(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let now = level.game_time();
         if !std::mem::replace(&mut self.camel().started, true) {
@@ -169,7 +169,7 @@ impl<P> Entity<P> {
             .mob()
             .and_then(|m| m.x.camel.as_ref())
             .is_some_and(|c| c.dashing && c.dash_since < now);
-        // The server never runs the rider jump, so the dash flag lives one tick.
+        // The server never runs the rider jump.
         if dashing && (self.on_ground || self.in_water || self.in_lava || self.vehicle.is_some()) {
             self.set_dashing(false);
         }
@@ -189,7 +189,7 @@ impl<P> Entity<P> {
             return;
         }
         self.camel().idle = IDLE_BEHAVIOUR;
-        // The idle brain picks one of four behaviours, one of them toggles sitting.
+        // The idle brain picks one of four behaviours.
         if self.rng.next_int(4) != 2 {
             return;
         }

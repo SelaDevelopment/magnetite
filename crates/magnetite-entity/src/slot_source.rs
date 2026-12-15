@@ -14,7 +14,7 @@ fn pack() -> &'static RwLock<Arc<HashMap<String, Value>>> {
     P.get_or_init(|| RwLock::new(Arc::new(HashMap::new())))
 }
 
-/// Puts the slot sources of the loaded data packs in use, by full id.
+/// Puts the slot sources of the loaded data packs in use.
 pub fn set_pack_sources(sources: HashMap<String, Value>) {
     *pack().write().unwrap_or_else(|e| e.into_inner()) = Arc::new(sources);
 }
@@ -113,19 +113,19 @@ pub enum SlotOwner {
 
 /// Live slots a slot source reads and writes.
 pub trait SlotStore {
-    /// Stack in a numbered slot in saved form, none when the owner has no such slot.
+    /// Stack in a numbered slot in saved form.
     fn get(&self, owner: SlotOwner, slot: i32) -> Option<Compound>;
-    /// Puts a stack into a numbered slot, false when the slot refuses it.
+    /// Puts a stack into a numbered slot.
     fn set(&mut self, owner: SlotOwner, slot: i32, item: &Compound) -> bool;
-    /// The owner a slot range source names, such as this or container.
+    /// The owner a slot range source names.
     fn owner(&self, source: &str) -> Option<SlotOwner>;
     /// Definition of a slot source registered under an id.
     fn named(&self, id: &str) -> Option<Value>;
-    /// Rolls loot an owner still holds back before its slots are read, nothing by default.
+    /// Rolls loot an owner still holds back before its slots are read.
     fn open(&mut self, _owner: SlotOwner) {}
-    /// Changes a stack copy before it goes back into a slot, nothing by default.
+    /// Changes a stack copy before it goes back into a slot.
     fn transform(&mut self, _item: &mut Compound) {}
-    /// Writes back a stack whose contents changed where it lies, a plain set by default.
+    /// Writes back a stack whose contents changed where it lies.
     fn put(&mut self, owner: SlotOwner, slot: i32, item: &Compound) {
         self.set(owner, slot, item);
     }
@@ -199,7 +199,7 @@ const SOURCES: [&str; 8] = [
 ];
 
 impl SlotSource {
-    /// Decodes a slot source, a typed object or an inline list of terms.
+    /// Decodes a slot source.
     pub fn parse(v: &Value) -> Result<SlotSource, String> {
         match v {
             Value::Array(list) => Ok(SlotSource::Group(Self::terms(list)?)),
@@ -296,7 +296,7 @@ impl SlotSource {
         }
     }
 
-    /// Context parameters the source reads, registered sources resolved through a lookup.
+    /// Context parameters the source reads.
     pub fn params(&self, named: &dyn Fn(&str) -> Option<Value>, out: &mut Vec<String>) {
         self.params_at(named, out, 0);
     }
@@ -391,13 +391,13 @@ fn matches(pred: &Value, item: &Compound) -> bool {
 }
 
 impl Coll {
-    /// Opens the owners whose items a copy reads, or the ones a count looks into.
+    /// Opens the owners whose items a copy reads.
     pub fn open(&self, store: &mut dyn SlotStore, count: bool) {
         let mut all = usize::MAX;
         self.open_first(store, count, &mut all);
     }
 
-    // Opens owners until enough slots were read, plain slots count without a look inside.
+    // Opens owners until enough slots were read.
     fn open_first(&self, store: &mut dyn SlotStore, count: bool, left: &mut usize) {
         match self {
             Coll::Empty => {}
@@ -561,11 +561,11 @@ impl Coll {
 pub trait SlotAccess {
     /// The stack in the slot.
     fn get(&self) -> Compound;
-    /// Puts a stack in, false when the slot refuses it.
+    /// Puts a stack in.
     fn set(&mut self, item: Compound) -> bool;
-    /// Writes back a stack changed in place, without the checks of a set.
+    /// Writes back a stack changed in place.
     fn put_back(&mut self, item: Compound);
-    /// Runs the change the store applies to stacks, such as the item modifier of a command.
+    /// Runs the change the store applies to stacks.
     fn transform(&mut self, _item: &mut Compound) {}
 }
 
@@ -599,7 +599,7 @@ enum Layer {
     Limit(usize, usize),
 }
 
-/// Slot selection with filters and limits, counting what got through.
+/// Slot selection with filters and limits.
 #[derive(Debug, Default)]
 pub struct Sel {
     layers: Vec<Layer>,
@@ -746,7 +746,7 @@ impl Provider {
     }
 }
 
-/// Max stack size of a stack in saved form, its component first.
+/// Max stack size of a stack in saved form.
 pub fn max_stack(c: &Compound) -> i32 {
     if let Some(Tag::Compound(comps)) = c.get("components")
         && let Some(n) = comps.get("minecraft:max_stack_size").and_then(Tag::as_i64)
@@ -852,7 +852,7 @@ struct Mutable {
 }
 
 impl Mutable {
-    // The component of a stack, an empty one when missing, none for an empty stack.
+    // The component of a stack.
     fn read(stack: &Compound, kind: Contents) -> Option<Mutable> {
         if is_empty(stack) {
             return None;
@@ -957,7 +957,7 @@ impl Mutable {
         self.flatten = false;
     }
 
-    // Bundle weight with a stack added, none when it does not fit.
+    // Bundle weight with a stack added.
     fn weight_with(&self, base: Frac, s: &Compound) -> Option<Frac> {
         if !fits_in_bundle(s) {
             return None;

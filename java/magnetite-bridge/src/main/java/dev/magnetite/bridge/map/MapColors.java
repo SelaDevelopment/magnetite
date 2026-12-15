@@ -3,14 +3,14 @@ package dev.magnetite.bridge.map;
 import java.awt.Color;
 import org.bukkit.map.MapPalette;
 
-/** Remembers the map color of each color a plugin draws, so pictures are matched quickly. */
+/** Remembers the map color of each color a plugin draws. */
 public final class MapColors implements MapPalette.MapColorCache {
 
     // The first four colors are transparent.
     private static final int FIRST = 4;
     private static final int COLORS = count();
 
-    // One byte for each color, zero while it is not known yet.
+    // One byte for each color.
     private static final class Known {
         static final byte[] MATCHES = new byte[1 << 24];
     }
@@ -23,7 +23,7 @@ public final class MapColors implements MapPalette.MapColorCache {
         }
     }
 
-    /** Gives the API the cache, once for each server. */
+    /** Gives the API the cache. */
     @SuppressWarnings({"deprecation", "removal"})
     public static void install() {
         try {

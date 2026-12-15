@@ -60,7 +60,7 @@ impl Section {
         }
     }
 
-    /// Section from loaded containers, counting its blocks.
+    /// Section from loaded containers.
     pub fn from_parts(blocks: PalettedContainer, biomes: PalettedContainer) -> Self {
         let (mut non_air, mut fluids) = (0u16, 0u16);
         blocks.for_each_where(
@@ -116,7 +116,7 @@ impl Section {
     }
 }
 
-/// A block entity, its vanilla type and saved data without the position fields.
+/// A block entity.
 #[derive(Debug, Clone, PartialEq)]
 pub struct BlockEntity {
     /// Type name with its namespace.
@@ -160,7 +160,7 @@ pub fn is_border_sample(x: usize, z: usize) -> bool {
     sampled(x) && sampled(z) && (edge(x) || edge(z))
 }
 
-/// Key of a block inside its chunk, used for block entities. Keys sort by y, then z, then x.
+/// Key of a block inside its chunk. Keys sort by y.
 pub fn local_key(x: i32, y: i32, z: i32) -> u32 {
     ((x & 15) as u32) | (((z & 15) as u32) << 4) | (((y + KEY_Y) as u32) << 8)
 }
@@ -173,7 +173,7 @@ fn key_parts(key: u32) -> (i32, i32, i32) {
     )
 }
 
-// Fields a client needs per block entity, anything else stays on the server.
+// Fields a client needs per block entity.
 fn update_tag(be: &BlockEntity, state: u32) -> Compound {
     const KEEP: &[&str] = &[
         "front_text",
@@ -227,7 +227,7 @@ fn update_tag(be: &BlockEntity, state: u32) -> Compound {
         "minecraft:command_block" => return Compound::new(),
         _ => {}
     }
-    // Campfires and pots show their items, other containers keep them private.
+    // Campfires and pots show their items.
     let shows_items = matches!(
         be.kind.as_str(),
         "minecraft:campfire" | "minecraft:decorated_pot" | "minecraft:chiseled_bookshelf"
@@ -262,18 +262,18 @@ fn state_prop(state: u32, key: &str) -> Option<&'static str> {
     None
 }
 
-/// Saved fields the game keeps without using, so vanilla data survives a round trip.
+/// Saved fields the game keeps without using.
 #[derive(Debug, Clone, Default)]
 pub struct ChunkMeta {
     /// Ticks players spent near the chunk.
     pub inhabited_time: i64,
     /// Saved structure starts and references.
     pub structures: Compound,
-    /// Plugin data of the chunk, saved as ChunkBukkitValues.
+    /// Plugin data of the chunk.
     pub plugin_values: Compound,
     /// Section range of old terrain that vanilla blends new chunks against.
     pub blending_data: Option<Compound>,
-    /// Blocks vanilla updates once the chunk starts ticking, saved as PostProcessing.
+    /// Blocks vanilla updates once the chunk starts ticking.
     pub post_processing: Vec<[i32; 3]>,
 }
 
@@ -295,16 +295,16 @@ pub struct Chunk {
     pub fluid_ticks: Vec<ScheduledTick>,
     /// Changed since the last save.
     pub unsaved: bool,
-    /// True for a chunk whose generation just finished, which vanilla gives its first animals.
+    /// True for a chunk whose generation just finished.
     pub generated: bool,
     /// Saved fields the game does not use.
     pub meta: ChunkMeta,
-    /// Dimension id, zero overworld, one nether, two end. Packets carry sky light when it has some.
+    /// Dimension id. Packets carry sky light when it has some.
     pub dim: u8,
     // Section y of the lowest section.
     min_section: i32,
     packet: Mutex<Option<Arc<Vec<u8>>>>,
-    // Block writes so far into the columns blending samples, which tells a copy of them when it went stale.
+    // Block writes so far into the columns blending samples.
     border_edits: u64,
 }
 
@@ -314,7 +314,7 @@ impl Chunk {
         Self::with_height(pos, biome, MIN_Y, HEIGHT)
     }
 
-    /// Chunk with empty sections over a build height, min_y and height multiples of sixteen.
+    /// Chunk with empty sections over a build height.
     pub fn with_height(pos: ChunkPos, biome: u32, min_y: i32, height: i32) -> Self {
         Self {
             pos,
@@ -366,7 +366,7 @@ impl Chunk {
         self.min_section
     }
 
-    /// Index into sections of the section holding a block y, none outside the build height.
+    /// Index into sections of the section holding a block y.
     #[inline]
     pub fn section_index(&self, y: i32) -> Option<usize> {
         // One unsigned compare covers both ends.
@@ -386,12 +386,12 @@ impl Chunk {
         self.section_index(y).is_some()
     }
 
-    /// Block entity at world y and local x, z.
+    /// Block entity at world y and local x.
     pub fn block_entity(&self, x: i32, y: i32, z: i32) -> Option<&BlockEntity> {
         self.block_entities.get(&local_key(x, y, z))
     }
 
-    /// Mutable block entity, marks the chunk changed.
+    /// Mutable block entity.
     pub fn block_entity_mut(&mut self, x: i32, y: i32, z: i32) -> Option<&mut BlockEntity> {
         let be = self.block_entities.get_mut(&local_key(x, y, z))?;
         self.unsaved = true;
@@ -426,7 +426,7 @@ impl Chunk {
         Some((kind, update_tag(be, state)))
     }
 
-    /// Block state at world y and local x, z.
+    /// Block state at world y and local x.
     #[inline]
     pub fn block(&self, x: usize, y: i32, z: usize) -> u32 {
         match self.section_index(y) {
@@ -435,7 +435,7 @@ impl Chunk {
         }
     }
 
-    /// Biome at world y and local x, z, with y clamped to the chunk.
+    /// Biome at world y and local x.
     pub fn biome(&self, x: usize, y: i32, z: usize) -> u32 {
         if self.sections.is_empty() {
             return 0;
@@ -466,14 +466,14 @@ impl Chunk {
         self.sections[i].set(x, (y & 15) as usize, z, state)
     }
 
-    /// Writes a block like a vanilla ore that lands in a complete chunk, which neither saves nor sends it.
+    /// Writes a block like a vanilla ore that lands in a complete chunk.
     pub fn land_block(&mut self, x: usize, y: i32, z: usize, state: u32) {
         let unsaved = self.unsaved;
         self.set_block(x, y, z, state);
         self.unsaved = unsaved;
     }
 
-    /// Count of block writes so far into the columns blending samples, which tells a copy of them when it went stale.
+    /// Count of block writes so far into the columns blending samples.
     pub fn border_edits(&self) -> u64 {
         self.border_edits
     }
@@ -483,7 +483,7 @@ impl Chunk {
         *self.packet.get_mut() = None;
     }
 
-    /// The world surface, motion blocking and motion blocking without leaves heightmaps the client gets.
+    /// The world surface.
     fn heights(&self) -> [[u16; 256]; 3] {
         let flags = client_heightmap_flags();
         let mut h = [[0u16; 256]; 3];
@@ -554,7 +554,7 @@ impl Chunk {
         light
     }
 
-    /// Network light data for the light sections in the filters, with no sky light if none exists.
+    /// Network light data for the light sections in the filters.
     pub fn light_data(&self, sky_filter: BitMask, block_filter: BitMask) -> LightData {
         let light = self.light.data(sky_filter, block_filter);
         self.crop_light(light)
@@ -578,7 +578,7 @@ impl Chunk {
         LevelChunkWithLight {
             x: self.pos.x,
             z: self.pos.z,
-            // Vanilla sends the client heightmaps by type id, world surface, motion blocking and the same without leaves.
+            // Vanilla sends the client heightmaps by type id.
             heightmaps: [1, 4, 5]
                 .iter()
                 .zip(&heights)
@@ -612,7 +612,7 @@ impl Chunk {
         }
     }
 
-    /// Cached packet bytes with id, shared by all viewers.
+    /// Cached packet bytes with id.
     pub fn packet_bytes(&self) -> Arc<Vec<u8>> {
         let mut slot = self.packet.lock();
         slot.get_or_insert_with(|| Arc::new(self.to_packet().to_bytes()))
@@ -620,7 +620,7 @@ impl Chunk {
     }
 }
 
-// Per state the client heightmaps it counts for, one world surface, two motion blocking, four the same without leaves.
+// Per state the client heightmaps it counts for.
 fn client_heightmap_flags() -> Arc<Vec<u8>> {
     use magnetite_data::blocks::{Fluid, STATE_COUNT, by_name, fluid};
     use magnetite_data::network::{tags, tags_generation};
@@ -680,14 +680,14 @@ impl ChunkCell {
 
     /// # Safety
     pub unsafe fn get(&self) -> &Chunk {
-        // Shared access, sound while no thread holds mutable access at the same time.
+        // Shared access.
         unsafe { &*self.data.get() }
     }
 
     /// # Safety
     #[allow(clippy::mut_from_ref)]
     pub unsafe fn get_mut(&self) -> &mut Chunk {
-        // Exclusive access, sound while the caller holds the only access to this chunk.
+        // Exclusive access.
         unsafe { &mut *self.data.get() }
     }
 

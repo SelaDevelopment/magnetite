@@ -1,4 +1,4 @@
-// Minecraft-free server object under the Minecraft name, used only without Mojang's server jar. Not Mojang code.
+// Minecraft-free server object under the Minecraft name. Not Mojang code.
 package net.minecraft.server;
 
 import java.net.InetSocketAddress;
@@ -6,7 +6,7 @@ import net.minecraft.server.network.ServerConnectionListener;
 import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.CraftServer;
 
-/** The server object plugins find by name, with the connection listener packet plugins hook. */
+/** The server object plugins find by name. */
 public abstract class MinecraftServer {
 
     /** The Bukkit server. */

@@ -1,4 +1,4 @@
-// Species and riding state of non player entities by property name, for Bukkit mob methods.
+// Species and riding state of non player entities by property name.
 
 use crate::game::{Game, GameEntity};
 use magnetite_data::entity_data::{
@@ -23,11 +23,11 @@ mod state;
 mod table;
 
 thread_local! {
-    // Effects a write made, played once the write is done.
+    // Effects a write made.
     static FX: RefCell<Vec<Effect>> = const { RefCell::new(Vec::new()) };
 }
 
-/// One property value on the wire, a kind number then the value. An item only waits in the queue.
+/// One property value on the wire. An item only waits in the queue.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) enum Val {
     None,
@@ -176,7 +176,7 @@ fn default_pose(key: &str) -> [f32; 3] {
     }
 }
 
-// The villager data slot, which sits further on for zombie villagers.
+// The villager data slot.
 fn villager_slot(e: &GameEntity) -> u8 {
     if kind(e) == "zombie_villager" {
         zombie_villager::DATA_VILLAGER_DATA.index
@@ -192,7 +192,7 @@ fn villager_data(e: &GameEntity) -> Option<magnetite_protocol::types::VillagerDa
     }
 }
 
-/// Reads one property of an entity, none when the entity has no such property.
+/// Reads one property of an entity.
 pub(crate) fn read(game: &Game, e: &GameEntity, key: &str) -> Option<Val> {
     let m = e.mob();
     let name = kind(e);
@@ -382,7 +382,7 @@ fn ride(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> {
     Some(())
 }
 
-// Puts a raider into a raid by id, keeping its wave and captain flag.
+// Puts a raider into a raid by id.
 fn join_raid(game: &mut Game, id: i32, v: &Val) -> Option<()> {
     let raid = v.int().filter(|r| *r >= 0)?;
     let e = game.entities.get(id)?;
@@ -395,7 +395,7 @@ fn join_raid(game: &mut Game, id: i32, v: &Val) -> Option<()> {
     game.raids.rejoin(dim, raid, wave, id, leader).then_some(())
 }
 
-/// What a write may need beyond the entity, the clock and the players online.
+/// What a write may need beyond the entity.
 pub(crate) struct Ctx {
     now: i64,
     players: Vec<(uuid::Uuid, i32)>,
@@ -419,7 +419,7 @@ pub(crate) fn riding(key: &str) -> bool {
     matches!(key, "ride" | "unride" | "eject" | "leave")
 }
 
-/// Writes one property of an entity, none when it has no such property or the value does not fit.
+/// Writes one property of an entity.
 pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> {
     if riding(key) {
         return ride(game, id, key, v);
@@ -440,7 +440,7 @@ pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Val) -> Option<()> 
     done
 }
 
-/// Writes one property of an entity that is not yet in the world, or of any other.
+/// Writes one property of an entity that is not yet in the world.
 pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Option<()> {
     let (now, players) = (ctx.now, &ctx.players);
     let name = kind(e);
@@ -696,7 +696,7 @@ pub(crate) fn apply_to(e: &mut GameEntity, key: &str, v: &Val, ctx: &Ctx) -> Opt
 }
 
 impl crate::host::GameHost {
-    /// Op 105, reads or writes one property, see jvm-abi.md.
+    /// Reads or writes one property.
     pub(crate) fn mob_state(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         use crate::host_ops::Pending;
         let id = r.int().ok_or(-1)?;
@@ -733,7 +733,7 @@ impl crate::host::GameHost {
                 .iter()
                 .any(|p| queued(p, id) || other.is_some_and(|o| queued(p, o)));
             if waiting {
-                // A queued entity takes its own writes at once, riding waits for it to land.
+                // A queued entity takes its own writes at once.
                 if let (false, Some(ctx)) = (riding(&key), &ctx) {
                     let e = ops.pending.iter_mut().find_map(|p| match p {
                         Pending::Spawn(_, e) if e.id == id => Some(e),
@@ -748,7 +748,7 @@ impl crate::host::GameHost {
                 return Ok(());
             }
         }
-        // In the main window the write lands at once, elsewhere it waits for the window.
+        // In the main window the write lands at once.
         match crate::world_access::game_mut(|g| apply(g, id, &key, &v)) {
             Some(Some(())) => Ok(()),
             Some(None) => Err(-1),

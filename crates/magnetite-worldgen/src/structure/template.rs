@@ -45,7 +45,7 @@ pub struct JigsawInfo {
     pub top: Direction,
     /// True for rollable joints.
     pub rollable: bool,
-    /// Name of this connector, none for feature elements.
+    /// Name of this connector.
     pub name: Option<Arc<str>>,
     /// Pool to pull from.
     pub pool: Arc<str>,
@@ -64,22 +64,22 @@ pub struct Template {
     pub palettes: Vec<Vec<BlockInfo>>,
     /// Entities of the template.
     pub entities: Vec<TemplateEntity>,
-    /// Author, kept in memory only, a question mark for loaded files.
+    /// Author.
     pub author: String,
-    /// Plugin data saved as BukkitValues, none when empty.
+    /// Plugin data saved as BukkitValues.
     pub values: Option<Compound>,
     jigsaws: Vec<Vec<JigsawInfo>>,
 }
 
-// Bumped whenever a cached template changes, so the per thread caches start over.
+// Bumped whenever a cached template changes.
 static EPOCH: AtomicU64 = AtomicU64::new(0);
 
-// Generated folder of the world, read before the data packs.
+// Generated folder of the world.
 static WORLD_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 type Cache = Mutex<HashMap<String, Option<Arc<Template>>>>;
 
-// Templates shared by every thread, keyed without the minecraft namespace.
+// Templates shared by every thread.
 fn cache() -> &'static Cache {
     static CACHE: OnceLock<Cache> = OnceLock::new();
     CACHE.get_or_init(|| Mutex::new(HashMap::new()))
@@ -201,7 +201,7 @@ fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-// Sorts blocks, full blocks, then others, then block entities.
+// Sorts blocks.
 fn sort_blocks(blocks: Vec<BlockInfo>) -> Vec<BlockInfo> {
     let (mut full, mut other, mut entities) = (Vec::new(), Vec::new(), Vec::new());
     for info in blocks {
@@ -261,11 +261,11 @@ pub fn parse_id(name: &str) -> Option<(&str, &str)> {
 }
 
 impl Template {
-    /// Loads a template by name, such as village/plains/houses/plains_small_house_1.
+    /// Loads a template by name.
     pub fn load(name: &str) -> Option<Arc<Template>> {
         type Local = (u64, HashMap<String, Option<Arc<Template>>>);
         thread_local! {
-            // Per thread copy of the shared cache, so a lookup takes no lock.
+            // Per thread copy of the shared cache.
             static LOCAL: std::cell::RefCell<Local> = Default::default();
         }
         let epoch = EPOCH.load(Ordering::Acquire);
@@ -323,7 +323,7 @@ impl Template {
         Some(Self::from_nbt(&root))
     }
 
-    /// Sets the generated folder of the world, whose saved templates come before data packs.
+    /// Sets the generated folder of the world.
     pub fn set_world_dir(dir: Option<PathBuf>) {
         *WORLD_DIR.write().unwrap_or_else(|e| e.into_inner()) = dir;
         cache()
@@ -348,7 +348,7 @@ impl Template {
         EPOCH.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Names of the templates the cache holds, loaded or stored, without missing ones.
+    /// Names of the templates the cache holds.
     pub fn cached_names() -> Vec<String> {
         cache()
             .lock()
@@ -368,7 +368,7 @@ impl Template {
         EPOCH.fetch_add(1, Ordering::AcqRel);
     }
 
-    /// Writes a cached template into a generated folder, false when there is none or it fails.
+    /// Writes a cached template into a generated folder.
     pub fn save_in(dir: &Path, name: &str) -> bool {
         let cached = cache()
             .lock()
@@ -382,7 +382,7 @@ impl Template {
         t.write_file(&path).is_ok()
     }
 
-    /// File of a template below a folder as namespace, structure and path, none for bad names.
+    /// File of a template below a folder as namespace, structure and path.
     pub fn file_path(dir: &Path, name: &str) -> Option<PathBuf> {
         let (ns, path) = parse_id(name)?;
         if !portable_segment(ns) {
@@ -404,7 +404,7 @@ impl Template {
         Self::from_bytes(&std::fs::read(path).ok()?)
     }
 
-    /// Writes the template as a gzip nbt file, making the folders it needs.
+    /// Writes the template as a gzip nbt file.
     pub fn write_file(&self, path: &Path) -> std::io::Result<()> {
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -416,7 +416,7 @@ impl Template {
         std::fs::write(path, gz.finish()?)
     }
 
-    /// Template from blocks read out of a world, sorted.
+    /// Template from blocks read out of a world.
     pub fn from_blocks(
         size: Pos,
         blocks: Vec<BlockInfo>,
@@ -533,7 +533,7 @@ impl Template {
                 root.insert("palette".into(), Tag::List(Vec::new()));
             }
             Some(main) => {
-                // Ids follow the first palette, the others map the same ids to their states.
+                // Ids follow the first palette.
                 let mut ids: HashMap<u32, i32> = HashMap::new();
                 let mut by_id: Vec<Vec<Option<u32>>> = vec![Vec::new(); self.palettes.len()];
                 let mut blocks = Vec::with_capacity(main.len());
@@ -621,7 +621,7 @@ impl Template {
         BoundingBox::from_corners(c1, c2).moved(pos.0, pos.1, pos.2)
     }
 
-    /// Data markers of the template as world positions with their metadata, in palette order.
+    /// Data markers of the template as world positions with their metadata.
     pub fn data_markers(
         &self,
         pos: Pos,
@@ -662,7 +662,7 @@ impl Template {
         LegacyRandomSource::new(mth_get_seed(pos.0, pos.1, pos.2)).next_int_bound(n as i32) as usize
     }
 
-    /// Jigsaw blocks placed at a position with a rotation, in template order.
+    /// Jigsaw blocks placed at a position with a rotation.
     pub fn jigsaws(&self, pos: Pos, rot: Rotation) -> Vec<JigsawInfo> {
         if self.palettes.is_empty() {
             return Vec::new();

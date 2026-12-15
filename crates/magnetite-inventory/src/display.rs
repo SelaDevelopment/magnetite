@@ -61,7 +61,7 @@ fn category_id(r: &Recipe) -> i32 {
         .map_or(0, |i| i as i32)
 }
 
-/// Recipe book display of a recipe, none for special recipes.
+/// Recipe book display of a recipe.
 pub fn display(r: &Recipe) -> Option<RecipeDisplayEntry> {
     let result = SlotDisplay::ItemStack(Box::new(SlotStackTemplate {
         item: r.result.item,

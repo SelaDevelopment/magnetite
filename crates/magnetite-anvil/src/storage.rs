@@ -11,14 +11,14 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const OPEN_FILES: usize = 24;
 
-/// Every chunk write reaches the disk before the next, the sync-chunk-writes key.
+/// Every chunk write reaches the disk before the next.
 static SYNC_WRITES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Turns synchronous chunk writes on or off.
 pub fn set_sync_writes(on: bool) {
     SYNC_WRITES.store(on, std::sync::atomic::Ordering::Relaxed);
 }
-// How long a region without a file is trusted to stay missing, another storage may create it.
+// How long a region without a file is trusted to stay missing.
 const ABSENT_FOR: Duration = Duration::from_secs(2);
 
 type Shared = Arc<Mutex<RegionFile>>;
@@ -28,7 +28,7 @@ pub struct RegionStorage {
     dir: PathBuf,
     compression: Compression,
     open: Mutex<Vec<((i32, i32), Shared)>>,
-    // Regions found without a file and when, so reads of new land check the disk once.
+    // Regions found without a file.
     absent: Mutex<HashMap<(i32, i32), Instant>>,
 }
 
@@ -39,7 +39,7 @@ fn epoch_seconds() -> u32 {
 }
 
 impl RegionStorage {
-    /// Storage in a folder, which is created on the first write.
+    /// Storage in a folder.
     pub fn new(dir: impl Into<PathBuf>, compression: Compression) -> Self {
         Self {
             dir: dir.into(),
@@ -58,7 +58,7 @@ impl RegionStorage {
         self.dir.join(format!("r.{rx}.{rz}.mca"))
     }
 
-    // The open file of a region, opened on demand and only created when asked to.
+    // The open file of a region.
     fn region(&self, rx: i32, rz: i32, create: bool) -> Result<Option<Shared>> {
         let mut open = self.open.lock();
         if let Some(i) = open.iter().position(|(k, _)| *k == (rx, rz)) {
@@ -67,7 +67,7 @@ impl RegionStorage {
             open.push(entry);
             return Ok(Some(file));
         }
-        // Checked while the open list is locked, so a file made here is never missed.
+        // Checked while the open list is locked.
         let mut absent = self.absent.lock();
         if !create
             && absent
@@ -87,7 +87,7 @@ impl RegionStorage {
         absent.remove(&(rx, rz));
         drop(absent);
         let file = Arc::new(Mutex::new(RegionFile::open(&path, self.compression)?));
-        // A file in use stays cached, so two handles never work on one region.
+        // A file in use stays cached.
         if open.len() >= OPEN_FILES
             && let Some(i) = open.iter().position(|(_, f)| Arc::strong_count(f) == 1)
         {
@@ -97,7 +97,7 @@ impl RegionStorage {
         Ok(Some(file))
     }
 
-    /// True if the chunk has an entry, found from the region header.
+    /// True if the chunk has an entry.
     pub fn contains(&self, x: i32, z: i32) -> bool {
         match self.region(x >> 5, z >> 5, false) {
             Ok(Some(r)) => r.lock().has_chunk(x, z),
@@ -119,7 +119,7 @@ impl RegionStorage {
         Ok(Some(tag))
     }
 
-    /// Writes the NBT of a chunk, or removes the chunk for none.
+    /// Writes the NBT of a chunk.
     pub fn write(&self, x: i32, z: i32, tag: Option<&Compound>) -> Result<()> {
         let Some(tag) = tag else {
             if let Some(r) = self.region(x >> 5, z >> 5, false)? {
@@ -140,7 +140,7 @@ impl RegionStorage {
         Ok(())
     }
 
-    /// Every stored chunk position, found by listing the folder.
+    /// Every stored chunk position.
     pub fn list(&self) -> Vec<(i32, i32)> {
         let mut out = Vec::new();
         let Ok(dir) = std::fs::read_dir(&self.dir) else {

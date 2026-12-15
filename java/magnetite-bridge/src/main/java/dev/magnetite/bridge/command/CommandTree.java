@@ -167,7 +167,7 @@ final class CommandTree {
         return w.toBytes();
     }
 
-    /** Finds the vanilla parser of an argument type, sending Paper types as their native type. */
+    /** Finds the vanilla parser of an argument type. */
     static Parser parser(ArgumentType<?> type, boolean hasChildren) {
         try {
             ByteArrayOutputStream bytes = new ByteArrayOutputStream();
@@ -237,7 +237,7 @@ final class CommandTree {
                     case GREEDY_PHRASE -> "minecraft:greedy_string";
                 };
                 default -> {
-                    // A type only the server knows, the client asks the server to complete it.
+                    // A type only the server knows.
                     name = hasChildren ? "minecraft:word" : "minecraft:greedy_string";
                     ask = true;
                 }

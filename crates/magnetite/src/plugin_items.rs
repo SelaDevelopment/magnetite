@@ -69,7 +69,7 @@ fn read_tag(r: &mut WireReader<'_>) -> Result<Tag, i32> {
         .ok_or(-1)
 }
 
-/// One component value from its saved form, through the stack codec.
+/// One component value from its saved form.
 pub(crate) fn value_from_nbt(name: &str, tag: &Tag) -> Option<ComponentValue> {
     let name = short(name);
     if TRANSIENT.contains(&name) {
@@ -88,7 +88,7 @@ pub(crate) fn value_from_nbt(name: &str, tag: &Tag) -> Option<ComponentValue> {
     s.components.added.into_iter().next().map(|c| c.value)
 }
 
-/// The saved form of one component value, none when it has none.
+/// The saved form of one component value.
 pub(crate) fn value_to_nbt(kind: i32, value: &ComponentValue) -> Option<Tag> {
     let name = DATA_COMPONENT_TYPE.name(u32::try_from(kind).ok()?)?;
     if TRANSIENT.contains(&short(name)) {
@@ -106,16 +106,16 @@ pub(crate) fn value_to_nbt(kind: i32, value: &ComponentValue) -> Option<Tag> {
     saved.get("components")?.as_compound()?.get(name).cloned()
 }
 
-// The default value of a component on an item, none when the item has none.
+// The default value of a component on an item.
 fn prototype_value(item: i32, name: &str) -> Option<ComponentValue> {
     let json = magnetite_data::item_components::by_id(item, &format!("minecraft:{}", short(name)))?;
     value_from_nbt(name, &json_to_nbt(json))
 }
 
-/// Default components of an item in their saved form, by full name.
+/// Default components of an item in their saved form.
 pub(crate) type Defaults = std::sync::Arc<Vec<(String, Tag)>>;
 
-/// Every default component of an item in its saved form, by full name, built once per item.
+/// Every default component of an item in its saved form.
 pub(crate) fn prototype(item: i32) -> Defaults {
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
@@ -149,7 +149,7 @@ pub(crate) fn prototype(item: i32) -> Defaults {
     out
 }
 
-// Writes the components a stack has, defaults first, then the patch and the removed types.
+// Writes the components a stack has.
 fn write_components(s: &ItemStack, w: &mut WireWriter) {
     let patch = &s.components;
     let mut out: Vec<(String, bool, Tag)> = Vec::new();
@@ -183,7 +183,7 @@ fn write_components(s: &ItemStack, w: &mut WireWriter) {
     }
 }
 
-// Drops the patch entry of a component type, so the item default shows again.
+// Drops the patch entry of a component type.
 fn reset_component(s: &mut ItemStack, kind: i32) {
     s.components.added.retain(|c| c.kind != kind);
     s.components.removed.retain(|&k| k != kind);
@@ -289,7 +289,7 @@ impl GameHost {
         let op = r.int().ok_or(-1)?;
         match op {
             sub::FACTS => {
-                // Food, fuel, rarity and compost facts of an item type, by registry name.
+                // Food, fuel, rarity and compost facts of an item type.
                 let id = magnetite_data::registries::ITEM.id(&text(r)?).ok_or(-1)? as i32;
                 let food = magnetite_data::item_components::by_id(id, "minecraft:food");
                 w.int(food.map_or(-1, |f| f["nutrition"].as_i64().unwrap_or(0) as i32));
@@ -311,7 +311,7 @@ impl GameHost {
                 w.int(magnetite_block::blocks::compost_chance(id).unwrap_or(-1));
             }
             sub::DAMAGE => {
-                // Wears a stack, unbreaking included.
+                // Wears a stack.
                 let mut s = parse_item(r.bytes().ok_or(-1)?);
                 let amount = r.int().ok_or(-1)?;
                 if amount > 0 && magnetite_entity::enchant_fx::damageable(&s) {
@@ -328,7 +328,7 @@ impl GameHost {
                 let levels = r.int().ok_or(-1)?;
                 let treasure = r.int().ok_or(-1)? != 0;
                 let seed = r.long().ok_or(-1)?;
-                // A plugin set of enchantment names may follow, else treasure means all of them.
+                // A plugin set of enchantment names may follow.
                 let n = r.int().unwrap_or(0).max(0);
                 let mut set = Vec::new();
                 for _ in 0..n {
@@ -388,7 +388,7 @@ impl GameHost {
                 item(w, &modify(&s, &args)?);
             }
             sub::CRAFT => {
-                // A crafting grid, three wide for nine cells and two for four.
+                // A crafting grid.
                 let n = r.int().ok_or(-1)?.clamp(0, 9) as usize;
                 let mut cells = Vec::with_capacity(n);
                 for _ in 0..n {
@@ -416,7 +416,7 @@ impl GameHost {
                 }
             }
             sub::FROM_SAVED => {
-                // The Paper saved form, an id, a count and each component as SNBT text.
+                // The Paper saved form.
                 let id = text(r)?;
                 let count = r.int().ok_or(-1)?;
                 let n = r.int().ok_or(-1)?.clamp(0, 1024);
@@ -436,7 +436,7 @@ impl GameHost {
                 item(w, &s);
             }
             sub::TO_SAVED => {
-                // The form read above, an id, a count and each component as SNBT text.
+                // The form read above.
                 let s = parse_item(r.bytes().ok_or(-1)?);
                 let tag = magnetite_entity::item_to_nbt(&s);
                 w.str(tag.get("id").and_then(Tag::as_str).ok_or(-1)?);
@@ -450,7 +450,7 @@ impl GameHost {
                 }
             }
             sub::ENCHANT_OFFERS => {
-                // The offer rows of an enchanting table, a row without one has cost zero.
+                // The offer rows of an enchanting table.
                 let s = parse_item(r.bytes().ok_or(-1)?);
                 let seed = r.int().ok_or(-1)?;
                 let power = r.int().ok_or(-1)?;
@@ -467,7 +467,7 @@ impl GameHost {
                 w.str(&nbt_to_json(&tag).to_string());
             }
             sub::USE_TICKS => {
-                // Ticks the item can be used for, none for a click.
+                // Ticks the item can be used for.
                 let s = parse_item(r.bytes().ok_or(-1)?);
                 w.int(crate::interact::use_ticks(&s));
             }
@@ -487,7 +487,7 @@ impl GameHost {
                 w.int(i32::from(strong)).int(i32::from(long));
             }
             sub::COMPONENT_TYPES => {
-                // Every data component type with one flag, set for the types that are saved.
+                // Every data component type with one flag.
                 let names = DATA_COMPONENT_TYPE.names;
                 w.int(names.len() as i32);
                 for name in names {
@@ -520,7 +520,7 @@ impl GameHost {
                 }
             }
             sub::STACKS_TO_NBT => {
-                // Saved forms of stacks, empty for an empty stack.
+                // Saved forms of stacks.
                 let n = r.int().ok_or(-1)?.clamp(0, 4096);
                 w.int(n);
                 for _ in 0..n {
@@ -533,7 +533,7 @@ impl GameHost {
                 }
             }
             sub::NBT_TO_STACKS => {
-                // Stacks from saved forms, a bare item id included.
+                // Stacks from saved forms.
                 let n = r.int().ok_or(-1)?.clamp(0, 4096);
                 w.int(n);
                 for _ in 0..n {
@@ -585,7 +585,7 @@ mod tests {
         });
         let mut r = WireReader::new(&out);
         assert_eq!(r.int(), Some(5));
-        // The component keeps the saturation the food adds, five times 0.6 times two.
+        // The component keeps the saturation the food adds.
         assert_eq!(r.long().map(|v| f64::from_bits(v as u64)), Some(6.0));
         assert_eq!(r.int(), Some(0));
         assert_eq!(r.int(), Some(0));
@@ -625,7 +625,7 @@ mod tests {
             w.str(&json);
         });
         let mut again = parse_item(WireReader::new(&back).bytes().expect("item"));
-        // JSON objects keep no order, so the components compare by type.
+        // JSON objects keep no order.
         again.components.added.sort_by_key(|c| c.kind);
         sword.components.added.sort_by_key(|c| c.kind);
         assert_eq!(again, sword);
@@ -762,7 +762,7 @@ mod tests {
         // Setting the default value again clears the entry.
         let s = patched(&s, &[(change::SET, "minecraft:food", Some(food(4)))]);
         assert_eq!(s.components.added.len(), 1);
-        // Removing a default marks it removed, removing a patch only component drops it.
+        // Removing a default marks it removed.
         let s = patched(
             &s,
             &[

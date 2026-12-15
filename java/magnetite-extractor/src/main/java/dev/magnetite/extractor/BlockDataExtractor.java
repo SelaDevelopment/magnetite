@@ -64,7 +64,7 @@ public final class BlockDataExtractor {
         for (BlockState ignored : Block.BLOCK_STATE_REGISTRY) {
             count++;
         }
-        // Bit 0 randomly ticking, bit 1 redstone conductor.
+        // Bit 0 randomly ticking.
         JsonArray states = new JsonArray();
         for (int id = 0; id < count; id++) {
             BlockState state = Block.BLOCK_STATE_REGISTRY.byId(id);

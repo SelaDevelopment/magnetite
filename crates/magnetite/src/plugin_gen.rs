@@ -32,7 +32,7 @@ pub(crate) const PROVIDER: u32 = 2;
 /// Flag bit of a biome provider that reads the climate values.
 pub(crate) const CLIMATE: u32 = 4;
 
-// Operations of the generator upcall, see jvm-abi.md.
+// Operations of the generator upcall.
 const UP_PLAN: i32 = 0;
 const UP_TERRAIN: i32 = 1;
 const UP_POPULATE: i32 = 2;
@@ -56,7 +56,7 @@ type GenFn = extern "C" fn(i32, i32, i32, i32, *mut u8, i32, *mut u8, i32) -> i3
 
 static UPCALL: AtomicUsize = AtomicUsize::new(0);
 
-// World generators of plugin worlds by world id, for vanilla biome lookups.
+// World generators of plugin worlds by world id.
 static GENERATORS: Mutex<Option<HashMap<u8, &'static WorldGenerator>>> = Mutex::new(None);
 
 // A buffer pointer and its element count.
@@ -64,7 +64,7 @@ type Buf = (*mut u8, i32);
 
 const NONE: Buf = (std::ptr::null_mut(), 0);
 
-// Calls the Java generator upcall, none before Java installed it.
+// Calls the Java generator upcall.
 fn call(op: i32, world: u8, x: i32, z: i32, a: Buf, b: Buf) -> Option<i32> {
     let addr = UPCALL.load(Ordering::Acquire);
     if addr == 0 {
@@ -98,16 +98,16 @@ impl WorldBits {
     }
 }
 
-// Worlds with plugin flags, which Java fills and whose generation needs Java.
+// Worlds with plugin flags.
 static PLUGIN_WORLDS: WorldBits = WorldBits::new();
-// Worlds whose Bukkit world has block populators, which then run in every decoration.
+// Worlds whose Bukkit world has block populators.
 static POPULATED: WorldBits = WorldBits::new();
 
 fn mark(dim: u8, on: bool) {
     PLUGIN_WORLDS.set(dim, on);
 }
 
-/// True when a world generates through Java, so leaf downcalls must not wait on it.
+/// True when a world generates through Java.
 pub(crate) fn generates(dim: u8) -> bool {
     PLUGIN_WORLDS.get(dim) || POPULATED.get(dim)
 }
@@ -126,7 +126,7 @@ pub(crate) fn adopt(def: &mut WorldDef, flags: u32) {
     mark(def.id, matches!(def.generator, Gen::Plugin { .. }));
 }
 
-/// Puts plugin flags around a generator, keeping the vanilla one as the base.
+/// Puts plugin flags around a generator.
 pub(crate) fn wrap(generator: &mut Gen, flags: u32) {
     if flags == 0 {
         return;
@@ -157,7 +157,7 @@ fn plains() -> u32 {
         .unwrap_or(0)
 }
 
-/// The square a populator on this thread works on, for trees and biomes the plugin asks Rust for.
+/// The square a populator on this thread works on.
 #[derive(Clone, Copy)]
 struct Square {
     world: u8,
@@ -168,7 +168,7 @@ struct Square {
 }
 
 impl Square {
-    // Slot of a chunk in the square, row by row from the north west.
+    // Slot of a chunk in the square.
     fn slot(&self, c: ChunkPos) -> Option<usize> {
         let (dx, dz) = (c.x - self.center.x + 1, c.z - self.center.z + 1);
         ((0..3).contains(&dx) && (0..3).contains(&dz)).then_some((dz * 3 + dx) as usize)
@@ -181,7 +181,7 @@ thread_local! {
     static TICKS: RefCell<Vec<GenTick>> = const { RefCell::new(Vec::new()) };
     // Block biomes of the chunk whose terrain steps this worker runs in Java.
     static COLUMN: Cell<Option<(u8, *mut ColumnBiomes)>> = const { Cell::new(None) };
-    // Plan bits of the chunk whose terrain this worker builds, for flat and debug bases.
+    // Plan bits of the chunk whose terrain this worker builds.
     static PLAN_BITS: Cell<Option<(u8, ChunkPos, i32)>> = const { Cell::new(None) };
 }
 
@@ -189,21 +189,21 @@ thread_local! {
 enum Base {
     /// Vanilla noise terrain.
     Noise,
-    /// Superflat layers from the lowest y, which stand in for the noise step.
+    /// Superflat layers from the lowest y.
     Flat(Vec<u32>),
-    /// The debug world, whose plugin worlds keep only vanilla decoration.
+    /// The debug world.
     Debug,
 }
 
-/// The Java stages of a world, a plugin generator or only the block populators of its world.
+/// The Java stages of a world.
 struct JavaStages {
     world: u8,
-    /// Terrain and decoration stay vanilla, only populators and the finish step run.
+    /// Terrain and decoration stay vanilla.
     vanilla: bool,
     base: Base,
 }
 
-/// Populator stages of a vanilla world, one atomic load per decoration until a plugin adds one.
+/// Populator stages of a vanilla world.
 pub(crate) fn populate_only(world: u8, generator: &'static WorldGenerator) -> Arc<dyn Stages> {
     // Trees populators grow and vanilla biome lookups use the generator.
     GENERATORS
@@ -235,7 +235,7 @@ impl Stages for JavaStages {
                 carvers: bits & 4 != 0,
                 decorations,
             },
-            // Superflat has no surface, caves or features, its layers fill the noise step.
+            // Superflat has no surface, caves or features.
             Base::Flat(_) => Plan {
                 noise: false,
                 surface: false,
@@ -335,7 +335,7 @@ impl Stages for JavaStages {
             (meta.as_mut_ptr().cast(), meta.len() as i32),
         );
         SQUARE.with(|s| s.set(None));
-        // A populator may only ask for ticks, so they count without any change too.
+        // A populator may only ask for ticks.
         let ticks = TICKS.take();
         let mask = r.map_or(0, |m| if m > 0 { m as u32 & 0x1ff } else { 0 });
         for i in (0..9).filter(|i| mask & (1 << i) != 0) {
@@ -372,7 +372,7 @@ fn java_base_height(world: u8, x: i32, z: i32, kind: HeightmapKind) -> Option<i3
     (r != NO_HEIGHT).then_some(r)
 }
 
-/// Plugin answers the vanilla generator asks first, base heights and structure starts.
+/// Plugin answers the vanilla generator asks first.
 struct JavaHooks {
     world: u8,
 }
@@ -488,7 +488,7 @@ impl PluginBiomes for JavaBiomes {
     }
 }
 
-// Superflat layer states from the lowest y, cut to the world height.
+// Superflat layer states from the lowest y.
 fn flat_states(layers: &[(String, i32)], min_y: i32, max_y: i32) -> Result<Vec<u32>, String> {
     let mut states = Vec::new();
     for (block, height) in layers {
@@ -532,7 +532,7 @@ pub(crate) fn build(
             };
             return crate::worldgen::build(&plain, threads);
         }
-        // Magnetite superflat has no structures or features, so a plugin flat world has none.
+        // Magnetite superflat has no structures or features.
         Gen::Flat { layers, biome } => (
             env_noise()?,
             fixed(biome),
@@ -589,7 +589,7 @@ pub(crate) fn build(
         .lock()
         .get_or_insert_with(HashMap::new)
         .insert(world, generator);
-    // A provider alone keeps vanilla stages, a flat base still needs its layers from the stages.
+    // A provider alone keeps vanilla stages.
     let vanilla = flags & GENERATOR == 0 && matches!(stage_base, Base::Noise);
     let stages: Arc<dyn Stages> = Arc::new(JavaStages {
         world,
@@ -616,7 +616,7 @@ mod sub {
     pub const SCHEDULE: i32 = 11;
 }
 
-/// Writes the block biomes of sections as runs in block order from the lowest, a length then a biome each.
+/// Writes the block biomes of sections as runs in block order from the lowest.
 pub(crate) fn write_biome_runs<'a>(
     w: &mut WireWriter,
     sections: impl Iterator<Item = &'a PalettedContainer>,
@@ -646,7 +646,7 @@ pub(crate) fn biome_runs<'a>(
     runs
 }
 
-// Reads biome runs over a whole column into its sections, keeping the sections that did not change.
+// Reads biome runs over a whole column into its sections.
 fn read_biome_runs(r: &mut WireReader<'_>, column: &mut ColumnBiomes) -> Result<(), i32> {
     let total = column.sections.len() * 4096;
     let count = biome_count();
@@ -670,7 +670,7 @@ fn read_biome_runs(r: &mut WireReader<'_>, column: &mut ColumnBiomes) -> Result<
     Ok(())
 }
 
-// Runs a closure on the block biomes Rust lent to the Java call on this thread, by chunk slot.
+// Runs a closure on the block biomes Rust lent to the Java call on this thread.
 fn lent_biomes<R>(
     dim: u8,
     slot: i32,
@@ -733,7 +733,7 @@ fn lent_content<R>(
     Ok(f(&mut content[i]))
 }
 
-// Block entities as x, y, z, kind, data, then container slots. Entities as saved data.
+// Block entities as x. Entities as saved data.
 fn write_content(w: &mut WireWriter, content: &ProtoContent, chunk: ChunkPos) {
     let bes: Vec<([i32; 3], BlockEntity)> = content
         .block_entities
@@ -766,7 +766,7 @@ fn write_content(w: &mut WireWriter, content: &ProtoContent, chunk: ChunkPos) {
     }
 }
 
-// Reads the block entities and entities Java left in a chunk, in their saved form.
+// Reads the block entities and entities Java left in a chunk.
 fn read_content(
     r: &mut WireReader<'_>,
     chunk: ChunkPos,
@@ -804,7 +804,7 @@ fn read_content(
     Ok((block_entities, entities))
 }
 
-// Java sends equipment it set as item codec bytes, saved here as vanilla item data.
+// Java sends equipment it set as item codec bytes.
 fn resolve_equipment(tag: &mut Compound) {
     let Some(Tag::Compound(eq)) = tag.get_mut("equipment") else {
         return;
@@ -868,7 +868,7 @@ pub(crate) fn host_op(
             w.int(g.vanilla_biome_at(qx, qy, qz).id as i32);
         }
         sub::LOAD => {
-            // Block reads of plugin worlds load their chunks here, outside any leaf downcall.
+            // Block reads of plugin worlds load their chunks here.
             let dim = host.world_dim(world).ok_or(-1)?;
             let chunks = chunk_list(r)?;
             if !crate::world_access::load_chunks(dim, &chunks) {
@@ -952,7 +952,7 @@ pub(crate) fn host_op(
     Ok(())
 }
 
-// Sends the block entities and entities that came with a grown feature, chunk by chunk.
+// Sends the block entities and entities that came with a grown feature.
 fn write_grown(w: &mut WireWriter, grown: Grown) {
     let mut held: BTreeMap<(i32, i32), ProtoContent> = BTreeMap::new();
     for b in grown.block_entities {
@@ -970,7 +970,7 @@ fn write_grown(w: &mut WireWriter, grown: Grown) {
     }
 }
 
-// The blocks a feature changed, each with its place.
+// The blocks a feature changed.
 type ChangedBlocks = Vec<([i32; 3], u32)>;
 
 // Grows a configured feature on a copy of the square and returns the changed blocks with the rest.
@@ -1041,7 +1041,7 @@ fn grow(dim: u8, origin: (i32, i32, i32), feature: &str, seed: i64) -> Result<Gr
 }
 
 impl Game {
-    /// Sets the spawn of a new plugin generator world, fixed or by a vanilla style search.
+    /// Sets the spawn of a new plugin generator world.
     pub(crate) fn plugin_world_spawn(
         &mut self,
         dim: u8,
@@ -1151,14 +1151,14 @@ mod tests {
                 flags: GENERATOR | PROVIDER
             }
         );
-        // Saved like the base, so a restart without the plugin keeps the vanilla terrain.
+        // Saved like the base.
         assert_eq!(g.to_json(), Gen::flat_default().to_json());
         assert_eq!(g.world_type(), "FLAT");
     }
 
     #[test]
     fn calls_without_java_keep_vanilla() {
-        // Tests never install the upcall, so every stage falls back to vanilla.
+        // Tests never install the upcall.
         let stages = JavaStages {
             world: 200,
             vanilla: false,
@@ -1203,7 +1203,7 @@ mod tests {
             decorations: false,
         };
         assert_eq!(flat.plan(ChunkPos::new(1, 1)), off);
-        // Without Java the plan keeps every stage, so the flat layers fill the noise step.
+        // Without Java the plan keeps every stage.
         let mut states = vec![0u32; 384 * 256];
         let mut biomes = ColumnBiomes::uniform(-64, 384, 0);
         flat.terrain(ChunkPos::new(1, 1), 1, -64, &mut states, &mut biomes);
@@ -1354,7 +1354,7 @@ mod tests {
         assert_eq!((at, bes.len(), ents.len()), ([37, 70, -10], 1, 0));
         assert_eq!(be.data.get("LootTable"), made.data.get("LootTable"));
 
-        // A populator added another chest with loot and a diamond, and a pig.
+        // A populator added another chest with loot and a diamond.
         let mut pig = Compound::new();
         pig.insert("id".into(), Tag::String("minecraft:pig".into()));
         let mut w = WireWriter::new();

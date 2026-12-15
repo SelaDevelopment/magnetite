@@ -80,7 +80,7 @@ import org.jspecify.annotations.Nullable;
 /** The species methods of monsters, raiders and bosses. */
 final class SpeciesMonsters {
 
-    // Vanilla direction ids, down, up, north, south, west and east.
+    // Vanilla direction ids.
     private static final BlockFace[] FACES = {BlockFace.DOWN, BlockFace.UP, BlockFace.NORTH, BlockFace.SOUTH,
         BlockFace.WEST, BlockFace.EAST};
 
@@ -172,7 +172,7 @@ final class SpeciesMonsters {
     }
 
     private static void zombies() {
-        // Zombie villagers convert by the cure, so their methods come before the zombie ones.
+        // Zombie villagers convert by the cure.
         Class<?> zv = ZombieVillager.class;
         on(zv, "isConverting", 0, (id, s, a) -> converting(id, "cure_time"));
         on(zv, "getConversionTime", 0, (id, s, a) -> conversion(id, "cure_time"));
@@ -249,7 +249,7 @@ final class SpeciesMonsters {
                 && ((Mob) self).hasAI();
     }
 
-    // The extra barter or interest items, which the piglin saves.
+    // The extra barter or interest items.
     private static Set<Material> materials(int id, String key) {
         Set<Material> set = EnumSet.noneOf(Material.class);
         for (String k : text(id, key + "_list").split(",")) {
@@ -403,7 +403,7 @@ final class SpeciesMonsters {
         return ((Entity) entity).getEntityId();
     }
 
-    // The anger management of a warden, changed straight.
+    // The anger management of a warden.
     private static void warden() {
         Class<?> w = Warden.class;
         on(w, "getAnger", 1, (id, s, a) -> num(id, "anger_at:" + angerTarget(a[0]), 0));

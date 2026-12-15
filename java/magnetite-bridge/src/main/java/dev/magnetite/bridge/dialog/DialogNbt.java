@@ -40,7 +40,7 @@ public final class DialogNbt {
     private DialogNbt() {
     }
 
-    /** A registered dialog as its key, an inline one as a compound. */
+    /** A registered dialog as its key. */
     public static Object of(Dialog dialog) {
         return dialog instanceof DialogRegistryEntry entry ? compound(entry) : dialog.getKey().toString();
     }

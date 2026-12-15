@@ -1,4 +1,4 @@
-// The loot context of a plugin as a roll environment, every context key with the facts it gives.
+// The loot context of a plugin as a roll environment.
 
 use crate::game::Game;
 use magnetite_entity::item_fn::json_to_nbt;
@@ -11,21 +11,21 @@ use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 use serde_json::{Value, json};
 
-/// An entity of a plugin context, its id and type.
+/// An entity of a plugin context.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct Who {
     pub id: i32,
     pub kind: String,
 }
 
-/// The damage source of a plugin context, its type with the causing and the direct entity.
+/// The damage source of a plugin context.
 pub(crate) struct Damage {
     pub kind: String,
     pub causing: Option<Who>,
     pub direct: Option<Who>,
 }
 
-/// The values a plugin put in its loot context, none for each key it left out.
+/// The values a plugin put in its loot context.
 #[derive(Default)]
 pub(crate) struct Facts {
     pub origin: Option<[f64; 3]>,
@@ -105,7 +105,7 @@ impl Facts {
     }
 }
 
-/// A plugin random, drawn through the Java stub a request names.
+/// A plugin random.
 #[derive(Clone, Copy)]
 pub(crate) struct JavaRandom(usize);
 
@@ -132,7 +132,7 @@ pub(crate) mod kind {
 type DrawFn = extern "C" fn(i32, i32) -> i64;
 
 impl JavaRandom {
-    /// The random behind a stub address, none for zero.
+    /// The random behind a stub address.
     pub(crate) fn at(address: i64) -> Option<Self> {
         usize::try_from(address)
             .ok()
@@ -147,7 +147,7 @@ impl JavaRandom {
     }
 
     pub(crate) fn next_int(self, bound: i32) -> i32 {
-        // Kept below the bound, so no plugin random can reach past a list.
+        // Kept below the bound.
         (self.draw(kind::BOUNDED, bound) as i32).clamp(0, (bound - 1).max(0))
     }
 
@@ -183,11 +183,11 @@ impl magnetite_entity::loot::LootWorld for Biomes {
     }
 }
 
-/// The entities of a context by their target name, with the facts conditions read.
+/// The entities of a context by their target name.
 pub(crate) struct People(Vec<(&'static str, LootEntity)>);
 
 impl People {
-    /// Takes the facts of every entity, only id and type while no game can be read.
+    /// Takes the facts of every entity.
     pub(crate) fn of(f: &Facts, g: Option<&Game>) -> People {
         let named = [
             ("this", &f.this),
@@ -222,9 +222,9 @@ pub(crate) fn facts_of(w: &Who, g: Option<&Game>) -> LootEntity {
     }
 }
 
-/// The environment of a plugin roll, the mob environment with every other context key on top.
+/// The environment of a plugin roll.
 pub(crate) struct PluginEnv<'a> {
-    /// Entity, damage and location facts, and the draws without a plugin random.
+    /// Entity, damage and location facts.
     pub mob: &'a mut dyn LootEnv,
     pub facts: &'a Facts,
     pub people: &'a People,
@@ -249,7 +249,7 @@ impl PluginEnv<'_> {
         self.game?.command_nbt(self.people.get(target)?.id)
     }
 
-    // An entity predicate, the parts about the world are read live.
+    // An entity predicate.
     fn entity_matches(&self, e: &LootEntity, p: &Value) -> bool {
         let Some(parts) = p.as_object() else {
             return true;
@@ -388,7 +388,7 @@ impl PluginEnv<'_> {
         });
     }
 
-    // Every component a source holds, with its include and exclude lists.
+    // Every component a source holds.
     fn copy_components(&self, f: &Value, s: &mut ItemStack) {
         let held = match text(f, "source").unwrap_or("") {
             "block_entity" => match &self.facts.block_entity {
@@ -425,7 +425,7 @@ impl PluginEnv<'_> {
         }
     }
 
-    // Components an entity gives, its name, its custom data and its variants.
+    // Components an entity gives.
     fn entity_components(&self, target: &str, e: &LootEntity) -> Compound {
         let mut out = Compound::new();
         if let Some(nbt) = self.entity_nbt(target) {
@@ -557,7 +557,7 @@ const IMPLICIT: [&str; 9] = [
     "note_block_sound",
 ];
 
-// One component of a block entity, from its data fields or its stored components.
+// One component of a block entity.
 fn block_component(be: &BlockEntity, name: &str) -> Option<Tag> {
     magnetite_block::loot::saved_component(be, name).or_else(|| match be.data.get("components") {
         Some(Tag::Compound(c)) => c.get(&format!("minecraft:{}", short(name))).cloned(),
@@ -579,7 +579,7 @@ fn block_components(be: &BlockEntity) -> Compound {
     out
 }
 
-// Every component of a stack, the defaults of its item with its own changes on top.
+// Every component of a stack.
 fn item_components(s: &ItemStack) -> Compound {
     let mut out = Compound::new();
     let defaults = magnetite_entity::item_info::defaults(s.item);
@@ -678,7 +678,7 @@ impl LootEnv for PluginEnv<'_> {
         Some(match kind {
             "entity_properties" => {
                 let who = text(c, "entity").and_then(|t| self.people.get(t));
-                // No predicate holds for anyone, a predicate needs the entity.
+                // No predicate holds for anyone.
                 c.get("predicate")
                     .is_none_or(|p| who.is_some_and(|e| self.entity_matches(e, p)))
             }

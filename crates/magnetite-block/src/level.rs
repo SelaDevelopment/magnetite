@@ -31,9 +31,9 @@ impl Dir {
         Dir::West,
         Dir::East,
     ];
-    /// Horizontal directions in vanilla 2D order, south west north east.
+    /// Horizontal directions in vanilla 2D order.
     pub const HORIZONTAL: [Dir; 4] = [Dir::South, Dir::West, Dir::North, Dir::East];
-    /// Horizontal directions in vanilla plane order, north east south west.
+    /// Horizontal directions in vanilla plane order.
     pub const PLANE: [Dir; 4] = [Dir::North, Dir::East, Dir::South, Dir::West];
     /// Order of shape updates around a changed block.
     pub const SHAPE_ORDER: [Dir; 6] = [
@@ -110,7 +110,7 @@ impl Dir {
         !matches!(self, Dir::Down | Dir::Up)
     }
 
-    /// Axis name, x y or z.
+    /// Axis name.
     pub fn axis(self) -> &'static str {
         match self {
             Dir::Down | Dir::Up => "y",
@@ -119,7 +119,7 @@ impl Dir {
         }
     }
 
-    /// Clockwise turn around y, vertical directions stay.
+    /// Clockwise turn around y.
     pub fn clockwise(self) -> Dir {
         match self {
             Dir::North => Dir::East,
@@ -130,7 +130,7 @@ impl Dir {
         }
     }
 
-    /// Counter clockwise turn around y, vertical directions stay.
+    /// Counter clockwise turn around y.
     pub fn counter_clockwise(self) -> Dir {
         self.clockwise().opposite()
     }
@@ -213,7 +213,7 @@ pub struct TrackedEntity {
     pub kind: String,
     /// Position of the feet.
     pub pos: [f64; 3],
-    /// Alive, not dying or removed.
+    /// Alive.
     pub alive: bool,
 }
 
@@ -256,7 +256,7 @@ pub enum EntityUse {
 pub struct PistonPush {
     /// Moving block position.
     pub pos: Pos,
-    /// Collision boxes of the moving block at its current progress, min then max.
+    /// Collision boxes of the moving block at its current progress.
     pub boxes: Vec<[f64; 6]>,
     /// Direction the block moves.
     pub dir: Dir,
@@ -266,14 +266,14 @@ pub struct PistonPush {
     pub bounce: bool,
     /// A retracting piston keeps entities out of its base.
     pub fix_base: bool,
-    /// Area above a honey block whose standing entities move along, min then max.
+    /// Area above a honey block whose standing entities move along.
     pub sticky: Option<[f64; 6]>,
 }
 
-/// Items for a mob by vanilla equipment slot index, each with an optional drop chance.
+/// Items for a mob by vanilla equipment slot index.
 pub type Gear = Vec<(usize, ItemStack, Option<f32>)>;
 
-/// The blocks a bone meal use set and the features it placed, before any of them apply.
+/// The blocks a bone meal use set and the features it placed.
 #[derive(Debug, Clone, Default)]
 pub struct Fertilize {
     /// Blocks set directly.
@@ -284,16 +284,16 @@ pub struct Fertilize {
 
 /// The world as block behaviour sees it. Writes outside the available area are dropped or deferred.
 pub trait Level {
-    /// Block state, void air below and above the world, a barrier where nothing is loaded.
+    /// Block state, void air below and above the world.
     fn block(&self, pos: Pos) -> u32;
-    /// Writes a state without side effects, giving the old one, none when unavailable.
+    /// Writes a state without side effects.
     fn write(&mut self, pos: Pos, state: u32) -> Option<u32>;
     /// True when the position is loaded and writable.
     fn is_loaded(&self, pos: Pos) -> bool;
 
     /// Block entity at a position.
     fn block_entity(&self, pos: Pos) -> Option<&BlockEntity>;
-    /// Mutable block entity, the change is sent and saved.
+    /// Mutable block entity.
     fn block_entity_mut(&mut self, pos: Pos) -> Option<&mut BlockEntity>;
     /// Adds or replaces a block entity.
     fn set_block_entity(&mut self, pos: Pos, be: BlockEntity);
@@ -302,17 +302,17 @@ pub trait Level {
 
     /// Game time in ticks.
     fn game_time(&self) -> i64;
-    /// Neighbor updates one chain may run before the rest are skipped, negative for no limit.
+    /// Neighbor updates one chain may run before the rest are skipped.
     fn max_chained_neighbor_updates(&self) -> i32 {
         1_000_000
     }
-    /// Called once when a chain hits the limit, with the first skipped position.
+    /// Called once when a chain hits the limit.
     fn neighbor_chain_cut(&mut self, _first_skipped: Pos) {}
     /// True when an operator watches neighbor updates.
     fn watches_neighbor_updates(&self) -> bool {
         false
     }
-    /// A position the next queued neighbor update touches, only while watched.
+    /// A position the next queued neighbor update touches.
     fn neighbor_update_seen(&mut self, _pos: Pos) {}
     /// Integer from zero up to the bound.
     fn next_int(&mut self, bound: i32) -> i32;
@@ -328,7 +328,7 @@ pub trait Level {
     /// True when a block tick for this block is pending at the position.
     fn has_scheduled_tick(&self, pos: Pos, block: u32) -> bool;
 
-    /// Level event such as block break particles, id 2001 with the state as data.
+    /// Level event such as block break particles.
     fn level_event(&mut self, event: i32, pos: Pos, data: i32);
     /// Block event such as a chest lid or a note.
     fn block_event(&mut self, pos: Pos, block: u32, b0: u8, b1: u8);
@@ -348,9 +348,9 @@ pub trait Level {
         _args: Vec<(&'static str, magnetite_entity::TArg)>,
     ) {
     }
-    /// Places a configured feature, used by saplings and bone meal.
+    /// Places a configured feature.
     fn place_feature(&mut self, feature: &str, pos: Pos) -> bool;
-    /// Takes the blocks of one bone meal use to ask the fertilize event once, or gives them back.
+    /// Takes the blocks of one bone meal use to ask the fertilize event once.
     fn place_fertilized(
         &mut self,
         _pos: Pos,
@@ -359,11 +359,11 @@ pub trait Level {
     ) -> Result<(), Fertilize> {
         Err(grown)
     }
-    /// Asks plugins about a block event, 44 flow, 45 burn, 46 leaves decay, true when cancelled.
+    /// Asks plugins about a block event.
     fn plugin_event(&mut self, _kind: u16, _pos: Pos, _other: Pos) -> bool {
         false
     }
-    /// Asks plugins about an item a hopper moves, None when cancelled, else the item to move.
+    /// Asks plugins about an item a hopper moves.
     fn plugin_move_item(
         &mut self,
         _from: Pos,
@@ -373,7 +373,7 @@ pub trait Level {
     ) -> Option<ItemStack> {
         Some(item.clone())
     }
-    /// Asks plugins about a piston move of the listed blocks, true when cancelled.
+    /// Asks plugins about a piston move of the listed blocks.
     fn plugin_piston(&mut self, _piston: Pos, _dir: Dir, _extending: bool, _moved: &[Pos]) -> bool {
         false
     }
@@ -381,7 +381,7 @@ pub trait Level {
     fn dimension(&self) -> &str {
         "minecraft:overworld"
     }
-    /// Dimension type of the level, whose fields and attributes rule dimension behaviour.
+    /// Dimension type of the level.
     fn dim_type(&self) -> &'static magnetite_data::dims::DimType {
         use magnetite_data::dims;
         dims::type_of(dims::id_of(self.dimension()).unwrap_or(dims::OVERWORLD))
@@ -391,26 +391,26 @@ pub trait Level {
         let ty = self.dim_type();
         (ty.min_y..=ty.max_y()).contains(&y)
     }
-    /// Block light plus sky light at a position, darkened by time of day.
+    /// Block light plus sky light at a position.
     fn raw_brightness(&self, pos: Pos) -> i32;
     /// True when rain falls at the position.
     fn is_raining_at(&self, pos: Pos) -> bool;
 
-    /// Entities whose box touches the given box, empty when the world cannot say.
+    /// Entities whose box touches the given box.
     fn entities_in_box(&self, _min: [f64; 3], _max: [f64; 3]) -> Vec<EntityRef> {
         Vec::new()
     }
-    /// Game mode, eyes and omens of a player, none for other entities.
+    /// Game mode, eyes and omens of a player.
     fn player_facts(&self, _id: i32) -> Option<PlayerFacts> {
         None
     }
-    /// An entity with its gear and slots as loot conditions see it, none when the world cannot say.
+    /// An entity with its gear and slots as loot conditions see it.
     fn loot_party(&self, _id: i32) -> Option<magnetite_entity::loot::KillerGear> {
         None
     }
     /// Turns the bad omen of a player into trial omen.
     fn trial_omen(&mut self, _player: i32) {}
-    /// Living entities in a box with their uuids, for trial spawners tracking their mobs.
+    /// Living entities in a box with their uuids.
     fn entity_uuids_in_box(&self, _min: [f64; 3], _max: [f64; 3]) -> Vec<(u128, EntityRef)> {
         Vec::new()
     }
@@ -418,11 +418,11 @@ pub trait Level {
     fn tracked_entity(&self, _id: i32, _uuid: u128) -> Option<TrackedEntity> {
         None
     }
-    /// Loaded entities of this world with these uuids, in one pass.
+    /// Loaded entities of this world with these uuids.
     fn find_uuids(&self, uuids: &[u128]) -> Vec<Option<TrackedEntity>> {
         vec![None; uuids.len()]
     }
-    /// Spawns an entity and returns its id, zero if unknown, None when a plugin cancelled it.
+    /// Spawns an entity and returns its id.
     fn spawn_entity_tracked(
         &mut self,
         kind: &str,
@@ -432,7 +432,7 @@ pub trait Level {
         self.spawn_entity(kind, pos, data);
         Some(0)
     }
-    /// Puts items on a mob this stage spawned, by vanilla slot index, after its own spawn gear.
+    /// Puts items on a mob this stage spawned.
     fn equip_entity(&mut self, _id: i32, _gear: Gear) {}
     /// Drops the gear a mob keeps on death.
     fn drop_preserved_equipment(&mut self, _id: i32) {}
@@ -442,13 +442,13 @@ pub trait Level {
     }
     /// Removes an entity without drops.
     fn discard_entity(&mut self, _id: i32) {}
-    /// Makes the creaking of a broken heart twitch to death, blamed on the cause when known.
+    /// Makes the creaking of a broken heart twitch to death.
     fn creaking_twitch(&mut self, _id: i32, _cause: Option<i32>, _explosion: bool) {}
-    /// True when a container entity still has to roll its loot, which it then does after this step.
+    /// True when a container entity still has to roll its loot.
     fn unpack_container_entity(&mut self, _id: i32) -> bool {
         false
     }
-    /// Container entities such as minecarts with chests inside a box, with their items.
+    /// Container entities such as minecarts with chests inside a box.
     fn container_entities_in_box(
         &self,
         _min: [f64; 3],
@@ -462,7 +462,7 @@ pub trait Level {
     }
     /// Replaces the items of a container entity.
     fn set_container_entity(&mut self, _id: i32, _items: Vec<ItemStack>) {}
-    /// Comparator signal of an item frame in a cell facing a direction, none when there is no frame.
+    /// Comparator signal of an item frame in a cell facing a direction.
     fn item_frame_signal(&self, _pos: Pos, _dir: Dir) -> Option<i32> {
         None
     }
@@ -470,13 +470,13 @@ pub trait Level {
     fn item_entities_in_box(&self, _min: [f64; 3], _max: [f64; 3]) -> Vec<(i32, ItemStack)> {
         Vec::new()
     }
-    /// Replaces the stack of an item entity, none removes the entity.
+    /// Replaces the stack of an item entity.
     fn set_item_entity(&mut self, _id: i32, _stack: Option<ItemStack>) {}
-    /// Moves entities a piston step touches, applied by the game.
+    /// Moves entities a piston step touches.
     fn piston_push(&mut self, _push: PistonPush) {}
-    /// Lets the bees out of a hive whose honey was taken, angry at the player when one took it.
+    /// Lets the bees out of a hive whose honey was taken.
     fn release_bees(&mut self, _pos: Pos, _player: Option<i32>) {}
-    /// Uses an item on the first fitting entity in a cell, true when one took it.
+    /// Uses an item on the first fitting entity in a cell.
     fn use_on_entity(&mut self, _pos: Pos, _item: &ItemStack, _how: EntityUse) -> bool {
         false
     }
@@ -495,11 +495,11 @@ pub trait Level {
     fn sky_light(&self, _pos: Pos) -> i32 {
         0
     }
-    /// Sky light lost to night and weather, zero to eleven.
+    /// Sky light lost to night and weather.
     fn sky_darken(&self) -> i32 {
         0
     }
-    /// Sun angle in radians, zero at noon.
+    /// Sun angle in radians.
     fn sun_angle(&self) -> f32 {
         0.0
     }
@@ -511,7 +511,7 @@ pub trait Level {
     fn is_thundering(&self) -> bool {
         false
     }
-    /// Emits a game event, vibration listeners hear it once the stage is done.
+    /// Emits a game event.
     fn game_event(&mut self, _event: magnetite_entity::gameevent::Emission) {}
     /// Sends particles to players near a point.
     fn particles(
@@ -523,7 +523,7 @@ pub trait Level {
         _speed: f32,
     ) {
     }
-    /// Block entity data that clients never see, changed without an update packet.
+    /// Block entity data that clients never see.
     fn block_entity_quiet(&mut self, pos: Pos) -> Option<&mut BlockEntity> {
         self.block_entity_mut(pos)
     }
@@ -533,14 +533,14 @@ pub trait Level {
     fn master(&mut self, _call: crate::blocks::MasterCall) {}
     /// Lifts entities out of a block that grew taller.
     fn push_entities_up(&mut self, _pos: Pos, _old: u32, _new: u32) {}
-    /// Runs the scheduled tick of a command block where commands may run, on the main thread.
+    /// Runs the scheduled tick of a command block where commands may run.
     fn run_command_block(&mut self, _pos: Pos) {}
 
     /// Time of day in ticks.
     fn day_time(&self) -> i64 {
         6000
     }
-    /// Game rule value, booleans as zero or one, the vanilla default when unknown.
+    /// Game rule value, booleans as zero or one.
     fn rule(&self, name: &str) -> i32 {
         default_rule(name)
     }
@@ -552,7 +552,7 @@ pub trait Level {
     fn warm_enough_to_rain(&self, _pos: Pos) -> bool {
         true
     }
-    /// Block light only, without sky light.
+    /// Block light only.
     fn block_light(&self, pos: Pos) -> i32 {
         self.raw_brightness(pos)
     }
@@ -560,7 +560,7 @@ pub trait Level {
     fn is_raining(&self) -> bool {
         false
     }
-    /// Configured flower feature of the biome at a position for bone meal, picked at random.
+    /// Configured flower feature of the biome at a position for bone meal.
     fn flower_feature(&mut self, _pos: Pos) -> Option<String> {
         None
     }
@@ -568,7 +568,7 @@ pub trait Level {
     fn biome(&self, _pos: Pos) -> Option<String> {
         None
     }
-    /// Tests an environment attribute check at a point, none when this level knows no time or weather.
+    /// Tests an environment attribute check at a point.
     fn attribute_check(&self, _check: &serde_json::Value, _at: [f64; 3]) -> Option<bool> {
         None
     }

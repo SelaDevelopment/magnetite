@@ -1,7 +1,7 @@
 use crate::{Decode, Encode, packet};
 use magnetite_data::packets::handshake::serverbound as sb;
 
-/// Client intention, the first packet.
+/// Client intention.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct Intention {
     /// Client protocol version.
@@ -12,7 +12,7 @@ pub struct Intention {
     pub host: String,
     /// Port the client typed.
     pub port: u16,
-    /// 1 status, 2 login, 3 transfer.
+    /// 1 status.
     #[mc(varint)]
     pub intent: i32,
 }

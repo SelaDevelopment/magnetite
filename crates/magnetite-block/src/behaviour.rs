@@ -6,15 +6,15 @@ use std::sync::OnceLock;
 /// Outcome of using an item or hand on a block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum UseResult {
-    /// Nothing happened, try the next handler.
+    /// Nothing happened.
     Pass,
     /// Handled with an arm swing.
     Success,
     /// Handled on the server without a swing.
     Consume,
-    /// Refused, stop trying.
+    /// Stop trying.
     Fail,
-    /// The item does nothing here, try the block with an empty hand.
+    /// The item does nothing here.
     TryEmptyHand,
 }
 
@@ -32,7 +32,7 @@ pub struct Shot<'a> {
     pub kind: &'a str,
     /// Network id of the projectile.
     pub id: Option<i32>,
-    /// Living entity that shot it, id and uuid.
+    /// Living entity that shot it.
     pub owner: Option<(i32, u128)>,
     /// The projectile burns.
     pub burning: bool,
@@ -83,7 +83,7 @@ impl<'a> Shot<'a> {
         !crate::plugin::ignite(pos, why, None, Some(self.who()))
     }
 
-    /// True when it may break the block at a position, asking plugins last.
+    /// True when it may break the block at a position.
     pub fn breaks(&self, pos: Pos, state: u32) -> bool {
         let rest = crate::update::fluid_remainder(state);
         self.may_interact
@@ -92,10 +92,10 @@ impl<'a> Shot<'a> {
     }
 }
 
-/// Work only the game can do, asked for by a block interaction.
+/// Work only the game can do.
 #[derive(Debug, Clone, PartialEq)]
 pub enum UseAction {
-    /// Opens the menu of a block, the menu module reads the block entity.
+    /// Opens the menu of a block.
     OpenMenu {
         /// Block position.
         pos: Pos,
@@ -126,7 +126,7 @@ pub enum UseAction {
     Give(ItemStack),
     /// Awards experience points.
     Experience(i32),
-    /// Eats food like cake, the player gets nutrition and saturation from the hit.
+    /// Eats food like cake.
     Eat {
         /// Food points.
         nutrition: i32,
@@ -152,9 +152,9 @@ pub enum UseAction {
 pub struct UseContext {
     /// Player entity id.
     pub player: i32,
-    /// Zero for the main hand, one for the off hand.
+    /// Zero for the main hand.
     pub hand: u8,
-    /// Held stack, handlers may change it.
+    /// Held stack.
     pub item: ItemStack,
     /// Creative mode.
     pub creative: bool,
@@ -195,7 +195,7 @@ pub struct PlaceContext {
     pub replacing_clicked: bool,
     /// Held stack.
     pub item: ItemStack,
-    /// Player entity id, none for dispensers.
+    /// Player entity id.
     pub player: Option<i32>,
 }
 
@@ -250,10 +250,10 @@ impl PlaceContext {
     }
 }
 
-/// Vanilla block behaviour, every method has the default of a plain block.
+/// Vanilla block behaviour.
 #[allow(unused_variables)]
 pub trait Behaviour: Sync {
-    /// State to place, none when it cannot be placed here.
+    /// State to place.
     fn placement_state(&self, level: &dyn Level, ctx: &PlaceContext, default: u32) -> Option<u32> {
         Some(default)
     }
@@ -264,9 +264,9 @@ pub trait Behaviour: Sync {
                 || magnetite_data::block_data::item(state)
                     != magnetite_data::registries::ITEM.name(ctx.item.item as u32))
     }
-    /// The block is about to be replaced, its block entity is still there.
+    /// The block is about to be replaced.
     fn pre_remove(&self, level: &mut dyn Level, state: u32, pos: Pos) {}
-    /// New state after a neighbour changed, air to break.
+    /// New state after a neighbour changed.
     fn update_shape(
         &self,
         level: &mut dyn Level,
@@ -278,7 +278,7 @@ pub trait Behaviour: Sync {
     ) -> u32 {
         state
     }
-    /// A neighbour block changed, source is its block id.
+    /// A neighbour block changed.
     fn neighbor_changed(
         &self,
         level: &mut dyn Level,
@@ -290,7 +290,7 @@ pub trait Behaviour: Sync {
     }
     /// The state was just placed.
     fn on_place(&self, level: &mut dyn Level, state: u32, pos: Pos, old: u32, moved: bool) {}
-    /// The state was just removed, the new state is already in the world.
+    /// The state was just removed.
     fn affect_neighbors_after_removal(
         &self,
         level: &mut dyn Level,
@@ -299,7 +299,7 @@ pub trait Behaviour: Sync {
         moved: bool,
     ) {
     }
-    /// A player is about to break the block, before it is removed.
+    /// A player is about to break the block.
     fn player_will_destroy(
         &self,
         level: &mut dyn Level,
@@ -309,7 +309,7 @@ pub trait Behaviour: Sync {
         creative: bool,
     ) {
     }
-    /// Runs before a player breaks the block, with a flag for a break that drops nothing.
+    /// Runs before a player breaks the block.
     fn player_will_destroy_tool(
         &self,
         level: &mut dyn Level,
@@ -353,7 +353,7 @@ pub trait Behaviour: Sync {
     }
     /// A player left clicked the block.
     fn attack(&self, level: &mut dyn Level, state: u32, pos: Pos, player: i32) {}
-    /// Block event handler, true when it applied.
+    /// Block event handler.
     fn triggered_event(&self, level: &mut dyn Level, state: u32, pos: Pos, b0: u8, b1: u8) -> bool {
         false
     }
@@ -369,7 +369,7 @@ pub trait Behaviour: Sync {
     fn direct_signal(&self, level: &dyn Level, state: u32, pos: Pos, dir: Dir) -> i32 {
         0
     }
-    /// Comparator output, none when the block has none.
+    /// Comparator output.
     fn analog_output(&self, level: &dyn Level, state: u32, pos: Pos) -> Option<i32> {
         None
     }
@@ -389,7 +389,7 @@ pub trait Behaviour: Sync {
     }
     /// The block was placed by an item, a player or a dispenser.
     fn placed_by(&self, level: &mut dyn Level, state: u32, pos: Pos, player: Option<i32>) {}
-    /// True when entities inside the block matter, the game then calls entity inside.
+    /// True when entities inside the block matter.
     fn is_entity_sensitive(&self, state: u32) -> bool {
         false
     }
@@ -413,7 +413,7 @@ pub trait Behaviour: Sync {
         shot: &Shot<'_>,
     ) {
     }
-    /// True when redstone wire connects to the block from a side, none direction for above.
+    /// True when redstone wire connects to the block from a side.
     fn wire_connects(&self, state: u32, dir: Option<Dir>) -> bool {
         self.is_signal_source(state) && dir.is_some()
     }

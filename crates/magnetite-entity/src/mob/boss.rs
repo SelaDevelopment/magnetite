@@ -1,4 +1,4 @@
-// The ender dragon and the wither, bosses with their own flight and attack logic.
+// The ender dragon and the wither.
 
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearEntity};
 use crate::math::{Aabb, Vec3, mth};
@@ -14,7 +14,7 @@ const RING_RADIUS: f64 = 42.0;
 const RING_HEIGHT: f64 = 100.0;
 const DEATH_TICKS: i32 = 200;
 
-/// Flight phases of the dragon, numbered like the synched phase value.
+/// Flight phases of the dragon.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     /// Circles the island.
@@ -39,7 +39,7 @@ pub enum Phase {
     Dying = 9,
 }
 
-/// Purple, the bar color of a wither by its wire index.
+/// Purple.
 const PURPLE: i32 = 5;
 /// The darken screen bit of the bar flags.
 const DARKEN: u8 = 1;
@@ -68,7 +68,7 @@ pub struct BossBar {
 }
 
 impl BossBar {
-    // A purple progress bar that darkens the sky, named after the wither.
+    // A purple progress bar that darkens the sky.
     fn wither(progress: f32) -> Self {
         Self {
             id: uuid::Uuid::new_v4(),
@@ -100,7 +100,7 @@ pub struct Boss {
     skull_cd: [i32; 3],
     /// Ticks until a hurt wither breaks the blocks around it.
     pub break_ticks: i32,
-    /// The boss bar of a wither, the dragon fight keeps the one of the dragon.
+    /// The boss bar of a wither.
     pub bar: BossBar,
 }
 
@@ -143,7 +143,7 @@ impl<P> Entity<P> {
         self.mob().is_some_and(|m| m.x.name == "ender_dragon")
     }
 
-    /// Boss logic of one tick, called instead of the goal selector.
+    /// Boss logic of one tick.
     pub(crate) fn boss_ai(&mut self, level: &impl Level, tick: u64, fx: &mut Vec<Effect>) {
         if self.m().is_dead_or_dying() && !self.is_dragon() {
             return;
@@ -164,7 +164,7 @@ impl<P> Entity<P> {
             .set(ender_dragon::DATA_PHASE.index, MetaValue::Int(phase as i32));
     }
 
-    /// Damage the dragon takes, quartered plus one while it flies and full on the perch.
+    /// Damage the dragon takes.
     pub(crate) fn dragon_damage(&mut self, amount: f32) -> f32 {
         let perched = matches!(
             self.boss().phase,
@@ -313,7 +313,7 @@ impl<P> Entity<P> {
         self.fall_distance = 0.0;
         self.needs_sync = true;
         if self.vel.horizontal_distance_sqr() > 1.0e-4 {
-            // The model faces backward, so the yaw is turned around.
+            // The model faces backward.
             let yaw = (-self.vel.x.atan2(self.vel.z) * 57.2957763671875) as f32 + 180.0;
             self.yaw = mth::rotate_towards(self.yaw, yaw, 3.0);
             self.head_yaw = self.yaw;
@@ -609,14 +609,14 @@ impl<P> Entity<P> {
         fx.push(Effect::Spawn(Box::new(skull)));
     }
 
-    /// The ranged attack plugins start, the center head fires.
+    /// The ranged attack plugins start.
     pub(crate) fn wither_ranged(&mut self, t: &crate::entity::NearPlayer, fx: &mut Vec<Effect>) {
         let at = Vec3::new(t.pos.x, t.pos.y + t.eye_height * 0.5, t.pos.z);
         let dangerous = self.rng.next_float() < 0.001;
         self.wither_shoot(0, at, dangerous, fx);
     }
 
-    /// Tells a wither that it was hurt, so it starts to break blocks.
+    /// Tells a wither that it was hurt.
     pub(crate) fn wither_hurt(&mut self) {
         if self.mob().is_some_and(|m| m.x.name == "wither") {
             self.boss().break_ticks = 20;

@@ -604,7 +604,7 @@ impl Rule {
     }
 }
 
-/// Rule replacing one block by another, with an optional chance.
+/// Rule replacing one block by another.
 pub(super) fn replace_rule(from: &str, chance: Option<f32>, to: &str) -> Rule {
     Rule {
         input: match chance {
@@ -664,7 +664,7 @@ pub(super) fn portal_processors(
     out
 }
 
-// True for a dry block that takes water, double slabs never do.
+// True for a dry block that takes water.
 fn may_hold_water(s: u32) -> bool {
     states::get(s, "waterlogged") == Some("false") && states::get(s, "type") != Some("double")
 }
@@ -717,7 +717,7 @@ fn finalize_capped(
     }
 }
 
-// Vector transform of the structure template, entity positions are not block centered.
+// Vector transform of the structure template.
 fn transform_vec(p: (f64, f64, f64), mirror: Mirror, rot: Rotation, pivot: Pos) -> (f64, f64, f64) {
     let (mut x, y, mut z) = p;
     let mut mirrored = true;
@@ -916,7 +916,7 @@ pub fn place_template(
         if filled {
             state = states::set(state, "waterlogged", "true");
         }
-        // Jigsaw pieces place with the known shape flag, which asks for no post processing.
+        // Jigsaw pieces place with the known shape flag.
         let ok = if settings.known_shape {
             level.set_known_shape(b.pos.0, b.pos.1, b.pos.2, state)
         } else {
@@ -1016,7 +1016,7 @@ fn place_single(
     let Some(template) = Template::load(&el.location) else {
         return;
     };
-    // Legacy elements drop air after all other processors, the others drop structure blocks first.
+    // Legacy elements drop air after all other processors.
     let mut procs = Vec::new();
     if !el.legacy {
         procs.push(Processor::BlockIgnore(ignore_list(Ignore::StructureBlock)));
@@ -1076,7 +1076,7 @@ fn place_element(
     }
 }
 
-/// Places one piece into a level, returns false for pieces without block placement.
+/// Places one piece into a level.
 pub fn place_piece(
     level: &mut Level<'_, '_>,
     random: &mut WorldgenRandom,
@@ -1115,7 +1115,7 @@ impl StructureGenerator<'_> {
         )
     }
 
-    /// Places the pieces of one start that reach the chunk, returns the number of pieces placed.
+    /// Places the pieces of one start that reach the chunk.
     pub fn place_start(
         &self,
         start: &StructureStart,
@@ -1166,7 +1166,7 @@ impl StructureGenerator<'_> {
         self.place_start(start, chunk, self, &mut random, &mut out)
     }
 
-    /// Places all starts of one structure that reach the chunk, seeded.
+    /// Places all starts of one structure that reach the chunk.
     pub fn place_structure(
         &self,
         structure: usize,

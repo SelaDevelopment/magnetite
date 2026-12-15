@@ -1,4 +1,4 @@
-// Biomes, light, heightmaps, block entity lists and entity data for the ABI 4 host call.
+// Biomes.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -17,12 +17,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-/// Biome writes queued for the main window, and the light large edits still owe.
+/// Biome writes queued for the main window.
 #[derive(Default)]
 pub(crate) struct WorldOps {
     /// World, block position and biome network id per block.
     pub biomes: Vec<(u8, [i32; 3], u32)>,
-    /// Written blocks whose light is still to come, one entry per world and chunk.
+    /// Written blocks whose light is still to come.
     pub light: VecDeque<(u8, Vec<BlockChange>)>,
 }
 
@@ -49,7 +49,7 @@ fn pos3(r: &mut WireReader<'_>) -> Option<[i32; 3]> {
     Some([r.int()?, r.int()?, r.int()?])
 }
 
-// Count prefix of a list, bounded by the bytes left for records of a given size.
+// Count prefix of a list.
 fn count(r: &mut WireReader<'_>, record: usize) -> Result<usize, i32> {
     let n = usize::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
     if n.saturating_mul(record) > r.clone().rest().len() {
@@ -72,7 +72,7 @@ fn network_nbt(tag: Compound) -> Vec<u8> {
     bytes
 }
 
-// Reads a chunk, loading it first in the main window like a Paper sync load.
+// Reads a chunk.
 pub(crate) fn read_chunk<R>(dim: u8, chunk: [i32; 2], f: impl Fn(&Chunk) -> R) -> Result<R, i32> {
     match world_access::with_chunk(dim, chunk, &f) {
         Err(-3) if crate::plugin_gen::generates(dim) => Err(-2),
@@ -91,7 +91,7 @@ fn block_pos(p: [i32; 3]) -> BlockPos {
     }
 }
 
-/// Op 23, the block entities of a chunk with their types and saved data as network NBT.
+/// The block entities of a chunk with their types and saved data as network NBT.
 pub(crate) fn block_entity_list(
     dim: u8,
     r: &mut WireReader<'_>,
@@ -117,7 +117,7 @@ pub(crate) fn block_entity_list(
     Ok(())
 }
 
-/// Op 24, the biome network id at each position, minus one where the chunk cannot load.
+/// The biome network id at each position.
 pub(crate) fn biome_get(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     // A count of minus one reads the block biomes of a whole chunk as runs.
     if r.clone().int() == Some(-1) {
@@ -175,7 +175,7 @@ pub(crate) fn biome_get(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> 
     Ok(())
 }
 
-/// Op 26, a fixed table, the biome names in network id order or the blocks with block entities.
+/// A fixed table.
 pub(crate) fn table(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     match r.int().ok_or(-1)? {
         table::BIOMES => {
@@ -206,7 +206,7 @@ pub(crate) fn table(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i3
     Ok(())
 }
 
-/// Op 27, the saved data of a non player entity, its type then network NBT.
+/// The saved data of a non player entity.
 pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let id = r.int().ok_or(-1)?;
     let (kind, tag) = world_access::game_mut(|g| {
@@ -220,7 +220,7 @@ pub(crate) fn mob_data(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(),
     Ok(())
 }
 
-// Heightmap bits per state, world surface, ocean floor, motion blocking and the same without leaves.
+// Heightmap bits per state.
 fn heightmap_flags() -> &'static [u8] {
     static F: std::sync::OnceLock<Vec<u8>> = std::sync::OnceLock::new();
     F.get_or_init(|| {
@@ -241,7 +241,7 @@ fn heightmap_flags() -> &'static [u8] {
     })
 }
 
-// Vanilla heightmaps of a chunk, the first free height above the bottom per column, x fastest.
+// Vanilla heightmaps of a chunk.
 fn heightmaps(c: &Chunk) -> [[i32; 256]; 4] {
     let flags = heightmap_flags();
     let mut out = [[0i32; 256]; 4];
@@ -268,7 +268,7 @@ fn heightmaps(c: &Chunk) -> [[i32; 256]; 4] {
     out
 }
 
-// Light of one block section, reading missing layers.
+// Light of one block section.
 fn section_light(light: &ChunkLight, s: usize) -> (Vec<u8>, Vec<u8>) {
     // Light sections start one below the lowest block section.
     let li = s + 1;
@@ -291,7 +291,7 @@ fn section_light(light: &ChunkLight, s: usize) -> (Vec<u8>, Vec<u8>) {
 }
 
 impl GameHost {
-    /// Op 28, light of a chunk, with trailing flags adding heightmaps and sky darkening.
+    /// Light of a chunk.
     pub(crate) fn light_get(
         &self,
         dim: u8,
@@ -301,7 +301,7 @@ impl GameHost {
         let chunk = [r.int().ok_or(-1)?, r.int().ok_or(-1)?];
         match r.int().unwrap_or(light::SECTIONS) {
             light::HEIGHTMAPS => {
-                // Plugin writes still in the overlay are not in the chunk yet, so Java scans instead.
+                // Plugin writes still in the overlay are not in the chunk yet.
                 let pending = self.block_overlay[dim]
                     .lock()
                     .keys()
@@ -358,7 +358,7 @@ impl GameHost {
         Ok(())
     }
 
-    /// Op 25, queues biome writes, one per block.
+    /// Queues biome writes.
     pub(crate) fn biome_set(&self, dim: u8, r: &mut WireReader<'_>) -> Result<(), i32> {
         let n = count(r, 16)?;
         let known = magnetite_world::biome_count() as u32;
@@ -414,7 +414,7 @@ impl Game {
         }
     }
 
-    /// Lights everything still queued for the active world, so saved chunks hold final light.
+    /// Lights everything still queued for the active world.
     pub(crate) fn flush_light(&mut self) {
         let d = self.dims.active;
         let mine: Vec<Vec<BlockChange>> = {
@@ -434,7 +434,7 @@ impl Game {
         }
     }
 
-    /// Sets block biomes, then resends the biomes of changed chunks to their viewers.
+    /// Sets block biomes.
     pub(crate) fn set_biomes(&mut self, cells: &[([i32; 3], u32)]) {
         let mut touched = BTreeSet::new();
         for &(p, id) in cells {
@@ -570,7 +570,7 @@ impl Game {
         crate::vehicles::golems::scan(self, &notes);
     }
 
-    // Writes blocks without light, giving the old state per write and the real changes.
+    // Writes blocks without light.
     fn write_bulk(&mut self, writes: &[([i32; 3], u32)]) -> (Vec<Option<u32>>, Vec<BlockChange>) {
         let mut olds = Vec::with_capacity(writes.len());
         let mut changes = Vec::with_capacity(writes.len());
@@ -605,7 +605,7 @@ impl Game {
         (olds, changes)
     }
 
-    // One block update for a single change in a section, else one section update.
+    // One block update for a single change in a section.
     fn send_sections(&self, sections: BTreeMap<(i32, i32, i32), Vec<[i32; 3]>>) {
         for ((sx, sy, sz), mut list) in sections {
             list.sort_unstable();
@@ -643,7 +643,7 @@ impl Game {
     }
 }
 
-// Biome palettes of every section of a chunk, the build height of its dimension.
+// Biome palettes of every section of a chunk.
 fn client_biomes(chunk: &Chunk) -> Vec<u8> {
     let mut buf = Vec::new();
     for s in &chunk.sections {
@@ -661,13 +661,13 @@ mod tests {
     fn heightmaps_follow_the_vanilla_predicates() {
         let state = |n: &str| magnetite_data::blocks::default_state(n).unwrap();
         let mut c = Chunk::new(ChunkPos::new(0, 0), 0);
-        // One column holds leaves over water over stone, from the top down.
+        // One column holds leaves over water over stone.
         c.set_block(1, -50, 2, state("oak_leaves"));
         c.set_block(1, -55, 2, state("water"));
         c.set_block(1, -60, 2, state("stone"));
         let [surface, floor, motion, no_leaves] = heightmaps(&c);
         let i = 2 * 16 + 1;
-        // Heights are the first free block above the match, counted from the bottom.
+        // Heights are the first free block above the match.
         assert_eq!(surface[i], -50 + 1 - MIN_Y);
         assert_eq!(floor[i], -50 + 1 - MIN_Y);
         assert_eq!(motion[i], -50 + 1 - MIN_Y);

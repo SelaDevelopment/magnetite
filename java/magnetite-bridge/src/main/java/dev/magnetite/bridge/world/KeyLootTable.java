@@ -31,7 +31,7 @@ import org.bukkit.loot.LootContext;
 import org.bukkit.loot.LootTable;
 import org.jspecify.annotations.Nullable;
 
-/** A loot table known by its key, rolled by Rust. */
+/** A loot table known by its key. */
 public record KeyLootTable(NamespacedKey key) implements LootTable {
 
     // Sub operations of the loot host call.
@@ -43,7 +43,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
     // Status of the keys sub operation when the build lacks the extracted sets.
     private static final int NO_DATA = -3;
 
-    // Every key the API exposes, by its vanilla id.
+    // Every key the API exposes.
     private static final Map<String, LootContextKey> EXPOSED = exposed();
 
     // The keys of the param set of a table.
@@ -115,7 +115,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         }
     }
 
-    /** Writes a count and the bytes of each stack, null as an empty one. */
+    /** Writes a count and the bytes of each stack. */
     public static Wire.Writer items(Wire.Writer w, List<ItemStack> stacks) {
         w.i32(stacks.size());
         for (ItemStack s : stacks) {
@@ -124,7 +124,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         return w;
     }
 
-    // The context without the keys the table does not take, refused when a required one is missing.
+    // The context without the keys the table does not take.
     private LootContext allowed(LootContext context) {
         ParamSet set = paramSet();
         LootContext.Builder out = context.toBuilder();
@@ -146,7 +146,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         return k != null && context.has(k);
     }
 
-    // Rolls the table in Rust and returns every stack, empty ones included.
+    // Rolls the table in Rust and returns every stack.
     private List<ItemStack> roll(LootContext context) {
         int world = context.getWorld() instanceof MagnetiteWorld mw ? mw.rustId() : 0;
         Wire.Reader in = read(LootRandom.rolling(context.getRandom(), address -> {
@@ -222,7 +222,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         return w.i64(Double.doubleToLongBits(v));
     }
 
-    // The id and type of an entity, minus one alone for none.
+    // The id and type of an entity.
     private static void entity(Wire.Writer w, @Nullable Entity e) {
         w.i32(e == null ? -1 : e.getEntityId());
         if (e != null) {
@@ -250,7 +250,7 @@ public record KeyLootTable(NamespacedKey key) implements LootTable {
         return out;
     }
 
-    // Keys the API does not expose, such as container, are left out.
+    // Keys the API does not expose.
     private static Set<LootContextKey> exposed(List<String> ids) {
         return ids.stream().map(EXPOSED::get).filter(Objects::nonNull).collect(Collectors.toUnmodifiableSet());
     }

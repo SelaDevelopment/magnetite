@@ -85,7 +85,7 @@ pub(crate) fn to_text(c: &ApiComponent) -> Component {
     }
 }
 
-// A plugin click event, checked like one from JSON since clients drop messages with bad ones.
+// A plugin click event.
 fn click_of(c: &api_text::ClickEvent) -> Option<magnetite_text::ClickEvent> {
     use api_text::ClickEvent as C;
     let (action, key, value) = match c {
@@ -98,7 +98,7 @@ fn click_of(c: &api_text::ClickEvent) -> Option<magnetite_text::ClickEvent> {
     magnetite_text::ClickEvent::from_json(&serde_json::json!({"action": action, key: value}))
 }
 
-// A server click event in the plugin model, which has fewer kinds.
+// A server click event in the plugin model.
 fn api_click(c: &magnetite_text::ClickEvent) -> Option<api_text::ClickEvent> {
     use magnetite_text::ClickEvent as C;
     Some(match c {
@@ -125,7 +125,7 @@ fn api_color(c: magnetite_text::Color) -> api_text::TextColor {
 pub(crate) fn from_text(c: &Component) -> ApiComponent {
     let mut out = match &c.content {
         magnetite_text::Content::Text(t) => ApiComponent::text(t.clone()),
-        // The plugin model has no way to set a fallback, so it is dropped.
+        // The plugin model has no way to set a fallback.
         magnetite_text::Content::Translate { key, args, .. } => {
             ApiComponent::translatable(key.clone(), args.iter().map(from_text).collect())
         }
@@ -233,7 +233,7 @@ impl Entity for NativePlayer {
     }
 
     fn velocity(&self) -> Result<Vec3> {
-        // The client moves the player, the server keeps the motion it gave.
+        // The client moves the player.
         if !self.is_valid() {
             return self.gone();
         }
@@ -263,7 +263,7 @@ impl Entity for NativePlayer {
             return self.gone();
         }
         let p = to.position;
-        // Applied in the main window, across worlds like the teleport command.
+        // Applied in the main window.
         self.mirror.push(crate::native_entity::Op::Travel {
             id: self.id,
             dim,
@@ -280,7 +280,7 @@ impl Entity for NativePlayer {
         if !self.is_valid() {
             return self.gone();
         }
-        // The motion packet makes the client apply the velocity to itself, the write shows it to others.
+        // The motion packet makes the client apply the velocity to itself.
         self.link.send(&SetEntityMotion {
             id: self.id,
             movement: LpVec3 {
@@ -431,7 +431,7 @@ impl Player for NativePlayer {
 
 struct Tiles {
     geometry: TileGeometry,
-    // Stage time of each tile this tick, in milliseconds.
+    // Stage time of each tile this tick.
     spent: Mutex<std::collections::HashMap<TileId, f32>>,
     stats: parking_lot::RwLock<std::collections::HashMap<TileId, TileStats>>,
     queried: AtomicBool,
@@ -486,7 +486,7 @@ struct PacketListenerEntry {
     listener: Box<dyn PacketListener>,
 }
 
-/// Raw packet listeners of plugins, called on the connection task or the sending thread.
+/// Raw packet listeners of plugins.
 struct Packets {
     host: Arc<GameHost>,
     next: std::sync::atomic::AtomicU64,
@@ -672,7 +672,7 @@ impl NativeServer {
         }))
     }
 
-    /// Builds an entity, queues it for the main window and returns a handle that is not alive yet.
+    /// Builds an entity.
     pub(crate) fn queue_spawn(&self, dim: u8, kind: &str, at: Location) -> Result<EntityHandle> {
         let p = at.position;
         let id = self.host.entity_ids.fetch_add(1, Ordering::Relaxed);
@@ -699,7 +699,7 @@ impl NativeServer {
         self.dim.load(Ordering::Relaxed)
     }
 
-    /// Resolves an entity argument with the vanilla selector parser, main window only.
+    /// Resolves an entity argument with the vanilla selector parser.
     fn resolve_selector(
         &self,
         text: &str,
@@ -774,13 +774,13 @@ impl NativeServer {
         }
     }
 
-    // A handle for an entity of the game, read in the main window.
+    // A handle for an entity of the game.
     fn handle_in(&self, g: &Game, id: i32) -> Option<EntityHandle> {
         if let Some(p) = self.player_handle(id) {
             return Some(p.entity());
         }
         let rec = crate::native_entity::Rec::of(g.ent(id)?, false);
-        // The mirror knows the entity from now on, even before its next refresh.
+        // The mirror knows the entity from now on.
         self.mirror
             .recs
             .write()
@@ -938,7 +938,7 @@ impl Server for NativeServer {
     }
 }
 
-// The lease a tile task may write while it runs, see set_block_in_task.
+// The lease a tile task may write while it runs.
 #[derive(Clone, Copy)]
 struct TaskLevel {
     lease: *mut magnetite_lattice::TileLease<'static>,
@@ -954,13 +954,13 @@ thread_local! {
 /// True when the running tile task holds the lease of this block in this world.
 pub(crate) fn task_covers(dim: u8, pos: [i32; 3]) -> bool {
     TASK_LEVEL.with(std::cell::Cell::get).is_some_and(|t| {
-        // Safe because the pointer stays valid while the task runs, see lease_tasks.
+        // Safe because the pointer stays valid while the task runs.
         let lease = unsafe { &*t.lease };
         t.info.dim == dim && lease.covers(magnetite_world::ChunkPos::new(pos[0] >> 4, pos[2] >> 4))
     })
 }
 
-/// Sets a block of the lease the running tile task holds, with neighbour updates, right away.
+/// Sets a block of the lease the running tile task holds.
 pub(crate) fn set_block_in_task(dim: u8, pos: [i32; 3], state: u32) -> Result<()> {
     let Some(t) = TASK_LEVEL.with(std::cell::Cell::get) else {
         return Err(Error::WrongContext {
@@ -979,7 +979,7 @@ pub(crate) fn set_block_in_task(dim: u8, pos: [i32; 3], state: u32) -> Result<()
             "the block is outside the build height".into(),
         ));
     }
-    // Safe because the pointers stay valid while the task runs, see lease_tasks.
+    // Safe because the pointers stay valid while the task runs.
     let (lease, out) = unsafe { (&mut *t.lease, &mut *t.out) };
     let seed = t.tick.wrapping_mul(0x9e37_79b9);
     let mut level = crate::blocks::GameLevel::new(lease, t.info, seed, out);
@@ -997,7 +997,7 @@ pub(crate) fn set_block_in_task(dim: u8, pos: [i32; 3], state: u32) -> Result<()
     }
 }
 
-// Where the current thread runs, set by the game around the phases.
+// Where the current thread runs.
 
 thread_local! {
     static CURRENT: RefCell<Option<(Arc<NativeHost>, ExecutionContext)>> = const { RefCell::new(None) };
@@ -1013,12 +1013,12 @@ pub(crate) fn current_exec() -> ExecutionContext {
 }
 
 thread_local! {
-    // The lease a tile worker holds while plugin code runs on it, for block reads.
+    // The lease a tile worker holds while plugin code runs on it.
     static LEASE: std::cell::Cell<Option<magnetite_lattice::LeaseChunks<'static>>> =
         const { std::cell::Cell::new(None) };
 }
 
-/// Runs a closure with the lease of this thread readable, when there is one.
+/// Runs a closure with the lease of this thread readable.
 fn with_view<R>(f: impl FnOnce() -> R) -> R {
     match LEASE.with(std::cell::Cell::get) {
         Some(view) => crate::world_access::with_lease(view, f),
@@ -1045,7 +1045,7 @@ impl Drop for Guard {
     }
 }
 
-/// The host of the thread, if the game set one and plugins are loaded.
+/// The host of the thread.
 pub(crate) fn current() -> Option<Arc<NativeHost>> {
     CURRENT.with(|c| {
         c.borrow()
@@ -1162,7 +1162,7 @@ impl NativeHost {
         Guard(prev, LEASE.with(std::cell::Cell::get), None)
     }
 
-    /// Notes the world the game runs code in, called whenever the active world changes.
+    /// Notes the world the game runs code in.
     pub(crate) fn set_dim(&self, dim: u8) {
         self.server.dim.store(dim, Ordering::Relaxed);
     }
@@ -1179,7 +1179,7 @@ impl NativeHost {
         }
     }
 
-    /// Marks a tile worker as running in a phase of the active world, when plugins are loaded.
+    /// Marks a tile worker as running in a phase of the active world.
     pub(crate) fn stage_guard(
         self: &Arc<Self>,
         tile: magnetite_lattice::TilePos,
@@ -1233,7 +1233,7 @@ impl NativeHost {
         &self.server.mirror
     }
 
-    // World of the code that fires an event, the tile world on workers and the active one elsewhere.
+    // World of the code that fires an event.
     fn here(&self) -> u8 {
         match current_exec() {
             ExecutionContext::Tile { tile, .. } => tile.world.raw() as u8,
@@ -1383,12 +1383,12 @@ impl NativeHost {
         Some((ok, said))
     }
 
-    /// Command roots native plugins registered, for the command tree.
+    /// Command roots native plugins registered.
     pub(crate) fn command_roots(&self) -> Vec<magnetite_native::RegisteredCommand> {
         self.rt.cmds.roots()
     }
 
-    // Events the Java bridge also hears: pre runs before the Java call, post after it.
+    // Events the Java bridge also hears: pre runs before the Java call.
 
     pub(crate) fn join_pre(&self, id: i32) {
         if let Some(p) = self.handle(id) {
@@ -1481,7 +1481,7 @@ impl NativeHost {
         e.is_cancelled()
     }
 
-    /// The move after the Java call, for Monitor listeners. The flag tells it was cancelled.
+    /// The move after the Java call. The flag tells it was cancelled.
     pub(crate) fn move_post(
         &self,
         id: i32,
@@ -1828,7 +1828,7 @@ fn add_node(
     index as i32
 }
 
-/// Adds native commands to a commands packet, replacing vanilla nodes with the same name.
+/// Adds native commands to a commands packet.
 pub(crate) fn merge_commands(
     packet: &mut Commands,
     roots: &[magnetite_native::RegisteredCommand],
@@ -1858,7 +1858,7 @@ fn relabel(
     node: &magnetite_api::command::CommandNode,
     label: &str,
 ) -> magnetite_api::command::CommandNode {
-    // Same tree under another name, built by copying the children.
+    // Same tree under another name.
     let mut out = magnetite_api::command::literal(label);
     if let Some(e) = node.executor().cloned() {
         out = out.executes(move |c| e(c));
@@ -1906,7 +1906,7 @@ impl Game {
         handled
     }
 
-    /// Command tree with native commands merged in, none when there are no native commands.
+    /// Command tree with native commands merged in.
     pub(crate) fn native_command_tree(
         &self,
         level: u8,
@@ -1929,7 +1929,7 @@ impl Game {
         Some(Arc::new(magnetite_protocol::Packet::to_bytes(&packet)))
     }
 
-    /// Native plugin hook points of the tick, each a no-op without plugins.
+    /// Native plugin hook points of the tick.
     pub(crate) fn native_stage(&self, stage: Stage) {
         if self.native.is_active() {
             let phase = match stage {
@@ -1950,7 +1950,7 @@ impl Game {
 }
 
 impl Game {
-    /// Folds the stage time of this tick into the tile metrics plugins read, once they asked.
+    /// Folds the stage time of this tick into the tile metrics plugins read.
     pub(crate) fn native_tile_stats(&self) {
         let tiles = &self.native.server.tiles;
         if !tiles.queried.load(Ordering::Relaxed) {
@@ -2010,7 +2010,7 @@ impl Game {
     }
 }
 
-// Hooks of the entity crate, for mobs and things. They run on the thread of the stage that hurts.
+// Hooks of the entity crate. They run on the thread of the stage that hurts.
 
 fn rec_of(n: &NativeHost, f: &magnetite_entity::HurtFacts) -> crate::native_entity::Rec {
     crate::native_entity::Rec {

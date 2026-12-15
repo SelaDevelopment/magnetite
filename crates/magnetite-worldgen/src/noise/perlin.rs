@@ -2,7 +2,7 @@ use super::{GRADIENT, GradientBase, Noise, RandomSourceDyn, wrap};
 use crate::density::DensityVolume;
 use crate::math::{floor_i32, lerp3, smoothstep};
 
-/// One octave of improved gradient noise, optionally with the legacy smear.
+/// One octave of improved gradient noise.
 #[derive(Debug, Clone)]
 pub struct PerlinNoise {
     base: GradientBase,
@@ -128,7 +128,7 @@ impl Noise for PerlinNoise {
         amplitude: f32,
     ) {
         let b = &self.base;
-        // The y terms are the same in every column, so they are worked out once.
+        // The y terms are the same in every column.
         let ys: Vec<YTerm> = (0..volume.size_y)
             .map(|iy| {
                 let original_y = volume.block_y(iy) as f64 * y_scale;

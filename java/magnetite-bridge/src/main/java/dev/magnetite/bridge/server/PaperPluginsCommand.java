@@ -17,7 +17,7 @@ import org.bukkit.command.CommandSender;
 import org.bukkit.command.defaults.BukkitCommand;
 import org.bukkit.plugin.Plugin;
 
-/** Paper plugins command, listing Paper and Bukkit plugins, ten names a line. */
+/** Paper plugins command. */
 final class PaperPluginsCommand extends BukkitCommand {
 
     private static final TextColor INFO_COLOR = TextColor.color(52, 159, 218);
@@ -94,7 +94,7 @@ final class PaperPluginsCommand extends BukkitCommand {
         return true;
     }
 
-    // Ten names a line, the first line led by a dash and the rest by a space.
+    // Ten names a line.
     private static List<Component> format(Map<String, Plugin> plugins) {
         List<Component> names = new ArrayList<>(plugins.size());
         for (Plugin plugin : plugins.values()) {

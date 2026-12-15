@@ -14,7 +14,7 @@ public final class Components {
     private Components() {
     }
 
-    /** Parses JSON text, failing for text the codec rejects. */
+    /** Parses JSON text. */
     public static Component parse(String json) {
         JsonElement e = JsonParser.parseString(json);
         return ComponentSerialization.CODEC.parse(ops(), e).getOrThrow(JsonParseException::new);

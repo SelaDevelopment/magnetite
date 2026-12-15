@@ -1,4 +1,4 @@
-// In process checks of the server admin features, with detached links instead of bots.
+// In process checks of the server admin features.
 
 use crate::game::test_server::TestServer;
 use magnetite_command::lists::Profile;
@@ -44,7 +44,7 @@ fn other(s: &TestServer, id: i32, packet: &impl Packet) {
     send(s, id, play::Inbound::Other(pid, r.to_vec()));
 }
 
-// Packets of one kind player i got, decoded.
+// Packets of one kind player i got.
 fn got<P: Packet + Decode>(s: &mut TestServer, i: usize) -> Vec<P> {
     s.packets(i)
         .iter()
@@ -104,7 +104,7 @@ fn confirm_teleport(s: &mut TestServer, id: i32) {
     }
 }
 
-// Hovers a player high above the flat world for some ticks, true when it was kicked for flying.
+// Hovers a player high above the flat world for some ticks.
 fn hover(allow_flight: bool, ticks: usize) -> bool {
     let mut s = TestServer::new(if allow_flight {
         "admin-fly-ok"
@@ -117,7 +117,7 @@ fn hover(allow_flight: bool, ticks: usize) -> bool {
     let link = s.game.views[&id].link.clone();
     let base = s.game.entities.get(id).unwrap().pos.to_array();
     for t in 0..ticks {
-        // Climbing a little each tick, far from any block.
+        // Climbing a little each tick.
         let y = base[1] + 20.0 + t as f64 * 0.001;
         send(
             &s,
@@ -150,7 +150,7 @@ fn pause_when_empty_counts_seconds() {
     s.game.config.pause_when_empty_seconds = 1;
     let paused: Vec<bool> = (0..25).map(|_| s.game.paused_for_empty(false)).collect();
     assert!(!paused[18] && paused[19] && paused[24]);
-    // Plugin tasks go on while paused, the world tick does not.
+    // Plugin tasks go on while paused.
     let (world, plugins) = (s.game.tick, s.game.plugin_tick());
     s.game.paused_tick();
     s.game.paused_tick();
@@ -352,7 +352,7 @@ fn enforced_whitelist_kicks_unlisted_players() {
 
 #[test]
 fn entity_broadcast_range_scales_tracking() {
-    // A cow fifty blocks away is tracked at its vanilla range of ten chunks, but not at a quarter of it.
+    // A cow fifty blocks away is tracked at its vanilla range of ten chunks.
     for (percent, tracked) in [(100, true), (25, false)] {
         let mut s = TestServer::new(if tracked {
             "admin-range"
@@ -516,7 +516,7 @@ fn debug_chunk_values_go_to_subscribed_operators() {
             .filter(here)
             .any(|v| matches!(&v.update, DebugUpdate::Set(DebugValue::Raids(l)) if l.is_empty()))
     );
-    // Every tracked chunk gets its raid centers once, structures only where there are some.
+    // Every tracked chunk gets its raid centers once.
     let raids = values
         .iter()
         .filter(|v| matches!(v.update, DebugUpdate::Set(DebugValue::Raids(_))))
@@ -534,7 +534,7 @@ fn debug_chunk_values_go_to_subscribed_operators() {
     );
 }
 
-// Drives a boat high above the flat world, true when the driver was kicked for floating it.
+// Drives a boat high above the flat world.
 fn hover_boat(allow_flight: bool, ticks: usize) -> bool {
     use magnetite_protocol::packets::play::{EntityPosRot, EntityVec3, MoveVehicleIn};
     let mut s = TestServer::new(if allow_flight {
@@ -601,7 +601,7 @@ fn a_joining_player_sees_its_own_skin_layers() {
     let mut s = TestServer::new("skin-self");
     let id = join(&mut s, 1)[0];
     s.tick();
-    // The test client shows every outer layer, so its own entity must carry all the bits.
+    // The test client shows every outer layer.
     let own: Vec<SetEntityData> = got::<SetEntityData>(&mut s, 0)
         .into_iter()
         .filter(|d| d.id == id)

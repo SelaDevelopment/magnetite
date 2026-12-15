@@ -46,7 +46,7 @@ struct BabyBrain {
     look: Option<i32>,
 }
 
-// A walk target, a point or an entity to follow.
+// A walk target.
 #[derive(Debug, Clone, Copy)]
 struct Walk {
     to: Vec3,
@@ -55,7 +55,7 @@ struct Walk {
     follow: Option<i32>,
 }
 
-/// True for items that tempt a happy ghast, the food alone for babies and harnessed ones.
+/// True for items that tempt a happy ghast.
 pub fn tempts(item: i32, food_only: bool) -> bool {
     let tag = if food_only {
         "minecraft:happy_ghast_food"
@@ -162,7 +162,7 @@ impl<P> Entity<P> {
             )
     }
 
-    // Sets the still timeout and syncs the flag, a ghast that stops sends its exact position.
+    // Sets the still timeout and syncs the flag.
     fn set_still_timeout(&mut self, ticks: i32, fx: &mut Vec<Effect>) {
         let was = self.ghast().still_timeout;
         if was <= 0 && ticks > 0 {
@@ -187,7 +187,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sound name, volume and pitch of a happy ghast voice, ghastlings have their own.
+    /// Sound name, volume and pitch of a happy ghast voice.
     pub(crate) fn ghast_voice(&self, name: &str) -> Option<(String, f32, f32)> {
         let rest = name.strip_prefix("minecraft:entity.happy_ghast.")?;
         if self.is_baby() {
@@ -197,7 +197,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Ambient sound pause, six times longer while carrying riders.
+    /// Ambient sound pause.
     pub(crate) fn ghast_ambient_interval(&self) -> i32 {
         if self.is_vehicle() {
             super::AMBIENT_INTERVAL * 6
@@ -237,7 +237,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Grows up or turns baby, the ghast forgets its goals and brain.
+    /// Grows up or turns baby.
     pub(crate) fn happy_ghast_age_boundary(&mut self) {
         let baby = self.is_baby();
         let g = self.ghast();
@@ -281,7 +281,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// The server half of vanilla HappyGhast tick, the leash flag and the still countdown.
+    /// The server half of vanilla HappyGhast tick.
     pub(crate) fn happy_ghast_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let g = self.ghast();
         if g.leash_holder_time > 0 {
@@ -312,7 +312,7 @@ impl<P> Entity<P> {
         self.ghast().leash_holder_time = 5;
     }
 
-    /// A lead pulled the ghast, it stops flying to its goal.
+    /// A lead pulled the ghast.
     pub(crate) fn happy_ghast_wait(&mut self) {
         self.ghast().wanted = None;
     }
@@ -347,7 +347,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Server AI of a happy ghast, the ghastling brain or the adult goals with both controls.
+    /// Server AI of a happy ghast.
     pub(crate) fn happy_ghast_ai(&mut self, level: &impl Level, _fx: &mut Vec<Effect>) {
         let baby = self.is_baby();
         if baby {
@@ -469,7 +469,7 @@ impl<P> Entity<P> {
         Vec3::new(c.x + x, c.y + y, c.z + z)
     }
 
-    // Vanilla GhastMoveControl, careful about blocks and fluids, stopped while still.
+    // Vanilla GhastMoveControl, careful about blocks and fluids.
     fn ghast_move_control(&mut self, level: &impl Level) {
         if self.happy_ghast_still() {
             self.ghast().wanted = None;
@@ -519,7 +519,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Vanilla HappyGhastLookControl, square to the world while still, else face the way it moves.
+    // Vanilla HappyGhastLookControl.
     fn ghast_look_control(&mut self) {
         if self.happy_ghast_still() {
             let close = wrap_degrees_90(self.yaw);
@@ -539,7 +539,7 @@ impl<P> Entity<P> {
         self.head_yaw = self.yaw;
     }
 
-    // Vanilla FlyingMoveControl of the ghastling, turning at most ninety degrees a tick.
+    // Vanilla FlyingMoveControl of the ghastling.
     fn flying_move_control(&mut self) {
         let Some((to, speed_mod)) = self.ghast().wanted.take() else {
             let m = self.m();
@@ -572,7 +572,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Vanilla HappyGhast travel with travelFlying, then the slow healing of aiStep.
+    /// Vanilla HappyGhast travel with travelFlying.
     pub(crate) fn happy_ghast_travel(
         &mut self,
         level: &impl Level,
@@ -605,7 +605,7 @@ impl<P> Entity<P> {
         self.continuous_heal(level);
     }
 
-    // Heals a point every thirty seconds, or every second in clouds or rain.
+    // Heals a point every thirty seconds.
     fn continuous_heal(&mut self, level: &impl Level) {
         let Some(m) = self.mob() else {
             return;
@@ -684,7 +684,7 @@ impl<P> Entity<P> {
     }
 
     fn ghastling_idle(&mut self, level: &impl Level) {
-        // Follow temptation, a player holding snowballs.
+        // Follow temptation.
         let cool = self.ghast().baby.temptation_cooldown > 0;
         let lure = if cool {
             None
@@ -724,7 +724,7 @@ impl<P> Entity<P> {
         if self.ghast().baby.walk.is_some() {
             return;
         }
-        // Follow a visible player, then an adult happy ghast.
+        // Follow a visible player.
         let near = |e: &Self, at: Vec3| {
             let d = e.pos.distance_sqr(at);
             (9.0..17.0 * 17.0).contains(&d)
@@ -752,7 +752,7 @@ impl<P> Entity<P> {
             });
             return;
         }
-        // Random flight, the look target walk only exists with a look target.
+        // Random flight.
         let look = self.ghast().baby.look;
         let use_look = look.is_some() && self.rng.next_bool();
         let target = if use_look {

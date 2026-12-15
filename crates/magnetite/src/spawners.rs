@@ -1,4 +1,4 @@
-// World spawners that run on a timer, phantoms for players who did not sleep and illager patrols.
+// World spawners that run on a timer.
 
 use crate::game::Game;
 use crate::stats::Kind;
@@ -26,7 +26,7 @@ fn empty(game: &Game, p: [i32; 3]) -> bool {
     magnetite_data::blocks::is_air_state(game.bs(p))
 }
 
-// Players that may be hunted, survival or adventure ones with their position and rest time.
+// Players that may be hunted.
 fn players(game: &Game) -> Vec<(i32, [i32; 3], i32)> {
     let rest = magnetite_data::registries::CUSTOM_STAT
         .id("minecraft:time_since_rest")
@@ -121,7 +121,7 @@ fn spawn_phantoms(game: &mut Game, rng: &mut Rng, difficulty: i32) {
     }
 }
 
-// A pillager patrol walks in near a random player, with a leader and followers.
+// A pillager patrol walks in near a random player.
 fn spawn_patrol(game: &mut Game, rng: &mut Rng, difficulty: i32) {
     let list = players(game);
     if list.is_empty() {

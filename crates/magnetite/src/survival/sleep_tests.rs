@@ -1,4 +1,4 @@
-// In process checks of beds, who may sleep, the night messages and getting up.
+// In process checks of beds.
 
 use super::*;
 use crate::game::test_server::TestServer;

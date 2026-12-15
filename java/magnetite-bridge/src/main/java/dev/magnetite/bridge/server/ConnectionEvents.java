@@ -15,7 +15,7 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** Builds the events of what a client sends about itself, its packs, custom clicks and packet entities. */
+/** Builds the events of what a client sends about itself. */
 final class ConnectionEvents {
 
     private static final byte[] NONE = new byte[0];
@@ -39,7 +39,7 @@ final class ConnectionEvents {
         return NONE;
     }
 
-    // Player, entity id, hand, then a flag and the hit position, which attacks do not have.
+    // Player.
     static byte[] useUnknown(MagnetiteServer server, Wire.Reader in) {
         MagnetitePlayer player = server.players().getOrCreate(in.i32());
         int entity = in.i32();
@@ -74,7 +74,7 @@ final class ConnectionEvents {
         return NONE;
     }
 
-    // Player, action id, then a flag and the payload as SNBT and network NBT when set.
+    // Player.
     static byte[] customClick(MagnetiteServer server, Wire.Reader in) {
         int id = in.i32();
         String name = in.text();

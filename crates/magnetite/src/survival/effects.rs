@@ -18,7 +18,7 @@ pub(crate) struct ActiveEffect {
     pub id: i32,
     /// Level minus one.
     pub amplifier: i32,
-    /// Ticks left, minus one for infinite.
+    /// Ticks left.
     pub duration: i32,
     /// From a beacon or conduit.
     pub ambient: bool,
@@ -29,7 +29,7 @@ pub(crate) struct ActiveEffect {
 }
 
 impl ActiveEffect {
-    /// New visible effect by name, none for unknown names.
+    /// New visible effect by name.
     pub fn named(name: &str, amplifier: i32, duration: i32) -> Option<Self> {
         Some(Self {
             id: MOB_EFFECT.id(name)? as i32,
@@ -163,12 +163,12 @@ pub(crate) fn effect_of<'a>(e: &'a GameEntity, name: &str) -> Option<&'a ActiveE
     e.player()?.survival.effects.iter().find(|f| f.id == id)
 }
 
-/// Level of an effect, zero when absent.
+/// Level of an effect.
 pub(crate) fn level_of(e: &GameEntity, name: &str) -> i32 {
     effect_of(e, name).map_or(0, |f| f.amplifier + 1)
 }
 
-/// Mining speed factor from haste and mining fatigue, for the dig code.
+/// Mining speed factor from haste and mining fatigue.
 pub(crate) fn dig_speed_factor(e: &GameEntity) -> f32 {
     let mut speed = 1.0;
     let haste = level_of(e, "haste").max(level_of(e, "conduit_power"));
@@ -340,7 +340,7 @@ pub(crate) fn add_effect(
     true
 }
 
-// Effects with a start action, absorption fills the shield at once.
+// Effects with a start action.
 fn on_start(e: &mut GameEntity, fx: &ActiveEffect) {
     if fx.name() == "absorption" {
         let amount = 4.0 * (fx.amplifier + 1) as f32;
@@ -390,7 +390,7 @@ fn take_effect(e: &mut GameEntity, id: i32) -> bool {
     true
 }
 
-/// Removes every effect listeners let go, returning how many went.
+/// Removes every effect listeners let go.
 pub(crate) fn clear_effects(e: &mut GameEntity, why: EffectCause) -> usize {
     let ids: Vec<i32> =
         state(e).map_or_else(Vec::new, |s| s.effects.iter().map(|f| f.id).collect());
@@ -471,7 +471,7 @@ fn is_dead_now(e: &GameEntity) -> bool {
     super::is_dead(e)
 }
 
-/// Game mode, eyes and omens of a player for trial spawners, none for other entities.
+/// Game mode, eyes and omens of a player for trial spawners.
 pub(crate) fn player_facts(e: &GameEntity) -> Option<magnetite_block::PlayerFacts> {
     let p = e.player()?;
     Some(magnetite_block::PlayerFacts {

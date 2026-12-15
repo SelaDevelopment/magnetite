@@ -90,7 +90,7 @@ fn main() {
     ] {
         fs::copy(extracted.join(f), out.join(f)).unwrap();
     }
-    // Tables newer than some extracted folders, empty until cargo xtask extract runs again.
+    // Tables newer than some extracted folders.
     for f in [
         "legacy_blocks.json",
         "block_shapes.json",
@@ -168,7 +168,7 @@ fn const_name(id: &str) -> String {
     s
 }
 
-/// Id without its namespace, for doc comments.
+/// Id without its namespace.
 fn short(id: &str) -> &str {
     id.split_once(':').map_or(id, |(_, p)| p)
 }

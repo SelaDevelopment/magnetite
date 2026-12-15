@@ -1,4 +1,4 @@
-/** Magnetite extension API on top of paper-api, adding tiles, snapshots, packets and metrics. */
+/** Magnetite extension API on top of paper-api. */
 @NullMarked
 package dev.magnetite.api;
 

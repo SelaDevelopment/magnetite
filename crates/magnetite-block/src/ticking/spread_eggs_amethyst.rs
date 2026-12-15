@@ -70,7 +70,7 @@ fn baby(age: i32) -> Compound {
 struct TurtleEgg;
 static TURTLE: TurtleEgg = TurtleEgg;
 
-// Hatch chance per random tick, one before dawn and low otherwise.
+// Hatch chance per random tick.
 fn turtle_chance(level: &dyn Level) -> f32 {
     if (21062..21905).contains(&level.game_time().rem_euclid(24000)) {
         1.0
@@ -115,7 +115,7 @@ impl Behaviour for TurtleEgg {
             return;
         }
         let hatch = int(state, "hatch");
-        // A crack is a grow event and a hatch a fade event, asked before the sound.
+        // A crack is a grow event and a hatch a fade event.
         if hatch < 2 {
             let cracked = with_int(state, "hatch", hatch + 1);
             let Some(cracked) = crate::plugin::change(kinds::BLOCK_GROW, pos, cracked) else {
@@ -155,7 +155,7 @@ impl Behaviour for TurtleEgg {
 struct SnifferEgg;
 static SNIFFER: SnifferEgg = SnifferEgg;
 
-// Schedules the next crack of a sniffer egg, sooner on a boosting block.
+// Schedules the next crack of a sniffer egg.
 fn sniffer_reschedule(level: &mut dyn Level, state: u32, pos: Pos) {
     let boosted = in_tag(level.block(below(pos)), "minecraft:sniffer_egg_hatch_boost");
     let time = if boosted { 12000 } else { 24000 };
@@ -449,7 +449,7 @@ fn updated_state(level: &dyn Level, mut state: u32, pos: Pos, create_sides: bool
     state
 }
 
-// The carpet to grow on top, air when there is none.
+// The carpet to grow on top.
 fn topper(level: &mut dyn Level, pos: Pos, always: bool) -> u32 {
     let ap = above(pos);
     let prev = level.block(ap);

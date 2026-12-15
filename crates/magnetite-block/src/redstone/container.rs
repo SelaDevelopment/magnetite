@@ -8,7 +8,7 @@ use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
-/// Number of slots of a container block entity type, none for other types.
+/// Number of slots of a container block entity type.
 pub fn container_size(kind: &str) -> Option<usize> {
     match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "chest" | "trapped_chest" | "barrel" | "shulker_box" | "copper_chest" => Some(27),
@@ -26,7 +26,7 @@ fn is_chest_kind(kind: &str) -> bool {
     )
 }
 
-/// Items of a block entity in slot order, empty stacks for free slots.
+/// Items of a block entity in slot order.
 pub fn read_items(be: &BlockEntity, size: usize) -> Vec<ItemStack> {
     let mut out = vec![ItemStack::empty(); size];
     if let Some(Tag::List(list)) = be.data.get("Items") {
@@ -57,10 +57,10 @@ pub fn write_items(be: &mut BlockEntity, items: &[ItemStack]) {
     be.data.insert("Items".into(), Tag::List(list));
 }
 
-/// A container that may span two chests, loaded into memory.
+/// A container that may span two chests.
 pub struct Cont {
     parts: Vec<(Pos, usize)>,
-    // Composter position and state, it is a container without a block entity.
+    // Composter position and state.
     compost: Option<(Pos, u32)>,
     /// Block entity type of the first part.
     pub kind: String,
@@ -81,12 +81,12 @@ pub(crate) fn chest_partner(s: u32, pos: Pos) -> Option<Pos> {
 }
 
 impl Cont {
-    /// Container at a position, none when the block has no container.
+    /// Container at a position.
     pub fn at(level: &dyn Level, pos: Pos) -> Option<Cont> {
         Self::open(level, pos, true)
     }
 
-    /// Container at a position, chests under a solid block read as none unless overridden.
+    /// Container at a position.
     pub fn open(level: &dyn Level, pos: Pos, override_blocked: bool) -> Option<Cont> {
         let Some(be) = level.block_entity(pos) else {
             return Self::composter(level, pos);
@@ -207,7 +207,7 @@ impl Cont {
         self.dirty = true;
     }
 
-    /// Writes the contents back and tells comparators, when something changed.
+    /// Writes the contents back and tells comparators.
     pub fn store(&mut self, level: &mut dyn Level) {
         if !self.dirty {
             return;
@@ -321,7 +321,7 @@ impl Cont {
         self.items.iter().all(|s| s.count <= 0)
     }
 
-    /// Adds as much of a stack as fits, giving back the rest.
+    /// Adds as much of a stack as fits.
     pub fn add_item(&mut self, mut stack: ItemStack, dir: Option<Dir>) -> ItemStack {
         let slots = match dir {
             Some(d) if self.worldly() => self.slots_for_face(d),
@@ -472,7 +472,7 @@ fn is_fuel(name: &str) -> bool {
         || n.ends_with("_sapling")
 }
 
-/// Comparator output of the container block at a position, none for other blocks.
+/// Comparator output of the container block at a position.
 pub fn comparator_signal(level: &dyn Level, pos: Pos) -> Option<i32> {
     let be = level.block_entity(pos)?;
     container_size(&be.kind)?;

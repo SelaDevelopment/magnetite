@@ -18,7 +18,7 @@ pub(crate) enum Prey {
     IronGolem,
     /// Baby turtles out of the water.
     BabyTurtle,
-    /// Axolotls, hunted by drowned.
+    /// Axolotls.
     Axolotl,
 }
 
@@ -92,7 +92,7 @@ impl ZombieTarget {
         }
     }
 
-    /// The vanilla class name, for the goal selector debug value.
+    /// The vanilla class name.
     pub(crate) fn debug_name(&self) -> &'static str {
         match self {
             ZombieTarget::Revenge { .. } => "HurtByTargetGoal",
@@ -244,7 +244,7 @@ fn nearest<P>(e: &mut Entity<P>, level: &impl Level, prey: Prey) -> Option<i32> 
         {
             continue;
         }
-        // Worn heads and invisibility shrink the range, never below two blocks.
+        // Worn heads and invisibility shrink the range.
         let seen = (range * level.visibility(n.id, e.kind.id)).max(2.0);
         if n.pos.distance_sqr(e.pos) > seen * seen {
             continue;
@@ -269,7 +269,7 @@ fn in_area(n: &NearEntity, area: &Aabb) -> bool {
     Aabb::of_entity(n.pos, k.width, k.height).intersects(area)
 }
 
-/// Vanilla canContinueToUse of a zombie target goal, the TargetGoal checks.
+/// Vanilla canContinueToUse of a zombie target goal.
 pub(crate) fn can_continue<P>(g: &mut ZombieTarget, e: &mut Entity<P>, level: &impl Level) -> bool {
     match g {
         ZombieTarget::Revenge { unseen, .. } => {
@@ -285,7 +285,7 @@ pub(crate) fn can_continue<P>(g: &mut ZombieTarget, e: &mut Entity<P>, level: &i
     }
 }
 
-/// True while the target lives in range, and was seen lately when sight is needed.
+/// True while the target lives in range.
 pub(super) fn keeps_target<P>(
     e: &mut Entity<P>,
     level: &impl Level,

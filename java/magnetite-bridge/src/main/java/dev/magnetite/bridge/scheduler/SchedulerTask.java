@@ -8,7 +8,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.scheduler.BukkitTask;
 import org.jspecify.annotations.Nullable;
 
-/** A Bukkit task, sync or async, one shot or repeating. */
+/** A Bukkit task, sync or async. */
 final class SchedulerTask extends TickQueue.Entry implements BukkitTask {
 
     private final MagnetiteScheduler scheduler;

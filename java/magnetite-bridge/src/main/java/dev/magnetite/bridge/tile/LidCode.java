@@ -2,7 +2,7 @@ package dev.magnetite.bridge.tile;
 
 import org.jspecify.annotations.Nullable;
 
-/** The Lidded methods, where a lid a plugin opened stays open until it closes it. */
+/** The Lidded methods. */
 final class LidCode implements TileCode {
 
     @Override

@@ -20,7 +20,7 @@ fn completion(count: i64) -> i32 {
     }
 }
 
-/// Sound name of brushing a block, and the sound of finishing it.
+/// Sound name of brushing a block.
 pub fn sounds(s: u32) -> (&'static str, &'static str) {
     match state::name(s) {
         "minecraft:suspicious_sand" => (
@@ -38,7 +38,7 @@ pub fn sounds(s: u32) -> (&'static str, &'static str) {
     }
 }
 
-/// Brushes a block once, none when it is not brushable, true when it finished and the brush wears.
+/// Brushes a block once.
 pub fn brush(
     level: &mut dyn Level,
     (pos, face): (Pos, Dir),
@@ -78,7 +78,7 @@ pub fn brush(
             entity: Some(user),
             ..Default::default()
         };
-        // A saved seed rolls with a random of that seed, zero with the random sequence.
+        // A saved seed rolls with a random of that seed.
         let seed = data.get("LootTableSeed").and_then(Tag::as_i64).unwrap_or(0);
         let got = if seed == 0 {
             crate::loot::roll_path(level, &path, s, pos, &params)
@@ -135,7 +135,7 @@ pub fn brush(
     Some(false)
 }
 
-/// Scheduled tick of a brushable block, decays the brush count and the dusted state.
+/// Scheduled tick of a brushable block.
 pub fn check_reset(level: &mut dyn Level, s: u32, pos: Pos, now: i64) {
     let Some(be) = level.block_entity(pos) else {
         return;

@@ -1,4 +1,4 @@
-// The creaking, frozen while watched, bound to its creaking heart.
+// The creaking.
 
 use super::nav;
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level, NearPlayer};
@@ -38,7 +38,7 @@ impl<P> Entity<P> {
         matches!(self.meta.get(index), Some(MetaValue::Boolean(true)))
     }
 
-    /// Home heart of a creaking, none for a creaking that roams free.
+    /// Home heart of a creaking.
     pub fn creaking_home(&self) -> Option<[i32; 3]> {
         match self.meta.get(creaking::HOME_POS.index) {
             Some(MetaValue::OptionalBlockPos(Some(p))) => Some([p.x, p.y, p.z]),
@@ -58,7 +58,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// True while a creaking may move, false while a player watches it.
+    /// True while a creaking may move.
     pub fn creaking_can_move(&self) -> bool {
         !matches!(
             self.meta.get(creaking::CAN_MOVE.index),
@@ -70,7 +70,7 @@ impl<P> Entity<P> {
         self.creaking_flag(creaking::IS_ACTIVE.index)
     }
 
-    /// Damage reaction of a creaking bound to a heart, true when it was handled here.
+    /// Damage reaction of a creaking bound to a heart.
     pub(crate) fn creaking_hurt(
         &mut self,
         src: &DamageSource,
@@ -172,7 +172,7 @@ impl<P> Entity<P> {
             .set(creaking::IS_ACTIVE.index, MetaValue::Boolean(false));
     }
 
-    /// One creaking tick before its brain, the heart check and freezing.
+    /// One creaking tick before its brain.
     pub(crate) fn creaking_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if let Some(home) = self.creaking_home()
             && level.heart_protector(home) != Some(self.uuid)
@@ -284,7 +284,7 @@ impl<P> Entity<P> {
                 .look
                 .set_look_at(Vec3::new(p.pos.x, p.pos.y + p.eye_height, p.pos.z));
         }
-        // Stroll, walk to the looked at player or wait.
+        // Stroll.
         if self.creaking().walk.is_some() {
             return;
         }
@@ -381,7 +381,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// One death tick of a twitching creaking, it crumbles after the twitch.
+    /// One death tick of a twitching creaking.
     pub fn creaking_twitch_tick(&mut self, fx: &mut Vec<Effect>) {
         let m = self.m();
         m.death_time += 1;

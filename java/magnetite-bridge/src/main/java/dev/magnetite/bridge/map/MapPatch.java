@@ -9,7 +9,7 @@ public record MapPatch(int x, int y, int width, byte[] colors) {
     /** Pixels on one side of a map. */
     public static final int SIZE = 128;
 
-    /** Compares two pictures of a map, null when they are equal. */
+    /** Compares two pictures of a map. */
     public static @Nullable MapPatch between(byte[] before, byte[] after) {
         int first = Arrays.mismatch(before, after);
         if (first < 0) {

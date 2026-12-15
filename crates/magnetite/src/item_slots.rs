@@ -1,4 +1,4 @@
-// Numbered item slots of players, other entities and container blocks, for the item command, slot sources and slots loot.
+// Numbered item slots of players, other entities and container blocks.
 
 use crate::game::{Game, GameEntity, PlayerSim};
 use magnetite_entity::mob::equip;
@@ -63,7 +63,7 @@ fn player_slot(p: &PlayerSim, slot: i32) -> Option<ItemStack> {
     }
 }
 
-/// Copies out every numbered slot an entity has, for loot rolled away from the game.
+/// Copies out every numbered slot an entity has.
 pub(crate) fn snapshot(e: &GameEntity) -> magnetite_entity::SlotSnapshot {
     match e.player() {
         Some(p) => magnetite_entity::SlotSnapshot::of(e.id, |n| player_slot(p, n)),
@@ -150,7 +150,7 @@ fn equip_sound(
 }
 
 impl Game {
-    /// Stack in a numbered slot of an entity or container block, none when there is no such slot.
+    /// Stack in a numbered slot of an entity or container block.
     pub(crate) fn slot_stack(&self, owner: SlotOwner, slot: i32) -> Option<ItemStack> {
         match owner {
             SlotOwner::Entity(id) => {
@@ -197,7 +197,7 @@ impl Game {
         }
     }
 
-    // Puts a stack in a numbered slot, false when the slot refuses it, and a quiet write makes no sound.
+    // Puts a stack in a numbered slot.
     fn write_slot(&mut self, owner: SlotOwner, slot: i32, item: ItemStack, sound: bool) -> bool {
         match owner {
             SlotOwner::Entity(id) => {
@@ -252,7 +252,7 @@ impl Game {
             .is_some_and(|be| magnetite_block::blocks::item_container_size(&be.kind).is_some())
     }
 
-    /// Saved form of a numbered slot, empty for an empty slot.
+    /// Saved form of a numbered slot.
     pub(crate) fn slot_nbt(&self, owner: SlotOwner, slot: i32) -> Option<Compound> {
         let s = self.slot_stack(owner, slot)?;
         Some(if s.is_empty() {
@@ -262,12 +262,12 @@ impl Game {
         })
     }
 
-    /// Puts a saved stack in a numbered slot, false when it is no valid stack or the slot refuses it.
+    /// Puts a saved stack in a numbered slot.
     pub(crate) fn set_slot_nbt(&mut self, owner: SlotOwner, slot: i32, item: &Compound) -> bool {
         self.write_slot_nbt(owner, slot, item, true)
     }
 
-    /// Writes back a saved stack changed in place, quietly like a stack edited where it lies.
+    /// Writes back a saved stack changed in place.
     pub(crate) fn put_slot_nbt(&mut self, owner: SlotOwner, slot: i32, item: &Compound) {
         self.write_slot_nbt(owner, slot, item, false);
     }
@@ -291,7 +291,7 @@ impl Game {
     }
 }
 
-/// The live slots of the game, for slots entries of loot the game rolls.
+/// The live slots of the game.
 pub(crate) struct GameSlots<'a>(pub &'a Game);
 
 impl magnetite_entity::loot::LootSlots for GameSlots<'_> {

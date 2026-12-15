@@ -117,7 +117,7 @@ final class PlayerHooks {
         };
     }
 
-    // Starts out cancelled when no hand holds a totem, a listener may still save the entity.
+    // Starts out cancelled when no hand holds a totem.
     private static byte[] resurrect(EventIn in) {
         Entity entity = in.entity();
         int hand = in.i32();

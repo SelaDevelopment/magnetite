@@ -1,4 +1,4 @@
-// Per world build limits of the block position commands, checked against a mock world of three dimensions.
+// Per world build limits of the block position commands.
 
 use magnetite_command::lang::render;
 use magnetite_command::server::{LootReq, PlaceOp, TitleKind};
@@ -253,7 +253,7 @@ fn setblock_and_fill_follow_the_world_height() {
     assert_eq!(nether(&mut w, &d, "fill 0 250 0 1 256 1 stone"), 0);
     assert_eq!(last(&w), OUT);
     assert_eq!(nether(&mut w, &d, "fill 0 250 0 1 255 1 stone"), 23);
-    // An unloaded chunk fails first, whatever the height.
+    // An unloaded chunk fails first.
     assert_eq!(run(&mut w, &d, "setblock 1000 9999 0 stone"), 0);
     assert_eq!(last(&w), UNLOADED);
     assert_eq!(run(&mut w, &d, "fill 0 0 0 1000 9999 0 stone"), 0);
@@ -304,7 +304,7 @@ fn clone_checks_each_corner_in_its_own_dimension() {
     assert_eq!(last(&w), "Successfully cloned 10 block(s)");
     assert_eq!(w.at("minecraft:overworld", [0, 319, 0]), stone);
     assert_eq!(w.at("minecraft:overworld", [0, 320, 0]), 0);
-    // The same box in two dimensions is no overlap, and move clears the source world only.
+    // The same box in two dimensions is no overlap.
     assert_eq!(
         run(
             &mut w,
@@ -397,7 +397,7 @@ fn place_checks_ids_and_positions_in_vanilla_order() {
     assert_eq!(run(&mut w, &d, "place feature minecraft:oak 1000 64 0"), 0);
     assert_eq!(last(&w), UNLOADED);
     assert!(w.placed.is_empty());
-    // A position inside the world reaches the game, in the source dimension.
+    // A position inside the world reaches the game.
     assert_eq!(nether(&mut w, &d, "place feature minecraft:oak 0 255 0"), 1);
     assert_eq!(
         w.placed.pop(),

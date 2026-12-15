@@ -206,7 +206,7 @@ public final class MagnetiteArgumentProvider implements VanillaArgumentProvider 
 
     @Override
     public ArgumentType<Integer> time(int minTicks) {
-        // Bounds like the integer parser, a flags byte with only the minimum set, then the minimum.
+        // Bounds like the integer parser.
         return Arguments.as("minecraft:time", Arguments.time(minTicks), (byte) 1, (byte) (minTicks >>> 24),
                 (byte) (minTicks >>> 16), (byte) (minTicks >>> 8), (byte) minTicks);
     }

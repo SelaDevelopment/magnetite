@@ -1,13 +1,13 @@
 use std::time::Instant;
 
-/// The mimalloc allocator for every heap allocation of the server, when the feature is on.
+/// The mimalloc allocator for every heap allocation of the server.
 #[cfg(feature = "mimalloc")]
 #[global_allocator]
 static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 
 fn main() -> anyhow::Result<()> {
     let ended = run();
-    // Log lines are written by their own thread, which ends with the process.
+    // Log lines are written by their own thread.
     magnetite::flush_logs();
     if magnetite::crashed() {
         std::process::exit(1);

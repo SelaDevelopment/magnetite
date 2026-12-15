@@ -1,4 +1,4 @@
-// Magnetite's own connection listener under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+// Magnetite's own connection listener under the Minecraft name. Not Mojang code.
 package net.minecraft.server.network;
 
 import dev.magnetite.bridge.net.PlayerChannels;
@@ -14,7 +14,7 @@ public class ServerConnectionListener {
 
     /** True while the server accepts connections. */
     public volatile boolean running = true;
-    // Plugins swap both lists by reflection, so neither field is final.
+    // Plugins swap both lists by reflection.
     private List<ChannelFuture> channels;
     private List<Connection> connections;
 

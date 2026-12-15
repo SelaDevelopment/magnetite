@@ -27,7 +27,7 @@ import org.bukkit.material.MaterialData;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.jspecify.annotations.Nullable;
 
-/** A Bukkit view of a Minecraft stack, and the conversions between both kinds. */
+/** A Bukkit view of a Minecraft stack. */
 @DelegateDeserialization(ItemStack.class)
 @SuppressWarnings({"deprecation", "removal"})
 public final class CraftItemStack extends ItemStack implements StackMirror {
@@ -35,7 +35,7 @@ public final class CraftItemStack extends ItemStack implements StackMirror {
     /** The custom data key that holds plugin data. */
     public static final String PDC_CUSTOM_DATA_KEY = "PublicBukkitValues";
 
-    /** The Minecraft stack behind this one, null when empty. */
+    /** The Minecraft stack behind this one. */
     public net.minecraft.world.item.@Nullable ItemStack handle;
 
     private byte @Nullable [] seen;
@@ -47,7 +47,7 @@ public final class CraftItemStack extends ItemStack implements StackMirror {
 
     // Conversions
 
-    /** Returns the stack behind a mirror, or a Minecraft copy of any other stack. */
+    /** Returns the stack behind a mirror. */
     public static net.minecraft.world.item.ItemStack unwrap(ItemStack bukkit) {
         if (bukkit instanceof CraftItemStack mirror) {
             net.minecraft.world.item.ItemStack held = mirror.handle;

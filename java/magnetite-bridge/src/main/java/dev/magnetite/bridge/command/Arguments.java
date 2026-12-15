@@ -80,7 +80,7 @@ import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.DisplaySlot;
 import org.jspecify.annotations.Nullable;
 
-/** The argument types behind Paper ArgumentTypes, parsed on the server. */
+/** The argument types behind Paper ArgumentTypes. */
 public final class Arguments {
 
     private static final SimpleCommandExceptionType POS_INCOMPLETE = simple("argument.pos3d.incomplete");
@@ -471,7 +471,7 @@ public final class Arguments {
         return out;
     }
 
-    // Vanilla LocalCoordinates, left, up and forwards from the source rotation.
+    // Vanilla LocalCoordinates.
     private static double[] resolve(Coord[] c, CommandSourceStack source) {
         Location at = source.getLocation();
         if (c[0].kind() == 2) {
@@ -807,7 +807,7 @@ public final class Arguments {
         }, List.of(), "{\"bold\": true}");
     }
 
-    // Components may span spaces, so everything up to the end of the value is taken.
+    // Components may span spaces.
     private static String readComponentText(StringReader reader) {
         if (reader.canRead() && (reader.peek() == '"' || reader.peek() == '\'' || reader.peek() == '{'
                 || reader.peek() == '[')) {
@@ -1095,7 +1095,7 @@ public final class Arguments {
         }, () -> registryKeys(registryKey), List.of("foo", "foo:bar", "012"));
     }
 
-    /** An argument type the client knows by its vanilla parser, so the command tree can send it. */
+    /** An argument type the client knows by its vanilla parser. */
     public record Native<T>(ArgumentType<T> type, String parser, byte[] properties) implements ArgumentType<T> {
 
         @Override
@@ -1124,7 +1124,7 @@ public final class Arguments {
         return new Native<>(type, parser, properties);
     }
 
-    /** Writes a registry name as a network string, the property of the resource parsers. */
+    /** Writes a registry name as a network string. */
     public static byte[] registryProperty(RegistryKey<?> registryKey) {
         byte[] name = registryKey.key().asString().getBytes(StandardCharsets.UTF_8);
         ByteArrayOutputStream out = new ByteArrayOutputStream();

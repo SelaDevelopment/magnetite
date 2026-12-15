@@ -48,7 +48,7 @@ impl Parameter {
 /// Climate parameters of a biome.
 #[derive(Debug, Clone, Copy)]
 pub struct ParameterPoint {
-    /// Temperature, humidity, continentalness, erosion, depth, weirdness, offset.
+    /// Temperature.
     pub space: [Parameter; PARAMETER_COUNT],
 }
 
@@ -230,7 +230,7 @@ impl Builder {
 }
 
 impl RTree {
-    /// Builds a tree for the points, values are the point indices.
+    /// Builds a tree for the points.
     pub fn new(points: &[ParameterPoint]) -> Self {
         assert!(
             !points.is_empty(),

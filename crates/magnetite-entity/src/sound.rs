@@ -14,12 +14,12 @@ pub const PLAYERS: i32 = 7;
 /// Sound source id of records and horns.
 pub const RECORDS: i32 = 2;
 
-/// Registry id of a sound event, with or without the namespace.
+/// Registry id of a sound event.
 pub fn sound_id(name: &str) -> Option<i32> {
     SOUND_EVENT.id(name).map(|i| i as i32)
 }
 
-/// Encoded sound packet at a position, or None for an unknown sound.
+/// Encoded sound packet at a position.
 pub fn sound_packet(
     name: &str,
     source: i32,

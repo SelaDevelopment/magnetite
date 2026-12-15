@@ -1,4 +1,4 @@
-// Experience levels and points with the vanilla formulas, and mending repair.
+// Experience levels and points with the vanilla formulas.
 
 use super::state;
 use crate::game::GameEntity;
@@ -17,7 +17,7 @@ pub(crate) fn needed(level: i32) -> i32 {
     }
 }
 
-/// Adds levels, with the level up sound on multiples of five.
+/// Adds levels.
 pub(crate) fn give_levels(e: &mut GameEntity, amount: i32, tick: u64, fx: &mut Vec<Effect>) {
     if amount == 0 {
         return;
@@ -48,7 +48,7 @@ pub(crate) fn give_levels(e: &mut GameEntity, amount: i32, tick: u64, fx: &mut V
     }
 }
 
-/// Adds points, rolling over levels.
+/// Adds points.
 pub(crate) fn give_experience_points(
     e: &mut GameEntity,
     amount: i32,
@@ -98,7 +98,7 @@ pub(crate) fn set_levels(e: &mut GameEntity, level: i32) {
     }
 }
 
-// Rust equipment index of a mending slot, main hand, off hand, feet, legs, chest and head.
+// Rust equipment index of a mending slot.
 fn equipment_index(slot: usize) -> usize {
     match slot {
         40 => 1,

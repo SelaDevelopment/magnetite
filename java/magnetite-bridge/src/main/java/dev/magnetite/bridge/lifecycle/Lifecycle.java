@@ -14,7 +14,7 @@ import java.util.function.Function;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Every lifecycle event type the API created, and the code that fires them. */
+/** Every lifecycle event type the API created. */
 public final class Lifecycle {
 
     private static final List<EventType<?, ?, ?>> TYPES = new CopyOnWriteArrayList<>();
@@ -23,7 +23,7 @@ public final class Lifecycle {
     private Lifecycle() {
     }
 
-    /** Returns the type with a name, creating it once. */
+    /** Returns the type with a name. */
     @SuppressWarnings("unchecked")
     public static <T extends EventType<?, ?, ?>> T named(String name, Function<String, T> create) {
         return (T) NAMED.computeIfAbsent(name, n -> {
@@ -39,7 +39,7 @@ public final class Lifecycle {
         return type;
     }
 
-    /** Drops every handler a plugin registered, called when it is disabled. */
+    /** Drops every handler a plugin registered. */
     public static void unregister(Plugin plugin) {
         for (EventType<?, ?, ?> type : TYPES) {
             type.unregister(plugin);
@@ -56,7 +56,7 @@ public final class Lifecycle {
         return type instanceof EventType<?, ?, ?> known && known.hasHandlersOf(ownerKind);
     }
 
-    /** Drops the handlers every owner of one kind registered, for every type. */
+    /** Drops the handlers every owner of one kind registered. */
     public static void unregisterAll(Class<?> ownerKind) {
         for (EventType<?, ?, ?> type : TYPES) {
             type.unregisterAll(ownerKind);

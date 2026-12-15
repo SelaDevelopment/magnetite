@@ -6,7 +6,7 @@ import org.bukkit.ServerTickManager;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
-/** The tick rate manager, reading live and applying at next sync. */
+/** The tick rate manager. */
 public final class MagnetiteTickManager implements ServerTickManager {
 
     private static final int GET = 0;
@@ -22,7 +22,7 @@ public final class MagnetiteTickManager implements ServerTickManager {
     public MagnetiteTickManager() {
     }
 
-    // Rate bits, frozen, steps left, whether game elements run, sprinting.
+    // Frozen.
     private volatile long[] last = {Float.floatToIntBits(20), 0, 0, 1, 0};
 
     private long[] state() {

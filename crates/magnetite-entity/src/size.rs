@@ -1,4 +1,4 @@
-// How wide and tall entities are, by type, age, pose and scale.
+// How wide and tall entities are.
 
 use crate::Body;
 use crate::entity::{Entity, Level};
@@ -42,7 +42,7 @@ impl Size {
         Self::new(kind.width, kind.height, kind.eye_height)
     }
 
-    /// The size of a grown entity of a type id, nothing for an unknown one.
+    /// The size of a grown entity of a type id.
     pub fn of_id(kind: u32) -> Self {
         entities::by_id(kind).map_or_else(Self::default, Self::of)
     }
@@ -108,7 +108,7 @@ pub fn baby_size(kind: &EntityTypeInfo) -> Size {
     }
 }
 
-/// The size of a player in a pose, before its scale.
+/// The size of a player in a pose.
 pub fn player_size(pose: i32) -> Size {
     match pose {
         pose::SLEEPING => ASLEEP,
@@ -239,7 +239,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The closest point to a center, within a slack around it, where a box of a size fits.
+    // The closest point to a center.
     fn free_center(
         &self,
         level: &impl Level,

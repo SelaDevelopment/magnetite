@@ -772,7 +772,7 @@ impl Behaviour for Frogspawn {
 
 static FROGSPAWN: Frogspawn = Frogspawn;
 
-// Small dripleaf, a double plant that may hold water.
+// Small dripleaf.
 struct SmallDripleaf;
 
 fn big_place_leaf(level: &mut dyn Level, pos: Pos, facing: Dir) {
@@ -1180,7 +1180,7 @@ fn pale_updated(level: &dyn Level, st: u32, pos: Pos, create_sides: bool) -> u32
     s
 }
 
-// Topper carpet above a base, each side survives by chance when random is set.
+// Topper carpet above a base.
 fn pale_topper(level: &mut dyn Level, pos: Pos, random: bool) -> u32 {
     let a = up(pos);
     let prev = level.block(a);

@@ -238,16 +238,16 @@ public enum GameEvent {
     CRAFTER(56, CrafterCraftEvent::getHandlerList),
     /** A player teleports through a command, ender pearl, consumable or the spectator menu. */
     TELEPORT(57, PlayerTeleportEvent::getHandlerList),
-    /** Data packs were reloaded, which also runs the COMMANDS lifecycle event again. */
+    /** Data packs were reloaded. */
     DATA_RELOAD(58, ServerResourcesReloadedEvent::getHandlerList),
     /** A hopper moves an item. */
     MOVE_ITEM(55, InventoryMoveItemEvent::getHandlerList),
     /** Piston extends or retracts. */
     PISTON(47, BlockPistonExtendEvent::getHandlerList,
             BlockPistonRetractEvent::getHandlerList),
-    /** A plugin predicate recipe choice tests a stack, on while such choices exist. */
+    /** A plugin predicate recipe choice tests a stack. */
     RECIPE_CHOICE(59),
-    /** A player uses an entity, the at and plain interact events share one list. */
+    /** A player uses an entity. */
     INTERACT_ENTITY(37, PlayerInteractEntityEvent::getHandlerList),
     /** A player changes an armor stand slot. */
     ARMOR_STAND_MANIPULATE(65, PlayerArmorStandManipulateEvent::getHandlerList),
@@ -293,19 +293,19 @@ public enum GameEvent {
     ENCHANT_ITEM(85, EnchantItemEvent::getHandlerList),
     /** The enchanting offers were computed. */
     PREPARE_ENCHANT(86, PrepareItemEnchantEvent::getHandlerList),
-    /** An anvil, smithing or grindstone result was computed, the three share one list. */
+    /** An anvil, smithing or grindstone result was computed. */
     PREPARE_RESULT(87, PrepareAnvilEvent::getHandlerList),
-    /** A player takes a merchant trade, the trade event shares the purchase list. */
+    /** A player takes a merchant trade. */
     TRADE(88, PlayerPurchaseEvent::getHandlerList),
     /** A player is about to pick up an experience orb. */
     PICKUP_EXP(89, PlayerPickupExperienceEvent::getHandlerList),
-    /** A chunk generated just now loaded, for old block populators and the populate event. */
+    /** A chunk generated just now loaded. */
     CHUNK_POPULATE(60, ChunkPopulateEvent::getHandlerList),
-    /** A command block runs a command, the server command event and Java commands. */
+    /** A command block runs a command. */
     BLOCK_COMMAND(61, ServerCommandEvent::getHandlerList),
-    /** A player answered a resource pack offer, always on so pack status and callbacks work. */
+    /** A player answered a resource pack offer. */
     RESOURCE_PACK_STATUS(62, PlayerResourcePackStatusEvent::getHandlerList),
-    /** A spawner is about to try a spawn, the Paper pre spawner spawn event. */
+    /** A spawner is about to try a spawn. */
     PRE_SPAWNER_SPAWN(64, PreCreatureSpawnEvent::getHandlerList),
     /** A player clicked a custom click action of a text or a dialog. */
     CUSTOM_CLICK(63, PlayerCustomClickEvent::getHandlerList),
@@ -343,7 +343,7 @@ public enum GameEvent {
     REGAIN_HEALTH(115, EntityRegainHealthEvent::getHandlerList),
     /** An entity shoots a bow or crossbow. */
     SHOOT_BOW(116, EntityShootBowEvent::getHandlerList),
-    /** A projectile is launched, the spawn event list holds its listeners. */
+    /** A projectile is launched. */
     PROJECTILE_LAUNCH(117, EntitySpawnEvent::getHandlerList),
     /** A projectile hits a block or an entity. */
     PROJECTILE_HIT(118, ProjectileHitEvent::getHandlerList),
@@ -351,16 +351,16 @@ public enum GameEvent {
     ENTITY_TELEPORT(119, EntityTeleportEvent::getHandlerList),
     /** An entity catches fire. */
     COMBUST(120, EntityCombustEvent::getHandlerList),
-    /** A potion effect is added, changed or removed. */
+    /** A potion effect is added. */
     POTION_EFFECT(121, EntityPotionEffectEvent::getHandlerList),
-    /** A splash or lingering potion breaks, or a cloud applies its effects. */
+    /** A splash or lingering potion breaks. */
     POTION_SPLASH(122, PotionSplashEvent::getHandlerList,
             LingeringPotionSplashEvent::getHandlerList,
             AreaEffectCloudApplyEvent::getHandlerList),
     /** Two animals breed or an animal is tamed. */
     BREED_TAME(123, EntityBreedEvent::getHandlerList,
             EntityTameEvent::getHandlerList),
-    /** An item entity spawns, the spawn event list holds its listeners. */
+    /** An item entity spawns. */
     ITEM_SPAWN(124, EntitySpawnEvent::getHandlerList),
     /** An item entity despawns of age. */
     ITEM_DESPAWN(125, ItemDespawnEvent::getHandlerList),
@@ -379,7 +379,7 @@ public enum GameEvent {
     /** An entity transforms or a slime splits. */
     TRANSFORM(131, EntityTransformEvent::getHandlerList,
             SlimeSplitEvent::getHandlerList),
-    /** A vehicle is created, destroyed, damaged, entered, left or collides. */
+    /** A vehicle is created. */
     VEHICLE(132, VehicleCreateEvent::getHandlerList,
             VehicleDestroyEvent::getHandlerList,
             VehicleEnterEvent::getHandlerList,
@@ -388,7 +388,7 @@ public enum GameEvent {
             EntityDismountEvent::getHandlerList,
             VehicleDamageEvent::getHandlerList,
             VehicleCollisionEvent::getHandlerList),
-    /** Vehicles moved, sent as batches. */
+    /** Vehicles moved. */
     VEHICLE_MOVE(133, VehicleMoveEvent::getHandlerList),
     /** A hanging entity is placed or breaks. */
     HANGING(134, HangingPlaceEvent::getHandlerList,
@@ -402,14 +402,14 @@ public enum GameEvent {
             PortalCreateEvent::getHandlerList,
             SpawnChangeEvent::getHandlerList,
             ClockTimeSkipEvent::getHandlerList),
-    /** A client pings the server list, on a network thread. */
+    /** A client pings the server list. */
     SERVER_PING(137, ServerListPingEvent::getHandlerList),
     /** A raid starts, spawns a wave, ends or stops. */
     RAID(138, RaidTriggerEvent::getHandlerList,
             RaidSpawnWaveEvent::getHandlerList,
             RaidFinishEvent::getHandlerList,
             RaidStopEvent::getHandlerList),
-    /** Queued records of batched events, Rust sends it without a flag. */
+    /** Queued records of batched events. */
     BATCH(139),
     /** A player sent its client options. */
     CLIENT_OPTIONS(140, PlayerClientOptionsChangeEvent::getHandlerList),
@@ -440,9 +440,9 @@ public enum GameEvent {
     CHUNK_ENTITIES(151, EntitiesLoadEvent::getHandlerList, EntitiesUnloadEvent::getHandlerList),
     /** A player spreads the carried item over menu slots. */
     INVENTORY_DRAG(152, InventoryDragEvent::getHandlerList),
-    /** A connection is about to finish its configuration, on a network worker. */
+    /** A connection is about to finish its configuration. */
     CONFIGURE(153, AsyncPlayerConnectionConfigureEvent::getHandlerList),
-    /** A client answered plugins during configuration or left it, Rust sends it without a flag. */
+    /** A client answered plugins during configuration or left it. */
     CONFIGURE_ANSWER(154);
 
     private final int id;
@@ -465,7 +465,7 @@ public enum GameEvent {
         return lists;
     }
 
-    /** Finds a kind by id, or null. */
+    /** Finds a kind by id. */
     public static GameEvent of(int id) {
         for (GameEvent e : values()) {
             if (e.id == id) {

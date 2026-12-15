@@ -1,7 +1,7 @@
 use crate::{Decode, Direction, Packet, State, read_varint};
 use std::fmt::Debug;
 
-/// One encoded sample packet, checked against vanilla codecs by the oracle.
+/// One encoded sample packet.
 #[derive(Debug, Clone)]
 pub struct Sample {
     /// Unique name.

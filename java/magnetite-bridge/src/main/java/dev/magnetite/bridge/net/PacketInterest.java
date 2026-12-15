@@ -4,7 +4,7 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
-/** The Minecraft packet classes plugin classes name, collected as each plugin class loads. */
+/** The Minecraft packet classes plugin classes name. */
 public final class PacketInterest {
 
     private static final String PROTOCOL = "net/minecraft/network/protocol/";
@@ -66,7 +66,7 @@ public final class PacketInterest {
         return all;
     }
 
-    /** Returns the wanted class names, internal form. */
+    /** Returns the wanted class names. */
     public static Set<String> names() {
         return NAMES;
     }

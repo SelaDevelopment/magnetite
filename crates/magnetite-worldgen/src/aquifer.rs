@@ -69,7 +69,7 @@ fn similarity(d1: i32, d2: i32) -> f64 {
     1.0 - (d2.wrapping_sub(d1)) as f64 / 25.0
 }
 
-// Similarity of two aquifers ten and twelve blocks away, the point fluid ticks start to matter.
+// Similarity of two aquifers ten and twelve blocks away.
 const FLOWING_UPDATE_SIMILARITY: f64 = 1.0 - (144 - 100) as f64 / 25.0;
 
 /// Decides fluids and air for blocks below the surface.

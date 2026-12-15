@@ -1,4 +1,4 @@
-// Block drops from loot tables, rolled by the shared vanilla loot evaluator.
+// Block drops from loot tables.
 
 use crate::items::stack;
 use crate::level::{Level, Pos};
@@ -19,9 +19,9 @@ use std::sync::{Arc, Mutex, OnceLock};
 pub struct LootParams<'a> {
     /// Tool used on the block.
     pub tool: Option<&'a ItemStack>,
-    /// Entity that broke the block, the this parameter.
+    /// Entity that broke the block.
     pub entity: Option<i32>,
-    /// Entity that clicked the block, the interacting entity parameter.
+    /// Entity that clicked the block.
     pub interacting: Option<i32>,
     /// Radius of the explosion that broke the block.
     pub explosion_radius: Option<f32>,
@@ -29,7 +29,7 @@ pub struct LootParams<'a> {
     pub be: Option<&'a BlockEntity>,
 }
 
-/// Items a block drops, from its loot table and the tool used, with no breaking entity.
+/// Items a block drops.
 pub fn drops(
     level: &mut dyn Level,
     state: u32,
@@ -64,7 +64,7 @@ pub fn drops_with(
     roll_path(level, &path, state, pos, params)
 }
 
-/// Rolls any loot table of the data pack by its path, such as loot_table/till/rooted_dirt.json.
+/// Rolls any loot table of the data pack by its path.
 pub fn roll_path(
     level: &mut dyn Level,
     path: &str,
@@ -77,7 +77,7 @@ pub fn roll_path(
     };
     let mut cx = Cx::new(level, state, pos, params, &table);
     let mut out = Vec::new();
-    // Tables naming a random sequence roll with it, the others with the level random.
+    // Tables naming a random sequence roll with it.
     let sequenced = roll_with_sequence(&table, &mut |r| {
         cx.rng = Some(r.clone());
         roll_table_raw(&mut cx, &table, &mut out);
@@ -118,9 +118,9 @@ struct Cx<'a, 'b> {
     state: u32,
     pos: Pos,
     params: &'a LootParams<'b>,
-    // The random sequence of the table, none uses the level random.
+    // The random sequence of the table.
     rng: Option<Rng>,
-    // Block tables always have a tool, the empty hand when none is given.
+    // Block tables always have a tool.
     has_tool: bool,
 }
 
@@ -159,7 +159,7 @@ impl<'a, 'b> Cx<'a, 'b> {
     }
 }
 
-// The broken block entity and the entities of the roll as the owners of slots, for slots entries.
+// The broken block entity and the entities of the roll as the owners of slots.
 struct BlockSlots<'a> {
     pos: Pos,
     be: Option<&'a BlockEntity>,
@@ -255,7 +255,7 @@ impl LootEnv for Cx<'_, '_> {
             "entity_properties" => {
                 let roles = self.roles();
                 let who = roles.iter().find(|(name, _)| c["entity"] == *name);
-                // No predicate holds for anyone, a predicate needs the entity.
+                // No predicate holds for anyone.
                 c.get("predicate")
                     .is_none_or(|p| who.is_some_and(|(_, g)| g.entity.matches(p)))
             }
@@ -342,7 +342,7 @@ pub(crate) fn cached(path: &str) -> Option<Arc<Value>> {
         .clone()
 }
 
-/// Items of a dynamic entry, read from a block entity.
+/// Items of a dynamic entry.
 pub fn dynamic_items(be: &BlockEntity, name: &str, out: &mut Vec<ItemStack>) {
     match name {
         "minecraft:sherds" => {
@@ -372,7 +372,7 @@ pub fn dynamic_items(be: &BlockEntity, name: &str, out: &mut Vec<ItemStack>) {
     }
 }
 
-// Block entity data to item components, by the vanilla component to tag names.
+// Block entity data to item components.
 fn copy_components(cx: &mut Cx<'_, '_>, f: &Value, s: &mut ItemStack) {
     let Some(be) = cx.params.be else {
         return;
@@ -644,7 +644,7 @@ mod oracle_tests {
         state
     }
 
-    // Block drops against the items vanilla rolled with the same randoms, from the LootDump oracle tool.
+    // Block drops against the items vanilla rolled with the same randoms.
     #[test]
     fn block_drops_match_vanilla() {
         let path = concat!(

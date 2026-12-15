@@ -14,7 +14,7 @@ import org.bukkit.block.data.Waterlogged;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** The fluid of a block, with height and flow read from the world. */
+/** The fluid of a block. */
 public final class MagnetiteFluidData implements FluidData {
 
     // Kind of the block query that reads a fluid.
@@ -30,7 +30,7 @@ public final class MagnetiteFluidData implements FluidData {
         this.source = source;
     }
 
-    // The reply of a fluid query, type, amount, source, falling, height and flow.
+    // The reply of a fluid query.
     private record Read(String type, int amount, boolean source, double height, double[] flow) {
     }
 
@@ -52,13 +52,13 @@ public final class MagnetiteFluidData implements FluidData {
     }
 
     private static Fluid fluid(String key) {
-        // Flowing fluids have no type of their own since 26.4, so a flowing name means the fluid itself.
+        // Flowing fluids have no type of their own since 26.4.
         NamespacedKey k = NamespacedKey.fromString(key.replace(":flowing_", ":"));
         Fluid f = k == null ? null : Registry.FLUID.get(k);
         return f != null ? f : Fluid.EMPTY;
     }
 
-    /** Reads the fluid of a block of a world, empty when Rust cannot answer. */
+    /** Reads the fluid of a block of a world. */
     static FluidData of(MagnetiteWorld world, int x, int y, int z) {
         Read r = read(world, x, y, z);
         return r == null ? new MagnetiteFluidData(Fluid.EMPTY, 0, false)
@@ -79,7 +79,7 @@ public final class MagnetiteFluidData implements FluidData {
             if (legacy == 0) {
                 return new MagnetiteFluidData(water ? Fluid.WATER : Fluid.LAVA, 8, true);
             }
-            // Falling fluid is full, others lose one per level like the legacy level.
+            // Falling fluid is full.
             int amount = legacy >= 8 ? 8 : 8 - legacy;
             return new MagnetiteFluidData(water ? Fluid.WATER : Fluid.LAVA, amount, false);
         }

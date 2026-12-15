@@ -1,4 +1,4 @@
-// Saved data a mob adds on top of the common entity fields, in the vanilla format.
+// Saved data a mob adds on top of the common entity fields.
 
 use super::{Mob, Species};
 use crate::entity::Entity;
@@ -128,7 +128,7 @@ pub fn is_animal(name: &str) -> bool {
     )
 }
 
-/// True for vanilla TamableAnimal types, saved with an owner and a sitting flag.
+/// True for vanilla TamableAnimal types.
 pub fn is_tamable(name: &str) -> bool {
     matches!(
         short(name),
@@ -212,7 +212,7 @@ const GENES: &[&str] = &[
     "aggressive",
 ];
 
-// Variants, colors and flags that live in synched data, by type.
+// Variants, colors and flags that live in synched data.
 const SLOTS: &[Slot] = &[
     slot(&["wolf"], "CollarColor", 21, Field::Dye),
     slot(
@@ -389,7 +389,7 @@ fn index_of(names: &[&str], t: &Tag) -> Option<i32> {
     names.iter().position(|n| *n == s).map(|i| i as i32)
 }
 
-// The saved form of one slot, none when the slot is unset or has no saved form.
+// The saved form of one slot.
 fn slot_to_tag(field: Field, v: &MetaValue) -> Option<Tag> {
     Some(match (field, v) {
         (Field::Holder(reg, _), v) => {
@@ -415,7 +415,7 @@ fn slot_to_tag(field: Field, v: &MetaValue) -> Option<Tag> {
     })
 }
 
-// The synched value of one saved slot, none when the saved form does not parse.
+// The synched value of one saved slot.
 fn tag_to_slot(field: Field, t: &Tag, cur: Option<&MetaValue>) -> Option<MetaValue> {
     let num = || t.as_i64();
     Some(match field {
@@ -573,7 +573,7 @@ fn villager_data_of(t: &Tag) -> VillagerData {
     }
 }
 
-// Synched data slot of the villager data, for villagers and zombie villagers.
+// Synched data slot of the villager data.
 fn villager_data_slot(name: &str) -> Option<u8> {
     match short(name) {
         "villager" => Some(magnetite_data::entity_data::villager::DATA_VILLAGER_DATA.index),
@@ -585,7 +585,7 @@ fn villager_data_slot(name: &str) -> Option<u8> {
 }
 
 impl<P> Entity<P> {
-    /// Saved form of one synched data field by its saved key, such as variant.
+    /// Saved form of one synched data field by its saved key.
     pub(crate) fn synched_saved(&self, key: &str) -> Option<Tag> {
         let s = slots_of(self.kind.name).find(|s| s.key == key)?;
         slot_to_tag(s.field, self.meta.get(s.index)?)
@@ -889,7 +889,7 @@ impl<P> Entity<P> {
         self.load_carried(tag);
     }
 
-    /// Sets the owner a tamed animal remembers across saves, and marks it tamed.
+    /// Sets the owner a tamed animal remembers across saves.
     pub fn set_owner_uuid(&mut self, owner: uuid::Uuid) {
         self.meta.set(
             tamable_animal::DATA_OWNERUUID_ID.index,
@@ -931,7 +931,7 @@ impl Mob {
     /// Vanilla mob fields filled in when neither the server nor the load set them.
     pub(crate) fn save_defaults(&self, kind: &EntityTypeInfo, tag: &mut Compound) {
         if self.species == Species::Cube {
-            // The squish animation flag is not modelled, a load keeps the saved one.
+            // The squish animation flag is not modelled.
             tag.entry("wasOnGround".into()).or_insert(Tag::from(false));
         }
         if matches!(
@@ -944,7 +944,7 @@ impl Mob {
             tag.entry("Patrolling".into()).or_insert(Tag::from(false));
         }
         let default_max = kind.attribute("max_health").unwrap_or(20.0) as f32;
-        // With plugin modifiers the field holds the final value, the list keeps the base.
+        // With plugin modifiers the field holds the final value.
         let max_base = self
             .attrs
             .as_ref()

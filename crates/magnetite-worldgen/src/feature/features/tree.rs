@@ -172,7 +172,7 @@ struct Ctx<'a> {
     placed: Placed,
 }
 
-// Trees write with the known shape flag, so their blocks ask for no post processing.
+// Trees write with the known shape flag.
 fn set_trunk(c: &mut Ctx, r: &mut Region, q: Pos, s: u32) {
     c.placed.trunks.insert(q);
     r.set_known_shape(q, s);
@@ -1411,7 +1411,7 @@ impl Root {
     }
 }
 
-// A bee that has been inside its nest for some ticks, in the saved form.
+// A bee that has been inside its nest for some ticks.
 fn bee(ticks_in_hive: i32) -> Tag {
     let mut kind = Compound::new();
     kind.insert("id".into(), Tag::from("minecraft:bee"));

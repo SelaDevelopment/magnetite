@@ -13,7 +13,7 @@ import java.util.Set;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-/** Checks which hidden members are found and opened, on classes of the test. */
+/** Checks which hidden members are found and opened. */
 class PluginAccessTest {
 
     private static final String PREFIX = "dev/magnetite/bridge/vanilla/PluginAccessTest$";

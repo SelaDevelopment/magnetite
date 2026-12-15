@@ -8,7 +8,7 @@ import java.lang.management.ManagementFactory;
 import java.lang.management.MemoryMXBean;
 import java.lang.management.MemoryUsage;
 
-// Tells Rust once a second how much memory the JVM holds, for the memory command.
+// Tells Rust once a second how much memory the JVM holds.
 final class JavaMemoryReport {
     static final int JAVA_MEMORY = 163;
     private static final int EVERY = 20;
@@ -32,7 +32,7 @@ final class JavaMemoryReport {
         HostCall.call(JAVA_MEMORY, 0, report);
     }
 
-    // Direct and mapped buffers, plus Netty memory the JVM pools do not count.
+    // Direct and mapped buffers.
     private static long buffers() {
         long total = 0;
         for (BufferPoolMXBean pool : ManagementFactory.getPlatformMXBeans(BufferPoolMXBean.class)) {

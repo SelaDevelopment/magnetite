@@ -1,7 +1,7 @@
 description = "Generates abstract Bukkit API base classes for magnetite-bridge by reflection over paper-api."
 
 dependencies {
-    // Reflected over at generation time, never linked against.
+    // Reflected over at generation time.
     runtimeOnly("io.papermc.paper:paper-api:${property("paperApiVersion")}")
 }
 

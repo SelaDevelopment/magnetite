@@ -1,4 +1,4 @@
-// The general World, Block and Chunk API of plugins for ABI 4 host call ops 85 to 91.
+// The general World.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -112,7 +112,7 @@ mod settings {
     pub const SET_WEATHER_TIME: i32 = 7;
 }
 
-/// Mob categories with spawn settings, in the order of the spawning module.
+/// Mob categories with spawn settings.
 const CATEGORIES: usize = 7;
 
 /// Spawn limits, ticks between spawn tries and spawn flags of one world.
@@ -134,13 +134,13 @@ impl Default for PluginSpawn {
 }
 
 impl PluginSpawn {
-    /// The limit a plugin set for a category, none for the vanilla cap.
+    /// The limit a plugin set for a category.
     pub fn limit(&self, cat: usize) -> Option<i32> {
         let v = self.limits[cat].load(Ordering::Relaxed);
         (v >= 0).then_some(v)
     }
 
-    /// Ticks between spawn tries of a category, zero for never.
+    /// Ticks between spawn tries of a category.
     pub fn ticks(&self, cat: usize) -> u64 {
         self.ticks[cat].load(Ordering::Relaxed)
     }
@@ -234,11 +234,11 @@ pub(crate) struct LevelOps {
     forced: HashMap<u8, BTreeSet<[i32; 2]>>,
     /// Spawn settings per world as plugins see them.
     spawn: HashMap<u8, SpawnSettings>,
-    /// Clear, rain and thunder timers of the weather as of the last commit.
+    /// Clear.
     weather: [i32; 3],
 }
 
-/// Chunks plugin tickets keep loaded, each ticket with two rings around it.
+/// Chunks plugin tickets keep loaded.
 pub(crate) fn ticket_area(tickets: &BTreeMap<ChunkPos, BTreeSet<String>>) -> HashSet<ChunkPos> {
     let mut out = HashSet::new();
     for c in tickets.keys() {
@@ -263,14 +263,14 @@ fn state_arg(r: &mut WireReader<'_>) -> Result<u32, i32> {
     Ok(s)
 }
 
-// A face of the Bukkit order down, up, north, south, west, east, none for the block itself.
+// A face of the Bukkit order down.
 fn face(i: i32) -> Option<Dir> {
     usize::try_from(i)
         .ok()
         .and_then(|i| Dir::ALL.get(i).copied())
 }
 
-// Runs a change in the main window now, none when the game is not bound to this thread.
+// Runs a change in the main window now.
 fn now<R>(f: impl FnOnce(&mut Game) -> R) -> Option<R> {
     world_access::game_mut(f)
 }
@@ -423,7 +423,7 @@ impl GameHost {
         }
     }
 
-    // A lightning bolt that joins the world in the next main window, its record right away.
+    // A lightning bolt that joins the world in the next main window.
     fn lightning(
         &self,
         dim: u8,
@@ -766,7 +766,7 @@ impl GameHost {
                     self.queue(Work::Hardcore(dim, on));
                 }
             }
-            // The day clock of the worlds, its rate like a world clock.
+            // The day clock of the worlds.
             settings::CLOCK_RATE => {
                 let rate = now(|g| g.world.clock_rate).ok_or(NOT_NOW)?;
                 w.int(rate.to_bits() as i32);
@@ -806,7 +806,7 @@ impl GameHost {
     }
 }
 
-// Reads a chunk of a world, loading it first in the main window like a Paper sync load.
+// Reads a chunk of a world.
 fn read_chunk<R>(
     dim: u8,
     at: [i32; 2],
@@ -820,7 +820,7 @@ fn read_chunk<R>(
     }
 }
 
-// Makes the chunks of a read loaded, true when the thread may read them all.
+// Makes the chunks of a read loaded.
 fn readable(dim: u8, chunks: &[ChunkPos]) -> Result<(), i32> {
     let mut missing = Vec::new();
     for c in chunks {
@@ -924,7 +924,7 @@ fn block_query(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<()
     Ok(())
 }
 
-// Power facts of a block, direct and indirect, per face or for the whole block.
+// Power facts of a block.
 fn power(l: &dyn Level, pos: Pos, side: Option<Dir>) -> [i32; 5] {
     use magnetite_block::redstone::{direct_signal_to, has_neighbor_signal, has_signal, signal};
     let wire = |s: u32| {
@@ -996,7 +996,7 @@ pub(crate) fn suffocating(state: u32) -> bool {
         return v;
     }
     let data = block_data::of_state(state);
-    // Leaves, copper grates and shulker boxes never suffocate, pistons only while retracted.
+    // Leaves, copper grates and shulker boxes never suffocate.
     if data.is_a("LeavesBlock")
         || data.is_a("WeatheringCopperGrateBlock")
         || short.ends_with("_grate")
@@ -1013,7 +1013,7 @@ pub(crate) fn suffocating(state: u32) -> bool {
         && magnetite_data::blocks::collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
 }
 
-// The fluid at a block, with its type, amount, flags, height and flow.
+// The fluid at a block.
 fn fluid(dim: u8, pos: Pos, w: &mut WireWriter) {
     use magnetite_block::ticking::fluid;
     let (name, amount, source, falling, height, flow) =
@@ -1072,7 +1072,7 @@ fn climate(dim: u8, pos: Pos, given: Option<(u32, i32)>, w: &mut WireWriter) -> 
     Ok(())
 }
 
-// An explosion of the plugin API. Without a source every block drops, else mob griefing decides.
+// An explosion of the plugin API. Without a source every block drops.
 fn plugin_explosion(
     at: [f64; 3],
     power: f32,
@@ -1154,7 +1154,7 @@ fn locate_op(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), 
                             names.contains(&b.name[..]).then(|| b.name.to_string())
                         })
                     }
-                    // A flat world has one biome, found at the first sample like a fixed source.
+                    // A flat world has one biome.
                     None => {
                         let name =
                             magnetite_data::biomes::names().get(g.generator.biome() as usize)?;
@@ -1181,7 +1181,7 @@ fn locate_op(dim: u8, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), 
     Ok(())
 }
 
-// Points of interest of some types around a block. Occupancy zero any, one free, two taken.
+// Points of interest of some types around a block. Occupancy zero any.
 fn poi_search(
     dim: u8,
     origin: Pos,
@@ -1233,7 +1233,7 @@ fn poi_search(
     Ok(())
 }
 
-// Grows a configured feature at a block. Captured, changes go back to the plugin.
+// Grows a configured feature at a block.
 fn tree(dim: u8, pos: Pos, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let feature = r.str().ok_or(-1)?.to_owned();
     let seed = r.long().ok_or(-1)?;
@@ -1271,7 +1271,7 @@ fn tree(dim: u8, pos: Pos, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result
     Ok(())
 }
 
-// Every structure name of a list, tags written with a leading hash expanded.
+// Every structure name of a list.
 fn expand_structures(names: &[String]) -> Vec<String> {
     let mut out = Vec::new();
     for n in names {
@@ -1313,7 +1313,7 @@ fn structures_of_type(types: &[String]) -> Vec<String> {
         .collect()
 }
 
-// The closest structure start among names within a chunk radius, accepted by the name check.
+// The closest structure start among names within a chunk radius.
 fn nearest_structure(
     generator: &magnetite_worldgen::WorldGenerator,
     names: &[String],
@@ -1338,7 +1338,7 @@ fn nearest_structure(
     best.map(|(_, p, n)| (p, n))
 }
 
-/// Heights a biome search tries, from the origin outwards in steps.
+/// Heights a biome search tries.
 fn out_from_origin(origin: i32, lower: i32, upper: i32, step: i32) -> Vec<i32> {
     let o = origin.clamp(lower, upper);
     let mut out = Vec::new();
@@ -1362,7 +1362,7 @@ fn out_from_origin(origin: i32, lower: i32, upper: i32, step: i32) -> Vec<i32> {
     out
 }
 
-/// Columns of a square spiral around the origin, east then south first.
+/// Columns of a square spiral around the origin.
 fn spiral(radius: i32) -> Vec<[i32; 2]> {
     // East, south, west, north as x and z steps.
     const DIRS: [[i32; 2]; 4] = [[1, 0], [0, 1], [-1, 0], [0, -1]];
@@ -1388,7 +1388,7 @@ fn spiral(radius: i32) -> Vec<[i32; 2]> {
     out
 }
 
-/// The first biome a search finds, spiralling out and trying heights.
+/// The first biome a search finds.
 fn closest_biome(
     origin: Pos,
     radius: i32,
@@ -1409,7 +1409,7 @@ fn closest_biome(
     None
 }
 
-// Block classes that handle a use with or without an item, the check Paper makes on a class.
+// Block classes that handle a use with or without an item.
 const INTERACTABLE: &[&str] = &[
     "AbstractBedBlock",
     "AbstractCauldronBlock",
@@ -1484,7 +1484,7 @@ const SHAPED_LATER: &[&str] = &[
     "ScaffoldingBlock",
 ];
 
-// Push reaction ids in the order of the vanilla PushReaction, which PistonMoveReaction shares.
+// Push reaction ids in the order of the vanilla PushReaction.
 fn push_id(state: u32) -> i32 {
     use magnetite_block::redstone::Push;
     match magnetite_block::redstone::push_reaction(state) {
@@ -1496,7 +1496,7 @@ fn push_id(state: u32) -> i32 {
     }
 }
 
-/// Op 85, per block in registry order its name, physics values, fact bits and push reaction.
+/// Op 85.
 fn block_facts(w: &mut WireWriter) {
     use magnetite_data::block_data;
     {
@@ -1552,7 +1552,7 @@ fn block_facts(w: &mut WireWriter) {
 }
 
 impl Game {
-    // One block action now, the result of bone meal. None for an unknown action.
+    // One block action now. None for an unknown action.
     fn block_act(&mut self, pos: Pos, kind: i32, face: Dir) -> Option<bool> {
         self.ensure_chunk(crate::dimension::chunk_of(pos));
         self.with_level(|l| {
@@ -1669,7 +1669,7 @@ impl Game {
         center
     }
 
-    // A game event of a plugin, heard by listeners at the next flush.
+    // A game event of a plugin.
     fn plugin_game_event(
         &mut self,
         event: magnetite_entity::gameevent::GameEvent,
@@ -1680,7 +1680,7 @@ impl Game {
         self.queue_game_event(Emission::new(event, pos).by(source.map(Source::by_id)));
     }
 
-    // Adds or removes a forced chunk like the forceload command, loading it when added.
+    // Adds or removes a forced chunk like the forceload command.
     fn set_forced(&mut self, dim: u8, at: [i32; 2], on: bool) {
         let active = self.dims.active == dim;
         let Some(x) = self.dims.extra_mut(dim) else {
@@ -1715,7 +1715,7 @@ impl Game {
             })
     }
 
-    // Unloads a chunk nothing else holds, saving it unless told not to.
+    // Unloads a chunk nothing else holds.
     fn plugin_unload(&mut self, dim: u8, at: ChunkPos, save: bool) -> bool {
         self.with_dim(dim, |g| {
             if !g.chunks.contains_key(&at) {
@@ -1736,7 +1736,7 @@ impl Game {
         .unwrap_or(false)
     }
 
-    // Plugins read the loaded chunks of the overworld from a mirror, so a change shows at once.
+    // Plugins read the loaded chunks of the overworld from a mirror.
     fn mirror_loaded(&self, dim: u8, at: ChunkPos, loaded: bool) {
         if dim != crate::dimension::OVERWORLD {
             return;
@@ -1755,7 +1755,7 @@ impl Game {
         *mirror = std::sync::Arc::new(keys);
     }
 
-    // Loads a chunk now, generating it only when asked.
+    // Loads a chunk now.
     fn plugin_load(&mut self, dim: u8, at: ChunkPos, generate: bool) -> bool {
         self.with_dim(dim, |g| {
             if g.chunks.contains_key(&at) {
@@ -1772,7 +1772,7 @@ impl Game {
         .unwrap_or(false)
     }
 
-    // Changes the saved fields of a chunk, loading it first.
+    // Changes the saved fields of a chunk.
     fn with_chunk_meta(
         &mut self,
         dim: u8,
@@ -1789,7 +1789,7 @@ impl Game {
         });
     }
 
-    // Load level of a chunk, zero unloaded, one border, three entity ticking.
+    // Load level of a chunk.
     fn load_level(&mut self, dim: u8, at: ChunkPos) -> i32 {
         self.with_dim(dim, |g| {
             if !g.chunks.contains_key(&at) {
@@ -1823,7 +1823,7 @@ impl Game {
         }
     }
 
-    // One weather timer, zero clear, one rain and two thunder.
+    // One weather timer.
     fn set_weather_time(&mut self, field: i32, ticks: i32) {
         let w = &mut self.world.weather;
         match field {

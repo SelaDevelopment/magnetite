@@ -44,7 +44,7 @@ pub enum Special {
         /// Beached variant.
         beached: bool,
     },
-    /// End city piece, true when it overwrites air.
+    /// End city piece.
     EndCity(bool),
     /// Nether fossil that may add a dried ghast.
     NetherFossil,
@@ -73,7 +73,7 @@ pub struct TemplatePiece {
     pub integrity: Option<f32>,
     /// Piece specific settings.
     pub special: Special,
-    /// Height chosen on first placement, kept for later chunks.
+    /// Height chosen on first placement.
     pub adjusted: Arc<Mutex<Option<i32>>>,
 }
 

@@ -10,7 +10,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import org.jspecify.annotations.Nullable;
 
-/** The name to UUID cache Rust keeps in usercache.json, and its profile service lookups. */
+/** The name to UUID cache Rust keeps in usercache.json. */
 public final class NameCache {
 
     private static final int BY_NAME = 0;
@@ -25,7 +25,7 @@ public final class NameCache {
         return thread;
     });
 
-    /** An account, its UUID and its canonical name. */
+    /** An account. */
     public record Account(UUID id, String name) {
     }
 
@@ -53,7 +53,7 @@ public final class NameCache {
         return new Account(new UUID(in.i64(), in.i64()), name);
     }
 
-    /** The cached account of a name, expired or not, never waiting. */
+    /** The cached account of a name. */
     public static @Nullable Account cached(String name) {
         if (!available()) {
             return null;
@@ -61,7 +61,7 @@ public final class NameCache {
         return account(HostCall.call(HostCall.PROFILE_CACHE, 0, new Wire.Writer().i32(BY_NAME).text(name).toBytes()));
     }
 
-    /** The cached name of an account, never waiting. */
+    /** The cached name of an account. */
     public static @Nullable String nameOf(UUID id) {
         if (!available()) {
             return null;
@@ -75,7 +75,7 @@ public final class NameCache {
         return in.i32() == 0 ? null : in.text();
     }
 
-    /** The accounts the cache file keeps, most recently used first. */
+    /** The accounts the cache file keeps. */
     public static List<Account> entries() {
         List<Account> out = new ArrayList<>();
         if (!available()) {
@@ -94,7 +94,7 @@ public final class NameCache {
         return out;
     }
 
-    /** Fetches a profile with signed textures from the session server, blocking the caller. */
+    /** Fetches a profile with signed textures from the session server. */
     public static @Nullable Fetched fetch(UUID id) {
         if (!available()) {
             return null;
@@ -113,7 +113,7 @@ public final class NameCache {
         return new Fetched(found, name, PlayerProfiles.readProperties(in));
     }
 
-    /** The former name of a renamed joining player, taken once for the join message. */
+    /** The former name of a renamed joining player. */
     public static @Nullable String takeFormerName(UUID id) {
         if (!available()) {
             return null;
@@ -128,7 +128,7 @@ public final class NameCache {
         return in.i32() == 0 ? null : in.text();
     }
 
-    /** Resolves a name, where a miss asks the profile service and blocks. */
+    /** Resolves a name. */
     public static @Nullable Account lookup(String name) {
         if (!available()) {
             return null;

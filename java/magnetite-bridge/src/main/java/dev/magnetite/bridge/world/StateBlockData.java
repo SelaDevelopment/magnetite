@@ -50,7 +50,7 @@ public final class StateBlockData implements InvocationHandler {
 
     private final BlockStates.Info info;
     private volatile int state;
-    // Properties the plugin set or named, bit per property position.
+    // Properties the plugin set or named.
     private volatile long specified;
 
     private StateBlockData(BlockStates.Info info, int state, long specified) {
@@ -59,13 +59,13 @@ public final class StateBlockData implements InvocationHandler {
         this.specified = specified;
     }
 
-    /** Creates the data of a state as the world reports it, every property specified. */
+    /** Creates the data of a state as the world reports it. */
     public static @Nullable BlockData ofState(int state) {
         BlockStates.Info info = BlockStates.ofState(state);
         return info == null ? null : create(info, state, -1L);
     }
 
-    /** Creates the default state of a block, no property specified. */
+    /** Creates the default state of a block. */
     public static BlockData ofMaterial(Material material) {
         BlockStates.Info info = material.isBlock() ? BlockStates.of(material) : null;
         if (info == null) {
@@ -293,7 +293,7 @@ public final class StateBlockData implements InvocationHandler {
         String name = method.getName();
         Class<?>[] types = method.getParameterTypes();
         Class<?> returns = method.getReturnType();
-        // Faces first, their names clash with the single property rules.
+        // Faces first.
         if (types.length == 1 && types[0] == BlockFace.class) {
             String property = faceName((BlockFace) args[0]);
             switch (name) {
@@ -447,7 +447,7 @@ public final class StateBlockData implements InvocationHandler {
                 if (other == null || other.info != info) {
                     return false;
                 }
-                // The filter is the argument, its named properties must equal ours.
+                // The filter is the argument.
                 for (int p = 0; p < info.count(); p++) {
                     if ((other.specified & (1L << p)) != 0 && other.info.valueIndex(other.state, p)
                             != info.valueIndex(state, p)) {
@@ -538,7 +538,7 @@ public final class StateBlockData implements InvocationHandler {
         return i < 0 ? face : HORIZONTAL[(i + steps) % 4];
     }
 
-    // Flips a face for a mirror, 1 swaps north and south, 2 swaps east and west.
+    // Flips a face for a mirror.
     private static String flip(String face, int mirror) {
         if (mirror == 1) {
             return face.equals("north") ? "south" : face.equals("south") ? "north" : face;
@@ -668,7 +668,7 @@ public final class StateBlockData implements InvocationHandler {
         return out;
     }
 
-    /** Lists the property names and values of a state, for diagnostics. */
+    /** Lists the property names and values of a state. */
     public static Map<String, String> properties(int state) {
         Map<String, String> out = new HashMap<>();
         BlockStates.Info info = BlockStates.ofState(state);

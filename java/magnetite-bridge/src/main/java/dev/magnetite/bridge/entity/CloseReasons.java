@@ -15,7 +15,7 @@ public final class CloseReasons {
     private CloseReasons() {
     }
 
-    /** Returns the number of a reason, minus one for an unknown one. */
+    /** Returns the number of a reason. */
     public static int code(InventoryCloseEvent.Reason reason) {
         return CODES.indexOf(reason);
     }

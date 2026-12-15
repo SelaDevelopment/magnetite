@@ -1,4 +1,4 @@
-// Fish, axolotls and tadpoles caught in a water bucket and let out again.
+// Fish.
 
 use crate::entity::Entity;
 use crate::item_info::patched;
@@ -59,7 +59,7 @@ fn int<P>(e: &Entity<P>, index: u8) -> i32 {
     }
 }
 
-/// The bucket item a mob type goes into, none for mobs a water bucket does not catch.
+/// The bucket item a mob type goes into.
 pub fn bucket_item(kind: &str) -> Option<&'static str> {
     Some(match short(kind) {
         "cod" => "minecraft:cod_bucket",
@@ -81,7 +81,7 @@ pub fn pickup_sound(kind: &str) -> &'static str {
     }
 }
 
-/// The sound of a bucket letting a mob out, the empty sound of its MobBucketItem.
+/// The sound of a bucket letting a mob out.
 pub fn empty_sound(kind: &str) -> &'static str {
     match short(kind) {
         "axolotl" => "minecraft:item.bucket.empty_axolotl",
@@ -97,7 +97,7 @@ fn component(stack: &mut ItemStack, name: &str, value: ComponentValue) {
         .push(TypedComponent::named(name, value));
 }
 
-// Tropical fish parts as their components see them, unknown ids fall back like the id maps.
+// Tropical fish parts as their components see them.
 fn fish_parts(variant: i32) -> (i32, i32, i32) {
     let pattern = variant & 0xffff;
     let pattern = if PATTERNS.contains(&pattern) {
@@ -172,7 +172,7 @@ pub fn fish_bucket<P>(e: &Entity<P>) -> Option<ItemStack> {
             data.insert("AgeLocked".into(), Tag::Byte(i8::from(locked)));
         }
         "tadpole" => {
-            // A tadpole counts its own age toward a frog, not the age of a baby animal.
+            // A tadpole counts its own age toward a frog.
             let age = e.tadpole_age().unwrap_or(0);
             data.insert("Age".into(), Tag::Int(age));
             let locked = flag(e, tadpole::AGE_LOCKED.index);

@@ -127,7 +127,7 @@ fn attached_update_shape(level: &dyn Level, s: u32, pos: Pos, dir: Dir) -> u32 {
     }
 }
 
-/// Flips a lever like a player pull, used by explosions and arrows too.
+/// Flips a lever like a player pull.
 pub fn pull_lever(level: &mut dyn Level, s: u32, pos: Pos) {
     pull_lever_by(level, s, pos, None);
 }
@@ -675,7 +675,7 @@ fn rod_neighbors(level: &mut dyn Level, s: u32, pos: Pos) {
     update_neighbors_at(level, offset(pos, front), block_id(s));
 }
 
-/// A lightning bolt struck the rod, powers it for eight ticks.
+/// A lightning bolt struck the rod.
 pub fn lightning_rod_struck(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     if !state::has(s, "powered") || !state::name(s).ends_with("lightning_rod") {
@@ -832,7 +832,7 @@ fn tripwire_check(level: &mut dyn Level, pos: Pos, entities: &[EntityRef]) {
     }
 }
 
-/// An entity entered or left a tripwire, the game calls this for tripwire blocks.
+/// An entity entered or left a tripwire.
 pub fn tripwire_entity_changed(level: &mut dyn Level, pos: Pos, entity: &EntityRef) {
     let s = level.block(pos);
     if is_wire(s) && !state::flag(s, "powered") && !level.has_scheduled_tick(pos, block_id(s)) {
@@ -1161,7 +1161,7 @@ fn button_for(prefix: &str) -> &'static Button {
     }
 }
 
-/// An explosion hit a block, levers flip, buttons press and bells ring.
+/// An explosion hit a block.
 pub fn explosion_hit(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     let name = state::name(s);

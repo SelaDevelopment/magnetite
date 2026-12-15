@@ -1,4 +1,4 @@
-// Melee combat, with enchantment effects.
+// Melee combat.
 
 mod aim;
 mod allies;
@@ -47,15 +47,15 @@ use std::sync::atomic::Ordering;
 pub(crate) struct Melee {
     /// Ticks since the last swing.
     pub ticker: i32,
-    /// Main hand stack of the last tick, another item resets the ticker.
+    /// Main hand stack of the last tick.
     pub last_main: ItemStack,
-    /// Ground state when the last tick ended, before the newest movement arrived.
+    /// Ground state when the last tick ended.
     pub ground_before: bool,
     /// Position when the last tick ended.
     pub last_pos: Option<Vec3>,
     /// Movement of the last tick.
     pub known_movement: Vec3,
-    /// Worn and held stacks the modifiers were made from, feet to head then both hands.
+    /// Worn and held stacks the modifiers were made from.
     pub worn: [ItemStack; 8],
     /// Location effects that are active.
     pub active: Vec<ActiveEffect>,
@@ -69,9 +69,9 @@ pub(crate) struct Melee {
     pub has_tick: bool,
     /// Some worn enchantment grants damage immunity.
     pub has_immunity: bool,
-    /// Ticks the player has lived, for periodic tick conditions.
+    /// Ticks the player has lived.
     pub age: i32,
-    /// Enchantment attribute modifiers added from worn items, by attribute and id.
+    /// Enchantment attribute modifiers added from worn items.
     pub enchant_mods: Vec<(String, String)>,
     /// A mace smash on a grounded victim asks for block particles at the next landing.
     pub smash_particles: bool,
@@ -108,7 +108,7 @@ pub(crate) fn in_lease<R>(
     f(&arena)
 }
 
-/// Block and entity reach of a player, creative players reach further.
+/// Block and entity reach of a player.
 pub(crate) fn click_reach(e: &GameEntity) -> (f64, f64) {
     let Some(p) = e.player() else {
         return (0.0, 0.0);
@@ -120,7 +120,7 @@ pub(crate) fn click_reach(e: &GameEntity) -> (f64, f64) {
     )
 }
 
-/// What a player looks at, up to a distance for blocks and one for entities.
+/// What a player looks at.
 pub(crate) fn aim(ctx: &crate::packets::PlayerCtx<'_, '_, '_>, blocks: f64, entities: f64) -> Aim {
     in_lease(ctx.lease, ctx.shared, |a| {
         aim::aim(a, ctx.player, blocks, entities)
@@ -133,7 +133,7 @@ pub(crate) fn stab_action(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
     in_lease(ctx.lease, ctx.shared, |a| spear::stab(a, player, effects));
 }
 
-/// A kinetic weapon starts its charge, with its use sound for others.
+/// A kinetic weapon starts its charge.
 pub(crate) fn start_charge(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, item: &ItemStack) {
     spear::start_charge(ctx.player, item, &mut ctx.out.effects);
 }
@@ -207,7 +207,7 @@ fn mode_name(m: GameMode) -> &'static str {
     }
 }
 
-/// An entity as enchantment conditions see it, a player with its gear, food and game mode.
+/// An entity as enchantment conditions see it.
 pub(crate) fn loot_of(e: &GameEntity) -> LootEntity {
     let mut out = e.loot_entity();
     if let Some(p) = e.player() {
@@ -227,7 +227,7 @@ pub(crate) fn loot_of(e: &GameEntity) -> LootEntity {
     out
 }
 
-/// The damage behind a melee hit as conditions see it, the attacker hits directly.
+/// The damage behind a melee hit as conditions see it.
 pub(crate) fn melee_attack(src: &DamageSource, attacker: &LootEntity) -> LootAttack {
     let player = (attacker.kind == "minecraft:player").then(|| attacker.clone());
     LootAttack {

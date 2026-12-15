@@ -24,7 +24,7 @@ pub struct SoundData {
 #[derive(Debug, Clone, Copy)]
 pub struct BlockData {
     chain: &'static [u16],
-    /// Time to break by hand, negative for unbreakable.
+    /// Time to break by hand.
     pub destroy_time: f32,
     pub explosion_resistance: f32,
     /// Drops need the right tool.
@@ -53,11 +53,11 @@ impl BlockData {
     pub fn sound(&self) -> &'static SoundData {
         &SOUNDS[self.sound as usize]
     }
-    /// Item registry name of the block, none for blocks without an item.
+    /// Item registry name of the block.
     pub fn item(&self) -> Option<&'static str> {
         (!self.item.is_empty()).then_some(self.item)
     }
-    /// Block entity type name, none when the block has no block entity.
+    /// Block entity type name.
     pub fn block_entity(&self) -> Option<&'static str> {
         (!self.block_entity.is_empty()).then_some(self.block_entity)
     }
@@ -84,7 +84,7 @@ pub fn is_a(state: u32, class: &str) -> bool {
     of_state(state).is_a(class)
 }
 
-/// Break time by hand, negative for unbreakable.
+/// Break time by hand.
 pub fn destroy_time(state: u32) -> f32 {
     of_state(state).destroy_time
 }

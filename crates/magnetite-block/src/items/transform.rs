@@ -63,7 +63,7 @@ fn predicate(level: &dyn Level, pos: Pos, p: &Value) -> bool {
     }
 }
 
-// The state a provider gives for the block at a position, none when nothing applies.
+// The state a provider gives for the block at a position.
 fn provide(level: &dyn Level, pos: Pos, old: u32, v: &Value) -> Option<u32> {
     if v.get("id").is_some() {
         return state_from_json(v);
@@ -108,7 +108,7 @@ pub(crate) fn table(v: &Value) -> Option<Arc<Value>> {
     }
 }
 
-// The first transform that applies to a block clicked on a face, with the state it makes.
+// The first transform that applies to a block clicked on a face.
 fn find<'a>(
     level: &dyn Level,
     pos: Pos,
@@ -133,19 +133,19 @@ fn find<'a>(
     None
 }
 
-// True when a transformer would change the block, without changing anything.
+// True when a transformer would change the block.
 pub(crate) fn would_transform(level: &dyn Level, pos: Pos, face: Dir, table: &Value) -> bool {
     find(level, pos, level.block(pos), face, table).is_some()
 }
 
-// Who runs a transformer, a player or a dispenser without one.
+// Who runs a transformer.
 pub(crate) struct User<'a> {
     pub player: Option<i32>,
     pub creative: bool,
     pub item: &'a mut ItemStack,
 }
 
-// Runs a transformer on a block, true when it changed it.
+// Runs a transformer on a block.
 pub(crate) fn transform(
     level: &mut dyn Level,
     old: u32,

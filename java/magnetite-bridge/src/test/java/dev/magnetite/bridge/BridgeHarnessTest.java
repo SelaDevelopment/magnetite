@@ -216,10 +216,10 @@ class BridgeHarnessTest {
         Path adapters = root.resolve("adapters");
         writeAdapterJars(root, plugins, adapters);
         System.setProperty(MagnetiteServer.ADAPTERS_PROPERTY, adapters.toString());
-        // The fakes below are Java upcall stubs, which a critical downcall must not enter.
+        // The fakes below are Java upcall stubs.
         System.setProperty(NativeTable.CRITICAL_PROPERTY, "false");
 
-        // These fakes model an ABI 2 table, the version 3 slots stay on their fallbacks.
+        // These fakes model an ABI 2 table.
         table = ARENA.allocate(NativeTable.V2_TABLE_SIZE, 8);
         table.set(JAVA_INT, 0, 2);
         table.set(JAVA_INT, 4, NativeTable.V2_TABLE_SIZE);
@@ -273,7 +273,7 @@ class BridgeHarnessTest {
         assertTrue(logged("3 [AdapterBase] log4j routed"), "Log4j API reaches the Rust log through JUL");
         assertEquals(3, Bukkit.getWorlds().size());
         assertEquals("world", Bukkit.getWorlds().getFirst().getName());
-        // Join has a plugin listener, quit only the bridge itself.
+        // Join has a plugin listener.
         assertArrayEquals(new byte[] {7, 1, 7, 7, 7, 0, 0, 7, 0}, flags.toArray(JAVA_BYTE));
     }
 
@@ -340,7 +340,7 @@ class BridgeHarnessTest {
     @Order(4)
     void chatIsFormattedOrBlocked() throws Exception {
         int before = FakeRust.BROADCASTS.size();
-        // Without the host call Java sends chat itself, from the async chat thread.
+        // Without the host call Java sends chat itself.
         assertEquals(1, text(upChat, STEVE, "hello world"));
         for (int i = 0; i < 200 && FakeRust.BROADCASTS.size() == before; i++) {
             Thread.sleep(10);
@@ -391,7 +391,7 @@ class BridgeHarnessTest {
         });
         assertEquals("", onServer(() -> dispatcher.commandsFor(999)), "unknown players see nothing");
 
-        // Mark one asks the plugin command alone, the answer starts with mark two and the UTF-16 start.
+        // Mark one asks the plugin command alone.
         assertEquals(List.of("\u00025", "ping"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demo p")));
         assertEquals(List.of("\u00025", "announce", "ping", "tail", "team"),
                 onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demo ")));
@@ -399,7 +399,7 @@ class BridgeHarnessTest {
         assertEquals(List.of("\u00025"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demo ping")));
         assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001nosuchcommand x")),
                 "an unknown label goes back to Rust");
-        // Off the Server thread the command completer still runs on it, at the next tick.
+        // Off the Server thread the command completer still runs on it.
         CompletableFuture<List<String>> offThread = CompletableFuture.supplyAsync(() -> dispatcher.pluginComplete(steve, "demo t"));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
         while (!offThread.isDone() && System.nanoTime() < deadline) {
@@ -418,7 +418,7 @@ class BridgeHarnessTest {
         assertEquals(0, (int) onServer(() -> dispatcher.consoleCommand("gamemode creative")),
                 "unknown console commands go back to Rust");
 
-        // The console may use every Java command, which its completion needs.
+        // The console may use every Java command.
         List<String> console = List.of(onServer(() -> dispatcher.commandsFor(-1)).split("\n"));
         assertTrue(console.contains("demo") && console.contains("demoadmin") && console.contains("/demowand"),
                 console.toString());
@@ -451,7 +451,7 @@ class BridgeHarnessTest {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
 
-        // The command list and completions follow the buffer rule, a short buffer gets the full length.
+        // The command list and completions follow the buffer rule.
         String labels = onServer(() -> {
             try (Arena arena = Arena.ofConfined()) {
                 MemorySegment small = arena.allocate(4);
@@ -477,7 +477,7 @@ class BridgeHarnessTest {
         assertEquals("announce hello from CONSOLE", plain(FakeRust.BROADCASTS.getLast()));
         assertEquals(0, consoleLine("say hi"), "vanilla console commands go back to Rust");
 
-        // Pre login runs on the calling thread, here the JUnit thread like a Rust login worker.
+        // Pre login runs on the calling thread.
         onServer(() -> {
             Bukkit.getPluginManager().registerEvent(AsyncPlayerPreLoginEvent.class,
                     new Listener() { }, EventPriority.NORMAL, (listener, event) -> {
@@ -514,7 +514,7 @@ class BridgeHarnessTest {
         assertTrue(verdict > 1, "Eve is denied");
         assertNull(Bukkit.getPlayerExact("Eve"), "a denied login drops the player");
 
-        // The client registers channels, then a registered plugin channel receives a payload.
+        // The client registers channels.
         List<byte[]> received = new CopyOnWriteArrayList<>();
         onServer(() -> {
             Bukkit.getMessenger().registerIncomingPluginChannel(plugin, "magnetite:test",
@@ -759,7 +759,7 @@ class BridgeHarnessTest {
         assertEquals(1, text(upCommand, STEVE, "ver"));
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(10);
         int from = before;
-        // The version line arrives from another thread, so the list is read once per check.
+        // The version line arrives from another thread.
         while (plainMessages(STEVE).stream().skip(from)
                 .noneMatch(m -> m.startsWith("This server is running")) && System.nanoTime() < deadline) {
             Thread.sleep(10);
@@ -800,7 +800,7 @@ class BridgeHarnessTest {
         assertTrue(FakeRust.LOGS.subList(logs, FakeRust.LOGS.size()).stream()
                 .anyMatch(l -> l.contains("The timings profiler is in no-op mode")), "timings is a no-op like Paper");
 
-        // Completion of Bukkit commands replaces the last word, a Brigadier command gives its own range.
+        // Completion of Bukkit commands replaces the last word.
         assertEquals(List.of("\u00028", "AdapterBase"), onServer(() -> dispatcher.tabComplete(STEVE, "\u0001version Adap")));
         assertTrue(onServer(() -> dispatcher.tabComplete(STEVE, "\u0001help pl")).contains("plugins"));
         List<String> brig = onServer(() -> dispatcher.tabComplete(STEVE, "\u0001demobrig say hel"));
@@ -810,7 +810,7 @@ class BridgeHarnessTest {
         assertEquals(1, text(upCommand, STEVE, "demobrig say hi"));
         assertEquals("demobrig say hi", lastMessage(STEVE));
 
-        // Without a handled async event Rust completes, a handled one answers with its tooltips.
+        // Without a handled async event Rust completes.
         assertEquals(List.of("\u0003"), onServer(() -> dispatcher.tabComplete(STEVE, "demo p")));
         Plugin plugin = Bukkit.getPluginManager().getPlugin("AdapterBase");
         assertNotNull(plugin);
@@ -879,7 +879,7 @@ class BridgeHarnessTest {
             lines = List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n"));
             assertTrue(lines.contains("\u0001gamemode") && lines.contains("\u0002gamemode"), lines.toString());
 
-            // PlayerCommandSendEvent hides a command, which stays usable.
+            // PlayerCommandSendEvent hides a command.
             onServer(() -> {
                 Bukkit.getPluginManager().registerEvent(PlayerCommandSendEvent.class, listener,
                         EventPriority.NORMAL,
@@ -1037,7 +1037,7 @@ class BridgeHarnessTest {
         });
         assertNull(FakeRust.OPS.get(STEVE_UUID));
 
-        // Rust ops a player on its own, then asks for the command list.
+        // Rust ops a player on its own.
         FakeRust.OPS.put(STEVE_UUID, 4);
         assertTrue(List.of(onServer(() -> dispatcher.commandsFor(STEVE)).split("\n")).contains("demoadmin"));
         assertTrue(onServer(() -> steve.hasPermission(admin)), "cached op defaults were recalculated");
@@ -1200,7 +1200,7 @@ class BridgeHarnessTest {
         assertEquals(extra, new UUID(pop.i64(), pop.i64()));
         assertThrows(IllegalArgumentException.class, () -> steve.setResourcePack("https://x", new byte[3]));
 
-        // The answer of the client runs the callback, which stays until the answer is final.
+        // The answer of the client runs the callback.
         MagnetitePlayer p = (MagnetitePlayer) steve;
         assertNull(steve.getResourcePackStatus());
         p.packAnswer(adventure, 3);
@@ -1210,7 +1210,7 @@ class BridgeHarnessTest {
                 PlayerResourcePackStatusEvent.Status.SUCCESSFULLY_LOADED), heard);
         assertTrue(steve.hasResourcePack());
 
-        // Server links start from server.properties, copies are detached and changes reach Rust.
+        // Server links start from server.properties.
         ServerLinks links = Bukkit.getServerLinks();
         ServerLinks copy = links.copy();
         start = FakeRust.UI.size();
@@ -1370,7 +1370,7 @@ class BridgeHarnessTest {
         assertFalse(ServerRecipes.testPredicate(predicate, new ItemStack(Material.DIRT)));
         assertFalse(ServerRecipes.testPredicate(-5, new ItemStack(Material.DIRT, 3)));
 
-        // Rust describes a predicate ingredient with the lowest int, the id and the example stack.
+        // Rust describes a predicate ingredient with the lowest int.
         Wire.Writer w = new Wire.Writer().i32(1).bytes(new byte[] {1, 4, 0, 0}).text("").text("misc")
                 .i32(1).i32(Integer.MIN_VALUE).i32(predicate).bytes(new byte[] {1, 1, 0, 0});
         Recipe back = ServerRecipes.read(id, new Wire.Reader(w.toBytes()));
@@ -1598,7 +1598,7 @@ class BridgeHarnessTest {
         assertEquals(Material.DIRT, onServer(() -> world.getBlockAt(5, 70, 5).getType()));
         assertThrows(IllegalArgumentException.class, () -> world.getBlockAt(5, 70, 5).setType(Material.DIAMOND_SWORD));
 
-        // Off the Server thread a read hops there, at the next tick.
+        // Off the Server thread a read hops there.
         long offThread = FakeRust.BLOCK_READS_OFF_THREAD.get();
         CompletableFuture<Material> hop = CompletableFuture.supplyAsync(() -> world.getBlockAt(0, 62, 0).getType());
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
@@ -1607,7 +1607,7 @@ class BridgeHarnessTest {
             Thread.sleep(5);
         }
         assertEquals(Material.STONE, hop.get(1, TimeUnit.SECONDS));
-        // Without a tick it waits one second, then falls back to air.
+        // Without a tick it waits one second.
         assertEquals(Material.AIR, world.getBlockAt(0, 62, 0).getType());
         assertEquals(offThread + 2, FakeRust.BLOCK_READS_OFF_THREAD.get());
         runTicks(1);
@@ -1638,7 +1638,7 @@ class BridgeHarnessTest {
                     }, plugin);
             return null;
         });
-        // The harness table predates the event slot, so the upcall body is called directly.
+        // The harness table predates the event slot.
         Wire.Writer base = new Wire.Writer().text("minecraft:pig").i32(4).i32(0)
                 .i64(Double.doubleToLongBits(0.5)).i64(Double.doubleToLongBits(64)).i64(Double.doubleToLongBits(0.5));
         byte[] spawner = new Wire.Writer().raw(base.toBytes()).i32(0).i32(63).i32(0).toBytes();
@@ -1686,7 +1686,7 @@ class BridgeHarnessTest {
         assertTrue(logged("Loaded adapter ExtAdapter v2 from"));
         assertTrue(logged("readme.txt, only adapter jars load from the adapters folder"), "other files are reported");
         assertTrue(logged("Magnetite bridge ready with 1 plugins and 1 adapters"));
-        // The adapter keeps its data with the plugins, while its jar stays in the adapters folder.
+        // The adapter keeps its data with the plugins.
         Path plugins = Path.of("build", "harness", "plugins").toAbsolutePath();
         assertEquals(plugins.resolve("ExtAdapter"), adapter.getDataFolder().toPath().toAbsolutePath());
         assertEquals(plugins.resolve("AdapterBase"), base.getDataFolder().toPath().toAbsolutePath());
@@ -1717,7 +1717,7 @@ class BridgeHarnessTest {
                     }, plugin);
             return null;
         });
-        // Type, world, spawn position and the spawner block, then the verdict flags.
+        // Type, world, spawn position and the spawner block.
         byte[] payload = new Wire.Writer().text("minecraft:zombie").i32(0)
                 .i64(Double.doubleToLongBits(1.5)).i64(Double.doubleToLongBits(65)).i64(Double.doubleToLongBits(2.5))
                 .i32(1).i32(64).i32(2).toBytes();
@@ -1826,7 +1826,7 @@ class BridgeHarnessTest {
             byte[] r = fire(arena, 73, new Wire.Writer().i32(STEVE).i32(1).toBytes());
             assertArrayEquals(new byte[] {1}, r, "a cancelled flight toggle");
 
-            // Item wear, fired through the hooks, starts with the world.
+            // Item wear.
             byte[] sword = ItemCodec.encode(new ItemStack(Material.DIAMOND_SWORD));
             r = fire(arena, 75, new Wire.Writer().i32(0).i32(STEVE).bytes(sword).i32(1).i32(2).toBytes());
             assertEquals(0, r[0]);
@@ -1906,12 +1906,12 @@ class BridgeHarnessTest {
             assertThrows(IllegalArgumentException.class,
                     () -> world.getSpawnLimit(SpawnCategory.MISC));
             assertTrue(world.getAllowMonsters() && world.getAllowAnimals());
-            // The weather timers live in Rust, without it they read zero and writes go nowhere.
+            // The weather timers live in Rust.
             world.setThunderDuration(500);
             world.setClearWeatherDuration(700);
             assertEquals(0, world.getThunderDuration());
             assertEquals(0, world.getClearWeatherDuration());
-            // Chunks need Rust for tickets and forcing, so nothing is held.
+            // Chunks need Rust for tickets and forcing.
             assertFalse(world.isChunkForceLoaded(0, 0));
             assertTrue(world.getForceLoadedChunks().isEmpty());
             assertTrue(world.getPluginChunkTickets().isEmpty());
@@ -1938,7 +1938,7 @@ class BridgeHarnessTest {
 
     // Helpers
 
-    /** A dummy plugin and a dependent adapter, compiled here so neither is on the class path. */
+    /** A dummy plugin and a dependent adapter. */
     private static void writeAdapterJars(Path root, Path plugins, Path adapters) throws IOException {
         Path src = root.resolve("adapter-src");
         Path baseClasses = compilePlugin(src.resolve("base"), "dummy.base.BasePlugin", """
@@ -2008,7 +2008,7 @@ class BridgeHarnessTest {
         return all.subList(start, all.size()).stream().filter(u -> u.id() == id).toList();
     }
 
-    // Op codes of one scoreboard batch, read with the field layout of each op.
+    // Op codes of one scoreboard batch.
     private static List<Integer> opsOf(byte[] data) {
         Wire.Reader r = new Wire.Reader(data);
         List<Integer> ops = new ArrayList<>();

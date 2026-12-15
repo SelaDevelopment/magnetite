@@ -19,7 +19,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.PluginDescriptionFile;
 import org.bukkit.plugin.RegisteredListener;
 
-/** Service behind JavaPlugin getPluginLoader, which hands every call to the plugin manager. */
+/** Service behind JavaPlugin getPluginLoader. */
 @SuppressWarnings("removal")
 public final class LegacyPluginLoader extends AbstractPluginLoader {
 

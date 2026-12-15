@@ -17,7 +17,7 @@ use magnetite_world::BlockEntity;
 use std::cell::Cell;
 
 thread_local! {
-    // Set once a dispense asked plugins, so fallbacks do not ask again.
+    // Set once a dispense asked plugins.
     static ASKED: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -98,7 +98,7 @@ fn one_of(me: &Cont, slot: usize) -> ItemStack {
     one
 }
 
-// Item equality that ignores the order of component changes, which the bridge may not keep.
+// Item equality that ignores the order of component changes.
 fn same_stack(a: &ItemStack, b: &ItemStack) -> bool {
     let (pa, pb) = (&a.components, &b.components);
     a.item == b.item
@@ -130,7 +130,7 @@ enum Outcome {
     Stop,
 }
 
-// True when a swapped item only drops, so it spawns without its own behaviour.
+// True when a swapped item only drops.
 fn drops_plainly(item: &ItemStack) -> bool {
     let plain = magnetite_entity::dispense::registry_entry("minecraft:default").unwrap_or_default();
     of_stack(item) == plain
@@ -170,7 +170,7 @@ fn pass(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize, v: 
     gate(level, pos, s, me, slot, v).is_some()
 }
 
-// Runs the gate of a behaviour that needs a living entity in front, only when one stands there.
+// Runs the gate of a behaviour that needs a living entity in front.
 fn pass_entity(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize) -> bool {
     let target = offset(pos, facing(s));
     !dispense_listening() || !living_ahead(level, target) || pass(level, pos, s, me, slot, [0.0; 3])
@@ -185,7 +185,7 @@ fn step_vec(dir: Dir) -> [f64; 3] {
     [st[0] as f64, st[1] as f64, st[2] as f64]
 }
 
-// True when a living entity stands in a block, the target of equipment.
+// True when a living entity stands in a block.
 fn living_ahead(level: &dyn Level, target: Pos) -> bool {
     let min = target_vec(target);
     let max = [min[0] + 1.0, min[1] + 1.0, min[2] + 1.0];
@@ -249,12 +249,12 @@ fn consume_with_remainder(
     }
 }
 
-// Damages a dispensed tool, an empty slot when it breaks.
+// Damages a dispensed tool.
 fn hurt_tool(level: &mut dyn Level, me: &mut Cont, slot: usize, amount: i32) {
     crate::items::stack::hurt(&mut me.items[slot], amount, &mut |b| level.next_int(b));
 }
 
-// Drops one item, with plugin hooks.
+// Drops one item.
 fn drop_one(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize) {
     let dir = facing(s);
     let one = one_of(me, slot);
@@ -333,7 +333,7 @@ fn failure_sound(level: &mut dyn Level, pos: Pos, kind: &Kind) {
     }
 }
 
-// Runs behaviours in order until one stops, then plays its animation and sound.
+// Runs behaviours in order until one stops.
 fn run(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize, list: &[Kind]) {
     let dir = facing(s);
     for kind in list {
@@ -359,7 +359,7 @@ fn dispense(level: &mut dyn Level, pos: Pos, s: u32, me: &mut Cont, slot: usize)
     run(level, pos, s, me, slot, &list);
 }
 
-// The behaviours of every dropper, from the dropper registry entry.
+// The behaviours of every dropper.
 fn dropper_list() -> Vec<Kind> {
     magnetite_entity::dispense::registry_entry("minecraft:dropper")
         .unwrap_or_else(|| vec![Kind::InsertIntoContainer, Kind::DropItem])
@@ -407,7 +407,7 @@ fn dispense_from(level: &mut dyn Level, s: u32, pos: Pos, dropper: bool) {
     me.store(level);
 }
 
-/// Makes the dispenser or dropper at a position give one item now, false for another block.
+/// Makes the dispenser or dropper at a position give one item now.
 pub fn dispense_now(level: &mut dyn Level, pos: Pos, dropper: bool) -> bool {
     let s = level.block(pos);
     let wanted = if dropper {

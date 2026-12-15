@@ -20,7 +20,7 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** Effects, attributes, damage, velocity and tags, live in the main window else from a mirror. */
+/** Effects, attributes, damage, velocity and tags. */
 public final class EntityState {
 
     static final int EFFECTS = 0;
@@ -88,13 +88,13 @@ public final class EntityState {
                 .i32(effect.getDuration()).i32(flags);
     }
 
-    /** Lists the running effects, empty when not readable now. */
+    /** Lists the running effects. */
     public static List<PotionEffect> effects(int id) {
         HostCall.Result r = call(request(id, EFFECTS));
         return r.ok() ? readEffects(r.reader()) : new ArrayList<>();
     }
 
-    /** Finds one running effect, or null. */
+    /** Finds one running effect. */
     public static @Nullable PotionEffect effect(int id, PotionEffectType type) {
         for (PotionEffect e : effects(id)) {
             if (e.getType().equals(type)) {
@@ -104,7 +104,7 @@ public final class EntityState {
         return null;
     }
 
-    /** Adds an effect, where a weaker one never replaces a stronger. */
+    /** Adds an effect. */
     public static boolean addEffect(int id, PotionEffect effect) {
         call(writeEffect(request(id, EFFECT_ADD), effect));
         return true;
@@ -118,7 +118,7 @@ public final class EntityState {
         return true;
     }
 
-    /** Removes an effect, or every effect for null. */
+    /** Removes an effect. */
     public static void removeEffect(int id, @Nullable PotionEffectType type) {
         call(request(id, EFFECT_REMOVE).text(type == null ? "" : type.getKey().toString()));
     }
@@ -132,7 +132,7 @@ public final class EntityState {
 
     // Attributes
 
-    /** Reads one attribute, or null when the entity has no such attribute. */
+    /** Reads one attribute. */
     static MagnetiteAttributeInstance.@Nullable State attributeState(int id, Attribute attribute) {
         HostCall.Result r = call(request(id, ATTRIBUTE).text(attribute.getKey().toString()));
         if (!r.ok()) {
@@ -141,7 +141,7 @@ public final class EntityState {
         return MagnetiteAttributeInstance.State.read(r.reader());
     }
 
-    /** Wraps one attribute as a live instance, or null when the entity lacks it. */
+    /** Wraps one attribute as a live instance. */
     public static @Nullable AttributeInstance attribute(int id, Attribute attribute) {
         MagnetiteAttributeInstance.State first = attributeState(id, attribute);
         return first == null ? null : new MagnetiteAttributeInstance(id, attribute, first);
@@ -149,7 +149,7 @@ public final class EntityState {
 
     // Damage and motion
 
-    /** Damages an entity, with player, mob or generic damage by the source kind. */
+    /** Damages an entity. */
     public static void damage(int id, double amount, @Nullable Entity source) {
         String type = source instanceof Player ? "minecraft:player_attack"
                 : source instanceof LivingEntity ? "minecraft:mob_attack" : "minecraft:generic";
@@ -166,12 +166,12 @@ public final class EntityState {
         call(dbl(request(id, DAMAGE), amount).i32(attacker).text(type));
     }
 
-    /** Sets the motion of an entity, and a player also gets it sent at once. */
+    /** Sets the motion of an entity. */
     public static void velocity(int id, Vector v) {
         call(dbl(dbl(dbl(request(id, VELOCITY), v.getX()), v.getY()), v.getZ()));
     }
 
-    /** Reads the motion of an entity, zero when not readable now. */
+    /** Reads the motion of an entity. */
     public static Vector velocity(int id) {
         HostCall.Result r = call(request(id, VELOCITY_GET));
         if (!r.ok()) {
@@ -183,7 +183,7 @@ public final class EntityState {
 
     // Scoreboard tags
 
-    /** Lists the scoreboard tags, empty when not readable now. */
+    /** Lists the scoreboard tags. */
     public static Set<String> tags(int id) {
         Set<String> out = new LinkedHashSet<>();
         HostCall.Result r = call(request(id, TAGS));
@@ -197,7 +197,7 @@ public final class EntityState {
         return out;
     }
 
-    /** Adds a scoreboard tag, at most 1024 per entity. */
+    /** Adds a scoreboard tag. */
     public static boolean addTag(int id, String tag) {
         Set<String> now = tags(id);
         if (now.contains(tag) || now.size() >= 1024) {

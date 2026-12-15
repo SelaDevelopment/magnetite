@@ -5,10 +5,10 @@ import org.bukkit.GameMode;
 /** A player's published fields as of one tick. Immutable. */
 public interface PlayerSnapshot extends EntitySnapshot {
 
-    /** Returns the account name, at most 16 characters. */
+    /** Returns the account name. */
     String name();
 
-    /** Returns the game mode, never null. */
+    /** Returns the game mode. */
     GameMode gameMode();
 
     /** Returns the latency estimate in milliseconds. */

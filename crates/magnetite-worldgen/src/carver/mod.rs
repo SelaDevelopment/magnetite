@@ -57,7 +57,7 @@ impl CarvingMask {
         !self.any
     }
 
-    /// Clears carved blocks the filter rejects, given chunk local x and z and a world y.
+    /// Clears carved blocks the filter rejects.
     pub fn apply_filter(&mut self, keep: impl Fn(i32, i32, i32) -> bool) {
         if !self.any {
             return;

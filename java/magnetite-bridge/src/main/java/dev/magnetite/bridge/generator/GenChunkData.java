@@ -8,7 +8,7 @@ import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.material.MaterialData;
 import org.jspecify.annotations.Nullable;
 
-/** Chunk data of one plugin terrain step, out of chunk writes ignored and reads give air. */
+/** Chunk data of one plugin terrain step. */
 @SuppressWarnings({"deprecation", "removal"})
 final class GenChunkData implements ChunkGenerator.ChunkData {
 
@@ -29,7 +29,7 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
         this.biomeIds = biomeIds;
     }
 
-    /** Ends access, the step returned. */
+    /** Ends access. */
     void breakLink() {
         states = null;
     }
@@ -121,7 +121,7 @@ final class GenChunkData implements ChunkGenerator.ChunkData {
         region(xMin, yMin, zMin, xMax, yMax, zMax, blocks.state(blockData));
     }
 
-    // Fills a box with the maximum corner left out, clamped to the chunk.
+    // Fills a box with the maximum corner left out.
     private void region(int xMin, int yMin, int zMin, int xMax, int yMax, int zMax, int state) {
         int[] s = states();
         if (xMin > 15 || yMin >= maxY || zMin > 15) {

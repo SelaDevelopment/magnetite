@@ -1,4 +1,4 @@
-// Spreading and decaying blocks, grass, leaves, farmland, snow and ice.
+// Spreading and decaying blocks.
 
 #[cfg(test)]
 #[path = "spread_ice_tests.rs"]
@@ -44,7 +44,7 @@ pub(crate) fn lookup(short: &str) -> Option<&'static dyn Behaviour> {
     }
 }
 
-/// Bone meal on a block handled here, none when the block is not handled here.
+/// Bone meal on a block handled here.
 pub(crate) fn bonemeal(level: &mut dyn Level, pos: Pos, state: u32) -> Option<bool> {
     let n = state::name(state);
     let n = n.strip_prefix("minecraft:").unwrap_or(n);
@@ -122,7 +122,7 @@ fn dampening_into(src: u32, dst: u32) -> i32 {
     }
 }
 
-// Block light at a position, exact when it is at least fifteen minus the budget.
+// Block light at a position.
 fn block_light(level: &dyn Level, pos: Pos, budget: i32) -> i32 {
     let mut dist: HashMap<Pos, i32> = HashMap::new();
     let mut buckets: Vec<Vec<Pos>> = vec![Vec::new(); budget as usize + 1];
@@ -162,7 +162,7 @@ fn evaporates(level: &dyn Level) -> bool {
         .attribute_flag("minecraft:gameplay/water_evaporates", false)
 }
 
-// Turns a block into another with neighbour updates, entities are not pushed up.
+// Turns a block into another with neighbour updates.
 fn replace_with(level: &mut dyn Level, pos: Pos, name: &str) {
     set(level, pos, default_of(name));
 }

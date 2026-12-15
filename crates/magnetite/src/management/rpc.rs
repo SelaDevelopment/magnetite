@@ -35,7 +35,7 @@ impl Kind {
     }
 }
 
-/// A failed call, the kind and the text vanilla puts in data.
+/// A failed call.
 #[derive(Debug, PartialEq)]
 pub(crate) struct RpcError {
     pub kind: Kind,
@@ -51,7 +51,7 @@ impl RpcError {
         }
     }
 
-    /// An unexpected failure, sent without data.
+    /// An unexpected failure.
     pub fn internal() -> Self {
         Self {
             kind: Kind::Internal,
@@ -67,7 +67,7 @@ impl RpcError {
     }
 }
 
-/// An error answer, data is left out when blank.
+/// An error answer.
 pub(crate) fn error(id: Value, kind: Kind, data: Option<&str>) -> Value {
     let mut e = json!({"code": kind.code(), "message": kind.message()});
     if let Some(d) = data.filter(|d| !d.trim().is_empty()) {
@@ -80,7 +80,7 @@ fn success(id: Value, result: Value) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "result": result})
 }
 
-/// A server notification, its one parameter goes in an array.
+/// A server notification.
 pub(crate) fn notification(name: &str, param: Option<Value>) -> String {
     let mut m = Map::new();
     m.insert("jsonrpc".into(), json!("2.0"));
@@ -94,7 +94,7 @@ pub(crate) fn notification(name: &str, param: Option<Value>) -> String {
     Value::Object(m).to_string()
 }
 
-/// Splits an identifier into namespace and path, none when a character is not allowed.
+/// Splits an identifier into namespace and path.
 pub(crate) fn identifier(s: &str) -> Option<(&str, &str)> {
     let (ns, path) = match s.find(':') {
         Some(0) => ("minecraft", &s[1..]),
@@ -112,9 +112,9 @@ pub(crate) fn identifier(s: &str) -> Option<(&str, &str)> {
 
 /// What one request object needs.
 pub(crate) enum Step {
-    /// Answer now, or stay silent.
+    /// Answer now.
     Reply(Option<Value>),
-    /// Run a method on the game thread, then answer when there is an id.
+    /// Run a method on the game thread.
     Call {
         id: Option<Value>,
         method: &'static Method,
@@ -259,7 +259,7 @@ fn param(m: &Method, params: Option<&Value>) -> Result<Option<Value>, RpcError> 
     }
 }
 
-/// The OpenRPC document of rpc.discover, built once.
+/// The OpenRPC document of rpc.discover.
 pub(crate) fn discover() -> &'static Value {
     static DOC: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     DOC.get_or_init(|| {
@@ -389,7 +389,7 @@ mod tests {
     fn discover_matches_vanilla_report() {
         let doc = discover();
         assert_eq!(doc["methods"].as_array().map(Vec::len), Some(89));
-        // The report of the vanilla data generator, present in developer checkouts.
+        // The report of the vanilla data generator.
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("../../generated/vanilla/reports/json-rpc-api-schema.json");
         if let Ok(text) = std::fs::read_to_string(&path) {

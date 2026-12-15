@@ -21,13 +21,13 @@ import org.bukkit.structure.Structure;
 import org.bukkit.structure.StructureManager;
 import org.jspecify.annotations.Nullable;
 
-/** The structure manager, handing out the same handle while cached. */
+/** The structure manager. */
 public final class MagnetiteStructureManager implements StructureManager {
 
     /** The one manager of the server. */
     public static final MagnetiteStructureManager INSTANCE = new MagnetiteStructureManager();
 
-    // Structures handed out per key, so changes to one reach the cache and later lookups.
+    // Structures handed out per key.
     private final Map<String, MagnetiteStructure> live = new HashMap<>();
 
     private MagnetiteStructureManager() {
@@ -47,7 +47,7 @@ public final class MagnetiteStructureManager implements StructureManager {
         return s;
     }
 
-    // The structure for a cached template, the one handed out before while the cache holds it.
+    // The structure for a cached template.
     private synchronized @Nullable MagnetiteStructure cachedOrNull(String name) {
         MagnetiteStructure known = live.get(name);
         if (known != null) {

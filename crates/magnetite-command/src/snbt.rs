@@ -281,7 +281,7 @@ pub fn share_parser() {
     magnetite_entity::item_sub::set_snbt_parser(|s| parse_compound(s).ok());
 }
 
-/// Partial compare, a pattern matches when all its entries are in the value.
+/// A pattern matches when all its entries are in the value.
 pub use magnetite_entity::item_sub::nbt_matches as matches;
 
 /// Recursive merge of a compound into another.

@@ -32,20 +32,20 @@ import net.minecraft.server.network.ServerGamePacketListenerImpl;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
 
-/** Minecraft packet objects for hooked connections, decoded only for packets plugins name. */
+/** Minecraft packet objects for hooked connections. */
 final class VanillaLayer implements PacketLayer {
 
     private static final String BUNDLE = "net/minecraft/network/protocol/game/ClientboundBundlePacket";
 
-    // Which ids of each state and direction plugins want as objects, for one wanted set version.
+    // Which ids of each state and direction plugins want as objects.
     private record Wanted(Protocols protocols, int version, boolean[][][] ids, boolean bundles) {
     }
 
-    // A packet a plugin sent, with the frames it comes back as.
+    // A packet a plugin sent.
     private record Sent(Packet<?> packet, List<byte[]> frames, long at) {
     }
 
-    // How many sent packets one frame is compared with, and how long one may take to come back.
+    // How many sent packets one frame is compared with.
     private static final int SENT_DEPTH = 64;
     private static final long SENT_NANOS = TimeUnit.SECONDS.toNanos(10);
 
@@ -98,7 +98,7 @@ final class VanillaLayer implements PacketLayer {
         return w;
     }
 
-    // True when a plugin names the class, a parent of it or a type nested in it.
+    // True when a plugin names the class.
     private static boolean named(Class<?> packet, Set<String> names) {
         String own = internal(packet);
         for (String n : names) {
@@ -123,7 +123,7 @@ final class VanillaLayer implements PacketLayer {
         return c.getName().replace('.', '/');
     }
 
-    // The varint packet id at the start of a frame, minus one when there is none.
+    // The varint packet id at the start of a frame.
     static int id(ByteBuf frame) {
         int value = 0;
         int at = frame.readerIndex();
@@ -140,7 +140,7 @@ final class VanillaLayer implements PacketLayer {
         return -1;
     }
 
-    // The intent of a handshake frame, read past the protocol version, host and port.
+    // The intent of a handshake frame.
     private static int intent(ByteBuf frame) {
         ByteBuf in = frame.duplicate();
         try {
@@ -273,7 +273,7 @@ final class VanillaLayer implements PacketLayer {
             sent.removeIf(s -> s.packet == packet);
         }
 
-        // The noted packet whose frames start here, if any.
+        // The noted packet whose frames start here.
         private @Nullable Sent claim(List<ByteBuf> frames, int from) {
             if (sent.isEmpty() || outDecode != Protocols.PLAY) {
                 return null;
@@ -351,7 +351,7 @@ final class VanillaLayer implements PacketLayer {
             }
         }
 
-        // Follows the menu the client shows, from the packets that open and close one.
+        // Follows the menu the client shows.
         private void track(int id, ByteBuf frame) {
             Protocols protocols = VanillaRuntime.protocols();
             if (id == protocols.clientClose) {
@@ -374,7 +374,7 @@ final class VanillaLayer implements PacketLayer {
             }
         }
 
-        // The index of the delimiter that closes a bundle within the batch, minus one without one.
+        // The index of the delimiter that closes a bundle within the batch.
         private static int closing(List<ByteBuf> frames, int open, Protocols.Table table) {
             for (int j = open + 1; j < frames.size(); j++) {
                 if (id(frames.get(j)) == table.delimiter) {
@@ -384,11 +384,11 @@ final class VanillaLayer implements PacketLayer {
             return -1;
         }
 
-        // A packet object for a wanted id that decodes whole, else a raw packet. Releases the frame.
+        // A packet object for a wanted id that decodes whole. Releases the frame.
         private Object toObject(ByteBuf frame, int state, int dir, int id, PacketFlow flow) {
             byte[] bytes;
             try {
-                // Frames from Rust are exact heap arrays, so this takes the array without a copy.
+                // Frames from Rust are exact heap arrays.
                 bytes = ByteBufUtil.getBytes(frame, frame.readerIndex(), frame.readableBytes(), false);
             } finally {
                 frame.release();
@@ -401,7 +401,7 @@ final class VanillaLayer implements PacketLayer {
                     ByteBuf in = Unpooled.wrappedBuffer(bytes);
                     Packet<?> packet = table.codec.decode(in);
                     if (!in.isReadable()) {
-                        // Reflection cannot change a record, so an untouched one goes out as is.
+                        // Reflection cannot change a record.
                         if (packet instanceof Record) {
                             originals.put(packet, bytes);
                         }

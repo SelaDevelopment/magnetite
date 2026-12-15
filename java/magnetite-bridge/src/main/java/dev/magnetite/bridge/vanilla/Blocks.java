@@ -9,7 +9,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
 import org.bukkit.craftbukkit.util.CraftMagicNumbers;
 
-/** Converts blocks between Bukkit and Minecraft, whose state ids Rust shares. */
+/** Converts blocks between Bukkit and Minecraft. */
 public final class Blocks {
 
     private Blocks() {

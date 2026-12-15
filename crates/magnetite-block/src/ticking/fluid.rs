@@ -1,4 +1,4 @@
-// Flowing water and lava, a port of FlowingFluid, WaterFluid and LavaFluid.
+// Flowing water and lava.
 
 use super::util::{full_collision, in_tag, merged_face_occludes, set};
 use crate::level::{Dir, Level, Pos, offset};
@@ -29,7 +29,7 @@ pub struct FluidState {
     pub falling: bool,
 }
 
-// Per state facts, bit 0 and 1 kind, bit 2 liquid block, bits 3 and up the legacy level.
+// Per state facts, bit 0 and 1 kind.
 fn table() -> &'static [u8] {
     static T: OnceLock<Vec<u8>> = OnceLock::new();
     T.get_or_init(|| {
@@ -57,7 +57,7 @@ fn table() -> &'static [u8] {
     })
 }
 
-/// Fluid of a block state, none for states without fluid.
+/// Fluid of a block state.
 pub fn fluid_of(state: u32) -> Option<FluidState> {
     let e = *table().get(state as usize)?;
     if e == 0 {
@@ -111,7 +111,7 @@ impl FluidState {
         self.kind == Kind::Water
     }
 
-    /// Registry id of the fluid type, the same for sources and flowing fluid.
+    /// Registry id of the fluid type.
     pub fn type_id(&self) -> u32 {
         let name = match self.kind {
             Kind::Water => "minecraft:water",
@@ -286,7 +286,7 @@ pub fn new_liquid(level: &dyn Level, kind: Kind, pos: Pos, state: u32) -> Option
     (amount > 0).then(|| FluidState::flowing(kind, amount, false))
 }
 
-// Whether the old fluid at a position may be replaced by another fluid, none is the empty fluid.
+// Whether the old fluid at a position may be replaced by another fluid.
 fn can_be_replaced_with(
     level: &dyn Level,
     cur: Option<FluidState>,
@@ -341,7 +341,7 @@ fn spread_to(
     set(level, pos, target.map_or(0, |t| t.legacy_block()));
 }
 
-/// Fills a waterloggable block with water, true when it changed.
+/// Fills a waterloggable block with water.
 pub fn place_liquid(level: &mut dyn Level, pos: Pos, state: u32, fluid: FluidState) -> bool {
     if !can_place_liquid(state, Some(fluid.kind)) || state::flag(state, "waterlogged") {
         return false;

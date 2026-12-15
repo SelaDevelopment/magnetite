@@ -1,4 +1,4 @@
-// Triggers that need the world after the commit phase, such as kills by arrows.
+// Triggers that need the world after the commit phase.
 
 use super::{Arg, ItemF};
 use crate::game::Game;
@@ -74,7 +74,7 @@ impl Game {
         }
     }
 
-    /// A channeling trident hit, a thunderstorm answers with a bolt owned by the thrower.
+    /// A channeling trident hit.
     pub(crate) fn channel(&mut self, pos: magnetite_entity::Vec3, owner: i32) {
         if !self.world.weather.is_thundering() {
             return;
@@ -98,7 +98,7 @@ impl Game {
         }
     }
 
-    /// A bolt finished, players within 256 blocks learn about it and who stood around.
+    /// A bolt finished.
     pub(crate) fn lightning_end(&mut self, bolt: i32, pos: magnetite_entity::Vec3) {
         let Some(dim) = self.entities.get(bolt).map(|e| e.dim) else {
             return;

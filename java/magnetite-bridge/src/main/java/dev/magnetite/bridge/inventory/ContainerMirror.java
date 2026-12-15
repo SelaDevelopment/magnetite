@@ -4,7 +4,7 @@ import dev.magnetite.bridge.Native;
 import dev.magnetite.bridge.Wire;
 import org.jspecify.annotations.Nullable;
 
-/** One container of an online player, read and written through the inventory downcalls. */
+/** One container of an online player. */
 record ContainerMirror(int player, int container) implements SlotStore.Mirror {
 
     @Override

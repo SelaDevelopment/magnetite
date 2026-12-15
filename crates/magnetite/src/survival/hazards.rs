@@ -22,7 +22,7 @@ fn play(e: &GameEntity, name: &str, fx: &mut Vec<Effect>) {
     }
 }
 
-/// Fall damage for a landing, vanilla causeFallDamage with the attribute values.
+/// Fall damage for a landing.
 fn land(e: &mut GameEntity, view: &impl BlockView, distance: f64, tick: u64, fx: &mut Vec<Effect>) {
     crate::combat::smash_landing(e, view, distance, fx);
     // A player that may fly takes none unless a plugin asks for it.
@@ -116,7 +116,7 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
     let d = pos - last;
     st.moved = (d.x.abs(), d.z.abs());
     if d.length_sqr() > 64.0 {
-        // A teleport, so nothing counts.
+        // A teleport.
         e.fall_distance = 0.0;
         crate::advancements::fall_abort(e);
         return;
@@ -135,7 +135,7 @@ pub(crate) fn movement(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx:
         crate::advancements::fall_abort(e);
         return;
     }
-    // Fluids first, so water cancels the fall.
+    // Fluids first.
     e.update_fluids(view);
     let hd = d.horizontal_distance_sqr().sqrt();
     if e.in_water {
@@ -208,12 +208,12 @@ fn ignite(e: &mut GameEntity, seconds: f32) {
     }
 }
 
-/// Sets the player on fire for a number of seconds, for fire sources outside this module.
+/// Sets the player on fire for a number of seconds.
 pub(crate) fn ignite_for_seconds(e: &mut GameEntity, seconds: f32) {
     ignite(e, seconds);
 }
 
-// Sets the player on fire from a block through the combust event, skipped by Paper in lava.
+// Sets the player on fire from a block through the combust event.
 fn ignite_from(e: &mut GameEntity, seconds: f32, block: [i32; 3], ask: bool) {
     if effects::has_effect(e, "fire_resistance") || mode_of(e) == GameMode::Spectator {
         return;
@@ -307,7 +307,7 @@ fn contact(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<Ef
         }
     }
     let mut powder = false;
-    // Cactus, campfire, berry bush and magma use block reactions, so only fire and snow here.
+    // Cactus, campfire, berry bush and magma use block reactions.
     for (n, _s, at) in hits {
         match n {
             "minecraft:fire" | "minecraft:soul_fire" => ignite_from(e, 8.0, at, true),
@@ -339,7 +339,7 @@ fn freezing(e: &mut GameEntity, in_powder: bool, tick: u64, fx: &mut Vec<Effect>
         return;
     };
     if !locked {
-        // The freezing effect and powder snow each add a tick, then a warm player thaws by two.
+        // The freezing effect and powder snow each add a tick.
         let gain = i32::from(effect && can) + i32::from(in_powder && can);
         let mut t = st.frozen_ticks;
         if gain > 0 {
@@ -437,7 +437,7 @@ pub(crate) fn environment(
     contact(e, view, tick, fx);
 }
 
-// Sets the air of a player, where a cancel keeps the old supply.
+// Sets the air of a player.
 fn set_air(e: &mut GameEntity, air: i32) {
     let Some(old) = state(e).map(|st| st.air) else {
         return;
@@ -460,7 +460,7 @@ fn set_air(e: &mut GameEntity, air: i32) {
 }
 
 fn drowning(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<Effect>) {
-    // Creative and spectator abilities make the player invulnerable, so it never drowns.
+    // Creative and spectator abilities make the player invulnerable.
     let invulnerable = matches!(mode_of(e), GameMode::Creative | GameMode::Spectator);
     let breathing =
         effects::has_effect(e, "water_breathing") || effects::has_effect(e, "conduit_power");
@@ -468,7 +468,7 @@ fn drowning(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<E
     let in_water = eye_in_water(e, view);
     let bonus = state(e).map_or(0.0, |s| s.attrs.value("oxygen_bonus"));
     let can_drown = in_water && !invulnerable && !breathing && !nautilus;
-    // Respiration adds oxygen bonus, which may keep the air for this tick.
+    // Respiration adds oxygen bonus.
     let keep = can_drown && bonus > 0.0 && e.rng.next_double() >= 1.0 / (bonus + 1.0);
     let id = e.id;
     // Plugins may raise or lower the air a player refills to.
@@ -501,7 +501,7 @@ fn drowning(e: &mut GameEntity, view: &impl BlockView, tick: u64, fx: &mut Vec<E
     }
 }
 
-// True when nothing solid or liquid stands above the head, so rain falls on the player.
+// True when nothing solid or liquid stands above the head.
 fn open_sky(e: &GameEntity, view: &impl BlockView) -> bool {
     let (x, z) = (mth::floor(e.pos.x), mth::floor(e.pos.z));
     let top = mth::floor(e.pos.y + e.eye_height()) + 1;

@@ -19,7 +19,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
 const OVERWORLD: &str = "minecraft:overworld";
-// Ticket level of a forced chunk, a full chunk with a radius of two.
+// Ticket level of a forced chunk.
 const FORCED_LEVEL: i32 = 31;
 /// Ticks between automatic saves.
 pub(crate) const AUTOSAVE_TICKS: u64 = 6000;
@@ -48,7 +48,7 @@ struct WriterShared {
     idle: Condvar,
 }
 
-/// Writes gzip NBT files on a background thread, with reads that see queued writes.
+/// Writes gzip NBT files on a background thread.
 pub(crate) struct FileWriter {
     shared: Arc<WriterShared>,
     thread: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -74,7 +74,7 @@ pub(crate) fn read_file(path: &Path) -> Option<Compound> {
     decode_file(&std::fs::read(path).ok()?)
 }
 
-// Writes a file through a temporary name, keeping the old file as a backup when asked.
+// Writes a file through a temporary name.
 fn replace_file(path: &Path, tag: &Compound, keep_old: bool) -> std::io::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
@@ -163,7 +163,7 @@ impl FileWriter {
         self.shared.wake.notify_one();
     }
 
-    /// A queued write for a path, if any.
+    /// A queued write for a path.
     pub(crate) fn queued(&self, path: &Path) -> Option<Compound> {
         self.shared
             .state
@@ -173,7 +173,7 @@ impl FileWriter {
             .map(|j| j.tag.clone())
     }
 
-    /// Reads a file, preferring a write that is still queued.
+    /// Reads a file.
     pub(crate) fn read(&self, path: &Path) -> Option<Compound> {
         if let Some(j) = self.shared.state.lock().jobs.get(path) {
             return Some(j.tag.clone());
@@ -199,7 +199,7 @@ impl FileWriter {
     }
 }
 
-/// Player files read ahead during login, so joining never waits for the disk.
+/// Player files read ahead during login.
 #[derive(Clone, Default)]
 pub(crate) struct Prefetch {
     map: Arc<Mutex<HashMap<uuid::Uuid, Option<Compound>>>>,
@@ -238,7 +238,7 @@ impl Prefetch {
         self.map.lock().remove(&uuid)
     }
 
-    /// The advancement progress read ahead for a player, none while it is still reading.
+    /// The advancement progress read ahead for a player.
     pub(crate) fn take_adv(&self, uuid: uuid::Uuid) -> Option<Option<serde_json::Value>> {
         self.adv.lock().remove(&uuid)
     }
@@ -256,7 +256,7 @@ pub(crate) struct WorldStore {
     /// True when level.dat was found at startup.
     pub existed: bool,
     level: Compound,
-    /// Game rules as saved, unknown rules are kept as they are.
+    /// Game rules as saved.
     pub game_rules: Compound,
     weather: Compound,
     clocks: Compound,
@@ -269,13 +269,13 @@ pub(crate) struct WorldStore {
     // Online players whose automatic save has not run yet.
     player_queue: Vec<i32>,
     compression: Compression,
-    // Saved entities of kinds this server cannot run, written back as they were.
+    // Saved entities of kinds this server cannot run.
     opaque: HashMap<(u8, ChunkPos), Vec<Compound>>,
     // The overworld forced chunks were read.
     tickets_read: bool,
-    /// Ender pearls in the world, saved with the player who threw them.
+    /// Ender pearls in the world.
     pub pearls: HashSet<i32>,
-    // Dimension, chunk and next ticket tick of each pearl with an online owner.
+    // Dimension.
     pearl_timers: HashMap<i32, (u8, ChunkPos, u64)>,
 }
 
@@ -405,7 +405,7 @@ fn old_layout(root: &Path) -> bool {
         && !has_regions(root.join("dimensions/minecraft/overworld/region"))
 }
 
-/// Refuses a world no server of a recent version upgraded, which would look empty here.
+/// Refuses a world no server of a recent version upgraded.
 pub(crate) fn check_world(config: &crate::Config) -> anyhow::Result<()> {
     let root = config.server_dir.join(&config.level_name);
     anyhow::ensure!(
@@ -418,7 +418,7 @@ pub(crate) fn check_world(config: &crate::Config) -> anyhow::Result<()> {
 }
 
 impl WorldStore {
-    /// Opens the world folder, creating it and taking the session lock.
+    /// Opens the world folder.
     pub(crate) fn open(config: &crate::Config) -> Self {
         let root = config.server_dir.join(&config.level_name);
         let _ = std::fs::create_dir_all(&root);
@@ -511,7 +511,7 @@ impl WorldStore {
         out
     }
 
-    /// Queues the chunk tickets of a dimension, skipped when there were never any.
+    /// Queues the chunk tickets of a dimension.
     pub(crate) fn write_chunk_tickets(&self, dim: u8, forced: &BTreeSet<[i32; 2]>) {
         let path = self.tickets_file(dim);
         if forced.is_empty() && !path.exists() && self.files.queued(&path).is_none() {
@@ -531,13 +531,13 @@ impl WorldStore {
         self.files.write(path, wrap_data(&data), false);
     }
 
-    /// Opens the region files of another dimension by its folder, such as dimensions/minecraft/the_nether.
+    /// Opens the region files of another dimension by its folder.
     pub(crate) fn open_dimension(&self, folder: &str) -> Arc<ChunkStorage> {
         let dir = self.root.join(folder);
         Arc::new(ChunkStorage::open(&dir, self.compression))
     }
 
-    /// Swaps the per world save state with another world, for the dimension switch.
+    /// Swaps the per world save state with another world.
     pub(crate) fn swap_world(
         &mut self,
         chunks: &mut Arc<ChunkStorage>,
@@ -626,7 +626,7 @@ impl WorldStore {
                 _ => 1.0,
             };
         }
-        // The weather saved data, or the fields older level.dat files kept.
+        // The weather saved data.
         let keys = if self.weather.is_empty() {
             (&self.level, ["clearWeatherTime", "rainTime", "thunderTime"])
         } else {
@@ -817,7 +817,7 @@ impl WorldStore {
         self.root.join(format!("players/data/{uuid}.dat"))
     }
 
-    /// Saved data of a player, none for a new player.
+    /// Saved data of a player.
     pub(crate) fn read_player(&self, uuid: uuid::Uuid) -> Option<Compound> {
         let path = self.player_path(uuid);
         // A write still queued is newer than anything on disk.
@@ -835,7 +835,7 @@ impl WorldStore {
         self.files.write(self.player_path(uuid), tag, true);
     }
 
-    /// Waits for every queued write, the chunk and entity writes included.
+    /// Waits for every queued write.
     pub(crate) fn flush(&self) {
         self.chunks.flush();
         self.files.flush();
@@ -854,7 +854,7 @@ fn doubles(v: [f64; 3]) -> Tag {
     Tag::List(v.iter().map(|&d| Tag::Double(d)).collect())
 }
 
-/// Equipment slots of the player inventory by index, with their saved names.
+/// Equipment slots of the player inventory by index.
 const EQUIPMENT: [(usize, &str); 5] = [
     (36, "feet"),
     (37, "legs"),
@@ -959,7 +959,7 @@ pub(crate) fn read_uuid(t: &Tag) -> Option<uuid::Uuid> {
     }
 }
 
-/// A vanilla cloud may name a base potion, its effects are scaled and kept as the cloud effects.
+/// A vanilla cloud may name a base potion.
 pub(crate) fn resolve_cloud_potion(
     e: &mut magnetite_entity::Entity<std::convert::Infallible>,
     tag: &Compound,
@@ -1043,12 +1043,12 @@ pub(crate) fn saved_game_mode(tag: &Compound) -> Option<GameMode> {
     GameMode::from_id(long(tag, "playerGameType")? as u8)
 }
 
-/// Previous game mode id saved with a player, minus one for none.
+/// Previous game mode id saved with a player.
 pub(crate) fn saved_previous_mode(tag: &Compound) -> i32 {
     long(tag, "previousPlayerGameType").map_or(-1, |v| v as i32)
 }
 
-/// Applies saved player data to a new player entity, before it joins the world.
+/// Applies saved player data to a new player entity.
 pub(crate) fn apply_player(e: &mut GameEntity, tag: &Compound) {
     if let Some([x, y, z]) = read3(tag, "Pos") {
         e.pos = Vec3::new(x, y, z);
@@ -1151,7 +1151,7 @@ pub(crate) fn read_tags(tag: &Compound) -> std::collections::BTreeSet<String> {
     }
 }
 
-/// Noise biomes a flat world gives a chunk that was never saved, its one biome.
+/// Noise biomes a flat world gives a chunk that was never saved.
 pub(crate) fn flat_noise(
     generator: &magnetite_world::FlatGenerator,
     dim: u8,
@@ -1160,7 +1160,7 @@ pub(crate) fn flat_noise(
     move |_| Some(vec![biome; (height.max(0) as usize >> 2) * 16])
 }
 
-/// Reads a chunk of a dimension and its entities from disk, or makes it when it was never saved.
+/// Reads a chunk of a dimension and its entities from disk.
 pub(crate) fn load_or_generate(
     chunks: &ChunkStorage,
     (dim, seed): (u8, i64),
@@ -1177,7 +1177,7 @@ pub(crate) fn load_or_generate(
     }
     if let Some(tag) = saved.filter(|t| stage_of(t) == Some(Stage::Full)) {
         let (min_y, height) = magnetite_data::dims::height_of(dim);
-        // Chunks saved before block biomes read their neighbours, the held ones first.
+        // Chunks saved before block biomes read their neighbours.
         let neighbour = |p: ChunkPos| {
             chunks
                 .neighbour_noise_biomes(p, min_y, height)
@@ -1203,7 +1203,7 @@ pub(crate) fn load_or_generate(
     (c, Vec::new())
 }
 
-// Notes the blocks of a held chunk from before blending, which generation next to it reads like a live vanilla chunk.
+// Notes the blocks of a held chunk from before blending.
 fn note_held_old(chunks: &ChunkStorage, c: &magnetite_world::Chunk) {
     if let Some(h) = magnetite_anvil::HeldOld::of(c) {
         chunks.set_held_old(c.pos, Some((c.border_edits(), Arc::new(h))));
@@ -1244,7 +1244,7 @@ impl Game {
         self.restore_knots(knots);
     }
 
-    // Adds one saved entity and the passengers saved inside it, returns its id.
+    // Adds one saved entity and the passengers saved inside it.
     pub(crate) fn spawn_saved_entity(
         &mut self,
         tag: &Compound,
@@ -1293,7 +1293,7 @@ impl Game {
         Some(id)
     }
 
-    // Vanilla saves no leash knots, the leads that use one make it again on load.
+    // Vanilla saves no leash knots.
     fn restore_knots(&mut self, mut knots: Vec<[i32; 3]>) {
         knots.sort_unstable();
         knots.dedup();
@@ -1329,7 +1329,7 @@ impl Game {
         })
     }
 
-    // Links a loaded entity to its owner and its raid, which only the game can find.
+    // Links a loaded entity to its owner and its raid.
     fn link_loaded(&mut self, id: i32, tag: &Compound) {
         let Some((name, thing, tamable)) = self.entities.get(id).map(|e| {
             (
@@ -1379,7 +1379,7 @@ impl Game {
         unsafe { self.entities.get_shared(id) }.map(|e| e.uuid)
     }
 
-    /// Saved form of one entity with its tags, owner and raid, the links only the game knows.
+    /// Saved form of one entity with its tags, owner and raid.
     pub(crate) fn entity_save_nbt(&self, id: i32) -> Option<Compound> {
         // Safe because saving and commands run where no stage touches entities.
         let e = unsafe { self.entities.get_shared(id) }?;
@@ -1416,13 +1416,13 @@ impl Game {
         Some(tag)
     }
 
-    // Shared read of an entity, for saves, joins and quits.
+    // Shared read of an entity.
     fn held(&self, id: i32) -> Option<&GameEntity> {
         // Safe because saving, joins and quits run where no stage touches entities.
         unsafe { self.entities.get_shared(id) }
     }
 
-    // Players among the passengers of an entity, riders of riders included.
+    // Players among the passengers of an entity.
     fn player_riders(&self, id: i32) -> usize {
         self.held(id).map_or(0, |e| {
             e.passengers
@@ -1457,7 +1457,7 @@ impl Game {
         e.vehicle.is_none() && !e.passengers.is_empty() && self.player_riders(id) == 1
     }
 
-    // Dimension whose chunks list an entity, the active one when none does.
+    // Dimension whose chunks list an entity.
     fn dim_holding(&self, id: i32) -> u8 {
         let Some(chunk) = self.held(id).map(|e| e.chunk) else {
             return self.dims.active;
@@ -1496,7 +1496,7 @@ impl Game {
         tag.insert("RootVehicle".into(), Tag::Compound(rv));
     }
 
-    // Ender pearls a player threw that are still flying, saved with their dimension.
+    // Ender pearls a player threw that are still flying.
     fn put_pearls(&self, player: i32, tag: &mut Compound) {
         let mut ids: Vec<i32> = self.store.pearls.iter().copied().collect();
         ids.sort_unstable();
@@ -1521,7 +1521,7 @@ impl Game {
         }
     }
 
-    // Places vanilla ender pearl tickets for pearls of online owners, every 39 ticks for 40.
+    // Places vanilla ender pearl tickets for pearls of online owners.
     fn pearl_tickets(&mut self) {
         if self.store.pearls.is_empty() {
             self.store.pearl_timers.clear();
@@ -1590,7 +1590,7 @@ impl Game {
         }
     }
 
-    // An entity with a uuid in the chunk at a position, loading the chunk.
+    // An entity with a uuid in the chunk at a position.
     fn loaded_with_uuid(&mut self, pos: Vec3, uuid: uuid::Uuid) -> Option<i32> {
         let chunk = ChunkPos::of_block(pos.x, pos.z);
         self.ensure_chunk(chunk);
@@ -1608,7 +1608,7 @@ impl Game {
         e.passengers.iter().find_map(|&p| self.in_stack(p, uuid))
     }
 
-    // Removes a stack of riders without drops, the players in it stay.
+    // Removes a stack of riders without drops.
     fn remove_stack(&mut self, root: i32) {
         let riders = self
             .held(root)
@@ -1694,7 +1694,7 @@ impl Game {
         }
     }
 
-    /// Takes the mount and the flying pearls of a leaving player out of the world, after its save.
+    /// Takes the mount and the flying pearls of a leaving player out of the world.
     pub(crate) fn drop_player_links(&mut self, id: i32) {
         if let Some(v) = self.held(id).and_then(|e| e.vehicle) {
             let root = self.root_vehicle(v);
@@ -1721,7 +1721,7 @@ impl Game {
         self.prune_pearls();
     }
 
-    // Saved form of an entity with its passengers nested inside, none when it is not saved.
+    // Saved form of an entity with its passengers nested inside.
     pub(crate) fn entity_tree_nbt(&self, id: i32) -> Option<Compound> {
         // Safe because saving runs in a phase where no stage touches entities.
         let e = unsafe { self.entities.get_shared(id) }?;
@@ -1738,7 +1738,7 @@ impl Game {
         Some(tag)
     }
 
-    /// Entities of a loaded chunk in the saved format, players excluded.
+    /// Entities of a loaded chunk in the saved format.
     fn chunk_entities_nbt(&mut self, pos: ChunkPos, unloading: bool) -> Vec<Compound> {
         let ids: Vec<i32> = match self.chunks.get_mut(&pos) {
             Some(c) => c.inner_mut().entities.clone(),
@@ -1764,7 +1764,7 @@ impl Game {
         out
     }
 
-    /// Queues the entity file of a chunk, removing it when the chunk holds none.
+    /// Queues the entity file of a chunk.
     fn save_chunk_entities(&mut self, pos: ChunkPos, unloading: bool) {
         let list = self.chunk_entities_nbt(pos, unloading);
         if list.is_empty() {
@@ -1793,7 +1793,7 @@ impl Game {
         self.save_chunk_entities(pos, false);
     }
 
-    /// Notes changed block biomes of held chunks, which biome upgrades of saved neighbours read.
+    /// Notes changed block biomes of held chunks.
     pub(crate) fn biomes_changed<'a>(&self, touched: impl IntoIterator<Item = &'a ChunkPos>) {
         for pos in touched {
             if let Some(c) = self.chunks.get(pos) {
@@ -1804,7 +1804,7 @@ impl Game {
         }
     }
 
-    // Writes the ores new neighbours left in held chunks, which vanilla neither saves nor sends by itself.
+    // Writes the ores new neighbours left in held chunks.
     pub(crate) fn land_ores(&mut self) {
         let Some(cg) = &self.chunkgen else { return };
         for (pos, ores) in cg.take_ores() {
@@ -1818,7 +1818,7 @@ impl Game {
         }
     }
 
-    /// Saves changed chunks at the edge of the world, ahead of generation beside them that reads their blocks.
+    /// Saves changed chunks at the edge of the world.
     pub(crate) fn sync_edge_chunks(&mut self, wanted: &[ChunkPos]) {
         let Some(cg) = self.chunkgen.clone() else {
             return;
@@ -1848,7 +1848,7 @@ impl Game {
         }
     }
 
-    /// Copies the blocks of changed chunks from before blending, ahead of generation that may read them.
+    /// Copies the blocks of changed chunks from before blending.
     pub(crate) fn sync_old_chunks(&mut self) {
         for (pos, edits) in self.store.chunks.held_old_list() {
             let Some(cell) = self.chunks.get_mut(&pos) else {
@@ -1862,7 +1862,7 @@ impl Game {
         }
     }
 
-    // Puts the heights blending found for a held old chunk into its save data, which alone saves nothing.
+    // Puts the heights blending found for a held old chunk into its save data.
     fn keep_blend_heights(&mut self, pos: ChunkPos) {
         let Some(h) = self.chunkgen.as_ref().and_then(|cg| cg.blend_heights(pos)) else {
             return;
@@ -1905,12 +1905,12 @@ impl Game {
         if chunk.unsaved {
             self.store.chunks.save_chunk(snapshot_owned(chunk, time));
         }
-        // Generation reads the save from here on, so the copies go only once it is queued.
+        // Generation reads the save from here on.
         self.store.chunks.set_loaded_biomes(pos, None);
         self.store.chunks.set_held_old(pos, None);
     }
 
-    /// Saved data of one online player, queued for writing.
+    /// Saved data of one online player.
     pub(crate) fn save_player(&self, id: i32) {
         // Safe because this runs in a phase where no stage touches entities.
         let Some(e) = (unsafe { self.entities.get_shared(id) }) else {
@@ -1959,7 +1959,7 @@ impl Game {
         true
     }
 
-    // Saves the nether and the end, the active world is the overworld.
+    // Saves the nether and the end.
     fn save_other_worlds(&mut self) {
         if self.dims.active != 0 {
             return;
@@ -2003,7 +2003,7 @@ impl Game {
         tracing::info!("world saved");
     }
 
-    /// Runs the automatic save, spread over many ticks.
+    /// Runs the automatic save.
     pub(crate) fn save_tick(&mut self) {
         self.store
             .time
@@ -2061,7 +2061,7 @@ impl Game {
                 .len()
                 .saturating_sub(PLAYER_SAVES_PER_TICK);
             let ids = self.store.player_queue.split_off(at);
-            // Each player's files only read the world, so the workers build them.
+            // Each player's files only read the world.
             let game = &*self;
             self.lattice.pool().install(|| {
                 use rayon::prelude::*;

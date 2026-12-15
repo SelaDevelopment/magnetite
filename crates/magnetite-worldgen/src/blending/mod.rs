@@ -28,7 +28,7 @@ fn shift_noise() -> &'static NoiseStack {
 pub trait BlendSource {
     /// True when a chunk in the square range around a center was saved by an older version.
     fn old_around(&self, center: ChunkPos, range: i32) -> bool;
-    /// Blending data of an old chunk that has its noise biomes, sampled for the new chunks around it.
+    /// Blending data of an old chunk that has its noise biomes.
     fn blending_data(&self, pos: ChunkPos) -> Option<Arc<BlendingData>>;
     /// Lowest section and one past the highest of a chunk that keeps blending data.
     fn old_sections(&self, pos: ChunkPos) -> Option<(i32, i32)>;
@@ -68,7 +68,7 @@ fn height_to_offset(height: f64) -> f64 {
 
 type Entries = Vec<(ChunkPos, Arc<BlendingData>)>;
 
-/// Blending around one new chunk, absent when no old chunk is near.
+/// Blending around one new chunk.
 pub struct Blender {
     heights: Entries,
     lookup: HashMap<ChunkPos, usize>,
@@ -91,7 +91,7 @@ fn visited(list: Entries) -> Entries {
 }
 
 impl Blender {
-    /// The blender of a chunk, none when it would leave everything unchanged.
+    /// The blender of a chunk.
     pub fn of(center: ChunkPos, source: &dyn BlendSource) -> Option<Arc<Blender>> {
         if !source.old_around(center, HEIGHT_RANGE_CHUNKS) {
             return None;
@@ -192,7 +192,7 @@ impl Blender {
         v
     }
 
-    /// Weight of the noise height and the offset it blends towards, at a block column.
+    /// Weight of the noise height and the offset it blends towards.
     pub fn offset_and_factor(&self, block_x: i32, block_z: i32) -> (f32, f32) {
         let (cx, cz) = (block_x >> 2, block_z >> 2);
         let fixed = self.value(cx, 0, cz, BlendingData::height_cell);
@@ -320,7 +320,7 @@ impl Blender {
     }
 }
 
-// Height blending of every cell column of a chunk volume, computed once.
+// Height blending of every cell column of a chunk volume.
 struct OutputBuffer {
     blender: Arc<Blender>,
     min_x: i32,
@@ -439,7 +439,7 @@ pub trait BorderChunk {
     fn motion_blocking(&self, x: i32, z: i32) -> i32;
 }
 
-/// Block states of a chunk by y, then z, then x from its lowest y.
+/// Block states of a chunk by y.
 pub struct StatesChunk<'a> {
     /// The block states.
     pub states: &'a [u32],
@@ -471,7 +471,7 @@ impl BorderChunk for StatesChunk<'_> {
     }
 }
 
-/// Positions of an old chunk whose leaves and fluids get a shape update once it is full, with the old neighbours north, east, south and west.
+/// Positions of an old chunk whose leaves and fluids get a shape update once it is full.
 pub fn border_ticks(
     chunk: &dyn BorderChunk,
     data: &BlendingData,

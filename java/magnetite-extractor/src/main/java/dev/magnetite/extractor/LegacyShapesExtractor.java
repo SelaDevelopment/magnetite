@@ -106,7 +106,7 @@ public final class LegacyShapesExtractor {
         Json.write(out.resolve("legacy_blocks.json"), root);
     }
 
-    /** Outline and visual shapes per state without offset, plus the offset kind. */
+    /** Outline and visual shapes per state without offset. */
     private static void writeShapes(Path out) throws Exception {
         Method horizontal = BlockBehaviour.class
                 .getDeclaredMethod("getMaxHorizontalOffset");

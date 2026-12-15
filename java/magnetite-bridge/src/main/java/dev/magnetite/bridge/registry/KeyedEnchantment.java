@@ -16,7 +16,7 @@ import org.bukkit.inventory.EquipmentSlotGroup;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.ItemType;
 
-/** Enchantment registry entry. Identity only, its game data needs registry facts the ABI does not carry yet. */
+/** Enchantment registry entry. */
 @SuppressWarnings({"deprecation", "removal"})
 final class KeyedEnchantment extends Enchantment {
 

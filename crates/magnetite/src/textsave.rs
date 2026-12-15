@@ -1,4 +1,4 @@
-// Text files such as player stats and advancements, written on a background thread.
+// Text files such as player stats and advancements.
 
 use parking_lot::{Condvar, Mutex};
 use std::collections::{HashMap, VecDeque};
@@ -66,7 +66,7 @@ fn run(w: &Writer) {
     }
 }
 
-/// Queues a text file write, replacing a queued older one.
+/// Queues a text file write.
 pub(crate) fn write(path: PathBuf, text: String) {
     let w = writer();
     let mut st = w.state.lock();
@@ -76,7 +76,7 @@ pub(crate) fn write(path: PathBuf, text: String) {
     w.wake.notify_one();
 }
 
-/// Bytes of a file, from a queued write when there is one.
+/// Bytes of a file.
 pub(crate) fn read(path: &Path) -> Option<Vec<u8>> {
     if let Some(t) = writer().state.lock().jobs.get(path) {
         return Some(t.as_bytes().to_vec());

@@ -1,4 +1,4 @@
-// Block placement of ocean monuments, the vanilla OceanMonumentPieces postProcess.
+// Block placement of ocean monuments.
 
 use super::monument_rooms::{DOWN, EAST, Kind, Layout, NORTH, Room, SOUTH, UP, WEST};
 use crate::random::{RandomSource, WorldgenRandom};
@@ -41,7 +41,7 @@ pub struct MonumentPlacer {
 }
 
 impl PiecePlacer for MonumentPlacer {
-    // Vanilla saves only the building piece, its rooms are rebuilt while it generates.
+    // Vanilla saves only the building piece.
     fn save(&self, _piece: &Piece, _tag: &mut magnetite_nbt::Compound) -> bool {
         true
     }

@@ -1,4 +1,4 @@
-// Mobs that hold a totem of undying, or that a plugin saves from death.
+// Mobs that hold a totem of undying.
 
 use crate::entity::{DamageSource, Effect, Entity};
 use crate::entity_events::{EffectCause, cause};
@@ -30,7 +30,7 @@ fn spec(v: &Value) -> Option<EffectSpec> {
     })
 }
 
-// The effects a totem gives, in order.
+// The effects a totem gives.
 fn effects(totem: &ItemStack) -> Vec<EffectSpec> {
     let Some(c) = item_info::default_component(totem, "death_protection") else {
         return Vec::new();

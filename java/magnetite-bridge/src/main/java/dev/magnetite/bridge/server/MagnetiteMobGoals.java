@@ -78,7 +78,7 @@ public final class MagnetiteMobGoals implements MobGoals {
     private record Info(int uid, String key, int priority, int flags, boolean running, int plugin) {
     }
 
-    // Plugin goals by id, and the ids of each mob. Only the Server thread touches them.
+    // Plugin goals by id. Only the Server thread touches them.
     private final Map<Integer, Entry> entries = new HashMap<>();
     private final Map<Integer, List<Integer>> byMob = new LinkedHashMap<>();
     private int nextId = 1;
@@ -91,7 +91,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         INSTANCE.tick();
     }
 
-    // Keys of the generated VanillaGoal constants by name, so listings hand out the same keys.
+    // Keys of the generated VanillaGoal constants by name.
     static Map<String, GoalKey<?>> vanillaKeys() {
         Map<String, GoalKey<?>> known = vanillaKeys;
         if (known != null) {
@@ -178,7 +178,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         call(w);
     }
 
-    // The API goal of a listed goal, the plugin goal itself or a vanilla goal view.
+    // The API goal of a listed goal.
     @SuppressWarnings("unchecked")
     private <T extends Mob> @Nullable Goal<T> goalOf(T mob, Info info) {
         if (info.plugin() >= 0) {
@@ -215,7 +215,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         return out;
     }
 
-    // Removes listed goals, stopping running plugin goals first.
+    // Removes listed goals.
     private void removeWhere(Mob mob, Predicate<Info> filter) {
         int id = mob.getEntityId();
         List<Integer> uids = new ArrayList<>();
@@ -373,7 +373,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         }
     }
 
-    // Replays what the selectors did with plugin goals, then answers the questions they asked.
+    // Replays what the selectors did with plugin goals.
     private void tick() {
         if (byMob.isEmpty()) {
             return;
@@ -392,7 +392,7 @@ public final class MagnetiteMobGoals implements MobGoals {
         for (int i = 0; i < n; i++) {
             int mob = in.i32();
             if (in.i32() == 0) {
-                // The mob died or unloaded, its plugin goals went with it.
+                // The mob died or unloaded.
                 List<Integer> ids = byMob.remove(mob);
                 if (ids != null) {
                     ids.forEach(entries::remove);
@@ -443,12 +443,12 @@ public final class MagnetiteMobGoals implements MobGoals {
         }
     }
 
-    /** Tells how many plugin goals run Java code, for tests. */
+    /** Tells how many plugin goals run Java code. */
     public int pluginGoals() {
         return entries.size();
     }
 
-    /** A vanilla goal as plugins see it, run through Rust. */
+    /** A vanilla goal as plugins see it. */
     static final class VanillaGoalView<T extends Mob> implements VanillaGoal<T> {
         final int mob;
         final int uid;
@@ -462,7 +462,7 @@ public final class MagnetiteMobGoals implements MobGoals {
             this.types = types;
         }
 
-        // Runs one goal method in Rust, false when the mob or the goal is gone.
+        // Runs one goal method in Rust.
         private boolean run(int call) {
             HostCall.Result r = HostCall.call(HostCall.MOB_GOALS, 0,
                     new Wire.Writer().i32(CALL).i32(mob).i32(uid).i32(call).toBytes());

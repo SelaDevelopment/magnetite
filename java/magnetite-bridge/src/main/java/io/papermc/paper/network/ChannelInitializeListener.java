@@ -2,7 +2,7 @@ package io.papermc.paper.network;
 
 import io.netty.channel.Channel;
 
-/** Called for every new connection before the handshake, so plugins can add handlers. */
+/** Called for every new connection before the handshake. */
 @FunctionalInterface
 public interface ChannelInitializeListener {
 

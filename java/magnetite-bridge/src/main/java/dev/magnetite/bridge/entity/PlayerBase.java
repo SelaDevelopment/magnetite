@@ -66,7 +66,7 @@ import org.bukkit.scoreboard.Team;
 import org.bukkit.util.BoundingBox;
 import org.jspecify.annotations.Nullable;
 
-/** The entity side of a player in the Rust player entity, through its host call. */
+/** The entity side of a player in the Rust player entity. */
 @SuppressWarnings({"deprecation", "removal"})
 public abstract class PlayerBase extends AbstractPlayer {
 
@@ -118,7 +118,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         return d;
     }
 
-    /** Reads the entity record, the last one when it cannot be read now. */
+    /** Reads the entity record. */
     protected final long[] record() {
         long[] r = isOnline() ? PlayerHost.read(id()) : null;
         if (r != null) {
@@ -159,7 +159,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         }
     }
 
-    /** Wraps any entity by id, players first, or null when nothing has the id. */
+    /** Wraps any entity by id. */
     static @Nullable Entity entity(long id) {
         if (id < 0) {
             return null;
@@ -172,7 +172,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         return MagnetiteMob.byId((int) id);
     }
 
-    /** Records where the player first entered the world, for getOrigin. */
+    /** Records where the player first entered the world. */
     protected final void markOrigin(Location at) {
         if (origin == null) {
             origin = at.clone();
@@ -481,7 +481,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public float getAirDrag() {
-        // Entity getAirDrag, players keep the default.
+        // Players keep the default.
         return 0.98F;
     }
 
@@ -1298,7 +1298,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public boolean canUseEquipmentSlot(EquipmentSlot slot) {
-        // LivingEntity canUseSlot for a player, no body armor and no saddle.
+        // LivingEntity canUseSlot for a player.
         return slot != EquipmentSlot.BODY && slot != EquipmentSlot.SADDLE;
     }
 
@@ -1346,7 +1346,7 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     @Override
     public void playHurtAnimation(float yaw) {
-        // The yaw is relative to the entity, the packet wants it absolute.
+        // The yaw is relative to the entity.
         act(PlayerHost.ACT_HURT_ANIMATION, PlayerHost.bits(yaw));
     }
 
@@ -1699,7 +1699,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         write(PlayerHost.WARDEN_SINCE, time);
     }
 
-    /** Raises the warning level like a sculk shrieker, unless the cooldown runs. */
+    /** Raises the warning level like a sculk shrieker. */
     public void increaseWardenWarningLevel() {
         long[] r = record();
         if (r[PlayerHost.WARDEN_COOLDOWN] > 0) {
@@ -1756,12 +1756,12 @@ public abstract class PlayerBase extends AbstractPlayer {
 
     // Camera, idle time, input and the tab list order
 
-    /** The entity the spectator camera follows, null for the own eyes. */
+    /** The entity the spectator camera follows. */
     public @Nullable Entity getSpectatorTarget() {
         return entity(field(PlayerHost.CAMERA));
     }
 
-    /** Makes a spectator look through another entity, null for the own eyes. */
+    /** Makes a spectator look through another entity. */
     public void setSpectatorTarget(@Nullable Entity entity) {
         if (getGameMode() != GameMode.SPECTATOR) {
             throw new IllegalArgumentException("Player must be in spectator mode");
@@ -1769,7 +1769,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         write(PlayerHost.CAMERA, entity == null ? -1 : entity.getEntityId());
     }
 
-    /** Time since the player last moved, turned or acted. */
+    /** Time since the player last moved. */
     public Duration getIdleDuration() {
         return Duration.ofMillis(field(PlayerHost.IDLE_TICKS) * 50L);
     }
@@ -1849,7 +1849,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         return 0;
     }
 
-    /** Position in the tab list, higher comes first. */
+    /** Position in the tab list. */
     public int getPlayerListOrder() {
         return intField(PlayerHost.LIST_ORDER);
     }
@@ -1900,7 +1900,7 @@ public abstract class PlayerBase extends AbstractPlayer {
         flag(PlayerHost.SEEN_CREDITS, hasSeenWinScreen);
     }
 
-    // View and simulation distance, sent chunks
+    // View and simulation distance
 
     @Override
     public void setViewDistance(int viewDistance) {

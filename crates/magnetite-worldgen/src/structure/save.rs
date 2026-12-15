@@ -39,7 +39,7 @@ pub fn mirror_name(m: Mirror) -> &'static str {
     }
 }
 
-/// Horizontal data value of a direction, minus one for vertical ones.
+/// Horizontal data value of a direction.
 fn data_value(d: Direction) -> i32 {
     match d {
         Direction::South => 0,
@@ -238,7 +238,7 @@ fn template_piece(t: &TemplatePiece, tag: &mut Compound) -> bool {
     true
 }
 
-/// Saved form of one piece, none when the piece type has no saved form yet.
+/// Saved form of one piece.
 pub fn piece_to_nbt(p: &Piece) -> Option<Compound> {
     let mut tag = Compound::new();
     tag.insert("id".into(), text(&namespaced(p.kind)));

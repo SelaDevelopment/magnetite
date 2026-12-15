@@ -1,4 +1,4 @@
-// Ravager bite pause, the stun after a shield block and the roar.
+// Ravager bite pause.
 
 use crate::entity::{DamageSource, Effect, Entity, GameOp, Level};
 use crate::gameevent::GameEvent;
@@ -14,11 +14,11 @@ pub struct Stun {
     pub attack: i32,
     /// Ticks left of the stun.
     pub stunned: i32,
-    /// Ticks left of the roar, it goes off at ten.
+    /// Ticks left of the roar.
     pub roar: i32,
 }
 
-// Push of vanilla strongKnockback, away from the ravager and stronger up close.
+// Push of vanilla strongKnockback.
 fn strong_knockback(from: Vec3, to: Vec3) -> Vec3 {
     let (xd, zd) = (to.x - from.x, to.z - from.z);
     let dd = (xd * xd + zd * zd).max(0.001);
@@ -26,7 +26,7 @@ fn strong_knockback(from: Vec3, to: Vec3) -> Vec3 {
 }
 
 impl<P> Entity<P> {
-    /// A ravager bit, it stands still for ten ticks.
+    /// A ravager bit.
     pub(crate) fn ravager_attacked(&mut self) {
         if let Some(s) = self.stun_mut() {
             s.attack = 10;
@@ -100,7 +100,7 @@ impl<P> Entity<P> {
         }
         if s.stunned > 0 {
             s.stunned -= 1;
-            // Stun particles are drawn by the client, the server only draws their randoms.
+            // Stun particles are drawn by the client.
             if self.rng.next_int(6) == 0 {
                 self.rng.next_double();
                 self.rng.next_double();
@@ -115,7 +115,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Breaks the leaves it walks into, or jumps when there are none.
+    // Breaks the leaves it walks into.
     fn break_leaves(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let b = self.bbox().inflate(0.2, 0.2, 0.2);
         let mut broke = false;

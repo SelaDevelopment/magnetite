@@ -65,7 +65,7 @@ class BlockDataClassesTest {
         assertTrue(second.equals(second));
     }
 
-    // A value of a type that is not its default, null for types without a simple one.
+    // A value of a type that is not its default.
     private static Object sample(Class<?> type) {
         if (type == boolean.class) {
             return true;

@@ -13,7 +13,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.ServerLinks;
 import org.jspecify.annotations.Nullable;
 
-/** Server links, sent to Rust on every change of the live instance. */
+/** Server links. */
 public final class MagnetiteServerLinks implements ServerLinks {
 
     private static volatile @Nullable MagnetiteServerLinks live;
@@ -26,7 +26,7 @@ public final class MagnetiteServerLinks implements ServerLinks {
         this.links = new ArrayList<>(links);
     }
 
-    /** Returns the live links, made from the bug report link on first use. */
+    /** Returns the live links. */
     public static MagnetiteServerLinks live(String bugReportLink) {
         MagnetiteServerLinks l = live;
         if (l == null) {
@@ -133,14 +133,14 @@ public final class MagnetiteServerLinks implements ServerLinks {
         return link;
     }
 
-    // The live links reach Rust at once, so the next player to join gets them.
+    // The live links reach Rust at once.
     private void changed() {
         if (server) {
             Native.sendUi(-1, Abi.UI_LINKS, record(this));
         }
     }
 
-    /** One link, a known type or a custom name, and its address. */
+    /** One link. */
     record Link(@Nullable Type type, Component name, URI url) implements ServerLink {
 
         static Link known(Type type, URI url) {

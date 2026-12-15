@@ -66,7 +66,7 @@ pub(crate) fn save(player: &GameEntity, tag: &mut Compound) {
     if !list.is_empty() {
         tag.insert("active_effects".into(), Tag::List(list));
     }
-    // Changed bases and permanent modifiers are stored, effects and gear restore their own.
+    // Changed bases and permanent modifiers are stored.
     let defaults = magnetite_entity::Attributes::player();
     let attrs: Vec<Tag> = st
         .attrs
@@ -216,7 +216,7 @@ pub(crate) fn load(player: &mut GameEntity, tag: &Compound) {
                 .unwrap_or(0);
             Some((pos_of(c, "pos")?, dim))
         });
-    // A dead player in old data comes back alive, the death screen cannot survive a restart.
+    // A dead player in old data comes back alive.
     if st.health <= 0.0 {
         st.health = max;
     }

@@ -23,13 +23,13 @@ const SPECIAL_BLOCK_RADIUS: i32 = 4;
 pub struct ZombieVillagerState {
     /// Experience from its villager life.
     pub xp: i32,
-    /// Trade offers it kept, none when it never traded.
+    /// Trade offers it kept.
     pub offers: Option<Vec<MerchantOffer>>,
     /// What it heard about players.
     pub gossips: Gossips,
     /// The villager data was decided.
     pub finalized: bool,
-    /// Ticks until the cure ends, minus one when it is not curing.
+    /// Ticks until the cure ends.
     pub conversion: i32,
     /// Player who fed the golden apple.
     pub starter: Option<Uuid>,
@@ -115,7 +115,7 @@ impl<P> Entity<P> {
         self.broadcast_event(16, fx);
     }
 
-    /// A player uses a golden apple on a weakened zombie villager, true when the apple is used.
+    /// A player uses a golden apple on a weakened zombie villager.
     pub fn feed_golden_apple(
         &mut self,
         player: Uuid,
@@ -144,7 +144,7 @@ impl<P> Entity<P> {
         let Some(tag) = tag else {
             return amount;
         };
-        // Vanilla casts the position to whole numbers, which rounds toward zero.
+        // Vanilla casts the position to whole numbers.
         let (bx, by, bz) = (self.pos.x as i32, self.pos.y as i32, self.pos.z as i32);
         let r = SPECIAL_BLOCK_RADIUS;
         let mut found = 0;
@@ -285,7 +285,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// Gossip of a villager, for the reputation events of the game.
+    /// Gossip of a villager.
     pub fn villager_gossips(&mut self) -> Option<&mut Gossips> {
         Some(&mut self.mob_mut()?.x.trading.as_mut()?.gossips)
     }

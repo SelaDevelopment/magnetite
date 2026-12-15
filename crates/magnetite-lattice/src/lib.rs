@@ -16,7 +16,7 @@ pub type ChunkMap = HashMap<ChunkPos, Box<ChunkCell>, ChunkBuild>;
 /// Builds the hasher of chunk maps.
 pub type ChunkBuild = std::hash::BuildHasherDefault<ChunkHasher>;
 
-/// A fast hash of chunk positions, which every block read of a tick looks up.
+/// A fast hash of chunk positions.
 #[derive(Default, Clone, Copy)]
 pub struct ChunkHasher(u64);
 
@@ -49,7 +49,7 @@ pub struct OutOfLease(pub ChunkPos);
 /// Work deferred to the commit phase with access to the whole world.
 pub type Escape = Box<dyn FnOnce(&mut ChunkMap) + Send>;
 
-/// Read only view of the chunks a lease covers, kept apart from the lease borrow.
+/// Read only view of the chunks a lease covers.
 #[derive(Clone, Copy)]
 pub struct LeaseChunks<'a> {
     tile: TilePos,
@@ -64,7 +64,7 @@ impl<'a> LeaseChunks<'a> {
 
     /// # Safety
     pub unsafe fn chunk(&self, pos: ChunkPos) -> Result<Option<&'a Chunk>, OutOfLease> {
-        // Shared chunk inside the lease, sound while the lease owner does not mutate chunks.
+        // Shared chunk inside the lease.
         if !self.tile.lease_covers(pos) {
             return Err(OutOfLease(pos));
         }
@@ -116,7 +116,7 @@ impl<'a> TileLease<'a> {
         Ok(self.chunks.get(&pos).map(|c| unsafe { c.get_mut() }))
     }
 
-    /// Two distinct chunks at once, both inside the lease.
+    /// Two distinct chunks at once.
     pub fn chunk_pair_mut(
         &mut self,
         a: ChunkPos,
@@ -135,7 +135,7 @@ impl<'a> TileLease<'a> {
         }
     }
 
-    /// Loaded chunks owned by the tile, excluding the halo.
+    /// Loaded chunks owned by the tile.
     pub fn own_chunks(&self) -> Vec<ChunkPos> {
         self.tile
             .chunks()
@@ -152,7 +152,7 @@ impl<'a> TileLease<'a> {
 /// Timing of one tick.
 #[derive(Debug, Clone, Default)]
 pub struct TickTimings {
-    /// Milliseconds per phase, P0 to P7.
+    /// Milliseconds per phase.
     pub phases: [f32; 8],
     /// Active tiles this tick.
     pub active_tiles: usize,
@@ -174,7 +174,7 @@ impl Lattice {
         let pool = rayon::ThreadPoolBuilder::new()
             .num_threads(threads.max(1))
             .thread_name(|i| format!("lattice-{i}"))
-            // Workers run tick stages, so they get the priority of the tick thread.
+            // Workers run tick stages.
             .start_handler(|_| raise_tick_thread())
             .build()
             .expect("thread pool");
@@ -198,12 +198,12 @@ impl Lattice {
         self.busy.swap(0, Ordering::Relaxed).count_ones() as usize
     }
 
-    /// The worker pool, for parallel work outside color passes.
+    /// The worker pool.
     pub fn pool(&self) -> &rayon::ThreadPool {
         &self.pool
     }
 
-    /// Groups tiles by color, most expensive first.
+    /// Groups tiles by color.
     pub fn colorize(&self, tiles: impl IntoIterator<Item = TilePos>) -> [Vec<TilePos>; 4] {
         let mut out: [Vec<TilePos>; 4] = Default::default();
         for t in tiles {
@@ -288,7 +288,7 @@ impl Lattice {
         W: Fn() + Sync,
     {
         let done = AtomicBool::new(false);
-        // A pool worker drives the color passes, so no thread is started per stage.
+        // A pool worker drives the color passes.
         self.pool.in_place_scope(|s| {
             s.spawn(|_| {
                 self.run_stage(chunks, tiles, &f);

@@ -1,4 +1,4 @@
-// Values of environment attributes, the modifiers that change them and their debug text.
+// Values of environment attributes.
 
 use magnetite_command::snbt::java_float;
 use serde_json::Value as Json;
@@ -256,7 +256,7 @@ pub(crate) static ATTRS: &[Attr] = &[
     ),
 ];
 
-/// Index of an attribute by id, the minecraft namespace assumed when missing.
+/// Index of an attribute by id.
 pub(crate) fn index_of(id: &str) -> Option<usize> {
     let full = full_id(id);
     ATTRS.iter().position(|a| a.id == full)
@@ -461,7 +461,7 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-    /// Reads a map entry, a bare value first and a modifier with an argument after.
+    /// Reads a map entry.
     pub(crate) fn parse(kind: Kind, v: &Json) -> Option<Entry> {
         if let Some(arg) = parse(kind, v) {
             return Some(Entry {
@@ -512,7 +512,7 @@ fn unit(v: &Json) -> Option<f32> {
     float(v).filter(|f| (0.0..=1.0).contains(f))
 }
 
-// A true or false value, a number in the inline definitions of commands.
+// A true or false value.
 fn truth(v: &Json) -> Option<bool> {
     v.as_bool().or_else(|| v.as_i64().map(|n| n as i8 != 0))
 }
@@ -740,7 +740,7 @@ fn spawns(v: &Json) -> Option<Spawns> {
     Some(Spawns { categories, costs })
 }
 
-/// Reads a value of a type from data pack JSON, none when it does not fit.
+/// Reads a value of a type from data pack JSON.
 pub(crate) fn parse(kind: Kind, v: &Json) -> Option<Val> {
     Some(match kind {
         Kind::Bool => Val::Bool(truth(v)?),
@@ -820,7 +820,7 @@ fn lerp(t: f32, a: f32, b: f32) -> f32 {
     a + t * (b - a)
 }
 
-// Component lerp like the JOML vector lerp, which does not fuse by default.
+// Component lerp like the JOML vector lerp.
 fn lerp_n<const N: usize>(t: f32, a: [f32; N], b: [f32; N]) -> [f32; N] {
     std::array::from_fn(|i| lerp(t, a[i], b[i]))
 }
@@ -944,11 +944,11 @@ fn overlay(first: &Spawns, second: &Spawns) -> Spawns {
 /// When a blend of values that do not interpolate switches over.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Step {
-    /// Between keyframes, at the end.
+    /// Between keyframes at the end.
     Keyframe,
-    /// Into weather, at once.
+    /// Into weather.
     StateChange,
-    /// Between biomes, halfway.
+    /// Halfway between biomes.
     Spatial,
 }
 
@@ -991,7 +991,7 @@ fn cross_fade(t: f32, from: &[(String, f32)], to: &[(String, f32)]) -> Vec<(Stri
     out
 }
 
-/// Java String.format with four decimals, which rounds the shortest digits half up.
+/// Java String.format with four decimals.
 pub(crate) fn fixed4(v: f64) -> String {
     const PLACES: usize = 4;
     if v.is_nan() {
@@ -1069,7 +1069,7 @@ pub(crate) fn describe(v: &Val) -> String {
         // Vanilla prints Java enum constants by name.
         Val::Enum(name) => name.to_ascii_uppercase(),
         Val::Activity(id) => id.strip_prefix("minecraft:").unwrap_or(id).to_owned(),
-        // Vanilla prints the particle object, its type id is the stable part of it.
+        // Vanilla prints the particle object.
         Val::Particle(id) => id.clone(),
         Val::Particles(list) if list.is_empty() => "none".into(),
         Val::Particles(list) => list
@@ -1157,7 +1157,7 @@ fn describe_spawns(s: &Spawns) -> String {
             if i > 0 {
                 out.push_str(", ");
             }
-            // Math.round of a float share, half up.
+            // Math.round of a float share.
             let share = if total == 0 {
                 0
             } else {

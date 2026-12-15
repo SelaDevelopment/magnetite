@@ -10,7 +10,7 @@ use magnetite_entity::loot::{KillerGear, LootAttack, LootEntity, with_killer_gea
 use magnetite_entity::{Aabb, DamageSource, Effect, Rng, Vec3, VehicleOp};
 use magnetite_protocol::types::ItemStack;
 
-// A blow of a mob with the weapon in its main hand, worked out before it lands.
+// A blow of a mob with the weapon in its main hand.
 struct Blow {
     attacker: i32,
     target: i32,
@@ -27,7 +27,7 @@ struct Blow {
 }
 
 impl Blow {
-    // The blow with enchanted damage, none when a party is gone.
+    // The blow with enchanted damage.
     fn new(game: &mut Game, attacker: i32, target: i32, damage: f32) -> Option<Self> {
         if attacker == target {
             return None;
@@ -81,7 +81,7 @@ impl Blow {
         self.modify("knockback", base as f32) / 2.0
     }
 
-    // Deals the damage, true when it hurt.
+    // Deals the damage.
     fn land(&mut self, game: &mut Game) -> bool {
         let (target, src, damage) = (self.target, self.src, self.damage);
         let player = game.entities.get(target).is_some_and(|t| t.is_player());
@@ -210,7 +210,7 @@ pub(crate) fn melee(game: &mut Game, attacker: i32, target: i32, damage: f32) {
     publish(game, attacker);
 }
 
-/// A charging mob runs its spear into an entity, true when it did something.
+/// A charging mob runs its spear into an entity.
 pub(super) fn stab(game: &mut Game, attacker: i32, target: i32, s: &Stab) -> bool {
     let Some(mut blow) = Blow::new(game, attacker, target, s.damage) else {
         return false;

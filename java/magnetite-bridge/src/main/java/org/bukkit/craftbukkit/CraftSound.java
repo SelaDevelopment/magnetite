@@ -23,7 +23,7 @@ public final class CraftSound {
         return Keys.find(BuiltInRegistries.SOUND_EVENT, Registry.SOUND_EVENT.getKeyOrThrow(bukkit));
     }
 
-    /** Returns the registry holder of a sound, which packets take. */
+    /** Returns the registry holder of a sound. */
     public static Holder<SoundEvent> bukkitToMinecraftHolder(Sound bukkit) {
         return BuiltInRegistries.SOUND_EVENT.wrapAsHolder(bukkitToMinecraft(bukkit));
     }

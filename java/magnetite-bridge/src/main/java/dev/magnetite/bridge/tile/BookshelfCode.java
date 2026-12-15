@@ -31,7 +31,7 @@ final class BookshelfCode implements TileCode {
         }
     }
 
-    // The book a point of the block lies on, seen from the front.
+    // The book a point of the block lies on.
     private static int slot(BlockFace facing, Vector at) {
         double across = switch (facing) {
             case NORTH -> 1 - at.getX();

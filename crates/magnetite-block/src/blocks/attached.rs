@@ -1,4 +1,4 @@
-// Torches, ladders, signs, banners, skulls, lanterns and other blocks that hang on or stand on others.
+// Torches.
 
 use super::util::*;
 use crate::behaviour::{Behaviour, PlaceContext, UseAction, UseContext, UseResult};
@@ -8,12 +8,12 @@ use crate::state::{self, flag, prop, with, with_flag, with_int};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
 
-/// Block entity of the block, empty with the vanilla type.
+/// Block entity of the block.
 pub fn default_entity(state: u32) -> Option<BlockEntity> {
     magnetite_data::block_data::block_entity(state).map(BlockEntity::new)
 }
 
-/// Rotation segment of a yaw, from zero to fifteen.
+/// Rotation segment of a yaw.
 pub fn segment(yaw: f32) -> i32 {
     ((yaw * 16.0 / 360.0 + 0.5).floor() as i32) & 15
 }
@@ -79,7 +79,7 @@ fn horizontal_attach(
     None
 }
 
-/// Wall torches, and anything else that hangs on the side of a sturdy block.
+/// Wall torches.
 pub struct WallAttached;
 
 impl WallAttached {
@@ -147,7 +147,7 @@ impl Behaviour for Ladder {
     }
 }
 
-/// Buttons, levers and grindstones attach to a floor, a wall or a ceiling.
+/// Buttons, levers and grindstones attach to a floor.
 pub struct FaceAttached;
 
 fn connected_dir(state: u32) -> Dir {
@@ -543,7 +543,7 @@ impl Behaviour for WallBanner {
     }
 }
 
-/// Skulls and heads, standing and on a wall.
+/// Skulls and heads.
 pub struct Skull;
 
 impl Behaviour for Skull {

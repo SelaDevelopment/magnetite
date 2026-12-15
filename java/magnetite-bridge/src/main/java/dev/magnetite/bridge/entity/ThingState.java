@@ -61,7 +61,7 @@ import org.bukkit.potion.PotionType;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** Methods of items, orbs and projectiles over HostCall.THING_STATE, one named property each. */
+/** Methods of items, orbs and projectiles over HostCall.THING_STATE. */
 final class ThingState {
 
     /** Returned when a method is not one of these. */
@@ -118,7 +118,7 @@ final class ThingState {
         return HostCall.call(HostCall.THING_STATE, 0, value(w, value).toBytes());
     }
 
-    /** Reads one property, or null when there is no answer. */
+    /** Reads one property. */
     static @Nullable Object get(int id, String key, @Nullable Object arg) {
         HostCall.Result r = call(id, key, false, arg);
         return r.ok() ? decode(r.reader()) : null;
@@ -128,12 +128,12 @@ final class ThingState {
         return get(id, key, null);
     }
 
-    /** Reads a compound property, empty when there is no answer. */
+    /** Reads a compound property. */
     static Map<String, Object> compound(int id, String key) {
         return get(id, key) instanceof byte[] b && b.length > 0 ? Nbt.decodeCompound(b) : Nbt.compound();
     }
 
-    /** Writes one property and returns the answer, or REFUSED. */
+    /** Writes one property and returns the answer. */
     static @Nullable Object set(int id, String key, @Nullable Object value) {
         HostCall.Result r = call(id, key, true, value);
         return r.ok() ? decode(r.reader()) : REFUSED;
@@ -228,7 +228,7 @@ final class ThingState {
         return v;
     }
 
-    /** Answers a method of a non living entity, or SKIP when the method is not one of these. */
+    /** Answers a method of a non living entity. */
     static @Nullable Object invoke(int id, Object proxy, Method m, Object[] a) {
         if (id < 0) {
             return SKIP;
@@ -491,7 +491,7 @@ final class ThingState {
                 return flag(id, "from_crossbow");
             }
             case "setShotFromCrossbow" -> {
-                // A function of the firing weapon now, so it does nothing.
+                // A function of the firing weapon now.
                 return null;
             }
             case "getItem", "getItemStack" -> {
@@ -583,7 +583,7 @@ final class ThingState {
         }
     }
 
-    /** The custom effect methods shared by tipped arrows and clouds, or SKIP. */
+    /** The custom effect methods shared by tipped arrows and clouds. */
     static @Nullable Object customEffects(int id, String key, String n, @Nullable Object arg, Object[] a) {
         switch (n) {
             case "hasCustomEffects" -> {
@@ -634,7 +634,7 @@ final class ThingState {
         return k == null || key.isEmpty() ? null : Registry.POTION.get(k);
     }
 
-    /** Parses effect texts Rust sends, each the effect, amplifier, duration and three flags. */
+    /** Parses effect texts Rust sends. */
     static List<PotionEffect> effects(String s) {
         List<PotionEffect> out = new ArrayList<>();
         if (s.isEmpty()) {
@@ -849,11 +849,11 @@ final class ThingState {
         return SKIP;
     }
 
-    // Vanilla direction ids of block faces, down up north south west east.
+    // Vanilla direction ids of block faces.
     private static final BlockFace[] FACES = {BlockFace.DOWN, BlockFace.UP, BlockFace.NORTH, BlockFace.SOUTH,
         BlockFace.WEST, BlockFace.EAST};
 
-    /** The vanilla direction id of a block face, minus one for other faces. */
+    /** The vanilla direction id of a block face. */
     static int faceId(@Nullable BlockFace face) {
         for (int i = 0; i < FACES.length; i++) {
             if (FACES[i] == face) {
@@ -993,7 +993,7 @@ final class ThingState {
                 return put(id, "bite_chance", v);
             }
             case "isInOpenWater" -> {
-                // Magnetite does not track open water, so every bobber counts as in it.
+                // Magnetite does not track open water.
                 return true;
             }
             case "getHookedEntity" -> {
@@ -1111,7 +1111,7 @@ final class ThingState {
         }
     }
 
-    /** A text component from JSON Rust sent, empty for none. */
+    /** A text component from JSON Rust sent. */
     static Component component(String json) {
         return json.isEmpty() ? Component.empty() : Text.fromJson(json);
     }

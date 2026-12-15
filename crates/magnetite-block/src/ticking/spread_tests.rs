@@ -425,7 +425,7 @@ fn icicles_grow_down_from_packed_ice_in_the_dark() {
         l.random_tick([0, 11, 0]);
     }
     let all = icicles(&l);
-    // The tip search covers three blocks below the start, so the column stops at five.
+    // The tip search covers three blocks below the start.
     assert_eq!(all.len(), 5);
     assert!(
         all.iter()

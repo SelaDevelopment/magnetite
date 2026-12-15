@@ -14,7 +14,7 @@ import java.util.function.LongFunction;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
 
-/** The random of a loot event context, every draw goes to the random the roll uses. */
+/** The random of a loot event context. */
 public final class LootRandom extends Random {
 
     private static final long serialVersionUID = 1L;
@@ -41,7 +41,7 @@ public final class LootRandom extends Random {
         this.fill = 0;
     }
 
-    /** Draws from the random of a running container fill, or from the one of the table for zero. */
+    /** Draws from the random of a running container fill. */
     public LootRandom(NamespacedKey table, int fill) {
         this.plugin = null;
         this.table = table;
@@ -141,7 +141,7 @@ public final class LootRandom extends Random {
         return Double.longBitsToDouble(draw(GAUSSIAN, 0));
     }
 
-    // The plugin random of the roll running on a thread, with what it threw.
+    // The plugin random of the roll running on a thread.
     private static final class Roll {
         private final Random random;
         private @Nullable Throwable thrown;
@@ -153,7 +153,7 @@ public final class LootRandom extends Random {
 
     private static final ThreadLocal<@Nullable Roll> ROLL = new ThreadLocal<>();
 
-    // The address of the stub Rust draws through, made on the first roll with a plugin random.
+    // The address of the stub Rust draws through.
     private static final class Stub {
         private static final long ADDRESS = make();
 
@@ -169,21 +169,21 @@ public final class LootRandom extends Random {
         }
     }
 
-    /** Answers one draw of the roll running on this thread, the upcall Rust makes. */
+    /** Answers one draw of the roll running on this thread. */
     static long upcall(int kind, int bound) {
         Roll roll = ROLL.get();
         if (roll != null && roll.thrown == null) {
             try {
                 return of(roll.random, kind, bound);
             } catch (Throwable t) {
-                // Nothing may leave an upcall, the roll ends on zeros and throws this afterwards.
+                // Nothing may leave an upcall.
                 roll.thrown = t;
             }
         }
         return 0;
     }
 
-    /** Makes a host call whose draws a plugin random answers, with zero for the stub address without one. */
+    /** Makes a host call whose draws a plugin random answers. */
     static HostCall.Result rolling(@Nullable Random random, LongFunction<HostCall.Result> call) {
         if (random == null) {
             return call.apply(0);

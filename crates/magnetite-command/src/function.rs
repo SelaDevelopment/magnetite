@@ -18,7 +18,7 @@ fn valid_var(v: &str) -> bool {
 }
 
 impl Template {
-    /// Parses a macro line, errors when it has no variables or a bad one.
+    /// Parses a macro line.
     pub fn parse(input: &str) -> Result<Template, String> {
         let mut segments = Vec::new();
         let mut variables = Vec::new();
@@ -112,7 +112,7 @@ impl Function {
         v
     }
 
-    /// Commands ready to run, with macros filled from the arguments.
+    /// Commands ready to run.
     pub fn instantiate(
         &self,
         args: Option<&Compound>,
@@ -194,10 +194,10 @@ fn stringify(t: &Tag) -> String {
     }
 }
 
-/// Permission level functions compile with, the function-permission-level key.
+/// Permission level functions compile with.
 static FUNCTION_LEVEL: std::sync::atomic::AtomicU8 = std::sync::atomic::AtomicU8::new(2);
 
-/// Sets the permission level functions compile with, from zero to four.
+/// Sets the permission level functions compile with.
 pub fn set_function_permission_level(level: u8) {
     FUNCTION_LEVEL.store(level.min(4), std::sync::atomic::Ordering::Relaxed);
 }
@@ -219,7 +219,7 @@ fn compile(cmd: &str) -> Result<Walk, String> {
     }
 }
 
-/// Parses function file lines, errors name the line.
+/// Parses function file lines.
 pub fn parse_function(id: &str, source: &str) -> Result<Function, String> {
     let lines: Vec<&str> = source.lines().collect();
     let mut out = Vec::new();
@@ -287,15 +287,15 @@ pub struct FunctionLibrary {
     pub tags: BTreeMap<String, FnTag>,
     /// JSON data such as predicates by kind and id.
     pub json: BTreeMap<String, BTreeMap<String, serde_json::Value>>,
-    /// Packs read, in order.
+    /// Packs read.
     pub packs: Vec<(String, String)>,
     /// Load problems.
     pub errors: Vec<String>,
-    /// Every pack found in the datapacks folder, enabled or not.
+    /// Every pack found in the datapacks folder.
     pub available: Vec<(String, String)>,
-    /// Tag files other than function tags by registry and tag id, in pack order.
+    /// Tag files other than function tags by registry and tag id.
     pub pack_tags: BTreeMap<String, BTreeMap<String, Vec<serde_json::Value>>>,
-    /// Ids of other pack files by registry path, such as worldgen/structure or structure.
+    /// Ids of other pack files by registry path.
     pub ids: BTreeMap<String, std::collections::BTreeSet<String>>,
 }
 
@@ -303,7 +303,7 @@ fn split_path(p: &str) -> Option<(&str, &str)> {
     p.split_once('/')
 }
 
-// Registry path and entry name of a pack file, worldgen registries take two path parts.
+// Registry path and entry name of a pack file.
 fn registry_file(rest: &str) -> Option<(&str, &str)> {
     let cut = if rest.starts_with("worldgen/") {
         rest.match_indices('/').nth(1)?.0
@@ -323,7 +323,7 @@ impl FunctionLibrary {
         Self::load_with(world, None)
     }
 
-    /// Loads the enabled data packs in the given order, none enables every pack.
+    /// Loads the enabled data packs in the given order.
     pub fn load_with(world: &Path, enabled: Option<&[String]>) -> FunctionLibrary {
         crate::snbt::share_parser();
         let all = load_packs(&world.join("datapacks"));
@@ -343,7 +343,7 @@ impl FunctionLibrary {
         lib
     }
 
-    /// Builds the library from packs, later packs win.
+    /// Builds the library from packs.
     pub fn from_packs(packs: &[Pack]) -> FunctionLibrary {
         let mut lib = FunctionLibrary::default();
         lib.packs
@@ -406,7 +406,7 @@ impl FunctionLibrary {
                     .strip_prefix("tags/")
                     .and_then(|n| n.strip_suffix(".json"))
                 {
-                    // Worldgen registries have two path parts, the rest is the tag name.
+                    // Worldgen registries have two path parts.
                     let cut = if tag.starts_with("worldgen/") {
                         tag.match_indices('/').nth(1).map(|(i, _)| i)
                     } else {
@@ -459,7 +459,7 @@ impl FunctionLibrary {
         self.functions.get(&crate::state::normalize(id)).cloned()
     }
 
-    /// Functions of a tag with nested tags resolved, missing functions skipped.
+    /// Functions of a tag with nested tags resolved.
     pub fn tag_functions(&self, id: &str) -> Vec<Arc<Function>> {
         let mut out = Vec::new();
         let mut seen = Vec::new();

@@ -1,4 +1,4 @@
-// Entity events of mob and player code through plugin hooks, one load when nobody listens.
+// Entity events of mob and player code through plugin hooks.
 
 use crate::entity::{Entity, Level};
 use crate::plugin_hooks::{self as hooks, Payload, ids};
@@ -30,7 +30,7 @@ pub mod reason {
     pub const CLOSEST_ENTITY: &str = "CLOSEST_ENTITY";
     /// The target became invalid.
     pub const TARGET_INVALID: &str = "TARGET_INVALID";
-    /// No better reason, a forgotten or dead target when the target goes away.
+    /// No better reason.
     pub const UNKNOWN: &str = "UNKNOWN";
 }
 
@@ -113,7 +113,7 @@ pub mod cause {
     pub const WITHER_ROSE: &str = "WITHER_ROSE";
 }
 
-/// An entity an event names, its id, type and position.
+/// An entity an event names.
 #[derive(Debug, Clone, Copy)]
 pub struct Who<'a> {
     /// Network id.
@@ -143,7 +143,7 @@ impl Who<'static> {
         }
     }
 
-    /// A living entity the level can read, players included.
+    /// A living entity the level can read.
     pub fn at(level: &impl Level, id: i32) -> Option<Self> {
         if let Some(n) = level.living(id) {
             let kind = level.kind_of(id).map_or("", crate::entity::kind_name);
@@ -177,7 +177,7 @@ pub fn listening_target() -> bool {
     hooks::listening(ids::ENTITY_TARGET)
 }
 
-/// Asks plugins about a new mob target. None when cancelled, else the target to take.
+/// Asks plugins about a new mob target. None when cancelled.
 pub fn target<P>(
     e: &Entity<P>,
     level: &impl Level,
@@ -207,7 +207,7 @@ pub fn target<P>(
     }
 }
 
-/// The target event with both entities known, for code without a level. None when cancelled.
+/// The target event with both entities known. None when cancelled.
 pub fn target_who(me: Who<'_>, next: Option<Who<'_>>, reason: &str) -> Option<Option<i32>> {
     let to = next.map(|w| w.id);
     let Some(mut a) = hooks::fire(ids::ENTITY_TARGET, |p| {
@@ -230,7 +230,7 @@ pub fn target_who(me: Who<'_>, next: Option<Who<'_>>, reason: &str) -> Option<Op
     }
 }
 
-/// The reason for the nearest target, a player or another entity.
+/// The reason for the nearest target.
 pub fn closest(level: &impl Level, id: i32) -> &'static str {
     if level.player(id).is_some() {
         reason::CLOSEST_PLAYER
@@ -267,7 +267,7 @@ pub fn change_block(by: Who<'_>, pos: [i32; 3], state: u32) -> bool {
 pub fn break_door(by: Who<'_>, pos: [i32; 3]) -> bool {
     hooks::cancelled(ids::ENTITY_CHANGE_BLOCK, |p| {
         put(p, by);
-        // The door turns to air and nothing cancelled it yet, the last flag makes it the door event.
+        // The door turns to air and nothing cancelled it yet.
         p.pos(pos).int(0).int(0).int(1);
     })
 }
@@ -292,7 +292,7 @@ pub fn listening_change_block() -> bool {
     hooks::listening(ids::ENTITY_CHANGE_BLOCK)
 }
 
-/// Asks plugins about health an entity regains. None when cancelled, else the amount to add.
+/// Asks plugins about health an entity regains. None when cancelled.
 pub fn regain_health(who: Who<'_>, amount: f32, reason: &str, fast: bool) -> Option<f32> {
     let Some(mut a) = hooks::fire(ids::REGAIN_HEALTH, |p| {
         put(p, who);
@@ -311,7 +311,7 @@ pub fn listening_teleport() -> bool {
     hooks::listening(ids::ENTITY_TELEPORT)
 }
 
-/// Asks plugins about a non player teleport. None when cancelled, else where it goes.
+/// Asks plugins about a non player teleport. None when cancelled.
 pub fn teleport(who: Who<'_>, from: [f64; 5], to: [f64; 5]) -> Option<[f64; 5]> {
     let Some(mut a) = hooks::fire(ids::ENTITY_TELEPORT, |p| {
         put(p, who);
@@ -383,7 +383,7 @@ pub fn listening_combust() -> bool {
     hooks::listening(ids::COMBUST)
 }
 
-/// Asks plugins about an entity catching fire. None when cancelled, else the seconds to burn.
+/// Asks plugins about an entity catching fire. None when cancelled.
 pub fn combust(who: Who<'_>, seconds: f32, by: Burner<'_>) -> Option<f32> {
     let Some(mut a) = hooks::fire(ids::COMBUST, |p| {
         put(p, who);
@@ -457,7 +457,7 @@ pub fn combust_by<P>(
 pub struct EffectFacts {
     /// Mob effect registry id.
     pub effect: i32,
-    /// Ticks left, minus one for infinite.
+    /// Ticks left.
     pub duration: i32,
     /// Level minus one.
     pub amplifier: i32,
@@ -509,7 +509,7 @@ pub fn listening_effect() -> bool {
     hooks::listening(ids::POTION_EFFECT)
 }
 
-/// Asks plugins about a mob effect change. None when cancelled, else the override flag.
+/// Asks plugins about a mob effect change. None when cancelled.
 pub fn potion_effect(
     who: Who<'_>,
     action: &str,
@@ -600,7 +600,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Removes a running mob effect by name through the potion event, true when it went.
+    /// Removes a running mob effect by name through the potion event.
     pub fn remove_mob_effect_by(&mut self, name: &str, why: EffectCause) -> bool {
         if hooks::listening(ids::POTION_EFFECT) {
             let Some(id) = magnetite_data::registries::MOB_EFFECT.id(name) else {
@@ -645,7 +645,7 @@ impl<P> Entity<P> {
         gone
     }
 
-    /// Drops the mob effects that ran out. A listener may keep one, which asks again next tick.
+    /// Drops the mob effects that ran out. A listener may keep one.
     pub(crate) fn expire_mob_effects(&mut self) -> bool {
         let before = self.mob_effects.len();
         if hooks::listening(ids::POTION_EFFECT) && self.mob_effects.iter().any(|f| f.duration == 0)
@@ -702,7 +702,7 @@ mod tests {
         r.double();
         assert_eq!(r.str().as_deref(), Some("FORGOT_TARGET"));
 
-        // A listener that forgets the target clears it, and an unknown entity counts as a cancel.
+        // A listener that forgets the target clears it.
         fake::answer_with(ids::ENTITY_TARGET, 0, |p| {
             p.int(-1);
         });
@@ -724,7 +724,7 @@ mod tests {
         fake::clear_answers();
     }
 
-    // A world with two players, seven and eight.
+    // A world with two players.
     struct Players(TestWorld);
 
     impl crate::physics::BlockView for Players {
@@ -858,7 +858,7 @@ mod tests {
         assert_eq!(r.str().as_deref(), Some("CHANGED"));
         assert_eq!(r.str().as_deref(), Some("POTION_SPLASH"));
         assert_eq!(r.int(), Some(12));
-        // An expiry a listener cancels keeps the effect, which asks again later.
+        // An expiry a listener cancels keeps the effect.
         fake::answer(ids::POTION_EFFECT, vec![CANCELLED]);
         e.mob_effects[0].duration = 0;
         assert!(!e.expire_mob_effects());

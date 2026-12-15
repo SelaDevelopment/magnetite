@@ -19,7 +19,7 @@ import org.bukkit.advancement.AdvancementRequirements;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** An advancement of the loaded data packs, read from Rust on first use and relisted on reload. */
+/** An advancement of the loaded data packs. */
 public final class MagnetiteAdvancement implements Advancement {
 
     private static final Object LOCK = new Object();
@@ -39,7 +39,7 @@ public final class MagnetiteAdvancement implements Advancement {
         this.key = key;
     }
 
-    // Lists the advancements again at most once per tick, keeping objects while nothing changed.
+    // Lists the advancements again at most once per tick.
     private static Map<NamespacedKey, MagnetiteAdvancement> all() {
         synchronized (LOCK) {
             long tick = Native.currentTick();
@@ -65,7 +65,7 @@ public final class MagnetiteAdvancement implements Advancement {
         }
     }
 
-    /** Finds an advancement, or null when no data pack has it. */
+    /** Finds an advancement. */
     public static @Nullable Advancement get(NamespacedKey key) {
         return all().get(key);
     }
@@ -125,7 +125,7 @@ public final class MagnetiteAdvancement implements Advancement {
                 background.isEmpty() ? null : NamespacedKey.fromString(background));
     }
 
-    /** The display of an advancement, with flags 1 toast, 2 chat announcement and 4 hidden. */
+    /** The display of an advancement. */
     private record Display(AdvancementDisplay.Frame frame, Component title, Component description, ItemStack iconStack, int flags,
             @Nullable NamespacedKey backgroundPath) implements AdvancementDisplay {
 

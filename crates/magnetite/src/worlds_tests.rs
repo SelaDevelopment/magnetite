@@ -1,4 +1,4 @@
-// In process checks of plugin world unloading and data pack biomes, with no bots.
+// In process checks of plugin world unloading and data pack biomes.
 
 use super::*;
 use crate::game::test_server::TestServer;
@@ -80,7 +80,7 @@ fn unloading_without_save_drops_what_changed_since_the_last_save() {
     s.game.plugin_unload_world(id, true).expect("unloads");
 }
 
-// A data pack biome that uses vanilla features and carvers, so it needs no overlay files.
+// A data pack biome that uses vanilla features and carvers.
 fn glade_json() -> Value {
     json!({
         "temperature": 0.1,
@@ -114,7 +114,7 @@ fn pack(files: &[(&str, Value)]) -> Pack {
     }
 }
 
-// The id of the test biome, registered once for the whole test binary.
+// The id of the test biome.
 fn glade() -> u32 {
     register_biomes([("worlds_test:glade".to_owned(), glade_json())].into());
     magnetite_data::biomes::id_of("worlds_test:glade").unwrap()

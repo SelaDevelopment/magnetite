@@ -1,4 +1,4 @@
-// Beacon pulses per world, with the base and beam read from the beacon world, no bots.
+// Beacon pulses per world.
 
 use super::*;
 use crate::cmd_host::bounds_tests::{load_square, pack_world, state};
@@ -43,7 +43,7 @@ fn pulses_reach_only_players_of_their_own_world() {
     assert_eq!(got, vec![("minecraft:speed".to_owned(), 0, 220)]);
     let (_, got) = pulse_effects(&list, 0, Some(7), &here);
     assert_eq!(got, vec![("minecraft:haste".to_owned(), 0, 220)]);
-    // Spectators are left out, and nothing comes twice.
+    // Spectators are left out.
     assert_eq!(pulse_effects(&list, 0, None, &here), (3, Vec::new()));
     assert_eq!(pulse_effects(&list, 3, Some(0), &here), (3, Vec::new()));
     // The box reaches the build height of the world above the range and nothing past it.
@@ -64,7 +64,7 @@ fn pulses_reach_only_players_of_their_own_world() {
             .1
             .is_empty()
     );
-    // Level four with the same power twice gives level two, and a second power otherwise.
+    // Level four with the same power twice gives level two.
     let strong = [pulse(4, 0, speed, speed, 4)];
     assert_eq!(
         pulse_effects(&strong, 0, Some(0), &here).1,
@@ -74,7 +74,7 @@ fn pulses_reach_only_players_of_their_own_world() {
     assert_eq!(pulse_effects(&two, 0, Some(0), &here).1.len(), 2);
 }
 
-// A beacon with speed over square layers of iron blocks, one layer per entry.
+// A beacon with speed over square layers of iron blocks.
 fn build(g: &mut Game, pos: [i32; 3], layers: i32) {
     let iron = state("minecraft:iron_block");
     let mut writes = vec![(pos, state("minecraft:beacon"))];
@@ -99,7 +99,7 @@ fn build(g: &mut Game, pos: [i32; 3], layers: i32) {
     c.set_block_entity(pos[0], pos[1], pos[2], be);
 }
 
-// Ticks the beacon at a game time that pulses and returns its pulse, if any.
+// Ticks the beacon at a game time that pulses and returns its pulse.
 fn tick_at(g: &mut Game, pos: [i32; 3], time: i64) -> Option<(u8, i32, f64)> {
     g.world.game_time = time;
     g.with_level(|l| tick_beacon(l, pos));
@@ -141,7 +141,7 @@ fn beacons_pulse_in_their_own_world_with_its_blocks_and_height() {
         .with_dim(tall, |g| {
             load_square(g, 1);
             build(g, pos, 1);
-            // Above the overworld top but inside this world, a block still stops the beam.
+            // A block above the overworld top but inside this world still stops the beam.
             g.set_blocks_with_light(&[([pos[0], 400, pos[2]], obsidian)]);
             assert_eq!(tick_at(g, pos, 80), None);
             assert_eq!(levels(g, pos), None, "no base check while the beam is down");

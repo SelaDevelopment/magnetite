@@ -52,7 +52,7 @@ pub(crate) fn try_start(e: &mut GameEntity) {
     set_gliding(e, start);
 }
 
-/// One tick of gliding, it stops without a glider and wears the glider.
+/// One tick of gliding.
 pub(crate) fn tick(e: &mut GameEntity) {
     if !gliding(e) {
         if let Some(p) = e.player_mut() {

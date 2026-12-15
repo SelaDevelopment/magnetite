@@ -5,7 +5,7 @@ pub fn split(host: &str) -> (&str, &str) {
     host.split_once('?').unwrap_or((host, ""))
 }
 
-/// The value of a query key, the last one when it repeats.
+/// The value of a query key.
 pub fn get(query: &str, key: &str) -> Option<String> {
     let mut found = None;
     for part in query.split('&') {
@@ -17,7 +17,7 @@ pub fn get(query: &str, key: &str) -> Option<String> {
     found
 }
 
-/// True when the connection id is one of the allowed ones, or when none are set.
+/// True when the connection id is one of the allowed ones.
 pub fn allowed(query: &str, ids: &[String]) -> bool {
     if ids.is_empty() {
         return true;
@@ -25,7 +25,7 @@ pub fn allowed(query: &str, ids: &[String]) -> bool {
     get(query, "_id").is_some_and(|id| ids.contains(&id))
 }
 
-/// Splits the allowed-connection-ids property on commas, dropping empty entries.
+/// Splits the allowed-connection-ids property on commas.
 pub fn parse_ids(list: &str) -> Vec<String> {
     list.split(',')
         .filter(|s| !s.is_empty())
@@ -33,7 +33,7 @@ pub fn parse_ids(list: &str) -> Vec<String> {
         .collect()
 }
 
-// Undoes URL form encoding, None for a broken escape.
+// Undoes URL form encoding.
 fn decode(s: &str) -> Option<String> {
     let mut out = Vec::with_capacity(s.len());
     let mut bytes = s.bytes();

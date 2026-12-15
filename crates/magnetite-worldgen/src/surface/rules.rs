@@ -129,7 +129,7 @@ pub(crate) struct DepthLimit {
 
 /// A compiled rule tree and its cache sizes.
 pub(crate) struct RuleSet {
-    // The tree simplified for blocks far below the surface, indexed by deep stone and below the preliminary surface bits.
+    // The tree simplified for blocks far below the surface.
     pub variants: [Option<Arc<Rule>>; 4],
     pub uses_prelim: bool,
     floor_limits: Vec<DepthLimit>,
@@ -582,7 +582,7 @@ impl<'a> SurfaceCtx<'a> {
         }
     }
 
-    /// The sampler context, for the aquifer between rule evaluations.
+    /// The sampler context.
     pub fn sampler(&mut self) -> &mut SamplerContext {
         self.sampler
     }

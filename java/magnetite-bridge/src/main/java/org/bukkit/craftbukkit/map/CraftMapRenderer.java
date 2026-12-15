@@ -8,7 +8,7 @@ import org.bukkit.map.MapRenderer;
 import org.bukkit.map.MapView;
 import org.jspecify.annotations.Nullable;
 
-/** The renderer every map starts with, which shows the saved colors and markers. */
+/** The renderer every map starts with. */
 public class CraftMapRenderer extends MapRenderer {
 
     private final @Nullable MapItemSavedData worldMap;

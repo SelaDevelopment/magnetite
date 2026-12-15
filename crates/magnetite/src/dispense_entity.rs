@@ -43,7 +43,7 @@ fn baby(e: &GameEntity) -> bool {
     e.mob().is_some_and(|m| m.x.age < 0)
 }
 
-// Tamed, by an owner or by the horse flag.
+// Tamed.
 fn tamed(e: &GameEntity) -> bool {
     e.mob().is_some_and(|m| m.x.owner.is_some())
         || meta_byte(e, abstract_horse::DATA_ID_FLAGS.index).is_some_and(|f| f & 2 != 0)
@@ -235,7 +235,7 @@ fn leash_links(store: &Store<GameEntity>, near: &[i32], e: &GameEntity) -> bool 
         })
 }
 
-/// The first entity in a cell a dispenser use applies to, read while block code runs.
+/// The first entity in a cell a dispenser use applies to.
 pub(crate) fn pick(
     store: &Store<GameEntity>,
     ids: &[i32],
@@ -440,7 +440,7 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, drops: Vec<ItemStack>, fx: 
             if let Some(m) = e.mob_mut() {
                 m.x.equip.shorn = Some(drops);
             }
-            // The game turns it into a cow, which drops the mushrooms when plugins allow it.
+            // The game turns it into a cow.
             fx.push(Effect::Game(magnetite_entity::GameOp::Convert {
                 mob: e.id,
                 how: magnetite_entity::mob::convert::Conversion::Sheared,
@@ -450,7 +450,7 @@ pub(crate) fn shear(e: &mut GameEntity, source: i32, drops: Vec<ItemStack>, fx: 
     }
 }
 
-/// Sound of a stack going into an equipment slot, the mob saddle sounds first.
+/// Sound of a stack going into an equipment slot.
 pub(crate) fn equip_sound(e: &GameEntity, slot: usize, item: &ItemStack) -> String {
     if slot == equip::SADDLE {
         match mob_name(e) {

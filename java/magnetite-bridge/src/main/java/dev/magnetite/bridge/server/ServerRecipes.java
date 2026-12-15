@@ -51,7 +51,7 @@ import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
 import org.jspecify.annotations.Nullable;
 
-/** Server recipes through the recipe host call, sent to Rust as vanilla recipe JSON. */
+/** Server recipes through the recipe host call. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class ServerRecipes {
 
@@ -96,7 +96,7 @@ public final class ServerRecipes {
         return HostCall.call(HostCall.RECIPE, 0, w.toBytes());
     }
 
-    /** Adds a recipe, false when its key exists or kind is unsupported. */
+    /** Adds a recipe. */
     public static boolean add(@Nullable Recipe recipe) {
         if (!(recipe instanceof Keyed keyed)) {
             return false;
@@ -148,19 +148,19 @@ public final class ServerRecipes {
         }
     }
 
-    /** Removes a recipe, vanilla ones included. */
+    /** Removes a recipe. */
     public static boolean remove(NamespacedKey key) {
         HostCall.Result r = call(new Wire.Writer().i32(REMOVE).text(key.toString()));
         return r.ok() && r.reader().i32() == 1;
     }
 
-    /** Finds a recipe, or null when unknown or of a kind Bukkit cannot show. */
+    /** Finds a recipe. */
     public static @Nullable Recipe get(NamespacedKey key) {
         HostCall.Result r = call(new Wire.Writer().i32(GET).text(key.toString()));
         return r.ok() ? safeRead(key, r.reader()) : null;
     }
 
-    // A recipe Bukkit cannot build, such as one with an item it does not know, is left out.
+    // A recipe Bukkit cannot build.
     private static @Nullable Recipe safeRead(NamespacedKey key, Wire.Reader in) {
         try {
             return read(key, in);
@@ -188,7 +188,7 @@ public final class ServerRecipes {
         return out;
     }
 
-    /** Iterates every recipe, where removing through the iterator removes the recipe. */
+    /** Iterates every recipe. */
     public static Iterator<Recipe> iterator() {
         Iterator<Recipe> it = all().iterator();
         return new Iterator<>() {
@@ -231,7 +231,7 @@ public final class ServerRecipes {
         return new JsonPrimitive(material.getKey().toString());
     }
 
-    /** Writes a choice as a vanilla ingredient, or null for an empty or unknown choice. */
+    /** Writes a choice as a vanilla ingredient. */
     static @Nullable JsonElement ingredient(@Nullable RecipeChoice choice) {
         if (choice instanceof RecipeChoice.ExactChoice e) {
             return exact(e);
@@ -261,7 +261,7 @@ public final class ServerRecipes {
         return list;
     }
 
-    // Each stack keeps its components, stacks of no item are left out.
+    // Each stack keeps its components.
     private static @Nullable JsonElement exact(RecipeChoice.ExactChoice choice) {
         JsonArray stacks = new JsonArray();
         for (ItemStack s : choice.getChoices()) {
@@ -278,7 +278,7 @@ public final class ServerRecipes {
         return o;
     }
 
-    // The id of the choice, with its example stack for the recipe book and slot rules.
+    // The id of the choice.
     private static @Nullable JsonElement predicate(RecipeChoice.PredicateChoice choice) {
         byte[] bytes = ItemCodec.encode(choice.getItemStack());
         if (bytes.length == 0) {
@@ -310,7 +310,7 @@ public final class ServerRecipes {
         return true;
     }
 
-    /** Writes a Bukkit recipe as vanilla recipe JSON, or null when Rust cannot hold it. */
+    /** Writes a Bukkit recipe as vanilla recipe JSON. */
     public static @Nullable JsonObject toJson(Recipe recipe) {
         JsonObject o = new JsonObject();
         switch (recipe) {
@@ -428,7 +428,7 @@ public final class ServerRecipes {
 
     // Reading
 
-    // A negative count announces that many exact stacks, the lowest int a predicate choice id.
+    // A negative count announces that many exact stacks.
     private static @Nullable RecipeChoice choice(Wire.Reader in) {
         int n = in.i32();
         if (n == PREDICATE_MARK) {
@@ -470,7 +470,7 @@ public final class ServerRecipes {
         return c == null ? RecipeChoice.empty() : c;
     }
 
-    /** Reads one recipe the way the recipe host call describes it, or null for special kinds. */
+    /** Reads one recipe the way the recipe host call describes it. */
     @SuppressWarnings("deprecation")
     public static @Nullable Recipe read(NamespacedKey key, Wire.Reader in) {
         int kind = in.i32();
@@ -499,7 +499,7 @@ public final class ServerRecipes {
                     }
                     rows[y] = row.toString();
                 }
-                // Everything is read before Bukkit checks the recipe, so a bad one keeps the list in step.
+                // Everything is read before Bukkit checks the recipe.
                 ShapedRecipe r = new ShapedRecipe(key, result);
                 r.shape(rows);
                 for (Map.Entry<Character, RecipeChoice> e : keys.entrySet()) {

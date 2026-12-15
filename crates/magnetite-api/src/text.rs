@@ -5,37 +5,37 @@ use crate::key::Key;
 /// One of the 16 named chat colors.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum NamedColor {
-    /// Legacy code 0, RGB 000000.
+    /// Legacy code 0.
     Black,
-    /// Legacy code 1, RGB 0000AA.
+    /// Legacy code 1.
     DarkBlue,
-    /// Legacy code 2, RGB 00AA00.
+    /// Legacy code 2.
     DarkGreen,
-    /// Legacy code 3, RGB 00AAAA.
+    /// Legacy code 3.
     DarkAqua,
-    /// Legacy code 4, RGB AA0000.
+    /// Legacy code 4.
     DarkRed,
-    /// Legacy code 5, RGB AA00AA.
+    /// Legacy code 5.
     DarkPurple,
-    /// Legacy code 6, RGB FFAA00.
+    /// Legacy code 6.
     Gold,
-    /// Legacy code 7, RGB AAAAAA.
+    /// Legacy code 7.
     Gray,
-    /// Legacy code 8, RGB 555555.
+    /// Legacy code 8.
     DarkGray,
-    /// Legacy code 9, RGB 5555FF.
+    /// Legacy code 9.
     Blue,
-    /// Legacy code a, RGB 55FF55.
+    /// Legacy code a.
     Green,
-    /// Legacy code b, RGB 55FFFF.
+    /// Legacy code b.
     Aqua,
-    /// Legacy code c, RGB FF5555.
+    /// Legacy code c.
     Red,
-    /// Legacy code d, RGB FF55FF.
+    /// Legacy code d.
     LightPurple,
-    /// Legacy code e, RGB FFFF55.
+    /// Legacy code e.
     Yellow,
-    /// Legacy code f, RGB FFFFFF.
+    /// Legacy code f.
     White,
 }
 
@@ -133,7 +133,7 @@ impl TextColor {
         TextColor::Rgb(((r as u32) << 16) | ((g as u32) << 8) | b as u32)
     }
 
-    /// Parses a hex color with a leading hash, or a color name.
+    /// Parses a hex color with a leading hash.
     pub fn parse(input: &str) -> Option<Self> {
         if let Some(hex) = input.strip_prefix('#') {
             if hex.len() != 6 {
@@ -194,7 +194,7 @@ pub struct Style {
     pub underlined: Option<bool>,
     /// Struck through.
     pub strikethrough: Option<bool>,
-    /// Randomly changing glyphs, the vanilla magic format.
+    /// Randomly changing glyphs.
     pub obfuscated: Option<bool>,
     /// Font key.
     pub font: Option<Key>,

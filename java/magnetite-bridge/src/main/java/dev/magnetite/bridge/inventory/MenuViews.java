@@ -66,7 +66,7 @@ import org.bukkit.inventory.view.StonecutterView;
 import org.bukkit.potion.PotionEffectType;
 import org.jspecify.annotations.Nullable;
 
-/** Typed views of player menus, linked to the open Rust menu through the menu view query. */
+/** Typed views of player menus. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MenuViews {
 
@@ -113,7 +113,7 @@ public final class MenuViews {
         OPEN,
         /** A plugin menu record whose items Java holds. */
         RECORD,
-        /** A work station at a place, through the station op. */
+        /** A work station at a place. */
         STATION,
         /** The menu of a block in the world. */
         BLOCK,
@@ -140,7 +140,7 @@ public final class MenuViews {
         }
     }
 
-    /** Reads the open menu of a player, null when Rust cannot answer. */
+    /** Reads the open menu of a player. */
     public static @Nullable State state(int player) {
         if (!HostCall.available()) {
             return null;
@@ -228,7 +228,7 @@ public final class MenuViews {
         };
     }
 
-    /** Registry name of the menu type of a code, null for menus without one. */
+    /** Registry name of the menu type of a code. */
     static @Nullable String menuName(int code) {
         return switch (code) {
             case 1, 2, 3, 4, 5, 6 -> "generic_9x" + code;
@@ -256,7 +256,7 @@ public final class MenuViews {
         };
     }
 
-    /** The code of a menu type a plugin can run itself, zero for any other. */
+    /** The code of a menu type a plugin can run itself. */
     public static int codeOf(String name) {
         for (int code = 1; code < MERCHANT_CODE; code++) {
             if (name.equals(menuName(code))) {
@@ -266,17 +266,17 @@ public final class MenuViews {
         return 0;
     }
 
-    /** Registry name of the menu type of a code, null for the inventory and mount menus. */
+    /** Registry name of the menu type of a code. */
     public static @Nullable String menuNameOf(int code) {
         return menuName(code);
     }
 
-    /** Reads the slots of the inventory of a player, null when Rust cannot answer. */
+    /** Reads the slots of the inventory of a player. */
     public static byte @Nullable [][] carriedBy(int player) {
         return new ContainerMirror(player, Abi.CONTAINER_PLAYER).read();
     }
 
-    /** The plain inventory behind a narrowed menu inventory, or the inventory itself. */
+    /** The plain inventory behind a narrowed menu inventory. */
     public static Inventory base(Inventory inv) {
         return TypedInventories.base(inv);
     }
@@ -323,7 +323,7 @@ public final class MenuViews {
         }
     }
 
-    /** Slots of a menu Rust holds, read from the open menu and written through the slot op. */
+    /** Slots of a menu Rust holds. */
     static final class MenuSlots implements SlotStore.Mirror {
 
         private @Nullable Linked view;
@@ -350,12 +350,12 @@ public final class MenuViews {
         }
     }
 
-    /** A view whose typed values come from the open Rust menu, or from what was set before it opened. */
+    /** A view whose typed values come from the open Rust menu. */
     public static class Linked extends MagnetiteInventoryView {
 
         final int code;
         final Plan plan;
-        // Field writes made before the menu opened, sent once it opens.
+        // Field writes made before the menu opened.
         private final Map<Integer, byte[]> drafts = new LinkedHashMap<>();
         private volatile boolean adopt;
 
@@ -370,7 +370,7 @@ public final class MenuViews {
             return code;
         }
 
-        /** Makes this view take the next menu Rust opens without a token, for menus opened in the world. */
+        /** Makes this view take the next menu Rust opens without a token. */
         public void adoptNext() {
             adopt = true;
         }
@@ -385,7 +385,7 @@ public final class MenuViews {
             return super.binds(state);
         }
 
-        /** The open menu record when this view shows it, else null. */
+        /** The open menu record when this view shows it. */
         @Nullable State live() {
             if (!(getPlayer() instanceof MagnetitePlayer p) || !p.isOnline()) {
                 return null;
@@ -394,7 +394,7 @@ public final class MenuViews {
             return s != null && binds(s) ? s : null;
         }
 
-        /** Tells whether this view was handed to Rust, so writes reach its menu. */
+        /** Tells whether this view was handed to Rust. */
         boolean sent() {
             return window != 0 || queued >= 0;
         }
@@ -407,7 +407,7 @@ public final class MenuViews {
             Native.playerMenu(p.id(), op, new Wire.Writer().i32(target).raw(body.toBytes()).toBytes());
         }
 
-        /** Sets a typed field now when open, and again once the menu opens. */
+        /** Sets a typed field now when open. */
         void field(int key, int field, Wire.Writer values) {
             byte[] body = new Wire.Writer().i32(field).raw(values.toBytes()).toBytes();
             synchronized (drafts) {
@@ -427,12 +427,12 @@ public final class MenuViews {
             }
         }
 
-        /** Returns what keeps the menu when a plugin runs it, else null. */
+        /** Returns what keeps the menu when a plugin runs it. */
         public @Nullable MenuBacking backing() {
             return plan.backing;
         }
 
-        /** Returns the slots of the window, null while it is not open. */
+        /** Returns the slots of the window. */
         public byte @Nullable [][] window() {
             if (!(getPlayer() instanceof MagnetitePlayer p) || live() == null) {
                 return null;
@@ -440,7 +440,7 @@ public final class MenuViews {
             return new ContainerMirror(p.id(), Abi.CONTAINER_MENU).read();
         }
 
-        /** Shows the window of a menu a plugin runs, whose screen the client already has. */
+        /** Shows the window of a menu a plugin runs. */
         public void openRun(int id, String titleJson, boolean keep, byte[][] slots) {
             if (!(getPlayer() instanceof MagnetitePlayer p)) {
                 return;
@@ -486,7 +486,7 @@ public final class MenuViews {
             }
         }
 
-        /** Tells whether a builder made this view, so it can be opened. */
+        /** Tells whether a builder made this view. */
         public boolean built() {
             return plan.route != Route.OPEN;
         }
@@ -529,7 +529,7 @@ public final class MenuViews {
             return Text.toJson(title());
         }
 
-        // Queues the open op after the token, then the slots and fields set before it opened.
+        // Queues the open op after the token.
         private void handOver(MagnetitePlayer p, int op, Wire.Writer record) {
             long tick = Bukkit.getCurrentTick();
             queuedAt(tick);
@@ -554,7 +554,7 @@ public final class MenuViews {
         }
     }
 
-    // The merchant open record, the title then the offers.
+    // The merchant open record.
     static Wire.Writer merchantRecord(String titleJson, Merchant merchant) {
         return offers(new Wire.Writer().text(titleJson), merchant);
     }
@@ -1148,7 +1148,7 @@ public final class MenuViews {
         return new MagnetiteInventory(null, typeOf(code), new SlotStore(sizeOf(code), slots));
     }
 
-    /** Builds a view of a menu Rust holds, from its record, with the items an event sent first. */
+    /** Builds a view of a menu Rust holds. */
     public static Linked world(MagnetitePlayer p, int code, Component title, byte @Nullable [][] own,
             @Nullable State state) {
         Plan plan = new Plan();

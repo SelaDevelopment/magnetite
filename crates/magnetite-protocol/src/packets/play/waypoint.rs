@@ -55,7 +55,7 @@ pub struct WaypointColor {
 pub struct WaypointIcon {
     /// Style asset id.
     pub style: String,
-    /// Tint, none for the default.
+    /// Tint.
     pub color: Option<WaypointColor>,
 }
 
@@ -130,7 +130,7 @@ impl Decode for WaypointInfo {
 /// Starts, stops or updates tracking of a waypoint.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct TrackedWaypoint {
-    /// 0 track, 1 untrack, 2 update.
+    /// 0 track.
     #[mc(varint)]
     pub operation: i32,
     pub waypoint: WaypointInfo,

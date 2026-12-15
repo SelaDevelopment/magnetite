@@ -78,7 +78,7 @@ class MobSpeciesTest {
     private static final int MOB_STATE = HostCall.MOB_STATE;
     private static final String NL = System.lineSeparator();
 
-    /** Properties the fake host keeps, by entity id and key. */
+    /** Properties the fake host keeps. */
     static final Map<String, Object> STATE = new ConcurrentHashMap<>();
 
     private static Object previous;
@@ -109,7 +109,7 @@ class MobSpeciesTest {
         current.set(null, previous);
     }
 
-    // The fake host call, it answers only the mob state property reads and writes.
+    // The fake host call.
     static int host(int op, int world, MemorySegment in, int length, MemorySegment out, int capacity) {
         if (op != MOB_STATE) {
             return -1;
@@ -152,7 +152,7 @@ class MobSpeciesTest {
         rc.setAccessible(true);
         Object rec = rc.newInstance(id, type.getKey().toString(), new UUID(0, id), 0, new double[3], new double[3],
                 0f, 0f, 20.0, 20.0, 1 | 32, -1, 0, 0, "", new ArrayList<>());
-        // The constructor reads the tick through the native table, so the handler skips it.
+        // The constructor reads the tick through the native table.
         Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
         Field unsafeField = unsafeType.getDeclaredField("theUnsafe");
         unsafeField.setAccessible(true);
@@ -230,7 +230,7 @@ class MobSpeciesTest {
         }
     }
 
-    /** Calls the species methods of every living type, by declaring interface and signature. */
+    /** Calls the species methods of every living type. */
     static Map<String, Map<String, Boolean>> coverage() throws Exception {
         Set<String> common = new HashSet<>();
         for (Class<?> c : new Class<?>[] {LivingEntity.class, Mob.class}) {

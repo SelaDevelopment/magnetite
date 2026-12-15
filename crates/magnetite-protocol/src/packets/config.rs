@@ -11,20 +11,20 @@ pub struct ClientInformation {
     pub language: String,
     /// View distance in chunks.
     pub view_distance: i8,
-    /// 0 full, 1 system, 2 hidden.
+    /// 0 full.
     #[mc(varint)]
     pub chat_visibility: i32,
     /// Colored chat.
     pub chat_colors: bool,
     /// Skin layer mask.
     pub skin_parts: u8,
-    /// 0 left, 1 right.
+    /// 0 left.
     #[mc(varint)]
     pub main_hand: i32,
     pub text_filtering: bool,
     /// Shown in server listing.
     pub allows_listing: bool,
-    /// 0 all, 1 decreased, 2 minimal.
+    /// 0 all.
     #[mc(varint)]
     pub particle_status: i32,
 }
@@ -82,7 +82,7 @@ packet!(
 pub struct RegistryEntry {
     /// Entry id.
     pub id: String,
-    /// Network NBT, omitted for known packs.
+    /// Network NBT.
     pub data: Option<Raw>,
 }
 
@@ -200,7 +200,7 @@ packet!(
     sb::FINISH_CONFIGURATION
 );
 
-/// Keep alive, both directions.
+/// Keep alive.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct KeepAlive {
     /// Id to echo.
@@ -230,7 +230,7 @@ pub enum Inbound {
     KeepAlive(i64),
     /// Code of conduct accepted.
     AcceptCodeOfConduct,
-    /// Anything else, ignored.
+    /// Anything else.
     Other(i32),
 }
 

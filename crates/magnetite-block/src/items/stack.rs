@@ -106,7 +106,7 @@ pub fn set_damage(stack: &mut ItemStack, damage: i32) {
     );
 }
 
-/// Max damage of a stack, zero without durability.
+/// Max damage of a stack.
 pub fn max_damage(stack: &ItemStack) -> i32 {
     if removed(stack, "minecraft:max_damage") {
         return 0;
@@ -139,7 +139,7 @@ pub fn enchant_level(stack: &ItemStack, enchantment: &str) -> i32 {
     }
 }
 
-/// Takes durability damage with Unbreaking, true when the item broke.
+/// Takes durability damage with Unbreaking.
 pub fn hurt(stack: &mut ItemStack, amount: i32, rand: &mut dyn FnMut(i32) -> i32) -> bool {
     if !is_damageable(stack) || amount <= 0 {
         return false;
@@ -164,7 +164,7 @@ pub fn hurt(stack: &mut ItemStack, amount: i32, rand: &mut dyn FnMut(i32) -> i32
     false
 }
 
-/// Tag membership of a registry id, tag name with or without the hash.
+/// Tag membership of a registry id.
 pub fn in_tag(registry: &str, tag: &str, id: i32) -> bool {
     let tag = normalize(tag.trim_start_matches('#'));
     magnetite_data::network::tags()
@@ -183,7 +183,7 @@ pub fn item_in_tag(tag: &str, item: i32) -> bool {
     in_tag("minecraft:item", tag, item)
 }
 
-/// True when a block id matches JSON, a name, a tag or a list of those.
+/// True when a block id matches JSON.
 pub fn json_matches_block(v: &Value, block: u32) -> bool {
     match v {
         Value::String(s) => match s.strip_prefix('#') {
@@ -195,7 +195,7 @@ pub fn json_matches_block(v: &Value, block: u32) -> bool {
     }
 }
 
-/// True when an item id matches JSON, a name, a tag or a list of those.
+/// True when an item id matches JSON.
 pub fn json_matches_item(v: &Value, item: i32) -> bool {
     match v {
         Value::String(s) => match s.strip_prefix('#') {
@@ -240,7 +240,7 @@ impl BlockSet {
 /// The tool component of a stack.
 #[derive(Debug, Clone)]
 pub struct ToolData {
-    /// Rules, the first matching speed and drop rules win.
+    /// The first matching speed and drop rules win.
     pub rules: Vec<ToolRule>,
     /// Speed when no rule sets one.
     pub default_speed: f32,
@@ -328,7 +328,7 @@ fn tool_from_wire(t: &ToolComponent) -> ToolData {
     }
 }
 
-/// Tool component of a stack, none when it has none.
+/// Tool component of a stack.
 pub fn tool(stack: &ItemStack) -> Option<Arc<ToolData>> {
     if stack.is_empty() || removed(stack, "minecraft:tool") {
         return None;

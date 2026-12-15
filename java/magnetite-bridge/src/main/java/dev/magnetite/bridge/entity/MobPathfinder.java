@@ -13,10 +13,10 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Mob;
 import org.jspecify.annotations.Nullable;
 
-/** The Paper pathfinder of a mob over Rust path navigation, planned in the main window. */
+/** The Paper pathfinder of a mob over Rust path navigation. */
 final class MobPathfinder implements Pathfinder {
 
-    // Door and float rules per entity id, open doors, pass doors and float.
+    // Door and float rules per entity id.
     private static final Map<Integer, boolean[]> RULES = new ConcurrentHashMap<>();
 
     private final Mob mob;
@@ -27,7 +27,7 @@ final class MobPathfinder implements Pathfinder {
         this.id = id;
     }
 
-    /** A planned path, its nodes as block corners. */
+    /** A planned path. */
     private record Result(World world, List<int[]> nodes, int next, @Nullable Location target)
             implements PathResult {
 

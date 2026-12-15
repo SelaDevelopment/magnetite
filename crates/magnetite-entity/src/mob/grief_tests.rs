@@ -105,7 +105,7 @@ fn infested_blocks_map_to_their_hosts() {
 fn an_enderman_takes_only_blocks_it_can_reach() {
     let mut w = World::new();
     let dirt = state("dirt");
-    // A ring of dirt two wide around the enderman feet, the outer ring hiding behind the inner.
+    // A ring of dirt two wide around the enderman feet.
     for x in -2..=2 {
         for z in -2..=2 {
             if (x, z) != (0, 0) {
@@ -132,7 +132,7 @@ fn an_enderman_takes_only_blocks_it_can_reach() {
             "{pos:?} hides behind the inner ring"
         );
     }
-    // Carrying a block, the take goal no longer starts, the leave goal may.
+    // Carrying a block.
     set_carried_block(&mut e, dirt);
     let mut take = GriefGoal::TakeBlock;
     assert!((0..200).all(|_| !can_use(&mut take, &mut e, &w)));
@@ -173,7 +173,7 @@ fn a_ray_stops_at_the_first_outline() {
     let from = Vec3::new(0.5, 1.5, 0.5);
     let to = Vec3::new(3.5, 1.5, 0.5);
     assert_eq!(clip_block(&w, from, to), [2, 1, 0]);
-    // Plants have no collision but an outline, water has none.
+    // Plants have no collision but an outline.
     w.put([1, 1, 0], state("poppy"));
     assert_eq!(clip_block(&w, from, to), [1, 1, 0]);
     w.put([1, 1, 0], state("water"));
@@ -312,7 +312,7 @@ fn a_rabbit_nibbles_ripe_carrots_it_stands_in() {
         f,
         Effect::Game(GameOp::LevelEvent { event: 2001, data, .. }) if *data == ripe as i32
     )));
-    // Full for two seconds or so, the next search finds nothing to raid.
+    // Full for two seconds or so.
     let GriefGoal::RaidGarden {
         walk, more_carrots, ..
     } = &mut g
@@ -417,7 +417,7 @@ fn a_fox_picks_berries_after_waiting_two_seconds() {
             pos: [1, 1, 0]
         }]
     );
-    // An unripe bush is no target, a vine with berries is.
+    // An unripe bush is no target.
     let mut w = World::new();
     w.put([1, 1, 0], with("sweet_berry_bush", &[("age", "1")]));
     let mut g = GriefGoal::EatBerries {
@@ -465,7 +465,7 @@ fn an_end_crystal_lights_fire_only_in_the_end() {
     assert!(griefs(&fx).is_empty(), "the fire is lit already");
 }
 
-// Drops that name the block state as the item, so the test sees what the roll was given.
+// Drops that name the block state as the item.
 fn fake_block_drops(
     (dim, _): (u8, [i32; 3]),
     state: u32,
@@ -503,7 +503,7 @@ fn a_dead_enderman_drops_its_block() {
         "the melon as mined with a silk touch diamond axe"
     );
     assert_eq!(e.rng.next_long(), draws, "the mob random is untouched");
-    // With the mob drops rule off, nothing comes.
+    // Nothing comes with the mob drops rule off.
     e.m().world_facts.no_mob_drops = true;
     drops.clear();
     e.enderman_death_drop(&mut drops);
@@ -515,7 +515,7 @@ fn a_saved_rabbit_keeps_its_carrot_count() {
     let mut e = mob("rabbit", Vec3::new(0.5, 1.0, 0.5), 3);
     assert_eq!(e.more_carrot_ticks(), Some(0));
     assert!(e.set_more_carrot_ticks(40));
-    // Five ticks later the count is down by up to two a tick, and reading draws nothing.
+    // Five ticks later the count is down by up to two a tick.
     e.age += 5;
     let left = e.more_carrot_ticks().unwrap();
     assert!((30..=40).contains(&left), "{left}");

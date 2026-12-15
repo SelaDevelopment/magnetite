@@ -20,10 +20,10 @@ use std::sync::atomic::Ordering;
 /// Block entity type of mob spawner blocks.
 pub(crate) const KIND: &str = "minecraft:mob_spawner";
 
-/// Farthest player range the world stage answers from its lease, the rest looks at every entity.
+/// Farthest player range the world stage answers from its lease.
 const LEASE_RANGE: f64 = 32.0;
 
-/// Equipment slots by vanilla name, in the order of their indices.
+/// Equipment slots by vanilla name.
 const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
@@ -38,7 +38,7 @@ fn num(t: Option<&Tag>) -> Option<f64> {
     }
 }
 
-// An id with its namespace, none when it is no valid identifier.
+// An id with its namespace.
 fn normalize_id(id: &str) -> Option<String> {
     let (ns, path) = id.split_once(':').unwrap_or(("", id));
     let ns = if ns.is_empty() { "minecraft" } else { ns };
@@ -51,7 +51,7 @@ fn normalize_id(id: &str) -> Option<String> {
     (ok_ns && ok_path).then(|| format!("{ns}:{path}"))
 }
 
-// Merges a compound into another, nested compounds key by key.
+// Merges a compound into another.
 fn merge(into: &mut Compound, from: &Compound) {
     for (k, v) in from {
         match (into.get_mut(k), v) {
@@ -63,7 +63,7 @@ fn merge(into: &mut Compound, from: &Compound) {
     }
 }
 
-/// Every light level, the default of a light limit.
+/// Every light level.
 const ALL_LIGHT: (i32, i32) = (0, 15);
 
 // Light limit of custom spawn rules. Missing or unreadable limits allow all light.
@@ -82,7 +82,7 @@ fn light_range(t: Option<&Tag>) -> (i32, i32) {
     range.filter(|r| r.0 <= r.1).unwrap_or(ALL_LIGHT)
 }
 
-// A light limit in its saved form, one number when both ends match like the interval codec.
+// A light limit in its saved form.
 fn light_tag(r: (i32, i32)) -> Tag {
     if r.0 == r.1 {
         Tag::Int(r.0)
@@ -99,7 +99,7 @@ pub(crate) struct LightRules {
 }
 
 impl LightRules {
-    // The rules from their saved form, none when a limit leaves the light levels.
+    // The rules from their saved form.
     fn from_tag(c: &Compound) -> Option<LightRules> {
         let r = LightRules {
             block: light_range(c.get("block_light_limit")),
@@ -109,7 +109,7 @@ impl LightRules {
         (fits(r.block) && fits(r.sky)).then_some(r)
     }
 
-    // The saved form, limits that allow all light are left out.
+    // The saved form.
     fn to_tag(self) -> Compound {
         let mut c = Compound::new();
         for (k, r) in [
@@ -143,7 +143,7 @@ pub(crate) struct SpawnData {
 }
 
 impl SpawnData {
-    /// An entry from its saved form, none when a field is broken like a failed SpawnData codec.
+    /// An entry from its saved form.
     pub fn from_tag(t: &Tag) -> Option<SpawnData> {
         let c = t.as_compound()?;
         let mut entity = c.get("entity")?.as_compound()?.clone();
@@ -190,13 +190,13 @@ impl SpawnData {
         Tag::Compound(c)
     }
 
-    /// The entity type id, none when unset.
+    /// The entity type id.
     pub fn id(&self) -> Option<&str> {
         self.entity.get("id").and_then(Tag::as_str)
     }
 }
 
-// Which entry is next, a potential stays shared with the list.
+// Which entry is next.
 #[derive(Clone, Debug, PartialEq)]
 enum Next {
     None,
@@ -204,19 +204,19 @@ enum Next {
     Potential(usize),
 }
 
-/// Where a spawner is, which decides how clients hear of a new delay.
+/// Where a spawner is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Holder {
-    /// A spawner block, block event one.
+    /// A spawner block.
     Block,
-    /// A spawner minecart by id, entity event one.
+    /// A spawner minecart by id.
     Cart(i32),
 }
 
 /// Timers, limits and entries of a spawner.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct BaseSpawner {
-    /// Ticks until the next try, minus one waits for a new delay.
+    /// Ticks until the next try.
     pub delay: i32,
     /// Shortest delay after a try.
     pub min_delay: i32,
@@ -264,7 +264,7 @@ fn pick<T>(list: &[(T, i32)], rng: &mut Rng) -> Option<usize> {
     })
 }
 
-// A weighted list of entries, none when an entry or a weight is broken like the list codec.
+// A weighted list of entries.
 fn potentials_from(t: &Tag) -> Option<Vec<(SpawnData, i32)>> {
     let Tag::List(list) = t else {
         return None;
@@ -339,7 +339,7 @@ impl BaseSpawner {
         c.insert("SpawnPotentials".into(), Tag::List(list));
     }
 
-    /// The next entry, none until one is picked.
+    /// The next entry.
     pub fn next_data(&self) -> Option<&SpawnData> {
         match &self.next {
             Next::None => None,
@@ -348,7 +348,7 @@ impl BaseSpawner {
         }
     }
 
-    // The next entry, picked from the potentials or empty. True when picked now.
+    // The next entry. True when picked now.
     fn next_or_pick(&mut self, rng: &mut Rng) -> (&mut SpawnData, bool) {
         let picked = matches!(self.next, Next::None)
             || matches!(self.next, Next::Potential(i) if i >= self.potentials.len());
@@ -395,7 +395,7 @@ impl BaseSpawner {
         true
     }
 
-    // A new delay and next entry, then clients restart their delay.
+    // A new delay and next entry.
     fn reset<A: ChunkAccess>(&mut self, w: &mut World<'_, '_, A>, pos: Pos) {
         if self.roll(&mut w.rng) {
             w.next_changed = true;
@@ -534,14 +534,14 @@ impl BaseSpawner {
                 extra = cx.out;
                 w.rng = rng;
             } else if let Some(m) = mob.mob_mut() {
-                // Saved data has its own gear, so the game rolls none for it.
+                // Saved data has its own gear.
                 m.x.equip.done = true;
             }
             if let Some(table) = &data.equipment {
                 equip(&mut mob, table, &mut w.rng);
             }
         }
-        // Plugins hear of the spawn, which counts a spawn before the spawner event.
+        // Plugins hear of the spawn.
         use crate::plugin_events::SpawnerSpawn;
         match crate::plugin_events::spawner_spawn(kind.name, at.to_array(), w.facts.dim, pos) {
             SpawnerSpawn::Spawn => {}
@@ -582,7 +582,7 @@ impl BaseSpawner {
     }
 }
 
-// What one spawn attempt did, a spawn makes a new delay after the loop.
+// What one spawn attempt did.
 enum Try {
     Skip,
     Spawned,
@@ -641,7 +641,7 @@ fn load_recursive(
     Some(e)
 }
 
-// Ids listed in the chunks a box touches, with a margin for wide entities.
+// Ids listed in the chunks a box touches.
 fn ids_in<A: ChunkAccess>(level: &GameLevel<'_, A>, min: [f64; 3], max: [f64; 3]) -> Vec<i32> {
     let mut out = Vec::new();
     let (x0, x1) = (mth::floor(min[0] - 2.0) >> 4, mth::floor(max[0] + 2.0) >> 4);
@@ -656,7 +656,7 @@ fn ids_in<A: ChunkAccess>(level: &GameLevel<'_, A>, min: [f64; 3], max: [f64; 3]
     out
 }
 
-/// True when a living non spectator player is within range, any distance when negative.
+/// True when a living non spectator player is within range.
 pub(crate) fn player_near<A: ChunkAccess>(
     level: &GameLevel<'_, A>,
     dim: u8,
@@ -692,16 +692,16 @@ pub(crate) fn player_near<A: ChunkAccess>(
     }
 }
 
-/// The world one spawner tick sees, with the spawn rule facts and the effects it makes.
+/// The world one spawner tick sees.
 pub(crate) struct World<'w, 'a, A: ChunkAccess> {
     level: &'w mut GameLevel<'a, A>,
     facts: Facts,
     rng: Rng,
     holder: Holder,
     fx: &'w mut Vec<Effect>,
-    /// The next entry changed, so clients of a block need the new data.
+    /// The next entry changed.
     next_changed: bool,
-    // Types and spots of what this tick spawned, which the world sees only after the stage.
+    // Types and spots of what this tick spawned.
     fresh: Vec<(u32, Vec3)>,
 }
 
@@ -761,7 +761,7 @@ impl<'w, 'a, A: ChunkAccess> World<'w, 'a, A> {
         let Some(store) = self.level.store() else {
             return 0;
         };
-        // Mobs spawned earlier this tick count too, vanilla adds them at once.
+        // Mobs spawned earlier this tick count too.
         let fresh = self
             .fresh
             .iter()
@@ -780,7 +780,7 @@ impl<'w, 'a, A: ChunkAccess> World<'w, 'a, A> {
                     let Some(k) = entities::by_id(s.kind) else {
                         return false;
                     };
-                    // Dying mobs still count, they stay in the level until removed.
+                    // Dying mobs still count.
                     s.kind == kind
                         && Aabb::of_entity(Vec3::new(s.x, s.y, s.z), k.width, k.height)
                             .intersects(b)
@@ -933,7 +933,7 @@ pub(crate) fn tick_block<A: ChunkAccess>(
         sp.tick_near(&mut w, pos);
         w.next_changed
     };
-    // A new entry reaches clients, the delay alone changes quietly.
+    // A new entry reaches clients.
     let be = if changed {
         level.block_entity_mut(pos)
     } else {
@@ -983,14 +983,14 @@ pub(crate) fn activated(pos: Pos, range: i32, players: impl IntoIterator<Item = 
     })
 }
 
-/// Restarts the timer of saved spawner data, with a new delay and entry.
+/// Restarts the timer of saved spawner data.
 pub(crate) fn reset_timer(data: &mut Compound, rng: &mut Rng) {
     let mut sp = BaseSpawner::load(data);
     sp.roll(rng);
     sp.save(data);
 }
 
-/// Host op 35, the CreatureSpawner calls. Kind 0 is activated, 1 resetTimer, 2 setSpawnedItem.
+/// Host op 35. Kind 0 is activated.
 pub(crate) fn host_op(
     host: &crate::host::GameHost,
     dim: u8,
@@ -1006,7 +1006,7 @@ pub(crate) fn host_op(
         0 => {
             let at = pos(r)?;
             let range = r.int().ok_or(-1)?;
-            // Each mirror is read on its own, so no two locks are held at once.
+            // Each mirror is read on its own.
             let ids: Vec<i32> = host
                 .player_dims
                 .read()
@@ -1071,7 +1071,7 @@ pub(crate) fn host_op(
     }
 }
 
-/// Tells clients of a spawner block to restart their delay, if it is still a spawner.
+/// Tells clients of a spawner block to restart their delay.
 pub(crate) fn delay_event<A: ChunkAccess>(level: &mut GameLevel<'_, A>, pos: Pos) {
     let state = level.block(pos);
     if magnetite_data::block_data::block_entity(state) == Some(KIND) {
@@ -1079,7 +1079,7 @@ pub(crate) fn delay_event<A: ChunkAccess>(level: &mut GameLevel<'_, A>, pos: Pos
     }
 }
 
-/// Points a mob or trial spawner at a type with an egg. None when no spawner, false when off.
+/// Points a mob or trial spawner at a type with an egg. None when no spawner.
 pub(crate) fn use_egg<A: ChunkAccess>(
     level: &mut GameLevel<'_, A>,
     pos: Pos,

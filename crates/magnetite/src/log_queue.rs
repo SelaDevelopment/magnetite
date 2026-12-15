@@ -1,4 +1,4 @@
-// Log lines waiting for the log thread, so a slow disk or console never holds up a tick.
+// Log lines waiting for the log thread.
 
 use parking_lot::{Condvar, Mutex};
 use std::time::{Duration, Instant};
@@ -14,7 +14,7 @@ struct State<T> {
     open: bool,
 }
 
-/// Lines in order, added by any thread and written by one.
+/// Lines in order.
 pub(crate) struct LogQueue<T> {
     state: Mutex<State<T>>,
     added: Condvar,
@@ -22,7 +22,7 @@ pub(crate) struct LogQueue<T> {
     max: usize,
 }
 
-// Closes the queue when the log thread ends, also after a panic.
+// Closes the queue when the log thread ends.
 struct Closer<'a, T>(&'a LogQueue<T>);
 
 impl<T> Drop for Closer<'_, T> {
@@ -53,7 +53,7 @@ impl<T> LogQueue<T> {
         }
     }
 
-    /// Stops taking lines, the log thread ends once it wrote the rest.
+    /// Stops taking lines.
     #[cfg(test)]
     pub fn close(&self) {
         self.state.lock().open = false;
@@ -61,7 +61,7 @@ impl<T> LogQueue<T> {
         self.written.notify_all();
     }
 
-    /// Adds a line, waiting while too many are waiting. Gives it back when no log thread runs.
+    /// Adds a line. Gives it back when no log thread runs.
     pub fn push(&self, line: T) -> Result<(), T> {
         let mut s = self.state.lock();
         while s.open && s.waiting.len() >= self.max {
@@ -83,7 +83,7 @@ impl<T> LogQueue<T> {
         if std::mem::replace(&mut self.state.lock().open, true) {
             return;
         }
-        // Made before the lock is taken, so the lock is free again when it closes the queue.
+        // Made before the lock is taken.
         let _closer = Closer(self);
         let mut taken = Vec::new();
         let mut s = self.state.lock();
@@ -105,7 +105,7 @@ impl<T> LogQueue<T> {
         }
     }
 
-    /// Waits until every line is written, at most this long. False when lines are left.
+    /// Waits until every line is written. False when lines are left.
     pub fn flush(&self, limit: Duration) -> bool {
         let end = Instant::now() + limit;
         let mut s = self.state.lock();

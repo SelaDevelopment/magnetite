@@ -1,4 +1,4 @@
-// In process game checks of turtles, hoglins, ravagers and the mob drops rule, with no bots.
+// In process game checks of turtles, hoglins, ravagers and the mob drops rule.
 
 use super::test_server::TestServer;
 use magnetite_command::rules::{Value, id as rule};
@@ -9,7 +9,7 @@ fn state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).expect("block")
 }
 
-// A flat world with one player standing at spawn, and the feet level of the ground.
+// A flat world with one player standing at spawn.
 fn world(name: &str) -> (TestServer, i32, i32) {
     let mut s = TestServer::new(name);
     s.join(0, 1, false);
@@ -127,7 +127,7 @@ fn a_turtle_with_eggs_swims_home_and_lays_them() {
     );
 }
 
-// A hit on a fresh survival player standing still, returns how its velocity changed.
+// A hit on a fresh survival player standing still.
 fn hit_player(s: &mut TestServer, player: i32, attacker: i32, shield: bool) -> Vec3 {
     // A shield blocks five ticks after it went up.
     let tick = s.game.tick.max(10);
@@ -135,7 +135,7 @@ fn hit_player(s: &mut TestServer, player: i32, attacker: i32, shield: bool) -> V
     let e = s.game.entities.get_mut(player).expect("player");
     e.vel = Vec3::ZERO;
     e.on_ground = true;
-    // Facing the attacker, which stands to the south.
+    // Facing the attacker.
     e.yaw = 0.0;
     if let Some(st) = crate::survival::state(e) {
         st.invul = 0;
@@ -166,7 +166,7 @@ fn hoglins_throw_players_they_hit_or_that_block_them() {
         .cmd_summon_with("minecraft:hoglin", at, &baby)
         .expect("baby hoglin");
 
-    // A plain hit only knocks back, an adult hoglin throws on top of that.
+    // A plain hit only knocks back.
     let plain = hit_player(&mut s, player, zombie, false);
     let thrown = hit_player(&mut s, player, hoglin, false);
     let extra = thrown - plain;
@@ -182,7 +182,7 @@ fn hoglins_throw_players_they_hit_or_that_block_them() {
         "a baby only knocks back"
     );
 
-    // A raised shield takes the hit, the zombie and the baby push nothing.
+    // A raised shield takes the hit.
     assert_eq!(hit_player(&mut s, player, zombie, true), Vec3::ZERO);
     assert_eq!(hit_player(&mut s, player, piglet, true), Vec3::ZERO);
     let blocked = hit_player(&mut s, player, hoglin, true);
@@ -203,7 +203,7 @@ fn ravager_leaf_breaks_spare_blocks_that_changed() {
     let (cx, cz) = (sp[0].floor() as i32 + 3, sp[2].floor() as i32 + 3);
     let leaves = state("oak_leaves");
     fill(&mut s, [cx, y, cz], [cx + 1, y, cz], leaves);
-    // The second block changed since the ravager saw it, it stays.
+    // The second block changed since the ravager saw it.
     let ops = vec![
         Effect::Game(GameOp::DestroyBlock {
             pos: [cx, y, cz],

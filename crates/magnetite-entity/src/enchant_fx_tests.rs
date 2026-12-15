@@ -57,7 +57,7 @@ fn sharpness_smite_and_bane_add_vanilla_damage() {
     let cow = mob("cow");
     let spider = mob("spider");
     let sharp = enchanted_stack("diamond_sword", &[("sharpness", 5)]);
-    // A diamond sword hits for seven, sharpness five adds three.
+    // A diamond sword hits for seven.
     assert_eq!(damage_on("damage", &sharp, &zombie, 7.0), 10.0);
     assert_eq!(damage_on("damage", &sharp, &cow, 7.0), 10.0);
     let smite = enchanted_stack("diamond_sword", &[("smite", 5)]);
@@ -157,7 +157,7 @@ fn fire_aspect_and_bane_fire_after_a_direct_hit() {
         .find(|f| f.effect["type"] == "minecraft:apply_mob_effect")
         .expect("bane slowness");
     assert_eq!(level_field(&slow.effect, "max_duration", slow.level), 2.0);
-    // An arrow is not a direct hit, so neither fires.
+    // An arrow is not a direct hit.
     let arrow = LootAttack {
         direct: Some(LootEntity {
             id: 9,
@@ -223,7 +223,7 @@ fn soul_speed_turns_on_over_soul_sand_and_off_again() {
     let boots = enchanted_stack("diamond_boots", &[("soul_speed", 3)]);
     let soul = magnetite_data::blocks::default_state("minecraft:soul_sand").unwrap();
     let stone = magnetite_data::blocks::default_state("minecraft:stone").unwrap();
-    // In the air over soul sand, so the wear entry that needs the ground stays quiet.
+    // In the air over soul sand.
     let mut who = player();
     who.below = Some(soul);
     let mut active = Vec::new();

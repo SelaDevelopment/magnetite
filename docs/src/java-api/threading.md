@@ -47,7 +47,7 @@ Hot events such as PlayerMoveEvent are batched per tile in P2: one handoff per t
 
 ```java
 player.teleport(farAway);
-player.getLocation(); // returns farAway, even before P5 applies the move
+player.getLocation(); // returns farAway before P5 applies the move
 ```
 
 - spawn returns an embryo entity. Its id is already reserved, and setters called on it apply before it appears.

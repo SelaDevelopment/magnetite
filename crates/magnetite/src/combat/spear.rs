@@ -1,4 +1,4 @@
-// Spears, the stab of a piercing weapon and the charged hits of a kinetic weapon.
+// Spears.
 
 use super::attack::{self, Arena};
 use super::weapon;
@@ -22,7 +22,7 @@ pub(crate) struct Reach {
     mob_factor: f32,
 }
 
-/// Reach of a held item, the interaction range for items without an attack range.
+/// Reach of a held item.
 pub(crate) fn reach(e: &GameEntity, item: &ItemStack) -> Reach {
     if let Some(ComponentValue::AttackRange(r)) = item_info::patched(item, "attack_range") {
         return Reach {
@@ -87,7 +87,7 @@ fn contains(b: &Aabb, p: Vec3) -> bool {
         && p.z < b.max.z
 }
 
-// The bottom vehicle of a stack of riders, the entity itself when it rides nothing.
+// The bottom vehicle of a stack of riders.
 pub(super) fn root_vehicle(a: &Arena<'_>, e: &GameEntity, busy: i32) -> i32 {
     let mut root = e.id;
     let mut up = e.vehicle;
@@ -96,7 +96,7 @@ pub(super) fn root_vehicle(a: &Arena<'_>, e: &GameEntity, busy: i32) -> i32 {
             break;
         };
         root = v;
-        // Safe because the vehicle is another entity of this arena, only read here.
+        // Safe because the vehicle is another entity of this arena.
         up = unsafe { a.entities.get_shared(v) }.and_then(|v| v.vehicle);
     }
     root
@@ -122,7 +122,7 @@ fn known_movement(e: &GameEntity) -> Vec3 {
         .map_or(e.pos - e.old_pos, |p| p.survival.melee.known_movement)
 }
 
-// The movement a charge counts for an entity, the bottom of its stack for a rider.
+// The movement a charge counts for an entity.
 fn motion(a: &Arena<'_>, e: &GameEntity, busy: i32) -> Vec3 {
     let root = if e.is_player() {
         e.id
@@ -132,7 +132,7 @@ fn motion(a: &Arena<'_>, e: &GameEntity, busy: i32) -> Vec3 {
     if root == e.id {
         return known_movement(e);
     }
-    // Safe because the vehicle is another entity of this arena, only read here.
+    // Safe because the vehicle is another entity of this arena.
     unsafe { a.entities.get_shared(root) }.map_or(e.vel, known_movement)
 }
 
@@ -226,7 +226,7 @@ pub(crate) struct Stab {
     pub slot: &'static str,
 }
 
-/// One stab of a held weapon on an entity, true when it did something.
+/// One stab of a held weapon on an entity.
 pub(crate) fn stab_attack(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -253,7 +253,7 @@ pub(crate) fn stab_attack(
     done
 }
 
-// The stab on a borrowed victim, see stab_attack.
+// The stab on a borrowed victim.
 fn stab_victim(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -337,7 +337,7 @@ fn sound_of(item: &ItemStack, component: &str, key: &str) -> Option<String> {
         .map(str::to_owned)
 }
 
-// A sound at the player, for everyone near or only for the others.
+// A sound at the player.
 fn sound(p: &GameEntity, name: &str, others_only: bool, fx: &mut Vec<Effect>) {
     let seed = p.age as i64;
     let at = p.pos;
@@ -542,7 +542,7 @@ pub(crate) fn mob_charge(game: &mut Game, mob: i32, used: i32) {
     }
 }
 
-// The entities a mob runs its spear into this tick, each remembered for the contact cooldown.
+// The entities a mob runs its spear into this tick.
 fn charge_hits(game: &mut Game, mob: i32, used: i32) -> Vec<(i32, Stab)> {
     // Mobs need a fifth of the speed players do.
     const FACTOR: f64 = 0.2f32 as f64;

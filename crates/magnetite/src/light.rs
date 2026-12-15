@@ -1,4 +1,4 @@
-// Game side of the light engine, block changes with light and light for new chunks.
+// Game side of the light engine.
 
 use crate::game::Game;
 use magnetite_light::{Changed, Uniform, chunks_added, chunks_added_uniform, set_blocks};
@@ -8,7 +8,7 @@ use magnetite_protocol::types::BlockPos;
 use magnetite_world::{ChunkPos, FlatGenerator};
 use std::sync::{Arc, Mutex};
 
-// Light of a fresh flat chunk, made once per flat layout.
+// Light of a fresh flat chunk.
 fn flat_light(g: &FlatGenerator) -> Arc<Uniform> {
     static MADE: Mutex<Vec<(FlatGenerator, Arc<Uniform>)>> = Mutex::new(Vec::new());
     let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
@@ -51,7 +51,7 @@ impl Game {
         self.set_blocks_with_light(&[(pos, state)])[0]
     }
 
-    /// Sets blocks in one batch with light updates and tells viewers, true per applied write.
+    /// Sets blocks in one batch with light updates and tells viewers.
     pub(crate) fn set_blocks_with_light(&mut self, writes: &[([i32; 3], u32)]) -> Vec<bool> {
         let chunks = &mut self.chunks;
         let (olds, changed) = self.lattice.pool().install(|| set_blocks(chunks, writes));

@@ -13,7 +13,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** Sounds, particles and fake blocks sent through Rust, where target minus one means the world. */
+/** Sounds, particles and fake blocks sent through Rust. */
 public final class Effects {
 
     /** Every player of the world in range. */
@@ -40,7 +40,7 @@ public final class Effects {
         send(world, 0, target, sound, source, x, y, z, -1, volume, pitch, seed);
     }
 
-    /** Plays a sound that follows an entity, using its position for the range check. */
+    /** Plays a sound that follows an entity. */
     public static void soundAt(int world, int target, String sound, int source, int entity, double x, double y,
             double z, float volume, float pitch, long seed) {
         send(world, 1, target, sound, source, x, y, z, entity, volume, pitch, seed);
@@ -54,7 +54,7 @@ public final class Effects {
         HostCall.call(HostCall.SOUND, world, w.toBytes());
     }
 
-    /** Stops sounds for one player, with an empty name or ANY source matching all. */
+    /** Stops sounds for one player. */
     public static void stop(int player, String sound, int source) {
         Wire.Writer w = new Wire.Writer().i32(2).i32(player).text(sound.isEmpty() ? "" : key(sound)).i32(source);
         HostCall.call(HostCall.SOUND, 0, w.toBytes());
@@ -84,7 +84,7 @@ public final class Effects {
         HostCall.call(HostCall.PARTICLE, world, w.toBytes());
     }
 
-    // Writes the options in the shape Rust expects, false for data Magnetite cannot send.
+    // Writes the options in the shape Rust expects.
     private static boolean options(Wire.Writer w, Particle particle, @Nullable Object data) {
         Class<?> type = particle.getDataType();
         if (type == Void.class || data == null) {

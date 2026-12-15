@@ -1,10 +1,10 @@
-// The twitching death of a creaking whose heart broke, on the game side.
+// The twitching death of a creaking whose heart broke.
 
 use crate::game::Game;
 use magnetite_entity::{DamageSource, player_type};
 
 impl Game {
-    /// Kills the creaking of a broken heart with the twitch, blamed on the entity that caused it.
+    /// Kills the creaking of a broken heart with the twitch.
     pub(crate) fn creaking_twitch(&mut self, id: i32, cause: Option<i32>, explosion: bool) {
         let kind = |game: &Self, c: i32| game.entities.published(c).map(|s| s.read().kind);
         let cause = cause.filter(|&c| {
@@ -37,7 +37,7 @@ impl Game {
         if !e.creaking_twitch(&src, &mut fx) {
             return;
         }
-        // The heart broke before entities ticked in vanilla, so its death tick still counts.
+        // The heart broke before entities ticked in vanilla.
         if e.last_tick == tick {
             e.creaking_twitch_tick(&mut fx);
         }

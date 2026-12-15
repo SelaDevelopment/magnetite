@@ -1,4 +1,4 @@
-// How well mobs see an entity, and draws from the level random.
+// How well mobs see an entity.
 
 use crate::entity::{Entity, Level};
 use crate::item_info::{default_component, patched};
@@ -11,7 +11,7 @@ const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
 
-// True when an entity type set names a looker type, by id, name or tag.
+// True when an entity type set names a looker type.
 fn json_names(v: &Value, looker: u32) -> bool {
     match v {
         Value::String(s) => match s.strip_prefix('#') {
@@ -23,7 +23,7 @@ fn json_names(v: &Value, looker: u32) -> bool {
     }
 }
 
-// The equippable slot of a stack by name, patched first.
+// The equippable slot of a stack by name.
 pub(crate) fn equip_slot(stack: &ItemStack) -> Option<&'static str> {
     if let Some(ComponentValue::Equippable(e)) = patched(stack, "equippable") {
         return SLOTS.get(usize::try_from(e.slot).ok()?).copied();
@@ -86,7 +86,7 @@ pub fn visibility_percent(
         v *= 0.8;
     }
     if invisible {
-        // The share of the four armor slots that hold something, at least a tenth.
+        // The share of the four armor slots that hold something.
         let worn = gear
             .iter()
             .filter(|(s, i)| matches!(*s, "feet" | "legs" | "chest" | "head") && !i.is_empty())
@@ -103,7 +103,7 @@ pub fn visibility_percent(
 }
 
 impl<P> Entity<P> {
-    /// How far a looker type sees this mob, from invisibility and its gear.
+    /// How far a looker type sees this mob.
     pub fn mob_visibility(&self, looker: u32) -> f64 {
         let invisible = matches!(
             self.meta
@@ -119,7 +119,7 @@ impl<P> Entity<P> {
         visibility_percent(false, invisible, &gear, looker)
     }
 
-    /// Runs draws on the level random, or on the entity random when the world keeps none.
+    /// Runs draws on the level random.
     pub(crate) fn level_draw<R>(&mut self, level: &impl Level, f: impl FnOnce(&mut Rng) -> R) -> R {
         match level.level_rng() {
             Some(r) => f(&mut r.borrow_mut()),
@@ -128,7 +128,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// Runs draws on the level random, or on a stand in when the world keeps none.
+/// Runs draws on the level random.
 pub(crate) fn level_draw_or<R>(
     level: &impl Level,
     stand_in: &mut Rng,
@@ -166,7 +166,7 @@ mod tests {
         let boots = stack("iron_boots");
         let half = [("head", &helmet), ("feet", &boots), ("legs", &empty)];
         assert!((visibility_percent(false, true, &half, villager) - 0.35).abs() < 1e-9);
-        // A zombie head hides from zombies only, and only when worn on the head.
+        // A zombie head hides from zombies only.
         let head = stack("zombie_head");
         let zombie = kind("minecraft:zombie");
         let worn = [("head", &head)];

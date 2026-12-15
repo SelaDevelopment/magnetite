@@ -150,7 +150,7 @@ fn water_animals_hold_against_a_current() {
 fn a_resting_entity_gets_the_least_push() {
     let mut e = mob("minecraft:cow", Vec3::new(0.5, 1.0, 0.5));
     let mut shallow = river(0, true);
-    // The lowest water is one ninth of a block high, its push alone would be too weak.
+    // The lowest water is one ninth of a block high.
     let low = magnetite_data::blocks::by_name("minecraft:water")
         .and_then(|b| b.state_with(&[("level", "7")]))
         .expect("water");

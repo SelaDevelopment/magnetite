@@ -1,4 +1,4 @@
-// What other players see a player hold and wear, sent whenever one of those stacks changes.
+// What other players see a player hold and wear.
 
 use crate::game::{GameEntity, PlayerSim};
 use magnetite_command::GameMode;
@@ -9,18 +9,18 @@ use magnetite_protocol::types::ItemStack;
 use serde_json::Value;
 use std::sync::Arc;
 
-/// Inventory indexes of the off hand, feet, legs, chest and head, in protocol slot order.
+/// Inventory indexes of the off hand, feet, legs, chest and head.
 pub(crate) const WORN: [usize; 5] = [40, 36, 37, 38, 39];
 
 // Equippable slot names of the stacks at WORN.
 const WORN_NAMES: [&str; 5] = ["offhand", "feet", "legs", "chest", "head"];
 
-/// Equipment slots of a player by vanilla name, in protocol order.
+/// Equipment slots of a player by vanilla name.
 pub(crate) const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
 
-/// The stacks in every equipment slot of a player, in the order of SLOTS.
+/// The stacks in every equipment slot of a player.
 pub(crate) fn equipped(p: &PlayerSim) -> [&ItemStack; 8] {
     static EMPTY: std::sync::OnceLock<ItemStack> = std::sync::OnceLock::new();
     let empty = EMPTY.get_or_init(ItemStack::empty);
@@ -40,7 +40,7 @@ pub(crate) fn gear(p: &PlayerSim) -> Vec<(&'static str, ItemStack)> {
         .collect()
 }
 
-/// The stacks a player wears and holds in the off hand, in the order of WORN.
+/// The stacks a player wears and holds in the off hand.
 pub(crate) fn worn(e: &GameEntity) -> [ItemStack; 5] {
     let slots = e
         .player()
@@ -78,7 +78,7 @@ pub(crate) fn equip_sound(
 #[derive(Default)]
 pub(crate) struct PlayerEquip {
     seen: Option<[ItemStack; 8]>,
-    /// What plugins last heard of, nothing worn before the first look.
+    /// What plugins last heard of.
     told: Option<Box<[ItemStack; 8]>>,
     packet: Option<Arc<Vec<u8>>>,
 }
@@ -191,7 +191,7 @@ mod tests {
             "nobody is sent their own equipment"
         );
 
-        // Nothing changed, nothing more is sent.
+        // Nothing changed.
         s.tick();
         assert!(equipment(&mut s, 1, a).is_empty());
 

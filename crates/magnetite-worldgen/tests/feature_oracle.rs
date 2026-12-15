@@ -56,7 +56,7 @@ fn tile(
     }
 }
 
-// Post processing marks vanilla left in each chunk around each decorated center, by center.
+// Post processing marks vanilla left in each chunk around each decorated center.
 type PostMarks = HashMap<(i32, i32), Vec<((i32, i32), Vec<[i32; 3]>)>>;
 
 fn read_post(name: &str, seed: i64, suffix: &str) -> Option<PostMarks> {
@@ -87,7 +87,7 @@ fn read_post(name: &str, seed: i64, suffix: &str) -> Option<PostMarks> {
     Some(out)
 }
 
-// Marks in the order vanilla runs them, section by section and in mark order inside each.
+// Marks in the order vanilla runs them.
 fn vanilla_order(marks: &[[i32; 3]]) -> Vec<[i32; 3]> {
     let mut v = marks.to_vec();
     v.sort_by_key(|m| m[1] >> 4);
@@ -268,7 +268,7 @@ fn only() -> Option<(i32, i32)> {
     Some((a.parse().ok()?, b.parse().ok()?))
 }
 
-// Suffixes of the files the fixtures task makes, with _t for one chunk of each biome and _s for chunks of structures.
+// Suffixes of the files the fixtures task makes.
 fn variants(dim: Dimension, seed: i64) -> &'static [&'static str] {
     match dim {
         Dimension::Overworld if SEEDS.contains(&seed) => &["", "_t", "_s"],
@@ -317,7 +317,7 @@ fn end_features() {
     run(Dimension::End);
 }
 
-// Template features have no frequent placement, so one is forced per chunk.
+// Template features have no frequent placement.
 #[test]
 fn forced_desert_well() {
     for seed in SEEDS {

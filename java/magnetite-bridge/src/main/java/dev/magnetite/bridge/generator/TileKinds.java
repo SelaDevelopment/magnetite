@@ -7,7 +7,7 @@ import java.util.Map;
 import org.bukkit.Material;
 import org.jspecify.annotations.Nullable;
 
-/** The block entity type of each block that has one, read from Rust once. */
+/** The block entity type of each block that has one. */
 public final class TileKinds {
 
     // Table sub operation that lists blocks with their block entity type.

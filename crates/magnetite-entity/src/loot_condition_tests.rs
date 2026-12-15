@@ -1,4 +1,4 @@
-// Loot conditions on the looted entity, its kill and place, plus a scan of every vanilla kind.
+// Loot conditions on the looted entity, its kill and place.
 
 use super::*;
 use std::collections::BTreeSet;
@@ -28,7 +28,7 @@ fn melee() -> LootAttack {
     }
 }
 
-// Items of a kill over many seeds, counted by item id.
+// Items of a kill over many seeds.
 fn kill_drops(
     table: &str,
     this: &LootEntity,
@@ -84,7 +84,7 @@ fn magma_cream_needs_size_two_and_a_frog_drops_its_froglight() {
     let big = kill_drops("entities/magma_cube", &cube(2), &melee(), 60);
     assert!(big.get(&cream).copied().unwrap_or(0) > 0, "{big:?}");
     assert!(kill_drops("entities/magma_cube", &cube(1), &melee(), 60).is_empty());
-    // A warm frog eats a small cube and leaves a pearlescent froglight, nothing else.
+    // A warm frog eats a small cube and leaves a pearlescent froglight.
     let frog = LootEntity {
         components: vec![("minecraft:frog/variant".into(), "minecraft:warm".into())],
         ..mob("frog")
@@ -178,7 +178,7 @@ fn flags_follow_the_vanilla_living_rules() {
     assert!(!mob("zombie").matches(&serde_json::json!({"minecraft:team": {}})));
 }
 
-// Biomes from a fixed list by x, for location checks.
+// Biomes from a fixed list by x.
 struct Biomes;
 
 impl LootWorld for Biomes {
@@ -245,7 +245,7 @@ fn equipment_tables_fill_each_slot_once() {
         unique.sort_unstable();
         unique.dedup();
         assert_eq!(slots.len(), unique.len(), "{slots:?}");
-        // The melee table always hands out a sword, armor goes on the worn slots.
+        // The melee table always hands out a sword.
         assert!(gear.iter().any(|(slot, s)| {
             *slot == 0
                 && ITEM
@@ -256,7 +256,7 @@ fn equipment_tables_fill_each_slot_once() {
     }
 }
 
-// Unsupported kinds found in one condition, with the file they come from.
+// Unsupported kinds found in one condition.
 fn check_condition(c: &Value, path: &str, missing: &mut BTreeSet<String>) {
     let kind = c
         .get("type")
@@ -363,7 +363,7 @@ fn every_vanilla_condition_kind_outside_block_tables_is_supported() {
         let Some(t) = files::data_json(&path) else {
             continue;
         };
-        // Tables of blocks roll in the block loot of magnetite-block, its own scan covers them.
+        // Tables of blocks roll in the block loot of magnetite-block.
         let kind = t.get("type").and_then(Value::as_str).map_or("", short);
         if matches!(kind, "block" | "block_interact" | "archaeology") {
             continue;

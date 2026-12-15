@@ -345,7 +345,7 @@ impl HeightProvider {
     }
 }
 
-/// Names of a block set, a single block, a list or a tag.
+/// Names of a block set.
 pub fn block_names(v: &Value) -> Vec<String> {
     match v {
         Value::String(s) => vec![s.clone()],
@@ -409,7 +409,7 @@ pub enum Pred {
     Biomes(Arc<Vec<bool>>),
     /// Volume match.
     Volume(Pos, Pos, Box<Pred>),
-    /// Unobstructed, no entities so always true.
+    /// Unobstructed.
     Unobstructed,
     /// Below the first free y of a heightmap.
     BelowHeightmap(super::region::Hm),

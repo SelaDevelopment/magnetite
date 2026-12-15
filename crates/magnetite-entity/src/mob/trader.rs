@@ -1,4 +1,4 @@
-// Goals of the wandering trader, its night drinks, trading and fear of raiders and zombies.
+// Goals of the wandering trader.
 
 use super::brain::{block_of, bottom_center, dist_sqr, near_center};
 use super::brain_acts::{HALF_PI, has_malus, in_world, solid_render};
@@ -15,7 +15,7 @@ use magnetite_protocol::types::{ItemStack, MetaValue};
 const WALK: f64 = 0.35;
 // Speed of fleeing and panic.
 const FLEE: f64 = 0.5;
-// Ticks a potion or milk takes, the default consume time.
+// Ticks a potion or milk takes.
 const DRINK_TICKS: i32 = 32;
 // Ticks the invisibility potion lasts.
 const INVISIBILITY_TICKS: i32 = 3600;
@@ -156,7 +156,7 @@ impl<P> Entity<P> {
         )
     }
 
-    /// Shows the mob using the item in its main hand or not, false when that was so already.
+    /// Shows the mob using the item in its main hand or not.
     pub(crate) fn show_using(&mut self, on: bool) -> bool {
         if self.using_item() == on {
             return false;
@@ -280,7 +280,7 @@ impl<P> Entity<P> {
             .is_some_and(|(c, r)| near_center(c, self.pos, f64::from(r) + h + 1.0))
     }
 
-    // A block at an offset from the mob, pulled toward its home.
+    // A block at an offset from the mob.
     fn toward_home(&mut self, h: f64, d: [i32; 3]) -> [i32; 3] {
         let (mut xt, mut zt) = (f64::from(d[0]), f64::from(d[2]));
         if let Some((c, _)) = self.trader_home()
@@ -322,7 +322,7 @@ impl<P> Entity<P> {
         ok.then_some(p)
     }
 
-    // One spot of LandRandomPos, lifted out of solid blocks.
+    // One spot of LandRandomPos.
     fn land_spot(
         &mut self,
         level: &impl Level,
@@ -460,7 +460,7 @@ impl<P> Entity<P> {
         nav::plan(self, level, to)
     }
 
-    // Where a hurt trader runs, water when it burns.
+    // Where a hurt trader runs.
     fn panic_spot(&mut self, level: &impl Level) -> Option<Vec3> {
         let now = level.tick();
         let scared = self.m().last_damage.is_some_and(|(src, at)| {

@@ -12,7 +12,7 @@ pub(crate) mod sub {
 /// Kind number of a brewing recipe in recipe descriptions.
 pub(crate) const KIND: i32 = 8;
 
-/// Describes a brewing recipe like the recipe host call does, the bottle choice then the reagent.
+/// Describes a brewing recipe like the recipe host call does.
 pub(crate) fn describe(b: &Brew, w: &mut WireWriter) {
     w.int(KIND);
     crate::plugin_events::item(w, &b.output);
@@ -30,7 +30,7 @@ impl GameHost {
     ) -> Result<(), i32> {
         match r.int().ok_or(-1)? {
             sub::RESET => {
-                // Players know recipes by their place in the list they got, so that list is kept.
+                // Players know recipes by their place in the list they got.
                 self.recipes_before
                     .lock()
                     .get_or_insert_with(magnetite_inventory::recipes);

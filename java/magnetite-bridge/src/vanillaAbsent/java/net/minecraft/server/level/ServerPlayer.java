@@ -1,7 +1,7 @@
-// Empty marker under the Minecraft name, used only without Mojang's server jar. Not Mojang code.
+// Empty marker under the Minecraft name. Not Mojang code.
 package net.minecraft.server.level;
 
-/** Stands in for the server player type, so classes that name it stay reflectable. */
+/** Stands in for the server player type. */
 public final class ServerPlayer {
 
     private ServerPlayer() {

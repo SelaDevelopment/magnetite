@@ -46,66 +46,66 @@ import org.jspecify.annotations.Nullable;
 /** The plugin generators of every world and the upcall Rust worldgen threads call them through. */
 public final class GeneratorHost {
 
-    /** World flag, a plugin chunk generator. */
+    /** A plugin chunk generator. */
     public static final int FLAG_GENERATOR = 1;
-    /** World flag, a plugin biome provider. */
+    /** A plugin biome provider. */
     public static final int FLAG_PROVIDER = 2;
-    /** World flag, the biome provider reads climate values. */
+    /** The biome provider reads climate values. */
     public static final int FLAG_CLIMATE = 4;
 
-    /** Upcall, the vanilla stages of a chunk. */
+    /** The vanilla stages of a chunk. */
     static final int UP_PLAN = 0;
-    /** Upcall, plugin terrain steps on a chunk. */
+    /** Plugin terrain steps on a chunk. */
     static final int UP_TERRAIN = 1;
-    /** Upcall, the block populators of a chunk. */
+    /** The block populators of a chunk. */
     static final int UP_POPULATE = 2;
-    /** Upcall, the biomes of a chunk. */
+    /** The biomes of a chunk. */
     static final int UP_BIOMES = 3;
-    /** Upcall, the biomes the provider may give. */
+    /** The biomes the provider may give. */
     static final int UP_BIOME_LIST = 4;
-    /** Upcall, the plugin base height of a column. */
+    /** The plugin base height of a column. */
     static final int UP_BASE_HEIGHT = 5;
-    /** Upcall, the biome of one quart cell. */
+    /** The biome of one quart cell. */
     static final int UP_BIOME_AT = 6;
-    /** Upcall, whether structures may start in a chunk. */
+    /** Whether structures may start in a chunk. */
     static final int UP_STRUCTURES = 7;
 
-    /** Host call sub operation, hands Rust the upcall. */
+    /** Hands Rust the upcall. */
     static final int SUB_INSTALL = 0;
-    /** Host call sub operation, sets or searches the spawn of a new world. */
+    /** Sets or searches the spawn of a new world. */
     static final int SUB_SPAWN = 1;
-    /** Host call sub operation, gives a world that exists a plugin generator. */
+    /** Gives a world that exists a plugin generator. */
     static final int SUB_ATTACH = 2;
-    /** Host call sub operation, the vanilla biome of a quart cell. */
+    /** The vanilla biome of a quart cell. */
     static final int SUB_VANILLA_BIOME = 3;
-    /** Host call sub operation, loads chunks a plugin reads. */
+    /** Loads chunks a plugin reads. */
     static final int SUB_LOAD = 4;
-    /** Host call sub operation, tells Rust whether a world has block populators. */
+    /** Tells Rust whether a world has block populators. */
     static final int SUB_POPULATORS = 5;
-    /** Host call sub operation, reads the block entities and entities populators left in chunks. */
+    /** Reads the block entities and entities populators left in chunks. */
     static final int SUB_REGION_READ = 6;
-    /** Host call sub operation, replaces the block entities and entities of chunks. */
+    /** Replaces the block entities and entities of chunks. */
     static final int SUB_REGION_WRITE = 7;
-    /** Host call sub operation, grows a configured feature into the region being populated. */
+    /** Grows a configured feature into the region being populated. */
     static final int SUB_TREE = 8;
-    /** Host call sub operation, reads the block biomes of a chunk the running step has. */
+    /** Reads the block biomes of a chunk the running step has. */
     static final int SUB_BIOMES_READ = 9;
-    /** Host call sub operation, writes the block biomes of a chunk the running step has. */
+    /** Writes the block biomes of a chunk the running step has. */
     static final int SUB_BIOMES_WRITE = 10;
     /** Schedules a block or fluid tick in the region being populated. */
     static final int SUB_SCHEDULE = 11;
 
-    // Chunks Rust loads per host call, its limit for one sync load.
+    // Chunks Rust loads per host call.
     private static final int LOAD_BATCH = 16;
 
     private static final Logger LOGGER = Logger.getLogger("Magnetite");
     private static final Map<Integer, WorldGeneration> WORLDS = new ConcurrentHashMap<>();
     private static final AtomicInteger WORKERS = new AtomicInteger();
     private static final ThreadLocal<Boolean> NAMED = ThreadLocal.withInitial(() -> false);
-    // Chunk states of the running terrain step, kept per worker so steps make no garbage.
+    // Chunk states of the running terrain step.
     private static final ThreadLocal<int[]> SCRATCH = ThreadLocal.withInitial(() -> new int[0]);
     private static volatile boolean installed;
-    // Worlds Rust was told have block populators, by Rust world id.
+    // Worlds Rust was told have block populators.
     private static final Map<Integer, Boolean> POPULATED = new ConcurrentHashMap<>();
     // Populator classes that override the old whole chunk call.
     private static final ClassValue<Boolean> OLD_POPULATE = new ClassValue<>() {
@@ -128,7 +128,7 @@ public final class GeneratorHost {
         WORLDS.put(world, generation);
     }
 
-    /** Returns the generation of a world, null for a vanilla world. */
+    /** Returns the generation of a world. */
     public static @Nullable WorldGeneration of(int world) {
         return WORLDS.get(world);
     }
@@ -139,7 +139,7 @@ public final class GeneratorHost {
         POPULATED.remove(world);
     }
 
-    /** Tells Rust which worlds have block populators, once per tick on the Server thread. */
+    /** Tells Rust which worlds have block populators. */
     public static void syncPopulators() {
         if (!HostCall.available()) {
             return;
@@ -180,7 +180,7 @@ public final class GeneratorHost {
         return false;
     }
 
-    /** Runs the old whole chunk populator call on a just generated chunk, Server thread only. */
+    /** Runs the old whole chunk populator call on a just generated chunk. */
     @SuppressWarnings("deprecation")
     public static void populateLoaded(World world, Chunk chunk) {
         List<BlockPopulator> list = List.copyOf(world.getPopulators());
@@ -198,7 +198,7 @@ public final class GeneratorHost {
         }
     }
 
-    /** The random the old populator call gets, seeded. */
+    /** The random the old populator call gets. */
     static Random loadedRandom(long seed, int x, int z) {
         Random random = new Random(seed);
         long xRand = random.nextLong() / 2L * 2L + 1L;
@@ -207,13 +207,13 @@ public final class GeneratorHost {
         return random;
     }
 
-    /** Returns the flag bits of a generator and a biome provider, zero for a vanilla world. */
+    /** Returns the flag bits of a generator and a biome provider. */
     public static int flags(@Nullable ChunkGenerator generator, @Nullable BiomeProvider provider) {
         return (generator != null ? FLAG_GENERATOR : 0) | (provider != null ? FLAG_PROVIDER : 0)
                 | (provider != null && WorldGeneration.readsClimate(provider) ? FLAG_CLIMATE : 0);
     }
 
-    /** Hands Rust the generator upcall once per process, true when Rust has it. */
+    /** Hands Rust the generator upcall once per process. */
     @SuppressWarnings("restricted")
     public static synchronized boolean install() {
         if (installed) {
@@ -237,7 +237,7 @@ public final class GeneratorHost {
         return installed;
     }
 
-    /** Sets the spawn of a new plugin generator world, its fixed spawn else a vanilla search. */
+    /** Sets the spawn of a new plugin generator world. */
     public static void spawn(World world, int rustId, @Nullable ChunkGenerator generator) {
         Location fixed = generator == null ? null : generator.getFixedSpawnLocation(world, new Random(world.getSeed()));
         if (fixed != null && fixed.isWorldLoaded() && fixed.getWorld() != null && !fixed.getWorld().equals(world)) {
@@ -256,7 +256,7 @@ public final class GeneratorHost {
         }
     }
 
-    /** Gives an existing world its plugin generator like bukkit.yml, true when it needs a spawn. */
+    /** Gives an existing world its plugin generator like bukkit.yml. */
     public static boolean attach(World world, int rustId, WorldGeneration generation) {
         if (!install()) {
             return false;
@@ -291,7 +291,7 @@ public final class GeneratorHost {
         return generator == null && provider == null ? null : new WorldGeneration(world, generator, provider);
     }
 
-    // Asks the named plugin for its default generator or biome provider, with the Paper messages.
+    // Asks the named plugin for its default generator or biome provider.
     @SuppressWarnings("unchecked")
     private static <T> @Nullable T named(String world, @Nullable String name, boolean biomes) {
         if (name == null || name.isEmpty()) {
@@ -348,7 +348,7 @@ public final class GeneratorHost {
         return true;
     }
 
-    /** The vanilla biome of a quart cell in a plugin generator world, or minus one. */
+    /** The vanilla biome of a quart cell in a plugin generator world. */
     public static int vanillaBiome(int rustId, int qx, int qy, int qz) {
         HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId,
                 new Wire.Writer().i32(SUB_VANILLA_BIOME).i32(qx).i32(qy).i32(qz).toBytes());
@@ -364,7 +364,7 @@ public final class GeneratorHost {
         return s;
     }
 
-    // Plugins see worker threads named, with the bridge as context loader.
+    // Plugins see worker threads named.
     private static void adoptThread() {
         if (!NAMED.get()) {
             Thread t = Thread.currentThread();
@@ -376,7 +376,7 @@ public final class GeneratorHost {
         }
     }
 
-    /** Target of the generator upcall on Rust worldgen threads, catching every failure. */
+    /** Target of the generator upcall on Rust worldgen threads. */
     static int upcall(int op, int world, int x, int z, MemorySegment a, int aLen, MemorySegment b, int bLen) {
         WorldGeneration gen = WORLDS.get(world);
         if (gen == null) {
@@ -515,7 +515,7 @@ public final class GeneratorHost {
         return region.written();
     }
 
-    // Block biomes of a chunk the running step has, by slot, read from Rust in one host call.
+    // Block biomes of a chunk the running step has.
     private static int[] readBiomes(int rustId, int slot, int height) {
         HostCall.Result r = HostCall.call(HostCall.GENERATOR, rustId,
                 new Wire.Writer().i32(SUB_BIOMES_READ).i32(slot).toBytes());
@@ -539,7 +539,7 @@ public final class GeneratorHost {
         }
     }
 
-    // The store of a world, kept by Rust until the chunks are final.
+    // The store of a world.
     private static RegionStore store(int rustId) {
         return new RegionStore() {
             @Override
@@ -645,7 +645,7 @@ public final class GeneratorHost {
         return out;
     }
 
-    // What came with a grown feature, chunk by chunk.
+    // What came with a grown feature.
     private static List<RegionStore.Held> held(Wire.Reader in) {
         int n = in.i32();
         List<RegionStore.Held> out = new ArrayList<>(n);
@@ -686,7 +686,7 @@ public final class GeneratorHost {
         return (Map<String, Object>) m;
     }
 
-    /** Returns the vanilla configured feature a tree type grows, without its namespace. */
+    /** Returns the vanilla configured feature a tree type grows. */
     public static String treeFeature(TreeType type) {
         return GenLimitedRegion.treeFeature(type);
     }

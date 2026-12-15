@@ -1,4 +1,4 @@
-// Reads saved structure starts and pieces back, the reverse of the save module.
+// Reads saved structure starts and pieces back.
 
 use super::defs::norm;
 use super::geom::{BoundingBox, Direction, Mirror, Pos, Rotation};
@@ -63,7 +63,7 @@ fn mirror(tag: &Compound, key: &str) -> Option<Mirror> {
     }
 }
 
-// Direction of a saved horizontal data value, none for minus one.
+// Direction of a saved horizontal data value.
 fn direction(v: i32) -> Option<Direction> {
     Some(match v {
         -1 => return None,
@@ -76,7 +76,7 @@ fn direction(v: i32) -> Option<Direction> {
     })
 }
 
-// Saved data such as a pool element as JSON, the form the pool parser reads.
+// Saved data such as a pool element as JSON.
 fn json(t: &Tag) -> Value {
     match t {
         Tag::String(s) => Value::String(s.clone()),
@@ -198,7 +198,7 @@ fn template_piece(kind: &str, tag: &Compound) -> Option<TemplatePiece> {
     Some(t)
 }
 
-/// Reads one saved piece, none for an unknown or broken one.
+/// Reads one saved piece.
 pub fn piece_from_nbt(tag: &Compound) -> Option<Piece> {
     let id = text(tag, "id")?.to_ascii_lowercase();
     let id = id.strip_prefix("minecraft:").unwrap_or(&id);
@@ -283,7 +283,7 @@ const KINDS: [&str; 44] = [
     "nebef",
 ];
 
-/// Reads a saved structure start, none for an unknown structure or one without pieces.
+/// Reads a saved structure start.
 pub fn start_from_nbt(
     sg: &StructureGenerator<'_>,
     key: &str,
@@ -332,7 +332,7 @@ pub fn start_from_nbt(
     })
 }
 
-/// Reads the starts of the saved structure data of a chunk, without the broken ones.
+/// Reads the starts of the saved structure data of a chunk.
 pub fn starts_from_nbt(sg: &StructureGenerator<'_>, structures: &Compound) -> Vec<StructureStart> {
     let Some(starts) = structures.get("starts").and_then(Tag::as_compound) else {
         return Vec::new();
@@ -455,7 +455,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let own = |s: &StructureStart| (s.structure.clone(), s.bbox);
-        // A new start above zero is dropped, one below zero stays.
+        // A new start above zero is dropped.
         assert!(!names(true, Compound::new(), above.chunk).contains(&own(&above)));
         assert!(names(true, Compound::new(), below.chunk).contains(&own(&below)));
         // The saved start of an old chunk stays wherever it is.

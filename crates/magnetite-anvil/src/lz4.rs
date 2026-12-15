@@ -173,7 +173,7 @@ mod tests {
 
     #[test]
     fn decodes_matches() {
-        // Literal a, then a match of offset 1 and length 8, then literal b.
+        // Literal a.
         let src = [0x14, b'a', 1, 0, 0x10, b'b'];
         assert_eq!(block_decompress(&src, 10).unwrap(), b"aaaaaaaaab".to_vec());
     }

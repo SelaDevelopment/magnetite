@@ -180,11 +180,11 @@ fn players_wait_while_the_heal_cooldown_runs() {
             picked = true;
             break;
         }
-        // Players are fair game until a raider is chosen, then the witch switches.
+        // Players are fair game until a raider is chosen.
         w.m().x.target = None;
     }
     assert!(picked, "the witch picked the raider");
-    // One hundred ticks, the end of this tick already counted one off like the next aiStep would.
+    // One hundred ticks.
     assert_eq!(w.witch_heal_cooldown(), 99);
     while w.witch_heal_cooldown() > 1 {
         level.now.set(level.now.get() + 1);
@@ -203,7 +203,7 @@ fn players_wait_while_the_heal_cooldown_runs() {
     );
 }
 
-// Horizontal heading of the first thrown potion, z over x.
+// Horizontal heading of the first thrown potion.
 fn heading(fx: &[Effect]) -> f64 {
     let v = fx
         .iter()
@@ -218,7 +218,7 @@ fn heading(fx: &[Effect]) -> f64 {
 #[test]
 fn the_aim_leads_a_moving_target() {
     let mut level = Raid::new(true, 20.0);
-    // On hard the throw barely spreads, so the heading shows the aim.
+    // On hard the throw barely spreads.
     level.difficulty = 3;
     let t = level.living(RAIDER).unwrap();
     let mut still = Vec::new();

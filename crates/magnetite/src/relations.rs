@@ -1,4 +1,4 @@
-// The entity relations of execute on, read from the live entity state.
+// The entity relations of execute on.
 
 use crate::game::{Game, GameEntity};
 use magnetite_command::GameMode;
@@ -6,13 +6,13 @@ use magnetite_entity::{Body, Ext, ThingKind};
 use magnetite_nbt::{Compound, Tag};
 use uuid::Uuid;
 
-/// The interaction entity type, whose last attack and use are player actions.
+/// The interaction entity type.
 const INTERACTION: &str = "minecraft:interaction";
 
 /// Ticks a hit keeps its attacker.
 const ATTACKER_TICKS: u64 = 100;
 
-/// Types that are vanilla OwnableEntity, whose owner is a tamer or a summoner.
+/// Types that are vanilla OwnableEntity.
 const OWNABLE: &[&str] = &[
     "wolf",
     "cat",
@@ -31,7 +31,7 @@ const OWNABLE: &[&str] = &[
     "vex",
 ];
 
-/// Riders that never steer, the non_controlling_rider tag.
+/// Riders that never steer.
 fn steers(e: &GameEntity) -> bool {
     !magnetite_command::cond::in_tag(
         "entity_type",
@@ -52,7 +52,7 @@ fn is_living(e: &GameEntity) -> bool {
 }
 
 impl Game {
-    /// Entities related to an entity for execute on, empty when there are none.
+    /// Entities related to an entity for execute on.
     pub(crate) fn cmd_relation(&self, id: i32, rel: &str) -> Vec<i32> {
         let Some(e) = self.ent(id) else {
             return Vec::new();
@@ -72,13 +72,13 @@ impl Game {
         }
     }
 
-    // OwnableEntity.getOwner, the tamer of a pet or mount or the evoker of a vex.
+    // The tamer of a pet or mount or the evoker of a vex.
     fn owner_of(&self, e: &GameEntity) -> Option<i32> {
         let m = e.mob()?;
         OWNABLE.contains(&short(e)).then_some(m.x.owner)?
     }
 
-    // Mob.getTarget, which hides creative and spectator players, or the last player using an interaction.
+    // Mob.getTarget hides creative and spectator players.
     fn target_of(&self, e: &GameEntity) -> Option<i32> {
         if e.kind.name == INTERACTION {
             return self.action_player(e, "interaction");
@@ -94,7 +94,7 @@ impl Game {
         (!hidden && te.kind.name != "minecraft:ghast").then_some(t)
     }
 
-    // LivingEntity.getLastAttacker, kept for a hundred ticks while the attacker lives.
+    // LivingEntity.getLastAttacker.
     fn attacker_of(&self, e: &GameEntity) -> Option<i32> {
         if e.kind.name == INTERACTION {
             return self.action_player(e, "attack");
@@ -121,13 +121,13 @@ impl Game {
             Body::Thing(_) if matches!(e.ext(), Some(Ext::Boat(_))) => {
                 f.is_player().then_some(first)
             }
-            // Magnetite keeps no saddle or harness, so players never steer a mount.
+            // Magnetite keeps no saddle or harness.
             Body::Mob(m) => (!m.x.no_ai && f.mob().is_some() && steers(f)).then_some(first),
             _ => None,
         }
     }
 
-    // TraceableEntity.getOwner, the shooter, thrower or igniter.
+    // The shooter, thrower or igniter.
     fn origin_of(&self, e: &GameEntity) -> Option<i32> {
         match &e.body {
             Body::Item(i) => {

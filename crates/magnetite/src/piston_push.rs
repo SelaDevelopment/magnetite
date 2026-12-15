@@ -113,7 +113,7 @@ fn ignores_pistons(e: &GameEntity) -> bool {
 }
 
 impl Game {
-    /// Entities of the active world whose box touches an area, from the chunk lists.
+    /// Entities of the active world whose box touches an area.
     pub(crate) fn ids_in(&self, area: &Aabb) -> Vec<i32> {
         let mut out = Vec::new();
         let (x0, x1) = (

@@ -109,7 +109,7 @@ final class LootHarness {
         }
     }
 
-    // The loot op of a server, with the sets of the two tables as vanilla has them.
+    // The loot op of a server.
     private byte[] answer(byte[] request) {
         Wire.Reader in = new Wire.Reader(request);
         String table = in.text();
@@ -154,7 +154,7 @@ final class LootHarness {
         return out.toBytes();
     }
 
-    // Draws an int, a float and a coin through the stub of a request.
+    // Draws an int.
     @SuppressWarnings("restricted")
     private void draw(long address) {
         if (address == 0 || !drawing) {
@@ -261,7 +261,7 @@ final class LootHarness {
         assertEquals(List.of(drawn(same), drawn(same)), draws, "each draw is one call of the plugin random");
         assertEquals(same.nextLong(), own.nextLong(), "the random went on by exactly these draws");
 
-        // A roll inside a draw keeps its own random, and the outer one goes on afterwards.
+        // A roll inside a draw keeps its own random.
         draws.clear();
         Random outer = new Random(8) {
             private static final long serialVersionUID = 1L;
@@ -388,11 +388,11 @@ final class LootHarness {
         assertEquals("12 0 3", draws.getFirst(), "the fill number travels with the draw");
         assertTrue(heard.getFirst().startsWith("minecraft:chests/simple_dungeon false true 1.5 2 "), heard.getFirst());
 
-        // A fill that is over no longer has a random, the context then uses one of its own.
+        // A fill that is over no longer has a random.
         fireQuietly(payload(99, -1, w -> dbl(dbl(dbl(w.i32(1).i32(901).text("minecraft:chest_minecart"), 1), 64), 1),
                 loot));
 
-        // A long answer is kept for the retry, so the listener runs once.
+        // A long answer is kept for the retry.
         server.run(() -> {
             heard.clear();
             listen(e -> {

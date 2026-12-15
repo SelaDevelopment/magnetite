@@ -100,7 +100,7 @@ public final class FeatureDump {
     private static int dimHeight;
     private static long seed;
     private static String forceName;
-    /** Post processing lists of the nine chunks of every decorated center, in list order. */
+    /** Post processing lists of the nine chunks of every decorated center. */
     private static final ByteArrayOutputStream POST = new ByteArrayOutputStream();
 
     /** Entry point. */
@@ -204,7 +204,7 @@ public final class FeatureDump {
         StructureStart start) {
     }
 
-    // Starts of every structure chunk in a square, selected.
+    // Starts of every structure chunk in a square.
     private static void computeStarts(int minX, int minZ, int maxX, int maxZ) throws Exception {
         var state = ChunkGeneratorStructureState.createForNormal(
             rs, seed, new ChunkPos(0, 0), biomeSource, access.lookupOrThrow(Registries.STRUCTURE_SET));
@@ -271,7 +271,7 @@ public final class FeatureDump {
         return true;
     }
 
-    // Starts whose box reaches a chunk, in chunk order.
+    // Starts whose box reaches a chunk.
     private static List<Started> referencing(int cx, int cz) {
         List<Started> out = new ArrayList<>();
         for (int dx = -8; dx <= 8; dx++) {
@@ -333,7 +333,7 @@ public final class FeatureDump {
         return new Beardifier(List.copyOf(rigids), List.copyOf(junctions), any.inflatedBy(24));
     }
 
-    // Chunks with a piece of each named structure, spread over the searched area.
+    // Chunks with a piece of each named structure.
     private static List<int[]> structureTargets(String[] names, int radius, int limit) throws Exception {
         computeStarts(-radius, -radius, radius, radius);
         List<int[]> out = new ArrayList<>();
@@ -562,7 +562,7 @@ public final class FeatureDump {
         return out.toByteArray();
     }
 
-    /** Appends the post processing marks of the nine chunks, section by section in list order. */
+    /** Appends the post processing marks of the nine chunks. */
     private static void writePost(int cx, int cz, ProtoChunk[] chunks) {
         ByteBuffer head = ByteBuffer.allocate(8).order(ByteOrder.LITTLE_ENDIAN);
         head.putInt(cx).putInt(cz);

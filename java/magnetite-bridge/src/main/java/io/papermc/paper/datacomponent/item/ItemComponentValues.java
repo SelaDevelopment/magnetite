@@ -61,7 +61,7 @@ import org.bukkit.potion.PotionType;
 import org.bukkit.profile.PlayerTextures;
 import org.jspecify.annotations.Nullable;
 
-/** The item component values from the builders, with the same limits as vanilla codecs. */
+/** The item component values from the builders. */
 @SuppressWarnings({"deprecation", "removal"})
 final class ItemComponentValues {
 
@@ -1209,7 +1209,7 @@ final class ItemComponentValues {
 
         @Override
         public Color computeEffectiveColor() {
-            // The custom color wins, else visible effects mix.
+            // The custom color wins.
             if (customColor != null) {
                 return customColor;
             }

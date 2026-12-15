@@ -53,20 +53,20 @@ fn session_of(link: &Link) -> Option<(Uuid, SessionData)> {
     link.chat.lock().session().map(|s| (link.uuid(), s.clone()))
 }
 
-/// The tab update with the chat session of this player, none while it has none.
+/// The tab update with the chat session of this player.
 pub(crate) fn session_update(link: &Link) -> Option<Arc<Vec<u8>>> {
     session_of(link).map(|s| Arc::new(sessions_packet(&[s])))
 }
 
 struct Hooks {
     lists: Arc<Mutex<Lists>>,
-    /// Vanilla tree with the plugin commands, once Java sent it.
+    /// Vanilla tree with the plugin commands.
     plugins: Arc<parking_lot::RwLock<Option<Arc<Tree>>>>,
 }
 
 impl ChatHooks for Hooks {
     fn signable_arguments(&self, command: &str) -> Vec<(String, String)> {
-        // The full tree has every command, so this does not depend on the player level.
+        // The full tree has every command.
         let plugins = self.plugins.read().clone();
         let tree = plugins.as_deref().unwrap_or_else(|| Tree::vanilla(4));
         let walk = walk(tree, command);
@@ -103,7 +103,7 @@ impl Game {
         self.views.get(&id)?.link.chat.lock().take_verified(msg)
     }
 
-    /// Sends a chat message to everyone, signed when the sender has a session.
+    /// Sends a chat message to everyone.
     pub(crate) fn broadcast_player_chat(&mut self, id: i32, msg: &str, signed: Option<Verified>) {
         let Some(sender) = self.views.get(&id).map(|v| v.link.clone()) else {
             return;
@@ -120,7 +120,7 @@ impl Game {
         self.send_player_chat(&sender, &message, &bound, &everyone);
     }
 
-    /// Sends one player message to some players, each with optional unsigned content shown instead.
+    /// Sends one player message to some players.
     pub(crate) fn send_player_chat(
         &self,
         sender: &Link,
@@ -169,7 +169,7 @@ impl Game {
         }
     }
 
-    /// The bound chat type for a plugin result, sent as a registry reference.
+    /// The bound chat type for a plugin result.
     pub(crate) fn plugin_chat_type(raw: bool, name: Component) -> BoundChatType {
         let chat_type = if raw {
             Holder::Reference(magnetite_net::raw_chat_type_id())
@@ -302,7 +302,7 @@ mod tests {
         s.game.net.chat_events.push(link);
     }
 
-    // The tab list of a vanilla client, true where it holds the chat session of the player.
+    // The tab list of a vanilla client.
     #[derive(Default)]
     struct Client {
         tab: HashMap<Uuid, bool>,
@@ -407,7 +407,7 @@ mod tests {
             assert_eq!(c.ignored, 0, "no update came before its player");
         }
 
-        // A plugin that changes a profile sends the entry again, and the session with it.
+        // A plugin that changes a profile sends the entry again.
         let id = s
             .game
             .views

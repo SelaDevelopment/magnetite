@@ -8,7 +8,7 @@ use serde::Deserialize;
 use uuid::Uuid;
 use x25519_dalek::{PublicKey, StaticSecret};
 
-/// Name of the server side of the key exchange, the one vanilla uses.
+/// Name of the server side of the key exchange.
 pub const SERVER_NAME: &str = "server";
 
 // Salt vanilla mixes into every derived key after the per connection salt.
@@ -56,7 +56,7 @@ impl KeyExchange {
         }
     }
 
-    /// Derives the keys of a session, None when the client key is not a usable X25519 key.
+    /// Derives the keys of a session.
     pub fn session(
         &self,
         client_key: &[u8],
@@ -156,7 +156,7 @@ fn java_random_bytes<const N: usize>(seed: i32) -> [u8; N] {
     out
 }
 
-// Base32 with the extended hex alphabet and no padding, for whole groups of five bytes.
+// Base32 with the extended hex alphabet and no padding.
 fn base32_hex(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 32] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
     let mut out = String::with_capacity(bytes.len() * 8 / 5);
@@ -176,7 +176,7 @@ pub fn offline_uuid(name: &str) -> Uuid {
     name_uuid(format!("OfflinePlayer:{name}").as_bytes())
 }
 
-/// Java UUID.nameUUIDFromBytes, a version 3 UUID of the MD5 of the bytes.
+/// Java UUID.nameUUIDFromBytes.
 pub fn name_uuid(bytes: &[u8]) -> Uuid {
     uuid::Builder::from_md5_bytes(Md5::digest(bytes).into()).into_uuid()
 }
@@ -210,7 +210,7 @@ pub async fn has_joined(
     }
     let resp = http.get(url).query(&query).send().await?;
     let status = resp.status();
-    // No content or a client error means not joined, anything else is an outage.
+    // No content or a client error means not joined.
     if status == reqwest::StatusCode::NO_CONTENT || status.is_client_error() {
         return Ok(None);
     }

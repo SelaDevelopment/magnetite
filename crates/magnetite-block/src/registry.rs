@@ -3,7 +3,7 @@ use crate::level::{Level, Pos};
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
-// Each area of block behaviour registers its blocks here, the first match wins.
+// Each area of block behaviour registers its blocks here.
 pub(crate) fn lookup(name: &str) -> Option<&'static dyn Behaviour> {
     crate::redstone::lookup(name)
         .or_else(|| crate::ticking::lookup(name))

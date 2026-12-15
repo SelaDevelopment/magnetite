@@ -78,7 +78,7 @@ public final class NativeLogHandler extends Handler {
         // Nothing to release.
     }
 
-    /** Prefix, message and stack trace without a timestamp, which Rust adds. */
+    /** Prefix, message and stack trace without a timestamp. */
     private static final class LineFormatter extends Formatter {
         @Override
         public String format(LogRecord record) {

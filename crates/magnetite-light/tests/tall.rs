@@ -9,7 +9,7 @@ fn state(name: &str) -> u32 {
     default_state(name).unwrap()
 }
 
-// Terrain with a floor at the bottom, a roof near the top and a cave between.
+// Terrain with a floor at the bottom.
 fn terrain(p: ChunkPos, min_y: i32, height: i32) -> Chunk {
     let max_y = min_y + height - 1;
     let mut c = Chunk::with_height(p, 0, min_y, height);

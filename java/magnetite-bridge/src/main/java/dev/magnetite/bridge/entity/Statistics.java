@@ -10,7 +10,7 @@ import org.bukkit.Statistic;
 import org.bukkit.entity.EntityType;
 import org.jspecify.annotations.Nullable;
 
-/** Bukkit statistics through the statistic host call, offline players use their stats file. */
+/** Bukkit statistics through the statistic host call. */
 public final class Statistics {
 
     private static final int GET = 0;
@@ -56,13 +56,13 @@ public final class Statistics {
     private Statistics() {
     }
 
-    /** The vanilla custom stat id of an untyped statistic, such as minecraft jump. */
+    /** The vanilla custom stat id of an untyped statistic. */
     public static String customId(Statistic stat) {
         String name = RENAMED.get(stat);
         return "minecraft:" + (name != null ? name : stat.name().toLowerCase(Locale.ROOT));
     }
 
-    /** Who the call is about, an online entity id or an offline uuid. */
+    /** Who the call is about. */
     public record Target(int id, @Nullable UUID uuid) {
 
         void write(Wire.Writer w) {
@@ -118,7 +118,7 @@ public final class Statistics {
         return w.text(key[0]).text(key[1]);
     }
 
-    /** Reads a statistic, zero when it cannot be read now. */
+    /** Reads a statistic. */
     public static int get(Target who, Statistic stat, @Nullable Material material, @Nullable EntityType entity) {
         String[] key = key(stat, material, entity);
         HostCall.Result r = HostCall.call(HostCall.STATISTIC, 0, request(GET, who, key).toBytes());

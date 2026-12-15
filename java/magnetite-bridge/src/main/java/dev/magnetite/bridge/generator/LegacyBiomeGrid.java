@@ -4,7 +4,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.generator.ChunkGenerator;
 import org.jspecify.annotations.Nullable;
 
-/** The biomes of a chunk for the old whole chunk generator call, one biome per block. */
+/** The biomes of a chunk for the old whole chunk generator call. */
 @SuppressWarnings({"deprecation", "removal"})
 final class LegacyBiomeGrid implements ChunkGenerator.BiomeGrid {
 
@@ -20,7 +20,7 @@ final class LegacyBiomeGrid implements ChunkGenerator.BiomeGrid {
         this.ids = ids;
     }
 
-    /** Ends access, the call returned. */
+    /** Ends access. */
     void breakLink() {
         biomes = null;
     }

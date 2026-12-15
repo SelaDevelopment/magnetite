@@ -43,7 +43,7 @@ fn of_type(s: &mut TestServer, id: i32, kind: Kind, name: &str) -> i32 {
         .get(kind, value)
 }
 
-// An arrow hit by someone, which is a thing and not the attacker itself.
+// An arrow hit by someone.
 fn shot(by: i32, player: bool) -> DamageSource {
     let mut src = DamageSource::named("arrow").caused_by(by, Vec3::ZERO, player);
     src.direct = Some(-5);
@@ -149,7 +149,7 @@ fn a_wither_leaves_a_rose() {
     assert!(s.game.hurt_entity_hit(cow, skull, 500.0));
     let rose = magnetite_block::state::default_of("minecraft:wither_rose");
     assert_eq!(s.game.bs(at), rose);
-    // Where no rose can grow it drops, here inside the first one.
+    // Where no rose can grow it drops.
     let roses = |s: &TestServer| {
         let ids = s.game.entities.ids();
         ids.iter()
@@ -281,7 +281,7 @@ fn a_data_pack_table_adds_to_what_a_dead_player_drops() {
     ready(&mut s, a, Vec3::new(0.5, y, 0.5), sword);
     let head = magnetite_data::registries::ITEM.id("minecraft:player_head");
     let mut found = 0;
-    // Another test server may load its own tables meanwhile, so a wiped table gets another go.
+    // Another test server may load its own tables meanwhile.
     for _ in 0..20 {
         let tables = [("minecraft:entities/player".to_string(), table.clone())];
         magnetite_entity::set_pack_loot_tables(tables.into());

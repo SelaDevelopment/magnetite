@@ -86,7 +86,7 @@ pub trait Server: Send + Sync {
     /// Online player by UUID.
     fn player(&self, uuid: Uuid) -> Option<PlayerHandle>;
 
-    /// Online player by exact name, ignoring case.
+    /// Online player by exact name.
     fn player_by_name(&self, name: &str) -> Option<PlayerHandle>;
 
     /// Entity by id. None if it is gone.

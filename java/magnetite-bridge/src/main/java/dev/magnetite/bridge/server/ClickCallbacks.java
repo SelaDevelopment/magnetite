@@ -13,7 +13,7 @@ import net.kyori.adventure.text.event.ClickCallback;
 import net.kyori.adventure.text.event.ClickEvent;
 import org.jspecify.annotations.Nullable;
 
-/** The Adventure click callback provider, running a callback while it has uses left. */
+/** The Adventure click callback provider. */
 public final class ClickCallbacks implements ClickCallback.Provider {
 
     /** The click action of dialog buttons that run a callback. */
@@ -51,12 +51,12 @@ public final class ClickCallbacks implements ClickCallback.Provider {
         return id;
     }
 
-    /** Runs a callback for whoever clicked it, when it is still valid. */
+    /** Runs a callback for whoever clicked it. */
     static void run(Audience audience, UUID id) {
         run(audience, id, NO_ANSWER);
     }
 
-    /** Runs the callback of a dialog button, when the answer names one. */
+    /** Runs the callback of a dialog button. */
     static void runDialog(Audience audience, DialogResponseView answer) {
         String id = answer.getText("id");
         if (id != null) {

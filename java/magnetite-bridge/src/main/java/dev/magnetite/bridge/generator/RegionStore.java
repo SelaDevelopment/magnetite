@@ -25,7 +25,7 @@ interface RegionStore {
         }
     }
 
-    /** One entity as saved data, with the equipment slots set since it was read. */
+    /** One entity as saved data. */
     final class Saved {
         final Map<String, Object> data;
         final Map<Integer, ItemStack> equipment = new LinkedHashMap<>();
@@ -51,11 +51,11 @@ interface RegionStore {
     /** Replaces what a chunk holds. */
     void write(int chunkX, int chunkZ, Extras extras);
 
-    /** What came with the blocks of a grown feature in one chunk, such as the bees of a nest. */
+    /** What came with the blocks of a grown feature in one chunk. */
     record Held(int chunkX, int chunkZ, Extras extras) {
     }
 
-    /** A grown feature, with one bit per changed chunk or with its blocks when it was captured. */
+    /** A grown feature. */
     record Growth(int mask, List<int[]> blocks, List<Held> held) {
     }
 
@@ -67,7 +67,7 @@ interface RegionStore {
         return null;
     }
 
-    /** Schedules a tick of the block or the fluid a state holds, due when the chunk starts ticking. */
+    /** Schedules a tick of the block or the fluid a state holds. */
     default void schedule(boolean fluid, int x, int y, int z, int state) {
     }
 
@@ -81,7 +81,7 @@ interface RegionStore {
         return new int[] {(int) (key >> 38), (int) (key << 52 >> 52), (int) (key << 26 >> 38)};
     }
 
-    /** Keeps everything in memory and grows no trees, for tests. */
+    /** Keeps everything in memory and grows no trees. */
     static RegionStore memory() {
         Map<Long, Extras> chunks = new HashMap<>();
         return new RegionStore() {

@@ -27,7 +27,7 @@ public final class AuthlibProfiles {
     private AuthlibProfiles() {
     }
 
-    /** Builds the game profile of a profile, with the nil id and empty name where it has none. */
+    /** Builds the game profile of a profile. */
     public static GameProfile toGameProfile(org.bukkit.profile.PlayerProfile profile) {
         UUID id = profile.getUniqueId();
         String name = profile.getName();
@@ -40,12 +40,12 @@ public final class AuthlibProfiles {
         return new GameProfile(id == null ? NIL : id, name == null ? "" : name, new PropertyMap(properties.build()));
     }
 
-    /** Returns the id of a game profile, null for the nil id. */
+    /** Returns the id of a game profile. */
     public static @Nullable UUID id(GameProfile profile) {
         return NIL.equals(profile.id()) ? null : profile.id();
     }
 
-    /** Returns the name of a game profile, null for an empty name. */
+    /** Returns the name of a game profile. */
     public static @Nullable String name(GameProfile profile) {
         return profile.name().isEmpty() ? null : profile.name();
     }
@@ -64,7 +64,7 @@ public final class AuthlibProfiles {
         return new CraftPlayerProfile(profile);
     }
 
-    /** Makes an empty profile of the class Paper hands out, which may lack both id and name. */
+    /** Makes an empty profile of the class Paper hands out. */
     static MagnetitePlayerProfile create(@Nullable UUID id, @Nullable String name) {
         return new CraftPlayerProfile(new GameProfile(id == null ? NIL : id, name == null ? "" : name));
     }

@@ -6,10 +6,10 @@ use magnetite_block::{EntityRef, Pos};
 use magnetite_entity::{Body, DamageSource, Vec3};
 use parking_lot::Mutex;
 
-// Last horizontal position and the fall distance seen last tick, per entity.
+// Last horizontal position and the fall distance seen last tick.
 static MEMORY: Mutex<Vec<(i32, [f64; 2], f64)>> = Mutex::new(Vec::new());
 
-// What one entity touches this tick, with its entry for next tick.
+// What one entity touches this tick.
 struct Scan {
     memory: (i32, [f64; 2], f64),
     touches: Vec<Contact>,
@@ -46,12 +46,12 @@ impl Game {
     /// Runs block reactions to entities and applies what they ask for.
     pub(crate) fn block_effects(&mut self) {
         let mut memory = MEMORY.lock();
-        // Entries are in id order, so a binary search finds last tick's values.
+        // Entries are in id order.
         let old = std::mem::take(&mut *memory);
         let active = self.dims.active;
         let world = crate::scan::World::new(&self.entities, &self.chunks);
         let ids = self.entities.ids();
-        // Each entity reads only the world, so the workers look and the results keep id order.
+        // Each entity reads only the world.
         let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
             if e.dim != active {
@@ -131,7 +131,7 @@ impl Game {
                 if last_fall > 0.0 && effects::is_land_block(st) && kind.is_living() {
                     f.land = Some((below, st, last_fall, me()));
                 }
-                // Living entities crack brittle ice, players only outside spawn protection.
+                // Living entities crack brittle ice.
                 if magnetite_block::ticking::is_brittle_ice(st)
                     && kind.is_living()
                     && !crate::survival::is_spectator(e)

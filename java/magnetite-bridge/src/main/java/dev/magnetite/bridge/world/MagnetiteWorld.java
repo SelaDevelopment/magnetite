@@ -118,7 +118,7 @@ import org.bukkit.util.StructureSearchResult;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** The single overworld, Rust world 0, with game rules and version 1 table values kept in Java. */
+/** The single overworld. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteWorld extends CraftWorld {
 
@@ -151,11 +151,11 @@ public final class MagnetiteWorld extends CraftWorld {
     private volatile @Nullable WorldRecord record;
     private volatile @Nullable Boolean hardcore;
 
-    /** Loaded chunk keys of one tick, sorted. */
+    /** Loaded chunk keys of one tick. */
     private record Chunks(long tick, long[] keys) {
     }
 
-    /** Metadata on worlds, keyed by world. */
+    /** Metadata on worlds. */
     private static final class WorldMetadata extends MetadataStoreBase<MagnetiteWorld> {
         @Override
         protected String disambiguate(MagnetiteWorld world, String metadataKey) {
@@ -197,7 +197,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return name;
     }
 
-    /** Returns the Rust world id, 0 overworld, 1 nether, 2 end, higher for other worlds. */
+    /** Returns the Rust world id. */
     public int rustId() {
         return id;
     }
@@ -229,7 +229,7 @@ public final class MagnetiteWorld extends CraftWorld {
 
     // Blocks
 
-    /** Reads block states, hopping to the Server thread and waiting up to a second elsewhere. */
+    /** Reads block states. */
     int[] blockStates(int[] positions) {
         int[] out = new int[positions.length / 3];
         int code = readStates(positions, out);
@@ -261,7 +261,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return out;
     }
 
-    // Unloaded chunks of a read load outside the leaf call, since a load may call plugins back.
+    // Unloaded chunks of a read load outside the leaf call.
     private int readStates(int[] positions, int[] out) {
         int code = Native.blockStates(id, positions, out);
         if (code == Abi.NOT_NOW && ServerThread.isCurrent() && loadFor(positions)) {
@@ -270,7 +270,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return code;
     }
 
-    // Loads the chunks of a read like a Paper sync load, plugin generator worlds through their host.
+    // Loads the chunks of a read like a Paper sync load.
     private boolean loadFor(int[] positions) {
         if (GeneratorHost.loadChunks(id, positions)) {
             return true;
@@ -286,7 +286,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return any;
     }
 
-    /** Makes a host call on this world, rerun on the Server thread when Rust cannot answer here. */
+    /** Makes a host call on this world. */
     HostCall.Result call(int op, byte[] input, int[] positions) {
         HostCall.Result r = callHere(op, input, positions);
         if (r.code() != Abi.NOT_NOW || ServerThread.isCurrent()) {
@@ -319,12 +319,12 @@ public final class MagnetiteWorld extends CraftWorld {
         return r;
     }
 
-    /** Reads the material of one block, AIR when Rust cannot answer. */
+    /** Reads the material of one block. */
     Material blockType(int x, int y, int z) {
         return GameData.get().blockMaterial(blockStates(new int[] {x, y, z})[0]);
     }
 
-    /** Places the default state of a block, applied by Rust next commit phase but read at once. */
+    /** Places the default state of a block. */
     void setBlockType(int x, int y, int z, Material type, boolean physics) {
         GameData data = GameData.get();
         int state = data.defaultState(type);
@@ -337,7 +337,7 @@ public final class MagnetiteWorld extends CraftWorld {
         Native.setBlocks(id, new int[] {x, y, z, state}, physics ? 1 : 0);
     }
 
-    /** Places an exact block state, with or without neighbour updates. */
+    /** Places an exact block state. */
     void setBlockState(int x, int y, int z, int state, boolean physics) {
         if (state < 0) {
             throw new IllegalArgumentException("Unknown block data");
@@ -345,7 +345,7 @@ public final class MagnetiteWorld extends CraftWorld {
         Native.setBlocks(id, new int[] {x, y, z, state}, physics ? 1 : 0);
     }
 
-    // Entities, players from the player registry and everything else from the Rust entity table.
+    // Entities.
 
     private List<Entity> everyone() {
         List<Entity> out = new ArrayList<>(getPlayers());
@@ -461,7 +461,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return everyone().size();
     }
 
-    /** Block metadata of one world, keyed by position. */
+    /** Block metadata of one world. */
     static final class BlockMetadata extends MetadataStoreBase<Block> {
         @Override
         protected String disambiguate(Block block, String metadataKey) {
@@ -512,7 +512,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return getHighestBlockYAt(location.getBlockX(), location.getBlockZ(), heightMap);
     }
 
-    // Reads the vanilla heightmap of the chunk, else scans the column top down in one read.
+    // Reads the vanilla heightmap of the chunk.
     @Override
     public int getHighestBlockYAt(int x, int z, HeightMap heightMap) {
         int min = getMinHeight();
@@ -543,7 +543,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return min - 1;
     }
 
-    // Biomes, one per block.
+    // Biomes.
 
     @Override
     public Biome getBiome(int x, int y, int z) {
@@ -898,7 +898,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return d == null ? getViewDistance() : d[2];
     }
 
-    // Distances of this world, enforced by Rust for the players in it.
+    // Distances of this world.
 
     @Override
     public void setViewDistance(int viewDistance) {
@@ -1025,9 +1025,9 @@ public final class MagnetiteWorld extends CraftWorld {
         };
     }
 
-    // Chunks, which Rust owns.
+    // Chunks.
 
-    // Rust refreshes the list once per tick, so one read per tick is enough.
+    // Rust refreshes the list once per tick.
     private long @Nullable [] loadedKeys() {
         long tick = ticks.getAsLong();
         Chunks known = chunks;
@@ -1083,7 +1083,7 @@ public final class MagnetiteWorld extends CraftWorld {
         if (keys != null) {
             return Arrays.binarySearch(keys, chunkKey(x, z)) >= 0;
         }
-        // Version 1 fallback, chunks near players count as loaded.
+        // Chunks near players count as loaded.
         int range = getViewDistance();
         for (Player player : players.get()) {
             Location at = player.getLocation();
@@ -1158,7 +1158,7 @@ public final class MagnetiteWorld extends CraftWorld {
         loadChunk(chunk.getX(), chunk.getZ(), true);
     }
 
-    // Unloads a chunk that no player, forced chunk or ticket holds.
+    // Unloads a chunk that no player.
     @Override
     public boolean unloadChunk(int x, int z, boolean save) {
         if (!isChunkLoaded(x, z)) {
@@ -1169,7 +1169,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return r.ok() && r.reader().i32() != 0;
     }
 
-    // Rust unloads chunks nothing holds on its own, so a request only asks for that.
+    // Rust unloads chunks nothing holds on its own.
     @Override
     public boolean unloadChunkRequest(int x, int z) {
         return true;
@@ -1230,7 +1230,7 @@ public final class MagnetiteWorld extends CraftWorld {
         LevelCalls.chunk(this, LevelCalls.C_TICKETS_CLEAR, 0, 0, new Wire.Writer().text(plugin.getName()));
     }
 
-    // Every ticket of the world, its chunk and the plugin holding it.
+    // Every ticket of the world.
     private List<Map.Entry<Chunk, Plugin>> tickets() {
         HostCall.Result r = LevelCalls.chunk(this, LevelCalls.C_TICKET_LIST, 0, 0, null);
         List<Map.Entry<Chunk, Plugin>> out = new ArrayList<>();
@@ -1296,7 +1296,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return out;
     }
 
-    // Loads every chunk of the area, then runs the callback on the Server thread.
+    // Loads every chunk of the area.
     @Override
     public void getChunksAtAsync(int minX, int minZ, int maxX, int maxZ, boolean urgent, Runnable callback) {
         Runnable load = () -> {
@@ -1436,7 +1436,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return border;
     }
 
-    // World info from Rust, null on a version 1 table.
+    // World info from Rust.
     private long @Nullable [] info() {
         return Native.worldInfo(id);
     }
@@ -1515,7 +1515,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return time < 12300 || time > 23850;
     }
 
-    // Weather bits, 1 rain and 2 thunder.
+    // 1 rain and 2 thunder.
     private boolean weather(long bit, boolean fallback) {
         long[] info = info();
         return info != null ? (info[Abi.WORLD_WEATHER] & bit) != 0 : fallback;
@@ -1556,7 +1556,7 @@ public final class MagnetiteWorld extends CraftWorld {
         setClearWeatherDuration(0);
     }
 
-    // The clear, rain and thunder timers of the weather data, zeros when Rust cannot answer.
+    // The clear, rain and thunder timers of the weather data.
     private int[] weatherTimes() {
         HostCall.Result r = HostCall.call(HostCall.WORLD_SETTINGS, id,
                 new Wire.Writer().i32(LevelCalls.S_WEATHER).toBytes());
@@ -1643,7 +1643,7 @@ public final class MagnetiteWorld extends CraftWorld {
 
     // Game rules
 
-    // The rule text from Rust, null when Rust has no such rule or the table is old.
+    // The rule text from Rust.
     private @Nullable String ruleText(String rule) {
         if (!HostCall.available()) {
             return null;
@@ -1726,7 +1726,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return ruleText(rule) != null || Registry.GAME_RULE.get(NamespacedKey.minecraft(rule)) != null;
     }
 
-    // Lightning, explosions and falling blocks, run by Rust.
+    // Lightning, explosions and falling blocks.
 
     @Override
     public LightningStrike strikeLightning(Location loc) {
@@ -1775,7 +1775,7 @@ public final class MagnetiteWorld extends CraftWorld {
                 source == null ? -1 : source.getEntityId(), excludeSourceFromDamage);
     }
 
-    // A falling block entity with the block data, at the exact location.
+    // A falling block entity with the block data.
     @Override
     public FallingBlock spawnFallingBlock(Location location, BlockData data) {
         if (location == null) {
@@ -1813,7 +1813,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return spawnFallingBlock(location, material.createBlockData());
     }
 
-    // An arrow shot from the location, with a half degree spread.
+    // An arrow shot from the location.
     @Override
     @SuppressWarnings("unchecked")
     public <T extends AbstractArrow> T spawnArrow(Location location, Vector direction,
@@ -1853,7 +1853,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return (T) e;
     }
 
-    // Level events, the effects of the Effect enum, for the players in range.
+    // Level events.
 
     @Override
     public void playEffect(Location location, Effect effect, int data, int radius) {
@@ -1884,7 +1884,7 @@ public final class MagnetiteWorld extends CraftWorld {
                 sourceEntity == null ? -1 : sourceEntity.getEntityId());
     }
 
-    // Structures and biomes, searched by Rust like the locate command.
+    // Structures and biomes.
 
     private @Nullable StructureSearchResult structureFound(LevelCalls.@Nullable Found found) {
         if (found == null) {
@@ -2015,7 +2015,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return getBiome(x, y, z);
     }
 
-    // Blocks that burn forever here, the infiniburn tag of the dimension type.
+    // Blocks that burn forever here.
     @Override
     public Collection<Material> getInfiniburn() {
         String tag = switch (environment) {
@@ -2045,7 +2045,7 @@ public final class MagnetiteWorld extends CraftWorld {
         LevelCalls.save(this, flush);
     }
 
-    // Category index of the spawning module, minus one for misc which has no limit.
+    // Category index of the spawning module.
     private static int category(SpawnCategory category) {
         return switch (category) {
             case MONSTER -> 0;
@@ -2143,7 +2143,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return spawn(location, clazz, randomizeData, function);
     }
 
-    // Trees, grown by Rust from the vanilla configured feature of the tree type.
+    // Trees.
 
     @Override
     public boolean generateTree(Location location, TreeType type) {
@@ -2181,7 +2181,7 @@ public final class MagnetiteWorld extends CraftWorld {
         });
     }
 
-    // Without a filter the tree goes into the world, else changed blocks are offered as states.
+    // Without a filter the tree goes into the world.
     private boolean tree(Location location, Random random, TreeType type,
             @Nullable Predicate<? super BlockState> keep) {
         if (location == null || type == null) {
@@ -2219,7 +2219,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return true;
     }
 
-    // Lightning rods and the strike spot of a thunderstorm, found.
+    // Lightning rods and the strike spot of a thunderstorm.
 
     private @Nullable Location spot(int kind, Location location) {
         Wire.Writer w = new Wire.Writer().i32(kind).i32(location.getBlockX()).i32(location.getBlockY())
@@ -2308,7 +2308,7 @@ public final class MagnetiteWorld extends CraftWorld {
         return pois(origin, types, radius, occupancy, false);
     }
 
-    // The day clock, which Rust shares between the worlds like the default clock.
+    // The day clock.
 
     @Override
     public @Nullable WorldClock getDefaultClock() {

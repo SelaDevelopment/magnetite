@@ -19,7 +19,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.inventory.ItemType;
 import org.jspecify.annotations.Nullable;
 
-/** Block registry entry, with air, solidity and block facts from Rust and name rule fallback. */
+/** Block registry entry. */
 @SuppressWarnings({"deprecation", "removal", "unchecked"})
 final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Typed<BlockData> {
 
@@ -152,7 +152,7 @@ final class MagnetiteBlockType extends AbstractBlockType implements BlockType.Ty
         return true;
     }
 
-    // Facts of the block from Rust, null on a table without them.
+    // Facts of the block from Rust.
     private LevelCalls.@Nullable Facts facts() {
         return LevelCalls.facts(key);
     }

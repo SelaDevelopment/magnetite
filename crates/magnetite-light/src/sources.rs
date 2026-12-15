@@ -1,9 +1,9 @@
-// Lowest sky source per column, ported from vanilla.
+// Lowest sky source per column.
 
 use crate::props::{Info, air, edge_occluded, info};
 use magnetite_world::Section;
 
-/// Light info of a block in a column of sections from min_y, air outside them.
+/// Light info of a block in a column of sections from min_y.
 fn column_info(sections: &[Section], min_y: i32, x: usize, y: i32, z: usize) -> Info {
     let sy = y - min_y;
     if sy < 0 || sy >= sections.len() as i32 * 16 {
@@ -49,7 +49,7 @@ fn lowest_in_column(sections: &[Section], min_y: i32, top: usize, x: usize, z: u
     min_y - 1
 }
 
-/// Updates the source of a column after the block at y changed, true if it moved.
+/// Updates the source of a column after the block at y changed.
 pub(crate) fn update(
     sources: &mut [i32],
     sections: &[Section],

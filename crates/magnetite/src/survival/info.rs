@@ -1,4 +1,4 @@
-// Damage type facts and names, read from the vanilla data.
+// Damage type facts and names.
 
 use magnetite_data::files;
 use magnetite_data::network;
@@ -17,7 +17,7 @@ pub(crate) struct DamageInfo {
     pub exhaustion: f32,
     /// Special effect, such as burning or freezing.
     pub effects: String,
-    /// Death message style, such as fall variants.
+    /// Death message style.
     pub death_type: String,
 }
 
@@ -71,7 +71,7 @@ pub(crate) fn damage_info(kind: i32) -> DamageInfo {
         })
 }
 
-/// Facts of a damage type by registry name, with or without the namespace.
+/// Facts of a damage type by registry name.
 pub(crate) fn damage_info_named(name: &str) -> Option<DamageInfo> {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     table().iter().find(|d| d.name == short).cloned()

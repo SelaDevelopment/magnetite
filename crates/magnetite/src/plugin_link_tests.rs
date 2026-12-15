@@ -24,7 +24,7 @@ fn sent<P: Packet + Decode>(s: &mut TestServer, i: usize) -> Vec<P> {
         .collect()
 }
 
-// Raw packets of one type, for packets whose decoder needs a context.
+// Raw packets of one type.
 fn raw(s: &mut TestServer, i: usize, id: i32) -> Vec<Vec<u8>> {
     s.packets(i)
         .iter()
@@ -54,7 +54,7 @@ fn queue(s: &mut TestServer, id: i32, op: i32, data: Vec<u8>) {
     p.expect("player").menus.queue_plugin(op, data);
 }
 
-// Runs a server call as plugin code in the main window, with the game bound.
+// Runs a server call as plugin code in the main window.
 fn server_call(s: &TestServer, body: impl FnOnce(&mut WireWriter)) -> Vec<u8> {
     let host = s.game.host.clone();
     let mut w = WireWriter::new();
@@ -99,7 +99,7 @@ fn a_plugin_profile_reaches_every_client_and_later_reads() {
     link_call(&s, me, sub::PROFILE_SET, |w| {
         w.int(1).str("textures").str("fresh").int(1).str("signed");
     });
-    // Reads see the new properties at once, name and UUID stay.
+    // Reads see the new properties at once.
     let back = link_call(&s, me, sub::PROFILE_GET, |_| {});
     let mut r = WireReader::new(&back);
     assert_eq!(r.str(), Some("p0"));
@@ -111,7 +111,7 @@ fn a_plugin_profile_reaches_every_client_and_later_reads() {
     assert_eq!(r.int(), Some(1));
     assert_eq!(r.str(), Some("signed"));
     s.game.apply_player_ops();
-    // The other client drops the entry and the entity, then gets the new entry.
+    // The other client drops the entry and the entity.
     let other_packets = s.packets(1);
     let kinds: Vec<i32> = other_packets
         .iter()

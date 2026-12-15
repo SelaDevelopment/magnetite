@@ -15,7 +15,7 @@ use std::sync::{Mutex, OnceLock};
 /// Chance of a creature group per try when the biome sets none.
 const DEFAULT_PROBABILITY: f32 = 0.1;
 
-// True unless noise settings turn mob generation off, read once per named settings.
+// True unless noise settings turn mob generation off.
 fn noise_spawns(settings: &serde_json::Value) -> bool {
     let read = |v: &serde_json::Value| !v["disable_mob_generation"].as_bool().unwrap_or(false);
     let serde_json::Value::String(name) = settings else {
@@ -57,7 +57,7 @@ fn blocks_motion(state: u32, leaves: bool) -> bool {
 /// Tells whether a piece of an accepted structure holds a block.
 pub(crate) type StructureTest<'a> = &'a dyn Fn([i32; 3], &dyn Fn(&str) -> bool) -> bool;
 
-/// The chunk being populated, the region of the spawn step, with its biomes and structures.
+/// The chunk being populated.
 pub(crate) struct GenLevel<'a> {
     /// The new chunk.
     pub chunk: &'a Chunk,
@@ -347,7 +347,7 @@ pub(crate) fn plan(
     out
 }
 
-/// Block biome of a chunk, the top or bottom section for heights outside it.
+/// Block biome of a chunk.
 pub(crate) fn chunk_biome(chunk: &Chunk, p: [i32; 3]) -> Option<u32> {
     let y = p[1].clamp(chunk.min_y(), chunk.max_y());
     chunk.section_index(y)?;
@@ -439,7 +439,7 @@ impl Game {
         }
     }
 
-    // Biome at a block like the level getBiome, the stored block biome or the zoomed generator biome when not loaded.
+    // Biome at a block like the level getBiome.
     pub(crate) fn level_biome(&self, zoom: i64, p: [i32; 3]) -> Option<u32> {
         if let Some(cell) = self.chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4)) {
             // Safe because this runs on the tick thread outside the stages.
@@ -450,7 +450,7 @@ impl Game {
         Some(g.biome_at(qx, qy, qz).id)
     }
 
-    // A piece of an accepted structure holds a block, read from the loaded chunks.
+    // A piece of an accepted structure holds a block.
     fn structure_piece_at(&self, p: [i32; 3], accept: &dyn Fn(&str) -> bool) -> bool {
         let get = |c: ChunkPos| {
             // Safe because this runs on the tick thread outside the stages.

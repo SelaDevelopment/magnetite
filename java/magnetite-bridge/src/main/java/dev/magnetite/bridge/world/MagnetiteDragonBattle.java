@@ -23,7 +23,7 @@ import org.bukkit.entity.EnderDragon;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** The dragon fight of an end world, backed by the Rust fight. */
+/** The dragon fight of an end world. */
 public final class MagnetiteDragonBattle implements DragonBattle {
 
     private static final int GET = 0;
@@ -44,7 +44,7 @@ public final class MagnetiteDragonBattle implements DragonBattle {
         this.world = world;
     }
 
-    /** Returns the fight of a world, or null when it has none. */
+    /** Returns the fight of a world. */
     static @Nullable DragonBattle of(MagnetiteWorld world) {
         MagnetiteDragonBattle battle = new MagnetiteDragonBattle(world);
         return battle.state() == null ? null : battle;
@@ -71,7 +71,7 @@ public final class MagnetiteDragonBattle implements DragonBattle {
         return world.call(HostCall.DRAGON, w.toBytes(), new int[] {0, 64, 0});
     }
 
-    /** Reads the fight, or null when the world has no fight. */
+    /** Reads the fight. */
     @Nullable State state() {
         HostCall.Result r = call(new Wire.Writer().i32(GET));
         if (!r.ok()) {

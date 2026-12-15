@@ -32,10 +32,10 @@ import org.bukkit.inventory.MainHand;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** The server player of a Bukkit player, which reads what Rust keeps. */
+/** The server player of a Bukkit player. */
 public final class LivePlayer extends ServerPlayer {
 
-    // Rust gives its menus the ids up to this one, and old clients take none above 127.
+    // Rust gives its menus the ids up to this one.
     private static final int RUST_WINDOWS = 100;
     private static final int OWN_WINDOWS = 26;
 
@@ -45,7 +45,7 @@ public final class LivePlayer extends ServerPlayer {
     private @Nullable LiveInventory inventory;
     private int windows;
 
-    // Never runs, the bridge allocates live players without a constructor.
+    // Never runs.
     private LivePlayer() {
         throw new IllegalStateException();
     }
@@ -60,7 +60,7 @@ public final class LivePlayer extends ServerPlayer {
         return bukkit;
     }
 
-    /** Brings the synched data level once per tick, for plugins that read the field. */
+    /** Brings the synched data level once per tick. */
     public void catchUp() {
         int tick = Bukkit.getCurrentTick();
         if (tick != syncedTick) {
@@ -69,7 +69,7 @@ public final class LivePlayer extends ServerPlayer {
         }
     }
 
-    /** Returns the synched data as clients have it, with what plugins set since on top. */
+    /** Returns the synched data as clients have it. */
     @Override
     public SynchedEntityData getEntityData() {
         synchronized (this) {
@@ -105,7 +105,7 @@ public final class LivePlayer extends ServerPlayer {
         return known;
     }
 
-    /** Returns the next window id of a menu a plugin runs, above the ids Rust gives. */
+    /** Returns the next window id of a menu a plugin runs. */
     @Override
     public synchronized int nextContainerCounter() {
         windows = windows % OWN_WINDOWS + 1;

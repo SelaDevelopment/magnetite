@@ -33,11 +33,11 @@ import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 
-/** Block events 100 to 112, payloads after the world index as the ABI document lists them. */
+/** Block events 100 to 112. */
 @SuppressWarnings({"deprecation", "removal"})
 final class BlockHookEvents {
 
-    // Vanilla note block instruments in property order, the order of the Bukkit enum.
+    // Vanilla note block instruments in property order.
     private static final String[] INSTRUMENTS = {"harp", "basedrum", "snare", "hat", "bass", "flute", "bell",
         "guitar", "chime", "xylophone", "iron_xylophone", "cow_bell", "didgeridoo", "bit", "banjo", "pling",
         "trumpet", "trumpet_exposed", "trumpet_oxidized", "trumpet_weathered", "zombie", "skeleton", "creeper",
@@ -65,7 +65,7 @@ final class BlockHookEvents {
         e.server.plugins().callEvent(event);
     }
 
-    // Block, new state, then the source or forming entity. Result cancel then the state to set.
+    // Block. Result cancel then the state to set.
     private static byte[] change(EventIn e, GameEvent kind) {
         Block block = e.block();
         int state = e.i32();
@@ -98,7 +98,7 @@ final class BlockHookEvents {
         BlockIgniteEvent.IgniteCause.ENDER_CRYSTAL, BlockIgniteEvent.IgniteCause.EXPLOSION,
         BlockIgniteEvent.IgniteCause.ARROW};
 
-    // Block, cause, a flag with the igniting block, then the igniting entity. Result cancel.
+    // Block. Result cancel.
     private static byte[] ignite(EventIn e) {
         Block block = e.block();
         int cause = e.i32();
@@ -109,7 +109,7 @@ final class BlockHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // Block, its state, then the block whose change caused the update. Result cancel.
+    // Block. Result cancel.
     private static byte[] physics(EventIn e) {
         Block block = e.block();
         BlockData changed = e.data(e.i32());
@@ -118,7 +118,7 @@ final class BlockHookEvents {
         return EventIn.result(event.isCancelled()).toBytes();
     }
 
-    // Block, item and velocity. Result cancel, the item and the velocity after listeners.
+    // Block, item and velocity. Result cancel.
     private static byte[] dispense(EventIn e) {
         Block block = e.block();
         ItemStack item = e.item();
@@ -149,7 +149,7 @@ final class BlockHookEvents {
         return out;
     }
 
-    // Block, player or minus one, then changed blocks with new states. Result cancel then blocks.
+    // Block, player or minus one. Result cancel then blocks.
     private static byte[] fertilize(EventIn e) {
         Block block = e.block();
         MagnetitePlayer player = e.player(e.i32());
@@ -159,7 +159,7 @@ final class BlockHookEvents {
         return states(EventIn.result(event.isCancelled()), event.getBlocks()).toBytes();
     }
 
-    // Block, player or minus one, wanted state, buildable flag and hand. Result the buildable flag.
+    // Block, player or minus one. Result the buildable flag.
     private static byte[] canBuild(EventIn e) {
         Block block = e.block();
         MagnetitePlayer player = e.player(e.i32());
@@ -171,7 +171,7 @@ final class BlockHookEvents {
         return EventIn.result(false).i32(event.isBuildable() ? 1 : 0).toBytes();
     }
 
-    // Sponge block, then the water blocks with the states they become. Result cancel and the list.
+    // Sponge block. Result cancel and the list.
     private static byte[] sponge(EventIn e) {
         Block block = e.block();
         List<BlockState> blocks = states(e);
@@ -180,7 +180,7 @@ final class BlockHookEvents {
         return states(EventIn.result(event.isCancelled()), event.getBlocks()).toBytes();
     }
 
-    // Block, instrument name and note. Result cancel, then the instrument name and note to play.
+    // Block, instrument name and note. Result cancel.
     private static byte[] note(EventIn e) {
         Block block = e.block();
         String name = e.text();

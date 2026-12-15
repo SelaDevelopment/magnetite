@@ -53,7 +53,7 @@ public final class ItemMetaHandler implements InvocationHandler {
     private final Map<String, Object> props = new LinkedHashMap<>();
     private final Map<Enchantment, Integer> enchants = new LinkedHashMap<>();
     private final MagnetitePersistentDataContainer pdc;
-    // Components kept as NBT, by key without the namespace, such as profile and dyed_color.
+    // Components kept as NBT.
     private final Map<String, Object> raw = new LinkedHashMap<>();
     private final Multimap<Attribute, AttributeModifier> attributes = LinkedHashMultimap.create();
 
@@ -68,13 +68,13 @@ public final class ItemMetaHandler implements InvocationHandler {
     }
 
     private static ItemMeta proxy(ItemMetaHandler handler) {
-        // With Mojang authlib, skull meta is the CraftBukkit shaped class plugins reflect on.
+        // Skull meta is the CraftBukkit shaped class plugins reflect on with Mojang authlib.
         if (handler.metaType == SkullMeta.class
                 && Authlib.present()) {
             return AuthlibProfiles.skullMeta(handler);
         }
         Set<Class<?>> interfaces = new LinkedHashSet<>();
-        // Meta interfaces each narrow clone, so only plain meta can also be Damageable.
+        // Meta interfaces each narrow clone.
         interfaces.add(handler.metaType == ItemMeta.class ? Damageable.class : handler.metaType);
         return (ItemMeta) Proxy.newProxyInstance(ItemMetaHandler.class.getClassLoader(),
                 interfaces.toArray(new Class<?>[0]), handler);
@@ -93,7 +93,7 @@ public final class ItemMetaHandler implements InvocationHandler {
         return null;
     }
 
-    /** Copies a meta, keeping its interface. */
+    /** Copies a meta. */
     public static ItemMeta copy(ItemMeta meta) {
         ItemMetaHandler source = of(meta);
         if (source == null) {

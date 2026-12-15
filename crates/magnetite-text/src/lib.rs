@@ -28,7 +28,7 @@ pub enum Content {
     },
     /// Key binding name.
     Keybind(String),
-    /// Score, selector, NBT or sprite contents, their fields kept as they came.
+    /// Score, selector, NBT or sprite contents.
     Other(Box<Compound>),
 }
 
@@ -56,7 +56,7 @@ pub struct Style {
     pub shadow_color: Option<i32>,
     /// What hovering the text shows.
     pub hover: Option<Box<HoverEvent>>,
-    /// What clicking the text does, boxed since most text has none.
+    /// What clicking the text does.
     pub click: Option<Box<ClickEvent>>,
 }
 
@@ -65,7 +65,7 @@ pub struct Style {
 pub enum HoverEvent {
     /// A text box.
     Text(Component),
-    /// An item or an entity, its action and fields kept as they came.
+    /// An item or an entity.
     Other(Compound),
 }
 
@@ -91,7 +91,7 @@ const STYLE_KEYS: &[&str] = &[
 const OTHER_KEYS: &[&str] = &["score", "selector", "nbt", "sprite", "player"];
 
 impl HoverEvent {
-    // Reads a hover event in either form, the older one with its fields in contents or value.
+    // Reads a hover event in either form.
     fn from_nbt(c: &Compound) -> Option<Self> {
         let action = c.get("action")?.as_str()?;
         let inner = c.get("contents").or_else(|| c.get("value"));
@@ -120,7 +120,7 @@ impl HoverEvent {
             }
             _ => None,
         };
-        // Clients drop out on an id they do not know, so such a hover is left away.
+        // Clients drop out on an id they do not know.
         known?;
         out.insert("action".into(), Tag::String(action.to_owned()));
         Some(Self::Other(out))
@@ -148,22 +148,22 @@ fn full(id: &str) -> String {
     }
 }
 
-/// What clicking text does, in the form clients since 1.21.5 read.
+/// What clicking text does.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ClickEvent {
     /// Opens an http or https link after the client asks.
     OpenUrl(String),
-    /// Opens a file, only screenshots clients made themselves.
+    /// Opens a file.
     OpenFile(String),
     /// Runs a command as the player.
     RunCommand(String),
     /// Puts a command in the chat box.
     SuggestCommand(String),
-    /// Turns a book to a page, counted from one.
+    /// Turns a book to a page.
     ChangePage(i32),
     /// Copies text to the clipboard.
     CopyToClipboard(String),
-    /// Shows a dialog, an id or a dialog in JSON form.
+    /// Shows a dialog.
     ShowDialog(Value),
     /// Sends an id and an optional payload back to the server.
     Custom {
@@ -175,7 +175,7 @@ pub enum ClickEvent {
 }
 
 impl ClickEvent {
-    /// Reads a click event in either form, dropping events clients would reject.
+    /// Reads a click event in either form.
     pub fn from_json(v: &Value) -> Option<Self> {
         let s = |k: &str| v.get(k).and_then(Value::as_str).map(str::to_owned);
         let text = |k: &str| s(k).or_else(|| s("value"));
@@ -251,7 +251,7 @@ impl ClickEvent {
     }
 }
 
-// Links clients open, an http or https URI that java.net.URI parses.
+// Links clients open.
 fn untrusted_link(url: &str) -> bool {
     let lower = url.to_ascii_lowercase();
     let Some(rest) = lower
@@ -279,7 +279,7 @@ fn untrusted_link(url: &str) -> bool {
     true
 }
 
-// Text clients allow in chat and commands, no section sign or control characters.
+// Text clients allow in chat and commands.
 fn chat_text(text: &str) -> bool {
     text.chars().all(|c| c != '§' && c >= ' ' && c != '\u{7f}')
 }
@@ -340,7 +340,7 @@ pub fn nbt_to_json(t: &Tag) -> Value {
     }
 }
 
-// A shadow color, an int or its red, green, blue and alpha from zero to one.
+// A shadow color.
 fn shadow_color(t: &Tag) -> Option<i32> {
     let Tag::List(parts) = t else {
         return t.as_i64().map(|v| v as i32);
@@ -426,7 +426,7 @@ impl Color {
     }
 }
 
-// The six section coded digits after the x of a hex color, nothing taken when they are incomplete.
+// The six section coded digits after the x of a hex color.
 fn legacy_hex(chars: &mut std::str::Chars<'_>) -> Option<u32> {
     let mut ahead = chars.clone();
     let mut rgb = 0;
@@ -709,12 +709,12 @@ impl Component {
         }
     }
 
-    /// Parses JSON text, falling back to the raw string.
+    /// Parses JSON text.
     pub fn from_json_str(s: &str) -> Self {
         serde_json::from_str(s).map_or_else(|_| Component::text(s), |v| Component::from_json(&v))
     }
 
-    /// JSON form, used by the status response and login disconnect.
+    /// JSON form.
     pub fn to_json(&self) -> Value {
         nbt_to_json(&self.to_nbt())
     }
@@ -766,7 +766,7 @@ mod tests {
 
     #[test]
     fn click_events_reach_clients_in_the_new_form() {
-        // Adventure and Bungee send the 1.21.5 form, older serializers clickEvent and value.
+        // Adventure and Bungee send the 1.21.5 form.
         let new = Component::from_json_str(
             r#"{"text":"site","click_event":{"action":"open_url","url":"https://example.com/a?b=c"}}"#,
         );

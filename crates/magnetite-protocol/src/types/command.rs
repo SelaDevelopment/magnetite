@@ -5,7 +5,7 @@ use crate::{
 };
 use magnetite_text::Component;
 
-// Argument parsers that carry no properties, with registry ids.
+// Argument parsers that carry no properties.
 macro_rules! plain_parsers {
     ($($name:ident = $id:expr),* $(,)?) => {
         /// Argument parsers with no properties.
@@ -198,7 +198,7 @@ pub enum ArgumentParser {
     Pattern {
         /// The expression.
         pattern: String,
-        /// Error shown when the text does not match, boxed to keep the parser small.
+        /// Error shown when the text does not match.
         error: Option<Box<Component>>,
     },
 }
@@ -348,7 +348,7 @@ impl Decode for ArgumentParser {
     }
 }
 
-/// Suggestions an argument gets on the client, from its own data or by asking the server.
+/// Suggestions an argument gets on the client.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CustomSuggestion {
     /// The client asks the server.
@@ -364,7 +364,7 @@ pub enum CustomSuggestion {
 }
 
 impl CustomSuggestion {
-    /// The suggestion type a registry name stands for, none for literal words or an unknown name.
+    /// The suggestion type a registry name stands for.
     pub fn from_name(name: &str) -> Option<Self> {
         Some(match name {
             "minecraft:ask_server" => Self::AskServer,
@@ -421,7 +421,7 @@ pub enum CommandNodeKind {
         name: String,
         /// Parser and properties.
         parser: ArgumentParser,
-        /// Suggestions the client shows, none for the parser's own.
+        /// Suggestions the client shows.
         suggestions: Option<CustomSuggestion>,
     },
 }

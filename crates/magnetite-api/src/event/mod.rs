@@ -14,7 +14,7 @@ use crate::plugin::PluginId;
 use crate::server::Server;
 use crate::tick::{Affinity, ExecutionContext, Phase};
 
-/// Listener priority shared with Bukkit. Lowest runs first, Monitor last, Rust before Java on ties.
+/// Listener priority shared with Bukkit. Lowest runs first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Default)]
 pub enum EventPriority {
     /// Runs first.
@@ -63,7 +63,7 @@ pub enum FiredOn {
     Tile(&'static [Phase]),
     /// On the Server thread during one phase.
     ServerThread(Phase),
-    /// On the async pool, off the tick.
+    /// On the async pool and off the tick.
     Async,
     /// Wherever the caller fires it. Used by custom plugin events.
     Caller,
@@ -117,14 +117,14 @@ pub trait Cancellable: Event {
 }
 
 bitflags! {
-    /// Listener summary per event type, checked before an event is even built.
+    /// Listener summary per event type.
     #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
     pub struct EventFlags: u8 {
         /// At least one listener exists.
         const HAS_ANY = 1;
-        /// A listener needs the Server thread, so firing needs lease lending.
+        /// A listener needs the Server thread.
         const HAS_LEGACY = 1 << 1;
-        /// A listener may change the outcome, so the result must be read back.
+        /// A listener may change the outcome.
         const NEEDS_RESULT = 1 << 2;
     }
 }
@@ -157,7 +157,7 @@ impl EventKey {
         self.type_id
     }
 
-    /// Event name, the identity that works between a plugin and the server.
+    /// Event name.
     pub fn name(&self) -> &'static str {
         self.info.name
     }
@@ -355,7 +355,7 @@ impl EventRegistry {
         Self { bus, plugin }
     }
 
-    /// Adds an inline listener that runs on the firing thread, so it must be Sync.
+    /// Adds an inline listener that runs on the firing thread.
     pub fn listen<E: Event>(
         &self,
         options: impl Into<ListenerOptions>,
@@ -372,7 +372,7 @@ impl EventRegistry {
         self.register::<E>(options, ErasedHandler::Inline(body))
     }
 
-    /// Adds a listener whose calls never overlap, run under a lock for tile events.
+    /// Adds a listener whose calls never overlap.
     pub fn listen_serial<E: Event>(
         &self,
         options: impl Into<ListenerOptions>,

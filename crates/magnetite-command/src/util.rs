@@ -5,13 +5,13 @@ use magnetite_protocol::packets::play::ScoreNumberFormat;
 use magnetite_text::Component;
 use serde_json::Value;
 
-/// Lowest and highest build y of a dimension by key, the overworld for unknown keys.
+/// Lowest and highest build y of a dimension by key.
 pub fn y_range(dim: &str) -> (i32, i32) {
     use magnetite_data::dims;
     dims::y_range(dims::id_of(dim).unwrap_or(dims::OVERWORLD))
 }
 
-/// True when a block y is inside the build height of a dimension, by key.
+/// True when a block y is inside the build height of a dimension.
 pub fn in_world(dim: &str, y: i32) -> bool {
     let (min, max) = y_range(dim);
     (min..=max).contains(&y)
@@ -23,7 +23,7 @@ pub fn in_bounds(dim: &str, p: [i32; 3]) -> bool {
     in_world(dim, p[1]) && flat(p[0]) && flat(p[2])
 }
 
-/// Checks a block, an unloaded chunk fails before the world bounds.
+/// Checks a block.
 pub fn loaded_pos(
     server: &dyn crate::server::Server,
     dim: &str,
@@ -38,7 +38,7 @@ pub fn loaded_pos(
     Ok(p)
 }
 
-/// JSON form of a tag, used to read saved components.
+/// JSON form of a tag.
 pub fn nbt_to_json(t: &Tag) -> Value {
     match t {
         Tag::Byte(v) => Value::Bool(*v != 0),
@@ -134,13 +134,13 @@ const FLAGS: &[&str] = &[
     "visible",
 ];
 
-// Maps from an id to a flag, where every value is a flag.
+// Maps from an id to a flag.
 const FLAG_MAPS: &[&str] = &["advancements", "flags", "recipes", "toggles"];
 
-// Fields that hold saved data as it is, which their codecs also read as snbt text.
+// Fields that hold saved data as it is.
 const DATA: &[&str] = &["bucket_entity_data", "custom_data", "nbt", "tag"];
 
-/// JSON form of an inline definition, where the field decides if a number is a flag.
+/// JSON form of an inline definition.
 pub fn definition_json(t: &Tag) -> Value {
     definition_field("", t)
 }
@@ -173,7 +173,7 @@ fn field_json(key: &str, t: &Tag, in_map: bool) -> Value {
     }
 }
 
-/// Tag form of JSON, booleans become bytes.
+/// Tag form of JSON.
 pub fn json_to_nbt(v: &Value) -> Tag {
     match v {
         Value::Bool(b) => Tag::Byte(i8::from(*b)),
@@ -238,7 +238,7 @@ pub fn format_from_nbt(t: &Tag) -> Option<ScoreNumberFormat> {
     }
 }
 
-/// Scoreboard name of an entity, the name for players and the UUID otherwise.
+/// Scoreboard name of an entity.
 pub fn holder_name(t: &crate::selector::Target) -> String {
     if t.is_player() {
         t.name.clone()

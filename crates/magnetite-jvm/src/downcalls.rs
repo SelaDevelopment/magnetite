@@ -16,7 +16,7 @@ unsafe fn bytes<'a>(ptr: *const u8, len: i32) -> &'a [u8] {
     unsafe { slice::from_raw_parts(ptr, len as usize) }
 }
 
-/// Copies at most cap bytes and returns the full length, the buffer rule.
+/// Copies at most cap bytes and returns the full length.
 pub(crate) fn fill(out: *mut u8, cap: i32, data: &[u8]) -> i32 {
     let n = data.len().min(cap.max(0) as usize);
     if !out.is_null() && n > 0 {
@@ -319,7 +319,7 @@ pub(crate) extern "C" fn host_call(
     call_once(op, world, input, out, cap, || host().call(op, world, input))
 }
 
-// Runs one host call, where the retry after a short buffer gets the kept answer and runs nothing.
+// Runs one host call.
 pub(crate) fn call_once(
     op: i32,
     world: i32,
@@ -356,7 +356,7 @@ pub(crate) fn call_once(
     }
 }
 
-// An answer longer than the buffer of its call, with the call it belongs to.
+// An answer longer than the buffer of its call.
 struct Kept {
     op: i32,
     world: i32,

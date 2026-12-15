@@ -43,7 +43,7 @@ pub enum LoadOrder {
     PostWorld,
 }
 
-/// Static plugin metadata exported by the magnetite_plugin macro, built with const methods.
+/// Static plugin metadata exported by the magnetite_plugin macro.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[non_exhaustive]
 pub struct PluginDescriptor {
@@ -139,7 +139,7 @@ impl PluginDescriptor {
 
 /// A native plugin. All three hooks run on the Server thread.
 pub trait Plugin: Send + 'static {
-    /// Called once after loading, before any plugin is enabled.
+    /// Called once after loading.
     fn on_load(&mut self, _ctx: &PluginContext) -> Result<()> {
         Ok(())
     }
@@ -291,22 +291,22 @@ impl PluginContext {
         EventRegistry::new(self.server.events(), self.id)
     }
 
-    /// Scheduler for tasks in the tile that owns a chunk, run in P3.
+    /// Scheduler for tasks in the tile that owns a chunk.
     pub fn tile_scheduler(&self) -> TileScheduler {
         TileScheduler::new(self.server.scheduler(), self.id)
     }
 
-    /// Scheduler for tasks that follow an entity, run in P4.
+    /// Scheduler for tasks that follow an entity.
     pub fn entity_scheduler(&self) -> EntityScheduler {
         EntityScheduler::new(self.server.scheduler(), self.id)
     }
 
-    /// Scheduler for global tasks, run in P1.
+    /// Scheduler for global tasks.
     pub fn global_scheduler(&self) -> GlobalScheduler {
         GlobalScheduler::new(self.server.scheduler(), self.id)
     }
 
-    /// Scheduler for main window tasks, run in P6 on the Server thread.
+    /// Scheduler for main window tasks.
     pub fn main_window_scheduler(&self) -> MainWindowScheduler {
         MainWindowScheduler::new(self.server.scheduler(), self.id)
     }
@@ -332,7 +332,7 @@ impl PluginContext {
             .register(self.id, filter, Box::new(listener))
     }
 
-    /// Loads config.toml from the data folder, writing defaults first if it is missing.
+    /// Loads config.toml from the data folder.
     pub fn load_config<T>(&self) -> Result<T>
     where
         T: DeserializeOwned + Serialize + Default,
@@ -360,7 +360,7 @@ pub struct PluginStats {
     pub server_thread_last_tick: Duration,
     /// Moving average of Server thread time per tick.
     pub server_thread_avg: Duration,
-    /// Time spent in inline listeners and tile tasks in the last tick, summed over workers.
+    /// Time spent in inline listeners and tile tasks in the last tick.
     pub inline_last_tick: Duration,
     /// Registered listeners.
     pub listeners: u32,
@@ -417,7 +417,7 @@ const fn fixed_str<const N: usize>(s: &str) -> [u8; N] {
     out
 }
 
-/// Hash of the API version, API revision and rustc version, matched exactly until M10.
+/// Hash of the API version, API revision and rustc version.
 pub const ABI_HASH: u64 = {
     let h = fnv1a(0xcbf2_9ce4_8422_2325, API_VERSION.as_bytes());
     let h = fnv1a(h, &API_REVISION.to_le_bytes());
@@ -426,7 +426,7 @@ pub const ABI_HASH: u64 = {
 
 struct AbiProbe;
 
-/// Fixed layout stamp read before anything else, so a mismatch can always be reported clearly.
+/// Fixed layout stamp read before anything else.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct AbiStamp {
@@ -438,9 +438,9 @@ pub struct AbiStamp {
     pub api_revision: u32,
     /// API version as major, minor and patch.
     pub api_version: [u16; 3],
-    /// Reserved, zero.
+    /// Reserved.
     pub reserved: u16,
-    /// rustc version text, padded with zero bytes.
+    /// rustc version text.
     pub rustc: [u8; 64],
     /// The ABI hash.
     pub hash: u64,
@@ -484,7 +484,7 @@ impl AbiStamp {
         std::str::from_utf8(&self.rustc[..len]).unwrap_or("invalid rustc version")
     }
 
-    /// Checks a plugin's stamp against this one, which should be the server's.
+    /// Checks a plugin's stamp against this one.
     pub fn check_plugin(&self, plugin: &AbiStamp) -> Result<(), AbiMismatch> {
         if plugin.magic != Self::MAGIC {
             return Err(AbiMismatch::NotAPlugin);
@@ -573,14 +573,14 @@ pub enum AbiMismatch {
         /// Server value.
         server: u64,
     },
-    /// Same version and compiler, but a different build of magnetite-api.
+    /// Same version and compiler.
     #[error(
         "plugin uses a different build of magnetite-api; use the same source and features as the server"
     )]
     TypeIdentity,
 }
 
-/// Exports a plugin from a cdylib crate. The plugin crate should deny unsafe code, not forbid it.
+/// Exports a plugin from a cdylib crate. The plugin crate should deny unsafe code.
 #[macro_export]
 macro_rules! magnetite_plugin {
     ($plugin:ty $(,)?) => {

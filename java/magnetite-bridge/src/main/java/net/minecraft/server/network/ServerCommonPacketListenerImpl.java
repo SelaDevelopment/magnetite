@@ -1,4 +1,4 @@
-// Magnetite's own packet listener under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+// Magnetite's own packet listener under the Minecraft name. Not Mojang code.
 package net.minecraft.server.network;
 
 import com.mojang.authlib.GameProfile;
@@ -11,7 +11,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketFlow;
 import org.jspecify.annotations.Nullable;
 
-/** The packet listener parts every phase after login shares, the connection and sending. */
+/** The packet listener parts every phase after login shares. */
 public abstract class ServerCommonPacketListenerImpl implements PacketListener {
 
     /** The connection of the player. Public because plugins read it directly. */
@@ -42,7 +42,7 @@ public abstract class ServerCommonPacketListenerImpl implements PacketListener {
 
     protected abstract GameProfile playerProfile();
 
-    /** Returns the game profile of the connected player, never null. */
+    /** Returns the game profile of the connected player. */
     public GameProfile getOwner() {
         return playerProfile();
     }

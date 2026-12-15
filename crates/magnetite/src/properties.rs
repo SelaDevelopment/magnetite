@@ -1,6 +1,6 @@
 use std::path::Path;
 
-/// Every vanilla server.properties key with its default, except distances and the secret.
+/// Every vanilla server.properties key with its default.
 pub const DEFAULTS: &[(&str, &str)] = &[
     ("accepts-transfers", "false"),
     ("allow-flight", "false"),
@@ -106,13 +106,13 @@ pub struct Properties {
     entries: Vec<(String, String)>,
 }
 
-// One escaped UTF 16 unit, the four digits after the u.
+// One escaped UTF 16 unit.
 fn unit(chars: &mut std::str::Chars<'_>) -> Option<u16> {
     let hex: String = chars.by_ref().take(4).collect();
     u16::from_str_radix(&hex, 16).ok()
 }
 
-// The text of a file in UTF 8, or in Latin 1 when it is not valid UTF 8.
+// The text of a file in UTF 8.
 fn decode(bytes: Vec<u8>) -> String {
     String::from_utf8(bytes)
         .unwrap_or_else(|e| e.as_bytes().iter().map(|&b| char::from(b)).collect())
@@ -242,7 +242,7 @@ impl Properties {
         Some(self.entries.remove(at).1)
     }
 
-    /// Moves values of old keys to the vanilla keys, keeping a vanilla value that is already set.
+    /// Moves values of old keys to the vanilla keys.
     pub fn migrate(&mut self) {
         for (old, new) in RENAMED {
             if let Some(v) = self.remove(old)
@@ -265,7 +265,7 @@ impl Properties {
         std::fs::write(path, props.to_text())
     }
 
-    /// Writes the file, keys sorted.
+    /// Writes the file.
     pub fn to_text(&self) -> String {
         let mut sorted: Vec<&(String, String)> = self.entries.iter().collect();
         sorted.sort_by(|a, b| a.0.cmp(&b.0));
@@ -337,7 +337,7 @@ mod tests {
         let secret = p.get("management-server-secret").unwrap().to_owned();
         assert_eq!(secret.len(), 40);
         assert!(secret.chars().all(|c| c.is_ascii_alphanumeric()));
-        // Every key is written back, and a second load keeps the same secret.
+        // Every key is written back.
         let again = Properties::load_or_create(&path).unwrap();
         assert_eq!(again.get("management-server-secret"), Some(secret.as_str()));
         for (k, _) in DEFAULTS {

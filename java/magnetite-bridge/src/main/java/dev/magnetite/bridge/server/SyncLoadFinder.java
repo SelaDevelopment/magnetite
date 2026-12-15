@@ -10,7 +10,7 @@ import java.util.List;
 import java.util.Map;
 import org.bukkit.World;
 
-/** Records sync chunk loads, only with paper.debug-sync-loads on. */
+/** Records sync chunk loads. */
 public final class SyncLoadFinder {
 
     /** True when the startup flag turned recording on. */
@@ -39,7 +39,7 @@ public final class SyncLoadFinder {
         }
     }
 
-    // How often one trace loaded, in total and per chunk.
+    // How often one trace loaded.
     private static final class Info {
         private int times;
         private final Map<Long, Integer> coordinates = new LinkedHashMap<>();
@@ -68,7 +68,7 @@ public final class SyncLoadFinder {
         SYNC_LOADS.clear();
     }
 
-    /** Writes the records, per world the traces by how often they loaded. */
+    /** Writes the records. */
     public static synchronized JsonObject serialize() {
         JsonObject out = new JsonObject();
         JsonArray worlds = new JsonArray();

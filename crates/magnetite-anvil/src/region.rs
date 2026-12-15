@@ -10,17 +10,17 @@ const HEADER_SECTORS: usize = 2;
 const EXTERNAL: u8 = 128;
 const MAX_INLINE_SECTORS: usize = 255;
 
-/// Compression of chunk payloads, with the ids vanilla stores.
+/// Compression of chunk payloads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Compression {
-    /// Gzip, id 1.
+    /// Gzip.
     Gzip = 1,
-    /// Zlib, id 2, the vanilla default.
+    /// Zlib.
     #[default]
     Zlib = 2,
-    /// Stored, id 3.
+    /// Stored.
     None = 3,
-    /// LZ4 blocks, id 4.
+    /// LZ4 blocks.
     Lz4 = 4,
 }
 
@@ -101,7 +101,7 @@ fn bad(msg: impl Into<String>) -> Error {
 }
 
 impl RegionFile {
-    /// Opens or creates a region file, writing new chunks with the given compression.
+    /// Opens or creates a region file.
     pub fn open(path: &Path, compression: Compression) -> Result<Self> {
         let dir = path.parent().unwrap_or(Path::new(".")).to_owned();
         std::fs::create_dir_all(&dir)?;
@@ -181,7 +181,7 @@ impl RegionFile {
             .collect()
     }
 
-    /// Reads and decompresses the NBT bytes of a chunk, with absolute coordinates for external files.
+    /// Reads and decompresses the NBT bytes of a chunk.
     pub fn read(&mut self, x: i32, z: i32) -> Result<Option<Vec<u8>>> {
         let off = self.offsets[index(x, z)];
         if off == 0 {
@@ -210,7 +210,7 @@ impl RegionFile {
         compression.decode(&payload).map(Some)
     }
 
-    // First fit run of free sectors, growing the file when none fits.
+    // First fit run of free sectors.
     fn allocate(&mut self, count: usize) -> usize {
         let mut run = 0;
         for i in HEADER_SECTORS..self.used.len() {

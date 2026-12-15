@@ -1,11 +1,11 @@
-// WebSocket transport of the management server, the HTTP upgrade with its token checks and the frame codec.
+// WebSocket transport of the management server.
 
 use sha1::{Digest as _, Sha1};
 use std::collections::HashSet;
 use std::io;
 use tokio::io::{AsyncRead, AsyncReadExt};
 
-/// The subprotocol a browser names before its token, echoed on success.
+/// The subprotocol a browser names before its token.
 pub const SUBPROTOCOL: &str = "minecraft-v1";
 const SUBPROTOCOL_PREFIX: &str = "minecraft-v1,";
 const BEARER_PREFIX: &str = "Bearer ";
@@ -34,7 +34,7 @@ pub struct Request {
 }
 
 impl Request {
-    /// Parses a request head, none when the request line is broken.
+    /// Parses a request head.
     pub fn parse(head: &[u8]) -> Option<Request> {
         let text = std::str::from_utf8(head).ok()?;
         let mut lines = text.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l));
@@ -59,7 +59,7 @@ impl Request {
         })
     }
 
-    /// The first value of a header, names compare without case.
+    /// The first value of a header.
     pub fn header(&self, name: &str) -> Option<&str> {
         self.headers
             .iter()
@@ -96,7 +96,7 @@ pub enum HttpError {
 pub enum Message {
     /// A text message.
     Text(String),
-    /// A binary message, which the management server ignores.
+    /// A binary message.
     Binary(Vec<u8>),
     /// A ping with its payload.
     Ping(Vec<u8>),
@@ -110,9 +110,9 @@ pub enum Message {
 pub enum WsError {
     /// The socket failed or closed.
     Io(io::Error),
-    /// A broken frame, answered with a close frame of this code and reason.
+    /// A broken frame.
     Protocol(u16, String),
-    /// A message over the limit after continuations, the connection just closes.
+    /// A message over the limit after continuations.
     TooLong,
 }
 
@@ -120,11 +120,11 @@ fn violation(code: u16, reason: impl Into<String>) -> WsError {
     WsError::Protocol(code, reason.into())
 }
 
-/// Reads an HTTP head and then WebSocket frames from one stream, keeping unread bytes.
+/// Reads an HTTP head and then WebSocket frames from one stream.
 pub struct Reader<R> {
     inner: R,
     buf: Vec<u8>,
-    // Kind and bytes of a fragmented message so far, true for text.
+    // Kind and bytes of a fragmented message so far.
     partial: Option<(bool, Vec<u8>)>,
 }
 
@@ -177,7 +177,7 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         Ok(req)
     }
 
-    /// Reads the next whole message, control frames come back as they arrive.
+    /// Reads the next whole message.
     pub async fn message(&mut self) -> Result<Message, WsError> {
         loop {
             let (fin, opcode, payload) = self.frame().await?;
@@ -214,7 +214,7 @@ impl<R: AsyncRead + Unpin> Reader<R> {
         }
     }
 
-    // One frame unmasked, checked like the netty WebSocket08FrameDecoder of a server.
+    // One frame unmasked.
     async fn frame(&mut self) -> Result<(bool, u8, Vec<u8>), WsError> {
         self.need(2).await.map_err(WsError::Io)?;
         let (b0, b1) = (self.buf[0], self.buf[1]);
@@ -410,7 +410,7 @@ impl Auth {
         }
     }
 
-    /// Whether the token came in the subprotocol header, or the reason it is refused.
+    /// Whether the token came in the subprotocol header.
     pub fn check(&self, req: &Request) -> Result<bool, &'static str> {
         if let Some(token) = req
             .header("Authorization")
@@ -465,7 +465,7 @@ fn response(status: &str, headers: &[(&str, &str)], body: &[u8]) -> Vec<u8> {
     out
 }
 
-/// The 401 answer of a refused token, after which the connection closes.
+/// The 401 answer of a refused token.
 pub fn unauthorized(reason: &str) -> Vec<u8> {
     let body = format!("{{\"error\":\"Unauthorized\",\"message\":\"{reason}\"}}");
     response(
@@ -497,7 +497,7 @@ pub fn accept_key(key: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode(h.finalize())
 }
 
-/// Upgrades an authenticated request on path slash, or the refusal after which the connection closes.
+/// Upgrades an authenticated request on path slash.
 pub fn handshake(req: &Request, echo_protocol: bool) -> Result<Vec<u8>, Vec<u8>> {
     if req.uri != "/" {
         return Err(response("404 Not Found", &[], b""));

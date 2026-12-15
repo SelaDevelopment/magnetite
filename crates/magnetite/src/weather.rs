@@ -29,7 +29,7 @@ fn sample(range: (i32, i32)) -> i32 {
 }
 
 impl Game {
-    /// One tick of weather. Timers run only when the rule allows, levels always move.
+    /// One tick of weather. Timers run only when the rule allows.
     pub(crate) fn advance_weather(&mut self, advance: bool) {
         let was_raining = self.world.weather.is_raining();
         if advance {

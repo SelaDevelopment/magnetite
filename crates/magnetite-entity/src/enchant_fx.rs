@@ -46,7 +46,7 @@ pub fn definition(name: &str) -> Option<Arc<Value>> {
         .clone()
 }
 
-/// The entries of one effect component of a definition, such as damage or post_attack.
+/// The entries of one effect component of a definition.
 pub fn effects<'v>(def: &'v Value, component: &str) -> &'v [Value] {
     let Some(e) = def.get("effects") else {
         return &[];
@@ -83,17 +83,17 @@ pub fn has_component(stack: &ItemStack, component: &str) -> bool {
 /// What the conditions of an enchantment effect may read.
 #[derive(Default, Clone, Copy)]
 pub struct EnchantContext<'a> {
-    /// The this entity, the victim of a hit or the one wearing the item.
+    /// The this entity.
     pub this: Option<&'a LootEntity>,
     /// The damage of a hit with its attacker and direct attacker.
     pub attack: Option<&'a LootAttack>,
     /// Where the effect happens.
     pub origin: Option<[f64; 3]>,
-    /// Whether a location effect was active before, for the enchantment active check.
+    /// Whether a location effect was active before.
     pub active: Option<bool>,
-    /// The enchanted item, for item contexts such as unbreaking.
+    /// The enchanted item.
     pub tool: Option<&'a ItemStack>,
-    /// The world around the origin, for location checks.
+    /// The world around the origin.
     pub world: Option<&'a dyn LootWorld>,
 }
 
@@ -160,7 +160,7 @@ impl LootEnv for Env<'_, '_> {
     }
 }
 
-/// True when the requirements of one effect entry hold, an entry without any always holds.
+/// True when the requirements of one effect entry hold.
 pub fn requirements_hold(
     entry: &Value,
     ctx: EnchantContext<'_>,
@@ -303,7 +303,7 @@ pub fn damageable(item: &ItemStack) -> bool {
         && item_info::patched(item, "unbreakable").is_none()
 }
 
-/// Wears an item after unbreaking. True when it broke, leaving the stack empty.
+/// Wears an item after unbreaking. True when it broke.
 pub fn wear(item: &mut ItemStack, amount: i32, rng: &mut Rng) -> bool {
     if !damageable(item) {
         return false;
@@ -347,7 +347,7 @@ pub fn set_damage(item: &mut ItemStack, damage: i32) {
 pub enum Target {
     /// The entity behind the damage.
     Attacker,
-    /// The entity that dealt it directly, such as an arrow.
+    /// The entity that dealt it directly.
     Damaging,
     /// The entity that was hit.
     Victim,
@@ -364,7 +364,7 @@ impl Target {
     }
 }
 
-/// An entity effect that fired, carried out by the game.
+/// An entity effect that fired.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Fired {
     /// The effect, such as an ignite or an explosion.
@@ -454,7 +454,7 @@ fn post_attack_item(s: &Side<'_>, hit: &HitParties<'_>, rng: &mut Rng, out: &mut
     }
 }
 
-/// Post attack effects of a hit, victim gear first then weapon.
+/// Post attack effects of a hit.
 pub fn post_attack(hit: &HitParties<'_>, weapon: Option<&ItemStack>, rng: &mut Rng) -> Vec<Fired> {
     let mut out = Vec::new();
     if hit.victim.living {
@@ -531,7 +531,7 @@ pub struct AttrMod {
     pub id: String,
     /// Amount for the level.
     pub amount: f64,
-    /// Operation, add value first.
+    /// Add value first.
     pub op: u8,
 }
 
@@ -576,7 +576,7 @@ pub fn attribute_mods(item: &ItemStack, slot: &str) -> Vec<AttrMod> {
     out
 }
 
-/// A location effect that is active, by slot, enchantment and entry index.
+/// A location effect that is active.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ActiveEffect {
     /// Slot of the item.
@@ -589,10 +589,10 @@ pub struct ActiveEffect {
     pub level: i32,
 }
 
-/// Enchantment state of a mob gear, its active location effects and the modifiers they added.
+/// Enchantment state of a mob gear.
 #[derive(Debug, Clone, Default)]
 pub struct MobWorn {
-    /// Stacks the effects were made from, in the order of SLOTS.
+    /// Stacks the effects were made from.
     pub worn: Vec<ItemStack>,
     /// Location effects that are active.
     pub active: Vec<ActiveEffect>,
@@ -619,7 +619,7 @@ pub enum LocationOut {
     Fire(Fired),
 }
 
-/// The entity that wears an enchanted item, with the slot and position.
+/// The entity that wears an enchanted item.
 #[derive(Clone, Copy)]
 pub struct Wearer<'a> {
     /// Slot of the item.
@@ -630,7 +630,7 @@ pub struct Wearer<'a> {
     pub pos: Vec3,
 }
 
-// A location effect turned on or changed block, or off.
+// A location effect turned on or changed block.
 fn location_effect(
     effect: &Value,
     level: i32,
@@ -838,7 +838,7 @@ impl<P> crate::entity::Entity<P> {
     }
 }
 
-/// A stack of an item with enchantments by name, empty for an unknown item.
+/// A stack of an item with enchantments by name.
 pub fn enchanted_stack(item: &str, enchants: &[(&str, i32)]) -> ItemStack {
     use magnetite_nbt::{Compound, Tag};
     let full = |n: &str| {

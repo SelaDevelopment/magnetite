@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 /// Structure tag of what an eye of ender finds.
 const LOCATED: &str = "#minecraft:eye_of_ender_located";
-/// Answers kept by the helper, the same spot always gives the same answer.
+/// Answers kept by the helper.
 const MEMO: usize = 64;
 
 struct Job {
@@ -102,7 +102,7 @@ fn is_eye(stack: &ItemStack) -> bool {
 }
 
 impl Game {
-    /// A player used an eye of ender in the air, the search for a stronghold starts.
+    /// A player used an eye of ender in the air.
     pub(crate) fn eye_request(&mut self, player: i32, hand: u8) {
         let Some(e) = self.entities.get(player) else {
             return;
@@ -112,7 +112,7 @@ impl Game {
             e.pos.y.floor() as i32,
             e.pos.z.floor() as i32,
         ];
-        // Without terrain generation there are no structures, so nothing is thrown.
+        // Without terrain generation there are no structures.
         let Some(cg) = &self.chunkgen else {
             return;
         };
@@ -206,7 +206,7 @@ impl Game {
             crate::mobs::set_slot(e, slot, left);
         }
         crate::stats::item(e, crate::stats::Kind::Used, held.item, 1);
-        // The server decides this use, so the thrower sees the swing too.
+        // The server decides this use.
         let swing = crate::combat::swing_packet(f.player, f.hand, &held, false);
         crate::survival::send_self(e, &swing);
         fx.push(Effect::Tracking {
@@ -218,7 +218,7 @@ impl Game {
     }
 }
 
-/// Throws the eyes whose stronghold search finished, in the dimension each search ran in.
+/// Throws the eyes whose stronghold search finished.
 pub(crate) fn tick(game: &mut Game) {
     if game.eyes.found.is_empty() {
         return;

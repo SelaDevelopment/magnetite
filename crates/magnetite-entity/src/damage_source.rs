@@ -1,4 +1,4 @@
-// More ways to build damage sources, by registry name.
+// More ways to build damage sources.
 
 use crate::entity::DamageSource;
 use crate::math::Vec3;
@@ -8,13 +8,13 @@ use crate::math::Vec3;
 pub struct HitNote {
     /// Block that dealt the hit.
     pub block: Option<[i32; 3]>,
-    /// State of that block when it is gone by now, such as a bed that blew up.
+    /// State of that block when it is gone by now.
     pub gone: Option<u32>,
-    /// Entity behind a hit whose source names none, such as a lightning bolt.
+    /// Entity behind a hit whose source names none.
     pub entity: Option<i32>,
     /// Bukkit cause when the damage type alone does not tell it.
     pub cause: Option<&'static str>,
-    /// Owner of the tame wolf that dealt the hit, minus one while that player is offline.
+    /// Owner of the tame wolf that dealt the hit.
     pub tamer: Option<i32>,
 }
 
@@ -39,7 +39,7 @@ fn kind_of(name: &str) -> i32 {
 }
 
 impl DamageSource {
-    /// Damage type id with its namespace, empty when unknown.
+    /// Damage type id with its namespace.
     pub fn type_name(&self) -> &'static str {
         magnetite_data::network::registry("minecraft:damage_type")
             .and_then(|r| r.entries.get(usize::try_from(self.kind).ok()?))

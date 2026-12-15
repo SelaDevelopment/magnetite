@@ -1,4 +1,4 @@
-// Unit tests of the sniffer brain, its sniffing, searching, digging and saved memories.
+// Unit tests of the sniffer brain.
 
 use super::*;
 use crate::entity::{NearPlayer, spawned};

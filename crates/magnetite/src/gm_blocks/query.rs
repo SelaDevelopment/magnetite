@@ -1,4 +1,4 @@
-// Tag queries of the debug screen, the data F3 and I copies for a block or an entity.
+// Tag queries of the debug screen.
 
 use super::{GAMEMASTER, chunk_of, op_level};
 use crate::game::Game;
@@ -21,7 +21,7 @@ fn vanilla(mut c: Compound) -> Compound {
     c
 }
 
-/// Answers a block entity query, with no data for no entity.
+/// Answers a block entity query.
 pub(super) fn block_entity(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = BlockEntityTagQuery::decode(&mut &body[..]) else {
         return;
@@ -38,7 +38,7 @@ pub(super) fn block_entity(game: &mut Game, player: i32, body: &[u8]) {
     reply(game, player, p.transaction_id, tag);
 }
 
-/// Answers an entity query, nothing when the entity is not here.
+/// Answers an entity query.
 pub(super) fn entity(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = EntityTagQuery::decode(&mut &body[..]) else {
         return;

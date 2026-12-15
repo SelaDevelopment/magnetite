@@ -52,7 +52,7 @@ impl Throwable {
         }
     }
 
-    /// The thrown item kind of an entity type, none for other types.
+    /// The thrown item kind of an entity type.
     pub fn of_entity(name: &str) -> Option<Self> {
         Some(match name {
             "minecraft:snowball" => Throwable::Snowball,
@@ -86,9 +86,9 @@ pub enum ThingKind {
         trident: bool,
         /// Knockback level from Punch.
         punch: i32,
-        /// Entities it may still pass through, from Piercing.
+        /// Entities it may still pass through.
         pierce: i32,
-        /// Sets targets on fire, from Flame.
+        /// Sets targets on fire.
         flame: bool,
         /// Loyalty level of a trident.
         loyalty: i32,
@@ -96,7 +96,7 @@ pub enum ThingKind {
         dealt: bool,
         /// Weapon it was fired from.
         weapon: Option<Box<magnetite_protocol::types::ItemStack>>,
-        /// Entities it killed while passing through, kept only for piercing arrows.
+        /// Entities it killed while passing through.
         killed: Option<Vec<i32>>,
     },
     /// Primed tnt.
@@ -110,7 +110,7 @@ pub enum ThingKind {
     Thrown(Throwable),
     /// Fireball of a ghast, blaze, dragon or wither.
     Fireball {
-        /// Explosion power, zero for small fireballs that only set fire.
+        /// Explosion power.
         power: f32,
         /// Damage of a direct hit.
         damage: f32,
@@ -118,7 +118,7 @@ pub enum ThingKind {
         skull: bool,
         /// Speed gained along the flight each tick.
         accel: f64,
-        /// Entity that last turned it back, it cannot turn it again.
+        /// Entity that last turned it back.
         deflected_by: Option<i32>,
     },
     /// Armor stand, item frame, painting and other fixtures without behaviour.
@@ -140,7 +140,7 @@ pub struct Thing {
     pub owner: Option<i32>,
     /// True if the owner is a player.
     pub owner_is_player: bool,
-    /// Uuid of the owner, kept while the owner is away and saved.
+    /// Uuid of the owner.
     pub owner_uuid: Option<uuid::Uuid>,
     /// Ticks lived.
     pub age: i32,
@@ -153,7 +153,7 @@ pub struct Thing {
 /// Projectile state the Bukkit API reads and writes.
 #[derive(Debug, Clone, Default)]
 pub struct ThingApi {
-    /// Left the owner, set by a plugin, else known from the age.
+    /// Left the owner.
     pub left_owner: Option<bool>,
     /// The shoot game event went out.
     pub shot: bool,
@@ -167,7 +167,7 @@ pub struct ThingApi {
     pub glow_ticks: Option<i32>,
     /// The explosion sets fires.
     pub incendiary: Option<bool>,
-    /// Entities a piercing arrow met, which it passes from then on.
+    /// Entities a piercing arrow met.
     pub struck: Vec<i32>,
     /// Extra flashes of a lightning bolt before it goes.
     pub flashes: i32,
@@ -188,7 +188,7 @@ impl Thing {
         }
     }
 
-    /// The item an arrow of a type gives back, the plugin item first.
+    /// The item an arrow of a type gives back.
     pub fn arrow_item(&self, type_name: &str) -> magnetite_protocol::types::ItemStack {
         if let Some(i) = &self.api.item {
             return i.clone();
@@ -264,7 +264,7 @@ fn set_rotation(e: &mut Entity<Infallible>, v: Vec3) {
     e.head_yaw = e.yaw;
 }
 
-/// Velocity of a shot, with random spread.
+/// Velocity of a shot.
 pub fn shot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> Vec3 {
     let d = dir.normalize();
     let spread = 0.0075 * uncertainty as f64;
@@ -365,7 +365,7 @@ pub fn throw_item_along(
     finish(e, owner, by_player, ThingKind::Thrown(what))
 }
 
-/// The item a thrown entity carries, its plain item until one is set.
+/// The item a thrown entity carries.
 pub fn thrown_item<P>(e: &Entity<P>, what: Throwable) -> ItemStack {
     match e.meta.get(throwable_item_projectile::DATA_ITEM_STACK.index) {
         Some(MetaValue::ItemStack(s)) if !s.is_empty() => s.clone(),
@@ -469,7 +469,7 @@ pub(crate) enum Hit {
 }
 
 impl<P> Entity<P> {
-    /// Projectile data, if this is one.
+    /// Projectile data.
     pub fn thing(&self) -> Option<&Thing> {
         match &self.body {
             Body::Thing(t) => Some(t),
@@ -477,7 +477,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Mutable projectile data, if this is one.
+    /// Mutable projectile data.
     pub fn thing_mut(&mut self) -> Option<&mut Thing> {
         match &mut self.body {
             Body::Thing(t) => Some(t),
@@ -499,7 +499,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Closest hit along this tick's movement, blocks and living entities.
+    // Closest hit along this tick's movement.
     pub(crate) fn find_hit(&mut self, level: &impl Level, to: Vec3, grace: bool) -> Option<Hit> {
         self.find_hit_with(level, to, grace, 0.3, false)
     }
@@ -564,7 +564,7 @@ impl<P> Entity<P> {
                 continue;
             }
             let b = n.bbox().inflate(margin, margin, margin);
-            // A projectile that bounced off another starts on its box, so boxes count when entered.
+            // A projectile that bounced off another starts on its box.
             let t = if entering || crate::fireball::redirectable(n.kind) {
                 clip_entering(from, to, &b)
             } else {
@@ -743,7 +743,7 @@ impl<P> Entity<P> {
                 }
                 self.game_event_at(GameEvent::ProjectileLand, hit_pos.to_array(), None, fx);
                 if self.redirect_hit(&n, fx) {
-                    // A projectile takes no damage, the arrow bounces off and flies on.
+                    // A projectile takes no damage.
                     self.arrow_bounce(fx);
                     if !self.removed {
                         self.arrow_inertia();
@@ -890,7 +890,7 @@ impl<P> Entity<P> {
             return false;
         }
         let Some(o) = owner.and_then(|id| level.player(id)) else {
-            // No owner nearby, so it stays where it is.
+            // No owner nearby.
             return false;
         };
         if let ThingKind::Arrow { dealt, .. } = &mut self.t().kind {
@@ -908,7 +908,7 @@ impl<P> Entity<P> {
                 *life = 0;
             }
             self.set_in_ground(true);
-            // Hold here for the player to pick up, skipping the normal flight.
+            // Hold here for the player to pick up.
             return true;
         }
         self.set_in_ground_flag_off();
@@ -976,7 +976,7 @@ impl<P> Entity<P> {
         if self.deflected_by(&n, fx) {
             return;
         }
-        // Primed tnt and falling blocks take no harm, so the arrow bounces off.
+        // Primed tnt and falling blocks take no harm.
         if entities::by_id(n.kind)
             .is_some_and(|k| matches!(k.name, "minecraft:tnt" | "minecraft:falling_block"))
         {
@@ -1134,11 +1134,11 @@ impl<P> Entity<P> {
     }
 }
 
-/// Damage of a ball projectile, three to blazes for a snowball and the speed for an ice ball.
+/// Damage of a ball projectile.
 pub fn ball_damage(what: Throwable, hit: &NearEntity, vel: Vec3) -> f32 {
     match what {
         Throwable::IceBall => {
-            // The speed times the base damage, rounded up.
+            // The speed times the base damage.
             let pow = vel.length() as f32;
             (pow * 1.3).clamp(0.0, 2.147_483_6e9).ceil()
         }
@@ -1179,7 +1179,7 @@ impl<P> Entity<P> {
         )));
     }
 
-    // A projectile hit a block, the event sits at the block center.
+    // A projectile hit a block.
     pub(crate) fn land_event(
         &self,
         level: &impl Level,
@@ -1203,7 +1203,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// Fixture, end crystal or lightning bolt of a type at a position.
+/// Fixture.
 pub fn new_static(id: i32, name: &str, pos: Vec3, rng: Rng) -> Option<Entity<Infallible>> {
     if name.strip_prefix("minecraft:").unwrap_or(name) == "armor_stand" {
         return Some(crate::stand::new_stand(id, pos, rng));
@@ -1231,7 +1231,7 @@ impl<P> Entity<P> {
             self.sound_at("minecraft:entity.lightning_bolt.impact", 2.0, 0.5, fx);
             self.game_event(GameEvent::LightningStrike, fx);
         } else if age == 1 {
-            // The vanilla strike box, three blocks around and nine above.
+            // The vanilla strike box.
             let area = Aabb::new(
                 self.pos - Vec3::new(3.0, 3.0, 3.0),
                 self.pos + Vec3::new(3.0, 9.0, 3.0),

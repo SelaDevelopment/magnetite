@@ -84,7 +84,7 @@ pub fn has_prop(state: u32, name: &str) -> bool {
     info(state).properties.iter().any(|(k, _)| *k == name)
 }
 
-/// State with a property set, unchanged when missing or invalid.
+/// State with a property set.
 pub fn with(state: u32, name: &str, value: &str) -> u32 {
     let b = info(state);
     let Some(i) = b.properties.iter().position(|(k, _)| *k == name) else {
@@ -138,7 +138,7 @@ pub fn state_of(name: &str, props: &[(&str, &str)]) -> u32 {
     b.state_with(props).unwrap_or(b.default_state)
 }
 
-/// Parses a state from json, either a name or an object with a name and properties.
+/// Parses a state from json.
 pub fn state_from_json(v: &serde_json::Value) -> u32 {
     use serde_json::Value;
     match v {
@@ -167,7 +167,7 @@ pub fn state_from_json(v: &serde_json::Value) -> u32 {
     }
 }
 
-/// Set of states of a block tag, cached.
+/// Set of states of a block tag.
 pub fn tag(name: &str) -> &'static [bool] {
     static M: OnceLock<Mutex<HashMap<String, &'static [bool]>>> = OnceLock::new();
     let key = name.strip_prefix("minecraft:").unwrap_or(name);
@@ -245,7 +245,7 @@ pub fn fluid(state: u32) -> Fluid {
     blocks::fluid(state)
 }
 
-/// One wanted fluid state property, an exact value or a range with optional ends.
+/// One wanted fluid state property.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum FluidWant {
     /// The value itself.

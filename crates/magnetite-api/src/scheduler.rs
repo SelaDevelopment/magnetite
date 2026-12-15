@@ -33,7 +33,7 @@ impl Ticks {
         Self(seconds * Self::PER_SECOND)
     }
 
-    /// A duration as ticks, rounded up.
+    /// A duration as ticks.
     pub fn from_duration(duration: Duration) -> Self {
         Self(duration.as_millis().div_ceil(50) as u64)
     }
@@ -74,7 +74,7 @@ pub enum TaskStatus {
     Finished = 2,
     /// Cancelled before finishing.
     Cancelled = 3,
-    /// Its entity was removed, and the retired callback ran.
+    /// Its entity was removed.
     Retired = 4,
 }
 
@@ -231,14 +231,14 @@ impl<'a> TaskContext<'a> {
 /// Where a task runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TaskTarget {
-    /// In P3, inside the tile that owns the chunk.
+    /// Inside the tile that owns the chunk in P3.
     Tile {
         /// World that holds the chunk.
         world: WorldId,
         /// Chunk whose owning tile runs the task.
         chunk: ChunkPos,
     },
-    /// In P4, inside the tile the entity is homed in, following it across tiles.
+    /// Inside the tile the entity is homed in during P4.
     Entity(EntityId),
     /// In P1.
     Global,
@@ -424,7 +424,7 @@ impl TileScheduler {
 
 scheduler_debug!(TileScheduler);
 
-/// Runs tasks in P4 in the tile of an entity, or the retired callback if it is gone.
+/// Runs tasks in P4 in the tile of an entity.
 #[derive(Clone)]
 pub struct EntityScheduler(Submitter);
 
@@ -541,12 +541,12 @@ tick_scheduler!(
 );
 
 tick_scheduler!(
-    /// Runs tasks in P6 on the Server thread while paused, where legacy Bukkit sync tasks run.
+    /// Runs tasks in P6 on the Server thread while paused.
     MainWindowScheduler,
     TaskTarget::MainWindow
 );
 
-/// Runs tasks on the async pool, never waiting on the tick. Writes are deferred to P5.
+/// Runs tasks on the async pool. Writes are deferred to P5.
 #[derive(Clone)]
 pub struct AsyncScheduler(Submitter);
 

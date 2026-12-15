@@ -8,11 +8,11 @@ use magnetite_protocol::types::ItemStack;
 /// Which entity use events fire.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum UseMode {
-    /// The at event and then the plain event, for every entity but armor stands.
+    /// The at event and then the plain event.
     Both = 0,
-    /// The at event only, before an armor stand is manipulated.
+    /// The at event only.
     At = 1,
-    /// The plain event only, after an armor stand passed.
+    /// The plain event only.
     Plain = 2,
 }
 
@@ -42,7 +42,7 @@ pub(crate) fn use_unknown(id: i32, target: i32, hand: u8, at: Option<[f64; 3]>) 
 /// Ticks a client has to say that it shows its world.
 pub(crate) const LOADING_TICKS: u8 = 60;
 
-/// The client shows its world, or the wait for it ran out.
+/// The client shows its world.
 pub(crate) fn client_loaded(e: &mut crate::game::GameEntity, timeout: bool) {
     let id = e.id;
     if let Some(p) = e.player_mut()
@@ -113,7 +113,7 @@ pub(crate) fn pickup_exp(id: i32, orb: i32, at: [f64; 3], value: i32) -> bool {
 /// Reason of an orb pickup cooldown.
 pub(crate) const COOLDOWN_ORB: i32 = 0;
 
-/// The orb pickup cooldown about to be set, by an orb or a plugin. Returns the cooldown to use.
+/// The orb pickup cooldown about to be set. Returns the cooldown to use.
 pub(crate) fn exp_cooldown(id: i32, cooldown: i32, reason: i32) -> i32 {
     fire(ev::EXP_COOLDOWN, |w| {
         w.int(id).int(cooldown).int(reason);
@@ -165,7 +165,7 @@ pub(crate) fn mend_listening() -> bool {
     listening(ev::ITEM_MEND)
 }
 
-/// An orb about to mend an item of a player. None when cancelled, else the repair.
+/// An orb about to mend an item of a player. None when cancelled.
 pub(crate) fn item_mend(
     id: i32,
     stack: &ItemStack,
@@ -199,7 +199,7 @@ pub(crate) fn advancement_grant(id: i32, key: &str, criterion: &str) -> bool {
     .is_some_and(|v| v.cancelled())
 }
 
-/// A criterion about to be revoked, with whether that undoes the advancement. True when a plugin keeps it.
+/// A criterion about to be revoked. True when a plugin keeps it.
 pub(crate) fn advancement_revoke(id: i32, key: &str, criterion: &str, undone: bool) -> bool {
     fire(ev::ADVANCEMENT_REVOKE, |w| {
         w.int(id).str(key).str(criterion).int(i32::from(undone));
@@ -266,7 +266,7 @@ pub(crate) fn edit_book_listening() -> bool {
     listening(ev::EDIT_BOOK)
 }
 
-/// A player about to edit or sign a book. None when cancelled, else the book to make.
+/// A player about to edit or sign a book. None when cancelled.
 pub(crate) fn edit_book(
     id: i32,
     slot: i32,
@@ -311,7 +311,7 @@ pub(crate) fn edit_book(
     })
 }
 
-/// A velocity about to be sent to a player. None when cancelled, else the velocity.
+/// A velocity about to be sent to a player. None when cancelled.
 pub(crate) fn velocity(id: i32, v: [f64; 3]) -> Option<[f64; 3]> {
     let Some(verdict) = fire(ev::VELOCITY, |w| {
         w.int(id);
@@ -358,7 +358,7 @@ pub(crate) fn send_motion(e: &mut crate::game::GameEntity) {
     }
 }
 
-/// A recipe a player is about to discover. None when cancelled, else whether the toast shows.
+/// A recipe a player is about to discover. None when cancelled.
 pub(crate) fn recipe_discover(id: i32, key: &str) -> Option<bool> {
     let Some(v) = fire(ev::RECIPE_DISCOVER, |w| {
         w.int(id).str(key).int(1);
@@ -413,7 +413,7 @@ pub(crate) fn client_info(
     }
 }
 
-/// The enchanting table a menu event happens at, with its item, lapis and seed.
+/// The enchanting table a menu event happens at.
 #[derive(Debug, Clone)]
 pub(crate) struct Table<'a> {
     pub pos: [i32; 3],
@@ -430,7 +430,7 @@ pub(crate) fn enchant_listening() -> bool {
     listening(ev::ENCHANT_ITEM)
 }
 
-/// A player about to enchant with a row. None when cancelled, else cost and enchantments.
+/// A player about to enchant with a row. None when cancelled.
 pub(crate) fn enchant_item(
     id: i32,
     table: &Table<'_>,
@@ -472,7 +472,7 @@ pub(crate) fn enchant_item(
     Some((cost, out))
 }
 
-/// One enchanting table offer, the key, level and cost, an empty key for none.
+/// One enchanting table offer.
 pub(crate) type Offer = (String, i32, i32);
 
 /// True when a plugin listens to the enchanting offers.
@@ -480,7 +480,7 @@ pub(crate) fn prepare_enchant_listening() -> bool {
     listening(ev::PREPARE_ENCHANT)
 }
 
-/// Enchanting table offers were computed. None when cancelled, else the offers to show.
+/// Enchanting table offers were computed. None when cancelled.
 pub(crate) fn prepare_enchant(
     id: i32,
     table: &Table<'_>,
@@ -524,7 +524,7 @@ pub(crate) enum ResultMenu {
     Grindstone = 2,
 }
 
-/// The anvil values of a prepare event, the level cost, the repair item count and the name.
+/// The anvil values of a prepare event.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct AnvilFacts {
     pub cost: i32,
@@ -536,12 +536,12 @@ pub(crate) struct AnvilFacts {
     pub bypass: bool,
 }
 
-/// True when a plugin listens to the anvil, smithing or grindstone result.
+/// True when a plugin listens to the anvil.
 pub(crate) fn prepare_result_listening() -> bool {
     listening(ev::PREPARE_RESULT)
 }
 
-/// The result a listener gave an anvil, smithing table or grindstone, and whether the client gets everything again.
+/// The result a listener gave an anvil.
 pub(crate) fn prepare_result(
     id: i32,
     menu: ResultMenu,
@@ -587,7 +587,7 @@ pub(crate) fn trade_listening() -> bool {
     listening(ev::TRADE)
 }
 
-/// A player about to take a trade of a merchant. None when cancelled, else the trade to make.
+/// A player about to take a trade of a merchant. None when cancelled.
 pub(crate) fn trade(
     id: i32,
     merchant: i32,

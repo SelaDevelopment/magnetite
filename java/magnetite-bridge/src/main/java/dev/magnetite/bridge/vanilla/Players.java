@@ -17,7 +17,7 @@ import net.minecraft.world.inventory.MenuType;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.inventory.InventoryView;
 
-/** Makes the server players and menus plugins read, without running a Minecraft constructor. */
+/** Makes the server players and menus plugins read. */
 public final class Players {
 
     private static final Method ALLOCATE;
@@ -61,7 +61,7 @@ public final class Players {
         }
     }
 
-    /** Makes the server player of a Bukkit player, with a connection that has no channel yet. */
+    /** Makes the server player of a Bukkit player. */
     public static ServerPlayer create(CraftPlayer bukkit) {
         LivePlayer player = allocate(LivePlayer.class);
         try {
@@ -117,7 +117,7 @@ public final class Players {
         player.connection = game;
     }
 
-    /** A menu Rust runs, of which plugins read the id and the view. */
+    /** A menu Rust runs. */
     interface Shown {
 
         /** Returns the Bukkit view. */
@@ -128,7 +128,7 @@ public final class Players {
 
         private MagnetitePlayer player;
 
-        // Never runs, the bridge allocates these menus without a constructor.
+        // Never runs.
         private OwnMenu(Inventory inventory, Player player) {
             super(inventory, true, player);
             throw new IllegalStateException();
@@ -144,7 +144,7 @@ public final class Players {
 
         private CraftPlayer player;
 
-        // Never runs, the bridge allocates these menus without a constructor.
+        // Never runs.
         private RustMenu(Inventory inventory, Container items) {
             super(MenuType.GENERIC_9x1, 0, inventory, items, 1);
             throw new IllegalStateException();
@@ -156,7 +156,7 @@ public final class Players {
         }
     }
 
-    /** Records the menu the client shows, so plugins read its container id. */
+    /** Records the menu the client shows. */
     static void showMenu(ServerPlayer player, int containerId) {
         if (player.containerMenu.containerId == containerId) {
             return;

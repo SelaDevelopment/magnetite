@@ -18,7 +18,7 @@ pub struct BiomeInfo {
     pub carvers: Vec<String>,
     /// True when the biome has precipitation.
     pub has_precipitation: bool,
-    /// Environment attributes the biome sets, null when it sets none.
+    /// Environment attributes the biome sets.
     pub attributes: Value,
 }
 
@@ -73,7 +73,7 @@ fn frozen_modify(x: i32, z: i32, base: f32) -> f32 {
 }
 
 impl BiomeInfo {
-    /// Climate, carvers and attributes of a biome from its data pack JSON.
+    /// Climate.
     pub fn parse(name: &str, v: &Value) -> Self {
         let carvers = match v.get("carvers") {
             Some(Value::String(s)) => vec![s.clone()],
@@ -130,7 +130,7 @@ impl BiomeInfo {
         self.temperature_at(x, y, z, sea_level) > 0.1f32
     }
 
-    /// A true or false environment attribute after the biome layer, given the value below it.
+    /// A true or false environment attribute after the biome layer.
     pub fn flag(&self, attribute: &str, below: bool) -> bool {
         magnetite_data::biomes::apply_flag(self.attributes.get(attribute), below)
     }
@@ -140,13 +140,13 @@ pub fn biome_info_noise(x: f64, z: f64) -> f32 {
     noises().info.get2(x, z)
 }
 
-/// All biomes indexed by network id, data pack biomes included.
+/// All biomes indexed by network id.
 pub struct BiomeTable {
     infos: Vec<BiomeInfo>,
 }
 
 impl BiomeTable {
-    /// The shared table, built again after data pack biomes are added.
+    /// The shared table.
     pub fn get() -> &'static BiomeTable {
         static T: magnetite_data::biomes::Table<BiomeTable> = magnetite_data::biomes::Table::new();
         T.get(|| Self::load().expect("biome data"))

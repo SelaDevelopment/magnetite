@@ -113,7 +113,7 @@ pub fn create_fbm<R: RandomSource>(
     stack
 }
 
-/// The three stacks of the blended terrain noise, min limit, max limit and main.
+/// The three stacks of the blended terrain noise.
 pub fn blended_fbm_set<R: RandomSource>(
     random: &mut R,
     y_scale: f64,

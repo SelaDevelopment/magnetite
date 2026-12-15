@@ -47,7 +47,7 @@ fn by_name_map() -> &'static HashMap<&'static str, usize> {
     })
 }
 
-/// Block by id, with or without the namespace.
+/// Block by id.
 pub fn by_name(name: &str) -> Option<&'static BlockInfo> {
     let map = by_name_map();
     map.get(name)
@@ -110,7 +110,7 @@ fn flags(state: u32) -> u8 {
         .unwrap_or(0)
 }
 
-/// Collision boxes of a state in block space, empty for unknown states.
+/// Collision boxes of a state in block space.
 pub fn collision_boxes(state: u32) -> &'static [[f64; 6]] {
     physics::STATE_SHAPE
         .get(state as usize)
@@ -159,7 +159,7 @@ pub fn fluid(state: u32) -> Fluid {
     }
 }
 
-/// Fluid height of the state alone, from zero to eight ninths.
+/// Fluid height of the state alone.
 pub fn fluid_own_height(state: u32) -> f32 {
     let amount = physics::STATE_FLUID_AMOUNT
         .get(state as usize)
@@ -168,7 +168,7 @@ pub fn fluid_own_height(state: u32) -> f32 {
     amount as f32 / 9.0
 }
 
-/// A fluid state property as a number, source as zero or one and level from one to eight.
+/// A fluid state property as a number.
 pub fn fluid_property(state: u32, name: &str) -> Option<i32> {
     if fluid(state) == Fluid::None {
         return None;
@@ -184,7 +184,7 @@ pub fn fluid_property(state: u32, name: &str) -> Option<i32> {
     }
 }
 
-/// Parses a value of a fluid state property, none when the property cannot hold it.
+/// Parses a value of a fluid state property.
 pub fn parse_fluid_property(name: &str, value: &str) -> Option<i32> {
     match (name, value) {
         ("source", "true") => Some(1),

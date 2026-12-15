@@ -34,7 +34,7 @@ import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** The region a block populator may change, the chunk being decorated and one around it. */
+/** The region a block populator may change. */
 final class GenLimitedRegion extends AbstractLimitedRegion {
 
     /** Blocks around the center chunk a populator may reach. */
@@ -42,10 +42,10 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
 
     /** Moves chunk states and biomes between the region and the chunks Rust lent. */
     interface ChunkIo {
-        /** Reads the states of a chunk, row major from the north west. */
+        /** Reads the states of a chunk. */
         int[] states(int index);
 
-        /** Reads the biome ids of a chunk, one per block in the order of the states. */
+        /** Reads the biome ids of a chunk. */
         int[] biomes(int index);
 
         /** Writes the states of a chunk back. */
@@ -92,12 +92,12 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return blocks;
     }
 
-    /** Returns the chunks populators wrote blocks or biomes to, one bit per chunk index. */
+    /** Returns the chunks populators wrote blocks or biomes to. */
     int written() {
         return written | biomesWritten;
     }
 
-    /** Ends access once populators returned, sending states to Rust and the rest to the store. */
+    /** Ends access once populators returned. */
     void breakLink() {
         if (closed) {
             return;
@@ -108,7 +108,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         closed = true;
     }
 
-    // Writes the chunk copies that changed back, so Rust or a later read sees them.
+    // Writes the chunk copies that changed back.
     private void flush() {
         ChunkIo c = io;
         if (c == null) {
@@ -126,7 +126,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         }
     }
 
-    // Entities move to the chunk they stand in, removed ones are dropped.
+    // Entities move to the chunk they stand in.
     private void saveExtras() {
         boolean any = !added.isEmpty();
         for (RegionStore.Extras e : extras) {
@@ -308,7 +308,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         }
     }
 
-    // Every block in the region chunks that has a block entity, with its data so far.
+    // Every block in the region chunks that has a block entity.
     @Override
     public List<BlockState> getTileEntities() {
         open();
@@ -486,7 +486,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         };
     }
 
-    // Rust grows the tree on the lent chunks, so the copies here go back first and load again after.
+    // Rust grows the tree on the lent chunks.
     @Override
     public boolean generateTree(Location location, Random random, TreeType type) {
         int x = location.getBlockX();
@@ -713,7 +713,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return false;
     }
 
-    // Walks the blocks the segment passes and tests their boxes, ignoring fluids.
+    // Walks the blocks the segment passes and tests their boxes.
     @Override
     public boolean lineOfSightExists(Location from, Location to) {
         Vector start = from.toVector();
@@ -756,7 +756,7 @@ final class GenLimitedRegion extends AbstractLimitedRegion {
         return true;
     }
 
-    /** Returns the block entity data stored for a block, for tests. */
+    /** Returns the block entity data stored for a block. */
     @Nullable Map<String, Object> tileData(int x, int y, int z) {
         RegionStore.Tile t = extras(chunkIndex(x, z)).tiles.get(RegionStore.key(x, y, z));
         return t == null ? null : t.data;

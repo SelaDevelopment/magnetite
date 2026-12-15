@@ -1,4 +1,4 @@
-// In process checks of melee combat and enchantment effects with vanilla numbers, no bots.
+// In process checks of melee combat and enchantment effects with vanilla numbers.
 
 use super::{Arena, player_attack};
 use crate::game::GameEntity;
@@ -8,7 +8,7 @@ use magnetite_entity::enchant_fx::enchanted_stack;
 use magnetite_entity::{Aabb, Effect, Vec3};
 use magnetite_protocol::types::ItemStack;
 
-// A flat world with players at spawn, their ids and the feet level of the ground.
+// A flat world with players at spawn.
 pub(super) fn world(name: &str, players: usize) -> (TestServer, Vec<i32>, f64) {
     let mut s = TestServer::new(&format!("combat-{name}"));
     s.join(0, players, false);
@@ -31,7 +31,7 @@ pub(super) fn player(s: &mut TestServer, id: i32) -> &mut GameEntity {
     s.game.entities.get_mut(id).expect("player")
 }
 
-// Puts a player at a spot facing along x, standing, charged and holding an item.
+// Puts a player at a spot facing along x.
 pub(super) fn ready(s: &mut TestServer, id: i32, at: Vec3, held: ItemStack) {
     let p = player(s, id);
     p.pos = at;
@@ -70,7 +70,7 @@ pub(super) fn health(s: &mut TestServer, id: i32) -> f32 {
     }
 }
 
-// A player hits a target with the whole world as the arena, then the effects run.
+// A player hits a target with the whole world as the arena.
 pub(super) fn hit(s: &mut TestServer, id: i32, target: i32) -> (bool, Vec<Effect>) {
     let mut fx = Vec::new();
     let landed = {
@@ -162,9 +162,9 @@ fn diamond_sword_with_sharpness_five_on_a_zombie() {
     let before = health(&mut s, z);
     let (landed, fx) = hit(&mut s, pid, z);
     assert!(landed);
-    // Seven for the sword and three for sharpness, then the zombie armor.
+    // Seven for the sword and three for sharpness.
     assert_lost(&mut s, z, before, after_zombie_armor(7.0 + 3.0));
-    // A full strength sword hit on the ground sweeps, so the sweep sound replaces the strong one.
+    // A full strength sword hit on the ground sweeps.
     assert!(has_sound(&fx, "minecraft:entity.player.attack.sweep"));
     assert!(!has_sound(&fx, "minecraft:entity.player.attack.strong"));
     // The magic sparks of an enchanted hit go to the attacker and its trackers.
@@ -226,7 +226,7 @@ fn a_half_charged_hit_is_weaker() {
         enchanted_stack("diamond_sword", &[]),
     );
     let p = player(&mut s, pid);
-    // A diamond sword swings at one point six per second, twelve and a half ticks.
+    // A diamond sword swings at one point six per second.
     let delay = crate::combat::strength_delay(p);
     assert_eq!(delay, (1.0 / (4.0f64 - 2.4000000953674316) * 20.0) as f32);
     crate::survival::state(p).expect("state").melee.ticker = 6;
@@ -300,7 +300,7 @@ fn knockback_two_adds_a_full_block_of_push() {
     ready(&mut s, pid, Vec3::new(0.5, y, 0.5), sword);
     let cow = mob(&mut s, "minecraft:cow", Vec3::new(2.5, y, 0.5));
     hit(&mut s, pid, cow);
-    // The hurt knockback gives four tenths, knockback two then adds one.
+    // The hurt knockback gives four tenths.
     let v = s.game.entities.get_mut(cow).expect("cow").vel;
     assert!((v.x - 1.2).abs() < 1.0e-6, "{v:?}");
     assert!((v.y - 0.4).abs() < 1.0e-6, "{v:?}");
@@ -330,7 +330,7 @@ fn a_mace_smash_from_ten_blocks() {
     let mace = enchanted_stack("mace", &[]);
     ready(&mut s, pid, Vec3::new(0.5, y + 2.0, 0.5), mace);
     let p = player(&mut s, pid);
-    // A mace swings at six tenths per second, a full swing takes thirty four ticks.
+    // A mace swings at six tenths per second.
     assert_eq!(
         crate::combat::strength_delay(p),
         (1.0 / (4.0f64 - 3.4000000953674316) * 20.0) as f32
@@ -345,7 +345,7 @@ fn a_mace_smash_from_ten_blocks() {
     let near = mob(&mut s, "minecraft:cow", Vec3::new(4.0, y, 0.5));
     let before = health(&mut s, golem);
     let (_, fx) = hit(&mut s, pid, golem);
-    // Six base, twenty four for ten blocks of fall, then the critical hit.
+    // Six base.
     assert_eq!(before - health(&mut s, golem), (6.0 + 24.0) * 1.5);
     assert!(has_sound(&fx, "minecraft:item.mace.smash_ground_heavy"));
     let p = player(&mut s, pid);
@@ -471,7 +471,7 @@ fn breach_strips_armor_from_the_hit() {
     // Eight armor and two toughness keep a fifth and a bit of seven damage.
     let real = (8.0f32 - 7.0 / (2.0 + 2.0 / 4.0)).clamp(8.0 * 0.2, 20.0);
     assert_lost(&mut s, b, before, 7.0 * (1.0 - real / 25.0));
-    // Breach four takes away sixty percent of the armor share, down to none here.
+    // Breach four takes away sixty percent of the armor share.
     let p = player(&mut s, b);
     crate::survival::state(p).expect("state").invul = 0;
     ready(
@@ -497,7 +497,7 @@ fn a_zombie_swings_its_enchanted_sword() {
         .set_equipment(0, sword);
     let golem = mob(&mut s, "minecraft:iron_golem", Vec3::new(2.0, y, 0.5));
     let before = health(&mut s, golem);
-    // Three for the zombie and six for the sword, the goal works that out.
+    // Three for the zombie and six for the sword.
     crate::combat::mob_melee(&mut s.game, z, golem, 9.0);
     assert_eq!(
         before - health(&mut s, golem),
@@ -527,13 +527,13 @@ fn attack_strength_follows_ticks_swings_and_item_changes() {
             .melee
             .ticker
     };
-    // The new sword reset the ticker, the ticks then add up.
+    // The new sword reset the ticker.
     assert_eq!(t(&mut s), 0);
     for _ in 0..5 {
         s.tick();
     }
     assert_eq!(t(&mut s), 5);
-    // Damage on the same item keeps the charge, another item resets it.
+    // Damage on the same item keeps the charge.
     let p = player(&mut s, pid);
     let mut worn = enchanted_stack("diamond_sword", &[]);
     magnetite_entity::enchant_fx::set_damage(&mut worn, 3);
@@ -681,7 +681,7 @@ fn frost_walker_freezes_a_disk_of_water() {
     let ice = |x: i32, z: i32| {
         magnetite_block::state::is(reader.block(x, surface, z), "minecraft:frosted_ice")
     };
-    // Radius four for frost walker two, the center block stays inside.
+    // Radius four for frost walker two.
     assert!(ice(0, 0) && ice(3, 0) && ice(0, -3) && ice(2, 2));
     assert!(!ice(4, 0) && !ice(3, 3), "outside the disk");
 }
@@ -935,7 +935,7 @@ fn a_data_pack_enchantment_adds_its_damage_to_a_hit() {
     let z = mob(&mut s, "minecraft:zombie", Vec3::new(2.0, y, 0.5));
     let before = health(&mut s, z);
     let (_, fx) = hit(&mut s, pid, z);
-    // Nine for the iron axe and four from the pack enchantment, with magic sparks.
+    // Nine for the iron axe and four from the pack enchantment.
     assert_lost(&mut s, z, before, after_zombie_armor(9.0 + 4.0));
     let sparks = fx.iter().any(|f| match f {
         Effect::Tracking { id, packet } => *id == pid && packet.last() == Some(&2),
@@ -1017,7 +1017,7 @@ fn a_kill_opens_the_whole_inventory_of_the_killer_to_slots_entries() {
     let table = serde_json::json!({"pools": [slots("attacker"), slots("attacking_player")]});
     let emerald = magnetite_inventory::stack::item_id("minecraft:emerald");
     let mut found = Vec::new();
-    // Another test server may load its own tables meanwhile, so a wiped table gets another go.
+    // Another test server may load its own tables meanwhile.
     for _ in 0..20 {
         ready(
             &mut s,

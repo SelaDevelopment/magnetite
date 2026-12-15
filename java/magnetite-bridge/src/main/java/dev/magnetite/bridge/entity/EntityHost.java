@@ -4,7 +4,7 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import org.jspecify.annotations.Nullable;
 
-/** The common entity host calls 121 to 124, sharing record layout and actions with PlayerHost. */
+/** The common entity host calls 121 to 124. */
 final class EntityHost {
 
     static final int READ = 121;
@@ -66,7 +66,7 @@ final class EntityHost {
     private EntityHost() {
     }
 
-    /** Reads the record of an entity, or null when it cannot be read now. */
+    /** Reads the record of an entity. */
     static long @Nullable [] read(int id) {
         HostCall.Result r = HostCall.call(READ, 0, new Wire.Writer().i32(id).toBytes());
         if (!r.ok()) {
@@ -90,7 +90,7 @@ final class EntityHost {
         write(id, field, bit << 1 | (on ? 1 : 0));
     }
 
-    /** Asks for an action, with optional extra bytes and numbers. */
+    /** Asks for an action. */
     static void action(int id, int kind, byte[] item, long... args) {
         Wire.Writer w = new Wire.Writer().i32(id).i32(kind).i32(args.length);
         for (long a : args) {

@@ -48,7 +48,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
-/** Routes frames through real channels, with a recording sink. */
+/** Routes frames through real channels. */
 class PlayerChannelTest {
 
     private static final Key KEY = Key.key("test", "injector");
@@ -249,7 +249,7 @@ class PlayerChannelTest {
             Emit fault = next(id);
             assertEquals(FrameSink.FAULT, fault.kind());
             assertEquals("java.lang.IllegalStateException: boom", new String(fault.frames().get(0), StandardCharsets.UTF_8));
-            // The disconnect packet Rust sends next still passes, then Rust closes.
+            // The disconnect packet Rust sends next still passes.
             PlayerChannels.frames(id, PlayerChannels.FOR_CLIENT, pack(arena, new byte[] {29}));
             Emit out = next(id);
             assertEquals(FrameSink.TO_CLIENT, out.kind(), "the second frame of the batch was not read");
@@ -283,7 +283,7 @@ class PlayerChannelTest {
     private record Message(byte[] bytes) {
     }
 
-    // A layer whose packets are plain messages, always in the play phase.
+    // A layer whose packets are plain messages.
     private static final class MessageLayer implements PacketLayer, PacketLayer.Session {
 
         @Override

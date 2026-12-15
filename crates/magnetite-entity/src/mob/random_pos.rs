@@ -6,7 +6,7 @@ use crate::gameevent::containing;
 use crate::math::{Rng, Vec3};
 use magnetite_data::blocks;
 
-/// Half a turn to either side of a direction, the angle the away and towards searches allow.
+/// Half a turn to either side of a direction.
 pub(crate) const HALF_PI: f64 = 1.5707963705062866;
 
 /// Blocks a search may settle on.
@@ -103,7 +103,7 @@ pub(crate) fn pick<P>(
     best.map(bottom_center)
 }
 
-/// How much a monster likes a block, the darker the better.
+/// How much a monster likes a block.
 pub(crate) fn monster_value(level: &impl Level, p: [i32; 3]) -> f64 {
     0.5 - f64::from(level.brightness(p[0], p[1], p[2]))
 }

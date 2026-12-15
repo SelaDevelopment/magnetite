@@ -16,17 +16,17 @@ pub(crate) struct Placement {
     pub rotation: Rotation,
     /// Template entities stay out.
     pub ignore_entities: bool,
-    /// Shapes are right already, so no neighbour shape updates follow.
+    /// Shapes are right already.
     pub known_shape: bool,
-    /// Integrity of a block rot processor sharing one random, none for a whole placement.
+    /// Integrity of a block rot processor sharing one random.
     pub integrity: Option<f32>,
-    /// Seed of the randoms, zero takes the clock.
+    /// Seed of the randoms.
     pub seed: i64,
     /// Vanilla setBlock flags.
     pub flags: u32,
 }
 
-/// Random of a seed, the clock for seed zero.
+/// Random of a seed.
 pub(crate) fn create_random(seed: i64) -> LegacyRandomSource {
     let s = if seed == 0 {
         std::time::SystemTime::now()
@@ -38,10 +38,10 @@ pub(crate) fn create_random(seed: i64) -> LegacyRandomSource {
     LegacyRandomSource::new(s)
 }
 
-/// A block a template places, with its position, state and block entity data.
+/// A block a template places.
 pub(crate) type Placed = (Pos, u32, Option<Compound>);
 
-/// The palette a placement uses and its blocks after the block rot processor, in placement order.
+/// The palette a placement uses and its blocks after the block rot processor.
 pub(crate) fn processed(t: &Template, origin: Pos, p: &Placement) -> (usize, Vec<Placed>) {
     if t.palettes.is_empty() {
         return (0, Vec::new());
@@ -131,7 +131,7 @@ fn shapes_at_edge(level: &mut dyn Level, placed: &[Pos], fl: u32) {
     }
 }
 
-/// Places a template at an origin, false when it has nothing to place.
+/// Places a template at an origin.
 pub(crate) fn place(game: &mut Game, t: &Template, origin: Pos, p: &Placement) -> bool {
     if t.palettes.is_empty() {
         return false;
@@ -168,7 +168,7 @@ pub(crate) fn place(game: &mut Game, t: &Template, origin: Pos, p: &Placement) -
                 for k in ["id", "x", "y", "z"] {
                     data.shift_remove(k);
                 }
-                // The seed is drawn for every container, a container without a table drops it.
+                // The seed is drawn for every container.
                 if randomizable(&be.kind) {
                     let seed = loot.next_long();
                     if data.contains_key("LootTable") {
@@ -291,7 +291,7 @@ fn hanging(d: Dir, mirror: Mirror, rot: Rotation) -> Dir {
     if flip { d.opposite() } else { d }
 }
 
-// Painting facing values in 2D data order, south west north east.
+// Painting facing values in 2D data order.
 const PLANE_2D: [Dir; 4] = [Dir::South, Dir::West, Dir::North, Dir::East];
 
 /// Turns the saved data of a template entity for its new place.

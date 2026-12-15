@@ -5,7 +5,7 @@ pub const TILE_CHUNKS: i32 = 4;
 /// Halo width in chunks around each tile.
 pub const HALO: i32 = 2;
 
-// Same color tiles are one tile apart, so two halos must fit in one tile width.
+// Same color tiles are one tile apart.
 const _: () = assert!(2 * HALO <= TILE_CHUNKS);
 
 /// Tile coordinates.

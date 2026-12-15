@@ -51,7 +51,7 @@ fn status_number(s: BoatStatus) -> i64 {
     }
 }
 
-// The custom drawn block of a minecart, zero for none.
+// The custom drawn block of a minecart.
 fn cart_block(e: &GameEntity) -> i32 {
     match e.meta.get(CART_BLOCK) {
         Some(MetaValue::OptionalBlockState(s)) => *s,
@@ -59,7 +59,7 @@ fn cart_block(e: &GameEntity) -> i32 {
     }
 }
 
-// Loot table, seed and Paper refill data of a container entity, kept with the saved fields.
+// Loot table, seed and Paper refill data of a container entity.
 fn read_loot(e: &GameEntity, key: &str) -> Option<Prop> {
     let rest = e.nbt_rest.as_deref();
     Some(match key {
@@ -92,7 +92,7 @@ pub(crate) fn sealed(e: &GameEntity) -> bool {
     held.is_some_and(|r| r.contains_key("LootTable"))
 }
 
-/// Rolls the loot a chest vehicle still holds back, with the advancement trigger of the player opening it.
+/// Rolls the loot a chest vehicle still holds back.
 pub(crate) fn unpack(e: &mut GameEntity, opener: Option<&mut GameEntity>) {
     if !sealed(e) {
         return;
@@ -140,7 +140,7 @@ fn write_loot(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
     Some(Prop::None)
 }
 
-/// One property of an entity of the ext module, none when it has no such property.
+/// One property of an entity of the ext module.
 pub(crate) fn read_ext(e: &GameEntity, x: &Ext, key: &str) -> Option<Prop> {
     match x {
         Ext::Boat(b) => {
@@ -604,7 +604,7 @@ fn apply_firework(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<
 
 fn apply_eye(e: &mut GameEntity, key: &str, v: &Prop) -> Option<Prop> {
     if key == "eye_signal" {
-        // Aims, so a far target turns into a point twelve blocks away.
+        // Aims.
         e.signal_eye(vec_of(v)?);
         return Some(Prop::None);
     }
@@ -655,7 +655,7 @@ fn apply_missile(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<P
         },
         Missile::Cushion(c) => match key {
             "cushion_color" => {
-                // The dye id, which drives the dropped item and the synched color.
+                // The dye id.
                 *c = (v.int()? & 15) as u8;
                 color = Some(i32::from(*c));
             }
@@ -670,7 +670,7 @@ fn apply_missile(e: &mut GameEntity, key: &str, v: &Prop, ctx: &Ctx) -> Option<P
     Some(Prop::None)
 }
 
-/// The slots of a minecart or boat with a chest, none for other entities.
+/// The slots of a minecart or boat with a chest.
 pub(crate) fn container_items(e: &GameEntity) -> Option<Vec<ItemStack>> {
     match e.ext()? {
         Ext::Boat(b) if b.chest => Some(b.items.clone()),
@@ -696,7 +696,7 @@ impl BlockView for Blocks<'_> {
     }
 }
 
-// One block of a view, the rest air.
+// One block of a view.
 struct One<'a, V: BlockView>(&'a V, [i32; 3]);
 
 impl<V: BlockView> BlockView for One<'_, V> {
@@ -739,7 +739,7 @@ fn attached_blocks(game: &mut Game, id: i32) -> Option<Prop> {
     })
 }
 
-// Turns a frame or painting, back again when it cannot hang there unless forced.
+// Turns a frame or painting.
 fn set_facing(game: &mut Game, id: i32, v: &Prop) -> Option<Prop> {
     let n = numbers(v.text()?)?;
     let (dir, force) = (*n.first()? as u8, n.get(1).is_some_and(|f| *f != 0.0));
@@ -771,7 +771,7 @@ fn survives(game: &mut Game, id: i32, dim: u8) -> bool {
     .unwrap_or(false)
 }
 
-// Block reads of any world through the main window, for an entity not in the world yet.
+// Block reads of any world through the main window.
 struct WorldBlocks(u8);
 
 impl BlockView for WorldBlocks {
@@ -789,7 +789,7 @@ impl BlockView for WorldBlocks {
 /// Runs a world write on an entity still in the spawn queue. None for a plain property.
 pub(crate) fn act_queued(e: &mut GameEntity, dim: u8, key: &str, v: &Prop) -> Option<Option<Prop>> {
     match key {
-        // Not in the world yet, so the item goes in without a sound.
+        // Not in the world yet.
         "frame_item_sound" => Some(v.item().and_then(|item| {
             let mut quiet = Vec::new();
             e.set_frame_item(item, false, &mut quiet)
@@ -800,7 +800,7 @@ pub(crate) fn act_queued(e: &mut GameEntity, dim: u8, key: &str, v: &Prop) -> Op
     }
 }
 
-// Turns a frame or painting of the spawn queue, back again when it cannot hang unless forced.
+// Turns a frame or painting of the spawn queue.
 fn facing_queued(e: &mut GameEntity, dim: u8, v: &Prop) -> Option<Prop> {
     let n = numbers(v.text()?)?;
     let (dir, force) = (*n.first()? as u8, n.get(1).is_some_and(|f| *f != 0.0));
@@ -820,7 +820,7 @@ fn facing_queued(e: &mut GameEntity, dim: u8, v: &Prop) -> Option<Prop> {
     Some(flag(false))
 }
 
-// Changes the variant of a painting, back again when it does not fit unless forced.
+// Changes the variant of a painting.
 fn set_art(game: &mut Game, id: i32, v: &Prop) -> Option<Prop> {
     let s = v.text()?;
     let (name, force) = match s.rsplit_once(',') {
@@ -857,7 +857,7 @@ fn set_art(game: &mut Game, id: i32, v: &Prop) -> Option<Prop> {
     Some(flag(false))
 }
 
-/// Runs a write that needs the whole game, none when the key is a plain property.
+/// Runs a write that needs the whole game.
 pub(crate) fn act(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Option<Prop>> {
     Some(match key {
         "attached_blocks" => attached_blocks(game, id),
@@ -987,7 +987,7 @@ fn retrieve(game: &mut Game, id: i32, v: &Prop) -> Option<Prop> {
 }
 
 impl Ctx {
-    /// The id of the other entity a write named, none for minus one or an unknown entity.
+    /// The id of the other entity a write named.
     pub(crate) fn other_id(&self, id: i32) -> Option<i32> {
         self.other.filter(|o| o.id == id && id >= 0).map(|o| o.id)
     }

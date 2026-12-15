@@ -36,10 +36,10 @@ public abstract class TileAccess {
     /** Returns the state plugins hold. */
     protected abstract BlockState state();
 
-    /** Returns the block entity data of the state, for callers that change it. */
+    /** Returns the block entity data of the state. */
     protected abstract Map<String, Object> data();
 
-    /** Marks the data changed, so the next update writes it. */
+    /** Marks the data changed. */
     protected abstract void changed();
 
     /** Returns the block data of the state. */
@@ -48,7 +48,7 @@ public abstract class TileAccess {
     /** Changes the block data of the state. */
     protected abstract void block(BlockData data);
 
-    /** Returns the world of the state, or null without one. */
+    /** Returns the world of the state. */
     protected abstract @Nullable World world();
 
     /** Returns the block x. */
@@ -63,10 +63,10 @@ public abstract class TileAccess {
     /** Tells whether the state belongs to a block in a world. */
     protected abstract boolean placed();
 
-    /** Returns the Rust id of the world that live actions reach, minus one when there is none. */
+    /** Returns the Rust id of the world that live actions reach. */
     protected abstract int live();
 
-    /** Returns the inventory of the block, or the one of the snapshot. */
+    /** Returns the inventory of the block. */
     protected abstract @Nullable Inventory inventory(boolean snapshot);
 
     final Map<String, Object> notes() {
@@ -78,7 +78,7 @@ public abstract class TileAccess {
         to.notes.putAll(notes);
     }
 
-    /** Returns the plugin data of the block entity, saved in its PublicBukkitValues. */
+    /** Returns the plugin data of the block entity. */
     public final PersistentDataContainer container() {
         MagnetitePersistentDataContainer known = container;
         if (known != null) {
@@ -105,7 +105,7 @@ public abstract class TileAccess {
         return new Location(placed() ? world() : null, x, y, z);
     }
 
-    /** Returns the path of the block key, such as chest. */
+    /** Returns the path of the block key. */
     final String path() {
         return block().getMaterial().getKey().getKey();
     }
@@ -147,7 +147,7 @@ public abstract class TileAccess {
         return data().get(key) instanceof List<?> l ? new ArrayList<>(l) : new ArrayList<>();
     }
 
-    /** Returns four numbers of an int array, zero where one is missing. */
+    /** Returns four numbers of an int array. */
     final int[] four(String key) {
         int[] out = new int[4];
         if (data().get(key) instanceof int[] saved) {
@@ -156,7 +156,7 @@ public abstract class TileAccess {
         return out;
     }
 
-    /** Returns the compound under a key, made and kept when missing. */
+    /** Returns the compound under a key. */
     @SuppressWarnings("unchecked")
     final Map<String, Object> child(String key) {
         if (data().get(key) instanceof Map<?, ?> m) {
@@ -167,7 +167,7 @@ public abstract class TileAccess {
         return made;
     }
 
-    /** Returns the compound under a key, empty and unconnected when missing. */
+    /** Returns the compound under a key. */
     @SuppressWarnings("unchecked")
     final Map<String, Object> peek(String key) {
         return data().get(key) instanceof Map<?, ?> m ? (Map<String, Object>) m : Nbt.compound();
@@ -227,7 +227,7 @@ public abstract class TileAccess {
         return out;
     }
 
-    /** Returns the data of the block entity in the world now, or null without one. */
+    /** Returns the data of the block entity in the world now. */
     final @Nullable Map<String, Object> now() {
         if (!placed() || live() < 0) {
             return null;
@@ -247,14 +247,14 @@ public abstract class TileAccess {
         return new Wire.Writer().i32(action.ordinal()).i32(x()).i32(y()).i32(z()).i32(argument);
     }
 
-    /** Throws in a limited region, where no block acts. */
+    /** Throws in a limited region. */
     final void requireLive() {
         if (placed() && live() < 0) {
             throw new IllegalStateException("This operation is not supported during world generation");
         }
     }
 
-    /** Runs a live action and returns its answer, or null when the block cannot act. */
+    /** Runs a live action and returns its answer. */
     final Wire.@Nullable Reader act(Wire.Writer input) {
         requireLive();
         if (!placed()) {

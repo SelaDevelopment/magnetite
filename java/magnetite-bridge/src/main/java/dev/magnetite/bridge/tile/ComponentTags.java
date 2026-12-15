@@ -19,7 +19,7 @@ public final class ComponentTags {
     private ComponentTags() {
     }
 
-    /** Returns a component as a saved tag, a string for plain text and the JSON structure otherwise. */
+    /** Returns a component as a saved tag. */
     public static Object toTag(Component c) {
         JsonElement json = JsonParser.parseString(Text.toJson(c));
         if (json instanceof JsonPrimitive p && p.isString()) {
@@ -69,7 +69,7 @@ public final class ComponentTags {
         return new JsonPrimitive(String.valueOf(tag));
     }
 
-    /** Returns the component of a saved tag, empty without one. */
+    /** Returns the component of a saved tag. */
     public static Component fromTag(@Nullable Object tag) {
         if (tag == null) {
             return Component.empty();

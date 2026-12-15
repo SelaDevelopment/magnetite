@@ -24,7 +24,7 @@ pub struct FireworkData {
     pub lifetime: i32,
     /// Entity the rocket is boosting.
     pub attached: Option<i32>,
-    /// Fired from a crossbow, flies straight.
+    /// Fired from a crossbow.
     pub shot_at_angle: bool,
 }
 
@@ -46,7 +46,7 @@ fn triangle(rng: &mut Rng, center: f64, spread: f64) -> f64 {
     center + spread * (rng.next_double() - rng.next_double())
 }
 
-/// A rocket at a position, free flying, attached to an entity or shot along a direction.
+/// A rocket at a position.
 #[allow(clippy::too_many_arguments)]
 pub fn new_firework(
     id: i32,

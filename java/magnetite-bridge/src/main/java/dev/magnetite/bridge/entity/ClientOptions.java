@@ -9,18 +9,18 @@ import java.util.function.IntFunction;
 import org.bukkit.inventory.MainHand;
 import org.jspecify.annotations.Nullable;
 
-/** Client options as Paper names them, built from the raw numbers the client sent. */
+/** Client options as Paper names them. */
 public final class ClientOptions {
 
     private ClientOptions() {
     }
 
-    /** The skin layers of a raw mask, cape first. */
+    /** The skin layers of a raw mask. */
     public static SkinParts skinParts(int raw) {
         return new Parts(raw & 0x7F);
     }
 
-    /** The chat visibility of a client id, full for unknown ids. */
+    /** The chat visibility of a client id. */
     public static ClientOption.ChatVisibility chat(int id) {
         return switch (id) {
             case 1 -> ClientOption.ChatVisibility.SYSTEM;
@@ -29,7 +29,7 @@ public final class ClientOptions {
         };
     }
 
-    /** The particle setting of a client id, 0 all, 1 decreased and 2 minimal. */
+    /** The particle setting of a client id. */
     public static ClientOption.ParticleVisibility particles(int id) {
         return switch (id) {
             case 1 -> ClientOption.ParticleVisibility.DECREASED;
@@ -38,12 +38,12 @@ public final class ClientOptions {
         };
     }
 
-    /** The main hand of a client id, 0 left and 1 right. */
+    /** The main hand of a client id. */
     public static MainHand hand(int id) {
         return id == 0 ? MainHand.LEFT : MainHand.RIGHT;
     }
 
-    /** Every option of one client information packet, by key, for the options change event. */
+    /** Every option of one client information packet. */
     public static Map<ClientOption<?>, Object> all(String locale, int view, int chat, boolean colors, int skin,
             int hand, boolean filtering, boolean listings, int particles) {
         Map<ClientOption<?>, Object> map = new IdentityHashMap<>();
@@ -59,7 +59,7 @@ public final class ClientOptions {
         return map;
     }
 
-    /** Reads one option from the raw text Rust keeps per info kind, null before any options. */
+    /** Reads one option from the raw text Rust keeps per info kind. */
     @SuppressWarnings("unchecked")
     public static <T> @Nullable T read(ClientOption<T> option, IntFunction<@Nullable String> raw) {
         Object value;

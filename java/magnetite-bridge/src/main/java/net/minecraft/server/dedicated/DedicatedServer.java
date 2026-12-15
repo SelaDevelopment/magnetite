@@ -1,10 +1,10 @@
-// Magnetite's own server object under the Minecraft name, ahead of Mojang's jar. Not Mojang code.
+// Magnetite's own server object under the Minecraft name. Not Mojang code.
 package net.minecraft.server.dedicated;
 
 import net.minecraft.server.MinecraftServer;
 import org.bukkit.craftbukkit.CraftServer;
 
-/** The concrete server object, held by the console field of the Bukkit server. */
+/** The concrete server object. */
 public class DedicatedServer extends MinecraftServer {
 
     /** Creates the server object. */

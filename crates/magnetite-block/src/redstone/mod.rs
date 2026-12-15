@@ -75,7 +75,7 @@ pub(crate) fn lookup(name: &str) -> Option<&'static dyn Behaviour> {
         .or_else(|| sculk::lookup(n))
 }
 
-/// Ticks a redstone block entity such as a hopper or a moving piston, true when handled.
+/// Ticks a redstone block entity such as a hopper or a moving piston.
 pub fn tick_block_entity(level: &mut dyn Level, pos: Pos, kind: &str) -> bool {
     match kind {
         "minecraft:hopper" => hopper::tick_hopper(level, pos),
@@ -175,7 +175,7 @@ pub fn control_input_signal(level: &dyn Level, pos: Pos, dir: Dir, only_diodes: 
     }
 }
 
-/// True when a face of the state covers the square from lo to hi of the face, in sixteenths.
+/// True when a face of the state covers the square from lo to hi of the face.
 pub fn face_covers(state: u32, dir: Dir, lo: f64, hi: f64) -> bool {
     let boxes = magnetite_data::blocks::collision_boxes(state);
     let (a1, a2) = match dir {
@@ -229,17 +229,17 @@ pub fn face_sturdy(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
     face_covers(level.block(pos), dir, 0.0, 1.0)
 }
 
-/// True when the face holds a rigid support, the middle twelve sixteenths.
+/// True when the face holds a rigid support.
 pub fn face_rigid(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
     face_covers(level.block(pos), dir, 0.125, 0.875)
 }
 
-/// True when the face holds a center support, the middle two sixteenths.
+/// True when the face holds a center support.
 pub fn face_center(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
     face_covers(level.block(pos), dir, 0.4375, 0.5625)
 }
 
-// Position order of a Java hash set of block positions, bucket by bucket.
+// Position order of a Java hash set of block positions.
 pub(crate) fn java_hash_order(mut list: Vec<Pos>) -> Vec<Pos> {
     let bucket = |p: &Pos| {
         let h = p[1]
@@ -261,7 +261,7 @@ pub fn analog_output_toward(level: &dyn Level, s: u32, pos: Pos, from: Dir) -> O
     analog_output(level, s, pos)
 }
 
-/// Comparator output of a block, from its behaviour or the generic block rules.
+/// Comparator output of a block.
 pub fn analog_output(level: &dyn Level, s: u32, pos: Pos) -> Option<i32> {
     if crate::blocks::util_is_shelf(s) {
         let f = state::prop(s, "facing")
@@ -293,7 +293,7 @@ pub fn analog_output(level: &dyn Level, s: u32, pos: Pos) -> Option<i32> {
     }
 }
 
-/// True when the block handles its own block events, so a failed event is not sent to clients.
+/// True when the block handles its own block events.
 pub fn owns_events(s: u32) -> bool {
     matches!(
         state::name(s),

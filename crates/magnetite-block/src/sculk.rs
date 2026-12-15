@@ -1,4 +1,4 @@
-// Sculk shriekers, sculk catalysts and the sculk spreader, plus the block listener entry points.
+// Sculk shriekers, sculk catalysts and the sculk spreader.
 
 use crate::behaviour::{Behaviour, PlaceContext};
 use crate::level::{Dir, Level, Pos, offset};
@@ -11,7 +11,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{BlockPos, Particle, ParticleOptions, PositionSource};
 use magnetite_world::BlockEntity;
 
-/// Work the game does for sculk blocks, it needs players and spawning.
+/// Work the game does for sculk blocks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SculkCall {
     /// A shrieker heard or felt a player.
@@ -30,7 +30,7 @@ pub enum SculkCall {
     },
 }
 
-/// Emits a game event at the center of a block, caused by an entity with an affected state.
+/// Emits a game event at the center of a block.
 pub fn game_event(
     level: &mut dyn Level,
     event: GameEvent,
@@ -66,7 +66,7 @@ pub fn listener_radius(kind: &str) -> Option<i32> {
     }
 }
 
-/// Listener radius of a block entity, a range a plugin set on a sensor goes first.
+/// Listener radius of a block entity.
 pub fn listener_range(be: &BlockEntity) -> Option<i32> {
     let usual = listener_radius(&be.kind)?;
     if !be.kind.ends_with("sculk_sensor") {
@@ -78,12 +78,12 @@ pub fn listener_range(be: &BlockEntity) -> Option<i32> {
     }
 }
 
-/// True for the sculk catalyst, which hears deaths closest first after the other listeners.
+/// True for the sculk catalyst.
 pub fn is_catalyst(kind: &str) -> bool {
     kind == "minecraft:sculk_catalyst"
 }
 
-/// A block listener hears an event, true when it took it.
+/// A block listener hears an event.
 pub fn hear(level: &mut dyn Level, pos: Pos, kind: &str, e: &Emission, time: i64) -> bool {
     match kind {
         "minecraft:sculk_sensor" | "minecraft:calibrated_sculk_sensor" => {
@@ -94,7 +94,7 @@ pub fn hear(level: &mut dyn Level, pos: Pos, kind: &str, e: &Emission, time: i64
     }
 }
 
-/// Ticks a sculk block entity, true when the kind is one.
+/// Ticks a sculk block entity.
 pub fn tick_block_entity(level: &mut dyn Level, pos: Pos, kind: &str) -> bool {
     match kind {
         "minecraft:sculk_sensor" | "minecraft:calibrated_sculk_sensor" => {
@@ -206,7 +206,7 @@ fn tick_shrieker(level: &mut dyn Level, pos: Pos) {
     let Some(v) = out.received else {
         return;
     };
-    // The player behind the shooter or the source, resolved by the game.
+    // The player behind the shooter or the source.
     let who = v.owner.or(v.source).map(|(id, _)| id);
     if let Some(player) = who {
         level.sculk(SculkCall::Shriek { pos, player });
@@ -287,7 +287,7 @@ pub struct Bloom {
     pub took_xp: bool,
 }
 
-/// Blooms a catalyst and spreads a charge from a block, false when no catalyst is there.
+/// Blooms a catalyst and spreads a charge from a block.
 pub fn catalyst_bloom(level: &mut dyn Level, pos: Pos, from: Pos, charge: i32) -> bool {
     let s = level.block(pos);
     if !state::is(s, "minecraft:sculk_catalyst") {
@@ -595,7 +595,7 @@ fn vein() -> u32 {
     state::default_of("minecraft:sculk_vein")
 }
 
-// Spread types of the vein spreaders, same position, same plane and wrap around.
+// Spread types of the vein spreaders.
 const ORDER_ALL: [u8; 3] = [0, 1, 2];
 const ORDER_SAME: [u8; 1] = [0];
 

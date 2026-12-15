@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.UUID;
 import org.jspecify.annotations.Nullable;
 
-/** Receives every upcall after the raw arguments are decoded. Runs on the Server thread, except pre login. */
+/** Receives every upcall after the raw arguments are decoded. Runs on the Server thread. */
 public interface UpcallHandler {
 
     /** Runs sync tasks of one tick. */
@@ -39,7 +39,7 @@ public interface UpcallHandler {
     /** Runs a console line. */
     int consoleCommand(String line);
 
-    /** Fires the async pre login event. Runs on a Rust login thread, not the Server thread. */
+    /** Fires the async pre login event. Runs on a Rust login thread. */
     @Nullable String preLogin(UUID uuid, String name, InetAddress address);
 
     /** Fires the login event before the player spawns. */
@@ -48,6 +48,6 @@ public interface UpcallHandler {
     /** An incoming custom payload. */
     void pluginMessage(int id, String channel, byte[] data);
 
-    /** A game event from Rust. The payload layout depends on the kind, see the ABI document. */
+    /** A game event from Rust. The payload layout depends on the kind. */
     byte[] event(int kind, byte[] payload);
 }

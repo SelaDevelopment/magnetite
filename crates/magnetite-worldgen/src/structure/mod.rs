@@ -54,7 +54,7 @@ pub trait PiecePlacer: Send + Sync + std::fmt::Debug {
         reference: Pos,
     );
 
-    /// Adds the saved fields of the piece in the vanilla format, false when it has none yet.
+    /// Adds the saved fields of the piece in the vanilla format.
     fn save(&self, _piece: &Piece, _tag: &mut magnetite_nbt::Compound) -> bool {
         false
     }
@@ -140,7 +140,7 @@ impl PiecesBuilder {
         }
     }
 
-    /// Moves the pieces below sea level, returns the shift.
+    /// Moves the pieces below sea level.
     pub fn move_below_sea_level(
         &mut self,
         sea_level: i32,
@@ -206,7 +206,7 @@ pub struct GenCtx<'a> {
     pub random: WorldgenRandom,
     pub chunk_x: i32,
     pub chunk_z: i32,
-    /// Biomes the structure may start in, none allows every biome like the place command.
+    /// Biomes the structure may start in.
     pub valid: Option<&'a BiomeSet>,
 }
 
@@ -379,7 +379,7 @@ impl<'a> GenCtx<'a> {
     }
 }
 
-/// Starts of one chunk, made once by the thread that claims the slot first.
+/// Starts of one chunk.
 #[derive(Default)]
 pub(crate) struct StartSlot {
     pub claimed: std::sync::atomic::AtomicBool,
@@ -392,13 +392,13 @@ type StartCache = HashMap<(i32, i32), Arc<StartSlot>>;
 pub struct SavedStarts {
     /// The saved structure data with its starts.
     pub structures: magnetite_nbt::Compound,
-    /// True when the chunk still runs the structure starts step, which replaces the saved starts it makes again.
+    /// True when the chunk still runs the structure starts step.
     pub rerun: bool,
-    /// Lowest and highest y a start made again has to fit in, the others keep the saved start.
+    /// Lowest and highest y a start made again has to fit in.
     pub limit: Option<(i32, i32)>,
 }
 
-/// Looks up the saved structure data of a chunk, none for a chunk whose starts come from the seed.
+/// Looks up the saved structure data of a chunk.
 pub type SavedStartsFn = dyn Fn(ChunkPos) -> Option<SavedStarts> + Send + Sync;
 
 /// Structure generator for one world generator.
@@ -418,7 +418,7 @@ pub struct Shared {
     heights: Mutex<HashMap<(i32, i32), Arc<beard::TerrainCell>>>,
 }
 
-// Made starts by chunk, with the lookup for chunks that bring saved ones.
+// Made starts by chunk.
 #[derive(Default)]
 struct Starts {
     cache: Mutex<StartCache>,
@@ -515,7 +515,7 @@ impl<'a> StructureGenerator<'a> {
         Defs::get()
     }
 
-    /// Ring positions of concentric ring placements, computed once.
+    /// Ring positions of concentric ring placements.
     pub fn ring_positions(&self) -> &[ChunkPos] {
         self.shared
             .rings
@@ -574,12 +574,12 @@ impl<'a> StructureGenerator<'a> {
         })
     }
 
-    /// Generates the start of one structure at a chunk, if valid.
+    /// Generates the start of one structure at a chunk.
     pub fn generate_start(&self, structure: usize, cx: i32, cz: i32) -> Option<StructureStart> {
         self.generate_start_in(structure, cx, cz, true)
     }
 
-    /// Generates a structure start, with the biome check off for the place command.
+    /// Generates a structure start.
     pub fn generate_start_in(
         &self,
         structure: usize,
@@ -631,7 +631,7 @@ impl<'a> StructureGenerator<'a> {
         let (cx, cz) = (pos.x, pos.z);
         let defs = self.defs();
         let mut out = Vec::new();
-        // A plugin generator is asked once per chunk, and only when a start could be there.
+        // A plugin generator is asked once per chunk.
         let mut allowed = None;
         for &si in &self.shared.active_sets {
             if skip(&defs.sets[si]) || !self.is_structure_chunk(si, cx, cz) {
@@ -672,12 +672,12 @@ impl<'a> StructureGenerator<'a> {
         out
     }
 
-    // The cache of made starts, locked once by callers that read many chunks.
+    // The cache of made starts.
     pub(crate) fn cached_lists(&self) -> std::sync::MutexGuard<'_, StartCache> {
         self.starts.cache.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    /// Starts of a chunk, generated once and shared.
+    /// Starts of a chunk.
     pub fn cached_starts(&self, pos: ChunkPos) -> Arc<Vec<Arc<StructureStart>>> {
         let slot = self
             .cached_lists()
@@ -689,7 +689,7 @@ impl<'a> StructureGenerator<'a> {
         slot.list.get_or_init(|| self.make_starts(pos)).clone()
     }
 
-    /// Reads the starts of older saved chunks through a lookup from now on, and forgets the ones already made.
+    /// Reads the starts of older saved chunks through a lookup from now on.
     pub fn set_saved_starts(&self, lookup: Arc<SavedStartsFn>) {
         *self.starts.saved.lock().unwrap_or_else(|e| e.into_inner()) = Some(lookup);
         self.cached_lists().clear();
@@ -709,7 +709,7 @@ impl<'a> StructureGenerator<'a> {
         Arc::new(list.into_iter().map(Arc::new).collect())
     }
 
-    // Starts of a saved chunk, with the ones its structure starts step makes again where they fit.
+    // Starts of a saved chunk.
     fn saved_starts(&self, pos: ChunkPos, saved: &SavedStarts) -> Vec<StructureStart> {
         let mut list = load::starts_from_nbt(self, &saved.structures);
         if !saved.rerun {
@@ -727,12 +727,12 @@ impl<'a> StructureGenerator<'a> {
         list
     }
 
-    /// Finds the nearest start of a structure around a block position, in chunks of radius.
+    /// Finds the nearest start of a structure around a block position.
     pub fn locate(&self, structure: &str, near: (i32, i32), radius: i32) -> Option<(i32, i32)> {
         placement::locate(self, structure, near, radius)
     }
 
-    /// Locates a structure, a start counts only when the check accepts its chunk.
+    /// Locates a structure.
     pub fn locate_with(
         &self,
         structure: &str,

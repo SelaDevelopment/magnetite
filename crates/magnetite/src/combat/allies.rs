@@ -13,7 +13,7 @@ fn team<'s>(teams: Option<&'s Scoreboard>, e: &GameEntity) -> Option<&'s str> {
     Some(t.name.as_str())
 }
 
-// Team of an entity known only by id, a player by its remembered name.
+// Team of an entity known only by id.
 fn team_by_id(teams: Option<&Scoreboard>, id: i32) -> Option<&str> {
     let name = crate::survival::damage::remembered_name(id)?;
     Some(teams?.team_of(&name)?.name.as_str())
@@ -91,7 +91,7 @@ fn considers(teams: Option<&Scoreboard>, me: &GameEntity, other: &GameEntity) ->
     same_team(teams, me, other)
 }
 
-// The illager rule toward an entity known only by id, which a vex owner always is.
+// The illager rule toward an entity known only by id.
 fn illager_considers_id(teams: Option<&Scoreboard>, me: &GameEntity, id: i32) -> bool {
     team(teams, me).is_some_and(|t| team_by_id(teams, id) == Some(t))
 }
@@ -110,7 +110,7 @@ pub(crate) fn can_harm(a: &Arena<'_>, attacker: &GameEntity, victim: &GameEntity
     harm_allowed(crate::survival::rules::pvp(), a.teams, &names.0, &names.1)
 }
 
-// Whether a victim player may be hurt by another, with the team rule of doTeamsAllowDamage.
+// Whether a victim player may be hurt by another.
 fn harm_allowed(pvp: bool, teams: Option<&Scoreboard>, victim: &str, attacker: &str) -> bool {
     if !pvp {
         return false;

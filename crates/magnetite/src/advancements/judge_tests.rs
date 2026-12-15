@@ -7,7 +7,7 @@ use serde_json::Value;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 
-// One judgement, tick, player, old hits, new hits.
+// One judgement.
 type Judged = (u64, i32, Vec<(String, String)>, Vec<(String, String)>);
 
 thread_local! {
@@ -32,7 +32,7 @@ pub(super) fn shadow(
 }
 
 impl Game {
-    // The judgement before the index, every criterion of the trigger in registry order.
+    // The judgement before the index.
     fn adv_hits_old(
         &self,
         id: i32,
@@ -110,7 +110,7 @@ fn words(v: &Value, out: &mut BTreeSet<String>) {
     }
 }
 
-// What a trigger is judged on, the names its criteria test with the kind of value they expect.
+// What a trigger is judged on.
 struct Shape {
     trigger: &'static str,
     keys: Vec<(&'static str, usize)>,
@@ -163,7 +163,7 @@ fn item(rng: &mut Rng, words: &[String]) -> ItemF {
     }
 }
 
-// A value of a kind, mostly from the words of the trigger.
+// A value of a kind.
 fn value(rng: &mut Rng, kind: usize, words: &[String], y: f64) -> Arg {
     let pos = |rng: &mut Rng| {
         [
@@ -224,7 +224,7 @@ fn judged_grants_match_the_old_path() {
             s.game.ensure_chunk(magnetite_world::ChunkPos::new(x, z));
         }
     }
-    // Biome cells and powder snow, so the location criteria have things to find.
+    // Biome cells and powder snow.
     let y = s.game.spawn[1];
     let biomes = magnetite_data::biomes::names();
     let mut cells = Vec::new();

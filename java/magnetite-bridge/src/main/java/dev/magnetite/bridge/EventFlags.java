@@ -5,7 +5,7 @@ import java.lang.foreign.ValueLayout;
 import java.lang.invoke.VarHandle;
 import java.util.Objects;
 
-/** One flag byte per event kind, shared with Rust. */
+/** One flag byte per event kind. */
 public final class EventFlags {
 
     /** At least one listener exists. */
@@ -14,7 +14,7 @@ public final class EventFlags {
     /** At least one listener belongs to a legacy plugin that must run on the Server thread. */
     public static final byte HAS_LEGACY = 2;
 
-    /** A listener may cancel or change the result, so Rust must wait for it. */
+    /** A listener may cancel or change the result. */
     public static final byte NEEDS_RESULT = 4;
 
     private static final VarHandle FLAG = ValueLayout.JAVA_BYTE.varHandle();

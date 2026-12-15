@@ -15,11 +15,11 @@ use tokio::sync::mpsc;
 pub trait Pipelines: Send + Sync {
     /// Offers a new connection to plugins. True when a verdict follows through emit.
     fn open(&self, id: u64, remote: SocketAddr, local: SocketAddr) -> bool;
-    /// Frames from the client, after decryption and decompression.
+    /// Frames from the client.
     fn inbound(&self, id: u64, batch: &[u8]);
-    /// Frames for the client, before compression and encryption.
+    /// Frames for the client.
     fn outbound(&self, id: u64, batch: &[u8]);
-    /// A connection event, ordered after the frames sent before it.
+    /// A connection event.
     fn event(&self, id: u64, event: PipeEvent);
 }
 
@@ -28,30 +28,30 @@ pub trait Pipelines: Send + Sync {
 pub enum PipeEvent {
     /// The server ends the connection.
     Close,
-    /// Compression starts with this threshold, none turns it off.
+    /// Compression starts with this threshold.
     Compression(Option<usize>),
     /// Encryption starts.
     Encryption,
-    /// The connection enters the play phase, after the frames sent before.
+    /// The connection enters the play phase.
     Play,
 }
 
-/// Emit kind, the open verdict with value 1 when hooked.
+/// The open verdict with value 1 when hooked.
 pub const EMIT_OPENED: i32 = 0;
-/// Emit kind, frames for the server.
+/// Frames for the server.
 pub const EMIT_TO_SERVER: i32 = 1;
-/// Emit kind, frames for the client.
+/// Frames for the client.
 pub const EMIT_TO_CLIENT: i32 = 2;
-/// Emit kind, compression starts here with the threshold as value, negative turns it off.
+/// Compression starts here with the threshold as value.
 pub const EMIT_COMPRESSION: i32 = 3;
-/// Emit kind, encryption starts here.
+/// Encryption starts here.
 pub const EMIT_ENCRYPTION: i32 = 4;
-/// Emit kind, the pipeline closed.
+/// The pipeline closed.
 pub const EMIT_CLOSED: i32 = 5;
-/// Emit kind, a handler failed. The pipeline waits for the disconnect and close.
+/// A handler failed. The pipeline waits for the disconnect and close.
 pub const EMIT_FAULT: i32 = 6;
 
-/// A plugin handler failed with this cause, the Java exception text.
+/// A plugin handler failed with this cause.
 #[derive(Debug)]
 pub struct PipeFault(pub String);
 
@@ -76,12 +76,12 @@ pub(crate) enum Down {
     Frames(Vec<u8>),
     Compression(Option<usize>),
     Encryption,
-    // The server side gave up, close soon even without an answer.
+    // The server side gave up.
     Deadline,
     Close,
 }
 
-/// One hooked connection, shared by the session, the socket writer and the plugin pipeline.
+/// One hooked connection.
 pub(crate) struct Wire {
     id: u64,
     pipes: Arc<dyn Pipelines>,
@@ -97,7 +97,7 @@ type Shard = Mutex<HashMap<u64, Arc<Wire>>>;
 static WIRES: LazyLock<[Shard; SHARDS]> =
     LazyLock::new(|| std::array::from_fn(|_| Mutex::new(HashMap::new())));
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
-// Batches handed to plugin pipelines, for checks that unhooked connections never come here.
+// Batches handed to plugin pipelines.
 static ROUTED: AtomicU64 = AtomicU64::new(0);
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
@@ -114,7 +114,7 @@ fn forget(id: u64) {
     shard(id).lock().remove(&id);
 }
 
-/// Batches of frames handed to plugin pipelines since the start, in both directions.
+/// Batches of frames handed to plugin pipelines since the start.
 pub fn routed_batches() -> u64 {
     ROUTED.load(Ordering::Relaxed)
 }
@@ -129,7 +129,7 @@ pub(crate) fn forget_wire(wire: &Wire) {
     forget(wire.id);
 }
 
-// A wire for a connection that is already open, registered so pipeline output finds it.
+// A wire for a connection that is already open.
 pub(crate) fn late_wire(
     pipes: &Arc<dyn Pipelines>,
     id: u64,
@@ -153,7 +153,7 @@ pub(crate) fn late_wire(
     (wire, up_rx, down_rx)
 }
 
-/// Hands pipeline output to its connection. Returns 0, or minus one when the connection is gone.
+/// Hands pipeline output to its connection.
 pub fn emit(id: u64, kind: i32, value: i64, data: &[u8]) -> i32 {
     let Some(wire) = find(id) else {
         return -1;
@@ -296,7 +296,7 @@ pub(crate) async fn attach(
     (r.hooked(wire.clone(), up_rx), Writer::wire(wire))
 }
 
-// Writes what leaves the pipeline to the socket, applying codec changes in the frame order.
+// Writes what leaves the pipeline to the socket.
 pub(crate) async fn socket_writer(
     mut w: Writer,
     mut rx: mpsc::UnboundedReceiver<Down>,
@@ -458,7 +458,7 @@ mod tests {
         for hook in [false, true] {
             let ((mut sr, _sw), (_cr, mut cw)) = pair(hook, false).await;
             sr.compress_after(3, 4);
-            // The last two frames hold their uncompressed length first, zero for a short one.
+            // The last two frames hold their uncompressed length first.
             cw.push_raw(&[2, 8]);
             cw.push_raw(&[3]);
             cw.push_raw(&[0, 6, 1]);

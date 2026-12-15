@@ -1,4 +1,4 @@
-// Packets shared by configuration and play, plus the remaining configuration packets.
+// Packets shared by configuration and play.
 
 use crate::samples::{Sample, add};
 use crate::types::ByteArray;
@@ -84,7 +84,7 @@ crate::state_copies!("Asks the client for a cookie." {
 crate::state_copies!("Cookie sent back by the client." {
     /// Cookie key.
     key: String,
-    /// Cookie data, absent if unknown.
+    /// Cookie data.
     payload: Option<ByteArray>,
 } =>
     CookieResponseConfig Configuration Serverbound sb::COOKIE_RESPONSE;
@@ -128,7 +128,7 @@ crate::state_copies!("Post processing effects to apply." {
 );
 
 crate::state_copies!("Removes a resource pack or all of them." {
-    /// Pack id, none for all.
+    /// Pack id.
     id: Option<Uuid>,
 } =>
     ResourcePackPopConfig Configuration Clientbound cb::RESOURCE_PACK_POP;
@@ -139,7 +139,7 @@ crate::state_copies!("Offers a resource pack." {
     id: Uuid,
     /// Download url.
     url: String,
-    /// Sha1 hash in hex, up to 40 chars.
+    /// Sha1 hash in hex.
     #[mc(max = 40)]
     hash: String,
     /// Client must accept it.
@@ -177,7 +177,7 @@ crate::state_copies!("Moves the client to another server." {
 crate::state_copies!("Client resource pack status." {
     /// Pack id.
     id: Uuid,
-    /// 0 loaded, 1 declined, 2 failed download, 3 accepted, 4 downloaded, 5 invalid url, 6 failed reload, 7 discarded.
+    /// 0 loaded.
     #[mc(varint)]
     action: i32,
 } =>
@@ -210,7 +210,7 @@ empty_packet!(
 );
 packet!(ResetChat, Configuration, Clientbound, cb::RESET_CHAT);
 
-/// Dialog as inline NBT, a notice with one text.
+/// Dialog as inline NBT.
 pub(crate) fn sample_dialog_tag() -> Tag {
     Tag::Compound(magnetite_nbt::compound! {
         "type" => "minecraft:notice",

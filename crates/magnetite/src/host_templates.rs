@@ -1,4 +1,4 @@
-// Op 138 of the ABI 4 host call, the structure templates behind the Bukkit structure manager.
+// Op 138 of the ABI 4 host call.
 
 use crate::gm_blocks::live::{self, Placement};
 use crate::host::GameHost;
@@ -57,19 +57,19 @@ fn mirror(i: i32) -> Mirror {
     }
 }
 
-// A template name, the minecraft namespace for a bare path.
+// A template name.
 fn valid_name(name: &str) -> Result<&str, i32> {
     magnetite_worldgen::structure::template::parse_id(name)
         .map(|_| name)
         .ok_or(-1)
 }
 
-/// How plugin code wants a template placed, after Java drew the random parts.
+/// How plugin code wants a template placed.
 struct Request {
     pos: [i32; 3],
     template: Template,
     palette: usize,
-    // One byte per block of the palette, zero drops the block, empty keeps all.
+    // One byte per block of the palette.
     keep: Vec<u8>,
     rotation: Rotation,
     mirror: Mirror,
@@ -131,7 +131,7 @@ impl Request {
     }
 }
 
-// Writes the size, the palettes and the entities of a template for the Java structure.
+// Writes the size.
 fn write_info(t: &Template, w: &mut WireWriter) {
     w.int(t.size.0).int(t.size.1).int(t.size.2);
     w.int(t.palettes.len() as i32);
@@ -158,7 +158,7 @@ fn write_info(t: &Template, w: &mut WireWriter) {
 }
 
 impl GameHost {
-    /// Op 138, structure templates.
+    /// Structure templates.
     pub(crate) fn template_call(
         &self,
         world: i32,

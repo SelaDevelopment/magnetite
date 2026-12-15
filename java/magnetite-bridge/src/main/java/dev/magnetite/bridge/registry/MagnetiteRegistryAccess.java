@@ -30,7 +30,7 @@ import org.bukkit.inventory.MenuType;
 import org.bukkit.potion.PotionEffectType;
 import org.jspecify.annotations.Nullable;
 
-/** The RegistryAccess service paper-api loads, building each registry on first use. */
+/** The RegistryAccess service paper-api loads. */
 @SuppressWarnings({"unchecked", "rawtypes", "deprecation", "removal"})
 public final class MagnetiteRegistryAccess implements RegistryAccess {
 
@@ -65,7 +65,7 @@ public final class MagnetiteRegistryAccess implements RegistryAccess {
             try {
                 out.put((RegistryKey<?>) field.get(null), type);
             } catch (IllegalAccessException e) {
-                // Constants are public, nothing to skip.
+                // Constants are public.
             }
         }
         types = out;

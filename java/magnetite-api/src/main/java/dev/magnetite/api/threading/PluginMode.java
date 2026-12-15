@@ -1,6 +1,6 @@
 package dev.magnetite.api.threading;
 
-/** How Magnetite runs a plugin's code, read from its plugin descriptor at load. */
+/** How Magnetite runs a plugin's code. */
 public enum PluginMode {
     /** Default. All code runs on the Server thread; tile events arrive by lease lending. */
     LEGACY,

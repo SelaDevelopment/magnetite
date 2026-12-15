@@ -1,4 +1,4 @@
-// Player actions on vehicles and fixtures, vehicle packets and placing them from items.
+// Player actions on vehicles and fixtures.
 
 use crate::blocks::GameLevel;
 use crate::entities::{LeaseView, TileOut};
@@ -213,14 +213,14 @@ pub(crate) fn interact(
     }
 }
 
-/// Holder of a lead for the leash physics, from published state.
+/// Holder of a lead for the leash physics.
 pub(crate) fn leash_holder(view: &LeaseView<'_, '_>, id: i32) -> Option<magnetite_entity::Holder> {
     let s = view.entities.published(id)?.read();
     if !s.alive {
         return None;
     }
     let k = magnetite_data::entities::by_id(s.kind)?;
-    // A player moves by its client, so its known movement stands in for the velocity.
+    // A player moves by its client.
     let motion = match view.covered_entity(id) {
         Some(e) if e.mob().is_some_and(|m| m.x.no_ai) => Vec3::ZERO,
         Some(e) => e
@@ -241,7 +241,7 @@ pub(crate) fn leash_holder(view: &LeaseView<'_, '_>, id: i32) -> Option<magnetit
     })
 }
 
-/// Ticks a lead, finds a saved holder after a load, and pulls toward the holder.
+/// Ticks a lead.
 pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mut Vec<Effect>) {
     if let Some(hid) = e.leash {
         let h = leash_holder(view, hid);
@@ -286,7 +286,7 @@ pub(crate) fn tick_leashed(view: &LeaseView<'_, '_>, e: &mut GameEntity, fx: &mu
     }
 }
 
-// A lead on a mob, tie it to the player or untie it when the holder clicks.
+// A lead on a mob.
 fn box_center(b: Aabb) -> Vec3 {
     (b.min + b.max) * 0.5
 }
@@ -501,7 +501,7 @@ pub(crate) fn bind_to_knot(ctx: &mut PlayerCtx<'_, '_, '_>, fence: [i32; 3]) -> 
             && (box_center(e.bbox()) - knot_center).length() <= 12.0
         {
             if fresh {
-                // The knot only exists after the commit, the saved knot finds it next tick.
+                // The knot only exists after the commit.
                 e.leash = None;
                 e.leash_wait = 0;
             } else {
@@ -637,7 +637,7 @@ pub(crate) fn chest_write(ctx: &mut PlayerCtx<'_, '_, '_>, eid: i32, items: &[It
     }
 }
 
-// A creative hit removes boats, minecarts, paintings and knots, plugins see it first.
+// A creative hit removes boats, minecarts, paintings and knots.
 fn creative_break_allowed(victim: &GameEntity, src: &DamageSource, damage: f32) -> bool {
     use magnetite_entity::vehicle_events::{self as ev, Ref};
     let me = Ref::of(victim);
@@ -1017,7 +1017,7 @@ fn painting_variants() -> Vec<(i32, [i32; 2])> {
     .clone()
 }
 
-// First point along the view ray that is inside a block or water, up to five blocks away.
+// First point along the view ray that is inside a block or water.
 fn water_ray(lv: &impl Level, eye: [f64; 3], yaw: f32, pitch: f32) -> Option<[f64; 3]> {
     let (y, p) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
     let d = [-y.sin() * p.cos(), -p.sin(), y.cos() * p.cos()];

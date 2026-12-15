@@ -15,7 +15,7 @@ public final class Json {
 
     private Json() {}
 
-    /** Writes pretty JSON, creating parent dirs. */
+    /** Writes pretty JSON. */
     public static void write(Path file, JsonElement element) throws IOException {
         Files.createDirectories(file.getParent());
         try (Writer w = Files.newBufferedWriter(file, StandardCharsets.UTF_8)) {

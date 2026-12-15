@@ -117,7 +117,7 @@ public final class TileTypes {
     private record Part(Class<?> type, TileCode code) {
     }
 
-    // Asked in order, the types of their own first and what several types share after them.
+    // Asked in order.
     private static final List<Part> PARTS = List.of(
             new Part(Skull.class, new SkullCode()),
             new Part(Sign.class, new SignCode()),
@@ -160,7 +160,7 @@ public final class TileTypes {
     private TileTypes() {
     }
 
-    /** Returns the interface of the states of a block entity type, plain for a block without one. */
+    /** Returns the interface of the states of a block entity type. */
     public static Class<? extends BlockState> shape(@Nullable String kind) {
         if (kind == null) {
             return BlockState.class;
@@ -168,7 +168,7 @@ public final class TileTypes {
         return SHAPES.getOrDefault(kind.substring(kind.indexOf(':') + 1), TileState.class);
     }
 
-    /** Answers a method of the type of a state, or returns the unhandled marker. */
+    /** Answers a method of the type of a state. */
     public static @Nullable Object call(TileAccess t, String name, Object[] a) {
         BlockState self = t.state();
         for (Part part : PARTS) {
@@ -190,7 +190,7 @@ public final class TileTypes {
         return UNHANDLED;
     }
 
-    /** Drops what the block entity does not save, the stored items while loot waits to be rolled. */
+    /** Drops what the block entity does not save. */
     public static void settle(Map<String, Object> data) {
         if (data.get("LootTable") instanceof String) {
             data.remove("Items");

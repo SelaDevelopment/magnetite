@@ -128,7 +128,7 @@ import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** One online player backed by a Rust entity id, unique per id and invalid after quit. */
+/** One online player backed by a Rust entity id. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetitePlayer extends CraftPlayer {
 
@@ -154,7 +154,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     private volatile @Nullable Component listHeader;
     private volatile @Nullable Component listFooter;
 
-    // Version 1 fallback game state, also kept in step with writes.
+    // Also kept in step with writes.
     private volatile GameMode gameMode;
     private volatile @Nullable GameMode previousGameMode;
     private volatile double health = 20;
@@ -172,13 +172,13 @@ public final class MagnetitePlayer extends CraftPlayer {
     private volatile boolean sleepingIgnored;
     private volatile @Nullable WorldBorder worldBorder;
     private volatile @Nullable Scoreboard scoreboard;
-    // Set once the player spawned, from then on scoreboard changes reach the client.
+    // Set once the player spawned.
     private volatile boolean joined;
-    // Last operator state Java saw, minus one before the first read.
+    // Last operator state Java saw.
     private volatile int seenOp = -1;
     private volatile @Nullable InetSocketAddress address;
     private final Map<BossBar, BarView> bossBars = Collections.synchronizedMap(new IdentityHashMap<>());
-    // Built on first use, since inventory types pull in the menu registry.
+    // Built on first use.
     private volatile @Nullable MagnetitePlayerInventory inventory;
     private volatile @Nullable MagnetiteInventory enderChest;
     // Built on first use from the saved BukkitValues.
@@ -230,7 +230,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
-    /** Marks the player as spawned and sends the scoreboard it views, before the join event. */
+    /** Marks the player as spawned and sends the scoreboard it views. */
     public synchronized void joined() {
         joined = true;
         markOrigin(getLocation());
@@ -239,7 +239,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
-    // Reads the Rust state record, null on a version 1 table or once the player left.
+    // Reads the Rust state record.
     private long @Nullable [] state() {
         return online ? Native.playerState(id) : null;
     }
@@ -255,7 +255,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return s != null ? (s[Abi.STATE_FLAGS] & bit) != 0 : fallback;
     }
 
-    /** Queues a teleport without firing events, false when the player is gone. */
+    /** Queues a teleport without firing events. */
     public boolean teleportDirect(Location to) {
         if (online && to.getWorld() instanceof MagnetiteWorld target
                 && target.rustId() != Worlds.playerWorld(id)
@@ -272,7 +272,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return online && Native.teleport(id, to.getX(), to.getY(), to.getZ(), to.getYaw(), to.getPitch());
     }
 
-    // Reads the field every time, since permission plugins replace it.
+    // Reads the field every time.
     private PermissibleBase permissible() {
         PermissibleBase current = perm;
         if (current == null) {
@@ -362,7 +362,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         if (known != null) {
             return known;
         }
-        // IP bytes, then the port as two big endian bytes.
+        // IP bytes.
         byte[] raw = online ? Native.playerAddress(id) : null;
         if (raw != null && (raw.length == 6 || raw.length == 18)) {
             try {
@@ -375,7 +375,7 @@ public final class MagnetitePlayer extends CraftPlayer {
                 // Falls back to loopback below.
             }
         }
-        // Version 1 fallback, loopback keeps address readers working.
+        // Loopback keeps address readers working.
         return new InetSocketAddress(InetAddress.getLoopbackAddress(), 0);
     }
 
@@ -385,7 +385,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return host == null ? null : virtualHost(host, server.getPort());
     }
 
-    /** Reads the host and port a client connected to, null for none. */
+    /** Reads the host and port a client connected to. */
     static @Nullable InetSocketAddress virtualHost(String host, int fallbackPort) {
         if (host.isEmpty()) {
             return null;
@@ -425,7 +425,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return MagnetiteUnsafe.PROTOCOL_VERSION;
     }
 
-    // Transfers and cookies, through the connection host call.
+    // Transfers and cookies.
 
     private HostCall.Result connection(int sub, Wire.Writer rest) {
         Wire.Writer w = new Wire.Writer().i32(id).i32(sub).raw(rest.toBytes());
@@ -458,7 +458,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
-    // A request waits for the client answer, which Rust collects for the next poll.
+    // A request waits for the client answer.
     @Override
     public CompletableFuture<byte @Nullable []> retrieveCookie(NamespacedKey key) {
         String name = key.asString();
@@ -474,7 +474,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return fresh;
     }
 
-    /** Completes cookie requests the client answered. Server thread, each tick. */
+    /** Completes cookie requests the client answered. Server thread. */
     public void pollCookies() {
         if (cookieWaits.isEmpty()) {
             return;
@@ -731,7 +731,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         lookAt(target.getX(), target.getY(), target.getZ(), playerAnchor);
     }
 
-    // Targets, through the world ray traces from the eyes.
+    // Targets.
 
     @Override
     public @Nullable RayTraceResult rayTraceBlocks(double maxDistance,
@@ -1066,7 +1066,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     @Override
     public boolean teleport(Location location, TeleportCause cause, TeleportFlag... flags) {
         Objects.requireNonNull(location, "location");
-        // A blocking teleport belongs to the Server thread, teleportAsync is for others.
+        // A blocking teleport belongs to the Server thread.
         if (!ServerThread.isCurrent()) {
             throw new IllegalStateException("Asynchronous player teleport!");
         }
@@ -1178,7 +1178,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
         Component reason = message != null ? message : Component.translatable("multiplayer.disconnect.kicked");
         if (!ServerThread.isCurrent()) {
-            // Paper kicks on the main thread, so a kick from elsewhere waits for it.
+            // Paper kicks on the main thread.
             if (server instanceof MagnetiteServer magnetite) {
                 magnetite.onServerThread(() -> {
                     kick(reason, cause);
@@ -1198,7 +1198,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         Native.kick(id, Text.toJson(event.reason()));
     }
 
-    /** Takes the leave message a kick chose for the quit event, null when no plugin kicked. */
+    /** Takes the leave message a kick chose for the quit event. */
     public @Nullable Component takeKickLeaveMessage() {
         Component out = kickLeaveMessage;
         kickLeaveMessage = null;
@@ -1477,7 +1477,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return (int) Math.min(Integer.MAX_VALUE, Math.max(0, duration.toMillis() / 50));
     }
 
-    // Sends times, then the subtitle, then the title that shows both.
+    // Sends times.
     private void title(@Nullable Component title, @Nullable Component subtitle, int fadeIn, int stay, int fadeOut) {
         titleTimes(fadeIn, stay, fadeOut);
         if (subtitle != null) {
@@ -1643,7 +1643,7 @@ public final class MagnetitePlayer extends CraftPlayer {
     /** One boss bar as this player sees it. It sends every change of the bar. */
     private final class BarView implements BossBar.Listener {
 
-        // Each viewer gets its own id, the client only needs it to be stable.
+        // Each viewer gets its own id.
         private final UUID barId = UUID.randomUUID();
 
         // Flag bits 1 darken, 2 music and 4 fog.
@@ -1742,7 +1742,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return true;
     }
 
-    // Game state from the Rust state record, Java fields on a version 1 table
+    // Game state from the Rust state record
 
     @Override
     public GameMode getGameMode() {
@@ -1879,7 +1879,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         writeState(Abi.STATE_TOTAL_EXP, exp);
     }
 
-    // Points from one level to the next, the vanilla curve.
+    // Points from one level to the next.
     private static int expToLevel(int lvl) {
         if (lvl >= 30) {
             return 112 + (lvl - 30) * 9;
@@ -1945,7 +1945,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
-    // Rust holds vanilla speeds, half the Bukkit values.
+    // Rust holds vanilla speeds.
     @Override
     public float getWalkSpeed() {
         long[] s = state();
@@ -1997,7 +1997,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return flag(Abi.FLAG_BLOCKING, false);
     }
 
-    // Inventories mirror Rust containers, the scoreboard is a Java model sent to the client
+    // Inventories mirror Rust containers
 
     @Override
     public synchronized PlayerInventory getInventory() {
@@ -2051,13 +2051,13 @@ public final class MagnetitePlayer extends CraftPlayer {
     private static final int LEAVING_LIMIT = 8;
 
     private volatile @Nullable InventoryView openView;
-    // Views another one replaced, until Rust reports that their menu closed.
+    // Views another one replaced.
     private final ConcurrentLinkedDeque<InventoryView> leaving = new ConcurrentLinkedDeque<>();
-    // Window id of the menu a plugin asked to close, and the tick it asked.
+    // Window id of the menu a plugin asked to close.
     private volatile int closingWindow;
     private volatile long closingTick;
 
-    /** Records the menu Rust opened or closed for this player, null when none is open. */
+    /** Records the menu Rust opened or closed for this player. */
     public void viewChanged(@Nullable InventoryView view) {
         InventoryView old = openView;
         openView = view;
@@ -2071,7 +2071,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         stopViewing(old);
     }
 
-    // Takes this player off the viewers of a plugin menu, unless the open view shows it too.
+    // Takes this player off the viewers of a plugin menu.
     private void stopViewing(InventoryView view) {
         if (MenuViews.base(view.getTopInventory()) instanceof MagnetiteInventory inv && inv.menu() != null && !shows(inv)) {
             inv.menu().closed(id);
@@ -2084,7 +2084,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return view != null && MenuViews.base(view.getTopInventory()) == inventory;
     }
 
-    /** Returns the view of the menu Rust has open, an older one while the next menu is on its way. */
+    /** Returns the view of the menu Rust has open. */
     public InventoryView shownView() {
         MenuViews.State state = online ? MenuViews.state(id) : null;
         if (state == null || state.window() == 0) {
@@ -2105,7 +2105,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return getOpenInventory();
     }
 
-    /** Forgets a view whose menu Rust closed, a menu that opens next stays. */
+    /** Forgets a view whose menu Rust closed. */
     public void viewClosed(InventoryView view) {
         if (view instanceof MenuViews.Linked run && run.backing() != null) {
             run.backing().closed();
@@ -2162,17 +2162,17 @@ public final class MagnetitePlayer extends CraftPlayer {
         return made;
     }
 
-    /** Returns the view of the inventory itself, without an open menu. */
+    /** Returns the view of the inventory itself. */
     public InventoryView inventoryView() {
         return new MagnetiteInventoryView(this, getInventory(), getInventory(), Component.empty());
     }
 
-    /** Records a built view whose menu Rust opens next, so reads and events see it at once. */
+    /** Records a built view whose menu Rust opens next. */
     public void expectView(MagnetiteInventoryView view) {
         viewChanged(view);
     }
 
-    /** The view whose open is still queued when it shows a menu of this code, else null. */
+    /** The view whose open is still queued when it shows a menu of this code. */
     public @Nullable MagnetiteInventoryView pendingView(int code) {
         if (openView instanceof MenuViews.Linked linked && linked.code() == code
                 && linked.pending(server.getCurrentTick())) {
@@ -2181,7 +2181,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return null;
     }
 
-    /** Closes the open menu when the validator of its built view fails, and sends what a plugin changed in its own menu. */
+    /** Closes the open menu when the validator of its built view fails. */
     public void tickMenu() {
         if (openView instanceof MenuViews.Linked run && run.backing() != null) {
             run.backing().tick();
@@ -2225,7 +2225,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return openPluginView(view, plugin, code) ? view : null;
     }
 
-    /** Opens a view over a plugin menu as a menu code after the open event, true when it opened. */
+    /** Opens a view over a plugin menu as a menu code after the open event. */
     public boolean openPluginView(InventoryView view, MagnetiteInventory plugin, int code) {
         InventoryOpenEvent event = new InventoryOpenEvent(view);
         server.getPluginManager().callEvent(event);
@@ -2235,7 +2235,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         Component title = event.titleOverride() != null ? event.titleOverride() : view.title();
         viewChanged(view);
         if (view instanceof MagnetiteInventoryView v) {
-            // Rust echoes the token with the menu, so the view knows its window.
+            // Rust echoes the token with the menu.
             v.queuedAt(server.getCurrentTick());
             Native.playerMenu(id, 10, new Wire.Writer().i32(v.token()).toBytes());
         }
@@ -2253,7 +2253,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         closeInventory(reason, true);
     }
 
-    /** Closes the open menu, and tells the client unless it already knows. */
+    /** Closes the open menu. */
     public void closeInventory(InventoryCloseEvent.Reason reason, boolean tell) {
         MenuViews.State state = online ? MenuViews.state(id) : null;
         if (state != null) {
@@ -2339,7 +2339,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         boolean op = level > 0;
         int now = op ? 1 : 0;
         int before = seenOp;
-        // Rust may change operators itself, so cached default permissions go stale.
+        // Rust may change operators itself.
         if (before != now && ServerThread.isCurrent()) {
             seenOp = now;
             if (before >= 0) {
@@ -2441,7 +2441,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return new PlayerEffects(this);
     }
 
-    /** Bungee chat entry points, sent as the same JSON that Adventure produces. */
+    /** Bungee chat entry points. */
     private final class PlayerSpigot extends Player.Spigot {
 
         @Override
@@ -2508,7 +2508,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         }
     }
 
-    // Effects, attributes, damage and tags, through the entity host call
+    // Effects, attributes, damage and tags
 
     @Override
     public boolean addPotionEffect(PotionEffect effect) {
@@ -2591,7 +2591,7 @@ public final class MagnetitePlayer extends CraftPlayer {
         return EntityState.removeTag(id, tag);
     }
 
-    // Persistent data, recipe book and advancements, through the player data host call
+    // Persistent data, recipe book and advancements
 
     @Override
     public PersistentDataContainer getPersistentDataContainer() {

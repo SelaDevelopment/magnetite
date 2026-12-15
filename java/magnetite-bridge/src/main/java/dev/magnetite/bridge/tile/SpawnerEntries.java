@@ -18,7 +18,7 @@ import org.bukkit.entity.EntityType;
 import org.bukkit.inventory.EquipmentSlot;
 import org.jspecify.annotations.Nullable;
 
-/** Spawner entries in their saved form, shared by mob spawners and trial spawners. */
+/** Spawner entries in their saved form. */
 @SuppressWarnings({"deprecation", "removal"})
 final class SpawnerEntries {
 
@@ -33,27 +33,27 @@ final class SpawnerEntries {
     private SpawnerEntries() {
     }
 
-    /** Returns the entity compound of a saved spawn, or null. */
+    /** Returns the entity compound of a saved spawn. */
     @SuppressWarnings("unchecked")
     static @Nullable Map<String, Object> entity(@Nullable Object spawnData) {
         return spawnData instanceof Map<?, ?> next && next.get("entity") instanceof Map<?, ?> e
                 ? (Map<String, Object>) e : null;
     }
 
-    /** Returns the entity type of a saved spawn, or null. */
+    /** Returns the entity type of a saved spawn. */
     static @Nullable EntityType type(@Nullable Object spawnData) {
         Map<String, Object> entity = entity(spawnData);
         NamespacedKey key = entity != null && entity.get("id") instanceof String s ? NamespacedKey.fromString(s) : null;
         return key == null ? null : Registry.ENTITY_TYPE.get(key);
     }
 
-    /** Returns the entity of a saved spawn, or null. */
+    /** Returns the entity of a saved spawn. */
     static @Nullable EntitySnapshot snapshot(@Nullable Object spawnData) {
         Map<String, Object> entity = entity(spawnData);
         return entity == null ? null : MagnetiteEntitySnapshot.fromTag(entity);
     }
 
-    /** Returns a saved spawn of an entity type without more data, empty for none. */
+    /** Returns a saved spawn of an entity type without more data. */
     static Map<String, Object> bare(@Nullable EntityType type) {
         Preconditions.checkArgument(type != EntityType.UNKNOWN, "Can't spawn EntityType %s from mob spawners!", type);
         Map<String, Object> entity = Nbt.compound();
@@ -73,7 +73,7 @@ final class SpawnerEntries {
         return out;
     }
 
-    /** Returns a saved spawn of what a call was given, an entry or a snapshot. */
+    /** Returns a saved spawn of what a call was given. */
     static Map<String, Object> spawnData(Object given) {
         return given instanceof SpawnerEntry entry
                 ? spawnData(entry.getSnapshot(), entry.getSpawnRule(), entry.getEquipment())
@@ -154,12 +154,12 @@ final class SpawnerEntries {
         return out;
     }
 
-    // A light limit in its saved form, one number when both ends match.
+    // A light limit in its saved form.
     private static Object lightTag(int min, int max) {
         return min == max ? (Object) min : new ArrayList<Object>(List.of(min, max));
     }
 
-    // The two ends of a saved light limit, every level when it is missing or unreadable.
+    // The two ends of a saved light limit.
     private static int[] lightRange(@Nullable Object tag) {
         if (tag instanceof Number v) {
             return new int[] {v.intValue(), v.intValue()};

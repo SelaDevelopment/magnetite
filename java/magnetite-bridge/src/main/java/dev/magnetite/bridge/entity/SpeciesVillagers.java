@@ -37,19 +37,19 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.MerchantRecipe;
 import org.jspecify.annotations.Nullable;
 
-/** Villagers, wandering traders and their offers, reputation and daily routine. */
+/** Villagers, wandering traders and their offers. */
 final class SpeciesVillagers {
 
     private SpeciesVillagers() {
     }
 
-    /** The profession of a villager or zombie villager, or null. */
+    /** The profession of a villager or zombie villager. */
     static Villager.@Nullable Profession profession(int id) {
         NamespacedKey k = NamespacedKey.fromString(text(id, "profession"));
         return k == null ? null : Registry.VILLAGER_PROFESSION.get(k);
     }
 
-    /** The type of a villager or zombie villager, or null. */
+    /** The type of a villager or zombie villager. */
     static Villager.@Nullable Type villagerType(int id) {
         NamespacedKey k = NamespacedKey.fromString(text(id, "villager_type"));
         return k == null ? null : Registry.VILLAGER_TYPE.get(k);

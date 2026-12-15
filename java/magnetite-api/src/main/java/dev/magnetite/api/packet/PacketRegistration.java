@@ -10,7 +10,7 @@ public interface PacketRegistration {
     /** Returns the plugin whose disable removes this listener. */
     Plugin plugin();
 
-    /** Returns the filtered packet types, empty for an all packets listener. */
+    /** Returns the filtered packet types. */
     Set<PacketType> types();
 
     /** Tells whether this listener receives every packet of every connection. */
@@ -19,7 +19,7 @@ public interface PacketRegistration {
     /** Returns the listener priority. Lower priorities run first. */
     EventPriority priority();
 
-    /** Tells whether the listener is still registered, false after unregister or plugin disable. */
+    /** Tells whether the listener is still registered. */
     boolean isActive();
 
     /** Removes the listener. Safe to call twice. */

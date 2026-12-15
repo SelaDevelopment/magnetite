@@ -197,12 +197,12 @@ impl GameRules {
         self.values[rule]
     }
 
-    /// Boolean value of a rule, false for integer rules.
+    /// Boolean value of a rule.
     pub fn bool(&self, rule: usize) -> bool {
         matches!(self.values[rule], Value::Bool(true))
     }
 
-    /// Integer value of a rule, zero for boolean rules.
+    /// Integer value of a rule.
     pub fn int(&self, rule: usize) -> i32 {
         match self.values[rule] {
             Value::Int(v) => v,
@@ -215,7 +215,7 @@ impl GameRules {
         index_of(name).map(|i| self.values[i])
     }
 
-    /// Sets a value and records the change, false when the kind or range is wrong.
+    /// Sets a value and records the change.
     pub fn set(&mut self, rule: usize, v: Value) -> bool {
         let ok = match (RULES[rule].kind, v) {
             (Kind::Bool, Value::Bool(_)) => true,
@@ -245,7 +245,7 @@ impl GameRules {
         }
     }
 
-    /// Values as namespaced id and text, the form the client packet uses.
+    /// Values as namespaced id and text.
     pub fn all_text(&self) -> Vec<(String, String)> {
         RULES
             .iter()
@@ -269,7 +269,7 @@ impl GameRules {
         c
     }
 
-    /// Loads values from the saved form, ignoring unknown or invalid entries.
+    /// Loads values from the saved form.
     pub fn load_nbt(&mut self, c: &Compound) {
         for (k, t) in c {
             let Some(i) = index_of(k) else {

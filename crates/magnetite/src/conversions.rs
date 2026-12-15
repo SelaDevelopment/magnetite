@@ -24,7 +24,7 @@ pub(crate) fn transform_cancelled(old: &GameEntity, why: &str, new: &Entity<Infa
     life_events::transform(Who::of(old), why, &[into])
 }
 
-// Transform and spawn reasons of a conversion, by their Bukkit names.
+// Transform and spawn reasons of a conversion.
 fn reasons(how: Conversion) -> (&'static str, i32) {
     match how {
         Conversion::Drowned => (reason::DROWNED, spawn::DROWNED),
@@ -77,7 +77,7 @@ pub(crate) fn mooshroom_table(e: &GameEntity) -> &'static str {
     }
 }
 
-// What shearing a mooshroom drops, one item entity per item, with the puff of smoke.
+// What shearing a mooshroom drops.
 fn mooshroom_drops(e: &mut GameEntity, fx: &mut Vec<Effect>) {
     let shorn = e.mob_mut().and_then(|m| m.x.equip.shorn.take());
     let drops = shorn.unwrap_or_else(|| crate::dispense_entity::loot(e, mooshroom_table(e)));
@@ -94,7 +94,7 @@ fn mooshroom_drops(e: &mut GameEntity, fx: &mut Vec<Effect>) {
 }
 
 impl Game {
-    /// Turns a mob into another type, or lets lightning act on a mob that reacts to it.
+    /// Turns a mob into another type.
     pub(crate) fn convert_mob(&mut self, id: i32, how: Conversion) {
         if self.entities.get(id).is_none_or(|e| e.removed) {
             return;
@@ -151,7 +151,7 @@ impl Game {
         }
     }
 
-    // A zombie killed a villager, which turns into a zombie villager on normal and hard.
+    // A zombie killed a villager.
     fn infect(&mut self, villager: i32, zombie: i32) {
         let difficulty = self.world.difficulty as u8;
         let (gear, zombie_at) = match self.entities.get_mut(zombie) {
@@ -186,7 +186,7 @@ impl Game {
         }
     }
 
-    // Lightning struck a mob with its own thunderHit, villagers, mooshrooms, creepers.
+    // Lightning struck a mob with its own thunderHit.
     fn struck(&mut self, id: i32, bolt: i32, uuid: Uuid, pos: Vec3) {
         let difficulty = self.world.difficulty as u8;
         let Some(e) = self.entities.get_mut(id) else {
@@ -224,7 +224,7 @@ impl Game {
         self.apply_effects(fx);
     }
 
-    // The plain thunderHit of an entity, it burns for eight seconds and takes five damage.
+    // The plain thunderHit of an entity.
     fn thunder_hit(&mut self, id: i32, bolt: i32, pos: Vec3) {
         let Some(e) = self.entities.get(id) else {
             return;

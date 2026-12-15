@@ -8,10 +8,10 @@ import java.util.Base64;
 import javax.imageio.ImageIO;
 import org.bukkit.util.CachedServerIcon;
 
-/** A server list icon, a 64 by 64 PNG kept as a data URL. */
+/** A server list icon. */
 public record MagnetiteServerIcon(String data) implements CachedServerIcon {
 
-    /** Encodes a 64 by 64 image, failing when it cannot be written as PNG. */
+    /** Encodes a 64 by 64 image. */
     public static MagnetiteServerIcon of(BufferedImage image) throws IOException {
         if (image.getWidth() != 64) {
             throw new IllegalArgumentException("Must be 64 pixels wide");
@@ -24,7 +24,7 @@ public record MagnetiteServerIcon(String data) implements CachedServerIcon {
         return new MagnetiteServerIcon("data:image/png;base64," + Base64.getEncoder().encodeToString(out.toByteArray()));
     }
 
-    /** Reads an image file, failing when it is no readable image. */
+    /** Reads an image file. */
     public static MagnetiteServerIcon load(File file) throws IOException {
         BufferedImage image = ImageIO.read(file);
         if (image == null) {

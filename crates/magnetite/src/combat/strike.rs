@@ -1,4 +1,4 @@
-// Arrows and tridents that meet an entity, with the damage, the effects and the bounce.
+// Arrows and tridents that meet an entity.
 
 use super::attack;
 use super::item_hit::{Sides, take};
@@ -15,7 +15,7 @@ use magnetite_protocol::types::{ComponentValue, MetaValue};
 // Client event that rings when an arrow of the player hits another player.
 const ARROW_HIT_PLAYER: u8 = 6;
 
-/// Lets the target take the hit, then ends the flight or turns the arrow back.
+/// Lets the target take the hit.
 pub(crate) fn strike(game: &mut Game, s: Strike) {
     let Some(t) = game.entities.get_mut(s.target).filter(|t| !t.removed) else {
         return;
@@ -111,7 +111,7 @@ pub(super) fn stick(game: &mut Game, target: i32, index: u8) {
     set_meta(e, index, MetaValue::Int(had + 1));
 }
 
-// Pushes the target along the flight, less when it resists.
+// Pushes the target along the flight.
 fn push(game: &mut Game, s: &Strike, punch: f32) {
     let Some(flight) = game.entities.get(s.arrow).map(|a| a.vel) else {
         return;
@@ -192,7 +192,7 @@ fn ring(game: &mut Game, s: &Strike) {
     }
 }
 
-/// Colors an arrow that joins the world by its potion, which shows as particles.
+/// Colors an arrow that joins the world by its potion.
 pub(crate) fn tint_arrow(e: &mut GameEntity) {
     if e.kind.name != "minecraft:arrow" {
         return;

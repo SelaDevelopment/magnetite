@@ -1,4 +1,4 @@
-// Species actions plugins start, and merchant trades.
+// Species actions plugins start.
 
 use super::Val;
 use crate::game::{Game, GameEntity};
@@ -6,7 +6,7 @@ use magnetite_entity::{BlockView, Effect, NearPlayer, Vec3};
 use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemCost, ItemStack, MerchantOffer, MetaValue};
 
-// Blocks of the active world for the actions that look at them, with no players near.
+// Blocks of the active world for the actions that look at them.
 struct HostLevel<'a> {
     reader: crate::explosion::Reader<'a>,
     tick: u64,
@@ -70,7 +70,7 @@ fn add_trades(e: &mut GameEntity, amount: usize) -> Option<bool> {
     };
     let mut rng = magnetite_entity::Rng::new(e.rng.next_long() as u64);
     let mut picked: Vec<MerchantOffer> = Vec::new();
-    // Each pick shuffles the level set again, distinct offers are kept until enough came.
+    // Each pick shuffles the level set again.
     for _ in 0..amount.saturating_mul(4).max(4) {
         let batch = magnetite_entity::mob::villager::level_offers(&prof, level, &mut rng);
         if batch.is_empty() {
@@ -123,7 +123,7 @@ fn zombify(g: &mut Game, id: i32) -> Option<i32> {
     Some(made)
 }
 
-// A copy of an allay, both wait the vanilla cooldown.
+// A copy of an allay.
 fn duplicate(g: &mut Game, id: i32) -> Option<i32> {
     let twin = g.entities.get_mut(id)?.duplicate_allay()?;
     Some(g.add_entity(magnetite_entity::spawned(twin)))
@@ -147,7 +147,7 @@ fn warden_can_target(g: &Game, id: i32) -> bool {
     })
 }
 
-/// Reads the anger of a warden, at one entity, the highest, or who it is angry at.
+/// Reads the anger of a warden.
 pub(super) fn warden_read(g: &Game, e: &GameEntity, key: &str) -> Option<Val> {
     if let Some(at) = key.strip_prefix("anger_at:") {
         return Some(Val::Long(i64::from(e.warden_anger(at.parse().ok()?)?)));
@@ -190,7 +190,7 @@ fn warden_anger(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
     Some(Val::None)
 }
 
-/// Runs one action, none when the entity cannot do it.
+/// Runs one action.
 pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
     // An entity or target a plugin spawned in this window joins the world first.
     let target = match action {
@@ -352,7 +352,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
                     Val::None
                 }
                 ("restock", "villager") => {
-                    // Demand first, then the uses start over.
+                    // Demand first.
                     update_demand(e)?;
                     let m = e.mob_mut()?;
                     for o in &mut m.x.trading.as_deref_mut()?.offers {
@@ -427,7 +427,7 @@ pub(super) fn act(g: &mut Game, id: i32, action: &str, v: &Val) -> Option<Val> {
     Some(out)
 }
 
-// The wire form of a stack, empty bytes for the empty stack.
+// The wire form of a stack.
 fn item_bytes(w: &mut WireWriter, s: &ItemStack) {
     crate::plugin_events::item(w, s);
 }
@@ -446,7 +446,7 @@ fn cost_of(s: &ItemStack) -> Option<ItemCost> {
     })
 }
 
-/// Writes offers, see SpeciesVillagers.
+/// Writes offers.
 fn write_offers(w: &mut WireWriter, offers: &[MerchantOffer]) {
     w.int(offers.len() as i32);
     for o in offers {
@@ -500,12 +500,12 @@ fn read_offers(r: &mut WireReader<'_>) -> Option<Vec<MerchantOffer>> {
 }
 
 impl crate::host::GameHost {
-    /// Op 125, runs one species action in the main window, see jvm-abi.md.
+    /// Runs one species action in the main window.
     pub(crate) fn mob_action(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let action = r.str().ok_or(-1)?.to_owned();
         let v = Val::read(r).ok_or(-1)?;
-        // Actions need the world, so they run only where the entity table may change.
+        // Actions need the world.
         let (out, recs) = crate::world_access::game_mut(|g| {
             let out = act(g, id, &action, &v)?;
             // The mob and the one the action made are read again at once.
@@ -538,7 +538,7 @@ impl crate::host::GameHost {
         Ok(())
     }
 
-    /// Op 126, reads or replaces the offers of a villager or wandering trader.
+    /// Reads or replaces the offers of a villager or wandering trader.
     pub(crate) fn mob_offers(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let write = r.int().ok_or(-1)? != 0;

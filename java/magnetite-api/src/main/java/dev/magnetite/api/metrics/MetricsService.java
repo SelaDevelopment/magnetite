@@ -8,7 +8,7 @@ import org.bukkit.plugin.Plugin;
 /** Read-only performance metrics. Callable from any thread; values are as of the last tick. */
 public interface MetricsService {
 
-    /** Returns ticks per second, capped at 20. */
+    /** Returns ticks per second. */
     double tps(MetricsWindow window);
 
     /** Returns the whole tick MSPT histogram. */
@@ -20,7 +20,7 @@ public interface MetricsService {
     /** Returns the timings of P0 to P7 as an immutable map in phase order. */
     Map<TickPhase, PhaseTiming> phases(MetricsWindow window);
 
-    /** Returns the most expensive tiles of all worlds, most expensive first. */
+    /** Returns the most expensive tiles of all worlds. */
     List<TileTiming> tiles(MetricsWindow window, int limit);
 
     /** Returns the Server thread busy time and handoff counts over the window. */
@@ -29,6 +29,6 @@ public interface MetricsService {
     /** Returns the cost of one plugin. */
     PluginTiming plugin(Plugin plugin, MetricsWindow window);
 
-    /** Returns the cost of every enabled plugin, most Server thread time first. */
+    /** Returns the cost of every enabled plugin. */
     List<PluginTiming> plugins(MetricsWindow window);
 }

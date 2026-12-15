@@ -10,7 +10,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.util.BoundingBox;
 import org.jspecify.annotations.Nullable;
 
-/** What a chest adds to a container, its own half and whether something keeps it shut. */
+/** What a chest adds to a container. */
 final class ChestCode implements TileCode {
 
     @Override
@@ -54,7 +54,7 @@ final class ChestCode implements TileCode {
                 && c.getType() != Chest.Type.SINGLE && partner(c) == partner(own).getOppositeFace() && shut(other);
     }
 
-    // The side the other half is on, clockwise of the front for a left half.
+    // The side the other half is on.
     private static BlockFace partner(Chest half) {
         BlockFace clockwise = switch (half.getFacing()) {
             case NORTH -> BlockFace.EAST;

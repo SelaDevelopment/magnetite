@@ -20,7 +20,7 @@ import org.bukkit.entity.Item;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** Reads a payload of the hook events, which starts with the world index. */
+/** Reads a payload of the hook events. */
 final class EventIn {
 
     final MagnetiteServer server;
@@ -73,7 +73,7 @@ final class EventIn {
         return state(at, in.i32());
     }
 
-    // The data of a state id, the plain data of its block type when the state table lacks it.
+    // The data of a state id.
     BlockData data(int state) {
         BlockData data = StateBlockData.ofState(state);
         return data != null ? data : MagnetiteBlock.pending(world, 0, 0, 0, state).getBlockData();
@@ -99,7 +99,7 @@ final class EventIn {
         return stack == null ? ItemStack.empty() : stack;
     }
 
-    // An entity reference. Online players come from the registry, others live or as a snapshot.
+    // An entity reference. Online players come from the registry.
     @Nullable Entity entity() {
         int id = in.i32();
         String type = in.text();
@@ -162,7 +162,7 @@ final class EventIn {
         return StateBlockData.stateOf(state.getBlockData());
     }
 
-    // An item entity view over an entity, holding the stack the event is about.
+    // An item entity view over an entity.
     static Item itemEntity(@Nullable Entity base, ItemStack stack) {
         ItemStack[] held = {stack};
         return (Item) Proxy.newProxyInstance(Item.class.getClassLoader(), new Class<?>[] {Item.class},

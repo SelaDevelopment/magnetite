@@ -15,7 +15,7 @@ public final class Bootstrap {
     private Bootstrap() {
     }
 
-    /** Binds the native table, adopts the calling thread as the Server thread and starts Bukkit. */
+    /** Binds the native table. */
     public static synchronized void init(long fnTableAddress, int abiVersion) {
         if (abiVersion < NativeTable.MIN_ABI_VERSION || abiVersion > NativeTable.ABI_VERSION) {
             throw new IllegalStateException(

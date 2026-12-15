@@ -133,7 +133,7 @@ pub(crate) struct Who {
     pub maps: HashSet<i32>,
 }
 
-/// The online players, also by entity id.
+/// The online players.
 pub(crate) struct Crowd {
     list: Vec<Who>,
     at: HashMap<i32, usize, magnetite_entity::IdBuild>,
@@ -187,7 +187,7 @@ impl MapData {
         self.dirty = true;
     }
 
-    /// The markers the map shows, banners, frames and the rest.
+    /// The markers the map shows.
     pub(crate) fn decorations(&self) -> Vec<Deco> {
         self.decos.iter().map(|(_, d)| d.clone()).collect()
     }
@@ -314,7 +314,7 @@ impl MapData {
         }
     }
 
-    /// Takes the pixels a plugin drew. Players the plugin knew of got them from it, the others get them here.
+    /// Takes the pixels a plugin drew. Players the plugin knew of got them from it.
     pub fn take_drawn(&mut self, d: &Drawn<'_>) -> bool {
         if d.width == 0 || d.colors.is_empty() || !d.colors.len().is_multiple_of(d.width) {
             return false;
@@ -337,7 +337,7 @@ impl MapData {
         true
     }
 
-    /// The players that get the map when that changed, plugins know them from now on.
+    /// The players that get the map when that changed.
     pub fn take_viewers(&mut self) -> Option<Vec<i32>> {
         if !std::mem::take(&mut self.viewers_changed) {
             return None;
@@ -507,7 +507,7 @@ impl MapData {
         self.add_statics(statics, time);
     }
 
-    // One update of a map in an item frame, for every player at once.
+    // One update of a map in an item frame.
     fn tick_framed(&mut self, crowd: &Crowd, map_id: i32, frame: &FrameMap, time: u64) {
         let before = self.holders.len();
         self.holders.retain(|&id, _| crowd.get(id).is_some());
@@ -561,7 +561,7 @@ impl MapData {
         }
     }
 
-    // Markers the map item carries, such as the target of an explorer map.
+    // Markers the map item carries.
     fn add_statics(&mut self, statics: &[(String, i32, f64, f64, f32)], time: u64) {
         for (key, kind, x, z, rot) in statics {
             if !self.decos.iter().any(|(k, _)| k == key) {
@@ -574,7 +574,7 @@ impl MapData {
         self.viewers_changed |= self.holders.remove(&id).is_some();
     }
 
-    /// Update packet for one holder, none when nothing changed.
+    /// Update packet for one holder.
     fn next_packet(&mut self, map_id: i32, player: i32) -> Option<MapItemData> {
         let scale = self.scale as i8;
         let locked = self.locked;
@@ -794,7 +794,7 @@ pub(crate) fn watery_biomes() -> HashSet<String> {
     out
 }
 
-/// Finds the nearest structure start, by structure name, block position and chunk radius.
+/// Finds the nearest structure start.
 pub(crate) type Locator = Arc<dyn Fn(&str, (i32, i32), i32) -> Option<(i32, i32)> + Send + Sync>;
 
 impl MapStore {
@@ -828,7 +828,7 @@ impl MapStore {
         self.root.join(format!("data/minecraft/map_{id}.dat"))
     }
 
-    /// Map data by id, loaded from disk when needed.
+    /// Map data by id.
     pub fn get(&mut self, id: i32) -> Option<&mut MapData> {
         if !self.maps.contains_key(&id) {
             let c = crate::storage::read_file(&self.path(id))?;
@@ -861,7 +861,7 @@ impl MapStore {
         filled_map(id)
     }
 
-    /// Files to write for changed maps, with their paths.
+    /// Files to write for changed maps.
     pub fn take_saves(&mut self) -> Vec<(PathBuf, Compound)> {
         let mut out = Vec::new();
         let ids: Vec<i32> = self
@@ -912,7 +912,7 @@ pub(crate) fn map_id(s: &ItemStack) -> Option<i32> {
     }
 }
 
-/// Applies a cartography or crafting post processing component, lock or scale.
+/// Applies a cartography or crafting post processing component.
 pub(crate) fn post_process(maps: &Maps, s: &mut ItemStack) {
     let Some(ComponentValue::VarInt(kind)) =
         magnetite_inventory::stack::component(s, "map_post_processing").cloned()
@@ -981,7 +981,7 @@ fn structures_of(dest: &str) -> Vec<String> {
         .collect()
 }
 
-/// Turns an exploration marker into a map of the nearest structure, or removes the stack.
+/// Turns an exploration marker into a map of the nearest structure.
 pub(crate) fn resolve_exploration(maps: &Maps, s: &mut ItemStack, at: [f64; 2]) {
     let Some(ex) = magnetite_entity::explore::read(s) else {
         return;
@@ -1077,7 +1077,7 @@ impl Column<'_> {
         Some(unsafe { c.get() })
     }
 
-    // Top non air block of a column, none when the chunk is not loaded.
+    // Top non air block of a column.
     fn top(&self, x: i32, z: i32) -> Option<i32> {
         let c = self.chunk(x, z)?;
         let (lx, lz) = ((x & 15) as usize, (z & 15) as usize);
@@ -1109,7 +1109,7 @@ fn pack(color: u8, brightness: u8) -> u8 {
     color << 2 | (brightness & 3)
 }
 
-// Brightness ids, low 0, normal 1, high 2, lowest 3.
+// Brightness ids.
 const LOW: u8 = 0;
 const NORMAL: u8 = 1;
 const HIGH: u8 = 2;
@@ -1221,7 +1221,7 @@ impl MapData {
                     }
                 }
                 water_depth /= scale * scale;
-                // Highest count first, ties keep the first seen.
+                // Highest count first.
                 let mut best = (0u8, 0);
                 for &(c, n) in &counts {
                     if n > best.1 {
@@ -1289,7 +1289,7 @@ fn banner_at(cols: &Column<'_>, pos: [i32; 3]) -> bool {
     .is_some()
 }
 
-/// Toggles a banner marker on a map used on a banner, false when it did not work.
+/// Toggles a banner marker on a map used on a banner.
 pub(crate) fn toggle_banner(maps: &Maps, mid: i32, pos: [i32; 3], block: &str) -> bool {
     let Some(color) = banner_color(block).map(str::to_owned) else {
         return false;
@@ -1360,7 +1360,7 @@ pub(crate) struct FrameMap {
     pub item: ItemStack,
 }
 
-// Horizontal data value of a facing, south 0, west 1, north 2, east 3.
+// Horizontal data value of a facing.
 fn dir_2d(dir: u8) -> i32 {
     match dir {
         3 => 0,
@@ -1399,7 +1399,7 @@ fn resolve_inventories(game: &mut Game) {
     }
 }
 
-/// Per tick map work in the serial phase, updates colors and sends packets.
+/// Per tick map work in the serial phase.
 pub(crate) fn tick(game: &mut Game) {
     let time = game.tick;
     if time.is_multiple_of(10) {
@@ -1454,7 +1454,7 @@ pub(crate) fn tick(game: &mut Game) {
     }
 }
 
-// Item frames holding maps, updated every ten ticks.
+// Item frames holding maps.
 fn frame_tick(game: &Game, frames: &[FrameMap], crowd: &Crowd) {
     let mut store = game.maps.lock();
     for f in frames {
@@ -1497,7 +1497,7 @@ impl Game {
         }
     }
 
-    /// Item frames with maps in the loaded world, found by scanning entities.
+    /// Item frames with maps in the loaded world.
     pub(crate) fn map_frames(&mut self) -> Vec<FrameMap> {
         let mut out = Vec::new();
         for id in self.entities.ids() {
@@ -1523,7 +1523,7 @@ impl Game {
     }
 }
 
-/// Highest non air block of a column plus one, none when the chunk is not loaded.
+/// Highest non air block of a column plus one.
 pub(crate) fn surface_y(chunks: &magnetite_lattice::ChunkMap, x: i32, z: i32) -> Option<i32> {
     Column { chunks }.top(x, z)
 }

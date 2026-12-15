@@ -1,4 +1,4 @@
-// Block placement helpers of hand written pieces, the vanilla StructurePiece methods.
+// Block placement helpers of hand written pieces.
 
 use super::geom::{BoundingBox, Direction, Mirror, Pos, Rotation};
 use super::level::{BlockEntity, Level};
@@ -106,7 +106,7 @@ impl Frame {
         (self.world_x(x, z), self.world_y(y), self.world_z(x, z))
     }
 
-    /// Places a block with the piece rotation and mirror, inside the chunk box only.
+    /// Places a block with the piece rotation and mirror.
     pub fn place_block(&self, level: &mut Level<'_, '_>, state: u32, x: i32, y: i32, z: i32) {
         self.place_block_with(level, state, x, y, z, |_, _, _, _| true);
     }
@@ -133,7 +133,7 @@ impl Frame {
         }
     }
 
-    /// Block at a piece local coordinate, air outside the chunk box.
+    /// Block at a piece local coordinate.
     pub fn get_block(&self, level: &Level<'_, '_>, x: i32, y: i32, z: i32) -> u32 {
         let p = self.world_pos(x, y, z);
         if self.chunk_box.is_inside(p.0, p.1, p.2) {
@@ -299,7 +299,7 @@ impl Frame {
         }
     }
 
-    /// Places a chest with a loot table at a local coordinate, consuming a loot seed.
+    /// Places a chest with a loot table at a local coordinate.
     pub fn create_chest(
         &self,
         level: &mut Level<'_, '_>,
@@ -313,7 +313,7 @@ impl Frame {
         create_chest_at(level, &self.chunk_box, random, p, loot, None)
     }
 
-    /// Places a dispenser with a loot table at a local coordinate, consuming a loot seed.
+    /// Places a dispenser with a loot table at a local coordinate.
     #[allow(clippy::too_many_arguments)]
     pub fn create_dispenser(
         &self,
@@ -343,7 +343,7 @@ impl Frame {
         }
     }
 
-    /// Places a spawner at a local coordinate, inside the chunk box only.
+    /// Places a spawner at a local coordinate.
     pub fn create_spawner(
         &self,
         level: &mut Level<'_, '_>,
@@ -376,7 +376,7 @@ pub fn is_replaceable_by_structures(s: u32) -> bool {
         )
 }
 
-/// Chest orientation against solid neighbours, the vanilla reorient helper.
+/// Chest orientation against solid neighbours.
 pub fn reorient_chest(level: &Level<'_, '_>, p: Pos, state: u32) -> u32 {
     let mut solid: Option<Direction> = None;
     for d in Direction::HORIZONTAL {
@@ -411,7 +411,7 @@ pub fn reorient_chest(level: &Level<'_, '_>, p: Pos, state: u32) -> u32 {
     states::set(state, "facing", lock.name())
 }
 
-/// Places a chest at a world position when inside the box, consuming a loot seed.
+/// Places a chest at a world position when inside the box.
 pub fn create_chest_at(
     level: &mut Level<'_, '_>,
     chunk_box: &BoundingBox,

@@ -119,7 +119,7 @@ pub(super) fn spread_pos(level: &mut dyn Level, pos: Pos, place: u32, random: bo
         .find(|&np| air_at(level, np) && behaviour(place).can_survive(level, place, np))
 }
 
-// What supports a plant, tested on the block below.
+// What supports a plant.
 #[derive(Clone, Copy)]
 pub(super) enum Sup {
     Tag(&'static str),
@@ -201,7 +201,7 @@ static FLOWER: Veg = Veg {
     sup: VEGETATION,
     ticks: false,
 };
-// Eyeblossoms open at night and close by day, neighbours follow with a delay.
+// Eyeblossoms open at night and close by day.
 static EYEBLOSSOM: Eye = Eye(Veg {
     sup: VEGETATION,
     ticks: true,
@@ -209,13 +209,13 @@ static EYEBLOSSOM: Eye = Eye(Veg {
 
 struct Eye(Veg);
 
-// Ticks into the current day, zero at sunrise.
+// Ticks into the current day.
 fn day_ticks(level: &dyn Level) -> i64 {
     level.day_time().rem_euclid(24000)
 }
 
 impl Eye {
-    // Opens or closes the flower when the time of day asks for it, true when it changed.
+    // Opens or closes the flower when the time of day asks for it.
     fn change(&self, level: &mut dyn Level, state: u32, pos: Pos) -> bool {
         let t = day_ticks(level);
         let should_open = (12600..23401).contains(&t);
@@ -497,7 +497,7 @@ fn pop_self(level: &mut dyn Level, pos: Pos, st: u32) {
     }
 }
 
-/// Bone meal on a plant block, none when the block is not handled here.
+/// Bone meal on a plant block.
 pub(crate) fn bonemeal(level: &mut dyn Level, pos: Pos, state: u32) -> Option<bool> {
     bonemeal_veg(level, pos, state)
         .or_else(|| plants_crops::bonemeal(level, pos, state))

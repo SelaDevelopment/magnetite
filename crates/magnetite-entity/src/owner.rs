@@ -42,7 +42,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Finds the owner of a tamed animal by its saved uuid, after a load or a relog.
+    /// Finds the owner of a tamed animal by its saved uuid.
     pub(crate) fn resolve_mob_owner(&mut self, level: &impl Level) {
         if !is_tamable(self.kind.name) || !self.age.is_multiple_of(RETRY) {
             return;

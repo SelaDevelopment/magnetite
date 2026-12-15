@@ -339,7 +339,7 @@ fn a_burning_projectile_primes_tnt_for_its_owner() {
         l.vibes.iter().any(|v| v.source.is_some()),
         "the fuse event names the shooter"
     );
-    // A cold arrow, a shot that may not change the block and an adventure shooter do nothing.
+    // A cold arrow.
     for shot in [
         crate::Shot::of("minecraft:arrow"),
         crate::Shot {
@@ -357,7 +357,7 @@ fn a_burning_projectile_primes_tnt_for_its_owner() {
         assert_eq!(l.name([0, 1, 0]), "minecraft:tnt", "{shot:?}");
         assert!(l.spawned.is_empty());
     }
-    // An ownerless burning shot still lights it, a rule can stop it.
+    // An ownerless burning shot still lights it.
     let mut l = stone_world();
     l.put([0, 1, 0], "tnt", &[]);
     shoot(&mut l, crate::Shot { owner: None, ..lit });
@@ -518,7 +518,7 @@ fn comparator_subtract_mode() {
 
 #[test]
 fn torch_tower_alternates() {
-    // A lever powers the base block, each torch on the side of the next block inverts.
+    // A lever powers the base block.
     let mut l = stone_world();
     l.put([0, 1, 0], "stone", &[]);
     l.put([-1, 1, 0], "lever", &[("face", "wall"), ("facing", "west")]);

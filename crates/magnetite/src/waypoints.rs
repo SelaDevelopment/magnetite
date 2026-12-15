@@ -1,4 +1,4 @@
-// Locator bar waypoints, shown through tracked waypoint packets and redone only on changed pairs.
+// Locator bar waypoints.
 
 use crate::game::Game;
 use crate::view::View;
@@ -20,9 +20,9 @@ const AZIMUTH_EPSILON: f32 = 0.008_726_646;
 const DEFAULT_STYLE: &str = "minecraft:default";
 // A receiver this far from where it last redid every pair redoes them all again.
 const DRIFT: f64 = 16.0;
-// Ticks of source changes kept, a receiver that waited longer redoes every pair.
+// Ticks of source changes kept.
 const KEEP: usize = 8;
-// Pair bits for a pair that depends on the receiver position, changed again, or connected.
+// Pair bits for a pair that depends on the receiver position.
 const WATCH: u8 = 1;
 const UNSTABLE: u8 = 2;
 const KEPT: u8 = 4;
@@ -124,10 +124,10 @@ impl Snap {
 #[derive(Default)]
 pub(crate) struct Waypoints {
     rows: HashMap<i32, RowState, IdBuild>,
-    // Counts runs, receivers keep the run they were last done in.
+    // Counts runs.
     epoch: u64,
     last: HashMap<i32, Snap, IdBuild>,
-    // Source ids that changed, appeared or went by run, then those that only moved in a block.
+    // Source ids that changed.
     changes: VecDeque<(u64, Vec<i32>, Vec<i32>)>,
     views: Ids,
     // Players that left since the last prune.
@@ -140,7 +140,7 @@ pub(crate) struct Recv<'a> {
     pub pos: [f64; 3],
     pub dim: u8,
     pub spectator: bool,
-    /// Sorted ids of the vehicles it rides, directly or not.
+    /// Sorted ids of the vehicles it rides.
     pub rides: Vec<i32>,
     pub receive: f64,
     pub bar: &'a dyn Bar,
@@ -155,7 +155,7 @@ pub(crate) struct Source {
     pub spectator: bool,
     pub range: f64,
     pub icon: Arc<WaypointIcon>,
-    // Track, update and untrack packets every receiver of this tick shares, made on first use.
+    // Track, update and untrack packets every receiver of this tick shares.
     shared: [OnceLock<Bytes>; 5],
 }
 
@@ -181,7 +181,7 @@ impl Source {
         }
     }
 
-    // Encoded packet, shared by receivers when it does not depend on where they are.
+    // Encoded packet.
     #[cfg(test)]
     fn encoded(&self, op: i32, mode: Option<Mode>) -> Bytes {
         let mut b = Burst::new();
@@ -189,10 +189,10 @@ impl Source {
         b.to_packets().remove(0)
     }
 
-    // Adds the packet to a burst, copying the bytes receivers share without touching their count.
+    // Adds the packet to a burst.
     fn encode_into(&self, op: i32, mode: Option<Mode>, out: &mut Burst) {
         let make = || Arc::new(packet(op, self.uuid, &self.icon, mode).to_bytes());
-        // Block and chunk packets carry the current source position, the same for everyone.
+        // Block and chunk packets carry the current source position.
         let slot = match (op, mode) {
             (0, Some(Mode::Block(_))) => 0,
             (0, Some(Mode::Chunk(_))) => 1,
@@ -260,7 +260,7 @@ fn chunk_of(p: [f64; 3]) -> [i32; 2] {
     [(p[0].floor() as i32) >> 4, (p[2].floor() as i32) >> 4]
 }
 
-// The receiver seen from the source, turned a quarter clockwise.
+// The receiver seen from the source.
 fn azimuth(from: [f64; 3], to: [f64; 3]) -> f32 {
     let (dx, dz) = (to[0] - from[0], to[2] - from[2]);
     dx.atan2(-dz) as f32
@@ -316,7 +316,7 @@ impl Game {
                 g: (c >> 8) as u8,
                 b: c as u8,
             });
-            // The icon of last tick is kept while it is the same, so comparing it is cheap.
+            // The icon of last tick is kept while it is the same.
             let icon = match self.waypoints.last.get(&id) {
                 Some(l) if l.icon.style == style && l.icon.color == color => l.icon.clone(),
                 _ => Arc::new(WaypointIcon {
@@ -395,7 +395,7 @@ impl Game {
 }
 
 impl Waypoints {
-    /// One tick of upkeep, the due receivers redo what changed for them and send it.
+    /// One tick of upkeep.
     pub(crate) fn run(
         &mut self,
         tick: u64,
@@ -428,7 +428,7 @@ impl Waypoints {
                 (r, st)
             })
             .collect();
-        // Sources that changed since each due receiver was last done, shared by those done together.
+        // Sources that changed since each due receiver was last done.
         let oldest = self.changes.front().map_or(epoch, |c| c.0);
         let mut since: BTreeMap<u64, Since> = BTreeMap::new();
         for (_, st) in &jobs {
@@ -513,7 +513,7 @@ impl Waypoints {
         }
     }
 
-    // Notes the players that left, their rows and connections go at the next prune.
+    // Notes the players that left.
     fn note_views(&mut self, ids: &[i32]) {
         if ids.len() == self.views.len() && ids.iter().all(|id| self.views.contains(id)) {
             return;
@@ -524,7 +524,7 @@ impl Waypoints {
         self.views = now;
     }
 
-    // Drops rows of players that left and connections to them, without packets.
+    // Drops rows of players that left and connections to them.
     fn prune(&mut self) {
         let views = &self.views;
         self.rows.retain(|r, _| views.contains(r));
@@ -589,7 +589,7 @@ impl Waypoints {
     }
 }
 
-// Sources changed since a run, sorted and as a set, then the ids that only moved inside their block.
+// Sources changed since a run.
 type Since = (Vec<i32>, Ids, Ids);
 
 // What every due receiver of a run reads.
@@ -604,7 +604,7 @@ impl Ctx<'_> {
         s.id != r.rid && s.dim == r.dim && self.enabled && r.receive > 0.0
     }
 
-    // Redoes every pair of a receiver, the sources it no longer sees are dropped.
+    // Redoes every pair of a receiver.
     fn full(&self, r: &Recv<'_>, st: &mut RowState, out: &mut Burst) {
         st.watch.clear();
         st.unstable.clear();
@@ -613,7 +613,7 @@ impl Ctx<'_> {
             if self.seen(r, s) {
                 let bits = redo(r, &mut st.conns, s, out);
                 kept += usize::from(bits & KEPT != 0);
-                // The watch set was cleared above and ids come once, so nothing is removed.
+                // The watch set was cleared above and ids come once.
                 if bits & WATCH != 0 {
                     st.watch.insert(s.id);
                 }
@@ -623,7 +623,7 @@ impl Ctx<'_> {
             }
         }
         st.anchor = r.pos;
-        // Every connection left belongs to a source seen above, so none goes.
+        // Every connection left belongs to a source seen above.
         if kept == st.conns.len() {
             return;
         }
@@ -639,7 +639,7 @@ impl Ctx<'_> {
         });
     }
 
-    // Redoes the pairs whose source changed, plus those that depend on where the receiver is.
+    // Redoes the pairs whose source changed.
     fn partial(
         &self,
         r: &Recv<'_>,
@@ -649,7 +649,7 @@ impl Ctx<'_> {
     ) {
         let (changed, set, moved) = since;
         let mut extra = std::mem::take(&mut st.unstable);
-        // Pairs that depend on exact positions follow every move, the others only block changes.
+        // Pairs that depend on exact positions follow every move.
         if r.pos != st.pos {
             extra.extend(st.watch.iter().copied());
         } else {

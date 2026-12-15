@@ -11,7 +11,7 @@ fn state(name: &str) -> u32 {
     magnetite_data::blocks::default_state(name).expect("block")
 }
 
-// A flat world with one player standing at spawn, the player id and the feet level.
+// A flat world with one player standing at spawn.
 fn world(name: &str) -> (TestServer, i32, i32) {
     let mut s = TestServer::new(name);
     s.join(0, 1, false);
@@ -49,7 +49,7 @@ fn of_kind(s: &mut TestServer, kind: &str) -> Vec<i32> {
     out
 }
 
-// Beds villagers claimed, homes of a village, on a grid around a block.
+// Beds villagers claimed.
 fn claimed_homes(s: &mut TestServer, center: [i32; 3], half: i32, step: i32) -> usize {
     let head = magnetite_block::state::with(state("red_bed"), "part", "head");
     let pois = &mut s.game.dims.cur.pois;
@@ -74,7 +74,7 @@ fn a_siege_needs_a_village_at_night_and_sends_its_zombies() {
         "no village, no siege"
     );
     claimed_homes(&mut s, at, 56, 8);
-    // Just past midnight, so the night roll stays as set.
+    // Just past midnight.
     s.game.world.day_time = 18_001;
     assert!(s.game.world_info().sky_darken >= 4, "a dark night");
     assert!(crate::mob_world::set_up_siege(&mut s.game));
@@ -287,7 +287,7 @@ fn the_invulnerable_tag_saves_and_spares_all_but_creative_players() {
     assert!(e.mob().expect("mob").invulnerable);
     let saved = magnetite_entity::nbt::entity_to_nbt(&e).expect("saved");
     assert_eq!(saved.get("Invulnerable"), Some(&Tag::from(true)));
-    // A pig wears no armor, so hits land whole.
+    // A pig wears no armor.
     let z = s
         .game
         .summon("minecraft:pig", [3.5, f64::from(y), 0.5])
@@ -424,7 +424,7 @@ fn structure_mobs_come_with_gear_and_stay() {
     let saved = magnetite_entity::nbt::entity_to_nbt(e).expect("saved");
     assert!(!saved.contains_key(FRESH_KEY), "it is rolled once");
 
-    // Templates hold full saves, whose gear is rolled all the same.
+    // Templates hold full saves.
     let template = |kind: &str, weapon: Option<&str>| {
         let mut spawn = EntitySpawn::mob(kind, at);
         let nbt = spawn.nbt.get_or_insert_default();

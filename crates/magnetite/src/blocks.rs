@@ -1,4 +1,4 @@
-// Block behaviour on the game world, inside tile leases and on the tick thread.
+// Block behaviour on the game world.
 
 use crate::game::Game;
 use magnetite_block::{Level, Pos};
@@ -16,12 +16,12 @@ use magnetite_world::{BlockEntity, Chunk, ChunkPos, ScheduledTick};
 use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 
-/// Game rule values block code reads, set from the game rule store each tick.
+/// Game rule values block code reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct BlockRules {
     pub water_source_conversion: bool,
     pub lava_source_conversion: bool,
-    /// Fire spread radius around players, zero for none.
+    /// Fire spread radius around players.
     pub fire_spread_radius: i32,
     /// Most snow layers rain piles up.
     pub max_snow_height: i32,
@@ -44,9 +44,9 @@ pub(crate) struct BlockRules {
     /// Monsters spawn.
     pub spawn_monsters: bool,
     pub spawner_blocks_work: bool,
-    /// Commands tell their source, also what a new command block keeps.
+    /// Commands tell their source.
     pub send_command_feedback: bool,
-    /// Difficulty id, zero for peaceful.
+    /// Difficulty id.
     pub difficulty: i32,
 }
 
@@ -77,7 +77,7 @@ impl BlockRules {
 /// World facts block code reads during a tick.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct WorldInfo {
-    /// Game rules, none until the game rule store fills them in.
+    /// Game rules.
     pub rules: Option<BlockRules>,
     /// Game time in ticks.
     pub game_time: i64,
@@ -85,35 +85,35 @@ pub(crate) struct WorldInfo {
     pub raining: bool,
     /// Thunder.
     pub thundering: bool,
-    /// Rain and thunder levels from zero to one, both zero without weather.
+    /// Rain and thunder levels from zero to one.
     pub storm: [f32; 2],
-    /// Sky light lost to night and weather, zero to eleven.
+    /// Sky light lost to night and weather.
     pub sky_darken: i32,
     /// Random ticks per section per tick.
     pub random_tick_speed: i32,
-    /// Sun angle in radians, zero at noon.
+    /// Sun angle in radians.
     pub sun_angle: f32,
-    /// Spawn protection radius in blocks, zero or less for none.
+    /// Spawn protection radius in blocks.
     pub spawn_protection: i32,
     /// World spawn block x and z.
     pub spawn_xz: [i32; 2],
     /// World border center x and z.
     pub border_center: [f64; 2],
-    /// World border side length, zero when unset.
+    /// World border side length.
     pub border_size: f64,
-    /// Dimension index, zero overworld, one nether, two end.
+    /// Dimension index.
     pub dim: u8,
     /// Day time of the overworld clock.
     pub day_time: i64,
-    /// Running raids by center, for villager brains.
+    /// Running raids by center.
     pub raids: [Option<([i32; 3], magnetite_entity::RaidFacts)>; 8],
     /// Seed of the world.
     pub seed: i64,
     /// Sea level of the world.
     pub sea: i32,
-    /// Survival players may fly, the allow-flight key.
+    /// Survival players may fly.
     pub allow_flight: bool,
-    /// Neighbor updates one chain may run, none for the vanilla million.
+    /// Neighbor updates one chain may run.
     pub neighbor_update_limit: Option<i32>,
     /// An operator subscribed to neighbor update debug events.
     pub debug_neighbors: bool,
@@ -131,7 +131,7 @@ impl WorldInfo {
     }
 }
 
-/// Block side effects one tile produced, applied in the commit phase.
+/// Block side effects one tile produced.
 #[derive(Default)]
 pub(crate) struct BlockOut {
     /// Written blocks for light and client updates.
@@ -150,17 +150,17 @@ pub(crate) struct BlockOut {
     pub events_except: Vec<(i32, Pos, i32, i32)>,
     /// Item drops.
     pub items: Vec<([f64; 3], ItemStack)>,
-    /// Other entities by type with saved data and the id reserved for them, zero for none.
+    /// Other entities by type with saved data and the id reserved for them.
     pub entities: Vec<(String, [f64; 3], Compound, i32)>,
-    /// Features to place with the whole world, with who grew them for the plugin events.
+    /// Features to place with the whole world.
     pub features: Vec<(String, Pos, magnetite_block::plugin::Grower)>,
-    /// Bone meal uses that placed features, asked as one fertilize event when they grow.
+    /// Bone meal uses that placed features.
     pub fertilized: Vec<(
         Pos,
         magnetite_block::plugin::Grower,
         magnetite_block::Fertilize,
     )>,
-    /// Item entity stack changes, none removes the entity.
+    /// Item entity stack changes.
     pub item_edits: Vec<(i32, Option<ItemStack>)>,
     /// Item lists to write into container entities.
     pub container_edits: Vec<(i32, Vec<ItemStack>)>,
@@ -172,7 +172,7 @@ pub(crate) struct BlockOut {
     pub entity_uses: Vec<(i32, magnetite_block::EntityUse, ItemStack)>,
     /// Block explosions by center, power, fire, damage type, water shielded cell and lost block.
     pub explosions: Vec<BlockExplosion>,
-    /// Hives emptied of honey whose bees leave, with the player who took it.
+    /// Hives emptied of honey whose bees leave.
     pub bee_releases: Vec<(Pos, Option<i32>)>,
     /// Advancement triggers for a player or the players near a point.
     pub triggers: Vec<BlockTrigger>,
@@ -180,7 +180,7 @@ pub(crate) struct BlockOut {
     pub omens: Vec<i32>,
     /// Entities block code discarded.
     pub discards: Vec<i32>,
-    /// Gear for mobs this stage spawned, by reserved id, slot index and drop chance.
+    /// Gear for mobs this stage spawned.
     pub equips: Vec<(i32, magnetite_block::Gear)>,
     /// Mobs that drop the gear they keep on death before a discard.
     pub preserved_drops: Vec<i32>,
@@ -188,7 +188,7 @@ pub(crate) struct BlockOut {
     pub twitches: Vec<(i32, Option<i32>, bool)>,
     /// Game events, particles and sculk work.
     pub vibes: crate::gameevents::BlockVibes,
-    /// Command block work for the main thread, where commands may run.
+    /// Command block work for the main thread.
     pub command_blocks: Vec<crate::command_blocks::Work>,
     /// Structure, jigsaw and test block work and their packets.
     pub master: Vec<crate::gm_blocks::Work>,
@@ -262,7 +262,7 @@ impl ChunkAccess for TileLease<'_> {
 
 impl ChunkAccess for ChunkMap {
     fn chunk(&self, pos: ChunkPos) -> Option<&Chunk> {
-        // Safe because the whole map is borrowed, so no stage holds chunks.
+        // Safe because the whole map is borrowed.
         self.get(&pos).map(|c| unsafe { c.get() })
     }
 
@@ -278,7 +278,7 @@ fn barrier() -> u32 {
 
 /// True when rain falls on a block.
 pub(crate) fn rain_falls<A: ChunkAccess>(chunks: &A, raining: bool, pos: Pos, sea: i32) -> bool {
-    // Open sky, nothing motion blocking above, and a biome warm and wet enough.
+    // Open sky.
     let Some(c) = chunks.chunk(chunk_of(pos)) else {
         return false;
     };
@@ -330,7 +330,7 @@ pub(crate) struct GameLevel<'a, A: ChunkAccess> {
     sub: i64,
     entities: Option<&'a magnetite_entity::Store<crate::game::GameEntity>>,
     spawn: Option<&'a crate::spawning::SpawnState>,
-    // The player whose action runs on this level, for loot that reads it.
+    // The player whose action runs on this level.
     acting: Option<magnetite_entity::loot::KillerGear>,
     due: std::collections::HashSet<(Pos, u32)>,
     /// Side effects for the commit phase.
@@ -338,7 +338,7 @@ pub(crate) struct GameLevel<'a, A: ChunkAccess> {
 }
 
 impl<'a, A: ChunkAccess> GameLevel<'a, A> {
-    /// Ticks players spent in the chunk of a block, zero when it is not loaded.
+    /// Ticks players spent in the chunk of a block.
     pub(crate) fn inhabited(&self, pos: Pos) -> i64 {
         self.chunks
             .chunk(chunk_of(pos))
@@ -360,7 +360,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         }
     }
 
-    /// Lets block code see entities, read only.
+    /// Lets block code see entities.
     pub fn with_entities(
         mut self,
         store: &'a magnetite_entity::Store<crate::game::GameEntity>,
@@ -386,7 +386,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         self
     }
 
-    /// Ticks due this tick that have not run yet, for will tick this tick.
+    /// Ticks due this tick that have not run yet.
     pub fn set_due(&mut self, due: impl Iterator<Item = (Pos, u32)>) {
         self.due = due.collect();
     }
@@ -427,7 +427,7 @@ impl<'a, A: ChunkAccess> GameLevel<'a, A> {
         self.chunks.chunk(pos)
     }
 
-    /// The entities block code may read, none when the level has none.
+    /// The entities block code may read.
     pub fn store(&self) -> Option<&'a magnetite_entity::Store<crate::game::GameEntity>> {
         self.entities
     }
@@ -663,7 +663,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn spawn_entity_tracked(&mut self, kind: &str, pos: [f64; 3], data: Compound) -> Option<i32> {
-        // The spawn event fires now, so block code never tracks a mob a plugin cancelled.
+        // The spawn event fires now.
         let reason = crate::plugin_events::reason::SPAWNER;
         if crate::plugin_events::spawn(kind, pos, reason, Some(self.info.dim)) {
             return None;
@@ -702,7 +702,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
         let Some(store) = self.entities else {
             return out;
         };
-        // Only a spawner that was away from the world asks, so the whole store is read once.
+        // Only a spawner that was away from the world asks.
         for id in store.ids() {
             // Safe because entities do not change while block code runs.
             let Some(e) = (unsafe { store.get_shared(id) }) else {
@@ -798,7 +798,7 @@ impl<A: ChunkAccess> Level for GameLevel<'_, A> {
     }
 
     fn increased_fire_burnout(&self, pos: Pos) -> bool {
-        // The dimension type layer, then the biome layer.
+        // The dimension type layer.
         const NAME: &str = "minecraft:gameplay/increased_fire_burnout";
         let dim = magnetite_data::dims::type_of(self.info.dim).attribute(NAME);
         let below = magnetite_data::biomes::apply_flag(dim, false);
@@ -1134,7 +1134,7 @@ impl Game {
         let sun_angle = crate::environment::sun_angle(dim, self.world.day_time);
         use magnetite_command::rules::id as rule;
         let r = &self.world.cmd.rules;
-        // Every dimension has its own border, the active one is in the command state.
+        // Every dimension has its own border.
         let border = &self.world.cmd.border;
         WorldInfo {
             rules: Some(BlockRules {
@@ -1179,7 +1179,7 @@ impl Game {
         }
     }
 
-    /// Runs block code on the whole world from the tick thread, then applies its effects.
+    /// Runs block code on the whole world from the tick thread.
     pub(crate) fn with_level<R>(&mut self, f: impl FnOnce(&mut GameLevel<'_, ChunkMap>) -> R) -> R {
         let info = self.world_info();
         let mut out = BlockOut::default();
@@ -1192,7 +1192,7 @@ impl Game {
         r
     }
 
-    /// Applies block effects from a stage, light first, then client updates and spawns.
+    /// Applies block effects from a stage.
     pub(crate) fn apply_block_out(&mut self, out: BlockOut) {
         if out.is_empty() {
             return;
@@ -1348,7 +1348,7 @@ impl Game {
         }
     }
 
-    /// Runs queued block events, events they cause run after them.
+    /// Runs queued block events.
     pub(crate) fn run_block_events(&mut self, events: Vec<(Pos, u32, u8, u8)>) {
         let mut queue: std::collections::VecDeque<_> = events.into();
         let mut budget = 65_536;
@@ -1392,7 +1392,7 @@ impl Game {
         }
     }
 
-    /// A projectile hit a block, finds the face from the hit point and tells the block.
+    /// A projectile hit a block.
     pub(crate) fn projectile_block_hit(
         &mut self,
         hit: Vec3,
@@ -1462,7 +1462,7 @@ impl Game {
         let active = self.dims.active;
         let world = crate::scan::World::new(&self.entities, &self.chunks);
         let ids = self.entities.ids();
-        // Each entity reads only the world, so the workers look and the results keep id order.
+        // Each entity reads only the world.
         let found = crate::scan::each(self.lattice.pool(), &ids, |id| {
             let e = world.entity(id)?;
             if e.dim != active {
@@ -1555,7 +1555,7 @@ impl Game {
         }
     }
 
-    // Drops the gear a mob keeps on death, a drop chance above one.
+    // Drops the gear a mob keeps on death.
     fn drop_preserved(&mut self, id: i32) {
         let Some(e) = self.entities.get_mut(id) else {
             return;
@@ -1606,7 +1606,7 @@ impl Game {
             );
         }
         let visual = data.contains_key(magnetite_entity::mob::horse_trap::VISUAL_ONLY_KEY);
-        // A cancelled storm bolt never strikes, so no rod powers.
+        // A cancelled storm bolt never strikes.
         let bolt_id = bolt.then(|| {
             if reserved > 0 {
                 reserved
@@ -1627,7 +1627,7 @@ impl Game {
             kind,
             "minecraft:tnt" | "minecraft:falling_block" | "minecraft:lightning_bolt"
         );
-        // A reserved id comes from spawn_entity_tracked, which fired the event already.
+        // A reserved id comes from spawn_entity_tracked.
         if !natural
             && reserved <= 0
             && crate::plugin_events::spawn(
@@ -1738,7 +1738,7 @@ impl Game {
         true
     }
 
-    /// Places a feature block code grew, after the structure grow and fertilize events.
+    /// Places a feature block code grew.
     fn grow_feature(&mut self, feature: &str, pos: Pos, by: magnetite_block::plugin::Grower) {
         if !magnetite_block::plugin::grow_listening(feature, by) {
             self.place_feature(feature, pos);
@@ -1762,7 +1762,7 @@ impl Game {
         });
     }
 
-    // Blocks of one bone meal use, a tree asks its grow event first, then one fertilize event.
+    // Blocks of one bone meal use.
     fn grow_fertilized(
         &mut self,
         pos: Pos,
@@ -1804,7 +1804,7 @@ impl Game {
         });
     }
 
-    // Sends block changes per section, one packet for single changes.
+    // Sends block changes per section.
     fn send_block_changes(&self, changes: &[BlockChange]) {
         let mut sections: BTreeMap<(i32, i32, i32), Vec<Pos>> = BTreeMap::new();
         for c in changes {

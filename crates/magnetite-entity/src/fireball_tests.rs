@@ -1,4 +1,4 @@
-// Unit tests of the fireball flight, its deflections, its hits and its save.
+// Unit tests of the fireball flight.
 
 use super::START_ACCEL;
 use crate::entity::{Effect, Entity, GameOp, Level, NearEntity, NearPlayer, spawned};
@@ -100,7 +100,7 @@ fn empty() -> World {
     world(TestWorld::default(), Vec::new())
 }
 
-// Ticks until the fireball is gone or turned, at most a number of ticks.
+// Ticks until the fireball is gone or turned.
 fn fly(e: &mut Entity<()>, w: &World, fx: &mut Vec<Effect>, most: i32) {
     for _ in 0..most {
         e.tick_thing(w, fx);
@@ -244,7 +244,7 @@ fn a_redirect_without_a_look_keeps_the_flight_and_takes_the_owner() {
     let mut small = ball("minecraft:small_fireball", Some(4));
     assert!(!small.redirect_projectile(Some(9), None, true, Some(Vec3::new(0.0, 0.0, 1.0))));
 
-    // A fresh player wind charge waits, a breeze one turns at once.
+    // A fresh player wind charge waits.
     let look = Vec3::new(0.0, 0.0, 1.0);
     let mut wind: Entity<()> = spawned(new_wind_charge(
         2,
@@ -336,7 +336,7 @@ fn fireballs_hurt_and_burst_like_their_kind() {
             .any(|f| matches!(f, Effect::Explode(e) if e.fire && e.power == 1.0))
     );
 
-    // A skull leaves the damage to the game, which knows whether the hit landed.
+    // A skull leaves the damage to the game.
     let mut fx = Vec::new();
     let mut skull = ball("minecraft:wither_skull", Some(30));
     fly(&mut skull, &w, &mut fx, 20);
@@ -358,7 +358,7 @@ fn fireballs_hurt_and_burst_like_their_kind() {
 
 #[test]
 fn a_dragon_fireball_leaves_a_breath_cloud_but_passes_its_owner() {
-    // Past the owner grace, the fireball runs into its owner and flies on.
+    // The fireball runs into its owner and flies on past the owner grace.
     let w = world(
         TestWorld::default(),
         vec![near("minecraft:cow", 9, Vec3::new(4.0, 10.0, 0.5))],
@@ -549,7 +549,7 @@ fn thrown_items_and_wind_charges_turn_ghast_fireballs_only() {
         assert_eq!(!redirects(&fx).is_empty(), hit, "snowball on {name}");
         assert_eq!(s.removed, hit, "a snowball breaks only on what it hits");
 
-        // An owner that left the world would end the charge, so this one has none.
+        // An owner that left the world would end the charge.
         let mut c: Entity<()> = spawned(new_wind_charge(
             3,
             Vec3::new(0.5, 10.6, 0.5),
@@ -741,7 +741,7 @@ fn only_burning_projectiles_burn_and_rain_puts_out_an_arrow() {
     assert!(!a.projectile_burning(), "for good");
 }
 
-// Throws a ball item east at a mob of a type four blocks away, the effects of the flight.
+// Throws a ball item east at a mob of a type four blocks away.
 fn ball_hits(what: Throwable, target: &str) -> (Entity<()>, Vec<Effect>) {
     let w = world(
         TestWorld::default(),

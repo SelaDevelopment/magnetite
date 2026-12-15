@@ -1,4 +1,4 @@
-// Game rules and world settings that survival code reads, set by the main thread.
+// Game rules and world settings that survival code reads.
 
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering::Relaxed};
 
@@ -42,7 +42,7 @@ fn rules() -> &'static Rules {
     &RULES
 }
 
-// Tests run many servers in one process, so each test thread has rules of its own.
+// Tests run many servers in one process.
 #[cfg(test)]
 fn rules() -> &'static Rules {
     thread_local! {
@@ -51,12 +51,12 @@ fn rules() -> &'static Rules {
     RULES.with(|r| *r)
 }
 
-/// Sets the world difficulty, zero peaceful to three hard.
+/// Sets the world difficulty.
 pub(crate) fn set_difficulty(d: u8) {
     rules().difficulty.store(d.min(3), Relaxed);
 }
 
-/// World difficulty, zero peaceful to three hard.
+/// World difficulty.
 pub(crate) fn difficulty() -> u8 {
     rules().difficulty.load(Relaxed)
 }

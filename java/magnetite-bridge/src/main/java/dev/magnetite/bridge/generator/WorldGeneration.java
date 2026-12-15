@@ -16,26 +16,26 @@ import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.generator.WorldInfo;
 import org.jspecify.annotations.Nullable;
 
-/** The plugin generator, biome provider and populators of one world, run. */
+/** The plugin generator, biome provider and populators of one world. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class WorldGeneration {
 
-    /** Plan bit, vanilla noise runs. */
+    /** Vanilla noise runs. */
     static final int PLAN_NOISE = 1;
-    /** Plan bit, vanilla surface rules run. */
+    /** Vanilla surface rules run. */
     static final int PLAN_SURFACE = 2;
-    /** Plan bit, vanilla carvers run. */
+    /** Vanilla carvers run. */
     static final int PLAN_CAVES = 4;
-    /** Plan bit, vanilla features and structures run. */
+    /** Vanilla features and structures run. */
     static final int PLAN_DECORATIONS = 8;
     /** Plan bit of the first vanilla mobs of a new chunk. */
     static final int PLAN_MOBS = 16;
 
-    /** Step bit, generateNoise. */
+    /** GenerateNoise. */
     static final int STEP_NOISE = 1;
-    /** Step bit, generateSurface, generateBedrock and the old whole chunk call. */
+    /** GenerateSurface, generateBedrock and the old whole chunk call. */
     static final int STEP_SURFACE = 2;
-    /** Step bit, generateCaves. */
+    /** GenerateCaves. */
     static final int STEP_CAVES = 4;
 
     private static final Logger LOGGER = Logger.getLogger("Magnetite");
@@ -99,7 +99,7 @@ public final class WorldGeneration {
         return biomes;
     }
 
-    /** Returns the flags Rust builds the world from, see the GeneratorHost FLAG constants. */
+    /** Returns the flags Rust builds the world from. */
     public int flags() {
         return (generator != null ? GeneratorHost.FLAG_GENERATOR : 0)
                 | (provider != null ? GeneratorHost.FLAG_PROVIDER : 0)
@@ -116,19 +116,19 @@ public final class WorldGeneration {
         }
     }
 
-    /** The random a generator step gets, seeded from the chunk. */
+    /** The random a generator step gets. */
     static Random random(int x, int z) {
         return new Random(x * 341873128712L + z * 132897987541L);
     }
 
-    /** The random a should generate question gets, seeded from chunk, question and world seed. */
+    /** The random a should generate question gets. */
     static Random questionRandom(long seed, int x, String question, int z) {
         long l = (long) (x * 3129871) ^ (long) z * 116129781L ^ (long) question.hashCode();
         l = l * l * 42317861L + l * 11L;
         return new Random((l >> 16) ^ seed);
     }
 
-    /** The random a block populator gets, the vanilla decoration seed of the chunk. */
+    /** The random a block populator gets. */
     static Random decorationRandom(long seed, int x, int z) {
         Random r = new Random(seed);
         long a = r.nextLong() | 1L;
@@ -137,7 +137,7 @@ public final class WorldGeneration {
         return r;
     }
 
-    /** Logs a failed plugin call, the first few in full. */
+    /** Logs a failed plugin call. */
     void failed(String what, Throwable t) {
         int n = failures.incrementAndGet();
         if (n <= LOGGED) {
@@ -174,14 +174,14 @@ public final class WorldGeneration {
         return bits;
     }
 
-    /** Tells whether structures may start in a chunk, asked per chunk. */
+    /** Tells whether structures may start in a chunk. */
     boolean structures(int x, int z) {
         ChunkGenerator g = generator;
         return g == null || g.shouldGenerateStructures(info, questionRandom(info.getSeed(), x, "should-structures", z),
                 x, z);
     }
 
-    /** Runs plugin terrain steps on a chunk, true when a step set a biome. */
+    /** Runs plugin terrain steps on a chunk. */
     boolean terrain(int x, int z, int steps, int[] states, int minY, int maxY, BiomeColumn biomeIds) {
         ChunkGenerator g = generator;
         if (g == null) {
@@ -206,7 +206,7 @@ public final class WorldGeneration {
         return biomeIds.changed();
     }
 
-    // The old whole chunk call, which Paper runs after the bedrock step until it is missing.
+    // The old whole chunk call.
     private void legacy(ChunkGenerator g, int x, int z, int[] states, int minY, int maxY, BiomeColumn biomeIds) {
         World w = world;
         if (!legacy || w == null) {

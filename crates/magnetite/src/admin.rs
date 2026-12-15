@@ -24,7 +24,7 @@ pub(crate) struct Admin {
     pub management: Option<crate::management::Management>,
     /// Replies of the RCON command that runs now.
     pub capture: Option<String>,
-    /// Ticks the server has been empty, for pause-when-empty-seconds.
+    /// Ticks the server has been empty.
     pub empty_ticks: i32,
     /// Tab completion requests of the console.
     pub completions: crate::console::CompletionQueue,
@@ -32,7 +32,7 @@ pub(crate) struct Admin {
     pub debug: std::collections::HashMap<i32, Vec<i32>>,
     /// Chunk debug values subscribed operators got.
     pub chunk_values: debug_values::ChunkValues,
-    /// Subscriptions any operator wants, one bit per registry id, refreshed every tick.
+    /// Subscriptions any operator wants.
     pub debug_bits: u32,
     /// Block, entity and point of interest debug values subscribed operators got.
     pub tracking: debug_tracking::Tracking,
@@ -116,7 +116,7 @@ pub(crate) fn initial_packs(
     Some(out)
 }
 
-/// The links of server.properties, only the bug report link.
+/// The links of server.properties.
 pub(crate) fn server_links(bug_report_link: &str) -> Vec<ServerLinkEntry> {
     if bug_report_link.is_empty() {
         return Vec::new();
@@ -133,7 +133,7 @@ pub(crate) fn server_links(bug_report_link: &str) -> Vec<ServerLinkEntry> {
     }
 }
 
-/// Checks a link, only http and https pass.
+/// Checks a link.
 pub(crate) fn untrusted_link(link: &str) -> Result<String, String> {
     if link.chars().any(|c| c.is_whitespace() || c.is_control()) {
         return Err(format!("Illegal character in URI: {link}"));
@@ -200,7 +200,7 @@ pub(crate) fn strip_color(s: &str) -> String {
     out
 }
 
-/// The login refusal of a ban, with its end.
+/// The login refusal of a ban.
 pub(crate) fn ban_reason(b: &magnetite_command::lists::Ban, ip: bool) -> Component {
     let kind = if ip { "banned_ip" } else { "banned" };
     let reason = Component::translate(
@@ -208,7 +208,7 @@ pub(crate) fn ban_reason(b: &magnetite_command::lists::Ban, ip: bool) -> Compone
         vec![Component::text(&b.reason)],
     );
     match b.expires {
-        // Vanilla writes the end as yyyy-MM-dd at HH:mm:ss z, here always in UTC.
+        // Vanilla writes the end as yyyy-MM-dd at HH:mm:ss z.
         Some(ms) => {
             let ((y, m, d), (h, min, s), _) = magnetite_command::lists::utc_parts(ms);
             let at = format!("{y:04}-{m:02}-{d:02} at {h:02}:{min:02}:{s:02} UTC");
@@ -224,7 +224,7 @@ pub(crate) fn ban_reason(b: &magnetite_command::lists::Ban, ip: bool) -> Compone
 /// Skin part bit of the hat layer.
 const HAT: u8 = 0x40;
 
-/// Whether a player shows the hat layer, from the skin parts in the metadata.
+/// Whether a player shows the hat layer.
 pub(crate) fn shows_hat(e: &crate::game::GameEntity) -> bool {
     use magnetite_data::entity_data::avatar::DATA_PLAYER_MODE_CUSTOMISATION;
     use magnetite_protocol::types::MetaValue;
@@ -250,7 +250,7 @@ pub(crate) fn apply_client_options(
         DATA_PLAYER_MODE_CUSTOMISATION.index,
         MetaValue::Byte(skin_parts as i8),
     );
-    // Arms wrap, zero left and one right.
+    // Arms wrap.
     crate::survival::set_meta(
         e,
         DATA_PLAYER_MAIN_HAND.index,
@@ -269,7 +269,7 @@ pub(crate) fn client_information(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>
     if !apply_client_options(ctx.player, info.skin_parts, info.main_hand) {
         return;
     }
-    // Everyone sees the new hat layer in the tab list, and joiners get it from the cache.
+    // Everyone sees the new hat layer in the tab list.
     let update = PlayerInfoUpdate {
         actions: info_action::UPDATE_HAT,
         entries: vec![PlayerInfoEntry {
@@ -286,7 +286,7 @@ pub(crate) fn client_information(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>
     ctx.shared.commands.push((ctx.id, "\u{1}tab".to_owned()));
 }
 
-/// Difficulty change from the client menu, run in the main window with vanilla permission rules.
+/// Difficulty change from the client menu.
 pub(crate) fn difficulty_packet(
     ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>,
     id: i32,
@@ -308,7 +308,7 @@ pub(crate) fn difficulty_packet(
     ctx.shared.commands.push((ctx.id, line));
 }
 
-/// Debug subscriptions the client asks for, kept by the main window.
+/// Debug subscriptions the client asks for.
 pub(crate) fn debug_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, body: &[u8]) {
     use magnetite_protocol::packets::play::DebugSubscriptionRequest;
     let Ok(p) = magnetite_protocol::decode_exact::<DebugSubscriptionRequest>(body) else {
@@ -320,7 +320,7 @@ pub(crate) fn debug_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, body
         .push((ctx.id, format!("\u{1}debug {}", ids.join(" "))));
 }
 
-/// A click on a custom action of a text or dialog. Vanilla only logs it, Paper fires an event.
+/// A click on a custom action of a text or dialog. Vanilla only logs it.
 pub(crate) fn custom_click_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, body: &[u8]) {
     use magnetite_protocol::packets::play::CustomClickActionPlay;
     let Ok(p) = magnetite_protocol::decode_exact::<CustomClickActionPlay>(body) else {
@@ -347,7 +347,7 @@ pub(crate) fn custom_click_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_
     });
 }
 
-/// A resource pack answer in play, for the Paper status event. A refused required pack closed it.
+/// A resource pack answer in play. A refused required pack closed it.
 pub(crate) fn pack_status_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, body: &[u8]) {
     use magnetite_protocol::packets::play::ResourcePackPlay;
     let Ok(p) = magnetite_protocol::decode_exact::<ResourcePackPlay>(body) else {
@@ -359,7 +359,7 @@ pub(crate) fn pack_status_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>
     });
 }
 
-/// An RCON command Java runs on this thread, with its client address and plugin output.
+/// An RCON command Java runs on this thread.
 struct RconRun {
     peer: String,
     said: String,
@@ -370,7 +370,7 @@ thread_local! {
     static RCON: std::cell::RefCell<Option<RconRun>> = const { std::cell::RefCell::new(None) };
 }
 
-/// What Java did for an RCON command, with plugin output and the vanilla commands it ran.
+/// What Java did for an RCON command.
 pub(crate) struct RconSaid {
     pub handled: bool,
     pub said: String,
@@ -378,7 +378,7 @@ pub(crate) struct RconSaid {
 }
 
 impl RconSaid {
-    /// The reply, plugin messages with the output of each queued vanilla command where it ran.
+    /// The reply.
     pub(crate) fn reply(&self, mut vanilla: impl FnMut(&str) -> String) -> String {
         let mut out = String::new();
         let mut at = 0;
@@ -396,7 +396,7 @@ impl RconSaid {
     }
 }
 
-/// Runs a Java console call as an RCON command, returning its result and console messages.
+/// Runs a Java console call as an RCON command.
 pub(crate) fn with_rcon(peer: std::net::SocketAddr, run: impl FnOnce() -> bool) -> RconSaid {
     let peer = format!("{}:{}", peer.ip(), peer.port());
     RCON.with(|r| {
@@ -416,7 +416,7 @@ pub(crate) fn with_rcon(peer: std::net::SocketAddr, run: impl FnOnce() -> bool) 
     }
 }
 
-/// Keeps a vanilla command a plugin ran as the console, so its output lands where Paper puts it.
+/// Keeps a vanilla command a plugin ran as the console.
 pub(crate) fn rcon_defer(line: &str) -> bool {
     RCON.with(|c| match &mut *c.borrow_mut() {
         Some(run) => {
@@ -429,13 +429,13 @@ pub(crate) fn rcon_defer(line: &str) -> bool {
 
 /// Host call sub operations of the remote console.
 pub(crate) mod rcon_op {
-    /// Whether an RCON command runs on this thread, then its client address.
+    /// Whether an RCON command runs on this thread.
     pub const STATE: i32 = 0;
     /// Appends text to the output of the running RCON command.
     pub const OUTPUT: i32 = 1;
 }
 
-/// The remote console host call, see rcon_op. Fails with minus two when no RCON command runs.
+/// The remote console host call. Fails with minus two when no RCON command runs.
 pub(crate) fn remote_console_op(
     r: &mut magnetite_jvm::wire::WireReader<'_>,
     w: &mut magnetite_jvm::wire::WireWriter,
@@ -464,7 +464,7 @@ pub(crate) fn remote_console_op(
     Ok(())
 }
 
-/// The tick time sample of vanilla TpsDebugDimensions, in nanoseconds.
+/// The tick time sample of vanilla TpsDebugDimensions.
 pub(crate) fn tick_sample(
     full: std::time::Duration,
     tick: std::time::Duration,
@@ -489,7 +489,7 @@ fn max_flying_ticks(gravity: f64) -> i32 {
 /// The flying kick state of one player.
 #[derive(Default)]
 pub(crate) struct FlyCheck {
-    /// Position at the last check, none before the first.
+    /// Position at the last check.
     last: Option<[f64; 3]>,
     /// The client floats with nothing around.
     floating: bool,
@@ -497,7 +497,7 @@ pub(crate) struct FlyCheck {
     ticks: i32,
     /// The vehicle the player drives floated after its last move.
     vehicle_floating: bool,
-    /// The driven vehicle ended its last move on something, vanilla verticalCollisionBelow.
+    /// The driven vehicle ended its last move on something.
     vehicle_rests: bool,
     /// Ticks spent floating a vehicle.
     vehicle_ticks: i32,
@@ -514,7 +514,7 @@ pub(crate) fn fly_tick(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
         return;
     };
     let moved = p.flying.last.map(|l| (l != pos, l[1]));
-    // Each move decides again whether the client floats, a still client keeps its state.
+    // Each move decides again whether the client floats.
     let floating = match moved {
         Some((true, last_y)) => {
             let mayfly =
@@ -684,7 +684,7 @@ fn no_blocks_in(lease: &magnetite_lattice::TileLease<'_>, lo: [f64; 3], hi: [f64
 }
 
 impl Game {
-    /// Runs an internal line a packet queued for the main window, false when it is not one.
+    /// Runs an internal line a packet queued for the main window.
     pub(crate) fn admin_line(&mut self, id: i32, line: &str) -> bool {
         let (kind, arg) = line.split_once(' ').unwrap_or((line, ""));
         match kind {
@@ -738,7 +738,7 @@ impl Game {
         self.apply_world_changes();
     }
 
-    /// Sends the tick time sample to subscribed operators, then chunks.
+    /// Sends the tick time sample to subscribed operators.
     pub(crate) fn debug_tick_sample(&mut self, sample: [i64; 4]) {
         let subs = self.debug_subscribers();
         self.admin.debug_bits = subs.iter().fold(0, |b, s| b | s.bits);
@@ -771,7 +771,7 @@ impl Game {
         }
     }
 
-    /// The source of console lines, Rcon while an RCON command runs, at the world spawn.
+    /// The source of console lines.
     pub(crate) fn console_source(&self) -> magnetite_command::Source {
         let mut s = magnetite_command::Source::console();
         if self.admin.capture.is_some() {
@@ -881,7 +881,7 @@ impl Game {
         if !self.config.enforce_whitelist || !lists.whitelist_on {
             return;
         }
-        // Vanilla checks the whitelist file alone here, so operators are not spared.
+        // Vanilla checks the whitelist file alone here.
         for v in self.views.values() {
             if !lists.whitelisted(v.link.uuid()) {
                 v.link.disconnect(Component::translate(
@@ -892,7 +892,7 @@ impl Game {
         }
     }
 
-    /// The game mode every player must have, when force-gamemode is on.
+    /// The game mode every player must have.
     pub(crate) fn forced_game_mode(&self) -> Option<GameMode> {
         self.config
             .force_gamemode
@@ -921,7 +921,7 @@ impl Game {
         n
     }
 
-    /// Sets the difficulty unless locked, hardcore stays hard.
+    /// Sets the difficulty unless locked.
     pub(crate) fn set_difficulty(&mut self, d: Difficulty, ignore_lock: bool) {
         if !ignore_lock && self.world.difficulty_locked {
             return;

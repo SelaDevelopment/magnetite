@@ -1,4 +1,4 @@
-// The vanilla JSON-RPC data shapes, read with the error texts of the DFU JsonOps codecs.
+// The vanilla JSON-RPC data shapes.
 
 use magnetite_command::lists::{Ban, Profile};
 use magnetite_command::rules::{GameRules, Kind, RULES, Value as RuleValue, index_of};
@@ -178,7 +178,7 @@ pub(crate) fn player_ref_json(p: &PlayerRef) -> Value {
     Value::Object(m)
 }
 
-/// A moment in UTC, with milliseconds only when set.
+/// A moment in UTC.
 pub(crate) fn instant_json(ms: i64) -> String {
     let ((y, mo, d), (h, mi, s), millis) = magnetite_command::lists::utc_parts(ms);
     let frac = if millis == 0 {
@@ -189,7 +189,7 @@ pub(crate) fn instant_json(ms: i64) -> String {
     format!("{y:04}-{mo:02}-{d:02}T{h:02}:{mi:02}:{s:02}{frac}Z")
 }
 
-// The expiry of a ban object, kept only when it ends.
+// The expiry of a ban object.
 fn with_expiry(mut v: Value, b: &Ban) -> Value {
     if let Some(e) = b.expires {
         v["expires"] = json!(instant_json(e));
@@ -300,7 +300,7 @@ pub(crate) fn operator_of(v: &Value) -> R<OperatorIn> {
     })
 }
 
-/// A permission level, clamped into range.
+/// A permission level.
 pub(crate) fn permission_level_of(v: &Value) -> R<u8> {
     Ok(int_of(v)?.clamp(0, 4) as u8)
 }
@@ -318,7 +318,7 @@ pub(crate) struct MessageIn {
 }
 
 impl MessageIn {
-    /// The component, none when the message has neither form.
+    /// The component.
     pub fn component(&self) -> Option<Component> {
         if let Some(key) = &self.translatable {
             let args = self
@@ -403,7 +403,7 @@ fn rule_key_of(v: &Value) -> R<usize> {
     })
 }
 
-/// A game rule update, the rule index and checked value.
+/// A game rule update.
 pub(crate) fn rule_update_of(v: &Value) -> R<(usize, RuleValue)> {
     let m = map_of(v)?;
     let Some(key) = member(m, "key") else {

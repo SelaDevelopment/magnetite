@@ -1,4 +1,4 @@
-// Block entities as plugins see them and what they do at once, op 151.
+// Block entities as plugins see them and what they do at once.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -78,7 +78,7 @@ impl TileCall {
         Some(call)
     }
 
-    // The answer of a look that needs no game, none for anything else.
+    // The answer of a look that needs no game.
     fn look(&self, dim: u8, w: &mut WireWriter) -> Option<()> {
         let yes = match self.kind {
             act::LID_OPEN => crate::containers::lid_held(crate::dimension::name(dim), self.pos),
@@ -123,18 +123,18 @@ fn placed(host: &GameHost, dim: u8, pos: Pos) -> Result<(u32, Option<BlockEntity
 }
 
 impl GameHost {
-    /// The state and the block entity type at a position with the writes plugins queued, none without one.
+    /// The state and the block entity type at a position with the writes plugins queued.
     pub(crate) fn tile_kind(&self, dim: u8, pos: Pos) -> Result<Option<(u32, String)>, i32> {
         let (state, be) = placed(self, dim, pos)?;
         Ok(be.map(|be| (state, be.kind)))
     }
 
-    /// The state and the block entity at a position with the writes plugins queued, none without one.
+    /// The state and the block entity at a position with the writes plugins queued.
     pub(crate) fn tile_now(&self, dim: u8, pos: Pos) -> Result<Option<(u32, BlockEntity)>, i32> {
         let (state, Some(mut be)) = placed(self, dim, pos)? else {
             return Ok(None);
         };
-        // A queued slot of a double chest counts through both halves, the right one first.
+        // A queued slot of a double chest counts through both halves.
         let pair = be
             .kind
             .ends_with("chest")
@@ -175,7 +175,7 @@ impl GameHost {
         Ok(Some((state, be)))
     }
 
-    /// Op 151, an action of a block entity right now, queued when the game is busy.
+    /// An action of a block entity right now.
     pub(crate) fn tile_act(
         &self,
         dim: u8,
@@ -204,7 +204,7 @@ impl GameHost {
         match call.kind {
             act::BELL_TICKS | act::EDITOR => return Err(NOT_NOW),
             _ if call.look(dim, w).is_some() => {}
-            // These answer with what they made, which is nothing yet.
+            // These answer with what they made.
             act::HIVE_EMPTY | act::HEART_SPAWN | act::HEART_RESIN => {
                 self.queue_tile(dim, call);
                 w.int(0);
@@ -219,7 +219,7 @@ impl GameHost {
 }
 
 impl Game {
-    // Puts the block changes plugins queued so far into the world, so an action finds them.
+    // Puts the block changes plugins queued so far into the world.
     fn land_tiles(&mut self) {
         self.with_dim(0, Game::apply_block_writes);
         if !self.host.dim_writes.lock().is_empty() {
@@ -433,7 +433,7 @@ impl Game {
         })
     }
 
-    // Lets one player edit a sign and nobody else, or nobody at all.
+    // Lets one player edit a sign and nobody else.
     fn set_sign_editor(&mut self, pos: Pos, who: Option<u128>) {
         let ids: Vec<i32> = self.world_views().map(|(id, _)| *id).collect();
         for id in ids {

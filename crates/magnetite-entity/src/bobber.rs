@@ -39,7 +39,7 @@ pub struct BobberData {
     pub api: FishingApi,
 }
 
-/// Fishing limits of the Paper API, with the vanilla values by default.
+/// Fishing limits of the Paper API.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct FishingApi {
     /// Shortest and longest wait before a fish swims up.
@@ -54,7 +54,7 @@ pub struct FishingApi {
     pub rain_influenced: bool,
     /// No sky may slow the wait down.
     pub sky_influenced: bool,
-    /// Legacy bite chance, minus one for the weather default.
+    /// Legacy bite chance.
     pub bite_chance: f64,
     /// Farthest the owner may stand before the line breaks.
     pub max_distance: f32,
@@ -102,7 +102,7 @@ impl BobberData {
     }
 }
 
-/// A new bobber cast by a player, with the Luck of the Sea and Lure levels of the rod.
+/// A new bobber cast by a player.
 pub fn new_bobber(
     id: i32,
     owner: i32,
@@ -151,7 +151,7 @@ pub fn new_bobber(
     e
 }
 
-// Dropped items, which a bobber reels in too.
+// Dropped items.
 fn is_item(kind: u32) -> bool {
     magnetite_data::entities::by_id(kind).is_some_and(|k| k.name == "minecraft:item")
 }
@@ -273,7 +273,7 @@ impl<P> Entity<P> {
             0.0
         };
         if height <= 0.0 {
-            // Left the water, the bobber falls again.
+            // Left the water.
             self.set_bobber_state(BobberState::Flying);
             return;
         }
@@ -306,7 +306,7 @@ impl<P> Entity<P> {
         player_hooks::fish(owner, &step).cancelled
     }
 
-    // Bite timers, with the Paper fish steps.
+    // Bite timers.
     fn catch_fish(
         &mut self,
         level: &impl Level,
@@ -355,7 +355,7 @@ impl<P> Entity<P> {
             if let Some(b) = self.bobber() {
                 b.until_hooked = left;
             }
-            // A cancelled bite leaves both timers out, so the next tick lures again.
+            // A cancelled bite leaves both timers out.
             if left <= 0 && !self.fish_step(owner, player_hooks::fish_state::BITE) {
                 self.bobber_sound("minecraft:entity.fishing_bobber.splash", fx);
                 self.vel.y = -0.4 * (self.rng.next_float() * 0.4 + 0.6) as f64 * 0.5;
@@ -393,7 +393,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // A fresh wait less the lure time, never down to zero.
+    // A fresh wait less the lure time.
     fn lured_wait(&mut self, api: &FishingApi, lure: i32) -> i32 {
         let t = self.rng.int_between(api.wait.0, api.wait.1);
         let speed = lure * 100;
@@ -429,7 +429,7 @@ impl<P> Entity<P> {
         self.bobber()
     }
 
-    /// Reels the bobber in like retrieve with Paper fish steps. Returns rod wear, zero if kept.
+    /// Reels the bobber in like retrieve with Paper fish steps. Returns rod wear.
     pub fn reel_in(&mut self, owner: i32, hand: u8, player: Vec3, fx: &mut Vec<Effect>) -> i32 {
         let Some(b) = self.bobber().cloned() else {
             return 0;

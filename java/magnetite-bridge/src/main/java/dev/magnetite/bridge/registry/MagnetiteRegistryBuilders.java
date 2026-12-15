@@ -19,7 +19,7 @@ import org.bukkit.Registry;
 import org.bukkit.Sound;
 import org.jspecify.annotations.Nullable;
 
-/** The RegistryBuilderProvider service paper-api loads, which builds inline sound events and dialogs. */
+/** The RegistryBuilderProvider service paper-api loads. */
 public final class MagnetiteRegistryBuilders implements RegistryBuilderProvider {
 
     /** Creates the service. Called by the service loader. */

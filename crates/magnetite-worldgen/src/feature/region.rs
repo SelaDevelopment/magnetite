@@ -17,7 +17,7 @@ pub enum Hm {
     OceanFloor = 1,
     /// Highest motion blocking block or fluid.
     MotionBlocking = 2,
-    /// The highest motion blocking block, leaves not counted.
+    /// The highest motion blocking block.
     MotionBlockingNoLeaves = 3,
     /// World surface as of the end of terrain generation.
     WorldSurfaceWg = 4,
@@ -68,7 +68,7 @@ fn hm_flags() -> &'static [u8] {
     })
 }
 
-/// Where a written state asks for post processing, 1 itself and 2 above.
+/// Where a written state asks for post processing.
 pub fn post_process_kind(state: u32) -> u8 {
     static K: OnceLock<Vec<u8>> = OnceLock::new();
     let k = K.get_or_init(|| {
@@ -92,17 +92,17 @@ pub fn post_process_kind(state: u32) -> u8 {
 /// What keeps the writes of a decoration in bounds.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WriteLimits {
-    /// Lowest y and one past the highest y, the upgrade height of a retrogen chunk.
+    /// Lowest y and one past the highest y.
     pub cap: Option<(i32, i32)>,
-    /// Chunks of the square that are complete, which take no write except ores.
+    /// Chunks of the square that are complete.
     pub complete: [bool; 9],
 }
 
 struct RChunk {
     changed: bool,
-    // A complete chunk, which drops writes like the read only chunk of a vanilla region.
+    // A complete chunk.
     complete: bool,
-    // Positions marked for post processing, in mark order.
+    // Positions marked for post processing.
     post: Vec<[i32; 3]>,
     ticks: GenTicks,
     states: Vec<u32>,
@@ -132,18 +132,18 @@ pub struct Region {
     pub seed: i64,
     /// Dimension of the region.
     pub dim: crate::generator::Dimension,
-    /// Block entities features placed, such as dungeon spawners and chests.
+    /// Block entities features placed.
     pub block_entities: Vec<crate::structure::level::BlockEntity>,
-    /// Entities features spawned, such as the crystals of the end spikes.
+    /// Entities features spawned.
     pub entities: Vec<crate::structure::level::EntitySpawn>,
-    // Lowest y and one past the highest y writes may reach, the upgrade height of a retrogen chunk.
+    // Lowest y and one past the highest y writes may reach.
     write_cap: Option<(i32, i32)>,
-    // Ores that landed in complete chunks, which vanilla writes past their guard.
+    // Ores that landed in complete chunks.
     landed: Vec<([i32; 3], u32)>,
 }
 
 impl Region {
-    /// Builds a region from the terrain of the nine chunks, row major by z then x.
+    /// Builds a region from the terrain of the nine chunks.
     pub fn new(
         cx: i32,
         cz: i32,
@@ -160,13 +160,13 @@ impl Region {
                 let states = t.blocks.states;
                 let wg = [t.world_surface_wg, t.ocean_floor_wg];
                 let mut hm = [[min_y; 256]; 4];
-                // Layers above the highest block hold only air, so the scans start below them.
+                // Layers above the highest block hold only air.
                 let air = block_states::ids().air.def;
                 let top = states
                     .rchunks(256)
                     .position(|layer| layer.iter().any(|s| *s != air))
                     .map_or(0, |from_top| height - from_top as i32);
-                // One layer at a time keeps the reads in order, every column stops once all four are found.
+                // One layer at a time keeps the reads in order.
                 let mut remaining = [0b1111u8; 256];
                 let mut open = 256;
                 for y in (0..top).rev() {
@@ -229,7 +229,7 @@ impl Region {
         }
     }
 
-    /// True when the chunk of a column takes writes, which a complete one does not.
+    /// True when the chunk of a column takes writes.
     pub fn takes_writes(&self, x: i32, z: i32) -> bool {
         self.slot(x, z).is_some_and(|s| !self.chunks[s].complete)
     }
@@ -260,7 +260,7 @@ impl Region {
         y >= self.min_y && y < self.min_y + self.height
     }
 
-    /// Block state at a position, air outside the region.
+    /// Block state at a position.
     #[inline]
     pub fn get(&self, p: Pos) -> u32 {
         if !self.in_height(p.y) {
@@ -276,7 +276,7 @@ impl Region {
         }
     }
 
-    /// Writes a block state without touching heightmaps, also into complete chunks.
+    /// Writes a block state without touching heightmaps.
     pub fn set_raw(&mut self, p: Pos, state: u32) {
         let Some(s) = self.slot(p.x, p.z) else {
             return;
@@ -303,7 +303,7 @@ impl Region {
         }
     }
 
-    /// Schedules a tick for when the chunk is ready, which a complete chunk drops.
+    /// Schedules a tick for when the chunk is ready.
     pub fn schedule(&mut self, tick: GenTick) {
         let [x, _, z] = tick.pos;
         if let Some(s) = self.slot(x, z)
@@ -313,7 +313,7 @@ impl Region {
         }
     }
 
-    /// Schedules a tick of the fluid at a position, nothing without fluid.
+    /// Schedules a tick of the fluid at a position.
     pub fn schedule_fluid(&mut self, p: Pos) {
         if let Some(tick) = GenTick::fluid([p.x, p.y, p.z], self.get(p)) {
             self.schedule(tick);
@@ -346,7 +346,7 @@ impl Region {
         }
     }
 
-    /// Writes a block state like a vanilla feature, false when outside the writable area.
+    /// Writes a block state like a vanilla feature.
     pub fn set(&mut self, p: Pos, state: u32) -> bool {
         let ok = self.set_known_shape(p, state);
         if ok {
@@ -418,7 +418,7 @@ impl Region {
         }
     }
 
-    /// Biome id stored for a block, y clamped to the chunk.
+    /// Biome id stored for a block.
     pub fn biome_at(&self, x: i32, y: i32, z: i32) -> u32 {
         let s = self.slot(x, z).unwrap_or(4);
         self.chunks[s].biomes.get(x, y, z)

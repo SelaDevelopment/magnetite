@@ -18,10 +18,10 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Registry;
 import org.jspecify.annotations.Nullable;
 
-/** Registry whose entries are keys paper-api names, created on demand by static initializers. */
+/** Registry whose entries are keys paper-api names. */
 final class KeyedRegistry<T extends Keyed> implements Registry<T> {
 
-    /** Creates the entry for a key, given its creation order. */
+    /** Creates the entry for a key. */
     @FunctionalInterface
     interface Factory<T> {
         /** Creates an entry whose ordinal follows the API declaration order. */
@@ -53,13 +53,13 @@ final class KeyedRegistry<T extends Keyed> implements Registry<T> {
             try {
                 entries.put(entry.getKey(), entry);
             } catch (RuntimeException e) {
-                // Entries without a key, such as unknown placeholders, are left out.
+                // Entries without a key.
             }
         }
         this.loaded = true;
     }
 
-    // Runs the static initializers of the holder classes, which name every entry.
+    // Runs the static initializers of the holder classes.
     private void load() {
         if (loaded) {
             return;

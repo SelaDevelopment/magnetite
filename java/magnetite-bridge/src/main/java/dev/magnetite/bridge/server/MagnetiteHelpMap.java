@@ -39,7 +39,7 @@ import org.bukkit.help.IndexHelpTopic;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Help topics, extended by help.yml in the server folder. */
+/** Help topics. */
 @SuppressWarnings("deprecation")
 public final class MagnetiteHelpMap extends AbstractHelpMap {
 
@@ -76,7 +76,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         }
     }
 
-    // The master index, every topic but the aliases and with help.yml maybe the commands too.
+    // The master index.
     private HelpTopic defaultIndex() {
         Predicate<HelpTopic> filter = topic -> !(topic instanceof AliasTopic);
         if (!yaml.getBoolean("command-topics-in-master-index", true)) {
@@ -124,7 +124,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         factories.put(commandClass, factory);
     }
 
-    /** Reads help.yml again and adds its general and index topics, before plugins enable. */
+    /** Reads help.yml again and adds its general and index topics. */
     public synchronized void initializeGeneralTopics() {
         yaml = readYaml();
         defaultTopic = defaultIndex();
@@ -161,7 +161,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         return ChatColor.translateAlternateColorCodes(ALT_COLOR_CODE, text == null ? "" : text);
     }
 
-    /** Builds the command topics, keeping old topics. */
+    /** Builds the command topics. */
     public synchronized void initializeCommands(CommandMap map, Collection<? extends Command> vanilla) {
         Set<String> ignored = new HashSet<>(getIgnoredPlugins());
         if (ignored.contains("All")) {
@@ -269,7 +269,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         return false;
     }
 
-    /** Stand ins for the vanilla commands Rust runs, so help lists them. */
+    /** Stand ins for the vanilla commands Rust runs. */
     static List<Command> vanillaCommands(CommandMap map) {
         List<Command> out = new ArrayList<>();
         for (VanillaCommands.Root root : VanillaCommands.roots()) {
@@ -282,7 +282,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         return out;
     }
 
-    // The operator level of a sender, from Rust for players.
+    // The operator level of a sender.
     private static int opLevel(CommandSender sender) {
         if (sender instanceof MagnetitePlayer player) {
             int level = Native.opLevel(player.getEntityId());
@@ -293,7 +293,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         return sender.isOp() ? 4 : 0;
     }
 
-    // A vanilla command as help sees it, never run through the command map.
+    // A vanilla command as help sees it.
     private static final class VanillaCommand extends Command {
 
         private final VanillaCommands.Root root;
@@ -382,7 +382,7 @@ public final class MagnetiteHelpMap extends AbstractHelpMap {
         }
     }
 
-    // An index topic from help.yml, filled the first time it is shown.
+    // An index topic from help.yml.
     private static final class CustomIndexTopic extends IndexHelpTopic {
 
         private final HelpMap help;

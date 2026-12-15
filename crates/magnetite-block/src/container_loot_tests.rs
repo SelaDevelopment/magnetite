@@ -1,4 +1,4 @@
-// Loot containers that blocks and breaking open without a player, and the loot event of their fills.
+// Loot containers that blocks and breaking open without a player.
 
 use super::unpack;
 use crate::level::{Level, Pos};

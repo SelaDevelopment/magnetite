@@ -54,7 +54,7 @@ impl GameHost {
             .map(|(id, _)| *id)
     }
 
-    /// Handles the statistic host call. The target is a flag, then an entity id or uuid.
+    /// Handles the statistic host call. The target is a flag.
     pub(crate) fn plugin_stat(
         &self,
         r: &mut WireReader<'_>,
@@ -130,7 +130,7 @@ impl GameHost {
         Ok(())
     }
 
-    /// Handles the offline player host call, saved data of a player by uuid.
+    /// Handles the offline player host call.
     pub(crate) fn plugin_offline(
         &self,
         r: &mut WireReader<'_>,
@@ -180,7 +180,7 @@ impl GameHost {
                 .ok_or(-2)??;
             }
             offline::SPOTS => {
-                // The saved respawn point and last death spot, for offline players.
+                // The saved respawn point and last death spot.
                 let saved = crate::world_access::game(|g| g.store.read_player(uuid)).ok_or(-2)?;
                 let tag = saved.unwrap_or_default();
                 write_spot(w, tag.get("respawn").and_then(Tag::as_compound), true);
@@ -222,7 +222,7 @@ fn write_spot(w: &mut WireWriter, c: Option<&Compound>, respawn: bool) {
 }
 
 impl Game {
-    /// Applies the statistic writes plugins queued, with the scoreboard criteria they feed.
+    /// Applies the statistic writes plugins queued.
     pub(crate) fn apply_stat_writes(&mut self) {
         let writes = std::mem::take(&mut self.host.player_ops.lock().stats);
         for s in writes {

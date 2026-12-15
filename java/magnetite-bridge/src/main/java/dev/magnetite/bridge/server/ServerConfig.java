@@ -10,12 +10,12 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.bukkit.GameMode;
 
-/** Read only view of server.properties read once, with vanilla defaults for missing keys. */
+/** Read only view of server.properties read once. */
 public final class ServerConfig {
 
     private final Properties properties = new Properties();
 
-    /** Reads server.properties from a folder, if it exists. */
+    /** Reads server.properties from a folder. */
     public ServerConfig(File folder, Logger logger) {
         File file = new File(folder, "server.properties");
         if (file.isFile()) {
@@ -27,13 +27,13 @@ public final class ServerConfig {
         }
     }
 
-    /** Returns a raw value, or the fallback when the key is missing. */
+    /** Returns a raw value. */
     public String string(String key, String fallback) {
         String value = properties.getProperty(key);
         return value == null ? fallback : value.trim();
     }
 
-    /** Returns a whole number value, or the fallback when missing or invalid. */
+    /** Returns a whole number value. */
     public int integer(String key, int fallback) {
         try {
             return Integer.parseInt(string(key, Integer.toString(fallback)));
@@ -42,13 +42,13 @@ public final class ServerConfig {
         }
     }
 
-    /** Returns a boolean value, or the fallback when the key is missing. */
+    /** Returns a boolean value. */
     public boolean bool(String key, boolean fallback) {
         String value = properties.getProperty(key);
         return value == null ? fallback : Boolean.parseBoolean(value.trim());
     }
 
-    /** Returns the default game mode, survival when unknown. */
+    /** Returns the default game mode. */
     public GameMode gameMode() {
         return switch (string("gamemode", "survival")) {
             case "creative", "1" -> GameMode.CREATIVE;

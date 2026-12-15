@@ -153,7 +153,7 @@ impl Behaviour for Note {
     fn triggered_event(&self, level: &mut dyn Level, s: u32, pos: Pos, _b0: u8, _b1: u8) -> bool {
         let mut inst = state::prop(s, "instrument").unwrap_or("harp");
         let mut note = state::int(s, "note");
-        // Plugins hear the note here, may cancel it or change what plays.
+        // Plugins hear the note here.
         let asked;
         if crate::plugin::listening(crate::plugin::kinds::NOTE_PLAY) {
             let Some(answer) = crate::plugin::note_play(pos, inst, note) else {
@@ -179,12 +179,12 @@ impl Behaviour for Note {
 // Tnt.
 struct Tnt;
 
-/// Spawns a primed tnt entity with a fuse, true when it was spawned.
+/// Spawns a primed tnt entity with a fuse.
 pub fn spawn_primed_tnt(level: &mut dyn Level, pos: Pos, fuse: i16) {
     spawn_owned_tnt(level, pos, fuse, None);
 }
 
-// Saved form of a uuid, four ints from the high bits down.
+// Saved form of a uuid.
 fn uuid_ints(uuid: u128) -> Tag {
     Tag::IntArray(
         [96, 64, 32, 0]
@@ -210,7 +210,7 @@ pub fn prime_tnt(level: &mut dyn Level, pos: Pos) -> bool {
     prime_tnt_by(level, pos, None)
 }
 
-/// Primes the tnt block for an entity that lit it, which owns the blast.
+/// Primes the tnt block for an entity that lit it.
 pub fn prime_tnt_by(level: &mut dyn Level, pos: Pos, by: Option<(i32, u128)>) -> bool {
     if level.rule("tnt_explodes") == 0 {
         return false;
@@ -226,7 +226,7 @@ pub fn prime_tnt_by(level: &mut dyn Level, pos: Pos, by: Option<(i32, u128)>) ->
     true
 }
 
-/// A tnt block was blown up, primes it with a short fuse.
+/// A tnt block was blown up.
 pub fn tnt_exploded(level: &mut dyn Level, pos: Pos) {
     if level.rule("tnt_explodes") == 0 {
         return;
@@ -333,7 +333,7 @@ fn can_attach(level: &dyn Level, pos: Pos, dir: Dir) -> bool {
     super::face_sturdy(level, offset(pos, dir), dir.opposite())
 }
 
-/// Rings a bell, true when it rang.
+/// Rings a bell.
 pub fn ring_bell(level: &mut dyn Level, pos: Pos, dir: Option<Dir>) -> bool {
     let s = level.block(pos);
     if !state::is(s, "minecraft:bell") {
@@ -363,7 +363,7 @@ fn rung_bells() -> MutexGuard<'static, Rung> {
         .unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Ticks the bell at a position has shaken since its last ring, none while it hangs still.
+/// Ticks the bell at a position has shaken since its last ring.
 pub fn bell_shaking(level: &dyn Level, pos: Pos) -> Option<i32> {
     if !state::is(level.block(pos), "minecraft:bell") {
         return None;
@@ -529,7 +529,7 @@ impl Behaviour for Bell {
 // Crafter.
 struct Crafter;
 
-/// Function that crafts for a crafter at a position, set by the container owner.
+/// Function that crafts for a crafter at a position.
 pub type CrafterFn = fn(&mut dyn Level, Pos, u32);
 
 static CRAFTER: OnceLock<CrafterFn> = OnceLock::new();
@@ -590,7 +590,7 @@ pub(super) fn tick_crafter(level: &mut dyn Level, pos: Pos) {
     }
 }
 
-/// Tells a crafter that a craft started, for the crafting animation.
+/// Tells a crafter that a craft started.
 pub fn crafter_start_crafting(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     if let Some(be) = level.block_entity_mut(pos) {
@@ -743,7 +743,7 @@ impl Behaviour for Bulb {
     }
 }
 
-// Oxidation of copper blocks lives with the ticking blocks, shared with the redstone behaviour.
+// Oxidation of copper blocks lives with the ticking blocks.
 pub(super) fn weathering(s: u32) -> Option<&'static dyn Behaviour> {
     crate::ticking::lookup(state::name(s))
 }
@@ -757,7 +757,7 @@ fn light_ore(level: &mut dyn Level, s: u32, pos: Pos) {
     }
 }
 
-/// An entity stepped on redstone ore, lights it.
+/// An entity stepped on redstone ore.
 pub fn step_on_ore(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     if state::name(s).ends_with("redstone_ore") {

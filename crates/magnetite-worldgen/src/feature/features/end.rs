@@ -109,7 +109,7 @@ impl Feature for EndSpike {
 }
 
 impl EndSpike {
-    // The crystal that heals the dragon, over bedrock and fire.
+    // The crystal that heals the dragon.
     fn place_crystal(&self, r: &mut Region, rng: &mut Rng, cx: i32, cz: i32, height: i32) {
         let mut nbt = Compound::new();
         let turn = [rng.next_float() * 360.0, 0.0].map(Tag::Float);

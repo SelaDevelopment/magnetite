@@ -34,7 +34,7 @@ fn spawn(level: &mut Level<'_, '_>, id: &str, pos: Pos) {
     });
 }
 
-// Data of the item frame with an elytra, which faces south in the unturned template.
+// Data of the item frame with an elytra.
 fn elytra_frame(pos: Pos, rotation: super::geom::Rotation) -> Compound {
     use super::geom::Rotation;
     let facing = match rotation {
@@ -230,7 +230,7 @@ fn place_with_markers(
     }
 }
 
-/// Places a template piece, adjusting its height first when the piece type needs it.
+/// Places a template piece.
 pub fn place_template_piece(
     level: &mut Level<'_, '_>,
     random: &mut WorldgenRandom,

@@ -1,4 +1,4 @@
-// Game event dispatch, delivered on the tick thread.
+// Game event dispatch.
 
 use crate::blocks::BlockOut;
 use crate::game::{Game, GameEntity};
@@ -29,7 +29,7 @@ pub(crate) struct BlockVibes {
     pub particles: Vec<ParticleOut>,
     /// Work for shriekers.
     pub sculk: Vec<SculkCall>,
-    /// Blocks that grew taller with their old and new states, entities inside move up.
+    /// Blocks that grew taller with their old and new states.
     pub lifts: Vec<(Pos, u32, u32)>,
 }
 
@@ -43,7 +43,7 @@ impl BlockVibes {
     }
 }
 
-/// Game events waiting for delivery, with the dimension they happened in.
+/// Game events waiting for delivery.
 #[derive(Default)]
 pub(crate) struct Pending {
     queue: Vec<(u8, Emission)>,
@@ -105,7 +105,7 @@ impl WardenTracker {
     }
 }
 
-/// Sculk state of a player, its warden spawn tracker and the items it wears.
+/// Sculk state of a player.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct PlayerSculk {
     tracker: WardenTracker,
@@ -127,7 +127,7 @@ pub(crate) fn warden_state(e: &GameEntity) -> [i32; 3] {
     })
 }
 
-/// Sets the warning level, the cooldown or the ticks since the last warning, by that order.
+/// Sets the warning level, the cooldown or the ticks since the last warning.
 pub(crate) fn warden_set(e: &mut GameEntity, field: u8, value: i32) {
     if let Some(p) = e.player_mut() {
         let t = &mut p.survival.warden.tracker;
@@ -216,7 +216,7 @@ fn sneaking(e: &GameEntity) -> bool {
     })
 }
 
-/// Facts about an entity as the cause of an event, players included.
+/// Facts about an entity as the cause of an event.
 pub(crate) fn source_of(e: &GameEntity) -> Source {
     let mut s = e.game_source();
     if let Some(p) = e.player() {
@@ -280,7 +280,7 @@ pub(crate) fn player_moved(
         e.walk.swimming = swimming;
         e.movement_events(view, delta, &mut batch);
     }
-    // Entity code knows no game modes, so player facts are set here.
+    // Entity code knows no game modes.
     for fx_one in batch {
         if let Effect::GameEvent(mut em) = fx_one {
             em.source = Some(source);
@@ -291,7 +291,7 @@ pub(crate) fn player_moved(
     }
 }
 
-/// Queues a game event caused by an entity known by id, from stage code with an effect list.
+/// Queues a game event caused by an entity known by id.
 pub(crate) fn emit(fx: &mut Vec<Effect>, event: GameEvent, at: [f64; 3], by: Option<i32>) {
     fx.push(Effect::GameEvent(Box::new(
         Emission::new(event, at).by(by.map(Source::by_id)),
@@ -311,7 +311,7 @@ fn in_span(p: Pos, lo: [i32; 3], hi: [i32; 3]) -> bool {
 }
 
 impl Game {
-    /// Queues a game event in the active dimension, delivered at the next flush.
+    /// Queues a game event in the active dimension.
     pub(crate) fn queue_game_event(&mut self, e: Emission) {
         let dim = self.dims.active;
         self.game_events.queue.push((dim, e));
@@ -371,7 +371,7 @@ impl Game {
         }
     }
 
-    // Vanilla pushEntitiesUp, entities in the new solid part stand on its top afterwards.
+    // Entities in the new solid part stand on its top afterwards.
     fn push_entities_up(&mut self, pos: Pos, old: u32, new: u32) {
         let top = |s: u32| {
             magnetite_data::blocks::collision_boxes(s)
@@ -441,7 +441,7 @@ impl Game {
         let dim = self.dims.active;
         let index = self.listener_index();
         let mut sections = SectionMasks::default();
-        // Listeners may cause more events, each round delivers what the last one queued.
+        // Listeners may cause more events.
         for _ in 0..8 {
             let queue = &mut self.game_events.queue;
             let now: Vec<(u8, Emission)> = if queue.iter().all(|(d, _)| *d == dim) {
@@ -458,7 +458,7 @@ impl Game {
         }
     }
 
-    // Listening entities of the active dimension by chunk, dropping ones that are gone.
+    // Listening entities of the active dimension by chunk.
     fn listener_index(&mut self) -> ListenerIndex {
         let dim = self.dims.active;
         let mut index = ListenerIndex::default();
@@ -483,7 +483,7 @@ impl Game {
         index
     }
 
-    // Fills in an id only source, none when the entity is gone.
+    // Fills in an id only source.
     fn resolve(&self, s: Source) -> Option<Source> {
         if !s.unresolved {
             return Some(s);
@@ -493,7 +493,7 @@ impl Game {
             .map(source_of)
     }
 
-    // The player behind an entity, itself, its rider, its shooter or its thrower.
+    // The player behind an entity.
     fn player_behind(&self, id: i32) -> Option<i32> {
         let e = self.ent(id)?;
         if e.is_player() {
@@ -553,7 +553,7 @@ impl Game {
             for cx in lo[0]..=hi[0] {
                 for cz in lo[2]..=hi[2] {
                     let pos = ChunkPos::new(cx, cz);
-                    // Most sections hold no sculk at all, their palettes say so cheaply.
+                    // Most sections hold no sculk at all.
                     if (sections.of(&self.chunks, pos) & wanted).is_empty() {
                         continue;
                     }
@@ -704,7 +704,7 @@ impl Game {
         }
     }
 
-    // Vanilla WardenSpawnTracker tryWarn, the new warning level when the warning counts.
+    // The new warning level when the warning counts.
     fn try_warn(&mut self, pos: Pos, player: i32) -> Option<i32> {
         let mid = Vec3::from_array(center(pos));
         let dim = self.dims.active;
@@ -771,7 +771,7 @@ impl Game {
         Some(t.level)
     }
 
-    /// A shriek ended, a warden may come.
+    /// A shriek ended.
     pub(crate) fn try_respond(&mut self, pos: Pos, warning: i32) {
         if !self.can_respond(pos) || warning <= 0 {
             return;
@@ -929,12 +929,12 @@ impl Game {
 // Listening entities by chunk with their listener positions.
 type ListenerIndex = HashMap<ChunkPos, Vec<(i32, [f64; 3])>, IdBuild>;
 
-// Sections per chunk whose palettes may hold listener blocks, found once per flush.
+// Sections per chunk whose palettes may hold listener blocks.
 #[derive(Default)]
 struct SectionMasks(HashMap<ChunkPos, BitMask, IdBuild>);
 
 impl SectionMasks {
-    // Bits of the sections of a chunk that may hold listeners, none when it is not loaded.
+    // Bits of the sections of a chunk that may hold listeners.
     fn of(&mut self, chunks: &magnetite_lattice::ChunkMap, pos: ChunkPos) -> BitMask {
         *self.0.entry(pos).or_insert_with(|| {
             let mut m = BitMask::EMPTY;
@@ -956,7 +956,7 @@ impl SectionMasks {
     }
 }
 
-// True for the states of blocks that listen, the sensors, the shrieker and the catalyst.
+// True for the states of blocks that listen.
 fn listener_block(state: u32) -> bool {
     static T: std::sync::OnceLock<Vec<bool>> = std::sync::OnceLock::new();
     T.get_or_init(|| {
@@ -1102,7 +1102,7 @@ mod tests {
         let id = *s.game.views.keys().next().expect("player");
         let src = crate::gameevents::source_of(s.game.entities.get(id).expect("player"));
         let step = |x: f64, z: f64| Emission::new(GameEvent::Step, [x, y as f64, z]).by(Some(src));
-        // Steps out of range, then one next to the sensor after the first ones filled the cache.
+        // Steps out of range.
         s.game.queue_game_event(step(60.5, 60.5));
         s.game.queue_game_event(step(-20.5, 20.5));
         s.game.flush_player_events();

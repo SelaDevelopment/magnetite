@@ -19,7 +19,7 @@ struct Ent {
     player: Option<PlayerFacts>,
 }
 
-// Air everywhere, the spawner and the entities it knows.
+// Air everywhere.
 struct World {
     blocks: HashMap<Pos, u32>,
     be: HashMap<Pos, BlockEntity>,
@@ -226,7 +226,7 @@ impl Level for World {
         self.equips.push((id, gear));
     }
     fn drop_preserved_equipment(&mut self, id: i32) {
-        // Gear drops before the mob goes, so the mob must still be here.
+        // Gear drops before the mob goes.
         assert!(self.ents.iter().any(|e| e.id == id));
         self.preserved.push(id);
     }
@@ -332,7 +332,7 @@ impl Level for World {
 #[test]
 fn mobs_that_leave_die_unload_or_change_dimension_stop_counting() {
     let mut w = World::new("active", false);
-    // Detection stays off on this tick, the throttle wants the time plus five to be a multiple of 20.
+    // Detection stays off on this tick.
     w.time = 1001;
     w.player(1, [2.0, 5.0, 2.0]);
     w.data()
@@ -367,7 +367,7 @@ fn mobs_that_leave_die_unload_or_change_dimension_stop_counting() {
     assert_eq!(w.current(), [10, 11]);
     // Losing mobs delays the next spawn.
     assert_eq!(w.long("next_mob_spawns_at"), 1001 + 20);
-    // A spawner that ticked last tick looks each mob up by id, it never scans.
+    // A spawner that ticked last tick looks each mob up by id.
     assert_eq!((w.lookups.get(), w.scans.get()), (6, 0));
     assert_eq!(w.state(), "active");
     // Once the rest are gone the wave is done and the rewards come next.
@@ -387,7 +387,7 @@ fn a_spawner_back_from_unload_finds_its_mobs_by_uuid() {
     w.data()
         .insert("registered_players".into(), Tag::List(vec![uuid_tag(1)]));
     w.data().insert("total_mobs_spawned".into(), Tag::Int(6));
-    // The mob loaded again under a new id, the saved id names nothing now.
+    // The mob loaded again under a new id.
     let now_id = w.mob(20, [5.5, 5.0, 5.5]);
     w.tracking(&[(20, 3)], false);
     w.tick();
@@ -509,7 +509,7 @@ fn active_with_player(ominous: bool) -> World {
     w
 }
 
-// Ticks until the spawner tracks a mob, false when none came.
+// Ticks until the spawner tracks a mob.
 fn run_until_spawn(w: &mut World, ticks: usize) -> bool {
     for _ in 0..ticks {
         w.tick();
@@ -524,7 +524,7 @@ fn compound(pairs: Vec<(&str, Tag)>) -> Compound {
     pairs.into_iter().map(|(k, v)| (k.to_owned(), v)).collect()
 }
 
-// A one husk config written inline, with optional custom spawn rules.
+// A one husk config written inline.
 fn inline_husk(rules: Option<Compound>) -> Compound {
     let entity = compound(vec![("id", Tag::String("minecraft:husk".into()))]);
     let mut data = compound(vec![("entity", Tag::Compound(entity))]);
@@ -575,7 +575,7 @@ fn inline_configs_spawn_like_registry_ones() {
         w.ents.last().map(|e| e.kind.as_str()),
         Some("minecraft:husk")
     );
-    // One mob in total, so no second one comes while it lives.
+    // One mob in total.
     for _ in 0..60 {
         w.tick();
     }
@@ -705,7 +705,7 @@ fn clients_hear_of_the_spawner_only_when_vanilla_tells_them() {
     for _ in 0..40 {
         w.tick();
     }
-    // Only the first pick of the shown mob is news, the rest changes quietly.
+    // Only the first pick of the shown mob is news.
     assert_eq!((w.told, w.quiet), (1, 39));
     // A state change sends the data along with the block.
     w.player(1, [2.0, 5.0, 2.0]);

@@ -1,4 +1,4 @@
-// In process checks of what a click points at, no bots.
+// In process checks of what a click points at.
 
 use super::aim::{Aim, aim};
 use super::spear_tests::with_arena;
@@ -66,7 +66,7 @@ fn the_nearest_of_a_mob_and_a_wall_is_hit() {
     assert_eq!(hit, front);
     assert_ne!(hit, behind);
     assert!((far - 1.2).abs() < 0.01, "hit at {far}");
-    // Asked for blocks only, the mob does not count.
+    // Asked for blocks only.
     assert_eq!(look(&mut s, id, 6.0, 0.0), Aim::Block(wall, Dir::West));
 }
 

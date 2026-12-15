@@ -14,15 +14,15 @@ import org.jspecify.annotations.Nullable;
 /** Slot storage shared by the inventories. */
 final class SlotStore {
 
-    /** How a method reads a container, which decides whether loot that was never rolled is rolled first. */
+    /** How a method reads a container. */
     enum Reach {
-        /** Every slot as stored, only the halves of a double chest roll. */
+        /** Every slot as stored. */
         CONTENTS(1),
         /** Whether anything is inside. */
         EMPTY(2),
-        /** One slot, the half that holds it rolls. */
+        /** The half that holds it rolls. */
         SLOT(3),
-        /** Every slot one by one, everything rolls. */
+        /** Every slot one by one. */
         EVERY(4);
 
         private final int code;
@@ -58,7 +58,7 @@ final class SlotStore {
 
     private final @Nullable ItemStack[] slots;
     private final @Nullable Mirror mirror;
-    // Bytes last read from or sent to Rust, and slots Java set since the last send.
+    // Bytes last read from or sent to Rust.
     private final byte[][] wire;
     private final boolean[] touched;
     private int maxStack = 99;
@@ -75,7 +75,7 @@ final class SlotStore {
         this.touched = new boolean[size];
     }
 
-    // Takes slots Rust changed, then sends what Java changed.
+    // Takes slots Rust changed.
     private void pull(Reach reach, int slot) {
         Mirror m = mirror;
         if (m == null) {
@@ -288,7 +288,7 @@ final class SlotStore {
         drop(item::equals);
     }
 
-    // Empties the stacks that match as stored, loot that rolls with the first one stays.
+    // Empties the stacks that match as stored.
     private void drop(Predicate<ItemStack> test) {
         int[] hits = IntStream.range(0, slots.length)
                 .filter(i -> !empty(slots[i]) && test.test(Objects.requireNonNull(slots[i]))).toArray();
@@ -308,7 +308,7 @@ final class SlotStore {
         return m != null && m.lootable();
     }
 
-    // First slot with a similar stack of less than a limit, minus one without any.
+    // First slot with a similar stack of less than a limit.
     private int similar(ItemStack item, int to, int limit) {
         for (int i = 0; i < to; i++) {
             ItemStack stack = slots[i];
@@ -328,7 +328,7 @@ final class SlotStore {
         return -1;
     }
 
-    // Merges into similar stacks first, then fills empty slots, returning what did not fit.
+    // Merges into similar stacks first.
     synchronized HashMap<Integer, ItemStack> add(int to, ItemStack... items) {
         pull(Reach.CONTENTS, 0);
         boolean sealed = lootable();
@@ -344,7 +344,7 @@ final class SlotStore {
                     break;
                 }
                 if (sealed) {
-                    // The first change rolls the loot, the slot picked before keeps its item.
+                    // The first change rolls the loot.
                     pull(Reach.SLOT, slot);
                     sealed = false;
                 }
@@ -412,7 +412,7 @@ final class SlotStore {
         return new Slots(this, start);
     }
 
-    /** Walks the slots live, each step reads one slot and set writes it. */
+    /** Walks the slots live. */
     private static final class Slots implements ListIterator<ItemStack> {
 
         private final SlotStore store;

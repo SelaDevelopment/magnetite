@@ -36,7 +36,7 @@ pub struct Writer {
 
 enum Sink {
     Socket(OwnedWriteHalf),
-    // Packets go to the plugin pipeline, buf holds a packed batch.
+    // Packets go to the plugin pipeline.
     Wire(Arc<Wire>),
 }
 
@@ -73,7 +73,7 @@ fn take(dec: &mut FrameDecoder, starts: &mut Option<(i32, usize)>) -> io::Result
     Ok(packet)
 }
 
-// Reads until at least one whole frame is buffered, then packs every buffered frame.
+// Reads until at least one whole frame is buffered.
 async fn read_frames(
     sock: &mut OwnedReadHalf,
     dec: &mut FrameDecoder,
@@ -156,7 +156,7 @@ impl Reader {
         }
     }
 
-    /// Reads and drops raw bytes, zero at the end of the stream.
+    /// Reads and drops raw bytes.
     pub async fn discard(&mut self) -> io::Result<usize> {
         let mut scratch = [0u8; 4096];
         self.sock.read(&mut scratch).await
@@ -172,7 +172,7 @@ impl Reader {
         self.dec.set_threshold(t);
     }
 
-    /// Enables compression right after the next packet with this id, as later ones may come with it.
+    /// Enables compression right after the next packet with this id.
     pub(crate) fn compress_after(&mut self, id: i32, threshold: usize) {
         self.starts = Some((id, threshold));
     }
@@ -183,7 +183,7 @@ impl Reader {
         self
     }
 
-    // Starts routing through the pipeline between two packets, keeping the cipher and read bytes.
+    // Starts routing through the pipeline between two packets.
     pub(crate) fn hook_late(&mut self, wire: Arc<Wire>, rx: mpsc::UnboundedReceiver<Up>) {
         self.hook = Some(HookedRead {
             wire,
@@ -194,7 +194,7 @@ impl Reader {
 }
 
 impl Writer {
-    // The plugin pipeline id of a hooked connection, zero otherwise.
+    // The plugin pipeline id of a hooked connection.
     pub(crate) fn pipe_id(&self) -> u64 {
         match &self.sink {
             Sink::Wire(wire) => wire.id(),
@@ -238,12 +238,12 @@ impl Writer {
         }
     }
 
-    /// Queues shared packet bytes, compressing them once for every connection that sends them.
+    /// Queues shared packet bytes.
     pub fn push_arc(&mut self, packet: &Arc<Vec<u8>>) {
         self.push_shared(packet, false);
     }
 
-    /// Queues the packets of a batch, compressing them once while the batch is shared.
+    /// Queues the packets of a batch.
     pub fn push_batch(&mut self, batch: &Arc<[Arc<Vec<u8>>]>) {
         let shared = Arc::strong_count(batch) > 1;
         for p in batch.iter() {

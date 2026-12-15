@@ -2,9 +2,9 @@ package dev.magnetite.bridge.tile;
 
 /** The live actions of block entities in the order Rust numbers them. */
 enum TileAction {
-    /** Rings a bell, with the face or minus one. */
+    /** Rings a bell. */
     BELL,
-    /** Ticks a bell has shaken, minus one at rest. */
+    /** Ticks a bell has shaken. */
     BELL_TICKS,
     /** Opens or closes a lid. */
     LID,
@@ -14,7 +14,7 @@ enum TileAction {
     SONG,
     /** Whether a song plays. */
     SONG_PLAYS,
-    /** Dispenses, or drops with one. */
+    /** Dispenses. */
     DISPENSE,
     /** Lets all bees out. */
     HIVE_EMPTY,

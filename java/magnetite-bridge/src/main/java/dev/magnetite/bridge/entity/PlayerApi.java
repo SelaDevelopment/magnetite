@@ -182,7 +182,7 @@ public abstract class PlayerApi extends PlayerBase {
     public void sendBlockUpdate(Location loc, TileState tileState) {
         Objects.requireNonNull(loc, "Location can not be null");
         Objects.requireNonNull(tileState, "TileState can not be null");
-        // The update tag of the snapshot the plugin holds, changes included.
+        // The update tag of the snapshot the plugin holds.
         TileSnapshot snapshot = TileSnapshot.of(tileState);
         if (snapshot == null) {
             return;
@@ -229,7 +229,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void sendHurtAnimation(float yaw) {
-        // The plugin yaw is relative to the player, the packet adds ninety.
+        // The plugin yaw is relative to the player.
         client(PlayerHost.C_HURT, dbl(new Wire.Writer().i32(id()), yaw - 90));
     }
 
@@ -265,7 +265,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public void sendPotionEffectChange(LivingEntity entity, PotionEffect effect) {
-        // Flags of the update mob effect packet, ambient, visible and the icon.
+        // Flags of the update mob effect packet.
         int flags = (effect.isAmbient() ? 1 : 0) | (effect.hasParticles() ? 2 : 0) | (effect.hasIcon() ? 4 : 0);
         client(PlayerHost.C_EFFECT, new Wire.Writer().i32(entity.getEntityId())
                 .text(effect.getType().getKey().toString()).i32(effect.getAmplifier()).i32(effect.getDuration())
@@ -332,7 +332,7 @@ public abstract class PlayerApi extends PlayerBase {
         playEffect(loc, effect, effectData(effect, data));
     }
 
-    // CraftEffect getDataValue, the level event data of a typed value.
+    // The level event data of a typed value.
     private static int effectData(Effect effect, @Nullable Object data) {
         if (data == null) {
             return 0;
@@ -564,7 +564,7 @@ public abstract class PlayerApi extends PlayerBase {
         Wire.Writer w = new Wire.Writer().i32(code).text("");
         pos(w, at).i32(force ? 0 : 1);
         Native.playerMenu(id(), MENU_STATION, w.toBytes());
-        // The menu opens on the next tick, the view shows what it will hold.
+        // The menu opens on the next tick.
         Inventory top = Bukkit.createInventory(null, type);
         return new MagnetiteInventoryView((Player) this, top, getInventory(), type.defaultTitle());
     }
@@ -943,7 +943,7 @@ public abstract class PlayerApi extends PlayerBase {
         return true;
     }
 
-    /** Throws a stack from the player, with the vanilla throw velocity. */
+    /** Throws a stack from the player. */
     private @Nullable Item throwStack(ItemStack stack, boolean throwRandomly,
             @Nullable Consumer<Item> operation) {
         if (stack.isEmpty()) {
@@ -1098,7 +1098,7 @@ public abstract class PlayerApi extends PlayerBase {
 
     @Override
     public @Nullable InetSocketAddress getHAProxyAddress() {
-        // The proxy address of the PROXY header, none without the proxy protocol.
+        // The proxy address of the PROXY header.
         return isOnline() ? PlayerProfiles.haproxy(id()) : null;
     }
 
@@ -1276,7 +1276,7 @@ public abstract class PlayerApi extends PlayerBase {
         waypoint((Integer) waypoint()[0], style);
     }
 
-    // Shoulder entities, kept as saved entity data
+    // Shoulder entities
 
     private @Nullable Entity shoulder(int side) {
         if (!isOnline()) {
@@ -1367,7 +1367,7 @@ public abstract class PlayerApi extends PlayerBase {
         return release(1);
     }
 
-    // Brain, lead and AI, which a player does not use
+    // Brain, lead and AI
 
     @Override
     public <T> @Nullable T getMemory(MemoryKey<T> memoryKey) {

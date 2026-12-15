@@ -10,7 +10,7 @@ import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
 
-/** Block property tables from the Rust snapshot, in state id order, last varying fastest. */
+/** Block property tables from the Rust snapshot. */
 public final class BlockStates {
 
     /** Snapshot name of the block properties. */
@@ -48,7 +48,7 @@ public final class BlockStates {
             return key;
         }
 
-        /** Returns the material of the block, AIR when it has none. */
+        /** Returns the material of the block. */
         public Material material() {
             Material m = GameData.material(key);
             return m != null ? m : Material.AIR;
@@ -69,7 +69,7 @@ public final class BlockStates {
             return values[property];
         }
 
-        /** Finds a property position by name, or minus one. */
+        /** Finds a property position by name. */
         public int property(String name) {
             for (int i = 0; i < names.length; i++) {
                 if (names[i].equals(name)) {
@@ -146,19 +146,19 @@ public final class BlockStates {
         return out;
     }
 
-    /** Looks up a block by key, or null when unknown. */
+    /** Looks up a block by key. */
     public static @Nullable Info of(NamespacedKey key) {
         int index = GameData.get().blockIndex(key);
         List<Info> t = table();
         return index >= 0 && index < t.size() ? t.get(index) : null;
     }
 
-    /** Looks up a block by material, or null when it is no block. */
+    /** Looks up a block by material. */
     public static @Nullable Info of(Material material) {
         return of(material.getKey());
     }
 
-    /** Looks up the block that owns a state, or null when unknown. */
+    /** Looks up the block that owns a state. */
     public static @Nullable Info ofState(int state) {
         int index = GameData.get().blockIndexOfState(state);
         List<Info> t = table();
@@ -170,7 +170,7 @@ public final class BlockStates {
         return table();
     }
 
-    /** Snake cases a method name part, so InWall becomes in_wall. */
+    /** Snake cases a method name part. */
     static String snake(String camel) {
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < camel.length(); i++) {

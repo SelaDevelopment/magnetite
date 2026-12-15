@@ -26,14 +26,14 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.util.permissions.DefaultPermissions;
 
-/** The commands Paper and Spigot add themselves, with their permissions and output. */
+/** The commands Paper and Spigot add themselves. */
 @SuppressWarnings({"deprecation", "removal"})
 final class BuiltInCommands {
 
     private BuiltInCommands() {
     }
 
-    /** Registers what Paper registers before plugins load, so plugins get these labels prefixed. */
+    /** Registers what Paper registers before plugins load. */
     static void registerBeforePlugins(MagnetiteServer server) {
         SimpleCommandMap map = server.getCommandMap();
         map.register("restart", "spigot", new RestartCommand(server));
@@ -156,7 +156,7 @@ final class BuiltInCommands {
             return true;
         }
 
-        /** Restarts the server, through the script when there is one. */
+        /** Restarts the server. */
         static void restart(MagnetiteServer server) {
             Logger logger = server.getLogger();
             YamlConfiguration spigot = YamlConfiguration.loadConfiguration(
@@ -187,7 +187,7 @@ final class BuiltInCommands {
         }
     }
 
-    /** Paper's callback command, which runs a click callback by its id. */
+    /** Paper's callback command. */
     static final class CallbackCommand extends Command {
 
         CallbackCommand(String name) {
@@ -212,7 +212,7 @@ final class BuiltInCommands {
         }
     }
 
-    /** Gives the version command its status line, since there is no update service. */
+    /** Gives the version command its status line. */
     static final class Fetcher implements VersionFetcher {
 
         @Override

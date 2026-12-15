@@ -154,7 +154,7 @@ fn tag_block(level: &mut dyn Level, tag: &str) -> Option<u32> {
     Some(crate::state::default_of(name))
 }
 
-/// Scatters seagrass and, in warm oceans, corals around a water source.
+/// Scatters seagrass and corals around a water source.
 pub(crate) fn grow_water_plant(level: &mut dyn Level, pos: Pos, face: crate::level::Dir) -> bool {
     if !is_source(level.block(pos)) {
         return false;
@@ -211,7 +211,7 @@ pub(crate) fn grow_water_plant(level: &mut dyn Level, pos: Pos, face: crate::lev
     true
 }
 
-/// Hurts the held item of a use, unless the player is in creative.
+/// Hurts the held item of a use.
 pub(crate) fn hurt_held(level: &mut dyn Level, ctx: &mut UseContext, amount: i32) {
     if ctx.creative {
         return;
@@ -220,7 +220,7 @@ pub(crate) fn hurt_held(level: &mut dyn Level, ctx: &mut UseContext, amount: i32
     magnetite_entity::player_hooks::hurt(player, &mut ctx.item, amount, &mut |b| level.next_int(b));
 }
 
-/// Takes items from the held stack, unless the player is in creative.
+/// Takes items from the held stack.
 pub(crate) fn consume_held(ctx: &mut UseContext, n: i32) {
     if !ctx.creative {
         ctx.item.count -= n;

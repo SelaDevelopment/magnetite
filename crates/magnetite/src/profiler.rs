@@ -7,7 +7,7 @@ use magnetite_protocol::packets::play::SystemChat;
 use magnetite_text::{Component, NamedColor};
 
 impl Game {
-    /// Adds one finished tick to running profiles, costing nothing while none runs.
+    /// Adds one finished tick to running profiles.
     pub(crate) fn profile_tick(&mut self, nanos: u64) {
         if !self.world.cmd.profiler.active() {
             return;
@@ -23,7 +23,7 @@ impl Game {
         }
     }
 
-    // Tells the source the recording stopped, then saves the zip report.
+    // Tells the source the recording stopped.
     fn finish_perf(&mut self, r: &Recording) {
         self.perf_message(r.source, perf_stopped(r));
         let system = self.system_report();
@@ -37,7 +37,7 @@ impl Game {
         self.perf_message(r.source, msg);
     }
 
-    // Success feedback to a player who may have left, or to the console.
+    // Success feedback to a player who may have left.
     fn perf_message(&self, source: Option<i32>, msg: Component) {
         let feedback = self
             .world

@@ -17,7 +17,7 @@ import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 
-/** Which inventory methods roll the loot of a container that was never opened, against a fake host. */
+/** Which inventory methods roll the loot of a container that was never opened. */
 final class ContainerHarness {
 
     private static final int SIZE = 27;
@@ -54,7 +54,7 @@ final class ContainerHarness {
         }
     }
 
-    // A container whose loot, a jukebox in slot zero and ten stone in slot five, waits for slot access.
+    // A container whose loot.
     private byte[] answer(int op, Wire.Reader request) {
         if (op == HostCall.THING_ITEMS) {
             assertEquals(CART, request.i32());
@@ -154,7 +154,7 @@ final class ContainerHarness {
     private void addedItemsMeetTheLoot() {
         seal();
         assertTrue(box.addItem(ItemStack.of(Material.STONE, 70)).isEmpty());
-        // The first stack replaces the jukebox, the rest joins the stone that rolled.
+        // The first stack replaces the jukebox.
         assertEquals(Material.STONE, box.getItem(0).getType());
         assertEquals(64, amount(0));
         assertEquals(16, amount(5));

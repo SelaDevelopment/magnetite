@@ -1,4 +1,4 @@
-// Block entity data carried by items, placing and picking blocks.
+// Block entity data carried by items.
 
 use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ComponentValue, ItemStack};
@@ -70,7 +70,7 @@ pub fn apply_entity_data(be: &mut BlockEntity, stack: &ItemStack) {
     }
 }
 
-/// Saved data of a block entity as item components, for pick block with data.
+/// Saved data of a block entity as item components.
 pub fn to_item_data(be: &BlockEntity) -> Compound {
     let mut c = be.data.clone();
     c.shift_remove("id");

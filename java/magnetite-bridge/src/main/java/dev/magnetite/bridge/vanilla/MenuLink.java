@@ -41,7 +41,7 @@ public final class MenuLink implements ContainerSynchronizer, MenuBacking {
     private final boolean ownResult;
     // True when the plugin decides what happens to the items of a closed menu.
     private final boolean ownItems;
-    // What each slot held when both sides last agreed, in the form of Minecraft and of Rust.
+    // What each slot held when both sides last agreed.
     private final byte[][] local;
     private final byte[][] remote;
     private final int[] sentTick;
@@ -68,7 +68,7 @@ public final class MenuLink implements ContainerSynchronizer, MenuBacking {
                 : PaperAdventure.asAdventure(title), this);
     }
 
-    /** Returns the Bukkit view of a menu, the same one for every call. */
+    /** Returns the Bukkit view of a menu. */
     public static InventoryView view(AbstractContainerMenu menu) {
         InventoryView known = MenuMembers.view(menu);
         if (known != null) {
@@ -105,7 +105,7 @@ public final class MenuLink implements ContainerSynchronizer, MenuBacking {
         return null;
     }
 
-    /** Opens a menu for its player, whose client already got the screen. */
+    /** Opens a menu for its player. */
     static void show(AbstractContainerMenu menu) {
         if (view(menu) instanceof MenuViews.Linked linked && linked.backing() instanceof MenuLink link) {
             link.shown.clear();

@@ -9,7 +9,7 @@ use magnetite_protocol::types::ItemStack;
 /// Share of the durability one scute mends.
 pub const ARMOR_REPAIR_UNIT: f32 = 0.125;
 
-/// Crack level of wolf armor, none, low, medium or high.
+/// Crack level of wolf armor.
 pub fn crackiness(damage: i32, max: i32) -> u8 {
     if max <= 0 {
         return 0;
@@ -47,7 +47,7 @@ impl<P> Entity<P> {
             && !src.is("minecraft:bypasses_wolf_armor")
     }
 
-    /// The armor wears instead of the wolf, cracking with a sound and scute bits.
+    /// The armor wears instead of the wolf.
     pub(crate) fn wolf_armor_hurt(&mut self, amount: f32, fx: &mut Vec<Effect>) {
         let mut armor = self.equipment(BODY);
         let before = crack_of(&armor);

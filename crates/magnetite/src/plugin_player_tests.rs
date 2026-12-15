@@ -50,7 +50,7 @@ fn joined(name: &str) -> (TestServer, i32) {
     (s, id)
 }
 
-// Runs a closure as plugin code in the main window, with the game bound.
+// Runs a closure as plugin code in the main window.
 fn main_window<R>(s: &TestServer, f: impl FnOnce() -> R) -> R {
     crate::world_access::bind(&s.game);
     let r = f();

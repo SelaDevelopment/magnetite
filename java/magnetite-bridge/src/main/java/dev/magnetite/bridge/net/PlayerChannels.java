@@ -39,20 +39,20 @@ import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
 
-/** The player channels, by Rust connection id. */
+/** The player channels. */
 public final class PlayerChannels {
 
     /** Direction of frames from the client. */
     public static final int FROM_CLIENT = 0;
     /** Direction of frames for the client. */
     public static final int FOR_CLIENT = 1;
-    /** Event kind, the server closes the connection. */
+    /** The server closes the connection. */
     public static final int EVENT_CLOSE = 0;
-    /** Event kind, compression starts with the threshold as value, or stops when negative. */
+    /** Compression starts with the threshold as value. */
     public static final int EVENT_COMPRESSION = 1;
-    /** Event kind, encryption starts. */
+    /** Encryption starts. */
     public static final int EVENT_ENCRYPTION = 2;
-    /** Event kind, the play phase starts after the frames sent before. */
+    /** The play phase starts after the frames sent before. */
     public static final int EVENT_PLAY = 3;
     /** The host call for the pipeline of a player connection. */
     public static final int PLAYER_PIPELINE = 161;
@@ -113,18 +113,18 @@ public final class PlayerChannels {
         }
     }
 
-    /** Sends what still waits, and later packets without the Server thread, since it ends. */
+    /** Sends what still waits. */
     public static void stopWaiting() {
         stopped = true;
         runWaiting();
     }
 
-    /** Replaces where frames go, for tests that run without Rust. */
+    /** Replaces where frames go. */
     public static void useSink(FrameSink target) {
         sink = target;
     }
 
-    /** Replaces how passive channels switch, for tests that run without Rust. */
+    /** Replaces how passive channels switch. */
     public static void useHooker(Hooker target) {
         hooker = target;
     }
@@ -134,7 +134,7 @@ public final class PlayerChannels {
         layer = target;
     }
 
-    /** Returns the installed packet layer, null before one is set. */
+    /** Returns the installed packet layer. */
     public static @Nullable PacketLayer layer() {
         return layer;
     }
@@ -145,7 +145,7 @@ public final class PlayerChannels {
         return r.ok();
     }
 
-    /** Returns the listening channel, creating and registering it on first use. */
+    /** Returns the listening channel. */
     public static ChannelFuture listen(InetSocketAddress local) {
         ChannelFuture done = listening;
         if (done != null) {
@@ -164,7 +164,7 @@ public final class PlayerChannels {
         }
     }
 
-    /** Returns the open connections, the list the Minecraft connection listener hands out. */
+    /** Returns the open connections. */
     public static List<ConnectionHandler> connections() {
         return CONNECTIONS;
     }
@@ -190,7 +190,7 @@ public final class PlayerChannels {
         return true;
     }
 
-    // Registers a new channel with the vanilla handlers, then tells Rust whether a plugin hooked it.
+    // Registers a new channel with the vanilla handlers.
     private static void accept(PlayerChannel channel) {
         FrameSink target = channel.sink();
         channel.pipeline().addLast(new ChannelInitializer<PlayerChannel>() {
@@ -207,7 +207,7 @@ public final class PlayerChannels {
                 verdict(channel, target, false);
                 return;
             }
-            // Plugins may hook the pipeline in the later events, so the verdict waits for the next task.
+            // Plugins may hook the pipeline in the later events.
             channel.eventLoop().execute(() -> verdict(channel, target, channel.isOpen() && channel.isHooked()));
         });
     }
@@ -319,7 +319,7 @@ public final class PlayerChannels {
         }
     }
 
-    /** Queues a connection event on the channel event loop, after the frames queued before it. */
+    /** Queues a connection event on the channel event loop. */
     public static void event(long connection, int kind, long value) {
         PlayerChannel channel = CHANNELS.get(connection);
         if (channel == null) {
@@ -358,7 +358,7 @@ public final class PlayerChannels {
         }
     }
 
-    // Splits a packed batch into heap buffers, so the native memory may go away after the call.
+    // Splits a packed batch into heap buffers.
     private static List<ByteBuf> unpack(MemorySegment batch) {
         List<ByteBuf> frames = new ArrayList<>();
         long size = batch.byteSize();
@@ -396,7 +396,7 @@ public final class PlayerChannels {
         }
     }
 
-    /** The end of the listening pipeline, it registers each child channel that reaches it. */
+    /** The end of the listening pipeline. */
     private static final class Acceptor extends ChannelInboundHandlerAdapter {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {

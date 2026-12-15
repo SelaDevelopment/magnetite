@@ -1,4 +1,4 @@
-// The vanilla comparison files the oracle tests read, made by the dump tools of the Java oracle.
+// The vanilla comparison files the oracle tests read.
 
 use crate::{gradle, oracle_tool, root, roundtrip};
 use anyhow::{Context, Result, anyhow, bail};
@@ -9,14 +9,14 @@ use std::time::Instant;
 // The world seeds of the shared test list.
 const SEEDS: [i64; 3] = [0, 12345, -7242911342975122821];
 
-// Chunks the terrain dump covers, the other dumps pick their own.
+// Chunks the terrain dump covers.
 const TERRAIN_CHUNKS: [(&str, &str); 3] = [
     ("overworld", include_str!("fixtures/chunks_overworld.txt")),
     ("nether", include_str!("fixtures/chunks_nether.txt")),
     ("end", include_str!("fixtures/chunks_end.txt")),
 ];
 
-// The upgrade of old chunks runs a vanilla world that ends its process, so it gets its own, with a rough cost in seconds.
+// The upgrade of old chunks runs a vanilla world that ends its process.
 const RETRO: ([&str; 3], u32) = (["RetroDump", "12345", "999"], 30);
 
 const LIGHT_CHUNKS: &str = "0,0;-140,28;-16,16;-24,-14;-26,48;20,32;34,40;4,-4";
@@ -24,7 +24,7 @@ const LIGHT_CHUNKS: &str = "0,0;-140,28;-16,16;-24,-14;-26,48;20,32;34,40;4,-4";
 // Biomes the forced desert well is tried in.
 const WELL_BIOMES: &str = "desert,badlands,beach,plains,savanna,snowy_plains";
 
-// Every overworld biome, one chunk of each is decorated.
+// Every overworld biome.
 const BIOMES: [&str; 57] = [
     "plains",
     "sunflower_plains",
@@ -118,7 +118,7 @@ const STRUCTURES: [&str; 29] = [
     "mansion",
 ];
 
-// Adds one dump with a rough cost in seconds, which only spreads the dumps over the processes.
+// Adds one dump with a rough cost in seconds.
 fn add(list: &mut Vec<(u32, String)>, cost: u32, dump: String) {
     list.push((cost, dump));
 }
@@ -200,7 +200,7 @@ fn placements(l: &mut Vec<(u32, String)>) {
     place(5, "nether 12345 96 ruined_portal_nether".into());
 }
 
-// Spreads the dumps over processes of about equal length, the longest ones first and the first one shorter.
+// Spreads the dumps over processes of about equal length.
 fn lanes(jobs: usize) -> Vec<Vec<String>> {
     let mut all = dumps();
     all.sort_by_key(|d| std::cmp::Reverse(d.0));
@@ -215,7 +215,7 @@ fn lanes(jobs: usize) -> Vec<Vec<String>> {
     lanes.into_iter().map(|l| l.1).collect()
 }
 
-// Runs the dumps listed in a file in one process, which deletes the file once all of them ran.
+// Runs the dumps listed in a file in one process.
 fn run_lane(index: usize, file: &Path) -> Result<()> {
     oracle_tool(&["BatchDump", file.to_str().context("a path in UTF-8")?])?;
     if file.exists() {

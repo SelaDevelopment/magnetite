@@ -1,4 +1,4 @@
-// Vehicle and hanging entity events through the plugin hooks, costing one load if unused.
+// Vehicle and hanging entity events through the plugin hooks.
 
 use crate::entity::{DamageSource, Entity};
 use crate::plugin_hooks::{self as hooks, Payload, ids};
@@ -23,10 +23,10 @@ pub mod sub {
 /// Type key sent for an attacker of unknown type. It only matters once the entity is gone.
 pub const UNKNOWN_KIND: &str = "minecraft:marker";
 
-/// An entity an event names, its id, type and feet position.
+/// An entity an event names.
 #[derive(Debug, Clone, Copy)]
 pub struct Ref<'a> {
-    /// Network id, minus one for none.
+    /// Network id.
     pub id: i32,
     /// Entity type key.
     pub kind: &'a str,
@@ -52,7 +52,7 @@ fn put(p: &mut Payload, r: Option<Ref<'_>>) {
     };
 }
 
-/// The entity behind a damage source. A player hit or shot names the player, others go by id.
+/// The entity behind a damage source. A player hit or shot names the player.
 pub fn attacker(src: &DamageSource) -> Option<Ref<'static>> {
     let id = src.attacker?;
     let player = src.by_player && !src.is("minecraft:is_explosion");
@@ -94,7 +94,7 @@ pub fn destroy(v: Ref<'_>, src: &DamageSource) -> bool {
     .is_some_and(|a| a.cancelled())
 }
 
-/// A vehicle about to take damage. None when cancelled, else the damage to use.
+/// A vehicle about to take damage. None when cancelled.
 pub fn damage(v: Ref<'_>, src: &DamageSource, amount: f32) -> Option<f32> {
     let Some(mut a) = vehicle(sub::DAMAGE, v, |p| {
         put(p, attacker(src));
@@ -126,7 +126,7 @@ pub fn exit(v: Ref<'_>, rider: Ref<'_>, cancellable: bool) -> bool {
 /// What collision listeners decided.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Collision {
-    /// The event was cancelled, nothing happens.
+    /// The event was cancelled.
     pub cancelled: bool,
     /// The push between the two is cancelled.
     pub no_push: bool,
@@ -134,12 +134,12 @@ pub struct Collision {
     pub no_pickup: bool,
 }
 
-/// Result flag of a collision, the push is cancelled.
+/// Result flag of a collision.
 const NO_PUSH: u8 = 2;
-/// Result flag of a collision, the pickup is cancelled.
+/// Result flag of a collision.
 const NO_PICKUP: u8 = 4;
 
-/// A vehicle touching another entity, before it pushes or picks it up.
+/// A vehicle touching another entity.
 pub fn collision(v: Ref<'_>, other: Ref<'_>) -> Collision {
     let Some(a) = vehicle(sub::COLLISION, v, |p| put(p, Some(other))) else {
         return Collision::default();
@@ -170,7 +170,7 @@ pub fn moves_listened() -> bool {
     hooks::listening(ids::VEHICLE_MOVE)
 }
 
-/// Queues a vehicle move for the batch of the tick, when it moved or turned.
+/// Queues a vehicle move for the batch of the tick.
 pub fn moved(v: Ref<'_>, from: Spot, to: Spot) {
     if from == to {
         return;
@@ -191,7 +191,7 @@ pub mod hanging_sub {
     pub const BREAK: i32 = 1;
 }
 
-/// Why a hanging entity breaks, by the Bukkit names.
+/// Why a hanging entity breaks.
 pub mod remove_cause {
     /// An entity broke it.
     pub const ENTITY: &str = "ENTITY";
@@ -262,10 +262,10 @@ pub enum FrameChange {
     Rotate = 2,
 }
 
-/// Result flag of a frame change, the listener gave another item.
+/// Result flag of a frame change.
 const OTHER_ITEM: u8 = 2;
 
-/// A player changing an item frame. None when cancelled, else the item the change is about.
+/// A player changing an item frame. None when cancelled.
 pub fn frame_change(
     frame: Ref<'_>,
     player: i32,

@@ -1,4 +1,4 @@
-// In process checks of block position commands in worlds with their own build height, no bots.
+// In process checks of block position commands in worlds with their own build height.
 
 use crate::game::Game;
 use crate::game::test_server::TestServer;
@@ -86,7 +86,7 @@ fn clone_and_data_reach_the_limits_of_a_tall_world() {
         .with_dim(tall, |g| {
             load_square(g, 1);
             chest_at(g, [1, 440, 1]);
-            // Data works above the overworld top, and not past this world top.
+            // Data works above the overworld top.
             g.run_command(None, "data merge block 1 440 1 {CustomName:\"Box\"}");
             assert_eq!(custom_name(g, [1, 440, 1]), Some(Tag::String("Box".into())));
             g.run_command(None, "setblock 2 447 2 minecraft:stone");
@@ -108,7 +108,7 @@ fn clone_and_data_reach_the_limits_of_a_tall_world() {
         Some(Tag::String("Box".into()))
     );
     assert_eq!(s.game.bs([5, 400, 5]), 0);
-    // A clone from the tall world to the overworld, run from the overworld.
+    // A clone from the tall world to the overworld.
     s.game.run_command(
         None,
         "clone from bounds_test:tall 2 447 2 2 447 2 to minecraft:overworld 6 300 6",
@@ -126,7 +126,7 @@ fn clone_and_data_reach_the_limits_of_a_tall_world() {
 #[test]
 fn place_checks_loaded_chunks_like_vanilla() {
     let mut s = TestServer::new("bounds-place");
-    // Y zero lies outside this world, so vanilla checkLoaded never passes in it.
+    // Y zero lies outside this world.
     let high = pack_world(&mut s, "bounds_test:high", 64, 64);
     load_square(&mut s.game, 2);
     let feature = |pos| PlaceOp::Feature {

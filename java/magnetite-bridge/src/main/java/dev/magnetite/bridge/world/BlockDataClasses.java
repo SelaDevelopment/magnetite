@@ -23,7 +23,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.block.data.BlockData;
 import org.bukkit.craftbukkit.block.data.CraftBlockData;
 
-/** Makes one CraftBlockData class per block data interface, since a proxy cannot extend a class. */
+/** Makes one CraftBlockData class per block data interface. */
 final class BlockDataClasses {
 
     private static final ClassDesc PARENT = CraftBlockData.class.describeConstable().orElseThrow();
@@ -76,7 +76,7 @@ final class BlockDataClasses {
         }
     }
 
-    // The methods without a body and the ones every object has, each signature once.
+    // The methods without a body and the ones every object has.
     private static Method[] methods(Class<?> shape) {
         Map<String, Method> found = new LinkedHashMap<>();
         for (Method m : shape.getMethods()) {

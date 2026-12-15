@@ -1,4 +1,4 @@
-// Op 139 of the ABI 4 host call, entity bytes for unsafe values, combat tracker and post effects.
+// Op 139 of the ABI 4 host call.
 
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
@@ -29,7 +29,7 @@ mod flag {
     pub const PLAYER: i32 = 8;
 }
 
-/// Why an entity could not be serialized, zero for success.
+/// Why an entity could not be serialized.
 mod refuse {
     pub const NOT_PERSISTENT: i32 = 1;
     pub const PLAYER: i32 = 2;
@@ -92,7 +92,7 @@ impl EntryIn {
 }
 
 impl GameHost {
-    /// Op 139, entity bytes, combat trackers and post effects.
+    /// Entity bytes, combat trackers and post effects.
     pub(crate) fn entity_state(
         &self,
         r: &mut WireReader<'_>,
@@ -205,7 +205,7 @@ fn refusal(e: &GameEntity, flags: i32) -> i32 {
     0
 }
 
-// The saved form of an entity a plugin spawned in this window, still in the queue.
+// The saved form of an entity a plugin spawned in this window.
 fn serialize_queued(g: &Game, id: i32, flags: i32) -> Option<(i32, Option<Compound>)> {
     let ops = g.host.ops.lock();
     let e = ops.pending.iter().find_map(|p| match p {
@@ -289,7 +289,7 @@ fn serialize(g: &Game, id: i32, flags: i32) -> Option<(i32, Option<Compound>)> {
 }
 
 impl Game {
-    // The combat tracker of a player, its status, its entries and the death message.
+    // The combat tracker of a player.
     fn write_tracker(&mut self, id: i32, w: &mut WireWriter) -> Option<()> {
         let e = self.entities.get_mut(id)?;
         let age = e.age;
@@ -325,7 +325,7 @@ impl Game {
         Some(())
     }
 
-    // Replaces the entries, or records one.
+    // Replaces the entries.
     fn set_tracker(&mut self, id: i32, list: Vec<EntryIn>, record: bool) -> Option<()> {
         let tick = self.tick;
         let teams = &self.world.cmd.scoreboard;
@@ -391,7 +391,7 @@ impl Game {
         )
     }
 
-    // Replaces the post effects of a player and sends them, true when they changed.
+    // Replaces the post effects of a player and sends them.
     fn set_post_effects(&mut self, id: i32, list: Vec<String>) -> Option<bool> {
         let uuid = self.ent(id).filter(|e| e.is_player())?.uuid;
         let old = self
@@ -482,7 +482,7 @@ mod tests {
             })
             .is_err()
         );
-        // A long fall in a ladder names the ladder, a reset keeps the start time.
+        // A long fall in a ladder names the ladder.
         call(&mut s, |w| {
             w.int(kind::COMBAT_ADD)
                 .int(id)
@@ -519,7 +519,7 @@ mod tests {
         let mut r = WireReader::new(&out);
         let head: Vec<i32> = (0..5).map(|_| r.int().unwrap()).collect();
         assert_eq!((head[0], head[1], head[4]), (0, 0, 0));
-        // Post effects change once, then read back with their namespace.
+        // Post effects change once.
         let set = |s: &mut TestServer| {
             let out = call(s, |w| {
                 w.int(kind::POST_SET).int(id).int(1).str("creeper");

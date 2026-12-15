@@ -4,7 +4,7 @@ use crate::game::Game;
 use magnetite_block::Level as _;
 use magnetite_entity::{Effect, Vec3};
 
-// Shared read of an entity, safe because the commit phase is single threaded.
+// Shared read of an entity.
 fn peek(game: &Game, id: i32) -> Option<&crate::game::GameEntity> {
     // Safe because nothing ticks entities in the commit phase.
     unsafe { game.entities.get_shared(id) }
@@ -51,7 +51,7 @@ fn player_above(game: &Game, ghast: i32) -> bool {
     })
 }
 
-/// A rider boarded a vehicle, a happy ghast lowers its goggles and may stop holding still.
+/// A rider boarded a vehicle.
 pub(crate) fn ghast_boarded(game: &mut Game, vehicle: i32, first: bool) {
     if !peek(game, vehicle).is_some_and(|v| v.is_happy_ghast()) {
         return;
@@ -64,7 +64,7 @@ pub(crate) fn ghast_boarded(game: &mut Game, vehicle: i32, first: bool) {
     game.apply_effects(fx);
 }
 
-/// A rider left a vehicle, a happy ghast holds still and raises its goggles when empty.
+/// A rider left a vehicle.
 pub(crate) fn ghast_unboarded(game: &mut Game, vehicle: i32) {
     let mut fx = Vec::new();
     match game.entities.get_mut(vehicle) {
@@ -381,7 +381,7 @@ fn turn_to_statue(game: &mut Game, golem: i32, pose: u8, facing: u8) {
     game.remove_entity(golem);
 }
 
-// Oxidation stage and wax of a copper block, the copper chest it becomes follows them.
+// Oxidation stage and wax of a copper block.
 fn copper_stage(name: &str) -> Option<(u8, bool)> {
     let waxed = name.starts_with("minecraft:waxed_");
     let base = name
@@ -479,7 +479,7 @@ fn item_named(stack: &magnetite_protocol::types::ItemStack, name: &str) -> bool 
     !stack.is_empty() && magnetite_data::registries::ITEM.name(stack.item as u32) == Some(name)
 }
 
-// One point of wear on the used tool, none in creative.
+// One point of wear on the used tool.
 fn worn(
     e: &mut crate::game::GameEntity,
     held: &magnetite_protocol::types::ItemStack,
@@ -521,7 +521,7 @@ fn shear_gear(
     fx: &mut Vec<Effect>,
 ) -> Option<Held> {
     let name = e.mob()?.x.name;
-    // A wolf lets only its owner take its armor, others mobs keep gear while ridden.
+    // A wolf lets only its owner take its armor.
     let allowed = if name == "wolf" {
         e.owner_uuid() == Some(p.uuid)
     } else {
@@ -747,7 +747,7 @@ fn wolf_click(
     None
 }
 
-/// A player uses an item on a mob, gear uses first. None when the click is not gear.
+/// A player uses an item on a mob. None when the click is not gear.
 pub(crate) fn click(
     p: &crate::game::GameEntity,
     e: &mut crate::game::GameEntity,

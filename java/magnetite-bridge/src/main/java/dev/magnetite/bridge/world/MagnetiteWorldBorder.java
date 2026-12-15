@@ -29,7 +29,7 @@ public final class MagnetiteWorldBorder extends AbstractWorldBorder {
         this.remote = world != null && HostCall.available();
     }
 
-    // The Rust world id, read late because the world builds its border before its own id is set.
+    // The Rust world id.
     private int rustWorld() {
         return world instanceof MagnetiteWorld w ? w.rustId() : 0;
     }

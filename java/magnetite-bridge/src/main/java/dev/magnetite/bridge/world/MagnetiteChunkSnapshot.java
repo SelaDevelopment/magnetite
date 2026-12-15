@@ -11,7 +11,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.block.data.BlockData;
 import org.jspecify.annotations.Nullable;
 
-/** Blocks, light, heightmap and biomes of a chunk copied at once, thread safe. */
+/** Blocks, light, heightmap and biomes of a chunk copied at once. */
 @SuppressWarnings({"deprecation", "removal"})
 final class MagnetiteChunkSnapshot implements ChunkSnapshot {
 
@@ -49,7 +49,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         this.captured = world.getFullTime();
     }
 
-    /** Copies a chunk, reading blocks in one bulk call. */
+    /** Copies a chunk. */
     static MagnetiteChunkSnapshot of(MagnetiteWorld world, int x, int z, boolean maxBlockY, boolean biome,
             boolean light) {
         int minY = world.getMinHeight();
@@ -90,7 +90,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         return new MagnetiteChunkSnapshot(world, x, z, states, layers, heights, runs);
     }
 
-    /** Makes the snapshot of an empty chunk, air under full sky light. */
+    /** Makes the snapshot of an empty chunk. */
     static MagnetiteChunkSnapshot empty(MagnetiteWorld world, int x, int z, boolean biome) {
         int sections = (world.getMaxHeight() - world.getMinHeight()) >> 4;
         byte[][] layers = new byte[sections * 2][];
@@ -115,7 +115,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         return states[((by - minY) << 8) | (bz << 4) | bx];
     }
 
-    // One nibble of a light layer, in the vanilla index order of y, then z, then x.
+    // One nibble of a light layer.
     private int nibble(int layer, int bx, int by, int bz) {
         check(bx, by, bz);
         byte[] data = light[((by - minY) >> 4) * 2 + layer];
@@ -196,7 +196,7 @@ final class MagnetiteChunkSnapshot implements ChunkSnapshot {
         return biome != null ? biome : Biome.PLAINS;
     }
 
-    // The biome id stored for a block, one per block since 26.4.
+    // The biome id stored for a block.
     private int biomeId(int bx, int by, int bz) {
         BiomeRuns runs = biomes;
         Preconditions.checkState(runs != null, "ChunkSnapshot created without biome");

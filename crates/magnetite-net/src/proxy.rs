@@ -8,7 +8,7 @@ use uuid::Uuid;
 
 /// Login plugin channel used by Velocity.
 pub const VELOCITY_CHANNEL: &str = "velocity:player_info";
-/// Newest Velocity forwarding version understood, the lazy session one.
+/// Newest Velocity forwarding version understood.
 pub const VELOCITY_MAX_VERSION: i32 = 4;
 /// BungeeGuard stores its token in this property.
 pub const BUNGEEGUARD_PROPERTY: &str = "bungeeguard-token";
@@ -17,7 +17,7 @@ pub const BUNGEEGUARD_PROPERTY: &str = "bungeeguard-token";
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ProxyMode {
-    /// No proxy, players connect directly.
+    /// No proxy.
     #[default]
     None,
     /// Velocity modern forwarding.
@@ -34,11 +34,11 @@ pub struct ProxyConfig {
     pub mode: ProxyMode,
     /// Velocity shared secret.
     pub secret: Vec<u8>,
-    /// Accepted BungeeGuard tokens, empty disables the check.
+    /// Accepted BungeeGuard tokens.
     pub bungeeguard_tokens: Vec<String>,
     /// Expect a HAProxy PROXY protocol header on every connection.
     pub haproxy: bool,
-    /// Sources that may connect and send PROXY headers, loopback by default.
+    /// Sources that may connect and send PROXY headers.
     pub haproxy_trusted: Vec<Cidr>,
 }
 
@@ -134,9 +134,9 @@ pub struct ForwardedKey {
     pub key: Vec<u8>,
     /// Signature of the key by Mojang.
     pub signature: Vec<u8>,
-    /// Account the key was issued to, the forwarded player unless the proxy names another.
+    /// Account the key was issued to.
     pub holder: Uuid,
-    /// Version 2 data, signed in the 1.19 format that later servers cannot check.
+    /// Signed in the 1.19 format that later servers cannot check.
     pub legacy: bool,
 }
 
@@ -193,7 +193,7 @@ pub fn parse_velocity(data: &[u8]) -> Result<Forwarded> {
         .parse()
         .context("bad forwarded address")?;
     let profile = GameProfile::decode(&mut r)?;
-    // Versions 2 and 3 carry the player chat key, version 3 also the account it belongs to.
+    // Versions 2 and 3 carry the player chat key.
     let key = if version == 2 || version == 3 {
         let expires_at = i64::decode(&mut r)?;
         let key = ByteArray::decode(&mut r)?.0;
@@ -275,7 +275,7 @@ pub fn parse_bungee(name: &str, fields: &[&str], tokens: &[String]) -> Result<Fo
 /// Signature that starts every PROXY protocol v2 header.
 pub const V2_SIGNATURE: [u8; 12] = *b"\r\n\r\n\0\r\nQUIT\n";
 
-/// Addresses a PROXY protocol header names, the player and the proxy it connected to.
+/// Addresses a PROXY protocol header names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProxyHeader {
     /// Address of the player.

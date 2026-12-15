@@ -131,7 +131,7 @@ impl DataTarget {
     }
 }
 
-/// Reads a data target given as a kind and its argument texts, blocks checked in the source dimension.
+/// Reads a data target given as a kind and its argument texts.
 pub fn parse_target(
     server: &dyn Server,
     src: &Source,

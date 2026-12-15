@@ -1,4 +1,4 @@
-// State of wolves, ravagers, armadillos and turtles, with the hooks that tick and save it.
+// State of wolves, ravagers, armadillos and turtles.
 
 pub use super::armadillo::{IDLE, ROLLING, Roll, SCARED, UNROLLING};
 pub use super::ravager::{STUN_TICKS, Stun};
@@ -34,7 +34,7 @@ pub enum Behaviour {
 }
 
 impl Behaviour {
-    /// State of a new mob of a kind, none for kinds without any.
+    /// State of a new mob of a kind.
     pub(crate) fn new(name: &str, pos: Vec3, rng: &mut Rng) -> Option<Box<Self>> {
         Some(Box::new(match name {
             "wolf" => Behaviour::Wolf(Shake::default()),
@@ -132,7 +132,7 @@ impl<P> Entity<P> {
             .is_some_and(|s| s.attack > 0 || s.stunned > 0 || s.roar > 0)
     }
 
-    /// Feeding puts the animal in love, a turtle with an egg and a rolled armadillo refuse.
+    /// Feeding puts the animal in love.
     pub fn can_fall_in_love(&self) -> bool {
         self.mob().is_some_and(|m| m.x.love <= 0)
             && !self.has_egg()

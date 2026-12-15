@@ -10,7 +10,7 @@ import org.bukkit.WorldCreator;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.WorldInfo;
 
-/** What a world will be before it exists, the WorldInfo Paper hands getDefaultBiomeProvider. */
+/** What a world will be before it exists. */
 public record CreatorInfo(String name, NamespacedKey key, World.Environment environment, long seed)
         implements WorldInfo {
 

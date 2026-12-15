@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 /// Host call that sends frames plugins built to one player.
 pub(crate) const PACKET_SEND: i32 = 160;
 
-/// Host call that returns the registry generation and, when asked, the registry frames.
+/// Host call that returns the registry generation and.
 pub(crate) const REGISTRY_DATA: i32 = 162;
 
 /// Host call that returns the synched entity data of a player as its packet.
@@ -24,7 +24,7 @@ pub(crate) const PACKETS_WAIT: i32 = 165;
 /// Host call that drops the frames kept for further players.
 pub(crate) const PACKETS_FORGET: i32 = 166;
 
-/// Frames of packets that go to several players, by the key Java gave each packet.
+/// Frames of packets that go to several players.
 pub(crate) type KeptFrames = HashMap<i64, Arc<[Arc<Vec<u8>>]>>;
 
 // The frame count that stands for the frames kept under the key.
@@ -32,7 +32,7 @@ const KEPT: i32 = -1;
 // The answer when no frames are kept under the key.
 const NOT_KEPT: i32 = -4;
 
-// Set by the first packet that waits, so servers without such plugins sleep through the idle time.
+// Set by the first packet that waits.
 static WATCHED: AtomicBool = AtomicBool::new(false);
 static WAITING: AtomicBool = AtomicBool::new(false);
 
@@ -47,15 +47,15 @@ pub(crate) fn watched() -> bool {
     WATCHED.load(Ordering::Relaxed)
 }
 
-/// True when packets wait, at most once per note.
+/// True when packets wait.
 pub(crate) fn take_waiting() -> bool {
     WAITING.swap(false, Ordering::Acquire)
 }
 
-/// The most frames one call carries, the vanilla bundle limit and its two delimiters.
+/// The most frames one call carries.
 const MAX_FRAMES: i32 = 4098;
 
-/// True for a frame Rust lets a plugin send in play, a known clientbound id.
+/// True for a frame Rust lets a plugin send in play.
 pub(crate) fn sendable(frame: &[u8]) -> bool {
     let mut r = frame;
     match read_varint(&mut r) {
@@ -108,7 +108,7 @@ impl GameHost {
         Ok(())
     }
 
-    /// Writes the data a client that starts to see the player gets, live on the main thread.
+    /// Writes the data a client that starts to see the player gets.
     pub(crate) fn plugin_entity_data(
         &self,
         r: &mut WireReader<'_>,
@@ -127,7 +127,7 @@ impl GameHost {
         Ok(())
     }
 
-    /// Writes the registry generation, then with sub op one the registry frames and tags.
+    /// Writes the registry generation.
     pub(crate) fn plugin_registry_data(
         &self,
         r: &mut WireReader<'_>,

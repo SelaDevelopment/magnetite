@@ -1,4 +1,4 @@
-// The server console, a line editor with tab completion on a terminal, plain lines under panels.
+// The server console.
 
 use crossbeam::queue::SegQueue;
 use rustyline::completion::Completer;
@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-/// A completion request of the console, answered by the game in the main window.
+/// A completion request of the console.
 pub(crate) struct Completion {
     /// The line up to the cursor.
     pub line: String,
@@ -26,7 +26,7 @@ pub(crate) type CompletionQueue = Arc<SegQueue<Completion>>;
 /// How long the editor waits for the game to answer a completion.
 const COMPLETION_WAIT: Duration = Duration::from_secs(2);
 
-/// Asks the game for completions of a line, nothing when it does not answer in time.
+/// Asks the game for completions of a line.
 pub(crate) fn ask(queue: &SegQueue<Completion>, line: &str) -> (usize, Vec<String>) {
     let (reply, rx) = mpsc::channel();
     queue.push(Completion {
@@ -97,7 +97,7 @@ fn plain(lines: &SegQueue<String>) {
     }
 }
 
-// The line editor, false when the terminal cannot run it.
+// The line editor.
 fn interactive(lines: &SegQueue<String>, completions: CompletionQueue) -> bool {
     let config = Config::builder()
         .completion_type(CompletionType::List)
@@ -169,7 +169,7 @@ mod tests {
         });
         assert_eq!(ask(&queue, "time "), (5, vec!["time x".to_owned()]));
         worker.join().unwrap();
-        // Nobody answers, so nothing is offered.
+        // Nobody answers.
         let lonely: CompletionQueue = Arc::new(SegQueue::new());
         let start = std::time::Instant::now();
         assert_eq!(ask(&lonely, "ab"), (2, Vec::new()));

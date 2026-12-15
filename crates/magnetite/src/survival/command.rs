@@ -1,4 +1,4 @@
-// Effect, experience, damage and attribute requests from commands, run in the main window.
+// Effect, experience, damage and attribute requests from commands.
 
 use super::effects::{self, ActiveEffect};
 use super::{Hit, Striker, state, xp};
@@ -16,7 +16,7 @@ fn entity_failed(name: &str) -> CommandError {
     tr("commands.attribute.failed.entity", vec![text(name)]).into()
 }
 
-/// Kills a player like the kill command, true when the player was alive.
+/// Kills a player like the kill command.
 pub(crate) fn kill_player(game: &mut Game, id: i32) -> bool {
     let tick = game.tick;
     let Some(e) = game.entities.get_mut(id) else {
@@ -40,7 +40,7 @@ pub(crate) fn kill_player(game: &mut Game, id: i32) -> bool {
     true
 }
 
-/// Carries out one request, answering with a value.
+/// Carries out one request.
 pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> {
     let tick = game.tick;
     match op {
@@ -249,7 +249,7 @@ pub(crate) fn run(game: &mut Game, op: SurvivalOp) -> Result<f64, CommandError> 
                 )
                 .into());
             }
-            // The command adds a permanent modifier, which the player data keeps.
+            // The command adds a permanent modifier.
             a.add_permanent_modifier(
                 name,
                 Modifier {

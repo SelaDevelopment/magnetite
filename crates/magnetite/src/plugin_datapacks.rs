@@ -36,7 +36,7 @@ fn text(r: &mut WireReader<'_>) -> Result<String, i32> {
     r.str().map(str::to_owned).ok_or(-1)
 }
 
-// A pack format, a number or a list of one or two numbers.
+// A pack format.
 fn pack_format(v: &Value, default_minor: i32) -> Option<(i32, i32)> {
     let n = |v: &Value| {
         v.as_i64()
@@ -50,7 +50,7 @@ fn pack_format(v: &Value, default_minor: i32) -> Option<(i32, i32)> {
     }
 }
 
-// An inclusive integer range, one number, a pair or an object with both ends.
+// An inclusive integer range.
 fn int_range(v: &Value) -> Option<(i32, i32)> {
     let n = |v: &Value| v.as_i64().and_then(|x| i32::try_from(x).ok());
     match v {
@@ -65,7 +65,7 @@ fn format_in_range(format: Option<i32>, min: i32, max: i32) -> bool {
     format.is_none_or(|f| f >= min && f <= max && f >= 15)
 }
 
-/// The formats a pack.mcmeta declares. None when it does not validate, so compatibility is unknown.
+/// The formats a pack.mcmeta declares. None when it does not validate.
 fn declared_formats(pack: &Value) -> Option<((i32, i32), (i32, i32))> {
     let min = pack.get("min_format").map(|v| pack_format(v, 0));
     let max = pack.get("max_format").map(|v| pack_format(v, i32::MAX));
@@ -128,7 +128,7 @@ fn compatibility(meta: Option<&Value>) -> i32 {
     }
 }
 
-/// Ids of the packs in the datapacks folder, sorted by name.
+/// Ids of the packs in the datapacks folder.
 fn scan_ids(dir: &Path) -> Vec<String> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();
@@ -149,7 +149,7 @@ fn scan_ids(dir: &Path) -> Vec<String> {
     names.into_iter().map(|n| format!("file/{n}")).collect()
 }
 
-// Packs of the folder the repository knows, the loaded list once the packs loaded.
+// Packs of the folder the repository knows.
 fn available(g: &Game) -> Vec<String> {
     let lib = &g.world.cmd.library;
     if g.world.cmd.loaded {
@@ -159,7 +159,7 @@ fn available(g: &Game) -> Vec<String> {
     }
 }
 
-/// Enabled packs in load order, vanilla first, with changes waiting for the reload applied.
+/// Enabled packs in load order.
 fn enabled(g: &Game) -> Vec<String> {
     let cmd = &g.world.cmd;
     if cmd.loaded {

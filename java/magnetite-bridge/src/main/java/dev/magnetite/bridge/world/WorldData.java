@@ -14,13 +14,13 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.block.Biome;
 import org.jspecify.annotations.Nullable;
 
-/** Biomes, light, heightmaps and block entities of a world, read through the host call. */
+/** Biomes, light, heightmaps and block entities of a world. */
 @SuppressWarnings({"deprecation", "removal"})
 final class WorldData {
 
     // Table sub operation that lists the biome keys in network id order.
     private static final int TABLE_BIOMES = 0;
-    // Light sub operations, read after the chunk position.
+    // Light sub operations.
     private static final int LIGHT_SECTIONS = 0;
     private static final int LIGHT_HEIGHTMAPS = 1;
     private static final int LIGHT_BLOCKS = 2;
@@ -35,7 +35,7 @@ final class WorldData {
     record Tile(int x, int y, int z, String kind, byte[] data) {
     }
 
-    // Biome keys in network id order, read from Rust once.
+    // Biome keys in network id order.
     private static List<NamespacedKey> keys() {
         List<NamespacedKey> out = biomeKeys;
         if (out != null) {
@@ -69,7 +69,7 @@ final class WorldData {
         return id == null ? -1 : id;
     }
 
-    /** Returns the id of a biome a plugin sets, which must be a real biome. */
+    /** Returns the id of a biome a plugin sets. */
     static int settable(Biome biome) {
         int id = biomeId(biome);
         if (id < 0) {
@@ -108,7 +108,7 @@ final class WorldData {
         return out;
     }
 
-    /** Reads the block biomes of a whole chunk, null when it cannot load. */
+    /** Reads the block biomes of a whole chunk. */
     static @Nullable BiomeRuns chunkBiomes(MagnetiteWorld world, int chunkX, int chunkZ) {
         byte[] in = new Wire.Writer().i32(-1).i32(chunkX).i32(chunkZ).toBytes();
         HostCall.Result r = world.call(HostCall.BIOME_GET, in,
@@ -123,7 +123,7 @@ final class WorldData {
         return biome != null ? biome : Biome.PLAINS;
     }
 
-    /** Queues biome writes for the main window, one per block. */
+    /** Queues biome writes for the main window. */
     static void setBiomes(MagnetiteWorld world, int[] records) {
         int n = records.length / 4;
         if (n == 0) {
@@ -152,7 +152,7 @@ final class WorldData {
         return new int[] {darken, out.i32(), out.i32()};
     }
 
-    /** Reads the four vanilla heightmaps of a chunk, the first free height per column. */
+    /** Reads the four vanilla heightmaps of a chunk. */
     static int @Nullable [][] heightmaps(MagnetiteWorld world, int chunkX, int chunkZ) {
         byte[] in = new Wire.Writer().i32(chunkX).i32(chunkZ).i32(LIGHT_HEIGHTMAPS).toBytes();
         HostCall.Result r = world.call(HostCall.LIGHT_GET, in, new int[] {chunkX << 4, 0, chunkZ << 4});

@@ -29,7 +29,7 @@ use std::sync::Arc;
 // A player, its judged events and the criteria they earn.
 type Judged = (i32, Vec<Event>, Vec<(String, String)>);
 
-// A prepared player, whether its progress must go out, and its taken events.
+// A prepared player.
 type Taken = (i32, bool, Option<(i32, Vec<Event>)>);
 
 // Players with events from which judging moves to the workers.
@@ -101,7 +101,7 @@ impl PlayerAdv {
     }
 }
 
-/// Writes the progress of one advancement for plugins, Err minus one if unknown or two if unloaded.
+/// Writes the progress of one advancement for plugins.
 pub(crate) fn progress_of(
     e: &GameEntity,
     id: &str,
@@ -161,7 +161,7 @@ pub(crate) fn explosion_hit(e: &mut GameEntity, cause: Option<i32>) {
     }
 }
 
-/// Forgets where a fall began, used for teleports.
+/// Forgets where a fall began.
 pub(crate) fn fall_abort(e: &mut GameEntity) {
     if let Some(p) = e.player_mut() {
         p.adv.fall_start = None;
@@ -264,7 +264,7 @@ pub(crate) fn save(root: &Path, e: &GameEntity) {
         .adv
         .progress
         .to_json(&reg, i64::from(magnetite_data::version::DATA_VERSION));
-    // The write runs on a background thread, the tick only builds the text.
+    // The write runs on a background thread.
     crate::textsave::write(
         path,
         serde_json::to_string_pretty(&json).unwrap_or_default(),
@@ -315,7 +315,7 @@ fn icon(d: &adv::Display) -> SlotStackTemplate {
     }
 }
 
-// Roots of trees with an advancement that is done without any progress, once per registry.
+// Roots of trees with an advancement that is done without any progress.
 fn vacuous_roots(reg: &Registry) -> Arc<HashSet<String>> {
     type Cache = std::sync::Mutex<(u64, Arc<HashSet<String>>)>;
     static CACHE: std::sync::OnceLock<Cache> = std::sync::OnceLock::new();
@@ -335,7 +335,7 @@ fn vacuous_roots(reg: &Registry) -> Arc<HashSet<String>> {
     c.1.clone()
 }
 
-// Roots of the trees with something done, the only ones that can show anything.
+// Roots of the trees with something done.
 fn lively_roots(progress: &Progress, reg: &Registry) -> Option<HashSet<String>> {
     if progress.done.len() > 64 {
         return None;
@@ -350,7 +350,7 @@ fn lively_roots(progress: &Progress, reg: &Registry) -> Option<HashSet<String>> 
     Some(roots)
 }
 
-// Advancement as the client wants it, built once per registry.
+// Advancement as the client wants it.
 fn positioned(id: &str, reg: &Registry) -> Option<PositionedAdvancement> {
     type Cache = std::sync::Mutex<(
         u64,
@@ -398,7 +398,7 @@ fn data_of(a: &adv::Advancement, reg: &Registry) -> AdvancementData {
     }
 }
 
-// A loaded chunk of a world, active or parked.
+// A loaded chunk of a world.
 fn chunk_in(game: &Game, world: u8, pos: [i32; 3]) -> Option<&magnetite_world::Chunk> {
     let (chunks, _) = game.peek_world_gen(world)?;
     let cell = chunks.get(&magnetite_world::ChunkPos::new(pos[0] >> 4, pos[2] >> 4))?;
@@ -406,19 +406,19 @@ fn chunk_in(game: &Game, world: u8, pos: [i32; 3]) -> Option<&magnetite_world::C
     Some(unsafe { cell.get() })
 }
 
-/// Block state at a position of a world, none when its chunk is not loaded.
+/// Block state at a position of a world.
 pub(crate) fn block_in(game: &Game, world: u8, pos: [i32; 3]) -> Option<u32> {
     let chunk = chunk_in(game, world, pos)?;
     Some(chunk.block((pos[0] & 15) as usize, pos[1], (pos[2] & 15) as usize))
 }
 
-/// Biome id at a position of a world, none when its chunk is not loaded.
+/// Biome id at a position of a world.
 pub(crate) fn biome_in(game: &Game, world: u8, pos: [i32; 3]) -> Option<String> {
     let (chunks, _) = game.peek_world_gen(world)?;
     crate::world_tick::biome_at(chunks, pos).map(|b| b.name.clone())
 }
 
-/// Structure starts a chunk holds references to, so a check never searches the area.
+/// Structure starts a chunk holds references to.
 pub(crate) fn referenced_starts(game: &Game, world: u8, pos: [i32; 3]) -> StartList {
     use magnetite_worldgen::structure::StructureGenerator;
     let Some((_, Some(cg))) = game.peek_world_gen(world) else {
@@ -433,7 +433,7 @@ pub(crate) fn referenced_starts(game: &Game, world: u8, pos: [i32; 3]) -> StartL
 
 type StartList = Vec<Arc<magnetite_worldgen::structure::StructureStart>>;
 
-// The starts a chunk saved references to, each taken from the starts of the chunk it begins in.
+// The starts a chunk saved references to.
 fn starts_referenced(
     chunk: &magnetite_world::Chunk,
     starts_of: impl Fn(magnetite_world::ChunkPos) -> Arc<StartList>,
@@ -506,14 +506,14 @@ pub(crate) fn structure_at(game: &Game, want: &serde_json::Value, pos: [i32; 3])
     structure_in(&referenced_starts(game, game.dims.active, pos), want, pos)
 }
 
-/// Criteria conditions of one registry, compiled in the order of its trigger lists.
+/// Criteria conditions of one registry.
 struct Compiled {
     ver: u64,
     reg: std::sync::Weak<Registry>,
     by_trigger: HashMap<String, index::Table>,
 }
 
-// The compiled criteria of the current registry, made again when it is replaced.
+// The compiled criteria of the current registry.
 fn compiled(reg: &Arc<Registry>) -> Arc<Compiled> {
     static TABLE: std::sync::Mutex<Option<Arc<Compiled>>> = std::sync::Mutex::new(None);
     let ver = adv::generation();
@@ -580,7 +580,7 @@ impl Game {
         c.lap(crate::tick_detail::Part::AdvFlush);
     }
 
-    // Judges the taken events of every player. Judging only reads the world, so workers share.
+    // Judges the taken events of every player. Judging only reads the world.
     fn adv_judge_all(
         &self,
         work: Vec<Taken>,
@@ -617,7 +617,7 @@ impl Game {
         c.lap(crate::tick_detail::Part::AdvFlush);
     }
 
-    // The events a player queued, taken for judging, none when there are none.
+    // The events a player queued.
     fn adv_take_events(&mut self, id: i32) -> Option<(i32, Vec<Event>)> {
         let a = self.adv_state(id)?;
         (!a.pending.is_empty()).then(|| (id, std::mem::take(&mut a.pending)))
@@ -638,7 +638,7 @@ impl Game {
         }
     }
 
-    // Judges queued events, the criteria they earn in award order.
+    // Judges queued events.
     fn adv_judge(&self, id: i32, mut events: Vec<Event>, reg: &Arc<Registry>) -> Judged {
         for ev in &mut events {
             self.adv_resolve(ev);
@@ -718,7 +718,7 @@ impl Game {
         Some(st.first || !st.roots.is_empty() || !st.changed.is_empty())
     }
 
-    // Loads the progress of a player, false while the read ahead is still running.
+    // Loads the progress of a player.
     fn adv_load(&mut self, id: i32, reg: &Arc<Registry>, ver: u64) -> bool {
         let Some(uuid) = self.adv_peek(id).map(|e| e.uuid) else {
             return false;
@@ -729,7 +729,7 @@ impl Game {
             match self.store.prefetch.take_adv(uuid) {
                 Some(v) => json = v,
                 None => {
-                    // The login read ahead normally finished long ago, fall back to reading here.
+                    // The login read ahead normally finished long ago.
                     let Some(a) = self.adv_state(id) else {
                         return false;
                     };
@@ -837,7 +837,7 @@ impl Game {
                 ],
             });
         }
-        // Vanilla fires once for every changed slot, item and component changes alike.
+        // Vanilla fires once for every changed slot.
         if !changed_slots.is_empty() && p.adv.listen.contains("minecraft:inventory_changed") {
             let stacks = &p.inventory.slots;
             let (mut full, mut empty, mut occupied) = (0.0, 0.0, 0.0);
@@ -925,7 +925,7 @@ impl Game {
         push(e, Event { trigger, args });
     }
 
-    // The criteria the events earn in award order, looking only at those an event can meet.
+    // The criteria the events earn in award order.
     fn adv_hits(&self, id: i32, reg: &Arc<Registry>, events: &[Event]) -> Vec<(String, String)> {
         let table = compiled(reg);
         let Some(e) = self.adv_peek(id) else {
@@ -946,7 +946,7 @@ impl Game {
             };
             let mut judge = |i: usize| {
                 let ((a_id, crit), pred) = (&list[i], &t.preds[i]);
-                // Conditions only read the world, so the registry lookup waits for a match.
+                // Conditions only read the world.
                 if p.adv.progress.has(a_id, crit)
                     || !pred.as_ref().is_some_and(|c| c.matches(&cx, ev))
                 {
@@ -965,7 +965,7 @@ impl Game {
         hits
     }
 
-    // Earns a criterion or every remaining one, runs completion effects.
+    // Earns a criterion or every remaining one.
     fn adv_award_inner(&mut self, id: i32, adv_id: &str, crit: Option<&str>) -> bool {
         let reg = adv::registry();
         let Some(a) = reg.map.get(adv_id) else {
@@ -987,7 +987,7 @@ impl Game {
             }
             // Plugins may refuse the criterion.
             let refused = !c.is_empty() && crate::player_events::advancement_grant(id, adv_id, c);
-            // A listener may change this very state, so it is looked up again.
+            // A listener may change this very state.
             let Some(st) = self.adv_state(id) else {
                 return changed;
             };
@@ -1056,7 +1056,7 @@ impl Game {
         true
     }
 
-    // Rewards and the chat announcement of a finished advancement, the done event first.
+    // Rewards and the chat announcement of a finished advancement.
     fn adv_complete(&mut self, id: i32, a: &adv::Advancement) {
         let mut message = None;
         if a.display.as_ref().is_some_and(|d| d.announce_to_chat)
@@ -1143,14 +1143,14 @@ impl Game {
         let mut added = Vec::new();
         let mut removed = Vec::new();
         let roots = std::mem::take(&mut st.roots);
-        // While nothing is shown, a tree with nothing done stays empty.
+        // A tree with nothing done stays empty while nothing is shown.
         let lively = if st.visible.is_empty() {
             lively_roots(&st.progress, reg)
         } else {
             None
         };
         for root in roots {
-            // Trees without display, such as recipes, show only what is done and its parents.
+            // Trees without display show only what is done and its parents.
             if reg.map.get(&root).is_some_and(|r| r.display.is_none()) {
                 let mut shown: HashSet<String> = HashSet::new();
                 for (n, _) in st.progress.done.iter() {

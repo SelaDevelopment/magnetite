@@ -109,7 +109,7 @@ impl magnetite_entity::Level for GoalLevel<'_> {
     }
 }
 
-// Players of a world and the entities near a mob, read before the mob changes.
+// Players of a world and the entities near a mob.
 fn near_mob(g: &Game, id: i32) -> Option<(Vec<NearPlayer>, Vec<NearEntity>)> {
     // Safe because the main window runs with no stage touching entities.
     let me = unsafe { g.entities.get_shared(id) }?;
@@ -206,7 +206,7 @@ const HAS_STAY: i32 = 2;
 const MOST: i32 = 65_536;
 
 impl GameHost {
-    // Runs on the goal selector of a mob, a mob a plugin spawned this tick included.
+    // Runs on the goal selector of a mob.
     fn with_mob<R>(&self, id: i32, f: impl FnOnce(&mut Mob) -> R) -> Result<R, i32> {
         let live = crate::world_access::game_mut(|g| {
             g.entities
@@ -415,7 +415,7 @@ mod tests {
         })
         .unwrap();
         assert!(WireReader::new(&out).int().unwrap() >= 0);
-        // The selector asks for an answer, Java gives it, and the goal starts.
+        // The selector asks for an answer.
         for _ in 0..4 {
             s.tick();
         }
@@ -512,7 +512,7 @@ mod tests {
         let player = *s.game.views.keys().next().expect("joined");
         let pos = s.game.entities.get(player).unwrap().pos;
         let (x, y, z) = (pos.x as i32 + 4, pos.y as i32, pos.z as i32);
-        // A column of water five high, so the cow stays well under water for a few ticks.
+        // A column of water five high.
         s.game.run_command(
             None,
             &format!(

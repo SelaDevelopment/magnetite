@@ -4,153 +4,153 @@ import dev.magnetite.bridge.HostCall;
 import dev.magnetite.bridge.Wire;
 import org.jspecify.annotations.Nullable;
 
-/** The player entity and client host calls, live in the main window else the last answer. */
+/** The player entity and client host calls. */
 public final class PlayerHost {
 
-    /** Record field, remaining fire ticks. */
+    /** Remaining fire ticks. */
     public static final int FIRE = 0;
-    /** Record field, freeze ticks. */
+    /** Freeze ticks. */
     public static final int FREEZE = 1;
-    /** Record field, air supply. */
+    /** Air supply. */
     public static final int AIR = 2;
-    /** Record field, air supply the player refills to. */
+    /** Air supply the player refills to. */
     public static final int MAX_AIR = 3;
-    /** Record field, immunity ticks left. */
+    /** Immunity ticks left. */
     public static final int NO_DAMAGE = 4;
-    /** Record field, immunity ticks after a full hit. */
+    /** Immunity ticks after a full hit. */
     public static final int MAX_NO_DAMAGE = 5;
-    /** Record field, the last damage as double bits. */
+    /** The last damage as double bits. */
     public static final int LAST_DAMAGE = 6;
-    /** Record field, absorption as double bits. */
+    /** Absorption as double bits. */
     public static final int ABSORPTION = 7;
-    /** Record field, flag bits, a write sends the bit shifted left once with the value. */
+    /** A write sends the bit shifted left once with the value. */
     public static final int FLAGS = 8;
-    /** Record field, visual fire, minus one unset, zero off and one on. */
+    /** Visual fire. */
     public static final int VISUAL_FIRE = 9;
-    /** Record field, ticks lived. */
+    /** Ticks lived. */
     public static final int TICKS_LIVED = 10;
-    /** Record field, portal cooldown ticks. */
+    /** Portal cooldown ticks. */
     public static final int PORTAL_COOLDOWN = 11;
-    /** Record field, arrows in the body. */
+    /** Arrows in the body. */
     public static final int ARROWS = 12;
-    /** Record field, bee stingers in the body. */
+    /** Bee stingers in the body. */
     public static final int STINGERS = 13;
-    /** Record field, ticks until an arrow falls out. */
+    /** Ticks until an arrow falls out. */
     public static final int ARROW_TIMER = 14;
-    /** Record field, ticks until a stinger falls out. */
+    /** Ticks until a stinger falls out. */
     public static final int STINGER_TIMER = 15;
-    /** Record field, the player that counts as the killer, minus one for none. */
+    /** The player that counts as the killer. */
     public static final int KILLER = 16;
-    /** Record field, body yaw as double bits. */
+    /** Body yaw as double bits. */
     public static final int BODY_YAW = 17;
-    /** Record field, ticks asleep. */
+    /** Ticks asleep. */
     public static final int SLEEP_TICKS = 18;
-    /** Record field, ticks since the last swing. */
+    /** Ticks since the last swing. */
     public static final int ATTACK_TICKER = 19;
-    /** Record field, ticks a full swing takes as double bits. */
+    /** Ticks a full swing takes as double bits. */
     public static final int ATTACK_DELAY = 20;
-    /** Record field, hand of the item in use, minus one when nothing is in use. */
+    /** Hand of the item in use. */
     public static final int USE_HAND = 21;
-    /** Record field, ticks the item has been used. */
+    /** Ticks the item has been used. */
     public static final int USE_TICKS = 22;
-    /** Record field, ticks left on the item in use. */
+    /** Ticks left on the item in use. */
     public static final int USE_LEFT = 23;
-    /** Record field, enchanting table seed. */
+    /** Enchanting table seed. */
     public static final int ENCHANT_SEED = 24;
-    /** Record field, score shown on the death screen. */
+    /** Score shown on the death screen. */
     public static final int SCORE = 25;
-    /** Record field, experience pickup cooldown. */
+    /** Experience pickup cooldown. */
     public static final int XP_COOLDOWN = 26;
-    /** Record field, warden warning level. */
+    /** Warden warning level. */
     public static final int WARDEN_LEVEL = 27;
-    /** Record field, warden warning cooldown. */
+    /** Warden warning cooldown. */
     public static final int WARDEN_COOLDOWN = 28;
-    /** Record field, ticks since the last warden warning. */
+    /** Ticks since the last warden warning. */
     public static final int WARDEN_SINCE = 29;
-    /** Record field, regeneration ticks with saturation. */
+    /** Regeneration ticks with saturation. */
     public static final int REGEN_SATURATED = 30;
-    /** Record field, regeneration ticks without saturation. */
+    /** Regeneration ticks without saturation. */
     public static final int REGEN_UNSATURATED = 31;
-    /** Record field, starvation ticks. */
+    /** Starvation ticks. */
     public static final int STARVATION = 32;
-    /** Record field, flying fall damage, minus one unset, zero off and one on. */
+    /** Flying fall damage. */
     public static final int FLYING_FALL = 33;
-    /** Record field, the spectator camera, minus one for none. */
+    /** The spectator camera. */
     public static final int CAMERA = 34;
-    /** Record field, ticks since the last action, a write resets it. */
+    /** Ticks since the last action. */
     public static final int IDLE_TICKS = 35;
-    /** Record field, pose id. */
+    /** Pose id. */
     public static final int POSE = 36;
-    /** Record field, tab list order. */
+    /** Tab list order. */
     public static final int LIST_ORDER = 37;
-    /** Record field, health scale as double bits, NaN when not scaled. */
+    /** Health scale as double bits. */
     public static final int HEALTH_SCALE = 38;
-    /** Record field, fall distance as double bits. */
+    /** Fall distance as double bits. */
     public static final int FALL_DISTANCE = 39;
-    /** Record field, view distance. */
+    /** View distance. */
     public static final int VIEW_DISTANCE = 40;
-    /** Record field, simulation distance. */
+    /** Simulation distance. */
     public static final int SIM_DISTANCE = 41;
-    /** Record field, the ridden entity, minus one for none. */
+    /** The ridden entity. */
     public static final int VEHICLE = 42;
-    /** Record field, movement keys of the last input. */
+    /** Movement keys of the last input. */
     public static final int INPUT = 43;
     /** Longs in a record. */
     public static final int LEN = 44;
 
-    /** Flag, the entity invulnerable flag. */
+    /** The entity invulnerable flag. */
     public static final long INVULNERABLE = 1;
-    /** Flag, the glowing tag. */
+    /** The glowing tag. */
     public static final long GLOWING = 1L << 1;
-    /** Flag, plugin invisibility. */
+    /** Plugin invisibility. */
     public static final long INVISIBLE = 1L << 2;
-    /** Flag, silent. */
+    /** Silent. */
     public static final long SILENT = 1L << 3;
-    /** Flag, no gravity. */
+    /** Flag. */
     public static final long NO_GRAVITY = 1L << 4;
-    /** Flag, gliding. */
+    /** Gliding. */
     public static final long GLIDING = 1L << 5;
-    /** Flag, swimming. */
+    /** Swimming. */
     public static final long SWIMMING = 1L << 6;
-    /** Flag, riptiding. */
+    /** Riptiding. */
     public static final long RIPTIDE = 1L << 7;
-    /** Flag, in lava. */
+    /** Flag. */
     public static final long IN_LAVA = 1L << 8;
-    /** Flag, in powder snow. */
+    /** Flag. */
     public static final long IN_POWDER_SNOW = 1L << 9;
-    /** Flag, burning. */
+    /** Burning. */
     public static final long ON_FIRE = 1L << 10;
-    /** Flag, may pick up items. */
+    /** May pick up items. */
     public static final long CAN_PICKUP = 1L << 11;
-    /** Flag, collides with entities. */
+    /** Collides with entities. */
     public static final long COLLIDABLE = 1L << 12;
-    /** Flag, dead. */
+    /** Dead. */
     public static final long DEAD = 1L << 13;
-    /** Flag, custom name visible. */
+    /** Custom name visible. */
     public static final long NAME_VISIBLE = 1L << 14;
-    /** Flag, the credits were seen. */
+    /** The credits were seen. */
     public static final long SEEN_CREDITS = 1L << 15;
-    /** Flag, counts for mob spawning. */
+    /** Counts for mob spawning. */
     public static final long AFFECTS_SPAWNING = 1L << 16;
-    /** Flag, the eyes are in water. */
+    /** The eyes are in water. */
     public static final long UNDER_WATER = 1L << 17;
-    /** Flag, freeze ticks are locked. */
+    /** Freeze ticks are locked. */
     public static final long FREEZE_LOCKED = 1L << 18;
-    /** Flag, touching water. */
+    /** Touching water. */
     public static final long IN_WATER = 1L << 19;
-    /** Flag, the glowing outline shows. */
+    /** The glowing outline shows. */
     public static final long SHOWS_GLOWING = 1L << 20;
-    /** Flag, the player shows invisible. */
+    /** The player shows invisible. */
     public static final long SHOWS_INVISIBLE = 1L << 21;
-    /** Flag, rain falls on the player. */
+    /** Rain falls on the player. */
     public static final long IN_RAIN = 1L << 22;
-    /** Flag, on a ladder or vine. */
+    /** Flag. */
     public static final long CLIMBING = 1L << 23;
-    /** Flag, sneaking. */
+    /** Sneaking. */
     public static final long SNEAKING = 1L << 24;
-    /** Flag, sprinting. */
+    /** Sprinting. */
     public static final long SPRINTING = 1L << 25;
-    /** Flag, the credits are on screen. */
+    /** The credits are on screen. */
     public static final long WON_GAME = 1L << 26;
     /** The pose stays until a plugin changes it. */
     public static final long FIXED_POSE = 1L << 27;
@@ -176,51 +176,51 @@ public final class PlayerHost {
     static final int SHOULDER_SET = 18;
     static final int SHOULDER_RELEASE = 19;
 
-    /** Action, swing a hand. */
+    /** Swing a hand. */
     public static final int ACT_SWING = 0;
-    /** Action, heal with a reason. */
+    /** Heal with a reason. */
     public static final int ACT_HEAL = 1;
-    /** Action, drop the held item. */
+    /** Drop the held item. */
     public static final int ACT_DROP = 2;
-    /** Action, break a block with the held tool. */
+    /** Break a block with the held tool. */
     public static final int ACT_BREAK = 3;
-    /** Action, attack an entity. */
+    /** Attack an entity. */
     public static final int ACT_ATTACK = 4;
-    /** Action, sleep in a bed. */
+    /** Sleep in a bed. */
     public static final int ACT_SLEEP = 5;
-    /** Action, wake up. */
+    /** Wake up. */
     public static final int ACT_WAKE = 6;
-    /** Action, knockback. */
+    /** Knockback. */
     public static final int ACT_KNOCKBACK = 7;
-    /** Action, hurt animation for everyone tracking. */
+    /** Hurt animation for everyone tracking. */
     public static final int ACT_HURT_ANIMATION = 8;
-    /** Action, entity event for everyone tracking. */
+    /** Entity event for everyone tracking. */
     public static final int ACT_ENTITY_EVENT = 9;
-    /** Action, item pickup animation. */
+    /** Item pickup animation. */
     public static final int ACT_PICKUP_ANIMATION = 10;
-    /** Action, start using the item in a hand. */
+    /** Start using the item in a hand. */
     public static final int ACT_USE_START = 11;
-    /** Action, stop using the item. */
+    /** Stop using the item. */
     public static final int ACT_USE_STOP = 12;
-    /** Action, finish using the item. */
+    /** Finish using the item. */
     public static final int ACT_USE_COMPLETE = 13;
-    /** Action, riptide spin. */
+    /** Riptide spin. */
     public static final int ACT_RIPTIDE = 14;
-    /** Action, wear the item in an equipment slot. */
+    /** Wear the item in an equipment slot. */
     public static final int ACT_DAMAGE_ITEM = 15;
-    /** Action, show an equipment slot breaking. */
+    /** Show an equipment slot breaking. */
     public static final int ACT_SLOT_BREAK = 16;
-    /** Action, open the editor of a sign. */
+    /** Open the editor of a sign. */
     public static final int ACT_OPEN_SIGN = 17;
-    /** Action, an entity starts riding another. */
+    /** An entity starts riding another. */
     public static final int ACT_MOUNT = 18;
-    /** Action, an entity stops riding. */
+    /** An entity stops riding. */
     public static final int ACT_DISMOUNT = 19;
-    /** Action, save the player data now. */
+    /** Save the player data now. */
     public static final int ACT_SAVE = 20;
-    /** Action, read the saved player data onto the player. */
+    /** Action. */
     public static final int ACT_LOAD = 21;
-    /** Action, reset the floating ticks of the flying kick. */
+    /** Reset the floating ticks of the flying kick. */
     public static final int ACT_RESET_FLY = 22;
 
     static final int C_SIGN = 0;
@@ -258,13 +258,13 @@ public final class PlayerHost {
         return HostCall.call(HostCall.PLAYER_ENTITY, 0, w.toBytes());
     }
 
-    /** Makes a client call, true when the player was there. */
+    /** Makes a client call. */
     static boolean client(int id, int op, Wire.Writer body) {
         Wire.Writer w = new Wire.Writer().i32(id).i32(op).raw(body.toBytes());
         return HostCall.call(HostCall.PLAYER_CLIENT, 0, w.toBytes()).ok();
     }
 
-    /** Reads the entity record, or null when it cannot be read now. */
+    /** Reads the entity record. */
     static long @Nullable [] read(int id) {
         HostCall.Result r = call(request(id, READ));
         if (!r.ok()) {
@@ -297,7 +297,7 @@ public final class PlayerHost {
         call(w.bytes(item));
     }
 
-    /** Reads a list of longs such as entity ids or chunk keys, empty when not readable now. */
+    /** Reads a list of longs such as entity ids or chunk keys. */
     static long[] list(int id, int op) {
         HostCall.Result r = call(request(id, op));
         if (!r.ok()) {

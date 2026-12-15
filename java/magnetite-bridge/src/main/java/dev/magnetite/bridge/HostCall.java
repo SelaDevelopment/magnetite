@@ -34,7 +34,7 @@ public final class HostCall {
     public static final int WORLD_CREATE = 31;
     /** Saves and unloads a world. */
     public static final int WORLD_UNLOAD = 32;
-    /** Spawner block calls, the player check and timer restart and an item in its saved form. */
+    /** Spawner block calls. */
     public static final int SPAWNER = 35;
     /** Reads the world of a player. */
     public static final int PLAYER_WORLD = 11;
@@ -58,21 +58,21 @@ public final class HostCall {
     public static final int BLOCK_ENTITY_GET = 20;
     /** Writes the block entity data at a position. */
     public static final int BLOCK_ENTITY_SET = 21;
-    /** Spawns an entity, from saved data when given, and returns its record. */
+    /** Spawns an entity. */
     public static final int MOB_SPAWN = 22;
     /** Lists the block entities of a chunk with their saved data. */
     public static final int BLOCK_ENTITY_LIST = 23;
     /** Reads the biome network ids at positions. */
     public static final int BIOME_GET = 24;
-    /** Writes biomes, one per block. */
+    /** Writes biomes. */
     public static final int BIOME_SET = 25;
-    /** Lists a fixed table, the biome names or the blocks with block entities. */
+    /** Lists a fixed table. */
     public static final int TABLE = 26;
     /** Reads the saved data of a non player entity. */
     public static final int MOB_DATA = 27;
-    /** Reads the light of a chunk, its heightmaps after a one, or the light at blocks after a two. */
+    /** Reads the light of a chunk. */
     public static final int LIGHT_GET = 28;
-    /** Reads the plugin pipeline id of a player connection, zero when nothing hooked it. */
+    /** Reads the plugin pipeline id of a player connection. */
     public static final int PLAYER_CHANNEL = 30;
     /** Hands an async chat result to Rust. */
     public static final int CHAT_DELIVER = 40;
@@ -80,7 +80,7 @@ public final class HostCall {
     public static final int QUIT_REASON = 41;
     /** Runs a vanilla command line for a player or the console in the main window. */
     public static final int VANILLA_COMMAND = 42;
-    /** Plays, follows or stops a sound for a player or a world. */
+    /** Plays. */
     public static final int SOUND = 43;
     /** Spawns particles for a player or a world. */
     public static final int PARTICLE = 44;
@@ -98,27 +98,27 @@ public final class HostCall {
     public static final int COMMAND_TREE = 50;
     /** Signed command arguments and sending them on as player chat. */
     public static final int SIGNED = 51;
-    /** The top level vanilla commands with their level and permission, see VanillaCommands. */
+    /** The top level vanilla commands with their level and permission. */
     public static final int VANILLA_COMMANDS = 53;
-    /** Plugin chunk generators, the upcall, spawns and vanilla biomes, see GeneratorHost. */
+    /** Plugin chunk generators, the upcall, spawns and vanilla biomes. */
     public static final int GENERATOR = 60;
-    /** The raids of a world, listed and changed for the Bukkit raid objects. */
+    /** The raids of a world. */
     public static final int RAIDS = 61;
-    /** The RCON command running on this thread, its client address and its output. */
+    /** The RCON command running on this thread. */
     public static final int REMOTE_CONSOLE = 70;
-    /** Player entity state, cooldowns, respawn and death spots and player actions, see PlayerHost. */
+    /** Player entity state, cooldowns, respawn and death spots and player actions. */
     public static final int PLAYER_ENTITY = 71;
-    /** Packets for one client that change nothing on the server, see PlayerHost. */
+    /** Packets for one client that change nothing on the server. */
     public static final int PLAYER_CLIENT = 72;
-    /** Statistics of online and offline players, see Statistics. */
+    /** Statistics of online and offline players. */
     public static final int STATISTIC = 73;
-    /** Saved data of an offline player, its persistent data and saved spots. */
+    /** Saved data of an offline player. */
     public static final int OFFLINE_PLAYER = 74;
     /** Item facts, wear, enchanting, the JSON form, component arguments and crafting. */
     public static final int ITEM = 75;
     /** The tick manager, client resources and advancements plugins load. */
     public static final int SERVER = 76;
-    /** Hardness, resistance, friction and other facts of every block, see LevelCalls. */
+    /** Hardness, resistance, friction and other facts of every block. */
     public static final int BLOCK_FACTS = 85;
     /** Redstone power, break speed, placement, tools, suffocation and climate of a block. */
     public static final int BLOCK_QUERY = 86;
@@ -130,15 +130,15 @@ public final class HostCall {
     public static final int CHUNK = 89;
     /** The nearest structure or biome. */
     public static final int LOCATE = 90;
-    /** Spawn limits and flags, saving and hardcore. */
+    /** Spawn limits and flags. */
     public static final int WORLD_SETTINGS = 91;
     /** Mob caps, chunk tick states and relighting for the Paper subcommands. */
     public static final int PAPER_INFO = 100;
-    /** Species, riding and projectile properties of a non player entity by name, see MobState. */
+    /** Species. */
     public static final int MOB_STATE = 105;
-    /** Properties of a non living entity by name, see ThingState. */
+    /** Properties of a non living entity by name. */
     public static final int THING_STATE = 129;
-    /** The slots of a minecart or boat with a chest, read whole or set one at a time. */
+    /** The slots of a minecart or boat with a chest. */
     public static final int THING_ITEMS = 130;
     /** Void damage, world distances, generated structures, the legacy table and block shapes. */
     public static final int WORLD_QUERIES = 136;
@@ -148,42 +148,42 @@ public final class HostCall {
     public static final int TEMPLATE = 138;
     /** Entity bytes, combat trackers and post effects. */
     public static final int ENTITY_STATE = 139;
-    /** Runs a species action of a non player entity in the main window, see MobState. */
+    /** Runs a species action of a non player entity in the main window. */
     public static final int MOB_ACTION = 125;
     /** Reads or replaces the trade offers of a villager or wandering trader. */
     public static final int MOB_OFFERS = 126;
-    /** The inventory slots of a mount, villager, allay, piglin or pillager, read whole or set one at a time. */
+    /** The inventory slots of a mount, villager, allay, piglin or pillager. */
     public static final int MOB_ITEMS = 127;
 
-    /** Goal selectors of mobs for the Paper MobGoals API, see MagnetiteMobGoals. */
+    /** Goal selectors of mobs for the Paper MobGoals API. */
     public static final int MOB_GOALS = 140;
 
     /** Data packs of the world for the Paper DatapackManager. */
     public static final int DATAPACK = 141;
 
-    /** Brewing recipes plugins changed, for the PotionBrewer. */
+    /** Brewing recipes plugins changed. */
     public static final int BREWING = 142;
 
     /** Profile properties of a player and the proxy address of its connection. */
     public static final int PLAYER_LINK = 143;
 
-    /** Reads the Rust name cache of usercache.json without a lookup, see NameCache. */
+    /** Reads the Rust name cache of usercache.json without a lookup. */
     public static final int PROFILE_CACHE = 145;
 
-    /** Resolves a name, which may wait for the profile service. */
+    /** Resolves a name. */
     public static final int PROFILE_LOOKUP = 146;
 
-    /** Fetches the signed profile of a UUID from the session server, see NameCache. */
+    /** Fetches the signed profile of a UUID from the session server. */
     public static final int PROFILE_FETCH = 147;
 
-    /** Acts on a connection before its player joins, see ConfiguringConnection. */
+    /** Acts on a connection before its player joins. */
     public static final int CONFIGURING = 167;
 
-    /** The open menu of a player for typed menu views, see MenuViews. */
+    /** The open menu of a player for typed menu views. */
     public static final int MENU_VIEW = 148;
-    /** Rolls a loot table, see KeyLootTable. */
+    /** Rolls a loot table. */
     public static final int LOOT = 149;
-    /** What block entities do at once, such as a bell that rings, see TileAccess. */
+    /** What block entities do at once. */
     public static final int TILE_ACT = 151;
 
     private static final int FIRST_CAPACITY = 4096;

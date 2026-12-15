@@ -1020,7 +1020,7 @@ fn time(c: &mut Ctx) -> Result<i32, CommandError> {
             }
             None => ticks,
         };
-        // A cancelled skip keeps the clock, the feedback stays.
+        // A cancelled skip keeps the clock.
         if let Some(skip) = c.server.time_skip(target - now) {
             let w = c.server.world();
             w.day_time += skip;
@@ -1047,7 +1047,7 @@ fn time(c: &mut Ctx) -> Result<i32, CommandError> {
         )
         .into());
     }
-    // A cancelled skip keeps the clock, the feedback stays.
+    // A cancelled skip keeps the clock.
     if let Some(skip) = c.server.time_skip(total - now) {
         let w = c.server.world();
         w.day_time = now + skip;
@@ -1060,7 +1060,7 @@ fn time(c: &mut Ctx) -> Result<i32, CommandError> {
     Ok(total as i32)
 }
 
-// Sets the weather, drawing a missing duration from the vanilla range.
+// Sets the weather.
 fn weather(c: &mut Ctx) -> Result<i32, CommandError> {
     use crate::server::{RAIN_DELAY, RAIN_DURATION, THUNDER_DURATION};
     let (kind, key, range) = if c.has("rain") {

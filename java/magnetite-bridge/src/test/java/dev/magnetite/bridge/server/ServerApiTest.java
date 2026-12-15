@@ -18,7 +18,7 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.potion.PotionType;
 import org.junit.jupiter.api.Test;
 
-/** Mob goals, the potion brewer and data packs without a Rust host behind them. */
+/** Mob goals. */
 class ServerApiTest {
 
     @Test
@@ -48,7 +48,7 @@ class ServerApiTest {
         assertEquals("minecraft:potion", json.getAsJsonObject("input").get("item").getAsString());
         assertEquals("minecraft:emerald", json.getAsJsonObject("reagent").get("item").getAsString());
         assertEquals(2, json.getAsJsonObject("output").get("count").getAsInt());
-        // Rust describes brewing as kind eight, the bottle choice then the reagent choice.
+        // Rust describes brewing as kind eight.
         Wire.Writer w = new Wire.Writer().i32(8).bytes(new byte[0]).text("").text("").i32(0).i32(0);
         assertTrue(ServerRecipes.read(key, new Wire.Reader(w.toBytes())) instanceof BrewingRecipe);
     }

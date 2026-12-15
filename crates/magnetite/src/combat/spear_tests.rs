@@ -1,4 +1,4 @@
-// In process checks of spears, the stab along the reach and the charged kinetic hits, no bots.
+// In process checks of spears.
 
 use super::Arena;
 use super::spear::{self, charge_tick, condition_holds, stab};
@@ -10,7 +10,7 @@ use magnetite_entity::{Aabb, Effect, Vec3};
 use magnetite_protocol::packets::play::{EntityEvent, SwingAnimation};
 use magnetite_protocol::{Decode, Packet};
 
-// Runs work for a player with the whole world as the arena, then applies the effects.
+// Runs work for a player with the whole world as the arena.
 pub(super) fn with_arena(
     s: &mut TestServer,
     id: i32,
@@ -84,7 +84,7 @@ fn a_spear_stabs_everything_along_its_reach() {
         Vec3::new(0.5, y, 0.5),
         enchanted_stack("iron_spear", &[]),
     );
-    // Too close for the two block minimum reach, then two in a row, then past the reach.
+    // Too close for the two block minimum reach.
     let near = mob(&mut s, "minecraft:zombie", Vec3::new(1.2, y, 0.5));
     let mid = mob(&mut s, "minecraft:zombie", Vec3::new(3.0, y, 0.5));
     let far = mob(&mut s, "minecraft:zombie", Vec3::new(4.3, y, 0.5));
@@ -102,7 +102,7 @@ fn a_spear_stabs_everything_along_its_reach() {
     });
     assert!(along.is_empty());
     let fx = with_arena(&mut s, pid, stab);
-    // One for the hand and two for the iron spear, no armor bypass, at full charge.
+    // One for the hand and two for the iron spear.
     let lost = after_zombie_armor(3.0);
     assert_eq!(health(&mut s, near), before[0]);
     assert_eq!(health(&mut s, mid), before[1] - lost);
@@ -140,7 +140,7 @@ fn a_weak_stab_does_nothing() {
         Vec3::new(0.5, y, 0.5),
         enchanted_stack("iron_spear", &[]),
     );
-    // Nineteen ticks fill an iron spear, five of tolerance are not enough after five ticks.
+    // Nineteen ticks fill an iron spear.
     crate::survival::state(player(&mut s, pid))
         .expect("state")
         .melee
@@ -290,7 +290,7 @@ fn a_charge_spares_a_teammate_without_friendly_fire() {
     assert_eq!(health(&mut s, b), before);
 }
 
-// A husk charging along x at a speed in blocks per second, its reach is half that of a player.
+// A husk charging along x at a speed in blocks per second.
 fn charging_mob(s: &mut TestServer, y: f64, speed: f64) -> i32 {
     let id = mob(s, "minecraft:husk", Vec3::new(0.5, y, 0.5));
     let e = s.game.entities.get_mut(id).expect("husk");

@@ -1,4 +1,4 @@
-// Block behaviour needed while decorating, support shapes and survival rules.
+// Block behaviour needed while decorating.
 
 use super::block_states::{self, ids};
 use super::pos::{Dir, HORIZONTAL, Pos};
@@ -14,7 +14,7 @@ pub enum Support {
     Center,
 }
 
-// Boxes used for support, leaves and a few blocks override the collision shape.
+// Boxes used for support.
 fn support_boxes(state: u32) -> Vec<[f64; 6]> {
     let i = ids();
     if i.mud.is(state) || i.soul_sand.is(state) {
@@ -30,7 +30,7 @@ fn support_boxes(state: u32) -> Vec<[f64; 6]> {
     blocks::collision_boxes(state).to_vec()
 }
 
-// Rectangle of a box seen from a face along an axis, none when the box misses the face plane.
+// Rectangle of a box seen from a face along an axis.
 fn face_rects(boxes: &[[f64; 6]], d: Dir) -> Vec<[f64; 4]> {
     let eps = 1.0e-7;
     let (axis, pos) = match d {

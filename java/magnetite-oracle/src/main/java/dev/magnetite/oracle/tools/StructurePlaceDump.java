@@ -244,7 +244,7 @@ public final class StructurePlaceDump {
                     }
                 }
             }
-            // The chunk set is the first few chunks of each structure, spread over the list.
+            // The chunk set is the first few chunks of each structure.
             Map<Long, Set<String>> chosen = new TreeMap<>();
             for (var e : perStructure.entrySet()) {
                 List<int[]> l = e.getValue();
@@ -336,7 +336,7 @@ public final class StructurePlaceDump {
     private static Map<Long, List<Started>> allStarts;
     private static final Map<Long, ProtoChunk> NEIGHBORS = new HashMap<>();
 
-    // Noise stage chunk with its Beardifier, used for heights outside the chunk being placed.
+    // Noise stage chunk with its Beardifier.
     private static ProtoChunk neighbor(int cx, int cz) {
         long key = ((long) cx << 32) ^ (cz & 0xffffffffL);
         return NEIGHBORS.computeIfAbsent(key, k -> {
@@ -362,7 +362,7 @@ public final class StructurePlaceDump {
             });
     }
 
-    // Feature elements are skipped, the Rust side has no features here.
+    // Feature elements are skipped.
     private static void placeStart(StructureStart start, WorldGenLevel level, StructureManager manager, WorldgenRandom random, BoundingBox chunkBB, ChunkPos chunkPos) {
         List<StructurePiece> pieces = start.getPieces();
         if (pieces.isEmpty()) {
@@ -414,7 +414,7 @@ public final class StructurePlaceDump {
 
     private record Started(String id, StructureStart start) {}
 
-    // Starts of a region, generated like the structure dump.
+    // Starts of a region.
     private static final class ChunkGeneratorStructureStateHolder {
         final Map<Long, List<Started>> starts = new HashMap<>();
 
@@ -478,7 +478,7 @@ public final class StructurePlaceDump {
         }
     }
 
-    // Starts whose box reaches a chunk, in chunk order.
+    // Starts whose box reaches a chunk.
     private static List<Started> referencing(Map<Long, List<Started>> byChunk, int cx, int cz, BoundingBox cb) {
         List<Started> out = new ArrayList<>();
         for (int dx = -8; dx <= 8; dx++) {
@@ -554,7 +554,7 @@ public final class StructurePlaceDump {
         try (NoiseChunk nc = DumpUtil.noiseChunk(settings, rs, fluidPicker, volume, beard)) {
             DumpUtil.fillNoise(chunk, nc, solidBlock);
         }
-        // Vanilla snapshots the worldgen heightmaps when terrain ends, before any structure places blocks.
+        // Vanilla snapshots the worldgen heightmaps when terrain ends.
         Heightmap.primeHeightmaps(chunk, EnumSet.of(Heightmap.Types.WORLD_SURFACE_WG, Heightmap.Types.OCEAN_FLOOR_WG));
         chunk.setPersistedStatus(ChunkStatus.TERRAIN);
         return chunk;

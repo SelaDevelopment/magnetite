@@ -28,7 +28,7 @@ import org.bukkit.material.MaterialData;
 import org.bukkit.metadata.MetadataValue;
 import org.jspecify.annotations.Nullable;
 
-/** A snapshot of a block, written back by update, where containers expose the live inventory. */
+/** A snapshot of a block. */
 @SuppressWarnings({"deprecation", "removal"})
 final class MagnetiteBlockState implements InvocationHandler {
 
@@ -47,7 +47,7 @@ final class MagnetiteBlockState implements InvocationHandler {
                 TileKinds.of(data.getMaterial()), placed);
     }
 
-    /** Creates a state that belongs to no block, for block data that is not placed. */
+    /** Creates a state that belongs to no block. */
     static BlockState detached(MagnetiteWorld world, BlockData data) {
         return ready(create(new MagnetiteBlock(world, 0, 0, 0), data, false));
     }
@@ -70,7 +70,7 @@ final class MagnetiteBlockState implements InvocationHandler {
     private static BlockState create(MagnetiteBlock block, BlockData data, boolean placed) {
         MagnetiteBlockState handler = new MagnetiteBlockState(block, data, placed);
         Class<? extends BlockState> shape = TileTypes.shape(TileKinds.of(data.getMaterial()));
-        // With Mojang authlib, heads are the CraftBukkit shaped class plugins reflect on.
+        // Heads are the CraftBukkit shaped class plugins reflect on with Mojang authlib.
         Object proxy = shape == Skull.class && Authlib.present()
                 ? AuthlibProfiles.skull(handler)
                 : Proxy.newProxyInstance(BlockState.class.getClassLoader(), new Class<?>[] {shape}, handler);
@@ -102,7 +102,7 @@ final class MagnetiteBlockState implements InvocationHandler {
         return ready(state);
     }
 
-    /** Returns the block entity snapshot of a state, or null. */
+    /** Returns the block entity snapshot of a state. */
     static @Nullable TileSnapshot snapshot(BlockState state) {
         MagnetiteBlockState h = handlerOf(state);
         if (h == null) {

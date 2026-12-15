@@ -21,7 +21,7 @@ public final class LightExtractor {
 
     /** Writes the block light table. */
     public static void write(Path out) throws Exception {
-        // Face ids are 0 for empty, 1 for a full face, then distinct partial faces.
+        // Face ids are 0 for empty.
         List<VoxelShape> reps = new ArrayList<>();
         List<Direction.Axis> axes = new ArrayList<>();
         JsonArray faces = new JsonArray();

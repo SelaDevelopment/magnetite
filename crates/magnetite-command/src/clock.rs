@@ -42,7 +42,7 @@ fn all() -> &'static [Timeline] {
     })
 }
 
-/// Time markers shown in commands, with ticks and period.
+/// Time markers shown in commands.
 pub fn markers() -> Vec<(String, (i64, Option<i64>))> {
     all()
         .iter()

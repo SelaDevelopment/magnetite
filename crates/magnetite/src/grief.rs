@@ -1,4 +1,4 @@
-// World side of mobs that change blocks, endermen, silverfish, rabbits and foxes, and crystal fire.
+// World side of mobs that change blocks.
 
 use crate::game::Game;
 use magnetite_block::{Dir, Level, flags, offset};
@@ -11,7 +11,7 @@ use magnetite_entity::mob::grief::{
 use magnetite_entity::{Aabb, Effect, Vec3};
 use magnetite_protocol::types::ItemStack;
 
-// The block a removed block leaves, the fluid it held or air.
+// The block a removed block leaves.
 fn fluid_left(state: u32) -> u32 {
     use magnetite_data::blocks::{Fluid, fluid};
     let name = match fluid(state) {
@@ -27,7 +27,7 @@ fn item(name: &str, count: i32) -> ItemStack {
     ItemStack::new(id as i32, count)
 }
 
-// No chunks at all, for a loot roll that needs a level but reads nothing of the world.
+// No chunks at all.
 struct NoChunks;
 
 impl crate::blocks::ChunkAccess for NoChunks {
@@ -43,7 +43,7 @@ impl crate::blocks::ChunkAccess for NoChunks {
     }
 }
 
-// The drops of the block a dead enderman carried, on any thread, with every write dropped.
+// The drops of the block a dead enderman carried.
 fn carried_drops(
     (dim, pos): (u8, [i32; 3]),
     state: u32,
@@ -67,7 +67,7 @@ fn carried_drops(
     magnetite_block::loot::drops_with(&mut level, state, pos, &params)
 }
 
-/// Lets the entity crate roll the drops of the block a dead enderman carried, once per process.
+/// Lets the entity crate roll the drops of the block a dead enderman carried.
 pub(crate) fn install() {
     magnetite_entity::mob::grief::set_block_drops(carried_drops);
 }
@@ -108,7 +108,7 @@ impl Game {
             Grief::Kindle { crystal, pos } => self.crystal_fire(crystal, pos),
             Grief::BreakDoor { mob, pos, from } => self.break_door(mob, pos, from),
             Grief::RemoveBlock { pos, from } => {
-                // Turtle eggs hold no fluid, so removing them leaves air.
+                // Turtle eggs hold no fluid.
                 if self.bs(pos) == from {
                     let air = magnetite_data::blocks::default_state("air").unwrap_or(0);
                     self.with_level(|l| magnetite_block::set_block(l, pos, air, flags::ALL));
@@ -117,7 +117,7 @@ impl Game {
         }
     }
 
-    // The mob a change block event names, none when nobody listens or the mob is gone.
+    // The mob a change block event names.
     fn griefer(&mut self, id: i32) -> Option<Who<'static>> {
         if !listening_change_block() {
             return None;
@@ -137,7 +137,7 @@ impl Game {
             .is_some_and(|e| !e.removed && e.is_alive())
     }
 
-    // The end of vanilla BreakDoorGoal, the upper half goes and the lower one falls with it and drops.
+    // The end of vanilla BreakDoorGoal.
     fn break_door(&mut self, id: i32, pos: [i32; 3], from: u32) {
         if self.bs(pos) != from || !self.live_mob(id) {
             return;
@@ -155,11 +155,11 @@ impl Game {
         if !silent {
             self.entity_level_event(1021, pos, 0);
         }
-        // Vanilla reads the block again for the break effect, which is air by now.
+        // Vanilla reads the block again for the break effect.
         self.entity_level_event(if silent { 2014 } else { 2001 }, pos, 0);
     }
 
-    // Vanilla EndermanTakeBlockGoal, the block goes and the enderman holds it.
+    // The block goes and the enderman holds it.
     fn enderman_take(&mut self, id: i32, pos: [i32; 3], state: u32) {
         if self.bs(pos) != state
             || !self.live_mob(id)
@@ -191,7 +191,7 @@ impl Game {
             .all(|other| other == id || self.ent(other).is_some_and(crate::survival::is_spectator))
     }
 
-    // Vanilla EndermanLeaveBlockGoal tick, the carried block goes down where it may stay.
+    // The carried block goes down where it may stay.
     fn enderman_place(&mut self, id: i32, pos: [i32; 3]) {
         if !self.live_mob(id) {
             return;
@@ -230,7 +230,7 @@ impl Game {
         }
     }
 
-    // Vanilla SilverfishMergeWithStoneGoal start, the silverfish turns into an infested block.
+    // The silverfish turns into an infested block.
     fn silverfish_merge(&mut self, id: i32, pos: [i32; 3], host: u32) {
         if self.bs(pos) != host || !is_infestable(host) || !self.live_mob(id) {
             return;
@@ -251,7 +251,7 @@ impl Game {
         self.apply_effects(fx);
     }
 
-    // Vanilla SilverfishWakeUpFriendsGoal tick, infested blocks around break out or turn back.
+    // Infested blocks around break out or turn back.
     fn silverfish_wake(&mut self, id: i32) {
         let Some(base) = self.entities.get(id).map(|e| {
             [
@@ -304,7 +304,7 @@ impl Game {
         }
     }
 
-    // Vanilla FoxEatBerriesGoal onReachedTarget, a bush gives berries and a cave vine glow berries.
+    // A bush gives berries and a cave vine glow berries.
     fn fox_berries(&mut self, id: i32, pos: [i32; 3]) {
         if !self.live_mob(id) {
             return;
@@ -373,7 +373,7 @@ impl Game {
         }
     }
 
-    // Vanilla EndCrystal tick, fire in the air the crystal stands in, which plugins may forbid.
+    // Vanilla EndCrystal tick.
     fn crystal_fire(&mut self, id: i32, pos: [i32; 3]) {
         if !magnetite_data::blocks::is_air_state(self.bs(pos)) {
             return;

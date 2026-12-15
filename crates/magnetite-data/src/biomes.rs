@@ -1,4 +1,4 @@
-// Biome ids and names, vanilla first so network ids stay valid, then data pack biomes.
+// Biome ids and names.
 
 use serde_json::Value;
 use std::collections::HashMap;
@@ -74,7 +74,7 @@ pub fn full(name: &str) -> String {
     }
 }
 
-/// Data path of a biome file, with keys outside minecraft named like the data pack overlay.
+/// Data path of a biome file.
 pub fn data_path(name: &str) -> String {
     let short = name.strip_prefix("minecraft:").unwrap_or(name);
     format!("worldgen/biome/{short}.json")
@@ -90,7 +90,7 @@ pub fn vanilla_count() -> usize {
     snap().vanilla
 }
 
-/// Network id of a biome by key, the minecraft namespace assumed when missing.
+/// Network id of a biome by key.
 pub fn id_of(name: &str) -> Option<u32> {
     let s = snap();
     s.index.get(name).copied().or_else(|| {
@@ -111,13 +111,13 @@ pub fn names() -> &'static [&'static str] {
     &snap().names
 }
 
-/// The data pack biome of an id, none for vanilla ids.
+/// The data pack biome of an id.
 pub fn custom(id: u32) -> Option<&'static Custom> {
     let s = snap();
     s.custom.get((id as usize).checked_sub(s.vanilla)?).copied()
 }
 
-/// The JSON of a biome, from the data files for vanilla ids.
+/// The JSON of a biome.
 pub fn json(id: u32) -> Option<Value> {
     if let Some(c) = custom(id) {
         return Some(c.json.clone());
@@ -144,7 +144,7 @@ pub fn generation() -> u64 {
     snap().generation
 }
 
-/// Network NBT of a vanilla biome a data pack replaced, which clients then need.
+/// Network NBT of a vanilla biome a data pack replaced.
 pub fn replaced_nbt(key: &str) -> Option<&'static [u8]> {
     snap().replaced.get(key).copied()
 }
@@ -191,7 +191,7 @@ pub fn add(key: &str, json: Value, nbt: Vec<u8>) -> u32 {
     })
 }
 
-/// Marks a vanilla biome as replaced by a data pack, returning its id, none if not vanilla.
+/// Marks a vanilla biome as replaced by a data pack.
 pub fn replace_vanilla(key: &str, nbt: Vec<u8>) -> Option<u32> {
     let id = update(|old, new| match old.index.get(key) {
         Some(&i) if (i as usize) < old.vanilla => {
@@ -233,7 +233,7 @@ pub fn apply_flag(entry: Option<&Value>, below: bool) -> bool {
     }
 }
 
-/// A value built from the biome registry, built again after biomes are added.
+/// A value built from the biome registry.
 pub struct Table<T>(AtomicPtr<(u64, T)>);
 
 impl<T> Table<T> {
@@ -250,7 +250,7 @@ impl<T> Default for Table<T> {
 }
 
 impl<T: Send + Sync> Table<T> {
-    /// The value for the current biomes, built on first use and after each added biome.
+    /// The value for the current biomes.
     pub fn get(&'static self, build: impl FnOnce() -> T) -> &'static T {
         let g = generation();
         let p = self.0.load(Ordering::Acquire);

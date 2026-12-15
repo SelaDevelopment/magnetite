@@ -1,4 +1,4 @@
-// The vanilla JSON-RPC management server, a websocket protocol for server panels.
+// The vanilla JSON-RPC management server.
 
 mod dto;
 mod methods;
@@ -29,7 +29,7 @@ const LIST_CHECK_TICKS: u64 = 20;
 
 /// A message for one connection writer.
 pub(crate) enum Out {
-    /// A JSON text, shared between connections.
+    /// A JSON text.
     Text(Arc<str>),
     /// A ready frame.
     Frame(Vec<u8>),
@@ -100,7 +100,7 @@ impl Shared {
         }
     }
 
-    // A heartbeat before the first tick goes out from here, later ones carry the players.
+    // A heartbeat before the first tick goes out from here.
     fn heartbeat(&self) {
         if !self.has_clients() {
             return;
@@ -116,7 +116,7 @@ impl Shared {
     }
 }
 
-/// The state last seen by connected clients, to find changes made by commands and plugins.
+/// The state last seen by connected clients.
 struct Watch {
     ops: Vec<(Profile, u8, bool)>,
     whitelist: Vec<Profile>,
@@ -146,7 +146,7 @@ impl Watch {
         }
     }
 
-    // Removals come first, then additions and changes.
+    // Removals come first.
     fn lists(&mut self, lists: &Lists, out: &mut Vec<(&'static str, Value)>) {
         let ops = operators(lists);
         if self.ops != ops {
@@ -223,7 +223,7 @@ fn operators(lists: &Lists) -> Vec<(Profile, u8, bool)> {
         .collect()
 }
 
-/// A running management server, it stops when dropped.
+/// A running management server.
 pub(crate) struct Management {
     /// Bound port.
     pub port: u16,
@@ -297,7 +297,7 @@ impl Management {
         Ok(Some(m))
     }
 
-    /// Replaces the heartbeat period in seconds, zero or less stops it.
+    /// Replaces the heartbeat period in seconds.
     pub(crate) fn schedule_heartbeat(&self, seconds: i32) -> bool {
         self.heartbeat
             .send(u64::try_from(seconds).unwrap_or(0))
@@ -336,7 +336,7 @@ fn print_tls_instructions() {
 }
 
 impl Game {
-    /// Runs queued requests and sends notifications, in the main window.
+    /// Runs queued requests and sends notifications.
     pub(crate) fn management_tick(&mut self) {
         let Some(m) = self.admin.management.as_mut() else {
             return;
@@ -364,7 +364,7 @@ impl Game {
         {
             match job {
                 Job::Call(c) => {
-                    // A call needing a player lookup runs once answered, so the tick never waits.
+                    // A call needing a player lookup runs once answered.
                     let players = methods::player_refs(c.method, c.param.as_ref());
                     let caller = c.caller;
                     if let Some(c) = self.defer_management(c, caller, &players) {
@@ -404,7 +404,7 @@ impl Game {
         }
     }
 
-    // Sends notifications for rule changes, and list changes when asked.
+    // Sends notifications for rule changes.
     fn management_changes(&mut self, lists: bool) {
         let Some(m) = self.admin.management.as_mut() else {
             return;
@@ -422,7 +422,7 @@ impl Game {
         }
     }
 
-    /// Tells clients a player joined or left, and reports login activity.
+    /// Tells clients a player joined or left.
     pub(crate) fn management_player(&mut self, profile: &GameProfile, joined: bool) {
         let Some(m) = self.admin.management.as_mut() else {
             return;
@@ -449,7 +449,7 @@ impl Game {
         }
     }
 
-    /// Tells clients a save started, or finished when done.
+    /// Tells clients a save started.
     pub(crate) fn management_save(&self, done: bool) {
         if let Some(m) = &self.admin.management {
             m.shared.notify(

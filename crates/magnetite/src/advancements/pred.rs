@@ -1,4 +1,4 @@
-// Trigger conditions, predicates and loot conditions, compiled once from JSON.
+// Trigger conditions, predicates and loot conditions.
 
 use super::facts::{Arg, DmgF, EntF, Event, ItemF};
 use crate::game::{Game, GameEntity};
@@ -12,12 +12,12 @@ use std::sync::LazyLock;
 pub(crate) struct Cx<'a> {
     pub game: &'a Game,
     pub dim: &'a str,
-    // The world the player is in, whose blocks, biomes and structures location checks read.
+    // The world the player is in.
     world: u8,
     entity: Option<&'a GameEntity>,
-    // Facts of the player, taken only when a condition looks at them.
+    // Facts of the player.
     player: OnceCell<EntF>,
-    // The last biome lookup, most location checks ask for the same block.
+    // The last biome lookup.
     biome: RefCell<Option<([i32; 3], Option<String>)>>,
     // Structure starts of the last chunk a structure check looked at.
     starts: RefCell<Option<([i32; 2], Starts)>>,
@@ -52,7 +52,7 @@ impl<'a> Cx<'a> {
         }
     }
 
-    // Context of a loot roll, whose origin distance checks measure from.
+    // Context of a loot roll.
     fn of_roll(game: &'a Game, world: u8, from: [f64; 3]) -> Self {
         let origin = EntF {
             pos: from,
@@ -74,7 +74,7 @@ impl<'a> Cx<'a> {
             .get_or_init(|| self.entity.map(EntF::of).unwrap_or_default())
     }
 
-    // The player position as its facts have it, without taking the other facts.
+    // The player position as its facts have it.
     fn player_pos(&self) -> [f64; 3] {
         match (self.player.get(), self.entity) {
             (Some(p), _) => p.pos,
@@ -107,7 +107,7 @@ impl<'a> Cx<'a> {
             .is_some_and(|(_, starts)| super::structure_in(starts, want, pos))
     }
 
-    /// Runs code with the biome at the block of the player, read like the location checks do.
+    /// Runs code with the biome at the block of the player.
     pub(crate) fn player_biome<R>(&self, f: impl FnOnce(Option<&str>) -> R) -> R {
         self.with_biome(floor(self.player_pos()), f)
     }
@@ -117,12 +117,12 @@ fn floor(pos: [f64; 3]) -> [i32; 3] {
     pos.map(|x| x.floor() as i32)
 }
 
-/// Tests a location predicate at a point of a world, for the loot rolls of plugins.
+/// Tests a location predicate at a point of a world.
 pub(crate) fn location_at(game: &Game, world: u8, p: &Value, at: [f64; 3]) -> bool {
     LocP::of(p).test(&Cx::of_roll(game, world, at), at)
 }
 
-/// Tests an entity predicate with distances measured from a point, for the loot rolls of plugins.
+/// Tests an entity predicate with distances measured from a point.
 pub(crate) fn entity_from(
     game: &Game,
     world: u8,
@@ -154,7 +154,7 @@ fn split_id(s: &str) -> (&str, &str) {
     s.split_once(':').unwrap_or(("minecraft", s))
 }
 
-// Same as comparing both normalized ids, without building strings.
+// Same as comparing both normalized ids.
 fn same_id(a: &str, b: &str) -> bool {
     split_id(a) == split_id(b)
 }
@@ -245,7 +245,7 @@ fn subset(want: &Value, have: &Value) -> bool {
     }
 }
 
-// A predicate object, true for null and false for anything else that is not an object.
+// A predicate object.
 enum Checks<T> {
     Null,
     Never,
@@ -270,7 +270,7 @@ impl<T> Checks<T> {
     }
 }
 
-// The entries of an object value, none when it is not an object, which always holds.
+// The entries of an object value.
 fn entries<T>(v: &Value, f: impl Fn(&str, &Value) -> T) -> Option<Vec<T>> {
     v.as_object()
         .map(|o| o.iter().map(|(k, w)| f(k, w)).collect())
@@ -816,7 +816,7 @@ impl Cond {
             }
             Cond::Attribute(check) => cx.game.attribute_check(cx.world, check, s.origin),
             Cond::Reference(id) => {
-                // Predicate files can change with data packs, so they are read when judged.
+                // Predicate files can change with data packs.
                 let p = cx
                     .game
                     .world
@@ -849,7 +849,7 @@ impl Cond {
     }
 }
 
-/// Conditions about an optional entity, an absent one only meets null.
+/// Conditions about an optional entity.
 struct EntOpt {
     null: bool,
     cond: Cond,
@@ -1067,13 +1067,13 @@ enum TrigCheck {
 /// The compiled conditions of one criterion.
 pub(crate) struct TriggerP {
     checks: Option<Vec<TrigCheck>>,
-    // No random chance or predicate file, so judging it has no effect and it may be passed over.
+    // No random chance or predicate file.
     pure: bool,
 }
 
-/// Ids an event must bring for a criterion to hold, so the judge can pass over the others.
+/// Ids an event must bring for a criterion to hold.
 pub(crate) enum Need {
-    /// The first value of a name and the ids it must have, or none if the kind is not narrowed.
+    /// The first value of a name and the ids it must have.
     Arg {
         key: String,
         str_ids: Option<Vec<String>>,
@@ -1084,7 +1084,7 @@ pub(crate) enum Need {
     Biome(Vec<String>),
 }
 
-// The ids a value must be one of, none for a tag. Names are in the normalized form.
+// The ids a value must be one of. Names are in the normalized form.
 fn ids_need(ids: &Ids) -> Option<Vec<String>> {
     match ids {
         Ids::Id(ns, path) => Some(vec![format!("{ns}:{path}")]),
@@ -1141,7 +1141,7 @@ fn chancy(v: &Value) -> bool {
 }
 
 impl TriggerP {
-    /// What an event must bring for these conditions to hold, none when nothing narrows it.
+    /// What an event must bring for these conditions to hold.
     pub(crate) fn need(&self) -> Option<Need> {
         let checks = self.checks.as_ref().filter(|_| self.pure)?;
         let arg = checks.iter().find_map(|c| match c {

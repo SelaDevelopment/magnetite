@@ -7,7 +7,7 @@ use magnetite_entity::{
 };
 use magnetite_protocol::types::ItemStack;
 
-// The bobber the player cast, found around the player.
+// The bobber the player cast.
 fn cast_bobber(ctx: &PlayerCtx<'_, '_, '_>) -> Option<i32> {
     let kind = magnetite_data::entities::by_name("minecraft:fishing_bobber")?.id;
     let view = LeaseView::new(ctx.lease, ctx.shared);
@@ -74,7 +74,7 @@ pub(crate) fn use_rod(
                     _ => None,
                 })
                 .collect();
-            // A hooked entity wears the rod by five, a catch by one.
+            // A hooked entity wears the rod by five.
             if wear == 5 || !items.is_empty() {
                 use crate::advancements::Arg;
                 crate::advancements::fire(ctx.player, "minecraft:fishing_rod_hooked", || {

@@ -6,7 +6,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.scoreboard.RenderType;
 
-/** Scoreboard criteria by name, with one instance per name so identity checks work. */
+/** Scoreboard criteria by name. */
 public record MagnetiteCriteria(String name, boolean readOnly, RenderType renderType) implements Criteria {
 
     private static final Set<String> READ_ONLY = Set.of("health", "food", "air", "armor", "xp", "level");

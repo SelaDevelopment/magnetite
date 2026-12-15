@@ -3,17 +3,17 @@
 use magnetite_protocol::{Packet, write_varint};
 use std::sync::Arc;
 
-/// Packets for one connection in sending order. Small ones are copied, large shared ones are not.
+/// Packets for one connection in sending order. Small ones are copied.
 #[derive(Default)]
 pub struct Burst {
-    // Packets as a length in four little endian bytes, then id and body.
+    // Packets as a length in four little endian bytes.
     packed: Vec<u8>,
     // Shared packets with the length of packed bytes that go before each.
     shared: Vec<(usize, Arc<Vec<u8>>)>,
     count: usize,
 }
 
-// Shared packets at least this long are kept shared, the default compression threshold.
+// Shared packets at least this long are kept shared.
 const SHARE_FROM: usize = 256;
 
 impl Burst {
@@ -32,7 +32,7 @@ impl Burst {
         self.count == 0
     }
 
-    /// Adds a typed packet, encoded straight into the buffer.
+    /// Adds a typed packet.
     pub fn push<P: Packet>(&mut self, p: &P) {
         let start = self.packed.len();
         self.packed.extend_from_slice(&[0; 4]);
@@ -43,7 +43,7 @@ impl Burst {
         self.count += 1;
     }
 
-    /// Adds shared packet bytes, copying small ones.
+    /// Adds shared packet bytes.
     pub fn push_shared(&mut self, packet: &Arc<Vec<u8>>) {
         if packet.len() < SHARE_FROM {
             crate::pipe::pack(&mut self.packed, packet);
@@ -62,18 +62,18 @@ impl Burst {
         self.count += other.count;
     }
 
-    /// The packed bytes when every packet was copied, for push_packed of other bursts.
+    /// The packed bytes when every packet was copied.
     pub fn packed(&self) -> Option<&[u8]> {
         self.shared.is_empty().then_some(&self.packed[..])
     }
 
-    /// Adds packets given as packed bytes of other bursts, count of them.
+    /// Adds packets given as packed bytes of other bursts.
     pub fn push_packed(&mut self, packed: &[u8], count: usize) {
         self.packed.extend_from_slice(packed);
         self.count += count;
     }
 
-    /// Calls f with every packet in order, and with the shared bytes of those kept shared.
+    /// Calls f with every packet in order.
     pub fn for_each(&self, mut f: impl FnMut(&[u8], Option<&Arc<Vec<u8>>>)) {
         let mut at = 0;
         for (end, p) in &self.shared {
@@ -88,7 +88,7 @@ impl Burst {
         }
     }
 
-    /// Every packet as its own bytes, in order.
+    /// Every packet as its own bytes.
     pub fn to_packets(&self) -> Vec<Arc<Vec<u8>>> {
         let mut out = Vec::with_capacity(self.count);
         self.for_each(|frame, shared| {

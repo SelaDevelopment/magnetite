@@ -1,4 +1,4 @@
-// Typed menu views of plugins, the open menu record Java reads and the view writes it queues.
+// Typed menu views of plugins.
 
 use crate::host::HostPlayer;
 use crate::plugin_events::{menu_code, parse_item, parse_menu};
@@ -7,9 +7,9 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::{ItemCost, ItemStack, MerchantOffer};
 use magnetite_text::Component;
 
-/// Menu ops of the player_menu slot that typed views use, after the six older ones.
+/// Menu ops of the player_menu slot that typed views use.
 pub(crate) mod op {
-    /// Opens the menu of a block for a view, with position, reach flag and title.
+    /// Opens the menu of a block for a view.
     pub const OPEN_BLOCK: i32 = 6;
     /// Sets one slot of the open menu.
     pub const SLOT: i32 = 7;
@@ -19,7 +19,7 @@ pub(crate) mod op {
     pub const OFFERS: i32 = 9;
     /// Names the view token the next menu opens for.
     pub const EXPECT: i32 = 10;
-    /// Shows a menu a plugin runs, whose screen the client already has.
+    /// Shows a menu a plugin runs.
     pub const RUN: i32 = 11;
     /// Sends the open menu to the client again.
     pub const RESEND: i32 = 12;
@@ -40,10 +40,10 @@ mod field {
     pub const PAGE: i32 = 11;
 }
 
-/// A block menu a plugin view opens, the position, the title, the reach check and the single chest flag.
+/// A block menu a plugin view opens.
 pub(crate) type BlockView = ([i32; 3], Option<Component>, bool, bool);
 
-/// What plugins see of the open menu of a player, published by the menu code.
+/// What plugins see of the open menu of a player.
 #[derive(Debug, Default)]
 pub(crate) struct MenuMirror {
     window: i32,
@@ -66,7 +66,7 @@ impl MenuMirror {
     }
 }
 
-/// Records the open menu for plugin reads, with the block behind it, whether its items live there and the merchant.
+/// Records the open menu for plugin reads.
 pub(crate) fn publish(
     host: &HostPlayer,
     menu: &Menu,
@@ -93,7 +93,7 @@ pub(crate) fn publish(
     }
 }
 
-/// Records that no menu is open, keeping a token a queued open still expects.
+/// Records that no menu is open.
 pub(crate) fn closed(host: &HostPlayer) {
     let mut m = host.menu.lock();
     let pending = m.pending;
@@ -103,7 +103,7 @@ pub(crate) fn closed(host: &HostPlayer) {
     };
 }
 
-// The typed values of a menu kind, in the order the Java views read them.
+// The typed values of a menu kind.
 fn typed_state(menu: &Menu) -> (Vec<i32>, Vec<String>) {
     let x = &menu.x;
     match menu.kind {
@@ -201,7 +201,7 @@ pub(crate) fn read(host: Option<&HostPlayer>, w: &mut WireWriter) -> Result<(), 
     Ok(())
 }
 
-/// The window a view op is for, a window id or a view token as a negative number.
+/// The window a view op is for.
 pub(crate) fn target(host: &HostPlayer, data: &[u8]) -> Option<i32> {
     let target = WireReader::new(data).int()?;
     let m = host.menu.lock();
@@ -216,7 +216,7 @@ pub(crate) fn expect(host: &HostPlayer, data: &[u8]) {
     }
 }
 
-/// A menu a plugin runs, with the window id it chose.
+/// A menu a plugin runs.
 pub(crate) struct RunMenu {
     pub window: i32,
     /// True when the plugin decides what happens to the items once the menu closes.
@@ -226,7 +226,7 @@ pub(crate) struct RunMenu {
     pub items: Vec<ItemStack>,
 }
 
-/// Reads the run op, the window id, the keep flag and a menu record.
+/// Reads the run op.
 pub(crate) fn run_menu(data: &[u8]) -> Option<RunMenu> {
     let mut r = WireReader::new(data);
     let (window, keeps) = (r.int()?, r.int()? != 0);
@@ -240,7 +240,7 @@ pub(crate) fn run_menu(data: &[u8]) -> Option<RunMenu> {
     })
 }
 
-/// Reads the block view open op, the position, the reach and single chest flags and the title or empty.
+/// Reads the block view open op.
 pub(crate) fn block_view(data: &[u8]) -> Option<BlockView> {
     let mut r = WireReader::new(data);
     let pos = [r.int()?, r.int()?, r.int()?];
@@ -308,7 +308,7 @@ fn set_field(m: &mut Menu, r: &mut WireReader<'_>) {
         return;
     };
     if m.kind == Kind::Enchanting && f == field::OFFERS {
-        // Each row is the enchantment key or empty, its level and the cost.
+        // Each row is the enchantment key or empty.
         for i in 0..3 {
             let (Some(key), Some(level), Some(cost)) = (r.str(), r.int(), r.int()) else {
                 return;
@@ -367,7 +367,7 @@ fn set_field(m: &mut Menu, r: &mut WireReader<'_>) {
     }
 }
 
-// Offers in the merchant open record format, costs and result as item bytes then the numbers.
+// Offers in the merchant open record format.
 fn read_offers(r: &mut WireReader<'_>) -> Option<Vec<MerchantOffer>> {
     let cost = |bytes: &[u8]| {
         let s = parse_item(bytes);
@@ -459,7 +459,7 @@ mod tests {
             (Some(1), Some(0), Some(5), Some(40), Some(0))
         );
         assert_eq!((r.int(), r.str()), (Some(1), Some("Sword")));
-        // A view token finds the window, other tokens and windows do not.
+        // A view token finds the window.
         assert_eq!(target(&h, &ints(&[-7])), Some(3));
         assert_eq!(target(&h, &ints(&[3])), Some(3));
         assert_eq!(target(&h, &ints(&[-8])), None);

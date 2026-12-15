@@ -17,7 +17,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 
-/// True for hostile mob types that golems fight, optionally sparing creepers.
+/// True for hostile mob types that golems fight.
 pub fn is_enemy(kind: u32, skip_creeper: bool) -> bool {
     entities::by_id(kind).is_some_and(|k| {
         k.category == "monster" && !(skip_creeper && k.name == "minecraft:creeper")
@@ -29,7 +29,7 @@ pub fn kind_name(kind: u32) -> &'static str {
     entities::by_id(kind).map_or("", |k| k.name)
 }
 
-/// True for the prey of a hunter, the listed names or else hostile mobs.
+/// True for the prey of a hunter.
 pub fn is_prey(kind: u32, skip_creeper: bool, prey: &[&str]) -> bool {
     if prey.is_empty() {
         is_enemy(kind, skip_creeper)
@@ -38,25 +38,25 @@ pub fn is_prey(kind: u32, skip_creeper: bool, prey: &[&str]) -> bool {
     }
 }
 
-/// True for living entity types, players and mobs included.
+/// True for living entity types.
 pub fn is_living_kind(kind: u32) -> bool {
     entities::by_id(kind).is_some_and(|k| k.is_living())
 }
 
-/// Reach of a creative player attack, interaction range plus creative bonus plus buffer.
+/// Reach of a creative player attack.
 pub const PLAYER_ATTACK_RANGE: f64 = 3.0 + 2.0 + 3.0;
 
 /// The world as seen by an entity during its tick.
 pub trait Level: BlockView {
     /// Current server tick.
     fn tick(&self) -> u64;
-    /// World game time that clients count with, the tick when the world cannot say.
+    /// World game time that clients count with.
     fn game_time(&self) -> i64 {
         self.tick() as i64
     }
     /// Nearest living player within a range of a point.
     fn nearest_player(&self, pos: Vec3, range: f64) -> Option<NearPlayer>;
-    /// A player by id, if loaded nearby.
+    /// A player by id.
     fn player(&self, id: i32) -> Option<NearPlayer>;
     /// Nearest living player a hostile mob may attack within a range of a point.
     fn nearest_attackable(&self, pos: Vec3, range: f64) -> Option<NearPlayer> {
@@ -64,7 +64,7 @@ pub trait Level: BlockView {
     }
     /// Dropped items in an area as id, position and item registry id.
     fn items_near(&self, _area: &Aabb, _out: &mut Vec<(i32, Vec3, i32)>) {}
-    /// The stack of a dropped item nearby, for the pickup events of mobs.
+    /// The stack of a dropped item nearby.
     fn item_stack(&self, _id: i32) -> Option<ItemStack> {
         None
     }
@@ -80,21 +80,21 @@ pub trait Level: BlockView {
     fn quiet(&self, _id: i32) -> bool {
         false
     }
-    /// Any living entity by id in loaded chunks the caller owns, a mob target.
+    /// Any living entity by id in loaded chunks the caller owns.
     fn living(&self, _id: i32) -> Option<NearPlayer> {
         None
     }
-    /// Entities whose box may touch an area, in loaded chunks the caller owns.
+    /// Entities whose box may touch an area.
     fn entities_near(&self, _area: &Aabb, _out: &mut Vec<NearEntity>) {}
     /// True when a player may harm another player.
     fn can_harm_player(&self, _attacker: i32, _victim: i32) -> bool {
         true
     }
-    /// Light level at a block including sky light, fifteen when unknown.
+    /// Light level at a block including sky light.
     fn light_at(&self, _x: i32, _y: i32, _z: i32) -> i32 {
         15
     }
-    /// A player as the loot of a kill sees it, with its gear, luck and slots.
+    /// A player as the loot of a kill sees it.
     fn loot_party(&self, _id: i32) -> Option<crate::loot::KillerGear> {
         None
     }
@@ -106,7 +106,7 @@ pub trait Level: BlockView {
     fn silent(&self, _id: i32) -> bool {
         false
     }
-    /// Collision context of an entity, the empty one when unknown.
+    /// Collision context of an entity.
     fn shaper(&self, _id: i32) -> Shaper {
         Shaper::NONE
     }
@@ -119,11 +119,11 @@ pub trait Level: BlockView {
         let v = self.light_at(x, y, z) as f32 / 15.0;
         v / (4.0 - 3.0 * v)
     }
-    /// True where the monsters_burn environment attribute holds, daytime in the overworld.
+    /// True where the monsters_burn environment attribute holds.
     fn monsters_burn(&self, _pos: Vec3) -> bool {
         self.is_day()
     }
-    /// True where the snow_golem_melts environment attribute holds, warm biomes and the nether.
+    /// True where the snow_golem_melts environment attribute holds.
     fn snow_golems_melt(&self, _pos: Vec3) -> bool {
         false
     }
@@ -131,7 +131,7 @@ pub trait Level: BlockView {
     fn rain_at(&self, _x: i32, _y: i32, _z: i32) -> bool {
         false
     }
-    /// The flow of the fluid in a block, zero without a current.
+    /// The flow of the fluid in a block.
     fn fluid_flow(&self, _x: i32, _y: i32, _z: i32) -> Vec3 {
         Vec3::ZERO
     }
@@ -139,7 +139,7 @@ pub trait Level: BlockView {
     fn fast_lava(&self) -> bool {
         false
     }
-    /// True when a player sprints or rides something, never for spectators.
+    /// True when a player sprints or rides something.
     fn sprints_or_rides(&self, _id: i32) -> bool {
         false
     }
@@ -154,7 +154,7 @@ pub trait Level: BlockView {
     ) -> bool {
         false
     }
-    /// True during daylight, mobs that burn in the sun check it.
+    /// True during daylight.
     fn is_day(&self) -> bool {
         false
     }
@@ -178,15 +178,15 @@ pub trait Level: BlockView {
     fn untouchable(&self, _id: i32) -> bool {
         false
     }
-    /// Id of an entity with a UUID near a point, in loaded chunks the caller owns.
+    /// Id of an entity with a UUID near a point.
     fn find_uuid(&self, _near: Vec3, _uuid: Uuid) -> Option<i32> {
         None
     }
-    /// Knockback resistance of a living entity, zero to one.
+    /// Knockback resistance of a living entity.
     fn knockback_resistance(&self, _id: i32) -> f64 {
         0.0
     }
-    /// World difficulty, zero peaceful to three hard.
+    /// World difficulty.
     fn difficulty(&self) -> u8 {
         2
     }
@@ -202,7 +202,7 @@ pub trait Level: BlockView {
     fn health_of(&self, _id: i32) -> Option<f32> {
         None
     }
-    /// True when a living entity has a mob effect, by effect name without namespace.
+    /// True when a living entity has a mob effect.
     fn has_effect(&self, _id: i32, _effect: &str) -> bool {
         false
     }
@@ -218,7 +218,7 @@ pub trait Level: BlockView {
     fn look_of(&self, _id: i32) -> Option<(f32, f32)> {
         None
     }
-    /// Uuid of the creaking a creaking heart at a block guards, none without one.
+    /// Uuid of the creaking a creaking heart at a block guards.
     fn heart_protector(&self, _pos: [i32; 3]) -> Option<Uuid> {
         None
     }
@@ -226,15 +226,15 @@ pub trait Level: BlockView {
     fn disguised(&self, _id: i32) -> bool {
         false
     }
-    /// Points of interest of a type tag within a radius, none when the level keeps no index.
+    /// Points of interest of a type tag within a radius.
     fn pois_in_range(&self, _tag: &str, _center: [i32; 3], _radius: i32) -> Option<Vec<[i32; 3]>> {
         None
     }
-    /// True when the hive at a position takes no more bees, none when it is not known.
+    /// True when the hive at a position takes no more bees.
     fn hive_full(&self, _pos: [i32; 3]) -> Option<bool> {
         None
     }
-    /// Points of interest within a radius in the vanilla search order, none without an index.
+    /// Points of interest within a radius in the vanilla search order.
     fn pois_near(&self, _center: [i32; 3], _radius: i32, _out: &mut Vec<PoiHit>) {}
     /// The point of interest at a block.
     fn poi_at(&self, _pos: [i32; 3]) -> Option<PoiHit> {
@@ -248,7 +248,7 @@ pub trait Level: BlockView {
     }
     /// Sections holding an occupied village point within a section radius.
     fn village_sections(&self, _center: [i32; 3], _radius: i32, _out: &mut Vec<[i32; 3]>) {}
-    /// Day time of the overworld clock, which villager schedules follow.
+    /// Day time of the overworld clock.
     fn day_time(&self) -> i64 {
         self.game_time()
     }
@@ -272,7 +272,7 @@ pub trait Level: BlockView {
     fn villager(&self, _id: i32) -> Option<crate::mob::brain::VillagerFacts> {
         None
     }
-    /// True for a player in spectator mode, whom mobs neither see nor follow.
+    /// True for a player in spectator mode.
     fn spectator(&self, _id: i32) -> bool {
         false
     }
@@ -284,7 +284,7 @@ pub trait Level: BlockView {
     fn velocity_of(&self, _id: i32) -> Option<Vec3> {
         None
     }
-    /// Item registry id of what a living entity holds in its main hand, none when empty.
+    /// Item registry id of what a living entity holds in its main hand.
     fn main_hand(&self, _id: i32) -> Option<i32> {
         None
     }
@@ -300,7 +300,7 @@ pub trait Level: BlockView {
     fn has_chunk_at(&self, _x: i32, _z: i32) -> bool {
         true
     }
-    /// Chests within a box around a block, for copper golems looking for work.
+    /// Chests within a box around a block.
     fn containers_near(&self, _center: [i32; 3], _h: i32, _v: i32, _out: &mut Vec<ContainerFacts>) {
     }
     /// The chest at a block with both halves of a double chest.
@@ -316,7 +316,7 @@ pub struct ContainerFacts {
     pub pos: [i32; 3],
     /// Block state.
     pub state: u32,
-    /// Items of the whole container, both halves of a double chest.
+    /// Items of the whole container.
     pub items: Vec<ItemStack>,
     /// Players and mobs that have it open.
     pub viewers: i32,
@@ -408,7 +408,7 @@ pub struct NearPlayer {
     pub pos: Vec3,
     /// Eye height above the feet.
     pub eye_height: f64,
-    /// False for creative and spectator players, hostile mobs ignore them.
+    /// False for creative and spectator players.
     pub attackable: bool,
 }
 
@@ -421,7 +421,7 @@ pub enum Effect {
         /// Encoded packet.
         packet: Arc<Vec<u8>>,
     },
-    /// Sound heard around a point, further when it is loud.
+    /// Sound heard around a point.
     Sound {
         /// Source position.
         pos: Vec3,
@@ -441,7 +441,7 @@ pub enum Effect {
     Spawn(Box<Entity<Infallible>>),
     /// Entity removed in the commit phase.
     Remove(i32),
-    /// Damage dealt to a player, applied in the commit phase by the game.
+    /// Damage dealt to a player.
     HurtPlayer {
         /// Player entity id.
         id: i32,
@@ -452,11 +452,11 @@ pub enum Effect {
     },
     /// Packet sent to every player.
     Broadcast(Arc<Vec<u8>>),
-    /// A living entity died, the game credits whoever killed it in the commit phase.
+    /// A living entity died.
     Killed(Box<Kill>),
     /// Respawns a dead player in the commit phase.
     Respawn(i32),
-    /// Damage dealt to an entity by id in the commit phase, players included.
+    /// Damage dealt to an entity by id in the commit phase.
     Hurt {
         /// Victim id.
         target: i32,
@@ -481,7 +481,7 @@ pub enum Effect {
         /// Added velocity.
         vel: Vec3,
     },
-    /// A projectile hit a block, for targets, buttons and bells.
+    /// A projectile hit a block.
     BlockHit {
         /// Hit point.
         hit: Vec3,
@@ -509,7 +509,7 @@ pub enum Effect {
     },
     /// Riding change applied in the commit phase.
     Vehicle(crate::ride::VehicleOp),
-    /// A bee flies into a hive, the game stores it in the hive block entity.
+    /// A bee flies into a hive.
     HiveEnter {
         /// Hive block.
         pos: [i32; 3],
@@ -518,7 +518,7 @@ pub enum Effect {
         /// Saved bee.
         data: Box<magnetite_nbt::Compound>,
     },
-    /// Work only the game can do, such as breaking blocks for a boss.
+    /// Work only the game can do.
     Game(GameOp),
     /// Moves another entity such as a player hit by an ender pearl.
     Teleport {
@@ -529,7 +529,7 @@ pub enum Effect {
     },
     /// An arrow or trident met an entity.
     Strike(Box<crate::strike::Strike>),
-    /// An arrow of a player hit an entity, checked for a kill after the damage.
+    /// An arrow of a player hit an entity.
     ArrowHit {
         /// Arrow entity id.
         arrow: i32,
@@ -538,7 +538,7 @@ pub enum Effect {
         /// Entity hit.
         victim: i32,
     },
-    /// An advancement trigger of a player, queued in the commit phase.
+    /// An advancement trigger of a player.
     Trigger {
         /// Player entity id.
         player: i32,
@@ -549,7 +549,7 @@ pub enum Effect {
     },
     /// A game event that vibration listeners hear in the commit phase.
     GameEvent(Box<crate::gameevent::Emission>),
-    /// An enchantment effect that fired, carried out in the commit phase.
+    /// An enchantment effect that fired.
     Enchanted(Box<crate::enchant_fx::Fired>),
     /// A projectile hit whose item enchantments run once it hurt a living target.
     ItemHit(Box<ItemHit>),
@@ -573,9 +573,9 @@ pub struct ItemHit {
     pub src: DamageSource,
     /// Damage dealt.
     pub amount: f32,
-    /// The projectile itself, the direct attacker.
+    /// The projectile itself.
     pub direct: i32,
-    /// The item the projectile carries, the source of attacker side effects.
+    /// The item the projectile carries.
     pub item: ItemStack,
 }
 
@@ -607,7 +607,7 @@ pub enum GameOp {
     DragonKilled(Vec3),
     /// Lays a snow layer at a block when the ground allows it.
     PlaceSnow([i32; 3]),
-    /// A channeling trident hit, strikes lightning in a thunderstorm.
+    /// A channeling trident hit.
     Channel {
         /// Hit position.
         pos: Vec3,
@@ -621,11 +621,11 @@ pub enum GameOp {
         /// Strike position.
         pos: Vec3,
     },
-    /// A player threw an eye of ender, the game looks for a stronghold first.
+    /// A player threw an eye of ender.
     EyeOfEnder {
         /// Player entity id.
         player: i32,
-        /// Hand, zero main and one off.
+        /// Hand.
         hand: u8,
     },
     /// A villager reached another one and hears its gossip.
@@ -673,7 +673,7 @@ pub enum GameOp {
         /// Head half of the bed.
         bed: [i32; 3],
     },
-    /// A player died, whom neutral mobs around may forgive.
+    /// A player died.
     PlayerDied {
         /// The player.
         uuid: Uuid,
@@ -685,7 +685,7 @@ pub enum GameOp {
         /// Zombie villager id.
         zombie: i32,
     },
-    /// A level event such as particles, heard within sixty four blocks.
+    /// A level event such as particles.
     LevelEvent {
         /// Event type.
         event: i32,
@@ -699,7 +699,7 @@ pub enum GameOp {
         /// Block the sheep stands in.
         pos: [i32; 3],
     },
-    /// A creaking was hurt by a player, its heart grows resin.
+    /// A creaking was hurt by a player.
     CreakingHurt {
         /// Heart block.
         heart: [i32; 3],
@@ -718,7 +718,7 @@ pub enum GameOp {
         /// Only when the block it sits in gets redstone power.
         powered_only: bool,
     },
-    /// A wind charge burst, a knockback explosion that only triggers blocks.
+    /// A wind charge burst.
     WindBurst {
         /// Center.
         pos: Vec3,
@@ -728,7 +728,7 @@ pub enum GameOp {
         owner: Option<i32>,
         /// True when a player fired it.
         by_player: bool,
-        /// Fired by a breeze, with the larger radius.
+        /// Fired by a breeze.
         breeze: bool,
     },
     /// Breaks the blocks of an area that a block tag does not protect.
@@ -739,16 +739,16 @@ pub enum GameOp {
         immune: &'static str,
         /// Drops items.
         drops: bool,
-        /// Entity that breaks them, which plugins are asked about for each block.
+        /// Entity that breaks them.
         by: Option<i32>,
     },
-    /// A mob breaks a block that still holds the expected state, with drops.
+    /// A mob breaks a block that still holds the expected state.
     DestroyBlock {
         /// Block position.
         pos: [i32; 3],
         /// State it must hold.
         from: u32,
-        /// Entity that breaks it, the source of the block destroy game event.
+        /// Entity that breaks it.
         by: Option<i32>,
     },
     /// A villager claims a ticket of a point of interest for one of its memories.
@@ -774,7 +774,7 @@ pub enum GameOp {
         /// The change.
         note: crate::mob::brain::Note,
     },
-    /// Sets a block that still holds the expected state, with neighbour updates.
+    /// Sets a block that still holds the expected state.
     SetBlock {
         /// Block position.
         pos: [i32; 3],
@@ -783,7 +783,7 @@ pub enum GameOp {
         /// New state.
         to: u32,
     },
-    /// Marks a bed taken or free, the other half follows.
+    /// Marks a bed taken or free.
     BedOccupied {
         /// Bed head position.
         pos: [i32; 3],
@@ -809,7 +809,7 @@ pub enum GameOp {
         /// Bell position.
         pos: [i32; 3],
     },
-    /// Two villagers try for a baby, the bed is the one it would get.
+    /// Two villagers try for a baby.
     VillagerBreed {
         /// Villager whose behaviour ended.
         a: i32,
@@ -825,18 +825,18 @@ pub enum GameOp {
         /// Villagers that must agree.
         needed: u8,
     },
-    /// A projectile hit a ghast fireball or wind charge, which turns to the shooter.
+    /// A projectile hit a ghast fireball or wind charge.
     Redirect {
         /// Projectile that was hit.
         target: i32,
         /// Owner of the projectile that hit it.
         owner: Option<i32>,
-        /// Uuid of that owner, kept while it is away.
+        /// Uuid of that owner.
         owner_uuid: Option<Uuid>,
         /// True when that owner is a player.
         by_player: bool,
     },
-    /// A wither skull hit an entity, the game hurts it, then withers it or heals the owner.
+    /// A wither skull hit an entity.
     SkullHit {
         /// Entity hit.
         target: i32,
@@ -853,21 +853,21 @@ pub enum GameOp {
     Kindle {
         /// Block position.
         pos: [i32; 3],
-        /// The fireball, which plugins see as the igniting entity.
+        /// The fireball.
         by: i32,
     },
     /// Chest work and statues of copper golems and the skeleton horse trap.
     MobWork(crate::mob::copper_golem::MobWork),
-    /// Blocks endermen, silverfish, rabbits and foxes change, and end crystal fire.
+    /// Blocks endermen, silverfish, rabbits and foxes change.
     Grief(crate::mob::grief::Grief),
 
-    /// A mob turns into another type, or lightning struck a mob that reacts to it.
+    /// A mob turns into another type.
     Convert {
         mob: i32,
-        /// Why, which decides what it becomes.
+        /// Why.
         how: crate::mob::convert::Conversion,
     },
-    /// A mob swings at its target, the game deals the hit.
+    /// A mob swings at its target.
     Melee {
         /// Attacking mob.
         attacker: i32,
@@ -897,15 +897,15 @@ pub struct Explosion {
     pub breaks_blocks: bool,
     /// Entity that caused it.
     pub source: Option<i32>,
-    /// Entity that blew up when that is not the source, such as lit tnt.
+    /// Entity that blew up when that is not the source.
     pub direct: Option<i32>,
-    /// True when a player started it, for kill credit.
+    /// True when a player started it.
     pub by_player: bool,
     /// Damage type registry id.
     pub damage_kind: i32,
     /// What the explosion may do to blocks.
     pub interaction: ExplosionInteraction,
-    /// The block that blew up with its state, gone by now, such as a bed.
+    /// The block that blew up with its state.
     pub block: Option<([i32; 3], u32)>,
 }
 
@@ -921,15 +921,15 @@ impl Explosion {
 pub enum ExplosionInteraction {
     /// Keeps blocks.
     None,
-    /// Blocks like beds and anchors, block explosion drop decay applies.
+    /// Blocks like beds and anchors.
     Block,
-    /// Mobs, needs mob griefing.
+    /// Mobs.
     Mob,
-    /// Tnt, needs the tnt explodes rule.
+    /// Tnt.
     Tnt,
     /// Only triggers blocks like buttons.
     Trigger,
-    /// Breaks blocks and keeps every drop, the plugin explosion without a source of Paper.
+    /// Breaks blocks and keeps every drop.
     Standard,
 }
 
@@ -942,7 +942,7 @@ pub struct Kill {
     pub pos: Vec3,
     /// The killing blow.
     pub src: DamageSource,
-    /// Who takes the credit, the last player that hurt it or else the last mob.
+    /// Who takes the credit.
     pub credit: Option<i32>,
     /// False when the killer keeps the body.
     pub drops: bool,
@@ -957,21 +957,21 @@ pub struct DamageSource {
     pub kind: i32,
     /// Entity responsible.
     pub attacker: Option<i32>,
-    /// Position the hit came from, for knockback.
+    /// Position the hit came from.
     pub source_pos: Option<Vec3>,
     /// True when a player caused it.
     pub by_player: bool,
     /// Bypasses the hurt cooldown.
     pub bypasses_cooldown: bool,
-    /// A creative player caused it, which reaches through invulnerability.
+    /// A creative player caused it.
     pub creative: bool,
-    /// Entity that dealt it when that is not the attacker, such as an arrow or lit tnt.
+    /// Entity that dealt it when that is not the attacker.
     pub direct: Option<i32>,
     /// What else is known about the hit.
     pub note: crate::damage_source::HitNote,
 }
 
-/// Facts about an entity that takes damage, for the damage hooks.
+/// Facts about an entity that takes damage.
 #[derive(Debug, Clone, Copy)]
 pub struct HurtFacts {
     /// Network id.
@@ -982,17 +982,17 @@ pub struct HurtFacts {
     pub kind: &'static str,
     /// Feet position.
     pub pos: Vec3,
-    /// Health before the hit, zero without health.
+    /// Health before the hit.
     pub health: f32,
 }
 
 /// Hooks the host installs so plugins see damage and deaths of mobs and things.
 pub struct HurtHooks {
-    /// Runs before damage. Returns the amount to use, or none to cancel the hit.
+    /// Runs before damage. Returns the amount to use.
     pub damage: fn(&HurtFacts, &DamageSource, f32) -> Option<f32>,
     /// Runs once when the hit killed the entity.
     pub death: fn(&HurtFacts, &DamageSource),
-    /// Runs when a mob dies, before its drops and experience spawn. Listeners may change both.
+    /// Runs when a mob dies. Listeners may change both.
     pub loot:
         fn(&HurtFacts, &DamageSource, &mut Vec<magnetite_protocol::types::ItemStack>, &mut i32),
 }
@@ -1125,7 +1125,7 @@ impl DamageSource {
         }
     }
 
-    /// The same source dealt by another entity than its attacker, such as a projectile.
+    /// The same source dealt by another entity than its attacker.
     pub fn dealt_by(mut self, direct: i32) -> Self {
         self.direct = Some(direct);
         self
@@ -1149,7 +1149,7 @@ impl DamageSource {
 
 /// Kind specific state.
 pub enum Body<P> {
-    /// A connected player, with the game's own player data.
+    /// A connected player.
     Player(P),
     /// A dropped item.
     Item(ItemData),
@@ -1205,7 +1205,7 @@ pub struct Entity<P> {
     pub lava_height: f64,
     /// Chunk listing this entity.
     pub chunk: ChunkPos,
-    /// Tick of the last simulation step, against double ticks after re homing.
+    /// Tick of the last simulation step.
     pub last_tick: u64,
     /// Ticks lived.
     pub age: u32,
@@ -1213,7 +1213,7 @@ pub struct Entity<P> {
     pub spawn_tick: u64,
     /// Removed and waiting for the commit phase.
     pub removed: bool,
-    /// Dead and waiting to respawn, for players.
+    /// Dead and waiting to respawn.
     pub dead: bool,
     /// Forces a position update to trackers.
     pub needs_sync: bool,
@@ -1223,7 +1223,7 @@ pub struct Entity<P> {
     pub no_gravity: bool,
     /// The scale attribute.
     pub scale: f32,
-    /// Size at the last tick, to see when a mob grew.
+    /// Size at the last tick.
     pub sized: Size,
     /// Synched data.
     pub meta: Meta,
@@ -1231,11 +1231,11 @@ pub struct Entity<P> {
     pub rng: Rng,
     /// Type specific data of the add entity packet.
     pub spawn_data: i32,
-    /// Slowdown for the next move from blocks like cobwebs, zero when none.
+    /// Slowdown for the next move from blocks like cobwebs.
     pub stuck: Vec3,
     /// Vehicle this entity rides.
     pub vehicle: Option<i32>,
-    /// Entities riding this one, the first drives it.
+    /// Entities riding this one.
     pub passengers: Vec<i32>,
     /// True when the first passenger is a player.
     pub player_rider: bool,
@@ -1247,17 +1247,17 @@ pub struct Entity<P> {
     pub leash: Option<i32>,
     /// Spin from the lead in degrees per tick.
     pub leash_spin: f32,
-    /// Saved holder of the lead, resolved after a load.
+    /// Saved holder of the lead.
     pub leash_save: Option<LeashSave>,
     /// Ticks spent looking for the saved holder.
     pub leash_wait: u16,
     /// Movement speed factor from speed and slowness effects.
     pub speed_factor: f64,
-    /// Dimension index, zero overworld, one nether, two end.
+    /// Dimension index.
     pub dim: u8,
-    /// Saved fields this server does not model, written back unchanged.
+    /// Saved fields this server does not model.
     pub nbt_rest: Option<Box<magnetite_nbt::Compound>>,
-    /// Paper and Bukkit state a plugin set, none until one does.
+    /// Paper and Bukkit state a plugin set.
     pub plugin: Option<Box<crate::mob::PluginState>>,
     /// Walked and flown distances for step and flap events.
     pub walk: crate::gameevent::Walk,
@@ -1355,7 +1355,7 @@ pub fn spawned<P>(e: Entity<Infallible>) -> Entity<P> {
 }
 
 impl<P> Entity<P> {
-    /// New entity of a type at a position, with an id reserved by the store.
+    /// New entity of a type at a position.
     pub fn new(kind: &'static EntityTypeInfo, id: i32, pos: Vec3, rng: Rng, body: Body<P>) -> Self {
         Self {
             id,
@@ -1416,7 +1416,7 @@ impl<P> Entity<P> {
         matches!(self.body, Body::Player(_))
     }
 
-    /// Player data, if this is a player.
+    /// Player data.
     pub fn player(&self) -> Option<&P> {
         match &self.body {
             Body::Player(p) => Some(p),
@@ -1424,7 +1424,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Mutable player data, if this is a player.
+    /// Mutable player data.
     pub fn player_mut(&mut self) -> Option<&mut P> {
         match &mut self.body {
             Body::Player(p) => Some(p),
@@ -1432,7 +1432,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True unless dead, dying or removed.
+    /// True unless dead.
     pub fn is_alive(&self) -> bool {
         !self.removed
             && !self.dead
@@ -1457,7 +1457,7 @@ impl<P> Entity<P> {
         ChunkPos::of_block(self.pos.x, self.pos.z)
     }
 
-    /// Ticks since the entity entered the world, for tracker intervals.
+    /// Ticks since the entity entered the world.
     pub fn tracked_ticks(&self, now: u64) -> u64 {
         now.saturating_sub(self.spawn_tick)
     }
@@ -1614,7 +1614,7 @@ impl<P> Entity<P> {
         let z_col = !mth::equal(delta.z, movement.z);
         self.horizontal_collision = x_col || z_col;
         let moved_vertically = delta.y.abs() > 0.0;
-        // The server owns non player entities, so vertical state updates even without vertical motion.
+        // The server owns non player entities.
         self.vertical_collision = delta.y != movement.y;
         let below = self.vertical_collision && delta.y < 0.0;
         self.on_ground = below;
@@ -1645,7 +1645,7 @@ impl<P> Entity<P> {
         )
     }
 
-    /// Gravity per tick, zero without gravity.
+    /// Gravity per tick.
     pub fn gravity(&self) -> f64 {
         if self.no_gravity {
             return 0.0;
@@ -1704,7 +1704,7 @@ impl<P> Entity<P> {
         self.vel = after;
     }
 
-    /// Refreshes water and lava contact, without the push of currents.
+    /// Refreshes water and lava contact.
     pub fn update_fluids(&mut self, view: &impl BlockView) {
         self.read_fluids(view, &self.bbox().deflate(0.001));
     }
@@ -1735,7 +1735,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The lava block the entity touches, the block at its feet when it finds none.
+    /// The lava block the entity touches.
     pub fn lava_contact(&self, view: &impl BlockView) -> [i32; 3] {
         let b = self.bbox();
         let lo = [b.min.x, b.min.y, b.min.z].map(|v| mth::floor(v + 0.001));

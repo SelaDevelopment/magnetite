@@ -74,7 +74,7 @@ import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.storage.LevelData;
 import net.minecraft.world.ticks.WorldGenTickAccess;
 
-/** Runs vanilla light on five by five decorated chunks, lighting the center square, and dumps it. */
+/** Runs vanilla light on five by five decorated chunks. */
 public final class LightDump {
     private LightDump() {}
 
@@ -156,7 +156,7 @@ public final class LightDump {
         });
     }
 
-    // Biomes, then noise, surface and carvers.
+    // Biomes.
     private static ProtoChunk buildTerrain(int cx, int cz) throws Exception {
         LevelHeightAccessor accessor = LevelHeightAccessor.create(MIN_Y, HEIGHT);
         ProtoChunk chunk = new ProtoChunk(new ChunkPos(cx, cz), UpgradeData.EMPTY, accessor, containers, null);
@@ -172,7 +172,7 @@ public final class LightDump {
         return chunk;
     }
 
-    // Decorates one chunk with features, writing into the shared neighbour chunks.
+    // Decorates one chunk with features.
     private static void decorate(Map<Long, ProtoChunk> terrain, int cx, int cz) throws Exception {
         StaticCache2D<ChunkAccess> cache = StaticCache2D.create(cx, cz, 1, (x, z) -> terrain.get(DumpUtil.chunkKey(x, z)));
         ProtoChunk center = terrain.get(DumpUtil.chunkKey(cx, cz));
@@ -246,7 +246,7 @@ public final class LightDump {
             }
         };
         LevelLightEngine light = new LevelLightEngine(getter, true, true);
-        // Initialize light for every chunk like the threaded engine, then light the center square.
+        // Initialize light for every chunk like the threaded engine.
         for (int dz = -2; dz <= 2; dz++) {
             for (int dx = -2; dx <= 2; dx++) {
                 ProtoChunk c = area.get(DumpUtil.chunkKey(cx0 + dx, cz0 + dz));
@@ -297,7 +297,7 @@ public final class LightDump {
             }
         }
 
-        // Two rounds of block edits in the center chunk, the second one undoing the first in reverse.
+        // Two rounds of block edits in the center chunk.
         ProtoChunk center = area.get(DumpUtil.chunkKey(cx0, cz0));
         List<int[]> edits = makeEdits(new Random(seed * 31 + cx0 * 1_000_003L + cz0), center);
         List<int[]> undo = new ArrayList<>();
@@ -341,7 +341,7 @@ public final class LightDump {
         }
     }
 
-    // Random edits in a chunk, half near the surface and some high in the sky.
+    // Random edits in a chunk.
     private static List<int[]> makeEdits(Random rnd, ProtoChunk c) {
         BlockState[] palette = {
             Blocks.AIR.defaultBlockState(),
@@ -407,7 +407,7 @@ public final class LightDump {
         return Block.BLOCK_STATE_REGISTRY.getId(old);
     }
 
-    // Writes a layer as none, empty or its packed bytes, the three forms the light packet tells apart.
+    // Writes a layer as none, empty or its packed bytes.
     private static void writeLayer(DataOutputStream out, DataLayer layer) throws Exception {
         if (layer == null) {
             out.writeByte(0);

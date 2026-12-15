@@ -24,7 +24,7 @@ public final class MagnetiteBuildInfo implements ServerBuildInfo {
     public MagnetiteBuildInfo() {
     }
 
-    /** Returns the bridge version from the jar manifest, or dev outside a jar. */
+    /** Returns the bridge version from the jar manifest. */
     public static String bridgeVersion() {
         String version = MagnetiteBuildInfo.class.getPackage().getImplementationVersion();
         return version != null ? version : "dev";

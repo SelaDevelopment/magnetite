@@ -18,7 +18,7 @@ pub const START_ACCEL: f64 = 0.1;
 /// Share of the acceleration a fireball keeps when something turns it back.
 const DEFLECTION_SCALE: f64 = 0.5;
 
-/// True for the projectiles a hit turns around, the redirectable_projectile tag.
+/// True for the projectiles a hit turns around.
 pub(crate) fn redirectable(kind: u32) -> bool {
     static IDS: OnceLock<Vec<i32>> = OnceLock::new();
     IDS.get_or_init(|| {
@@ -55,12 +55,12 @@ pub fn hittable(kind: u32) -> bool {
         )
 }
 
-/// True for an entity a projectile flies past, a marker or the shooter it has not left with its mount.
+/// True for an entity a projectile flies past.
 pub(crate) fn skips(level: &impl Level, shooter: Option<i32>, n: &NearEntity) -> bool {
     shooter.is_some_and(|o| level.same_ride(o, n.id)) || level.untouchable(n.id)
 }
 
-// Living entities that are mobs, which mob griefing governs, players and stands are not.
+// Living entities that are mobs.
 fn is_mob_kind(kind: u32) -> bool {
     magnetite_data::entities::by_id(kind).is_some_and(|k| {
         k.is_living()
@@ -97,7 +97,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Acceleration power of a fireball, none for other entities.
+    /// Acceleration power of a fireball.
     pub fn fireball_accel(&self) -> Option<f64> {
         self.fireball_kind().map(|k| k.3)
     }
@@ -165,7 +165,7 @@ impl<P> Entity<P> {
         let Some(hit) = hit else {
             return;
         };
-        // A cancelled hit leaves the fireball at the spot, flying on.
+        // A cancelled hit leaves the fireball at the spot.
         let cancelled = match &hit {
             Hit::Entity(_, n) => crate::projectile_hooks::hit(self, Some(n.id), || None),
             Hit::Block(_) => crate::projectile_hooks::hit(self, None, || {
@@ -175,7 +175,7 @@ impl<P> Entity<P> {
         if cancelled {
             return;
         }
-        // A breeze sends it back once, a second touch of the same breeze does nothing.
+        // A breeze sends it back once.
         if let Hit::Entity(_, n) = &hit
             && crate::ext::in_entity_tag(n.kind, "minecraft:deflects_projectiles")
         {
@@ -238,7 +238,7 @@ impl<P> Entity<P> {
         }
         if let Hit::Entity(_, n) = hit {
             if k.skull {
-                // The game hurts first, the wither and the owner heal depend on the outcome.
+                // The game hurts first.
                 fx.push(Effect::Game(GameOp::SkullHit {
                     target: n.id,
                     skull: self.id,

@@ -6,7 +6,7 @@ use std::sync::{Arc, OnceLock};
 /// Table ABI version.
 pub const ABI_VERSION: u32 = 5;
 
-/// Number of event flag bytes, one for every u8 event id.
+/// Number of event flag bytes.
 pub const EVENT_KINDS: usize = 512;
 
 /// Longs in a player state record.
@@ -67,7 +67,7 @@ pub trait Host: Send + Sync {
     fn set_op_level(&self, id: i32, level: u8) -> bool;
     /// The fixed player state record.
     fn player_state(&self, id: i32) -> Option<[i64; PLAYER_STATE_LEN]>;
-    /// Writes one state field. Returns 0, minus one when gone, minus two when not writable.
+    /// Writes one state field.
     fn set_player_state(&self, id: i32, field: i32, value: i64) -> i32;
     /// Remote address bytes followed by the port.
     fn player_address(&self, id: i32) -> Option<Vec<u8>>;
@@ -81,9 +81,9 @@ pub trait Host: Send + Sync {
     fn scoreboard_ops(&self, id: i32, ops: &[u8]) -> bool;
     /// Every slot of a container as length prefixed item codec bytes.
     fn inventory_read(&self, id: i32, container: i32) -> Option<Vec<u8>>;
-    /// Sets one slot. Returns 0, minus one when gone, minus two for a bad slot.
+    /// Sets one slot.
     fn inventory_write(&self, id: i32, container: i32, slot: i32, item: &[u8]) -> i32;
-    /// Block states for xyz triples. Returns 0, minus one for an unknown world, minus two when not now.
+    /// Block states for xyz triples.
     fn block_states(&self, world: i32, positions: &[i32], out: &mut [i32]) -> i32;
     /// Queues block writes given as xyz and state.
     fn set_blocks(&self, world: i32, records: &[i32], flags: i32) -> i32;
@@ -99,7 +99,7 @@ pub trait Host: Send + Sync {
     fn tag_snapshot(&self, registry: &str) -> Option<Vec<u8>>;
     /// Reserves an entity id.
     fn next_entity_id(&self) -> i32;
-    /// Last tick durations in nanoseconds, newest first.
+    /// Last tick durations in nanoseconds.
     fn tick_times(&self) -> Vec<i64>;
     /// Starts an orderly stop.
     fn request_shutdown(&self, json: &str);
@@ -109,7 +109,7 @@ pub trait Host: Send + Sync {
     fn account_list_edit(&self, list: i32, op: i32, record: &[u8]) -> i32;
     /// Opens a plugin menu with op 0 or closes the open menu with op 1. Deferred to the next tick.
     fn player_menu(&self, id: i32, op: i32, data: &[u8]) -> i32;
-    /// The multiplexed ABI 4 call. Returns the result bytes, or a negative error code.
+    /// The multiplexed ABI 4 call. Returns the result bytes.
     fn call(&self, op: i32, world: i32, input: &[u8]) -> Result<Vec<u8>, i32>;
 }
 

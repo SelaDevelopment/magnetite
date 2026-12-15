@@ -13,7 +13,7 @@ use magnetite_protocol::types::{GameProfile, Property};
 use std::path::PathBuf;
 use tokio::sync::mpsc::UnboundedReceiver;
 
-/// A fresh RSA public key in DER form, to trust as a chat service key so no test asks Mojang.
+/// A fresh RSA public key in DER form.
 pub(crate) fn service_key_der() -> Vec<u8> {
     use rsa::pkcs8::EncodePublicKey;
     let key = rsa::PrivateKey::new(&mut rand::rng(), 1024).expect("key");
@@ -24,7 +24,7 @@ pub(crate) fn service_key_der() -> Vec<u8> {
         .to_vec()
 }
 
-/// Runs a JVM test in its own child process, since one process can start one JVM.
+/// Runs a JVM test in its own child process.
 pub(crate) fn own_jvm_process(module: &str, test: &str) -> bool {
     const CHILD: &str = "MAGNETITE_JVM_TEST";
     static ONE_AT_A_TIME: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -51,7 +51,7 @@ pub(crate) struct TestServer {
     pub game: Game,
     rx: Vec<UnboundedReceiver<Out>>,
     _runtime: tokio::runtime::Runtime,
-    // Last, so the folder goes once the game let go of its files.
+    // Last.
     _dir: TempDir,
 }
 
@@ -69,7 +69,7 @@ impl TestServer {
         Self::with_config(name, |_| {})
     }
 
-    /// A fresh flat world in a temp folder, with the config changed before the game is built.
+    /// A fresh flat world in a temp folder.
     pub fn with_config(name: &str, edit: impl FnOnce(&mut Config)) -> Self {
         let dir =
             std::env::temp_dir().join(format!("magnetite-test-{name}-{}", std::process::id()));
@@ -96,7 +96,7 @@ impl TestServer {
         }
     }
 
-    /// Queues joins of players, with a skin property like online mode when asked.
+    /// Queues joins of players.
     pub fn join(&mut self, from: usize, n: usize, skins: bool) {
         for i in from..from + n {
             let name = format!("p{i}");

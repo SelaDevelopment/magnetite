@@ -1,4 +1,4 @@
-// Entities in the vanilla saved format. To save a new kind, add an arm to save_kind and load_kind.
+// Entities in the vanilla saved format. A new kind needs an arm in save_kind and load_kind.
 
 use crate::entity::{Body, Entity};
 use crate::item::ItemData;
@@ -95,7 +95,7 @@ fn pos_tag(p: &BlockPos) -> Tag {
     Tag::IntArray(vec![p.x, p.y, p.z])
 }
 
-/// Key of the owner uuid in the saved data of a kind, primed tnt spells it in lower case.
+/// Key of the owner uuid in the saved data of a kind.
 pub fn owner_key(kind: &str) -> &'static str {
     if kind == "minecraft:tnt" {
         "owner"
@@ -109,7 +109,7 @@ pub fn entity_pos(tag: &Compound) -> Option<Vec3> {
     read_doubles::<3>(tag, "Pos").map(Vec3::from_array)
 }
 
-/// Saved form of a non player entity, none for kinds that are not saved.
+/// Saved form of a non player entity.
 pub fn entity_to_nbt<P>(entity: &Entity<P>) -> Option<Compound> {
     // A plugin may keep an entity out of the save.
     if !entity.persists() {
@@ -168,7 +168,7 @@ fn rest_of<P>(e: &Entity<P>, tag: &Compound) -> Option<Box<Compound>> {
     (!rest.is_empty()).then(|| Box::new(rest))
 }
 
-// Vanilla fields every save has, filled in when neither the server nor the load set them.
+// Vanilla fields every save has.
 fn defaults<P>(e: &Entity<P>, tag: &mut Compound) {
     tag.entry("Fire".into()).or_insert(Tag::Short(0));
     tag.entry("Air".into()).or_insert(Tag::Short(300));
@@ -210,7 +210,7 @@ fn is_projectile<P>(e: &Entity<P>) -> bool {
     }
 }
 
-// The fields this server models, none for entities that are not saved.
+// The fields this server models.
 fn save_core<P>(entity: &Entity<P>) -> Option<Compound> {
     if entity.removed || entity.dead || !entity.is_alive() {
         return None;
@@ -248,7 +248,7 @@ fn save_core<P>(entity: &Entity<P>) -> Option<Compound> {
         None => {}
     }
     let meta_flag = |slot: u8| matches!(entity.meta.get(slot), Some(MetaValue::Boolean(true)));
-    // Things keep the server gravity choice to themselves, only an asked for flag is saved.
+    // Things keep the server gravity choice to themselves.
     let no_gravity = meta_flag(base::DATA_NO_GRAVITY.index)
         || (entity.no_gravity && !matches!(entity.body, Body::Thing(_)));
     if no_gravity {
@@ -273,7 +273,7 @@ fn save_core<P>(entity: &Entity<P>) -> Option<Compound> {
     Some(tag)
 }
 
-// Kind specific fields, none for entities that are not saved.
+// Kind specific fields.
 fn save_kind<P>(e: &Entity<P>, tag: &mut Compound) -> Option<()> {
     match &e.body {
         Body::Player(_) => return None,
@@ -415,7 +415,7 @@ fn save_arrow<P>(e: &Entity<P>, tag: &mut Compound) {
     }
 }
 
-/// Entity of a type from saved data at a position, with a reserved network id.
+/// Entity of a type from saved data at a position.
 pub fn entity_from_nbt(
     kind: &str,
     pos: Vec3,
@@ -773,7 +773,7 @@ fn apply_common(e: &mut Entity<Infallible>, tag: &Compound) {
         t.owner_uuid = owner;
     }
     let no_gravity = flag(tag, "NoGravity").unwrap_or(false);
-    // Things that never fall keep that, the flag only adds to it.
+    // Things that never fall keep that.
     if matches!(e.body, Body::Thing(_)) {
         e.no_gravity |= no_gravity;
     } else {
@@ -862,7 +862,7 @@ mod tests {
         assert_eq!(back.orb().unwrap().value, 17);
     }
 
-    // Fields the server does not model come back unchanged, the ones it does are rewritten.
+    // Fields the server does not model come back unchanged.
     #[test]
     fn unknown_fields_survive_a_roundtrip() {
         let mut tag = Compound::new();

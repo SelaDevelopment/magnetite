@@ -543,7 +543,7 @@ impl WorldgenRandom {
         }
     }
 
-    /// Seeds for decoration of a chunk, returns the seed used.
+    /// Seeds for decoration of a chunk.
     pub fn set_decoration_seed(&mut self, seed: i64, chunk_x: i32, chunk_z: i32) -> i64 {
         self.set_seed(seed);
         let x_scale = self.next_long() | 1;

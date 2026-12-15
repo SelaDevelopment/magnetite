@@ -17,7 +17,7 @@ pub(crate) enum Aim {
     Entity(i32, f64),
 }
 
-// The face of a box a ray enters through, up when it starts inside.
+// The face of a box a ray enters through.
 fn entered_face(from: Vec3, to: Vec3, b: &Aabb) -> Dir {
     let d = to - from;
     let sides = [
@@ -39,7 +39,7 @@ fn entered_face(from: Vec3, to: Vec3, b: &Aabb) -> Dir {
     best.1
 }
 
-/// The first block outline a segment meets, with the fraction along it.
+/// The first block outline a segment meets.
 pub(crate) fn clip_outline(
     blocks: &dyn BlockView,
     from: Vec3,
@@ -104,7 +104,7 @@ fn clickable(a: &Arena<'_>, clicker: &GameEntity, target: &GameEntity) -> bool {
     body && root_vehicle(a, clicker, clicker.id) != root_vehicle(a, target, clicker.id)
 }
 
-/// The nearest block or entity a player looks at, up to a distance for each.
+/// The nearest block or entity a player looks at.
 pub(super) fn aim(a: &Arena<'_>, e: &GameEntity, blocks: f64, entities: f64) -> Aim {
     let look = mth::view_vector(e.yaw, e.pitch);
     let eye = e.pos + Vec3::new(0.0, e.eye_height(), 0.0);

@@ -17,7 +17,7 @@ import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Sender of an RCON command, whose reply goes to Rust. */
+/** Sender of an RCON command. */
 @SuppressWarnings("deprecation")
 final class RemoteConsole implements RemoteConsoleCommandSender {
 
@@ -54,7 +54,7 @@ final class RemoteConsole implements RemoteConsoleCommandSender {
         this.address = address;
     }
 
-    /** Returns the sender of the RCON command Rust runs on this thread, or null. */
+    /** Returns the sender of the RCON command Rust runs on this thread. */
     static @Nullable RemoteConsole running(Server server) {
         HostCall.Result r = HostCall.call(HostCall.REMOTE_CONSOLE, 0, new Wire.Writer().i32(STATE).toBytes());
         if (!r.ok()) {

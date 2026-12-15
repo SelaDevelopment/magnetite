@@ -52,7 +52,7 @@ class AuthlibAbsentTest {
         assertDoesNotThrow(() -> CraftPlayer.class.getDeclaredMethods());
         assertDoesNotThrow(() -> MagnetitePlayer.class.getMethods());
         assertDoesNotThrow(() -> CraftPlayer.class.getMethod("getHandle"));
-        // GetProfile returns the authlib type, and reflection still works without authlib.
+        // GetProfile returns the authlib type.
         assertEquals("com.mojang.authlib.GameProfile",
                 CraftPlayer.class.getMethod("getProfile").getReturnType().getName());
     }

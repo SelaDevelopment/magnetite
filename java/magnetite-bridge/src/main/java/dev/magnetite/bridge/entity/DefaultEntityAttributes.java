@@ -11,7 +11,7 @@ import org.bukkit.attribute.AttributeInstance;
 import org.bukkit.attribute.AttributeModifier;
 import org.jspecify.annotations.Nullable;
 
-/** The default attributes of an entity type, which cannot be changed. */
+/** The default attributes of an entity type. */
 public final class DefaultEntityAttributes implements Attributable {
 
     private final Map<String, EntityTypeFacts.Attribute> defaults;
@@ -32,7 +32,7 @@ public final class DefaultEntityAttributes implements Attributable {
         throw new UnsupportedOperationException("Cannot register new attributes here");
     }
 
-    /** One default attribute, readable only. */
+    /** One default attribute. */
     private record Instance(Attribute attribute, EntityTypeFacts.Attribute facts) implements AttributeInstance {
 
         private static UnsupportedOperationException readOnly() {

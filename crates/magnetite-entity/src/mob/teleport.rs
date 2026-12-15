@@ -45,7 +45,7 @@ fn box_has(level: &impl Level, b: &Aabb, tag: &str) -> bool {
 }
 
 impl<P> Entity<P> {
-    /// Notes damage an enderman answers with a teleport, true when the damage is ignored.
+    /// Notes damage an enderman answers with a teleport.
     pub(crate) fn enderman_hurt_note(&mut self, src: &DamageSource) -> bool {
         if self.vehicle.is_some() {
             return false;
@@ -69,7 +69,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Vanilla Enderman teleport to a random point, the event sits at the old spot.
+    /// Vanilla Enderman teleport to a random point.
     pub fn enderman_teleport(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         if self.vehicle.is_some() || !self.is_alive() {
             return false;
@@ -80,7 +80,7 @@ impl<P> Entity<P> {
         self.enderman_teleport_to(level, x, y, z, fx)
     }
 
-    /// Vanilla Enderman teleportTowards, a jump of about sixteen blocks toward a point.
+    /// A jump of about sixteen blocks toward a point.
     pub fn enderman_teleport_towards(
         &mut self,
         level: &impl Level,
@@ -98,7 +98,7 @@ impl<P> Entity<P> {
         self.enderman_teleport_to(level, x, y, z, fx)
     }
 
-    // Vanilla Enderman teleport to a point, down to the first block that holds it.
+    // Vanilla Enderman teleport to a point.
     fn enderman_teleport_to(
         &mut self,
         level: &impl Level,
@@ -129,7 +129,7 @@ impl<P> Entity<P> {
         }
         let at = Vec3::new(x, feet, z);
         let b = self.size().at(at);
-        // Never onto water, nor into a block it avoids.
+        // Never onto water.
         if !box_clear(level, &b)
             || box_has(level, &b, "minecraft:enderman_does_not_teleport_to")
             || blocks::fluid(floor) == Fluid::Water
@@ -165,7 +165,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Vanilla Shulker teleportSomewhere, a free cell next to a solid face.
+    // A free cell next to a solid face.
     fn shulker_teleport(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         if self.m().x.no_ai || !self.is_alive() {
             return false;
@@ -229,7 +229,7 @@ impl<P> Entity<P> {
         false
     }
 
-    /// Teleports an enderman or shulker owes from damage, at once.
+    /// Teleports an enderman or shulker owes from damage.
     pub(crate) fn owed_teleports(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         let name = self.m().x.name;
         let tries = std::mem::take(&mut self.m().x.teleports);
@@ -248,7 +248,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Teleports an enderman or shulker asked for, and the enderman daylight blink.
+    /// Teleports an enderman or shulker asked for.
     pub(crate) fn teleport_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.owed_teleports(level, fx);
         if self.m().x.name != "enderman" {

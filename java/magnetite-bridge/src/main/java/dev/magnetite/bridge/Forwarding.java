@@ -5,16 +5,16 @@ import java.lang.reflect.Method;
 import java.lang.reflect.UndeclaredThrowableException;
 import org.jspecify.annotations.Nullable;
 
-/** A real class standing in for a dynamic proxy, so plugins can reflect on its fields. */
+/** A real class standing in for a dynamic proxy. */
 public interface Forwarding {
 
-    /** Returns the handler behind the object, after taking in what plugins set by reflection. */
+    /** Returns the handler behind the object. */
     InvocationHandler backing();
 
-    /** Reads the reflected fields again from the handler, once it holds its data. */
+    /** Reads the reflected fields again from the handler. */
     void refresh();
 
-    /** Calls a handler the way a proxy does, with unchecked exceptions passed through. */
+    /** Calls a handler the way a proxy does. */
     static @Nullable Object invoke(InvocationHandler handler, Object self, Method method, Object[] args) {
         try {
             return handler.invoke(self, method, args);

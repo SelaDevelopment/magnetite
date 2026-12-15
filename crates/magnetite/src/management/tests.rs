@@ -1,4 +1,4 @@
-// Method checks on an in process game, and socket checks against a live management server.
+// Method checks on an in process game.
 
 use super::rpc::{self, Step};
 use super::{Management, methods};
@@ -160,7 +160,7 @@ fn ban_expiry_and_limit_bypass_in_process() {
         text.ends_with("Your ban will be removed on 2099-01-02 at 03:04:05 UTC"),
         "{text}"
     );
-    // An offset turns into UTC, and a new end replaces the ban.
+    // An offset turns into UTC.
     let bans = result(
         g,
         "bans/set",
@@ -398,7 +398,7 @@ impl Client {
         (h[0] & 0x0f, payload)
     }
 
-    // The next control frame, heartbeats in between are skipped.
+    // The next control frame.
     fn control(&mut self) -> (u8, Vec<u8>) {
         loop {
             let f = self.frame();
@@ -414,7 +414,7 @@ impl Client {
         serde_json::from_slice(&payload).expect("json")
     }
 
-    // Reads until the answer with this id, keeping notifications on the way.
+    // Reads until the answer with this id.
     fn answer(&mut self, id: i64) -> Value {
         loop {
             let v = self.json();
@@ -430,7 +430,7 @@ impl Client {
         self.answer(id)
     }
 
-    // Waits for a notification, it may already have arrived.
+    // Waits for a notification.
     fn notified(&mut self, name: &str) -> Value {
         let method = format!("minecraft:notification/{name}");
         loop {
@@ -459,7 +459,7 @@ fn start(ts: &mut TestServer, rt: &tokio::runtime::Runtime) -> u16 {
     port
 }
 
-// Ticks the management server until the client thread ends, then returns its result.
+// Ticks the management server until the client thread ends.
 fn drive<T: Send + 'static>(
     ts: &mut TestServer,
     client: impl FnOnce() -> T + Send + 'static,
@@ -666,7 +666,7 @@ fn tls_and_secret_are_checked_at_start() {
     );
 }
 
-// Players missing from the name cache wait for the services while ticks go on, answering in order.
+// Players missing from the name cache wait for the services while ticks go on.
 #[test]
 fn unknown_players_wait_for_the_profile_services() {
     use crate::profiles::tests::{FakeService, RISHON};
@@ -674,7 +674,7 @@ fn unknown_players_wait_for_the_profile_services() {
     let rt = runtime();
     let mut ts = TestServer::with_config("mgmt-profiles", |c| {
         c.online_mode = true;
-        // Trusted chat keys up front, so the server fetches none from Mojang.
+        // Trusted chat keys up front.
         c.chat_service_keys = vec![crate::game::test_server::service_key_der()];
     });
     ts.game
@@ -721,7 +721,7 @@ fn unknown_players_wait_for_the_profile_services() {
         ts.game.profile_lookups();
         ts.game.management_tick();
         assert!(tick.elapsed() < Duration::from_secs(1), "a tick waited");
-        // A connection reads its next request once the last answered, so the first waits alone.
+        // A connection reads its next request once the last answered.
         if !service.paths().is_empty() && held < 20 {
             held += 1;
             if held == 20 {

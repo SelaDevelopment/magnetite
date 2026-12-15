@@ -45,7 +45,7 @@ pub enum Grief {
         /// Silverfish id.
         silverfish: i32,
     },
-    /// A rabbit nibbles a carrot that plugins allowed, set without neighbour updates.
+    /// A rabbit nibbles a carrot that plugins allowed.
     Nibble {
         /// Crop position.
         pos: [i32; 3],
@@ -97,7 +97,7 @@ pub fn set_block_drops(roll: BlockDrops) {
     let _ = BLOCK_DROPS.set(roll);
 }
 
-// The diamond axe an enderman drops its block with, enchanted like ENDERMAN_LOOT_DROP.
+// The diamond axe an enderman drops its block with.
 fn silk_touch_axe() -> ItemStack {
     let mut ench = Compound::new();
     ench.insert("minecraft:silk_touch".into(), Tag::Int(1));
@@ -119,7 +119,7 @@ fn push(fx: &mut Vec<Effect>, g: Grief) {
     fx.push(Effect::Game(GameOp::Grief(g)));
 }
 
-// Host blocks and their infested blocks, in the order of the InfestedBlock registrations.
+// Host blocks and their infested blocks.
 const HOSTS: [&str; 7] = [
     "stone",
     "cobblestone",
@@ -154,7 +154,7 @@ fn within(state: u32, b: &BlockInfo) -> bool {
     (b.first_state..b.first_state + b.state_count).contains(&state)
 }
 
-// The same state of another block, both blocks share their properties.
+// The same state of another block.
 fn moved(state: u32, from: &BlockInfo, to: &BlockInfo) -> u32 {
     if from.state_count == to.state_count {
         to.first_state + (state - from.first_state)
@@ -185,7 +185,7 @@ pub fn host_by_infested(state: u32) -> Option<u32> {
     Some(moved(state, p.infested, p.host))
 }
 
-/// The block an enderman carries, zero for none.
+/// The block an enderman carries.
 pub fn carried_block<P>(e: &Entity<P>) -> u32 {
     match e.meta.get(enderman::DATA_CARRY_STATE.index) {
         Some(MetaValue::OptionalBlockState(s)) if *s > 0 => *s as u32,
@@ -193,7 +193,7 @@ pub fn carried_block<P>(e: &Entity<P>) -> u32 {
     }
 }
 
-/// Sets the block an enderman carries, zero for none.
+/// Sets the block an enderman carries.
 pub fn set_carried_block<P>(e: &mut Entity<P>, state: u32) {
     e.meta.set(
         enderman::DATA_CARRY_STATE.index,
@@ -211,7 +211,7 @@ fn no_outline(state: u32) -> bool {
     })
 }
 
-// True when a ray meets a block outline. Collision boxes stand in for it, else a whole block.
+// True when a ray meets a block outline. Collision boxes stand in for it.
 fn ray_hits(level: &impl Level, p: [i32; 3], from: Vec3, to: Vec3) -> bool {
     let s = level.block(p[0], p[1], p[2]);
     if blocks::is_air_state(s) || (to - from).length_sqr() < 1.0e-7 {
@@ -318,7 +318,7 @@ pub(crate) struct Walk {
     pub repath: i32,
 }
 
-// RaidGardenGoal, a move to block goal with its defaults.
+// A move to block goal with its defaults.
 const GARDEN: Walk = Walk {
     speed: 0.699999988079071,
     range: 16,
@@ -327,7 +327,7 @@ const GARDEN: Walk = Walk {
     repath: 40,
 };
 
-// ZombieAttackTurtleEggGoal, a wide and deep search that stops a little further away.
+// A wide and deep search that stops a little further away.
 const EGG_WALK: Walk = Walk {
     speed: 1.0,
     range: 24,
@@ -336,7 +336,7 @@ const EGG_WALK: Walk = Walk {
     repath: 40,
 };
 
-// FoxEatBerriesGoal, which waits closer and repaths less often.
+// FoxEatBerriesGoal.
 const BERRY_WALK: Walk = Walk {
     speed: 1.2000000476837158,
     range: 12,
@@ -353,7 +353,7 @@ fn bottom_center(p: [i32; 3]) -> Vec3 {
     )
 }
 
-// Vanilla closerToCenterThan, the block center lies within a distance.
+// The block center lies within a distance.
 fn near_center(p: [i32; 3], to: Vec3, dist: f64) -> bool {
     Vec3::from_array(center(p)).distance_sqr(to) < dist * dist
 }
@@ -364,7 +364,7 @@ impl MoveTo {
         self.target
     }
 
-    /// Vanilla canUse, a search every ten to twenty seconds.
+    /// A search every ten to twenty seconds.
     pub(crate) fn can_use<P>(
         &mut self,
         e: &mut Entity<P>,
@@ -379,7 +379,7 @@ impl MoveTo {
         self.find(e, w, valid)
     }
 
-    // Vanilla findNearestBlock, rings outward one layer at a time.
+    // Rings outward one layer at a time.
     fn find<P>(
         &mut self,
         e: &Entity<P>,
@@ -414,7 +414,7 @@ impl MoveTo {
         self.try_ticks >= -self.max_stay && self.try_ticks <= 1200 && valid
     }
 
-    /// Vanilla start, the mob sets off.
+    /// The mob sets off.
     pub(crate) fn start<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
         let t = self.target;
         nav::keep_moving_to(e, level, bottom_center([t[0], t[1] + 1, t[2]]), w.speed);
@@ -423,7 +423,7 @@ impl MoveTo {
         self.max_stay = e.rng.next_int(inner) + 1200;
     }
 
-    /// Vanilla tick, a new path now and then until it is there.
+    /// A new path now and then until it is there.
     pub(crate) fn tick<P>(&mut self, e: &mut Entity<P>, level: &impl Level, w: &Walk) {
         let t = self.target;
         let above = [t[0], t[1] + 1, t[2]];
@@ -448,7 +448,7 @@ pub(crate) enum GriefGoal {
     TakeBlock,
     /// A silverfish hides in a block or strolls.
     Merge {
-        /// Host block it hides in, none while it strolls.
+        /// Host block it hides in.
         merge: Option<[i32; 3]>,
         /// Stroll target.
         wanted: Vec3,
@@ -487,7 +487,7 @@ pub(crate) enum GriefGoal {
     },
 }
 
-/// Block changing goals of a type with priority and the move and jump flags, in vanilla order.
+/// Block changing goals of a type with priority and the move and jump flags.
 pub(crate) fn goals_for(name: &str) -> Vec<(i32, bool, bool, GriefGoal)> {
     match name {
         "enderman" => vec![
@@ -547,7 +547,7 @@ impl GriefGoal {
         }
     }
 
-    /// The vanilla class name, for the goal selector debug value.
+    /// The vanilla class name.
     pub(crate) fn debug_name(&self) -> &'static str {
         match self {
             GriefGoal::LeaveBlock => "EndermanLeaveBlockGoal",
@@ -583,7 +583,7 @@ impl GriefGoal {
         )
     }
 
-    /// A silverfish was hurt, it calls its friends soon.
+    /// A silverfish was hurt.
     pub(crate) fn notify_hurt(&mut self) {
         if let GriefGoal::WakeFriends { look_for_friends } = self
             && *look_for_friends == 0
@@ -625,7 +625,7 @@ pub(crate) fn prop(state: u32, key: &str) -> Option<&'static str> {
     None
 }
 
-// The state with one property set, unchanged when the value is unknown.
+// The state with one property set.
 fn with_prop(state: u32, key: &str, value: &str) -> u32 {
     let Some(b) = blocks::block_of_state(state) else {
         return state;
@@ -666,7 +666,7 @@ fn fox_flags<P>(e: &Entity<P>) -> i8 {
     }
 }
 
-// The carrot count after the ticks the rabbit lived since the last look, up to two per tick.
+// The carrot count after the ticks the rabbit lived since the last look.
 fn carrots_left(mut more: i32, mut counted: u32, age: u32, rng: &mut Rng) -> i32 {
     while more > 0 && counted < age {
         more = (more - rng.next_int(3)).max(0);
@@ -745,7 +745,7 @@ pub(crate) fn can_use<P>(g: &mut GriefGoal, e: &mut Entity<P>, level: &impl Leve
                 walk.next_start -= 1;
                 return false;
             }
-            // A found nest is searched again soon, a miss waits.
+            // A found nest is searched again soon.
             if walk.find(e, &EGG_WALK, |p| egg_valid(level, p)) {
                 walk.next_start = reduced(20);
                 true
@@ -801,7 +801,7 @@ fn egg_near(level: &impl Level, p: [i32; 3]) -> Option<[i32; 3]> {
         .find(|q| is_block(level.block(q[0], q[1], q[2]), "minecraft:turtle_egg"))
 }
 
-// The block next to a silverfish in a direction by vanilla index, from half its height.
+// The block next to a silverfish in a direction by vanilla index.
 fn merge_pos<P>(e: &Entity<P>, dir: i32) -> [i32; 3] {
     let b = containing([e.pos.x, e.pos.y + 0.5, e.pos.z]);
     let d = match dir {
@@ -963,7 +963,7 @@ pub(crate) fn tick<P>(
     }
 }
 
-// Sound sources of the egg sounds, hostile for the zombie and blocks for the break.
+// Sound sources of the egg sounds.
 const HOSTILE: i32 = 5;
 const BLOCKS: i32 = 4;
 
@@ -1097,7 +1097,7 @@ fn egg_sound<P>(
     }
 }
 
-// Vanilla EndermanTakeBlockGoal tick, a block within reach of the column the enderman stands in.
+// A block within reach of the column the enderman stands in.
 fn take_tick<P>(e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
     let xt = mth::floor(e.pos.x - 2.0 + e.rng.next_double() * 4.0);
     let yt = mth::floor(e.pos.y + e.rng.next_double() * 3.0);
@@ -1128,7 +1128,7 @@ fn take_tick<P>(e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
     }
 }
 
-// Vanilla EndermanLeaveBlockGoal tick, a spot next to the enderman, checked by the game.
+// A spot next to the enderman.
 fn leave_tick<P>(e: &mut Entity<P>, fx: &mut Vec<Effect>) {
     let xt = mth::floor(e.pos.x - 1.0 + e.rng.next_double() * 2.0);
     let yt = mth::floor(e.pos.y + e.rng.next_double() * 2.0);
@@ -1152,7 +1152,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Ticks until a rabbit wants carrots again, none for other mobs. Reads ahead on a copy.
+    /// Ticks until a rabbit wants carrots again. Reads ahead on a copy.
     pub fn more_carrot_ticks(&self) -> Option<i32> {
         if self.kind.name != "minecraft:rabbit" {
             return None;
@@ -1224,7 +1224,7 @@ impl<P> Entity<P> {
         let Some(roll) = BLOCK_DROPS.get() else {
             return;
         };
-        // A copy of the random seeds the roll, so the mob draws nothing vanilla would not.
+        // A copy of the random seeds the roll.
         let seed = self.rng.clone().next_long();
         let at = containing(self.pos.to_array());
         let me = crate::loot::KillerGear {

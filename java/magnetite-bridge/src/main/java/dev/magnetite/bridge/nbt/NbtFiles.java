@@ -10,7 +10,7 @@ import java.io.OutputStream;
 import java.util.zip.GZIPInputStream;
 import java.util.zip.GZIPOutputStream;
 
-/** The gzip file form of NBT that vanilla NbtIo uses, turned to and from the network form. */
+/** The gzip file form of NBT that vanilla NbtIo uses. */
 public final class NbtFiles {
 
     private static final int COMPOUND = 10;

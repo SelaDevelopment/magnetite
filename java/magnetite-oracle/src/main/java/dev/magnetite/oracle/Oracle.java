@@ -65,7 +65,7 @@ public final class Oracle {
         if (args.length == 3 && args[0].equals("roundtrip")) {
             System.exit(RoundTrip.run(Path.of(args[1]), Path.of(args[2])) == 0 ? 0 : 1);
         }
-        // Each tool is a class with a static run method, found by name.
+        // Each tool is a class with a static run method.
         if (args.length >= 2 && args[0].equals("tool")) {
             Class<?> tool = Class.forName("dev.magnetite.oracle.tools." + args[1]);
             tool.getMethod("run", String[].class).invoke(null, (Object) Arrays.copyOfRange(args, 2, args.length));
@@ -144,7 +144,7 @@ public final class Oracle {
         BlockState at(int x, int y, int z);
     }
 
-    /** Fills a section in y, z, x order. */
+    /** Fills a section in y. */
     static LevelChunkSection section(PalettedContainerFactory factory, BlockAt f) {
         LevelChunkSection s = new LevelChunkSection(factory);
         for (int y = 0; y < 16; y++) {

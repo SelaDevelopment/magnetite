@@ -1,4 +1,4 @@
-// Play state packets, split by area.
+// Play state packets.
 
 mod join;
 pub use join::*;
@@ -33,13 +33,13 @@ pub use debug::*;
 
 use crate::samples::Sample;
 
-/// Id of a vanilla registry entry by name, for sample packets.
+/// Id of a vanilla registry entry by name.
 pub(super) fn rid(r: &magnetite_data::registry::Registry, name: &str) -> i32 {
     r.id(name)
         .unwrap_or_else(|| panic!("unknown registry entry {name}")) as i32
 }
 
-/// Item stack template of an item name, for sample packets.
+/// Item stack template of an item name.
 pub(super) fn stack(item: &str, count: i32) -> crate::types::recipe::SlotStackTemplate {
     crate::types::recipe::SlotStackTemplate {
         item: rid(&magnetite_data::registries::ITEM, item),

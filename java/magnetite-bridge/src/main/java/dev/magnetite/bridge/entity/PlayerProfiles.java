@@ -53,7 +53,7 @@ final class PlayerProfiles {
         return out;
     }
 
-    /** Reads a profile answer, the name, the UUID and the properties. */
+    /** Reads a profile answer. */
     static MagnetitePlayerProfile readProfile(Wire.Reader in) {
         String name = in.text();
         UUID id = new UUID(in.i64(), in.i64());
@@ -73,7 +73,7 @@ final class PlayerProfiles {
         return MagnetitePlayerProfile.of(uuid, name);
     }
 
-    /** Gives a player new profile properties, which every client sees in the next plugin sync. */
+    /** Gives a player new profile properties. */
     static boolean set(int id, PlayerProfile profile) {
         if (!HostCall.available()) {
             return false;
@@ -82,7 +82,7 @@ final class PlayerProfiles {
         return HostCall.call(HostCall.PLAYER_LINK, 0, w.toBytes()).ok();
     }
 
-    /** The proxy address of the PROXY protocol header of a connection, or null. */
+    /** The proxy address of the PROXY protocol header of a connection. */
     static @Nullable InetSocketAddress haproxy(int id) {
         if (!HostCall.available()) {
             return null;

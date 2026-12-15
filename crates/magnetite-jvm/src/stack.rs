@@ -15,7 +15,7 @@ pub(crate) fn ready() {
     }
 }
 
-// Touches every page of the stack in order, so it is fully grown before Java checks it for room.
+// Touches every page of the stack in order.
 #[cfg(windows)]
 fn grow() {
     #[link(name = "kernel32")]
@@ -47,7 +47,7 @@ fn touch(until: usize) {
 mod tests {
     use super::*;
 
-    // Writes far below the stack pointer, where a Java method checks for room.
+    // Writes far below the stack pointer.
     #[inline(never)]
     fn probe_like_java() {
         let mark = 0u8;

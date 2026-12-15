@@ -26,7 +26,7 @@ import org.bukkit.generator.structure.Structure;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.plugin.Plugin;
 
-/** A chunk handle, with blocks, entities, loading and tickets going through the world and Rust. */
+/** A chunk handle. */
 public final class MagnetiteChunk extends AbstractChunk {
 
     private final MagnetiteWorld world;
@@ -133,7 +133,7 @@ public final class MagnetiteChunk extends AbstractChunk {
         return world.getPluginChunkTickets(x, z);
     }
 
-    // Saved chunk fields, the inhabited time and the plugin data Paper keeps as ChunkBukkitValues.
+    // Saved chunk fields.
 
     @Override
     public long getInhabitedTime() {

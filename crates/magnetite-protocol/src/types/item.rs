@@ -4,7 +4,7 @@ use crate::{Decode, DecodeResult, Encode, read_varint, write_varint};
 /// An item stack as sent on the wire. A count of zero is the empty stack.
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemStack {
-    /// Stack size, zero for empty.
+    /// Stack size.
     pub count: i32,
     /// Item registry id.
     pub item: i32,

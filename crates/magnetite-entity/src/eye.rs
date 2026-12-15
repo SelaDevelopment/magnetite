@@ -18,7 +18,7 @@ const TOO_FAR_SIGNAL_HEIGHT: f64 = 8.0;
 /// State of an eye in flight.
 #[derive(Debug, Clone)]
 pub struct EyeData {
-    /// The eye item, one of it.
+    /// The eye item.
     pub item: ItemStack,
     /// Point the eye flies to.
     pub target: Option<Vec3>,
@@ -154,7 +154,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// An eye from saved data, which keeps only its item.
+/// An eye from saved data.
 pub(crate) fn load_eye(id: i32, pos: Vec3, item: Option<ItemStack>) -> Entity<Infallible> {
     new_eye(
         id,

@@ -5,7 +5,7 @@ import java.util.Date;
 import org.bukkit.BanEntry;
 import org.jspecify.annotations.Nullable;
 
-/** One ban list record. Setters change this copy, save writes it back through Rust. */
+/** One ban list record. Setters change this copy. */
 @SuppressWarnings({"deprecation", "removal"})
 final class AccountBanEntry<T> implements BanEntry<T> {
 

@@ -1,4 +1,4 @@
-// Unit tests of jukebox playlist mode, the playlist through the chest above and where discs pop out.
+// Unit tests of jukebox playlist mode.
 
 use super::*;
 use crate::behaviour::{UseContext, behaviour};
@@ -104,7 +104,7 @@ fn rig() -> Rig {
     }
 }
 
-// Places a block like an item would, for a player looking south.
+// Places a block like an item would.
 fn place(r: &mut Rig, pos: Pos, name: &str) -> u32 {
     let default = state::default_of(name);
     let c = [
@@ -212,7 +212,7 @@ fn playlist_mode_follows_a_single_chest_above() {
     assert!(!flag(j, "playlist_mode"));
     place(&mut r, ABOVE, "minecraft:chest");
     assert!(flag(r.block(JUKEBOX), "playlist_mode"), "a shape update");
-    // A second chest beside it makes a double chest, which is no playlist.
+    // A second chest beside it makes a double chest.
     place(&mut r, [1, 6, 0], "minecraft:chest");
     assert_ne!(prop(r.block(ABOVE), "type"), Some("single"));
     assert!(!flag(r.block(JUKEBOX), "playlist_mode"));
@@ -220,7 +220,7 @@ fn playlist_mode_follows_a_single_chest_above() {
     assert!(flag(r.block(JUKEBOX), "playlist_mode"));
     set_block(&mut r, ABOVE, 0, flags::ALL);
     assert!(!flag(r.block(JUKEBOX), "playlist_mode"));
-    // Trapped and copper chests are in the tag, a barrel is not.
+    // Trapped and copper chests are in the tag.
     for (block, on) in [
         ("minecraft:trapped_chest", true),
         ("minecraft:copper_chest", true),
@@ -287,7 +287,7 @@ fn a_playlist_takes_discs_from_the_chest_and_loops() {
     assert_eq!(songs_started(&r), 1);
     assert_eq!(jukebox_playlist_position(&r, JUKEBOX), 2);
     assert!(chest_items(&r)[2].is_empty());
-    // The song ends and the next disc swaps in, the old one takes its slot.
+    // The song ends and the next disc swaps in.
     end_song(&mut r);
     tick_jukebox(&mut r, JUKEBOX);
     assert_eq!(record_name(&r), Some("minecraft:music_disc_blocks"));

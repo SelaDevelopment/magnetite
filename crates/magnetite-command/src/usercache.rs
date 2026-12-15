@@ -6,7 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use uuid::Uuid;
 
-/// Entries the file keeps, the most recently used ones.
+/// Entries the file keeps.
 pub const MRU_LIMIT: usize = 1000;
 
 /// What a name of a game profile argument stands for.
@@ -46,7 +46,7 @@ pub fn valid_player_name(name: &str) -> bool {
     name.encode_utf16().count() <= 16 && !name.chars().any(|c| c <= ' ' || c >= '\u{7f}')
 }
 
-/// The key of a name in the cache, the lower case form.
+/// The key of a name in the cache.
 pub fn name_key(name: &str) -> String {
     name.to_lowercase()
 }
@@ -60,14 +60,14 @@ fn days_in_month(y: i64, m: i64) -> i64 {
     }
 }
 
-/// The moment one calendar month later, the day kept or cut to the month end.
+/// The moment one calendar month later.
 pub fn one_month_later(ms: i64) -> i64 {
     let ((y, m, d), time, milli) = utc_parts(ms);
     let (y, m) = if m == 12 { (y + 1, 1) } else { (y, m + 1) };
     from_utc_parts((y, m, d.min(days_in_month(y, m))), time) + milli
 }
 
-// One entry of the file, skipped when it lacks a UUID, a name or a readable date.
+// One entry of the file.
 fn read_entry(v: &Value) -> Option<(Profile, i64)> {
     let o = v.as_object()?;
     let uuid = Uuid::parse_str(o.get("uuid")?.as_str()?).ok()?;
@@ -92,7 +92,7 @@ impl UserCache {
         }
     }
 
-    /// Reads the file. A missing or unreadable file gives an empty cache, the latter with a reason.
+    /// Reads the file. A missing or unreadable file gives an empty cache.
     pub fn load(path: &Path) -> (Self, Option<String>) {
         let mut cache = Self::new(path);
         let bytes = match std::fs::read(path) {
@@ -110,7 +110,7 @@ impl UserCache {
             Err(e) => return (cache, Some(e.to_string())),
         };
         let entries: Vec<(Profile, i64)> = list.iter().filter_map(read_entry).collect();
-        // The last entry comes in first, so the first entry of the file is the most recent.
+        // The last entry comes in first.
         for (profile, expires) in entries.into_iter().rev() {
             cache.insert(profile, expires);
         }
@@ -172,7 +172,7 @@ impl UserCache {
         Some(info.profile)
     }
 
-    // The entries the file keeps, most recently used first.
+    // The entries the file keeps.
     fn top(&self) -> Vec<&Info> {
         let mut all: Vec<&Info> = self.by_id.values().collect();
         all.sort_by_key(|i| std::cmp::Reverse(i.access()));
@@ -180,12 +180,12 @@ impl UserCache {
         all
     }
 
-    /// The accounts the file keeps, most recently used first.
+    /// The accounts the file keeps.
     pub fn entries(&self) -> Vec<Profile> {
         self.top().into_iter().map(|i| i.profile.clone()).collect()
     }
 
-    /// The file text, a compact array of uuid, name and expiresOn.
+    /// The file text.
     pub fn to_json(&self) -> String {
         let quote = |s: &str| serde_json::to_string(s).unwrap_or_else(|_| "\"\"".into());
         let items: Vec<String> = self
@@ -308,7 +308,7 @@ mod tests {
             notch.uuid.to_string(),
             "069a79f4-44e9-4726-a5be-fca90e38aaf5"
         );
-        // The offset counts, so the entry ends at noon UTC.
+        // The offset counts.
         let at = from_utc_parts((2027, 1, 1), (12, 0, 0));
         assert_eq!(c.get("Notch", at), (None, true));
         assert_eq!(c.by_id(notch.uuid), None);

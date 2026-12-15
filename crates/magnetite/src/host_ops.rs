@@ -1,4 +1,4 @@
-// The multiplexed ABI 4 host call. Reads answer from mirrors or readable chunks, writes queue.
+// The multiplexed ABI 4 host call. Reads answer from mirrors or readable chunks.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -70,9 +70,9 @@ pub(crate) mod op {
     pub const PLAYER_LINK: i32 = 143;
     /// Reads the name cache of usercache.json without a lookup.
     pub const PROFILE_CACHE: i32 = 145;
-    /// Resolves a name, waiting for the profile service on a miss.
+    /// Resolves a name.
     pub const PROFILE_LOOKUP: i32 = 146;
-    /// Fetches the signed profile of a UUID from the session server, for the Paper complete.
+    /// Fetches the signed profile of a UUID from the session server.
     pub const PROFILE_FETCH: i32 = 147;
     pub const PAPER_INFO: i32 = 100;
     pub const MOB_STATE: i32 = 105;
@@ -129,7 +129,7 @@ pub(crate) enum Pending {
         pos: [f64; 3],
         rot: [f32; 2],
     },
-    /// A plugin restarted a spawner timer, so clients restart theirs.
+    /// A plugin restarted a spawner timer.
     SpawnerDelay {
         dim: u8,
         pos: [i32; 3],
@@ -143,16 +143,16 @@ pub(crate) enum Pending {
 /// Mirrors plugins read and the writes they queue.
 #[derive(Default)]
 pub(crate) struct Ops {
-    /// Rule values as text, by rule index.
+    /// Rule values as text.
     pub rules: Vec<String>,
-    /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks, per world.
+    /// Border centre, size, target size, resize ticks, damage, safe zone, warning blocks and ticks.
     pub border: std::collections::HashMap<u8, [f64; 9]>,
     pub pending: Vec<Pending>,
     /// Non player entities as of the last refresh.
     pub mobs: crate::host_mobs::Mirror,
     /// Tick plus one when the mirror was last built.
     pub mobs_tick: u64,
-    /// A plugin asked for entities, so the commit phase keeps the mirror fresh.
+    /// A plugin asked for entities.
     pub mobs_queried: bool,
     /// Biome and relight writes.
     pub world: crate::host_world::WorldOps,
@@ -162,7 +162,7 @@ pub(crate) struct Ops {
     pub world_queries: crate::host_world_queries::WorldQueries,
 }
 
-// Border record of a world that never had one, the vanilla defaults.
+// Border record of a world that never had one.
 fn default_border() -> [f64; 9] {
     let b = magnetite_command::border::WorldBorder::default();
     [
@@ -245,7 +245,7 @@ impl GameHost {
             op::BLOCK_ITEMS => {
                 let dim = self.world_dim(world).ok_or(-1)?;
                 let pos = pos3(&mut r).ok_or(-1)?;
-                // How the plugin reads and which slot, nothing for a plain look.
+                // How the plugin reads and which slot.
                 let how = (r.int().unwrap_or(0), r.int().unwrap_or(0));
                 self.block_items(dim, pos, how, &mut w)?;
             }
@@ -454,19 +454,19 @@ pub(crate) fn chest_partner(state: u32, pos: [i32; 3]) -> Option<[i32; 3]> {
     }
 }
 
-/// How a plugin reads a container, which decides whether loot that was never rolled is rolled first.
+/// How a plugin reads a container.
 mod reach {
-    /// Every slot as stored, only the two halves of a double chest roll.
+    /// Every slot as stored.
     pub const CONTENTS: i32 = 1;
-    /// Whether anything is inside, rolled half by half until one holds something.
+    /// Whether anything is inside.
     pub const EMPTY: i32 = 2;
-    /// One slot, the half that holds it rolls.
+    /// The half that holds it rolls.
     pub const SLOT: i32 = 3;
-    /// Every slot one by one, everything rolls.
+    /// Every slot one by one.
     pub const EVERY: i32 = 4;
 }
 
-// Slots plugins see in a block entity, none when it holds no items.
+// Slots plugins see in a block entity.
 fn slots_of(be: &BlockEntity) -> Option<Vec<ItemStack>> {
     if let Some(n) = container_size(&be.kind) {
         return Some(read_items(be, n));
@@ -476,7 +476,7 @@ fn slots_of(be: &BlockEntity) -> Option<Vec<ItemStack>> {
 }
 
 impl GameHost {
-    /// The halves of a container in slot order, one for anything but a double chest.
+    /// The halves of a container in slot order.
     pub(crate) fn container_halves(&self, dim: u8, pos: [i32; 3]) -> Result<Vec<[i32; 3]>, i32> {
         let (state, kind) = self.tile_kind(dim, pos)?.ok_or(-1)?;
         slot_count(&kind).ok_or(-1)?;
@@ -506,7 +506,7 @@ impl GameHost {
 }
 
 impl GameHost {
-    // Rolls the loot a read reaches like the container method behind it, only in the main window.
+    // Rolls the loot a read reaches like the container method behind it.
     fn open_for_read(&self, dim: u8, halves: &[[i32; 3]], how: i32, slot: i32) {
         let half = 27;
         let reached = match (how, halves.len()) {
@@ -525,7 +525,7 @@ impl GameHost {
                 let be = c.block_entities.get(&key);
                 be.is_some_and(|be| be.data.contains_key("LootTable"))
             });
-            // The loot event may call back into the queue, so nothing is locked here.
+            // The loot event may call back into the queue.
             if sealed == Ok(true) {
                 world_access::game_mut(|g| {
                     g.with_dim(dim, |g| {
@@ -547,7 +547,7 @@ impl GameHost {
         }
     }
 
-    // Reads one container block, the kind then the slots, double chests joined.
+    // Reads one container block.
     fn block_items(
         &self,
         dim: u8,
@@ -658,7 +658,7 @@ impl Game {
         self.apply_entity_api_ops();
     }
 
-    // Puts an entity a plugin spawned into the world, after its spawn event.
+    // Puts an entity a plugin spawned into the world.
     fn spawn_pending(&mut self, dim: u8, e: Box<crate::game::GameEntity>) {
         let pos = e.pos.to_array();
         let kind = e.kind.name;

@@ -69,9 +69,9 @@ pub struct Recording {
     pub busy: u64,
     /// Nanoseconds per phase.
     pub phases: [u64; 8],
-    /// Every tick with its wall clock milliseconds, kept for perf only.
+    /// Every tick with its wall clock milliseconds.
     pub samples: Option<Vec<(TickSample, u64)>>,
-    /// Player who started a perf recording, none for the console.
+    /// Player who started a perf recording.
     pub source: Option<i32>,
     /// A stop was asked for.
     pub stop: bool,
@@ -139,7 +139,7 @@ pub struct Profiler {
     pub debug_pending: bool,
     /// Running debug profile.
     pub debug: Option<Recording>,
-    /// Perf recording waiting for the next tick, with the player who asked.
+    /// Perf recording waiting for the next tick.
     pub perf_pending: Option<Option<i32>>,
     /// Running perf recording.
     pub perf: Option<Recording>,
@@ -161,7 +161,7 @@ impl Profiler {
         self.debug_running() || self.perf_running()
     }
 
-    /// Adds a finished tick and starts what waited for it, returning a perf recording that ended.
+    /// Adds a finished tick and starts what waited for it.
     pub fn tick(&mut self, s: TickSample) -> Option<Recording> {
         if let Some(r) = &mut self.debug {
             r.add(s);
@@ -189,7 +189,7 @@ fn epoch_ms() -> u64 {
         .map_or(0, |d| d.as_millis() as u64)
 }
 
-/// Date and time in UTC, with milliseconds when asked.
+/// Date and time in UTC.
 pub fn file_time(ms: u64, millis: bool) -> String {
     let secs = (ms / 1000) as i64;
     let days = secs.div_euclid(86400);
@@ -471,7 +471,7 @@ pub(crate) fn debug(c: &mut Ctx) -> Result<i32, CommandError> {
     Ok(if tps.is_nan() { 0 } else { tps as i32 })
 }
 
-/// The perf command, a ten second metrics recording saved as a zip report.
+/// The perf command.
 pub(crate) fn perf(c: &mut Ctx) -> Result<i32, CommandError> {
     let start = c.has("start");
     let source = c.source.player;
@@ -493,7 +493,7 @@ pub(crate) fn perf(c: &mut Ctx) -> Result<i32, CommandError> {
     }
 }
 
-/// The jfr command, which fails.
+/// The jfr command.
 pub(crate) fn jfr(c: &mut Ctx) -> Result<i32, CommandError> {
     if c.has("start") {
         c.server.console(

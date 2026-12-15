@@ -1,10 +1,10 @@
-// Downloads of public files such as libraries from Mojang's library server, checked by SHA1.
+// Downloads of public files such as libraries from Mojang's library server.
 
 use anyhow::{Result, bail};
 use sha1::{Digest, Sha1};
 use std::time::Duration;
 
-/// Lower case hex SHA1 of some bytes, the form version manifests list.
+/// Lower case hex SHA1 of some bytes.
 pub fn sha1_hex(data: &[u8]) -> String {
     Sha1::digest(data)
         .iter()

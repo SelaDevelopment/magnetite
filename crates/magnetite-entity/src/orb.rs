@@ -16,7 +16,7 @@ pub const ORB_LIFETIME: i32 = 6000;
 pub struct OrbData {
     /// Experience points of one orb.
     pub value: i32,
-    /// Merged orbs, each worth the value.
+    /// Merged orbs.
     pub count: i32,
     /// Ticks lived.
     pub age: i32,
@@ -75,7 +75,7 @@ pub fn new_orb(id: i32, pos: Vec3, roughly: Vec3, value: i32, mut rng: Rng) -> E
 }
 
 impl<P> Entity<P> {
-    /// Orb data, if this is an experience orb.
+    /// Orb data.
     pub fn orb(&self) -> Option<&OrbData> {
         match &self.body {
             Body::Orb(o) => Some(o),
@@ -83,7 +83,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Mutable orb data, if this is an experience orb.
+    /// Mutable orb data.
     pub fn orb_mut(&mut self) -> Option<&mut OrbData> {
         match &mut self.body {
             Body::Orb(o) => Some(o),

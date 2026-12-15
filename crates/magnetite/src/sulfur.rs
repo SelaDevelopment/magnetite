@@ -99,7 +99,7 @@ pub(crate) fn click(
     None
 }
 
-// An empty bucket scoops up the cube. None leaves the click, false is refused.
+// An empty bucket scoops up the cube. None leaves the click.
 fn bucket_pickup(
     p: &mut GameEntity,
     e: &mut GameEntity,
@@ -107,7 +107,7 @@ fn bucket_pickup(
     fx: &mut Vec<Effect>,
 ) -> Option<bool> {
     let bucket = magnetite_entity::mob::sulfur_bucket::sulfur_cube_bucket(e)?;
-    // Paper asks before the sound, and a cancel sends the hand again.
+    // Paper asks before the sound.
     let Some(bucket) = magnetite_entity::player_hooks::bucket_entity(p.id, e.id, held, &bucket, 0)
     else {
         crate::player_events::resync_hands(p);

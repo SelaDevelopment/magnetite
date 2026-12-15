@@ -7,7 +7,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.PlayerInventory;
 import org.jspecify.annotations.Nullable;
 
-/** A player equipment backed by its inventory, drop chance calls throw. */
+/** A player equipment backed by its inventory. */
 @SuppressWarnings("deprecation")
 record PlayerEquipment(MagnetitePlayer player, PlayerInventory inventory) implements EntityEquipment {
 

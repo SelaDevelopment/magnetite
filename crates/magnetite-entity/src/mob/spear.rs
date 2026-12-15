@@ -13,27 +13,27 @@ const MAX_FLEEING: i32 = 50;
 /// A kinetic weapon a mob holds up.
 #[derive(Debug, Clone, Default)]
 pub struct Charge {
-    /// Item it uses, the charge ends when the hand holds another.
+    /// Item it uses.
     item: i32,
     /// Ticks the weapon is in use.
     used: i32,
-    /// Entities it touched with the tick, they are spared for a while.
+    /// Entities it touched with the tick.
     pub stabbed: Vec<(i32, u64)>,
 }
 
-/// Charges at the target with a spear, then runs off for another go.
+/// Charges at the target with a spear.
 #[derive(Debug, Default)]
 pub(crate) struct SpearUse {
-    // Goal ticks of the charge left, none before it started.
+    // Goal ticks of the charge left.
     engage: Option<i32>,
-    // Goal ticks spent running away, zero while charging.
+    // Goal ticks spent running away.
     fleeing: i32,
     // Where it runs to.
     away: Option<Vec3>,
     done: bool,
 }
 
-// Distances of the goal, squared where the goal compares them so.
+// Distances of the goal.
 const APPROACH_SQR: f64 = 100.0;
 const IN_RANGE_SQR: f64 = 4.0;
 
@@ -177,7 +177,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of a raised spear, the game hits what it runs into.
+    /// One tick of a raised spear.
     pub(crate) fn tick_spear(&mut self, fx: &mut Vec<Effect>) {
         if self.m().x.charge.is_none() {
             return;

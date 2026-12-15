@@ -54,11 +54,11 @@ public final class MagnetiteItemStack extends ItemStack {
     private @Nullable ItemMeta meta;
     // True when the meta changed since Rust last saw it.
     private boolean dirty;
-    // Codec bytes after the count, the item id first. Valid while the type is wireType.
+    // Codec bytes after the count. Valid while the type is wireType.
     private byte @Nullable [] wire;
     private int wireIdLength;
     private @Nullable Material wireType;
-    // Components read for the codec bytes below, the wire array and type they were read for.
+    // Components read for the codec bytes below.
     private ComponentStore.@Nullable Snapshot snapshot;
     private byte @Nullable [] snapshotWire;
     private @Nullable Material snapshotType;
@@ -76,7 +76,7 @@ public final class MagnetiteItemStack extends ItemStack {
         wireType = type;
     }
 
-    /** Takes over the whole state of another stack, for changes that keep the same object. */
+    /** Takes over the whole state of another stack. */
     public void adopt(MagnetiteItemStack other) {
         type = other.type;
         amount = other.amount;
@@ -94,7 +94,7 @@ public final class MagnetiteItemStack extends ItemStack {
         return tail != null && type == wireType ? tail : null;
     }
 
-    // Component bytes after the item id, the two zero counts when there are none.
+    // Component bytes after the item id.
     private byte[] components() {
         byte[] tail = wireTail();
         return tail == null ? NO_COMPONENTS : Arrays.copyOfRange(tail, wireIdLength, tail.length);
@@ -130,7 +130,7 @@ public final class MagnetiteItemStack extends ItemStack {
         return true;
     }
 
-    // The meta, read from Rust on first use when the stack came from there with components.
+    // The meta.
     private ItemMeta meta() {
         ItemMeta current = meta;
         if (current == null) {
@@ -151,7 +151,7 @@ public final class MagnetiteItemStack extends ItemStack {
         return current;
     }
 
-    // Count then tail, the codec bytes of the stack.
+    // Count then tail.
     private byte[] fullBytes(byte[] tail) {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         int rest = amount;
@@ -169,7 +169,7 @@ public final class MagnetiteItemStack extends ItemStack {
         return dirty && meta != null;
     }
 
-    /** Encodes the stack with its changed meta, through Rust. */
+    /** Encodes the stack with its changed meta. */
     byte @Nullable [] encodeWithMeta(byte[] plain) {
         ItemMetaHandler handler = ItemMetaHandler.of(meta);
         if (handler == null || !HostCall.available()) {
@@ -333,7 +333,7 @@ public final class MagnetiteItemStack extends ItemStack {
         }
         ItemStack raw = ItemCodec.unwrap(stack);
         if (raw instanceof MagnetiteItemStack other && ComponentStore.available()) {
-            // Encoding settles changed meta, after which equal bytes are the same components.
+            // Encoding settles changed meta.
             settle();
             other.settle();
             return Arrays.equals(components(), other.components()) || matchesWithoutData(other, Set.of(), true);
@@ -350,7 +350,7 @@ public final class MagnetiteItemStack extends ItemStack {
         return !mine || Objects.equals(meta, raw.getItemMeta());
     }
 
-    // Writes changed meta into the codec bytes, so they hold all the stack is.
+    // Writes changed meta into the codec bytes.
     private void settle() {
         if (metaDirty() && !isEmpty()) {
             ItemCodec.encode(this);
@@ -407,7 +407,7 @@ public final class MagnetiteItemStack extends ItemStack {
         if (isEmpty() || !ComponentStore.available()) {
             return Component.translatable(translationKey());
         }
-        // A custom name, then a book title, then the item name.
+        // A custom name.
         Component custom = getData(DataComponentTypes.CUSTOM_NAME);
         if (custom != null) {
             return custom;
@@ -425,9 +425,9 @@ public final class MagnetiteItemStack extends ItemStack {
         return ItemOps.toSaved(this);
     }
 
-    // Data components, read from and written to the Rust item through its codec bytes.
+    // Data components.
 
-    // The components of this stack, kept until the codec bytes change.
+    // The components of this stack.
     private ComponentStore.Snapshot components0() {
         if (isEmpty()) {
             return ComponentStore.Snapshot.EMPTY;
@@ -456,7 +456,7 @@ public final class MagnetiteItemStack extends ItemStack {
         throw new IllegalArgumentException("Unknown data component type " + type);
     }
 
-    // Applies changes through Rust and takes over the changed item, the meta read again later.
+    // Applies changes through Rust and takes over the changed item.
     private void patch(List<ComponentStore.Change> changes) {
         if (isEmpty() || changes.isEmpty()) {
             return;
@@ -534,7 +534,7 @@ public final class MagnetiteItemStack extends ItemStack {
         return components0().overridden(nameOf(type));
     }
 
-    // The components of any stack, a plain paper-api stack through its delegate.
+    // The components of any stack.
     private static ComponentStore.Snapshot componentsOf(ItemStack stack) {
         if (stack instanceof MagnetiteItemStack m) {
             return m.components0();
@@ -573,7 +573,7 @@ public final class MagnetiteItemStack extends ItemStack {
         if (item.getType() != type) {
             return false;
         }
-        // The item types match, so only the patches need comparing, the excluded types skipped.
+        // The item types match.
         Set<String> skip = new HashSet<>();
         exclude.forEach(t -> skip.add(nameOf(t)));
         ComponentStore.Snapshot mine = components0();

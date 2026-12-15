@@ -33,7 +33,7 @@ const PULSE_TICKS: i64 = 10;
 struct Memory {
     active: bool,
     next_sound: i64,
-    // Last tick it ran, an older one means it was unloaded or replaced.
+    // Last tick it ran.
     seen: i64,
 }
 
@@ -44,7 +44,7 @@ fn memories() -> &'static Mutex<Memories> {
     M.get_or_init(Default::default)
 }
 
-// Power an active conduit sent out, players in range pick it up on their next tick.
+// Power an active conduit sent out.
 #[derive(Debug, Clone, Copy)]
 struct Pulse {
     id: u64,
@@ -69,7 +69,7 @@ fn send_power(dim: u8, pos: Pos, range: f64, now: i64) {
     });
 }
 
-/// Gives a player in water or rain the power of the conduits around it, after the last pulse seen.
+/// Gives a player in water or rain the power of the conduits around it.
 pub(crate) fn power_player(ctx: &mut PlayerCtx<'_, '_, '_>, last: u64) -> u64 {
     let newest = NEWEST.load(Ordering::Relaxed);
     if newest <= last {
@@ -112,7 +112,7 @@ fn recall(dim: u8, pos: Pos, now: i64) -> Memory {
     }
 }
 
-// The three rings two blocks away, each in one plane through the conduit.
+// The three rings two blocks away.
 fn in_frame(d: [i32; 3]) -> bool {
     d.iter().any(|v| v.abs() == 2) && d.contains(&0)
 }
@@ -126,7 +126,7 @@ fn offset(pos: Pos, d: [i32; 3]) -> Pos {
     [pos[0] + d[0], pos[1] + d[1], pos[2] + d[2]]
 }
 
-/// Blocks that power the conduit, none unless water fills the cube around it.
+/// Blocks that power the conduit.
 pub(crate) fn frame_blocks(level: &dyn Level, pos: Pos) -> usize {
     if cube(1).any(|d| fluid(level.block(offset(pos, d))) != Fluid::Water) {
         return 0;
@@ -174,7 +174,7 @@ fn pick_target<A: ChunkAccess>(level: &mut GameLevel<'_, A>, pos: Pos) -> Option
     found.get(level.next_int(n) as usize).copied()
 }
 
-// Keeps or picks the target, then hurts it.
+// Keeps or picks the target.
 fn hunt<A: ChunkAccess>(
     level: &mut GameLevel<'_, A>,
     pos: Pos,

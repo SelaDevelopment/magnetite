@@ -169,15 +169,15 @@ pub struct Stats {
     pub plugin_errors: usize,
     /// Whether plugins are running.
     pub plugins: bool,
-    /// Count of ticks per whole millisecond of tick time, the last bucket holds slower ticks.
+    /// Count of ticks per whole millisecond of tick time.
     pub tick_histogram: Vec<u64>,
     /// Smoothed milliseconds per phase.
     pub phases: [f32; 8],
     /// Slowest milliseconds per phase since start.
     pub phase_peaks: [f32; 8],
-    /// Total milliseconds per phase since start, for averages over a window.
+    /// Total milliseconds per phase since start.
     pub phase_totals: [f64; 8],
-    /// Turns of the tick loop, paused ones included, for the watchdog.
+    /// Turns of the tick loop.
     pub loops: u64,
 }
 
@@ -230,7 +230,7 @@ impl Handle {
         self.console.push(line.to_owned());
     }
 
-    /// Waits until the server stops, for example after the stop command.
+    /// Waits until the server stops.
     pub fn wait(mut self) {
         if let Some(t) = self.thread.take() {
             let _ = t.join();
@@ -274,7 +274,7 @@ pub(crate) fn java_properties(config: &Config) -> Vec<(String, String)> {
             config.server_dir.display().to_string(),
         ),
         ("magnetite.level-name".into(), config.level_name.clone()),
-        // The proxy mode, for Paper ServerConfiguration.
+        // The proxy mode.
         (
             "magnetite.proxy".into(),
             format!("{:?}", config.proxy.mode).to_lowercase(),
@@ -292,7 +292,7 @@ pub fn init_logging() {
         .try_init();
 }
 
-/// Sets up vanilla logging to the console and logs/latest.log, and crash reports, for a server folder.
+/// Sets up vanilla logging to the console and logs/latest.log.
 pub fn init_server_logging(dir: &std::path::Path) {
     logs::init(dir);
     logs::install_crash_handler(dir);
@@ -317,7 +317,7 @@ pub fn console(handle: &Handle) {
     console::start(handle.console.clone(), handle.completions.clone());
 }
 
-/// Tells whether eula.txt accepts the Minecraft EULA, logging vanilla's line when it does not.
+/// Tells whether eula.txt accepts the Minecraft EULA.
 pub fn eula_agreed(dir: &std::path::Path) -> bool {
     match vanilla::eula_accepted(&dir.join("eula.txt")) {
         Ok(true) => return true,
@@ -334,7 +334,7 @@ pub fn eula_agreed(dir: &std::path::Path) -> bool {
 pub fn start(config: Config) -> anyhow::Result<Handle> {
     storage::check_world(&config)?;
     containers::init();
-    // Plugins get Mojang authlib and when needed Mojang's server jar downloaded, never shipped.
+    // Plugins get Mojang authlib and when needed Mojang's server jar downloaded.
     if config.plugins {
         authlib::fetch(std::path::Path::new(&config.libraries_dir));
         vanilla::prepare(&config);
@@ -348,7 +348,7 @@ pub fn start(config: Config) -> anyhow::Result<Handle> {
         console,
     } = prepare(config)?;
     let stop2 = stop.clone();
-    // Returns once plugins are loaded, so the ready line means the server is ready.
+    // Returns once plugins are loaded.
     let (ready_tx, ready_rx) = std::sync::mpsc::channel();
     let dir = game.config.server_dir.clone();
     let completions = game.admin.completions.clone();

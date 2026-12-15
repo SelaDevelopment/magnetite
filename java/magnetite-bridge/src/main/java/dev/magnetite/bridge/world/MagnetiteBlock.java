@@ -32,7 +32,7 @@ import org.bukkit.util.Vector;
 import org.bukkit.util.VoxelShape;
 import org.jspecify.annotations.Nullable;
 
-/** A block position whose type is read from and written to Rust, air when Rust is late. */
+/** A block position whose type is read from and written to Rust. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteBlock extends AbstractBlock {
 
@@ -167,7 +167,7 @@ public final class MagnetiteBlock extends AbstractBlock {
     @Override
     public Collection<ItemStack> getDrops(
             @Nullable ItemStack tool, @Nullable Entity entity) {
-        // A given tool must be right for the block, no tool rolls the loot as is.
+        // A given tool must be right for the block.
         if (tool != null) {
             int state = stateId();
             if (state >= 0 && !LevelCalls.preferredTool(state, tool)) {
@@ -249,12 +249,12 @@ public final class MagnetiteBlock extends AbstractBlock {
         return (flags() & GameData.REPLACEABLE) != 0;
     }
 
-    // Flag bits of the block type, zero when unknown.
+    // Flag bits of the block type.
     private int flags() {
         return Math.max(0, GameData.get().blockFlags(getType().getKey()));
     }
 
-    // Shapes, sounds and names, from the block state.
+    // Shapes, sounds and names.
 
     private int stateId() {
         return forced >= 0 ? forced : world.blockStates(new int[] {x, y, z})[0];
@@ -266,7 +266,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         return state < 0 ? BlockSounds.shape(0) : BlockSounds.shape(state);
     }
 
-    // The union of the collision boxes in world space, a point box for blocks without any.
+    // The union of the collision boxes in world space.
     @Override
     public BoundingBox getBoundingBox() {
         BoundingBox out = null;
@@ -300,9 +300,9 @@ public final class MagnetiteBlock extends AbstractBlock {
         return hit != null && hit.getHitBlock() != null && hit.getHitBlock().equals(this) ? hit : null;
     }
 
-    // Light and biome, read from Rust on each call.
+    // Light and biome.
 
-    // The sky darkening, sky light and block light here, zeros when Rust cannot answer.
+    // The sky darkening, sky light and block light here.
     private int[] light() {
         int[] light = WorldData.light(world, x, y, z);
         return light != null ? light : new int[3];
@@ -335,7 +335,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         world.setBiome(x, y, z, bio);
     }
 
-    // Redstone power, read through Rust.
+    // Redstone power.
 
     private int[] power(BlockFace face) {
         return LevelCalls.power(world, x, y, z, LevelCalls.face(face));
@@ -472,7 +472,7 @@ public final class MagnetiteBlock extends AbstractBlock {
         return getBlockData().getSoundGroup();
     }
 
-    // Metadata, kept per world.
+    // Metadata.
 
     @Override
     public void setMetadata(String metadataKey, MetadataValue newMetadataValue) {

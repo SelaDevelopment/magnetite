@@ -71,7 +71,7 @@ public final class Nbt {
         return bytes.toByteArray();
     }
 
-    /** Reads a compound from a gzip file, whatever its root is called. */
+    /** Reads a compound from a gzip file. */
     public static Map<String, Object> decompress(byte[] data) {
         try (DataInputStream in = new DataInputStream(new GZIPInputStream(new ByteArrayInputStream(data)))) {
             int id = in.readUnsignedByte();
@@ -86,7 +86,7 @@ public final class Nbt {
         }
     }
 
-    /** Tells whether two values are the same, compounds in any order. */
+    /** Tells whether two values are the same. */
     public static boolean same(@Nullable Object a, @Nullable Object b) {
         if (a == b) {
             return true;

@@ -1,4 +1,4 @@
-// Debug subscriptions past chunk values, on a test server with detached links.
+// Debug subscriptions past chunk values.
 
 use super::id;
 use crate::game::test_server::TestServer;
@@ -49,7 +49,7 @@ fn got<P: Packet + Decode>(s: &mut TestServer, i: usize) -> Vec<P> {
         .collect()
 }
 
-// Two players, the first an operator, asking for the same subscriptions, ticked until views fill.
+// Two players.
 fn server(name: &str, subs: &[i32]) -> (TestServer, Vec<i32>, [i32; 3]) {
     let mut s = TestServer::new(name);
     s.join(0, 2, false);
@@ -92,7 +92,7 @@ fn neighbor_updates_and_game_events_reach_subscribed_operators() {
     assert!(touched.contains(&[at[0] - 1, at[1], at[2]]), "{touched:?}");
     assert!(got::<DebugEvent>(&mut s, 1).is_empty(), "not an operator");
 
-    // A game event goes out once a listener was in range, here a sculk sensor.
+    // A game event goes out once a listener was in range.
     let sensor = magnetite_data::blocks::default_state("sculk_sensor").expect("sensor");
     let spot = [feet[0] + 3, feet[1], feet[2] + 3];
     {
@@ -187,7 +187,7 @@ fn points_of_interest_village_sections_and_hives_follow_changes() {
         "not an operator"
     );
 
-    // A villager claims it, the free tickets drop and the sections around become a village.
+    // A villager claims it.
     assert!(s.game.dims.cur.pois.take(at));
     s.game.debug_tick_sample([0; 4]);
     let values = got::<DebugBlockValue>(&mut s, 0);
@@ -219,7 +219,7 @@ fn points_of_interest_village_sections_and_hives_follow_changes() {
             && matches!(v.update, DebugUpdate::Clear(id::POIS)))
     );
 
-    // A hive reports its block, bees and honey, and clears once it is gone.
+    // A hive reports its block, bees and honey.
     let hive_state = magnetite_data::blocks::default_state("beehive").expect("beehive");
     let hive = [feet[0] - 2, feet[1], feet[2] - 2];
     let cell = ChunkPos::new(hive[0] >> 4, hive[2] >> 4);

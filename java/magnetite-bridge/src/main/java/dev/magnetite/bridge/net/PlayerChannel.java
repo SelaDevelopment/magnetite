@@ -36,7 +36,7 @@ import org.jspecify.annotations.Nullable;
 /** The Netty channel of one player connection. */
 public final class PlayerChannel extends AbstractChannel {
 
-    /** Handler names of a new vanilla server connection, head first. */
+    /** Handler names of a new vanilla server connection. */
     public static final List<String> INITIAL_NAMES = List.of(
             "timeout", "legacy_query", "splitter", "decoder", "prepender", "outbound_config", "hackfix",
             "packet_handler");
@@ -65,7 +65,7 @@ public final class PlayerChannel extends AbstractChannel {
     private volatile boolean quiet;
     private volatile boolean faulted;
     private volatile @Nullable ConnectionHandler packetHandler;
-    // Batches and events on their way over the Server thread, counted until they ran on the event loop.
+    // Batches and events on their way over the Server thread.
     private final AtomicInteger waiting = new AtomicInteger();
 
     /** Creates the channel. It still has to be registered with an event loop. */
@@ -95,7 +95,7 @@ public final class PlayerChannel extends AbstractChannel {
         return w != null ? w : super.pipeline();
     }
 
-    // The Netty pipeline itself, for the vanilla handler changes Magnetite makes.
+    // The Netty pipeline itself.
     private ChannelPipeline real() {
         return super.pipeline();
     }
@@ -110,7 +110,7 @@ public final class PlayerChannel extends AbstractChannel {
         return player;
     }
 
-    // A plugin added a handler, which may switch a passive channel to pass through Java.
+    // A plugin added a handler.
     private void handlerAdded(@Nullable String name) {
         if ((name == null || !VANILLA_NAMES.contains(name)) && open && passive.compareAndSet(true, false)) {
             PlayerChannels.hookLate(this);
@@ -180,7 +180,7 @@ public final class PlayerChannel extends AbstractChannel {
                 default -> new VanillaHandler();
             });
         }
-        // Plugins read this right after join, before the active event that also sets it.
+        // Plugins read this right after join.
         packetHandler = handler;
         return handler;
     }
@@ -197,7 +197,7 @@ public final class PlayerChannel extends AbstractChannel {
         return session != null ? session.encoder() : new PacketCodec.Encoder();
     }
 
-    /** Tells whether a plugin put its own channel on the connection, to see the packets sent through it. */
+    /** Tells whether a plugin put its own channel on the connection. */
     public boolean isWrapped() {
         return packetHandler instanceof Connection c && c.channel != null && c.channel != this;
     }
@@ -220,7 +220,7 @@ public final class PlayerChannel extends AbstractChannel {
         }
         ChannelPipeline pipeline = real();
         for (ByteBuf frame : frames) {
-            // A fault stops reading, even within one batch.
+            // A fault stops reading.
             if (faulted || !open) {
                 frame.release();
             } else {
@@ -230,7 +230,7 @@ public final class PlayerChannel extends AbstractChannel {
         pipeline.fireChannelReadComplete();
     }
 
-    /** Runs frames for the client through the pipeline from the packet handler on, then flushes. */
+    /** Runs frames for the client through the pipeline from the packet handler on. */
     void toClient(List<ByteBuf> frames) {
         if (!open) {
             frames.forEach(ReferenceCountUtil::release);
@@ -265,7 +265,7 @@ public final class PlayerChannel extends AbstractChannel {
         }
     }
 
-    // Sends packets through the channel on the connection, so one a plugin put there sees each packet.
+    // Sends packets through the channel on the connection.
     private void sendThroughConnection(List<Object> messages) {
         Channel target = packetHandler instanceof Connection c && c.channel != null ? c.channel : this;
         try {
@@ -300,7 +300,7 @@ public final class PlayerChannel extends AbstractChannel {
         });
     }
 
-    // True when a plugin handler sits before the encoder, so client packets pass as objects.
+    // True when a plugin handler sits before the encoder.
     private static boolean objectsBefore(List<String> names) {
         int handler = names.indexOf("packet_handler");
         int encoder = Math.max(names.indexOf("encoder"), names.indexOf("outbound_config"));
@@ -387,7 +387,7 @@ public final class PlayerChannel extends AbstractChannel {
         }
         faulted = true;
         LOGGER.warning("Disconnecting " + remote + " after a pipeline error, " + cause);
-        // Reading stops and Rust sends the disconnect packet, then closes.
+        // Reading stops and Rust sends the disconnect packet.
         ByteBuf text = Unpooled.copiedBuffer(cause.toString(), StandardCharsets.UTF_8);
         try {
             sink.emit(connection, FrameSink.FAULT, 0, List.of(text));
@@ -397,7 +397,7 @@ public final class PlayerChannel extends AbstractChannel {
         ctx.channel().eventLoop().schedule(() -> ctx.close(), FAULT_GRACE_SECONDS, TimeUnit.SECONDS);
     }
 
-    /** Closes the channel without telling Rust, for a connection no plugin hooked. */
+    /** Closes the channel without telling Rust. */
     void closeQuietly() {
         quiet = true;
         close();
@@ -476,7 +476,7 @@ public final class PlayerChannel extends AbstractChannel {
 
     @Override
     protected void doBeginRead() {
-        // Rust pushes frames, there is nothing to read.
+        // Rust pushes frames.
     }
 
     @Override
@@ -516,7 +516,7 @@ public final class PlayerChannel extends AbstractChannel {
         return "PlayerChannel[" + connection + ", " + remote + "]";
     }
 
-    /** Rust owns the socket, so a connect request fails. */
+    /** Rust owns the socket. */
     private final class PlayerUnsafe extends AbstractUnsafe {
         @Override
         public void connect(SocketAddress remoteAddress, @Nullable SocketAddress localAddress, ChannelPromise promise) {
@@ -540,7 +540,7 @@ public final class PlayerChannel extends AbstractChannel {
         }
     }
 
-    /** A vanilla handler name with nothing behind it, since Rust does the real work. */
+    /** A vanilla handler name with nothing behind it. */
     static final class VanillaHandler extends ChannelDuplexHandler {
     }
 }

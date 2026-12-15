@@ -83,7 +83,7 @@ import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import org.jspecify.annotations.Nullable;
 
-/** Methods of vehicles, hanging entities, displays and clouds over HostCall.THING_STATE and HostCall.THING_ITEMS. */
+/** Methods of vehicles. */
 @SuppressWarnings({"deprecation", "removal"})
 final class ThingFixtures {
 
@@ -341,7 +341,7 @@ final class ThingFixtures {
         }
     }
 
-    // The wood of a boat type, read from the handler so it never calls back into the proxy.
+    // The wood of a boat type.
     private static String wood(Object proxy) {
         String type = ((MagnetiteMob) Proxy.getInvocationHandler(proxy)).type().getKey().getKey();
         return type.replace("_chest_boat", "").replace("_chest_raft", "").replace("_boat", "")
@@ -526,7 +526,7 @@ final class ThingFixtures {
                 Matrix4f m = (Matrix4f) arg;
                 check(m != null, "Matrix cannot be null");
                 StringBuilder b = new StringBuilder();
-                // Row major, the order the vanilla matrix list uses.
+                // Row major.
                 for (int row = 0; row < 4; row++) {
                     for (int col = 0; col < 4; col++) {
                         if (!b.isEmpty()) {
@@ -852,7 +852,7 @@ final class ThingFixtures {
         }
     }
 
-    // A particle with its options as Rust reads them, the name then the kind of options.
+    // A particle with its options as Rust reads them.
     private static String particle(Particle p, @Nullable Object data) {
         String name = p.getKey().toString();
         Class<?> type = p.getDataType();
@@ -1017,7 +1017,7 @@ final class ThingFixtures {
         return true;
     }
 
-    // The dye of a cushion, its Bukkit ordinal is the vanilla dye id.
+    // The dye of a cushion.
     private static @Nullable Object cushion(int id, String n, @Nullable Object arg) {
         return switch (n) {
             case "getColor" -> DyeColor.values()[(int) num(id, "cushion_color", 0) & 15];
@@ -1054,7 +1054,7 @@ final class ThingFixtures {
                 return proxy;
             }
             case "isRefillEnabled" -> {
-                // Paper refills loot only with auto replenish on, which is off by default.
+                // Paper refills loot only with auto replenish on.
                 return false;
             }
             case "hasBeenFilled" -> {

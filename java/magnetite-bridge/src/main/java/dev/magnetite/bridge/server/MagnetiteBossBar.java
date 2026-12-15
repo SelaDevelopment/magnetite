@@ -12,7 +12,7 @@ import org.bukkit.boss.BarStyle;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** A Bukkit boss bar over an Adventure boss bar, with colors, styles and flags in order. */
+/** A Bukkit boss bar over an Adventure boss bar. */
 @SuppressWarnings({"deprecation", "removal"})
 class MagnetiteBossBar implements org.bukkit.boss.BossBar {
 

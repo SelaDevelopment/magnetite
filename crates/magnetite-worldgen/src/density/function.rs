@@ -87,7 +87,7 @@ pub(crate) enum UnaryKind {
 
 pub(crate) use super::samplers::{Bin as BinaryKind, RoundKind};
 
-/// A gradient end, either a plain coordinate or a vertical anchor resolved at compile time.
+/// A gradient end.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub(crate) enum Coord {
     Absolute(i32),
@@ -615,7 +615,7 @@ impl Arena {
         }
     }
 
-    /// Rebuilds a node with replaced children, in the order of children.
+    /// Rebuilds a node with replaced children.
     pub fn with_children(&mut self, id: DfId, c: &[DfId]) -> DfId {
         let df = match self.get(id).clone() {
             Df::Noise { noise, xz, y, .. } => Df::Noise {

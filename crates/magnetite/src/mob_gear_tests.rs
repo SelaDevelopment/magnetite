@@ -25,7 +25,7 @@ fn item_name(s: &ItemStack) -> &'static str {
         .unwrap_or("")
 }
 
-// A flat world with one player standing at spawn, the player id and the feet level.
+// A flat world with one player standing at spawn.
 fn world(name: &str) -> (TestServer, i32, i32) {
     let mut s = TestServer::new(name);
     s.join(0, 1, false);
@@ -71,7 +71,7 @@ fn dropped(fx: &[Effect]) -> Vec<&'static str> {
         .collect()
 }
 
-// A player clicks a mob with a held item, the gear part of the interaction.
+// A player clicks a mob with a held item.
 fn click(
     s: &mut TestServer,
     pid: i32,
@@ -103,7 +103,7 @@ fn pumpkins_build_snow_iron_and_copper_golems() {
     }
     set(&mut s, [20, y + 2, 0], state("carved_pumpkin"));
     assert_eq!(of_kind(&mut s, "minecraft:iron_golem").len(), 1);
-    // A copper golem from a weathered copper block, standing on a weathered copper chest.
+    // A copper golem from a weathered copper block.
     set(&mut s, [30, y, 0], state("weathered_copper"));
     let pumpkin = magnetite_block::state::with(state("carved_pumpkin"), "facing", "east");
     set(&mut s, [30, y + 1, 0], pumpkin);
@@ -307,7 +307,7 @@ fn shears_take_off_saddles_and_golem_poppies() {
     );
     // Nothing left to shear.
     assert_eq!(click(&mut s, pid, horse, &shears, false).0, None);
-    // A copper golem wearing a poppy loses it, creative shears do not wear.
+    // A copper golem wearing a poppy loses it.
     let golem = s
         .game
         .summon("minecraft:copper_golem", [6.5, f64::from(y), 0.5])

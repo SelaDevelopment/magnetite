@@ -94,7 +94,7 @@ static POPLAR: Grower = Grower {
     min_height: 7,
 };
 
-// Picks from a weighted list with one random call, none when the list is empty.
+// Picks from a weighted list with one random call.
 fn pick(level: &mut dyn Level, list: Weighted) -> Option<&'static str> {
     if list.is_empty() {
         return None;
@@ -332,7 +332,7 @@ static AZALEA_BLOCK: Azalea = Azalea;
 // The small mushrooms.
 struct Mushroom {
     feature: &'static str,
-    // Cap radius of the huge mushroom feature, which sets the room bone meal needs.
+    // Cap radius of the huge mushroom feature.
     foliage_radius: i32,
 }
 
@@ -341,7 +341,7 @@ fn supported(level: &dyn Level, pos: Pos) -> bool {
     crate::blocks::util::can_support_center(level, dn(pos), Dir::Up)
 }
 
-// A mushroom spreads only into air in the dark, or onto blocks that ignore the light.
+// A mushroom spreads only into air in the dark.
 fn can_spread_to(level: &dyn Level, pos: Pos) -> bool {
     air_at(level, pos)
         && (in_tag(

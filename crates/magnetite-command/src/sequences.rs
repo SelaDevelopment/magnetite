@@ -16,7 +16,7 @@ fn upgrade_unmixed(seed: i64) -> (u64, u64) {
     (lo, lo.wrapping_add(GOLDEN))
 }
 
-// The two halves of the md5 hash of a text, big endian.
+// The two halves of the md5 hash of a text.
 fn hash_of(s: &str) -> (u64, u64) {
     use md5::{Digest, Md5};
     let d: [u8; 16] = Md5::digest(s.as_bytes()).into();
@@ -32,7 +32,7 @@ pub struct Xoroshiro {
 }
 
 impl Xoroshiro {
-    /// Source with raw state, an all zero state is replaced.
+    /// Source with raw state.
     pub fn from_state(lo: i64, hi: i64) -> Self {
         if lo | hi == 0 {
             return Self {
@@ -72,7 +72,7 @@ impl Xoroshiro {
         self.next_long() as i32
     }
 
-    /// Uniform value from zero up to a positive bound, without bias.
+    /// Uniform value from zero up to a positive bound.
     pub fn next_int_below(&mut self, bound: i32) -> i32 {
         let bound = i64::from(bound.max(1));
         let mut bits = i64::from(self.next_int() as u32);
@@ -96,7 +96,7 @@ impl Xoroshiro {
     }
 }
 
-/// Source of a new sequence, keyed by its id when one is given.
+/// Source of a new sequence.
 pub fn sequence_source(seed: i64, key: Option<&str>) -> Xoroshiro {
     let (mut lo, mut hi) = upgrade_unmixed(seed);
     if let Some(k) = key {
@@ -118,7 +118,7 @@ pub struct RandomSequences {
     pub include_sequence_id: bool,
     /// Sequences by full id.
     pub sequences: BTreeMap<String, Xoroshiro>,
-    /// The level random used when no sequence is named, not saved.
+    /// The level random used when no sequence is named.
     pub level: Xoroshiro,
 }
 
@@ -144,7 +144,7 @@ fn create(key: &str, world_seed: i64, salt: i32, world: bool, id: bool) -> Xoros
 }
 
 impl RandomSequences {
-    /// The sequence of an id, made from the defaults on first use.
+    /// The sequence of an id.
     pub fn get(&mut self, key: &str, world_seed: i64) -> &mut Xoroshiro {
         let (salt, world, id) = (self.salt, self.include_world_seed, self.include_sequence_id);
         self.sequences

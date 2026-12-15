@@ -49,7 +49,7 @@ final class FakeRust {
     static final Map<Integer, FakePlayer> PLAYERS = new ConcurrentHashMap<>();
     // Log lines without color codes.
     static final List<String> LOGS = new CopyOnWriteArrayList<>();
-    // Log lines as Java sent them, color codes included.
+    // Log lines as Java sent them.
     static final List<String> RAW_LOGS = new CopyOnWriteArrayList<>();
     static final Map<Integer, List<String>> MESSAGES = new ConcurrentHashMap<>();
     static final List<String> BROADCASTS = new CopyOnWriteArrayList<>();
@@ -195,7 +195,7 @@ final class FakeRust {
     static final Map<Integer, List<String[]>> LISTS = new ConcurrentHashMap<>();
     static final AtomicLong BLOCK_READS_OFF_THREAD = new AtomicLong();
 
-    /** Fake block state ids, also listed by the block registry snapshot. */
+    /** Fake block state ids. */
     static final int AIR = 0;
     static final int STONE = 1;
     static final int GRASS_BLOCK = 3;
@@ -492,7 +492,7 @@ final class FakeRust {
         w.text(key).i32(5).i32(first).i32(count).i32(defaultState).i32(flags).i32(0);
     }
 
-    // A block with property names, each followed by its values in state id order.
+    // A block with property names.
     private static void properties(Wire.Writer w, String key, Object... pairs) {
         w.text(key).i32(pairs.length / 2);
         for (int i = 0; i < pairs.length; i += 2) {
@@ -553,13 +553,13 @@ final class FakeRust {
         return fill(out, capacity, w.toBytes());
     }
 
-    /** Player menu ops as sent, player, op and the bytes. */
+    /** Player menu ops as sent. */
     static final List<Object[]> MENU_OPS = new CopyOnWriteArrayList<>();
-    /** Menu view answers by player, a closed menu when missing. */
+    /** Menu view answers by player. */
     static final Map<Integer, byte[]> MENU_VIEWS = new ConcurrentHashMap<>();
-    /** Answers the loot op, refused while unset. */
+    /** Answers the loot op. */
     static volatile UnaryOperator<byte[]> loot = request -> null;
-    /** Answers the ops that read and write containers, refused while unset. */
+    /** Answers the ops that read and write containers. */
     static volatile BiFunction<Integer, Wire.Reader, byte[]> containers = (op, request) -> null;
 
     static int playerMenu(int id, int op, MemorySegment data, int length) {
@@ -567,7 +567,7 @@ final class FakeRust {
         return 0;
     }
 
-    // The host call stub, it answers the menu view query and the advancement list.
+    // The host call stub.
     static int hostCall(int op, int world, MemorySegment in, int length, MemorySegment out, int capacity) {
         Wire.Reader request = new Wire.Reader(bytes(in, length));
         if (op == HostCall.PLAYER_DATA && request.i32() == -1 && request.i32() == 8) {

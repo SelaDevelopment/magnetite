@@ -87,7 +87,7 @@ fn can_receive(level: &dyn Level, pos: Pos, s: u32, at: Pos, event: GameEvent) -
     event.frequency() != 0 && can_activate(s)
 }
 
-/// A sensor hears a game event, true when it took it as a candidate.
+/// A sensor hears a game event.
 pub(crate) fn hear(level: &mut dyn Level, pos: Pos, e: &Emission, time: i64) -> bool {
     let s = level.block(pos);
     if is_sensor(s).is_none() {

@@ -1,4 +1,4 @@
-// Rain and snow on a column, ice forming, snow layers piling up and cauldrons filling.
+// Rain and snow on a column.
 
 use super::fluid::{FluidState, fluid_of, is_liquid_block};
 use super::util::set;
@@ -45,7 +45,7 @@ pub fn should_snow(level: &dyn Level, pos: Pos) -> bool {
     false
 }
 
-/// Rain or snow reaching a block, cauldrons fill up.
+/// Rain or snow reaching a block.
 pub fn handle_precipitation(level: &mut dyn Level, pos: Pos, s: u32, snow: bool) {
     let chance = if snow { 0.1 } else { 0.05 };
     if state::is(s, "cauldron") {

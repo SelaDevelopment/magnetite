@@ -1,4 +1,4 @@
-// World side of the ender dragon and the wither, block breaking, death rewards and boss bars.
+// World side of the ender dragon and the wither.
 
 use crate::game::Game;
 use magnetite_entity::entity_events::Who;
@@ -8,7 +8,7 @@ use magnetite_text::Component;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use uuid::Uuid;
 
-// The block a broken block leaves, the fluid it held or air.
+// The block a broken block leaves.
 fn fluid_left(state: u32) -> u32 {
     use magnetite_data::blocks::{Fluid, fluid};
     let name = match fluid(state) {
@@ -229,7 +229,7 @@ impl Game {
         if self.bs(pos) != from {
             return;
         }
-        // The block becomes the fluid it held, which plugins may forbid.
+        // The block becomes the fluid it held.
         if let Some(who) = self.changer(by)
             && magnetite_entity::entity_events::change_block(who, pos, fluid_left(from))
         {
@@ -296,25 +296,25 @@ impl Game {
 /// What the players got of the boss bar of one wither.
 #[derive(Default)]
 struct Sent {
-    // Players that have the bar now, and the look they last got.
+    // Players that have the bar now.
     shown: BTreeSet<i32>,
     look: Option<(Component, f32, i32, i32, u8)>,
     // Players that tracked the wither at the last look.
     trackers: BTreeSet<i32>,
-    // The custom name the title last followed, none before the first look.
+    // The custom name the title last followed.
     named: Option<Option<Component>>,
     // The bar id the players got.
     id: Option<Uuid>,
 }
 
-/// The boss bars of the withers in the world, the dragon fight keeps the one of the dragon.
+/// The boss bars of the withers in the world.
 #[derive(Default)]
 pub(crate) struct BossBars {
     withers: HashMap<i32, Sent>,
 }
 
 impl BossBars {
-    /// Notes a new entity, withers keep a boss bar.
+    /// Notes a new entity.
     pub(crate) fn added(&mut self, id: i32, kind: &str) {
         if kind == "minecraft:wither" {
             self.withers.entry(id).or_default();
@@ -343,7 +343,7 @@ fn custom_name(e: &crate::game::GameEntity) -> Option<Component> {
     }
 }
 
-/// Brings the bar of one wither to its players as trackers join and leave, and on a rename.
+/// Brings the bar of one wither to its players as trackers join and leave.
 pub(crate) fn sync_wither(game: &mut Game, id: i32) {
     let Some(sent) = game.boss_bars.withers.get_mut(&id) else {
         return;
@@ -454,7 +454,7 @@ fn sent_bar<'a>(
     Some((sent.id?, views.get(&p)?))
 }
 
-/// Maps the id of a dragon part to the dragon, other ids stay as they are.
+/// Maps the id of a dragon part to the dragon.
 pub(crate) fn part_owner(shared: &crate::game::Shared<'_>, target: i32) -> i32 {
     if shared.entities.published(target).is_some() {
         return target;

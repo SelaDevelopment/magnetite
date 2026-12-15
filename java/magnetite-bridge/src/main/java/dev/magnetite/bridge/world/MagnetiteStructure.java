@@ -32,7 +32,7 @@ import org.bukkit.util.BlockVector;
 import org.bukkit.util.EntityTransformer;
 import org.jspecify.annotations.Nullable;
 
-/** A structure template, writing changes back to the cache when registered. */
+/** A structure template. */
 public final class MagnetiteStructure implements Structure {
 
     private volatile StructureTemplates.Info info;
@@ -52,12 +52,12 @@ public final class MagnetiteStructure implements Structure {
         return (Map<String, Object>) m;
     }
 
-    /** Ties the structure to a key of the cache so changes reach it, or unties it with null. */
+    /** Ties the structure to a key of the cache so changes reach it. */
     void bind(@Nullable String key) {
         bound = key;
     }
 
-    /** Returns the key the structure is tied to, null when not registered. */
+    /** Returns the key the structure is tied to. */
     @Nullable String bound() {
         return bound;
     }
@@ -182,7 +182,7 @@ public final class MagnetiteStructure implements Structure {
         }
     }
 
-    // Draws palette and block integrity from the plugin random, then loot seed.
+    // Draws palette and block integrity from the plugin random.
     private StructureTemplates.@Nullable Request draw(BlockVector at, boolean includeEntities,
             StructureRotation rotation, Mirror mirror, int palette, float integrity, Random random) {
         List<List<StructureTemplates.BlockInfo>> palettes = info.palettes();
@@ -257,7 +257,7 @@ public final class MagnetiteStructure implements Structure {
         return current;
     }
 
-    // Runs the entity transformers on one entity, true when it may spawn.
+    // Runs the entity transformers on one entity.
     private static boolean allowed(LimitedRegion region, Entity entity, Collection<EntityTransformer> transformers) {
         Location at = entity.getLocation();
         boolean allowed = true;
@@ -291,7 +291,7 @@ public final class MagnetiteStructure implements Structure {
         }
     }
 
-    // Runs the transformers over the processed blocks, then places the outcome as one template.
+    // Runs the transformers over the processed blocks.
     private void placeTransformed(MagnetiteWorld world, StructureTemplates.Request request, BlockVector at,
             Collection<BlockTransformer> blockTransformers, Collection<EntityTransformer> entityTransformers) {
         StructureTemplates.Processed done = StructureTemplates.process(request);
@@ -339,7 +339,7 @@ public final class MagnetiteStructure implements Structure {
         }
     }
 
-    // A one palette template compound of final blocks, relative to the lowest corner.
+    // A one palette template compound of final blocks.
     private static Map<String, Object> compound(List<int[]> placed, List<byte @Nullable []> tiles, int[] min,
             int[] max) {
         Map<Integer, Integer> ids = new HashMap<>();
@@ -422,7 +422,7 @@ public final class MagnetiteStructure implements Structure {
                 + ", entities=" + info.entities().size() + "}";
     }
 
-    /** One palette, whose blocks are fresh unplaced states on each call. */
+    /** One palette. */
     private static final class View implements Palette {
         private final List<StructureTemplates.BlockInfo> blocks;
 

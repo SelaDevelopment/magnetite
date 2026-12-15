@@ -1,4 +1,4 @@
-// In process checks of mannequin and wither bar properties and ranged attacks, with no bots.
+// In process checks of mannequin and wither bar properties and ranged attacks.
 
 use super::super::{Val, apply, read};
 use crate::game::test_server::TestServer;
@@ -140,7 +140,7 @@ fn mannequins_keep_profile_label_hand_and_layers() {
         original.mannequin_description()
     );
     assert!(back.mannequin_immovable());
-    // An empty label hides it, which the save keeps as hide_description.
+    // An empty label hides it.
     assert!(set(&mut s, m, "description", text("")));
     assert_eq!(get(&mut s, m, "description"), Some(text("")));
     let saved =
@@ -221,7 +221,7 @@ fn withers_show_their_bar_to_trackers_and_take_plugin_changes() {
     );
     s.tick();
     assert!(bars(&mut s).contains(&BossEventOp::UpdateName(named)));
-    // A player a plugin takes off loses the bar, and a gone wither takes it from everyone.
+    // A player a plugin takes off loses the bar.
     assert!(set(&mut s, w, "bar_remove", Val::Long(i64::from(pid))));
     assert!(bars(&mut s).contains(&BossEventOp::Remove));
     assert!(set(&mut s, w, "bar_add", Val::Long(i64::from(pid))));
@@ -322,7 +322,7 @@ fn stands_fall_and_slimes_wander_unless_plugins_stop_them() {
             .filter(|g| matches!(g.key, "cube_mob_float" | "cube_mob_keep_on_jumping"))
             .all(|g| !g.running)
     );
-    // Allowed again, it hops.
+    // Allowed again.
     assert!(set(&mut s, slime, "can_wander", Val::Long(1)));
     let mut hopped = false;
     for _ in 0..100 {

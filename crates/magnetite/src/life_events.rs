@@ -1,4 +1,4 @@
-// Events of the hook table about players, their jumps, gear, shears and respawn points.
+// Events of the hook table about players.
 
 use crate::game::GameEntity;
 use crate::survival::SpawnPoint;
@@ -24,7 +24,7 @@ pub(crate) fn jump(e: &GameEntity, to: [f64; 3]) -> Option<[f64; 3]> {
     Some([a.double()?, a.double()?, a.double()?])
 }
 
-/// Asks plugins about shearing. Returns the stacks to drop, none when a plugin refuses.
+/// Asks plugins about shearing. Returns the stacks to drop.
 pub(crate) fn shear(
     player: i32,
     e: &GameEntity,
@@ -53,7 +53,7 @@ pub(crate) fn shear(
 
 /// What plugins left of a respawn point change.
 pub(crate) struct SpawnChange {
-    /// The new point, none to clear it.
+    /// The new point.
     pub point: Option<SpawnPoint>,
     /// The message for the player.
     pub notice: Option<Component>,
@@ -115,7 +115,7 @@ pub(crate) fn apply_spawn(e: &mut GameEntity, change: SpawnChange) {
     }
 }
 
-/// Forgets a respawn point whose block is gone, unless a plugin keeps it.
+/// Forgets a respawn point whose block is gone.
 pub(crate) fn lose_spawn(e: &mut GameEntity) {
     if let Some(change) = set_spawn(e.id, "PLAYER_RESPAWN", None, false) {
         apply_spawn(e, change);

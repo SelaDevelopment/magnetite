@@ -16,7 +16,7 @@ import net.minecraft.network.syncher.EntityDataSerializers;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.world.entity.Pose;
 
-/** The synched data of a player, kept level with Rust. */
+/** The synched data of a player. */
 public final class SyncedData {
 
     private static final int ENTITY_DATA = 164;
@@ -30,7 +30,7 @@ public final class SyncedData {
         this.data = data;
     }
 
-    /** Defines the values every entity has, whose own accessors are private. */
+    /** Defines the values every entity has. */
     public static void defineShared(SynchedEntityData.Builder builder, int maxAir) {
         define(builder, 0, EntityDataSerializers.BYTE, (byte) 0);
         define(builder, 1, EntityDataSerializers.INT, maxAir);
@@ -46,7 +46,7 @@ public final class SyncedData {
         builder.define(new EntityDataAccessor<>(id, type), value);
     }
 
-    /** Takes over what Rust changed since the last call, so values a plugin set stay until then. */
+    /** Takes over what Rust changed since the last call. */
     public SynchedEntityData refresh(int entityId) {
         HostCall.Result r = HostCall.call(ENTITY_DATA, 0, new Wire.Writer().i32(entityId).toBytes());
         byte[] body = r.ok() ? r.reader().bytes() : last;

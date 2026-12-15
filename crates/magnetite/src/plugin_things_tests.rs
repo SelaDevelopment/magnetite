@@ -1,4 +1,4 @@
-// In process checks of the thing state and thing items host calls, ops 129 and 130.
+// In process checks of the thing state and thing items host calls.
 
 use super::{CART_BLOCK, CART_FUEL, CLOUD_RADIUS, NEVER, NO_AGE, Prop};
 use crate::game::test_server::TestServer;
@@ -18,7 +18,7 @@ fn server(name: &str) -> TestServer {
     s
 }
 
-// Runs plugin code in the main window, with the game bound.
+// Runs plugin code in the main window.
 fn main_window<R>(s: &TestServer, f: impl FnOnce() -> R) -> R {
     crate::world_access::open(&s.game.chunks);
     crate::world_access::bind(&s.game);
@@ -27,7 +27,7 @@ fn main_window<R>(s: &TestServer, f: impl FnOnce() -> R) -> R {
     r
 }
 
-// One thing state call, the answer or the error code.
+// One thing state call.
 fn call(s: &TestServer, id: i32, key: &str, write: bool, v: Prop) -> Result<Prop, i32> {
     let mut w = WireWriter::new();
     w.int(id).str(key).int(i32::from(write));
@@ -220,7 +220,7 @@ fn writes_outside_the_main_window_wait_for_it() {
     assert_eq!(double(get(&s, arrow, "damage")), 7.0);
 }
 
-// Spawns an entity through the plugin spawn call, so it waits in the queue until the main window.
+// Spawns an entity through the plugin spawn call.
 fn plugin_spawn(s: &TestServer, kind: &str, at: [f64; 3]) -> i32 {
     let mut w = WireWriter::new();
     w.str(kind);

@@ -7,24 +7,24 @@ import org.bukkit.block.data.BlockData;
 /** A bulk block edit buffered natively and applied in P5 Commit with no Java calls or events. */
 public interface BlockBatch {
 
-    /** Returns the world the batch edits, fixed when the batch is created. */
+    /** Returns the world the batch edits. */
     World world();
 
-    /** Sets one block, throwing IllegalStateException if already applied. */
+    /** Sets one block. */
     BlockBatch set(int x, int y, int z, BlockData data);
 
-    /** Fills an inclusive box with corners in any order, throws if already applied. */
+    /** Fills an inclusive box with corners in any order. */
     BlockBatch fill(int x1, int y1, int z1, int x2, int y2, int z2, BlockData data);
 
-    /** Chooses whether neighbors get block updates, off by default for raw writes. */
+    /** Chooses whether neighbors get block updates. */
     BlockBatch physics(boolean physics);
 
-    /** Chooses when changed blocks are relit, DEFERRED by default. */
+    /** Chooses when changed blocks are relit. */
     BlockBatch lighting(LightingMode mode);
 
-    /** Returns the number of block writes buffered so far, counting every block of a fill. */
+    /** Returns the number of block writes buffered so far. */
     long size();
 
-    /** Submits the batch for the next P5 Commit, split at chunk bounds over budget. */
+    /** Submits the batch for the next P5 Commit. */
     CompletableFuture<BatchResult> apply();
 }

@@ -67,7 +67,7 @@ pub(crate) fn objective(
     Ok(o)
 }
 
-// The response rule of vanilla for counting elements, single or multiple.
+// The response rule of vanilla for counting elements.
 pub(crate) struct Tracker {
     pub(crate) total: i32,
     pub(crate) count: i32,

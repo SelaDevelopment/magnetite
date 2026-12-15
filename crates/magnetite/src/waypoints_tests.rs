@@ -4,7 +4,7 @@ use super::*;
 use crate::game::test_server::TestServer;
 use parking_lot::Mutex;
 
-// The former upkeep, every due receiver walks every source.
+// The former upkeep.
 #[derive(Default)]
 struct Plain {
     conns: HashMap<i32, HashMap<i32, (Mode, Uuid, WaypointIcon)>>,
@@ -223,7 +223,7 @@ impl Player {
         p
     }
 
-    // The square of chunks around the player, now and then with a hole, and some far ones.
+    // The square of chunks around the player.
     fn load_chunks(&mut self, rng: &mut Rng, spots: &[[i32; 2]]) {
         let c = chunk_of(self.pos);
         let radius = 2 + rng.below(3) as i32;
@@ -282,7 +282,7 @@ impl Player {
             self.receive = [6.0e7, 50.0, 300.0, 0.0][rng.below(4) as usize];
         }
         if rng.chance(3) {
-            // A fresh icon, the same value half of the time.
+            // A fresh icon.
             let next = if rng.chance(50) {
                 (*self.icon).clone()
             } else {

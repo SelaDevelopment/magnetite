@@ -11,7 +11,7 @@ use magnetite_protocol::types::MetaValue;
 use magnetite_text::Component;
 use std::collections::{HashMap, HashSet};
 
-/// Fields of the player entity record, longs in this order.
+/// Fields of the player entity record.
 pub(crate) mod rec {
     pub const FIRE: i32 = 0;
     pub const FREEZE: i32 = 1;
@@ -60,7 +60,7 @@ pub(crate) mod rec {
     pub const LEN: usize = 44;
 }
 
-/// Flag bits of the record flags field, also the bits a flag write names.
+/// Flag bits of the record flags field.
 pub(crate) mod bit {
     pub const INVULNERABLE: i64 = 1;
     pub const GLOWING: i64 = 1 << 1;
@@ -116,7 +116,7 @@ pub(crate) mod sub {
     pub const SHOULDER_RELEASE: i32 = 19;
 }
 
-/// Player actions a plugin asks for, the first value of an action call.
+/// Player actions a plugin asks for.
 pub(crate) mod act {
     pub const SWING: i32 = 0;
     pub const HEAL: i32 = 1;
@@ -154,7 +154,7 @@ pub(crate) struct PluginPlayer {
     pub freeze_locked: bool,
     /// Minus one unset, zero off and one on.
     pub visual_fire: i8,
-    /// Saturated and unsaturated regeneration ticks, then starvation ticks.
+    /// Saturated and unsaturated regeneration ticks.
     pub regen: [i32; 3],
     /// Minus one unset, zero off and one on.
     pub flying_fall_damage: i8,
@@ -176,7 +176,7 @@ pub(crate) struct PluginPlayer {
     last_spot: [f64; 5],
     /// Actions that run in the next player tick.
     pub actions: Vec<Action>,
-    /// Trades of a plugin merchant menu, with the use flag and the max uses or minus one.
+    /// Trades of a plugin merchant menu.
     pub merchant_trades: Vec<(i32, bool, i32)>,
 }
 
@@ -233,18 +233,18 @@ enum Write {
     Waypoint(Option<i32>, Option<String>),
     Shoulder(usize, Option<Compound>),
     Act(i32, Vec<i64>, Vec<u8>),
-    /// The profile properties changed, so clients see the player again.
+    /// The profile properties changed.
     Profile,
 }
 
-/// Mirrors and queued writes of the player host call, with per player client state.
+/// Mirrors and queued writes of the player host call.
 #[derive(Default)]
 pub(crate) struct PlayerOps {
     mirrors: HashMap<i32, [i64; rec::LEN]>,
     writes: Vec<(i32, Write)>,
-    /// Plugin time of a player, the ticks and whether they add to the world time.
+    /// Plugin time of a player.
     pub time: HashMap<i32, (i64, bool)>,
-    /// Plugin weather of a player, true for rain.
+    /// Plugin weather of a player.
     pub weather: HashMap<i32, bool>,
     /// Tab list order of players that a plugin moved.
     pub orders: HashMap<i32, i32>,
@@ -252,9 +252,9 @@ pub(crate) struct PlayerOps {
     told: HashSet<i32>,
     /// Statistic writes of online players.
     pub stats: Vec<crate::plugin_stats::StatWrite>,
-    /// Plugin chosen custom names, so reads after a write see them.
+    /// Plugin chosen custom names.
     names: HashMap<i32, Option<String>>,
-    /// Profile properties a plugin set, which replace those of the login.
+    /// Profile properties a plugin set.
     pub profiles: HashMap<i32, Vec<magnetite_protocol::types::Property>>,
 }
 
@@ -334,7 +334,7 @@ pub(crate) fn shows_fire(e: &GameEntity, burning: bool) -> bool {
     }
 }
 
-/// Regeneration ticks with saturation, without it and starvation ticks.
+/// Regeneration ticks with saturation.
 pub(crate) fn regen_rates(e: &GameEntity) -> [i32; 3] {
     plugin(e).map_or([10, 80, 80], |p| p.regen)
 }
@@ -359,7 +359,7 @@ pub(crate) fn persistent_flags(e: &GameEntity) -> (bool, bool) {
     plugin(e).map_or((false, false), |p| (p.invisible, p.glowing))
 }
 
-/// The health scale a plugin set, the health the client sees when full.
+/// The health scale a plugin set.
 pub(crate) fn health_scale(e: &GameEntity) -> Option<f64> {
     plugin(e).and_then(|p| p.health_scale)
 }
@@ -397,7 +397,7 @@ pub(crate) fn killer(e: &GameEntity, tick: u64) -> i32 {
     }
 }
 
-// Blocks plugin code may read in the main window, unloaded ones read as air.
+// Blocks plugin code may read in the main window.
 struct MainView(u8);
 
 impl magnetite_entity::BlockView for MainView {
@@ -412,7 +412,7 @@ impl magnetite_entity::BlockView for MainView {
     }
 }
 
-// Where the player stands, the eye block, rain and climbing.
+// Where the player stands.
 pub(crate) fn environment(g: &Game, e: &GameEntity) -> i64 {
     use magnetite_block::state as bs;
     use magnetite_data::blocks::{self, Fluid};
@@ -811,7 +811,7 @@ impl GameHost {
                 self.player_ops.lock().writes.push((id, write));
             }
             sub::ACTION => {
-                // The kind, a count of longs, the longs, then item bytes that may be empty.
+                // A count of longs.
                 let kind = r.int().ok_or(-1)?;
                 let n = r.int().ok_or(-1)?.clamp(0, 64);
                 let mut args = Vec::with_capacity(n as usize);
@@ -966,7 +966,7 @@ impl GameHost {
                 }
             }
             sub::FIREWORK => {
-                // The rocket gets its id now, so the plugin holds the entity before it spawns.
+                // The rocket gets its id now.
                 let item = crate::plugin_events::parse_item(r.bytes().ok_or(-1)?);
                 let dim = self.player_dims.read().get(&id).copied().unwrap_or(0);
                 let at = self.positions.read().get(&id).copied().ok_or(-1)?;
@@ -1355,7 +1355,7 @@ impl Game {
                 self.send_self_and_tracking(id, &packet);
             }
             act::SLOT_BREAK => {
-                // Entity events 47 to 52 break the main hand, off hand, then feet up to head.
+                // Entity events 47 to 52 break the main hand.
                 let packet = magnetite_protocol::packets::play::EntityEvent {
                     entity_id: id,
                     event: (47 + arg(0)) as i8,
@@ -1615,7 +1615,7 @@ fn apply_flag(e: &mut GameEntity, b: i64, on: bool) {
     }
 }
 
-/// Per tick plugin player work, arrows and stingers falling out, idle time and queued actions.
+/// Per tick plugin player work.
 pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let tick = ctx.shared.tick;
     let e = &mut *ctx.player;
@@ -1688,7 +1688,7 @@ pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     }
 }
 
-// Puts saved entity data on a shoulder, a parrot shows its variant there.
+// Puts saved entity data on a shoulder.
 fn set_shoulder(e: &mut GameEntity, side: usize, tag: Option<Compound>) {
     let variant = tag.as_ref().and_then(|t| {
         (t.get("id").and_then(Tag::as_str) == Some("minecraft:parrot"))
@@ -1705,7 +1705,7 @@ fn set_shoulder(e: &mut GameEntity, side: usize, tag: Option<Compound>) {
     set_meta(e, index, MetaValue::OptionalUnsignedInt(variant));
 }
 
-/// The state a respawned player starts with, the Bukkit side keeps only its health scale.
+/// The state a respawned player starts with.
 pub(crate) fn respawned(old: &PluginPlayer) -> PluginPlayer {
     // The plugin distances stay.
     PluginPlayer {
@@ -1716,7 +1716,7 @@ pub(crate) fn respawned(old: &PluginPlayer) -> PluginPlayer {
 }
 
 impl Game {
-    /// Simulation distance of a player, its own when a plugin set one.
+    /// Simulation distance of a player.
     pub(crate) fn player_sim_distance(&self, id: i32) -> i32 {
         // Safe because only the main thread calls this between stages.
         let e = unsafe { self.entities.get_shared(id) };
@@ -1739,7 +1739,7 @@ impl Game {
                 Some((at, self.player_sim_distance(id)))
             })
             .collect();
-        // Players crowd into few chunks, so distinct centers keep distance scans short.
+        // Players crowd into few chunks.
         out.sort_unstable();
         out.dedup();
         out
@@ -1751,7 +1751,7 @@ pub(crate) fn save(e: &GameEntity, tag: &mut Compound) {
     let Some(p) = plugin(e) else {
         return;
     };
-    // Vanilla entity fields first, then the Bukkit and Paper extras.
+    // Vanilla entity fields first.
     if p.invulnerable {
         tag.insert("Invulnerable".into(), Tag::Byte(1));
     }

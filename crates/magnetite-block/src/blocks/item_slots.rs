@@ -10,7 +10,7 @@ use magnetite_nbt::Tag;
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
-/// Slots of a container block entity type, none when the type is no container.
+/// Slots of a container block entity type.
 pub fn item_container_size(kind: &str) -> Option<usize> {
     Some(match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "chest" | "trapped_chest" | "copper_chest" | "barrel" | "shulker_box" => 27,
@@ -23,7 +23,7 @@ pub fn item_container_size(kind: &str) -> Option<usize> {
     })
 }
 
-// Key of the single stack of a one item container, none for those with an item list.
+// Key of the single stack of a one item container.
 fn single_key(kind: &str) -> Option<&'static str> {
     match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "decorated_pot" => Some("item"),
@@ -41,7 +41,7 @@ fn container_max(kind: &str) -> i32 {
     }
 }
 
-/// Stack in a slot of a container block entity, none past its size.
+/// Stack in a slot of a container block entity.
 pub fn container_slot(be: &BlockEntity, slot: usize) -> Option<ItemStack> {
     if slot >= item_container_size(&be.kind)? {
         return None;
@@ -49,7 +49,7 @@ pub fn container_slot(be: &BlockEntity, slot: usize) -> Option<ItemStack> {
     plugin_slot(be, slot)
 }
 
-/// Stack in a slot as plugins number them, the same slots plus the book of a lectern.
+/// Stack in a slot as plugins number them.
 pub fn plugin_slot(be: &BlockEntity, slot: usize) -> Option<ItemStack> {
     if slot >= slot_count(&be.kind)? {
         return None;
@@ -74,7 +74,7 @@ pub fn plugin_slot(be: &BlockEntity, slot: usize) -> Option<ItemStack> {
     Some(found.unwrap_or_else(ItemStack::empty))
 }
 
-/// Slots plugins see in a block entity type, the containers plus the book of a lectern.
+/// Slots plugins see in a block entity type.
 pub fn slot_count(kind: &str) -> Option<usize> {
     if kind == "minecraft:lectern" {
         return Some(1);
@@ -124,7 +124,7 @@ fn write_slot(be: &mut BlockEntity, slot: usize, item: &ItemStack) {
     be.data.insert("Items".into(), Tag::List(list));
 }
 
-/// Puts a stack in a slot of the container block at a position with the effects of its setItem, false past its size.
+/// Puts a stack in a slot of the container block at a position with the effects of its setItem.
 pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: ItemStack) -> bool {
     crate::container_loot::unpack(level, pos, None);
     let Some(kind) = level.block_entity(pos).map(|b| b.kind.clone()) else {
@@ -168,7 +168,7 @@ pub fn set_container_slot(level: &mut dyn Level, pos: Pos, slot: usize, item: It
             }
         }
         "chiseled_bookshelf" => {
-            // Only books go in, any other stack leaves the slot alone.
+            // Only books go in.
             let book =
                 !item.is_empty() && in_item_tag(item_name(&item), "minecraft:bookshelf_books");
             if !book && !item.is_empty() {

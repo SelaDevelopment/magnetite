@@ -1,4 +1,4 @@
-// Minecarts on rails with the old movement rules, which are still the default.
+// Minecarts on rails with the old movement rules.
 
 use crate::entity::{DamageSource, Effect, Entity, Explosion, Level};
 use crate::ext::{Ext, make, prop};
@@ -62,7 +62,7 @@ pub struct CartData {
     pub fuel: i32,
     /// Furnace push direction.
     pub push: Vec3,
-    /// Tnt fuse, minus one when not lit.
+    /// Tnt fuse.
     pub fuse: i32,
     /// Tnt explosion power.
     pub power: f32,
@@ -74,14 +74,14 @@ pub struct CartData {
     pub spawner: Compound,
     /// Tick of the last activator rail use.
     pub last_activated: i32,
-    /// Movement limits of the Bukkit API, with the vanilla values by default.
+    /// Movement limits of the Bukkit API.
     pub api: CartApi,
 }
 
 /// Minecart movement fields of the Bukkit API.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct CartApi {
-    /// Top speed on rails out of water, halved in water.
+    /// Top speed on rails out of water.
     pub max_speed: f64,
     /// An empty cart slows down more than a ridden one.
     pub slow_when_empty: bool,
@@ -128,7 +128,7 @@ pub const SPAWNER_KEYS: [&str; 9] = [
     "SpawnPotentials",
 ];
 
-// Text from its saved form, a plain string or a component compound.
+// Text from its saved form.
 fn text_of(t: &Tag) -> Component {
     fn json(t: &Tag) -> serde_json::Value {
         match t {
@@ -194,7 +194,7 @@ fn cart_kind(name: &str) -> Option<CartKind> {
     })
 }
 
-/// A minecart of a type name, none for other names.
+/// A minecart of a type name.
 pub fn new_minecart(
     id: i32,
     name: &str,
@@ -683,7 +683,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Activator rail effect, called while the cart is over one.
+    // Activator rail effect.
     fn activate_cart(&mut self, data: &mut CartData, on: bool, fx: &mut Vec<Effect>) {
         match data.kind {
             CartKind::Rideable if on => {
@@ -858,7 +858,7 @@ impl<P> Entity<P> {
             mth::floor(self.pos.y) as f64 + 0.5,
             mth::floor(self.pos.z) as f64 + 0.5,
         );
-        // Far ranges reach past the lease, so the game looks for itself.
+        // Far ranges reach past the lease.
         let far = !(0.0..=32.0).contains(&range);
         if far || view.nearest_player(at, range).is_some() {
             fx.push(Effect::Vehicle(VehicleOp::Spawner { cart: self.id }));
@@ -898,7 +898,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Breaks a minecart, a tnt cart may light instead.
+    /// Breaks a minecart.
     pub fn destroy_cart(&mut self, data: &mut CartData, ignites: bool, fx: &mut Vec<Effect>) {
         let speed = self.vel.horizontal_distance_sqr();
         if data.kind == CartKind::Tnt && (ignites || speed >= 0.01) {
@@ -942,7 +942,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Adds fuel to a furnace minecart, true if the item was fuel.
+    /// Adds fuel to a furnace minecart.
     pub fn add_cart_fuel(&mut self, from: Vec3) -> bool {
         let pos = self.pos;
         let Some(Ext::Cart(c)) = self.ext_mut() else {

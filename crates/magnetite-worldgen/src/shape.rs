@@ -1,4 +1,4 @@
-// Shape updates and scheduled ticks of generated blocks, with the block behaviours the game itself runs.
+// Shape updates and scheduled ticks of generated blocks.
 
 use crate::generator::Dimension;
 use magnetite_block::ticking::fluid::fluid_of;
@@ -8,7 +8,7 @@ use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 use std::collections::HashSet;
 
-/// A block or fluid tick scheduled while blocks are generated, which a new chunk runs as soon as it ticks.
+/// A block or fluid tick scheduled while blocks are generated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GenTick {
     /// Block position.
@@ -17,7 +17,7 @@ pub struct GenTick {
     pub fluid: bool,
     /// Registry id of the block or the fluid.
     pub kind: u32,
-    /// Game ticks to wait in a world that runs already, a new chunk waits for none.
+    /// Game ticks to wait in a world that runs already.
     pub delay: i32,
     /// Priority among ticks due at the same time.
     pub priority: i8,
@@ -40,7 +40,7 @@ impl GenTick {
         GenTick { delay, ..self }
     }
 
-    /// True for a tick of the same block or fluid at the same position, which waits only once.
+    /// True for a tick of the same block or fluid at the same position.
     pub fn is_same(&self, other: &GenTick) -> bool {
         self.key() == other.key()
     }
@@ -49,7 +49,7 @@ impl GenTick {
         (self.pos, self.fluid, self.kind)
     }
 
-    /// Tick of the fluid a state holds, none without fluid.
+    /// Tick of the fluid a state holds.
     pub fn fluid(pos: [i32; 3], state: u32) -> Option<GenTick> {
         Some(GenTick {
             pos,
@@ -67,7 +67,7 @@ impl GenTick {
     }
 }
 
-/// Ticks of one chunk in the order they were asked for, each one once.
+/// Ticks of one chunk in the order they were asked for.
 #[derive(Debug, Clone, Default)]
 pub struct GenTicks {
     list: Vec<GenTick>,
@@ -93,11 +93,11 @@ impl GenTicks {
     }
 }
 
-/// The blocks around a shape update, which also takes the ticks the update asks for.
+/// The blocks around a shape update.
 pub trait ShapeWorld {
     /// Block state at a position.
     fn block_at(&self, pos: [i32; 3]) -> u32;
-    /// Writes a state its neighbours gave it, which keeps the block entity.
+    /// Writes a state its neighbours gave it.
     fn reshape(&mut self, pos: [i32; 3], state: u32);
     /// Schedules a tick.
     fn schedule(&mut self, tick: GenTick);
@@ -109,7 +109,7 @@ pub trait ShapeWorld {
     fn dimension(&self) -> Dimension;
 }
 
-// Gives the block behaviours the part of a level a shape update touches, everything else does nothing.
+// Gives the block behaviours the part of a level a shape update touches.
 struct Updated<'a>(&'a mut dyn ShapeWorld);
 
 impl Level for Updated<'_> {
@@ -227,7 +227,7 @@ pub struct Cells {
 }
 
 impl Cells {
-    /// Empty cells between two corners, both included.
+    /// Empty cells between two corners.
     pub fn new(min: [i32; 3], max: [i32; 3]) -> Cells {
         let size = [0, 1, 2].map(|i| max[i] - min[i] + 1);
         Cells {
@@ -237,7 +237,7 @@ impl Cells {
         }
     }
 
-    /// Empty cells around positions, none without any.
+    /// Empty cells around positions.
     pub fn around(all: impl Iterator<Item = [i32; 3]>) -> Option<Cells> {
         let (min, max) = all.fold(None, |bounds, at| {
             let (min, max) = bounds.unwrap_or((at, at));
@@ -260,7 +260,7 @@ impl Cells {
         self.index(at).is_some()
     }
 
-    /// Fills a cell, nothing outside the box.
+    /// Fills a cell.
     pub fn fill(&mut self, at: [i32; 3]) {
         if let Some(i) = self.index(at) {
             self.bits[i] = true;
@@ -272,10 +272,10 @@ impl Cells {
         self.index(at).is_some_and(|i| self.bits[i])
     }
 
-    /// Faces between a filled and an empty cell in the order vanilla walks them, with the filled cell.
+    /// Faces between a filled and an empty cell in the order vanilla walks them.
     pub fn faces(&self) -> Vec<([i32; 3], Dir)> {
         let mut out = Vec::new();
-        // Axes of the two outer loops and of the walked line, with the directions back and forth along it.
+        // Axes of the two outer loops and of the walked line.
         let walks = [
             ([0, 1, 2], Dir::North, Dir::South),
             ([2, 0, 1], Dir::Down, Dir::Up),

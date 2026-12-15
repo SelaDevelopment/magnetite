@@ -98,7 +98,7 @@ impl Behaviour for FlowerPot {
 /// Composters.
 pub struct Composter;
 
-/// Chance in percent that an item raises a composter, none for items that do not compost.
+/// Chance in percent that an item raises a composter.
 pub fn compost_chance(item: i32) -> Option<i32> {
     let v = magnetite_data::item_components::by_id(item, "minecraft:compostable")?;
     let layers = v.get("layers")?.as_str()?;

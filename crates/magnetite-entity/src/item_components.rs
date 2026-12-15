@@ -181,7 +181,7 @@ fn sound_from_nbt(t: &Tag) -> Option<Holder<SoundDef>> {
     }
 }
 
-// A sound field that may be left out, None when it is there but not a sound.
+// A sound field that may be left out.
 fn optional_sound(c: &Compound, key: &str) -> Option<Option<Holder<SoundDef>>> {
     match c.get(key) {
         Some(t) => sound_from_nbt(t).map(Some),
@@ -346,7 +346,7 @@ fn lines_from_nbt(t: &Tag) -> Option<SignLines> {
     Some(SignLines(c.try_into().ok()?))
 }
 
-/// Saved form of a component that stores a plain id, none when the name is not handled here.
+/// Saved form of a component that stores a plain id.
 pub(crate) fn int_to_nbt(n: &str, i: i32) -> Option<Tag> {
     Some(match n {
         "villager_food" => Tag::Compound(pairs(vec![("nutrition", Tag::Int(i))])),

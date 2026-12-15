@@ -31,7 +31,7 @@ impl Game {
         unsafe { self.entities.get_shared(id) }
     }
 
-    /// Height of a heightmap in a column, one above the topmost matching block.
+    /// Height of a heightmap in a column.
     pub(crate) fn cmd_height(&self, map: &str, x: i32, z: i32) -> Option<i32> {
         let cell = self.chunks.get(&ChunkPos::new(x >> 4, z >> 4))?;
         // Safe because commands run in the main window while no stage holds chunks.
@@ -64,7 +64,7 @@ impl Game {
         Some(bottom)
     }
 
-    /// Block state at a position, none when the chunk is not loaded.
+    /// Block state at a position.
     pub(crate) fn cmd_block(&self, pos: [i32; 3]) -> Option<u32> {
         let cell = self.chunks.get(&ChunkPos::new(pos[0] >> 4, pos[2] >> 4))?;
         // Safe because commands run in the main window while no stage holds chunks.
@@ -77,7 +77,7 @@ impl Game {
         crate::world_tick::biome_at(&self.chunks, pos).map(|b| b.name.clone())
     }
 
-    /// Replaces the saved data of a non player entity, keeping its identity.
+    /// Replaces the saved data of a non player entity.
     pub(crate) fn cmd_set_entity_nbt(&mut self, id: i32, tag: &Compound) -> bool {
         let Some(e) = self.entities.get(id) else {
             return false;
@@ -184,7 +184,7 @@ impl Game {
         Some(id)
     }
 
-    /// Concrete slot names for a slot or wildcard, the ones the holder has.
+    /// Concrete slot names for a slot or wildcard.
     pub(crate) fn cmd_slot_names(&self, holder: &SlotHolder, spec: &str) -> Option<Vec<String>> {
         use magnetite_entity::slot_source::{slot_range, slot_range_names};
         let owner = owner_of(holder);
@@ -217,7 +217,7 @@ impl Game {
         self.slot_nbt(owner_of(holder), n)
     }
 
-    /// Puts a stack into a named single slot, none empties it.
+    /// Puts a stack into a named single slot.
     pub(crate) fn cmd_put_slot(
         &mut self,
         holder: &SlotHolder,
@@ -326,7 +326,7 @@ impl Game {
         self.outbox.push(crate::view::Outgoing::Tracking(id, bytes));
     }
 
-    /// Starts or ends a spectator camera, false when the target is gone.
+    /// Starts or ends a spectator camera.
     pub(crate) fn cmd_spectate(&mut self, player: i32, target: Option<i32>) -> bool {
         let at = match target {
             Some(t) => match self.peek(t).filter(|e| e.is_alive() && !e.removed) {
@@ -346,7 +346,7 @@ impl Game {
             if dim == self.dim_of(player) {
                 self.teleport_entity(player, Vec3::from_array(pos));
             } else {
-                // The camera may sit in another dimension, the player follows it there.
+                // The camera may sit in another dimension.
                 let rot = self.peek(player).map(|e| [e.yaw, e.pitch]);
                 if !self.teleport_dimension(player, crate::dimension::name(dim), pos, rot) {
                     return false;
@@ -365,7 +365,7 @@ impl Game {
 }
 
 impl Game {
-    /// Sets the block biomes in a region, returns how many changed.
+    /// Sets the block biomes in a region.
     pub(crate) fn cmd_fill_biome(
         &mut self,
         min: [i32; 3],
@@ -472,7 +472,7 @@ pub(crate) fn norm_id(s: &str) -> String {
 }
 
 impl Game {
-    /// Finds the nearest structure, biome or point of interest, none when there is none.
+    /// Finds the nearest structure, biome or point of interest.
     pub(crate) fn cmd_locate(
         &self,
         kind: &str,
@@ -536,7 +536,7 @@ impl Game {
         None
     }
 
-    // The closest point of interest of a type or tag within 256 blocks, from the poi index.
+    // The closest point of interest of a type or tag within 256 blocks.
     fn locate_poi(&self, id: &str, origin: [i32; 3]) -> Option<([i32; 3], String)> {
         let wanted = |t: &magnetite_data::poi::PoiType| match id.strip_prefix('#') {
             Some(tag) => magnetite_command::cond::in_tag("point_of_interest_type", tag, &t.name),
@@ -547,7 +547,7 @@ impl Game {
     }
 }
 
-/// An entity with its gear, luck and slots, for the loot of the kill or block break it makes.
+/// An entity with its gear, luck and slots.
 pub(crate) fn killer_gear(e: &GameEntity) -> magnetite_entity::loot::KillerGear {
     crate::combat::gear_of(e, &crate::combat::loot_of(e))
 }
@@ -648,7 +648,7 @@ impl Game {
 }
 
 impl Game {
-    /// Handles the game rule screen packets of an operator, queued as internal command lines.
+    /// Handles the game rule screen packets of an operator.
     pub(crate) fn client_rules(&mut self, id: i32, line: &str) {
         use magnetite_command::rules::{GameRules, index_of};
         let Some(v) = self.views.get(&id) else { return };
@@ -735,7 +735,7 @@ pub(crate) fn rule_packet(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>, id: i
 }
 
 impl Game {
-    /// Places a feature, structure or template for the place command, errors with a language key.
+    /// Places a feature, structure or template for the place command.
     pub(crate) fn cmd_place(
         &mut self,
         op: &magnetite_command::server::PlaceOp,
@@ -753,7 +753,7 @@ impl Game {
                     ChunkPos::new(c.x - 1, c.z - 1),
                     ChunkPos::new(c.x + 1, c.z + 1),
                 )?;
-                // Wells, fossils and springs made of templates read the generator of the world.
+                // Wells.
                 let _scope = crate::gm_blocks::jigsaw::generator(self)
                     .map(magnetite_worldgen::feature::GeneratorScope::enter);
                 if self.place_feature(id, *pos) {
@@ -780,7 +780,7 @@ impl Game {
         }
     }
 
-    // Vanilla PlaceCommand.checkLoaded asks for y zero, so a world without y zero never passes.
+    // Vanilla PlaceCommand.checkLoaded asks for y zero.
     fn place_loaded(&self, a: ChunkPos, b: ChunkPos) -> Result<(), &'static str> {
         let zero = crate::dimension::in_build_height(self.dims.active, 0);
         for x in a.x.min(b.x)..=a.x.max(b.x) {
@@ -965,7 +965,7 @@ impl Game {
         Ok(())
     }
 
-    // Stores block entities and entities of a placement, then relights and resends the chunks.
+    // Stores block entities and entities of a placement.
     pub(crate) fn finish_placed(
         &mut self,
         touched: &[ChunkPos],
@@ -1013,7 +1013,7 @@ impl Game {
     }
 }
 
-/// Nearest structure of a name or tag around a block, any thread may call it.
+/// Nearest structure of a name or tag around a block.
 pub(crate) fn locate_structure_in(
     generator: &magnetite_worldgen::WorldGenerator,
     id: &str,

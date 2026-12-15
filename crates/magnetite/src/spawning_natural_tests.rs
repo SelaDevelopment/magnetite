@@ -1,4 +1,4 @@
-// Natural spawning in a running flat world, the spawn cost charges and the structure lists.
+// Natural spawning in a running flat world.
 
 use super::*;
 use crate::game::Shared;
@@ -19,7 +19,7 @@ fn world(name: &str) -> (TestServer, i32) {
     (s, id)
 }
 
-// The mobs the spawner of every tile near the player makes on a tick, not yet in the world.
+// The mobs the spawner of every tile near the player makes on a tick.
 fn natural(s: &mut TestServer, pid: i32, tick: u64) -> Vec<NewMob> {
     let g = &mut s.game;
     g.tick = tick;
@@ -99,7 +99,7 @@ fn night_monsters_keep_their_distance_and_their_rules() {
             "{:?} near the spawn",
             m.pos
         );
-        // Husks need the desert and strays the snow, the plains have neither.
+        // Husks need the desert and strays the snow.
         assert!(m.kind.name != "minecraft:husk" && m.kind.name != "minecraft:stray");
     }
     // Day light keeps monsters away from the open grass.
@@ -157,7 +157,7 @@ fn spawn_costs_count_every_unkept_mob_in_cost_biomes() {
     let at = s.game.entities.get(pid).expect("player").pos;
     let skeleton = entities::by_name("minecraft:skeleton").expect("skeleton");
     let zombie = entities::by_name("minecraft:zombie").expect("zombie");
-    // Skeletons near and far, one kept by a name, and a zombie that costs nothing here.
+    // Skeletons near and far.
     let mut add = |dx: f64, kind: &'static EntityTypeInfo, keep: bool| {
         let p = Vec3::new(at.x + dx, at.y, at.z + 3.0);
         let mut m = new_mob(0, kind, p, Rng::new(dx as u64)).expect("mob");
@@ -182,7 +182,7 @@ fn spawn_costs_count_every_unkept_mob_in_cost_biomes() {
         .iter()
         .any(|c| (c.0[0] - at.x.floor() as i32).abs() >= 89);
     assert!(far, "a skeleton ninety blocks away counts too");
-    // The budget keeps a new skeleton off the near one, far spots stay open.
+    // The budget keeps a new skeleton off the near one.
     let near = [
         at.x.floor() as i32 + 5,
         at.y.floor() as i32,
@@ -213,7 +213,7 @@ fn spawn_costs_count_every_unkept_mob_in_cost_biomes() {
     assert!(!within_budget(&level, &s.game.mob_spawn, skeleton.id, next));
 }
 
-/// A level that is soul sand valley everywhere, for the spawn cost lookups.
+/// A level that is soul sand valley everywhere.
 struct Valley {
     facts: Facts,
 }
@@ -294,7 +294,7 @@ fn structures_override_the_lists_even_when_empty() {
         structure_spawns(&get, [5, 120, 5], MONSTER).is_none(),
         "above the piece"
     );
-    // A swamp hut brings its witch, a fortress its enemies, other categories stay the biome's.
+    // A swamp hut brings its witch.
     let hut = structure_chunk("minecraft:swamp_hut");
     let get = |p: ChunkPos| (p == ChunkPos::new(0, 0)).then_some(&hut);
     let witch = structure_spawns(&get, [5, 10, 5], MONSTER).expect("hut monsters");

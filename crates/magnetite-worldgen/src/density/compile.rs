@@ -71,7 +71,7 @@ pub fn load_normal_noise(name: &str) -> Res<NormalNoise> {
 }
 
 impl Compiler {
-    /// New compiler for a seed, random algorithm and the min y, height and sea level that vertical anchors resolve against.
+    /// New compiler for a seed.
     pub fn new(seed: i64, legacy: bool, anchors: [i32; 3]) -> Self {
         let factory = Random::new(legacy, seed).fork_positional();
         Self {

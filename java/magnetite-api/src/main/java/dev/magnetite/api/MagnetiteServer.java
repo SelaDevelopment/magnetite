@@ -20,7 +20,7 @@ public interface MagnetiteServer {
     /** Returns the world data version of the Minecraft release the server speaks. */
     int dataVersion();
 
-    /** Returns the tick in progress, or the last completed tick between ticks. */
+    /** Returns the tick in progress. */
     long currentTick();
 
     /** Returns thread and lease introspection. */
@@ -38,6 +38,6 @@ public interface MagnetiteServer {
     /** Returns tick, phase, tile and plugin metrics. */
     MetricsService metrics();
 
-    /** Starts a native bulk block edit in a world, callable from any thread. */
+    /** Starts a native bulk block edit in a world. */
     BlockBatch blockBatch(World world);
 }

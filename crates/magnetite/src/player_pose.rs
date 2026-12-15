@@ -1,4 +1,4 @@
-// The flags and the pose others see a player in, and the size that goes with it.
+// The flags and the pose others see a player in.
 
 use crate::game::GameEntity;
 use crate::host::flag;
@@ -26,7 +26,7 @@ pub(crate) fn gliding(e: &GameEntity) -> bool {
     matches!(e.meta.get(entity::DATA_SHARED_FLAGS_ID.index), Some(MetaValue::Byte(b)) if *b < 0)
 }
 
-/// Starts or stops gliding unless a plugin cancels it, its client then gets the old state again.
+/// Starts or stops gliding unless a plugin cancels it.
 pub(crate) fn set_gliding(e: &mut GameEntity, on: bool) {
     if gliding(e) == on {
         return;
@@ -57,7 +57,7 @@ pub(crate) fn set_pose(e: &mut GameEntity, pose: i32) {
     }
 }
 
-// Sprinting under water starts a swim, which goes on while the player sprints in water.
+// Sprinting under water starts a swim.
 fn swims(e: &GameEntity, view: &impl BlockView, flying: bool) -> bool {
     if flying || !e.in_water || e.vehicle.is_some() || e.player().is_none_or(|p| !p.sprinting) {
         return false;

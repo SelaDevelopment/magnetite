@@ -28,19 +28,19 @@ import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.craftbukkit.util.CraftMagicNumbers;
 import org.jspecify.annotations.Nullable;
 
-/** The Minecraft level of a world, which asks the Bukkit world for what Rust keeps. */
+/** The Minecraft level of a world. */
 public final class WorldLevel extends ServerLevel {
 
     private CraftWorld bukkit;
     private RegistryAccess known;
 
-    // Never runs, the bridge allocates levels without a constructor.
+    // Never runs.
     private WorldLevel() {
         super(null, null, null, null, null, null, null, false);
         throw new IllegalStateException();
     }
 
-    /** Returns the level of a world, made again only when the registries changed. */
+    /** Returns the level of a world. */
     public static ServerLevel current(CraftWorld world, @Nullable ServerLevel last) {
         RegistryAccess registries = VanillaRuntime.registries();
         if (last instanceof WorldLevel level && level.known == registries) {
@@ -92,7 +92,7 @@ public final class WorldLevel extends ServerLevel {
         return FeatureFlags.DEFAULT_FLAGS;
     }
 
-    /** Returns an id from the counter of Rust, for entities plugins make only for packets. */
+    /** Returns an id from the counter of Rust. */
     @Override
     public int getNextEntityId() {
         return CraftMagicNumbers.INSTANCE.nextEntityId(bukkit);

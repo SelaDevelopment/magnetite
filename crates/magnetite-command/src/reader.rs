@@ -74,7 +74,7 @@ impl<'a> Reader<'a> {
         }
     }
 
-    /// Reads up to the next space, keeping brackets and quotes together.
+    /// Reads up to the next space.
     pub fn token(&mut self) -> &'a str {
         let start = self.pos;
         let mut depth = 0i32;

@@ -186,7 +186,7 @@ impl GameEvent {
         tag.bits() & (1 << self as u64) != 0
     }
 
-    /// Vibration frequency from one to fifteen, zero for events without one.
+    /// Vibration frequency from one to fifteen.
     pub fn frequency(self) -> i32 {
         use GameEvent::*;
         match self {
@@ -225,12 +225,12 @@ pub fn redstone_strength(distance: f32, radius: i32) -> i32 {
     (15 - mth::floor(scale * distance as f64)).max(1)
 }
 
-/// The entity that caused an event, with the facts listeners check.
+/// The entity that caused an event.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Source {
     /// Network id.
     pub id: i32,
-    /// UUID, saved with vibrations.
+    /// UUID.
     pub uuid: Uuid,
     /// Entity type registry id.
     pub kind: u32,
@@ -238,13 +238,13 @@ pub struct Source {
     pub living: bool,
     /// Spectating player.
     pub spectator: bool,
-    /// Sneaking, so quiet events are ignored.
+    /// Sneaking.
     pub careful: bool,
     /// Wardens and wool items make no vibrations.
     pub dampens: bool,
     /// A warden may target it.
     pub targetable: bool,
-    /// The player behind it, itself, its rider, its shooter or its thrower.
+    /// The player behind it.
     pub player: Option<i32>,
     /// Shooter of a projectile.
     pub owner: Option<(i32, Uuid)>,
@@ -252,12 +252,12 @@ pub struct Source {
     pub xp_reward: i32,
     /// Experience orbs this entity drops on death unless a catalyst takes them.
     pub xp_drop: i32,
-    /// Only the id is known, the game fills in the rest before delivery.
+    /// Only the id is known.
     pub unresolved: bool,
 }
 
 impl Source {
-    /// Source known only by id, resolved by the game before listeners hear it.
+    /// Source known only by id.
     pub fn by_id(id: i32) -> Self {
         Self {
             id,
@@ -367,7 +367,7 @@ fn state_table(tag: &str) -> Vec<bool> {
         .collect()
 }
 
-/// True for wool, which stops vibrations passing through.
+/// True for wool.
 pub fn occludes(state: u32) -> bool {
     static T: OnceLock<Vec<bool>> = OnceLock::new();
     T.get_or_init(|| state_table("minecraft:occludes_vibration_signals"))
@@ -376,7 +376,7 @@ pub fn occludes(state: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// True for wool blocks, carpets, slabs and stairs, which make no vibrations when changed.
+/// True for wool blocks, carpets, slabs and stairs.
 pub fn dampens(state: u32) -> bool {
     static T: OnceLock<Vec<bool>> = OnceLock::new();
     T.get_or_init(|| state_table("minecraft:dampens_vibrations"))
@@ -385,7 +385,7 @@ pub fn dampens(state: u32) -> bool {
         .unwrap_or(false)
 }
 
-/// True for items that make an item entity silent, the wool family.
+/// True for items that make an item entity silent.
 pub fn item_dampens(item: i32) -> bool {
     magnetite_data::network::tags()
         .get("minecraft:item")
@@ -393,7 +393,7 @@ pub fn item_dampens(item: i32) -> bool {
         .is_some_and(|ids| ids.contains(&item))
 }
 
-// Vanilla traverseBlocks, true when a block on the line matches.
+// True when a block on the line matches.
 fn line_hits(block: &impl Fn([i32; 3]) -> u32, from: [f64; 3], to: [f64; 3]) -> bool {
     if from == to {
         return false;
@@ -539,7 +539,7 @@ fn handle_of(c: &Compound, key: &str, id_key: &str) -> Option<(i32, Uuid)> {
 }
 
 impl VibrationInfo {
-    /// Saved form, the vanilla fields plus the network ids of this session.
+    /// Saved form.
     pub fn to_nbt(&self) -> Compound {
         let mut c = Compound::new();
         c.insert("game_event".into(), Tag::String(self.event.name()));
@@ -636,14 +636,14 @@ impl Vibrations {
         }
         c.insert("selector".into(), Tag::Compound(sel));
         c.insert("event_delay".into(), Tag::Int(self.travel));
-        // Vanilla ignores this key, it keeps a sent particle from being sent again each tick.
+        // Vanilla ignores this key.
         if !self.reload {
             c.insert("particle_sent".into(), Tag::Byte(1));
         }
         c
     }
 
-    /// Reads the saved form, a vibration loaded from vanilla data resends its particle.
+    /// Reads the saved form.
     pub fn from_nbt(c: &Compound) -> Self {
         let current = c
             .get("event")
@@ -669,7 +669,7 @@ impl Vibrations {
         }
     }
 
-    /// Reads the listener compound of saved data, a fresh state when there is none.
+    /// Reads the listener compound of saved data.
     pub fn read(data: &Compound) -> Self {
         data.get("listener")
             .and_then(Tag::as_compound)
@@ -682,7 +682,7 @@ impl Vibrations {
         data.insert("listener".into(), Tag::Compound(self.to_nbt()));
     }
 
-    /// Adds a candidate heard this tick, closer or more frequent ones win.
+    /// Adds a candidate heard this tick.
     pub fn add_candidate(&mut self, v: VibrationInfo, tick: i64) {
         let replace = match &self.candidate {
             None => true,
@@ -720,7 +720,7 @@ impl Vibrations {
         );
     }
 
-    /// One tick of the vibration ticker, ready says whether the chunks around the listener tick.
+    /// One tick of the vibration ticker.
     pub fn tick(&mut self, time: i64, dest: [f64; 3], ready: impl FnOnce() -> bool) -> TickOut {
         let mut out = TickOut::default();
         if self.current.is_none()
@@ -854,10 +854,10 @@ impl<P> Entity<P> {
     }
 }
 
-/// Distances an entity walked and flew, for step and flap events.
+/// Distances an entity walked and flew.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Walk {
-    /// Distance walked, scaled.
+    /// Distance walked.
     pub move_dist: f32,
     /// Distance moved in any direction.
     pub fly_dist: f32,
@@ -867,11 +867,11 @@ pub struct Walk {
     pub next_flap: f32,
     /// Wing speed of chickens and parrots.
     pub flap_speed: f32,
-    /// Touched water last tick, for splashes.
+    /// Touched water last tick.
     pub was_in_water: bool,
-    /// A crouching player, set by the game before a player move.
+    /// A crouching player.
     pub crouching: bool,
-    /// A swimming player, set by the game before a player move.
+    /// A swimming player.
     pub swimming: bool,
     /// Ticks of elytra flight.
     pub glide: u32,
@@ -1007,7 +1007,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Vanilla vibrationAndSoundEffectsFromBlock, true when the block made a step.
+    // True when the block made a step.
     fn step_from(
         &mut self,
         view: &impl crate::physics::BlockView,
@@ -1107,7 +1107,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Sends a sound of this entity, players hear their own steps on their client.
+    // Sends a sound of this entity.
     fn entity_sound(&mut self, name: &str, volume: f32, pitch: f32, fx: &mut Vec<Effect>) {
         let source = if self.is_player() {
             crate::sound::PLAYERS
@@ -1184,7 +1184,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Vanilla waterSwimSound, louder with speed.
+    // Louder with speed.
     fn swim_sound(&mut self, fx: &mut Vec<Effect>) {
         let v = self.vel;
         let k = if self.vehicle.is_some() { 0.4 } else { 0.35 };
@@ -1204,7 +1204,7 @@ impl<P> Entity<P> {
         self.entity_sound(&name, speed, pitch, fx);
     }
 
-    // Vanilla playAmethystStepSound, the chime grows louder while walking on crystal.
+    // The chime grows louder while walking on crystal.
     fn crystal_chime(&mut self, fx: &mut Vec<Effect>) {
         let since = self.age.saturating_sub(self.walk.crystal_tick) as i32;
         let i = (self.walk.crystal * 0.997f32.powi(since) + 0.07).min(1.0);
@@ -1215,7 +1215,7 @@ impl<P> Entity<P> {
         self.walk.crystal_tick = self.age;
     }
 
-    /// Hit ground and splash events after a move, landed is the fall distance on landing.
+    /// Hit ground and splash events after a move.
     pub fn landing_events(
         &mut self,
         view: &impl crate::physics::BlockView,
@@ -1245,7 +1245,7 @@ pub fn entity_listener_radius(kind: &str) -> Option<i32> {
 }
 
 impl<P> Entity<P> {
-    /// A mob ate, a sheep regrows its wool and a lamb grows up.
+    /// A mob ate.
     pub fn ate(&mut self, fx: &mut Vec<Effect>) {
         self.game_event(GameEvent::Eat, fx);
         let Some(m) = self.mob_mut() else {
@@ -1266,12 +1266,12 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Where the entity listens from, its eyes.
+    /// Where the entity listens from.
     pub fn listener_pos(&self) -> [f64; 3] {
         [self.pos.x, self.pos.y + self.eye_height(), self.pos.z]
     }
 
-    /// A listening entity hears a game event, true when it took it.
+    /// A listening entity hears a game event.
     pub fn hear_game_event(
         &mut self,
         e: &Emission,
@@ -1288,7 +1288,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Both allay listeners, the jukebox one and the note block vibration one.
+    // Both allay listeners.
     fn allay_hear(
         &mut self,
         e: &Emission,
@@ -1316,7 +1316,7 @@ impl<P> Entity<P> {
         heard
     }
 
-    // Vibration ticker of an allay, a note block it hears becomes its delivery point.
+    // Vibration ticker of an allay.
     pub(crate) fn allay_vibrations(
         &mut self,
         level: &impl crate::entity::Level,

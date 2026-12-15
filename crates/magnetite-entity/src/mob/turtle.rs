@@ -10,7 +10,7 @@ use magnetite_data::blocks::{self, Fluid};
 use magnetite_data::entity_data::turtle::{HAS_EGG, LAYING_EGG};
 use magnetite_protocol::types::MetaValue;
 
-/// Sea level the travel goal keeps under, the one the block side uses.
+/// Sea level the travel goal keeps under.
 const SEA_LEVEL: i32 = 63;
 
 /// Sound source of blocks.
@@ -23,7 +23,7 @@ pub struct Home {
     pub pos: [i32; 3],
     /// Heading home to lay eggs or after wandering off.
     pub going_home: bool,
-    /// Ticks spent digging, zero when not laying.
+    /// Ticks spent digging.
     pub lay_counter: i32,
     /// Far block a travelling turtle swims toward.
     pub travel: Option<[i32; 3]>,
@@ -48,7 +48,7 @@ fn reduced(ticks: i32) -> i32 {
     (ticks + 1) / 2
 }
 
-// Vanilla closerToCenterThan, the block center lies within a distance.
+// The block center lies within a distance.
 fn near_center(p: [i32; 3], to: Vec3, dist: f64) -> bool {
     Vec3::from_array(center(p)).distance_sqr(to) < dist * dist
 }
@@ -61,7 +61,7 @@ fn is_sand(level: &impl Level, p: [i32; 3]) -> bool {
     super::control::in_block_tag(level.block(p[0], p[1], p[2]), "minecraft:sand")
 }
 
-// Vanilla TurtleEggBlock onSand, the block below is sand.
+// The block below is sand.
 fn on_sand(level: &impl Level, p: [i32; 3]) -> bool {
     is_sand(level, [p[0], p[1] - 1, p[2]])
 }
@@ -122,7 +122,7 @@ impl TurtleGoal {
     }
 }
 
-// Search range, vertical start and recalculation period of a move to block goal.
+// Search range.
 fn search(g: &TurtleGoal) -> (i32, i32, i32) {
     match g {
         TurtleGoal::GoToWater(_) => (24, -1, 160),
@@ -139,7 +139,7 @@ fn valid_target(g: &TurtleGoal, level: &impl Level, p: [i32; 3]) -> bool {
     }
 }
 
-// Vanilla findNearestBlock, rings outward one layer at a time.
+// Rings outward one layer at a time.
 fn find_block<P>(e: &Entity<P>, g: &TurtleGoal, level: &impl Level) -> Option<[i32; 3]> {
     let (range, v_start, _) = search(g);
     let m = containing(e.pos.to_array());
@@ -164,7 +164,7 @@ fn find_block<P>(e: &Entity<P>, g: &TurtleGoal, level: &impl Level) -> Option<[i
     None
 }
 
-// Path cost a turtle sees in a block, water and danger.
+// Path cost a turtle sees in a block.
 fn has_malus(level: &impl Level, p: [i32; 3]) -> bool {
     let s = level.block(p[0], p[1], p[2]);
     !blocks::collision_boxes(s).is_empty()
@@ -177,7 +177,7 @@ fn has_malus(level: &impl Level, p: [i32; 3]) -> bool {
         })
 }
 
-// Vanilla Turtle getWalkTargetValue, water away from home, then sand, then light.
+// Water away from home.
 fn walk_value(going_home: bool, level: &impl Level, p: [i32; 3]) -> f64 {
     if !going_home && blocks::fluid(level.block(p[0], p[1], p[2])) == Fluid::Water {
         return 10.0;
@@ -217,7 +217,7 @@ fn pos_towards<P>(
         if p[1] < min_y || p[1] > max_y {
             continue;
         }
-        // A travelling turtle stops only in water, else on anything but air.
+        // A travelling turtle stops only in water.
         let stable = if travelling {
             is_block(level.block(p[0], p[1], p[2]), "minecraft:water")
         } else {
@@ -278,7 +278,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Drops the scute a turtle owes when mobs drop loot, from the turtle grow gift table.
+    // Drops the scute a turtle owes when mobs drop loot.
     pub(crate) fn turtle_grow_drop(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.turtle_scute_now(level.mob_drops(), fx);
     }
@@ -386,7 +386,7 @@ pub(crate) fn can_use<P>(g: &mut TurtleGoal, e: &mut Entity<P>, level: &impl Lev
     if !ready {
         return false;
     }
-    // Vanilla MoveToBlockGoal canUse, a search every ten to twenty seconds.
+    // A search every ten to twenty seconds.
     let next = match g {
         TurtleGoal::LayEgg(m) | TurtleGoal::GoToWater(m) => m.next_start,
         _ => 0,
@@ -563,7 +563,7 @@ pub(crate) fn tick<P>(
     }
 }
 
-// Vanilla TurtleLayEggGoal tick after the walk, digging then laying the eggs.
+// Vanilla TurtleLayEggGoal tick after the walk.
 fn lay_egg_tick<P>(m: MoveToBlock, e: &mut Entity<P>, level: &impl Level, fx: &mut Vec<Effect>) {
     if e.in_water || !m.reached {
         return;
@@ -579,7 +579,7 @@ fn lay_egg_tick<P>(m: MoveToBlock, e: &mut Entity<P>, level: &impl Level, fx: &m
         let eggs = e.rng.next_int(4) + 1;
         let state = blocks::by_name("turtle_egg")
             .and_then(|b| b.state_with(&[("eggs", &eggs.to_string()), ("hatch", "0")]));
-        // A turtle needs leave to lay, and without it lays nothing and makes no sound.
+        // A turtle needs leave to lay.
         let who = crate::entity_events::Who::of(e);
         let allowed = state.filter(|&s| !crate::entity_events::change_block(who, egg, s));
         if allowed.is_some()

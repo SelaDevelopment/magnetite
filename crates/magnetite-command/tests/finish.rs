@@ -348,7 +348,7 @@ fn perf_report_zip_and_errors() {
 }
 
 fn zip_names(f: std::fs::File) -> Vec<String> {
-    // The zip central directory lists names after a fixed header, read without the zip crate.
+    // The zip central directory lists names after a fixed header.
     use std::io::Read;
     let mut b = Vec::new();
     let mut f = f;

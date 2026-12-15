@@ -20,7 +20,7 @@ import org.bukkit.scoreboard.Score;
 import org.bukkit.scoreboard.Scoreboard;
 import org.jspecify.annotations.Nullable;
 
-/** An objective of a scoreboard. Scores are stored per entry, changes reach the viewers. */
+/** An objective of a scoreboard. Scores are stored per entry. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteObjective extends AbstractObjective {
 

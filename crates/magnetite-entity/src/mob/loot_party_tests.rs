@@ -1,4 +1,4 @@
-// Slots entries of mob loot that reach the attacker, the direct attacker and the last player.
+// Slots entries of mob loot that reach the attacker.
 
 use super::*;
 use crate::entity::spawned;

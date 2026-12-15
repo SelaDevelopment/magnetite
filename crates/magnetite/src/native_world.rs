@@ -1,4 +1,4 @@
-// Worlds and block lookup for native plugins, on top of the same host calls the Java bridge uses.
+// Worlds and block lookup for native plugins.
 
 use crate::host::GameHost;
 use crate::world_access::{self, Read};
@@ -249,7 +249,7 @@ impl World for NativeWorld {
                 "unknown entity type {name}"
             )));
         }
-        // The position is checked like a teleport, the world is this one.
+        // The position is checked like a teleport.
         let at = Location {
             world: self.id(),
             ..at
@@ -259,7 +259,7 @@ impl World for NativeWorld {
             .server
             .upgrade()
             .ok_or(Error::Unsupported("the server is stopping"))?;
-        // The entity is added in the main window, so the handle is an embryo until then.
+        // The entity is added in the main window.
         server.queue_spawn(self.dim, &name, at)
     }
 
@@ -336,7 +336,7 @@ impl World for NativeWorld {
         }
         self.write(&records)?;
         if let Some(done) = batch.take_on_complete() {
-            // The writes apply in the commit phase of this tick, so the callback reports them now.
+            // The writes apply in the commit phase of this tick.
             done(BatchReport {
                 batch_id: tick,
                 blocks_changed: blocks,

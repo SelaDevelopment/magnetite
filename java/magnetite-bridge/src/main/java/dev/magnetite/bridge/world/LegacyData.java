@@ -9,13 +9,13 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.material.MaterialData;
 import org.jspecify.annotations.Nullable;
 
-/** Legacy material data of block states, built, first legacy value wins. */
+/** Legacy material data of block states. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class LegacyData {
 
     private static volatile @Nullable LegacyData tables;
 
-    // Legacy material ordinal and data packed, to the network state.
+    // Legacy material ordinal and data packed.
     private final Map<Integer, Integer> materialToData = new HashMap<>();
     // Network state to packed legacy material and data.
     private final Map<Integer, Integer> dataToMaterial = new HashMap<>();
@@ -95,7 +95,7 @@ public final class LegacyData {
         return t;
     }
 
-    /** The legacy material data of a state, legacy air when none. */
+    /** The legacy material data of a state. */
     MaterialData toLegacy(int state, String blockKey) {
         Integer packed = dataToMaterial.get(state);
         if (packed == null) {
@@ -107,7 +107,7 @@ public final class LegacyData {
         return packed == null ? new MaterialData(Material.LEGACY_AIR) : unpack(packed);
     }
 
-    /** The state of legacy material data, air when none. */
+    /** The state of legacy material data. */
     int fromLegacy(Material legacy, byte data) {
         Integer state = materialToData.get(pack(legacy, data));
         return state == null ? 0 : state;

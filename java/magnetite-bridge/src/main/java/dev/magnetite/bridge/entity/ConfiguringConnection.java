@@ -25,7 +25,7 @@ import org.bukkit.plugin.Plugin;
 import org.bukkit.plugin.messaging.StandardMessenger;
 import org.jspecify.annotations.Nullable;
 
-/** A connection in the configuration phase, whose player has not joined yet. */
+/** A connection in the configuration phase. */
 public final class ConfiguringConnection implements PlayerConfigurationConnection {
 
     private static final int UI = 0;
@@ -93,7 +93,7 @@ public final class ConfiguringConnection implements PlayerConfigurationConnectio
         }
     }
 
-    // The player joined or left, so nothing reaches the client through this connection any more.
+    // The player joined or left.
     private void close() {
         connected = false;
         OPEN.remove(id);
@@ -128,7 +128,7 @@ public final class ConfiguringConnection implements PlayerConfigurationConnectio
         order(RESET_CHAT, new Wire.Writer());
     }
 
-    /** Does nothing, players only pass this phase while they join. */
+    /** Does nothing. */
     @Override
     public void completeReconfiguration() {
     }
@@ -224,13 +224,13 @@ public final class ConfiguringConnection implements PlayerConfigurationConnectio
         order(MESSAGE, new Wire.Writer().text(channel).bytes(message));
     }
 
-    /** Returns no channels, clients register theirs after they joined. */
+    /** Returns no channels. */
     @Override
     public Set<String> getListeningPluginChannels() {
         return Set.of();
     }
 
-    /** What Adventure can show before the join, which is resource packs. */
+    /** What Adventure can show before the join. */
     private final class PackAudience implements Audience {
 
         @Override

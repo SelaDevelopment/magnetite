@@ -45,7 +45,7 @@ fn only_leaving_the_ground_upward_is_a_jump() {
     let mut r = fake::read(&fired(ids::PLAYER_JUMP)[0]);
     assert_eq!(r.int(), Some(id));
     assert_eq!(r.double(), Some(e.pos.x));
-    // Walking off an edge, walking and moving in the air are no jumps.
+    // Walking off an edge.
     assert_eq!(jump(e, down), None);
     e.on_ground = true;
     assert_eq!(jump(e, up), None);
@@ -169,7 +169,7 @@ fn forced_spawn_points_last_and_plugins_move_them() {
     fake::answer(ids::SET_SPAWN, vec![CANCELLED]);
     assert!(set_spawn(id, "BED", free, true).is_none());
     fake::clear_answers();
-    // A point in another world or without its bed is lost on respawn, unless a plugin keeps it.
+    // A point in another world or without its bed is lost on respawn.
     let mut far = point([3, 120, 4]);
     far.dim = 1;
     assert!(crate::survival::respawn_position(&s.game, &Some(far)).2);

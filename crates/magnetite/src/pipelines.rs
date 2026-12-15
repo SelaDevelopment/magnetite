@@ -1,4 +1,4 @@
-// Plugin packet pipelines through the Java bridge, for plugins that hook the connection.
+// Plugin packet pipelines through the Java bridge.
 
 use magnetite_jvm::Bridge;
 use magnetite_net::{PipeEvent, Pipelines};
@@ -42,12 +42,12 @@ impl Pipelines for JvmPipelines {
     }
 }
 
-/// Host call for the pipeline of a player connection, see the sub ops.
+/// Host call for the pipeline of a player connection.
 pub(crate) const PLAYER_PIPELINE: i32 = 161;
 
 /// Sub operations of the player pipeline call.
 pub(crate) mod sub {
-    /// The id of the passive channel of a player, with the pipeline, threshold and encryption.
+    /// The id of the passive channel of a player.
     pub const ATTACH: i32 = 0;
     /// Routes the frames of the player through its pipeline from the next packet on.
     pub const HOOK: i32 = 1;

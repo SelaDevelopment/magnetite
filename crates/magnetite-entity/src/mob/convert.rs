@@ -29,7 +29,7 @@ const FROG_AGE: i32 = 24000;
 /// Ticks of nausea a zombified piglin or zoglin starts with.
 const NAUSEA_TICKS: i32 = 200;
 
-/// Why a mob changes, which decides what it turns into.
+/// Why a mob changes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Conversion {
     /// A zombie drowned or a husk or frostbite soaked.
@@ -47,7 +47,7 @@ pub enum Conversion {
     /// Lightning struck the mob.
     Lightning {
         bolt: i32,
-        /// Uuid of the bolt, which a mooshroom remembers.
+        /// Uuid of the bolt.
         uuid: Uuid,
         /// Where the bolt is.
         pos: Vec3,
@@ -57,7 +57,7 @@ pub enum Conversion {
 /// Conversion counters of the mobs that convert on their own.
 #[derive(Debug, Clone, Default)]
 pub struct ConvertState {
-    /// Ticks in water, in powder snow or where piglins zombify, or the age of a tadpole.
+    /// Ticks in water or powder snow.
     pub time: i32,
     /// Ticks left of a running conversion.
     pub conversion: i32,
@@ -65,7 +65,7 @@ pub struct ConvertState {
     pub afflicted: bool,
     /// The last bolt that struck a mooshroom.
     pub last_bolt: Option<Uuid>,
-    /// Ticks a zombie spent in powder snow, for its second tracker.
+    /// Ticks a zombie spent in powder snow.
     pub frost_time: i32,
     /// Ticks left of a running freezing conversion of a zombie.
     pub frost_conversion: i32,
@@ -73,7 +73,7 @@ pub struct ConvertState {
     pub frost_afflicted: bool,
 }
 
-/// Conversion counters for a type, none for types that never convert on their own.
+/// Conversion counters for a type.
 pub(crate) fn state_for(name: &str) -> Option<Box<ConvertState>> {
     matches!(
         name,
@@ -194,7 +194,7 @@ fn effect(name: &str, duration: i32) -> Option<EffectSpec> {
     })
 }
 
-// True for types that may be babies, by their age or their baby flag.
+// True for types that may be babies.
 fn babyable(name: &str) -> bool {
     let n = short(name);
     super::nbt::ZOMBIES.contains(&n) || matches!(n, "piglin" | "zoglin") || super::nbt::saves_age(n)
@@ -206,7 +206,7 @@ fn item(name: &str) -> ItemStack {
         .map_or_else(ItemStack::empty, |id| ItemStack::new(id as i32, 1))
 }
 
-/// What a conversion turns a mob of a type into, none when it does not apply.
+/// What a conversion turns a mob of a type into.
 pub fn target_of(kind: &str, how: Conversion) -> Option<&'static str> {
     Some(match (how, short(kind)) {
         (Conversion::Drowned, "zombie") => "minecraft:drowned",
@@ -345,7 +345,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// True when the feet stand in powder snow, the only block of a living mob that sets isInPowderSnow.
+    /// True when the feet stand in powder snow.
     pub(crate) fn in_powder_snow(&self, level: &impl Level) -> bool {
         let x = mth::floor(self.pos.x);
         let y = mth::floor(self.pos.y);
@@ -378,7 +378,7 @@ impl<P> Entity<P> {
         if s.time <= ZOMBIFY_TICKS {
             return;
         }
-        // Piglins keep quiet in peaceful, hoglins never do.
+        // Piglins keep quiet in peaceful.
         if name == "hoglin" || level.difficulty() != 0 {
             let sound = format!("minecraft:entity.{name}.converted_to_zombified");
             let pitch = self.voice_pitch();
@@ -390,12 +390,12 @@ impl<P> Entity<P> {
         }));
     }
 
-    /// Ticks left of the drowning or freezing conversion, minus one if not converting.
+    /// Ticks left of the drowning or freezing conversion.
     pub fn tracker_conversion(&self) -> Option<i32> {
         self.conversion_left(tracker_of(self.mob()?.x.name)?)
     }
 
-    /// Ticks left of the zombie freezing conversion into a frostbite or zombie, minus one if not.
+    /// Ticks left of the zombie freezing conversion into a frostbite or zombie.
     pub fn frost_conversion(&self) -> Option<i32> {
         self.conversion_left(frost_tracker_of(self.mob()?.x.name)?)
     }
@@ -410,7 +410,7 @@ impl<P> Entity<P> {
         Some(if self.meta_flag(t.slot) { left } else { -1 })
     }
 
-    /// Starts the drowning or freezing conversion, a negative time stopping it.
+    /// Starts the drowning or freezing conversion.
     pub fn start_tracker_conversion(&mut self, ticks: i32) -> bool {
         let Some(t) = self.mob().and_then(|m| tracker_of(m.x.name)) else {
             return false;
@@ -418,7 +418,7 @@ impl<P> Entity<P> {
         self.start_conversion(t, ticks)
     }
 
-    /// Starts the zombie freezing conversion, a negative time stopping it.
+    /// Starts the zombie freezing conversion.
     pub fn start_frost_conversion(&mut self, ticks: i32) -> bool {
         let Some(t) = self.mob().and_then(|m| frost_tracker_of(m.x.name)) else {
             return false;
@@ -435,7 +435,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Ticks in water, powder snow or zombifying places, none for mobs that do not count them.
+    /// Ticks in water, powder snow or zombifying places.
     pub fn affliction_time(&self) -> Option<i32> {
         let m = self.mob()?;
         let counts = tracker_of(m.x.name).is_some()
@@ -451,7 +451,7 @@ impl<P> Entity<P> {
         self.convert_state().map(|s| s.time = ticks).is_some()
     }
 
-    /// Ticks a zombie spent in powder snow, none for mobs without the freezing tracker.
+    /// Ticks a zombie spent in powder snow.
     pub fn frost_time(&self) -> Option<i32> {
         let m = self.mob()?;
         frost_tracker_of(m.x.name)?;
@@ -466,13 +466,13 @@ impl<P> Entity<P> {
         self.convert_state().map(|s| s.frost_time = ticks).is_some()
     }
 
-    /// Age of a tadpole in ticks, none for other mobs.
+    /// Age of a tadpole in ticks.
     pub fn tadpole_age(&self) -> Option<i32> {
         let m = self.mob()?;
         (m.x.name == "tadpole").then(|| m.x.convert.as_ref().map_or(0, |s| s.time))
     }
 
-    /// Sets the age of a tadpole, which grows into a frog once old enough.
+    /// Sets the age of a tadpole.
     pub fn set_tadpole_age(&mut self, age: i32, fx: &mut Vec<Effect>) {
         if self.kind.name != "minecraft:tadpole" {
             return;
@@ -490,7 +490,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A player feeds a tadpole frog food, true when it eats.
+    /// A player feeds a tadpole frog food.
     pub fn feed_tadpole(&mut self, food: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         let frog_food = magnetite_data::network::tags()
             .get("minecraft:item")
@@ -569,7 +569,7 @@ impl<P> Entity<P> {
                 to.meta.set(index, v);
             }
         }
-        // The burning and gliding flags, then no AI and the left hand.
+        // The burning and gliding flags.
         let shared = entity::DATA_SHARED_FLAGS_ID.index;
         let flags = byte(self.meta.get(shared)) & (1 | -128);
         if flags != 0 {
@@ -636,7 +636,7 @@ impl<P> Entity<P> {
         Some(to)
     }
 
-    /// The mob a conversion turns this one into, none if it does not apply.
+    /// The mob a conversion turns this one into.
     pub fn conversion_of(&self, how: Conversion, difficulty: u8) -> Option<Entity<Infallible>> {
         let into = target_of(self.kind.name, how)?;
         let name = short(self.kind.name);
@@ -723,7 +723,7 @@ impl<P> Entity<P> {
         reroll_hand(to);
     }
 
-    /// A plugin stopped a conversion, which starts over.
+    /// A plugin stopped a conversion.
     pub fn conversion_cancelled(&mut self, how: Conversion) {
         match how {
             Conversion::Drowned | Conversion::Frozen => {
@@ -800,7 +800,7 @@ impl<P> Entity<P> {
         replaces
     }
 
-    /// Lightning struck a mooshroom, which changes color once per bolt.
+    /// Lightning struck a mooshroom.
     pub fn mooshroom_struck(&mut self, bolt: Uuid, fx: &mut Vec<Effect>) {
         let Some(s) = self.convert_state() else {
             return;

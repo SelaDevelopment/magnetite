@@ -15,7 +15,7 @@ struct Slot {
     avg_server: AtomicU64,
 }
 
-/// Time each plugin spends in listeners and tasks, split by thread and rolled once per tick.
+/// Time each plugin spends in listeners and tasks.
 #[derive(Default)]
 pub struct Timing {
     slots: RwLock<HashMap<PluginId, Arc<Slot>>>,
@@ -28,7 +28,7 @@ pub struct Times {
     pub server_last: Duration,
     /// Moving average of Server thread time per tick.
     pub server_avg: Duration,
-    /// Tile worker time in the last tick, summed over workers.
+    /// Tile worker time in the last tick.
     pub inline_last: Duration,
 }
 
@@ -58,7 +58,7 @@ impl Timing {
         r
     }
 
-    /// Closes the tick, keeping its totals as the last tick values.
+    /// Closes the tick.
     pub fn roll(&self) {
         for s in self.slots.read().values() {
             let server = s.server.swap(0, Ordering::Relaxed);
@@ -72,7 +72,7 @@ impl Timing {
         }
     }
 
-    /// Times of a plugin, zero before its code first ran.
+    /// Times of a plugin.
     pub fn times(&self, plugin: PluginId) -> Times {
         let Some(s) = self.slots.read().get(&plugin).cloned() else {
             return Times::default();

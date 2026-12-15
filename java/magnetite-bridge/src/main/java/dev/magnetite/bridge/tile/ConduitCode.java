@@ -14,7 +14,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.util.BoundingBox;
 import org.jspecify.annotations.Nullable;
 
-/** The Conduit methods, read from the frame around it. */
+/** The Conduit methods. */
 final class ConduitCode implements TileCode {
 
     private static final String TARGET = "Target";
@@ -71,7 +71,7 @@ final class ConduitCode implements TileCode {
         return id != null && world != null && world.getEntity(id) instanceof LivingEntity living ? living : null;
     }
 
-    // The frame blocks that power the conduit, none unless water fills the cube around it.
+    // The frame blocks that power the conduit.
     private static List<Block> frame(TileAccess t) {
         t.requireLive();
         List<Block> out = new ArrayList<>();
@@ -94,7 +94,7 @@ final class ConduitCode implements TileCode {
         return out;
     }
 
-    // The three rings two blocks away, each in one plane through the conduit.
+    // The three rings two blocks away.
     private static boolean ring(int x, int y, int z) {
         int far = Math.max(Math.abs(x), Math.max(Math.abs(y), Math.abs(z)));
         return far == 2 && (x == 0 || y == 0 || z == 0);

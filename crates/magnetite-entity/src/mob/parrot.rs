@@ -4,7 +4,7 @@ use crate::entity::{Effect, Entity, Level, NearEntity};
 use crate::math::{Aabb, Rng, Vec3};
 use crate::sound::sound_packet;
 
-/// Mob types a parrot imitates with the voice it uses, in the vanilla order.
+/// Mob types a parrot imitates with the voice it uses.
 const VOICES: [(&str, &str); 42] = [
     ("blaze", "blaze"),
     ("bogged", "bogged"),
@@ -50,7 +50,7 @@ const VOICES: [(&str, &str); 42] = [
     ("zombie_villager", "zombie_villager"),
 ];
 
-/// The imitation sound of a mob type a parrot copies, none for the others.
+/// The imitation sound of a mob type a parrot copies.
 pub fn imitation_of(kind: &str) -> Option<String> {
     let short = kind.strip_prefix("minecraft:").unwrap_or(kind);
     VOICES
@@ -64,7 +64,7 @@ pub fn parrot_pitch(rng: &mut Rng) -> f32 {
     (rng.next_float() - rng.next_float()) * 0.2 + 1.0
 }
 
-/// The ambient sound of a parrot, now and then a mob voice outside peaceful.
+/// The ambient sound of a parrot.
 pub fn parrot_ambient(difficulty: u8, rng: &mut Rng) -> String {
     if difficulty != 0 && rng.next_int(1000) == 0 {
         let i = rng.next_int(VOICES.len() as i32) as usize;
@@ -73,7 +73,7 @@ pub fn parrot_ambient(difficulty: u8, rng: &mut Rng) -> String {
     "minecraft:entity.parrot.ambient".to_owned()
 }
 
-/// Plays the voice of a random mob near a body at its position, true when one was heard.
+/// Plays the voice of a random mob near a body at its position.
 pub fn imitate_nearby_mobs(
     level: &impl Level,
     alive_and_loud: bool,
@@ -140,7 +140,7 @@ mod tests {
     use super::*;
     use crate::physics::tests::TestWorld;
 
-    // A world with some entities around, one of them silent.
+    // A world with some entities around.
     struct Near {
         world: TestWorld,
         list: Vec<NearEntity>,

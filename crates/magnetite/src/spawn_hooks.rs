@@ -32,7 +32,7 @@ pub(crate) fn launch_now(e: &magnetite_entity::Entity<Infallible>) -> bool {
     false
 }
 
-// True when the launch event of a projectile already ran, forgetting it.
+// True when the launch event of a projectile already ran.
 fn asked_before(id: i32) -> bool {
     let mut asked = ASKED.lock();
     match asked.iter().position(|&x| x == id) {
@@ -64,7 +64,7 @@ pub(crate) fn own_event(kind: &str) -> bool {
     kind == "minecraft:item" || hooks::is_projectile(kind)
 }
 
-/// Asks plugins about a fresh item or projectile. False when cancelled, a changed stack applies.
+/// Asks plugins about a fresh item or projectile. False when cancelled.
 pub(crate) fn admit(e: &mut GameEntity) -> bool {
     if LOADING.with(Cell::get) > 0 {
         return true;

@@ -197,7 +197,7 @@ impl NbtPath {
         cur.len()
     }
 
-    /// Sets the matching tags, creating parents, returns how many changed.
+    /// Sets the matching tags.
     pub fn set(&self, root: &mut Tag, value: &Tag) -> Result<i32, CommandError> {
         if snbt::too_deep(value, self.nodes.len()) {
             return Err(err("arguments.nbtpath.too_deep"));
@@ -217,7 +217,7 @@ impl NbtPath {
         Ok(changed)
     }
 
-    /// Inserts values into the lists at this path, returns how many lists changed.
+    /// Inserts values into the lists at this path.
     pub fn insert(&self, index: i32, root: &mut Tag, values: &[Tag]) -> Result<i32, CommandError> {
         for v in values {
             if snbt::too_deep(v, self.nodes.len()) {
@@ -369,7 +369,7 @@ fn get_node<'a>(n: &Node, t: &'a Tag, out: &mut Vec<&'a Tag>) {
     }
 }
 
-// Walks down the nodes with mutable access, creating missing tags when asked.
+// Walks down the nodes with mutable access.
 fn walk_mut(
     t: &mut Tag,
     nodes: &[Node],

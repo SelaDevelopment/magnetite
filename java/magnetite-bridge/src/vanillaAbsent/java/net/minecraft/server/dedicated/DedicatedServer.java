@@ -1,4 +1,4 @@
-// Minecraft-free server object under the Minecraft name, used only without Mojang's server jar. Not Mojang code.
+// Minecraft-free server object under the Minecraft name. Not Mojang code.
 package net.minecraft.server.dedicated;
 
 import net.minecraft.server.MinecraftServer;

@@ -1,4 +1,4 @@
-// In process game checks of mobs changing blocks, infested blocks and end crystal fire.
+// In process game checks of mobs changing blocks.
 
 use crate::game::test_server::TestServer;
 use magnetite_command::rules::{Value, id as rule};
@@ -17,7 +17,7 @@ fn with(name: &str, props: &[(&str, &str)]) -> u32 {
         .expect("state")
 }
 
-// A flat world with one player at spawn, no natural spawns, and the feet level of the ground.
+// A flat world with one player at spawn.
 fn world(name: &str) -> (TestServer, i32, [i32; 3]) {
     let mut s = TestServer::new(name);
     s.join(0, 1, false);
@@ -88,7 +88,7 @@ fn an_enderman_picks_up_a_block_next_to_it() {
     let c = [sp[0] + 12, sp[1], sp[2]];
     let dirt = state("dirt");
     let stone = state("stone");
-    // A dirt pocket two high under a stone roof, so the enderman stays and sees no sky.
+    // A dirt pocket two high under a stone roof.
     for x in -2..=2 {
         for z in -2..=2 {
             for y in 0..2 {
@@ -225,7 +225,7 @@ fn a_cancelled_change_block_event_leaves_the_block() {
         (Some(spot[0]), Some(spot[1]), Some(spot[2]))
     );
     assert_eq!(r.int(), Some(0), "the melon would turn to air");
-    // Allowed, the melon goes into the hands of the enderman.
+    // The melon goes into the hands of the enderman.
     grief(
         &mut s,
         Grief::Take {
@@ -415,7 +415,7 @@ fn breaking_an_infested_block_lets_a_silverfish_out() {
     });
     assert_eq!(s.game.bs(p), 0);
     assert_eq!(count(&mut s, "minecraft:silverfish"), 1, "one came out");
-    // A plain host block holds nobody, and with block drops off nothing comes out.
+    // A plain host block holds nobody.
     let q = [sp[0] + 5, sp[1], sp[2] + 2];
     put(&mut s, q, state("deepslate"));
     s.game.with_level(|l| {
@@ -542,7 +542,7 @@ fn a_fox_picks_sweet_berries() {
         }
     }
     let fox = s.game.summon("minecraft:fox", center(c)).expect("fox");
-    // Some foxes spawn with an item in their mouth, which leaves no room for a berry.
+    // Some foxes spawn with an item in their mouth.
     let e = s.game.entities.get_mut(fox).expect("fox");
     e.set_equipment(0, ItemStack::empty());
     let mut picked = false;
@@ -660,7 +660,7 @@ fn a_zombie_breaks_a_whole_door() {
         pos: high,
         from,
     };
-    // A door that changed since is left alone, and so is one a plugin protects.
+    // A door that changed since is left alone.
     grief(&mut s, breaks(half("lower")));
     assert_eq!(s.game.bs(high), half("upper"));
     fake::listen();
@@ -677,7 +677,7 @@ fn a_zombie_breaks_a_whole_door() {
     assert_eq!(r.str().as_deref(), Some("minecraft:zombie"));
     let _at = [r.double(), r.double(), r.double()];
     assert_eq!([r.int(), r.int(), r.int()], high.map(Some));
-    // The door turns to air, nothing cancelled it before, and the last flag marks the door event.
+    // The door turns to air.
     assert_eq!((r.int(), r.int(), r.int()), (Some(0), Some(0), Some(1)));
     assert_eq!(s.game.bs(high), half("upper"));
     grief(&mut s, breaks(half("upper")));
@@ -723,7 +723,7 @@ fn a_blast_rolls_the_tables_with_its_entity_and_decays_the_drops() {
     let snow = with("snow", &[("layers", "2")]);
     assert_eq!(blast(snow, "snowball", None, 1.0), 0, "nobody broke it");
     assert_eq!(blast(snow, "snowball", Some(tnt), 1.0), 120);
-    // Dirt drops whatever broke it, and a blast with decay keeps about one in four here.
+    // Dirt drops whatever broke it.
     let dirt = state("dirt");
     assert_eq!(blast(dirt, "dirt", None, 1.0), 60);
     let kept = blast(dirt, "dirt", None, 0.25);

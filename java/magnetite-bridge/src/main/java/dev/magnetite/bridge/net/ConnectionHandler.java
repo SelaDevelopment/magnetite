@@ -4,7 +4,7 @@ import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.util.ReferenceCountUtil;
 
-/** The server end of a player pipeline, the handler named packet_handler. */
+/** The server end of a player pipeline. */
 public class ConnectionHandler extends ChannelInboundHandlerAdapter {
 
     /** Creates the handler. */

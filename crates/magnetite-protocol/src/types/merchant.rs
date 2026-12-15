@@ -18,7 +18,7 @@ pub struct ItemCost {
 pub struct MerchantOffer {
     /// First cost.
     pub cost_a: ItemCost,
-    /// Result, never empty.
+    /// Never empty.
     pub result: ItemStack,
     /// Second cost.
     pub cost_b: Option<ItemCost>,

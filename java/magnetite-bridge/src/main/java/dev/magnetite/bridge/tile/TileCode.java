@@ -6,6 +6,6 @@ import org.jspecify.annotations.Nullable;
 @FunctionalInterface
 interface TileCode {
 
-    /** Answers a method by its name, or returns the unhandled marker. */
+    /** Answers a method by its name. */
     @Nullable Object call(TileAccess t, String name, Object[] a);
 }

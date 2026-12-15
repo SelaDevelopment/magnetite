@@ -23,7 +23,7 @@ import net.minecraft.network.protocol.handshake.HandshakeProtocols;
 import net.minecraft.network.protocol.login.LoginProtocols;
 import net.minecraft.network.protocol.status.StatusProtocols;
 
-/** Decodes each Rust sample with the vanilla codec, re-encodes it and compares bytes. */
+/** Decodes each Rust sample with the vanilla codec. */
 final class RoundTrip {
     private RoundTrip() {}
 
@@ -96,7 +96,7 @@ final class RoundTrip {
         if (Arrays.equals(bytes, again)) {
             return "ok";
         }
-        // Vanilla writes some maps in an order that changes with every read, so the same bytes may come back in another order.
+        // Vanilla writes some maps in an order that changes with every read.
         if (Arrays.equals(sorted(bytes), sorted(again))) {
             return "ok reordered";
         }

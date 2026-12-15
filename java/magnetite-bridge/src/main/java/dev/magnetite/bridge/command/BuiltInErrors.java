@@ -15,7 +15,7 @@ final class BuiltInErrors implements BuiltInExceptionProvider {
     private BuiltInErrors() {
     }
 
-    /** Makes Brigadier use these errors, once per JVM. */
+    /** Makes Brigadier use these errors. */
     static void install() {
         if (!installed) {
             installed = true;

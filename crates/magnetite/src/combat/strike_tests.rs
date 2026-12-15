@@ -7,7 +7,7 @@ use magnetite_entity::item_info::{potion_contents, set_potion_contents};
 use magnetite_entity::{Pickup, Rng, Vec3, shoot_arrow, spawned};
 use magnetite_protocol::types::{ItemStack, MetaValue, VarInt};
 
-// Shoots an arrow or trident down at the target, with the weapon and the item it came from.
+// Shoots an arrow or trident down at the target.
 fn shoot(s: &mut TestServer, name: &str, target: i32, weapon: &ItemStack, ammo: &ItemStack) -> i32 {
     let at = s.game.entities.get(target).expect("target").pos;
     let mut e = shoot_arrow(

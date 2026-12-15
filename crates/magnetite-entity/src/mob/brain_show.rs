@@ -135,7 +135,7 @@ impl<P> Entity<P> {
         self.hold_shown(ItemStack::empty(), HAND_DROP);
     }
 
-    // Holds a shown item, which does not drop.
+    // Holds a shown item.
     fn hold_shown(&mut self, stack: ItemStack, drop: f32) {
         let Some(m) = self.mob_mut() else {
             return;
@@ -147,7 +147,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Trades paid with the item in the player hand, picked again when it changes.
+    // Trades paid with the item in the player hand.
     fn find_shown(&mut self, st: &mut ShowTrades, held: i32) {
         if st.player_item == Some(held) {
             return;

@@ -1,4 +1,4 @@
-// Growing plants, kelp, vines of the nether and caves, bamboo, cactus, sugar cane and chorus.
+// Growing plants, kelp, vines of the nether and caves.
 
 use super::{air_at, at, dn, inside_build, max_y, short, up, water_at, water_tick};
 use crate::behaviour::{Behaviour, PlaceContext};
@@ -663,7 +663,7 @@ impl Behaviour for Bamboo {
 
 static BAMBOO: Bamboo = Bamboo;
 
-// Bone meal on bamboo, true when the target was valid.
+// Bone meal on bamboo.
 fn bamboo_bonemeal(level: &mut dyn Level, pos: Pos) -> bool {
     let mut above = bamboo_height_above(level, pos);
     let below = bamboo_height_below(level, pos);

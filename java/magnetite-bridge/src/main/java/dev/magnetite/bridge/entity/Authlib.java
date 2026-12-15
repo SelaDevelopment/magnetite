@@ -7,7 +7,7 @@ import org.bukkit.profile.PlayerProfile;
 @SuppressWarnings({"deprecation", "removal"})
 public final class Authlib {
 
-    // The profile class and a class only the genuine Mojang jar has, so a facade does not count.
+    // The profile class and a class only the genuine Mojang jar has.
     private static final String GAME_PROFILE = "com.mojang.authlib.GameProfile";
     private static final String GENUINE = "com.mojang.authlib.Environment";
     private static final boolean PRESENT = find();

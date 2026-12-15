@@ -1,4 +1,4 @@
-// The dragon fight of an end world, with its boss bar and portal.
+// The dragon fight of an end world.
 
 use crate::dimension::{END, chunk_of};
 use crate::game::{Game, GameEntity};
@@ -20,7 +20,7 @@ const DRAGON_SPAWN_Y: i32 = 128;
 // Players this far from the arena center see the bar.
 const ARENA_RANGE: f64 = 192.0;
 
-// End worlds where an end crystal was placed, so the fight looks for a respawn.
+// End worlds where an end crystal was placed.
 static POKED: [AtomicBool; 256] = [const { AtomicBool::new(false) }; 256];
 
 /// Asks the fight of a world to look for respawn crystals.
@@ -82,7 +82,7 @@ pub(crate) struct Bar {
     pub flags: u8,
     pub visible: bool,
     pub players: BTreeSet<i32>,
-    // Players that have the bar now, and the look they last got.
+    // Players that have the bar now.
     shown: BTreeSet<i32>,
     sent: Option<(Component, f32, i32, i32, u8)>,
 }
@@ -93,7 +93,7 @@ impl Bar {
             id: Uuid::new_v4(),
             name: Component::translate("entity.minecraft.ender_dragon", Vec::new()),
             progress: 1.0,
-            // Pink with the progress overlay, playing boss music and making fog.
+            // Pink with the progress overlay.
             color: 0,
             overlay: 0,
             flags: 2 | 4,
@@ -125,7 +125,7 @@ pub(crate) struct Fight {
     dirty: bool,
 }
 
-// The fight is saved data of its end world, older worlds kept a file of their own.
+// The fight is saved data of its end world.
 fn file(game: &Game) -> std::path::PathBuf {
     game.store
         .root
@@ -133,7 +133,7 @@ fn file(game: &Game) -> std::path::PathBuf {
         .join("data/minecraft/ender_dragon_fight.dat")
 }
 
-// True when the active world runs a dragon fight, any world of the end type.
+// True when the active world runs a dragon fight.
 fn fight_here(game: &Game) -> bool {
     magnetite_data::dims::type_of(game.dims.active).dragon_fight
 }
@@ -167,7 +167,7 @@ fn uuid_tag(u: Uuid) -> Tag {
     Tag::IntArray((0..4).map(|i| (v >> (96 - 32 * i)) as u32 as i32).collect())
 }
 
-// Gateway numbers left to open, zero to nineteen shuffled with the seed.
+// Gateway numbers left to open.
 fn shuffled(seed: i64) -> Vec<i32> {
     use magnetite_worldgen::random::{LegacyRandomSource, RandomSource};
     let mut v: Vec<i32> = (0..GATEWAY_COUNT as i32).collect();
@@ -184,7 +184,7 @@ fn flag(d: &Compound, k: &str, default: bool) -> bool {
 }
 
 impl Fight {
-    // A fight read from its saved data, a fresh one when there is none.
+    // A fight read from its saved data.
     fn read(d: Option<&Compound>, seed: i64) -> Fight {
         let empty = Compound::new();
         let d = d.unwrap_or(&empty);
@@ -255,7 +255,7 @@ impl Fight {
 }
 
 impl Game {
-    // Reads the fight of the active end world, from the vanilla file or the older one.
+    // Reads the fight of the active end world.
     fn load_fight(&self) -> Fight {
         let seed = self.world_seed(self.dims.active);
         let vanilla = self
@@ -290,7 +290,7 @@ impl Game {
         self.store.files.write(file(self), tag, false);
     }
 
-    /// Runs a closure on the fight of the active world, loading it first. None with no fight.
+    /// Runs a closure on the fight of the active world. None with no fight.
     pub(crate) fn with_fight<R>(
         &mut self,
         f: impl FnOnce(&mut Game, &mut Fight) -> R,
@@ -373,7 +373,7 @@ impl Game {
         self.sync_bar(f);
     }
 
-    // Living players of the world near the arena see the bar, others lose it.
+    // Living players of the world near the arena see the bar.
     fn fight_players(&mut self, f: &mut Fight) {
         let center = Vec3::new(0.0, f64::from(DRAGON_SPAWN_Y), 0.0);
         let ids: Vec<i32> = self.world_views().map(|(id, _)| *id).collect();
@@ -465,7 +465,7 @@ impl Game {
             .collect()
     }
 
-    // The entity of the fight dragon, found by its uuid and kept by id.
+    // The entity of the fight dragon.
     fn fight_dragon(&self, f: &mut Fight) -> Option<i32> {
         let uuid = f.dragon_uuid?;
         if let Some(id) = f.dragon_id
@@ -599,7 +599,7 @@ impl Game {
             && at(0, -1, 0)
     }
 
-    // Finds the podium, the known spot first, then down the column of the arena center.
+    // Finds the podium.
     fn find_exit_portal(&mut self, f: &mut Fight) -> Option<[i32; 3]> {
         for dx in -1..=1 {
             for dz in -1..=1 {
@@ -625,7 +625,7 @@ impl Game {
         None
     }
 
-    // Places the podium at its spot, finding the spot the first time.
+    // Places the podium at its spot.
     fn spawn_exit_portal(&mut self, f: &mut Fight, active: bool) {
         for dx in -1..=1 {
             for dz in -1..=1 {
@@ -671,7 +671,7 @@ impl Game {
         self.spawn_gateway(o, None);
     }
 
-    /// The fight dragon died, the portal opens and a gateway appears.
+    /// The fight dragon died.
     pub(crate) fn fight_dragon_died(&mut self) {
         self.with_fight(|g, f| {
             if f.dragon_uuid.is_none() {
@@ -705,7 +705,7 @@ impl Game {
         self.sync_bar(f);
     }
 
-    /// Ends the fight as if the dragon died, for the debug command.
+    /// Ends the fight as if the dragon died.
     pub(crate) fn end_dragon_killed(&mut self) {
         let here = self.dims.active;
         if !fight_here(self) && !self.enter(END) {
@@ -762,7 +762,7 @@ impl Game {
         out
     }
 
-    // Crystals of the respawn sequence that still exist, by id.
+    // Crystals of the respawn sequence that still exist.
     fn respawn_crystal_ids(&self, f: &Fight) -> Vec<i32> {
         if f.respawn_crystals.is_empty() {
             return Vec::new();
@@ -843,7 +843,7 @@ impl Game {
         f.dirty = true;
     }
 
-    // Points the beams of crystals at a block, none for no beam.
+    // Points the beams of crystals at a block.
     fn beam(&mut self, ids: &[i32], target: Option<[i32; 3]>) {
         let value = MetaValue::OptionalBlockPos(target.map(|p| BlockPos {
             x: p[0],
@@ -972,7 +972,7 @@ impl Game {
         }
     }
 
-    // Clears a spike, blows it up and builds it again with a guarded crystal.
+    // Clears a spike.
     fn rebuild_spike(&mut self, cx: i32, cz: i32, r: i32, h: i32, guarded: bool) {
         for x in (cx - 10)..=(cx + 10) {
             for z in (cz - 10)..=(cz + 10) {
@@ -1126,7 +1126,7 @@ impl Game {
         });
     }
 
-    /// Builds a gateway frame with its block entity, exit unset or known.
+    /// Builds a gateway frame with its block entity.
     pub(crate) fn spawn_gateway(&mut self, o: [i32; 3], exit: Option<[i32; 3]>) {
         for dx in -1..=1 {
             for dz in -1..=1 {
@@ -1171,7 +1171,7 @@ impl Game {
         }
     }
 
-    /// Where a gateway sends entities, opening the return gateway out on the islands first.
+    /// Where a gateway sends entities.
     pub(crate) fn gateway_exit(&mut self, gate: [i32; 3]) -> Option<[f64; 3]> {
         let saved = self.chunks.get_mut(&chunk_of(gate)).and_then(|c| {
             c.inner_mut()
@@ -1303,7 +1303,7 @@ mod kind {
 }
 
 impl crate::host::GameHost {
-    /// Op 137, the dragon fight of an end world. Everything runs in the main window.
+    /// The dragon fight of an end world. Everything runs in the main window.
     pub(crate) fn dragon_call(
         &self,
         world: i32,

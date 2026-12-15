@@ -1,4 +1,4 @@
-// Copper that oxidises over time, wrapped around the behaviour of the base block.
+// Copper that oxidises over time.
 
 use crate::behaviour::{Behaviour, PlaceContext, Plain, UseContext, UseResult};
 use crate::level::{Dir, EntityRef, Level, Pos};
@@ -8,7 +8,7 @@ use magnetite_world::BlockEntity;
 use std::collections::HashMap;
 use std::sync::{Mutex, OnceLock};
 
-// Block families that weather, the first name is the unaffected block.
+// Block families that weather.
 const FAMILIES: [&str; 15] = [
     "copper_block",
     "cut_copper",
@@ -87,7 +87,7 @@ enum Kind {
     Other,
 }
 
-// A weathering block, everything but the random tick goes to the base behaviour.
+// A weathering block.
 struct Copper {
     base: &'static dyn Behaviour,
     kind: Kind,

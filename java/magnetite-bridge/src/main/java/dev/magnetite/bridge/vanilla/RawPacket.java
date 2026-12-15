@@ -6,7 +6,7 @@ import net.minecraft.network.protocol.Packet;
 import net.minecraft.network.protocol.PacketType;
 import org.jspecify.annotations.Nullable;
 
-/** A packet no plugin names, carrying its real type and exact frame, sent back unchanged. */
+/** A packet no plugin names. */
 public final class RawPacket implements Packet<PacketListener> {
 
     private final PacketType<? extends Packet<PacketListener>> type;
@@ -42,7 +42,7 @@ public final class RawPacket implements Packet<PacketListener> {
         return id;
     }
 
-    /** Returns the frame, the packet id then the body, not copied. */
+    /** Returns the frame. */
     public byte[] frame() {
         return frame;
     }

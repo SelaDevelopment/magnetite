@@ -27,7 +27,7 @@ impl LootWorld for Biomes<'_, '_> {
     }
 }
 
-// Slots of the block entity types that hold a loot table, the subclasses of RandomizableContainer.
+// Slots of the block entity types that hold a loot table.
 fn loot_slots(kind: &str) -> Option<usize> {
     Some(match kind.strip_prefix("minecraft:").unwrap_or(kind) {
         "chest" | "trapped_chest" | "copper_chest" | "barrel" | "shulker_box" => 27,
@@ -45,7 +45,7 @@ pub fn unpack(level: &mut dyn Level, pos: Pos, who: Option<&KillerGear>) -> Opti
     }
     let be = level.block_entity_mut(pos)?;
     let size = loot_slots(&be.kind)?;
-    // The container forgets its table first, so a listener that opens it finds no second roll.
+    // The container forgets its table first.
     let (table, seed) = take_table(&mut be.data)?;
     let mut items: Vec<ItemStack> = (0..size).filter_map(|i| container_slot(be, i)).collect();
     let level = RefCell::new(level);
@@ -88,7 +88,7 @@ pub fn unpack(level: &mut dyn Level, pos: Pos, who: Option<&KillerGear>) -> Opti
     Some(table)
 }
 
-// Rolls the loot of a container, for a chest of both halves.
+// Rolls the loot of a container.
 fn unpack_whole(level: &mut dyn Level, pos: Pos) {
     unpack(level, pos, None);
     let chest = |b: &BlockEntity| b.kind.ends_with("chest");
@@ -113,7 +113,7 @@ pub fn opened_at(level: &mut dyn Level, pos: Pos, slot: usize) -> Option<Cont> {
     Cont::at(level, pos)
 }
 
-/// Rolls the loot of the container a comparator reads, right behind it or past a solid block.
+/// Rolls the loot of the container a comparator reads.
 pub(crate) fn unpack_behind(level: &mut dyn Level, pos: Pos, facing: Dir) {
     let near = offset(pos, facing);
     if level.block_entity(near).is_some() {

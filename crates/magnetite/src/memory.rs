@@ -1,4 +1,4 @@
-// Memory numbers for the memory command, from the system and from the bridge.
+// Memory numbers for the memory command.
 
 use crate::host::GameHost;
 use magnetite_command::server::JavaMemory;
@@ -7,13 +7,13 @@ use magnetite_jvm::wire::WireReader;
 /// Host call the bridge makes once a second with what the Java side holds.
 pub(crate) const JAVA_MEMORY: i32 = 163;
 
-/// Resident memory of the process and its peak in bytes, where the system tells.
+/// Resident memory of the process and its peak in bytes.
 pub(crate) fn process() -> (Option<u64>, Option<u64>) {
     os::process()
 }
 
 impl GameHost {
-    /// Keeps the five longs of the Java memory report, negative ones counting as zero.
+    /// Keeps the five longs of the Java memory report.
     pub(crate) fn java_memory_report(&self, r: &mut WireReader<'_>) -> Result<(), i32> {
         let mut next = || r.long().map(|v| v.max(0) as u64).ok_or(-1);
         let report = JavaMemory {

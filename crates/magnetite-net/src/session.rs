@@ -39,7 +39,7 @@ pub(crate) async fn run(net: Arc<Net>, mut stream: TcpStream, mut addr: SocketAd
     // The proxy address of a PROXY header.
     let mut haproxy = None;
     if net.config.proxy.haproxy {
-        // Only listed sources may send a PROXY header, so nobody else can choose an address.
+        // Only listed sources may send a PROXY header.
         if !net.config.proxy.trusts(addr.ip()) {
             tracing::warn!("Refused {addr}, it is not in proxy.haproxy_trusted");
             return Ok(());
@@ -165,7 +165,7 @@ const MAX_PAYLOAD: usize = 32767;
 const UNEXPECTED_QUERY: &str = "multiplayer.disconnect.unexpected_query_response";
 const TIMED_OUT: &str = "disconnect.timeout";
 
-/// Who logged in, carried into configuration and play.
+/// Who logged in.
 struct Joined {
     profile: GameProfile,
     key: Option<ForwardedKey>,
@@ -175,7 +175,7 @@ struct Joined {
     transferred: bool,
 }
 
-/// What configuration settled, carried into play.
+/// What configuration settled.
 struct Configured {
     info: ClientInformation,
     brand: String,
@@ -188,7 +188,7 @@ enum Phase {
     Config,
 }
 
-/// A disconnect with a reason, sent in the packet of the current phase.
+/// A disconnect with a reason.
 #[derive(Debug)]
 struct Kick {
     reason: Component,
@@ -248,12 +248,12 @@ fn decoder_error(msg: &str) -> anyhow::Error {
     fault(&decoder_text(&msg))
 }
 
-// The reason a failed connection is told, none when the client is already gone.
+// The reason a failed connection is told.
 fn fault_reason(e: &anyhow::Error) -> Option<Component> {
     if let Some(k) = e.downcast_ref::<Kick>() {
         return Some(k.reason.clone());
     }
-    // A failed plugin handler, vanilla shows the exception text.
+    // A failed plugin handler.
     let io = e.downcast_ref::<std::io::Error>();
     if let Some(p) = io.and_then(|i| i.get_ref()?.downcast_ref::<crate::pipe::PipeFault>()) {
         return Some(internal_reason(&p.0));
@@ -271,7 +271,7 @@ fn timed_out() -> anyhow::Error {
     std::io::Error::from(std::io::ErrorKind::TimedOut).into()
 }
 
-// Ends login or configuration, telling the client why in the packet of that phase.
+// Ends login or configuration.
 async fn end(r: &mut Reader, w: &mut Writer, phase: Phase, e: anyhow::Error) -> Result<()> {
     if let Some(reason) = fault_reason(&e) {
         let packet = match phase {
@@ -286,7 +286,7 @@ async fn end(r: &mut Reader, w: &mut Writer, phase: Phase, e: anyhow::Error) -> 
     Err(e)
 }
 
-// Sends the last packet and closes our side, then waits for the client to close.
+// Sends the last packet and closes our side.
 async fn close_with(r: &mut Reader, w: &mut Writer, packet: &[u8]) {
     w.push_raw(packet);
     if w.flush().await.is_ok() {
@@ -295,13 +295,13 @@ async fn close_with(r: &mut Reader, w: &mut Writer, packet: &[u8]) {
     }
 }
 
-// Reads until the client closes, so unread data cannot turn the close into a reset.
+// Reads until the client closes.
 async fn linger(r: &mut Reader) {
     let drain = async { while r.discard().await.is_ok_and(|n| n > 0) {} };
     let _ = timeout(LINGER, drain).await;
 }
 
-// Reads a packet and applies the rate limit, which vanilla counts in every phase.
+// Reads a packet and applies the rate limit.
 async fn read(net: &Net, r: &mut Reader, rate: &mut RateTracker) -> Result<(i32, Vec<u8>)> {
     let packet = r.next().await?;
     if net.config.rate_limit > 0 && rate.exceeded(Instant::now(), net.config.rate_limit) {
@@ -338,7 +338,7 @@ struct Handshake {
     intent: i32,
 }
 
-// BungeeCord packs extra fields into the host, so its limit is the string maximum.
+// BungeeCord packs extra fields into the host.
 fn parse_handshake(body: &[u8], long_host: bool) -> Result<Handshake> {
     let mut b = body;
     let protocol = read_varint(&mut b)?;
@@ -353,7 +353,7 @@ fn parse_handshake(body: &[u8], long_host: bool) -> Result<Handshake> {
     })
 }
 
-// Reads the PROXY protocol header, version 1 or 2, from the start of a connection.
+// Reads the PROXY protocol header.
 async fn read_proxy_header(stream: &mut TcpStream) -> Result<Option<proxy::ProxyHeader>> {
     let mut head = [0u8; 12];
     stream.read_exact(&mut head).await?;
@@ -408,7 +408,7 @@ async fn status_loop(
                     sample,
                     hide_players: false,
                 };
-                // Plugins see the answer first, and a cancel gives none.
+                // Plugins see the answer first.
                 if let Some(hook) = net.ping_hook().cloned() {
                     let payload = crate::ping::payload(client, &s);
                     let answer = tokio::task::spawn_blocking(move || hook.ping(&payload))
@@ -456,7 +456,7 @@ async fn velocity_login(
         return Err(unexpected_login(id));
     }
     let answer: CustomQueryAnswer = decode_exact(&body)?;
-    // Paper hands answers to other queries to vanilla, which refuses them.
+    // Paper hands answers to other queries to vanilla.
     if answer.transaction_id != tx {
         return Err(kick(UNEXPECTED_QUERY));
     }
@@ -594,7 +594,7 @@ async fn login_phase(
             properties: Vec::new(),
         },
     };
-    // Plugins may answer slowly, so the gate runs off the async workers.
+    // Plugins may answer slowly.
     let reason = match net.gate.get().cloned() {
         Some(gate) => {
             let p = profile.clone();
@@ -614,7 +614,7 @@ async fn login_phase(
             threshold: t as i32,
         })
         .await?;
-        // The client compresses from its acknowledgement on, before this side has handled it.
+        // The client compresses from its acknowledgement on.
         r.compress_after(login::serverbound::LOGIN_ACKNOWLEDGED, t);
     }
     w.send(&LoginFinished {
@@ -646,7 +646,7 @@ fn core_pack() -> KnownPack {
     }
 }
 
-// Network NBT of a vanilla entry a data pack replaced, which clients cannot take from their pack.
+// Network NBT of a vanilla entry a data pack replaced.
 fn replaced(registry: &str, id: &str) -> Option<&'static [u8]> {
     match registry {
         "minecraft:worldgen/biome" => magnetite_data::biomes::replaced_nbt(id),
@@ -654,7 +654,7 @@ fn replaced(registry: &str, id: &str) -> Option<&'static [u8]> {
     }
 }
 
-// Paper's raw chat type, sent after the other chat types so clients know it.
+// Paper's raw chat type.
 const RAW_CHAT_TYPE: &str = "minecraft:raw";
 
 fn raw_chat_type() -> Vec<u8> {
@@ -690,7 +690,7 @@ pub fn raw_chat_type_id() -> i32 {
     }
 }
 
-// Registry packets for clients with and without the core pack, data pack entries going last.
+// Registry packets for clients with and without the core pack.
 fn registry_packets(known: bool) -> Arc<Vec<Vec<u8>>> {
     type Cache = std::sync::Mutex<Option<((u64, u64, u64), Arc<Vec<Vec<u8>>>)>>;
     static WITH: Cache = std::sync::Mutex::new(None);
@@ -712,7 +712,7 @@ fn registry_packets(known: bool) -> Arc<Vec<Vec<u8>>> {
     let packets: Vec<Vec<u8>> = network::registries()
         .iter()
         .map(|reg| {
-            // Registries with data pack entries, such as enchantments, carry them after vanilla.
+            // Registries with data pack entries.
             let reg = network::registry(&reg.registry).unwrap_or(reg);
             let mut entries: Vec<RegistryEntry> = reg
                 .entries
@@ -755,7 +755,7 @@ fn registry_packets(known: bool) -> Arc<Vec<Vec<u8>>> {
     packets
 }
 
-/// The registry data and tags packets a client without the core pack gets, with packet ids.
+/// The registry data and tags packets a client without the core pack gets.
 pub fn registry_payloads() -> (Arc<Vec<Vec<u8>>>, &'static [u8]) {
     (registry_packets(false), tags_packet())
 }
@@ -826,7 +826,7 @@ async fn configure(
     }
 }
 
-/// The configuration task that has to finish next, in vanilla order.
+/// The configuration task that has to finish next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Task {
     Registries,
@@ -868,7 +868,7 @@ struct KeepAlive {
 }
 
 impl KeepAlive {
-    // The id to send now, or an error when the last one was never answered.
+    // The id to send now.
     fn due(&mut self, now: Instant) -> Result<Option<i64>> {
         if now.duration_since(self.sent) < KEEPALIVE_INTERVAL {
             return Ok(None);
@@ -1062,7 +1062,7 @@ async fn configuration(
     }
 }
 
-// Offers the server resource pack when there is one, else goes on to the plugins.
+// Offers the server resource pack when there is one.
 fn start_pack(
     net: &Net,
     w: &mut Writer,
@@ -1084,7 +1084,7 @@ fn start_pack(
     }
 }
 
-// Runs the configuration listeners of plugins when there are any, else finishes configuration.
+// Runs the configuration listeners of plugins when there are any.
 fn start_plugins(
     net: &Net,
     w: &mut Writer,
@@ -1186,7 +1186,7 @@ async fn play_phase(
     let writer_link = link.clone();
     tokio::spawn(async move {
         while let Some(msg) = rx.recv().await {
-            // A plugin hooked the passive channel, so frames pass the pipeline from this packet on.
+            // A plugin hooked the passive channel.
             if let Some((wire, down)) = writer_link.late.take_writer() {
                 let socket = std::mem::replace(&mut w, Writer::wire(wire.clone()));
                 tokio::spawn(crate::pipe::socket_writer(socket, down, wire));
@@ -1261,7 +1261,7 @@ async fn play_phase(
                     crate::TapVerdict::Pass => {}
                     crate::TapVerdict::Cancel => continue,
                     crate::TapVerdict::Replace(b) => {
-                        // A replacement carries its own packet id, which must stay the same.
+                        // A replacement carries its own packet id.
                         let mut r = b.as_slice();
                         if magnetite_protocol::read_varint(&mut r).is_ok_and(|n| n == id) {
                             body = r.to_vec();
@@ -1274,7 +1274,7 @@ async fn play_phase(
                 link.disconnect(Component::translate("disconnect.exceeded_packet_rate", vec![]));
                 return Ok(());
             }
-            // A cookie the server asked for is an answer, any other is a kick in check_play.
+            // A cookie the server asked for is an answer.
             if id == magnetite_data::packets::play::serverbound::COOKIE_RESPONSE
                 && answer_cookie(&link, &body)
             {
@@ -1292,7 +1292,7 @@ async fn play_phase(
                 pack_answer(net, &link.profile.name, answer.id, answer.action)?;
             }
             if handle_chat(net, &link, id, &body)? {
-                // Signed chat and commands count as activity, acknowledgements do not.
+                // Signed chat and commands count as activity.
                 use magnetite_data::packets::play::serverbound as sb;
                 let hidden = link.chat_visibility.load(Ordering::Relaxed) == 2;
                 if id == sb::CHAT_COMMAND_SIGNED || (id == sb::CHAT && !hidden) {
@@ -1398,7 +1398,7 @@ async fn play_phase(
         }
     }
     link.close();
-    // A kicked client is read until it closes, so it gets the reason instead of a reset.
+    // A kicked client is read until it closes.
     if kicked {
         linger(&mut r).await;
     }
@@ -1442,7 +1442,7 @@ fn check_play(id: i32, body: &[u8]) -> Result<()> {
     }
 }
 
-/// Packets per second, a decaying average.
+/// Packets per second.
 struct RateTracker {
     average: f32,
     count: u32,
@@ -1476,12 +1476,12 @@ impl RateTracker {
     }
 }
 
-/// Time of the last player action for the idle timeout, set where vanilla calls resetLastActionTime.
+/// Time of the last player action for the idle timeout.
 struct Activity {
     last: Instant,
     pos: Option<[f64; 3]>,
     vehicle: Option<[f64; 3]>,
-    // The client asked to respawn, which also ends the credits.
+    // The client asked to respawn.
     respawned: bool,
 }
 
@@ -1499,7 +1499,7 @@ impl Activity {
         self.last.elapsed()
     }
 
-    // Movement counts past the vanilla threshold, turning on the spot does not.
+    // Movement counts past the vanilla threshold.
     fn moved(last: &mut Option<[f64; 3]>, now: [f64; 3]) -> bool {
         let far = last.is_some_and(|p| {
             let d = [now[0] - p[0], now[1] - p[1], now[2] - p[2]];
@@ -1562,7 +1562,7 @@ fn vehicle_pos(body: &[u8]) -> Option<[f64; 3]> {
     ])
 }
 
-// Vanilla allows every character from space up, except the section sign and delete.
+// Vanilla allows every character from space up.
 fn illegal_chat(s: &str) -> bool {
     s.chars().any(|c| c == '\u{a7}' || c < ' ' || c == '\u{7f}')
 }
@@ -1574,7 +1574,7 @@ fn send_red(link: &Link, key: &str) {
     });
 }
 
-// Hidden chat refuses messages with a note, commands still work.
+// Hidden chat refuses messages with a note.
 fn chat_hidden(link: &Link) -> bool {
     let hidden = link.chat_visibility.load(Ordering::Relaxed) == 2;
     if hidden {
@@ -1583,7 +1583,7 @@ fn chat_hidden(link: &Link) -> bool {
     hidden
 }
 
-// Counts a message for the spam kick, operators are never kicked.
+// Counts a message for the spam kick.
 fn spammed(net: &Net, link: &Link, command: bool) -> bool {
     let seconds = if command {
         net.config.command_spam_seconds
@@ -1824,7 +1824,7 @@ mod tests {
     fn registry_payloads_carry_full_entries() {
         let (registries, tags) = registry_payloads();
         assert!(registries.len() > 10);
-        // Paper's raw chat type comes last among the chat types, with its data.
+        // Paper's raw chat type comes last among the chat types.
         let chat = network::registry("minecraft:chat_type").unwrap();
         assert_eq!(raw_chat_type_id() as usize, chat.entries.len());
         let packets = registry_packets(true);
@@ -1853,7 +1853,7 @@ mod tests {
         for _ in 0..100 {
             assert!(!r.exceeded(t0, 40));
         }
-        // The next packet closes the window and the average is 25, under the limit.
+        // The next packet closes the window and the average is 25.
         assert!(!r.exceeded(t0 + Duration::from_millis(1100), 40));
         let mut over = false;
         for sec in 2..6u64 {
@@ -2006,7 +2006,7 @@ mod tests {
         (net, addr)
     }
 
-    /// What a raw client saw in configuration, the packet ids and the end.
+    /// What a raw client saw in configuration.
     #[derive(Debug, Default)]
     struct Seen {
         ids: Vec<i32>,
@@ -2016,12 +2016,12 @@ mod tests {
         finished: bool,
     }
 
-    // Logs in offline and walks configuration, answering a resource pack with the given actions.
+    // Logs in offline and walks configuration.
     async fn configure(addr: SocketAddr, language: &str, pack_answers: &[i32]) -> Seen {
         configure_halves(addr, language, pack_answers).await.0
     }
 
-    // The same walk, keeping the connection halves for the play phase.
+    // The same walk.
     async fn configure_halves(
         addr: SocketAddr,
         language: &str,
@@ -2054,7 +2054,7 @@ mod tests {
                 break;
             }
         }
-        // The settings leave together with the acknowledgement, already compressed.
+        // The settings leave together with the acknowledgement.
         w.push(&LoginAcknowledged);
         r.set_threshold(threshold);
         w.set_threshold(threshold);
@@ -2116,7 +2116,7 @@ mod tests {
         }
     }
 
-    // A pipeline that bumps the packet id of every frame, answering at once.
+    // A pipeline that bumps the packet id of every frame.
     struct Bump;
 
     fn bumped(batch: &[u8]) -> Vec<u8> {

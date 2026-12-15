@@ -6,7 +6,7 @@ import java.net.InetAddress;
 import org.bukkit.ban.IpBanList;
 import org.jspecify.annotations.Nullable;
 
-/** The banned addresses list. Targets are IP literals, never resolved through DNS. */
+/** The banned addresses list. Targets are IP literals. */
 @SuppressWarnings({"deprecation", "removal"})
 final class AddressBans extends AccountBans<InetAddress> implements IpBanList {
 

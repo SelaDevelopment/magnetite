@@ -1,4 +1,4 @@
-/** Mojang server classes for plugins, loaded only when the EULA is accepted and the jar exists. */
+/** Mojang server classes for plugins. */
 @NullMarked
 package dev.magnetite.bridge.vanilla;
 

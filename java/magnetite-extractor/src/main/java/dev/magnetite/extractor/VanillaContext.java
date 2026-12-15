@@ -60,7 +60,7 @@ public final class VanillaContext implements AutoCloseable {
         LayeredRegistryAccess<RegistryLayer> full = initial.replaceFrom(RegistryLayer.WORLD, world, dimensions);
         // Bind data-pack tags to static registries.
         staticTags.forEach(Registry.PendingTags::apply);
-        // Bind default item components, which item stack codecs need.
+        // Bind default item components.
         BuiltInRegistries.DATA_COMPONENT_INITIALIZERS.build(full.compositeAccess())
                 .forEach(DataComponentInitializers.PendingComponents::apply);
         return new VanillaContext(resources, full);

@@ -14,7 +14,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Paper game connection view of a player, backed by the player itself. */
+/** Paper game connection view of a player. */
 record GameConnection(MagnetitePlayer player) implements PlayerGameConnection {
 
     @Override

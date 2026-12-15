@@ -6,7 +6,7 @@ use magnetite_protocol::{Encode, Packet};
 use magnetite_world::{Chunk, ChunkPos, Kind, PalettedContainer, Section};
 use magnetite_worldgen::{Dimension, TerrainChunk, WorldGenerator};
 
-// One chunk of the oracle file, what vanilla sends fresh, after a save and load, and with blocks placed on top.
+// One chunk of the oracle file.
 struct Record {
     pos: ChunkPos,
     fresh: Vec<u8>,
@@ -67,7 +67,7 @@ fn read_records(name: &str, seed: i64) -> Option<(i32, i32, Vec<Record>)> {
     Some((min_y, height, records))
 }
 
-// The chunk data part of the chunk packet, heightmaps, sections and block entities.
+// The chunk data part of the chunk packet.
 fn chunk_data(c: &Chunk) -> Vec<u8> {
     let p = c.to_packet();
     let mut w = Vec::new();
@@ -88,7 +88,7 @@ fn chunk_data(c: &Chunk) -> Vec<u8> {
     w
 }
 
-// One chunk entry of the chunks biomes packet, every section biome container in order.
+// One chunk entry of the chunks biomes packet.
 fn biome_data(c: &Chunk) -> Vec<u8> {
     let mut buf = Vec::new();
     c.sections.iter().for_each(|s| s.biomes.write(&mut buf));
@@ -122,7 +122,7 @@ fn varint(b: &[u8], at: &mut usize) -> i32 {
     v as i32
 }
 
-// A paletted container read from the wire, its bits, palette and every value.
+// A paletted container read from the wire.
 struct Container {
     bits: u8,
     palette: Vec<u32>,
@@ -168,7 +168,7 @@ fn read_container(b: &[u8], at: &mut usize) -> Container {
     }
 }
 
-// Byte ranges of the chunk data part, heightmaps, then per section its header, blocks and biomes.
+// Byte ranges of the chunk data part.
 struct Layout {
     heightmaps: std::ops::Range<usize>,
     sections: Vec<[std::ops::Range<usize>; 3]>,
@@ -205,7 +205,7 @@ fn layout(b: &[u8], sections: usize) -> Layout {
     }
 }
 
-// A terrain chunk written in index order like generate_terrain, or column by column from the top.
+// A terrain chunk written in index order like generate_terrain.
 fn chunk_from(pos: ChunkPos, t: &TerrainChunk, min_y: i32, height: i32, columns: bool) -> Chunk {
     let mut c = Chunk::with_height(pos, 0, min_y, height);
     for (s, b) in c.sections.iter_mut().zip(&t.biomes.sections) {
@@ -235,7 +235,7 @@ fn assert_bytes(what: &str, got: &[u8], want: &[u8]) {
     );
 }
 
-// The same chunk after a save and load, each container rebuilt from its values like the region loader.
+// The same chunk after a save and load.
 fn reloaded(c: &Chunk, min_y: i32, height: i32) -> Chunk {
     let mut out = Chunk::with_height(c.pos, 0, min_y, height);
     for (dst, src) in out.sections.iter_mut().zip(&c.sections) {
@@ -258,7 +258,7 @@ struct Totals {
     palette_size: usize,
 }
 
-// Compares fresh chunk data, every byte except the block palette order that depends on the write order.
+// Compares fresh chunk data.
 fn compare_fresh(tag: &str, got: &[u8], want: &[u8], min_y: i32, t: &mut Totals) {
     if got == want {
         t.bytes_equal += 1;
@@ -328,7 +328,7 @@ fn check(dim: Dimension, name: &str, seed: i64) -> Option<Totals> {
         let pos = r.pos;
         let tag = format!("{name} {seed} chunk {} {}", pos.x, pos.z);
         let mut chunk = g.generate_terrain(pos);
-        // Vanilla ran without structures, so a chunk that a structure reshaped is rebuilt without it.
+        // Vanilla ran without structures.
         let plain = g.terrain_chunk_with(pos, false);
         let b = &plain.blocks.blocks;
         let adapted = (0..b.states.len()).any(|i| {
@@ -339,17 +339,17 @@ fn check(dim: Dimension, name: &str, seed: i64) -> Option<Totals> {
             eprintln!("{tag} has structure terrain adaptation, comparing it without");
             chunk = chunk_from(pos, &plain, min_y, height, false);
         }
-        // The same terrain written column by column from the top, the order the vanilla terrain fill uses.
+        // The same terrain written column by column from the top.
         let mut columns = chunk_from(pos, &plain, min_y, height, true);
 
-        // Chunk biome data, the chunks biomes packet entry.
+        // Chunk biome data.
         assert_bytes(
             &format!("{tag} fresh biome data"),
             &biome_data(&chunk),
             &r.fresh_biomes,
         );
 
-        // Fresh chunk data, every byte except the block palette order that comes from the write order.
+        // Fresh chunk data.
         compare_fresh(
             &format!("{tag} fresh"),
             &chunk_data(&chunk),
@@ -363,7 +363,7 @@ fn check(dim: Dimension, name: &str, seed: i64) -> Option<Totals> {
             &r.fresh,
         );
 
-        // After a save and load both sides pack their containers in index order, so every byte matches.
+        // After a save and load both sides pack their containers in index order.
         let re = reloaded(&chunk, min_y, height);
         assert_bytes(
             &format!("{tag} reloaded chunk data"),

@@ -1,4 +1,4 @@
-// Terrain adaptation around structures, the vanilla Beardifier.
+// Terrain adaptation around structures.
 
 use super::defs::Adaptation;
 use super::jigsaw::{Junction, Projection};
@@ -159,7 +159,7 @@ impl Beardifier {
         Self::value_of(self.rigids.iter(), self.junctions.iter(), x, y, z)
     }
 
-    // Adds up the pieces and junctions in the order given, skipped ones would add zero.
+    // Adds up the pieces and junctions in the order given.
     fn value_of<'r, 'j>(
         rigids: impl Iterator<Item = &'r Rigid>,
         junctions: impl Iterator<Item = &'j Junction>,
@@ -196,7 +196,7 @@ impl Beardifier {
         v
     }
 
-    // Pieces and junctions that can reach a column, the others are out of every kernel there.
+    // Pieces and junctions that can reach a column.
     fn column<'a>(
         &'a self,
         x: i32,
@@ -281,7 +281,7 @@ impl Sampler for Beardifier {
 }
 
 impl StructureGenerator<'_> {
-    /// Starts whose box reaches a chunk, in chunk order.
+    /// Starts whose box reaches a chunk.
     pub fn starts_reaching(&self, chunk: ChunkPos) -> Vec<Arc<StructureStart>> {
         let (x0, z0) = (chunk.x * 16, chunk.z * 16);
         // One lock for every slot of the area.
@@ -320,7 +320,7 @@ impl StructureGenerator<'_> {
         v
     }
 
-    /// Beardifier sampler for a chunk, none when no structure adapts terrain there.
+    /// Beardifier sampler for a chunk.
     pub fn beardifier_for(&self, chunk: ChunkPos) -> Option<SamplerRef> {
         let starts = self.adapting_starts(chunk);
         let b = Beardifier::for_starts(starts.iter().map(|s| &**s), self, chunk);
@@ -329,7 +329,7 @@ impl StructureGenerator<'_> {
 }
 
 impl StructureGenerator<'_> {
-    /// Noise stage chunk with the structure Beardifier installed, and its generation heightmaps.
+    /// Noise stage chunk with the structure Beardifier installed.
     pub fn noise_chunk(
         &self,
         pos: ChunkPos,
@@ -360,7 +360,7 @@ impl StructureGenerator<'_> {
             .router()
             .final_density
             .sample_volume(&mut ctx, &mut density, &volume);
-        // The chunk spans the build height so structure pieces fit, the noise fills its own range.
+        // The chunk spans the build height so structure pieces fit.
         let mut chunk = magnetite_world::Chunk::with_height(pos, 0, g.min_y(), g.height());
         let mut ws = vec![s.min_y; 256];
         let mut of = vec![s.min_y; 256];

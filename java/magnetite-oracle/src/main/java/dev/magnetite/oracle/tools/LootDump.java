@@ -65,7 +65,7 @@ import net.minecraft.world.level.storage.loot.parameters.LootContextParamSets;
 import net.minecraft.world.level.storage.loot.parameters.LootContextParams;
 import net.minecraft.world.phys.Vec3;
 
-/** Rolls vanilla loot tables with fixed randoms and dumps the items, for the Rust loot evaluator. */
+/** Rolls vanilla loot tables with fixed randoms and dumps the items. */
 public final class LootDump {
     private static final String[] CHESTS = {
         "chests/simple_dungeon", "chests/desert_pyramid", "chests/end_city_treasure", "chests/ancient_city",
@@ -88,7 +88,7 @@ public final class LootDump {
     };
     private static final String[] TOOLS = {"hand", "pick", "pick_fortune1", "pick_fortune3", "pick_silk", "shears", "hoe_fortune2"};
     private static final long[] SEEDS = {3L, 99L, -5000000000L};
-    // Inline tables for functions no vanilla table uses, written without spaces so a line keeps them whole.
+    // Inline tables for functions no vanilla table uses.
     private static final String[] TABLES = {
         "{\"pools\":[{\"rolls\":{\"type\":\"minecraft:uniform\",\"min\":1,\"max\":3},\"entries\":["
             + "{\"type\":\"minecraft:item\",\"name\":\"minecraft:stick\",\"modifier\":["
@@ -170,7 +170,7 @@ public final class LootDump {
         return lookup.lookupOrThrow(Registries.LOOT_TABLE).getOrThrow(key).value();
     }
 
-    /** Chest tables filled with a seed, with the origin below the world so biome checks fail. */
+    /** Chest tables filled with a seed. */
     private static void chests(StringBuilder sb) {
         for (String t : CHESTS) {
             for (long seed : CHEST_SEEDS) {
@@ -197,7 +197,7 @@ public final class LootDump {
             .getOrThrow(ResourceKey.create(Registries.ENCHANTMENT, Identifier.withDefaultNamespace(name)));
     }
 
-    // An entity shell with only its type and equipment, enough for the loot functions used here.
+    // An entity shell with only its type and equipment.
     private static <T extends LivingEntity> T entity(Class<T> c, EntityType<?> type, ItemStack mainHand) throws Exception {
         T e = DumpUtil.alloc(c);
         DumpUtil.set(e, "type", type);
@@ -207,7 +207,7 @@ public final class LootDump {
         return e;
     }
 
-    // Mob drops killed by a player holding a sword with looting, with the xoroshiro random of a sequence.
+    // Mob drops killed by a player holding a sword with looting.
     private static void mobs(StringBuilder sb) throws Exception {
         for (String t : MOBS) {
             String name = t.substring(t.indexOf('/') + 1);
@@ -279,7 +279,7 @@ public final class LootDump {
         return st;
     }
 
-    // Block drops with several tools, with and without an explosion, legacy and xoroshiro randoms.
+    // Block drops with several tools.
     private static void blocks(StringBuilder sb) {
         for (String spec : BLOCKS) {
             BlockState st = state(spec);
@@ -307,7 +307,7 @@ public final class LootDump {
         }
     }
 
-    // Inline tables rolled with both random kinds, the table text goes into the line.
+    // Inline tables rolled with both random kinds.
     private static void inline(StringBuilder sb) {
         for (String json : TABLES) {
             LootTable t = LootTable.DIRECT_CODEC

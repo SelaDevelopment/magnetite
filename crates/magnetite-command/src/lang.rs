@@ -24,7 +24,7 @@ pub fn text(s: impl Into<String>) -> Component {
     Component::text(s)
 }
 
-/// Plain English text of a component, for the console.
+/// Plain English text of a component.
 pub fn render(c: &Component) -> String {
     let mut out = String::new();
     render_into(c, &mut out);

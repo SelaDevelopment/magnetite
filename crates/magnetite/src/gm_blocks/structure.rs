@@ -40,7 +40,7 @@ pub(crate) enum Mode {
 impl Mode {
     const ALL: [Mode; 4] = [Mode::Save, Mode::Load, Mode::Corner, Mode::Data];
 
-    /// Vanilla enum name, saved in the block entity.
+    /// Vanilla enum name.
     pub fn name(self) -> &'static str {
         magnetite_block::blocks::STRUCTURE_MODES[self as usize]
     }
@@ -81,12 +81,12 @@ fn mirror_name(m: Mirror) -> &'static str {
     }
 }
 
-/// Rotation from its protocol id, wrapping.
+/// Rotation from its protocol id.
 pub(crate) fn rotation_of_id(id: i32) -> Rotation {
     Rotation::ALL[id.rem_euclid(4) as usize]
 }
 
-/// Name a structure block keeps, none for empty or invalid names.
+/// Name a structure block keeps.
 pub(crate) fn parse_name(s: &str) -> Option<String> {
     if s.is_empty() {
         return None;
@@ -95,7 +95,7 @@ pub(crate) fn parse_name(s: &str) -> Option<String> {
     Some(format!("{ns}:{path}"))
 }
 
-// Number of any width, the default when missing.
+// Number of any width.
 fn num(c: &Compound, k: &str) -> Option<f64> {
     match c.get(k)? {
         Tag::Float(f) => Some(f64::from(*f)),
@@ -125,7 +125,7 @@ pub(crate) struct Settings {
 }
 
 impl Settings {
-    /// Reads saved data, clamping offsets and sizes.
+    /// Reads saved data.
     pub fn read(c: &Compound) -> Settings {
         let int = |k: &str, d: i32| num(c, k).map_or(d, |v| v as i32);
         let flag = |k: &str, d: bool| num(c, k).map_or(d, |v| v != 0.0);
@@ -170,7 +170,7 @@ impl Settings {
         }
     }
 
-    /// Writes every field, other keys of the data stay.
+    /// Writes every field.
     pub fn write(&self, c: &mut Compound) {
         let s = |v: &str| Tag::String(v.to_owned());
         c.insert("name".into(), s(self.name.as_deref().unwrap_or("")));
@@ -202,7 +202,7 @@ impl Settings {
         c.insert("seed".into(), Tag::Long(self.seed));
     }
 
-    // Corner of the area, the block position plus the offset.
+    // Corner of the area.
     fn origin(&self, at: Pos) -> Pos {
         [
             at[0] + self.pos[0],
@@ -216,7 +216,7 @@ fn read_at(game: &Game, pos: Pos) -> Option<Settings> {
     be_data(game, pos, KIND).map(|d| Settings::read(&d))
 }
 
-// Writes the settings back into the block entity data, quietly unless asked to send.
+// Writes the settings back into the block entity data.
 fn store(game: &mut Game, pos: Pos, s: &Settings, send: bool) {
     let Some(mut data) = be_data(game, pos, KIND) else {
         return;
@@ -237,7 +237,7 @@ pub(super) fn packet(game: &mut Game, player: i32, body: &[u8]) {
     let Ok(p) = SetStructureBlock::decode(&mut &body[..]) else {
         return;
     };
-    // Vanilla readEnum fails on ids out of range, which drops the packet.
+    // Vanilla readEnum fails on ids out of range.
     let update = match p.update_type {
         0 => Update::Data,
         1 => Update::Save,
@@ -353,7 +353,7 @@ pub(super) fn trigger(game: &mut Game, pos: Pos) {
     }
 }
 
-/// Saves the area of a block, into memory and on disk when asked.
+/// Saves the area of a block.
 fn save(game: &mut Game, pos: Pos, s: &Settings, disk: bool) -> bool {
     let Some(name) = &s.name else {
         return false;
@@ -370,7 +370,7 @@ fn save(game: &mut Game, pos: Pos, s: &Settings, disk: bool) -> bool {
     )
 }
 
-/// Fills the named template from an area, leaving out voids and listed blocks.
+/// Fills the named template from an area.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn save_area(
     game: &mut Game,
@@ -411,7 +411,7 @@ pub(crate) fn capture(
     ];
     let min = [0, 1, 2].map(|i| origin[i].min(far[i]));
     let max = [0, 1, 2].map(|i| origin[i].max(far[i]));
-    // Vanilla reads through getChunk, which loads what is missing.
+    // Vanilla reads through getChunk.
     for cx in (min[0] >> 4)..=(max[0] >> 4) {
         for cz in (min[2] >> 4)..=(max[2] >> 4) {
             game.ensure_chunk(ChunkPos::new(cx, cz));
@@ -494,7 +494,7 @@ fn loadable(s: &Settings) -> bool {
     s.mode == Mode::Load && s.name.as_deref().and_then(Template::load).is_some()
 }
 
-/// Places the template when its size matches, else takes its size.
+/// Places the template when its size matches.
 fn place_if_same_size(game: &mut Game, pos: Pos, s: &mut Settings) -> bool {
     let Some(t) = s.name.as_deref().and_then(Template::load) else {
         return false;

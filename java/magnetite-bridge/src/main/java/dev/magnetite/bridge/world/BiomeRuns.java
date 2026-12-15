@@ -3,7 +3,7 @@ package dev.magnetite.bridge.world;
 import dev.magnetite.bridge.Wire;
 import java.util.Arrays;
 
-/** Block biomes of a chunk column as runs of one biome in block order, the shape Rust sends them in. */
+/** Block biomes of a chunk column as runs of one biome in block order. */
 public final class BiomeRuns {
 
     private final int minY;
@@ -44,7 +44,7 @@ public final class BiomeRuns {
         return new BiomeRuns(minY, height, new int[] {Math.max(1, height * 256)}, new int[] {id});
     }
 
-    /** Index of a block in block order, y then z then x from the lowest. */
+    /** Index of a block in block order. */
     public static int index(int minY, int x, int y, int z) {
         return ((y - minY) * 16 + (z & 15)) * 16 + (x & 15);
     }
@@ -57,7 +57,7 @@ public final class BiomeRuns {
         return height;
     }
 
-    /** Returns the biome id of a block, y clamped to the column. */
+    /** Returns the biome id of a block. */
     public int get(int x, int y, int z) {
         int i = index(minY, x, Math.clamp(y, minY, minY + height - 1), z);
         int at = Arrays.binarySearch(ends, i + 1);

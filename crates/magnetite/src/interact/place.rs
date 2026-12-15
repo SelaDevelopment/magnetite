@@ -1,4 +1,4 @@
-// Using an item on a block, in vanilla order, with block item placing.
+// Using an item on a block.
 
 use super::player::{self, Me, me, pos_of, set_hand, tracking};
 use crate::blocks::GameLevel;
@@ -100,7 +100,7 @@ pub(super) fn handle(ctx: &mut PlayerCtx<'_, '_, '_>, body: &[u8]) {
         if result.consumes() {
             advancement_hooks(ctx, &held, pos, face);
         }
-        // Both vanilla checks run, so a refused upward placement at the top shows the message twice.
+        // Both vanilla checks run.
         if face == Dir::Up && !result.consumes() && pos[1] >= max_y && attempt {
             build_limit_message(ctx.player, true, max_y);
         }
@@ -238,7 +238,7 @@ fn interact(
     if m.spectator() {
         return UseResult::Pass;
     }
-    // Native plugin interact event first, the Java PlayerInteractEvent call goes after it.
+    // Native plugin interact event first.
     if let Some(n) = crate::native_plugins::current()
         && n.interact(
             ctx.id,
@@ -376,7 +376,7 @@ fn use_item_on(
     result
 }
 
-// Block entity types of a block, none when it has none.
+// Block entity types of a block.
 fn ensure_block_entity(level: &mut Lvl<'_, '_>, pos: Pos, state: u32) {
     if level.block_entity(pos).is_none()
         && let Some(kind) = block_data::block_entity(state)
@@ -509,7 +509,7 @@ fn place_block_item(
     if !behaviour(existing).can_be_replaced(existing, &pctx) {
         return UseResult::Fail;
     }
-    // The wall variant checks survival itself, others here.
+    // The wall variant checks survival itself.
     let (state, survives) = match (&info.wall_block, &info.attachment) {
         (Some(wall), attach) => {
             let attach = attach
@@ -533,7 +533,7 @@ fn place_block_item(
     if !magnetite_block::plugin::can_build(at, m.id, state, buildable, uctx.hand) {
         return UseResult::Fail;
     }
-    // Native plugin event first, the Java BlockPlaceEvent call goes after it.
+    // Native plugin event first.
     if let Some(n) = crate::native_plugins::current()
         && n.block_place(m.id, at, state, existing, clicked, uctx.hand)
             .cancelled
@@ -952,7 +952,7 @@ fn spawn_egg(
     let Some(kind) = patched_kind.or_else(default_kind) else {
         return UseResult::Pass;
     };
-    // An egg on a mob or trial spawner sets what it spawns, operators also give it the egg data.
+    // An egg on a mob or trial spawner sets what it spawns.
     let op = ctx.shared.lists.lock().level(ctx.player.uuid) > 0;
     let data = match stack::patched(&uctx.item, "minecraft:entity_data") {
         Some(ComponentValue::TypedData(d)) if op => d.tag.as_compound().cloned(),
@@ -1026,7 +1026,7 @@ const OP_ONLY_DATA: [&str; 3] = [
     "minecraft:spawner_minecart",
 ];
 
-// What the egg stack gives the new entity, with entity data merged.
+// What the egg stack gives the new entity.
 fn egg_stack_config(
     mut e: magnetite_entity::Entity<std::convert::Infallible>,
     item: &ItemStack,
@@ -1083,7 +1083,7 @@ fn egg_stack_config(
     }
 }
 
-// Merges one compound into another, nested compounds key by key.
+// Merges one compound into another.
 fn merge_tag(into: &mut magnetite_nbt::Compound, other: &magnetite_nbt::Compound) {
     for (k, v) in other {
         match (into.get_mut(k), v) {

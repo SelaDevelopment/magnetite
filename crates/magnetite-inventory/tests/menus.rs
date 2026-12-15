@@ -41,7 +41,7 @@ fn crafting_table_shaped_pickaxe() {
     let st = make("minecraft:stick", 2);
     m.inv[0] = p;
     m.inv[1] = st;
-    // Grid slots are 1 to 9, the hotbar starts at 37.
+    // Grid slots are 1 to 9.
     m.click(37, 0, 0);
     for g in 1..=3 {
         m.click(g, 1, 0);
@@ -63,7 +63,7 @@ fn crafting_shift_click_crafts_all() {
     m.inv[0] = make("minecraft:oak_planks", 8);
     m.click(37, 0, 0);
     m.click(1, 0, 0);
-    // One stack of eight planks in one cell crafts nothing, so use two cells for sticks.
+    // One stack of eight planks in one cell crafts nothing.
     let mut m = menu(Kind::Crafting);
     m.own[1] = make("minecraft:oak_planks", 3);
     m.own[4] = make("minecraft:oak_planks", 3);
@@ -84,7 +84,7 @@ fn furnace_input_and_fuel_shift_clicks() {
     let mut m = menu(Kind::Furnace(0));
     m.inv[0] = make("minecraft:raw_iron", 5);
     m.inv[1] = make("minecraft:coal", 5);
-    // Slots: 0 input, 1 fuel, 2 result, main 3..30, hotbar 30..39.
+    // The slots of the menu in order.
     m.click(30, 0, 1);
     m.click(31, 0, 1);
     assert_eq!(m.own[0].count, 5);
@@ -364,7 +364,7 @@ fn merchant_trade_flow() {
     }];
     m.inv[0] = make("minecraft:emerald", 5);
     magnetite_inventory::merchant_select(&mut m, 0);
-    // Selecting a trade moves every matching item, not just one payment.
+    // Selecting a trade moves every matching item.
     assert_eq!(m.own[0].count, 5);
     assert_eq!(stack::item_name(m.own[2].item), "minecraft:bread");
     m.click(2, 0, 0);

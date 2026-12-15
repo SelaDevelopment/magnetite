@@ -1,4 +1,4 @@
-// Experience orbs in a tile, merging and pickup by players.
+// Experience orbs in a tile.
 
 use super::{is_dead, state, xp};
 use crate::entities::LeaseView;
@@ -110,7 +110,7 @@ fn pickup(view: &LeaseView<'_, '_>, id: i32, e: &mut GameEntity, tick: u64, fx: 
         if state(p).is_none_or(|s| s.xp_delay > 0) {
             continue;
         }
-        // Paper asks the pickup event first, then the cooldown change event.
+        // Paper asks the pickup event first.
         if crate::player_events::pickup_exp(
             pid,
             id,

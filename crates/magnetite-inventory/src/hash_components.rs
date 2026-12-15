@@ -1,4 +1,4 @@
-// Codec shaped nodes of the structured and enum like components, for the stack hashes.
+// Codec shaped nodes of the structured and enum like components.
 
 use crate::hash::{Node, component_node, from_tag, template_node};
 use magnetite_data::registry::Registry;
@@ -53,7 +53,7 @@ fn text_node(t: &magnetite_text::Component) -> Node {
     from_tag(&t.to_nbt())
 }
 
-/// A registry holder written as its id, inline values go through the closure.
+/// A registry holder written as its id.
 fn holder_node<T>(
     h: &Holder<T>,
     name: impl Fn(i32) -> Option<String>,
@@ -69,7 +69,7 @@ fn dyn_holder(registry: &str, id: i32) -> Option<Node> {
     dyn_name(registry, id).map(Node::Str)
 }
 
-/// A holder set, one entry is written bare and a tag keeps its hash prefix.
+/// A holder set.
 pub fn set_node(set: &HolderIdSet, name: impl Fn(i32) -> Option<String>) -> Option<Node> {
     match set {
         HolderIdSet::Tag(t) => Some(Node::Str(format!("#{}", t.trim_start_matches('#')))),
@@ -107,7 +107,7 @@ fn mob_effects(set: &HolderIdSet) -> Option<Node> {
     })
 }
 
-/// A sound holder, inline sounds are written as their record.
+/// A sound holder.
 pub fn sound_node(s: &SoundEvent) -> Option<Node> {
     holder_node(
         s,
@@ -828,7 +828,7 @@ pub fn node(name: &str, v: &ComponentValue) -> Option<Node> {
         ("block_entity_data", V::TypedData(t)) => {
             typed_data(t, &magnetite_data::registries::BLOCK_ENTITY_TYPE)?
         }
-        // These travel as their codec NBT, which hashes the same as the codec value.
+        // These travel as their codec NBT.
         (
             "bucket_entity_data" | "map_decorations" | "debug_stick_state" | "recipes" | "lock"
             | "container_loot" | "dispense_behavior",

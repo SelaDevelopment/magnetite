@@ -41,7 +41,7 @@ pub struct Env {
     pub silent: bool,
     /// Function trace of the debug command that gets the output instead of the source.
     pub trace: Option<Rc<std::cell::RefCell<Tracer>>>,
-    /// Output of the command block that runs the command, instead of the console.
+    /// Output of the command block that runs the command.
     pub block: Option<Rc<std::cell::RefCell<BlockOutput>>>,
 }
 
@@ -50,11 +50,11 @@ pub struct Env {
 pub struct BlockOutput {
     /// The block keeps messages and may tell operators. Otherwise nothing goes out.
     pub track: bool,
-    /// The last message with its time, none until one came.
+    /// The last message with its time.
     pub last: Option<Component>,
     /// Messages kept so far.
     pub count: u32,
-    /// Hours, minutes and seconds of the local time of the server, UTC without it.
+    /// Hours, minutes and seconds of the local time of the server.
     pub clock: Option<fn() -> [u32; 3]>,
 }
 
@@ -84,7 +84,7 @@ impl BlockOutput {
     }
 }
 
-/// The function trace of the debug command, written.
+/// The function trace of the debug command.
 #[derive(Default)]
 pub struct Tracer {
     /// Text written so far.
@@ -746,7 +746,7 @@ impl<'a> Runner<'a> {
         }
     }
 
-    // Whether the stage forks, which also silences its errors.
+    // Whether the stage forks.
     fn forks(&self, p: &Parsed, i: usize, st: &Stage) -> bool {
         let t = self.d.tree(p.level);
         match st.kind {
@@ -842,7 +842,7 @@ impl<'a> Runner<'a> {
         );
     }
 
-    /// Resolves entities for a selector text, empty when nothing matches.
+    /// Resolves entities for a selector text.
     pub fn select(&mut self, s: &ExecSource, t: &str) -> Result<Vec<Target>, CommandError> {
         let sel = Selector::parse(t)?;
         if t.starts_with('@') && s.src.level < 2 {
@@ -1120,7 +1120,7 @@ impl<'a> Runner<'a> {
         Ok(vec![n])
     }
 
-    /// Score holder names for an argument, the star means everyone tracked when allowed.
+    /// Score holder names for an argument.
     pub fn holders(
         &mut self,
         s: &ExecSource,
@@ -1276,7 +1276,7 @@ impl<'a> Runner<'a> {
         };
         crate::slots::validate(&*self.server, &arg)?;
         let this = s.src.player;
-        // Items counts the stacks that pass the predicate, slots counts the slots.
+        // Items counts the stacks that pass the predicate.
         Ok(match pred {
             None => crate::slots::count(&mut *self.server, this, &arg, &owners) as i32,
             Some(p) => crate::slots::copies(&mut *self.server, this, &arg, &owners)
@@ -1403,7 +1403,7 @@ impl<'a> Runner<'a> {
         Ok(Some(count))
     }
 
-    // The debug function command, which traces functions into a file in the debug folder.
+    // The debug function command.
     fn debug_function(
         &mut self,
         frame: &Rc<Frame>,
@@ -2038,7 +2038,7 @@ impl Dispatcher {
         }
     }
 
-    /// Runs load tag functions, called at start and after reload.
+    /// Runs load tag functions.
     pub fn run_load(&self, server: &mut dyn Server) {
         let funcs = server.cmd().library.tag_functions("minecraft:load");
         let src = self.loop_source(server);
@@ -2047,7 +2047,7 @@ impl Dispatcher {
         }
     }
 
-    /// Runs tick tag functions and due scheduled events, called once per tick.
+    /// Runs tick tag functions and due scheduled events.
     pub fn run_tick(&self, server: &mut dyn Server) {
         let now = server.world().game_time;
         let due = server.cmd_mut().take_due(now);

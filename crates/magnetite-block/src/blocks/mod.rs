@@ -61,7 +61,7 @@ pub use item_slots::{
 pub use plants::{compost_chance, place_double};
 pub use portal::light_portal;
 
-/// True for shelf blocks, whose comparator output depends on the side.
+/// True for shelf blocks.
 pub fn util_is_shelf(s: u32) -> bool {
     magnetite_data::block_data::is_a(s, "ShelfBlock")
 }
@@ -132,7 +132,7 @@ static RESPAWN_ANCHOR: small::RespawnAnchor = small::RespawnAnchor;
 static FLOWER_POT: plants::FlowerPot = plants::FlowerPot;
 static COMPOSTER: plants::Composter = plants::Composter;
 
-// Behaviour by Java class name, subclasses fall back to the first known superclass.
+// Behaviour by Java class name.
 fn by_class(class: &str) -> Option<&'static dyn Behaviour> {
     Some(match class {
         "RotatedPillarBlock" | "InfestedRotatedPillarBlock" => &PILLAR,

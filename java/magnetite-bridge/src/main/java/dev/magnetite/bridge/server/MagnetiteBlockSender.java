@@ -22,7 +22,7 @@ import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Sender of a command block, an operator whose output Rust keeps. */
+/** Sender of a command block. */
 @SuppressWarnings("deprecation")
 final class MagnetiteBlockSender implements BlockCommandSender {
 
@@ -59,7 +59,7 @@ final class MagnetiteBlockSender implements BlockCommandSender {
         this.name = name;
     }
 
-    /** Messages the sender got, in order. */
+    /** Messages the sender got. */
     List<Component> said() {
         return said;
     }

@@ -1,4 +1,4 @@
-// The entities of a loot roll as loot conditions see them, built from live entities.
+// The entities of a loot roll as loot conditions see them.
 
 use crate::entity::{Body, Entity, Level};
 use crate::loot::{LootEntity, MoveFlags};
@@ -8,7 +8,7 @@ use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
 use std::sync::OnceLock;
 
-/// What a mob saw of its world on its last tick, for the loot of its death.
+/// What a mob saw of its world on its last tick.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct WorldFacts {
     /// Entity type registry id of the vehicle it rode.
@@ -22,19 +22,19 @@ pub struct WorldFacts {
 // How a component value is read from the saved form of its synched data field.
 #[derive(Clone, Copy)]
 enum Read {
-    // The saved string as it is, a registry id or an enum name.
+    // The saved string as it is.
     Name,
     // A dye color saved as a byte.
     Dye,
     // An enum saved by its ordinal.
     Ordinal(&'static [&'static str]),
-    // A horse variant, the color in the low byte.
+    // A horse variant.
     HorseColor,
     // A rabbit type with its odd ids.
     Rabbit,
 }
 
-// Entity components read from synched data, by component, entity types and saved key.
+// Entity components read from synched data.
 const SYNCHED: &[(&str, &[&str], &str, Read)] = &[
     ("wolf/variant", &["wolf"], "variant", Read::Name),
     ("wolf/sound_variant", &["wolf"], "sound_variant", Read::Name),
@@ -157,7 +157,7 @@ fn component(read: Read, t: &Tag) -> Option<String> {
 }
 
 impl<P> Entity<P> {
-    /// Notes the vehicle, nearby raid and mob drops rule of a mob for the loot of its death.
+    /// Notes the vehicle.
     pub(crate) fn note_loot_world(&mut self, level: &impl Level) {
         let vehicle = self.vehicle.and_then(|v| level.kind_of(v));
         let near_raid = is_raider(self.kind.id) && {

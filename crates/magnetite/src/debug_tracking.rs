@@ -14,7 +14,7 @@ use magnetite_world::ChunkPos;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-/// Registry ids of the vanilla debug subscriptions, in registration order.
+/// Registry ids of the vanilla debug subscriptions.
 pub(crate) mod id {
     pub const BEES: i32 = 1;
     pub const BRAINS: i32 = 2;
@@ -56,7 +56,7 @@ pub(crate) struct Subscriber {
     pub id: i32,
     /// World it is in.
     pub dim: u8,
-    /// Wanted subscriptions, see bit.
+    /// Wanted subscriptions.
     pub bits: u32,
 }
 
@@ -73,14 +73,14 @@ pub(crate) struct Tracking {
 struct Seen {
     dim: u8,
     bits: u32,
-    /// View version at the last chunk scan, none before the first.
+    /// View version at the last chunk scan.
     version: Option<u64>,
     chunks: HashSet<ChunkPos>,
-    /// Block values last sent, by position and subscription.
+    /// Block values last sent.
     blocks: HashMap<([i32; 3], i32), DebugValue>,
-    /// Entity values last sent, by entity and subscription.
+    /// Entity values last sent.
     entities: HashMap<(i32, i32), DebugValue>,
-    /// Entity positions last seen, for block intersections.
+    /// Entity positions last seen.
     moved: HashMap<i32, [f64; 3]>,
 }
 
@@ -96,7 +96,7 @@ fn chunk_of(p: [i32; 3]) -> ChunkPos {
     ChunkPos::new(p[0] >> 4, p[2] >> 4)
 }
 
-// Sends a block value when it differs from the last one this operator got, or clears it.
+// Sends a block value when it differs from the last one this operator got.
 fn send_block(view: &View, seen: &mut Seen, pos: [i32; 3], sub: i32, value: Option<DebugValue>) {
     let key = (pos, sub);
     let update = match value {
@@ -120,7 +120,7 @@ fn send_block(view: &View, seen: &mut Seen, pos: [i32; 3], sub: i32, value: Opti
     });
 }
 
-// Sends an entity value when it differs from the last one, or clears it.
+// Sends an entity value when it differs from the last one.
 fn send_entity(view: &View, seen: &mut Seen, entity: i32, sub: i32, value: Option<DebugValue>) {
     let key = (entity, sub);
     let update = match value {
@@ -166,7 +166,7 @@ pub(crate) fn entity_name(uuid: uuid::Uuid) -> String {
     format!("{a}{b}")
 }
 
-// The linear congruential random of java.util.Random, which vanilla legacy random sources share.
+// The linear congruential random of java.util.Random.
 struct JavaRandom(i64);
 
 impl JavaRandom {
@@ -400,7 +400,7 @@ impl Game {
         }
     }
 
-    // The 27 sections around a point of interest, set where vanilla isVillage holds.
+    // The 27 sections around a point of interest.
     fn debug_village_sections(&self, view: &View, seen: &mut Seen, pos: [i32; 3]) {
         let pois = &self.dims.cur.pois;
         let center = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
@@ -480,7 +480,7 @@ impl Game {
         })
     }
 
-    // Values of the entities one operator tracks, sent when they change.
+    // Values of the entities one operator tracks.
     fn debug_entities(&self, bits: u32, view: &View, seen: &mut Seen) {
         let tracked: HashSet<i32> = view.tracked_entities().collect();
         seen.entities.retain(|(e, _), _| tracked.contains(e));
@@ -511,7 +511,7 @@ impl Game {
         }
     }
 
-    // One debug value of an entity, none when vanilla registers no source for it.
+    // One debug value of an entity.
     fn entity_value(&self, e: &crate::game::GameEntity, sub: i32) -> Option<DebugValue> {
         let kind = e.kind.name;
         if sub == GAME_EVENT_LISTENERS {
@@ -669,7 +669,7 @@ impl Game {
                     } else {
                         0
                     };
-                    // A temporary value that the client lets expire, so it always goes out.
+                    // A temporary value that the client lets expire.
                     seen.blocks.remove(&(pos, ENTITY_BLOCK_INTERSECTIONS));
                     send_block(
                         view,
@@ -695,7 +695,7 @@ fn poi_value(r: &crate::poi::PoiRecord) -> DebugValue {
     })
 }
 
-// The nodes walked so far closed, the rest open, the end as the target.
+// The nodes walked so far closed.
 fn path_value(
     e: &crate::game::GameEntity,
     (path, next): (&[[i32; 3]], usize),

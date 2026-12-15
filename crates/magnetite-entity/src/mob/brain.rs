@@ -89,7 +89,7 @@ impl Activity {
 /// A remembered block in a dimension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct GlobalPos {
-    /// Dimension index, zero overworld, one nether, two end.
+    /// Dimension index.
     pub dim: u8,
     /// Block position.
     pub pos: [i32; 3],
@@ -101,7 +101,7 @@ const DIMS: [&str; 3] = [
     "minecraft:the_end",
 ];
 
-/// A position a behaviour follows, a block, a point or an entity.
+/// A position a behaviour follows.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum Track {
     Block([i32; 3]),
@@ -306,7 +306,7 @@ pub struct VillagerBrain {
     pub(crate) gifts: [super::brain_hero::Gift; 3],
     pub(crate) shows: [Option<super::brain_show::ShowTrades>; 3],
     pub(crate) celebrate: Option<super::brain_hero::Celebration>,
-    // Stands in for the level random when the world keeps none, and shuffles lists.
+    // Stands in for the level random when the world keeps none.
     pub(crate) level_rng: Rng,
 }
 
@@ -423,7 +423,7 @@ impl VillagerBrain {
         }
     }
 
-    /// Switches to an activity when its requirements hold, else to the default one.
+    /// Switches to an activity when its requirements hold.
     pub(crate) fn set_activity(&mut self, a: Activity, dim: u8) {
         let a = if self.requirements(a, dim) {
             a
@@ -518,7 +518,7 @@ impl VillagerBrain {
         }
     }
 
-    /// Eats food items until twelve points, then uses twelve.
+    /// Eats food items until twelve points.
     pub fn eat_and_digest(&mut self) {
         if self.food < 12 {
             'slots: for s in self.inventory.iter_mut() {
@@ -545,7 +545,7 @@ impl VillagerBrain {
     }
 }
 
-/// Food points of a villager food stack item, zero for other items.
+/// Food points of a villager food stack item.
 pub fn villager_food(stack: &ItemStack) -> i32 {
     if stack.is_empty() {
         return 0;
@@ -578,7 +578,7 @@ pub(crate) fn is_seed(item: i32) -> bool {
     item_tag(item, "minecraft:villager_plantable_seeds")
 }
 
-/// Activity of the villager schedule at a day time, read from the vanilla timeline.
+/// Activity of the villager schedule at a day time.
 pub fn scheduled(day_time: i64, baby: bool) -> Activity {
     static KEYS: OnceLock<[Vec<(i64, Activity)>; 2]> = OnceLock::new();
     let keys = KEYS.get_or_init(|| {
@@ -710,7 +710,7 @@ pub(crate) fn hostile_range(kind: u32) -> Option<f64> {
     })
 }
 
-/// Bed state facts, occupied and whether villagers may sleep in it.
+/// Bed state facts.
 pub(crate) fn bed_free(state: u32) -> Option<bool> {
     if !super::control::in_block_tag(state, "minecraft:villagers_can_sleep_on_bed") {
         return None;
@@ -745,7 +745,7 @@ pub(crate) fn step(facing: &str) -> [i32; 2] {
 }
 
 impl<P> Entity<P> {
-    /// The villager brain, for villagers.
+    /// The villager brain.
     pub fn villager_brain(&self) -> Option<&VillagerBrain> {
         self.mob()?.x.villager.as_deref()
     }
@@ -817,7 +817,7 @@ impl<P> Entity<P> {
             .is_some_and(|b| b.last_slept.is_some_and(|t| now - t < 24000) && b.golem_seen <= 0)
     }
 
-    /// Sets the profession, clearing offers when it changes.
+    /// Sets the profession.
     pub fn set_profession(&mut self, profession: &str) {
         let index = villager::DATA_VILLAGER_DATA.index;
         let (kind, level) = match self.meta.get(index) {
@@ -845,7 +845,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// Applies a memory filled in the commit phase, a claimed ticket or a note.
+    /// Applies a memory filled in the commit phase.
     pub fn villager_claimed(&mut self, slot: u8, pos: [i32; 3]) {
         let dim = self.dim;
         if let Some(b) = self.villager_brain_mut() {

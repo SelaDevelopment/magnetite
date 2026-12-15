@@ -9,7 +9,7 @@ const REST: f64 = 0.003;
 /// Least push of a current on an entity at rest.
 const NUDGE: f64 = 0.0045000000000000005;
 
-/// True for the types of boats and rafts, with or without a chest.
+/// True for the types of boats and rafts.
 pub(crate) fn is_boat(name: &str) -> bool {
     name.ends_with("_boat") || name.ends_with("_raft")
 }

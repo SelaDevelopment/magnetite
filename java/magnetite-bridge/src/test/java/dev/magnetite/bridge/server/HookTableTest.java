@@ -13,7 +13,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
 
-/** Compares the hook table with the event ids in the documentation, which Rust compares with too. */
+/** Compares the hook table with the event ids in the documentation. */
 class HookTableTest {
 
     private static final Pattern ROW = Pattern.compile("\\| (\\d+) \\| (\\w+) \\|.*");

@@ -8,7 +8,7 @@ import java.nio.file.Path;
 /** Writes one abstract base class per API interface. */
 public final class ApiGen {
 
-    // A base whose methods hand every call to one abstract forward method, instead of throwing.
+    // A base whose methods hand every call to one abstract forward method.
     private static final String FORWARD_SUFFIX = ":forward";
 
     private ApiGen() {

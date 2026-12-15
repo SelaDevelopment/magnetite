@@ -183,7 +183,7 @@ final class SpeciesAnimals {
         on(h, "setVariant", 1, (id, s, a) -> {
             throw new UnsupportedOperationException("Not supported.");
         });
-        // Eating grass and eating hay are the one eating flag, eating is the open mouth.
+        // Eating grass and eating hay are the one eating flag.
         bool(h, "isEatingHaystack", "setEatingHaystack", "eating_haystack");
         bool(h, "isEatingGrass", "setEatingGrass", "eating_haystack");
         bool(h, "isRearing", "setRearing", "rearing");
@@ -317,7 +317,7 @@ final class SpeciesAnimals {
                 (id, s, a) -> put(id, "variant", RABBITS[((Rabbit.Type) Objects.requireNonNull(a[0])).ordinal()]));
         integer(Rabbit.class, "getMoreCarrotTicks", "setMoreCarrotTicks", "more_carrot_ticks", 0);
         ordinal(Parrot.class, "getVariant", "setVariant", "variant", Parrot.Variant.class);
-        // Parrots dance to a nearby jukebox, which this server does not simulate.
+        // Parrots dance to a nearby jukebox.
         on(Parrot.class, "isDancing", 0, (id, s, a) -> false);
         ordinal(Axolotl.class, "getVariant", "setVariant", "variant", Axolotl.Variant.class);
         bool(Axolotl.class, "isPlayingDead", "setPlayingDead", "playing_dead");

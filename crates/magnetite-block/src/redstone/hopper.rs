@@ -54,7 +54,7 @@ fn is_hopper_at(level: &dyn Level, pos: Pos) -> bool {
         .is_some_and(|b| b.kind == "minecraft:hopper")
 }
 
-/// Puts a stack into the container at a position, giving back what did not fit.
+/// Puts a stack into the container at a position.
 pub(super) fn insert(
     level: &mut dyn Level,
     from: Option<Pos>,
@@ -97,7 +97,7 @@ fn entity_cont(level: &mut dyn Level, cell: Pos) -> Option<(i32, Vec<ItemStack>)
     (!level.unpack_container_entity(found.0)).then_some(found)
 }
 
-// Adds as much of a stack as fits into slots, giving back what is left.
+// Adds as much of a stack as fits into slots.
 fn add_to(slots: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
     for cur in slots.iter_mut() {
         if stack.count <= 0 {
@@ -122,7 +122,7 @@ fn add_to(slots: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
     }
 }
 
-/// Puts a stack into a container entity in a cell, none when there is no such entity.
+/// Puts a stack into a container entity in a cell.
 pub(super) fn insert_into_entity(
     level: &mut dyn Level,
     cell: Pos,
@@ -307,7 +307,7 @@ fn try_move_items(level: &mut dyn Level, pos: Pos, s: u32, only: Option<i32>) ->
     changed
 }
 
-/// Ticks a hopper block entity once, called every game tick.
+/// Ticks a hopper block entity once.
 pub fn tick_hopper(level: &mut dyn Level, pos: Pos) {
     let s = level.block(pos);
     if !state::is(s, "minecraft:hopper") || level.block_entity(pos).is_none() {

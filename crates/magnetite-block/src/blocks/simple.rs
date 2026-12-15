@@ -10,7 +10,7 @@ use crate::state::{self, prop, with, with_flag};
 pub enum Facing {
     /// Opposite of the horizontal look direction.
     HorizontalOpposite,
-    /// Opposite of the nearest look direction, may be vertical.
+    /// Opposite of the nearest look direction.
     LookOpposite,
 }
 
@@ -71,7 +71,7 @@ impl Behaviour for Waterlogged {
     }
 }
 
-/// Conduits, which keep their target in a block entity.
+/// Conduits.
 pub struct Conduit;
 
 impl Behaviour for Conduit {

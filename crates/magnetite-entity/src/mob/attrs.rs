@@ -1,4 +1,4 @@
-// Attributes of a mob for plugins, built only once something changes them.
+// Attributes of a mob for plugins.
 
 use crate::attributes::{
     ADD_MULTIPLIED_BASE, ADD_MULTIPLIED_TOTAL, ADD_VALUE, Attribute, Attributes, Modifier,
@@ -41,7 +41,7 @@ fn op_of(name: &str) -> u8 {
 }
 
 impl<P> Entity<P> {
-    // Live value of an attribute a field holds, before speed effects.
+    // Live value of an attribute a field holds.
     fn field_value(&self, name: &str) -> Option<f64> {
         let m = self.mob()?;
         Some(match name {
@@ -70,7 +70,7 @@ impl<P> Entity<P> {
         a
     }
 
-    /// One attribute of a mob with its final value, none when the mob has no such attribute.
+    /// One attribute of a mob with its final value.
     pub fn mob_attribute(&self, name: &str) -> Option<(Attribute, f64)> {
         let name = short(name);
         let m = self.mob()?;
@@ -127,7 +127,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sets the base value of a mob attribute, false when the mob has no such attribute.
+    /// Sets the base value of a mob attribute.
     pub fn set_mob_attribute_base(&mut self, name: &str, value: f64) -> bool {
         let name = short(name);
         let done = self
@@ -163,7 +163,7 @@ impl<P> Entity<P> {
         done
     }
 
-    /// Removes a modifier of a mob attribute by id, true when it was there.
+    /// Removes a modifier of a mob attribute by id.
     pub fn remove_mob_modifier(&mut self, name: &str, id: &str) -> bool {
         let name = short(name);
         let done = self

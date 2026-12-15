@@ -20,7 +20,7 @@ import org.bukkit.inventory.LlamaInventory;
 import org.bukkit.inventory.SaddledHorseInventory;
 import org.jspecify.annotations.Nullable;
 
-/** Inventories of mobs, live mirrors of the Rust slots through host call 127. */
+/** Inventories of mobs. */
 public final class MobInventories {
 
     private static final int SADDLE = 0;

@@ -1,4 +1,4 @@
-// The player melee attack, one path for mobs, players and other entities.
+// The player melee attack.
 
 use super::weapon;
 use crate::game::GameEntity;
@@ -10,7 +10,7 @@ use magnetite_entity::{
 use magnetite_protocol::packets::play::{Animate, LevelParticles};
 use magnetite_protocol::types::{ItemStack, MetaValue, Particle, ParticleOptions};
 
-/// The entities an attack may touch, the lease of the players stage or every entity in commit.
+/// The entities an attack may touch.
 pub(crate) struct Arena<'a> {
     /// All entities.
     pub entities: &'a Store<GameEntity>,
@@ -22,7 +22,7 @@ pub(crate) struct Arena<'a> {
     pub near: &'a dyn Fn(&Aabb) -> Vec<i32>,
     /// True for entities this arena may change.
     pub ours: &'a dyn Fn(i32) -> bool,
-    /// Teams of the scoreboard, none where no team applies.
+    /// Teams of the scoreboard.
     pub teams: Option<&'a magnetite_command::score::Scoreboard>,
 }
 
@@ -63,7 +63,7 @@ pub(crate) fn particles(name: &str, at: Vec3, count: i32, spread: Vec3, speed: f
     }
 }
 
-/// True for living entities, mobs, players and armor stands that are not markers.
+/// True for living entities.
 pub(crate) fn is_living(e: &GameEntity) -> bool {
     if !e.kind.is_living() {
         return false;
@@ -75,7 +75,7 @@ pub(crate) fn is_living(e: &GameEntity) -> bool {
     true
 }
 
-/// Health of a mob or player, zero for anything else.
+/// Health of a mob or player.
 pub(crate) fn health_of(e: &GameEntity) -> f32 {
     match e.player() {
         Some(p) => p.survival.health,
@@ -115,7 +115,7 @@ pub(crate) fn gear_of(e: &GameEntity, me: &LootEntity) -> KillerGear {
     }
 }
 
-/// Hurts a victim with the attacker gear known, returns whether it counted and was blocked.
+/// Hurts a victim with the attacker gear known.
 pub(crate) fn hurt_victim(
     (entities, tick): (&Store<GameEntity>, u64),
     (by, me): (&GameEntity, &LootEntity),
@@ -206,13 +206,13 @@ fn climbing(a: &Arena<'_>, p: &GameEntity) -> bool {
     state::is(below, "minecraft:ladder") && state::prop(below, "facing") == state::prop(b, "facing")
 }
 
-/// A riptide spin hit, the trident in use with the spin damage.
+/// A riptide spin hit.
 pub(crate) struct SpinHit {
     /// Damage in place of the attack damage attribute.
     pub damage: f32,
-    /// The trident, the weapon of the hit.
+    /// The trident.
     pub weapon: ItemStack,
-    /// Hand slot holding it, mainhand or offhand.
+    /// Hand slot holding it.
     pub slot: &'static str,
 }
 
@@ -224,7 +224,7 @@ struct Swing {
     ground: bool,
 }
 
-/// A player's melee hit on an entity, false when it did nothing.
+/// A player's melee hit on an entity.
 pub(crate) fn player_attack(
     a: &Arena<'_>,
     p: &mut GameEntity,
@@ -370,7 +370,7 @@ pub(crate) fn player_attack(
     hit
 }
 
-/// Damage dealt statistics, the trigger and the damage indicator hearts.
+/// Damage dealt statistics.
 pub(super) fn hearts(
     p: &mut GameEntity,
     victim: &GameEntity,
@@ -648,7 +648,7 @@ pub(super) fn smash(
             continue;
         };
         let flying = other.player().is_some_and(|s| s.creative) && super::flying(other);
-        // Vanilla spares pets of the victim here, not pets of the attacker.
+        // Vanilla spares pets of the victim here.
         let pet = super::allies::is_tame(other) && super::allies::owned_by(other, victim);
         if other.removed
             || !is_living(other)

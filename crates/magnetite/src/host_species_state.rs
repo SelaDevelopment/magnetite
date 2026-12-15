@@ -131,7 +131,7 @@ fn gossip_entries(s: &str) -> Option<Vec<(uuid::Uuid, GossipType, i32)>> {
     Some(out)
 }
 
-// True for the conversion of a drowning zombie or freezing skeleton, which keeps counters.
+// True for the conversion of a drowning zombie or freezing skeleton.
 fn conversion(name: &str, key: &str) -> bool {
     matches!(
         (key, name),
@@ -142,7 +142,7 @@ fn conversion(name: &str, key: &str) -> bool {
     )
 }
 
-// True for the freezing conversion of a zombie, husk or drowned, the second tracker they run.
+// True for the freezing conversion of a zombie, husk or drowned.
 fn frost(name: &str, key: &str) -> Option<bool> {
     if !matches!(name, "zombie" | "husk" | "drowned") {
         return None;
@@ -184,7 +184,7 @@ fn tail_angle(e: &GameEntity, now: i64) -> f64 {
     }
 }
 
-/// Reads a property kept in the mob logic, none when the entity has no such property.
+/// Reads a property kept in the mob logic.
 pub(super) fn read(e: &GameEntity, key: &str, now: i64) -> Option<Val> {
     let name = kind(e);
     let m = e.mob();
@@ -367,7 +367,7 @@ fn stew_text(t: Option<&Tag>) -> String {
         .join(";")
 }
 
-// The saved stew effects, none for an empty list.
+// The saved stew effects.
 fn stew_tag(s: &str) -> Option<Option<Tag>> {
     let mut list = Vec::new();
     for rec in s.split(';').filter(|r| !r.is_empty()) {
@@ -402,7 +402,7 @@ fn explored_of(s: &str) -> Option<Vec<([i32; 3], u8)>> {
     Some(out)
 }
 
-/// Writes a property kept in the mob logic, none when it has none or the value does not fit.
+/// Writes a property kept in the mob logic.
 pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val, now: i64) -> Option<()> {
     let name = kind(e);
     if conversion(name, key) {

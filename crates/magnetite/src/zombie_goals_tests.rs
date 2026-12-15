@@ -64,7 +64,7 @@ fn zombies_and_frostbites_walk_to_a_turtle_egg_and_break_it() {
             )
             .expect("mob");
         let mut broke = false;
-        // Strolls come before eggs for a frostbite, so it needs several tries.
+        // Strolls come before eggs for a frostbite.
         for _ in 0..8000 {
             s.tick();
             if s.game.cmd_block(egg).map(bs::name) != Some("minecraft:turtle_egg") {

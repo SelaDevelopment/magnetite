@@ -87,17 +87,17 @@ pub const CRAFTER: u16 = 56;
 pub const TELEPORT: u16 = 57;
 /// Data packs were reloaded with the reload command.
 pub const DATA_RELOAD: u16 = 58;
-/// A plugin predicate recipe choice tests a stack, result bit 2 when it matches.
+/// A plugin predicate recipe choice tests a stack.
 pub const RECIPE_CHOICE: u16 = 59;
-/// A chunk generated for the first time loaded, for old block populators and the populate event.
+/// A chunk generated for the first time loaded.
 pub const CHUNK_POPULATE: u16 = 60;
-/// A command block runs a command, the server command event and Java commands.
+/// A command block runs a command.
 pub const BLOCK_COMMAND: u16 = 61;
 /// A player answered a resource pack offer while playing.
 pub const RESOURCE_PACK_STATUS: u16 = 62;
 /// A player clicked a custom click action of a text or a dialog while playing.
 pub const CUSTOM_CLICK: u16 = 63;
-/// A spawner block or minecart is about to try a spawn, before the entity exists.
+/// A spawner block or minecart is about to try a spawn.
 pub const PRE_SPAWNER_SPAWN: u16 = 64;
 /// A player changes an armor stand slot.
 pub const ARMOR_STAND_MANIPULATE: u16 = 65;
@@ -159,7 +159,7 @@ pub const BLOCK_GROW: u16 = 102;
 pub const BLOCK_FADE: u16 = 103;
 /// A block catches fire.
 pub const BLOCK_IGNITE: u16 = 104;
-/// A block gets a neighbour update, single or batched.
+/// A block gets a neighbour update.
 pub const BLOCK_PHYSICS: u16 = 105;
 /// A dispenser or dropper dispenses an item.
 pub const BLOCK_DISPENSE: u16 = 106;
@@ -191,9 +191,9 @@ pub const PROJECTILE_HIT: u16 = 118;
 pub const ENTITY_TELEPORT: u16 = 119;
 /// An entity catches fire.
 pub const COMBUST: u16 = 120;
-/// A potion effect is added, changed or removed.
+/// A potion effect is added.
 pub const POTION_EFFECT: u16 = 121;
-/// A splash or lingering potion breaks, or a cloud applies its effects.
+/// A splash or lingering potion breaks.
 pub const POTION_SPLASH: u16 = 122;
 /// Two animals breed or an animal is tamed.
 pub const BREED_TAME: u16 = 123;
@@ -213,9 +213,9 @@ pub const AIR_CHANGE: u16 = 129;
 pub const VILLAGER_TRADE: u16 = 130;
 /// An entity transforms or a slime splits.
 pub const TRANSFORM: u16 = 131;
-/// A vehicle is created, destroyed, damaged, entered, left or collides.
+/// A vehicle is created.
 pub const VEHICLE: u16 = 132;
-/// Vehicles moved, one batch per tick.
+/// Vehicles moved.
 pub const VEHICLE_MOVE: u16 = 133;
 /// A hanging entity is placed or breaks.
 pub const HANGING: u16 = 134;
@@ -227,7 +227,7 @@ pub const WORLD_CHANGE: u16 = 136;
 pub const SERVER_PING: u16 = 137;
 /// A raid starts, spawns a wave, ends or stops.
 pub const RAID: u16 = 138;
-/// Queued records of batched events, a count then the kind and bytes of each record.
+/// Queued records of batched events.
 pub const BATCH: u16 = 139;
 /// A player sent its client options.
 pub const CLIENT_OPTIONS: u16 = 140;
@@ -257,18 +257,18 @@ pub const CHUNK_ENTITIES: u16 = 151;
 pub const INVENTORY_DRAG: u16 = 152;
 /// A connection is about to finish its configuration.
 pub const CONFIGURE: u16 = 153;
-/// A client answered plugins during configuration, or left it.
+/// A client answered plugins during configuration.
 pub const CONFIGURE_ANSWER: u16 = 154;
 /// First id after the game events.
 pub const END: u16 = 155;
 
-/// Result flag, the listener cancelled the event.
+/// The listener cancelled the event.
 pub const CANCELLED: u8 = 1;
 
 /// What Java answered for one event.
 #[derive(Debug, Clone, Default)]
 pub struct Verdict {
-    /// Flag bits, bit 1 is cancelled, the rest depend on the event.
+    /// Bit 1 is cancelled.
     pub flags: u8,
     rest: Vec<u8>,
 }

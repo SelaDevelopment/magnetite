@@ -1,4 +1,4 @@
-// Entity attributes with modifiers, and their update packet.
+// Entity attributes with modifiers.
 
 use magnetite_data::registries::ATTRIBUTE;
 use magnetite_nbt::{Compound, Tag};
@@ -24,7 +24,7 @@ pub struct Modifier {
 }
 
 impl Modifier {
-    /// The modifier, with id, amount and operation name.
+    /// The modifier.
     pub fn to_nbt(&self) -> Compound {
         let op = match self.op {
             ADD_VALUE => "add_value",
@@ -38,7 +38,7 @@ impl Modifier {
         c
     }
 
-    /// Reads a saved modifier, none when a field is missing or the operation is unknown.
+    /// Reads a saved modifier.
     pub fn from_nbt(c: &Compound) -> Option<Modifier> {
         let amount = match c.get("amount")? {
             Tag::Double(v) => *v,
@@ -102,7 +102,7 @@ pub fn attribute_id(name: &str) -> Option<i32> {
     ATTRIBUTE.id(name).map(|i| i as i32)
 }
 
-/// Attribute list of one entity, with change tracking.
+/// Attribute list of one entity.
 #[derive(Debug, Clone, Default)]
 pub struct Attributes {
     list: Vec<Attribute>,
@@ -171,7 +171,7 @@ impl Attributes {
         }
     }
 
-    /// Attributes with these default bases, names with or without the namespace.
+    /// Attributes with these default bases.
     pub fn of_defaults(defaults: &[(&str, f64)]) -> Self {
         Self {
             list: defaults
@@ -209,7 +209,7 @@ impl Attributes {
         self.find(name).is_some()
     }
 
-    /// Base value, zero for unknown names.
+    /// Base value.
     pub fn base(&self, name: &str) -> f64 {
         self.find(name).map_or(0.0, |a| a.base)
     }
@@ -266,7 +266,7 @@ impl Attributes {
         self.mark(n);
     }
 
-    /// Adds or replaces a transient modifier by id, which the save leaves out.
+    /// Adds or replaces a transient modifier by id.
     pub fn add_modifier(&mut self, name: &str, m: Modifier) -> bool {
         let Some(n) = self.find(name).map(|a| a.name) else {
             return false;
@@ -294,7 +294,7 @@ impl Attributes {
         self.permanent.iter().any(|(a, i)| *a == name && i == id)
     }
 
-    /// Removes a modifier by id, true if it existed.
+    /// Removes a modifier by id.
     pub fn remove_modifier(&mut self, name: &str, id: &str) -> bool {
         let Some(a) = self.find_mut(name) else {
             return false;
@@ -339,7 +339,7 @@ impl Attributes {
         })
     }
 
-    /// Packet with every attribute, sent on join and respawn.
+    /// Packet with every attribute.
     pub fn full_packet(&self, entity_id: i32) -> UpdateAttributes {
         UpdateAttributes {
             entity_id,

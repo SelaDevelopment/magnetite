@@ -1,4 +1,4 @@
-// Mob spawner blocks and spawner minecarts on a small flat world, no bots.
+// Mob spawner blocks and spawner minecarts on a small flat world.
 
 use super::*;
 use crate::blocks::BlockOut;
@@ -27,7 +27,7 @@ fn entry(id: &str) -> Tag {
     Tag::Compound(d)
 }
 
-// A spawner block with saved data, ready to try at once.
+// A spawner block with saved data.
 fn place(s: &mut TestServer, at: Pos, data: Compound) {
     let state = magnetite_data::blocks::default_state("spawner").expect("spawner");
     s.game.with_level(|l| {
@@ -42,7 +42,7 @@ fn place(s: &mut TestServer, at: Pos, data: Compound) {
     });
 }
 
-// Data of a spawner ready to try, its light rules of every level ignore the light.
+// Data of a spawner ready to try.
 fn ready(id: &str) -> Compound {
     let mut d = entry(id).as_compound().cloned().unwrap_or_default();
     d.insert("custom_spawn_rules".into(), Tag::Compound(Compound::new()));
@@ -52,7 +52,7 @@ fn ready(id: &str) -> Compound {
     c
 }
 
-// One spawner block tick the way the world stage runs it, then its effects.
+// One spawner block tick the way the world stage runs it.
 fn tick(s: &mut TestServer, at: Pos) {
     let info = s.game.world_info();
     let mut out = BlockOut::default();
@@ -101,7 +101,7 @@ fn saved_spawners_keep_the_vanilla_keys() {
         (7, 10, 30, 2)
     );
     assert_eq!((sp.max_nearby, sp.player_range, sp.spawn_range), (3, 9, 5));
-    // Ids get their namespace, and a loaded spawner without potentials spawns its next entry.
+    // Ids get their namespace.
     assert_eq!(
         sp.next_data().and_then(SpawnData::id),
         Some("minecraft:cow")
@@ -121,7 +121,7 @@ fn saved_spawners_keep_the_vanilla_keys() {
         assert!(matches!(out.get(k), Some(Tag::Short(_))), "{k} is a short");
     }
     assert!(matches!(out.get("SpawnPotentials"), Some(Tag::List(l)) if l.len() == 1));
-    // Saved data loads back to the same saved data, the entry and its potential apart.
+    // Saved data loads back to the same saved data.
     let mut again = Compound::new();
     BaseSpawner::load(&out).save(&mut again);
     assert_eq!(again, out);
@@ -137,7 +137,7 @@ fn saved_spawners_keep_the_vanilla_keys() {
         sp.next_data().and_then(SpawnData::id),
         Some("minecraft:skeleton")
     );
-    // Without potentials the entry becomes the only one, nothing at all makes an empty one.
+    // Without potentials the entry becomes the only one.
     assert_eq!(BaseSpawner::load(&c).potentials.len(), 1);
     let empty = BaseSpawner::load(&Compound::new());
     assert_eq!(empty.potentials, vec![(SpawnData::default(), 1)]);
@@ -151,7 +151,7 @@ fn broken_entries_and_light_rules_load_like_the_codecs() {
         d.insert("custom_spawn_rules".into(), Tag::Compound(r));
         SpawnData::from_tag(&Tag::Compound(d))
     };
-    // One number is both ends, a pair or min and max saves as a list, all light is left out.
+    // One number is both ends.
     let mut r = Compound::new();
     r.insert("block_light_limit".into(), Tag::Int(0));
     let mut sky = Compound::new();
@@ -170,7 +170,7 @@ fn broken_entries_and_light_rules_load_like_the_codecs() {
         Tag::List(vec![Tag::Int(4), Tag::Int(9)]),
     );
     assert_eq!(saved, Some(&Tag::Compound(want)));
-    // An unreadable limit allows all light, one past the light levels breaks the entry.
+    // An unreadable limit allows all light.
     let mut r = Compound::new();
     r.insert("block_light_limit".into(), Tag::String("dark".into()));
     let lenient = rules(r).expect("lenient limit");
@@ -185,7 +185,7 @@ fn broken_entries_and_light_rules_load_like_the_codecs() {
         Tag::List(vec![Tag::Int(0), Tag::Int(16)]),
     );
     assert!(rules(r).is_none());
-    // A negative weight breaks the whole list, so the next entry stands alone.
+    // A negative weight breaks the whole list.
     let mut bad = Compound::new();
     bad.insert("data".into(), entry("cow"));
     bad.insert("weight".into(), Tag::Int(-1));
@@ -269,7 +269,7 @@ fn far_players_rules_and_crowds_stop_a_spawner() {
 fn light_rules_and_equipment_come_from_the_entry() {
     let (mut s, _, y) = world("rules");
     crate::survival::rules::set_difficulty(2);
-    // No block light around, so a rule asking for bright block light lets nothing spawn.
+    // No block light around.
     let mut dark = entry("zombie").as_compound().cloned().unwrap_or_default();
     let mut rules = Compound::new();
     rules.insert(
@@ -411,7 +411,7 @@ fn eggs_point_a_trial_spawner_at_a_type() {
     entity.insert("NoAI".into(), Tag::Byte(1));
     let mut want = Compound::new();
     want.insert("entity".into(), Tag::Compound(entity));
-    // Both configs spawn the egg mob, the normal one keeps the breeze settings written inline.
+    // Both configs spawn the egg mob.
     assert_eq!(
         potential("normal_config"),
         Some(Tag::Compound(want.clone()))
@@ -450,13 +450,13 @@ fn pigs_follow_the_animal_rules_without_light_rules() {
     place(&mut s, at, data);
     tick(&mut s, at);
     let pigs = count(&mut s, "minecraft:pig");
-    // Grass in daylight lets pigs come, without light none may.
+    // Grass in daylight lets pigs come.
     if sky > 8 {
         assert!(pigs > 0, "pigs spawn on lit grass");
     } else {
         assert_eq!(pigs, 0);
     }
-    // Zombies need the dark, so a lit spawner makes none even with players near.
+    // Zombies need the dark.
     crate::survival::rules::set_difficulty(2);
     let mut data = Compound::new();
     data.insert("SpawnData".into(), entry("zombie"));

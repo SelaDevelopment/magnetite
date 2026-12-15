@@ -44,7 +44,7 @@ final class PacketMembers {
                                 .return_())));
     }
 
-    /** Adds the constructor with the set of viewers, which only Rust keeps, to the entity tracker. */
+    /** Adds the constructor with the set of viewers. */
     private static byte[] tracker(byte[] original) {
         ClassModel model = ClassFile.of().parse(original);
         ClassDesc owner = model.thisClass().asSymbol();

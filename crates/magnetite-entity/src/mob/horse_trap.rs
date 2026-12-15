@@ -56,7 +56,7 @@ impl<P> Entity<P> {
         if near.is_none() {
             return;
         }
-        // The trap springs, the horse is tamed and grown and the riders come.
+        // The trap springs.
         self.set_horse_trap(false);
         self.apply_age(0);
         fx.push(Effect::Game(GameOp::MobWork(MobWork::SkeletonTrap {

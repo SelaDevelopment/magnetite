@@ -32,7 +32,7 @@ impl Target {
 /// Who runs a command.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Source {
-    /// Player entity id, none for the console.
+    /// Player entity id.
     pub player: Option<i32>,
     /// Display name.
     pub name: String,
@@ -62,7 +62,7 @@ impl Source {
 
 type IntRange = (Option<i64>, Option<i64>);
 
-/// What tag, team, score and data filters read, for callers without a full command server.
+/// What tag, team, score and data filters read.
 #[derive(Clone, Copy)]
 pub struct Lookup<'a> {
     /// Tags, teams and scores.
@@ -266,7 +266,7 @@ impl Selector {
         self.players_only
     }
 
-    /// Whether this is the self selector, which player arguments accept.
+    /// Whether this is the self selector.
     pub fn is_self(&self) -> bool {
         self.kind == Some('s')
     }
@@ -283,7 +283,7 @@ impl Selector {
         self.resolve_inner(source, all, seed, None)
     }
 
-    /// Finds the matching entities, also checking tags, scores, teams and data.
+    /// Finds the matching entities.
     pub fn resolve_with(
         &self,
         source: &Source,
@@ -299,7 +299,7 @@ impl Selector {
         self.resolve_inner(source, all, seed, Some(lookup))
     }
 
-    /// Finds the matching entities, with tags, scores, teams and data read through a lookup.
+    /// Finds the matching entities.
     pub fn resolve_in(
         &self,
         source: &Source,

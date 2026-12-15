@@ -1,4 +1,4 @@
-// Live mobs for the ABI 4 host call. Reads answer from a mirror, writes queue for the main window.
+// Live mobs for the ABI 4 host call. Reads answer from a mirror.
 
 use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
@@ -87,7 +87,7 @@ impl MobRec {
         }
     }
 
-    /// Writes the record, see jvm-abi.md op 15.
+    /// Writes the record.
     pub(crate) fn write(&self, w: &mut WireWriter) {
         let (hi, lo) = self.uuid.as_u64_pair();
         w.int(self.id)
@@ -117,7 +117,7 @@ impl MobRec {
     }
 }
 
-/// Records of the non player entities, found by id and by unique id.
+/// Records of the non player entities.
 #[derive(Default)]
 pub(crate) struct Mirror {
     recs: HashMap<i32, MobRec>,
@@ -156,7 +156,7 @@ impl Mirror {
     }
 }
 
-/// A change to a non player entity, applied in the main window.
+/// A change to a non player entity.
 pub(crate) enum MobWrite {
     Health(f32),
     Target(i32),
@@ -186,7 +186,7 @@ impl crate::host::GameHost {
         });
         if let Some(Some((tick, mut mobs))) = fresh {
             let mut ops = self.ops.lock();
-            // Entities spawned this tick are still queued, so they keep their records.
+            // Entities spawned this tick are still queued.
             for p in &ops.pending {
                 if let Pending::Spawn(_, e) = p {
                     mobs.insert(e.id, MobRec::of(e));
@@ -197,7 +197,7 @@ impl crate::host::GameHost {
         }
     }
 
-    /// Op 15, lists the non player entities of a world.
+    /// Lists the non player entities of a world.
     pub(crate) fn mob_list(&self, dim: u8, w: &mut WireWriter) {
         self.refresh_mobs();
         let ops = self.ops.lock();
@@ -209,7 +209,7 @@ impl crate::host::GameHost {
         }
     }
 
-    /// Op 16, one entity by id, or by unique id when that follows a negative id.
+    /// One entity by id.
     pub(crate) fn mob_get(&self, r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let uuid = match r.long().zip(r.long()) {
@@ -226,7 +226,7 @@ impl crate::host::GameHost {
         Ok(())
     }
 
-    /// Op 22, spawns an entity of a type from optional saved data and returns its record at once.
+    /// Spawns an entity of a type from optional saved data and returns its record at once.
     pub(crate) fn mob_spawn(
         &self,
         dim: u8,
@@ -277,7 +277,7 @@ impl crate::host::GameHost {
         Ok(())
     }
 
-    /// Op 17, queues one write.
+    /// Queues one write.
     pub(crate) fn mob_write(&self, world: u8, r: &mut WireReader<'_>) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let kind = r.int().ok_or(-1)?;
@@ -350,7 +350,7 @@ impl crate::host::GameHost {
 }
 
 impl Game {
-    /// Lets plugins find the entities that joined from an id on, before the next tick lists them.
+    /// Lets plugins find the entities that joined from an id on.
     pub(crate) fn show_entities_since(&self, next: i32) {
         if self.host.entity_ids.load(Ordering::Relaxed) == next {
             return;

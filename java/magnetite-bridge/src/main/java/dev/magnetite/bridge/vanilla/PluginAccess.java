@@ -31,7 +31,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import org.jspecify.annotations.Nullable;
 
-/** Finds the hidden Minecraft classes and members plugins name, since the server they compile against opens them. */
+/** Finds the hidden Minecraft classes and members plugins name. */
 final class PluginAccess {
 
     private static final String JAVA = "java/";
@@ -47,10 +47,10 @@ final class PluginAccess {
     private final Map<String, Optional<ClassModel>> models = new HashMap<>();
     private final Set<String> types = new HashSet<>();
     private final Set<Member> members = new HashSet<>();
-    // Plugin classes with a parent, through which plugins also name members of that parent.
+    // Plugin classes with a parent.
     private final Map<String, ClassModel> children = new HashMap<>();
 
-    /** Looks for classes below a package, named with slashes, read from a source. */
+    /** Looks for classes below a package. */
     PluginAccess(String prefix, Function<String, byte @Nullable []> source) {
         this.prefix = prefix;
         this.mark = prefix.getBytes(StandardCharsets.UTF_8);
@@ -120,7 +120,7 @@ final class PluginAccess {
         return false;
     }
 
-    /** Returns the classes to open, each with the name and type of its members to open. */
+    /** Returns the classes to open. */
     Map<String, Set<String>> hidden() {
         Map<String, Set<String>> out = new HashMap<>();
         for (String type : types) {
@@ -136,7 +136,7 @@ final class PluginAccess {
         return out;
     }
 
-    // The class or parent that declares a member, or null when the member is open or missing.
+    // The class or parent that declares a member.
     private @Nullable String declaring(String type, Member member) {
         boolean plugin = !type.startsWith(prefix);
         ClassModel model = plugin ? children.get(type) : model(type).orElse(null);
@@ -180,7 +180,7 @@ final class PluginAccess {
         });
     }
 
-    /** Returns a class made public with some members, each named by its name and type, made public too. */
+    /** Returns a class made public with some members. */
     static byte[] publish(byte[] original, Set<String> opened) {
         ClassModel model = ClassFile.of().parse(original);
         boolean record = model.findAttribute(Attributes.record()).isPresent();

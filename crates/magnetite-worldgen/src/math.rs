@@ -8,7 +8,7 @@ pub fn floor_f32(v: f32) -> i32 {
     v.floor() as i32
 }
 
-// Java Math.max for floats, NaN wins and negative zero is smaller.
+// Java Math.max for floats.
 pub fn jmax(a: f32, b: f32) -> f32 {
     if a.is_nan() {
         return a;
@@ -111,7 +111,7 @@ pub fn clamp_f32(v: f32, min: f32, max: f32) -> f32 {
     if v < min { min } else { jmin(v, max) }
 }
 
-// Java Math.clamp for floats, which differs from the old clamp on signed zeros.
+// Java Math.clamp for floats.
 pub fn jclamp(v: f32, min: f32, max: f32) -> f32 {
     jmin(max, jmax(v, min))
 }
@@ -137,7 +137,7 @@ fn sin_table() -> &'static [f32] {
     })
 }
 
-// Vanilla table sine, rounded to the nearest entry and odd around zero.
+// Vanilla table sine.
 pub fn mth_sin(i: f64) -> f32 {
     if i >= 0.0 {
         sin_table()[((i * SIN_SCALE + 0.5) as i64 & 65535) as usize]
@@ -146,7 +146,7 @@ pub fn mth_sin(i: f64) -> f32 {
     }
 }
 
-// Vanilla table cosine, rounded to the nearest entry and even around zero.
+// Vanilla table cosine.
 pub fn mth_cos(i: f64) -> f32 {
     let a = if i >= 0.0 { i } else { -i };
     sin_table()[((a * SIN_SCALE + 16384.0 + 0.5) as i64 & 65535) as usize]

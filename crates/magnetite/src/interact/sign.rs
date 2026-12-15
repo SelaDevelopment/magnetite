@@ -8,7 +8,7 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::Decode;
 use magnetite_protocol::packets::play::{OpenSignEditor, SignUpdate};
 
-/// Opens the sign editor for a side of a sign, the client needs the block first.
+/// Opens the sign editor for a side of a sign.
 pub(super) fn open_editor(ctx: &mut PlayerCtx<'_, '_, '_>, pos: Pos, front: bool) {
     {
         let level = player::level(&mut *ctx.lease, ctx.shared, ctx.id, &mut ctx.out.blocks);

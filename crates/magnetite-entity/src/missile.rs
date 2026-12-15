@@ -33,25 +33,25 @@ pub enum Missile {
     Bullet(Box<BulletData>),
     /// Evoker fangs that bite after a warmup.
     Fangs(FangsData),
-    /// Cushion resting on a block, its dye color id.
+    /// Cushion resting on a block.
     Cushion(u8),
 }
 
 /// Flight state every projectile here shares.
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct ShotData {
-    /// Left the collision range of its owner, so the owner can be hit.
+    /// Left the collision range of its owner.
     pub left_owner: bool,
 }
 
 /// State of a wind charge.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WindData {
-    /// Fired by a breeze, with the larger burst.
+    /// Fired by a breeze.
     pub breeze: bool,
     /// Ticks before a player can knock it back.
     pub no_deflect: i32,
-    /// Acceleration along the flight, zero until deflected.
+    /// Acceleration along the flight.
     pub accel: f64,
     /// Shared flight state.
     pub shot: ShotData,
@@ -62,7 +62,7 @@ pub struct WindData {
 pub struct BulletData {
     /// Entity it homes on.
     pub target: Option<i32>,
-    /// Uuid of the target, kept while it is away and saved.
+    /// Uuid of the target.
     pub target_uuid: Option<uuid::Uuid>,
     /// Current move direction as a vanilla direction id.
     pub dir: Option<u8>,
@@ -101,7 +101,7 @@ impl Missile {
     }
 }
 
-/// Velocity of a vanilla shoot, with triangle spread.
+/// Velocity of a vanilla shoot.
 pub fn shoot_velocity(rng: &mut Rng, dir: Vec3, power: f32, uncertainty: f32) -> Vec3 {
     let d = dir.normalize();
     let spread = 0.0172275 * uncertainty as f64;
@@ -187,7 +187,7 @@ pub fn throw_wind_charge(
     new_wind_charge(id, pos, vel, Some(owner), true, false, rng)
 }
 
-/// Llama spit at the mouth of a llama, aimed and fired.
+/// Llama spit at the mouth of a llama.
 pub fn new_llama_spit(
     id: i32,
     llama: &Entity<impl Sized>,
@@ -298,7 +298,7 @@ enum Hit {
     },
 }
 
-/// First block box a segment enters, with the face normal it crossed and the block cell.
+/// First block box a segment enters.
 pub(crate) fn clip_face(
     view: &impl BlockView,
     from: Vec3,
@@ -368,7 +368,7 @@ fn particles(name: &str, at: Vec3, count: i32, spread: f32, speed: f32, fx: &mut
     });
 }
 
-// Box of a projectile, wind charges sit lower than others.
+// Box of a projectile.
 fn shot_box<P>(e: &Entity<P>, at: Vec3) -> Aabb {
     let b = Aabb::of_entity(at, e.kind.width, e.kind.height);
     if matches!(
@@ -382,7 +382,7 @@ fn shot_box<P>(e: &Entity<P>, at: Vec3) -> Aabb {
 }
 
 impl<P> Entity<P> {
-    /// State of this module, if the entity has it.
+    /// State of this module.
     pub fn missile(&self) -> Option<&Missile> {
         match self.ext()? {
             Ext::Missile(m) => Some(m),
@@ -420,7 +420,7 @@ impl<P> Entity<P> {
             .map_or((None, false), |t| (t.owner, t.owner_is_player))
     }
 
-    // Owner box check, done once the owner is clear.
+    // Owner box check.
     fn check_left_owner(&self, level: &impl Level, shot: &mut ShotData) {
         if shot.left_owner {
             return;
@@ -479,7 +479,7 @@ impl<P> Entity<P> {
                 continue;
             }
             let b = n.bbox().inflate(margin, margin, margin);
-            // Spit flies on through what it hits, so a projectile counts only when entered.
+            // Spit flies on through what it hits.
             let t = if crate::fireball::redirectable(n.kind) {
                 crate::physics::clip_entering(from, to, &b)
             } else {
@@ -507,7 +507,7 @@ impl<P> Entity<P> {
         })
     }
 
-    // Asks plugins about a hit, true when a listener cancelled it and the shot flies on.
+    // Asks plugins about a hit.
     fn hit_cancelled(&self, h: &Hit) -> bool {
         match h {
             Hit::Entity { who, .. } => crate::projectile_hooks::hit(self, Some(who.id), || None),
@@ -577,7 +577,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Damage to an entity of this module, true if it reacted.
+    /// Damage to an entity of this module.
     pub(crate) fn hurt_missile(&mut self, m: &Missile, fx: &mut Vec<Effect>) -> bool {
         if let Missile::Cushion(c) = m {
             if self.removed {
@@ -760,7 +760,7 @@ impl<P> Entity<P> {
         self.head_yaw = self.yaw;
     }
 
-    // Target position and half height, the target id cleared when it is gone.
+    // Target position and half height.
     fn bullet_target(&mut self, level: &impl Level, b: &mut BulletData) -> Option<(Vec3, f64)> {
         if b.target.is_none()
             && let Some(u) = b.target_uuid
@@ -1047,7 +1047,7 @@ impl<P> Entity<P> {
     }
 }
 
-// Vanilla lerpRotation, the old angle moved toward the new one by a share.
+// The old angle moved toward the new one by a share.
 fn lerp_rotation(old: f32, new: f32, weight: f32) -> f32 {
     let mut o = old;
     while new - o < -180.0 {
@@ -1059,7 +1059,7 @@ fn lerp_rotation(old: f32, new: f32, weight: f32) -> f32 {
     o + (new - o) * weight
 }
 
-// Step of a direction id in the vanilla order down, up, north, south, west, east.
+// Step of a direction id in the vanilla order down.
 fn dir_step(d: u8) -> [i32; 3] {
     match d {
         0 => [0, -1, 0],
@@ -1170,7 +1170,7 @@ pub fn new_cushion(id: i32, pos: Vec3, yaw: f32, color: u8, rng: Rng) -> Entity<
     e
 }
 
-/// Dye color id of a cushion item name, none for other items.
+/// Dye color id of a cushion item name.
 pub fn cushion_color(item: &str) -> Option<u8> {
     let short = item.strip_prefix("minecraft:").unwrap_or(item);
     let dye = short.strip_suffix("_cushion")?;
@@ -1261,7 +1261,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// Entity of this module from saved data, none for other kinds.
+/// Entity of this module from saved data.
 pub(crate) fn load(short: &str, pos: Vec3, tag: &Compound, id: i32) -> Option<Entity<Infallible>> {
     let num = |k: &str| tag.get(k).and_then(Tag::as_i64);
     let dbl = |k: &str| match tag.get(k) {

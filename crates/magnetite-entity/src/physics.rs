@@ -21,19 +21,19 @@ pub(crate) struct Collider {
 /// What a colliding entity changes about block shapes.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Shaper {
-    /// An entity stands behind the shapes, false for the empty context.
+    /// An entity stands behind the shapes.
     pub entity: bool,
-    /// Entity type id, for the powder snow walkable mobs tag.
+    /// Entity type id.
     pub kind: u32,
-    /// Bottom of the entity, its feet height.
+    /// Bottom of the entity.
     pub bottom: f64,
-    /// Sneaking, which sinks through scaffolding and powder snow.
+    /// Sneaking.
     pub descending: bool,
     /// Placement checks pass through scaffolding and powder snow.
     pub placement: bool,
     /// Distance fallen so far.
     pub fall_distance: f64,
-    /// Leather boots on the feet, which let it walk on powder snow.
+    /// Leather boots on the feet.
     pub boots: bool,
     /// Falling blocks always land on powder snow.
     pub falling_block: bool,
@@ -146,7 +146,7 @@ pub fn shaped_boxes(
     blocks::collision_boxes(state)
 }
 
-// True when an entity may change the shape of a state, so large collision checks must look.
+// True when an entity may change the shape of a state.
 fn may_change(state: u32) -> bool {
     let sp = special();
     sp.snow.contains(&state) || sp.scaffolding.contains(&state) || state == sp.lava_source
@@ -203,7 +203,7 @@ pub fn collect_boxes(view: &impl BlockView, area: &Aabb) -> Vec<Aabb> {
     collect_boxes_for(view, area, &Shaper::NONE)
 }
 
-/// Collision boxes of blocks that overlap an area, shaped for an entity.
+/// Collision boxes of blocks that overlap an area.
 pub fn collect_boxes_for(view: &impl BlockView, area: &Aabb, s: &Shaper) -> Vec<Aabb> {
     colliders_for(view, area, s)
         .into_iter()
@@ -251,7 +251,7 @@ fn collide_axis(axis: Axis, moving: &Aabb, boxes: &[Aabb], mut dist: f64) -> f64
     dist
 }
 
-/// Resolves a movement against boxes one axis at a time, Y first.
+/// Resolves a movement against boxes one axis at a time.
 pub fn collide_with_shapes(movement: Vec3, bbox: Aabb, boxes: &[Aabb]) -> Vec3 {
     if boxes.is_empty() {
         return movement;
@@ -287,7 +287,7 @@ fn step_heights(bbox: &Aabb, boxes: &[Aabb], max_step: f32, skip: f32) -> Vec<f3
     out
 }
 
-/// Movement of a box after collision with blocks, with step up.
+/// Movement of a box after collision with blocks.
 pub fn move_box(
     view: &impl BlockView,
     aabb: Aabb,
@@ -344,7 +344,7 @@ pub fn move_box_for(
     step
 }
 
-/// Block supporting an entity, the one closest to its position.
+/// Block supporting an entity.
 pub(crate) fn supporting_block(
     view: &impl BlockView,
     area: &Aabb,
@@ -361,7 +361,7 @@ pub(crate) fn supporting_block(
         let b = c.block;
         let d =
             Vec3::new(b[0] as f64 + 0.5, b[1] as f64 + 0.5, b[2] as f64 + 0.5).distance_sqr(pos);
-        // Ties go to the larger position in y, z, x order.
+        // Ties go to the larger position in y.
         let better = match best {
             None => true,
             Some((bb, bd)) => d < bd || (d == bd && (bb[1], bb[2], bb[0]) < (b[1], b[2], b[0])),
@@ -373,7 +373,7 @@ pub(crate) fn supporting_block(
     best.map(|(b, _)| b)
 }
 
-/// Height above some feet of the fluid a box touches, none when it is dry.
+/// Height above some feet of the fluid a box touches.
 pub(crate) fn fluid_height(view: &impl BlockView, b: &Aabb, feet: f64, kind: Fluid) -> Option<f64> {
     let (x0, x1) = (mth::floor(b.min.x), b.max.x.ceil() as i32);
     let (y0, y1) = (mth::floor(b.min.y), b.max.y.ceil() as i32);
@@ -401,7 +401,7 @@ pub(crate) fn fluid_height(view: &impl BlockView, b: &Aabb, feet: f64, kind: Flu
     (max > 0.0).then_some(max)
 }
 
-/// Fraction along a segment where it enters a box, or None when it misses.
+/// Fraction along a segment where it enters a box.
 pub fn clip_box(from: Vec3, to: Vec3, b: &Aabb) -> Option<f64> {
     let d = to - from;
     let (mut lo_t, mut hi_t) = (0.0f64, 1.0f64);
@@ -491,7 +491,7 @@ pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    /// One of the named item, for tests.
+    /// One of the named item.
     pub fn item(name: &str) -> magnetite_protocol::types::ItemStack {
         magnetite_protocol::types::ItemStack::new(
             magnetite_data::registries::ITEM.id(name).unwrap() as i32,

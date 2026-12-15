@@ -88,7 +88,7 @@ const CUSTOM: [&str; 5] = [
     "totalKillCount",
 ];
 
-/// Names of the criteria without a stat, for suggestions.
+/// Names of the criteria without a stat.
 pub fn custom_criteria() -> Vec<String> {
     let mut v: Vec<String> = [
         "dummy",
@@ -112,7 +112,7 @@ pub fn custom_criteria() -> Vec<String> {
     v
 }
 
-/// Read only flag and default render type of a criteria, none when the name is unknown.
+/// Read only flag and default render type of a criteria.
 pub fn criteria_info(name: &str) -> Option<(bool, RenderType)> {
     if CUSTOM.contains(&name) {
         return Some((false, RenderType::Integer));
@@ -380,7 +380,7 @@ impl Scoreboard {
         self.scores.get(holder)?.get(objective)
     }
 
-    /// Score entry, created when missing.
+    /// Score entry.
     pub fn entry(&mut self, holder: &str, objective: &str) -> &mut Score {
         self.scores
             .entry(holder.to_owned())
@@ -404,7 +404,7 @@ impl Scoreboard {
         }
     }
 
-    /// Sets a score value, creating the entry, with the vanilla change rules.
+    /// Sets a score value.
     pub fn set_score(
         &mut self,
         holder: &str,
@@ -438,7 +438,7 @@ impl Scoreboard {
         }
     }
 
-    /// Current value, zero for a missing entry.
+    /// Current value.
     pub fn value(&self, holder: &str, objective: &str) -> i32 {
         self.get(holder, objective).map_or(0, |s| s.value)
     }
@@ -516,7 +516,7 @@ impl Scoreboard {
         self.scores.keys().cloned().collect()
     }
 
-    /// Entries of an objective as holder, score pairs.
+    /// Entries of an objective as holder.
     pub fn list_scores(&self, objective: &str) -> Vec<(&String, &Score)> {
         self.scores
             .iter()
@@ -685,7 +685,7 @@ impl Scoreboard {
         self.teams.get(self.team_of.get(holder)?)
     }
 
-    /// Puts a holder on a team, leaving the old one.
+    /// Puts a holder on a team.
     pub fn join_team(&mut self, holder: &str, team: &str) -> bool {
         if !self.teams.contains_key(team) {
             return false;
@@ -825,7 +825,7 @@ impl Scoreboard {
         root
     }
 
-    /// Loads the saved form, replacing the current contents and sending nothing.
+    /// Loads the saved form.
     pub fn load_nbt(&mut self, root: &Compound) {
         *self = Scoreboard {
             teams_version: self.teams_version + 1,

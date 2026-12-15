@@ -32,7 +32,7 @@ const TEMPT_RANGE: f64 = 10.0;
 /// Memories and running behaviours of a sniffer brain.
 #[derive(Debug, Clone, Default)]
 pub struct SnifferBrain {
-    /// Spots dug before, newest first, with their dimension.
+    /// Spots dug before.
     pub explored: Vec<([i32; 3], u8)>,
     /// Ticks left before it may sniff again.
     pub sniff_cooldown: i32,
@@ -300,7 +300,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// One tick of the sniffer brain, true when it keeps the other goals from moving it.
+    /// One tick of the sniffer brain.
     pub(crate) fn sniffer_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) -> bool {
         {
             let b = self.sniffer();
@@ -395,7 +395,7 @@ impl<P> Entity<P> {
             self.start_running(Running::Happy, 40, 100, fx);
             return true;
         }
-        // Run one of the idle choices by weight, not while walking.
+        // Run one of the idle choices by weight.
         if !self.m().nav.is_done() {
             return false;
         }
@@ -430,7 +430,7 @@ impl<P> Entity<P> {
                 false
             }
             _ => {
-                // Walk toward what it looks at, stopping three blocks short.
+                // Walk toward what it looks at.
                 let look = self.sniffer().look.and_then(|(id, _)| level.player(id));
                 if let Some(p) = look
                     && self.pos.distance_sqr(p.pos) > 9.0
@@ -495,7 +495,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Digging work of the vanilla Sniffer tick, game events at the nose and the dropped seed.
+    /// Digging work of the vanilla Sniffer tick.
     pub(crate) fn sniffer_tick(&mut self, fx: &mut Vec<Effect>) {
         if self.sniffer_state() != DIGGING {
             return;
@@ -534,7 +534,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True while digging or searching, when it makes no idle sound.
+    /// True while digging or searching.
     pub(crate) fn sniffer_quiet(&self) -> bool {
         matches!(self.sniffer_state(), DIGGING | SEARCHING) && self.sniffer_brain().is_some()
     }

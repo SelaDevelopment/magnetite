@@ -7,7 +7,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.jspecify.annotations.Nullable;
 
-/** Inventories of minecarts and boats with a chest or hopper, mirrored through host call 130. */
+/** Inventories of minecarts and boats with a chest or hopper. */
 public final class ThingInventories {
 
     private ThingInventories() {
@@ -28,7 +28,7 @@ public final class ThingInventories {
 
         @Override
         public byte @Nullable [][] read(SlotStore.Reach reach, int slot) {
-            // Only slot access rolls the loot of a vehicle, looking for any item does not.
+            // Only slot access rolls the loot of a vehicle.
             boolean rolls = reach == SlotStore.Reach.SLOT || reach == SlotStore.Reach.EVERY;
             HostCall.Result r = HostCall.call(HostCall.THING_ITEMS, 0,
                     new Wire.Writer().i32(id).i32(rolls ? 2 : 0).toBytes());

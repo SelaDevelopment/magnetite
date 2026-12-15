@@ -66,7 +66,7 @@ fn zombie_paths_around_a_wall_and_attacks() {
     let a = arena(true);
     let mut z = spawn("zombie", Vec3::new(0.5, 0.0, 0.5));
     z.on_ground = true;
-    // The target was seen before the wall mattered, the path is planned around it.
+    // The target was seen before the wall mattered.
     z.mob_mut().unwrap().x.target = Some(99);
     let mut fx = Vec::new();
     run(&mut z, &a, 600, &mut fx);
@@ -140,7 +140,7 @@ fn zombie_death_drops_loot_and_experience() {
     let src = DamageSource::player_attack(99, Vec3::new(3.5, 0.0, 0.5));
     z.hurt(&src, 100.0, 0, &mut fx);
     run(&mut z, &a, 3, &mut fx);
-    // The orbs come from the death game event, unless a sculk catalyst takes them.
+    // The orbs come from the death game event.
     let xp: i32 = fx
         .iter()
         .filter_map(|f| match f {

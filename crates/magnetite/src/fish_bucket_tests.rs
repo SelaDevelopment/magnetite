@@ -52,7 +52,7 @@ fn a_tropical_fish_goes_into_a_bucket_and_comes_back_the_same() {
     s.ingest();
     let pid = *s.game.views.keys().next().expect("player");
     let y = s.game.spawn[1];
-    // Spotty, pink on light blue, with a name.
+    // Spotty.
     let variant = 0x500 | (6 << 16) | (3 << 24);
     let mut nbt = Compound::new();
     nbt.insert("Variant".into(), Tag::Int(variant));
@@ -146,7 +146,7 @@ fn a_cancelled_bucket_entity_event_leaves_the_fish() {
     assert_eq!(fired.len(), 1);
     let mut r = fake::read(&fired[0].1);
     assert_eq!((r.int(), r.int()), (Some(pid), Some(cod)));
-    // Allowed, the cod goes into the bucket in place of the water.
+    // The cod goes into the bucket in place of the water.
     let r = click(p, e, &h, &mut fx);
     assert_eq!(r, Some(true));
     assert!(e.removed);

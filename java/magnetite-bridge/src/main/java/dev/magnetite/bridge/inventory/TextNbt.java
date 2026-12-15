@@ -9,7 +9,7 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.inventory.ItemStack;
 
-/** Text, click events and items as NBT values, for records that hold them. */
+/** Text, click events and items as NBT values. */
 public final class TextNbt {
 
     // Op 139 kind that parses NBT text.
@@ -18,7 +18,7 @@ public final class TextNbt {
     private TextNbt() {
     }
 
-    /** A text component, as a string when it is plain. */
+    /** A text component. */
     public static Object of(Component component) {
         return ComponentAdapters.textNbt(component);
     }

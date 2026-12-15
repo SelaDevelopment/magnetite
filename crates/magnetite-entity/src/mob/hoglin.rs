@@ -1,4 +1,4 @@
-// Hoglin and zoglin hits, the throw after a hit or a shield block.
+// Hoglin and zoglin hits.
 
 use crate::entity::{Effect, Entity, Level};
 use crate::math::{Rng, Vec3, mth};
@@ -19,7 +19,7 @@ impl<P> Entity<P> {
         matches!(self.kind.name, "minecraft:hoglin" | "minecraft:zoglin")
     }
 
-    /// True for a baby hoglin or zoglin, zoglins keep their own baby flag.
+    /// True for a baby hoglin or zoglin.
     pub fn hoglin_baby(&self) -> bool {
         match self.kind.name {
             "minecraft:zoglin" => matches!(
@@ -30,7 +30,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Sets the attack damage base, through the attribute list once plugins built one.
+    // Sets the attack damage base.
     fn set_attack_base(&mut self, v: f64) {
         if self.mob().is_some_and(|m| m.attrs.is_some()) {
             self.set_mob_attribute_base("attack_damage", v);
@@ -56,7 +56,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Damage of a hoglin or zoglin hit, rolled by the level random.
+    /// Damage of a hoglin or zoglin hit.
     pub(crate) fn hoglin_damage(&mut self, attack: f32, level: &impl Level) -> f32 {
         let whole = attack as i32;
         if self.hoglin_baby() || whole <= 0 {
@@ -66,7 +66,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Push an adult hoglin or zoglin gives its target, rolled by the level random.
+    /// Push an adult hoglin or zoglin gives its target.
     pub fn hoglin_throw(&self, target: Vec3, resistance: f64, rng: &mut Rng) -> Option<Vec3> {
         if !self.hoglin_like() || self.hoglin_baby() {
             return None;
@@ -76,7 +76,7 @@ impl<P> Entity<P> {
             return None;
         }
         let (xd, zd) = (target.x - self.pos.x, target.z - self.pos.z);
-        // Vanilla turns the push by this many radians, not degrees.
+        // Vanilla turns the push by this many radians.
         let angle = (rng.next_int(21) - 10) as f32;
         let scale = power * f64::from(rng.next_float() * 0.5 + 0.2);
         let h = Vec3::new(xd, 0.0, zd).normalize() * scale;

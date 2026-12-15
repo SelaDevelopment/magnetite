@@ -10,7 +10,7 @@ import java.util.function.Consumer;
 import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 
-/** Async scheduler. Wall clock delays on the timer thread, bodies on the shared pool. */
+/** Async scheduler. Wall clock delays on the timer thread. */
 public final class MagnetiteAsyncScheduler implements AsyncScheduler {
 
     private final AsyncPool pool;

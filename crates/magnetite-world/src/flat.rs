@@ -1,7 +1,7 @@
 use crate::{Chunk, ChunkPos, HEIGHT, MIN_Y, biome_id};
 use magnetite_data::blocks::default_state;
 
-/// Classic superflat generator with bedrock, two dirt layers and grass, and the debug world.
+/// Classic superflat generator with bedrock, two dirt layers and grass.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FlatGenerator {
     layers: Vec<u32>,
@@ -41,7 +41,7 @@ fn debug_state(x: i32, z: i32) -> u32 {
 }
 
 impl FlatGenerator {
-    /// Layers of block states from the dimension bottom up, in one biome, over a build height.
+    /// Layers of block states from the dimension bottom up.
     pub fn new(layers: Vec<u32>, biome: u32, min_y: i32, height: i32) -> Self {
         Self {
             layers,
@@ -52,7 +52,7 @@ impl FlatGenerator {
         }
     }
 
-    /// The same generator for a dimension with another build height, layers start at its bottom.
+    /// The same generator for a dimension with another build height.
     pub fn with_height(mut self, min_y: i32, height: i32) -> Self {
         self.min_y = min_y;
         self.height = height;
@@ -74,7 +74,7 @@ impl FlatGenerator {
         self.biome
     }
 
-    /// The debug world, a barrier floor at y 60 and every block state at y 70.
+    /// The debug world.
     pub fn debug() -> Self {
         Self {
             layers: Vec::new(),

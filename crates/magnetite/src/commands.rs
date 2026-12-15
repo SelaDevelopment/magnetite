@@ -88,7 +88,7 @@ impl TpsTracker {
         [sum / self.mspt.len() as f64, min, max]
     }
 
-    /// Recent tick durations in nanoseconds, newest first.
+    /// Recent tick durations in nanoseconds.
     pub(crate) fn recent_ns(&self) -> Vec<i64> {
         self.mspt
             .iter()
@@ -109,13 +109,13 @@ impl TpsTracker {
     }
 }
 
-/// Vanilla join checks for bans, whitelist and a full server, then plugin pre login.
+/// Vanilla join checks for bans, whitelist and a full server.
 pub(crate) struct Gate {
     pub(crate) lists: Arc<Mutex<Lists>>,
     pub(crate) online: Arc<AtomicUsize>,
     pub(crate) max_players: usize,
     pub(crate) host: Arc<GameHost>,
-    /// World folder, whose player files are read ahead.
+    /// World folder.
     pub(crate) world_dir: std::path::PathBuf,
     pub(crate) prefetch: crate::storage::Prefetch,
 }
@@ -185,7 +185,7 @@ pub(crate) fn initial_world(config: &Config, spawn: [f64; 3]) -> WorldState {
     }
 }
 
-// Java String hashCode, which vanilla uses for text seeds.
+// Java String hashCode.
 fn java_string_hash(s: &str) -> i32 {
     s.encode_utf16()
         .fold(0i32, |h, c| h.wrapping_mul(31).wrapping_add(c as i32))
@@ -256,7 +256,7 @@ impl Game {
         self.flush_command_outbox();
     }
 
-    /// Runs a console command and gives its result with what it printed, for tests.
+    /// Runs a console command and gives its result with what it printed.
     #[cfg(test)]
     pub(crate) fn run_console_capture(&mut self, line: &str) -> (i32, String) {
         let source = self.console_source();
@@ -273,7 +273,7 @@ impl Game {
         (r, out)
     }
 
-    /// Runs a command as a player with operator rights and no feedback, for advancement functions.
+    /// Runs a command as a player with operator rights and no feedback.
     pub(crate) fn run_command_silent(&mut self, id: i32, line: &str) {
         let Some(mut source) = self.source_for(id) else {
             return;
@@ -319,7 +319,7 @@ impl Game {
         self.flush_command_outbox();
     }
 
-    /// Runs a command line for a command block or minecart at level two, output to the block.
+    /// Runs a command line for a command block or minecart at level two.
     pub(crate) fn run_block_command(
         &mut self,
         source: Source,
@@ -349,11 +349,11 @@ impl Game {
         count.get()
     }
 
-    /// Completions of a console line, the byte where replaced text starts and the candidates.
+    /// Completions of a console line.
     pub(crate) fn console_suggest(&mut self, text: &str) -> (usize, Vec<String>) {
-        // Completion works on chat lines, so the console line gets the slash it lacks.
+        // Completion works on chat lines.
         let line = format!("/{text}");
-        // The async event goes first, then vanilla and Java plugin commands merged.
+        // The async event goes first.
         let found = match self.plugin_async_suggest(-1, &line) {
             Some(found) => found,
             None => {
@@ -385,7 +385,7 @@ impl Game {
         (start.saturating_sub(1).min(text.len()), s.list)
     }
 
-    /// Answers a tab completion request, async event first, then vanilla with plugins.
+    /// Answers a tab completion request.
     pub(crate) fn suggest(&mut self, id: i32, txn: i32, text: &str) {
         let found = match self.plugin_async_suggest(id, text) {
             Some(found) => found,
@@ -505,7 +505,7 @@ impl Game {
     /// Sends packets for world settings that changed.
     pub(crate) fn apply_world_changes(&mut self) {
         self.world_events_check();
-        // Commands, plugins and the management server all change the difficulty through the world.
+        // Commands.
         crate::survival::rules::set_difficulty(self.world.difficulty as u8);
         let bits = std::mem::take(&mut self.world.changed);
         // Players with a plugin time keep it.
@@ -615,7 +615,7 @@ impl Game {
     }
 }
 
-/// Name of an entity, its custom name or else what its kind is called.
+/// Name of an entity.
 pub(crate) fn entity_name(e: &GameEntity) -> Component {
     use magnetite_data::{blocks, entity_data, registries};
     use magnetite_entity::Body;
@@ -667,7 +667,7 @@ impl Host<'_> {
 }
 
 impl Game {
-    /// An entity as selectors see it, from its published state. Runs in the main window.
+    /// An entity as selectors see it. Runs in the main window.
     pub(crate) fn command_target(&self, id: i32) -> Option<Target> {
         let g = self;
         let s = g.entities.published(id)?.read();
@@ -743,7 +743,7 @@ impl Server for Host<'_> {
     }
 
     fn console(&mut self, line: String) {
-        // RCON gets the replies of its command, joined.
+        // RCON gets the replies of its command.
         if let Some(out) = &mut self.game.admin.capture {
             out.push_str(&line);
             return;
@@ -820,7 +820,7 @@ impl Server for Host<'_> {
     ) -> bool {
         let cause = crate::plugin_events::cause::COMMAND;
         let target = crate::dimension::from_name(dim).unwrap_or(0);
-        // A plugin may cancel or redirect the teleport, which still counts as done.
+        // A plugin may cancel or redirect the teleport.
         match self.game.teleport_event(id, cause, target, pos, rot) {
             Some((d, p, r)) => {
                 self.game
@@ -1114,7 +1114,7 @@ impl Server for Host<'_> {
     fn enter_dimension(&mut self, dim: &str) -> bool {
         let entered = crate::dimension::from_name(dim).is_some_and(|d| self.game.enter(d));
         if entered {
-            // Each dimension has its own forced chunks, a copy lies where the command reads them.
+            // Each dimension has its own forced chunks.
             self.game.world.cmd.forceloaded = self.game.dims.cur.forced.clone();
         }
         entered
@@ -1334,7 +1334,7 @@ impl Server for Host<'_> {
 }
 
 impl Game {
-    /// Runs the vanilla command state once per tick, data pack functions, border, boss bars and packets.
+    /// Runs the vanilla command state once per tick.
     pub(crate) fn command_tick(&mut self) {
         let sig = self.views.values().fold((0usize, 0u128, 0u128), |a, v| {
             let u = v.link.uuid().as_u128();

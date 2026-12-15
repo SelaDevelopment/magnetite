@@ -128,7 +128,7 @@ pub fn item_to_nbt(stack: &ItemStack) -> Compound {
     tag
 }
 
-/// Stack from its saved form, none for air or unknown items.
+/// Stack from its saved form.
 pub fn item_from_nbt(tag: &Compound) -> Option<ItemStack> {
     let id = tag.get("id")?.as_str()?;
     let item = ITEM.id(id)? as i32;
@@ -478,7 +478,7 @@ fn str_of(t: &Tag) -> String {
     t.as_str().unwrap_or_default().to_owned()
 }
 
-/// Saved NBT of one component value, none when the value has no saved form here.
+/// Saved NBT of one component value.
 fn component_to_nbt(full: &str, v: &V) -> Option<Tag> {
     let n = short(full);
     let compound = |pairs: Vec<(&str, Tag)>| {
@@ -874,7 +874,7 @@ fn flag_of(c: &Compound, k: &str) -> bool {
     c.get(k).and_then(Tag::as_i64).is_some_and(|v| v != 0)
 }
 
-/// Component value from its saved NBT, none for unknown or malformed data.
+/// Component value from its saved NBT.
 pub(crate) fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
     let n = short(full);
     if UNITS.contains(&n) {
@@ -1210,7 +1210,7 @@ pub(crate) fn component_from_nbt(full: &str, t: &Tag) -> Option<V> {
     })
 }
 
-// A registry name, or an inline value for registries that allow one.
+// A registry name.
 fn holder_or_direct<T>(
     key: &str,
     t: &Tag,

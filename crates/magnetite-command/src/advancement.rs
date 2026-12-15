@@ -22,7 +22,7 @@ pub fn registry() -> std::sync::Arc<Registry> {
     r
 }
 
-/// Replaces the advancements, for a data pack reload.
+/// Replaces the advancements.
 pub fn set_registry(r: Registry) {
     if let Ok(mut g) = REGISTRY.write() {
         *g = Some(std::sync::Arc::new(r));
@@ -42,9 +42,9 @@ pub struct Display {
     pub description: Component,
     /// Icon item id.
     pub icon: String,
-    /// Icon stack in saved form, with count and components.
+    /// Icon stack in saved form.
     pub icon_json: Value,
-    /// Frame, 0 task, 1 challenge, 2 goal.
+    /// Frame.
     pub frame: i32,
     /// Background texture of a root.
     pub background: Option<String>,
@@ -84,12 +84,12 @@ pub struct Advancement {
     pub id: String,
     /// Parent id.
     pub parent: Option<String>,
-    /// Display, none for hidden helpers.
+    /// Display.
     pub display: Option<Display>,
     pub rewards: Rewards,
     /// Criteria in file order.
     pub criteria: Vec<Criterion>,
-    /// Groups of criteria, one of each group is needed.
+    /// Groups of criteria.
     pub requirements: Vec<Vec<String>>,
     /// Telemetry flag.
     pub telemetry: bool,
@@ -108,7 +108,7 @@ fn component(v: Option<&Value>) -> Component {
 }
 
 impl Advancement {
-    /// Parses an advancement file, none when it is unusable.
+    /// Parses an advancement file.
     pub fn parse(id: &str, v: &Value) -> Option<Advancement> {
         let crit = v.get("criteria")?.as_object()?;
         let criteria: Vec<Criterion> = crit
@@ -205,7 +205,7 @@ impl Advancement {
         }
     }
 
-    /// The name shown in chat, in brackets with the description on hover.
+    /// The name shown in chat.
     pub fn chat_name(&self) -> Component {
         let Some(d) = &self.display else {
             return Component::text(self.id.clone());
@@ -246,7 +246,7 @@ pub struct Registry {
     pub by_trigger: HashMap<String, Vec<(String, String)>>,
     /// Advancements without a parent in the registry.
     pub roots: Vec<String>,
-    /// Advancements without criteria, earned at once.
+    /// Advancements without criteria.
     pub auto: Vec<String>,
     children: HashMap<String, Vec<String>>,
 }
@@ -561,7 +561,7 @@ impl Registry {
         out
     }
 
-    /// The advancement and every parent above it, nearest first.
+    /// The advancement and every parent above it.
     pub fn ancestors(&self, id: &str) -> Vec<String> {
         let mut out = vec![id.to_owned()];
         let mut cur = id.to_owned();
@@ -575,7 +575,7 @@ impl Registry {
         out
     }
 
-    /// Ids whose visibility to a player depends on progress, evaluated.
+    /// Ids whose visibility to a player depends on progress.
     pub fn visible(&self, root: &str, done: &dyn Fn(&str) -> bool) -> Vec<String> {
         #[derive(Clone, Copy, PartialEq)]
         enum Rule {
@@ -632,7 +632,7 @@ impl Registry {
     }
 }
 
-/// Progress of one player, the obtained time of every earned criterion.
+/// Progress of one player.
 #[derive(Debug, Clone, Default)]
 pub struct Progress {
     /// Advancement id to criterion to epoch milliseconds.
@@ -656,7 +656,7 @@ impl Progress {
         self.done.get(id).is_some_and(|m| m.contains_key(crit))
     }
 
-    /// Earns a criterion, false when unknown or already earned.
+    /// Earns a criterion.
     pub fn grant(&mut self, a: &Advancement, crit: &str, now: i64) -> bool {
         if !crit.is_empty() && !a.criteria.iter().any(|c| c.name == crit) {
             return false;
@@ -669,7 +669,7 @@ impl Progress {
         true
     }
 
-    /// Loses a criterion, false when it was not earned.
+    /// Loses a criterion.
     pub fn revoke(&mut self, a: &Advancement, crit: &str) -> bool {
         let Some(m) = self.done.get_mut(&a.id) else {
             return false;
@@ -701,7 +701,7 @@ impl Progress {
         Value::Object(root)
     }
 
-    /// Reads a vanilla player file, ignoring unknown advancements.
+    /// Reads a vanilla player file.
     pub fn from_json(reg: &Registry, v: &Value) -> Progress {
         let mut p = Progress::default();
         let Some(o) = v.as_object() else {
@@ -754,7 +754,7 @@ fn days_from(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
-/// Time as vanilla writes it, such as 2026-01-02 03:04:05 +0000.
+/// Time as vanilla writes it.
 pub fn format_time(ms: i64) -> String {
     let secs = ms.div_euclid(1000);
     let (y, m, d) = civil(secs.div_euclid(86_400));

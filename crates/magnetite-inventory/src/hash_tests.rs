@@ -215,7 +215,7 @@ fn ids(k: &'static str, list: Vec<i32>) -> Vec<(&'static str, ComponentValue)> {
         .collect()
 }
 
-/// Cases in the order of the ComponentHashDump oracle tool, after its first batch.
+/// Cases in the order of the ComponentHashDump oracle tool.
 fn cases() -> Vec<(&'static str, ComponentValue)> {
     use ComponentValue as V;
     let mut v: Vec<(&'static str, ComponentValue)> = Vec::new();
@@ -1181,7 +1181,7 @@ fn structured_and_variant_components_match_vanilla() {
     assert!(bad.is_empty(), "mismatched cases {bad:?}");
 }
 
-// Every other component kind a stack can carry, from the same oracle tool.
+// Every other component kind a stack can carry.
 #[test]
 fn remaining_component_kinds_match_vanilla() {
     use ComponentValue as V;

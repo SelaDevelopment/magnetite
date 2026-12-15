@@ -1,4 +1,4 @@
-// Packets a plugin sends one client, and the plugin time and weather of a player.
+// Packets a plugin sends one client.
 
 use crate::host::GameHost;
 use magnetite_jvm::wire::WireReader;
@@ -81,7 +81,7 @@ fn sign_side(lines: &[String], color: &str, glowing: bool) -> magnetite_nbt::Tag
     Tag::Compound(c)
 }
 
-/// Weather packets for a player, rain or clear, with the thunder level of the world.
+/// Weather packets for a player.
 pub(crate) fn weather_packets(rain: bool, thunder: bool) -> Vec<GameEvent> {
     let ev = |event, param| GameEvent { event, param };
     if rain {
@@ -95,7 +95,7 @@ pub(crate) fn weather_packets(rain: bool, thunder: bool) -> Vec<GameEvent> {
     }
 }
 
-/// The time packet of a player with a plugin time, built from the world packet.
+/// The time packet of a player with a plugin time.
 pub(crate) fn own_time(world: &SetTime, time: (i64, bool)) -> SetTime {
     let (ticks, relative) = time;
     SetTime {
@@ -119,7 +119,7 @@ pub(crate) fn own_time(world: &SetTime, time: (i64, bool)) -> SetTime {
 }
 
 impl GameHost {
-    /// Handles the client host call, which sends at once from any thread.
+    /// Handles the client host call.
     pub(crate) fn plugin_client(&self, r: &mut WireReader<'_>) -> Result<(), i32> {
         let id = r.int().ok_or(-1)?;
         let op = r.int().ok_or(-1)?;
@@ -336,7 +336,7 @@ impl GameHost {
                 });
             }
             sub::DIALOG => {
-                // Zero closes the open dialog, one shows a registered one, two shows its NBT.
+                // Zero closes the open dialog.
                 let dialog = match r.int().ok_or(-1)? {
                     0 => {
                         link.send(&ClearDialogPlay);
@@ -401,7 +401,7 @@ impl GameHost {
                 });
             }
             sub::WEATHER => {
-                // Minus one resets to the world weather, else one for rain and zero for clear.
+                // Minus one resets to the world weather.
                 let mode = r.int().ok_or(-1)?;
                 let bits = self.world.lock()[2];
                 let mut ops = self.player_ops.lock();

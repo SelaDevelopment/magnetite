@@ -10,19 +10,19 @@ use magnetite_nbt::{Compound, Tag};
 use magnetite_protocol::types::{ItemStack, MetaValue};
 use std::convert::Infallible;
 
-/// Ticks before the about to spawn sound, counted back from the drop.
+/// Ticks before the about to spawn sound.
 const ABOUT_TO_SPAWN: i64 = 36;
 
 /// State of an item spawner.
 #[derive(Debug, Clone)]
 pub struct ItemSpawnerData {
-    /// Item it drops, empty once dropped.
+    /// Item it drops.
     pub item: ItemStack,
     /// Age at which the item comes out.
     pub after: i64,
 }
 
-/// An item spawner at a position, dropping its item after one to six seconds.
+/// An item spawner at a position.
 pub fn new_item_spawner(
     id: i32,
     pos: Vec3,

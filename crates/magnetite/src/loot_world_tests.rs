@@ -1,4 +1,4 @@
-// Environment attribute checks in rolls, commands and predicates, judged by time, weather and biome.
+// Environment attribute checks in rolls, commands and predicates.
 
 use super::*;
 use crate::game::test_server::TestServer;
@@ -12,7 +12,7 @@ use serde_json::json;
 const NOON: i64 = 6000;
 const MIDNIGHT: i64 = 18000;
 
-// A world with a patch of jungle away from the spawn, whose middle comes back.
+// A world with a patch of jungle away from the spawn.
 fn world(name: &str) -> (TestServer, [i32; 3]) {
     let mut s = TestServer::new(name);
     s.join(0, 1, false);
@@ -104,7 +104,7 @@ fn tile_workers_judge_by_their_own_world() {
     let (mut s, jungle) = world("attribute-tiles");
     s.game.world.day_time = NOON;
     let world = s.game.world_info();
-    // The note of this thread says midnight, a worker must not use it.
+    // The note of this thread says midnight.
     s.game.world.day_time = MIDNIGHT;
     s.game.world_info();
     let g = &mut s.game;
@@ -152,7 +152,7 @@ fn block_drops_ask_their_level() {
         check("monsters_burn", json!(true)), check("increased_fire_burnout", json!(true))
     ]}]});
     let mut found = 0;
-    // Another test server may load its own tables meanwhile, so a wiped table gets another go.
+    // Another test server may load its own tables meanwhile.
     for _ in 0..20 {
         let tables = [("minecraft:blocks/barrier".to_string(), table.clone())];
         magnetite_entity::set_pack_loot_tables(tables.into());

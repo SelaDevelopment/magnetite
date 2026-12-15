@@ -25,7 +25,7 @@ pub fn environmentattribute(c: &mut Ctx) -> R {
         )
         .into());
     }
-    // Vec3Argument centers whole block coordinates, the source position stands in without one.
+    // Vec3Argument centers whole block coordinates.
     let pos = crate::playsound::vec3(c, "pos")?;
     let Some(found) = c.server.environment_attribute(&id, pos) else {
         return Err(text("Magnetite cannot read environment attributes here").into());
@@ -36,7 +36,7 @@ pub fn environmentattribute(c: &mut Ctx) -> R {
     Ok(1)
 }
 
-/// The lines the command sends, the value first and then one per layer.
+/// The lines the command sends.
 pub fn lines(id: &str, found: &AttributeLayers) -> Vec<String> {
     let mut out = vec![format!("{id} = {}", found.value)];
     for l in &found.layers {

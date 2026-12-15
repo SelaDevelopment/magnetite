@@ -69,7 +69,7 @@ pub fn x509_x25519(key: &[u8; 32]) -> Vec<u8> {
     out
 }
 
-/// The raw X25519 key in an X.509 encoded public key, None for any other key.
+/// The raw X25519 key in an X.509 encoded public key.
 pub fn parse_x509_x25519(der: &[u8]) -> Option<[u8; 32]> {
     der.strip_prefix(&X25519_X509_PREFIX[..])?.try_into().ok()
 }

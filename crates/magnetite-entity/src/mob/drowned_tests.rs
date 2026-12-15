@@ -1,4 +1,4 @@
-// Unit tests of the drowned goals, its steering in water and its swimming pose.
+// Unit tests of the drowned goals.
 
 use super::super::{kinds::Behaviour, new_mob};
 use super::{SWIMMING, ok_target};
@@ -9,7 +9,7 @@ use crate::physics::tests::TestWorld;
 use magnetite_data::blocks;
 use std::cell::Cell;
 
-// Sea level of the test world, the top water block lies one below.
+// Sea level of the test world.
 const SEA: i32 = 11;
 const PREY: i32 = 99;
 
@@ -83,12 +83,12 @@ fn lake(day: bool) -> Lake {
 fn drowned(pos: Vec3, seed: u64) -> Entity<()> {
     let kind = magnetite_data::entities::by_name("drowned").unwrap();
     let mut e = spawned(new_mob(7, kind, pos, Rng::new(seed)).unwrap());
-    // Nobody is near, so it would despawn after a while.
+    // Nobody is near.
     e.m().x.persistent = true;
     e
 }
 
-// Ticks until a check holds, the tick it did or none.
+// Ticks until a check holds.
 fn until(
     e: &mut Entity<()>,
     w: &Lake,

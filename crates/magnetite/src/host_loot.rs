@@ -1,4 +1,4 @@
-// Op 149 of the host call, rolls loot tables for the Java LootTable API.
+// Op 149 of the host call.
 
 use crate::game::Game;
 use crate::host_loot_env::{Biomes, Facts, JavaRandom, People, PluginEnv, facts_of, kind};
@@ -12,7 +12,7 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_protocol::types::ItemStack;
 use serde_json::Value;
 
-/// Modes of the loot op, after the table id.
+/// Modes of the loot op.
 mod mode {
     /// Rolls the table with a context and answers every stack.
     pub const ROLL: i32 = 0;
@@ -69,7 +69,7 @@ fn read_items(r: &mut WireReader) -> Option<Vec<ItemStack>> {
     Some(out)
 }
 
-// A random like the one of a level, for tables without a random sequence.
+// A random like the one of a level.
 fn fresh() -> Rng {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -134,7 +134,7 @@ fn roll(
         roll_table_raw(env, &t, &mut out);
     };
     if random.is_some() {
-        // Every draw goes to the plugin random, this one is never asked.
+        // Every draw goes to the plugin random.
         run(&mut Rng::new(0));
     } else {
         Source::default().with(&t, &mut fresh, &mut run);
@@ -168,7 +168,7 @@ fn place(table: &str, r: &mut WireReader, w: &mut WireWriter) -> Option<()> {
     Some(())
 }
 
-// The context keys of the param set a table names, required ones first.
+// The context keys of the param set a table names.
 fn keys(table: &str, w: &mut WireWriter) -> Result<(), i32> {
     use magnetite_data::loot_params;
     if !loot_params::known() {
@@ -190,7 +190,7 @@ fn keys(table: &str, w: &mut WireWriter) -> Result<(), i32> {
     Ok(())
 }
 
-// One draw of the context random of a loot event, zero names the random of the table itself.
+// One draw of the context random of a loot event.
 fn draw(table: &str, r: &mut WireReader, w: &mut WireWriter) -> Result<(), i32> {
     let (id, kind, arg) = (|| Some((r.int()?, r.int()?, r.long()?)))().ok_or(-1)?;
     let t = loot_table(table).ok_or(-1)?;

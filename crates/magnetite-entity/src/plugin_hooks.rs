@@ -1,4 +1,4 @@
-// Plugin event hooks the host installs, so block and entity code can ask plugins directly.
+// Plugin event hooks the host installs.
 
 use magnetite_protocol::Encode;
 use magnetite_protocol::types::ItemStack;
@@ -8,12 +8,12 @@ use std::sync::OnceLock;
 macro_rules! hook_ids {
     ($($(#[$doc:meta])* $name:ident = $id:literal;)*) => {
         $($(#[$doc])* pub const $name: u16 = $id;)*
-        /// Names and ids of the events in the hook table of the bridge, in order.
+        /// Names and ids of the events in the hook table of the bridge.
         pub const TABLE: &[(&str, u16)] = &[$((stringify!($name), $id)),*];
     };
 }
 
-/// Event ids, the same numbers as the game events of the bridge.
+/// The same numbers as the game events of the bridge.
 pub mod ids {
     hook_ids! {
         /// A player jumps.
@@ -72,9 +72,9 @@ pub mod ids {
     pub const ENTITY_TELEPORT: u16 = 119;
     /// An entity catches fire.
     pub const COMBUST: u16 = 120;
-    /// A potion effect is added, changed or removed.
+    /// A potion effect is added.
     pub const POTION_EFFECT: u16 = 121;
-    /// A splash or lingering potion breaks, or a cloud applies its effects.
+    /// A splash or lingering potion breaks.
     pub const POTION_SPLASH: u16 = 122;
     /// Two animals breed or an animal is tamed.
     pub const BREED_TAME: u16 = 123;
@@ -94,9 +94,9 @@ pub mod ids {
     pub const VILLAGER_TRADE: u16 = 130;
     /// An entity transforms or a slime splits.
     pub const TRANSFORM: u16 = 131;
-    /// A vehicle is created, destroyed, damaged, entered, left or collides.
+    /// A vehicle is created.
     pub const VEHICLE: u16 = 132;
-    /// Vehicles moved, a batch per tick.
+    /// Vehicles moved.
     pub const VEHICLE_MOVE: u16 = 133;
     /// A hanging entity is placed or breaks.
     pub const HANGING: u16 = 134;
@@ -116,18 +116,18 @@ pub mod ids {
     pub const ITEM_FRAME: u16 = 150;
 }
 
-/// Result flag, a listener cancelled the event.
+/// A listener cancelled the event.
 pub const CANCELLED: u8 = 1;
 
 /// The host side of the hooks.
 pub struct PluginHooks {
     /// True when a plugin listens to the event and this thread may fire it.
     pub listening: fn(u16) -> bool,
-    /// True when some listener may change the result, so the event must wait for Java.
+    /// True when some listener may change the result.
     pub needs_result: fn(u16) -> bool,
-    /// Fires one event and returns the result bytes, flags first.
+    /// Fires one event and returns the result bytes.
     pub fire: fn(u16, Vec<u8>) -> Option<Vec<u8>>,
-    /// Queues one record of a batched event, sent once per tick.
+    /// Queues one record of a batched event.
     pub queue: fn(u16, Vec<u8>),
     /// World index of the code running on this thread.
     pub dim: fn() -> u8,
@@ -150,7 +150,7 @@ pub fn needs_result(kind: u16) -> bool {
     HOOKS.get().is_some_and(|h| (h.needs_result)(kind))
 }
 
-/// Fires an event, the payload starts with the world index. None when nobody listens.
+/// Fires an event. None when nobody listens.
 pub fn fire(kind: u16, build: impl FnOnce(&mut Payload)) -> Option<Answer> {
     let hooks = HOOKS.get()?;
     if !(hooks.listening)(kind) {
@@ -187,7 +187,7 @@ pub fn equipment_changed(
     });
 }
 
-/// Asks plugins whether a living entity survives, with the hand that holds a totem.
+/// Asks plugins whether a living entity survives.
 pub fn resurrects(id: i32, kind: &str, pos: [f64; 3], hand: Option<u8>) -> bool {
     let asked = fire(ids::RESURRECT, |p| {
         p.entity(id, kind, pos).int(hand.map_or(-1, i32::from));
@@ -258,7 +258,7 @@ impl Payload {
         self.bytes(v.as_bytes())
     }
 
-    /// Appends an item as network codec bytes, empty as length zero.
+    /// Appends an item as network codec bytes.
     pub fn item(&mut self, s: &ItemStack) -> &mut Self {
         if s.is_empty() {
             return self.int(0);
@@ -268,16 +268,16 @@ impl Payload {
         self.bytes(&bytes)
     }
 
-    /// Appends an entity reference, the id, the type and the position.
+    /// Appends an entity reference.
     pub fn entity(&mut self, id: i32, kind: &str, pos: [f64; 3]) -> &mut Self {
         self.int(id).str(kind).vec(pos)
     }
 }
 
-/// What plugins answered, the flag byte and a reader over the fields after it.
+/// What plugins answered.
 #[derive(Debug, Clone, Default)]
 pub struct Answer {
-    /// Flag bits, bit 1 is cancelled and the others depend on the event.
+    /// Bit 1 is cancelled and the others depend on the event.
     pub flags: u8,
     rest: Vec<u8>,
     at: usize,
@@ -301,7 +301,7 @@ impl Answer {
         self.flags & CANCELLED != 0
     }
 
-    /// True when Java answered no bytes at all, not even the flags.
+    /// True when Java answered no bytes at all.
     pub fn is_empty(&self) -> bool {
         self.rest.is_empty()
     }
@@ -346,7 +346,7 @@ impl Answer {
         String::from_utf8(self.bytes()?).ok()
     }
 
-    /// The next item, empty for length zero.
+    /// The next item.
     pub fn item(&mut self) -> Option<ItemStack> {
         use magnetite_protocol::Decode;
         let b = self.bytes()?;
@@ -358,7 +358,7 @@ impl Answer {
     }
 }
 
-/// Hooks for tests that record what block and entity code fires, kept per thread.
+/// Hooks for tests that record what block and entity code fires.
 pub mod fake {
     use super::{Answer, PluginHooks, set_plugin_hooks};
     use std::cell::{Cell, RefCell};
@@ -401,12 +401,12 @@ pub mod fake {
         ON.with(|o| o.set(true));
     }
 
-    /// Sets whether listeners may change results on this thread, false lets batched events queue.
+    /// Sets whether listeners may change results on this thread.
     pub fn set_needs_result(wait: bool) {
         WAIT.with(|w| w.set(wait));
     }
 
-    /// Answers later events of a kind with these result bytes, the flag byte first.
+    /// Answers later events of a kind with these result bytes.
     pub fn answer(kind: u16, bytes: Vec<u8>) {
         ANSWERS.with(|a| a.borrow_mut().push((kind, bytes)));
     }
@@ -425,7 +425,7 @@ pub mod fake {
         ANSWERS.with(|a| a.borrow_mut().clear());
     }
 
-    /// Takes the payloads fired on this thread, each with the world index first.
+    /// Takes the payloads fired on this thread.
     pub fn fired() -> Vec<(u16, Vec<u8>)> {
         FIRED.with(|f| std::mem::take(&mut *f.borrow_mut()))
     }
@@ -435,7 +435,7 @@ pub mod fake {
         QUEUED.with(|q| std::mem::take(&mut *q.borrow_mut()))
     }
 
-    /// A reader over a fired payload, past the world index.
+    /// A reader over a fired payload.
     pub fn read(payload: &[u8]) -> Answer {
         let mut bytes = vec![0];
         bytes.extend_from_slice(payload);

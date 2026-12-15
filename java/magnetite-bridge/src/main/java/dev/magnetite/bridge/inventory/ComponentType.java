@@ -96,7 +96,7 @@ abstract sealed class ComponentType implements DataComponentType
         }
     }
 
-    /** A type Paper gives no value, known by name. */
+    /** A type Paper gives no value. */
     static final class Other extends ComponentType {
         Other(NamespacedKey key, boolean persistent) {
             super(key, persistent);

@@ -1,4 +1,4 @@
-// Helpers for the plain blocks, tags, support shapes, water and sounds.
+// Helpers for the plain blocks.
 
 use crate::level::{Dir, Level, Pos, flags};
 use crate::state::{self, block_id, name};
@@ -30,7 +30,7 @@ fn tag_set(tag: &str) -> &'static [bool] {
     leaked
 }
 
-/// True when the block of a state is in a block tag, given with its namespace.
+/// True when the block of a state is in a block tag.
 pub fn in_tag(state: u32, tag: &str) -> bool {
     tag_set(tag)
         .get(block_id(state) as usize)
@@ -44,7 +44,7 @@ pub fn short(state: u32) -> &'static str {
     n.strip_prefix("minecraft:").unwrap_or(n)
 }
 
-/// True when the state belongs to one of the named blocks, given without a namespace.
+/// True when the state belongs to one of the named blocks.
 pub fn is_any(state: u32, names: &[&str]) -> bool {
     names.contains(&short(state))
 }
@@ -54,7 +54,7 @@ pub fn same_block(a: u32, b: u32) -> bool {
     state::info(a).first_state == state::info(b).first_state
 }
 
-/// Direction held by a property, none when missing.
+/// Direction held by a property.
 pub fn dir_prop(state: u32, key: &str) -> Option<Dir> {
     state::prop(state, key).and_then(Dir::from_name)
 }
@@ -64,7 +64,7 @@ pub fn with_dir(state: u32, key: &str, dir: Dir) -> u32 {
     state::with(state, key, dir.name())
 }
 
-/// Facing property of the state, north when missing.
+/// Facing property of the state.
 pub fn facing(state: u32) -> Dir {
     dir_prop(state, "facing").unwrap_or(Dir::North)
 }
@@ -95,7 +95,7 @@ fn rects(state: u32, dir: Dir) -> Vec<[f64; 4]> {
     out
 }
 
-// True when the rectangles cover a part of the face, in sixteenths.
+// True when the rectangles cover a part of the face.
 fn covers(rects: &[[f64; 4]], x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
     for i in x0..x1 {
         for j in y0..y1 {
@@ -143,7 +143,7 @@ pub fn face_center(state: u32, dir: Dir) -> bool {
     covers(&rects(state, dir), 7, 7, 9, 9)
 }
 
-/// True when a part of the collision footprint on a face is covered, in sixteenths.
+/// True when a part of the collision footprint on a face is covered.
 pub fn face_covers_part(state: u32, dir: Dir, x0: i32, y0: i32, x1: i32, y1: i32) -> bool {
     covers(&rects(state, dir), x0, y0, x1, y1)
 }
@@ -163,7 +163,7 @@ pub fn full_collision(state: u32) -> bool {
     collision_boxes(state) == [[0.0, 0.0, 0.0, 1.0, 1.0, 1.0]]
 }
 
-/// Vanilla isExceptionForConnection, blocks that never connect to fences and bars.
+/// Blocks that never connect to fences and bars.
 pub fn connection_exception(state: u32) -> bool {
     in_tag(state, "minecraft:leaves")
         || is_any(
@@ -248,7 +248,7 @@ pub fn play(level: &mut dyn Level, pos: Pos, sound: &str, volume: f32, pitch: f3
     );
 }
 
-/// Plays a sound with the pitch of vanilla doors and gates, from 0.9 to 1.0.
+/// Plays a sound with the pitch of vanilla doors and gates.
 pub fn play_varied(level: &mut dyn Level, pos: Pos, sound: &str) {
     let pitch = level.next_float() * 0.1 + 0.9;
     play(level, pos, sound, 1.0, pitch);
@@ -259,7 +259,7 @@ pub fn set(level: &mut dyn Level, pos: Pos, state: u32) -> bool {
     crate::update::set_block(level, pos, state, flags::ALL)
 }
 
-/// Sets a block with client updates only, flag 2 in vanilla.
+/// Sets a block with client updates only.
 pub fn set_quiet(level: &mut dyn Level, pos: Pos, state: u32) -> bool {
     crate::update::set_block(level, pos, state, flags::CLIENTS)
 }

@@ -80,7 +80,7 @@ where
     }
 }
 
-/// Writes a typed config as TOML, creating parent folders.
+/// Writes a typed config as TOML.
 pub fn save<T: Serialize>(path: impl AsRef<Path>, value: &T) -> Result<(), ConfigError> {
     let path = path.as_ref();
     if let Some(parent) = path.parent() {

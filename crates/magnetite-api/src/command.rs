@@ -105,7 +105,7 @@ pub enum ArgumentType {
     },
     /// One word without spaces.
     Word,
-    /// One word, or a quoted phrase.
+    /// One word.
     QuotableString,
     /// The rest of the input.
     GreedyString,
@@ -113,15 +113,15 @@ pub enum ArgumentType {
     Player,
     /// Players by name or selector.
     Players,
-    /// Exactly one entity, by UUID or selector.
+    /// Exactly one entity.
     Entity,
-    /// Any number of entities, by UUID or selector.
+    /// Any number of entities.
     Entities,
     /// Block coordinates, relative or absolute.
     BlockPos,
-    /// Exact coordinates as three doubles, relative or absolute.
+    /// Exact coordinates as three doubles.
     Vec3,
-    /// A dimension by key, such as minecraft:overworld.
+    /// A dimension by key.
     World,
     /// A chat message that may contain selectors.
     Message,
@@ -212,10 +212,10 @@ pub trait CommandSource: Send + Sync {
     /// What kind of sender this is.
     fn kind(&self) -> SourceKind;
 
-    /// The player, when a player sent it.
+    /// The player.
     fn player(&self) -> Option<PlayerHandle>;
 
-    /// Where the command runs, if it has a position.
+    /// Where the command runs.
     fn location(&self) -> Option<Location>;
 
     /// Checks a permission.
@@ -248,7 +248,7 @@ pub enum NodeKind {
     },
 }
 
-/// One node of a command tree, built.
+/// One node of a command tree.
 #[derive(Clone)]
 pub struct CommandNode {
     kind: NodeKind,
@@ -320,7 +320,7 @@ impl CommandNode {
         self
     }
 
-    /// Sets tab completion. Runs off the tick, so use off tile semantics.
+    /// Sets tab completion. Runs off the tick.
     pub fn suggests(
         mut self,
         provider: impl Fn(&dyn CommandSource, &str) -> Vec<String> + Send + Sync + 'static,
@@ -341,7 +341,7 @@ impl CommandNode {
         self
     }
 
-    /// Sets where executors in this tree run. Player commands run inline in P2, console ones in P6.
+    /// Sets where executors in this tree run. Player commands run inline in P2.
     pub fn affinity(mut self, affinity: Affinity) -> Self {
         self.affinity = affinity;
         self
@@ -369,17 +369,17 @@ impl CommandNode {
         self.children.iter().find(|c| c.name() == name)
     }
 
-    /// The executor, if any.
+    /// The executor.
     pub fn executor(&self) -> Option<&Executor> {
         self.executor.as_ref()
     }
 
-    /// The suggestion provider, if any.
+    /// The suggestion provider.
     pub fn suggestion_provider(&self) -> Option<&SuggestionProvider> {
         self.suggestions.as_ref()
     }
 
-    /// Required permission, if any.
+    /// Required permission.
     pub fn permission(&self) -> Option<&str> {
         self.permission.as_deref()
     }
@@ -587,7 +587,7 @@ impl<'a> CommandContext<'a> {
         }
     }
 
-    /// The sending player, or an error for other senders.
+    /// The sending player.
     pub fn player(&self) -> std::result::Result<PlayerHandle, CommandError> {
         self.source
             .player()

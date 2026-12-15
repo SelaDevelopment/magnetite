@@ -10,7 +10,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.loot.LootTable;
 import org.jspecify.annotations.Nullable;
 
-/** The Vault methods over its saved config, rewarded players and shown item. */
+/** The Vault methods over its saved config. */
 final class VaultCode implements TileCode {
 
     private static final String CONFIG = "config";

@@ -155,7 +155,7 @@ impl WorldBorder {
             && z < self.max_z() + margin
     }
 
-    /// Distance from a point to the nearest edge, negative outside.
+    /// Distance from a point to the nearest edge.
     pub fn distance_to_border(&self, x: f64, z: f64) -> f64 {
         (x - self.min_x())
             .min(self.max_x() - x)

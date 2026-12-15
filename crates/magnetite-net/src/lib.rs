@@ -47,7 +47,7 @@ pub struct NetConfig {
     pub bind: SocketAddr,
     /// Authenticate players with Mojang.
     pub online_mode: bool,
-    /// Compression threshold, none disables compression.
+    /// Compression threshold.
     pub compression_threshold: Option<usize>,
     /// Server list message.
     pub motd: Component,
@@ -55,11 +55,11 @@ pub struct NetConfig {
     pub max_players: usize,
     /// Optional rules shown before joining.
     pub code_of_conduct: Option<String>,
-    /// Server list message as typed, with legacy color codes.
+    /// Server list message as typed.
     pub motd_raw: String,
     /// Proxy forwarding and PROXY protocol settings.
     pub proxy: ProxyConfig,
-    /// Packets per second that get a player kicked, zero disables it.
+    /// Packets per second that get a player kicked.
     pub rate_limit: u32,
     /// Send the player address to the session server.
     pub prevent_proxy: bool,
@@ -73,13 +73,13 @@ pub struct NetConfig {
     pub accept_transfers: bool,
     /// Server icon as a data URI.
     pub icon: Option<String>,
-    /// How to reach the server owner, shown in the server list, empty for none.
+    /// How to reach the server owner.
     pub status_contact: String,
     /// Answer the server list pings of clients older than 1.7.
     pub legacy_status: bool,
-    /// Connection ids a client must put in its address, empty lets every client in.
+    /// Connection ids a client must put in its address.
     pub allowed_connection_ids: Vec<String>,
-    /// Seconds of chat that kick a player who sends ten messages in them, zero disables it.
+    /// Seconds of chat that kick a player who sends ten messages in them.
     pub chat_spam_seconds: u32,
     /// The same for commands.
     pub command_spam_seconds: u32,
@@ -102,14 +102,14 @@ pub fn load_icon(path: &std::path::Path) -> Option<String> {
     Some(format!("data:image/png;base64,{b64}"))
 }
 
-/// A resource pack offered to every player, from the resource-pack keys of server.properties.
+/// A resource pack offered to every player.
 #[derive(Debug, Clone, PartialEq)]
 pub struct ServerPack {
     /// Pack id.
     pub id: Uuid,
     /// Download url.
     pub url: String,
-    /// Sha1 in hex, may be empty.
+    /// Sha1 in hex.
     pub hash: String,
     /// Players who decline it are kicked.
     pub required: bool,
@@ -154,7 +154,7 @@ impl Live {
         }
     }
 
-    /// Server list message, parsed and as typed with legacy codes.
+    /// Server list message.
     pub fn motd(&self) -> (Component, String) {
         self.motd.read().clone()
     }
@@ -168,7 +168,7 @@ impl Live {
         self.max_players.load(Ordering::Relaxed)
     }
 
-    /// Links shown in the pause menu, sent during configuration.
+    /// Links shown in the pause menu.
     pub fn links(&self) -> Vec<ServerLinkEntry> {
         self.links.read().clone()
     }
@@ -198,7 +198,7 @@ impl Live {
         *self.conduct.write() = texts;
     }
 
-    /// The code of conduct for a language, then en_us, then any.
+    /// The code of conduct for a language.
     pub fn code_of_conduct(&self, language: &str) -> Option<String> {
         let map = self.conduct.read();
         map.get(&language.to_lowercase())
@@ -211,7 +211,7 @@ impl Live {
             .cloned()
     }
 
-    /// An address for the log, or IP hidden when log-ips is off.
+    /// An address for the log.
     pub fn loggable(&self, addr: SocketAddr) -> String {
         if self.log_ips.load(Ordering::Relaxed) {
             format!("/{addr}")
@@ -239,7 +239,7 @@ pub trait ChatHooks: Send + Sync {
         false
     }
 
-    /// Server side text filter, passes everything by default. It runs on the tick thread.
+    /// Server side text filter. It runs on the tick thread.
     fn filter_text(&self, _player: &GameProfile, _text: &str) -> ChatFilterMask {
         ChatFilterMask::PassThrough
     }
@@ -251,26 +251,26 @@ pub enum TapVerdict {
     Pass,
     /// Drop the packet.
     Cancel,
-    /// Use these bytes, packet id first, instead.
+    /// Use these bytes.
     Replace(Vec<u8>),
 }
 
-/// Sees play packets of every connection, for plugin packet listeners.
+/// Sees play packets of every connection.
 pub trait PacketTap: Send + Sync {
-    /// True when anything may want packets of this direction, a cheap check.
+    /// True when anything may want packets of this direction.
     fn active(&self, outbound: bool) -> bool;
 
     /// True when a listener wants this packet id.
     fn wants(&self, outbound: bool, id: i32) -> bool;
 
-    /// A packet from the client, runs on the connection task.
+    /// A packet from the client.
     fn inbound(&self, link: &Link, id: i32, body: &[u8]) -> TapVerdict;
 
-    /// A packet to the client, runs on the thread that sends it.
+    /// A packet to the client.
     fn outbound(&self, link: &Link, id: i32, body: &[u8]) -> TapVerdict;
 }
 
-/// Decides whether a player may join, after authentication. Runs on a blocking worker.
+/// Decides whether a player may join. Runs on a blocking worker.
 pub trait LoginGate: Send + Sync {
     /// The disconnect reason when the player may not join.
     fn check(&self, profile: &GameProfile, addr: SocketAddr) -> Option<Component>;
@@ -280,9 +280,9 @@ pub trait LoginGate: Send + Sync {
 pub enum Out {
     /// Packet id and body.
     Packet(Arc<Vec<u8>>),
-    /// Packets sent in this order, each id and body.
+    /// Packets sent in this order.
     Batch(Arc<[Arc<Vec<u8>>]>),
-    /// Packets one tick gathered for this connection, in order.
+    /// Packets one tick gathered for this connection.
     Burst(Burst),
     /// Send and close.
     Close(Arc<Vec<u8>>),
@@ -298,13 +298,13 @@ pub struct Link {
     closed: AtomicBool,
     /// Last keep alive id the client answered.
     pub keepalive_ack: AtomicI64,
-    /// Smoothed round trip time in milliseconds, from keep alive answers.
+    /// Smoothed round trip time in milliseconds.
     pub latency: AtomicI32,
     /// Chunks per tick the client asked for.
     pub chunk_rate: AtomicU32,
     /// Remote address.
     pub addr: SocketAddr,
-    /// Proxy address of a PROXY protocol header, none without one.
+    /// Proxy address of a PROXY protocol header.
     pub haproxy_address: Option<SocketAddr>,
     /// Host and port the client typed.
     pub virtual_host: String,
@@ -314,7 +314,7 @@ pub struct Link {
     pub chat: parking_lot::Mutex<chat::ChatState>,
     /// Whether the player allows being listed in the server list sample.
     pub allows_listing: AtomicBool,
-    /// Chat visibility from the client settings, 2 hides chat.
+    /// Chat visibility from the client settings.
     pub chat_visibility: AtomicI32,
     /// Whether the client asked for text filtering.
     pub text_filtering: AtomicBool,
@@ -322,24 +322,24 @@ pub struct Link {
     pub client_view: AtomicI32,
     /// Set once the game sent this player the chat sessions of the others.
     pub chat_synced: AtomicBool,
-    /// Why the connection ended, see the QUIT constants.
+    /// Why the connection ended.
     pub quit_reason: AtomicU8,
-    /// Entity id of the player, set by the game, or minus one.
+    /// Entity id of the player.
     pub entity_id: AtomicI32,
     /// The player came with a transfer packet from another server.
     pub transferred: bool,
     /// Cookie keys the server asked for that the client has not answered yet.
     pub cookie_wait: parking_lot::Mutex<Vec<String>>,
-    /// Answers to those requests, the key and the payload when the client had one.
+    /// Answers to those requests.
     pub cookies: parking_lot::Mutex<Vec<(String, Option<Vec<u8>>)>>,
-    /// Set by the game while the credits show, which pauses the idle kick.
+    /// Set by the game while the credits show.
     pub won_game: AtomicBool,
     tap: Option<Arc<dyn PacketTap>>,
     late: late::LateState,
 }
 
 impl Link {
-    /// A link without a connection, for in process tests. Its packets go to the receiver.
+    /// A link without a connection. Its packets go to the receiver.
     pub fn detached(
         profile: GameProfile,
         addr: SocketAddr,
@@ -347,7 +347,7 @@ impl Link {
         Self::detached_piped(profile, addr, 0)
     }
 
-    /// A detached link that reports a plugin pipeline id, for tests of hooked connections.
+    /// A detached link that reports a plugin pipeline id.
     pub fn detached_piped(
         profile: GameProfile,
         addr: SocketAddr,
@@ -385,7 +385,7 @@ impl Link {
         (link, rx)
     }
 
-    /// A detached link a plugin can hook after joining, so its packets then pass the pipeline.
+    /// A detached link a plugin can hook after joining.
     pub fn detached_hookable(
         profile: GameProfile,
         addr: SocketAddr,
@@ -416,17 +416,17 @@ impl Link {
         self.send_raw(Arc::new(p.to_bytes()));
     }
 
-    /// Plugin pipeline id of a hooked connection, zero when no plugin hooked it.
+    /// Plugin pipeline id of a hooked connection.
     pub fn pipe_id(&self) -> u64 {
         self.late.pipe()
     }
 
-    /// The pipeline id of the passive channel of this connection, the hooked id once hooked.
+    /// The pipeline id of the passive channel of this connection.
     pub fn reserve_pipe(&self) -> u64 {
         self.late.reserve()
     }
 
-    /// The id reserved for the passive channel of this connection, zero while none was asked for.
+    /// The id reserved for the passive channel of this connection.
     pub fn passive_pipe(&self) -> u64 {
         self.late.reserved()
     }
@@ -446,7 +446,7 @@ impl Link {
         self.client_view.load(Ordering::Relaxed)
     }
 
-    /// Entity id of the player, or minus one before the game set it.
+    /// Entity id of the player.
     pub fn entity_id(&self) -> i32 {
         self.entity_id.load(Ordering::Relaxed)
     }
@@ -470,7 +470,7 @@ impl Link {
         self.send_raw_now(bytes);
     }
 
-    /// Sends shared packets in order as one message, one by one while a plugin taps them.
+    /// Sends shared packets in order as one message.
     pub fn send_batch(&self, batch: &Arc<[Arc<Vec<u8>>]>) {
         if self.tap.as_ref().is_some_and(|t| t.active(true)) {
             for p in batch.iter() {
@@ -481,7 +481,7 @@ impl Link {
         }
     }
 
-    /// Sends gathered packets in order as one message, one by one while a plugin taps them.
+    /// Sends gathered packets in order as one message.
     pub fn send_burst(&self, burst: Burst) {
         if burst.is_empty() {
             return;
@@ -565,11 +565,11 @@ pub struct Net {
     pub config: NetConfig,
     /// Players ready to enter the game.
     pub joins: SegQueue<Join>,
-    /// Seconds without activity before a player is kicked, zero disables it.
+    /// Seconds without activity before a player is kicked.
     pub idle_timeout_secs: AtomicI32,
     /// Players that accepted a chat session and have to be announced to everyone.
     pub chat_events: SegQueue<Arc<Link>>,
-    /// Online players for the server list sample, kept by the game.
+    /// Online players for the server list sample.
     pub listing: parking_lot::Mutex<Vec<Arc<Link>>>,
     /// Settings the game may change while running.
     pub live: Live,
@@ -631,7 +631,7 @@ impl Net {
         let _ = self.pipes.set(pipes);
     }
 
-    /// The plugin packet pipelines, none before the bridge installed them.
+    /// The plugin packet pipelines.
     pub fn pipelines(&self) -> Option<&Arc<dyn Pipelines>> {
         self.pipes.get()
     }
@@ -651,7 +651,7 @@ impl Net {
         let _ = self.hooks.set(hooks);
     }
 
-    /// Signable command arguments, see ChatHooks.
+    /// Signable command arguments.
     pub fn signable_arguments(&self, command: &str) -> Vec<(String, String)> {
         self.hooks
             .get()
@@ -670,12 +670,12 @@ impl Net {
             .map_or(ChatFilterMask::PassThrough, |h| h.filter_text(player, text))
     }
 
-    /// Trusts these keys for checking player chat keys, which turns signed chat on.
+    /// Trusts these keys for checking player chat keys.
     pub fn set_service_keys(&self, keys: Vec<rsa::PublicKey>) {
         let _ = self.service_keys.set(keys);
     }
 
-    /// Trusts DER encoded keys, see set_service_keys.
+    /// Trusts DER encoded keys.
     pub fn trust_service_keys_der(&self, ders: &[Vec<u8>]) -> anyhow::Result<()> {
         use rsa::pkcs8::DecodePublicKey;
         let keys = ders
@@ -686,7 +686,7 @@ impl Net {
         Ok(())
     }
 
-    /// Keys that sign player chat keys, once loaded.
+    /// Keys that sign player chat keys.
     pub fn service_keys(&self) -> Option<&[rsa::PublicKey]> {
         self.service_keys.get().map(Vec::as_slice)
     }
@@ -698,7 +698,7 @@ impl Net {
 
     /// Accepts connections forever.
     pub async fn listen(self: Arc<Self>, listener: TcpListener) -> std::io::Result<()> {
-        // Behind an online proxy players keep their Mojang chat keys, so they are checked too.
+        // Behind an online proxy players keep their Mojang chat keys.
         if self.config.online_mode && self.service_keys.get().is_none() {
             let net = self.clone();
             tokio::spawn(async move {

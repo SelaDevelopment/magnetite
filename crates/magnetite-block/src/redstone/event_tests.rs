@@ -1,4 +1,4 @@
-// Plugin events of note blocks and dispensers through the fake hooks, which answer per thread.
+// Plugin events of note blocks and dispensers through the fake hooks.
 
 use super::container::{read_items, write_items};
 use super::testlevel::TestLevel;

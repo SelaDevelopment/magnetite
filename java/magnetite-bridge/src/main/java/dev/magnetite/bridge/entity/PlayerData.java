@@ -14,7 +14,7 @@ import java.util.Set;
 import org.bukkit.NamespacedKey;
 import org.jspecify.annotations.Nullable;
 
-/** Persistent data, recipe book and advancement progress of a player, saved as BukkitValues. */
+/** Persistent data, recipe book and advancement progress of a player. */
 public final class PlayerData {
 
     static final int PDC_GET = 0;
@@ -41,7 +41,7 @@ public final class PlayerData {
 
     // Persistent data
 
-    /** Builds the persistent data container from saved BukkitValues, writing changes to Rust. */
+    /** Builds the persistent data container from saved BukkitValues. */
     public static MagnetitePersistentDataContainer container(int id) {
         MagnetitePersistentDataContainer pdc = new MagnetitePersistentDataContainer();
         HostCall.Result r = call(request(id, PDC_GET));
@@ -57,7 +57,7 @@ public final class PlayerData {
 
     // Recipe book
 
-    /** Unlocks or locks recipes, returning how many changed or minus one outside main window. */
+    /** Unlocks or locks recipes. */
     public static int recipes(int id, boolean add, Collection<NamespacedKey> keys) {
         if (keys.isEmpty()) {
             return 0;
@@ -70,7 +70,7 @@ public final class PlayerData {
         return r.ok() ? r.reader().i32() : 0;
     }
 
-    /** Lists the recipes a player knows, answered by Rust in the main window only. */
+    /** Lists the recipes a player knows. */
     public static Set<NamespacedKey> discovered(int id) {
         Set<NamespacedKey> out = new LinkedHashSet<>();
         HostCall.Result r = call(request(id, RECIPES));
@@ -93,7 +93,7 @@ public final class PlayerData {
     public record Progress(boolean done, Map<String, Long> awarded, List<String> remaining) {
     }
 
-    /** Reads the progress of a player, null when unknown or not readable now. */
+    /** Reads the progress of a player. */
     public static @Nullable Progress progress(int id, String advancement) {
         HostCall.Result r = call(request(id, ADVANCEMENT).text(advancement));
         if (!r.ok()) {
@@ -114,12 +114,12 @@ public final class PlayerData {
         return new Progress(done, awarded, remaining);
     }
 
-    /** Awards or revokes a criterion, queued for the main window, empty for every one. */
+    /** Awards or revokes a criterion. */
     public static void grant(int id, boolean award, String advancement, String criterion) {
         call(request(id, award ? AWARD : REVOKE).text(advancement).text(criterion));
     }
 
-    /** Lists the loaded advancements, the generation changing on a data pack reload. */
+    /** Lists the loaded advancements. */
     public static Map.Entry<Long, List<String>> advancements() {
         HostCall.Result r = call(request(-1, ADVANCEMENTS));
         List<String> out = new ArrayList<>();
@@ -135,7 +135,7 @@ public final class PlayerData {
         return Map.entry(generation, out);
     }
 
-    /** Reads the definition of one advancement, a reader at the parent key or null when unknown. */
+    /** Reads the definition of one advancement. */
     public static Wire.@Nullable Reader advancementInfo(String key) {
         HostCall.Result r = call(request(-1, ADVANCEMENT_INFO).text(key));
         return r.ok() ? r.reader() : null;

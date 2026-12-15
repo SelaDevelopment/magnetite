@@ -26,9 +26,9 @@ pub struct RegisteredCommand {
 
 /// What the server selector code made of an entity argument.
 pub enum Resolved {
-    /// The matching entities, players as their entity handles.
+    /// The matching entities.
     Found(Vec<EntityHandle>),
-    /// The argument is malformed, not allowed for the source or matches nothing.
+    /// The argument is malformed.
     Failed,
     /// The selector code cannot run on this thread now.
     Unavailable,
@@ -57,7 +57,7 @@ impl CommandTable {
         })
     }
 
-    /// Hands over the selector code of the server, used for entity arguments.
+    /// Hands over the selector code of the server.
     pub fn set_resolver(&self, resolver: Resolver) {
         let _ = self.resolver.set(resolver);
     }
@@ -70,7 +70,7 @@ impl CommandTable {
         self.names.write().insert(id, name.to_owned());
     }
 
-    /// Changes whenever the set of commands changes, so command trees can be rebuilt.
+    /// Changes whenever the set of commands changes.
     pub fn generation(&self) -> u64 {
         self.generation.load(Ordering::Relaxed)
     }
@@ -410,7 +410,7 @@ fn all_entities(server: &dyn Server) -> Vec<EntityHandle> {
 
 // Resolves a selector without arguments, a player name or a UUID.
 fn select(w: &str, source: &dyn CommandSource, server: &dyn Server) -> Option<Picked> {
-    // Selectors sort from the source, or from the overworld spawn for the console.
+    // Selectors sort from the source.
     let origin = source
         .location()
         .or_else(|| {

@@ -134,7 +134,7 @@ pub fn find_any(level: &dyn Level, pos: Pos, axis: &'static str) -> Shape {
     }
 }
 
-/// Creates a portal when fire was placed in a valid empty frame, true when it did.
+/// Creates a portal when fire was placed in a valid empty frame.
 pub fn light_portal(level: &mut dyn Level, pos: Pos) -> bool {
     let dim = level.dimension();
     if dim != "minecraft:overworld" && dim != "minecraft:the_nether" {

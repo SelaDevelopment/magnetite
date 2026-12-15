@@ -252,13 +252,13 @@ fn gift_wait_counts_only_while_a_hero_is_seen() {
     assert_eq!(b.gifts[GIFT_IDLE].run, Some((1600, 1700)));
     assert_eq!(b.interaction, Some(PLAYER));
     assert_eq!(b.look, Some(Track::Mob(PLAYER)));
-    // Too soon to throw, the head still turns.
+    // Too soon to throw.
     v.tick_gifts(&mut b, &town, 1610, &mut fx);
     assert!(spawned_items(&fx).is_empty());
     v.tick_gifts(&mut b, &town, 1621, &mut fx);
     let thrown = spawned_items(&fx);
     assert!(!thrown.is_empty(), "the gift flies");
-    // An unemployed villager gives wheat seeds, thrown toward the hero.
+    // An unemployed villager gives wheat seeds.
     assert!(thrown.iter().all(|(item, vel, by)| {
         crate::item_info::item_name(*item) == "wheat_seeds" && vel.x > 0.0 && *by == Some(v.uuid)
     }));
@@ -286,7 +286,7 @@ fn a_villager_walks_up_to_a_far_hero() {
     v.tick_gifts(&mut b, &town, 1000, &mut fx);
     let w = b.walk.expect("walks to the hero");
     assert_eq!((w.to, w.speed, w.close), (Track::Mob(PLAYER), 0.5, 5));
-    // Close by, the farmer gift is bread, pumpkin pie or a cookie.
+    // Close by.
     town.put_player(PLAYER, Vec3::new(3.5, 0.0, 0.5));
     v.tick_gifts(&mut b, &town, 1030, &mut fx);
     let names: Vec<&str> = spawned_items(&fx)
@@ -515,7 +515,7 @@ fn a_trader_drinks_invisibility_at_night_and_milk_by_day() {
             .iter()
             .any(|s| s == "minecraft:entity.wandering_trader.disappeared")
     );
-    // It drinks once, invisible traders keep away from the potion.
+    // It drinks once.
     fx.clear();
     tick_trader(&mut t, &town, 10, &mut fx);
     assert!(!t.using_item());
@@ -546,18 +546,18 @@ fn a_trader_drinks_invisibility_at_night_and_milk_by_day() {
 fn a_trader_flees_threats_in_their_range() {
     let town = Town::new();
     let mut t = mob("minecraft:wandering_trader", 19);
-    // Random spots on flat land often miss, the goal tries again on later ticks.
+    // Random spots on flat land often miss.
     let flee = |t: &mut Entity<()>, name: &str, x: f64, threat: usize| {
         town.mobs
             .replace(vec![near(name, 60, Vec3::new(x, 0.0, 0.5))]);
         (0..30).find_map(|_| t.flee_path(&town, threat))
     };
-    // Zombies and their kin from eight blocks, a husk counts as one.
+    // Zombies and their kin from eight blocks.
     let path = flee(&mut t, "minecraft:husk", 6.5, 0).expect("runs from a husk");
     let end = *path.last().unwrap();
     assert!(end[0] < 0, "away from the husk {path:?}");
     assert!(flee(&mut t, "minecraft:zombie", 9.5, 0).is_none());
-    // Pillagers from fifteen, vindicators from eight.
+    // Pillagers from fifteen.
     assert!(flee(&mut t, "minecraft:pillager", 14.5, 4).is_some());
     assert!(flee(&mut t, "minecraft:vindicator", 9.5, 2).is_none());
     assert!(flee(&mut t, "minecraft:vindicator", 7.5, 2).is_some());

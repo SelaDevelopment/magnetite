@@ -3,7 +3,7 @@
 use crate::Bridge;
 use std::sync::OnceLock;
 
-/// Receives what leaves a Java pipeline. Returns 0, or minus one for an unknown connection.
+/// Receives what leaves a Java pipeline.
 pub type ChannelSink = fn(u64, i32, i64, &[u8]) -> i32;
 
 static SINK: OnceLock<ChannelSink> = OnceLock::new();
@@ -43,7 +43,7 @@ impl Bridge {
         })
     }
 
-    /// Queues packed frames of a hooked connection, direction 0 from and 1 for the client.
+    /// Queues packed frames of a hooked connection.
     pub fn channel_frames(&self, id: u64, direction: i32, batch: &[u8]) {
         if let Some(f) = crate::leaf::gate(self.table.up_channel_frames) {
             f(id as i64, direction, batch.as_ptr(), batch.len() as i32);

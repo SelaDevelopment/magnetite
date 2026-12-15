@@ -18,7 +18,7 @@ pub(super) struct UsedOn {
     denied: bool,
 }
 
-/// Remembers a right click on a block, the client sends the item use as a second packet.
+/// Remembers a right click on a block.
 pub(super) fn told(e: &mut GameEntity, pos: Pos, hand: u8, item: &ItemStack, denied: bool) {
     if let Some(p) = e.player_mut() {
         p.actions.used_on = Some(UsedOn {
@@ -88,7 +88,7 @@ pub(super) fn punch(ctx: &mut PlayerCtx<'_, '_, '_>) {
     }
 }
 
-/// Tells plugins about an item use, once for each click. True when one of them denied it.
+/// Tells plugins about an item use. True when one of them denied it.
 pub(super) fn use_denied(ctx: &mut PlayerCtx<'_, '_, '_>, hand: u8, item: &ItemStack) -> bool {
     let told = ctx
         .player

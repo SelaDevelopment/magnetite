@@ -27,7 +27,7 @@ pub(crate) struct Navigation {
 }
 
 impl Navigation {
-    /// The path nodes and the index of the next one, for the entity path debug value.
+    /// The path nodes and the index of the next one.
     pub fn debug_path(&self) -> (&[[i32; 3]], usize) {
         (&self.path, self.index)
     }
@@ -37,7 +37,7 @@ impl Navigation {
         (100 - (self.tick - self.last_stuck_check)).max(0)
     }
 
-    /// The node it comes from and the one it walks to, once the path started.
+    /// The node it comes from and the one it walks to.
     pub fn moving(&self) -> Option<([i32; 3], [i32; 3])> {
         if self.index == 0 || self.is_done() {
             return None;
@@ -56,7 +56,7 @@ impl Navigation {
         self.wanted = None;
     }
 
-    /// Hands a new path to the navigation of a mount, or takes over how far that got.
+    /// Hands a new path to the navigation of a mount.
     pub fn share(&mut self, mount: &mut Self) {
         if std::mem::take(&mut self.news) {
             mount.path.clone_from(&self.path);
@@ -115,7 +115,7 @@ pub(crate) fn mob_door(state: u32) -> bool {
     ranges.iter().any(|&(a, b)| (a..b).contains(&state))
 }
 
-/// True for blocks of the vanilla LeavesBlock class, every one has a name ending in leaves.
+/// True for blocks of the vanilla LeavesBlock class.
 pub(crate) fn is_leaves(state: u32) -> bool {
     blocks::block_of_state(state).is_some_and(|b| b.name.ends_with("_leaves"))
 }
@@ -192,7 +192,7 @@ struct Moves {
     doors: bool,
     /// Up and down through water.
     swim: bool,
-    /// Through leaves, which ravagers break.
+    /// Through leaves that ravagers break.
     leaves: bool,
 }
 
@@ -245,7 +245,7 @@ fn neighbors(
         doors: false,
         ..moves
     };
-    // Swimmers rise and sink only into open water away from solid faces, keeping depth sideways.
+    // Swimmers rise and sink only into open water away from solid faces.
     if moves.swim {
         for dy in [1, -1] {
             let to = [x, y + dy, z];
@@ -305,7 +305,7 @@ fn neighbors(
     }
 }
 
-/// Path from a start block to a target, or to the closest reachable block.
+/// Path from a start block to a target.
 fn find_path(
     level: &impl BlockView,
     start: [i32; 3],
@@ -396,7 +396,7 @@ fn find_path_multi(
     (path, reached)
 }
 
-/// Plans a path toward the nearest of several blocks within a range, with the index it reaches.
+/// Plans a path toward the nearest of several blocks within a range.
 /// Blocks of height a mob needs free on its way.
 pub(crate) fn tall<P>(e: &Entity<P>) -> i32 {
     (f64::from(e.size().height) + 1.0).floor() as i32
@@ -465,7 +465,7 @@ fn start_node<P>(e: &Entity<P>, level: &impl Level) -> [i32; 3] {
     [x, y, z]
 }
 
-/// Plans a path to a position without following it, none when no progress is possible.
+/// Plans a path to a position without following it.
 pub(crate) fn plan<P>(
     e: &mut Entity<P>,
     level: &impl Level,
@@ -781,7 +781,7 @@ mod tests {
     fn ravagers_plan_through_leaves() {
         let mut w = TestWorld::default();
         let leaves = blocks::default_state("oak_leaves").unwrap();
-        // A hedge two high across the way, too long to walk around.
+        // A hedge two high across the way.
         for z in -20..=20 {
             w.blocks.insert([2, 0, z], leaves);
             w.blocks.insert([2, 1, z], leaves);

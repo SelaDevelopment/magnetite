@@ -9,7 +9,7 @@ pub struct Landing {
     pub distance: f64,
     /// Factor on the damage.
     pub factor: f32,
-    /// True on an upward tip, which has a damage type of its own.
+    /// True on an upward tip.
     pub spike: bool,
 }
 

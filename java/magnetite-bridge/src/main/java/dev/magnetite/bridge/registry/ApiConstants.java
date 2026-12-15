@@ -20,7 +20,7 @@ final class ApiConstants {
         }
     }
 
-    /** Returns the first type argument of a constant, such as the meta interface of an item. */
+    /** Returns the first type argument of a constant. */
     static @Nullable Class<?> typeArgument(Class<?> holder, String field) {
         try {
             Field declared = holder.getDeclaredField(field);

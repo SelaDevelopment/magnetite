@@ -32,7 +32,7 @@ public final class Native {
     private static final MethodHandle BROADCAST = TABLE.downcall(Slot.BROADCAST);
     private static final MethodHandle PLAYER_TILE = TABLE.downcall(Slot.PLAYER_TILE);
 
-    // Version 2 slots, null on a version 1 table.
+    // Version 2 slots.
     private static final boolean ABI2 = TABLE.version() >= 2;
     private static final @Nullable MethodHandle PLAYER_OP_LEVEL = TABLE.downcallOrNull(Slot.PLAYER_OP_LEVEL);
     private static final @Nullable MethodHandle PLAYER_SET_OP_LEVEL = TABLE.downcallOrNull(Slot.PLAYER_SET_OP_LEVEL);
@@ -102,7 +102,7 @@ public final class Native {
         }
     }
 
-    /** Returns the name of a player by host id, null when the player is gone. */
+    /** Returns the name of a player by host id. */
     public static @Nullable String playerName(int id) {
         int capacity = NAME_CAPACITY;
         while (true) {
@@ -122,7 +122,7 @@ public final class Native {
         }
     }
 
-    /** Returns the UUID of a player by host id, null when the player is gone. */
+    /** Returns the UUID of a player by host id. */
     public static @Nullable UUID playerUuid(int id) {
         try (Scratch arena = Scratch.open()) {
             MemorySegment out = arena.allocate(JAVA_LONG, 2);
@@ -136,7 +136,7 @@ public final class Native {
         }
     }
 
-    /** Reads position and rotation, pending teleports included. */
+    /** Reads position and rotation. */
     public static boolean playerLocation(int id, double[] out) {
         try (Scratch arena = Scratch.open()) {
             MemorySegment buffer = arena.allocate(JAVA_DOUBLE, 5);
@@ -195,7 +195,7 @@ public final class Native {
         }
     }
 
-    /** Returns the tile x and z of a player, null when the player is gone. */
+    /** Returns the tile x and z of a player. */
     public static int @Nullable [] playerTile(int id) {
         try (Scratch arena = Scratch.open()) {
             MemorySegment out = arena.allocate(JAVA_INT, 2);
@@ -257,7 +257,7 @@ public final class Native {
         }
     }
 
-    /** Writes one player state field, applied in the next commit phase. */
+    /** Writes one player state field. */
     public static int setPlayerState(int id, int field, long value) {
         MethodHandle h = PLAYER_SET_STATE;
         if (h == null) {
@@ -344,7 +344,7 @@ public final class Native {
         return buffered(Slot.PLAYER_INVENTORY_READ, (out, cap) -> (int) h.invokeExact(id, container, out, cap));
     }
 
-    /** Sets one container slot, applied in the next commit phase. */
+    /** Sets one container slot. */
     public static int inventoryWrite(int id, int container, int slot, byte[] item) {
         MethodHandle h = PLAYER_INVENTORY_WRITE;
         if (h == null) {
@@ -357,9 +357,9 @@ public final class Native {
         }
     }
 
-    /** Opens a plugin menu or closes the open menu, applied in the next tick. */
+    /** Opens a plugin menu or closes the open menu. */
     public static int playerMenu(int id, int op, byte[] data) {
-        // Menu ops are rare, so the handle comes from the bound table each time like the host call.
+        // Menu ops are rare.
         MethodHandle h = NativeTable.current().downcallOrNull(Slot.PLAYER_MENU);
         if (h == null) {
             return Abi.UNSUPPORTED;
@@ -391,7 +391,7 @@ public final class Native {
         }
     }
 
-    /** Queues block writes, applied in the next commit phase. Reads see them at once. */
+    /** Queues block writes. Reads see them at once. */
     public static int setBlocks(int world, int[] records, int flags) {
         MethodHandle h = WORLD_SET_BLOCKS;
         if (h == null) {
@@ -432,7 +432,7 @@ public final class Native {
         }
     }
 
-    /** Returns the loaded chunk keys, x in the low half and z in the high half. */
+    /** Returns the loaded chunk keys. */
     public static long @Nullable [] loadedChunks(int world) {
         MethodHandle h = WORLD_LOADED_CHUNKS;
         if (h == null) {
@@ -456,7 +456,7 @@ public final class Native {
         }
     }
 
-    /** Returns one registry in network id order, each entry as its key and a fact list. */
+    /** Returns one registry in network id order. */
     public static byte @Nullable [] registrySnapshot(String registry) {
         MethodHandle h = REGISTRY_SNAPSHOT;
         if (h == null) {
@@ -497,7 +497,7 @@ public final class Native {
         }
     }
 
-    /** Returns the last full tick durations, newest first. */
+    /** Returns the last full tick durations. */
     public static long[] tickTimes() {
         MethodHandle h = TICK_TIMES;
         if (h == null) {
@@ -518,7 +518,7 @@ public final class Native {
         }
     }
 
-    /** Asks Rust to stop the server, kicking players with a message. */
+    /** Asks Rust to stop the server. */
     public static boolean requestShutdown(String json) {
         MethodHandle h = REQUEST_SHUTDOWN;
         if (h == null) {
@@ -533,7 +533,7 @@ public final class Native {
         }
     }
 
-    /** Returns a snapshot of one account list, records of seven texts each. */
+    /** Returns a snapshot of one account list. */
     public static byte @Nullable [] accountList(int list) {
         MethodHandle h = ACCOUNT_LISTS;
         if (h == null) {
@@ -560,7 +560,7 @@ public final class Native {
         int call(MemorySegment out, int capacity) throws Throwable;
     }
 
-    // Applies the buffer rule, retrying once with the full length.
+    // Applies the buffer rule.
     private static byte @Nullable [] buffered(Slot slot, Fill fill) {
         int capacity = BUFFER_CAPACITY;
         for (int attempt = 0; attempt < 3; attempt++) {

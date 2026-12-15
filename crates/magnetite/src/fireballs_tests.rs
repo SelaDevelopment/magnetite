@@ -171,7 +171,7 @@ fn a_wither_skull_withers_by_difficulty_and_heals_on_a_kill() {
     s.game.skull_hit(hit(hard, Some(owner)), 3);
     assert_eq!(wither(&mut s, hard), Some((1, 800)));
 
-    // Easy gives no wither, an ownerless skull hits for five magic.
+    // Easy gives no wither.
     let easy = s
         .game
         .summon("minecraft:cow", [-5.5, y, -4.5])
@@ -224,7 +224,7 @@ fn a_small_fireball_kindles_only_an_empty_block() {
     );
 }
 
-// Places tnt and shoots it with a burning or cold arrow, returns the owner uuid of the primed tnt.
+// Places tnt and shoots it with a burning or cold arrow.
 fn shoot_tnt(
     s: &mut TestServer,
     at: [i32; 3],

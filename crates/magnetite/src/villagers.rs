@@ -1,4 +1,4 @@
-// Curing zombie villagers, the game side of vanilla ZombieVillager finishConversion.
+// Curing zombie villagers.
 
 use crate::advancements::{Arg, EntF};
 use crate::game::Game;
@@ -7,7 +7,7 @@ use magnetite_entity::{entity_rng, new_item, spawned};
 use magnetite_protocol::types::MetaValue;
 
 impl Game {
-    /// Two villagers met, the first hears the gossip of the second.
+    /// Two villagers met.
     pub(crate) fn villager_gossip(&mut self, villager: i32, target: i32) {
         if villager == target {
             return;
@@ -24,7 +24,7 @@ impl Game {
         }
     }
 
-    /// Turns a zombie villager whose cure ended into a villager, with the curer's reward.
+    /// Turns a zombie villager whose cure ended into a villager.
     pub(crate) fn cure_zombie_villager(&mut self, zombie: i32) {
         let Some(z) = self.entities.get_mut(zombie) else {
             return;
@@ -46,7 +46,7 @@ impl Game {
         let Some(mut villager) = z.cured_villager() else {
             return;
         };
-        // Plugins may keep the zombie, which then stops curing.
+        // Plugins may keep the zombie.
         let cured = magnetite_entity::life_events::reason::CURED;
         if crate::conversions::transform_cancelled(z, cured, &villager) {
             z.stop_curing();

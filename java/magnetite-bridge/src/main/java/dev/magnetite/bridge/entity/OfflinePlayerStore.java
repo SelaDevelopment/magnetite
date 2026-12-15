@@ -33,25 +33,25 @@ import org.bukkit.ban.IpBanList;
 import org.bukkit.ban.ProfileBanList;
 import org.jspecify.annotations.Nullable;
 
-/** Players the server has seen plus the Rust account lists, ops and whitelist read once. */
+/** Players the server has seen plus the Rust account lists. */
 public final class OfflinePlayerStore {
 
-    /** Field of an account list record, the UUID or address. */
+    /** Field of an account list record. */
     static final int TARGET = 0;
-    /** Field of an account list record, the player name. */
+    /** Field of an account list record. */
     static final int NAME = 1;
-    /** Field of an account list record, the operator level. */
+    /** Field of an account list record. */
     static final int LEVEL = 2;
-    /** Field of an account list record, who made the entry. */
+    /** Field of an account list record. */
     static final int SOURCE = 3;
-    /** Field of an account list record, the ban reason. */
+    /** Field of an account list record. */
     static final int REASON = 4;
-    /** Field of an account list record, when it was made. */
+    /** Field of an account list record. */
     static final int CREATED = 5;
-    /** Field of an account list record, when it ends. */
+    /** Field of an account list record. */
     static final int EXPIRES = 6;
 
-    // The vanilla json date format, forever when a ban never ends.
+    // The vanilla json date format.
     private static final DateTimeFormatter DATES = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss Z", Locale.ROOT);
     private static final String FOREVER = "forever";
 
@@ -80,13 +80,13 @@ public final class OfflinePlayerStore {
     // Version 1 fallback lists by list id.
     private final Map<Integer, List<String[]>> local = new ConcurrentHashMap<>();
 
-    /** Creates the store from the Rust name cache, reading ops and whitelist files as fallback. */
+    /** Creates the store from the Rust name cache. */
     public OfflinePlayerStore(Server server, File folder, Logger logger, int opLevel) {
         this.server = server;
         this.opLevel = opLevel;
         if (NameCache.available()) {
             List<NameCache.Account> cached = NameCache.entries();
-            // The most recent entry comes last, so its name wins.
+            // The most recent entry comes last.
             for (int i = cached.size() - 1; i >= 0; i--) {
                 NameCache.Account account = cached.get(i);
                 remember(account.id(), account.name()).played = true;
@@ -194,7 +194,7 @@ public final class OfflinePlayerStore {
         return byUuid.get(uuid);
     }
 
-    /** Looks up the account of a name among names seen and the Rust name cache, never waiting. */
+    /** Looks up the account of a name among names seen and the Rust name cache. */
     public @Nullable UUID uuidOf(String name) {
         UUID seen = byName.get(name.toLowerCase(Locale.ROOT));
         if (seen != null) {
@@ -208,7 +208,7 @@ public final class OfflinePlayerStore {
         return cached.id();
     }
 
-    /** Resolves a name, where a miss asks the profile service and blocks. */
+    /** Resolves a name. */
     public NameCache.@Nullable Account resolve(String name) {
         NameCache.Account found = NameCache.lookup(name);
         if (found != null) {
@@ -226,13 +226,13 @@ public final class OfflinePlayerStore {
         return new NameCache.Account(seen, known != null ? known : name);
     }
 
-    /** Returns the last known name of an account, from names seen or the Rust name cache. */
+    /** Returns the last known name of an account. */
     public @Nullable String nameOf(UUID uuid) {
         Known known = byUuid.get(uuid);
         return known != null ? known.name : NameCache.nameOf(uuid);
     }
 
-    /** Returns the wrapper of an account, creating it on first use. */
+    /** Returns the wrapper of an account. */
     public MagnetiteOfflinePlayer get(UUID uuid, @Nullable String name) {
         if (name != null && !byUuid.containsKey(uuid)) {
             remember(uuid, name);
@@ -257,19 +257,19 @@ public final class OfflinePlayerStore {
         return local.computeIfAbsent(list, k -> new ArrayList<>());
     }
 
-    /** Builds a record of seven texts, where missing name, reason and source become empty. */
+    /** Builds a record of seven texts. */
     static String[] record(String target, @Nullable String name, String level, @Nullable String source,
             @Nullable String reason) {
         return new String[] {target, name == null ? "" : name, level, source == null ? "" : source,
             reason == null ? "" : reason, formatDate(new Date()), FOREVER};
     }
 
-    /** Formats a date, null for forever. */
+    /** Formats a date. */
     static String formatDate(@Nullable Date date) {
         return date == null ? FOREVER : DATES.format(ZonedDateTime.ofInstant(date.toInstant(), ZoneId.systemDefault()));
     }
 
-    /** Parses a date of the vanilla json files, null for forever and unreadable text. */
+    /** Parses a date of the vanilla json files. */
     static @Nullable Date parseDate(String text) {
         if (text.isEmpty() || text.equalsIgnoreCase(FOREVER)) {
             return null;
@@ -281,7 +281,7 @@ public final class OfflinePlayerStore {
         }
     }
 
-    /** Returns the records of an account list, from Rust when the table has the slot. */
+    /** Returns the records of an account list. */
     public List<String[]> records(int list) {
         if (Native.abi2()) {
             return Wire.records(Native.accountList(list));
@@ -291,7 +291,7 @@ public final class OfflinePlayerStore {
         }
     }
 
-    /** Adds or removes one record matched by its first field, true when the list changed. */
+    /** Adds or removes one record matched by its first field. */
     public boolean edit(int list, int op, String[] record) {
         if (Native.abi2()) {
             Wire.Writer out = new Wire.Writer();
@@ -311,7 +311,7 @@ public final class OfflinePlayerStore {
         }
     }
 
-    /** Finds the record of a target, or null when it is not listed. */
+    /** Finds the record of a target. */
     public String @Nullable [] find(int list, String target) {
         for (String[] record : records(list)) {
             if (record[TARGET].equalsIgnoreCase(target)) {
@@ -338,13 +338,13 @@ public final class OfflinePlayerStore {
         return record != null && !record[LEVEL].equals("0");
     }
 
-    /** Grants or revokes operator status, true if it changed. */
+    /** Grants or revokes operator status. */
     public boolean setOp(UUID uuid, boolean op) {
         String[] record = record(uuid.toString(), nameOf(uuid), Integer.toString(opLevel), "", "");
         return edit(Abi.LIST_OPS, op ? Abi.LIST_ADD : Abi.LIST_REMOVE, record);
     }
 
-    /** Returns the UUIDs of the operators, read from the host each call. */
+    /** Returns the UUIDs of the operators. */
     public Set<UUID> operators() {
         return uuids(Abi.LIST_OPS);
     }
@@ -360,12 +360,12 @@ public final class OfflinePlayerStore {
                 record(uuid.toString(), nameOf(uuid), "", "", ""));
     }
 
-    /** Returns the UUIDs on the whitelist, read from the host each call. */
+    /** Returns the UUIDs on the whitelist. */
     public Set<UUID> whitelisted() {
         return uuids(Abi.LIST_WHITELIST);
     }
 
-    /** Tells whether a ban record is still in force, false once it expired. */
+    /** Tells whether a ban record is still in force. */
     static boolean active(String[] record) {
         Date expires = parseDate(record[EXPIRES]);
         return expires == null || expires.after(new Date());

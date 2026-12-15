@@ -7,7 +7,7 @@ use magnetite_protocol::types::{BitMask, ByteArray};
 pub enum Nibbles {
     /// One value everywhere with nothing allocated.
     Uniform(u8),
-    /// Two values per byte in y, z, x order.
+    /// Two values per byte in y.
     Data(Box<[u8; 2048]>),
 }
 
@@ -27,7 +27,7 @@ impl Nibbles {
         }
     }
 
-    /// Sets a value, allocating storage on the first write.
+    /// Sets a value.
     #[inline]
     pub fn set(&mut self, i: usize, v: u8) {
         if let Nibbles::Uniform(u) = *self {
@@ -40,7 +40,7 @@ impl Nibbles {
         }
     }
 
-    /// True for an unallocated zero layer, which vanilla sends as empty.
+    /// True for an unallocated zero layer.
     pub fn is_empty(&self) -> bool {
         matches!(self, Nibbles::Uniform(0))
     }
@@ -54,13 +54,13 @@ impl Nibbles {
     }
 }
 
-// Light sections a chunk holds in place, the count of the overworld.
+// Light sections a chunk holds in place.
 const INLINE: usize = 26;
 
-/// Light layers of a chunk, one per light section, kept in place up to overworld height.
+/// Light layers of a chunk.
 #[derive(Debug, Clone)]
 pub struct Layers {
-    // Number of layers held in place, zero when they are on the heap.
+    // Number of layers held in place.
     len: usize,
     inline: [Option<Nibbles>; INLINE],
     heap: Vec<Option<Nibbles>>,
@@ -110,14 +110,14 @@ impl std::ops::DerefMut for Layers {
     }
 }
 
-/// Sky and block light of a chunk, reaching one section past each end of the blocks.
+/// Sky and block light of a chunk.
 #[derive(Debug, Clone)]
 pub struct ChunkLight {
-    /// Sky light per light section from the bottom, none where vanilla keeps no layer.
+    /// Sky light per light section from the bottom.
     pub sky: Layers,
-    /// Block light per light section from the bottom, none where vanilla keeps no layer.
+    /// Block light per light section from the bottom.
     pub block: Layers,
-    /// Lowest sky source y per column in raw vanilla form, empty until computed.
+    /// Lowest sky source y per column in raw vanilla form.
     pub sources: Vec<i32>,
     /// True once light was computed for this chunk.
     pub lit: bool,
@@ -134,7 +134,7 @@ impl Default for ChunkLight {
 }
 
 impl ChunkLight {
-    /// Empty light for a build height, min_y and height in blocks and multiples of sixteen.
+    /// Empty light for a build height.
     pub fn new(min_y: i32, height: i32) -> Self {
         let n = (height >> 4) as usize + 2;
         Self {
@@ -147,7 +147,7 @@ impl ChunkLight {
         }
     }
 
-    /// Section y of the lowest light section, one below the lowest block section.
+    /// Section y of the lowest light section.
     #[inline]
     pub fn min_section(&self) -> i32 {
         self.bottom
@@ -159,7 +159,7 @@ impl ChunkLight {
         self.sky.len()
     }
 
-    /// Light section index of a section y, none outside the light sections.
+    /// Light section index of a section y.
     #[inline]
     pub fn index(&self, sy: i32) -> Option<usize> {
         // One unsigned compare covers both ends.
@@ -178,7 +178,7 @@ impl ChunkLight {
         BitMask::low(self.sky.len())
     }
 
-    /// Lowest sky source y of a column, the minimum integer when open below the world.
+    /// Lowest sky source y of a column.
     pub fn lowest_source(&self, x: usize, z: usize) -> i32 {
         match self.sources.get(z * 16 + x) {
             Some(&v) if v != self.source_below_world() => v,
@@ -186,7 +186,7 @@ impl ChunkLight {
         }
     }
 
-    /// Sky light at a block, reading missing layers.
+    /// Sky light at a block.
     pub fn sky_at(&self, x: usize, y: i32, z: usize) -> u8 {
         let s = (y >> 4) - self.bottom;
         let top = self.sky.iter().rposition(Option::is_some);

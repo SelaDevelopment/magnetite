@@ -151,7 +151,7 @@ pub fn rotation(text: &str, rot: [f32; 2]) -> Result<[f32; 2], CommandError> {
     Ok([one(c[0], rot[0])?, one(c[1], rot[1])?])
 }
 
-// Local coordinates along left, up and forward of the source view.
+// Local coordinates along left.
 fn local(origin: [f64; 3], rot: [f32; 2], left: f64, up: f64, fwd: f64) -> [f64; 3] {
     let rad = std::f64::consts::PI / 180.0;
     let (yaw, pitch) = (rot[0] as f64, rot[1] as f64);

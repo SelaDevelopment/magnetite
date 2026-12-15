@@ -1,4 +1,4 @@
-// Mannequins, player shaped living entities without a mind.
+// Mannequins.
 
 use crate::entity::Entity;
 use magnetite_data::entity_data::{avatar, entity, mannequin};
@@ -119,7 +119,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The profile of a mannequin, the empty one when none was set.
+    /// The profile of a mannequin.
     pub fn mannequin_profile(&self) -> ResolvableProfile {
         match self.meta.get(mannequin::DATA_PROFILE.index) {
             Some(MetaValue::ResolvableProfile(p)) => p.clone(),
@@ -134,7 +134,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The label under the name of a mannequin, none when it is hidden.
+    /// The label under the name of a mannequin.
     pub fn mannequin_description(&self) -> Option<Component> {
         match self.meta.get(mannequin::DATA_DESCRIPTION.index) {
             Some(MetaValue::OptionalComponent(d)) => d.clone(),

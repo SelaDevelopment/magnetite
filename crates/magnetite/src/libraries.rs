@@ -6,7 +6,7 @@ use std::path::{Component, Path};
 
 static BUNDLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/libraries.bin"));
 const STAMP: &str = include_str!(concat!(env!("OUT_DIR"), "/libraries.stamp"));
-// Holds the stamp of the unpacked bundle, then the files it wrote, one per line.
+// Holds the stamp of the unpacked bundle.
 const STAMP_FILE: &str = ".magnetite-libraries";
 
 /// Unpacks the built in libraries when the folder lacks them or holds an older bundle.
@@ -31,7 +31,7 @@ fn install_from(bundle: &[u8], stamp: &str, dir: &Path) -> io::Result<bool> {
     // The build script compresses the whole archive once.
     let archive = zstd::stream::decode_all(bundle)?;
     let files = entries(&archive)?;
-    // Files of an older bundle go first, so two versions of one jar never meet.
+    // Files of an older bundle go first.
     for name in old.iter().flat_map(|s| s.lines().skip(1)) {
         if safe(name)
             && let Err(e) = fs::remove_file(dir.join(name))
@@ -118,7 +118,7 @@ mod tests {
         assert_eq!(fs::read(dir.join("nested/lib.jar")).unwrap(), b"we");
         // The same bundle again writes nothing.
         assert!(!install_from(&v1, "aaaa", &dir).unwrap());
-        // A user file stays, the old jar of the bundle goes.
+        // A user file stays.
         fs::write(dir.join("mine.txt"), b"keep").unwrap();
         let v2 = zst(&pack(&[("api-2.jar", b"two"), ("nested/lib.jar", b"we2")]));
         assert!(install_from(&v2, "bbbb", &dir).unwrap());

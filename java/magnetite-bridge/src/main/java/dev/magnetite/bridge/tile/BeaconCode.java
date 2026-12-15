@@ -84,7 +84,7 @@ final class BeaconCode implements TileCode {
         return data.get(LEVELS) instanceof Number n ? n.intValue() * 10 + 10 : 10;
     }
 
-    // The players the beacon reaches, its box goes up to the build height.
+    // The players the beacon reaches.
     private static Collection<LivingEntity> inRange(TileAccess t) {
         t.requireLive();
         Map<String, Object> now = t.now();

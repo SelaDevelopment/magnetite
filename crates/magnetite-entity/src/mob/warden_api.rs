@@ -1,4 +1,4 @@
-// Anger and disturbance of a warden as Paper methods change them, with no sound.
+// Anger and disturbance of a warden as Paper methods change them.
 
 use super::{ANGRY, expiry};
 use crate::entity::Entity;
@@ -9,13 +9,13 @@ impl<P> Entity<P> {
         self.kind.name == "minecraft:warden" && self.mob().is_some()
     }
 
-    /// Anger at one entity, none for other mobs.
+    /// Anger at one entity.
     pub fn warden_anger(&self, id: i32) -> Option<i32> {
         self.is_warden()
             .then(|| self.brain_ref().map_or(0, |b| b.anger.of(id)))
     }
 
-    /// The highest anger of a warden, none for other mobs.
+    /// The highest anger of a warden.
     pub fn warden_highest_anger(&self) -> Option<i32> {
         self.is_warden()
             .then(|| self.brain_ref().map_or(0, |b| b.anger.highest))
@@ -39,7 +39,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// The entities a warden may be angry at in pick order, empty below the angry level.
+    /// The entities a warden may be angry at in pick order.
     pub fn warden_angry_candidates(&self) -> Vec<i32> {
         if !self.is_warden() || self.active_anger() < ANGRY {
             return Vec::new();
@@ -49,7 +49,7 @@ impl<P> Entity<P> {
             .unwrap_or_default()
     }
 
-    /// Marks a spot the warden sniffs toward, unless angry or fighting. False for other mobs.
+    /// Marks a spot the warden sniffs toward. False for other mobs.
     pub fn warden_disturb(&mut self, pos: [i32; 3], angry_at_someone: bool) -> bool {
         if !self.is_warden() {
             return false;

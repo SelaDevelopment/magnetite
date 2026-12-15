@@ -42,13 +42,13 @@ pub struct EffectApply {
     pub scale: f64,
     /// Entity that caused it.
     pub source: Option<i32>,
-    /// Entity the effect came from, the potion or cloud.
+    /// Entity the effect came from.
     pub origin: Option<i32>,
     /// Bukkit cause name of the potion event.
     pub cause: &'static str,
 }
 
-/// A potion that broke, handled in the commit phase where item data is known.
+/// A potion that broke.
 #[derive(Debug, Clone)]
 pub struct SplashHit {
     /// Where it broke.
@@ -63,9 +63,9 @@ pub struct SplashHit {
     pub lingering: bool,
     /// Entity it hit directly.
     pub hit: Option<i32>,
-    /// Id of the potion entity, the direct source of its effects.
+    /// Id of the potion entity.
     pub potion: i32,
-    /// Block and face it broke on, known only while a plugin listens to splashes.
+    /// Block and face it broke on.
     pub block: Option<([i32; 3], i32)>,
 }
 
@@ -78,7 +78,7 @@ pub struct PotionData {
     pub lingering: bool,
 }
 
-/// Effects of a base potion by name, set by the game that knows the potion table.
+/// Effects of a base potion by name.
 static POTION_TABLE: std::sync::OnceLock<fn(&str) -> Vec<EffectSpec>> = std::sync::OnceLock::new();
 
 /// Sets the function that lists the effects of a base potion.
@@ -86,7 +86,7 @@ pub fn set_potion_table(f: fn(&str) -> Vec<EffectSpec>) {
     let _ = POTION_TABLE.set(f);
 }
 
-/// The effects of a base potion, none before the game set the table.
+/// The effects of a base potion.
 pub fn base_potion_effects(name: &str) -> Vec<EffectSpec> {
     POTION_TABLE.get().map_or_else(Vec::new, |f| f(name))
 }
@@ -96,7 +96,7 @@ pub fn base_potion_effects(name: &str) -> Vec<EffectSpec> {
 pub struct CloudData {
     /// Radius in blocks.
     pub radius: f32,
-    /// Ticks to live after the wait, minus one for forever.
+    /// Ticks to live after the wait.
     pub duration: i32,
     /// Ticks before the cloud works.
     pub wait_time: i32,
@@ -108,7 +108,7 @@ pub struct CloudData {
     pub radius_on_use: f32,
     /// Radius change per tick.
     pub radius_per_tick: f32,
-    /// Effects the cloud applies before the duration scale, those of the base potion first.
+    /// Effects the cloud applies before the duration scale.
     pub effects: Vec<EffectSpec>,
     /// Base potion name.
     pub potion: Option<String>,
@@ -126,7 +126,7 @@ pub struct CloudData {
     pub particle: i32,
 }
 
-/// False when an entity type shrugs off an effect by its immunity tag, players included.
+/// False when an entity type shrugs off an effect by its immunity tag.
 pub fn kind_can_be_affected(kind: u32, effect: i32) -> bool {
     let name = magnetite_data::registries::MOB_EFFECT
         .name(effect as u32)
@@ -144,7 +144,7 @@ pub fn kind_can_be_affected(kind: u32, effect: i32) -> bool {
     !crate::ext::in_entity_tag(kind, tag)
 }
 
-// True when a cloud may affect an entity it found, a living one not touched lately in its radius.
+// True when a cloud may affect an entity it found.
 fn cloud_reaches(at: Vec3, c: &CloudData, n: &crate::entity::NearEntity, radius: f32) -> bool {
     if !n.alive || c.victims.iter().any(|v| v.0 == n.id) {
         return false;
@@ -288,7 +288,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Runs mob effects for a tick, regeneration, poison and wither act on a timer.
+    /// Runs mob effects for a tick.
     pub fn tick_mob_effects(&mut self, tick: u64, fx: &mut Vec<Effect>) {
         if self.mob_effects.is_empty() {
             return;
@@ -349,7 +349,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// One tick of a thrown potion, it breaks on the first hit.
+    /// One tick of a thrown potion.
     pub(crate) fn tick_potion(
         &mut self,
         view: &impl Level,
@@ -449,7 +449,7 @@ impl<P> Entity<P> {
         }
         let entity = entity.map(|n| (n.id, n.pos));
         let at = self.pos + (to - self.pos) * t;
-        // A lingering cloud forms where an entity stood, at its feet.
+        // A lingering cloud forms where an entity stood.
         let pos = match (entity, data.lingering) {
             (Some((_, p)), true) => p,
             _ => at,

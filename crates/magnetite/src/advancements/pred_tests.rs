@@ -27,7 +27,7 @@ impl Rng {
     }
 }
 
-// Words and numbers a condition mentions, so generated facts often match it.
+// Words and numbers a condition mentions.
 #[derive(Default)]
 struct Vocab {
     words: Vec<String>,
@@ -219,7 +219,7 @@ impl Gen<'_> {
         }
     }
 
-    // A value for an event key, mostly of the kind the trigger gives under that name.
+    // A value for an event key.
     fn arg(&mut self, key: &str) -> Arg {
         let usual = match key {
             "item" | "rod" | "tool" => 0,
@@ -286,7 +286,7 @@ fn loot_conditions(v: &Value, out: &mut Vec<Value>) {
     }
 }
 
-// Members of tags the conditions name, so tag checks also hold sometimes.
+// Members of tags the conditions name.
 const TAG_MEMBERS: [&str; 9] = [
     "minecraft:oak_log",
     "minecraft:skeleton",
@@ -303,7 +303,7 @@ fn props(p: Value) -> Value {
     serde_json::json!({"condition": "minecraft:entity_properties", "entity": "this", "predicate": p})
 }
 
-// Conditions that reach every check the compiler knows, past what vanilla data uses.
+// Conditions that reach every check the compiler knows.
 fn synthetic() -> Vec<(String, Value)> {
     use serde_json::json;
     let item = json!({

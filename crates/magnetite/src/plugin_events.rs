@@ -1,4 +1,4 @@
-// Fires Bukkit events into the Java bridge from gameplay code, see the ABI 3 section of jvm-abi.md.
+// Fires Bukkit events into the Java bridge from gameplay code.
 
 use crate::game::Shared;
 use magnetite_jvm::events::Verdict;
@@ -16,9 +16,9 @@ static BRIDGE: OnceLock<Bridge> = OnceLock::new();
 enum Ctx {
     // No plugin code may run here.
     None,
-    // The Server thread, outside the tile stages.
+    // The Server thread.
     Main,
-    // A tile worker inside the player stage, lending to the Server thread.
+    // A tile worker inside the player stage.
     Stage(*const Lending, LeaseChunks<'static>),
 }
 
@@ -63,7 +63,7 @@ pub(crate) fn listening(id: u16) -> bool {
     BRIDGE.get().is_some_and(|b| b.listening(id)) && CTX.with(|c| !matches!(c.get(), Ctx::None))
 }
 
-/// Fires an event and returns the verdict, or None when nobody listens or it cannot run here.
+/// Fires an event and returns the verdict.
 pub(crate) fn fire(id: u16, build: impl FnOnce(&mut WireWriter)) -> Option<Verdict> {
     let bridge = *BRIDGE.get()?;
     if !bridge.listening(id) {
@@ -74,7 +74,7 @@ pub(crate) fn fire(id: u16, build: impl FnOnce(&mut WireWriter)) -> Option<Verdi
     fire_payload(id, &w.finish()).map(Verdict::parse)
 }
 
-/// Sends a built payload on the Server thread, lending the lease from a tile worker.
+/// Sends a built payload on the Server thread.
 pub(crate) fn fire_payload(id: u16, payload: &[u8]) -> Option<Vec<u8>> {
     let bridge = *BRIDGE.get()?;
     match CTX.with(Cell::get) {
@@ -90,12 +90,12 @@ pub(crate) fn fire_payload(id: u16, payload: &[u8]) -> Option<Vec<u8>> {
     }
 }
 
-/// The flag byte of an event, zero without the bridge.
+/// The flag byte of an event.
 pub(crate) fn flags(id: u16) -> u8 {
     BRIDGE.get().map_or(0, |b| b.flags(id))
 }
 
-/// World index of the code on this thread, the stage world on a tile worker.
+/// World index of the code on this thread.
 pub(crate) fn current_dim() -> u8 {
     match CTX.with(Cell::get) {
         Ctx::Stage(..) => STAGE_DIM.with(Cell::get),
@@ -103,7 +103,7 @@ pub(crate) fn current_dim() -> u8 {
     }
 }
 
-/// True on the Server thread, where queued batches may be sent.
+/// True on the Server thread.
 pub(crate) fn on_main() -> bool {
     matches!(CTX.with(Cell::get), Ctx::Main)
 }
@@ -113,7 +113,7 @@ pub(crate) fn cancelled(id: u16, build: impl FnOnce(&mut WireWriter)) -> bool {
     fire(id, build).is_some_and(|v| v.cancelled())
 }
 
-/// Appends an item as length prefixed network codec bytes, empty as length zero.
+/// Appends an item as length prefixed network codec bytes.
 pub(crate) fn item(w: &mut WireWriter, s: &ItemStack) {
     if s.is_empty() {
         w.int(0);
@@ -128,7 +128,7 @@ use magnetite_block::Dir;
 use magnetite_block::state::is_air;
 use magnetite_jvm::events as ev;
 
-/// A left click on a block, fires the interact and the damage event. True when cancelled.
+/// A left click on a block. True when cancelled.
 pub(crate) fn left_click(
     id: i32,
     held: &ItemStack,
@@ -151,7 +151,7 @@ pub(crate) fn left_click(
     .is_some_and(|v| v.cancelled())
 }
 
-/// A left click on a block or into the air, fires only the interact event. True when cancelled.
+/// A left click on a block or into the air. True when cancelled.
 pub(crate) fn punched(id: i32, held: &ItemStack, target: Option<([i32; 3], Dir)>) -> bool {
     fire(ev::PLAYER_INTERACT, |w| {
         let (pos, face) = target.unwrap_or(([0; 3], Dir::Up));
@@ -162,7 +162,7 @@ pub(crate) fn punched(id: i32, held: &ItemStack, target: Option<([i32; 3], Dir)>
     .is_some_and(|v| v.has(2) || v.has(4))
 }
 
-/// What a right click listener denied, the block use and the item use.
+/// What a right click listener denied.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct Denied {
     pub block: bool,
@@ -230,7 +230,7 @@ pub(crate) fn toggle(kind: u16, id: i32, on: bool) -> bool {
 use magnetite_inventory::{Drag, Kind, Menu};
 use magnetite_jvm::wire::WireReader;
 
-/// Menu code for Java, chest rows from one to six, 100 to 126 the other kinds, 200 a mount and 0 the inventory.
+/// Menu code for Java.
 pub(crate) fn menu_code(kind: Kind) -> i32 {
     match kind {
         Kind::Generic(r) => r as i32,
@@ -257,7 +257,7 @@ pub(crate) fn menu_code(kind: Kind) -> i32 {
     }
 }
 
-/// Reads a plugin menu record, the code then the title JSON then the slots.
+/// Reads a plugin menu record.
 pub(crate) fn parse_menu(data: &[u8]) -> Option<(Kind, String, Vec<ItemStack>)> {
     let mut r = WireReader::new(data);
     let code = r.int()?;
@@ -272,7 +272,7 @@ pub(crate) fn parse_menu(data: &[u8]) -> Option<(Kind, String, Vec<ItemStack>)> 
         100 => Kind::Generic3x3,
         101 => Kind::Hopper,
         102 => Kind::Shulker,
-        // Plugin made inventories of the other creatable types, see PluginMenu code.
+        // Plugin made inventories of the other creatable types.
         110..=112 => Kind::Furnace((code - 110) as u8),
         113 => Kind::Crafting,
         114 => Kind::Anvil,
@@ -292,7 +292,7 @@ pub(crate) fn parse_menu(data: &[u8]) -> Option<(Kind, String, Vec<ItemStack>)> 
     Some((kind, title, items))
 }
 
-/// Decodes item codec bytes, empty bytes give an empty stack.
+/// Decodes item codec bytes.
 pub(crate) fn parse_item(bytes: &[u8]) -> ItemStack {
     use magnetite_protocol::Decode;
     let mut b = bytes;
@@ -335,7 +335,7 @@ pub(crate) fn menu_click(
     })
 }
 
-/// A carried item about to be spread over slots. Err when cancelled, else the carried item a listener set.
+/// A carried item about to be spread over slots. Err when cancelled.
 pub(crate) fn menu_drag(
     id: i32,
     plugin: bool,
@@ -364,7 +364,7 @@ pub(crate) fn menu_drag(
         .flatten())
 }
 
-/// A menu closing, with its final contents.
+/// A menu closing.
 pub(crate) fn menu_close(id: i32, plugin: bool, menu: &Menu, reason: i32) {
     fire(ev::INVENTORY_CLOSE, |w| {
         w.int(id).int(i32::from(plugin)).int(menu_code(menu.kind));
@@ -373,7 +373,7 @@ pub(crate) fn menu_close(id: i32, plugin: bool, menu: &Menu, reason: i32) {
     });
 }
 
-/// A menu about to open for a player, with the block behind it and whether its items live there. True when cancelled.
+/// A menu about to open for a player. True when cancelled.
 pub(crate) fn menu_open(id: i32, menu: &Menu, block: Option<([i32; 3], bool)>) -> bool {
     cancelled(ev::INVENTORY_OPEN, |w| {
         w.int(id).int(menu_code(menu.kind));
@@ -393,7 +393,7 @@ pub(crate) fn menu_open(id: i32, menu: &Menu, block: Option<([i32; 3], bool)>) -
     })
 }
 
-/// A sign edit. Err when cancelled, else the lines to use when a listener changed them.
+/// A sign edit. Err when cancelled.
 pub(crate) fn sign_change(
     id: i32,
     pos: [i32; 3],
@@ -420,7 +420,7 @@ pub(crate) fn sign_change(
     ))
 }
 
-/// A food level change. None when cancelled, else the level to use.
+/// A food level change. None when cancelled.
 pub(crate) fn food_level(id: i32, level: i32) -> Option<i32> {
     match fire(ev::FOOD_LEVEL, |w| {
         w.int(id).int(level);
@@ -437,7 +437,7 @@ pub(crate) struct DeathVerdict {
     pub exp: i32,
     /// None when listeners removed the message.
     pub message: Option<magnetite_text::Component>,
-    /// The items to drop, the vanilla list when nobody listens.
+    /// The items to drop.
     pub drops: Vec<ItemStack>,
 }
 
@@ -494,7 +494,7 @@ pub(crate) mod cause {
     pub const SPECTATE: i32 = 3;
 }
 
-/// The teleport event. None when cancelled, else the destination after listeners.
+/// The teleport event. None when cancelled.
 pub(crate) fn teleport(
     id: i32,
     cause: i32,
@@ -547,7 +547,7 @@ pub(crate) fn respawn(id: i32, pos: [f64; 3], bed: bool) -> Option<[f64; 3]> {
     Some(next)
 }
 
-/// What consume listeners decided, the item to eat instead and the item the hand gets instead.
+/// What consume listeners decided.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct ConsumeVerdict {
     pub item: Option<ItemStack>,
@@ -566,14 +566,14 @@ pub(crate) fn consume(id: i32, stack: &ItemStack, hand: u8) -> Option<ConsumeVer
     if v.cancelled() {
         return None;
     }
-    // Bit 2 brings the item to eat, bit 4 the item the hand keeps.
+    // Bit 2 brings the item to eat.
     let mut r = v.reader();
     let item = v.has(2).then(|| r.bytes().map(parse_item)).flatten();
     let replacement = v.has(4).then(|| r.bytes().map(parse_item)).flatten();
     Some(ConsumeVerdict { item, replacement })
 }
 
-/// An entity behind a hit, its id, type and position.
+/// An entity behind a hit.
 pub(crate) type Dealer = (i32, &'static str, [f64; 3]);
 
 thread_local! {
@@ -581,7 +581,7 @@ thread_local! {
     static DEALERS: RefCell<Vec<Dealer>> = const { RefCell::new(Vec::new()) };
 }
 
-/// The attacker and the direct entity of a hit, empty while no plugin listens to hits.
+/// The attacker and the direct entity of a hit.
 pub(crate) fn dealers(
     entities: &magnetite_entity::Store<crate::game::GameEntity>,
     src: &magnetite_entity::DamageSource,
@@ -608,7 +608,7 @@ pub(crate) fn dealers(
         .collect()
 }
 
-/// Runs a hit with the entities behind it known, so its events name even one that is about to go.
+/// Runs a hit with the entities behind it known.
 pub(crate) fn with_dealers<R>(known: Vec<Dealer>, hit: impl FnOnce() -> R) -> R {
     let before = DEALERS.replace(known);
     let out = hit();
@@ -616,7 +616,7 @@ pub(crate) fn with_dealers<R>(known: Vec<Dealer>, hit: impl FnOnce() -> R) -> R 
     out
 }
 
-// Writes an entity behind a hit, an empty type when nothing but its id is known.
+// Writes an entity behind a hit.
 fn dealer(w: &mut WireWriter, id: Option<i32>) {
     let known = DEALERS.with_borrow(|d| d.iter().find(|d| Some(d.0) == id).copied());
     let (_, kind, pos) = known.unwrap_or((-1, "", [0.0; 3]));
@@ -626,14 +626,14 @@ fn dealer(w: &mut WireWriter, id: Option<i32>) {
     }
 }
 
-// Writes who is behind a hit, its damage type and what only its event tells.
+// Writes who is behind a hit.
 fn hit_source(w: &mut WireWriter, src: &magnetite_entity::DamageSource) {
     dealer(w, src.attacker);
     dealer(w, src.direct_entity());
     w.str(&crate::survival::info::damage_info(src.kind).name);
     dealer(w, src.note.entity);
     w.str(src.note.cause.unwrap_or(""));
-    // One for a block that stands, two for one that is gone with the state it had.
+    // One for a block that stands.
     match (src.note.block, src.note.gone) {
         (Some(p), gone) => {
             w.int(1 + i32::from(gone.is_some()));
@@ -656,7 +656,7 @@ fn hit_source(w: &mut WireWriter, src: &magnetite_entity::DamageSource) {
     }
 }
 
-// True for a plain explosion, whose source keeps no position unlike the one of a bed.
+// True for a plain explosion.
 fn blast(src: &magnetite_entity::DamageSource) -> bool {
     matches!(
         src.type_name(),
@@ -664,7 +664,7 @@ fn blast(src: &magnetite_entity::DamageSource) -> bool {
     )
 }
 
-/// A hit on a player. None when cancelled, else the damage to use.
+/// A hit on a player. None when cancelled.
 pub(crate) fn damage(
     victim: i32,
     src: &magnetite_entity::DamageSource,
@@ -687,7 +687,7 @@ pub(crate) fn damage(
     )
 }
 
-// Writes the facts of a mob, id, type, uuid halves, position and health.
+// Writes the facts of a mob.
 fn mob_facts(w: &mut WireWriter, f: &magnetite_entity::HurtFacts) {
     let (hi, lo) = f.uuid.as_u64_pair();
     w.int(f.id).str(f.kind).long(hi as i64).long(lo as i64);
@@ -697,7 +697,7 @@ fn mob_facts(w: &mut WireWriter, f: &magnetite_entity::HurtFacts) {
     w.double(f64::from(f.health));
 }
 
-/// The hurt hook for mobs. None when a listener cancelled the hit, else the damage to use.
+/// The hurt hook for mobs. None when a listener cancelled the hit.
 pub(crate) fn hook_damage(
     f: &magnetite_entity::HurtFacts,
     src: &magnetite_entity::DamageSource,
@@ -719,7 +719,7 @@ pub(crate) fn hook_damage(
     crate::native_plugins::hurt_damage(f, src, amount)
 }
 
-/// The hurt hook for the death of a mob, after the loot hook ran.
+/// The hurt hook for the death of a mob.
 pub(crate) fn hook_death(f: &magnetite_entity::HurtFacts, src: &magnetite_entity::DamageSource) {
     crate::native_plugins::hurt_death(f, src);
 }
@@ -797,16 +797,16 @@ pub(crate) fn spawn(kind: &str, pos: [f64; 3], reason: i32, dim: Option<u8>) -> 
 pub(crate) enum SpawnerSpawn {
     /// The entity spawns.
     Spawn,
-    /// The spawner event was cancelled, which still counts as a spawn for the delay.
+    /// The spawner event was cancelled.
     SpawnerCancelled,
     /// The creature spawn event was cancelled.
     Cancelled,
 }
 
-/// Result flag of a spawn by a spawner, the spawner event was cancelled.
+/// Result flag of a spawn by a spawner.
 const SPAWNER_CANCELLED: u8 = 2;
 
-/// An entity a spawner is about to spawn, the Paper spawner event then the creature spawn.
+/// An entity a spawner is about to spawn.
 pub(crate) fn spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i32; 3]) -> SpawnerSpawn {
     let Some(v) = fire(ev::ENTITY_SPAWN, |w| {
         w.str(kind).int(reason::SPAWNER).int(i32::from(dim));
@@ -831,16 +831,16 @@ pub(crate) fn spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i32; 3
 pub(crate) enum PreSpawn {
     /// The spawn goes on.
     Try,
-    /// Cancelled, which counts as a spawn for the delay.
+    /// Cancelled.
     Cancelled,
     /// Cancelled and the rest of the attempts of this try are skipped.
     Abort,
 }
 
-/// Result flag of the pre spawner event, the listener asked to abort the other attempts.
+/// Result flag of the pre spawner event.
 const ABORT_SPAWN: u8 = 2;
 
-/// The Paper pre spawner spawn event, before a spawner loads the entity of an attempt.
+/// The Paper pre spawner spawn event.
 pub(crate) fn pre_spawner_spawn(kind: &str, pos: [f64; 3], dim: u8, spawner: [i32; 3]) -> PreSpawn {
     let Some(v) = fire(ev::PRE_SPAWNER_SPAWN, |w| {
         w.str(kind).int(i32::from(dim));
@@ -872,9 +872,9 @@ pub(crate) enum BedAnswer {
 pub(crate) struct BedTry<'a> {
     pub player: i32,
     pub bed: [i32; 3],
-    /// Why it does not work, zero for no problem.
+    /// Why it does not work.
     pub problem: i32,
-    /// Whether the bed sets the respawn point, zero for yes, one for too much light, two for never.
+    /// Whether the bed sets the respawn point.
     pub spawn: i32,
     pub message: Option<&'a magnetite_text::Component>,
 }
@@ -939,7 +939,7 @@ pub(crate) fn changed_world(id: i32, from: u8) {
     });
 }
 
-/// A player about to use a portal, kind zero nether, one end, two gateway. True when cancelled.
+/// A player about to use a portal. True when cancelled.
 pub(crate) fn portal(id: i32, from: u8, to: u8, kind: i32, pos: [f64; 3]) -> bool {
     cancelled(ev::PORTAL, |w| {
         w.int(id).int(i32::from(from)).int(i32::from(to)).int(kind);
@@ -997,7 +997,7 @@ pub(crate) fn block_event(dim: u8, kind: u16, pos: [i32; 3], other: [i32; 3]) ->
     })
 }
 
-/// A chunk unload in a world, not cancellable.
+/// A chunk unload in a world.
 pub(crate) fn chunk(kind: u16, dim: u8, x: i32, z: i32) {
     fire(kind, |w| {
         w.int(x).int(z).int(0).int(i32::from(dim));
@@ -1034,7 +1034,7 @@ pub(crate) fn world_save(dim: u8) {
     });
 }
 
-/// A swap of main and off hand items. None when cancelled, else what each hand gets.
+/// A swap of main and off hand items. None when cancelled.
 pub(crate) fn swap_hands(
     id: i32,
     main: &ItemStack,
@@ -1060,7 +1060,7 @@ pub(crate) fn swap_hands(
     }
 }
 
-// Writes the grid slots of a crafting menu, the slots after the result.
+// Writes the grid slots of a crafting menu.
 fn grid(w: &mut WireWriter, menu: &Menu) {
     let n = if menu.kind == Kind::Inventory { 4 } else { 9 };
     w.int(n as i32);
@@ -1100,7 +1100,7 @@ pub(crate) fn furnace_listening() -> bool {
     listening(ev::FURNACE_SMELT) || listening(ev::FURNACE_BURN)
 }
 
-/// A furnace finished an item. None when cancelled, else the result to add.
+/// A furnace finished an item. None when cancelled.
 pub(crate) fn furnace_smelt(
     dim: u8,
     pos: [i32; 3],
@@ -1124,7 +1124,7 @@ pub(crate) fn furnace_smelt(
     )
 }
 
-/// A furnace burns a fuel item. None when cancelled, else the burn time to use.
+/// A furnace burns a fuel item. None when cancelled.
 pub(crate) fn furnace_burn(dim: u8, pos: [i32; 3], fuel: &ItemStack, ticks: i32) -> Option<i32> {
     let Some(v) = fire(ev::FURNACE_BURN, |w| {
         w.int(i32::from(dim)).int(pos[0]).int(pos[1]).int(pos[2]);
@@ -1139,7 +1139,7 @@ pub(crate) fn furnace_burn(dim: u8, pos: [i32; 3], fuel: &ItemStack, ticks: i32)
     Some(v.reader().int().unwrap_or(ticks))
 }
 
-/// A hopper moving an item. None when cancelled, else the item to move.
+/// A hopper moving an item. None when cancelled.
 pub(crate) fn move_item(
     dim: u8,
     from: [i32; 3],
@@ -1162,9 +1162,9 @@ pub(crate) fn move_item(
     Some(v.reader().bytes().map_or_else(|| stack.clone(), parse_item))
 }
 
-/// Result flag of a block command, a Java command took the line.
+/// Result flag of a block command.
 pub(crate) const HANDLED: u8 = 2;
-/// Result flag of a block command, the Java command succeeded.
+/// Result flag of a block command.
 pub(crate) const SUCCEEDED: u8 = 4;
 
 /// A command block or minecart runs a line. Fires even unheard.
@@ -1187,7 +1187,7 @@ pub(crate) fn block_command(
         .map(Verdict::parse)
 }
 
-/// A crafter block crafting. None when cancelled, else the result to eject.
+/// A crafter block crafting. None when cancelled.
 pub(crate) fn crafter_craft(dim: u8, pos: [i32; 3], result: &ItemStack) -> Option<ItemStack> {
     let Some(v) = fire(ev::CRAFTER, |w| {
         w.int(i32::from(dim)).int(pos[0]).int(pos[1]).int(pos[2]);

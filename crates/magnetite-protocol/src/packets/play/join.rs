@@ -49,7 +49,7 @@ pub struct SpawnInfo {
     /// Game mode id.
     #[mc(varint)]
     pub game_mode: i32,
-    /// Previous game mode plus one, or zero for none.
+    /// Previous game mode plus one.
     #[mc(varint)]
     pub previous_game_mode: i32,
     /// Superflat world.
@@ -205,7 +205,7 @@ packet!(
     cb::LEVEL_CHUNK_WITH_LIGHT
 );
 
-/// Relative flags for player and entity teleports, listing every vanilla value.
+/// Relative flags for player and entity teleports.
 pub mod relative {
     /// X is relative.
     pub const X: i32 = 1;
@@ -468,7 +468,7 @@ pub struct Delta {
 }
 
 impl Delta {
-    /// Delta between two positions, or None when too large.
+    /// Delta between two positions.
     pub fn between(from: [f64; 3], to: [f64; 3]) -> Option<Self> {
         let q = |v: f64| (v * 4096.0).round() as i64;
         let d = |a: f64, b: f64| i16::try_from(q(b) - q(a)).ok();
@@ -482,7 +482,7 @@ impl Delta {
 
 fn write_move_head(w: &mut Vec<u8>, id: i32, on_ground: bool, d: Delta) {
     write_varint(w, id);
-    // No steps, so the step count bits are zero.
+    // No steps.
     write_varint(w, on_ground as i32);
     d.dx.encode(w);
     d.dy.encode(w);
@@ -633,10 +633,10 @@ pub struct SwingAnimation {
     /// Entity id.
     #[mc(varint)]
     pub id: i32,
-    /// Hand, main is zero.
+    /// Hand.
     #[mc(varint)]
     pub hand: i32,
-    /// Swing type, whack is one.
+    /// Swing type.
     #[mc(varint)]
     pub kind: i32,
     /// Duration in ticks.
@@ -825,7 +825,7 @@ pub enum Inbound {
     PlayerAbilities(super::PlayerAbilitiesIn),
     /// Selected hotbar slot.
     SetCarriedItem(super::SetCarriedItem),
-    /// Any other packet with its id and body, decoded by the subsystem that handles it.
+    /// Any other packet with its id and body.
     Other(i32, Vec<u8>),
 }
 

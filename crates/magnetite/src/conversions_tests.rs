@@ -1,4 +1,4 @@
-// In process checks of mob conversions in a running game, and the plugin transform event.
+// In process checks of mob conversions in a running game.
 
 use crate::game::test_server::TestServer;
 use magnetite_block::EntityUse;
@@ -50,7 +50,7 @@ fn center(at: [i32; 3]) -> [f64; 3] {
     ]
 }
 
-// A one block shaft three deep under a stone lid, filled with water or powder snow.
+// A one block shaft three deep under a stone lid.
 fn shaft(s: &mut TestServer, at: [i32; 3], fill: &str) -> [f64; 3] {
     let (fill, stone) = (state(fill), state("stone"));
     s.game.with_level(|l| {
@@ -87,7 +87,7 @@ fn summon(s: &mut TestServer, kind: &str, pos: [f64; 3], nbt: &[(&str, Tag)]) ->
     s.game.cmd_summon_with(kind, pos, &tag).expect("summoned")
 }
 
-// Ticks until a mob of a type shows up, the tick it showed up on.
+// Ticks until a mob of a type shows up.
 fn tick_until(s: &mut TestServer, kind: &str, max: u32) -> Option<u32> {
     (1..=max).find(|_| {
         s.tick();
@@ -138,7 +138,7 @@ fn a_zombie_under_water_turns_into_a_drowned() {
         }
     }
     let (shook, turned) = (shook.expect("it shook"), turned.expect("it drowned"));
-    // Six hundred ticks under water, then three hundred and one of shaking.
+    // Six hundred ticks under water.
     assert!((598..=603).contains(&shook), "shook at {shook}");
     assert_eq!(turned - shook, 301);
     assert!(s.game.entities.get(z).is_none(), "the zombie is gone");
@@ -312,7 +312,7 @@ fn a_skeleton_in_powder_snow_turns_into_a_stray() {
     let pos = shaft(&mut s, at, "powder_snow");
     let k = summon(&mut s, "minecraft:skeleton", pos, &[]);
     let t = tick_until(&mut s, "minecraft:stray", 600).expect("it froze");
-    // One hundred and forty ticks in the snow, then three hundred and one of shaking.
+    // One hundred and forty ticks in the snow.
     assert!((438..=444).contains(&t), "froze at {t}");
     assert!(s.game.entities.get(k).is_none());
 }
@@ -348,7 +348,7 @@ fn lightning_turns_pigs_and_villagers_and_changes_mooshrooms_and_creepers() {
         m.meta.get(mushroom_cow::DATA_TYPE.index),
         Some(&MetaValue::Int(1))
     );
-    // Lightning does not hurt a mooshroom, only the fire it starts may.
+    // Lightning does not hurt a mooshroom.
     assert!(
         m.mob().is_some_and(|m| m.health > m.max_health - 4.0),
         "unhurt"
@@ -401,7 +401,7 @@ fn a_cancelled_transform_keeps_the_zombie_and_starts_over() {
     assert_eq!(a.int(), Some(1));
     assert_eq!(a.int(), Some(-1));
     assert_eq!(a.str().as_deref(), Some("minecraft:drowned"));
-    // The zombie stays, stops shaking and the event waits for a whole new conversion.
+    // The zombie stays.
     let e = s.game.entities.get(z).expect("the zombie stays");
     assert_eq!(
         e.meta.get(zombie::DATA_DROWNED_CONVERSION_ID.index),

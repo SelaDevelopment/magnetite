@@ -1,9 +1,9 @@
-// Game side of the plugin hooks in magnetite-entity, with the batch queue and event helpers.
+// Game side of the plugin hooks in magnetite-entity.
 
 use magnetite_entity::plugin_hooks::{self as hooks, PluginHooks};
 use parking_lot::Mutex;
 
-// Records of batched events, sent once per tick in the main window.
+// Records of batched events.
 static BATCH: Mutex<Vec<(u16, Vec<u8>)>> = Mutex::new(Vec::new());
 
 /// Connects the hooks of block and entity code to the bridge.
@@ -29,7 +29,7 @@ fn queue(kind: u16, record: Vec<u8>) {
     BATCH.lock().push((kind, record));
 }
 
-/// Asks plugins whether fire may light at a block, set by a game entity. True when cancelled.
+/// Asks plugins whether fire may light at a block. True when cancelled.
 pub(crate) fn ignite(
     entities: &mut magnetite_entity::Store<crate::game::GameEntity>,
     pos: [i32; 3],

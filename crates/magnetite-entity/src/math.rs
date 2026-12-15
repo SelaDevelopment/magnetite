@@ -42,7 +42,7 @@ impl Vec3 {
         self.x * self.x + self.z * self.z
     }
 
-    /// Unit vector, or zero when too short.
+    /// Unit vector.
     pub fn normalize(self) -> Self {
         let len = self.length();
         if len < 1.0e-5 {
@@ -128,7 +128,7 @@ impl Axis {
         }
     }
 
-    /// Order in which vanilla resolves movement, Y first.
+    /// Order in which vanilla resolves movement.
     pub fn step_order(movement: Vec3) -> [Axis; 3] {
         if movement.x.abs() < movement.z.abs() {
             [Axis::Y, Axis::Z, Axis::X]
@@ -212,7 +212,7 @@ impl Aabb {
             && self.max.z > o.min.z
     }
 
-    /// Squared distance from a point to the box, zero inside.
+    /// Squared distance from a point to the box.
     pub fn distance_sqr(&self, p: Vec3) -> f64 {
         let dx = (self.min.x - p.x).max(p.x - self.max.x).max(0.0);
         let dy = (self.min.y - p.y).max(p.y - self.max.y).max(0.0);
@@ -221,10 +221,10 @@ impl Aabb {
     }
 }
 
-/// Vanilla random source, the legacy LCG of RandomSource.create or Xoroshiro128 plus plus.
+/// Vanilla random source.
 #[derive(Debug, Clone)]
 pub struct Rng {
-    // The legacy seed in s0, or the two Xoroshiro halves.
+    // The legacy seed in s0.
     s0: u64,
     s1: u64,
     legacy: bool,
@@ -317,7 +317,7 @@ impl Rng {
         }
     }
 
-    /// Integer from zero up to but not including the bound, zero for a bound below one.
+    /// Integer from zero up to but not including the bound.
     pub fn next_int(&mut self, bound: i32) -> i32 {
         if bound <= 0 {
             return 0;
@@ -345,7 +345,7 @@ impl Rng {
         (m >> 32) as i32
     }
 
-    /// Integer in an inclusive range, the minimum when the range is empty.
+    /// Integer in an inclusive range.
     pub fn int_between(&mut self, min: i32, max: i32) -> i32 {
         if min >= max {
             min
@@ -383,7 +383,7 @@ impl Rng {
         }
     }
 
-    /// Normal distribution with mean zero and deviation one, by the polar method.
+    /// Normal distribution with mean zero and deviation one.
     pub fn next_gaussian(&mut self) -> f64 {
         if let Some(g) = self.gauss.take() {
             return g;
@@ -430,7 +430,7 @@ pub mod mth {
         })
     }
 
-    /// Table sine, rounded to the nearest entry and odd around zero.
+    /// Table sine.
     pub fn sin(v: f64) -> f32 {
         if v >= 0.0 {
             table()[((v * SIN_SCALE + 0.5) as i64 & 65535) as usize]
@@ -439,7 +439,7 @@ pub mod mth {
         }
     }
 
-    /// Table cosine, rounded to the nearest entry and even around zero.
+    /// Table cosine.
     pub fn cos(v: f64) -> f32 {
         table()[((v.abs() * SIN_SCALE + 16384.0 + 0.5) as i64 & 65535) as usize]
     }

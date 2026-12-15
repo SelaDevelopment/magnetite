@@ -1,4 +1,4 @@
-// Unit tests of the frostbite, its ice ball throws, its gear and its chilling hits.
+// Unit tests of the frostbite.
 
 use super::equip::{CHEST, FEET, HEAD, LEGS, MAINHAND};
 use super::frostbite::{FREEZING_ON_MELEE, melee_freeze, ranged_intervals, shot_uncertainty};
@@ -94,7 +94,7 @@ fn a_frostbite_with_an_ice_ball_throws_at_a_distant_target() {
     let ball = ball.unwrap();
     assert!(ball.vel.x > 1.0, "the ball flies at the target");
     assert_eq!(ball.thing().and_then(|t| t.owner), Some(1));
-    // It keeps its ice ball, the throw uses a copy.
+    // It keeps its ice ball.
     assert!(f.holds_ice_ball());
 }
 
@@ -106,7 +106,7 @@ fn a_frostbite_without_an_ice_ball_closes_in_and_swings() {
     assert_eq!(ice_balls(&fx), 0);
     let hits = melee_hits(&fx);
     assert!(hits >= 2, "the frostbite never swung");
-    // The throw outranks the melee, then the stroll, leaving out the target goals.
+    // The throw outranks the melee.
     let mut goals: Vec<_> = f
         .mob()
         .unwrap()

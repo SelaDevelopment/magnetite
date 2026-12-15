@@ -17,7 +17,7 @@ import org.bukkit.World;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** Online players by entity id, written on the Server thread and safe to read from any thread. */
+/** Online players by entity id. */
 public final class PlayerRegistry {
 
     private final Server server;
@@ -40,7 +40,7 @@ public final class PlayerRegistry {
         this.metadata = metadata;
     }
 
-    /** Returns the player for an id, wrapping it on first sight, or null when Rust lost the id. */
+    /** Returns the player for an id. */
     public @Nullable MagnetitePlayer getOrCreate(int id) {
         MagnetitePlayer known = byId.get(id);
         if (known != null) {
@@ -53,7 +53,7 @@ public final class PlayerRegistry {
         }
         MagnetitePlayer stale = byUuid.get(uuid);
         if (stale != null) {
-            // Same account under a new entity id, the old quit never arrived.
+            // Same account under a new entity id.
             remove(stale);
         }
         accounts.join(uuid, name);
@@ -75,7 +75,7 @@ public final class PlayerRegistry {
         return byUuid.get(uuid);
     }
 
-    /** Returns a player whose name matches, ignoring case. */
+    /** Returns a player whose name matches. */
     public @Nullable MagnetitePlayer getExact(String name) {
         for (MagnetitePlayer player : ordered) {
             if (player.getName().equalsIgnoreCase(name)) {
@@ -105,7 +105,7 @@ public final class PlayerRegistry {
         return found;
     }
 
-    /** Returns every player whose name contains a partial name, an exact match alone. */
+    /** Returns every player whose name contains a partial name. */
     public List<Player> match(String partial) {
         List<Player> matches = new ArrayList<>();
         String lower = partial.toLowerCase(Locale.ROOT);

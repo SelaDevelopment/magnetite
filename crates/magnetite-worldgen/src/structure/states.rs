@@ -57,7 +57,7 @@ pub fn get(s: u32, prop: &str) -> Option<&'static str> {
         .map(|(_, v)| v)
 }
 
-/// State with one property replaced, unchanged when missing.
+/// State with one property replaced.
 pub fn set(s: u32, prop: &str, value: &str) -> u32 {
     let Some(b) = blocks::block_of_state(s) else {
         return s;
@@ -128,7 +128,7 @@ fn rail_shape(v: &str, r: Rotation) -> String {
     v.to_owned()
 }
 
-// Rotated states for the three turns, filled on first use since each result never changes.
+// Rotated states for the three turns.
 fn rotated() -> &'static [AtomicU32] {
     static T: OnceLock<Vec<AtomicU32>> = OnceLock::new();
     T.get_or_init(|| {

@@ -99,7 +99,7 @@ zip = { version = "9", default-features = false, features = ["deflate"] }
 libloading = "0.9"
 # Console line editor with tab completion and history.
 rustyline = { version = "19", default-features = false }
-# Optional global allocator of the server binary, pinned exactly.
+# Optional global allocator of the server binary.
 mimalloc = { version = "=0.1.52", default-features = false }
 # Packs the plugin bridge libraries inside release binaries.
 zstd = { version = "0.14", default-features = false }
@@ -111,7 +111,7 @@ debug = 1
 lto = "thin"
 codegen-units = 16
 
-# The build script compresses the release libraries, so the code it runs on is optimized.
+# The build script compresses the release libraries.
 [profile.release.package.zstd-sys]
 opt-level = 3
 

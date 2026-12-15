@@ -1,4 +1,4 @@
-// The first animals of new chunks on hand built chunks, and which generators make them.
+// The first animals of new chunks on hand built chunks.
 
 use super::*;
 use magnetite_worldgen::random::{Random, RandomSource, WorldgenRandom};
@@ -116,7 +116,7 @@ fn only_vanilla_noise_generators_spawn_the_first_mobs() {
     };
     assert!(!generator_spawns(&flat));
     assert!(!generator_spawns(&Gen::Debug));
-    // A plugin world asks its base generator, a plugin generator decides per chunk on top.
+    // A plugin world asks its base generator.
     let over = |base: Gen| Gen::Plugin {
         base: Box::new(base),
         flags: crate::plugin_gen::GENERATOR,
@@ -157,7 +157,7 @@ fn grassy_plains_start_with_animals_on_the_grass() {
         }
         total += placed.len();
     }
-    // One group in ten chunks on average, each a few animals.
+    // One group in ten chunks on average.
     assert!(total > 0, "no animals in forty chunks");
 }
 
@@ -181,7 +181,7 @@ fn a_horse_herd_shares_one_coat_and_babies_come_later() {
             continue;
         }
         herds += 1;
-        // Coats come in groups, markings per horse, the first one is never a baby.
+        // Coats come in groups.
         let coat = |m: &NewMob| meta_int(m, index).map(|v| v & 0xff);
         let coats: std::collections::HashSet<_> = horses.iter().map(|m| coat(m)).collect();
         let groups = placed

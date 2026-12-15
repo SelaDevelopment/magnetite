@@ -35,7 +35,7 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** A non player entity backed by the Rust entity table, unimplemented methods throw. */
+/** A non player entity backed by the Rust entity table. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteMob implements InvocationHandler {
 
@@ -127,7 +127,7 @@ public final class MagnetiteMob implements InvocationHandler {
         return (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
     }
 
-    /** Creates the entity of a record Rust sent with an event, such as a death. */
+    /** Creates the entity of a record Rust sent with an event. */
     public static @Nullable LivingEntity of(int id, String typeKey, UUID uuid, World world, double[] at,
             double health, boolean dead) {
         int flags = (dead ? 0 : FLAG_ALIVE) | FLAG_LIVING;
@@ -165,20 +165,20 @@ public final class MagnetiteMob implements InvocationHandler {
         return make(Rec.read(in), false);
     }
 
-    /** Wraps an entity by id, or null when Rust does not know it. */
+    /** Wraps an entity by id. */
     public static @Nullable Entity byId(int id) {
         HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(id).toBytes());
         return r.ok() ? make(Rec.read(r.reader()), false) : null;
     }
 
-    /** Wraps the entity with a unique id, or null when no loaded one that is not a player has it. */
+    /** Wraps the entity with a unique id. */
     public static @Nullable Entity byUuid(UUID uuid) {
         HostCall.Result r = HostCall.call(HostCall.MOB_GET, 0, new Wire.Writer().i32(-1)
                 .i64(uuid.getMostSignificantBits()).i64(uuid.getLeastSignificantBits()).toBytes());
         return r.ok() ? make(Rec.read(r.reader()), false) : null;
     }
 
-    /** Wraps an entity an event names, live when Rust knows the id else a snapshot. */
+    /** Wraps an entity an event names. */
     public static @Nullable Entity ref(int id, String typeKey, World world, double[] at) {
         if (id >= 0) {
             Entity live = byId(id);
@@ -198,12 +198,12 @@ public final class MagnetiteMob implements InvocationHandler {
         MobState.duringShot(projectile.getEntityId(), shooter, event);
     }
 
-    /** Wraps the entity record a host call returned, the same way a spawn does. */
+    /** Wraps the entity record a host call returned. */
     public static @Nullable Entity fromRecord(Wire.Reader in) {
         return make(Rec.read(in), false);
     }
 
-    /** Spawns an entity and returns it at once, or null when the type cannot spawn. */
+    /** Spawns an entity and returns it at once. */
     public static @Nullable Entity spawn(Location at, EntityType type) {
         return spawn(at, type.getKey().toString(), null);
     }
@@ -238,7 +238,7 @@ public final class MagnetiteMob implements InvocationHandler {
         return out;
     }
 
-    /** The entity id, minus one for an entity that is not in the world yet. */
+    /** The entity id. */
     int id() {
         return id;
     }
@@ -251,7 +251,7 @@ public final class MagnetiteMob implements InvocationHandler {
         return rec.uuid();
     }
 
-    /** Where the entity is now, with its world. */
+    /** Where the entity is now. */
     Location location() {
         Rec r = rec();
         return new Location(world(), r.pos()[0], r.pos()[1], r.pos()[2], r.yaw(), r.pitch());
@@ -271,7 +271,7 @@ public final class MagnetiteMob implements InvocationHandler {
         return a;
     }
 
-    // Rereads the record once per tick, a record from an event stays as it was.
+    // Rereads the record once per tick.
     private Rec rec() {
         if (snapshot || gone || id < 0) {
             return rec;
@@ -481,7 +481,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 });
     }
 
-    // A species method of MobState, SKIP when it is not one.
+    // A species method of MobState.
     private @Nullable Object species(Object proxy, Method method, Object[] a) {
         Object state = MobState.invoke(id, proxy, method, a);
         if (state != MobState.SKIP) {
@@ -494,7 +494,7 @@ public final class MagnetiteMob implements InvocationHandler {
     public @Nullable Object invoke(Object proxy, Method method, Object @Nullable [] args) throws Throwable {
         Object[] a = args == null ? new Object[0] : args;
         int count = a.length;
-        // Items, projectiles, vehicles and other non living entities answer their own methods first.
+        // Items.
         if (id >= 0 && !rec.has(FLAG_LIVING)) {
             Object thing = ThingState.invoke(id, proxy, method, a);
             if (thing != ThingState.SKIP) {
@@ -543,7 +543,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return null;
             }
             case "teleport" -> {
-                // Enderman teleport takes no target, it jumps to a random spot.
+                // Enderman teleport takes no target.
                 if (count == 0) {
                     return species(proxy, method, a);
                 }
@@ -565,7 +565,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return null;
             }
             case "damage" -> {
-                // Paper damages through the hurt path, so events, armor and death all apply.
+                // Paper damages through the hurt path.
                 if (id >= 0) {
                     double amount = (Double) a[0];
                     if (count == 2 && a[1] instanceof DamageSource source) {
@@ -630,7 +630,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return MagnetiteEntitySnapshot.of(id, type);
             }
             case "copy" -> {
-                // The copy spawns with all the data, at the entity or at a location.
+                // The copy spawns with all the data.
                 EntitySnapshot copy = MagnetiteEntitySnapshot.of(id, type);
                 if (copy == null) {
                     throw new IllegalArgumentException("Cannot copy " + type);
@@ -641,7 +641,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return rec().has(FLAG_GROUND);
             }
             case "getFireTicks" -> {
-                // The live fire ticks, so a plugin sees what it just set.
+                // The live fire ticks.
                 Object live = id >= 0 ? MobState.get(id, "fire_ticks") : null;
                 return live instanceof Number n ? n.intValue() : rec().fire();
             }
@@ -703,7 +703,7 @@ public final class MagnetiteMob implements InvocationHandler {
                 return !rec().has(FLAG_BABY);
             }
             case "setBaby" -> {
-                // Zombie setBaby takes the wanted state, Ageable setBaby takes none.
+                // Zombie setBaby takes the wanted state.
                 boolean baby = count == 0 || (Boolean) a[0];
                 write(W_AGE, 0, new Wire.Writer().i32(baby ? -24000 : 0));
                 return null;

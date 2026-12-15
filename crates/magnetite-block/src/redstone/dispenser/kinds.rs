@@ -1,4 +1,4 @@
-// The dispense behaviour types, each acting on the block or entities in front like its vanilla class.
+// The dispense behaviour types.
 
 use super::super::consumers;
 use super::super::container::Cont;
@@ -203,7 +203,7 @@ fn place_with_data(level: &mut dyn Level, target: Pos, block: u32, item: &ItemSt
     }
 }
 
-// True when a bucket would take something from a block, without taking it.
+// True when a bucket would take something from a block.
 fn can_pickup(s: u32) -> bool {
     if crate::ticking::fluid::is_liquid_block(s) {
         return state::int(s, "level") == 0;
@@ -549,7 +549,7 @@ fn place_boat(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Out
     } else {
         return Outcome::Failure;
     };
-    // Plugins may move the boat through the velocity, which holds its position.
+    // Plugins may move the boat through the velocity.
     let Some((p, _, _)) = gate(level, at.pos, at.s, me, slot, [sx, sy + y_offset, sz]) else {
         return Outcome::Success;
     };
@@ -583,7 +583,7 @@ fn place_minecart(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) ->
             -0.9
         }
     };
-    // Plugins may move the minecart through the velocity, which holds its position.
+    // Plugins may move the minecart through the velocity.
     let Some((p, _, _)) = gate(level, at.pos, at.s, me, slot, [sx, sy + y_offset, sz]) else {
         return Outcome::Success;
     };
@@ -700,7 +700,7 @@ fn place_block(level: &mut dyn Level, at: &At, me: &mut Cont, slot: usize) -> Ou
     }
     let mut one = me.items[slot].clone();
     one.count = 1;
-    // The context always looks down and faces along the dispenser, north when it points up or down.
+    // The context always looks down and faces along the dispenser.
     let yaw = if at.dir.axis() == "y" {
         180.0
     } else {

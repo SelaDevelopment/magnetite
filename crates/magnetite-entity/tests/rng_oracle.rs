@@ -1,4 +1,4 @@
-// The gameplay random against values the vanilla RandomSource classes printed, from the RandomDump oracle tool.
+// The gameplay random against values the vanilla RandomSource classes printed.
 
 use magnetite_entity::Rng;
 

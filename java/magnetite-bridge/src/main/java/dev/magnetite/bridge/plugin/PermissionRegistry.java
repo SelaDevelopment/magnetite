@@ -15,7 +15,7 @@ import org.bukkit.permissions.PermissionDefault;
 import org.bukkit.plugin.SimplePluginManager;
 import org.jspecify.annotations.Nullable;
 
-/** Registered permissions, their defaults and subscriptions, with the Bukkit rules. */
+/** Registered permissions, their defaults and subscriptions. */
 @SuppressWarnings("removal")
 public final class PermissionRegistry implements PermissionManager {
 

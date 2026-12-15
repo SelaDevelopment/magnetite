@@ -29,12 +29,12 @@ const NAMES: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
 
-/// Equipment slot name an item is worn in, its own equippable component first, none when it is not worn.
+/// Equipment slot name an item is worn in.
 pub fn worn_slot(stack: &ItemStack) -> Option<&'static str> {
     crate::sight::equip_slot(stack)
 }
 
-// Mobs that keep picked up items in an inventory, with its size.
+// Mobs that keep picked up items in an inventory.
 fn carried_size(name: &str) -> Option<usize> {
     match name {
         "minecraft:piglin" | "minecraft:wandering_trader" => Some(8),
@@ -43,7 +43,7 @@ fn carried_size(name: &str) -> Option<usize> {
     }
 }
 
-// Donkeys, mules and llamas, which carry a chest in slot 499.
+// Donkeys, mules and llamas.
 fn chested(name: &str) -> bool {
     matches!(
         name,
@@ -103,7 +103,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Equipment slot an item goes to on this entity, the main hand when it is not worn.
+    /// Equipment slot an item goes to on this entity.
     pub(crate) fn slot_for_item(&self, stack: &ItemStack) -> usize {
         crate::sight::equip_slot(stack)
             .and_then(|n| NAMES.iter().position(|s| *s == n))
@@ -157,7 +157,7 @@ impl<P> Entity<P> {
         left
     }
 
-    /// Sets one slot of that inventory, false when the mob has no such slot.
+    /// Sets one slot of that inventory.
     pub fn set_carried_item(&mut self, slot: usize, item: ItemStack) -> bool {
         let Some(mut v) = self.carried_items() else {
             return false;
@@ -170,7 +170,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Stack in a numbered slot, none when the entity has no such slot. Players are left to the game.
+    /// Stack in a numbered slot. Players are left to the game.
     pub fn slot_item(&self, slot: i32) -> Option<ItemStack> {
         match &self.body {
             Body::Player(_) | Body::Orb(_) | Body::Falling(_) => None,
@@ -238,7 +238,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Puts a stack in a numbered slot, false when the slot refuses it or is missing.
+    /// Puts a stack in a numbered slot.
     pub fn set_slot_item(&mut self, slot: i32, item: ItemStack, fx: &mut Vec<Effect>) -> bool {
         if self.slot_item(slot).is_none() {
             return false;
@@ -355,7 +355,7 @@ impl<P> Entity<P> {
                 abstract_chested_horse::DATA_ID_CHEST.index,
                 MetaValue::Boolean(want),
             );
-            // The inventory is made again at its new size, keeping what still fits.
+            // The inventory is made again at its new size.
             let mut kept = items;
             kept.truncate(self.mount_columns().unwrap_or(0) * 3);
             self.set_mount_items(kept);
@@ -363,7 +363,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Item a fireball shows, the fire charge unless set.
+    /// Item a fireball shows.
     pub fn fireball_item(&self) -> ItemStack {
         match self.meta.get(fireball::DATA_ITEM_STACK.index) {
             Some(MetaValue::ItemStack(s)) if !s.is_empty() => s.clone(),
@@ -384,7 +384,7 @@ impl<P> Entity<P> {
         tag.insert("Inventory".into(), Tag::List(list));
     }
 
-    /// Reads the inventory saved by save_carried, merging stacks.
+    /// Reads the inventory saved by save_carried.
     pub(crate) fn load_carried(&mut self, tag: &Compound) {
         let Some(size) = carried_size(self.kind.name) else {
             return;
@@ -419,7 +419,7 @@ impl<P> Entity<P> {
     }
 }
 
-/// The numbered slots of one entity copied out, for slots entries of loot rolled without the game.
+/// The numbered slots of one entity copied out.
 #[derive(Debug, Clone)]
 pub struct SlotSnapshot {
     id: i32,
@@ -471,7 +471,7 @@ impl crate::loot::LootSlots for SlotSnapshot {
     }
 }
 
-// Adds a stack to a list, topping up equal stacks first.
+// Adds a stack to a list.
 fn add_to(items: &mut [ItemStack], mut stack: ItemStack) -> ItemStack {
     let max = magnetite_data::items::max_stack_size(stack.item).min(99);
     for s in items.iter_mut() {

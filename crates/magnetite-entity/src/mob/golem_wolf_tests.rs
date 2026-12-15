@@ -167,7 +167,7 @@ fn golem_carries_items_from_a_copper_chest_to_a_chest() {
         g.tick_mob(&w, &mut fx);
         for x in work(&fx) {
             match x {
-                // The game moves the items, the test does it here.
+                // The game moves the items.
                 MobWork::ChestTake { pos, .. } => {
                     let mut chests = w.chests.borrow_mut();
                     let c = chests.iter_mut().find(|c| c.pos == pos).unwrap();

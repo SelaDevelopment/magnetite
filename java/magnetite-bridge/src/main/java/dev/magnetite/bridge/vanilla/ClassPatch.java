@@ -17,7 +17,7 @@ import java.util.logging.Level;
 import java.util.logging.Logger;
 import org.jspecify.annotations.Nullable;
 
-/** Changes to Minecraft classes, which must happen before anything loads them. */
+/** Changes to Minecraft classes. */
 final class ClassPatch {
 
     private static final String MINECRAFT = "net/minecraft/";
@@ -26,7 +26,7 @@ final class ClassPatch {
     private final Set<String> visited = new HashSet<>();
     private final Set<String> defined = new HashSet<>();
 
-    /** Adds a change to a class, named with slashes, after the changes it already has. */
+    /** Adds a change to a class. */
     void add(String type, UnaryOperator<byte[]> change) {
         changes.merge(type, change, (first, then) -> bytes -> then.apply(first.apply(bytes)));
     }
@@ -51,7 +51,7 @@ final class ClassPatch {
         if (original == null) {
             return;
         }
-        // A class loads its parents, so their changes come first.
+        // A class loads its parents.
         ClassModel model = ClassFile.of().parse(original);
         model.superclass().map(ClassEntry::asInternalName).ifPresent(this::define);
         model.interfaces().forEach(parent -> define(parent.asInternalName()));
@@ -61,7 +61,7 @@ final class ClassPatch {
         }
         try {
             byte[] changed = change.apply(original);
-            // A lookup would link the class at once, which loads classes that still wait for their change.
+            // A lookup would link the class at once.
             Method define = ClassLoader.class.getDeclaredMethod("defineClass", String.class, byte[].class,
                     int.class, int.class);
             define.setAccessible(true);
@@ -73,7 +73,7 @@ final class ClassPatch {
         }
     }
 
-    /** Reads a Minecraft class, or null when Mojang's jar has none of that name. */
+    /** Reads a Minecraft class. */
     static byte @Nullable [] read(String type) {
         try (InputStream in = ClassPatch.class.getClassLoader().getResourceAsStream(type + ".class")) {
             return in == null ? null : in.readAllBytes();

@@ -1,4 +1,4 @@
-// Beds, two blocks long.
+// Beds.
 
 use super::attached::default_entity;
 use super::util::*;
@@ -7,7 +7,7 @@ use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::{flag, prop, with, with_flag};
 use magnetite_world::BlockEntity;
 
-/// Beds, two blocks long.
+/// Beds.
 pub struct Bed;
 
 fn bed_dir(state: u32) -> Dir {
@@ -24,12 +24,12 @@ pub fn is_bed(state: u32) -> bool {
     magnetite_data::block_data::of_state(state).is_a("AbstractBedBlock")
 }
 
-/// True for straw beds, which fall apart after one night.
+/// True for straw beds.
 pub fn is_straw_bed(state: u32) -> bool {
     crate::state::name(state) == "minecraft:straw_bed"
 }
 
-/// Removes both halves of a bed and explodes in its place, straw beds only fall apart.
+/// Removes both halves of a bed and explodes in its place.
 pub fn blow_up_bed(level: &mut dyn Level, head_pos: Pos, head: u32) {
     if is_straw_bed(head) {
         break_straw_bed(level, head_pos);

@@ -116,7 +116,7 @@ fn wall_side(connected: bool, above: u32, arm: [i32; 4]) -> &'static str {
     }
 }
 
-// Test footprints of the wall arms in sixteenths, north east south west.
+// Test footprints of the wall arms in sixteenths.
 const ARMS: [[i32; 4]; 4] = [[7, 0, 9, 9], [7, 7, 16, 9], [7, 7, 9, 16], [0, 7, 9, 9]];
 
 fn wall_shape(state: u32, above: u32, connected: [bool; 4]) -> u32 {
@@ -416,7 +416,7 @@ impl Behaviour for Trapdoor {
     }
 }
 
-/// Doors, two blocks high.
+/// Doors.
 pub struct Door;
 
 fn is_door(state: u32) -> bool {

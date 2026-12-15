@@ -47,12 +47,12 @@ final class PlayerPacks {
         this.sender = sender;
     }
 
-    /** The id CraftPlayer gives a pack set by url alone, the name based UUID of the url. */
+    /** The id CraftPlayer gives a pack set by url alone. */
     static UUID idOf(String url) {
         return UUID.nameUUIDFromBytes(url.getBytes(StandardCharsets.UTF_8));
     }
 
-    /** Turns a SHA-1 hash into the lower case hex text of the packet, empty for none. */
+    /** Turns a SHA-1 hash into the lower case hex text of the packet. */
     static String hex(byte @Nullable [] hash) {
         if (hash == null) {
             return "";
@@ -63,7 +63,7 @@ final class PlayerPacks {
         return HexFormat.of().formatHex(hash);
     }
 
-    /** Offers a pack, removing the others first when asked. */
+    /** Offers a pack. */
     void push(UUID id, String url, String hash, boolean required, @Nullable Component prompt, boolean replace) {
         if (url.length() > MAX_URL) {
             throw new IllegalArgumentException("Resource pack URL is too long");
@@ -82,7 +82,7 @@ final class PlayerPacks {
         sender.send(Abi.UI_PACK_PUSH, w.toBytes());
     }
 
-    /** Offers the packs of an Adventure request, the prompt going with the last one. */
+    /** Offers the packs of an Adventure request. */
     void send(ResourcePackRequest request) {
         if (!online.getAsBoolean()) {
             return;
@@ -93,7 +93,7 @@ final class PlayerPacks {
         Iterator<ResourcePackInfo> it = request.packs().iterator();
         while (it.hasNext()) {
             ResourcePackInfo pack = it.next();
-            // Set first, since the answer can arrive on another thread at once.
+            // Set first.
             if (request.callback() != ResourcePackCallback.noOp()) {
                 callbacks.put(pack.id(), request.callback());
             }
@@ -102,7 +102,7 @@ final class PlayerPacks {
         }
     }
 
-    /** Removes one pack, or all of them for null. */
+    /** Removes one pack. */
     void pop(@Nullable UUID id) {
         if (!online.getAsBoolean()) {
             return;
@@ -114,7 +114,7 @@ final class PlayerPacks {
         sender.send(Abi.UI_PACK_POP, w.toBytes());
     }
 
-    /** Records the client answer and runs the pack callback, dropping it once final. */
+    /** Records the client answer and runs the pack callback. */
     PlayerResourcePackStatusEvent.@Nullable Status answer(UUID id, int action) {
         PlayerResourcePackStatusEvent.Status[] all = PlayerResourcePackStatusEvent.Status.values();
         if (action < 0 || action >= all.length) {
@@ -131,7 +131,7 @@ final class PlayerPacks {
         return answer;
     }
 
-    /** Returns the last answer of the client, or null before any. */
+    /** Returns the last answer of the client. */
     PlayerResourcePackStatusEvent.@Nullable Status status() {
         return status;
     }
@@ -143,7 +143,7 @@ final class PlayerPacks {
         }
     }
 
-    /** Sends details the client adds to crash reports, within the vanilla codec limits. */
+    /** Sends details the client adds to crash reports. */
     void reportDetails(Map<String, String> details) {
         if (details.size() > MAX_DETAILS) {
             throw new IllegalArgumentException("Too many report details, max " + MAX_DETAILS);

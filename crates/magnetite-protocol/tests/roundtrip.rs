@@ -1,4 +1,4 @@
-// Every sample must decode back in Rust and be accepted by vanilla, per cargo xtask roundtrip.
+// Every sample must decode back in Rust and be accepted by vanilla.
 
 use magnetite_protocol::samples::{self, direction_name, state_name};
 use serde_json::{Value, json};

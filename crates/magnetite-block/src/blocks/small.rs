@@ -19,7 +19,7 @@ fn drop_saved(level: &mut dyn Level, pos: Pos) {
     drop_items(level, pos, items);
 }
 
-/// Shelves, powered by redstone.
+/// Shelves.
 pub struct Shelf;
 
 impl Behaviour for Shelf {
@@ -314,7 +314,7 @@ impl Behaviour for ChiseledBookshelf {
     }
 }
 
-// Cracks a pot without telling anyone, so it drops its sherds.
+// Cracks a pot without telling anyone.
 fn crack(level: &mut dyn Level, state: u32, pos: Pos) -> u32 {
     let cracked = with_flag(state, "cracked", true);
     let fl = flags::INVISIBLE | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
@@ -322,7 +322,7 @@ fn crack(level: &mut dyn Level, state: u32, pos: Pos) -> u32 {
     cracked
 }
 
-/// The state a player breaks, a pot hit with a tool cracks first.
+/// The state a player breaks.
 pub fn cracked_by(level: &mut dyn Level, state: u32, pos: Pos, tool: &ItemStack) -> u32 {
     if state::name(state) != "minecraft:decorated_pot"
         || !in_item_tag(item_name(tool), "minecraft:breaks_decorated_pots")
@@ -366,7 +366,7 @@ impl Behaviour for DecoratedPot {
         _face: Dir,
         shot: &crate::Shot<'_>,
     ) {
-        // A pot that is shot cracks first, so it drops its sherds.
+        // A pot that is shot cracks first.
         if shot.breaks(pos, state) {
             crack(level, state, pos);
             crate::update::destroy_block_by(level, pos, true, shot.id, flags::LIMIT);

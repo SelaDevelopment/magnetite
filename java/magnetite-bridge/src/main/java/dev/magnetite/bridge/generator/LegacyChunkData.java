@@ -7,7 +7,7 @@ import org.bukkit.block.data.BlockData;
 import org.bukkit.generator.ChunkGenerator;
 import org.bukkit.material.MaterialData;
 
-/** Chunk data that the old whole chunk generator call fills, made by Server.createChunkData. */
+/** Chunk data that the old whole chunk generator call fills. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class LegacyChunkData implements ChunkGenerator.ChunkData {
 

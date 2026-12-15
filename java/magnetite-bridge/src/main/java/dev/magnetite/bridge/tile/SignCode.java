@@ -14,7 +14,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** The Sign methods, with who edits the placed sign. */
+/** The Sign methods. */
 final class SignCode implements TileCode {
 
     private static final String WAXED = "is_waxed";

@@ -134,7 +134,7 @@ impl Tree {
         self.nodes[root].children.push(lit as i32);
     }
 
-    /// Adds the environmentattribute command, which vanilla only registers in debug builds.
+    /// Adds the environmentattribute command.
     pub fn add_environment_attribute(&mut self) {
         let name = "environmentattribute";
         self.remove(name);
@@ -170,7 +170,7 @@ impl Tree {
         self.nodes[root].children.push(lit as i32);
     }
 
-    /// Adds the top level commands of another node list, replacing same named ones.
+    /// Adds the top level commands of another node list.
     pub fn graft(&mut self, nodes: &[CommandNode], roots: &[usize]) {
         let offset = self.nodes.len();
         let root = self.root as i32;
@@ -200,7 +200,7 @@ impl Tree {
         self.nodes.len() - 1
     }
 
-    /// The commands packet for this tree, numbered.
+    /// The commands packet for this tree.
     pub fn packet(&self) -> Commands {
         let mut ids = vec![usize::MAX; self.nodes.len()];
         let mut order = Vec::new();
@@ -230,7 +230,7 @@ impl Tree {
         Commands { nodes, root: 0 }
     }
 
-    /// Name of a node, the literal or the argument name, empty for the root.
+    /// Name of a node.
     pub fn node_name(&self, node: usize) -> &str {
         match &self.nodes[node].kind {
             CommandNodeKind::Root => "",

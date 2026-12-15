@@ -3,7 +3,7 @@ use crate::game::test_server::TestServer;
 use magnetite_entity::Vec3;
 use magnetite_entity::enchant_fx::enchanted_stack;
 
-// Drops an ice ball with one enchantment on a fresh cow, true when the cow was hurt and burns.
+// Drops an ice ball with one enchantment on a fresh cow.
 fn cow_burns(s: &mut TestServer, y: f64, owner: Option<i32>, enchantment: &str) -> bool {
     let at = Vec3::new(8.5, y, 8.5);
     let cow = mob(s, "minecraft:cow", at);

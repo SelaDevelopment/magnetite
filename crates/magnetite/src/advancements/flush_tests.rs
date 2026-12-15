@@ -5,7 +5,7 @@ use super::*;
 #[test]
 fn skipped_trees_show_nothing() {
     let reg = adv::registry();
-    // Recipe unlocks have no display, so they would only thin out the sample as recipes grow.
+    // Recipe unlocks have no display.
     let mut ids: Vec<&String> = reg
         .map
         .keys()

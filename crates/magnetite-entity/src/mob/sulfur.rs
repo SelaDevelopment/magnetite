@@ -14,7 +14,7 @@ const PUSH_DISTANCE: f64 = 1.2999999523162842;
 /// Tempt range of a sulfur cube.
 const TEMPT_RANGE: f64 = 8.0;
 
-/// One sulfur cube archetype, loaded from the data pack registry.
+/// One sulfur cube archetype.
 #[derive(Debug, Clone)]
 struct ArcheDef {
     tag: String,
@@ -143,24 +143,24 @@ pub fn swallowable(item: &ItemStack) -> bool {
     !item.is_empty() && item_in_tag("minecraft:sulfur_cube_swallowable", item.item)
 }
 
-/// Physics and reactions a swallowed block gives, the merged matching archetypes.
+/// Physics and reactions a swallowed block gives.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Archetype {
-    /// Bounce off blocks, zero to one.
+    /// Bounce off blocks.
     pub bounciness: f64,
     /// Ground friction modifier.
     pub friction: f32,
     /// Air drag modifier.
     pub air_drag: f32,
-    /// Knockback resistance, minus two to one.
+    /// Knockback resistance.
     pub knockback_resistance: f64,
-    /// Explosion knockback resistance, zero to one.
+    /// Explosion knockback resistance.
     pub explosion_resistance: f64,
     /// Floats in fluids.
     pub buoyant: bool,
     /// Fuse, power and fire of the explosive archetype.
     pub explosion: Option<(i32, f32, bool)>,
-    /// Contact damage amount, whether the cube is the source, and the damage type.
+    /// Contact damage amount.
     pub contact: Vec<(f32, bool, String)>,
     /// Horizontal and vertical knockback power of a hit.
     pub kb: (f32, f32),
@@ -193,7 +193,7 @@ fn attribute(base: f64, mods: &[(f64, u8)], lo: f64, hi: f64) -> f64 {
     total.clamp(lo, hi)
 }
 
-/// Archetype of a swallowed item, none for items no archetype lists.
+/// Archetype of a swallowed item.
 pub fn archetype_of(item: &ItemStack) -> Option<Archetype> {
     if item.is_empty() {
         return None;
@@ -243,7 +243,7 @@ pub struct SulfurState {
     want_yaw: f32,
     /// Hops quickly toward a lure.
     aggressive: bool,
-    /// Speed share of a wanted move this tick, none to stand still.
+    /// Speed share of a wanted move this tick.
     wanted: Option<f64>,
     /// Ticks until the next hop.
     jump_delay: i32,
@@ -255,7 +255,7 @@ pub struct SulfurState {
     calm_down: i32,
     /// The tempt goal runs.
     tempted: bool,
-    /// Eye and look of the last player hit, for the aimed knockback.
+    /// Eye and look of the last player hit.
     pub aim: Option<(Vec3, Vec3)>,
     /// A picked up item waits for its absorb sound.
     absorbed: bool,
@@ -291,7 +291,7 @@ impl<P> Entity<P> {
         ) && self.kind.name == "minecraft:sulfur_cube"
     }
 
-    /// Sets up a new sulfur cube, adults are size two and babies size one.
+    /// Sets up a new sulfur cube.
     pub(crate) fn init_sulfur(&mut self) {
         self.meta
             .init(sulfur_cube::MAX_FUSE.index, MetaValue::Int(-1));
@@ -371,7 +371,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A sulfur cube swallows an item, the old one pops out.
+    /// A sulfur cube swallows an item.
     pub fn sulfur_swallow(&mut self, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         if self.m().x.age < 0 {
             return false;
@@ -425,7 +425,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// True when a sulfur cube would take a dropped item, the checks of pickUpItem.
+    /// True when a sulfur cube would take a dropped item.
     pub fn sulfur_can_pickup(&mut self, item: &ItemStack) -> bool {
         let timer = self.sulfur().pickup_timer;
         !(self.sulfur_full() || self.m().x.age < 0 || timer > 0 || !swallowable(item))
@@ -474,7 +474,7 @@ impl<P> Entity<P> {
         ((self.rng.next_float() - self.rng.next_float()) * 0.2 + 1.0) * adj
     }
 
-    /// Damage reaction of a filled sulfur cube, true when the hit only pushes it.
+    /// Damage reaction of a filled sulfur cube.
     pub(crate) fn sulfur_hurt(
         &mut self,
         src: &DamageSource,
@@ -575,7 +575,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// One sulfur cube AI step, its cube goals when empty and nothing when full.
+    /// One sulfur cube AI step.
     pub(crate) fn sulfur_ai(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if self.sulfur_full() {
             // A full cube keeps a square facing.
@@ -591,7 +591,7 @@ impl<P> Entity<P> {
         self.sulfur_move(fx);
     }
 
-    /// The parts of a sulfur cube tick that run without AI, body changes, fuse checks and pushes.
+    /// The parts of a sulfur cube tick that run without AI.
     pub(crate) fn sulfur_tick(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         self.sulfur_body_check();
         if std::mem::take(&mut self.sulfur().absorbed) {
@@ -613,7 +613,7 @@ impl<P> Entity<P> {
         let baby = self.m().x.age < 0;
         let in_liquid = self.in_water || self.in_lava;
         let mut look_done = false;
-        // Tempt, a lure item in hand within eight blocks.
+        // Tempt.
         let calm = self.sulfur().calm_down;
         if calm > 0 {
             self.sulfur().calm_down = calm - 1;
@@ -651,7 +651,7 @@ impl<P> Entity<P> {
                 }
             }
         }
-        // Item search, swallowable items within eight blocks.
+        // Item search.
         if !look_done && !baby && self.sulfur().pickup_timer <= 0 {
             let mut items = Vec::new();
             level.items_near(&self.bbox().inflate(8.0, 8.0, 8.0), &mut items);
@@ -669,9 +669,9 @@ impl<P> Entity<P> {
                 look_done = true;
             }
         }
-        // The float, random direction and hopping goals wait while a plugin stops wandering.
+        // The float.
         let wanders = super::goals::cube_wanders(self);
-        // Random direction, while on the ground or in a fluid.
+        // Random direction.
         if wanders && !look_done && (self.on_ground || in_liquid) {
             let left = self.sulfur().next_turn - 1;
             self.sulfur().next_turn = left;
@@ -686,7 +686,7 @@ impl<P> Entity<P> {
             s.want_yaw = s.chosen;
             s.aggressive = false;
         }
-        // Float in liquids, else keep on hopping.
+        // Float in liquids.
         if !wanders {
             return;
         }
@@ -864,7 +864,7 @@ impl<P> Entity<P> {
 }
 
 impl DamageSource {
-    /// Damage of a type caused by a mob, for contact damage.
+    /// Damage of a type caused by a mob.
     pub fn mob_attack_of(kind: &str, attacker: i32, pos: Vec3) -> Self {
         Self {
             kind: DamageSource::kind_of(kind),

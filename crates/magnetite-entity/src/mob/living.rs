@@ -14,7 +14,7 @@ fn modified_friction(friction: f32, modifier: f32) -> f32 {
     (1.0 - (1.0 - friction) * modifier).clamp(0.0, 1.0)
 }
 
-/// Vanilla getInputVector, the input turned by the yaw and scaled by speed.
+/// The input turned by the yaw and scaled by speed.
 pub(crate) fn input_vector(input: Vec3, speed: f32, yaw: f32) -> Vec3 {
     let len = input.length_sqr();
     if len < 1.0e-7 {
@@ -349,7 +349,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sets the health, clamped to the maximum, and updates the synched data.
+    /// Sets the health.
     pub fn set_health(&mut self, health: f32) {
         let m = self.m();
         m.health = health.clamp(0.0, m.max_health);
@@ -591,7 +591,7 @@ impl<P> Entity<P> {
         self.m().dead = true;
         self.sniffer_died();
         self.villager_died(fx);
-        // A zombie may infect a villager, which then drops nothing.
+        // A zombie may infect a villager.
         let at = fx.len();
         let drops = !self.zombie_kill(src, fx);
         kill.drops = drops;
@@ -627,16 +627,16 @@ impl<P> Entity<P> {
             )
         };
         let baby = self.is_young();
-        // Babies of ageable mobs drop no loot, monster babies do.
+        // Babies of ageable mobs drop no loot.
         let ageable_baby = baby && super::nbt::saves_age(self.kind.name);
         let loot = !ageable_baby && !no_drops;
         // Monsters and hoglins give experience as babies and tadpoles never.
         let gives_xp = name != "tadpole" && (!ageable_baby || name == "hoglin");
-        // The mob itself is the this parameter, sizes, colors, captains and vehicles included.
+        // The mob itself is the this parameter.
         let this = self.loot_entity();
-        // The killer brings itself, its gear such as looting and its luck.
+        // The killer brings itself.
         let gear = src.attacker.and_then(crate::loot::killer_gear);
-        // The last player that hurt it, which may be another one than the attacker.
+        // The last player that hurt it.
         let noted = self.m().last_player.take();
         let last = self.killer().filter(|_| by_player).and_then(|p| {
             crate::loot::killer_gear(p).or_else(|| Some(*noted.filter(|g| g.entity.id == p)?))
@@ -700,7 +700,7 @@ impl<P> Entity<P> {
             fx.push(Effect::Spawn(Box::new(item)));
         }
         self.split_cube(fx);
-        // The death event carries the experience, a sculk catalyst may take it instead.
+        // The death event carries the experience.
         let reward = super::state::base_xp(species, name, baby, &mut self.rng);
         let mut source = self.game_source();
         source.xp_reward = if gives_xp { reward } else { 0 };
@@ -759,7 +759,7 @@ mod tests {
         spawned(super::super::new_mob(1, kind, pos, Rng::new(9)).unwrap())
     }
 
-    // Vanilla falling with zero input, written out from LivingEntity aiStep and travelInAir.
+    // Vanilla falling with zero input.
     #[test]
     fn mob_falls_and_lands_like_vanilla() {
         let w = TestWorld::default();
@@ -791,7 +791,7 @@ mod tests {
         assert_eq!(landed_at, Some(17));
         assert_eq!(e.pos.y, 0.0);
         assert!(e.on_ground);
-        // Ten blocks of falling hurts a cow, safe distance three.
+        // Ten blocks of falling hurts a cow.
         assert!(e.mob().unwrap().health < 10.0);
         assert!(fx.iter().any(|f| matches!(f, Effect::Tracking { .. })));
     }

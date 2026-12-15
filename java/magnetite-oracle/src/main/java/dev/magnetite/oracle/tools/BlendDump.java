@@ -70,7 +70,7 @@ public final class BlendDump {
         return x <= -1 || z <= -2;
     }
 
-    /** A generation region that answers from the chunks this tool keeps, built without its constructor. */
+    /** A generation region that answers from the chunks this tool keeps. */
     static final class Region extends WorldGenRegion {
         ChunkPos centerPos;
         BlendDump.World world;
@@ -107,7 +107,7 @@ public final class BlendDump {
         }
     }
 
-    /** Every chunk the tool made, old chunks complete and new chunks as far as they were asked for. */
+    /** Every chunk the tool made. */
     static final class World {
         final Map<Long, ProtoChunk> chunks = new HashMap<>();
         final Set<Long> noiseDone = new HashSet<>();
@@ -160,7 +160,7 @@ public final class BlendDump {
             return c;
         }
 
-        /** The noise biomes step of a new chunk, blended into the old chunks around it. */
+        /** The noise biomes step of a new chunk. */
         ProtoChunk noiseBiomes(int x, int z) {
             ProtoChunk c = this.chunk(x, z);
             if (!isOld(x, z) && this.noiseDone.add(DumpUtil.chunkKey(x, z))) {
@@ -170,7 +170,7 @@ public final class BlendDump {
             return c;
         }
 
-        /** The biomes step, which reads the noise biomes of the chunk and its neighbours or the block biomes of finished ones. */
+        /** The biomes step. */
         void biomes(int x, int z) {
             Map<Long, NoiseBiomeResolver> near = new HashMap<>();
             for (int dx = -1; dx <= 1; dx++) {
@@ -189,7 +189,7 @@ public final class BlendDump {
             c.setPersistedStatus(ChunkStatus.BIOMES);
         }
 
-        /** The terrain step, with blending fields and the carver filter. */
+        /** The terrain step. */
         void terrain(ProtoChunk chunk, RandomState rs, Blender blender, WorldGenRegion carverRegion) throws ReflectiveOperationException {
             ChunkPos pos = chunk.getPos();
             DensityVolume volume = new DensityVolume(16, HEIGHT, 16, pos.getMinBlockX(), MIN_Y, pos.getMinBlockZ());
@@ -218,7 +218,7 @@ public final class BlendDump {
         }
     }
 
-    /** Entry point, the new seed, the old seed and noise when old chunks keep their noise biomes. */
+    /** The new seed. */
     @SuppressWarnings("unchecked")
     public static void run(String[] args) throws Exception {
         long seed = Long.parseLong(args[0]);

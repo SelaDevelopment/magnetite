@@ -21,7 +21,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** The builders of dialog parts, starting from the defaults of the client. */
+/** The builders of dialog parts. */
 final class DialogBuilders {
 
     static final int BUTTON_WIDTH = 150;

@@ -1,4 +1,4 @@
-// Chunk debug values for subscribed operators, the structures and raid centers of tracked chunks.
+// Chunk debug values for subscribed operators.
 
 use crate::game::Game;
 use magnetite_nbt::Tag;
@@ -15,12 +15,12 @@ const RAIDS: i32 = 11;
 /// Registry id of the structures subscription.
 const STRUCTURES: i32 = 12;
 
-/// What each subscribed operator got, and the raid centers last sent.
+/// What each subscribed operator got.
 #[derive(Default)]
 pub(crate) struct ChunkValues {
-    /// Per player, the chunks whose values it got.
+    /// Per player.
     seen: HashMap<i32, Tracked>,
-    /// Raid centers last sent per world and chunk, only chunks that had some.
+    /// Raid centers last sent per world and chunk.
     raids: HashMap<(u8, ChunkPos), Vec<BlockPos>>,
 }
 
@@ -29,12 +29,12 @@ struct Tracked {
     dim: u8,
     raids: bool,
     structures: bool,
-    /// View version at the last scan, none before the first.
+    /// View version at the last scan.
     version: Option<u64>,
     chunks: HashSet<ChunkPos>,
 }
 
-/// One subscriber this tick, its id, world and the chunk subscriptions it wants.
+/// One subscriber this tick.
 struct Sub {
     id: i32,
     dim: u8,
@@ -193,7 +193,7 @@ impl Game {
     fn new_chunks(&mut self, subs: &[Sub]) {
         let values = &mut self.admin.chunk_values;
         values.seen.retain(|id, _| subs.iter().any(|s| s.id == *id));
-        // Fresh chunks per subscriber, found from the view without touching chunk data.
+        // Fresh chunks per subscriber.
         let mut fresh: Vec<(i32, u8, Vec<ChunkPos>)> = Vec::new();
         for s in subs {
             let Some(v) = self.views.get(&s.id) else {

@@ -1,4 +1,4 @@
-// Armor and held items change attributes, kept in step with the inventory.
+// Armor and held items change attributes.
 
 use super::state;
 use crate::game::GameEntity;
@@ -49,7 +49,7 @@ pub(crate) fn sync(e: &mut GameEntity) {
     }
 }
 
-/// Damage of a hit with the held item, from the attack damage attribute.
+/// Damage of a hit with the held item.
 pub(crate) fn attack_damage(e: &mut GameEntity) -> f32 {
     sync(e);
     state(e).map_or(1.0, |s| s.attrs.value("attack_damage") as f32)

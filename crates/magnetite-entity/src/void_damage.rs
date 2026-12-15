@@ -2,18 +2,18 @@
 
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Damage the void deals by default, the vanilla fell out of world amount.
+/// Damage the void deals by default.
 pub const DEFAULT_AMOUNT: f32 = 4.0;
 /// Height below the bottom of the world where the void starts by default.
 pub const DEFAULT_OFFSET: f64 = -64.0;
 
-// Bit 32 set means the void hurts, the low half holds the amount as float bits.
+// Bit 32 set means the void hurts.
 const DEFAULT_PACKED: u64 = (1 << 32) | DEFAULT_AMOUNT.to_bits() as u64;
 
 static PACKED: [AtomicU64; 256] = [const { AtomicU64::new(DEFAULT_PACKED) }; 256];
 static OFFSET: [AtomicU64; 256] = [const { AtomicU64::new(DEFAULT_OFFSET.to_bits()) }; 256];
 
-/// The void settings of a world, whether it hurts, the amount and the offset from the bottom.
+/// The void settings of a world.
 pub fn settings(dim: u8) -> (bool, f32, f64) {
     let p = PACKED[dim as usize].load(Ordering::Relaxed);
     let offset = f64::from_bits(OFFSET[dim as usize].load(Ordering::Relaxed));
@@ -41,7 +41,7 @@ pub fn set_offset(dim: u8, offset: f64) {
     OFFSET[dim as usize].store(offset.to_bits(), Ordering::Relaxed);
 }
 
-/// Puts the vanilla settings back, for a world that is created again.
+/// Puts the vanilla settings back.
 pub fn reset(dim: u8) {
     PACKED[dim as usize].store(DEFAULT_PACKED, Ordering::Relaxed);
     OFFSET[dim as usize].store(DEFAULT_OFFSET.to_bits(), Ordering::Relaxed);

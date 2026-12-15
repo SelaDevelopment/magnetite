@@ -1,4 +1,4 @@
-// The world a loot roll on this thread happens in, for conditions on time, weather and biomes.
+// The world a loot roll on this thread happens in.
 
 use crate::blocks::WorldInfo;
 use crate::environment::{Moment, check_holds};
@@ -19,7 +19,7 @@ pub(crate) struct Sky {
 }
 
 impl Sky {
-    // What a dimension shows its attributes, only worlds open to the sky have weather.
+    // What a dimension shows its attributes.
     fn over(self, dim: u8) -> Moment {
         Moment {
             ticks: self.ticks,
@@ -29,7 +29,7 @@ impl Sky {
     }
 }
 
-// The tile a worker thread runs, with the chunks it may read.
+// The tile a worker thread runs.
 #[derive(Clone, Copy)]
 struct Tile {
     dim: u8,
@@ -53,7 +53,7 @@ pub(crate) fn note(sky: Sky) {
     SKY.set(sky);
 }
 
-/// Keeps the tile of a worker known, then brings back what was there before.
+/// Keeps the tile of a worker known.
 pub(crate) struct TileGuard(Option<Tile>);
 
 impl Drop for TileGuard {

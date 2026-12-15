@@ -17,13 +17,13 @@ use std::time::{Duration, Instant};
 /// Which phase hook runs a task.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Stage {
-    /// P1, global tasks.
+    /// Global tasks.
     Global,
-    /// P3, tile tasks.
+    /// Tile tasks.
     World,
-    /// P4, entity tasks.
+    /// Entity tasks.
     Entities,
-    /// P6, main window tasks on the Server thread.
+    /// Main window tasks on the Server thread.
     MainWindow,
 }
 
@@ -50,7 +50,7 @@ pub struct Scheduler {
     geometry: TileGeometry,
     next: AtomicU64,
     tasks: Mutex<Vec<Task>>,
-    // Tile and entity tasks, run inside the lease of the tile they belong to.
+    // Tile and entity tasks.
     local: Mutex<Vec<Task>>,
     local_count: std::sync::atomic::AtomicUsize,
     jobs: Mutex<mpsc::Sender<Job>>,
@@ -72,7 +72,7 @@ impl Scheduler {
             std::thread::Builder::new()
                 .name(format!("magnetite-plugin-async-{i}"))
                 .spawn(move || {
-                    // The guard must drop before the job runs, so receiving happens in its own call.
+                    // The guard must drop before the job runs.
                     let next = || rx.lock().recv();
                     while let Ok(job) = next() {
                         job();
@@ -159,12 +159,12 @@ impl Scheduler {
         }
     }
 
-    /// True when tile or entity tasks wait, so the stage closures can skip the call otherwise.
+    /// True when tile or entity tasks wait.
     pub fn has_local_tasks(&self) -> bool {
         self.local_count.load(Ordering::Relaxed) > 0
     }
 
-    /// Runs the due tile tasks of one tile, or its entity tasks, on the worker holding the lease.
+    /// Runs the due tile tasks of one tile.
     pub fn run_lease_stage(
         &self,
         stage: Stage,

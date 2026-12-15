@@ -7,7 +7,7 @@ import java.util.UUID;
 import org.bukkit.configuration.serialization.SerializableAs;
 import org.jspecify.annotations.Nullable;
 
-/** The profile class Paper hands out, with its authlib handle. */
+/** The profile class Paper hands out. */
 @SerializableAs("PlayerProfile")
 public class CraftPlayerProfile extends MagnetitePlayerProfile {
 
@@ -41,7 +41,7 @@ public class CraftPlayerProfile extends MagnetitePlayerProfile {
         return new CraftPlayerProfile(profile);
     }
 
-    /** Returns a Paper profile of a game profile. Game profiles cannot change, so it is a copy. */
+    /** Returns a Paper profile of a game profile. Game profiles cannot change. */
     public static PlayerProfile asBukkitMirror(GameProfile profile) {
         return new CraftPlayerProfile(profile);
     }

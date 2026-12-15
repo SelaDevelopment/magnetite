@@ -1,4 +1,4 @@
-// The surface stage, vanilla material system with its extensions.
+// The surface stage.
 
 mod rules;
 
@@ -28,7 +28,7 @@ struct Column {
     bz: i32,
 }
 
-// Depths of one solid cell, what the material rules read.
+// Depths of one solid cell.
 #[derive(Clone, Copy)]
 struct Depths {
     above: i32,
@@ -45,7 +45,7 @@ struct Iceberg {
     height: i32,
 }
 
-// Block biomes of the chunk being filled, with the distinct ones for quick misses.
+// Block biomes of the chunk being filled.
 struct ColumnGetter<'a> {
     biomes: &'a ColumnBiomes,
     present: Vec<bool>,
@@ -215,7 +215,7 @@ impl SurfaceSystem {
         s >= self.water_first && s < self.water_end
     }
 
-    /// Fills a chunk from its noise columns in one pass, the material rules with carving and the extensions.
+    /// Fills a chunk from its noise columns in one pass.
     pub fn fill_chunk(
         &self,
         sampler: &mut SamplerContext,
@@ -227,7 +227,7 @@ impl SurfaceSystem {
         self.fill_chunk_with(sampler, noise, (grid, biomes, mask), None);
     }
 
-    /// Fills a chunk, with a block that stands in for the material rules and extensions when given.
+    /// Fills a chunk.
     pub fn fill_chunk_with(
         &self,
         sampler: &mut SamplerContext,

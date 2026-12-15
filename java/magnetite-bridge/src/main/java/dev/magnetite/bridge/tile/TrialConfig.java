@@ -18,7 +18,7 @@ import org.bukkit.loot.LootTable;
 import org.bukkit.spawner.TrialSpawnerConfiguration;
 import org.jspecify.annotations.Nullable;
 
-/** One of the two configs of a trial spawner, written into the spawner itself once it changes. */
+/** One of the two configs of a trial spawner. */
 final class TrialConfig implements TrialSpawnerConfiguration {
 
     private static final String NEXT = "spawn_data";
@@ -33,7 +33,7 @@ final class TrialConfig implements TrialSpawnerConfiguration {
         this.part = part;
     }
 
-    // The saved config, read from the registry when the spawner names one there.
+    // The saved config.
     private Map<String, Object> config() {
         if (!(tile.data().get(part) instanceof String id)) {
             return tile.peek(part);
@@ -66,7 +66,7 @@ final class TrialConfig implements TrialSpawnerConfiguration {
         return !all.isEmpty() && all.getFirst() instanceof Map<?, ?> entry ? entry.get("data") : null;
     }
 
-    // The only spawn left, so the next one is never replaced by another.
+    // The only spawn left.
     private void only(@Nullable Map<String, Object> spawn) {
         tile.put(NEXT, spawn);
         set(POTENTIALS, spawn == null ? new ArrayList<>()
@@ -190,7 +190,7 @@ final class TrialConfig implements TrialSpawnerConfiguration {
         return SpawnerEntries.read(list(POTENTIALS));
     }
 
-    // The saved rewards, the two of vanilla when the config names none.
+    // The saved rewards.
     private List<Object> rewards() {
         if (config().containsKey(REWARDS)) {
             return list(REWARDS);

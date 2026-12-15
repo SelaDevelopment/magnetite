@@ -436,7 +436,7 @@ fn commands_that_read_slots_roll_the_loot_of_a_chest() {
     let here = SlotOwner::Block(chest);
     let beside = [chest[0], chest[1], chest[2] + 2];
     run(&mut s, &format!("setblock {} minecraft:chest", at(beside)));
-    // Counting plain slots looks at no item, so the loot stays.
+    // Counting plain slots looks at no item.
     seal(&mut s, chest);
     let (n, out) = run(
         &mut s,
@@ -458,7 +458,7 @@ fn commands_that_read_slots_roll_the_loot_of_a_chest() {
         assert!(!sealed(&s, chest), "{line} {out}");
         assert!(filled(&s, here) > 1, "{line} {out}");
     }
-    // The copy holds what rolled, and a slot that is replaced leaves the rest of the loot.
+    // The copy holds what rolled.
     seal(&mut s, chest);
     let copy = format!(
         "item replace block {} container.* from block {} container.*",

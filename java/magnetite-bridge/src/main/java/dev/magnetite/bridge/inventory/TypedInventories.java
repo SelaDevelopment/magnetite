@@ -19,13 +19,13 @@ import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.view.AnvilView;
 import org.jspecify.annotations.Nullable;
 
-/** Narrow inventory interfaces such as FurnaceInventory over a plain inventory, with the fixed slots of each menu. */
+/** Narrow inventory interfaces such as FurnaceInventory over a plain inventory. */
 final class TypedInventories {
 
     private TypedInventories() {
     }
 
-    /** The view a narrowed inventory answers view values from, set once the view exists. */
+    /** The view a narrowed inventory answers view values from. */
     static final class Ref {
         volatile MenuViews.@Nullable Linked view;
     }
@@ -85,7 +85,7 @@ final class TypedInventories {
             return fallback(method);
         }
 
-        // The slot of a fixed slot accessor of this inventory type, minus one for others.
+        // The slot of a fixed slot accessor of this inventory type.
         private int slot(String name, int count) {
             boolean get = name.startsWith("get") && count == 0;
             boolean set = name.startsWith("set") && count == 1;
@@ -246,7 +246,7 @@ final class TypedInventories {
         return null;
     }
 
-    /** Narrows a plain inventory to a menu interface, or returns it when the interface is plain. */
+    /** Narrows a plain inventory to a menu interface. */
     static Inventory narrow(Inventory base, Class<? extends Inventory> type, @Nullable InventoryHolder holder, Ref ref) {
         if (type == Inventory.class || type.isInstance(base)) {
             return base;
@@ -256,7 +256,7 @@ final class TypedInventories {
         return type.cast(made);
     }
 
-    /** The plain inventory behind a narrowed one, or the inventory itself. */
+    /** The plain inventory behind a narrowed one. */
     static Inventory base(Inventory inv) {
         if (Proxy.isProxyClass(inv.getClass()) && Proxy.getInvocationHandler(inv) instanceof Handler h) {
             return h.base();

@@ -7,7 +7,7 @@ import org.bukkit.block.BlockType;
 import org.bukkit.block.data.BlockData;
 import org.jspecify.annotations.Nullable;
 
-/** Block data that knows only its block type, a proxy of the block data interface of that block. */
+/** Block data that knows only its block type. */
 final class MaterialBlockData implements InvocationHandler {
 
     private final Material material;

@@ -6,7 +6,7 @@ import org.bukkit.block.Biome;
 import org.bukkit.generator.BiomeProvider;
 import org.bukkit.generator.WorldInfo;
 
-/** The vanilla biomes of a world, what WorldInfo.vanillaBiomeProvider gives. */
+/** The vanilla biomes of a world. */
 public final class VanillaBiomes extends BiomeProvider {
 
     private final int world;

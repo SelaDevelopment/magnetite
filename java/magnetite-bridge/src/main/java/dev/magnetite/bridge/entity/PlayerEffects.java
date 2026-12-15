@@ -12,7 +12,7 @@ import java.util.List;
 import java.util.SequencedCollection;
 import net.kyori.adventure.key.Key;
 
-/** The post effect shaders of a player, kept by Rust and sent. */
+/** The post effect shaders of a player. */
 final class PlayerEffects implements PlayerPostEffects {
 
     private static final int POST_GET = 5;

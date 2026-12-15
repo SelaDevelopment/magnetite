@@ -22,7 +22,7 @@ import org.bukkit.Keyed;
 import org.bukkit.Sound;
 import org.jspecify.annotations.Nullable;
 
-/** Registry holders and holder sets, and the RegistrySetProvider service. */
+/** Registry holders and holder sets. */
 public final class RegistryHolders implements RegistrySetProvider {
 
     /** Creates the service. Called by the service loader. */
@@ -35,7 +35,7 @@ public final class RegistryHolders implements RegistrySetProvider {
         return new SetBuilder<>(registryKey);
     }
 
-    /** A holder of a key only, used before registries are bound. */
+    /** A holder of a key only. */
     record Transient<T extends RegistryElement.Buildable<T, E, ?>, E>(TypedKey<T> key)
             implements RegistryHolder.Reference<T, E> {
 
@@ -54,7 +54,7 @@ public final class RegistryHolders implements RegistrySetProvider {
             throw new IllegalStateException("Holder for " + key + " is not bound");
         }
 
-        // Equality is based only on the referenced key, see RegistryHolder.Reference.
+        // Equality is based only on the referenced key.
         @Override
         public boolean equals(@Nullable Object o) {
             return this == o || o instanceof RegistryHolder.Reference<?, ?> other && key.equals(other.key());
@@ -66,7 +66,7 @@ public final class RegistryHolders implements RegistrySetProvider {
         }
     }
 
-    /** A holder of a registered entry, its value read from the registry. */
+    /** A holder of a registered entry. */
     record Bound<T extends Keyed & RegistryElement.Buildable<T, E, ?>, E>(TypedKey<T> key)
             implements RegistryHolder.Reference<T, E> {
 
@@ -133,7 +133,7 @@ public final class RegistryHolders implements RegistrySetProvider {
 
         @Override
         public RegistryHolderSetBuilder<T, E, B> add(T value) {
-            // A registered value becomes a reference, others stay inline.
+            // A registered value becomes a reference.
             if (value instanceof InlineSound || value instanceof InlineDialog) {
                 holders.add(new Inline<>(registryKey, value));
             } else {

@@ -43,7 +43,7 @@ import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionType;
 import org.jspecify.annotations.Nullable;
 
-/** Unsafe values behind Bukkit getUnsafe, with legacy conversion mapping by name only. */
+/** Unsafe values behind Bukkit getUnsafe. */
 @SuppressWarnings({"deprecation", "removal"})
 public class MagnetiteUnsafe extends AbstractUnsafeValues {
 
@@ -53,7 +53,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
     /** Protocol version of the Minecraft release this build speaks. */
     public static final int PROTOCOL_VERSION = MinecraftVersion.PROTOCOL;
 
-    // Version 1 fallback ids for plugin made fake entities, far above the ids Rust hands out.
+    // Far above the ids Rust hands out.
     private static final AtomicInteger FAKE_ENTITY_IDS = new AtomicInteger(0x40000000);
 
     /** Creates the values. */
@@ -160,7 +160,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         return RegistryAccess.registryAccess().getRegistry(registry).get(key);
     }
 
-    // Items in their JSON and saved forms, through the Rust item code.
+    // Items in their JSON and saved forms.
 
     @Override
     public JsonObject serializeItemAsJson(ItemStack itemStack) {
@@ -307,7 +307,7 @@ public class MagnetiteUnsafe extends AbstractUnsafeValues {
         }
     }
 
-    // Advancements plugins load, kept in the bukkit data pack when persisted.
+    // Advancements plugins load.
 
     @Override
     public @Nullable Advancement loadAdvancement(Key key,

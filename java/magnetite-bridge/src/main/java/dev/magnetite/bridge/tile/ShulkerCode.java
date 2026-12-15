@@ -3,7 +3,7 @@ package dev.magnetite.bridge.tile;
 import org.bukkit.DyeColor;
 import org.jspecify.annotations.Nullable;
 
-/** The colour of a shulker box, which its block decides. */
+/** The colour of a shulker box. */
 final class ShulkerCode implements TileCode {
 
     @Override
@@ -11,7 +11,7 @@ final class ShulkerCode implements TileCode {
         return name.equals("getColor") ? dye(t.path(), "_shulker_box") : TileTypes.UNHANDLED;
     }
 
-    /** Returns the dye a block path starts with, or null for a path without one. */
+    /** Returns the dye a block path starts with. */
     static @Nullable DyeColor dye(String path, String rest) {
         for (DyeColor dye : DyeColor.values()) {
             if (path.equalsIgnoreCase(dye.name() + rest)) {

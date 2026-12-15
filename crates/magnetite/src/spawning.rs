@@ -1,4 +1,4 @@
-// Natural mob spawning, with caps shared by all tiles.
+// Natural mob spawning.
 
 use crate::entities::LeaseView;
 use groups::{Ctx, Group};
@@ -26,7 +26,7 @@ pub(crate) mod original;
 #[path = "spawn_rules.rs"]
 pub(crate) mod rules;
 
-/// Mob categories with a spawn cap, in vanilla order.
+/// Mob categories with a spawn cap.
 const CATEGORIES: [(&str, i32); 7] = [
     ("monster", 70),
     ("creature", 10),
@@ -39,25 +39,25 @@ const CATEGORIES: [(&str, i32); 7] = [
 const MONSTER: usize = 0;
 const CREATURE: usize = 1;
 const WATER_AMBIENT: usize = 6;
-/// Chunks a single player makes spawnable at most, vanilla magic number.
+/// Chunks a single player makes spawnable at most.
 const MAGIC_CHUNKS: i32 = 289;
 /// A chunk tries to spawn on one of this many ticks.
 const STRIDE: u64 = 4;
 /// Spawnable chunks checked for spawn cost biomes per tick at most.
 const COSTED_BUDGET: usize = 1024;
-/// Side of the player grid cells in blocks as a shift, the furthest distance a rule reads.
+/// Side of the player grid cells in blocks as a shift.
 const PLAYER_CELL: i32 = 7;
 
 fn category_of(kind: &EntityTypeInfo) -> Option<usize> {
     CATEGORIES.iter().position(|(n, _)| *n == kind.category)
 }
 
-/// Players a spawn rule measures against, by 128 block cell.
+/// Players a spawn rule measures against.
 #[derive(Default)]
 struct Players {
     cells: HashMap<(i32, i32), Vec<[f64; 3]>>,
     any: bool,
-    // World spawn block of this world, no mob spawns close to it.
+    // World spawn block of this world.
     respawn: Option<[i32; 3]>,
 }
 
@@ -78,7 +78,7 @@ impl Players {
         }
     }
 
-    // Squared distance to the nearest player, infinite past 128 blocks, none without players.
+    // Squared distance to the nearest player.
     fn nearest(&self, at: Vec3) -> Option<f64> {
         if !self.any {
             return None;
@@ -114,23 +114,23 @@ impl Players {
     }
 }
 
-/// Spawnable chunks whose biomes carry spawn costs, the only ones mob charges come from.
+/// Spawnable chunks whose biomes carry spawn costs.
 #[derive(Default)]
 struct Costed {
     active: HashSet<u64, IdBuild>,
     queue: VecDeque<ChunkPos>,
 }
 
-/// Caps and counts shared by every tile, changed atomically.
+/// Caps and counts shared by every tile.
 #[derive(Default)]
 pub(crate) struct SpawnState {
     counts: [AtomicI32; 7],
     pending: [AtomicI32; 7],
     spawnable: AtomicI32,
-    // Bit zero allows all mobs and bit one allows monsters, from the game rules.
+    // Bit zero allows all mobs and bit one allows monsters.
     rules: AtomicI32,
     chunks: RwLock<HashSet<u64, IdBuild>>,
-    // Player chunks behind the set, so a refresh only touches chunks that changed.
+    // Player chunks behind the set.
     cover: Mutex<crate::area::Coverage>,
     players: RwLock<Players>,
     sea: AtomicI32,
@@ -144,7 +144,7 @@ pub(crate) struct SpawnState {
     pub plugin: crate::host_level::PluginSpawn,
 }
 
-/// Ticks between spawn tries of a category, animals on their slow cycle.
+/// Ticks between spawn tries of a category.
 pub(crate) fn vanilla_ticks(cat: usize) -> u64 {
     if cat == CREATURE { 400 } else { 1 }
 }
@@ -250,7 +250,7 @@ impl SpawnState {
         self.chunks.read().contains(&chunk_key(c.x, c.z))
     }
 
-    // The biome zoom seed of a world seed, hashed once.
+    // The biome zoom seed of a world seed.
     fn zoom_seed(&self, seed: i64) -> i64 {
         let mut z = self.zoom.lock();
         match *z {
@@ -404,7 +404,7 @@ struct BiomeSpawns {
     costs: Vec<(u32, MobCost)>,
 }
 
-// A weighted spawn list, a misc type spawns a pig.
+// A weighted spawn list.
 fn spawn_list(v: &serde_json::Value) -> Vec<SpawnEntry> {
     v.as_array()
         .into_iter()
@@ -427,7 +427,7 @@ fn spawn_list(v: &serde_json::Value) -> Vec<SpawnEntry> {
         .collect()
 }
 
-// Spawn lists of a biome by network id, parsed once, every category and the spawn costs.
+// Spawn lists of a biome by network id.
 fn biome_spawns(biome: u32) -> Arc<BiomeSpawns> {
     static CACHE: OnceLock<RwLock<HashMap<u32, Arc<BiomeSpawns>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
@@ -493,7 +493,7 @@ fn block_tagged(state: u32, tag: &str) -> bool {
         .is_some_and(|v| v.contains(&id))
 }
 
-// Highest non air block of a column, the world surface heightmap less one.
+// Highest non air block of a column.
 fn surface(view: &LeaseView<'_, '_>, x: i32, z: i32) -> Option<i32> {
     let c = view.lease.chunk(ChunkPos::new(x >> 4, z >> 4)).ok()??;
     let top = c.sections.iter().rposition(|s| !s.is_empty())?;
@@ -517,7 +517,7 @@ fn blocks_building(kind: &EntityTypeInfo) -> bool {
         )
 }
 
-/// The world the natural spawner reads, a tile lease with the world facts.
+/// The world the natural spawner reads.
 struct NaturalLevel<'v, 'a, 'l> {
     view: &'v LeaseView<'a, 'l>,
     facts: Facts,
@@ -654,7 +654,7 @@ fn potential_change<'a>(
     potential * charge
 }
 
-/// Tries to spawn mobs in the chunks a tile owns, once per tick.
+/// Tries to spawn mobs in the chunks a tile owns.
 pub(crate) fn spawn_tile(
     view: &LeaseView<'_, '_>,
     lease: &TileLease<'_>,
@@ -694,7 +694,7 @@ pub(crate) fn spawn_tile(
             continue;
         }
         for cat in 0..CATEGORIES.len() {
-            // Animals spawn on a slow cycle, every category on the ticks per spawn plugins set.
+            // Animals spawn on a slow cycle.
             let every = state.plugin.ticks(cat);
             if every == 0 || (every > STRIDE && tick % every >= STRIDE) {
                 continue;
@@ -706,7 +706,7 @@ pub(crate) fn spawn_tile(
     }
 }
 
-// The spawn list at a spot, fortress enemies, structure overrides, then the biome.
+// The spawn list at a spot.
 fn mobs_at(level: &NaturalLevel<'_, '_, '_>, p: [i32; 3], cat: usize) -> Arc<[SpawnEntry]> {
     let get = |c: ChunkPos| level.view.lease.chunk(c).ok().flatten();
     if cat == MONSTER {
@@ -818,7 +818,7 @@ fn spawn_in_chunk(
     if magnetite_data::block_data::is_redstone_conductor(view.block(x, y, z)) {
         return;
     }
-    // A category the biome never spawns, with no structure around to change that, tries nothing.
+    // A category the biome never spawns.
     let structures = matches!(
         c.meta.structures.get("References"),
         Some(magnetite_nbt::Tag::Compound(r)) if !r.is_empty()
@@ -932,7 +932,7 @@ fn kept(e: &crate::game::GameEntity) -> bool {
 }
 
 impl crate::game::Game {
-    /// Refreshes the spawn caps at the start of the entity stage, then the spawn cost charges.
+    /// Refreshes the spawn caps at the start of the entity stage.
     pub(crate) fn begin_spawning(&self) {
         let mut all = Vec::new();
         let mut counted = Vec::new();
@@ -972,7 +972,7 @@ impl crate::game::Game {
         self.collect_charges(r.bool(rule::SPAWN_MOBS));
     }
 
-    // Keeps the spawnable chunks with spawn cost biomes, checking a few new chunks per tick.
+    // Keeps the spawnable chunks with spawn cost biomes.
     fn track_costed(&self, changes: Vec<(ChunkPos, bool)>) {
         let state = &self.mob_spawn;
         let mut costed = state.costed.lock();
@@ -999,7 +999,7 @@ impl crate::game::Game {
             if !chunk_costed(unsafe { cell.get() }) {
                 continue;
             }
-            // Zoomed biomes reach a little into the neighbours, so they join too.
+            // Zoomed biomes reach a little into the neighbours.
             for dx in -1..=1 {
                 for dz in -1..=1 {
                     let n = ChunkPos::new(c.x + dx, c.z + dz);
@@ -1016,7 +1016,7 @@ impl crate::game::Game {
         let state = &self.mob_spawn;
         let costed = state.costed.lock();
         let mut charges = Vec::new();
-        // Nothing spawns, so nothing reads the charges.
+        // Nothing spawns.
         if spawning && !costed.active.is_empty() {
             let zoom = state.zoom_seed(self.world_seed(self.dims.active));
             for &key in &costed.active {
@@ -1051,7 +1051,7 @@ impl crate::game::Game {
     }
 }
 
-/// One override of a structure, whether it covers the whole box and its list.
+/// One override of a structure.
 type Override = Option<(bool, Arc<[SpawnEntry]>)>;
 
 /// Spawn overrides of a structure by category.
@@ -1060,7 +1060,7 @@ struct StructureSpawns {
     lists: [Override; 7],
 }
 
-// Spawn lists structures override, by structure id and category, parsed once.
+// Spawn lists structures override.
 fn structure_lists(id: &str) -> Arc<StructureSpawns> {
     static CACHE: OnceLock<RwLock<HashMap<String, Arc<StructureSpawns>>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
@@ -1153,7 +1153,7 @@ fn structure_at<'c>(
     None
 }
 
-// A structure the filter accepts holds a block, by its pieces or its whole box.
+// A structure the filter accepts holds a block.
 fn structure_hit<'c>(
     get: &dyn Fn(ChunkPos) -> Option<&'c Chunk>,
     p: [i32; 3],

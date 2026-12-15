@@ -20,7 +20,7 @@ public interface TileService {
     /** Returns the tile containing a location. */
     Tile tileAt(Location location);
 
-    /** Returns the tile that owns an entity, by its last published position. */
+    /** Returns the tile that owns an entity. */
     Tile tileOf(Entity entity);
 
     /** Tells whether the current thread holds a lease covering a location. */

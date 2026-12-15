@@ -7,7 +7,7 @@ import dev.magnetite.bridge.tile.TileTypes;
 import java.util.Map;
 import org.jspecify.annotations.Nullable;
 
-/** Block entity data of a state, read on first use and written back by update. */
+/** Block entity data of a state. */
 final class TileStates {
 
     // The answer for a position without a block entity.
@@ -24,7 +24,7 @@ final class TileStates {
     private boolean dirty;
     private boolean replace;
 
-    /** Starts with the block entity type of the block, whose data is only in the world when it is placed. */
+    /** Starts with the block entity type of the block. */
     TileStates(int world, int x, int y, int z, @Nullable String kind, boolean placed) {
         this.world = world;
         this.at = new int[] {x, y, z};
@@ -58,7 +58,7 @@ final class TileStates {
         }
     }
 
-    // Copies the fields the plugin changed or removed onto the current data, the rest stays.
+    // Copies the fields the plugin changed or removed onto the current data.
     @SuppressWarnings("unchecked")
     private static void merge(Map<String, Object> fresh, Map<String, Object> before, Map<String, Object> edited) {
         before.keySet().stream().filter(key -> !edited.containsKey(key)).forEach(fresh::remove);
@@ -76,7 +76,7 @@ final class TileStates {
         });
     }
 
-    /** Writes changed data back to the block entity, or all of it to a block that was another one before. */
+    /** Writes changed data back to the block entity. */
     void flush(@Nullable String now, boolean whole) {
         if (kind == null || !kind.equals(now) || !dirty && !whole) {
             return;
@@ -118,25 +118,25 @@ final class TileStates {
         to.original = Nbt.decodeCompound(Nbt.encode(original));
     }
 
-    /** Copies the data to a state of another block, whose update then writes all of it. */
+    /** Copies the data to a state of another block. */
     void copyMoved(TileStates to) {
         copyInto(to);
         to.replace = true;
         to.dirty = to.kind != null;
     }
 
-    /** Reads the block entity data now, so later changes of the block do not reach the state. */
+    /** Reads the block entity data now. */
     void capture() {
         load();
     }
 
-    /** Returns the block entity data, read on first use, for callers that change it. */
+    /** Returns the block entity data. */
     Map<String, Object> data() {
         load();
         return data;
     }
 
-    /** Marks the data changed, so the next update writes it. */
+    /** Marks the data changed. */
     void changed() {
         dirty = true;
     }
@@ -151,7 +151,7 @@ final class TileStates {
         return Nbt.encode(data());
     }
 
-    /** Takes the data read with a block entity list, so no host call is needed. */
+    /** Takes the data read with a block entity list. */
     void preload(String type, byte[] nbt) {
         loaded = true;
         kind = type;

@@ -41,7 +41,7 @@ struct ErrorReply {
     error_message: Option<String>,
 }
 
-/// Finds accounts by name and their signed properties like authlib, by unauthenticated GET.
+/// Finds accounts by name and their signed properties like authlib.
 #[derive(Clone)]
 pub struct ProfileRepository {
     http: reqwest::Client,
@@ -55,7 +55,7 @@ impl ProfileRepository {
         Self::at(PROFILE_BY_NAME_URL)
     }
 
-    /// A service at a URL whose name placeholder is filled in, for tests with a local responder.
+    /// A service at a URL whose name placeholder is filled in.
     pub fn at(url: &str) -> Self {
         let http = reqwest::Client::builder()
             .user_agent("magnetite")
@@ -70,7 +70,7 @@ impl ProfileRepository {
         }
     }
 
-    /// The same service with the session server at a URL with its profileId filled in, for tests.
+    /// The same service with the session server at a URL with its profileId filled in.
     pub fn with_session(mut self, url: &str) -> Self {
         self.session_url = url.to_owned();
         self
@@ -129,7 +129,7 @@ impl ProfileRepository {
         }))
     }
 
-    /// The UUID and canonical name of an account by name. None when missing or failed, and logged.
+    /// The UUID and canonical name of an account by name. None when missing or failed.
     pub async fn find_profile_by_name(&self, name: &str) -> Option<(Uuid, String)> {
         match self.fetch(name).await {
             Ok(found) => found,

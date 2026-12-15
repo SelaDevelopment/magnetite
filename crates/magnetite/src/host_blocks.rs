@@ -6,7 +6,7 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::{Compound, Tag};
 use magnetite_world::BlockEntity;
 
-/// Op 18, the sound group of a block state.
+/// The sound group of a block state.
 pub(crate) fn sound(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let state = u32::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
     if state >= magnetite_data::blocks::STATE_COUNT {
@@ -23,7 +23,7 @@ pub(crate) fn sound(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i3
     Ok(())
 }
 
-/// Op 19, the collision boxes of a block state.
+/// The collision boxes of a block state.
 pub(crate) fn shape(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i32> {
     let state = u32::try_from(r.int().ok_or(-1)?).map_err(|_| -1)?;
     let boxes = magnetite_data::blocks::collision_boxes(state);
@@ -37,7 +37,7 @@ pub(crate) fn shape(r: &mut WireReader<'_>, w: &mut WireWriter) -> Result<(), i3
 }
 
 impl GameHost {
-    /// Op 20, the block entity at a position as its type and network NBT.
+    /// The block entity at a position as its type and network NBT.
     pub(crate) fn block_entity_get(
         &self,
         dim: u8,
@@ -53,7 +53,7 @@ impl GameHost {
     }
 }
 
-/// Op 21, queues new data for the block entity at a position.
+/// Queues new data for the block entity at a position.
 pub(crate) fn entity_set(dim: u8, r: &mut WireReader<'_>) -> Result<Pending, i32> {
     let pos = [r.int().ok_or(-1)?, r.int().ok_or(-1)?, r.int().ok_or(-1)?];
     let kind = r.str().ok_or(-1)?.to_owned();

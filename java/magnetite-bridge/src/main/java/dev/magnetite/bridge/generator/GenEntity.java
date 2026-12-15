@@ -35,7 +35,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** An entity a block populator spawned into a limited region, saved data until final. */
+/** An entity a block populator spawned into a limited region. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class GenEntity implements InvocationHandler {
 
@@ -43,7 +43,7 @@ public final class GenEntity implements InvocationHandler {
     private final EntityType type;
     private final RegionStore.Saved saved;
     private @Nullable MagnetitePersistentDataContainer pdc;
-    // The entity in the world once an unspawned entity was added, every call goes there.
+    // The entity in the world once an unspawned entity was added.
     private volatile @Nullable Entity live;
 
     /** Where an entity that is not in a world yet belongs. */
@@ -61,7 +61,7 @@ public final class GenEntity implements InvocationHandler {
         this.saved = saved;
     }
 
-    /** Wraps saved data as an entity of its type, null for an unknown type. */
+    /** Wraps saved data as an entity of its type. */
     static @Nullable Entity of(GenLimitedRegion region, RegionStore.Saved saved) {
         return of(new Home() {
             @Override
@@ -87,7 +87,7 @@ public final class GenEntity implements InvocationHandler {
         return (Entity) Proxy.newProxyInstance(Entity.class.getClassLoader(), new Class<?>[] {shape}, handler);
     }
 
-    /** Finds an entity type by key, null when unknown. */
+    /** Finds an entity type by key. */
     static @Nullable EntityType typeOf(NamespacedKey key) {
         for (EntityType t : EntityType.values()) {
             if (t != EntityType.UNKNOWN && t.getKey().equals(key)) {
@@ -110,7 +110,7 @@ public final class GenEntity implements InvocationHandler {
         return new RegionStore.Saved(data);
     }
 
-    /** Returns the saved data behind an entity of this kind, null for other entities. */
+    /** Returns the saved data behind an entity of this kind. */
     static RegionStore.@Nullable Saved savedOf(Object entity) {
         return Proxy.isProxyClass(entity.getClass()) && Proxy.getInvocationHandler(entity) instanceof GenEntity g
                 ? g.saved : null;
@@ -632,7 +632,7 @@ public final class GenEntity implements InvocationHandler {
         }
     }
 
-    /** Makes an entity in no world yet, adding it spawns it there. */
+    /** Makes an entity in no world yet. */
     public static Entity unspawned(World world, EntityType type, Location at) {
         Entity e = of(new Unspawned(world), fresh(type, at));
         if (e == null) {
@@ -652,7 +652,7 @@ public final class GenEntity implements InvocationHandler {
                 && g.region instanceof Unspawned && g.live == null;
     }
 
-    /** Copies the saved data of an entity no world holds yet, null for other objects. */
+    /** Copies the saved data of an entity no world holds yet. */
     public static @Nullable Map<String, Object> dataOf(Object entity) {
         if (!isUnspawned(entity)) {
             return null;
@@ -670,7 +670,7 @@ public final class GenEntity implements InvocationHandler {
         return g.spawnIn(world);
     }
 
-    // Spawns the saved data in a world, then sets the equipment a plugin gave it meanwhile.
+    // Spawns the saved data in a world.
     private synchronized @Nullable Entity spawnIn(World world) {
         Entity now = live;
         if (now != null) {

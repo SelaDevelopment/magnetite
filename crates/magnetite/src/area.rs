@@ -4,7 +4,7 @@ use magnetite_lattice::TilePos;
 use magnetite_world::ChunkPos;
 use std::collections::{HashMap, HashSet};
 
-/// Chunks within a square radius of some centers, updated by the difference to the last call.
+/// Chunks within a square radius of some centers.
 #[derive(Default)]
 pub(crate) struct Coverage {
     // Distinct centers with their radius.
@@ -58,7 +58,7 @@ pub(crate) struct SimArea {
 }
 
 impl SimArea {
-    /// Moves the simulated area to new centers, editing the live set of simulated chunks.
+    /// Moves the simulated area to new centers.
     pub fn update(
         &mut self,
         centers: impl IntoIterator<Item = (ChunkPos, i32)>,
@@ -88,7 +88,7 @@ impl SimArea {
     }
 }
 
-/// View centers of one world bucketed by area, rebuilt when the tick or world changes.
+/// View centers of one world bucketed by area.
 pub(crate) struct ViewGrid {
     /// Tick and world the grid was built for.
     pub key: (u64, u8),
@@ -97,7 +97,7 @@ pub(crate) struct ViewGrid {
 }
 
 impl ViewGrid {
-    /// Grid of view ids by center, with the largest view distance among them.
+    /// Grid of view ids by center.
     pub fn new(key: (u64, u8), views: impl IntoIterator<Item = (i32, ChunkPos, i32)>) -> Self {
         let views: Vec<(i32, ChunkPos, i32)> = views.into_iter().collect();
         // Cells as wide as the largest view distance keep every viewer in the eight cells around.
@@ -131,7 +131,7 @@ fn square(c: ChunkPos, r: i32) -> impl Iterator<Item = ChunkPos> {
     (-r..=r).flat_map(move |dx| (-r..=r).map(move |dz| ChunkPos::new(c.x + dx, c.z + dz)))
 }
 
-/// Centers bucketed by area, to ask whether a chunk is near any of them.
+/// Centers bucketed by area.
 pub(crate) struct Near {
     cell: i32,
     radius: i32,
@@ -171,7 +171,7 @@ impl Near {
 }
 
 impl crate::game::Game {
-    /// Players of the active world who have a chunk loaded, found through the view grid.
+    /// Players of the active world who have a chunk loaded.
     pub(crate) fn chunk_viewers(&self, p: ChunkPos) -> impl Iterator<Item = &crate::view::View> {
         let dim = self.dims.active;
         let ids = {

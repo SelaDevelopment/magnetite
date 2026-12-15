@@ -12,7 +12,7 @@ use magnetite_data::blocks;
 // Shared flag bit of a swimming entity.
 const SWIMMING: u8 = 4;
 
-// DrownedGoToBeachGoal, a move to block goal over a short way.
+// A move to block goal over a short way.
 const BEACH: Walk = Walk {
     speed: 1.0,
     range: 8,
@@ -48,7 +48,7 @@ pub(crate) enum DrownedGoal {
 }
 
 impl DrownedGoal {
-    /// The goals with their priority and whether they walk, in vanilla order.
+    /// The goals with their priority and whether they walk.
     pub(crate) fn all() -> [(i32, bool, Self); 4] {
         let wanted = Vec3::ZERO;
         [
@@ -74,7 +74,7 @@ impl DrownedGoal {
         }
     }
 
-    /// The vanilla class name, for the goal selector debug value.
+    /// The vanilla class name.
     pub(crate) fn debug_name(&self) -> &'static str {
         match self {
             DrownedGoal::GoToWater { .. } => "DrownedGoToWaterGoal",
@@ -90,7 +90,7 @@ pub(crate) fn bright_outside(dim: u8, level: &impl Level) -> bool {
     level.is_day() && !magnetite_data::dims::type_of(dim).fixed_time
 }
 
-/// True when a drowned may hunt an entity, by day only one in the water.
+/// True when a drowned may hunt an entity.
 pub(crate) fn ok_target(dim: u8, level: &impl Level, target: i32) -> bool {
     !bright_outside(dim, level) || level.in_water(target)
 }
@@ -302,7 +302,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True while a drowned swims freely, toward land or prey in the water.
+    /// True while a drowned swims freely.
     pub(crate) fn drowned_wants_to_swim(&self, level: &impl Level) -> bool {
         self.searching_for_land()
             || self

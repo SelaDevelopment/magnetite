@@ -5,7 +5,7 @@ use magnetite_entity::{Rng, Vec3, entity_rng, new_mob, spawned};
 use magnetite_nbt::{Compound, Tag};
 use std::path::{Path, PathBuf};
 
-/// Timers of the wandering trader spawner, saved.
+/// Timers of the wandering trader spawner.
 pub(crate) struct TraderSpawner {
     loaded: bool,
     dirty: bool,
@@ -46,7 +46,7 @@ impl TraderSpawner {
         self.spawn_chance = int("spawn_chance", 25);
     }
 
-    /// The path and contents to write, none when nothing changed since the last save.
+    /// The path and contents to write.
     pub(crate) fn take_save(&mut self, root: &Path) -> Option<(PathBuf, Compound)> {
         if !self.dirty {
             return None;
@@ -98,7 +98,7 @@ pub(crate) fn tick(game: &mut Game) {
     }
 }
 
-// Highest block that stops movement or holds fluid, leaves aside.
+// Highest block that stops movement or holds fluid.
 fn surface(game: &Game, x: i32, z: i32) -> i32 {
     let (min_y, max_y) = magnetite_data::dims::y_range(game.dims.active);
     for y in (min_y..=max_y).rev() {

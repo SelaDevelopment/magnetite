@@ -17,7 +17,7 @@ import org.bukkit.permissions.PermissionAttachmentInfo;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** The console sender. Messages go to the server log, it is always op. */
+/** The console sender. Messages go to the server log. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteConsole extends AbstractConsoleSender {
 
@@ -52,7 +52,7 @@ public final class MagnetiteConsole extends AbstractConsoleSender {
         this.logger = logger;
     }
 
-    // Built on first use, since PermissibleBase needs the Bukkit server to be installed.
+    // Built on first use.
     private PermissibleBase perms() {
         PermissibleBase p = permissions;
         if (p == null) {

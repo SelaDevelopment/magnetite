@@ -9,7 +9,7 @@ import net.kyori.adventure.text.Component;
 import org.bukkit.event.player.PlayerBedEnterEvent.BedEnterResult;
 import org.jspecify.annotations.Nullable;
 
-/** A try to sleep in a bed, with the result as Rust numbers it. */
+/** A try to sleep in a bed. */
 record BedTry(BedEnterResult result, BedRuleResult canSetSpawn, @Nullable Component errorMessage)
         implements BedEnterAction {
 

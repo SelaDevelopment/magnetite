@@ -4,7 +4,7 @@ use crate::selector::Source;
 use crate::server::Server;
 use serde_json::Value;
 
-/// An evaluation failed, the text is what the arithmetic error said.
+/// An evaluation failed.
 pub type NumResult<T> = Result<T, String>;
 
 /// Small random source for providers.
@@ -47,7 +47,7 @@ impl Rng {
     }
 }
 
-/// What a provider can look at, the command source stands for the loot context.
+/// What a provider can look at.
 pub struct Cx<'a> {
     /// The game.
     pub server: &'a dyn Server,
@@ -55,7 +55,7 @@ pub struct Cx<'a> {
     pub source: &'a Source,
     /// Random numbers.
     pub rng: Rng,
-    /// Enchantment level of the context, none outside enchantments.
+    /// Enchantment level of the context.
     pub enchant_level: Option<i32>,
     depth: u32,
 }
@@ -109,7 +109,7 @@ fn java_round(v: f32) -> f32 {
     }
 }
 
-// The type of a provider object, a bare number is a constant.
+// The type of a provider object.
 fn kind(v: &Value) -> Option<&str> {
     v.get("type").and_then(Value::as_str).map(short)
 }

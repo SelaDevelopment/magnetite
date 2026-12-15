@@ -8,7 +8,7 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 import org.jspecify.annotations.Nullable;
 
-/** Inventories of container blocks, live mirrors of the block entity Items list in Rust. */
+/** Inventories of container blocks. */
 public final class BlockInventories {
 
     private BlockInventories() {
@@ -51,7 +51,7 @@ public final class BlockInventories {
         }
     }
 
-    /** The slots of one half of a double chest, or all of a single one. */
+    /** The slots of one half of a double chest. */
     private record Half(Mirror all, boolean left) implements SlotStore.Mirror {
 
         private static final int SIZE = 27;
@@ -90,13 +90,13 @@ public final class BlockInventories {
         }
     }
 
-    /** Opens the inventory of one chest block, the left half holds the second part of a double chest. */
+    /** Opens the inventory of one chest block. */
     static Inventory half(int world, int x, int y, int z, boolean left, @Nullable InventoryHolder holder) {
         return new MagnetiteInventory(holder, InventoryType.CHEST,
                 new SlotStore(Half.SIZE, new Half(new Mirror(world, x, y, z), left)));
     }
 
-    /** Returns the inventory type of a container block entity, null for other block entities. */
+    /** Returns the inventory type of a container block entity. */
     static @Nullable InventoryType typeOf(String kind) {
         return switch (kind.replace("minecraft:", "")) {
             case "chest", "trapped_chest" -> InventoryType.CHEST;

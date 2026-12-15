@@ -16,16 +16,16 @@ use std::sync::{Arc, Mutex, OnceLock};
 /// Ticks between the item spawners of an ominous spawner.
 const ITEM_SPAWNER_TICKS: i64 = 160;
 
-/// Farthest a tracked mob may stray, a block distance like MAX_MOB_TRACKING_DISTANCE.
+/// Farthest a tracked mob may stray.
 const MOB_TRACK_RANGE: i64 = 47;
 
-/// Game time of the last tick, a spawner that missed ticks looks its mobs up by uuid again.
+/// Game time of the last tick.
 const TICKED: &str = "mm_ticked";
 
-/// Ids the tracked mobs had when last seen, in the order of current_mobs.
+/// Ids the tracked mobs had when last seen.
 const MOB_IDS: &str = "mm_mob_ids";
 
-/// Equipment slots by vanilla name, in the order of their indices.
+/// Equipment slots by vanilla name.
 const SLOTS: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
@@ -66,7 +66,7 @@ struct Config {
 }
 
 impl Config {
-    // A config written inline or read from the registry, both in their saved form.
+    // A config written inline or read from the registry.
     fn of(c: &Compound) -> Config {
         let f = |k: &str, d: f32| num(c.get(k)).map_or(d, |x| x as f32);
         let potentials = weighted(c.get("spawn_potentials"))
@@ -100,7 +100,7 @@ impl Config {
         }
     }
 
-    // A registry config by id, read once.
+    // A registry config by id.
     fn named(id: &str) -> Arc<Config> {
         static CACHE: OnceLock<Mutex<HashMap<String, Arc<Config>>>> = OnceLock::new();
         let mut map = CACHE
@@ -120,7 +120,7 @@ impl Config {
         (self.simultaneous + self.simultaneous_per_player * extra as f32).floor() as usize
     }
 
-    // This config written inline with one entry to spawn, leaving out defaults.
+    // This config written inline with one entry to spawn.
     fn with_spawning(&self, entry: &Compound) -> Compound {
         let mut c = Compound::new();
         if self.spawn_range != 4 {
@@ -183,7 +183,7 @@ impl Config {
     }
 }
 
-/// A trial spawner config of the registry in its saved form, empty when there is none.
+/// A trial spawner config of the registry in its saved form.
 pub fn trial_config(id: &str) -> Compound {
     let path = id.strip_prefix("minecraft:").unwrap_or(id);
     let file = format!("trial_spawner/{path}.json");
@@ -316,7 +316,7 @@ fn json_to_nbt(v: &Value) -> Tag {
     }
 }
 
-// A light range of custom spawn rules, a number, a pair or min and max, all light without one.
+// A light range of custom spawn rules.
 fn light_range(t: Option<&Tag>) -> (i32, i32) {
     let int = |t: &Tag| t.as_i64().map(|v| v as i32);
     let range = match t {
@@ -461,7 +461,7 @@ impl Data {
         self.reset_statistics();
     }
 
-    // The mob the spawner shows and spawns next, picked when missing.
+    // The mob the spawner shows and spawns next.
     fn next_spawn_data(&mut self, level: &mut dyn Level, cfg: &Config) -> &Compound {
         if self.spawn_data.is_none() {
             let data = pick(&cfg.potentials, level).cloned().unwrap_or_else(|| {
@@ -487,7 +487,7 @@ impl Data {
         named || !cfg.potentials.is_empty()
     }
 
-    // Drops mobs that are gone, dead, in another world or too far.
+    // Drops mobs that are gone.
     fn untrack(&mut self, level: &dyn Level, pos: Pos, fresh: bool) -> (bool, Vec<TrackedEntity>) {
         let lookup: Vec<u128> = self
             .mobs
@@ -542,7 +542,7 @@ fn set_state(level: &mut dyn Level, pos: Pos, name: &str) {
     }
 }
 
-/// Packed block position, for the detection throttle.
+/// Packed block position.
 fn as_long(pos: Pos) -> i64 {
     ((pos[0] as i64 & 0x3ff_ffff) << 38)
         | (pos[1] as i64 & 0xfff)
@@ -637,7 +637,7 @@ fn detect(level: &dyn Level, pos: Pos, range: f64, sight: bool) -> Vec<(i32, Pla
         .collect()
 }
 
-// The player that makes a spawner ominous, trial omen first.
+// The player that makes a spawner ominous.
 fn ominous_player(seen: &[(i32, PlayerFacts)]) -> Option<(i32, PlayerFacts)> {
     seen.iter()
         .find(|(_, f)| f.trial_omen)
@@ -645,7 +645,7 @@ fn ominous_player(seen: &[(i32, PlayerFacts)]) -> Option<(i32, PlayerFacts)> {
         .copied()
 }
 
-// One spawner tick, the state it is in and what it holds.
+// One spawner tick.
 struct Tick<'a> {
     pos: Pos,
     now: i64,
@@ -799,7 +799,7 @@ impl Tick<'_> {
                 }
             }
             _ => {
-                // Cooldown, only an omen wakes the spawner before it ends.
+                // Cooldown.
                 self.detect_players(level);
                 if !self.data.players.is_empty() {
                     self.data.total = 0;
@@ -818,7 +818,7 @@ impl Tick<'_> {
         }
     }
 
-    // The active state, waves of mobs until the total is spawned and all of them are gone.
+    // The active state.
     fn active(&mut self, level: &mut dyn Level) -> &'static str {
         // The mode at the start of the tick sets the wave numbers.
         let was_ominous = self.ominous;
@@ -1061,7 +1061,7 @@ pub fn tick_trial_spawner(level: &mut dyn Level, pos: Pos) {
     let cur = state::prop(s, "trial_spawner_state").unwrap_or("inactive");
     let full = FullConfig::of(&be);
     let mut data = Data::load(&be);
-    // A spawner that missed a tick, finds its mobs by uuid again.
+    // A spawner that missed a tick.
     let fresh = be.data.get(TICKED).and_then(Tag::as_i64) != Some(now - 1);
     let (lost, mobs) = data.untrack(level, pos, fresh);
     if lost {
@@ -1092,7 +1092,7 @@ pub fn tick_trial_spawner(level: &mut dyn Level, pos: Pos) {
     }
 }
 
-// Items an ominous spawner drops, weighted by count, seeded by world seed and a coarse position.
+// Items an ominous spawner drops.
 fn dispensing(level: &mut dyn Level, table: &str, pos: Pos) -> Vec<(ItemStack, i32)> {
     let coarse = [
         (pos[0] as f32 / 30.0).floor() as i32,
@@ -1159,7 +1159,7 @@ fn clip_up(level: &dyn Level, from: [f64; 3], to_y: f64) -> Pos {
 // Players a vault remembers at most.
 const MAX_REWARDED: usize = 128;
 
-// Key and loot table of a vault, the saved config goes before the usual ones of its kind.
+// Key and loot table of a vault.
 fn vault_config(be: &BlockEntity, ominous: bool) -> (ItemStack, String) {
     let config = be.data.get("config").and_then(Tag::as_compound);
     let (key, table) = if ominous {

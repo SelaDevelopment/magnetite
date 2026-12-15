@@ -17,7 +17,7 @@ import org.bukkit.entity.EntitySnapshot;
 import org.bukkit.entity.EntityType;
 import org.jspecify.annotations.Nullable;
 
-/** The saved data of an entity with passengers but no uuids, so a copy gets fresh uuids. */
+/** The saved data of an entity with passengers but no uuids. */
 public final class MagnetiteEntitySnapshot implements EntitySnapshot {
 
     private static final Pattern PLAIN_KEY = Pattern.compile("[A-Za-z0-9._+-]+");
@@ -32,7 +32,7 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         this.data = data;
     }
 
-    /** Saves a live entity, where players and passengers have no data of their own. */
+    /** Saves a live entity. */
     static @Nullable EntitySnapshot of(int entityId, EntityType type) {
         HostCall.Result r = HostCall.call(HostCall.MOB_DATA, 0, new Wire.Writer().i32(entityId).toBytes());
         if (!r.ok()) {
@@ -45,7 +45,7 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         return new MagnetiteEntitySnapshot(type, kind, data);
     }
 
-    /** Wraps saved entity data that names its type, such as a spawner entity. */
+    /** Wraps saved entity data that names its type. */
     public static @Nullable MagnetiteEntitySnapshot fromTag(Map<String, Object> tag) {
         if (!(tag.get("id") instanceof String id)) {
             return null;
@@ -68,7 +68,7 @@ public final class MagnetiteEntitySnapshot implements EntitySnapshot {
         return out;
     }
 
-    // Drops the uuids of the entity and every passenger, so copies get their own.
+    // Drops the uuids of the entity and every passenger.
     @SuppressWarnings("unchecked")
     private static void forget(Map<String, Object> tag) {
         tag.remove("UUID");

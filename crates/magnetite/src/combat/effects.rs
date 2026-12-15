@@ -299,7 +299,7 @@ fn particles(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     let Some(name) = p.get("type").and_then(Value::as_str) else {
         return;
     };
-    // Particles with options are left out, they need more than a name.
+    // Particles with options are left out.
     if p.len() > 1 || magnetite_data::registries::PARTICLE_TYPE.id(name).is_none() {
         return;
     }
@@ -569,7 +569,7 @@ fn replace_block(game: &mut Game, effect: &Value, f: &Fired, rng: &mut Rng) {
     }
 }
 
-// Block ids of a block holder set, a tag, a list or one block.
+// Block ids of a block holder set.
 fn block_ids(v: &Value) -> Vec<u32> {
     names("block", Some(v))
         .iter()

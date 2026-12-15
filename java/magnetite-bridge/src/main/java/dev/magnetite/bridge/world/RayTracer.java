@@ -86,7 +86,7 @@ final class RayTracer {
         return null;
     }
 
-    // The boxes of the shape mode, with fluids as full cubes when the mode asks.
+    // The boxes of the shape mode.
     private static List<BoundingBox> boxes(BlockData data, int state, FluidCollisionMode fluids, int mode, int x,
             int y, int z) {
         Material type = data.getMaterial();

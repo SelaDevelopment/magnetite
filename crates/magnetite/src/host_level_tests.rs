@@ -1,4 +1,4 @@
-// Host operations of the general World, Block and Chunk API, called as the bridge calls them.
+// Host operations of the general World, Block and Chunk API.
 
 use crate::game::test_server::TestServer;
 use magnetite_jvm::wire::{WireReader, WireWriter};
@@ -80,7 +80,7 @@ fn spawner_op_checks_players_restarts_timers_and_saves_items() {
         assert_eq!(back.get("MinSpawnDelay").and_then(Tag::as_i64), Some(100));
     }
 
-    // An item is saved like an item entity holds it, air is refused.
+    // An item is saved like an item entity holds it.
     let encode = |stack: &magnetite_protocol::types::ItemStack| {
         use magnetite_protocol::Encode;
         let mut bytes = Vec::new();
@@ -208,7 +208,7 @@ fn block_facts_follow_the_vanilla_block_properties() {
     assert!(f("minecraft:short_grass").1 & COLLISION == 0);
     assert!(f("minecraft:glass").1 & OCCLUDING == 0);
     assert_eq!(f("minecraft:bedrock").0[0], -1.0);
-    // Obsidian blocks, leaves break and glazed terracotta only pushes, in vanilla order.
+    // Obsidian blocks, leaves break and glazed terracotta only pushes.
     assert_eq!(f("minecraft:obsidian").2, 3);
     assert_eq!(f("minecraft:oak_leaves").2, 2);
     assert_eq!(f("minecraft:white_glazed_terracotta").2, 1);
@@ -233,7 +233,7 @@ fn block_queries_read_power_placement_tools_suffocation_and_climate() {
         let mut r = WireReader::new(&out);
         [0; 5].map(|_| r.int().expect("int"))
     };
-    // A redstone block powers the stone weakly, so it is indirectly powered at full strength.
+    // A redstone block powers the stone weakly.
     assert_eq!(power(&mut s, 6), [0, 1, 0, 1, 15]);
     // Which is none.
     assert_eq!(power(&mut s, 5), [0, 1, 0, 0, 0]);
@@ -417,7 +417,7 @@ fn lightning_explosions_and_level_events_reach_the_world() {
         .expect("the bolt joined the world");
     assert_eq!(e.kind.name, "minecraft:lightning_bolt");
 
-    // Blocks around the centre break only with blocks on, and the result says it ran.
+    // Blocks around the centre break only with blocks on.
     let c = [at[0] + 10, at[1] + 1, at[2] + 10];
     for dx in -1..=1 {
         set(&mut s, [c[0] + dx, c[1], c[2]], "dirt");
@@ -460,7 +460,7 @@ fn lightning_explosions_and_level_events_reach_the_world() {
         .expect("level event");
     };
     event(&mut s, 1505, at, 15, 64.0, -1, "");
-    // A player out of range sees nothing, one aimed at gets it anyway.
+    // A player out of range sees nothing.
     event(&mut s, 1500, [at[0] + 500, at[1], at[2]], 1, 16.0, -1, "");
     event(&mut s, 1010, at, 0, -1.0, id, "minecraft:cat");
     let events: Vec<(i32, i32)> = s
@@ -529,7 +529,7 @@ fn chunks_take_forced_flags_tickets_unloads_and_saved_fields() {
     let mut r = WireReader::new(&list);
     assert_eq!(r.int(), Some(1));
     assert_eq!([r.int(), r.int()], [Some(far[0]), Some(far[1])]);
-    // A forced chunk does not unload, a freed one does.
+    // A forced chunk does not unload.
     assert_eq!(int(&chunk_call(&mut s, true, UNLOAD, far, &yes)), 0);
     chunk_call(&mut s, true, SET_FORCED, far, &no);
     assert_eq!(int(&chunk_call(&mut s, true, UNLOAD, far, &yes)), 1);
@@ -538,7 +538,7 @@ fn chunks_take_forced_flags_tickets_unloads_and_saved_fields() {
     let home = [at[0] >> 4, at[2] >> 4];
     assert_eq!(int(&chunk_call(&mut s, true, UNLOAD, home, &yes)), 0);
 
-    // Plugin tickets load the chunk and two rings, and leave with their plugin.
+    // Plugin tickets load the chunk and two rings.
     let t = [far[0] + 10, far[1]];
     assert_eq!(int(&chunk_call(&mut s, false, TICKET_ADD, t, &demo)), 1);
     assert_eq!(
@@ -703,7 +703,7 @@ fn lightning_finds_rods_topping_their_column_and_points_of_interest() {
         spot(&mut s, super::world::LIGHTNING_ROD, at),
         Some([rod[0], rod[1] + 1, rod[2]])
     );
-    // A storm near the rod strikes it, far away it strikes the top of the column.
+    // A storm near the rod strikes it.
     assert_eq!(
         spot(
             &mut s,
@@ -758,7 +758,7 @@ fn forceload_works_on_the_dimension_of_its_source() {
     let (n, out) = run(&format!("{nether} query 180 0"));
     assert_eq!(n, 0, "only the overworld forces that chunk");
     assert!(out.contains("Chunk at [11, 0] in minecraft:the_nether is not marked"));
-    // Only the chunk that changes is named, not the corner of the area.
+    // Only the chunk that changes is named.
     let (n, out) = run(&format!("{nether} add 160 0 191 15"));
     assert_eq!(n, 1);
     assert!(out.contains("Marked chunk [11, 0] in minecraft:the_nether to be force loaded"));

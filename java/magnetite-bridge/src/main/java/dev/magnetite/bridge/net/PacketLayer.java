@@ -20,13 +20,13 @@ public interface PacketLayer {
     /** Gives the server player of a joining player its connection. */
     void bind(CraftPlayer player, ConnectionHandler handler);
 
-    /** The protocol state of one channel, tracked from the packets that switch it. */
+    /** The protocol state of one channel. */
     interface Session {
 
         /** Turns a frame from the client into what handlers see. */
         Object fromClient(ByteBuf frame);
 
-        /** Turns frames for the client into what handlers see, tracking the state either way. */
+        /** Turns frames for the client into what handlers see. */
         List<Object> forClient(List<ByteBuf> frames, boolean objects);
 
         /** Adds the frames of a message for the client. */

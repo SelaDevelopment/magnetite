@@ -157,7 +157,7 @@ pub(crate) fn mob_pickup(view: &LeaseView<'_, '_>, item: &mut GameEntity, fx: &m
             if taken <= 0 {
                 continue;
             }
-            // Paper asks plugins with the count left over, a cancel puts the inventory back.
+            // Paper asks plugins with the count left over.
             if asks && m.pickup_cancelled(item, stack.count - taken) {
                 if let (Some(Some(inv)), Some(b)) = (saved, m.villager_brain_mut()) {
                     b.inventory = inv;
@@ -215,7 +215,7 @@ pub(crate) fn level_random<R>(
     cmd: &magnetite_command::CommandState,
     f: impl FnOnce(&mut magnetite_entity::Rng) -> R,
 ) -> R {
-    // The lock is not held while drawing, so loot rolls inside may take it.
+    // The lock is not held while drawing.
     let [lo, hi] = cmd.seq().level.state();
     let mut rng = magnetite_entity::Rng::from_state(lo as u64, hi as u64);
     let out = f(&mut rng);
@@ -237,7 +237,7 @@ fn sound(e: &mut GameEntity, name: &str, fx: &mut Vec<Effect>) {
     }
 }
 
-/// A player uses their main hand item on a mob, feeding, shearing, milking and dyeing.
+/// A player uses their main hand item on a mob.
 pub(crate) fn interact(
     lease: &TileLease<'_>,
     shared: &Shared<'_>,
@@ -269,7 +269,7 @@ pub(crate) fn interact(
     let name = e.mob().map_or("", |m| m.x.name);
     let pid = p.id;
     let owner = e.mob().and_then(|m| m.x.owner);
-    // A tamed animal knows its owner by uuid, so the owner may have a new id after a relog.
+    // A tamed animal knows its owner by uuid.
     let owner = match e.owner_uuid() {
         Some(u) if u == p.uuid => {
             if let Some(m) = e.mob_mut() {
@@ -287,9 +287,9 @@ pub(crate) fn interact(
             set_slot(p, selected, left);
         }
     };
-    // Whether mobInteract consumed the click, which makes the interact game event.
+    // Whether mobInteract consumed the click.
     let mut used = true;
-    // Gear comes first, shears take it off and wolves and copper golems have their own uses.
+    // Gear comes first.
     if let Some(h) = crate::mob_gear::click(p, e, &held, sneaking(p), creative, fx) {
         match h {
             crate::mob_gear::Held::Keep => {}
@@ -362,7 +362,7 @@ pub(crate) fn interact(
             force: false,
         }));
     } else if name == "armadillo" && (item == "brush" || e.armadillo_scared()) {
-        // A brush takes a scute, a rolled up armadillo ignores the rest.
+        // A brush takes a scute.
         if item == "brush" && e.brush_off_scute(fx) {
             if !creative {
                 let mut s = held.clone();
@@ -434,7 +434,7 @@ pub(crate) fn interact(
         if e.mob().is_some_and(|m| m.x.age >= 0)
             && let Some(milk) = ITEM.id("milk_bucket")
         {
-            // Paper asks the bucket fill event at the block of the mob, with no face.
+            // Paper asks the bucket fill event at the block of the mob.
             let block = [
                 e.pos.x.floor() as i32,
                 e.pos.y.floor() as i32,
@@ -538,7 +538,7 @@ pub(crate) fn apply_trades(ctx: &mut crate::packets::PlayerCtx<'_, '_, '_>) {
         None => return,
     };
     for t in trades {
-        // A plugin merchant owns no entity, its Java recipes count the use.
+        // A plugin merchant owns no entity.
         if t.merchant == 0 {
             if let Some(p) = ctx.player.player_mut() {
                 let max = t.fixed.as_ref().map_or(-1, |f| f.0);
@@ -622,7 +622,7 @@ fn tame_item(name: &str, item: &str) -> bool {
     matches!((name, item), ("wolf", "bone") | ("cat", "cod" | "salmon"))
 }
 
-/// The tame event of a lucky try. True when cancelled, which shows smoke.
+/// The tame event of a lucky try. True when cancelled.
 pub(crate) fn tame_cancelled(e: &GameEntity, owner: i32) -> bool {
     magnetite_entity::life_events::listening_breed_tame()
         && magnetite_entity::life_events::tame(magnetite_entity::entity_events::Who::of(e), owner)
@@ -648,12 +648,12 @@ const DYES: [&str; 16] = [
 ];
 
 impl Game {
-    /// Damages any entity by id, players through the survival queue.
+    /// Damages any entity by id.
     pub(crate) fn hurt_entity(&mut self, target: i32, src: DamageSource, amount: f32) {
         self.hurt_entity_hit(target, src, amount);
     }
 
-    /// Same as hurt_entity, true when a mob or thing took the hit. Players report false.
+    /// Same as hurt_entity. Players report false.
     pub(crate) fn hurt_entity_hit(&mut self, target: i32, src: DamageSource, amount: f32) -> bool {
         if crate::wind::breeze_immune(self, target, &src) {
             return false;
@@ -685,7 +685,7 @@ impl Game {
         if e.removed {
             return false;
         }
-        // Players take their hit later in the queue, which throws them itself.
+        // Players take their hit later in the queue.
         let hit = crate::plugin_events::with_dealers(dealers, || {
             magnetite_entity::loot::with_killers(gear, || e.hurt(&src, amount, tick, &mut fx))
         }) && !e.is_player();
@@ -722,7 +722,7 @@ impl Game {
         }
     }
 
-    /// Two animals in love breed, spawning a baby and experience.
+    /// Two animals in love breed.
     pub(crate) fn breed(&mut self, a: i32, b: i32) {
         if a == b {
             return;
@@ -733,7 +733,7 @@ impl Game {
         }) else {
             return;
         };
-        // Sniffers mate only while idle, scenting or happy.
+        // Sniffers mate only while idle.
         let ready = |e: &GameEntity| {
             e.is_alive()
                 && e.mob().is_some_and(|m| m.x.love > 0 && m.x.age == 0)
@@ -742,7 +742,7 @@ impl Game {
         if !ready(ea) || !ready(eb) {
             return;
         }
-        // Turtles have no baby, the first one carries eggs home.
+        // Turtles have no baby.
         let turtle = ea.kind.name == "minecraft:turtle";
         let child = match breed_child(ea, eb) {
             Some(_) if turtle => None,

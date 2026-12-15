@@ -1,4 +1,4 @@
-// Compares our encodings with golden bytes from vanilla, skipped when xtask fixtures are missing.
+// Compares our encodings with golden bytes from vanilla.
 
 use magnetite_data::network;
 use magnetite_nbt::Tag;
@@ -178,7 +178,7 @@ fn packets_match_vanilla() {
         "system_chat_plain"
     );
 
-    // Compound key order differs from vanilla, so compare decoded NBT.
+    // Compound key order differs from vanilla.
     let styled = SystemChat {
         message: Component::text("hi").color(NamedColor::Gold).bold(true),
         overlay: true,

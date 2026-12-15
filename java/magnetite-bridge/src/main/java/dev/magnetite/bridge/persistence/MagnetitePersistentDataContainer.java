@@ -40,7 +40,7 @@ public final class MagnetitePersistentDataContainer implements PersistentDataCon
     public MagnetitePersistentDataContainer() {
     }
 
-    /** Runs an action after every change, for holders that save the data elsewhere. */
+    /** Runs an action after every change. */
     public void onChange(Runnable action) {
         listener = action;
     }
@@ -73,7 +73,7 @@ public final class MagnetitePersistentDataContainer implements PersistentDataCon
         return value != null && type.getPrimitiveType().isInstance(coerce(value, type.getPrimitiveType()));
     }
 
-    // Lists of containers read from NBT are arrays, a list type asks for them as a list.
+    // Lists of containers read from NBT are arrays.
     private static Object coerce(Object value, Class<?> primitive) {
         if (primitive == List.class && value instanceof PersistentDataContainer[] array) {
             return new ArrayList<>(List.of(array));
@@ -291,7 +291,7 @@ public final class MagnetitePersistentDataContainer implements PersistentDataCon
         other.copyTo(this, true);
     }
 
-    /** Writes the entries in the Bukkit item layout, the namespaced key as the compound key. */
+    /** Writes the entries in the Bukkit item layout. */
     public synchronized Map<String, Object> toNbt() {
         Map<String, Object> out = new LinkedHashMap<>();
         for (Map.Entry<NamespacedKey, Object> entry : values.entrySet()) {

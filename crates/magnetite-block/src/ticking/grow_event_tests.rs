@@ -1,4 +1,4 @@
-// Grow, spread, fertilize and structure grow events of growing blocks, through the fake hooks.
+// Grow, spread, fertilize and structure grow events of growing blocks.
 
 use crate::level::{Level, Pos};
 use crate::plugin::{Grower, kinds};
@@ -123,7 +123,7 @@ fn cancelled_fertilize_changes_nothing() {
     assert_eq!(got, Fertilized::Cancelled);
     assert_eq!(l.block(pos), before);
     let all = fake::fired();
-    // The crop grows inside the bone meal, so its grow event comes first.
+    // The crop grows inside the bone meal.
     assert_eq!(all[0].0, kinds::BLOCK_GROW);
     let (kind, payload) = all.last().unwrap();
     assert_eq!(*kind, kinds::BLOCK_FERTILIZE);
@@ -143,7 +143,7 @@ fn fertilize_applies_only_the_blocks_listeners_keep() {
     l.put([0, 0, 0], "minecraft:grass_block");
     l.put([0, 1, 0], "minecraft:short_grass");
     let poppy = default_of("minecraft:poppy");
-    // The listener keeps the lower half only, turned into a poppy.
+    // The listener keeps the lower half only.
     fake::answer_with(kinds::BLOCK_FERTILIZE, 0, |p| {
         p.int(1).pos([0, 1, 0]).int(poppy as i32);
     });
@@ -163,7 +163,7 @@ fn fertilize_applies_only_the_blocks_listeners_keep() {
 
 #[test]
 fn bone_meal_without_listeners_grows_as_before() {
-    // A new thread never listens, so the hooks stay silent.
+    // A new thread never listens.
     std::thread::spawn(unheard).join().unwrap();
 }
 
@@ -216,7 +216,7 @@ fn grown_trees_ask_the_structure_then_the_fertilize_event() {
     f.int();
     assert_eq!((f.int(), f.int()), (Some(4), Some(1)), "the trimmed list");
 
-    // A cancelled structure stops the tree, and a natural tree skips the fertilize event.
+    // A cancelled structure stops the tree.
     fake::answer(kinds::WORLD_CHANGE, vec![CANCELLED]);
     assert_eq!(
         crate::plugin::grown("minecraft:oak", [0, 1, 0], Grower::NATURAL, changes),

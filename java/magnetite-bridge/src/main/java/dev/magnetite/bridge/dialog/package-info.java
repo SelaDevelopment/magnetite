@@ -1,4 +1,4 @@
-/** Dialogs plugins build, written as the NBT the client reads. */
+/** Dialogs plugins build. */
 @NullMarked
 package dev.magnetite.bridge.dialog;
 

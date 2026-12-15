@@ -1,4 +1,4 @@
-// Fixes for chunks saved by older versions, ported from the vanilla data fixers.
+// Fixes for chunks saved by older versions.
 
 use magnetite_nbt::{Compound, Tag};
 
@@ -23,7 +23,7 @@ const WITHOUT_BIOMES: [&str; 4] = [
     "minecraft:noise_biomes",
 ];
 
-// Statuses that never blend, the ones without biomes and the biomes status itself.
+// Statuses that never blend.
 const SKIP_BLENDING: [&str; 5] = [
     "minecraft:empty",
     "minecraft:structure_starts",
@@ -52,7 +52,7 @@ pub(crate) fn data_version(tag: &Compound) -> i32 {
     tag.get("DataVersion").and_then(Tag::as_i64).unwrap_or(0) as i32
 }
 
-/// True for a chunk of 1.17 or older, whose layout no fixer here knows.
+/// True for a chunk of 1.17 or older.
 pub fn is_ancient(tag: &Compound) -> bool {
     tag.contains_key("Level")
 }
@@ -74,7 +74,7 @@ fn str_of(tag: &Compound, key: &str) -> Option<String> {
     tag.get(key).and_then(Tag::as_str).map(namespaced)
 }
 
-/// Applies the chunk fixers from the saved data version on, the blending one only in the overworld.
+/// Applies the chunk fixers from the saved data version on.
 pub fn upgrade_chunk(tag: &mut Compound, overworld: bool) {
     let version = data_version(tag);
     if version >= FLUID_RENAME_VERSION {
@@ -107,7 +107,7 @@ pub(crate) fn fix_status(tag: &mut Compound, version: i32) {
     }
 }
 
-// Every old chunk is lit again, its light came from an older light engine.
+// Every old chunk is lit again.
 fn drop_light(tag: &mut Compound) {
     tag.shift_remove("isLightOn");
     if let Some(Tag::List(sections)) = tag.get_mut("sections") {
@@ -120,7 +120,7 @@ fn drop_light(tag: &mut Compound) {
     }
 }
 
-// Two statuses went away, chunks at them count as the one before.
+// Two statuses went away.
 fn drop_statuses(tag: &mut Compound) {
     fn rename(tag: &mut Compound, key: &str) {
         let renamed = match str_of(tag, key).as_deref() {
@@ -136,7 +136,7 @@ fn drop_statuses(tag: &mut Compound) {
     }
 }
 
-// Carved chunks have terrain, chunks in the middle of it lose their blocks and make them again.
+// Carved chunks have terrain.
 fn merge_terrain(tag: &mut Compound) {
     fn merged(status: &str) -> &str {
         match status {
@@ -222,7 +222,7 @@ fn move_noise_biomes(tag: &mut Compound) {
     }
 }
 
-// Statuses after the current one up to the target, with biomes always in when asked.
+// Statuses after the current one up to the target.
 fn statuses_to_rerun(status: &str, target: &str, with_biomes: bool) -> Vec<&'static str> {
     let mut out = Vec::new();
     let mut collect = false;
@@ -503,7 +503,7 @@ mod tests {
             get(&tag, &["retrogen", "has_below_zero_retrogen"]),
             Some(&Tag::from(true))
         );
-        // The merged terrain status counts as reached, so everything after it runs again too.
+        // The merged terrain status counts as reached.
         let rerun = [&ALL_STATUSES[4..5], &ALL_STATUSES[6..]].concat();
         assert_eq!(
             get(&tag, &["retrogen", "statuses_to_rerun"]),

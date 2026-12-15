@@ -20,7 +20,7 @@ impl<P> Entity<P> {
         self.vehicle.is_some() && self.mob().is_some_and(|m| m.x.leads)
     }
 
-    /// True when the mob thinks for itself, so a rider can lead it.
+    /// True when the mob thinks for itself.
     pub fn can_be_led(&self) -> bool {
         self.mob().is_some_and(|m| !m.x.no_ai) && self.is_alive()
     }

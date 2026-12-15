@@ -16,7 +16,7 @@ pub struct EntityTypeInfo {
     pub eye_height: f32,
     /// Client tracking range in chunks.
     pub client_tracking_range: i32,
-    /// Ticks between position updates, or i32 max for never.
+    /// Ticks between position updates.
     pub update_interval: i32,
     /// True if velocity is sent to trackers.
     pub track_deltas: bool,
@@ -31,7 +31,7 @@ pub struct EntityTypeInfo {
 }
 
 impl EntityTypeInfo {
-    /// Base value of a default attribute, with or without the namespace.
+    /// Base value of a default attribute.
     pub fn attribute(&self, name: &str) -> Option<f64> {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
         self.attributes
@@ -45,7 +45,7 @@ impl EntityTypeInfo {
         self.update_interval != i32::MAX
     }
 
-    /// True for living entities, which have default attributes.
+    /// True for living entities.
     pub fn is_living(&self) -> bool {
         !self.attributes.is_empty()
     }
@@ -53,7 +53,7 @@ impl EntityTypeInfo {
 
 include!(concat!(env!("OUT_DIR"), "/entity_types.rs"));
 
-/// Entity type by id, with or without the namespace.
+/// Entity type by id.
 pub fn by_name(name: &str) -> Option<&'static EntityTypeInfo> {
     static MAP: OnceLock<HashMap<&'static str, usize>> = OnceLock::new();
     let map = MAP.get_or_init(|| {

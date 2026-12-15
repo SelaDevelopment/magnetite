@@ -41,7 +41,7 @@ struct RegionScan {
     old: Bits,
     // Chunks whose structure starts come from their save.
     structures: Bits,
-    // The ones of those with a start, or that still run the structure starts step.
+    // The ones of those with a start.
     starts: Bits,
     // Chunks whose features step ran.
     decorated: Bits,
@@ -62,15 +62,15 @@ fn bit_of(x: i32, z: i32) -> usize {
 
 type ScanCell = Arc<OnceLock<RegionScan>>;
 
-/// Saved data of one dimension, chunks and entities in separate region folders.
+/// Saved data of one dimension.
 pub struct ChunkStorage {
     region: IoWorker,
     entities: IoWorker,
-    // Copies of chunks nothing here can read, kept when new ones take their place.
+    // Copies of chunks nothing here can read.
     unread: RegionStorage,
     // Regions scanned for chunks of older versions and saved structures.
     scans: Mutex<HashMap<(i32, i32), ScanCell>>,
-    // Block biomes of the chunks the game holds, which may be newer than the saved ones.
+    // Block biomes of the chunks the game holds.
     loaded: Mutex<HashMap<ChunkPos, Arc<ColumnBiomes>>>,
     // Blocks of held chunks from before blending with the edit count they were copied at.
     held_old: Mutex<HashMap<ChunkPos, (u64, Arc<HeldOld>)>>,
@@ -95,7 +95,7 @@ impl ChunkStorage {
         }
     }
 
-    // The scan of a region, made once from its saved chunks.
+    // The scan of a region.
     fn region_scan(&self, rx: i32, rz: i32) -> RegionScan {
         let cell = {
             let mut map = self.scans.lock();
@@ -142,7 +142,7 @@ impl ChunkStorage {
         })
     }
 
-    /// Structure data a saved chunk brings, none when its starts come from the seed.
+    /// Structure data a saved chunk brings.
     pub fn saved_structures(&self, pos: ChunkPos) -> Option<SavedStructures> {
         if !self.exists(pos) {
             return None;
@@ -152,7 +152,7 @@ impl ChunkStorage {
         if !has_bit(&scan.structures, bit) {
             return None;
         }
-        // Most chunks have no start, so they need no second read.
+        // Most chunks have no start.
         if !has_bit(&scan.starts, bit) {
             return Some(SavedStructures::default());
         }
@@ -180,7 +180,7 @@ impl ChunkStorage {
         false
     }
 
-    /// Notes the block biomes of a chunk the game holds, or forgets them when it unloads.
+    /// Notes the block biomes of a chunk the game holds.
     pub fn set_loaded_biomes(&self, pos: ChunkPos, biomes: Option<ColumnBiomes>) {
         let mut map = self.loaded.lock();
         match biomes {
@@ -198,7 +198,7 @@ impl ChunkStorage {
         self.loaded.lock().get(&pos).cloned()
     }
 
-    /// Notes the current blocks of a held chunk from before blending with its edit count, or forgets them.
+    /// Notes the current blocks of a held chunk from before blending with its edit count.
     pub fn set_held_old(&self, pos: ChunkPos, held: Option<(u64, Arc<HeldOld>)>) {
         let mut map = self.held_old.lock();
         match held {
@@ -225,7 +225,7 @@ impl ChunkStorage {
             .collect()
     }
 
-    /// Noise biomes vanilla reads from a neighbour when it upgrades biomes, from the game first and then the disk.
+    /// Noise biomes vanilla reads from a neighbour when it upgrades biomes.
     pub fn neighbour_noise_biomes(
         &self,
         pos: ChunkPos,
@@ -250,12 +250,12 @@ impl ChunkStorage {
         self.region.store(p.x, p.z, Arc::new(snapshot));
     }
 
-    /// Queues saved NBT for a chunk, used for chunks that are still generating.
+    /// Queues saved NBT for a chunk.
     pub fn save_raw(&self, pos: ChunkPos, tag: Compound) {
         self.region.store(pos.x, pos.z, Arc::new(tag));
     }
 
-    /// True if a chunk is saved, found without reading its data.
+    /// True if a chunk is saved.
     pub fn exists(&self, pos: ChunkPos) -> bool {
         self.region.contains(pos.x, pos.z)
     }
@@ -265,7 +265,7 @@ impl ChunkStorage {
         self.region.load(pos.x, pos.z)
     }
 
-    /// Keeps a copy of a chunk nothing here can read, before a new one takes its place.
+    /// Keeps a copy of a chunk nothing here can read.
     pub fn set_aside(&self, pos: ChunkPos, tag: &Compound) {
         let dir = self.unread.dir().display();
         let (x, z) = (pos.x, pos.z);
@@ -278,7 +278,7 @@ impl ChunkStorage {
         }
     }
 
-    /// Queues the entities of a chunk, or removes the file entry for none.
+    /// Queues the entities of a chunk.
     pub fn save_entities(&self, pos: ChunkPos, entities: Vec<Compound>) {
         if entities.is_empty() {
             self.entities.remove(pos.x, pos.z);

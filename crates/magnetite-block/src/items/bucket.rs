@@ -1,4 +1,4 @@
-// Buckets, picking up and placing water, lava, powder snow and mobs, and the cauldron.
+// Buckets, picking up and placing water.
 
 use crate::behaviour::{UseAction, UseContext, UseResult};
 use crate::level::{Dir, Level, Pos, center, flags, offset};
@@ -14,15 +14,15 @@ use magnetite_protocol::types::ItemStack;
 pub enum Content {
     /// Nothing.
     Empty,
-    /// Water, with a mob entity name for the mob buckets.
+    /// Water.
     Water(Option<&'static str>),
     Lava,
     PowderSnow,
-    /// A mob without any fluid, the sulfur cube bucket.
+    /// A mob without any fluid.
     Mob(&'static str),
 }
 
-/// Content of a bucket item by registry id, none for other items.
+/// Content of a bucket item by registry id.
 pub fn content_of(item: i32) -> Option<Content> {
     let name = ITEM.name(u32::try_from(item).ok()?)?;
     Some(match name.strip_prefix("minecraft:").unwrap_or(name) {
@@ -50,7 +50,7 @@ fn is_container(s: u32) -> bool {
         || crate::ticking::util::is_any(s, &["kelp", "kelp_plant", "seagrass", "tall_seagrass"])
 }
 
-// The liquid container that accepts water, only waterloggable blocks do.
+// The liquid container that accepts water.
 fn accepts_water(s: u32) -> bool {
     state::has(s, "waterlogged")
 }
@@ -81,7 +81,7 @@ pub fn empty_contents(
     empty_contents_by(level, content, pos, sneaking, hit_neighbor, None)
 }
 
-/// The player use behind an emptying bucket, for the Paper bucket empty event.
+/// The player use behind an emptying bucket.
 #[derive(Debug, Clone, Copy)]
 struct EmptyBy<'a> {
     player: i32,
@@ -115,7 +115,7 @@ impl EmptyBy<'_> {
     }
 }
 
-// Vanilla emptyContents with the player that emptied it, for the Paper fluid events.
+// Vanilla emptyContents with the player that emptied it.
 fn empty_contents_by(
     level: &mut dyn Level,
     content: Content,
@@ -215,7 +215,7 @@ fn pickup_result(level: &dyn Level, pos: Pos) -> Option<ItemStack> {
     (accepts_water(s) && state::flag(s, "waterlogged")).then(|| item("water_bucket"))
 }
 
-/// Takes the fluid or powder snow at a position into a bucket, none if nothing.
+/// Takes the fluid or powder snow at a position into a bucket.
 pub fn pickup(level: &mut dyn Level, pos: Pos) -> Option<(ItemStack, &'static str)> {
     let s = level.block(pos);
     if crate::ticking::fluid::is_liquid_block(s) {
@@ -251,7 +251,7 @@ pub fn pickup(level: &mut dyn Level, pos: Pos) -> Option<(ItemStack, &'static st
 // Replaces one bucket of the held stack with the result.
 fn swap_held(ctx: &mut UseContext, result: ItemStack) {
     if ctx.creative {
-        // Creative keeps the stack, a filled bucket is added when it was a fill.
+        // Creative keeps the stack.
         if ctx.item.item != result.item
             && !result.is_empty()
             && content_of(result.item) != Some(Content::Empty)
@@ -295,7 +295,7 @@ fn reach(ctx: &UseContext) -> f64 {
     if ctx.creative { 5.0 } else { 4.5 }
 }
 
-// Finds the block a bucket aims at, empty buckets also hit fluid sources.
+// Finds the block a bucket aims at.
 pub fn raycast(level: &dyn Level, ctx: &UseContext, source_only: bool) -> Option<(Pos, Dir)> {
     let (yaw, pitch) = (
         (ctx.yaw as f64).to_radians(),
@@ -358,7 +358,7 @@ pub fn raycast(level: &dyn Level, ctx: &UseContext, source_only: bool) -> Option
     None
 }
 
-/// Uses a bucket held in the air, aimed with the player's view.
+/// Uses a bucket held in the air.
 pub fn use_item(level: &mut dyn Level, ctx: &mut UseContext) -> UseResult {
     let Some(content) = content_of(ctx.item.item) else {
         return UseResult::Pass;
@@ -447,7 +447,7 @@ pub fn use_item(level: &mut dyn Level, ctx: &mut UseContext) -> UseResult {
                 None,
             );
         }
-        // A listener may leave another item than the empty bucket, which creative ignores.
+        // A listener may leave another item than the empty bucket.
         let left = left.into_inner().filter(|_| !ctx.creative);
         swap_held(ctx, left.unwrap_or_else(|| item("bucket")));
         UseResult::Success
@@ -520,7 +520,7 @@ fn cauldron_use(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -
     UseResult::Success
 }
 
-/// Uses a held bucket on a block, for powder snow buckets and cauldrons.
+/// Uses a held bucket on a block.
 pub fn use_on(level: &mut dyn Level, s: u32, pos: Pos, ctx: &mut UseContext) -> UseResult {
     if is_cauldron(s) {
         return cauldron_use(level, s, pos, ctx);

@@ -52,7 +52,7 @@ impl fmt::Display for ConnectionId {
     }
 }
 
-/// A packet id with its payload, after the id and before compression.
+/// A packet id with its payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawPacket {
     /// Packet id in the current state and direction.
@@ -77,7 +77,7 @@ pub struct PacketFilter {
 }
 
 impl PacketFilter {
-    /// Every packet. Costly, since broadcast packets must be copied per connection.
+    /// Every packet.
     pub fn all() -> Self {
         Self::default()
     }
@@ -153,7 +153,7 @@ impl<'a> PacketEvent<'a> {
         self.connection
     }
 
-    /// The player, once the connection reached the play state.
+    /// The player.
     pub fn player(&self) -> Option<&'a PlayerHandle> {
         self.player
     }
@@ -198,7 +198,7 @@ impl<'a> PacketEvent<'a> {
         self.replacement = Some(packet);
     }
 
-    /// The replacement, if any.
+    /// The replacement.
     pub fn replacement(&self) -> Option<&RawPacket> {
         self.replacement.as_ref()
     }
@@ -222,7 +222,7 @@ impl fmt::Debug for PacketEvent<'_> {
     }
 }
 
-/// Receives raw packets on network threads. Must not block, and writes defer to P5.
+/// Receives raw packets on network threads. Must not block.
 pub trait PacketListener: Send + Sync {
     /// Called for each matching packet.
     fn on_packet(&self, event: &mut PacketEvent<'_>);

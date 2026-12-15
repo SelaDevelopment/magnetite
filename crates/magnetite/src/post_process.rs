@@ -5,7 +5,7 @@ use magnetite_block::ticking::fluid::{fluid_of, is_liquid_block, tick as fluid_t
 use magnetite_block::{Dir, Level, Pos, behaviour, flags, offset, set_block};
 use magnetite_world::ChunkPos;
 
-// The flags vanilla writes a shape updated block with, invisible, known shape and no block entity side effects.
+// The flags vanilla writes a shape updated block with.
 const WRITE_FLAGS: u32 =
     flags::INVISIBLE | flags::KNOWN_SHAPE | flags::SKIP_BLOCK_ENTITY_SIDEEFFECTS;
 
@@ -40,7 +40,7 @@ impl Game {
             })
     }
 
-    // Runs and clears the marks of one chunk, section by section.
+    // Runs and clears the marks of one chunk.
     fn post_process(&mut self, c: ChunkPos) {
         let Some(cell) = self.chunks.get_mut(&c) else {
             return;
@@ -57,7 +57,7 @@ impl Game {
     }
 }
 
-/// One marked block, its fluid ticks, then a liquid block ticks and any other block takes the shape its neighbours give it.
+/// One marked block.
 pub(crate) fn post_process_at(level: &mut dyn Level, pos: Pos) {
     let state = level.block(pos);
     if let Some(f) = fluid_of(state) {

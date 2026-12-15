@@ -1,4 +1,4 @@
-// Paper and Bukkit state of entities and mob fields plugins use, saved under the Paper keys.
+// Paper and Bukkit state of entities and mob fields plugins use.
 
 use super::{Mob, nav};
 use crate::entity::{Entity, Level};
@@ -56,12 +56,12 @@ const LOOT_TABLE: &str = "DeathLootTable";
 const LOOT_SEED: &str = "DeathLootTableSeed";
 
 impl<P> Entity<P> {
-    /// The plugin state, none while no plugin set any.
+    /// The plugin state.
     pub fn plugin_state(&self) -> Option<&PluginState> {
         self.plugin.as_deref()
     }
 
-    /// The plugin state, made on first use.
+    /// The plugin state.
     pub fn plugin_state_mut(&mut self) -> &mut PluginState {
         self.plugin.get_or_insert_with(Default::default)
     }
@@ -102,7 +102,7 @@ impl<P> Entity<P> {
             .is_none_or(|v| v != 0)
     }
 
-    /// Makes the mob think and move on its own or not, saved.
+    /// Makes the mob think and move on its own or not.
     pub fn set_plugin_aware(&mut self, aware: bool) {
         self.set_kept(AWARE, (!aware).then(|| Tag::from(false)));
     }
@@ -142,7 +142,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sets the absorption, clamped to the max absorption attribute.
+    /// Sets the absorption.
     pub fn set_absorption(&mut self, amount: f32) {
         let max = self
             .mob_attribute("max_absorption")
@@ -151,7 +151,7 @@ impl<P> Entity<P> {
         self.set_kept(ABSORPTION, (v > 0.0).then_some(Tag::Float(v)));
     }
 
-    /// Sets the absorption a plugin chose, which the plugin side clamped to the max it sees.
+    /// Sets the absorption a plugin chose.
     pub fn set_plugin_absorption(&mut self, amount: f32) {
         let v = amount.max(0.0);
         self.set_kept(ABSORPTION, (v > 0.0).then_some(Tag::Float(v)));
@@ -169,7 +169,7 @@ impl<P> Entity<P> {
         left
     }
 
-    /// The death loot table a plugin or the save set, none for the table of the type.
+    /// The death loot table a plugin or the save set.
     pub fn death_loot_table(&self) -> Option<String> {
         self.kept(LOOT_TABLE)
             .and_then(Tag::as_str)
@@ -185,7 +185,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Seed of the death loot table, zero for a random one.
+    /// Seed of the death loot table.
     pub fn death_loot_seed(&self) -> i64 {
         self.kept(LOOT_SEED).and_then(Tag::as_i64).unwrap_or(0)
     }
@@ -267,7 +267,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// The ambient, hurt and death sounds of the mob, empty when it makes none.
+    /// The ambient, hurt and death sounds of the mob.
     pub fn mob_sounds(&self) -> [&str; 3] {
         self.mob().map_or(["", "", ""], |m: &Mob| {
             [
@@ -292,7 +292,7 @@ impl<P> Entity<P> {
         super::state::base_xp(species, name, baby, &mut self.rng)
     }
 
-    /// Melee damage of the mob, the attack damage attribute.
+    /// Melee damage of the mob.
     pub fn melee_damage(&self) -> f32 {
         self.mob_attribute("attack_damage")
             .map_or_else(|| self.mob().map_or(0.0, |m| m.x.attack), |(_, v)| v as f32)

@@ -33,7 +33,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 const OVERWORLD: &str = "minecraft:overworld";
-// Finished chunks promoted per batch, within the time the usual tick work leaves spare.
+// Finished chunks promoted per batch.
 const PROMOTE_BATCH: usize = 8;
 const PROMOTE_UNTIL_MS: f32 = 40.0;
 const PROMOTE_MIN_MS: f32 = 4.0;
@@ -41,20 +41,20 @@ const PROMOTE_MIN_MS: f32 = 4.0;
 const JOIN_BUDGET: Duration = Duration::from_millis(8);
 const QUIT_BUDGET: Duration = Duration::from_millis(8);
 
-/// Player specific state, owned by the tile holding the player's chunk.
+/// Player specific state.
 pub(crate) struct PlayerSim {
     pub link: Arc<Link>,
     pub awaiting_teleport: Option<i32>,
-    /// Ticks left until a client that never says so counts as showing its world, zero once it does.
+    /// Ticks left until a client that never says so counts as showing its world.
     pub loading: u8,
     pub next_teleport: i32,
-    /// Server side inventory, filled by item pickups.
+    /// Server side inventory.
     pub inventory: Inventory,
-    /// Creative mode, kept in step with the game mode.
+    /// Creative mode.
     pub creative: bool,
     /// Current game mode.
     pub game_mode: GameMode,
-    /// Sprinting, from player commands.
+    /// Sprinting.
     pub sprinting: bool,
     /// State shared with plugins.
     pub host: Arc<HostPlayer>,
@@ -82,10 +82,10 @@ pub(crate) struct PlayerSim {
     pub equip: crate::player_equip::PlayerEquip,
 }
 
-/// Any entity in the game, players included.
+/// Any entity in the game.
 pub(crate) type GameEntity = Entity<PlayerSim>;
 
-/// Moves a player and tells its client, which must confirm before moving again.
+/// Moves a player and tells its client.
 pub(crate) fn teleport(e: &mut GameEntity, to: [f64; 3]) {
     e.pos = Vec3::from_array(to);
     let (yaw, pitch) = (e.yaw, e.pitch);
@@ -123,13 +123,13 @@ pub(crate) struct Shared<'a> {
     pub world: crate::blocks::WorldInfo,
     /// Natural spawning caps.
     pub spawn: &'a crate::spawning::SpawnState,
-    /// Operator lists, for spawn protection.
+    /// Operator lists.
     pub lists: &'a Mutex<Lists>,
-    /// Chunks within simulation distance of a player, the only ones that tick.
+    /// Chunks within simulation distance of a player.
     pub sim: &'a HashSet<ChunkPos>,
     /// Points of interest of the ticking world.
     pub pois: &'a crate::poi::PoiIndex,
-    /// Teams of the scoreboard, for the allies an attack spares.
+    /// Teams of the scoreboard.
     pub scoreboard: &'a magnetite_command::score::Scoreboard,
 }
 
@@ -138,13 +138,13 @@ pub(crate) struct Game {
     pub(crate) net: Arc<Net>,
     pub(crate) chunks: ChunkMap,
     pub(crate) generator: FlatGenerator,
-    /// Vanilla terrain, none for a flat world.
+    /// Vanilla terrain.
     pub(crate) chunkgen: Option<ChunkGen>,
     /// Locator bar connections between players.
     pub(crate) waypoints: crate::waypoints::Waypoints,
     pub(crate) entities: Store<GameEntity>,
     pub(crate) views: HashMap<i32, View>,
-    // Profile ids of the views, so a join checks for a duplicate in constant time.
+    // Profile ids of the views.
     view_uuids: HashSet<uuid::Uuid>,
     pub(crate) lattice: Lattice,
     pub(crate) online: Arc<AtomicUsize>,
@@ -158,7 +158,7 @@ pub(crate) struct Game {
     pub(crate) bridge: Option<Bridge>,
     pub(crate) lending: Lending,
     pub(crate) tab_adds: Vec<i32>,
-    // Views by area for chunk packets, rebuilt once per tick and world.
+    // Views by area for chunk packets.
     pub(crate) view_grid: parking_lot::Mutex<Option<crate::area::ViewGrid>>,
     pub(crate) tab_removes: Vec<uuid::Uuid>,
     // Encoded tab list entries of the online players.
@@ -167,14 +167,14 @@ pub(crate) struct Game {
     pub(crate) tile_out: Mutex<Vec<TileOut>>,
     /// Entity packets and sounds waiting for the publish phase.
     pub(crate) outbox: Vec<Outgoing>,
-    /// Synched data sent to new trackers, per entity.
+    /// Synched data sent to new trackers.
     pub(crate) pairing: HashMap<i32, Arc<Vec<DataValue>>, magnetite_entity::IdBuild>,
     /// Broadcast state per entity.
     pub(crate) trackers: HashMap<i32, EntityTracker, magnetite_entity::IdBuild>,
-    /// Which entities each chunk held, per dimension, for tracking.
+    /// Which entities each chunk held.
     pub(crate) members: HashMap<u8, crate::view::Members>,
     pub(crate) tick: u64,
-    /// Ticks an empty server spent paused, which plugins count and the world does not.
+    /// Ticks an empty server spent paused.
     pub(crate) paused_ticks: u64,
     pub(crate) spawn: [f64; 3],
     pub(crate) timings: TickTimings,
@@ -210,11 +210,11 @@ pub(crate) struct Game {
     pub(crate) world_events: crate::world_events::WorldEvents,
     /// Chunks inside simulation distance and the player chunks they came from.
     pub(crate) sim_set: HashSet<ChunkPos>,
-    // Simulated areas per world, kept up to date by player moves.
+    // Simulated areas per world.
     sim_areas: HashMap<u8, crate::area::SimArea>,
     // World whose simulated chunks sim_set holds.
     sim_dim: u8,
-    /// Every world of the server, loaded or not.
+    /// Every world of the server.
     pub(crate) worlds: crate::worlds::Worlds,
     /// Loaded dimensions besides the active one.
     pub(crate) dims: crate::dimension::Dims,
@@ -459,7 +459,7 @@ impl Game {
             );
             return;
         }
-        // Mojang authlib, downloaded at server start, goes on the class path when it is there.
+        // Mojang authlib.
         let authlib = crate::authlib::locate(&libraries);
         if authlib.is_some() {
             tracing::info!(
@@ -472,7 +472,7 @@ impl Game {
             .or_else(|| crate::authlib::absent_marker(&libraries))
             .into_iter()
             .collect();
-        // Mojang's server jar goes last, so the server classes of the bridge win.
+        // Mojang's server jar goes last.
         let tail_jars = crate::vanilla::jars()
             .map(<[_]>::to_vec)
             .unwrap_or_default();
@@ -536,7 +536,7 @@ impl Game {
         let mut next = Instant::now();
         let mut last_log = Instant::now();
         let mut last_end = Instant::now();
-        // Phase sums, ticks, the slowest tick and its phases since the last stats line.
+        // Phase sums.
         let mut window = ([0f64; 8], 0u64, 0f32, [0f32; 8], 0f64);
         crate::tick_detail::enable(tracing::enabled!(tracing::Level::DEBUG));
         while !stop.load(Ordering::Relaxed) {
@@ -590,7 +590,7 @@ impl Game {
                 last_log = Instant::now();
                 let n = window.1.max(1) as f64;
                 let p = window.0.map(|t| t / n);
-                // Tick stats for profiling, shown only with RUST_LOG at debug.
+                // Tick stats for profiling.
                 tracing::debug!(
                     "mspt {:.2} | avg {:.2} | max {:.1} | players {} | entities {} | tiles {} | chunks {} | P0 {:.2} P1 {:.2} P2 {:.2} P3 {:.2} P4 {:.2} P5 {:.2} P6 {:.2} P7 {:.2}",
                     self.mspt,
@@ -678,7 +678,7 @@ impl Game {
         self.rcon_tick();
         self.profile_lookups();
         self.management_tick();
-        // Plugin tasks keep running while paused, so their timers and tick based TPS go on.
+        // Plugin tasks keep running while paused.
         self.paused_ticks += 1;
         self.host
             .tick
@@ -687,7 +687,7 @@ impl Game {
         crate::world_access::unbind();
     }
 
-    /// The tick plugins see, the world tick until the server first pauses, then ahead of it.
+    /// The tick plugins see.
     pub(crate) fn plugin_tick(&self) -> u64 {
         self.tick + self.paused_ticks
     }
@@ -896,7 +896,7 @@ impl Game {
         {
             self.sync_old_chunks();
             self.sync_edge_chunks(&[pos]);
-            // Rare path for teleports and spawns into unknown land, it waits for generation.
+            // Rare path for teleports and spawns into unknown land.
             let chunk = cg.generate_now(pos);
             let fresh = chunk.generated;
             let entities = cg.take_entities(pos);
@@ -933,13 +933,13 @@ impl Game {
         }
     }
 
-    // Tells plugins about a chunk that just loaded, new when it was generated just now.
+    // Tells plugins about a chunk that just loaded.
     fn chunk_loaded_event(&mut self, pos: ChunkPos, fresh: bool) {
         crate::plugin_events::chunk_loaded(self.dims.active, pos.x, pos.z, fresh);
         self.chunk_entities_event(pos, true);
     }
 
-    // Tells plugins which entities loaded with a chunk or leave with it, players aside.
+    // Tells plugins which entities loaded with a chunk or leave with it.
     fn chunk_entities_event(&mut self, pos: ChunkPos, loaded: bool) {
         if !crate::plugin_events::listening(magnetite_jvm::events::CHUNK_ENTITIES) {
             return;
@@ -952,13 +952,13 @@ impl Game {
         crate::plugin_events::chunk_entities(self.dims.active, pos.x, pos.z, loaded, &ids);
     }
 
-    // True when old block populators wait for a never saved flat chunk, which is then saved.
+    // True when old block populators wait for a never saved flat chunk.
     fn populate_fresh(&self, pos: ChunkPos) -> bool {
         crate::plugin_events::listening(magnetite_jvm::events::CHUNK_POPULATE)
             && !self.store.chunks.exists(pos)
     }
 
-    // Player positions and head yaws, so chunk generation starts around players.
+    // Player positions and head yaws.
     fn player_focus(&self) -> Vec<(f64, f64, f32)> {
         self.world_views()
             .map(|(id, _)| id)
@@ -981,7 +981,7 @@ impl Game {
                 ChunkPos::new(s.chunk_x, s.chunk_z)
             })
             .collect();
-        // Players crowd into few chunks, so distinct centers keep distance scans short.
+        // Players crowd into few chunks.
         out.sort_unstable();
         out.dedup();
         out
@@ -1039,7 +1039,7 @@ impl Game {
             }
             self.sync_edge_chunks(&requests);
             cg.request_all(requests);
-            // Finished chunks arrive in bursts, so a tick takes the nearest while time is spare.
+            // Finished chunks arrive in bursts.
             let started = Instant::now();
             let spare = (PROMOTE_UNTIL_MS - self.mspt).max(PROMOTE_MIN_MS);
             let budget = Duration::from_secs_f32(spare / 1000.0);
@@ -1180,7 +1180,7 @@ impl Game {
         tiles
     }
 
-    /// Chunks of a world inside simulation distance of a player or a ticket, none before it ticked.
+    /// Chunks of a world inside simulation distance of a player or a ticket.
     pub(crate) fn simulated_in(&self, dim: u8) -> Option<&HashSet<ChunkPos>> {
         if dim == self.sim_dim {
             return Some(&self.sim_set);
@@ -1231,7 +1231,7 @@ impl Game {
             e.id = self.entities.reserve_id();
         }
         let id = e.id;
-        // Plugins may stop a fresh item or projectile, which then never joins the world.
+        // Plugins may stop a fresh item or projectile.
         if !crate::spawn_hooks::admit(&mut e) {
             return id;
         }
@@ -1268,7 +1268,7 @@ impl Game {
         self.remove_entity_as(id, true);
     }
 
-    /// Removes a non player entity, destroyed ones also lose scores, tags and team.
+    /// Removes a non player entity.
     pub(crate) fn remove_entity_as(&mut self, id: i32, destroyed: bool) {
         if self.entities.get(id).is_none_or(|e| e.is_player()) {
             return;
@@ -1394,7 +1394,7 @@ impl Game {
         }
     }
 
-    // Applies work the parallel stages deferred, in stage and tile order.
+    // Applies work the parallel stages deferred.
     pub(crate) fn apply_tile_work(&mut self) {
         let mut work = std::mem::take(&mut *self.tile_out.lock());
         work.sort_by_key(|w| w.order);
@@ -1425,7 +1425,7 @@ impl Game {
             .min(info.view_distance.max(2) as i32);
         let id = self.entities.reserve_id();
         link.entity_id.store(id, Ordering::Relaxed);
-        // Saved data is read before the spawn packets, which depend on it.
+        // Saved data is read before the spawn packets.
         let saved = self.store.read_player(link.uuid());
         self.host.load_pdc(link.uuid(), saved.as_ref());
         // A forced game mode wins over the saved one.
@@ -1513,7 +1513,7 @@ impl Game {
                 .cmd
                 .set_tags(e.uuid, crate::storage::read_tags(t));
         }
-        // The joining client knows none of its own data, skin layers included.
+        // The joining client knows none of its own data.
         crate::survival::resend_self_meta(&mut e);
         self.follow_player(&mut e);
         self.add_entity(e);
@@ -1703,7 +1703,7 @@ impl Game {
             }
         }
         self.save_player(id);
-        // The persistent data went into the save, the next join reads it back.
+        // The persistent data went into the save.
         self.host.pdc.lock().remove(&view.link.uuid());
         self.drop_player_links(id);
         if let Some(e) = self.entities.remove(id)
@@ -1784,7 +1784,7 @@ impl Game {
                 count += 1;
                 self.tab.set(v.link.uuid(), e);
             }
-            // Each list is encoded once and shared, new players get everyone.
+            // Each list is encoded once and shared.
             let everyone = Arc::new(self.tab.everyone());
             let joined = Arc::new(crate::tablist::packet(count, &body));
             let added: HashSet<i32> = adds.iter().copied().collect();
@@ -1826,7 +1826,7 @@ impl Game {
                     signed = None;
                 }
             }
-            // Java plugin chat events run after the native listeners, on the Java chat threads.
+            // Java plugin chat events run after the native listeners.
             let ticket = match &self.bridge {
                 _ if cancelled => 1,
                 Some(b) if b.has(EventKind::Chat) => b.player_chat(id, &msg),
@@ -2006,7 +2006,7 @@ impl Game {
         self.entities.get(id).is_some().then_some(id)
     }
 
-    /// Kills a non player entity like the kill command, false for players and unknown ids.
+    /// Kills a non player entity like the kill command.
     pub(crate) fn kill(&mut self, id: i32) -> bool {
         let tick = self.tick;
         let mut fx = Vec::new();
@@ -2062,11 +2062,11 @@ impl Game {
         }
     }
 
-    // Snapshots of every entity for tracking, taking dirty data and sync flags.
+    // Snapshots of every entity for tracking.
     fn snapshots(&mut self) -> Vec<Snapshot> {
         let tick = self.tick;
         let ids = self.entities.ids();
-        // Every live entity gets its broadcast state first, so each worker touches only its own.
+        // Every live entity gets its broadcast state first.
         for &id in &ids {
             if !self.trackers.contains_key(&id)
                 && self.entities.contains(id)
@@ -2166,7 +2166,7 @@ impl Game {
         out
     }
 
-    // P7 streams chunks, tracks entities and sends keep alives, one player per task.
+    // P7 streams chunks, tracks entities and sends keep alives.
     pub(crate) fn publish(&mut self) {
         let mut c = Clock::start();
         let snapshot = self.snapshots();
@@ -2209,7 +2209,7 @@ impl Game {
                     .for_each(|(_, v)| v.update(&frame));
             });
         }
-        // View centers moved, so the grid is built again on next use.
+        // View centers moved.
         *self.view_grid.get_mut() = None;
         self.enter(crate::dimension::OVERWORLD);
         c.lap(Part::Views);
@@ -2226,11 +2226,11 @@ type EntityUse = (i32, u8, [f64; 3]);
 struct Input {
     target: Option<[f64; 3]>,
     attacks: Vec<i32>,
-    /// Entities the player used, with the hand and the hit position relative to the entity.
+    /// Entities the player used.
     interacts: Vec<EntityUse>,
-    /// Packets for other subsystems, by id with the raw body.
+    /// Packets for other subsystems.
     packets: RawPackets,
-    /// What the packets cause at once, such as equip sounds or getting out of bed.
+    /// What the packets cause at once.
     effects: Vec<Effect>,
 }
 
@@ -2307,7 +2307,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
                 continue;
             }
             if let Some(mut to) = input.target {
-                // Native plugin move event, the Java move call is below.
+                // Native plugin move event.
                 if let Some(n) = crate::native_plugins::current() {
                     let from = p.pos.to_array();
                     if n.move_pre(id, from, &mut to, [p.yaw, p.pitch]) {
@@ -2388,7 +2388,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             crate::player_events::use_unknown(id, target, hand, Some(at));
             continue;
         }
-        // Native plugin entity interact event first, the Java call goes after it.
+        // Native plugin entity interact event first.
         if hand == 0
             && let Some(n) = crate::native_plugins::current()
             && n.interact_entity(id, target, 0).cancelled
@@ -2479,7 +2479,7 @@ pub(crate) fn players_stage(lease: &mut TileLease<'_>, shared: &Shared<'_>) {
             }
         }
     }
-    // Other subsystems run after movement and combat, then the per tick survival work.
+    // Other subsystems run after movement and combat.
     for (id, list) in packets {
         let Some(p) = (unsafe { shared.entities.get_unchecked(id) }) else {
             continue;
@@ -2572,7 +2572,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                 Vec::new(),
             )),
             play::Inbound::Interact(i) => {
-                // The off hand only gets the plugin events, vanilla uses the main hand.
+                // The off hand only gets the plugin events.
                 let off = !matches!(i.hand, magnetite_protocol::packets::play::EntityHand::Main);
                 let at = [i.location.x, i.location.y, i.location.z];
                 input.interacts.push((i.entity_id, u8::from(off), at));
@@ -2615,7 +2615,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                     }
                 }
                 if action == 6 {
-                    // Start fall flying when a glider allows it, the landing below clears it.
+                    // Start fall flying when a glider allows it.
                     crate::elytra::try_start(e);
                 }
                 if action == 0 {
@@ -2657,7 +2657,7 @@ fn handle_packets(shared: &Shared<'_>, id: i32, e: &mut GameEntity) -> Input {
                         info.view_distance as i64;
                     *p.host.options.lock() = Some(info.clone());
                 }
-                // Skin parts, main hand and the hat broadcast go through the packet router.
+                // Skin parts.
                 let mut body = Vec::new();
                 magnetite_protocol::Encode::encode(&info, &mut body);
                 input.packets.push((
@@ -2753,7 +2753,7 @@ fn move_player(lease: &mut TileLease<'_>, id: i32, e: &mut GameEntity, to: [f64;
                 into.entities.push(id);
                 e.chunk = target;
             }
-            // Target chunk not loaded yet or outside this lease, so hold the player back.
+            // Target chunk not loaded yet or outside this lease.
             _ => {
                 let back = e.pos.to_array();
                 teleport(e, back);

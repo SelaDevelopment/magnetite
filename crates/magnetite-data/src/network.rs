@@ -20,7 +20,7 @@ pub struct SyncedEntry {
     pub id: String,
     /// True if a client with the core pack needs no data for it.
     pub known_pack_core: bool,
-    /// Base64 network NBT, sent when the client lacks the pack.
+    /// Base64 network NBT.
     #[serde(default)]
     pub nbt: Option<String>,
 }
@@ -61,7 +61,7 @@ pub fn registries() -> &'static [SyncedRegistry] {
     })
 }
 
-/// Synchronized registry by id, with any data pack entries after the vanilla ones.
+/// Synchronized registry by id.
 pub fn registry(id: &str) -> Option<&'static SyncedRegistry> {
     if let Some(p) = pack_regs()
         && let Some(r) = p.regs.iter().find(|r| r.registry == id)
@@ -71,7 +71,7 @@ pub fn registry(id: &str) -> Option<&'static SyncedRegistry> {
     registries().iter().find(|r| r.registry == id)
 }
 
-// Registries that took data pack entries, replaced whole on each change and never freed.
+// Registries that took data pack entries.
 struct PackRegs {
     generation: u64,
     regs: Vec<&'static SyncedRegistry>,
@@ -152,7 +152,7 @@ pub fn add_pack_entry(
     Some(id as u32)
 }
 
-/// The data pack JSON of a registry entry, none for entries no data pack added or replaced.
+/// The data pack JSON of a registry entry.
 pub fn pack_json(registry: &str, key: &str) -> Option<&'static serde_json::Value> {
     pack_regs()?
         .json
@@ -165,11 +165,11 @@ pub fn registry_generation() -> u64 {
     pack_regs().map_or(0, |p| p.generation)
 }
 
-/// Tags with data pack tags merged in, null while only the vanilla tags apply.
+/// Tags with data pack tags merged in.
 static PACK_TAGS: AtomicPtr<Tags> = AtomicPtr::new(std::ptr::null_mut());
 static TAGS_GENERATION: AtomicU64 = AtomicU64::new(0);
 
-/// The update_tags payload, data pack tags included after a reload.
+/// The update_tags payload.
 pub fn tags() -> &'static Tags {
     let p = PACK_TAGS.load(Ordering::Acquire);
     if p.is_null() {
@@ -187,7 +187,7 @@ pub fn vanilla_tags() -> &'static Tags {
     })
 }
 
-/// Replaces the tags for a data pack reload, none going back to vanilla. Old sets stay allocated.
+/// Replaces the tags for a data pack reload. Old sets stay allocated.
 pub fn set_pack_tags(tags: Option<Tags>) {
     let p = tags.map_or(std::ptr::null_mut(), |t| Box::into_raw(Box::new(t)));
     PACK_TAGS.store(p, Ordering::Release);

@@ -91,16 +91,16 @@ import org.bukkit.util.BoundingBox;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** Common entity methods of non player entities, with state in Rust and Paper only state here. */
+/** Common entity methods of non player entities. */
 final class EntityApi {
 
     /** Returned when a method is not one of these. */
     static final Object SKIP = MobState.SKIP;
 
-    // What an entity that cannot be read now shows, the vanilla defaults.
+    // What an entity that cannot be read now shows.
     private static final long[] DEFAULTS = defaults();
 
-    // Paper side state of entities by id or uuid, bounded so dead entities do not pile up.
+    // Paper side state of entities by id or uuid.
     private static final Map<Integer, EntityDamageEvent> LAST_CAUSE = bounded();
     private static final Map<Integer, Float> HURT_DIRECTION = bounded();
     private static final Map<Integer, MobCombat> COMBAT = bounded();
@@ -109,7 +109,7 @@ final class EntityApi {
     private static final Map<UUID, TriState> FRICTION = new ConcurrentHashMap<>();
     private static final Set<UUID> HIDDEN_BY_DEFAULT = ConcurrentHashMap.newKeySet();
     private static final Map<Integer, MagnetiteEntityScheduler> SCHEDULERS = new ConcurrentHashMap<>();
-    // The tick the entity schedulers last ran, so a new one counts its delays from there.
+    // The tick the entity schedulers last ran.
     private static volatile long ranTick = Long.MIN_VALUE;
     @SuppressWarnings("deprecation")
     private static final MetadataStoreBase<Entity> METADATA = new MetadataStoreBase<>() {
@@ -118,7 +118,7 @@ final class EntityApi {
             return entity.getUniqueId() + ":" + key;
         }
     };
-    // Every entity shares one never operator permissible, made on first use.
+    // Every entity shares one never operator permissible.
     private static final class Perms {
         static final PermissibleBase BASE = new PermissibleBase(new ServerOperator() {
             @Override
@@ -277,7 +277,7 @@ final class EntityApi {
         return PlayerBase.entity(id);
     }
 
-    // Facts of the type that the host knows, the category, the sounds and the loot table.
+    // Facts of the type that the host knows.
     private record Facts(String category, String ambient, String hurt, String death, String lootTable,
             float volume, int xp) {
     }
@@ -333,7 +333,7 @@ final class EntityApi {
         return (Entity) proxy;
     }
 
-    // Persistent data, backed by the BukkitValues of the entity save.
+    // Persistent data.
 
     private MagnetitePersistentDataContainer pdc() {
         MagnetitePersistentDataContainer c = pdc;
@@ -358,7 +358,7 @@ final class EntityApi {
         return c;
     }
 
-    /** Answers one common method, or SKIP when the method is not one of these. */
+    /** Answers one common method. */
     @Nullable Object invoke(Object proxy, Method m, Object[] a) throws Throwable {
         // Default methods of the API already build on the abstract ones.
         if (m.isDefault()) {
@@ -787,7 +787,7 @@ final class EntityApi {
                 EntityHost.dbl(r[b + 3]), EntityHost.dbl(r[b + 4]), EntityHost.dbl(r[b + 5]));
     }
 
-    /** The eye height of the entity, scaled for babies and the scale attribute. */
+    /** The eye height of the entity. */
     double eyeHeight() {
         return dblField(EntityHost.EYE);
     }
@@ -936,7 +936,7 @@ final class EntityApi {
     }
 
     private ItemStack pickItem(Object proxy) {
-        // The spawn egg of the type, and the item of an armor stand.
+        // The spawn egg of the type.
         if (proxy instanceof ArmorStand) {
             return new ItemStack(Material.ARMOR_STAND);
         }
@@ -994,7 +994,7 @@ final class EntityApi {
                 if (!(amount >= 0) || !Double.isFinite(amount)) {
                     throw new IllegalArgumentException("amount < 0 or non finite");
                 }
-                // Clamped to the max absorption, queued attribute writes included.
+                // Clamped to the max absorption.
                 AttributeInstance max = self.getAttribute(Attribute.MAX_ABSORPTION);
                 double cap = max == null ? 0 : Math.max(0, max.getValue());
                 write(PlayerHost.ABSORPTION, EntityHost.bits(Math.min(amount, cap)));
@@ -1442,7 +1442,7 @@ final class EntityApi {
                 return COMBAT.computeIfAbsent(id(), k -> new MobCombat()).view(self);
             }
             case "getMemory" -> {
-                // Only brains hold memories, and plugins see none of them yet.
+                // Only brains hold memories.
                 return null;
             }
             case "setMemory" -> {
@@ -1454,7 +1454,7 @@ final class EntityApi {
         }
     }
 
-    // The locator bar icon color and style of the entity, minus one and empty when unset.
+    // The locator bar icon color and style of the entity.
     private Object[] waypoint() {
         HostCall.Result r = id() < 0 ? null : EntityHost.ask(EntityHost.query(id(), EntityHost.Q_WAYPOINT));
         if (r == null || !r.ok()) {

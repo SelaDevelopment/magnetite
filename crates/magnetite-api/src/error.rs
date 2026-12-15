@@ -40,7 +40,7 @@ pub enum Error {
     /// The feature is not implemented in this server version yet.
     #[error("not supported yet: {0}")]
     Unsupported(&'static str),
-    /// The plugin is disabled, so new work is refused.
+    /// The plugin is disabled.
     #[error("the plugin is disabled")]
     PluginDisabled,
     /// Plugin configuration failed.

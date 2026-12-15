@@ -1,4 +1,4 @@
-// Sponge and wet sponge, with the Paper absorb event.
+// Sponge and wet sponge.
 
 use crate::behaviour::{Behaviour, behaviour};
 use crate::level::{Dir, Level, Pos, center, flags, offset};
@@ -36,7 +36,7 @@ fn water_plant(s: u32) -> bool {
     is_any(s, &["kelp", "kelp_plant", "seagrass", "tall_seagrass"])
 }
 
-// How a block soaks, none when the sponge skips it. Bucket pickups come first.
+// How a block soaks. Bucket pickups come first.
 fn soak(s: u32) -> Option<Soak> {
     if !is_water(s) {
         return None;
@@ -48,7 +48,7 @@ fn soak(s: u32) -> Option<Soak> {
         drained: false,
     };
     if crate::ticking::fluid::is_liquid_block(s) {
-        // A source fills a bucket, flowing water is cleared like any liquid block.
+        // A source fills a bucket.
         let fl = if state::int(s, "level") == 0 {
             flags::ALL_IMMEDIATE
         } else {
@@ -104,7 +104,7 @@ fn apply(level: &mut dyn Level, pos: Pos, old: u32, k: Soak) {
     }
 }
 
-// The vanilla search, true when it soaked anything.
+// The vanilla search.
 fn soak_now(level: &mut dyn Level, start: Pos) -> bool {
     traverse(start, |pos| {
         if pos == start {
@@ -148,7 +148,7 @@ fn soak_asking(level: &mut dyn Level, start: Pos) -> bool {
     };
     for (pos, to) in kept {
         let now = level.block(pos);
-        // Plants still in water drop their items, other blocks are only replaced.
+        // Plants still in water drop their items.
         if soak(now).is_some_and(|k| k.drops) {
             drop_resources(level, pos, now);
         }

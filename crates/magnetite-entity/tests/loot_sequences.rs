@@ -1,4 +1,4 @@
-// Loot tables that name a random sequence roll with it, in a test process of their own.
+// Loot tables that name a random sequence roll with it.
 
 use magnetite_entity::{LootContext, Rng, roll_loot, roll_loot_seeded, set_sequence_hook};
 use std::sync::Arc;

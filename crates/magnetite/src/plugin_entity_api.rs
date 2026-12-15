@@ -1,4 +1,4 @@
-// The Bukkit and Paper entity API of non player entities, host ops 121 to 124.
+// The Bukkit and Paper entity API of non player entities.
 
 use crate::game::{Game, GameEntity};
 use crate::host::GameHost;
@@ -10,10 +10,10 @@ use magnetite_jvm::wire::{WireReader, WireWriter};
 use magnetite_nbt::Tag;
 use magnetite_protocol::types::MetaValue;
 
-/// Fields of the entity record past the shared player fields, longs in this order.
+/// Fields of the entity record past the shared player fields.
 pub(crate) mod field {
     pub const HEAD_YAW: i32 = 44;
-    /// Six doubles, the low then the high corner of the box.
+    /// Six doubles.
     pub const BOX: i32 = 45;
     pub const EYE: i32 = 51;
     pub const FORWARD: i32 = 52;
@@ -26,7 +26,7 @@ pub(crate) mod field {
     pub const LEN: usize = 59;
 }
 
-/// Bits of the mob flags field, also the bits a mob flag write names.
+/// Bits of the mob flags field.
 pub(crate) mod mob_bit {
     pub const AWARE: i64 = 1;
     pub const LEFT_HANDED: i64 = 1 << 1;
@@ -380,7 +380,7 @@ fn apply_mob_flag(e: &mut GameEntity, b: i64, on: bool) {
     }
 }
 
-/// Writes one field of an entity, false when the entity has no such field.
+/// Writes one field of an entity.
 fn apply_field(g: &mut Game, id: i32, f: i32, v: i64) -> bool {
     if f == rec::PORTAL_COOLDOWN {
         g.set_portal_cooldown(id, v.clamp(0, i64::from(i32::MAX)) as i32);
@@ -460,7 +460,7 @@ fn write_field(e: &mut GameEntity, f: i32, v: i64) -> bool {
     true
 }
 
-// Reads blocks for path planning in the main window, unloaded ones read as solid.
+// Reads blocks for path planning in the main window.
 struct HostLevel {
     dim: u8,
     tick: u64,
@@ -508,7 +508,7 @@ fn arg(args: &[i64], i: usize) -> i64 {
     args.get(i).copied().unwrap_or(0)
 }
 
-// Reads the persistent data of an entity as network NBT, empty when it has none.
+// Reads the persistent data of an entity as network NBT.
 fn pdc_bytes(e: &GameEntity) -> Vec<u8> {
     let mut out = Vec::new();
     if let Some(Tag::Compound(c)) = e.kept(BUKKIT_VALUES)
@@ -620,7 +620,7 @@ impl Game {
     }
 }
 
-// Actions that call no plugin back, so they land at once in the main window.
+// Actions that call no plugin back.
 fn immediate(kind: i32) -> bool {
     matches!(
         kind,
@@ -639,7 +639,7 @@ fn immediate(kind: i32) -> bool {
     )
 }
 
-// Plans a path to a point and walks it, or stops when there is none.
+// Plans a path to a point and walks it.
 fn path_to(e: &mut GameEntity, level: &HostLevel, args: &[i64]) {
     let to = Vec3::new(dval(arg(args, 0)), dval(arg(args, 1)), dval(arg(args, 2)));
     match e.plugin_find_path(level, to) {
@@ -650,7 +650,7 @@ fn path_to(e: &mut GameEntity, level: &HostLevel, args: &[i64]) {
     }
 }
 
-// Writes of entity state, true when the kind is one of these.
+// Writes of entity state.
 fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
     match kind {
         action::LOOK_AT => {
@@ -709,7 +709,7 @@ fn state_act(e: &mut GameEntity, kind: i32, args: &[i64], item: &[u8]) -> bool {
     true
 }
 
-// Vanilla isInvulnerableToBase for a damage type, true when the entity takes no damage of it.
+// Vanilla isInvulnerableToBase for a damage type.
 fn invulnerable_to(e: &GameEntity, kind: &str, creative: bool) -> bool {
     let mut src = magnetite_entity::DamageSource::plain(kind);
     if src.kind < 0 {
@@ -747,7 +747,7 @@ impl GameHost {
         .ok_or(-1)
     }
 
-    // Changes an entity a plugin spawned this tick with its world, none when it is not one.
+    // Changes an entity a plugin spawned this tick with its world.
     fn edit_queued<R>(&self, id: i32, f: impl FnOnce(u8, &mut GameEntity) -> R) -> Option<R> {
         let mut ops = self.ops.lock();
         ops.pending
@@ -759,7 +759,7 @@ impl GameHost {
             .map(|(dim, e)| f(dim, e))
     }
 
-    /// Ops 121 to 124, the common entity API, see jvm-abi.md.
+    /// Ops 121 to 124.
     pub(crate) fn entity_api(
         &self,
         op: i32,
@@ -802,7 +802,7 @@ impl GameHost {
                     args.push(r.long().ok_or(-1)?);
                 }
                 let item = r.bytes().unwrap_or_default().to_vec();
-                // State actions land at once, on an entity in the queue or in the main window.
+                // State actions land at once.
                 if immediate(kind) {
                     let queued = self.edit_queued(id, |dim, e| {
                         if kind != action::PATH_TO {

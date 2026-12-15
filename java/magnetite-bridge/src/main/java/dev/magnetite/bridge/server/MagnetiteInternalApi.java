@@ -69,7 +69,7 @@ public final class MagnetiteInternalApi extends AbstractInternalApiBridge {
         return new LifecycleManager<>(plugin, registrationCheck);
     }
 
-    /** A command requirement marked as restricted, which run command click events must confirm. */
+    /** A command requirement marked as restricted. */
     public record Restricted(Predicate<CommandSourceStack> predicate, boolean restricted)
             implements Predicate<CommandSourceStack> {
         @Override

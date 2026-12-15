@@ -13,14 +13,14 @@ import org.bukkit.entity.Player;
 import org.bukkit.profile.PlayerProfile;
 import org.jspecify.annotations.Nullable;
 
-/** The profile of a head as NBT, the same for the item component and the skull block entity. */
+/** The profile of a head as NBT. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class ProfileComponent {
 
     private ProfileComponent() {
     }
 
-    /** Reads a profile component, a bare name or a compound with name, id and properties. */
+    /** Reads a profile component. */
     public static @Nullable MagnetitePlayerProfile read(@Nullable Object nbt) {
         if (nbt instanceof String name) {
             return name.isEmpty() ? null : MagnetitePlayerProfile.ofData(null, name, List.of());

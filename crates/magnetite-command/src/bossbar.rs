@@ -252,7 +252,7 @@ impl BossBars {
         }
     }
 
-    /// Replaces the players of a bar, true when something changed.
+    /// Replaces the players of a bar.
     pub fn set_players(&mut self, id: &str, players: &[Uuid]) -> bool {
         let id = Self::normalize(id);
         let Some(b) = self.bars.get(&id) else {
@@ -339,7 +339,7 @@ impl BossBars {
         }
     }
 
-    /// Called when a player joins, shows bars they are on.
+    /// Called when a player joins.
     pub fn player_joined(&mut self, u: Uuid) {
         self.online.insert(u);
         let ids: Vec<String> = self
@@ -358,7 +358,7 @@ impl BossBars {
         self.online.remove(&u);
     }
 
-    /// Saved form, a compound per bar id in the vanilla custom boss events layout.
+    /// Saved form.
     pub fn to_nbt(&self) -> Compound {
         let mut root = Compound::new();
         for b in self.bars.values() {
@@ -395,7 +395,7 @@ impl BossBars {
         root
     }
 
-    /// Loads the saved form, replacing all bars.
+    /// Loads the saved form.
     pub fn load_nbt(&mut self, root: &Compound) {
         self.bars.clear();
         for (id, t) in root {

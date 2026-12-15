@@ -21,7 +21,7 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.metadata.MetadataValue;
 import org.jspecify.annotations.Nullable;
 
-/** A block snapshot in a limited region with block entity data, written back by update. */
+/** A block snapshot in a limited region with block entity data. */
 @SuppressWarnings({"deprecation", "removal"})
 final class GenBlockState implements InvocationHandler {
 
@@ -53,7 +53,7 @@ final class GenBlockState implements InvocationHandler {
         return (BlockState) proxy;
     }
 
-    /** Returns the handler behind a state of this kind, null for other states. */
+    /** Returns the handler behind a state of this kind. */
     static @Nullable GenBlockState handlerOf(Object state) {
         return Proxy.isProxyClass(state.getClass()) && Proxy.getInvocationHandler(state) instanceof GenBlockState g
                 ? g : null;
@@ -64,7 +64,7 @@ final class GenBlockState implements InvocationHandler {
         return state;
     }
 
-    /** Returns the block entity data with container slots written in, or null. */
+    /** Returns the block entity data with container slots written in. */
     RegionStore.@Nullable Tile tile() {
         RegionStore.Tile t = tile;
         String kind = region.blocks().tileKind(state);
@@ -122,7 +122,7 @@ final class GenBlockState implements InvocationHandler {
         return t.data;
     }
 
-    /** The block entity of this state as the code of its type sees it, nothing acts before the chunk is done. */
+    /** The block entity of this state as the code of its type sees it. */
     private final class Access extends TileAccess {
 
         private @Nullable Inventory saved;
@@ -181,7 +181,7 @@ final class GenBlockState implements InvocationHandler {
             return -1;
         }
 
-        // Containers keep their slots next to the data, blocks that hold single items have them inside.
+        // Containers keep their slots next to the data.
         @Override
         protected @Nullable Inventory inventory(boolean snapshot) {
             InventoryHolder holder = state() instanceof InventoryHolder h ? h : null;

@@ -312,7 +312,7 @@ final class ThingSpawner {
         return out;
     }
 
-    // A spawner entry in its saved form, the entity with its rules and equipment.
+    // A spawner entry in its saved form.
     private static Map<String, Object> spawnData(EntitySnapshot snapshot, @Nullable SpawnRule rule,
             SpawnerEntry.@Nullable Equipment equipment) {
         Map<String, Object> entity;
@@ -348,7 +348,7 @@ final class ThingSpawner {
         return out;
     }
 
-    // A light limit in its saved form, one number when both ends match.
+    // A light limit in its saved form.
     private static Object light(int min, int max) {
         return min == max ? (Object) min : new ArrayList<Object>(List.of(min, max));
     }

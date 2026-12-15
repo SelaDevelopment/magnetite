@@ -77,7 +77,7 @@ impl Sides {
     }
 }
 
-/// Deals the damage of a projectile at once, true when the target took it.
+/// Deals the damage of a projectile at once.
 pub(super) fn take(game: &mut Game, target: i32, src: DamageSource, amount: f32) -> bool {
     if !game.entities.get(target).is_some_and(|t| t.is_player()) {
         return game.hurt_entity_hit(target, src, amount);
@@ -95,7 +95,7 @@ pub(super) fn take(game: &mut Game, target: i32, src: DamageSource, amount: f32)
     hurt
 }
 
-/// Hurts the target, then runs its worn and the item effects when a living target took the hit.
+/// Hurts the target.
 pub(crate) fn item_hit(game: &mut Game, h: ItemHit) {
     let ItemHit {
         target,

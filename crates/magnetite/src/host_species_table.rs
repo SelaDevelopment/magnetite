@@ -1,4 +1,4 @@
-// Species properties that are one synched data slot or one saved field, by type and name.
+// Species properties that are one synched data slot or one saved field.
 
 use super::Val;
 use crate::game::GameEntity;
@@ -20,15 +20,15 @@ enum Enc {
     Names(&'static [&'static str]),
     // A byte slot holding the index of a vanilla name.
     ByteNames(&'static [&'static str]),
-    // A registry holder slot, sent as the entry key.
+    // A registry holder slot.
     Holder(&'static str, fn(i32) -> MetaValue),
-    // A direction slot, sent as the vanilla three dimensional data value.
+    // A direction slot.
     Dir,
-    // An optional block position slot, sent as x,y,z or empty.
+    // An optional block position slot.
     Pos,
-    // An optional entity id slot, sent as the id or minus one.
+    // An optional entity id slot.
     EntityId,
-    // An optional living entity uuid slot, sent as the uuid or empty.
+    // An optional living entity uuid slot.
     Uuid,
 }
 
@@ -690,11 +690,11 @@ enum Tg {
     Bool,
     Int,
     Byte,
-    // A block position as three ints, sent as x,y,z or empty.
+    // A block position as three ints.
     Pos,
-    // A uuid as four ints, sent as text or empty.
+    // A uuid as four ints.
     Uuid,
-    // A list of item keys, sent as comma separated keys.
+    // A list of item keys.
     Items,
 }
 
@@ -731,7 +731,7 @@ pub(super) const ZOMBIES: &[&str] = &[
     "zombified_piglin",
 ];
 
-// Fields the server keeps with the entity data under the vanilla names, for unmodelled state.
+// Fields the server keeps with the entity data under the vanilla names.
 const SAVED: &[Saved] = &[
     s(ZOMBIES, "can_break_doors", "CanBreakDoors", Tg::Bool, 0),
     s(&["piglin"], "cannot_hunt", "CannotHunt", Tg::Bool, 0),
@@ -795,7 +795,7 @@ const SAVED: &[Saved] = &[
         Tg::Int,
         0,
     ),
-    // Paper fields its own saves keep, the armor stand tick override only once a plugin set it.
+    // Paper fields its own saves keep.
     s(
         &["armor_stand"],
         "can_tick",
@@ -878,7 +878,7 @@ pub(super) fn pos_text(p: Option<[i32; 3]>) -> Val {
     Val::Text(p.map_or_else(String::new, |[x, y, z]| format!("{x},{y},{z}")))
 }
 
-/// A block position from x,y,z, none inside for an empty text.
+/// A block position from x,y,z.
 pub(super) fn pos_of(v: &Val) -> Option<Option<[i32; 3]>> {
     let s = v.text()?;
     if s.is_empty() {
@@ -985,12 +985,12 @@ fn name_index(names: &[&str], v: &Val) -> Option<i32> {
     names.iter().position(|n| *n == s).map(|i| i as i32)
 }
 
-/// A saved field, none when the entity data does not have it.
+/// A saved field.
 pub(super) fn tag<'a>(e: &'a GameEntity, name: &str) -> Option<&'a Tag> {
     e.nbt_rest.as_ref()?.get(name)
 }
 
-/// Keeps a field with the entity data, or drops it for none.
+/// Keeps a field with the entity data.
 pub(super) fn put_tag(e: &mut GameEntity, name: &str, t: Option<Tag>) {
     match t {
         Some(t) => {
@@ -1052,7 +1052,7 @@ fn read_saved(e: &GameEntity, s: &Saved) -> Val {
     }
 }
 
-// Item keys of a comma separated text, none when one is not an item.
+// Item keys of a comma separated text.
 fn item_keys(v: &Val) -> Option<Vec<Tag>> {
     let mut out = Vec::new();
     for k in v
@@ -1087,7 +1087,7 @@ fn write_saved(e: &mut GameEntity, s: &Saved, v: &Val) -> Option<()> {
     Some(())
 }
 
-/// Reads a table property, none when the entity has no such property.
+/// Reads a table property.
 pub(super) fn read(e: &GameEntity, key: &str) -> Option<Val> {
     if let Some(p) = prop(e, key) {
         return read_prop(e, p);
@@ -1095,7 +1095,7 @@ pub(super) fn read(e: &GameEntity, key: &str) -> Option<Val> {
     saved(e, key).map(|s| read_saved(e, s))
 }
 
-/// Writes a table property, none when the entity has no such property or the value does not fit.
+/// Writes a table property.
 pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val) -> Option<()> {
     if let Some(p) = prop(e, key) {
         return write_prop(e, p, v);

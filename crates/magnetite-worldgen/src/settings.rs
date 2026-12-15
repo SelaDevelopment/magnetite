@@ -40,7 +40,7 @@ pub struct NoiseGeneratorSettings {
     pub min_y: i32,
     /// Generated height in blocks.
     pub height: i32,
-    /// The last fallback block of the material rule, which fills solid noise cells.
+    /// The last fallback block of the material rule.
     pub solid_block: u32,
     /// Default fluid block state.
     pub default_fluid: u32,
@@ -128,7 +128,7 @@ impl NoiseGeneratorSettings {
         Self::from_json(name, &v)
     }
 
-    /// Settings from data pack JSON, named for the registry.
+    /// Settings from data pack JSON.
     pub fn from_json(name: &str, v: &Value) -> Res<Self> {
         let short = name.strip_prefix("minecraft:").unwrap_or(name);
         let o = v.as_object().ok_or("settings must be an object")?;

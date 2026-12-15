@@ -144,7 +144,7 @@ impl<R: RandomSource> Gen<'_, R> {
     fn corridor(&mut self, bb: BoundingBox, o: Direction, depth: i32) {
         let end = self.r.next_int_bound(4);
         let (x0, x1, z0, z1) = (bb.min_x, bb.max_x, bb.min_z, bb.max_z);
-        // Foot x, foot z and direction for the straight and both side exits.
+        // Foot x.
         let (straight, side_a, side_b) = match o {
             Direction::South => (
                 (x0, z1 + 1, o),

@@ -19,7 +19,7 @@ pub struct Suggestion {
     pub tooltip: Option<String>,
 }
 
-/// Suggestions merged to one shared range, sorted.
+/// Suggestions merged to one shared range.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Found {
     /// Start byte offset.
@@ -94,7 +94,7 @@ pub fn tr_tip(key: &str) -> Option<String> {
     Some(crate::lang::tr(key, vec![]).to_json().to_string())
 }
 
-/// Vanilla matchesSubStr, matching at the start or after a dot, underscore or slash.
+/// Matching at the start or after a dot.
 pub fn matches_sub_str(pattern: &str, input: &str) -> bool {
     let mut index = 0;
     loop {
@@ -108,7 +108,7 @@ pub fn matches_sub_str(pattern: &str, input: &str) -> bool {
     }
 }
 
-/// Vanilla suggest, keeping values that match the typed text in lower case.
+/// Keeping values that match the typed text in lower case.
 pub fn suggest<S: AsRef<str>>(values: impl IntoIterator<Item = S>, b: &mut Builder) {
     let lower = b.lower();
     for v in values {
@@ -155,7 +155,7 @@ pub fn filter_resources<'v>(
     }
 }
 
-/// Vanilla suggestResource, suggesting full ids.
+/// Suggesting full ids.
 pub fn suggest_resource<S: AsRef<str>>(ids: &[S], b: &mut Builder) {
     let contents = b.lower();
     let mut hits = Vec::new();
@@ -216,7 +216,7 @@ fn cmp_ignore_case(a: &str, b: &str) -> std::cmp::Ordering {
     }
 }
 
-/// Brigadier Suggestions.create, every suggestion widened to the shared range, deduplicated and sorted.
+/// Brigadier Suggestions.create.
 pub fn merge(input: &str, all: Vec<Suggestion>) -> Found {
     if all.is_empty() {
         return Found::default();
@@ -248,7 +248,7 @@ pub fn merge(input: &str, all: Vec<Suggestion>) -> Found {
     Found { start, end, list }
 }
 
-/// The packet form of merged suggestions, offsets in UTF-16 units, at most a thousand.
+/// The packet form of merged suggestions.
 pub fn to_packet(line: &str, found: &Found) -> Suggestions {
     let units = |b: usize| line[..b.min(line.len())].encode_utf16().count();
     let start = units(found.start);
@@ -261,7 +261,7 @@ pub fn to_packet(line: &str, found: &Found) -> Suggestions {
     }
 }
 
-/// Byte offset of a UTF-16 offset in a string, clamped to its end.
+/// Byte offset of a UTF-16 offset in a string.
 pub fn byte_of_units(s: &str, units: usize) -> usize {
     let mut n = 0;
     for (i, c) in s.char_indices() {
@@ -322,7 +322,7 @@ struct Parse {
 
 /// What argument parsers and providers read.
 pub struct Env<'a> {
-    /// The game, read while parsing.
+    /// The game.
     pub server: &'a dyn Server,
     pub tree: &'a Tree,
     /// Whole input with its slash.
@@ -411,7 +411,7 @@ fn parse_nodes(env: &Env, node: usize, pos: usize, ctx: &Ctx) -> Parse {
     potentials.swap_remove(0)
 }
 
-// Brigadier findSuggestionContext, the context and node whose children complete the cursor.
+// The context and node whose children complete the cursor.
 fn find(ctx: &Ctx, cursor: usize) -> (&Ctx, usize, usize) {
     if ctx.end < cursor {
         if let Some(child) = &ctx.child {
@@ -778,7 +778,7 @@ fn uuid(r: &mut Sr) -> bool {
             .all(|(p, max)| !p.is_empty() && p.len() <= max)
 }
 
-// End of an argument that starts at pos, none when vanilla would fail to parse it.
+// End of an argument that starts at pos.
 fn arg_end(env: &Env, parser: &ArgumentParser, pos: usize) -> Option<usize> {
     let mut r = Sr { s: env.input, pos };
     let ok = match parser {
@@ -861,7 +861,7 @@ fn arg_end(env: &Env, parser: &ArgumentParser, pos: usize) -> Option<usize> {
                 }
             }
         }
-        // The client checks the expression itself, the server only takes one word.
+        // The client checks the expression itself.
         ArgumentParser::Pattern { .. } => !r.read_while(|c| c != ' ').is_empty(),
         ArgumentParser::Plain(p) => plain(env, &mut r, *p),
     };
@@ -985,7 +985,7 @@ pub struct Sel {
     pub is_self: bool,
 }
 
-/// Where the selector parser stopped, deciding what it suggests.
+/// Where the selector parser stopped.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SelState {
     /// Nothing typed yet, names and selectors.
@@ -994,9 +994,9 @@ pub enum SelState {
     Name(usize),
     /// Just after the at sign.
     Selector,
-    /// After a selector type, the open bracket.
+    /// The open bracket after a selector type.
     OpenOptions,
-    /// Inside the brackets before a key, or the close bracket.
+    /// Inside the brackets before a key or the close bracket.
     KeyOrClose,
     /// Before a key.
     Key,
@@ -1004,7 +1004,7 @@ pub enum SelState {
     NextOrClose,
     /// Inside the value of an option.
     Value(String),
-    /// Done, nothing to suggest.
+    /// Done.
     Nothing,
 }
 
@@ -1033,7 +1033,7 @@ pub const SELECTOR_OPTIONS: &[&str] = &[
     "predicate",
 ];
 
-/// Runs the entity selector parser and returns where it stopped, the cursor and its state.
+/// Runs the entity selector parser and returns where it stopped.
 pub fn selector_state(input: &str, pos: usize, allow: bool) -> (usize, SelState, Vec<String>) {
     let mut r = Sr { s: input, pos };
     let mut st = SelState::NameOrSelector;
@@ -1217,7 +1217,7 @@ pub fn coords_valid(text: &str, n: usize, int: bool) -> bool {
     coords(&mut Sr { s: text, pos: 0 }, n, int)
 }
 
-// Names along the path of a context up to a node count, with the command first.
+// Names along the path of a context up to a node count.
 fn path<'a>(tree: &'a Tree, ctx: &Ctx, upto: usize) -> Vec<&'a str> {
     let mut out = Vec::new();
     if ctx.root != tree.root {
@@ -1227,7 +1227,7 @@ fn path<'a>(tree: &'a Tree, ctx: &Ctx, upto: usize) -> Vec<&'a str> {
     out
 }
 
-/// Completes a command line, with plugin nodes via a hook.
+/// Completes a command line.
 pub fn complete(
     server: &mut dyn Server,
     source: &Source,

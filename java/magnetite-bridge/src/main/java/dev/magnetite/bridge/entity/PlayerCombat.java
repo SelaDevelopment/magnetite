@@ -24,7 +24,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** The combat tracker of a player, read and changed through op 139. */
+/** The combat tracker of a player. */
 final class PlayerCombat implements CombatTracker {
 
     private static final int COMBAT = 1;
@@ -38,7 +38,7 @@ final class PlayerCombat implements CombatTracker {
         this.player = player;
     }
 
-    /** The tracker as Rust reports it, with fall index minus one for none. */
+    /** The tracker as Rust reports it. */
     private record State(boolean inCombat, boolean takingDamage, int duration, int lastDamage,
             List<CombatEntry> entries, int fall, String fallNow, String deathMessage) {
     }

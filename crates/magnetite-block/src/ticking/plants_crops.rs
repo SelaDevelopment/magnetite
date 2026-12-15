@@ -201,7 +201,7 @@ fn pitcher_lower(level: &dyn Level, pos: Pos, st: u32) -> Option<(Pos, u32)> {
     lower_pitcher(b).then(|| (dn(pos), b))
 }
 
-// The pitcher crop, two high from the third growth stage.
+// The pitcher crop.
 struct Pitcher;
 
 impl Behaviour for Pitcher {
@@ -281,7 +281,7 @@ impl Stem {
         let rel = crate::level::offset(pos, dir);
         let below = level.block(dn(rel));
         if air_at(level, rel) && in_tag(below, self.fruit_support) {
-            // The fruit is a grow event, a cancel keeps the stem as it is.
+            // The fruit is a grow event.
             let fruit = state::default_of(self.fruit);
             let Some(fruit) = crate::plugin::change(BLOCK_GROW, rel, fruit) else {
                 return;
@@ -518,7 +518,7 @@ impl Behaviour for Berry {
 
 static BERRY: Berry = Berry;
 
-/// Picks berries off a bush or vine, rolling its harvest table.
+/// Picks berries off a bush or vine.
 pub(super) fn pick(
     level: &mut dyn Level,
     pos: Pos,

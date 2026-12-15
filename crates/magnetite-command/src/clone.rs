@@ -5,7 +5,7 @@ use crate::util::{err, num};
 
 type R = Result<i32, CommandError>;
 
-// Runs a closure with the server in a dimension, then goes back.
+// Runs a closure with the server in a dimension.
 fn in_dim<T>(c: &mut Ctx, dim: &str, f: impl FnOnce(&mut Ctx) -> T) -> T {
     let here = c.server.current_dimension();
     let switch = here != dim && c.server.enter_dimension(dim);
@@ -16,7 +16,7 @@ fn in_dim<T>(c: &mut Ctx, dim: &str, f: impl FnOnce(&mut Ctx) -> T) -> T {
     r
 }
 
-// A dimension argument, the source dimension when absent.
+// A dimension argument.
 fn dimension(c: &Ctx, arg: &str) -> Result<String, CommandError> {
     let Some(raw) = c.arg(arg) else {
         return Ok(c.env.dim.to_string());
@@ -34,7 +34,7 @@ fn corner(c: &mut Ctx, dim: &str, arg: &str) -> Result<[i32; 3], CommandError> {
     in_dim(c, dim, |c| crate::util::loaded_pos(&*c.server, dim, p))
 }
 
-// Vanilla hasChunksAt, corners are taken as given so a reversed span checks no chunks.
+// Corners are taken as given so a reversed span checks no chunks.
 fn has_chunks(c: &mut Ctx, dim: &str, a: [i32; 3], b: [i32; 3]) -> bool {
     let (min_y, max_y) = crate::util::y_range(dim);
     if b[1] < min_y || a[1] > max_y {
@@ -57,7 +57,7 @@ pub fn clone(c: &mut Ctx) -> R {
     } else {
         None
     };
-    // Each corner resolves its dimension first, then its position.
+    // Each corner resolves its dimension first.
     let from_dim = dimension(c, "sourceDimension")?;
     let a = corner(c, &from_dim, "begin")?;
     let b = corner(c, &from_dim, "end")?;
@@ -127,7 +127,7 @@ pub fn clone(c: &mut Ctx) -> R {
         let mut count = 0;
         for (p, s, be) in copies {
             c.server.set_block(p, s);
-            // Vanilla puts a barrier down first, so every block inside the world counts but barriers.
+            // Vanilla puts a barrier down first.
             if crate::util::in_world(&to_dim, p[1]) && Some(s) != barrier {
                 count += 1;
             }

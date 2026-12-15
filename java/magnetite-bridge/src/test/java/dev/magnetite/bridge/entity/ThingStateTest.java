@@ -68,7 +68,7 @@ import org.junit.jupiter.api.Test;
 class ThingStateTest {
 
     private static final String NL = System.lineSeparator();
-    /** Properties the fake host keeps, by entity id and key. */
+    /** Properties the fake host keeps. */
     static final Map<String, Object> STATE = new ConcurrentHashMap<>();
 
     private static Object previous;
@@ -106,7 +106,7 @@ class ThingStateTest {
         return bytes.length;
     }
 
-    // The fake host, it keeps numbers and texts and answers writes with nothing.
+    // The fake host.
     static int host(int op, int world, MemorySegment in, int length, MemorySegment out, int capacity) {
         if (op != HostCall.THING_STATE) {
             return -1;
@@ -151,7 +151,7 @@ class ThingStateTest {
         Class<?> recType = Class.forName(MagnetiteMob.class.getName() + "$Rec");
         Constructor<?> rc = recType.getDeclaredConstructors()[0];
         rc.setAccessible(true);
-        // Alive and not living, so the thing methods answer first.
+        // Alive and not living.
         Object rec = rc.newInstance(id, type.getKey().toString(), new UUID(0, id), 0, new double[3], new double[3],
                 0f, 0f, 0.0, 0.0, 1, -1, 0, 0, "", new ArrayList<>());
         Class<?> unsafeType = Class.forName("sun.misc.Unsafe");
@@ -217,7 +217,7 @@ class ThingStateTest {
         return null;
     }
 
-    // True when the thing methods passed a call on, so it reached the generic entity code.
+    // True when the thing methods passed a call on.
     private static boolean passedOn(Object proxy, Method m) throws Exception {
         Object[] args = new Object[m.getParameterCount()];
         for (int i = 0; i < args.length; i++) {
@@ -322,7 +322,7 @@ class ThingStateTest {
     @Test
     @SuppressWarnings({"deprecation", "removal"})
     void projectilesAndVehiclesKeepTheirRules() throws Exception {
-        // Fireball is the shared interface, so the test uses the large fireball type.
+        // Fireball is the shared interface.
         Fireball ball = (Fireball) thing(EntityType.FIREBALL);
         ball.setDirection(new Vector(0, 0, 2));
         assertEquals("0.0,0.0,2.0", state(ball, "direction"));
@@ -354,7 +354,7 @@ class ThingStateTest {
         assertNull(state(cart, "max_speed"), "a negative speed is ignored");
         cart.setDerailedVelocityMod(new Vector(0.25, 0.5, 0.25));
         assertEquals("0.25,0.5,0.25", state(cart, "derailed"));
-        // Boats take leads, an untied boat has nothing to drop.
+        // Boats take leads.
         Boat boat = (Boat) thing(EntityType.OAK_BOAT);
         assertFalse(boat.setLeashHolder(null));
         HopperMinecart hopper = thing(HopperMinecart.class);

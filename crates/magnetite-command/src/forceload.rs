@@ -24,7 +24,7 @@ fn cname(p: [i32; 2]) -> String {
     format!("[{}, {}]", p[0], p[1])
 }
 
-/// The forceload command, which works on the dimension of its source.
+/// The forceload command.
 pub fn forceload(c: &mut Ctx) -> R {
     let lits = c.lits();
     let dim = text(c.server.current_dimension());
@@ -40,7 +40,7 @@ pub fn forceload(c: &mut Ctx) -> R {
                 return Ok(1);
             }
             let mut list: Vec<[i32; 2]> = c.server.cmd().forceloaded.iter().copied().collect();
-            // Vanilla lists them by their packed position, z before x without its sign.
+            // Vanilla lists them by their packed position.
             list.sort_by_key(|p| (p[1], p[0] as u32));
             let names = list.iter().map(|p| cname(*p)).collect::<Vec<_>>();
             let names = text(names.join(", "));

@@ -29,7 +29,7 @@ fn reg_id(reg: &str, name: &str) -> Option<i32> {
     Some(id as i32)
 }
 
-/// The network tags with data pack tags merged in, none when no pack has tags the client needs.
+/// The network tags with data pack tags merged in.
 fn merged_tags(pack: &PackTags) -> Option<Tags> {
     let vanilla = network::vanilla_tags();
     let mut out = vanilla.clone();
@@ -40,7 +40,7 @@ fn merged_tags(pack: &PackTags) -> Option<Tags> {
             continue;
         }
         any = true;
-        // Any vanilla tag may nest a changed one, so the whole registry is resolved again.
+        // Any vanilla tag may nest a changed one.
         let mut names: Vec<String> = tags.keys().cloned().collect();
         names.extend(pack_tag_names(kind));
         names.sort();
@@ -127,7 +127,7 @@ impl Game {
         }
     }
 
-    /// Data pack tags for a joining player, who got only the vanilla tags while configuring.
+    /// Data pack tags for a joining player.
     pub(crate) fn send_pack_tags(&self, link: &Link) {
         if !std::ptr::eq(network::tags(), network::vanilla_tags()) {
             link.send(&tags_packet());

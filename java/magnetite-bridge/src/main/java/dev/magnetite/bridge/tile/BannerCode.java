@@ -13,7 +13,7 @@ import org.bukkit.block.banner.Pattern;
 import org.bukkit.block.banner.PatternType;
 import org.jspecify.annotations.Nullable;
 
-/** The Banner methods over the saved patterns, the base colour is the one of the block. */
+/** The Banner methods over the saved patterns. */
 @SuppressWarnings({"deprecation", "removal"})
 final class BannerCode implements TileCode {
 
@@ -27,7 +27,7 @@ final class BannerCode implements TileCode {
                 return t.notes().get(BASE) instanceof DyeColor set ? set : blockColor(t.path());
             }
             case "setBaseColor" -> {
-                // Only the state keeps it, the block decides the colour of a placed banner.
+                // Only the state keeps it.
                 t.notes().put(BASE, Objects.requireNonNull(a[0], "color"));
                 return null;
             }

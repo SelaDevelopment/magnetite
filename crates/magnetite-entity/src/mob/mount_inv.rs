@@ -1,4 +1,4 @@
-// Chest inventories of donkeys, mules and llamas, saved as Items in the mob data.
+// Chest inventories of donkeys, mules and llamas.
 
 use crate::entity::Entity;
 use crate::item_nbt::{item_from_nbt, item_to_nbt};
@@ -30,7 +30,7 @@ impl<P> Entity<P> {
         )
     }
 
-    /// Chest columns of a mount, none for other mobs.
+    /// Chest columns of a mount.
     pub fn mount_columns(&self) -> Option<usize> {
         let name = self.mob()?.x.name;
         if !MOUNTS.contains(&name) {
@@ -85,7 +85,7 @@ impl<P> Entity<P> {
         tag.insert("Items".into(), Tag::List(list));
     }
 
-    /// Reads the chest items, slots outside the chest are left out.
+    /// Reads the chest items.
     pub(crate) fn load_mount_items(&mut self, tag: &Compound) {
         if !self.has_chest() {
             return;

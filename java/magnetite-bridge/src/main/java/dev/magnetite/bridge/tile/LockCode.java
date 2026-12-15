@@ -7,7 +7,7 @@ import java.util.Map;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** The Lockable methods over the saved lock, an item predicate the held item has to match. */
+/** The Lockable methods over the saved lock. */
 final class LockCode implements TileCode {
 
     private static final String LOCK = "lock";

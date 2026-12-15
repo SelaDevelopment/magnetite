@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 // The zstd level and window of the archive. The server unpacks it with the default window limit.
 const LEVEL: i32 = 19;
 const WINDOW_LOG: u32 = 27;
-// Bumped when the archive format changes, so an older archive is never taken as current.
+// Bumped when the archive format changes.
 const FORMAT: &[u8] = b"zstd-stored-1";
 
 fn collect(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
@@ -30,7 +30,7 @@ fn collect(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
-// The jar again with every entry stored, none when it cannot be rewritten as it is.
+// The jar again with every entry stored.
 fn stored(jar: &[u8]) -> Option<Vec<u8>> {
     let mut src = zip::ZipArchive::new(Cursor::new(jar)).ok()?;
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::with_capacity(jar.len() * 3)));
@@ -70,7 +70,7 @@ fn main() {
     let mut files = Vec::new();
     collect(&dir, &dir, &mut files);
     assert!(!files.is_empty(), "no libraries in {}", dir.display());
-    // FNV-1a over the format, names and contents, so a changed bundle gets a new stamp.
+    // FNV-1a over the format, names and contents.
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     let mut fnv = |bytes: &[u8]| {
         for &b in bytes {
@@ -88,7 +88,7 @@ fn main() {
         );
         println!("cargo:rerun-if-changed={}", path.display());
         let data = fs::read(&path).unwrap_or_else(|e| panic!("reading {}: {e}", path.display()));
-        // Mojang server jar and libraries are downloaded by each server too, with plain jar names.
+        // Mojang server jar and libraries are downloaded by each server too.
         for mark in [
             &b"net/minecraft/server/Bootstrap.class"[..],
             b"com/mojang/datafixers/",
@@ -130,7 +130,7 @@ fn main() {
     enc.multithread(threads).expect("zstd threads");
     enc.write_all(&archive).expect("compressing the archive");
     let packed = enc.finish().expect("compressing the archive");
-    // The stamp goes last, so a cut build never pairs it with an older archive.
+    // The stamp goes last.
     fs::write(&bin, packed).expect("writing the archive");
     fs::write(&stamp_file, stamp).expect("writing the stamp");
 }

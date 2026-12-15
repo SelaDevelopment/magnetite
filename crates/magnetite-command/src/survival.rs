@@ -22,7 +22,7 @@ pub enum SurvivalOp {
         /// Hides particles.
         hide: bool,
     },
-    /// Clears one effect or all, answers with the count cleared.
+    /// Clears one effect or all.
     EffectClear {
         /// Target entity.
         target: i32,
@@ -78,16 +78,16 @@ pub enum SurvivalOp {
         /// Modifier id to read.
         modifier: Option<String>,
     },
-    /// Sets or resets the base value, none resets.
+    /// Sets or resets the base value.
     AttributeSetBase {
         /// Target entity.
         target: i32,
         /// Attribute name.
         attribute: String,
-        /// New base, none for the default.
+        /// New base.
         value: Option<f64>,
     },
-    /// Adds a modifier, operation zero to two.
+    /// Adds a modifier.
     AttributeAddModifier {
         /// Target entity.
         target: i32,
@@ -241,7 +241,7 @@ pub fn effect(c: &mut Ctx) -> Result<i32, CommandError> {
     Ok(applied)
 }
 
-// Targets that are players, since a plain self selector is not known to be one.
+// Targets that are players.
 fn player_targets(c: &Ctx, single: bool) -> Result<Vec<crate::selector::Target>, CommandError> {
     let mut found = c.targets("target", false, single)?;
     found.retain(|t| t.is_player());
@@ -251,7 +251,7 @@ fn player_targets(c: &Ctx, single: bool) -> Result<Vec<crate::selector::Target>,
     Ok(found)
 }
 
-/// The experience command, also reached through xp.
+/// The experience command.
 pub fn experience(c: &mut Ctx) -> Result<i32, CommandError> {
     let levels = c.has("levels");
     let kind = if levels { "levels" } else { "points" };

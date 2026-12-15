@@ -2,7 +2,7 @@ use crate::properties::Properties;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
-/// Runtime settings. Vanilla keys come from server.properties, the rest from magnetite.toml.
+/// Runtime settings. Vanilla keys come from server.properties.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(default)]
 pub struct Config {
@@ -18,23 +18,23 @@ pub struct Config {
     pub view_distance: i32,
     /// Simulation distance in chunks.
     pub simulation_distance: i32,
-    /// Compression threshold in bytes, negative disables it.
+    /// Compression threshold in bytes.
     pub compression_threshold: i32,
-    /// Tick worker threads, zero picks one per core.
+    /// Tick worker threads.
     pub workers: usize,
-    /// Rules shown before joining, empty disables them.
+    /// Rules shown before joining.
     pub code_of_conduct: String,
     /// Load Bukkit and Paper plugins.
     pub plugins: bool,
-    /// Load native Rust plugins, the dll or so files in the plugins folder.
+    /// Load native Rust plugins.
     pub native_plugins: bool,
-    /// Java home, empty finds one.
+    /// Java home.
     pub java_home: String,
     /// Folder with the bridge jars.
     pub libraries_dir: String,
     /// Folder with plugin jars.
     pub plugins_dir: String,
-    /// Folder with community adapter jars, loaded with plugins. A relative path sits by plugins.
+    /// Folder with community adapter jars. A relative path sits by plugins.
     pub adapters_dir: String,
     /// Extra JVM options when Magnetite starts its own JVM.
     pub jvm_args: Vec<String>,
@@ -53,7 +53,7 @@ pub struct Config {
     /// Level the op command grants.
     #[serde(skip)]
     pub op_permission_level: u8,
-    /// World seed text, empty picks a random one.
+    /// World seed text.
     #[serde(skip)]
     pub level_seed: String,
     /// Folder with server.properties and the list files.
@@ -68,22 +68,22 @@ pub struct Config {
     /// Structures generate in new chunks.
     #[serde(skip)]
     pub generate_structures: bool,
-    /// Superflat layers as JSON for the flat level type, empty for the default layers.
+    /// Superflat layers as JSON for the flat level type.
     #[serde(skip)]
     pub generator_settings: String,
-    /// Spawn protection radius, zero turns it off.
+    /// Spawn protection radius.
     #[serde(skip)]
     pub spawn_protection: i32,
-    /// Region file compression, deflate, none or lz4.
+    /// Region file compression.
     #[serde(skip)]
     pub region_compression: String,
-    /// World generation threads, zero uses half the cores.
+    /// World generation threads.
     pub worldgen_threads: usize,
     /// Proxy forwarding and PROXY protocol.
     pub proxy: ProxySettings,
     /// Built-in Magnetite commands.
     pub commands: CommandSettings,
-    /// Packets per second before a player is kicked, zero disables it.
+    /// Packets per second before a player is kicked.
     #[serde(skip)]
     pub rate_limit: u32,
     /// Send the player address to the session server.
@@ -95,34 +95,34 @@ pub struct Config {
     /// Leave the player sample out of the server list.
     #[serde(skip)]
     pub hide_online_players: bool,
-    /// How to reach the server owner, shown in the server list.
+    /// How to reach the server owner.
     #[serde(skip)]
     pub status_contact_details: String,
     /// Answer the server list pings of clients older than 1.7.
     #[serde(skip)]
     pub enable_legacy_status: bool,
-    /// Comma separated connection ids a client must put in its address, empty lets every client in.
+    /// Comma separated connection ids a client must put in its address.
     #[serde(skip)]
     pub allowed_connection_ids: String,
     /// Require signed chat.
     #[serde(skip)]
     pub enforce_secure_profile: bool,
-    /// Minutes of inactivity before a kick, zero disables it.
+    /// Minutes of inactivity before a kick.
     #[serde(skip)]
     pub player_idle_timeout: i32,
     /// Accept players sent by a transfer packet.
     #[serde(skip)]
     pub accept_transfers: bool,
-    /// Seconds of chat that kick spammers, zero disables it.
+    /// Seconds of chat that kick spammers.
     #[serde(skip)]
     pub chat_spam_threshold_seconds: u32,
-    /// Seconds of commands that kick spammers, zero disables it.
+    /// Seconds of commands that kick spammers.
     #[serde(skip)]
     pub command_spam_threshold_seconds: u32,
-    /// DER keys trusted to sign player chat keys, used by tests. Online mode fetches Mojang's.
+    /// DER keys trusted to sign player chat keys. Online mode fetches Mojang's.
     #[serde(skip)]
     pub chat_service_keys: Vec<Vec<u8>>,
-    /// Survival players may fly without the kick. On here for tests, server.properties gives false.
+    /// Survival players may fly without the kick. On here for tests.
     #[serde(skip)]
     pub allow_flight: bool,
     /// Players off the whitelist are kicked when it turns on or reloads.
@@ -134,16 +134,16 @@ pub struct Config {
     /// Permission level data pack functions run with.
     #[serde(skip)]
     pub function_permission_level: u8,
-    /// Entity tracking range in percent, from 10 to 1000.
+    /// Entity tracking range in percent.
     #[serde(skip)]
     pub entity_broadcast_range_percentage: i32,
     /// Largest world border radius in blocks.
     #[serde(skip)]
     pub max_world_size: i32,
-    /// Seconds without players before the world pauses, zero never pauses.
+    /// Seconds without players before the world pauses.
     #[serde(skip)]
     pub pause_when_empty_seconds: i32,
-    /// Milliseconds a tick may run before the watchdog stops the server, zero or less disables it.
+    /// Milliseconds a tick may run before the watchdog stops the server.
     #[serde(skip)]
     pub max_tick_time: i64,
     /// Neighbor updates one chain may run before the rest are dropped.
@@ -161,7 +161,7 @@ pub struct Config {
     /// Show the codes of conduct of the codeofconduct folder before joining.
     #[serde(skip)]
     pub enable_code_of_conduct: bool,
-    /// Bug report link of the pause menu, empty for none.
+    /// Bug report link of the pause menu.
     #[serde(skip)]
     pub bug_report_link: String,
     /// Data packs a new world enables.
@@ -170,22 +170,22 @@ pub struct Config {
     /// Data packs a new world leaves off.
     #[serde(skip)]
     pub initial_disabled_packs: Vec<String>,
-    /// Seconds between management server status heartbeats, zero disables them.
+    /// Seconds between management server status heartbeats.
     #[serde(skip)]
     pub status_heartbeat_interval: i32,
     /// Flush region files to disk on every chunk write.
     #[serde(skip)]
     pub sync_chunk_writes: bool,
-    /// Text filter service settings as JSON, empty disables filtering.
+    /// Text filter service settings as JSON.
     #[serde(skip)]
     pub text_filtering_config: String,
-    /// Text filter service version, 0 legacy or 1 player safety.
+    /// Text filter service version.
     #[serde(skip)]
     pub text_filtering_version: i32,
     /// The resource pack offered to every player.
     #[serde(skip)]
     pub resource_pack: Option<magnetite_net::ServerPack>,
-    /// Legacy announce-player-achievements, applied to the game rule once.
+    /// Legacy announce-player-achievements.
     #[serde(skip)]
     pub announce_player_achievements: Option<bool>,
     /// RCON, query and management server keys.
@@ -196,12 +196,12 @@ pub struct Config {
 /// RCON, query and management server keys of server.properties.
 #[derive(Debug, Clone)]
 pub struct RemoteSettings {
-    /// The server-ip key, empty for every interface.
+    /// The server-ip key.
     pub server_ip: String,
     /// Start the RCON listener.
     pub enable_rcon: bool,
     pub rcon_port: i32,
-    /// RCON password, empty disables RCON.
+    /// RCON password.
     pub rcon_password: String,
     /// Start the GameSpy 4 query listener.
     pub enable_query: bool,
@@ -210,7 +210,7 @@ pub struct RemoteSettings {
     pub management_enabled: bool,
     /// Management server host.
     pub management_host: String,
-    /// Management server port, zero picks a free one.
+    /// Management server port.
     pub management_port: i32,
     /// Bearer secret of 40 letters and digits.
     pub management_secret: String,
@@ -267,9 +267,9 @@ pub struct ProxySettings {
     pub mode: magnetite_net::ProxyMode,
     /// Velocity forwarding secret.
     pub secret: String,
-    /// File holding the secret, used when secret is empty.
+    /// File holding the secret.
     pub secret_file: String,
-    /// BungeeGuard tokens, empty disables the check.
+    /// BungeeGuard tokens.
     pub bungeeguard_tokens: Vec<String>,
     /// Expect a PROXY protocol header on every connection.
     pub haproxy: bool,
@@ -291,7 +291,7 @@ impl Default for ProxySettings {
 }
 
 impl ProxySettings {
-    /// Builds the network settings, reading the secret file when needed.
+    /// Builds the network settings.
     pub fn resolve(&self, dir: &Path) -> anyhow::Result<magnetite_net::ProxyConfig> {
         let mut secret = self.secret.clone();
         if secret.is_empty() && !self.secret_file.is_empty() {
@@ -372,7 +372,7 @@ impl Default for Config {
             function_permission_level: 2,
             entity_broadcast_range_percentage: 100,
             max_world_size: 29_999_984,
-            // Tests and embedders keep ticking, server.properties brings the vanilla 60.
+            // Tests and embedders keep ticking.
             pause_when_empty_seconds: 0,
             max_tick_time: 60_000,
             max_chained_neighbor_updates: 1_000_000,
@@ -384,7 +384,7 @@ impl Default for Config {
             initial_enabled_packs: vec!["vanilla".into()],
             initial_disabled_packs: Vec::new(),
             status_heartbeat_interval: 0,
-            // Tests and embedders write fast, server.properties brings the vanilla true.
+            // Tests and embedders write fast.
             sync_chunk_writes: false,
             text_filtering_config: String::new(),
             text_filtering_version: 0,
@@ -473,7 +473,7 @@ impl Args {
 }
 
 impl Args {
-    /// Folder of server.properties, logs and crash reports, next to magnetite.toml.
+    /// Folder of server.properties, logs and crash reports.
     pub fn server_dir(&self) -> PathBuf {
         self.config
             .parent()
@@ -483,7 +483,7 @@ impl Args {
 }
 
 impl Config {
-    /// Loads magnetite.toml, writing the template when missing.
+    /// Loads magnetite.toml.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         if !path.exists() {
             std::fs::write(path, TEMPLATE)?;
@@ -506,7 +506,7 @@ impl Config {
         Ok(config)
     }
 
-    /// The adapters folder, a relative path resolved next to the plugins folder.
+    /// The adapters folder.
     pub fn adapters_path(&self) -> PathBuf {
         let dir = Path::new(&self.adapters_dir);
         if dir.is_absolute() {
@@ -520,7 +520,7 @@ impl Config {
     /// Copies vanilla keys from server.properties.
     pub fn apply_properties(&mut self, p: &Properties) {
         let num = |k: &str| p.get(k).and_then(|v| v.trim().parse::<i64>().ok());
-        // Boolean.valueOf, only true in any case is true.
+        // Boolean.valueOf.
         let flag = |k: &str, default: bool| {
             p.get(k)
                 .map_or(default, |v| v.trim().eq_ignore_ascii_case("true"))
@@ -683,7 +683,7 @@ impl Config {
     }
 }
 
-/// Game mode name of a server.properties value, a name or a vanilla id.
+/// Game mode name of a server.properties value.
 fn game_mode_name(v: &str) -> &str {
     const NAMES: [&str; 4] = ["survival", "creative", "adventure", "spectator"];
     match v.parse::<i32>() {
@@ -697,7 +697,7 @@ fn game_mode_name(v: &str) -> &str {
     }
 }
 
-/// Difficulty name of a server.properties value, a name or a vanilla id.
+/// Difficulty name of a server.properties value.
 fn difficulty_name(v: &str) -> &str {
     const NAMES: [&str; 4] = ["peaceful", "easy", "normal", "hard"];
     match v.parse::<i32>() {
@@ -707,7 +707,7 @@ fn difficulty_name(v: &str) -> &str {
     }
 }
 
-/// The server resource pack, none without a url or with a bad id.
+/// The server resource pack.
 pub(crate) fn server_pack(
     id: &str,
     url: &str,
@@ -761,7 +761,7 @@ pub(crate) fn server_pack(
 /// The listen address after command line overrides. An address with no port keeps the config.
 fn override_bind(current: &str, bind: Option<&str>, port: Option<&str>) -> String {
     use std::net::{IpAddr, SocketAddr};
-    // Host and port as text, so a bad value still reaches the error at startup.
+    // Host and port as text.
     let (mut host, mut p) = match current.parse::<SocketAddr>() {
         Ok(a) => (a.ip().to_string(), a.port().to_string()),
         Err(_) => current.rsplit_once(':').map_or_else(
@@ -944,7 +944,7 @@ enforce-secure-profile=false
             (25580, "pw")
         );
         assert_eq!(c.remote.server_ip, "10.0.0.2");
-        // The vanilla key wins over the old one, and a file without keys keeps vanilla values.
+        // The vanilla key wins over the old one.
         let mut c = Config::default();
         c.apply_properties(&Properties::parse(
             "accept-transfers=true\naccepts-transfers=false\n",

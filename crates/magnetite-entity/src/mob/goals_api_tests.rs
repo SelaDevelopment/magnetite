@@ -1,4 +1,4 @@
-// The goal selector as the Paper MobGoals API sees it, with a plugin goal run from outside.
+// The goal selector as the Paper MobGoals API sees it.
 
 use super::super::new_mob;
 use super::{ASKED_STAY, ASKED_USE, LOOK, MOVE, plugin_event};
@@ -81,7 +81,7 @@ fn plugin_goals_lock_flags_and_report_their_events() {
     assert!(state[0].running);
     assert_eq!(state[0].events.first(), Some(&plugin_event::START));
     assert!(state[0].events.contains(&plugin_event::TICK));
-    // The plugin goal holds the move flag, so the vanilla strolls stay off.
+    // The plugin goal holds the move flag.
     let infos = z.mob().unwrap().goal_infos();
     assert!(
         !infos

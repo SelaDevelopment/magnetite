@@ -1,4 +1,4 @@
-// Helpers shared by the ticking blocks, tags, support shapes and common world edits.
+// Helpers shared by the ticking blocks.
 
 use crate::level::{Dir, Level, Pos, flags, offset};
 use crate::state::name;
@@ -9,7 +9,7 @@ use std::sync::OnceLock;
 
 pub use crate::blocks::util::{full_collision, in_tag, is_any, set, stack};
 
-/// Block registry id of every state, filled once.
+/// Block registry id of every state.
 fn registry_ids() -> &'static [u16] {
     static T: OnceLock<Vec<u16>> = OnceLock::new();
     T.get_or_init(|| {
@@ -24,12 +24,12 @@ fn registry_ids() -> &'static [u16] {
     })
 }
 
-/// Block registry id of a state, fast.
+/// Block registry id of a state.
 pub fn bid(state: u32) -> u32 {
     registry_ids().get(state as usize).copied().unwrap_or(0) as u32
 }
 
-/// Default state of a block, cached per call site.
+/// Default state of a block.
 #[macro_export]
 macro_rules! dflt {
     ($n:literal) => {{
@@ -38,7 +38,7 @@ macro_rules! dflt {
     }};
 }
 
-/// Block registry id of a block, cached per call site.
+/// Block registry id of a block.
 #[macro_export]
 macro_rules! bkid {
     ($n:literal) => {{
@@ -47,7 +47,7 @@ macro_rules! bkid {
     }};
 }
 
-/// Rectangles of a state's collision boxes on one face, in face coordinates.
+/// Rectangles of a state's collision boxes on one face.
 fn face_rects(state: u32, dir: Dir) -> Vec<[f64; 4]> {
     let mut out = Vec::new();
     for b in collision_boxes(state) {
@@ -161,7 +161,7 @@ pub fn merged_face_occludes(source: u32, target: u32, dir: Dir) -> bool {
     covers(&rects, [0.0, 0.0, 1.0, 1.0])
 }
 
-/// Breaks a block with its drops and particles, true when it broke.
+/// Breaks a block with its drops and particles.
 pub fn destroy(level: &mut dyn Level, pos: Pos) -> bool {
     crate::update::destroy_block(level, pos, true, flags::LIMIT)
 }

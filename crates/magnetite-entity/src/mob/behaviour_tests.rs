@@ -253,7 +253,7 @@ fn a_blocked_ravager_is_stunned_then_roars() {
     let mut e = mob("ravager", Vec3::new(0.5, 0.0, 0.5), 6);
     e.m().x.no_ai = true;
     let mut fx = Vec::new();
-    // Half the blocks stun, the rest throw the defender hard.
+    // Half the blocks stun.
     let defender = Vec3::new(2.0, 0.0, 0.5);
     let mut thrown = None;
     for _ in 0..64 {
@@ -389,7 +389,7 @@ fn an_armadillo_rolls_up_near_undead_and_unrolls_later() {
 
 #[test]
 fn armadillo_scares_hurts_and_love() {
-    // Sprinting players scare it, walking ones do not.
+    // Sprinting players scare it.
     let mut w = World::new();
     w.near = vec![near("player", 40, Vec3::new(2.5, 0.0, 0.5))];
     let mut e = mob("armadillo", Vec3::new(0.5, 0.0, 0.5), 12);
@@ -409,7 +409,7 @@ fn armadillo_scares_hurts_and_love() {
     assert_eq!(e.mob().unwrap().health, hp - 2.0);
     assert!(heard(&fx, "minecraft:entity.armadillo.hurt_reduced"));
 
-    // A hit from an attacker rolls an idle one up at once, fire brings it out.
+    // A hit from an attacker rolls an idle one up at once.
     let w = World::new();
     let mut e = mob("armadillo", Vec3::new(0.5, 0.0, 0.5), 13);
     run(&mut e, &w, 2, &mut fx);
@@ -482,7 +482,7 @@ fn a_turtle_with_eggs_lays_them_on_its_home_beach() {
         "a turtle with eggs takes no more love"
     );
     let mut fx = Vec::new();
-    // The go home goal keeps nudging it about the beach, so this takes a while.
+    // The go home goal keeps nudging it about the beach.
     let mut laid = None;
     for _ in 0..3000 {
         run(&mut e, &w, 1, &mut fx);
@@ -665,7 +665,7 @@ fn adult_hoglins_throw_what_they_hit_and_what_blocks_them() {
         let p = e.hoglin_throw(target, 0.6, &mut r).unwrap();
         assert!((p.x * p.x + p.z * p.z).sqrt() < 0.4 * 0.7 && p.y < 0.2);
         assert!(e.hoglin_throw(target, 1.0, &mut r).is_none());
-        // A raised shield still gets the defender thrown, with no stun or sound.
+        // A raised shield still gets the defender thrown.
         assert!(e.shield_blocked(target, 0.0, &mut r, &mut fx).is_some());
         assert!(fx.is_empty(), "{name} is not stunned like a ravager");
     }
@@ -731,7 +731,7 @@ fn a_ravager_breaks_leaves_it_walks_into_when_mobs_may_grief() {
     assert!(destroyed(&fx).is_empty());
     assert_eq!(e.vel.y, 0.0);
 
-    // A wall with no leaves makes it jump, walking freely changes nothing.
+    // A wall with no leaves makes it jump.
     w.griefing = true;
     w.blocks.blocks.clear();
     e.ravager_tail(&w, &mut fx);
@@ -762,7 +762,7 @@ fn a_turtle_sheds_a_scute_when_it_grows_up_if_mobs_drop_loot() {
     run(&mut e, &w, 5, &mut fx);
     assert!(!spawned_item(&fx, "turtle_scute"), "only once");
 
-    // A baby fed until grown sheds it on its next tick, none with mob drops off.
+    // A baby fed until grown sheds it on its next tick.
     e.apply_age(-100);
     e.apply_age(0);
     run(&mut e, &w, 1, &mut fx);
@@ -834,7 +834,7 @@ fn turtle_steering_swims_up_and_crawls_ashore() {
     assert!((speed - 0.140625).abs() < 1e-6, "crawl speed {speed}");
     assert_eq!(e.vel.y, 0.0);
 
-    // Without a path it stops, and near home on its way it stops sinking.
+    // Without a path it stops.
     e.m().nav.stop();
     super::turtle::move_tick(&mut e);
     assert_eq!(e.mob().unwrap().speed, 0.0);
@@ -849,7 +849,7 @@ fn turtle_steering_swims_up_and_crawls_ashore() {
 fn a_turtle_with_eggs_swims_up_from_the_sea_floor_to_lay_them() {
     let mut w = World::new();
     let water = magnetite_data::blocks::default_state("water").unwrap();
-    // A pool three deep with steep sides, then a sand beach level with its surface.
+    // A pool three deep with steep sides.
     for x in -14..=-1 {
         for z in -4..=4 {
             for y in -3..=-1 {

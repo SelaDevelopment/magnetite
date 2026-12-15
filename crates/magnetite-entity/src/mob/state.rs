@@ -1,4 +1,4 @@
-// Per mob state shared by every species, with breeding, experience, fire and taming.
+// Per mob state shared by every species.
 
 use super::Species;
 use crate::entity::{DamageSource, Effect, Entity, Level};
@@ -7,13 +7,13 @@ use crate::orb::{new_orb, orb_value};
 use magnetite_data::entity_data::{ageable_mob, entity, piglin, zoglin, zombie};
 use magnetite_protocol::types::MetaValue;
 
-/// Age of a newborn, in ticks below zero.
+/// Age of a newborn.
 pub const BABY_AGE: i32 = -24000;
 /// Ticks of love after feeding.
 pub const LOVE_TICKS: i32 = 600;
 /// Cooldown after breeding.
 pub const BREED_COOLDOWN: i32 = 6000;
-// Most cubes a split event may ask for, so a listener cannot stall the tick.
+// Most cubes a split event may ask for.
 const MAX_SPLIT: i32 = 256;
 /// Ticks on fire from a sunburn.
 const SUN_FIRE: i32 = 160;
@@ -23,7 +23,7 @@ const SUN_FIRE: i32 = 160;
 pub struct MobState {
     /// Entity name without the namespace.
     pub name: &'static str,
-    /// Current attack target, a player id.
+    /// Current attack target.
     pub target: Option<i32>,
     /// Ticks left on fire.
     pub fire_ticks: i32,
@@ -47,15 +47,15 @@ pub struct MobState {
     pub love: i32,
     /// Never despawns.
     pub persistent: bool,
-    /// Plugin choice of burning in daylight, none to follow the burn_in_daylight tag.
+    /// Plugin choice of burning in daylight.
     pub sun_sensitive: Option<bool>,
     /// Anger of neutral mobs that keep one.
     pub anger: Option<Box<super::anger::Anger>>,
-    /// Cube mob size, one for everything else.
+    /// Cube mob size.
     pub size: i32,
     /// Melee damage.
     pub attack: f32,
-    /// Movement mode, zero walks, one flies and two swims.
+    /// Movement mode.
     pub fly_mode: u8,
     /// Point a flying or swimming mob steers toward.
     pub fly_to: Option<crate::math::Vec3>,
@@ -105,19 +105,19 @@ pub struct MobState {
     pub mount_items: Vec<magnetite_protocol::types::ItemStack>,
     /// Inventory of a piglin, pillager or wandering trader.
     pub carried: Vec<magnetite_protocol::types::ItemStack>,
-    /// Tick a steering rider last moved the mob, zero when never.
+    /// Tick a steering rider last moved the mob.
     pub driven: u64,
-    /// Ticks into a pig or strider boost and its length, while boosting.
+    /// Ticks into a pig or strider boost and its length.
     pub boost: Option<(i32, i32)>,
     /// Vibration listener of wardens and allays.
     pub vibrations: Option<Box<crate::gameevent::Vibrations>>,
     /// Warden memories, anger and running behaviours.
     pub warden: Option<Box<super::warden::WardenBrain>>,
-    /// Teleport attempts an enderman or shulker owes, from the last hit.
+    /// Teleport attempts an enderman or shulker owes.
     pub teleports: i32,
-    /// Shake, stun, roll or home state of wolves, ravagers, armadillos and turtles.
+    /// Shake, stun, roll or home state of wolves.
     pub behaviour: Option<Box<super::kinds::Behaviour>>,
-    /// Swallowed block archetype, pushing and hopping of a sulfur cube.
+    /// Swallowed block archetype.
     pub sulfur: Option<Box<super::sulfur::SulfurState>>,
     /// Spells of evokers, potions of witches and the life of summoned vexes.
     pub caster: Option<Box<super::spells::CasterState>>,
@@ -198,7 +198,7 @@ impl MobState {
     }
 }
 
-/// Behaviour class of an entity type, none for types without mob support.
+/// Behaviour class of an entity type.
 pub fn species_of(name: &str) -> Option<Species> {
     Some(match name {
         "cow" => Species::Cow,
@@ -375,7 +375,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True for a baby, from the growing age or the flag of mobs that never grow up.
+    /// True for a baby.
     pub fn is_young(&self) -> bool {
         match self.baby_slot() {
             Some(slot) => matches!(self.meta.get(slot), Some(MetaValue::Boolean(true))),
@@ -409,7 +409,7 @@ impl<P> Entity<P> {
             let m = self.m();
             (m.x.age, m.x.love)
         };
-        // Only ageable mobs grow up, and a locked baby stays one.
+        // Only ageable mobs grow up.
         let locked = matches!(
             self.meta.get(ageable_mob::AGE_LOCKED.index),
             Some(MetaValue::Boolean(true))
@@ -549,7 +549,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Sets the frog variant by name, such as warm or cold.
+    /// Sets the frog variant by name.
     pub fn set_frog_variant(&mut self, name: &str) {
         let id = magnetite_data::network::registry("minecraft:frog_variant")
             .and_then(|r| r.id_of(&format!("minecraft:{name}")));
@@ -608,7 +608,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when the mob burns in daylight, by the entity type tag unless a plugin chose.
+    /// True when the mob burns in daylight.
     pub fn burns_in_daylight(&self) -> bool {
         let chosen = self.mob().and_then(|m| m.x.sun_sensitive);
         chosen.unwrap_or_else(|| {
@@ -645,7 +645,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // True on a tick the sun may burn the mob, bright and open to the sky while dry.
+    // True on a tick the sun may burn the mob.
     fn sun_burn_tick(&mut self, level: &impl Level) -> bool {
         if !level.monsters_burn(self.pos) {
             return false;
@@ -708,7 +708,7 @@ impl<P> Entity<P> {
 }
 
 impl DamageSource {
-    /// Damage with no attacker, by damage type name.
+    /// Damage with no attacker.
     pub fn plain(name: &str) -> Self {
         Self {
             kind: DamageSource::kind_of(name),
@@ -723,7 +723,7 @@ impl DamageSource {
     }
 }
 
-/// Baby of two parents in love, spawned at the first parent.
+/// Baby of two parents in love.
 pub fn breed_child<P>(a: &Entity<P>, b: &Entity<P>) -> Option<Entity<std::convert::Infallible>> {
     let (ma, mb) = (a.mob()?, b.mob()?);
     if a.kind.id != b.kind.id || !can_breed(ma.x.name) || mb.x.name != ma.x.name {
@@ -840,7 +840,7 @@ impl<P> Entity<P> {
         } else {
             2
         };
-        // Paper asks the split event first, a cancel or a count below one leaves no cubes.
+        // Paper asks the split event first.
         let listening = crate::life_events::listening_transform();
         if count > 0 && listening {
             match crate::life_events::slime_split(crate::entity_events::Who::of(self), count) {
@@ -902,7 +902,7 @@ impl<P> Entity<P> {
         );
     }
 
-    /// Tames the mob for a player, true if it was not tamed before.
+    /// Tames the mob for a player.
     pub fn tame(&mut self, owner: i32) -> bool {
         let name = self.m().x.name;
         if !matches!(name, "wolf" | "cat" | "nautilus" | "zombie_nautilus")
@@ -933,7 +933,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Sets a bit of the tamable animal flags, one sits and four means tamed.
+    /// Sets a bit of the tamable animal flags.
     pub fn set_tamable_flag(&mut self, bit: i8, on: bool) {
         let idx = magnetite_data::entity_data::tamable_animal::DATA_FLAGS_ID.index;
         let cur = match self.meta.get(idx) {

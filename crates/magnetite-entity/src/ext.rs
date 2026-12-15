@@ -1,4 +1,4 @@
-// Vehicles, hanging entities, potions and fireworks, the things players place or throw.
+// Vehicles, hanging entities, potions and fireworks.
 
 use crate::boat::BoatData;
 use crate::cart::CartData;
@@ -54,7 +54,7 @@ impl Ext {
     }
 }
 
-/// Entity of a type holding the given state, with a reserved network id.
+/// Entity of a type holding the given state.
 pub(crate) fn make(name: &str, id: i32, pos: Vec3, rng: Rng, ext: Ext) -> Entity<Infallible> {
     let info = entities::by_name(name).unwrap_or_else(|| panic!("entity type {name}"));
     let mut e = Entity::new(
@@ -80,7 +80,7 @@ pub(crate) fn make(name: &str, id: i32, pos: Vec3, rng: Rng, ext: Ext) -> Entity
     e
 }
 
-/// Block property value of a state, none when the block has no such property.
+/// Block property value of a state.
 pub(crate) fn prop(state: u32, key: &str) -> Option<&'static str> {
     let b = magnetite_data::blocks::block_of_state(state)?;
     let mut idx = state - b.first_state;
@@ -103,7 +103,7 @@ pub(crate) fn in_entity_tag(kind: u32, tag: &str) -> bool {
 }
 
 impl<P> Entity<P> {
-    /// State of this module, if the entity has it.
+    /// State of this module.
     pub fn ext(&self) -> Option<&Ext> {
         match &self.thing()?.kind {
             ThingKind::Ext(x) => Some(x),
@@ -119,7 +119,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Runs a closure with the state taken out of the entity, so it may use both.
+    /// Runs a closure with the state taken out of the entity.
     pub(crate) fn with_ext<R>(&mut self, f: impl FnOnce(&mut Self, &mut Ext) -> R) -> Option<R> {
         let slot = self.ext_mut()?;
         let mut x = std::mem::replace(slot, Ext::Taken);
@@ -146,7 +146,7 @@ impl<P> Entity<P> {
     }
 
     fn tick_ext_inner(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
-        // A stand keeps its data in place, so its hurts reach the stand.
+        // A stand keeps its data in place.
         if matches!(self.ext(), Some(Ext::Stand(_))) {
             self.tick_stand(level, fx);
             return;
@@ -168,7 +168,7 @@ impl<P> Entity<P> {
         });
     }
 
-    /// Damage to an entity of this module, true if it took damage.
+    /// Damage to an entity of this module.
     pub(crate) fn hurt_ext(
         &mut self,
         src: &DamageSource,
@@ -231,7 +231,7 @@ fn items_from_nbt(
     }
 }
 
-/// Saved fields of an entity of this module at an age in ticks, false when it is not saved.
+/// Saved fields of an entity of this module at an age in ticks.
 pub(crate) fn save(x: &Ext, age: i32, tag: &mut magnetite_nbt::Compound) -> bool {
     use magnetite_nbt::Tag;
     match x {
@@ -245,7 +245,7 @@ pub(crate) fn save(x: &Ext, age: i32, tag: &mut magnetite_nbt::Compound) -> bool
                 tag.insert("Items".into(), items_to_nbt(&c.items));
             }
             tag.insert("FlippedRotation".into(), Tag::from(c.flipped));
-            // Vanilla saves its first tick flag here, false once the cart has ticked.
+            // Vanilla saves its first tick flag here.
             tag.insert("HasTicked".into(), Tag::from(false));
             match c.kind {
                 crate::CartKind::Furnace => {
@@ -388,7 +388,7 @@ pub(crate) fn save(x: &Ext, age: i32, tag: &mut magnetite_nbt::Compound) -> bool
     true
 }
 
-/// Entity of this module from saved data, none for other kinds.
+/// Entity of this module from saved data.
 pub(crate) fn load(
     kind: &str,
     pos: Vec3,
@@ -550,7 +550,7 @@ pub(crate) fn load(
             data.scale = flt("potion_duration_scale", 1.0);
             if let Some(Tag::Compound(pc)) = tag.get("potion_contents") {
                 data.color = pc.get("custom_color").and_then(Tag::as_i64).unwrap_or(0) as i32;
-                // The base potion comes first, its effects from the table of the game.
+                // The base potion comes first.
                 if let Some(p) = pc.get("potion").and_then(Tag::as_str) {
                     data.effects = crate::potion::base_potion_effects(p);
                     data.base = data.effects.len();

@@ -18,7 +18,7 @@ pub trait FnEnv {
     }
     /// Whether a loot condition holds.
     fn condition(&mut self, c: &Value) -> bool;
-    /// An item modifier by id, for references.
+    /// An item modifier by id.
     fn named(&self, _id: &str) -> Option<Value> {
         None
     }
@@ -50,7 +50,7 @@ fn full(t: &str) -> String {
     }
 }
 
-/// Converts JSON to a tag, numbers become ints, longs or doubles.
+/// Converts JSON to a tag.
 pub fn json_to_nbt(v: &Value) -> Tag {
     match v {
         Value::Null => Tag::Byte(0),
@@ -84,7 +84,7 @@ fn comp<'a>(item: &'a Compound, key: &str) -> Option<&'a Tag> {
     }
 }
 
-// Sets a component, a value equal to the item default leaves the patch.
+// Sets a component.
 fn set_comp(item: &mut Compound, key: &str, t: Tag) {
     let key = full(key);
     let default = magnetite_data::registries::ITEM
@@ -100,7 +100,7 @@ fn set_comp(item: &mut Compound, key: &str, t: Tag) {
     }
 }
 
-// Takes a component away, a default one is marked as removed.
+// Takes a component away.
 fn remove_comp(item: &mut Compound, key: &str) {
     let key = full(key);
     let default = magnetite_data::registries::ITEM
@@ -144,7 +144,7 @@ fn rand_between(env: &mut dyn FnEnv, lo: i32, hi: i32) -> i32 {
     }
 }
 
-// Names of a static registry by id, for tags of registries that are not synced.
+// Names of a static registry by id.
 fn static_name(kind: &str, id: i32) -> Option<String> {
     use magnetite_data::registries as r;
     let reg = match kind {
@@ -161,7 +161,7 @@ fn static_name(kind: &str, id: i32) -> Option<String> {
     reg.name(u32::try_from(id).ok()?).map(str::to_owned)
 }
 
-// Members of a tag in vanilla order from the synced tags, which include data pack tags.
+// Members of a tag in vanilla order from the synced tags.
 fn synced_members(kind: &str, tag: &str) -> Option<Vec<String>> {
     let reg = format!("minecraft:{kind}");
     let ids = magnetite_data::network::tags().get(&reg)?.get(&full(tag))?;
@@ -177,7 +177,7 @@ fn synced_members(kind: &str, tag: &str) -> Option<Vec<String>> {
         .collect()
 }
 
-// Members of an id, a tag or a list of them, tags from the synced tags or the vanilla files.
+// Members of an id, a tag or a list of them.
 fn members(kind: &str, v: &Value, out: &mut Vec<String>, depth: u32) {
     if depth > 8 {
         return;
@@ -214,7 +214,7 @@ fn members(kind: &str, v: &Value, out: &mut Vec<String>, depth: u32) {
     }
 }
 
-/// Adds the names of an id, a tag or a list of them in vanilla order, each once.
+/// Adds the names of an id, a tag or a list of them in vanilla order.
 pub fn members_into(kind: &str, v: &Value, out: &mut Vec<String>) {
     let mut all = Vec::new();
     members(kind, v, &mut all, 0);
@@ -291,7 +291,7 @@ fn cost(v: Option<&Value>) -> (i32, i32) {
     (g("base"), g("per_level_above_first"))
 }
 
-// Every enchantment in registry order, read again when the tags change.
+// Every enchantment in registry order.
 fn enchantments() -> std::sync::Arc<Vec<Ench>> {
     use std::sync::{Arc, Mutex, OnceLock};
     type Cached = (u64, Option<Arc<Vec<Ench>>>);
@@ -367,7 +367,7 @@ fn enchant_key(item: &Compound) -> &'static str {
     }
 }
 
-// Raises an enchantment to a level, a book becomes an enchanted book.
+// Raises an enchantment to a level.
 fn add_enchant(item: &mut Compound, id: &str, level: i32) {
     if id_of(item) == "minecraft:book" {
         item.insert("id".into(), Tag::String("minecraft:enchanted_book".into()));
@@ -557,7 +557,7 @@ fn apply_inner(env: &mut dyn FnEnv, f: &Value, item: &mut Compound, depth: u32) 
     run(env, f, item, depth);
 }
 
-// Items from loot entries, plain item entries and their functions.
+// Items from loot entries.
 fn entries(env: &mut dyn FnEnv, list: &Value, depth: u32) -> Vec<Compound> {
     let mut out = Vec::new();
     for e in list.as_array().into_iter().flatten() {
@@ -681,7 +681,7 @@ fn set_enchantments(env: &mut dyn FnEnv, f: &Value, item: &mut Compound) {
     comps(item).insert(key.to_owned(), Tag::Compound(cur));
 }
 
-// The value of a component with the item default under the patch, none when removed.
+// The value of a component with the item default under the patch.
 fn current(item: &Compound, key: &str) -> Option<Tag> {
     let key = full(key);
     if let Some(Tag::Compound(c)) = item.get("components") {
@@ -939,7 +939,7 @@ const DYE_COLORS: [i32; 16] = [
     0x001D_1D21,
 ];
 
-// Mixes dyes into a color, the current color counts as one dye.
+// Mixes dyes into a color.
 fn mix_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     let (mut r, mut g, mut b, mut intensity, mut n) = (0i32, 0i32, 0i32, 0i32, 0i32);
     for c in current.into_iter().chain(dyes.iter().copied()) {
@@ -956,7 +956,7 @@ fn mix_dyes(current: Option<i32>, dyes: &[i32]) -> i32 {
     let (r, g, b) = (r / n, g / n, b / n);
     let average = intensity as f32 / n as f32;
     let top = r.max(g).max(b) as f32;
-    // A black result divides zero by zero, which Java casts to zero.
+    // A black result divides zero by zero.
     let scale = |v: i32| (v as f32 * average / top) as i32;
     (scale(r) << 16) | (scale(g) << 8) | scale(b)
 }
@@ -1102,7 +1102,7 @@ fn fill_player_head(env: &mut dyn FnEnv, item: &mut Compound) {
     }
 }
 
-// A small item predicate for the filtered function, ids, tags, count and components.
+// A small item predicate for the filtered function.
 pub(crate) fn item_matches(p: &Value, item: &Compound) -> bool {
     let Some(o) = p.as_object() else { return true };
     o.iter().all(|(k, v)| match k.as_str() {
@@ -1297,7 +1297,7 @@ fn one(env: &mut dyn FnEnv, kind: &str, f: &Value, item: &mut Compound, depth: u
         "fill_player_head" => fill_player_head(env, item),
         "modify_contents" => modify_contents(env, f, item, depth),
         "set_contents" => set_contents(env, f, item, depth),
-        // These need a block, a killer, a tool or an explosion, which a command has none of.
+        // These need a block, a killer, a tool or an explosion.
         "apply_bonus"
         | "copy_components"
         | "copy_custom_data"
@@ -1641,7 +1641,7 @@ mod tests {
             comp(&s, "minecraft:dyed_color").and_then(Tag::as_i64),
             Some(i64::from(want))
         );
-        // No dyes leave the stack alone, count included.
+        // No dyes leave the stack alone.
         let mut z = stack("minecraft:leather_boots");
         z.insert("count".into(), Tag::Int(2));
         let mut log = Log(Vec::new(), 0);

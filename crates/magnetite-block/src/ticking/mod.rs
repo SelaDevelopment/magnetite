@@ -63,7 +63,7 @@ pub fn fluid_shape_update(level: &mut dyn Level, pos: Pos, state: u32) {
     fluid::on_shape_update(level, pos, state);
 }
 
-/// Random tick of the fluid a state holds, lava sets fire.
+/// Random tick of the fluid a state holds.
 pub fn fluid_random_tick(level: &mut dyn Level, pos: Pos, state: u32) {
     if fluid::fluid_of(state).is_some_and(|f| f.kind == fluid::Kind::Lava)
         && fluid::is_liquid_block(state)

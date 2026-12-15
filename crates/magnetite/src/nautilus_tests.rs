@@ -1,4 +1,4 @@
-// Game side checks of nautilus clicks, taming, feeding, saddles, riding and the mount menu.
+// Game side checks of nautilus clicks.
 
 use super::click;
 use crate::game::GameEntity;

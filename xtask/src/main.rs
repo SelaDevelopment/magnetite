@@ -26,7 +26,7 @@ enum Task {
     },
     /// Write golden packet bytes from vanilla codecs
     Oracle,
-    /// Write every vanilla comparison file the tests read into generated/oracle, after extract
+    /// Write every vanilla comparison file the tests read into generated/oracle
     Fixtures {
         /// Dump processes that run at once
         #[arg(long, default_value_t = 3)]
@@ -58,7 +58,7 @@ enum Task {
     },
 }
 
-// Dumps Rust samples, then lets vanilla decode and re-encode each one.
+// Dumps Rust samples.
 fn oracle_script() -> Result<PathBuf> {
     let script = root()
         .join("java/magnetite-oracle/build/install/magnetite-oracle/bin")
@@ -144,7 +144,7 @@ const LINUX: Platform = Platform {
     script_text: START_SH,
 };
 
-// Hosting sites refuse files from 100 MB, so no release file may reach it.
+// Hosting sites refuse files from 100 MB.
 const MAX_RELEASE_FILE: u64 = 100_000_000;
 
 // Linux builds link against glibc 2.28 through zig so older distributions run them too.
@@ -211,7 +211,7 @@ fn has_zigbuild() -> bool {
 
 // Builds the release server for this host with the bridge embedded and returns the binary.
 fn build_host(bundle: &Path) -> Result<PathBuf> {
-    // Release builds use mimalloc, which measured faster join and event ticks than the system allocator.
+    // Release builds use mimalloc.
     let args = ["--release", "-p", "magnetite", "--features", "mimalloc"];
     let mut cmd = Command::new("cargo");
     cmd.env("MAGNETITE_EMBED_LIBRARIES", bundle)
@@ -247,7 +247,7 @@ fn dist() -> Result<()> {
     Ok(())
 }
 
-// Builds the Linux binary inside WSL. Paths reach WSL through WSLENV, which translates them.
+// Builds the Linux binary inside WSL. Paths reach WSL through WSLENV.
 const WSL_LINUX_BUILD: &str = r#"set -euo pipefail
 cd "$MAGNETITE_REPO"
 cargo="$HOME/.cargo/bin/cargo"
@@ -265,7 +265,7 @@ mkdir -p "$MAGNETITE_LINUX_OUT"
 cp "$CARGO_TARGET_DIR/$target/release/magnetite" "$MAGNETITE_LINUX_OUT/magnetite"
 "#;
 
-// The Linux server binary built in WSL, for a release made on Windows.
+// The Linux server binary built in WSL.
 fn build_linux_in_wsl(bundle: &Path) -> Result<PathBuf> {
     let out = root().join("target/linux-x86_64");
     fs::create_dir_all(&out)?;

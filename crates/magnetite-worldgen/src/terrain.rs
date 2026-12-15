@@ -10,7 +10,7 @@ pub(crate) const AIR: u32 = 0;
 
 const WAY_BELOW_MIN_Y: i32 = -32512;
 
-/// Substances of one column from the noise, solid cells still unresolved.
+/// Substances of one column from the noise.
 pub(crate) struct NoiseColumn {
     min_y: i32,
     blocks: Vec<u32>,
@@ -53,7 +53,7 @@ impl NoiseColumn {
         self.blocks[index as usize]
     }
 
-    /// Highest index that may hold anything, minus one when empty.
+    /// Highest index that may hold anything.
     pub fn top_index(&self) -> i32 {
         self.top
     }
@@ -68,7 +68,7 @@ impl NoiseColumn {
         self.min_y + self.blocks.len() as i32 - 1
     }
 
-    /// Substance at a block y, air outside the column.
+    /// Substance at a block y.
     pub fn block(&self, y: i32) -> u32 {
         let i = y - self.min_y;
         if i >= 0 && (i as usize) < self.blocks.len() {
@@ -93,14 +93,14 @@ impl NoiseColumn {
         self.block(y) == AIR
     }
 
-    /// Marks a cell solid, raising the top when needed.
+    /// Marks a cell solid.
     pub fn set_solid(&mut self, y: i32) {
         let i = y - self.min_y;
         self.blocks[i as usize] = SOLID;
         self.top = self.top.max(i);
     }
 
-    /// Index above the first non solid cell under an index, far below the world when there is none.
+    /// Index above the first non solid cell under an index.
     pub fn ceiling_below(&self, index: i32) -> i32 {
         (0..index)
             .rev()
@@ -108,7 +108,7 @@ impl NoiseColumn {
             .map_or(WAY_BELOW_MIN_Y, |i| i + 1)
     }
 
-    /// Highest solid block y, one below the column when there is none.
+    /// Highest solid block y.
     pub fn top_solid_y(&self) -> i32 {
         (0..=self.top)
             .rev()
@@ -120,7 +120,7 @@ impl NoiseColumn {
 // Where the substances of the columns come from.
 enum Source {
     Density(Vec<f32>),
-    // Substances already resolved by y, then z, then x, with the fluid ticks of the noise.
+    // Substances already resolved by y.
     States(Vec<u32>, Vec<bool>),
 }
 
@@ -163,7 +163,7 @@ impl NoiseChunk {
         }
     }
 
-    /// Columns from resolved substances over a unit volume sixteen wide, solid cells marked.
+    /// Columns from resolved substances over a unit volume sixteen wide.
     pub fn from_states(
         volume: DensityVolume,
         aquifer: Aquifer,
@@ -228,7 +228,7 @@ impl NoiseChunk {
         }
     }
 
-    /// The volume up to the highest filled cell, which the material rules prefill over.
+    /// The volume up to the highest filled cell.
     pub fn volume_with_blocks(&self) -> DensityVolume {
         let v = self.volume;
         let max = self.max_ys.iter().copied().max().unwrap_or(-1);

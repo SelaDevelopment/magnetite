@@ -17,14 +17,14 @@ import net.minecraft.world.entity.player.StackedItemContents;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 
-/** The inventory of a live player, kept level with the one Rust holds. */
+/** The inventory of a live player. */
 final class LiveInventory extends Inventory {
 
     private static final int SIZE = 41;
     private static final byte[] NOTHING = new byte[0];
 
     private final LivePlayer owner;
-    // What each slot held when both sides last agreed, in the form of Minecraft and of Rust.
+    // What each slot held when both sides last agreed.
     private final byte[][] local = new byte[SIZE][];
     private final byte[][] remote = new byte[SIZE][];
     private int held;
@@ -36,7 +36,7 @@ final class LiveInventory extends Inventory {
         Arrays.fill(remote, NOTHING);
     }
 
-    /** Runs something that reads many slots, with one exchange before and one after it. */
+    /** Runs something that reads many slots. */
     synchronized void hold(Runnable work) {
         change(() -> {
             work.run();
@@ -65,7 +65,7 @@ final class LiveInventory extends Inventory {
         }
     }
 
-    // Sends slots that changed here, then takes the ones Rust changed.
+    // Sends slots that changed here.
     private void exchange() {
         if (held > 0) {
             return;

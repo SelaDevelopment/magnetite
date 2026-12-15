@@ -7,7 +7,7 @@ use magnetite_nbt::{Compound, Tag};
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
 
-/// Tag files of the data packs by registry and tag id, in pack order.
+/// Tag files of the data packs by registry and tag id.
 pub type PackTags =
     std::collections::BTreeMap<String, std::collections::BTreeMap<String, Vec<serde_json::Value>>>;
 
@@ -16,7 +16,7 @@ fn pack_tags() -> &'static std::sync::RwLock<Arc<PackTags>> {
     P.get_or_init(Default::default)
 }
 
-/// Replaces the data pack tags and forgets the resolved tags, for a reload.
+/// Replaces the data pack tags and forgets the resolved tags.
 pub fn set_pack_tags(tags: PackTags) {
     if let Ok(mut p) = pack_tags().write() {
         *p = Arc::new(tags);
@@ -38,7 +38,7 @@ pub fn pack_tag_names(kind: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// Members of a tag with nested tags resolved, data pack files included.
+/// Members of a tag with nested tags resolved.
 pub fn tag_values(kind: &str, tag: &str) -> Vec<String> {
     let mut v: Vec<String> = tag_members(kind, tag).iter().cloned().collect();
     v.sort();
@@ -50,7 +50,7 @@ fn tag_cache() -> &'static Mutex<HashMap<String, Arc<HashSet<String>>>> {
     C.get_or_init(Default::default)
 }
 
-// Members of a vanilla tag of a registry such as block, with nested tags resolved.
+// Members of a vanilla tag of a registry such as block.
 fn tag_members(kind: &str, name: &str) -> Arc<HashSet<String>> {
     let key = format!("{kind}/{name}");
     if let Some(v) = tag_cache().lock().ok().and_then(|c| c.get(&key).cloned()) {
@@ -113,7 +113,7 @@ fn tag_entries(v: &serde_json::Value) -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
-/// Whether a tag of a registry has any member, from vanilla data or a data pack.
+/// Whether a tag of a registry has any member.
 pub fn tag_known(kind: &str, tag: &str) -> bool {
     !tag_members(kind, tag).is_empty()
 }

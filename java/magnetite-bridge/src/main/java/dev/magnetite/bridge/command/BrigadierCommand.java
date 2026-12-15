@@ -22,7 +22,7 @@ public final class BrigadierCommand extends Command implements PluginIdentifiabl
         this.owner = owner;
     }
 
-    /** Runs a full command line, keeping its exact spacing. */
+    /** Runs a full command line. */
     public int run(CommandSender sender, String line) {
         return commands.run(sender, line);
     }

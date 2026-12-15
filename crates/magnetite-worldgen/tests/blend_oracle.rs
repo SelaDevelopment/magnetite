@@ -1,4 +1,4 @@
-// New chunks beside chunks of another seed that keep blending data, compared with vanilla.
+// New chunks beside chunks of another seed that keep blending data.
 
 mod common;
 

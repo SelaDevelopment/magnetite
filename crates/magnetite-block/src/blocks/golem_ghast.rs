@@ -1,4 +1,4 @@
-// Dried ghast blocks that hydrate into ghastlings, and copper golem statues with their poses.
+// Dried ghast blocks that hydrate into ghastlings.
 
 use super::util::{keep_water, waterlog_from};
 use crate::behaviour::{Behaviour, PlaceContext, UseContext, UseResult};
@@ -132,7 +132,7 @@ pub fn dried_ghast_soaked(level: &mut dyn Level, state: u32, pos: Pos) {
     }
 }
 
-/// Copper golem statue, waxed or weathering.
+/// Copper golem statue.
 pub struct Statue;
 
 /// True for an unwaxed statue that still weathers.
@@ -153,7 +153,7 @@ fn is_item(item: i32, name: &str) -> bool {
     magnetite_data::registries::ITEM.name(item as u32) == Some(name)
 }
 
-/// The next statue pose, wrapping around.
+/// The next statue pose.
 pub fn next_pose(pose: &str) -> &'static str {
     let i = POSES.iter().position(|p| *p == pose).unwrap_or(0);
     POSES[(i + 1) % POSES.len()]

@@ -18,7 +18,7 @@ import org.bukkit.inventory.InventoryHolder;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** An inventory held in Java, a plugin menu or a live mirror of a Rust container. */
+/** An inventory held in Java. */
 public final class MagnetiteInventory extends AbstractInventory {
 
     private final SlotStore store;
@@ -81,7 +81,7 @@ public final class MagnetiteInventory extends AbstractInventory {
         m.open(player, code, titleJson, contents);
     }
 
-    /** Creates the ender chest of a player, a live mirror of the Rust container. */
+    /** Creates the ender chest of a player. */
     public static MagnetiteInventory enderChest(InventoryHolder holder, int player) {
         return new MagnetiteInventory(holder, InventoryType.ENDER_CHEST,
                 new SlotStore(InventoryType.ENDER_CHEST.getDefaultSize(), new ContainerMirror(player, Abi.CONTAINER_ENDER_CHEST)));

@@ -71,7 +71,7 @@ public final class MagnetiteMapView implements MapView {
         return VIEWS.computeIfAbsent(id, MagnetiteMapView::new);
     }
 
-    /** Maps with a plugin renderer, which the server draws for players again and again. */
+    /** Maps with a plugin renderer. */
     public static List<MagnetiteMapView> custom() {
         List<MagnetiteMapView> out = new ArrayList<>();
         for (MagnetiteMapView v : VIEWS.values()) {
@@ -224,7 +224,7 @@ public final class MagnetiteMapView implements MapView {
     public record Rendered(byte[] colors, List<MapCursor> cursors) {
     }
 
-    /** Draws the map for a player, every renderer in order. */
+    /** Draws the map for a player. */
     public Rendered render(Player player) {
         byte[] buffer = new byte[128 * 128];
         List<MapCursor> cursors = new ArrayList<>();
@@ -239,7 +239,7 @@ public final class MagnetiteMapView implements MapView {
                         + renderer.getClass().getName(), t);
             }
             byte[] drawn = canvas.buffer();
-            // Untouched pixels hold the sentinel, the valid colours stop at minus nine.
+            // Untouched pixels hold the sentinel.
             for (int i = 0; i < drawn.length; i++) {
                 byte c = drawn[i];
                 if (c >= 0 || c <= -9) {
@@ -274,7 +274,7 @@ public final class MagnetiteMapView implements MapView {
         }
     }
 
-    /** Draws the saved colors, or others when given, and the saved markers of a map. */
+    /** Draws the saved colors. */
     public static void drawSaved(MapView map, MapCanvas canvas, byte @Nullable [] others) {
         HostCall.Result r = HostCall.call(HostCall.SERVER, 0,
                 new Wire.Writer().i32(RENDER).i32(map.getId()).toBytes());

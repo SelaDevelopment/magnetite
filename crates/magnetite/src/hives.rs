@@ -1,4 +1,4 @@
-// Bees entering hives, honey and bees leaving again, stored in the hive block entity.
+// Bees entering hives, honey and bees leaving again.
 
 use crate::game::Game;
 use magnetite_nbt::{Compound, Tag};
@@ -6,7 +6,7 @@ use magnetite_world::{ChunkPos, local_key};
 
 const MAX_BEES: usize = 3;
 
-/// Bees a hive takes, a plugin may change the number.
+/// Bees a hive takes.
 pub(crate) fn most_bees(be: &magnetite_world::BlockEntity) -> usize {
     be.data
         .get("Bukkit.MaxEntities")
@@ -46,7 +46,7 @@ pub(crate) fn bees_of(be: &magnetite_world::BlockEntity) -> Vec<Tag> {
 }
 
 impl Game {
-    /// A bee flew into a hive, it joins the bees list of the block entity.
+    /// A bee flew into a hive.
     pub(crate) fn hive_enter(&mut self, pos: [i32; 3], nectar: bool, data: Compound) {
         let key = local_key(pos[0], pos[1], pos[2]);
         let stored = self
@@ -175,7 +175,7 @@ impl Game {
     /// Lets every bee out of a hive whose honey was taken.
     pub(crate) fn release_hive(&mut self, pos: [i32; 3], player: Option<i32>) {
         let info = self.world_info();
-        // Bees stay in at night and in rain, and when the front of the hive is blocked.
+        // Bees stay in at night and in rain.
         if info.sky_darken >= 4 || info.raining {
             return;
         }
@@ -213,7 +213,7 @@ impl Game {
     }
 }
 
-/// Counts down the bees in known hives, finds hives that came with bees from worldgen.
+/// Counts down the bees in known hives.
 pub(crate) fn tick(game: &mut Game) {
     if game.tick.is_multiple_of(600) {
         let mut found = Vec::new();

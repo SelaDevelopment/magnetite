@@ -63,7 +63,7 @@ pub(crate) struct BlockGrid {
     ws: [i32; 256],
     of: [i32; 256],
     motion: &'static [bool],
-    /// Positions to post process once the chunk ticks, local x, block y and local z.
+    /// Positions to post process once the chunk ticks.
     pub post: Vec<[i32; 3]>,
 }
 
@@ -96,7 +96,7 @@ impl BlockGrid {
         y >= self.min_y && y < self.min_y + self.height
     }
 
-    /// State at a position, air outside the grid.
+    /// State at a position.
     pub fn get(&self, x: i32, y: i32, z: i32) -> u32 {
         if self.contains_y(y) {
             self.states[self.index(x, y, z)]
@@ -158,7 +158,7 @@ impl BlockGrid {
         first
     }
 
-    /// Sets a state like a proto chunk does, keeping both heightmaps.
+    /// Sets a state like a proto chunk does.
     pub fn set(&mut self, x: i32, y: i32, z: i32, state: u32) {
         if !self.contains_y(y) {
             return;
@@ -175,7 +175,7 @@ impl BlockGrid {
         self.of[c] = of;
     }
 
-    /// Builds both heightmaps again from the states, after a plugin wrote them directly.
+    /// Builds both heightmaps again from the states.
     pub fn rescan(&mut self) {
         for c in 0..256usize {
             let (x, z) = ((c & 15) as i32, (c >> 4) as i32);

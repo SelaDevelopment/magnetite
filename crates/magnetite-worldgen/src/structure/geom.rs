@@ -23,7 +23,7 @@ pub struct BoundingBox {
 }
 
 impl BoundingBox {
-    /// Box from bounds, swapping inverted ones.
+    /// Box from bounds.
     pub fn new(x0: i32, y0: i32, z0: i32, x1: i32, y1: i32, z1: i32) -> Self {
         Self {
             min_x: x0.min(x1),
@@ -311,7 +311,7 @@ impl Direction {
         self.clockwise().clockwise().clockwise()
     }
 
-    /// Value used by the 2D data, south is zero.
+    /// Value used by the 2D data.
     pub fn data_2d(self) -> i32 {
         match self {
             Direction::South => 0,

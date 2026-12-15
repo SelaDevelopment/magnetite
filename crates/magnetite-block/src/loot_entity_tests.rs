@@ -84,7 +84,7 @@ fn a_shot_breaks_a_chorus_flower_and_drops_it() {
     assert_eq!(dropped(&l), []);
 }
 
-// Shoots a block with some of its properties set, then gives its state and the level.
+// Shoots a block with some of its properties set.
 fn shot_at(name: &str, props: &[(&str, &str)], shot: Shot<'_>) -> (u32, TestLevel) {
     let mut l = TestLevel::new();
     l.put([0, 0, 0], "minecraft:stone");

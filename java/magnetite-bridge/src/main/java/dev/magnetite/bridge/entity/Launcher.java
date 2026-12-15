@@ -40,14 +40,14 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.Vector;
 import org.jspecify.annotations.Nullable;
 
-/** Projectiles a living entity launches, shared by players and every other living entity. */
+/** Projectiles a living entity launches. */
 public final class Launcher {
 
     private Launcher() {
     }
 
 
-    /** The entity type a projectile class spawns as, and how it leaves the player. */
+    /** The entity type a projectile class spawns as. */
     record Launch(String key, int kind, float pitchOffset, float power) {
     }
 
@@ -81,7 +81,7 @@ public final class Launcher {
         return null;
     }
 
-    // Projectile shoot, a direction with a triangle spread of the inaccuracy, scaled by the speed.
+    // Projectile shoot.
     static Vector shoot(Vector dir, float power, float inaccuracy) {
         ThreadLocalRandom rng = ThreadLocalRandom.current();
         double spread = 0.0172275 * inaccuracy;
@@ -106,7 +106,7 @@ public final class Launcher {
         float pitch = eye.getPitch();
         switch (launch.kind()) {
             case 0 -> {
-                // The view with the roll, then the movement of the thrower.
+                // The view with the roll.
                 at.subtract(0, 0.1, 0);
                 double p = Math.toRadians(pitch + launch.pitchOffset());
                 double y = Math.toRadians(yaw);
@@ -163,7 +163,7 @@ public final class Launcher {
         return out;
     }
 
-    // An item in its saved form, the JSON form turned into NBT values.
+    // An item in its saved form.
     static @Nullable Object itemNbt(ItemStack stack) {
         String json = ItemOps.toJson(stack);
         if (json == null) {

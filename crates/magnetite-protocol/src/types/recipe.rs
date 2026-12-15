@@ -225,7 +225,7 @@ pub enum RecipeDisplay {
         width: i32,
         /// Grid height.
         height: i32,
-        /// Ingredients, width times height of them.
+        /// Ingredients.
         ingredients: Vec<SlotDisplay>,
         result: SlotDisplay,
         /// Crafting station.
@@ -376,11 +376,11 @@ pub struct RecipeDisplayEntry {
     /// Display id used by the client to refer to the recipe.
     pub id: i32,
     pub display: RecipeDisplay,
-    /// Group id, if any.
+    /// Group id.
     pub group: Option<i32>,
     /// Recipe book category registry id.
     pub category: i32,
-    /// Required ingredients, if craftable.
+    /// Required ingredients.
     pub crafting_requirements: Option<Vec<ItemHolderSet>>,
 }
 
@@ -414,7 +414,7 @@ impl Decode for RecipeDisplayEntry {
 pub struct RecipeBookAddEntry {
     /// Entry.
     pub contents: RecipeDisplayEntry,
-    /// Bit 0 notification, bit 1 highlight.
+    /// Bit 0 notification.
     pub flags: u8,
 }
 

@@ -12,7 +12,7 @@ pub const MAX_DECOMPRESSED: usize = 8_388_608;
 const MAX_KEPT_OUTPUT: usize = 1 << 20;
 
 thread_local! {
-    // The compressor and output buffer of this thread, reused by every packet it compresses.
+    // The compressor and output buffer of this thread.
     static DEFLATE: RefCell<(Compress, Vec<u8>)> =
         RefCell::new((Compress::new(Compression::fast(), true), Vec::new()));
 }
@@ -41,7 +41,7 @@ fn deflated<R>(packet: &[u8], f: impl FnOnce(&[u8]) -> R) -> R {
     })
 }
 
-/// Builds a full frame from packet bytes, compressing when threshold is set.
+/// Builds a full frame from packet bytes.
 pub fn encode_frame(packet: &[u8], threshold: Option<usize>, out: &mut Vec<u8>) {
     match threshold {
         None => {
@@ -80,7 +80,7 @@ impl FrameDecoder {
         &mut self.buf
     }
 
-    /// Next packet as id plus body, if a whole frame is buffered.
+    /// Next packet as id plus body.
     pub fn next_packet(&mut self) -> Result<Option<Vec<u8>>, DecodeError> {
         // The length takes at most three bytes and is never zero.
         let head = &self.buf[..self.buf.len().min(MAX_LENGTH_BYTES)];
@@ -153,7 +153,7 @@ mod tests {
 
     #[test]
     fn a_reused_compressor_gives_the_same_stream() {
-        // Data that shrinks well, data that does not shrink and one larger than the kept buffer.
+        // Data that shrinks well.
         let mut seed = 1u32;
         let mut noise = |n: usize| -> Vec<u8> {
             (0..n)

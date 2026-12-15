@@ -62,7 +62,7 @@ fn ground_height(level: &Level<'_, '_>, x: i32, z: i32) -> i32 {
     level.min_y()
 }
 
-// Region random of the level, a fresh seeded source per call like the oracle tool.
+// Region random of the level.
 fn level_random() -> XoroshiroRandomSource {
     XoroshiroRandomSource::new(1)
 }
@@ -517,7 +517,7 @@ impl DesertPyramid {
         }
         p.put(blue, 10, 0, 10);
         for x in [0, w - 1] {
-            // rows from y 2 to 8 over z 1 to 3, c is cut, o is orange, g is chiseled
+            // rows from y 2 to 8 over z 1 to 3
             let rows = ["cOc", "cOc", "OgO", "cOc", "OgO", "OOO", "ccc"];
             for (i, row) in rows.iter().enumerate() {
                 for (j, ch) in row.chars().enumerate() {

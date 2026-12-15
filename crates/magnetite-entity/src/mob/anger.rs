@@ -1,4 +1,4 @@
-// The lasting anger of neutral mobs, and the sounds, speed and calls of angry zombified piglins.
+// The lasting anger of neutral mobs.
 
 use crate::attributes::{ADD_VALUE, Modifier};
 use crate::entity::{Effect, Entity, GameOp, Level, NearPlayer};
@@ -19,11 +19,11 @@ const ALERT_HEIGHT: f64 = 10.0;
 /// Who a neutral mob is angry at and for how long.
 #[derive(Debug, Clone)]
 pub struct Anger {
-    /// Game time the anger ends, minus one while calm.
+    /// Game time the anger ends.
     pub end: i64,
     /// The one it is angry at.
     at: Option<Grudge>,
-    // Ticks until the first angry sound, zero when none is due.
+    // Ticks until the first angry sound.
     first_sound: i32,
     // Ticks until it calls its kind again.
     next_alert: i32,
@@ -80,7 +80,7 @@ impl<P> Entity<P> {
         self.mob_mut()?.x.anger.as_deref_mut()
     }
 
-    /// Sets the game time the anger ends, minus one to calm down.
+    /// Sets the game time the anger ends.
     pub fn set_anger_end(&mut self, end: i64) {
         let slot = match self.kind.name {
             "minecraft:wolf" => Some(wolf::DATA_ANGER_END_TIME.index),
@@ -122,7 +122,7 @@ impl<P> Entity<P> {
         self.set_anger_end(-1);
     }
 
-    // Calms down during its own tick, where plugins hear about the lost target.
+    // Calms down during its own tick.
     fn calm_down(&mut self, level: &impl Level) {
         self.set_target(level, None, reason::FORGOT_TARGET);
         self.stop_being_angry();
@@ -214,7 +214,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Takes up a new target, stays angry while it has one and calms down after the time ran out.
+    // Takes up a new target.
     fn keep_anger(&mut self, level: &impl Level) {
         let now = level.game_time();
         let stays = self.m().x.name != "bee";
@@ -363,7 +363,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Reads the saved anger, whose target is looked up when it comes near.
+    /// Reads the saved anger.
     pub(super) fn load_anger(&mut self, tag: &Compound) {
         let at = tag.get("angry_at").and_then(uuid_from_tag);
         let end = tag.get("anger_end_time").and_then(Tag::as_i64);

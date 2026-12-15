@@ -12,7 +12,7 @@ use magnetite_protocol::types::ItemStack;
 const NAMES: [&str; 8] = [
     "mainhand", "offhand", "feet", "legs", "chest", "head", "body", "saddle",
 ];
-/// Drop chance of an item a mob took, which it always drops.
+/// Drop chance of an item a mob took.
 const KEEPS: f32 = 2.0;
 
 // What a mob does with an item it takes.
@@ -76,7 +76,7 @@ fn attribute_with(s: &ItemStack, name: &str, base: f64, slot: usize) -> f64 {
     value
 }
 
-// More enchantments, then less wear, then a custom name make the better of two equal items.
+// More enchantments.
 fn better_equal(new: &ItemStack, old: &ItemStack) -> bool {
     let count = |s: &ItemStack| item_info::enchantments(s).len();
     if count(new) != count(old) {
@@ -195,7 +195,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The slot an item would go to, none when the mob keeps what it has.
+    // The slot an item would go to.
     fn wear_slot(&self, s: &ItemStack) -> Option<usize> {
         let slot = self.slot_for_item(s);
         if !crate::sight::fits(s, NAMES[slot], self.kind.id) {
@@ -214,7 +214,7 @@ impl<P> Entity<P> {
         self.replaces(s, &self.equipment(slot), slot)
     }
 
-    /// What the mob would take of a stack on the floor, none when it wants nothing of it.
+    /// What the mob would take of a stack on the floor.
     pub fn plan_pickup(&mut self, stack: &ItemStack) -> Option<Pickup> {
         if stack.is_empty() || !self.is_alive() {
             return None;
@@ -326,7 +326,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Wears or holds an item when it is better than what is there, false when it is left over.
+    /// Wears or holds an item when it is better than what is there.
     pub(super) fn equip_if_possible(&mut self, s: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         if s.is_empty() {
             return false;
@@ -342,7 +342,7 @@ impl<P> Entity<P> {
         true
     }
 
-    // Puts an item in a slot it always drops from, the mob stays in the world for it.
+    // Puts an item in a slot it always drops from.
     fn put_on(&mut self, slot: usize, item: ItemStack, fx: &mut Vec<Effect>) {
         self.shed_for_new(slot, fx);
         self.hold(slot, item);

@@ -1,4 +1,4 @@
-// Entities other than players for native plugins, from a mirror of the published entity state.
+// Entities other than players for native plugins.
 
 use crate::game::{Game, GameEntity};
 use crate::host_mobs::MobWrite;
@@ -67,15 +67,15 @@ fn custom_name(e: &GameEntity) -> Option<Component> {
     }
 }
 
-/// A change plugins asked for, applied in the main window.
+/// A change plugins asked for.
 pub(crate) enum Op {
-    /// A new entity, already built with its id, for a dimension.
+    /// A new entity.
     Spawn(u8, Box<GameEntity>),
     /// A write shared with the Java bridge.
     Mob(i32, MobWrite),
-    /// Sets or clears the custom name, keeping its visibility.
+    /// Sets or clears the custom name.
     Name(i32, Option<Component>),
-    /// Moves a player, across worlds when the dimension differs.
+    /// Moves a player.
     Travel {
         id: i32,
         dim: u8,
@@ -84,7 +84,7 @@ pub(crate) enum Op {
     },
 }
 
-/// Entities, player velocities and loaded chunks as of the last mirror, plus queued changes.
+/// Entities, player velocities and loaded chunks as of the last mirror.
 #[derive(Default)]
 pub(crate) struct Mirror {
     pub recs: RwLock<HashMap<i32, Rec>>,
@@ -171,7 +171,7 @@ impl Mirror {
 
 /// A mob or thing as a plugin handle.
 pub(crate) struct NativeEntity {
-    /// What was known when the handle was made, used until the mirror is running.
+    /// What was known when the handle was made.
     pub seed: Rec,
     pub key: Key,
     pub mirror: Arc<Mirror>,
@@ -338,7 +338,7 @@ impl Entity for NativeEntity {
 }
 
 impl Game {
-    /// Refreshes the mirror plugins read, when they asked for entities or loaded chunks.
+    /// Refreshes the mirror plugins read.
     pub(crate) fn native_mirror(&mut self) {
         let mirror = self.native.mirror().clone();
         if !self.native.is_active() {
@@ -400,7 +400,7 @@ impl Game {
         mirror.ready.store(true, Ordering::Relaxed);
     }
 
-    // Publishes loaded chunks of every world when their count changed, and each second.
+    // Publishes loaded chunks of every world when their count changed.
     fn native_chunks(&self, mirror: &Mirror) {
         for d in 0..=u8::MAX {
             let slot = &mirror.chunks[d];
@@ -526,7 +526,7 @@ mod tests {
     fn teleport_targets_are_checked() {
         let ok = Location::new(WorldId::from_raw(2), 1.0, 64.0, 1.0);
         assert_eq!(target_dim(&ok).unwrap(), 2);
-        // Other tests register worlds from id 3 upward in the shared registry, so ask for the last id.
+        // Other tests register worlds from id 3 upward in the shared registry.
         assert!(target_dim(&Location::new(WorldId::from_raw(255), 0.0, 0.0, 0.0)).is_err());
         assert!(target_dim(&Location::new(WorldId::from_raw(0), f64::NAN, 0.0, 0.0)).is_err());
         assert!(target_dim(&Location::new(WorldId::from_raw(0), 4.0e7, 0.0, 0.0)).is_err());

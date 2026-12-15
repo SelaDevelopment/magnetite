@@ -118,7 +118,7 @@ final class BaseWriter {
         return out.toString();
     }
 
-    // The reflected method of every forwarded call, looked up once from its declaring interface.
+    // The reflected method of every forwarded call.
     private static void writeForwardTable(StringBuilder out, List<Pick> chosen) {
         out.append("    private static final Object[] NO_ARGS = {};\n\n");
         out.append("    private static final java.lang.reflect.Method[] FORWARDED = {\n");

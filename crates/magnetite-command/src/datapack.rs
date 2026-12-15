@@ -67,7 +67,7 @@ fn read_zip(path: &Path) -> Option<Pack> {
     Some(pack)
 }
 
-/// The pack.mcmeta of one datapack by id, read without the data files. None if unreadable.
+/// The pack.mcmeta of one datapack by id. None if unreadable.
 pub fn read_meta(dir: &Path, id: &str) -> Option<serde_json::Value> {
     let name = id.strip_prefix("file/")?;
     if name.is_empty() || name.contains(['/', '\u{5c}']) || name == ".." {
@@ -87,7 +87,7 @@ pub fn read_meta(dir: &Path, id: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&bytes).ok()
 }
 
-/// Reads every data pack folder and zip under the world datapacks directory, sorted by name.
+/// Reads every data pack folder and zip under the world datapacks directory.
 pub fn load_packs(dir: &Path) -> Vec<Pack> {
     let Ok(rd) = std::fs::read_dir(dir) else {
         return Vec::new();

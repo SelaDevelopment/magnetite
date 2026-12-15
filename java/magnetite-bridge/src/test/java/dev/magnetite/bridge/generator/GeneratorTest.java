@@ -42,7 +42,7 @@ import org.bukkit.persistence.PersistentDataType;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.Test;
 
-/** Runs small plugin generators the way the worldgen upcall does, without Rust. */
+/** Runs small plugin generators the way the worldgen upcall does. */
 @SuppressWarnings({"deprecation", "removal"})
 class GeneratorTest {
 
@@ -52,7 +52,7 @@ class GeneratorTest {
     private static final int QUARTS = HEIGHT / 4 * 16;
     private static final int BLOCKS_HIGH = HEIGHT * 256;
 
-    /** Material ordinal plus one as the state, air as zero. */
+    /** Material ordinal plus one as the state. */
     private static final BlockMapper BLOCKS = new BlockMapper() {
         @Override
         public int state(Material material) {
@@ -135,7 +135,7 @@ class GeneratorTest {
                 });
     }
 
-    // A world proxy with the generator test height, enough for the old whole chunk call.
+    // A world proxy with the generator test height.
     private static World world() {
         return (World) Proxy.newProxyInstance(World.class.getClassLoader(), new Class<?>[] {World.class},
                 (proxy, method, args) -> switch (method.getName()) {
@@ -169,11 +169,11 @@ class GeneratorTest {
     private static final int ALL_STEPS = WorldGeneration.STEP_NOISE | WorldGeneration.STEP_SURFACE
             | WorldGeneration.STEP_CAVES;
 
-    /** A void world, every hook left as the API default. */
+    /** A void world. */
     static final class VoidGenerator extends ChunkGenerator {
     }
 
-    /** A superflat world of four layers, built in the noise step. */
+    /** A superflat world of four layers. */
     static final class FlatGenerator extends ChunkGenerator {
         @Override
         public void generateNoise(WorldInfo info, Random random, int x, int z, ChunkData data) {
@@ -254,7 +254,7 @@ class GeneratorTest {
         assertThrows(IllegalStateException.class, () -> data.getType(1, 70, 1));
     }
 
-    /** The old whole chunk call, used by void and flat plugins written before 1.17. */
+    /** The old whole chunk call. */
     static final class OldGenerator extends ChunkGenerator {
         int calls;
 
@@ -408,7 +408,7 @@ class GeneratorTest {
                 () -> BiomeRuns.read(new Wire.Reader(bad.toBytes())));
     }
 
-    // A loot table by key, enough for the block state.
+    // A loot table by key.
     private static LootTable loot(String key) {
         NamespacedKey k = NamespacedKey.minecraft(key);
         return (LootTable) Proxy.newProxyInstance(LootTable.class.getClassLoader(),
@@ -458,7 +458,7 @@ class GeneratorTest {
         assertEquals(EntityType.ZOMBIE,
                 ((CreatureSpawner) region.getBlockState(bx + 1, 70, bz)).getSpawnedType());
 
-        // Every block with a block entity is listed, set or not.
+        // Every block with a block entity is listed.
         region.setType(bx + 3, 60, bz, Material.CHEST);
         assertEquals(3, region.getTileEntities().size());
         // A block of another type drops the data.
@@ -575,7 +575,7 @@ class GeneratorTest {
                 WorldGeneration.random(3, 4).nextInt());
     }
 
-    /** Desert below sea level, plains above, with the climate overload not used. */
+    /** Desert below sea level. */
     static final class LayerBiomes extends BiomeProvider {
         @Override
         public Biome getBiome(WorldInfo info, int x, int y, int z) {

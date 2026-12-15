@@ -23,7 +23,7 @@ public final class CraftPotionEffectType {
         return Keys.find(BuiltInRegistries.MOB_EFFECT, Registry.MOB_EFFECT.getKeyOrThrow(bukkit));
     }
 
-    /** Returns the registry holder of an effect, which packets take. */
+    /** Returns the registry holder of an effect. */
     public static Holder<MobEffect> bukkitToMinecraftHolder(PotionEffectType bukkit) {
         return BuiltInRegistries.MOB_EFFECT.wrapAsHolder(bukkitToMinecraft(bukkit));
     }

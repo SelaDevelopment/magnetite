@@ -114,7 +114,7 @@ impl Decode for ComponentPatch {
     }
 }
 
-/// A value of one data component, grouped by wire shape.
+/// A value of one data component.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ComponentValue {
     /// No payload.
@@ -520,7 +520,7 @@ impl Decode for HolderIdSet {
     }
 }
 
-/// Either of two values, written as a boolean then the value.
+/// Either of two values.
 fn put_either(w: &mut Vec<u8>, left: bool) {
     w.push(left as u8);
 }
@@ -611,7 +611,7 @@ pub struct ComponentMatchers {
 /// One component predicate written as a type and network NBT.
 #[derive(Debug, Clone, PartialEq)]
 pub struct PartialPredicate {
-    /// True for a predicate type, false for a component type.
+    /// True for a predicate type.
     pub is_predicate_type: bool,
     /// Registry id of the type.
     pub kind: i32,
@@ -701,7 +701,7 @@ pub struct CustomModelData {
 /// Tooltip display options.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct TooltipDisplay {
-    /// Wrap long tooltip lines, on by default.
+    /// Wrap long tooltip lines.
     pub split_lines: bool,
     /// Hide the whole tooltip.
     pub hide_tooltip: bool,
@@ -737,7 +737,7 @@ pub struct Consumable {
     /// Use animation id.
     #[mc(varint)]
     pub animation: i32,
-    /// Sound while consuming, none for silence.
+    /// Sound while consuming.
     pub sound: Option<SoundEvent>,
     /// Show consume particles.
     pub has_consume_particles: bool,
@@ -951,7 +951,7 @@ pub struct Equippable {
     /// Equipment slot id.
     #[mc(varint)]
     pub slot: i32,
-    /// Sound when equipped, none for silence.
+    /// Sound when equipped.
     pub equip_sound: Option<SoundEvent>,
     /// Equipment asset id.
     pub asset_id: Option<String>,
@@ -962,7 +962,7 @@ pub struct Equippable {
     pub damage_on_hurt: bool,
     pub equip_on_interact: bool,
     pub can_be_sheared: bool,
-    /// Sound when sheared off, none for silence.
+    /// Sound when sheared off.
     pub shearing_sound: Option<SoundEvent>,
 }
 
@@ -1112,7 +1112,7 @@ pub struct TrimPatternDef {
     pub decal: bool,
 }
 
-/// Type id and network NBT, for entities and block entities.
+/// Type id and network NBT.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TypedEntityData {
     /// Entity or block entity type registry id.
@@ -1225,7 +1225,7 @@ impl Decode for ProfileData {
     }
 }
 
-/// Name, id and properties, any of which may be missing.
+/// Name, id and properties.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct PartialProfile {
     pub name: Option<String>,

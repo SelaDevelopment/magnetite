@@ -89,7 +89,7 @@ fn parse(text: &str) -> (Vec<(i32, i32, String)>, Vec<Record>) {
     (order, recs)
 }
 
-// Vanilla reads a section that only holds air kinds back as plain air, so the same is done here.
+// Vanilla reads a section that only holds air kinds back as plain air.
 fn air_sections(c: &Chunk, min_y: i32, height: i32) -> Vec<bool> {
     (0..height / 16)
         .map(|s| {
@@ -183,7 +183,7 @@ struct Stats {
     errors: usize,
 }
 
-// The oracle cannot build villagers, so they are left out of the entity comparison.
+// The oracle cannot build villagers.
 fn oracle_entity(line: &str) -> bool {
     !line.starts_with("minecraft:villager ")
 }
@@ -464,7 +464,7 @@ fn files_for(dname: &str, seed: i64) -> Vec<String> {
 // Compares placed blocks and terrain adaptation against vanilla for every oracle seed.
 #[test]
 fn placement_matches_vanilla() {
-    // A file given in PLACE_FILE names its dimension, such as structplace_nether_{seed}_96_fortress.txt.
+    // A file given in PLACE_FILE names its dimension.
     let dims = match std::env::var("PLACE_FILE") {
         Ok(f) if f.contains("structplace_nether") => vec![(Dimension::Nether, "nether")],
         Ok(f) if f.contains("structplace_end") => vec![(Dimension::End, "end")],

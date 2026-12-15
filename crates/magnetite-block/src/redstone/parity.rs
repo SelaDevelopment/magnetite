@@ -1,4 +1,4 @@
-// Compares redstone contraptions tick by tick with vanilla, skipped without MAGNETITE_VANILLA_JAR.
+// Compares redstone contraptions tick by tick with vanilla.
 
 use super::container::{container_size, read_items, write_items};
 use super::testlevel::TestLevel;
@@ -17,7 +17,7 @@ fn vanilla_jar() -> Option<String> {
         .ok()
         .filter(|p| std::path::Path::new(p).exists())
 }
-// Vanilla y of the floor block in a flat world, one below the contraption layer.
+// Vanilla y of the floor block in a flat world.
 const FLOOR_Y: i32 = -61;
 const BAND: i32 = 40;
 
@@ -106,7 +106,7 @@ impl Vanilla {
         }
     }
 
-    // Runs test commands in one batch, true for each that printed Test passed.
+    // Runs test commands in one batch.
     fn tests(&mut self, cmds: &[String]) -> Vec<bool> {
         for c in cmds {
             self.send(c);

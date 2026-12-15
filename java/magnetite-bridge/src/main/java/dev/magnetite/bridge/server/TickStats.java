@@ -2,7 +2,7 @@ package dev.magnetite.bridge.server;
 
 import dev.magnetite.bridge.Native;
 
-/** Tick rate and tick times for getTPS, with the rate taken from up_run_tasks spacing. */
+/** Tick rate and tick times for getTPS. */
 final class TickStats {
 
     private static final int[] WINDOWS = {1200, 6000, 18000};
@@ -28,13 +28,13 @@ final class TickStats {
         }
         lastStart = start;
         durations[(int) (ticks % SAMPLES)] = end - start;
-        // The newest Rust tick time is the one before this Java share, or this share on an old table.
+        // The newest Rust tick time is the one before this Java share.
         long[] rust = Native.tickTimes();
         history[(int) (ticks % HISTORY)] = rust.length > 0 ? rust[0] : end - start;
         ticks++;
     }
 
-    /** Returns the full tick times of the last ticks, with ticks not run yet counting as zero. */
+    /** Returns the full tick times of the last ticks. */
     synchronized long[] lastTicks(int count) {
         int n = Math.min(count, HISTORY);
         long[] out = new long[n];

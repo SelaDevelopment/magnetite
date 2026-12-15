@@ -22,7 +22,7 @@ import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
 import org.bukkit.FeatureFlag;
 import org.jspecify.annotations.Nullable;
 
-/** The Paper data pack manager, where toggling a pack reloads the packs on the next tick. */
+/** The Paper data pack manager. */
 public final class MagnetiteDatapackManager implements DatapackManager {
 
     private static final int LIST = 0;

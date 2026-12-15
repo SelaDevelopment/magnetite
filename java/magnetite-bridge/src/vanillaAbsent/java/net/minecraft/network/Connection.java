@@ -1,4 +1,4 @@
-// Minecraft-free connection under the Minecraft name, used only without Mojang's server jar. Not Mojang code.
+// Minecraft-free connection under the Minecraft name. Not Mojang code.
 package net.minecraft.network;
 
 import dev.magnetite.bridge.net.ConnectionHandler;
@@ -7,10 +7,10 @@ import io.netty.channel.ChannelHandlerContext;
 import java.net.SocketAddress;
 import org.jspecify.annotations.Nullable;
 
-/** The packet handler of a channel, holding the channel the way packet plugins read it. */
+/** The packet handler of a channel. */
 public class Connection extends ConnectionHandler {
 
-    /** The channel, plugins read it by reflection. */
+    /** The channel. */
     public volatile @Nullable Channel channel;
     /** The remote address. */
     public volatile @Nullable SocketAddress address;

@@ -20,7 +20,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.jspecify.annotations.Nullable;
 
-/** Minecraft map data of the maps plugins opened, matched with the maps Rust keeps once per tick. */
+/** Minecraft map data of the maps plugins opened. */
 public final class SharedMaps {
 
     private static final int MAP_LINK = 14;
@@ -34,7 +34,7 @@ public final class SharedMaps {
     private SharedMaps() {
     }
 
-    /** Returns the data of a saved map, always the same object, or null for an unknown id. */
+    /** Returns the data of a saved map. */
     static @Nullable MapItemSavedData get(int id) {
         Shared known = OPEN.get(id);
         if (known == null) {
@@ -72,7 +72,7 @@ public final class SharedMaps {
         return new Shared(id, Fields.create(x, z, scale, tracking, unlimited, locked, world));
     }
 
-    /** Exchanges drawings and viewers with Rust. Server thread, after plugin code of the tick. */
+    /** Exchanges drawings and viewers with Rust. Server thread. */
     public static void tick() {
         if (!OPEN.isEmpty()) {
             sync(List.copyOf(OPEN.values()));
@@ -125,7 +125,7 @@ public final class SharedMaps {
                 return;
             }
             patch.draw(known);
-            // Minecraft's own setters mark the viewers, plugins that write the colors send them on their own.
+            // Minecraft's own setters mark the viewers.
             if (Fields.takeMarks(data) || waiting) {
                 flags |= UNSENT;
             }

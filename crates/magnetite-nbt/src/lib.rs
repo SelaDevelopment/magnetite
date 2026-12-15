@@ -13,7 +13,7 @@ pub type Compound = IndexMap<String, Tag>;
 /// One NBT value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum Tag {
-    /// TAG_Byte, also used for booleans.
+    /// TAG_Byte.
     Byte(i8),
     /// TAG_Short.
     Short(i16),
@@ -75,7 +75,7 @@ impl Tag {
         }
     }
 
-    /// Compound view, if this is a compound.
+    /// Compound view.
     pub fn as_compound(&self) -> Option<&Compound> {
         match self {
             Tag::Compound(c) => Some(c),
@@ -83,7 +83,7 @@ impl Tag {
         }
     }
 
-    /// String view, if this is a string.
+    /// String view.
     pub fn as_str(&self) -> Option<&str> {
         match self {
             Tag::String(s) => Some(s),

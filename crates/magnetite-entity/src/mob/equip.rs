@@ -14,7 +14,7 @@ use magnetite_protocol::types::{
 use magnetite_text::Component;
 use std::sync::Arc;
 
-/// Main hand slot, numbered like the network.
+/// Main hand slot.
 pub const MAINHAND: usize = 0;
 /// Offhand slot.
 pub const OFFHAND: usize = 1;
@@ -26,9 +26,9 @@ pub const LEGS: usize = 3;
 pub const CHEST: usize = 4;
 /// Helmet slot.
 pub const HEAD: usize = 5;
-/// Animal armor slot for horse armor, llama carpets and harnesses, numbered like the network.
+/// Animal armor slot for horse armor, llama carpets and harnesses.
 pub const BODY: usize = 6;
-/// Saddle slot, numbered like the network.
+/// Numbered like the network.
 pub const SADDLE: usize = 7;
 const NAMES: [&str; 6] = ["mainhand", "offhand", "feet", "legs", "chest", "head"];
 const DEFAULT_DROP: f32 = 0.085;
@@ -44,11 +44,11 @@ pub struct Equipment {
     pub drop: [f32; 6],
     /// Saddle of a rideable animal.
     pub saddle: ItemStack,
-    /// Animal armor, a llama carpet or a harness.
+    /// Animal armor.
     pub body: ItemStack,
-    /// The last packet carried body armor, so taking it off is sent too.
+    /// The last packet carried body armor.
     sent_body: bool,
-    /// The last packet carried a saddle, so taking it off is sent too.
+    /// The last packet carried a saddle.
     sent_saddle: bool,
     /// Picks up items it wants.
     pub pickup: bool,
@@ -56,12 +56,12 @@ pub struct Equipment {
     pub done: bool,
     /// A slot changed since the enchantment effects last looked.
     pub worn_changed: bool,
-    /// Enchantment effects of the gear, none while nothing is enchanted.
+    /// Enchantment effects of the gear.
     pub worn: Option<Box<crate::enchant_fx::MobWorn>>,
     dirty: bool,
     /// What shearing this mob gives once it has converted.
     pub shorn: Option<Vec<ItemStack>>,
-    /// The gear plugins last heard of, by slot.
+    /// The gear plugins last heard of.
     told: Option<Box<[ItemStack; 8]>>,
     packet: Option<Arc<Vec<u8>>>,
 }
@@ -114,7 +114,7 @@ fn piglin_armor(r: &mut crate::math::Rng) -> Vec<(usize, ItemStack)> {
     out
 }
 
-/// The ominous banner raid and patrol captains wear, with its pattern layers.
+/// The ominous banner raid and patrol captains wear.
 pub fn ominous_banner() -> ItemStack {
     let mut s = stack("white_banner");
     let reg = magnetite_data::network::registry("minecraft:banner_pattern");
@@ -124,7 +124,7 @@ pub fn ominous_banner() -> ItemStack {
     ) else {
         return s;
     };
-    // Pattern name and dye color id, in the order vanilla adds them.
+    // Pattern name and dye color id.
     let layers: Vec<BannerLayer> = [
         ("rhombus", 9),
         ("stripe_bottom", 8),
@@ -163,7 +163,7 @@ pub fn ominous_banner() -> ItemStack {
     s
 }
 
-/// True for the ominous banner, whatever order its components are in.
+/// True for the ominous banner.
 pub fn is_ominous_banner(s: &ItemStack) -> bool {
     let b = ominous_banner();
     let same = |a: &TypedComponent| b.components.added.contains(a);
@@ -179,7 +179,7 @@ fn stack(name: &str) -> ItemStack {
         .map_or_else(ItemStack::empty, |i| ItemStack::new(i as i32, 1))
 }
 
-// What a fox found before it spawned, by chance.
+// What a fox found before it spawned.
 fn fox_find(odds: f32, foot: bool) -> &'static str {
     match odds {
         o if o < 0.05 => "emerald",
@@ -260,7 +260,7 @@ impl<P> Entity<P> {
             return;
         }
         let now: [ItemStack; 8] = std::array::from_fn(|slot| self.equipment(slot));
-        // Gear of an entity that just appeared is new, older gear is only remembered.
+        // Gear of an entity that just appeared is new.
         let fresh = self.age <= 1;
         let (id, name, pos) = (self.id, self.kind.name, self.pos.to_array());
         let Some(m) = self.mob_mut() else {
@@ -320,7 +320,7 @@ impl<P> Entity<P> {
         (eq.packet.clone(), false)
     }
 
-    /// Decides the spawn gear of a mob, once.
+    /// Decides the spawn gear of a mob.
     pub fn finalize_equipment(&mut self, difficulty: u8) {
         let baby = self.is_young();
         let Some(m) = self.mob_mut() else {
@@ -430,7 +430,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Decides the armor of a bastion piglin, which keeps the weapon its template gave it.
+    /// Decides the armor of a bastion piglin.
     pub fn finalize_bastion_piglin(&mut self) {
         for (slot, item) in piglin_armor(&mut self.rng) {
             self.set_equipment(slot, item);

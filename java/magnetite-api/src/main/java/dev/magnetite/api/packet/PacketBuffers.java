@@ -10,7 +10,7 @@ public final class PacketBuffers {
     private PacketBuffers() {
     }
 
-    /** Reads a VarInt, throwing IllegalArgumentException if longer than 5 bytes. */
+    /** Reads a VarInt. */
     public static int readVarInt(ByteBuffer buf) {
         int value = 0;
         for (int shift = 0; shift < 35; shift += 7) {
@@ -32,7 +32,7 @@ public final class PacketBuffers {
         buf.put((byte) value);
     }
 
-    /** Returns the encoded size of a VarInt, 1 to 5 bytes. */
+    /** Returns the encoded size of a VarInt. */
     public static int varIntSize(int value) {
         for (int bytes = 1; bytes < 5; bytes++) {
             if ((value & (-1 << (bytes * 7))) == 0) {
@@ -64,12 +64,12 @@ public final class PacketBuffers {
         buf.put(data);
     }
 
-    /** Reads a UUID as two longs, most significant first. */
+    /** Reads a UUID as two longs. */
     public static UUID readUuid(ByteBuffer buf) {
         return new UUID(buf.getLong(), buf.getLong());
     }
 
-    /** Writes a UUID as two longs, most significant first. */
+    /** Writes a UUID as two longs. */
     public static void writeUuid(ByteBuffer buf, UUID value) {
         buf.putLong(value.getMostSignificantBits());
         buf.putLong(value.getLeastSignificantBits());

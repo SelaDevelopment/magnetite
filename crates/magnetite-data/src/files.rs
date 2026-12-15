@@ -17,7 +17,7 @@ type Files = Arc<HashMap<String, Vec<u8>>>;
 // Data pack files that replace or add to the embedded data.
 static OVERLAY: RwLock<Option<Files>> = RwLock::new(None);
 
-/// Sets the data pack files laid over the embedded data, keyed like data paths.
+/// Sets the data pack files laid over the embedded data.
 pub fn set_overlay(files: HashMap<String, Vec<u8>>) {
     let v = (!files.is_empty()).then(|| Arc::new(files));
     *OVERLAY.write().unwrap_or_else(|e| e.into_inner()) = v;
@@ -40,12 +40,12 @@ fn read(name: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// A file under data/minecraft, such as worldgen/noise_settings/overworld.json.
+/// A file under data/minecraft.
 pub fn data(path: &str) -> Option<Vec<u8>> {
     read(&format!("data/{path}"))
 }
 
-/// A file under data/minecraft from the embedded vanilla data, ignoring data packs.
+/// A file under data/minecraft from the embedded vanilla data.
 pub fn vanilla_data(path: &str) -> Option<Vec<u8>> {
     let mut zip = archive().lock().unwrap_or_else(|e| e.into_inner());
     let mut file = zip.by_name(&format!("data/{path}")).ok()?;
@@ -59,12 +59,12 @@ pub fn data_json(path: &str) -> Option<serde_json::Value> {
     serde_json::from_slice(&data(path)?).ok()
 }
 
-/// A report file, such as biome_parameters/minecraft/overworld.json.
+/// A report file.
 pub fn report(path: &str) -> Option<Vec<u8>> {
     read(&format!("reports/{path}"))
 }
 
-/// Paths under data/minecraft that start with a prefix, sorted.
+/// Paths under data/minecraft that start with a prefix.
 pub fn list(prefix: &str) -> Vec<String> {
     let zip = archive().lock().unwrap_or_else(|e| e.into_inner());
     let full = format!("data/{prefix}");

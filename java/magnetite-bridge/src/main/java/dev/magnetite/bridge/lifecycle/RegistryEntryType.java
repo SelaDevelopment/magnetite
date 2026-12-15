@@ -24,7 +24,7 @@ public final class RegistryEntryType<T, B extends RegistryBuilder<T>>
         return new Config<>(this, handler);
     }
 
-    /** Configuration with a key filter, unused since the event never fires. */
+    /** Configuration with a key filter. */
     static final class Config<T, E extends RegistryEntryAddEvent<T, ?>> extends HandlerConfig<BootstrapContext, E>
             implements RegistryEntryAddConfiguration<T> {
 

@@ -107,7 +107,7 @@ final class LootCode implements TileCode {
         return null;
     }
 
-    // Records that a player looted or forgets it, and returns whether it was recorded before.
+    // Records that a player looted or forgets it.
     private static boolean looted(TileAccess t, UUID player, boolean now) {
         boolean before = lastLooted(t, player) != null;
         if (before == now) {

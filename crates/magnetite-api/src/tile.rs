@@ -56,13 +56,13 @@ impl fmt::Display for TileId {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 #[repr(u8)]
 pub enum TileColor {
-    /// Even X, even Z.
+    /// Even X and even Z.
     C0 = 0,
-    /// Odd X, even Z.
+    /// Odd X.
     C1 = 1,
-    /// Even X, odd Z.
+    /// Even X and odd Z.
     C2 = 2,
-    /// Odd X, odd Z.
+    /// Odd X.
     C3 = 3,
 }
 
@@ -70,7 +70,7 @@ impl TileColor {
     /// Colors in sub-step order.
     pub const ALL: [TileColor; 4] = [TileColor::C0, TileColor::C1, TileColor::C2, TileColor::C3];
 
-    /// Color of a tile, from the parity of its X and Z.
+    /// Color of a tile.
     pub const fn of(tile: TilePos) -> Self {
         match (tile.x & 1) | ((tile.z & 1) << 1) {
             0 => TileColor::C0,
@@ -91,7 +91,7 @@ impl TileColor {
 pub struct ChunkRect {
     /// Lowest corner.
     pub min: ChunkPos,
-    /// Highest corner, inclusive.
+    /// Highest corner.
     pub max: ChunkPos,
 }
 
@@ -151,7 +151,7 @@ pub struct TileGeometry {
 }
 
 impl TileGeometry {
-    /// The default geometry, 4 by 4 chunk tiles with a 2 chunk halo.
+    /// The default geometry.
     pub const DEFAULT: TileGeometry = TileGeometry {
         tile_chunks: 4,
         halo_chunks: 2,
@@ -211,7 +211,7 @@ impl TileGeometry {
         ChunkRect { min, max }
     }
 
-    /// Chunks the tile's lease covers, which is its own chunks plus the halo.
+    /// Chunks the tile's lease covers.
     pub const fn lease(self, tile: TilePos) -> ChunkRect {
         self.owned(tile).expand(self.halo_chunks as i32)
     }
@@ -255,7 +255,7 @@ pub enum QuarantineState {
     Normal,
     /// Non-player systems are throttled.
     Throttled,
-    /// Over budget for too long, so it is ticked every other tick.
+    /// Over budget for too long.
     Quarantined,
 }
 
@@ -266,9 +266,9 @@ pub struct TileStats {
     pub tile: TileId,
     /// Its color.
     pub color: TileColor,
-    /// Time spent in the last tick, in milliseconds.
+    /// Time spent in the last tick.
     pub last_mspt: f32,
-    /// Moving average of time per tick, in milliseconds.
+    /// Moving average of time per tick.
     pub avg_mspt: f32,
     /// Loaded chunks the tile owns.
     pub chunks: u32,
@@ -300,7 +300,7 @@ pub trait TileInfo: Send + Sync {
         TileId::new(world, self.geometry().tile_of_block(pos))
     }
 
-    /// Tile an entity is homed in, from published state. None if the entity is gone.
+    /// Tile an entity is homed in. None if the entity is gone.
     fn tile_of_entity(&self, entity: &EntityHandle) -> Option<TileId>;
 
     /// Metrics for one tile. None if it is not active.
@@ -309,7 +309,7 @@ pub trait TileInfo: Send + Sync {
     /// Metrics for every active tile in a world.
     fn active_tiles(&self, world: WorldId) -> Vec<TileStats>;
 
-    /// Tile whose lease the calling thread holds, if any.
+    /// Tile whose lease the calling thread holds.
     fn current_tile(&self) -> Option<TileId>;
 
     /// True if a write to this block would apply immediately.

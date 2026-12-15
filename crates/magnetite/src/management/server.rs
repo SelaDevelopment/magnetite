@@ -1,4 +1,4 @@
-// The listener, one task per connection and the status heartbeat, on the network runtime.
+// The listener.
 
 use super::rpc::{self, Kind, Step};
 use super::{Call, Job, Out, Shared};
@@ -12,7 +12,7 @@ use tokio::net::tcp::OwnedWriteHalf;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::{mpsc, oneshot, watch};
 
-/// The first address of a host, IPv4 first.
+/// The first address of a host.
 pub(super) async fn resolve(host: &str, port: u16) -> std::io::Result<SocketAddr> {
     let host = host.trim_start_matches('[').trim_end_matches(']');
     let host = if host.is_empty() { "localhost" } else { host };
@@ -44,7 +44,7 @@ pub(super) async fn accept(
                     shutdown.clone(),
                 ));
             }
-            // Out of sockets or similar, wait instead of spinning.
+            // Wait instead of spinning when out of sockets.
             Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
         }
     }
@@ -69,7 +69,7 @@ async fn connection(
     tracing::info!("RPC Connection #{id}: Management connection closed for /{addr}");
 }
 
-// Reads the request, checks the token and answers the upgrade, true once upgraded.
+// Reads the request, checks the token and answers the upgrade.
 async fn upgrade(
     reader: &mut Reader<tokio::net::tcp::OwnedReadHalf>,
     wr: &mut OwnedWriteHalf,
@@ -167,7 +167,7 @@ async fn write(mut wr: OwnedWriteHalf, mut rx: mpsc::UnboundedReceiver<Out>) {
     let _ = wr.shutdown().await;
 }
 
-/// Answers one text message, an error closes the connection.
+/// Answers one text message.
 pub(super) async fn handle(
     text: &str,
     shared: &Shared,
@@ -228,7 +228,7 @@ async fn object(
     Ok(id.map(|id| rpc::answer(id, result)))
 }
 
-/// Sends status heartbeats at a fixed rate, the period follows the watch and zero stops them.
+/// Sends status heartbeats at a fixed rate.
 pub(super) async fn heartbeat(shared: Arc<Shared>, mut period: watch::Receiver<u64>) {
     loop {
         let secs = *period.borrow_and_update();

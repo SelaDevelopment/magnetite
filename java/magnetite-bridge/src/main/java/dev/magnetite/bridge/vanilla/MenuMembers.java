@@ -18,7 +18,7 @@ import net.minecraft.world.inventory.AbstractContainerMenu;
 import org.bukkit.inventory.InventoryView;
 import org.jspecify.annotations.Nullable;
 
-/** Adds the title, the reach flag and the Bukkit view to Minecraft's menu classes, where plugins look for them. */
+/** Adds the title. */
 final class MenuMembers {
 
     private static final String MENU = "net/minecraft/world/inventory/AbstractContainerMenu";
@@ -38,7 +38,7 @@ final class MenuMembers {
     private MenuMembers() {
     }
 
-    /** The added fields, found once the menu class loaded. */
+    /** The added fields. */
     private static final class Fields {
 
         static final VarHandle TITLE_FIELD = find(TITLE, Component.class);
@@ -59,7 +59,7 @@ final class MenuMembers {
         patch.add(ANVIL, MenuMembers::anvil);
     }
 
-    /** Returns the title of a menu, null when nothing set one. */
+    /** Returns the title of a menu. */
     static @Nullable Component title(AbstractContainerMenu menu) {
         return (Component) Fields.TITLE_FIELD.get(menu);
     }
@@ -69,7 +69,7 @@ final class MenuMembers {
         Fields.TITLE_FIELD.set(menu, title);
     }
 
-    /** Returns the view made for a menu, null before the first. */
+    /** Returns the view made for a menu. */
     static @Nullable InventoryView view(AbstractContainerMenu menu) {
         return (InventoryView) Fields.VIEW_FIELD.get(menu);
     }

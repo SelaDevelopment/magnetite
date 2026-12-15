@@ -21,7 +21,7 @@ public interface WorldSnapshot {
     /** Returns the absolute world time. */
     long fullTime();
 
-    /** Returns the time of day in ticks, from 0 to 23999. */
+    /** Returns the time of day in ticks. */
     long time();
 
     /** Tells whether it was raining or snowing. */
@@ -30,19 +30,19 @@ public interface WorldSnapshot {
     /** Tells whether it was thundering. */
     boolean isThundering();
 
-    /** Returns all captured entities, players included. */
+    /** Returns all captured entities. */
     List<EntitySnapshot> entities();
 
-    /** Returns the captured players, a subset of the entities. */
+    /** Returns the captured players. */
     List<PlayerSnapshot> players();
 
-    /** Finds a captured entity by UUID, empty when it was not captured. */
+    /** Finds a captured entity by UUID. */
     Optional<EntitySnapshot> entity(UUID uniqueId);
 
     /** Returns captured entities whose position lies inside a box. */
     List<EntitySnapshot> entitiesIn(BoundingBox box);
 
-    /** Returns the captured chunk at the chunk coordinates, empty when it was not captured. */
+    /** Returns the captured chunk at the chunk coordinates. */
     Optional<ChunkSnapshotView> chunk(int chunkX, int chunkZ);
 
     /** Returns all captured chunks. */

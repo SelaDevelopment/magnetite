@@ -23,7 +23,7 @@ import org.bukkit.inventory.view.AnvilView;
 import org.bukkit.inventory.view.EnchantmentView;
 import org.jspecify.annotations.Nullable;
 
-/** Proxy views and inventories of the menu events, answered from the values Rust sent. */
+/** Proxy views and inventories of the menu events. */
 final class MenuEventViews {
 
     private MenuEventViews() {
@@ -38,7 +38,7 @@ final class MenuEventViews {
         boolean bypassLimit;
     }
 
-    /** Builds a proxy of a menu interface, answering from answers, then base, then default. */
+    /** Builds a proxy of a menu interface. */
     static <T> T proxy(Class<T> type, Object base, Map<String, Function<Object[], @Nullable Object>> answers) {
         Object made = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {type}, (self, method, args) -> {
             Object[] a = args == null ? new Object[0] : args;
@@ -128,7 +128,7 @@ final class MenuEventViews {
         return proxy(EnchantmentView.class, view, v);
     }
 
-    /** An anvil view over the two inputs and the result, with the cost values in state. */
+    /** An anvil view over the two inputs and the result. */
     static AnvilView anvil(HumanEntity player, ItemStack[] items, AnvilState state) {
         MagnetiteInventory base = plain(InventoryType.ANVIL, items);
         Map<String, Function<Object[], @Nullable Object>> inv = new HashMap<>();

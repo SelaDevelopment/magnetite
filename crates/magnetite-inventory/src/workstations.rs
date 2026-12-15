@@ -18,7 +18,7 @@ fn take_one(m: &mut Menu, own: usize) {
 
 // Furnace
 
-/// Takes from the furnace result, which awards the stored experience.
+/// Takes from the furnace result.
 pub fn furnace_take(m: &mut Menu, _taken: &ItemStack, _kind: u8) {
     let used = std::mem::take(&mut m.x.recipes_used);
     let mut xp = 0.0f32;
@@ -59,7 +59,7 @@ pub fn stonecutter_changed(m: &mut Menu) {
 fn stonecutter_result(m: &mut Menu) {
     let sel = m.x.selected;
     let all = recipes();
-    // The list goes by item type like the client, so exact stacks are checked here.
+    // The list goes by item type like the client.
     let result = usize::try_from(sel)
         .ok()
         .and_then(|i| m.x.options.get(i))
@@ -81,7 +81,7 @@ pub fn stonecutter_button(m: &mut Menu, id: i32) -> bool {
     }
 }
 
-/// Takes the stonecutter result, which uses one input.
+/// Takes the stonecutter result.
 pub fn stonecutter_take(m: &mut Menu) {
     take_one(m, 0);
     m.events.push(Event::Sound(
@@ -370,7 +370,7 @@ pub fn anvil_take(m: &mut Menu) {
             m.own[1] = ItemStack::empty();
         }
     } else if !(m.x.cost > 0 && m.own[1].is_empty()) {
-        // Renaming alone keeps the second slot, which is empty then anyway.
+        // Renaming alone keeps the second slot.
         m.own[1] = ItemStack::empty();
     }
     m.x.cost = 0;
@@ -528,7 +528,7 @@ pub fn grindstone_take(m: &mut Menu) {
 
 // Loom
 
-// Patterns a pattern item allows, or the free ones without an item.
+// Patterns a pattern item allows.
 fn selectable_patterns(pat: &ItemStack) -> Vec<i32> {
     let tags = magnetite_data::network::tags().get("minecraft:banner_pattern");
     let tag = |name: &str| {
@@ -700,7 +700,7 @@ pub fn cartography_take(m: &mut Menu) {
 
 // Enchanting table
 
-/// The costs, enchantment ids and levels of the offer rows, a row without an offer has id minus one.
+/// The costs, enchantment ids and levels of the offer rows.
 pub fn table_offers(
     item: &ItemStack,
     seed: i32,
@@ -753,7 +753,7 @@ fn pick_list(seed: i32, item: &ItemStack, row: i32, cost: i32) -> Vec<Enchantmen
     pick_list_with(seed, item, row, cost).0
 }
 
-// The list for a row with the generator it leaves behind, which the menu then picks the clue with.
+// The list for a row with the generator it leaves behind.
 fn pick_list_with(
     seed: i32,
     item: &ItemStack,
@@ -769,7 +769,7 @@ fn pick_list_with(
     (list, rng)
 }
 
-/// The enchantments a row would add, none when the row cannot be clicked.
+/// The enchantments a row would add.
 pub fn enchant_list(m: &Menu, id: i32) -> Option<Vec<EnchantmentLevel>> {
     if !(0..3).contains(&id) {
         return None;
@@ -801,7 +801,7 @@ pub fn enchant_button(m: &mut Menu, id: i32) -> bool {
     }
 }
 
-/// Enchants the item of a clickable row with a list of enchantments, paying the row.
+/// Enchants the item of a clickable row with a list of enchantments.
 pub fn enchant_apply(m: &mut Menu, id: i32, list: Vec<EnchantmentLevel>) {
     let item = m.own[0].clone();
     let lapis = m.own[1].clone();
@@ -980,7 +980,7 @@ fn fill_payment(m: &mut Menu, slot: usize, cost: &magnetite_protocol::types::Ite
     }
 }
 
-/// Selects a trade, moving the old payment back and filling the new one.
+/// Selects a trade.
 pub fn merchant_select(m: &mut Menu, trade: i32) {
     if trade < 0 || trade as usize >= m.x.offers.len() {
         return;
@@ -1060,7 +1060,7 @@ pub fn lectern_button(m: &mut Menu, id: i32) -> bool {
         }
         _ => return false,
     };
-    // Same clamp as vanilla, which gives minus one for a book without pages.
+    // Same clamp as vanilla.
     m.x.page = want.max(0).min(page_count(&m.own[0]) - 1);
     m.data[0] = m.x.page;
     true

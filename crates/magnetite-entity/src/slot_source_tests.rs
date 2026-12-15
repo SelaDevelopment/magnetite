@@ -270,7 +270,7 @@ fn owners_open_only_when_an_item_is_read() {
         c.open(&mut store, count);
         store.opened
     };
-    // A copy reads every slot up to the limit, a count only looks where items decide.
+    // A copy reads every slot up to the limit.
     assert_eq!(opened(&plain(), false), [ME, BOX]);
     assert_eq!(opened(&plain(), true), []);
     assert_eq!(opened(&limit(1), false), [ME]);

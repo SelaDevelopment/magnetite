@@ -5,7 +5,7 @@ use crate::math::Rng;
 use crate::plugin_hooks as hooks;
 use magnetite_protocol::types::ItemStack;
 
-/// Event ids, the same numbers as the player events of the bridge.
+/// The same numbers as the player events of the bridge.
 pub mod ids {
     /// A player empties a bucket.
     pub const BUCKET_EMPTY: u16 = 66;
@@ -21,18 +21,18 @@ pub mod ids {
     pub const ITEM_BREAK: u16 = 76;
 }
 
-/// Where a bucket event happens, the block that changes, the one clicked and the face id.
+/// Where a bucket event happens.
 #[derive(Debug, Clone, Copy)]
 pub struct BucketAt {
     /// The block the fluid goes to or comes from.
     pub block: [i32; 3],
     /// The block the player clicked.
     pub clicked: [i32; 3],
-    /// Face id of the click, minus one for none.
+    /// Face id of the click.
     pub face: i32,
 }
 
-/// True when a plugin listens to bucket fills, or empties when fill is false.
+/// True when a plugin listens to bucket fills.
 pub fn bucket_listening(fill: bool) -> bool {
     hooks::listening(if fill {
         ids::BUCKET_FILL
@@ -41,7 +41,7 @@ pub fn bucket_listening(fill: bool) -> bool {
     })
 }
 
-/// A bucket about to be filled or emptied by a player. None when cancelled, else the hand item.
+/// A bucket about to be filled or emptied by a player. None when cancelled.
 pub fn bucket(
     fill: bool,
     player: i32,
@@ -67,7 +67,7 @@ pub fn bucket(
     Some(a.item().unwrap_or_else(|| result.clone()))
 }
 
-/// A mob about to be scooped into a bucket. None when cancelled, else the filled bucket.
+/// A mob about to be scooped into a bucket. None when cancelled.
 pub fn bucket_entity(
     player: i32,
     mob: i32,
@@ -110,15 +110,15 @@ pub mod fish_state {
 /// One fishing step of a player hook.
 #[derive(Debug, Clone)]
 pub struct FishStep<'a> {
-    /// The hook, also an id the world does not know yet for a cast.
+    /// The hook.
     pub hook: i32,
     /// One of the fish states.
     pub state: i32,
-    /// Hand of the rod, none for steps the hook takes by itself.
+    /// Hand of the rod.
     pub hand: Option<u8>,
-    /// The hooked entity, minus one when none.
+    /// The hooked entity.
     pub caught: i32,
-    /// The catch of a fish catch, else empty.
+    /// The catch of a fish catch.
     pub catch: &'a ItemStack,
     /// Experience of a fish catch.
     pub exp: i32,
@@ -133,7 +133,7 @@ pub struct FishVerdict {
     pub cancelled: bool,
     /// Experience of a catch.
     pub exp: i32,
-    /// The caught stack after listeners, for a catch.
+    /// The caught stack after listeners.
     pub caught: Option<ItemStack>,
 }
 
@@ -175,7 +175,7 @@ pub fn wear_listening() -> bool {
     hooks::listening(ids::ITEM_DAMAGE) || hooks::listening(ids::ITEM_BREAK)
 }
 
-// The item damage event. None when cancelled, else the damage to apply.
+// The item damage event. None when cancelled.
 fn damage_event(player: i32, stack: &ItemStack, damage: i32, original: i32) -> Option<i32> {
     let Some(mut a) = hooks::fire(ids::ITEM_DAMAGE, |p| {
         p.int(player).item(stack).int(damage).int(original);
@@ -188,7 +188,7 @@ fn damage_event(player: i32, stack: &ItemStack, damage: i32, original: i32) -> O
     Some(a.int().unwrap_or(damage))
 }
 
-// Applies wear, with the break event of a single item. True when it broke.
+// Applies wear. True when it broke.
 fn apply_wear(player: i32, stack: &mut ItemStack, change: i32, shrink_one: bool) -> bool {
     if change == 0 {
         return false;

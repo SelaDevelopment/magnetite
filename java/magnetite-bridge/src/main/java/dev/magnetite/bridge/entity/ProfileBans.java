@@ -10,7 +10,7 @@ import org.bukkit.BanEntry;
 import org.bukkit.ban.ProfileBanList;
 import org.jspecify.annotations.Nullable;
 
-/** The banned players list. Targets are profiles, keyed by UUID in Rust. */
+/** The banned players list. Targets are profiles. */
 @SuppressWarnings({"deprecation", "removal"})
 final class ProfileBans extends AccountBans<PlayerProfile> implements ProfileBanList {
 
@@ -38,7 +38,7 @@ final class ProfileBans extends AccountBans<PlayerProfile> implements ProfileBan
         return id.toString();
     }
 
-    // A name target goes through the name cache, which may block.
+    // A name target goes through the name cache.
     @Override
     @Nullable String key(String target) {
         UUID id = OfflinePlayerStore.parseUuid(target);

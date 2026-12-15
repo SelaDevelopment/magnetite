@@ -53,7 +53,7 @@ packet!(
 pub struct DebugSample {
     /// Sample values.
     pub sample: Vec<i64>,
-    /// Sample type, 0 tick time.
+    /// Sample type.
     #[mc(varint)]
     pub sample_type: i32,
 }
@@ -62,7 +62,7 @@ packet!(DebugSample, Play, Clientbound, cb::DEBUG_SAMPLE);
 /// Debug subscriptions the client wants.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct DebugSubscriptionRequest {
-    /// Subscription registry ids, at most 32.
+    /// Subscription registry ids.
     pub subscriptions: Vec<VarInt>,
 }
 packet!(
@@ -128,7 +128,7 @@ pub struct DebugGoal {
     #[mc(varint)]
     pub priority: i32,
     pub is_running: bool,
-    /// Goal name, up to 255 chars.
+    /// Goal name.
     #[mc(max = 255)]
     pub name: String,
 }
@@ -160,7 +160,7 @@ pub struct DebugPathNode {
 pub struct DebugPathSearch {
     pub open_set: Vec<DebugPathNode>,
     pub closed_set: Vec<DebugPathNode>,
-    /// Target nodes, never empty.
+    /// Target nodes.
     pub targets: Vec<DebugPathNode>,
 }
 
@@ -259,21 +259,21 @@ pub enum DebugValue {
     GoalSelectors(DebugGoalInfo),
     /// Subscription entity paths.
     EntityPaths(Box<DebugPathInfo>),
-    /// Subscription entity block intersections, 0 in block, 1 in fluid, 2 in air.
+    /// Subscription entity block intersections.
     EntityBlockIntersections(i32),
     /// Subscription bee hives.
     BeeHives(DebugHiveInfo),
     /// Subscription pois.
     Pois(DebugPoiInfo),
-    /// Subscription redstone wire orientations, index from 0 to 47.
+    /// Subscription redstone wire orientations.
     RedstoneWireOrientations(i32),
-    /// Subscription village sections, carries no data.
+    /// Subscription village sections.
     VillageSections,
     /// Subscription raids.
     Raids(Vec<BlockPos>),
     /// Subscription structures.
     Structures(Vec<DebugStructureInfo>),
-    /// Subscription game event listeners, listener radius.
+    /// Subscription game event listeners.
     GameEventListeners(i32),
     /// Subscription neighbor updates.
     NeighborUpdates(BlockPos),
@@ -347,7 +347,7 @@ impl DebugValue {
     }
 }
 
-/// Update of one debug value, which may clear it.
+/// Update of one debug value.
 #[derive(Debug, Clone, PartialEq)]
 pub enum DebugUpdate {
     /// Sets the value.

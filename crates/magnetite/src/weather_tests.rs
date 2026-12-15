@@ -34,7 +34,7 @@ fn world(name: &str) -> TestServer {
 #[test]
 fn rain_turns_to_thunder_on_its_own_and_the_sky_follows_slowly() {
     let mut s = world("weather-cycle");
-    // A sped up cycle, rain in three ticks and thunder in five, no command involved.
+    // A sped up cycle.
     s.game.world.weather = WeatherData {
         rain_time: 3,
         thunder_time: 5,
@@ -58,7 +58,7 @@ fn rain_turns_to_thunder_on_its_own_and_the_sky_follows_slowly() {
     s.tick();
     let thunder_time = s.game.world.weather.thunder_time;
     assert!((3600..=15600).contains(&thunder_time), "{thunder_time}");
-    // The levels ease up by a hundredth a tick, the flags flipped three and five ticks in.
+    // The levels ease up by a hundredth a tick.
     let w = s.game.world.weather;
     assert!((w.rain_level - 0.04).abs() < 1e-5, "{}", w.rain_level);
     assert!((w.thunder_level - 0.02).abs() < 1e-5, "{}", w.thunder_level);
@@ -71,7 +71,7 @@ fn rain_turns_to_thunder_on_its_own_and_the_sky_follows_slowly() {
     let w = s.game.world.weather;
     assert_eq!((w.rain_level, w.thunder_level), (1.0, 1.0));
     assert!(w.is_raining() && w.is_thundering());
-    // Rain started once, after the rain level passed a fifth, with both levels after it.
+    // Rain started once.
     let starts: Vec<usize> = seen
         .iter()
         .enumerate()
@@ -111,7 +111,7 @@ fn clear_weather_holds_the_flags_and_the_rule_stops_only_the_timers() {
     }
     assert!(s.game.world.weather.is_thundering());
     s.drain();
-    // Forced clear weather counts down, holds both timers at one and lets the sky clear.
+    // Forced clear weather counts down.
     s.game.run_command(None, "weather clear 500");
     s.tick();
     let w = s.game.world.weather;
@@ -125,7 +125,7 @@ fn clear_weather_holds_the_flags_and_the_rule_stops_only_the_timers() {
     }
     assert!(seen.contains(&(2, 0.0)), "rain stopped {seen:?}");
     assert_eq!(s.game.world.weather.rain_level, 0.0);
-    // Without the advance weather rule the timers stand, the levels still move.
+    // Without the advance weather rule the timers stand.
     s.game.run_command(None, "gamerule advance_weather false");
     s.game.world.weather.raining = true;
     s.game.world.weather.rain_time = 40;

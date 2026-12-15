@@ -6,13 +6,13 @@ use crate::mob::brain::center;
 use magnetite_data::entity_data::allay;
 use magnetite_protocol::types::{ItemStack, MetaValue};
 
-/// Ticks before an allay may duplicate again, five minutes.
+/// Ticks before an allay may duplicate again.
 const DUPLICATION_COOLDOWN: i64 = 6000;
 /// Ticks an allay keeps a note block it heard as its delivery point.
 const NOTE_COOLDOWN: i32 = 600;
-/// Range a jukebox is heard from, the jukebox play notification radius.
+/// Range a jukebox is heard from.
 const JUKEBOX_RANGE: f64 = 10.0;
-/// Farthest a liked note block may be, in blocks.
+/// Farthest a liked note block may be.
 const NOTE_REACH: f64 = 1024.0;
 /// Farthest a liked player may be.
 const PLAYER_REACH: f64 = 64.0;
@@ -114,7 +114,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// A player gives a dancing allay an amethyst shard, which duplicates it.
+    /// A player gives a dancing allay an amethyst shard.
     pub fn allay_duplicate(&mut self, item: &ItemStack, fx: &mut Vec<Effect>) -> bool {
         let can = self
             .allay_state()
@@ -135,7 +135,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// A twin of the allay for the world, both waiting out the cooldown. None for other mobs.
+    /// A twin of the allay for the world. None for other mobs.
     pub fn duplicate_allay(&mut self) -> Option<Entity<std::convert::Infallible>> {
         if self.kind.name != "minecraft:allay" {
             return None;
@@ -195,7 +195,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Where items go, the liked note block while it is fresh, else the liked player.
+    // Where items go.
     fn allay_deposit(&mut self, level: &impl Level) -> Option<Vec3> {
         if let Some(note) = self.allay_state().and_then(|a| a.note_block) {
             let fresh = self.allay_state().is_some_and(|a| a.note_cooldown > 0);
@@ -237,7 +237,7 @@ impl<P> Entity<P> {
             .min_by(|a, b| a.1.distance_sqr(pos).total_cmp(&b.1.distance_sqr(pos)));
         if let Some(&(id, at, _)) = best {
             if at.distance_sqr(pos) < 2.25 {
-                // Paper asks the pickup event first, a cancel leaves the item where it lies.
+                // Paper asks the pickup event first.
                 if crate::projectile_hooks::mob_item_listening()
                     && let Some(stack) = level.item_stack(id)
                     && self.pickup_cancelled_of((id, at), &stack, 0)

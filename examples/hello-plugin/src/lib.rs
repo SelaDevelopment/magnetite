@@ -1,4 +1,4 @@
-// Example native plugin, built with cargo build -p hello-plugin and copied into the plugins folder.
+// Example native plugin.
 #![deny(unsafe_code)]
 
 use magnetite_api::packet::{ConnectionState, PacketDirection, PacketEvent, PacketFilter};
@@ -44,7 +44,7 @@ fn nearest_mob(c: &CommandContext<'_>) -> std::result::Result<EntityHandle, Comm
         .ok_or_else(|| CommandError::new("no mob near"))
 }
 
-// Spawns, names, moves and pushes mobs, in whatever world the player is in.
+// Spawns, names, moves and pushes mobs.
 fn mob_command() -> CommandNode {
     literal("mob")
         .then(
@@ -176,7 +176,7 @@ fn world_commands(node: CommandNode, tiles: TileScheduler) -> CommandNode {
     }))
     .then(
         literal("pick").then(argument("targets", ArgumentType::Entities).executes(|c| {
-            // Vanilla selectors with arguments, resolved by the server.
+            // Vanilla selectors with arguments.
             let found = c.get_entities("targets")?;
             let kinds: Vec<String> = found.iter().map(|e| e.entity_type().to_string()).collect();
             c.source().send_message(Component::text(format!(
@@ -188,7 +188,7 @@ fn world_commands(node: CommandNode, tiles: TileScheduler) -> CommandNode {
         })),
     )
     .then(literal("mark").executes(|c| {
-        // A write reads back before it applies, in any world.
+        // A write reads back before it applies.
         let (world, at) = here(c)?;
         let pos = at.block_pos().offset(0, 3, 0);
         let obsidian = c
@@ -265,7 +265,7 @@ impl Plugin for Hello {
             },
         )?;
 
-        // Count damage to any entity, mobs included. A monitor sees the final amount.
+        // Count damage to any entity. A monitor sees the final amount.
         let hits = self.hits.clone();
         let hit_world = self.hit_world.clone();
         events.listen::<EntityDamageEvent>(EventPriority::Monitor, move |event, _cx| {
@@ -291,7 +291,7 @@ impl Plugin for Hello {
             },
         )?;
 
-        // A command with an argument, merged into the command tree.
+        // A command with an argument.
         let chats = self.chats.clone();
         let packets = self.packets.clone();
         let hits = self.hits.clone();
@@ -415,14 +415,14 @@ impl Plugin for Hello {
                 })),
         )?;
 
-        // A task in the tile of chunk 0 0, run inside that tile in P3.
+        // A task in the tile of chunk 0 0.
         ctx.tile_scheduler().run_delayed(
             WorldId::from_raw(0),
             ChunkPos::new(0, 0),
             Ticks::new(30),
             |cx| {
                 let inside = matches!(cx.execution(), ExecutionContext::Tile { .. });
-                // Write a block of this tile right away, from inside the lease.
+                // Write a block of this tile right away.
                 let server = cx.server();
                 if let (Some(world), Ok(stone)) = (
                     server.world(WorldId::from_raw(0)),
@@ -436,7 +436,7 @@ impl Plugin for Hello {
             },
         )?;
 
-        // A task in the global phase, P1.
+        // A task in the global phase.
         ctx.global_scheduler().run_delayed(Ticks::new(40), |cx| {
             cx.server()
                 .broadcast(&Component::text("The Rust plugin task ran"));

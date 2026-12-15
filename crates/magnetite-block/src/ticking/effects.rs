@@ -208,7 +208,7 @@ pub fn step_on(s: u32, pos: Pos, t: &Touch, out: &mut Vec<Action>) {
     }
 }
 
-/// An entity landed on farmland after a fall. True when trampled, and plugins may stop it.
+/// An entity landed on farmland after a fall. True when trampled.
 pub fn landed(
     level: &mut dyn Level,
     s: u32,

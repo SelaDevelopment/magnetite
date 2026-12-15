@@ -12,9 +12,9 @@ public interface PluginHost {
     /** Tells whether the server is shutting down. */
     boolean isStopping();
 
-    /** Drops everything a disabled plugin still holds, such as tasks, services and channels. */
+    /** Drops everything a disabled plugin still holds. */
     void releasePlugin(Plugin plugin);
 
-    /** Called after the Paper bootstrappers ran, before any plugin is created. */
+    /** Called after the Paper bootstrappers ran. */
     void afterBootstrap();
 }

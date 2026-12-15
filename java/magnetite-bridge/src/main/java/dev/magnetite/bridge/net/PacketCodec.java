@@ -53,7 +53,7 @@ public final class PacketCodec {
         ctx.write(frames.get(frames.size() - 1), promise);
     }
 
-    /** The vanilla decoder name, it turns client frames into packet objects. */
+    /** The vanilla decoder name. */
     public static final class Decoder extends ChannelInboundHandlerAdapter {
         @Override
         public void channelRead(ChannelHandlerContext ctx, Object msg) {
@@ -61,7 +61,7 @@ public final class PacketCodec {
         }
     }
 
-    /** The vanilla encoder name, it turns packet objects back into frames. */
+    /** The vanilla encoder name. */
     public static final class Encoder extends ChannelOutboundHandlerAdapter {
         @Override
         public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) {

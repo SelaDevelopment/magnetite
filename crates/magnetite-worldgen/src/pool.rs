@@ -1,4 +1,4 @@
-// Per thread stash of big state buffers, so chunk generation does not hit the heap for each one.
+// Per thread stash of big state buffers.
 
 use std::cell::RefCell;
 
@@ -8,7 +8,7 @@ thread_local! {
     static STASH: RefCell<Vec<Vec<u32>>> = const { RefCell::new(Vec::new()) };
 }
 
-/// An empty buffer with room for the given length, contents unspecified.
+/// An empty buffer with room for the given length.
 pub fn take(capacity: usize) -> Vec<u32> {
     let reused = STASH.with(|s| {
         let mut s = s.borrow_mut();

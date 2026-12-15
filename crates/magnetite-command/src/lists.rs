@@ -12,7 +12,7 @@ pub struct Profile {
 /// A ban entry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Ban {
-    /// Banned player, none for an IP ban.
+    /// Banned player.
     pub profile: Option<Profile>,
     /// Banned IP for an IP ban.
     pub ip: Option<String>,
@@ -21,7 +21,7 @@ pub struct Ban {
     /// Who made it.
     pub source: String,
     pub reason: String,
-    /// When it ends in milliseconds since 1970, none for a ban that lasts forever.
+    /// When it ends in milliseconds since 1970.
     pub expires: Option<i64>,
 }
 
@@ -32,13 +32,13 @@ impl Ban {
     }
 }
 
-/// Operators, whitelist and bans, stored in the vanilla JSON files.
+/// Operators, whitelist and bans.
 #[derive(Debug, Default)]
 pub struct Lists {
     dir: PathBuf,
     /// Operators with their levels.
     pub ops: Vec<(Profile, u8)>,
-    /// Operators that may join a full server, the bypassesPlayerLimit flag of ops.json.
+    /// Operators that may join a full server.
     pub bypass: Vec<Uuid>,
     /// Whitelisted players.
     pub whitelist: Vec<Profile>,
@@ -99,7 +99,7 @@ impl Lists {
             .map_or(0, |(_, l)| *l)
     }
 
-    /// Makes a player an operator, false if already one.
+    /// Makes a player an operator.
     pub fn op(&mut self, p: Profile) -> bool {
         if self.level(p.uuid) > 0 {
             return false;
@@ -109,7 +109,7 @@ impl Lists {
         true
     }
 
-    /// Sets an operator level, zero removes the operator. False when nothing changed.
+    /// Sets an operator level. False when nothing changed.
     pub fn set_level(&mut self, p: Profile, level: u8) -> bool {
         if level == 0 {
             return self.deop(p.uuid);
@@ -146,7 +146,7 @@ impl Lists {
         true
     }
 
-    /// Removes a player ban by UUID, false if absent.
+    /// Removes a player ban by UUID.
     pub fn unban(&mut self, uuid: Uuid) -> bool {
         self.remove_expired();
         let before = self.bans.len();
@@ -159,7 +159,7 @@ impl Lists {
         changed
     }
 
-    /// Removes an operator, false if not one.
+    /// Removes an operator.
     pub fn deop(&mut self, uuid: Uuid) -> bool {
         let before = self.ops.len();
         self.ops.retain(|(p, _)| p.uuid != uuid);
@@ -176,7 +176,7 @@ impl Lists {
         self.whitelist.iter().any(|p| p.uuid == uuid)
     }
 
-    /// Adds to the whitelist, false if present.
+    /// Adds to the whitelist.
     pub fn whitelist_add(&mut self, p: Profile) -> bool {
         if self.whitelisted(p.uuid) {
             return false;
@@ -186,7 +186,7 @@ impl Lists {
         true
     }
 
-    /// Removes from the whitelist, false if absent.
+    /// Removes from the whitelist.
     pub fn whitelist_remove(&mut self, uuid: Uuid) -> bool {
         let before = self.whitelist.len();
         self.whitelist.retain(|p| p.uuid != uuid);
@@ -197,7 +197,7 @@ impl Lists {
         changed
     }
 
-    /// The ban for a player, an expired one counts as gone.
+    /// The ban for a player.
     pub fn banned(&self, uuid: Uuid) -> Option<&Ban> {
         let now = now_ms();
         self.bans
@@ -205,7 +205,7 @@ impl Lists {
             .find(|b| b.profile.as_ref().is_some_and(|p| p.uuid == uuid) && !b.expired_at(now))
     }
 
-    /// The ban for an IP, an expired one counts as gone.
+    /// The ban for an IP.
     pub fn ip_banned(&self, ip: &str) -> Option<&Ban> {
         let now = now_ms();
         self.ip_bans
@@ -224,7 +224,7 @@ impl Lists {
         }
     }
 
-    /// Adds a ban, false if present.
+    /// Adds a ban.
     pub fn ban(&mut self, b: Ban) -> bool {
         self.remove_expired();
         let dup = match (&b.profile, &b.ip) {
@@ -244,7 +244,7 @@ impl Lists {
         true
     }
 
-    /// Removes a player ban by name, false if absent.
+    /// Removes a player ban by name.
     pub fn pardon(&mut self, name: &str) -> Option<Profile> {
         self.remove_expired();
         let i = self.bans.iter().position(|b| {
@@ -257,7 +257,7 @@ impl Lists {
         b.profile
     }
 
-    /// Removes an IP ban, false if absent.
+    /// Removes an IP ban.
     pub fn pardon_ip(&mut self, ip: &str) -> bool {
         self.remove_expired();
         let before = self.ip_bans.len();
@@ -364,7 +364,7 @@ pub fn now() -> String {
     format_date(now_ms())
 }
 
-// Civil date of days since 1970, the algorithm of Howard Hinnant.
+// Civil date of days since 1970.
 fn civil(days: i64) -> (i64, i64, i64) {
     let z = days + 719_468;
     let era = z.div_euclid(146_097);
@@ -377,7 +377,7 @@ fn civil(days: i64) -> (i64, i64, i64) {
     (yoe + era * 400 + i64::from(m <= 2), m, d)
 }
 
-// Days since 1970 of a civil date, the inverse of civil.
+// Days since 1970 of a civil date.
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
     let era = y.div_euclid(400);
@@ -406,13 +406,13 @@ pub fn from_utc_parts(date: (i64, i64, i64), time: (i64, i64, i64)) -> i64 {
     (days_from_civil(y, m, d) * 86_400 + h * 3600 + min * 60 + s) * 1000
 }
 
-/// A moment in the vanilla list file format, yyyy-MM-dd HH:mm:ss Z, written in UTC.
+/// A moment in the vanilla list file format.
 pub fn format_date(ms: i64) -> String {
     let ((y, m, d), (h, min, s), _) = utc_parts(ms);
     format!("{y:04}-{m:02}-{d:02} {h:02}:{min:02}:{s:02} +0000")
 }
 
-/// Reads a date of the vanilla list files with its zone offset, none when unreadable.
+/// Reads a date of the vanilla list files with its zone offset.
 pub fn parse_date(text: &str) -> Option<i64> {
     let (date, rest) = text.trim().split_once(' ')?;
     let (time, zone) = rest.trim().split_once(' ')?;
@@ -493,7 +493,7 @@ mod tests {
             back.banned(uuid).and_then(|b| b.expires),
             Some(later / 1000 * 1000)
         );
-        // Only an operator can bypass the player limit, and deop clears it.
+        // Only an operator can bypass the player limit.
         let p = Profile {
             uuid,
             name: "Steve".into(),

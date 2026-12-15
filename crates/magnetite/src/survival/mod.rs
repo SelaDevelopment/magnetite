@@ -42,13 +42,13 @@ pub(crate) struct SpawnPoint {
     pub pos: [i32; 3],
     /// Angle the player faces on respawn.
     pub angle: f32,
-    /// Set by a command, kept even without a bed.
+    /// Set by a command.
     pub forced: bool,
     /// Dimension index of the block.
     pub dim: u8,
 }
 
-/// One recorded hit, for death messages.
+/// One recorded hit.
 #[derive(Debug, Clone)]
 pub(crate) struct CombatEntry {
     pub src: magnetite_entity::DamageSource,
@@ -57,12 +57,12 @@ pub(crate) struct CombatEntry {
     pub tick: u64,
     /// Health the hit took.
     pub damage: f32,
-    /// Where a fall began, none for no special place.
+    /// Where a fall began.
     pub fall_location: Option<&'static str>,
 }
 
 impl CombatEntry {
-    /// Who caused the hit, none when only a thing such as an arrow dealt it.
+    /// Who caused the hit.
     pub fn causer(&self) -> Option<&Striker> {
         self.attacker.as_ref().filter(|a| a.causer)
     }
@@ -90,7 +90,7 @@ pub(crate) fn recheck_combat(st: &mut PlayerState, age: u32, alive: bool) {
     }
 }
 
-/// Values last sent to the client, to send only changes.
+/// Values last sent to the client.
 #[derive(Debug, Default, Clone, PartialEq)]
 pub(crate) struct Sent {
     pub health: f32,
@@ -128,7 +128,7 @@ pub(crate) struct PlayerState {
     pub spawn: Option<SpawnPoint>,
     pub sleeping: Option<[i32; 3]>,
     pub sleep_ticks: i32,
-    /// Block and world of the last death, for the recovery compass.
+    /// Block and world of the last death.
     pub last_death: Option<([i32; 3], u8)>,
     pub combat: Vec<CombatEntry>,
     /// Whether the player is in combat and since when.
@@ -147,7 +147,7 @@ pub(crate) struct PlayerState {
     pub equip_sig: [i32; 8],
     pub equip_mods: Vec<(String, String)>,
     pub warden: crate::gameevents::PlayerSculk,
-    /// Where a wind charge launched the player, falls below it only count.
+    /// Where a wind charge launched the player.
     pub impulse_at: Option<Vec3>,
     /// Ticks the launch rule survives touching the ground.
     pub impulse_grace: i32,
@@ -241,7 +241,7 @@ pub(crate) fn is_dead(e: &GameEntity) -> bool {
     e.player().is_some_and(|p| p.survival.dead)
 }
 
-/// Sets a synched value and queues it for the player's own client, which is never tracked.
+/// Sets a synched value and queues it for the player's own client.
 pub(crate) fn set_meta(e: &mut GameEntity, index: u8, value: MetaValue) {
     if e.meta.get(index) == Some(&value) {
         return;
@@ -254,7 +254,7 @@ pub(crate) fn set_meta(e: &mut GameEntity, index: u8, value: MetaValue) {
     }
 }
 
-/// Queues every metadata value for the own client, which restarts from defaults on respawn.
+/// Queues every metadata value for the own client.
 pub(crate) fn resend_self_meta(e: &mut GameEntity) {
     let all: Vec<u8> = e.meta.values().iter().map(|v| v.index).collect();
     if let Some(st) = state(e) {
@@ -327,7 +327,7 @@ pub(crate) fn packet(ctx: &mut PlayerCtx<'_, '_, '_>, id: i32, body: &[u8]) {
     }
 }
 
-/// Per tick survival work for one player, after its packets.
+/// Per tick survival work for one player.
 pub(crate) fn player_tick(ctx: &mut PlayerCtx<'_, '_, '_>) {
     let tick = ctx.shared.tick;
     if !state(ctx.player).is_some_and(|s| s.started) {
@@ -444,7 +444,7 @@ fn start(e: &mut GameEntity) {
     st.sent.xp.1 = -1;
 }
 
-// Plugins write health, food and experience in the shared record, which wins when it changed.
+// Plugins write health, food and experience in the shared record.
 fn adopt_plugin_writes(e: &mut GameEntity) {
     use crate::host::field;
     let Some(p) = e.player_mut() else {
@@ -493,7 +493,7 @@ fn adopt_plugin_writes(e: &mut GameEntity) {
     }
 }
 
-// Pushes changed values to the client, the entity data and the plugin record.
+// Pushes changed values to the client.
 pub(crate) fn sync(e: &mut GameEntity) {
     use crate::host::field;
     use magnetite_data::entity_data::{entity, living_entity, player};
@@ -579,7 +579,7 @@ pub(crate) fn sync(e: &mut GameEntity) {
         r[field::TOTAL_EXP] = rec[6];
     }
     flush_self_meta(e);
-    // Fired once the record holds the new level, so listeners read it.
+    // Fired once the record holds the new level.
     if let Some((old, new)) = level_change {
         crate::player_events::level_change(id, old, new);
     }

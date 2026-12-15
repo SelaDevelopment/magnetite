@@ -9,7 +9,7 @@ pub const OUTSIDE: i32 = -999;
 /// Index of the off hand in the player inventory.
 pub const OFFHAND: usize = 40;
 
-/// Menu types, which decide the layout and the rules.
+/// Menu types.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
     /// The always open player inventory with the 2x2 grid.
@@ -21,7 +21,7 @@ pub enum Kind {
     Hopper,
     /// Shulker box.
     Shulker,
-    /// Furnace, 0 plain, 1 blast furnace, 2 smoker.
+    /// Furnace.
     Furnace(u8),
     /// Crafting table.
     Crafting,
@@ -44,7 +44,7 @@ pub enum Kind {
     Merchant,
     /// Horse like mount with saddle and body slots and this many chest columns.
     Mount(usize),
-    /// Single chest on a jukebox, three rows and the playlist position.
+    /// Single chest on a jukebox.
     Jukebox,
 }
 
@@ -109,7 +109,7 @@ pub enum Role {
     NoTake,
     /// Armor slot for an equipment slot.
     Armor(u8),
-    /// Shulker box content, no shulker boxes.
+    /// Shulker box content.
     Shulker,
     /// Furnace fuel.
     Fuel,
@@ -234,17 +234,17 @@ pub enum Event {
     Xp(f32),
     /// Experience of a base amount plus a random amount below it.
     XpSpread(i32),
-    /// Take experience levels, or give with a negative amount.
+    /// Take experience levels.
     Levels(i32),
     /// Play a sound at the block or the player.
     Sound(&'static str, f32, f32),
-    /// The player crafted this many of a recipe, by id.
+    /// The player crafted this many of a recipe.
     Crafted(String, i32),
-    /// The player picked up or made this item, to unlock recipes.
+    /// The player picked up or made this item.
     Unlock(i32),
     /// The anvil was used and may break down.
     AnvilUsed,
-    /// A trade was made, by offer index.
+    /// A trade was made.
     Trade(usize),
     /// Beacon effects were set.
     Beacon(i32, i32),
@@ -252,15 +252,15 @@ pub enum Event {
     Enchanted(i32),
     /// The crafter slot enabled state changed.
     CrafterSlot,
-    /// The player took a brewed potion, by potion registry id.
+    /// The player took a brewed potion.
     Brewed(i32),
-    /// Inventory stacks to add to the player, overflow drops.
+    /// Inventory stacks to add to the player.
     Give(ItemStack),
-    /// The trade result was worked out again, with the active offer and the result.
+    /// The trade result was worked out again.
     TradeResult(Option<usize>, ItemStack),
 }
 
-/// State only the workstation menus use, such as anvil, enchanting table, stonecutter and loom.
+/// State only the workstation menus use.
 #[derive(Debug, Clone, Default)]
 pub struct WorkstationState {
     /// Anvil rename text.
@@ -269,7 +269,7 @@ pub struct WorkstationState {
     pub cost: i32,
     /// Anvil repair material count.
     pub repair_count: i32,
-    /// Anvil cost that is too expensive, none for the vanilla 40.
+    /// Anvil cost that is too expensive.
     pub max_cost: Option<i32>,
     /// Anvil enchantments may go past their maximum level.
     pub bypass_levels: bool,
@@ -279,15 +279,15 @@ pub struct WorkstationState {
     pub seed: i32,
     /// Enchanting level cost offered per row.
     pub costs: [i32; 3],
-    /// Enchantment id offered per row, negative for none.
+    /// Enchantment id offered per row.
     pub clue: [i32; 3],
     /// Level of the clue enchantment.
     pub clue_level: [i32; 3],
-    /// Stonecutter result recipes, indexes into the recipe list.
+    /// Stonecutter result recipes.
     pub options: Vec<usize>,
     /// Recipe that produced the current result.
     pub recipe: Option<usize>,
-    /// Furnace recipes used since the last take, with counts.
+    /// Furnace recipes used since the last take.
     pub recipes_used: Vec<(String, i32)>,
     /// Merchant offers.
     pub offers: Vec<MerchantOffer>,
@@ -298,9 +298,9 @@ pub struct WorkstationState {
     pub merchant_xp: i32,
     /// Lectern page.
     pub page: i32,
-    /// Beacon primary effect id, zero for none.
+    /// Beacon primary effect id.
     pub primary: i32,
-    /// Beacon secondary effect id, zero for none.
+    /// Beacon secondary effect id.
     pub secondary: i32,
     /// Beacon pyramid levels.
     pub levels: i32,
@@ -308,7 +308,7 @@ pub struct WorkstationState {
     pub disabled: [bool; 9],
     /// Crafter is powered.
     pub triggered: bool,
-    /// Loom patterns the current inputs allow, by registry id.
+    /// Loom patterns the current inputs allow.
     pub patterns: Vec<i32>,
     /// Map facts the game filled in.
     pub maps: Vec<(i32, i32, bool)>,
@@ -319,7 +319,7 @@ pub struct WorkstationState {
 /// What a drag of the carried item over slots leaves behind.
 #[derive(Debug, Clone)]
 pub struct Drag {
-    /// The slots that take some of the item, each with its new stack.
+    /// The slots that take some of the item.
     pub slots: Vec<(usize, ItemStack)>,
     /// What stays on the cursor.
     pub carried: ItemStack,
@@ -330,7 +330,7 @@ pub struct Drag {
 /// An open menu with its slots and click state.
 #[derive(Debug, Clone)]
 pub struct Menu {
-    /// Window id, zero for the player inventory.
+    /// Window id.
     pub id: i32,
     pub kind: Kind,
     /// Window title.
@@ -339,7 +339,7 @@ pub struct Menu {
     pub slots: Vec<Slot>,
     /// Stacks of the menu own container.
     pub own: Vec<ItemStack>,
-    /// Copy of the player inventory, written back by the game.
+    /// Copy of the player inventory.
     pub inv: Vec<ItemStack>,
     /// Stack on the cursor.
     pub carried: ItemStack,
@@ -358,7 +358,7 @@ pub struct Menu {
     pub creative: bool,
     /// Experience levels of the player.
     pub player_level: i32,
-    /// Spectator mode, which blocks clicks.
+    /// Spectator mode.
     pub spectator: bool,
     /// Packets to send.
     pub out: Vec<Out>,
@@ -937,12 +937,12 @@ impl Menu {
         changed
     }
 
-    /// Adds a stack to the player inventory, dropping what does not fit.
+    /// Adds a stack to the player inventory.
     pub fn give(&mut self, s: ItemStack) {
         self.events.push(Event::Give(s));
     }
 
-    /// Shift click on a slot, returns the stack that was in it before.
+    /// Shift click on a slot.
     pub fn quick_move(&mut self, i: usize) -> ItemStack {
         crate::layout::quick_move(self, i)
     }
@@ -965,7 +965,7 @@ impl Menu {
         crate::layout::button(self, id)
     }
 
-    /// Slot states the player toggled, only the crafter uses them.
+    /// Slot states the player toggled.
     pub fn slot_state(&mut self, slot: i32, on: bool) {
         crate::layout::slot_state(self, slot, on);
     }
@@ -1135,7 +1135,7 @@ mod tests {
     fn drag_distributes() {
         let mut m = inv_menu();
         m.click(36, 0, 0);
-        // header 0 starts a left drag, header 1 adds a slot, header 2 ends it
+        // header 0 starts a left drag
         m.click(OUTSIDE, 0, 5);
         m.click(9, 1, 5);
         m.click(10, 1, 5);

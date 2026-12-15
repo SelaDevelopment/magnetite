@@ -32,7 +32,7 @@ pub(crate) struct SkullHit {
     pub pos: Vec3,
 }
 
-// Alive in the vanilla sense, players by their death state.
+// Alive in the vanilla sense.
 fn alive(e: &GameEntity) -> bool {
     if e.is_player() {
         !e.removed && !crate::survival::is_dead(e)
@@ -149,7 +149,7 @@ impl Game {
         })]);
     }
 
-    // Hurts an entity and tells whether the hit landed, players included.
+    // Hurts an entity and tells whether the hit landed.
     fn hurt_reporting(&mut self, target: i32, src: DamageSource, amount: f32) -> bool {
         if !self.entities.get(target).is_some_and(|e| e.is_player()) {
             return self.hurt_entity_hit(target, src, amount);
@@ -186,7 +186,7 @@ impl Game {
         }
     }
 
-    /// Sets fire in a still empty block, unless a plugin cancels.
+    /// Sets fire in a still empty block.
     pub(crate) fn kindle(&mut self, pos: [i32; 3], by: Option<i32>) {
         if !magnetite_data::blocks::is_air_state(self.bs(pos)) {
             return;
@@ -201,7 +201,7 @@ impl Game {
         });
     }
 
-    /// Lights the struck block and up to four around it on normal and hard, each asked of plugins.
+    /// Lights the struck block and up to four around it on normal and hard.
     pub(crate) fn lightning_fire(&mut self, bolt: i32, at: [f64; 3]) {
         use magnetite_command::Difficulty;
         if !matches!(self.world.difficulty, Difficulty::Normal | Difficulty::Hard) {
@@ -256,7 +256,7 @@ impl Game {
             .entities
             .get(projectile)
             .is_some_and(|e| e.projectile_burning());
-        // Owner facts, the player mode only for players.
+        // Owner facts.
         let o = owner
             .and_then(|o| self.entities.get(o))
             .filter(|o| !o.removed)

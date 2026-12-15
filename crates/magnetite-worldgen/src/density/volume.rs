@@ -63,7 +63,7 @@ impl DensityVolume {
         Self::new(size_x, size_y, size_z, min_x, min_y, min_z, 1, 1, 1)
     }
 
-    /// Index of a sample, y varies fastest and x slowest.
+    /// Index of a sample.
     pub fn index(&self, x: i32, y: i32, z: i32) -> usize {
         (y + (z + x * self.size_z) * self.size_y) as usize
     }

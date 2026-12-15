@@ -11,14 +11,14 @@ import org.jspecify.annotations.Nullable;
 /** Link between a plugin made inventory and the clients that view it. */
 public final class PluginMenu implements SlotStore.Mirror {
 
-    /** Menu op, opens the record. */
+    /** Opens the record. */
     public static final int OP_OPEN = 0;
-    /** Menu op, closes the open menu. */
+    /** Closes the open menu. */
     public static final int OP_CLOSE = 1;
-    /** Menu op, sets one slot. */
+    /** Sets one slot. */
     public static final int OP_SET = 2;
 
-    /** Menu code of the jukebox menu, a chest of three rows with a playlist slot. */
+    /** Menu code of the jukebox menu. */
     public static final int JUKEBOX_CODE = 125;
 
     private final byte[][] received;

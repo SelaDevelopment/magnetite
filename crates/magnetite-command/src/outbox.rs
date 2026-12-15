@@ -1,7 +1,7 @@
 use magnetite_protocol::Packet;
 use uuid::Uuid;
 
-/// Packets waiting to be sent by the game, to everyone or to one player.
+/// Packets waiting to be sent by the game.
 #[derive(Debug, Default, Clone)]
 pub struct Outbox {
     /// Encoded packets for every player.

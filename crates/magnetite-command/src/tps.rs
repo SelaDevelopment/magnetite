@@ -1,7 +1,7 @@
 use crate::server::{MemoryReport, TpsReport};
 use magnetite_text::{Color, Component};
 
-// An iron and rust palette after the mineral, color only marks health.
+// An iron and rust palette after the mineral.
 const TITLE: Color = Color::Rgb(0xD0764A);
 const LABEL: Color = Color::Rgb(0x9AA4AF);
 const VALUE: Color = Color::Rgb(0xE2E6EA);
@@ -80,7 +80,7 @@ pub fn format(r: &TpsReport) -> Component {
     };
 
     let uptime = format!("up {}h {:02}m", r.uptime / 3600, r.uptime % 3600 / 60);
-    // Children inherit style, so the bold name is a sibling of the rest.
+    // Children inherit style.
     line(
         Component::text("")
             .append(t("Magnetite", TITLE).bold(true))
@@ -192,7 +192,7 @@ pub fn format(r: &TpsReport) -> Component {
     out
 }
 
-// A byte count the way panels show it, in MiB below one GiB.
+// A byte count the way panels show it.
 fn size(bytes: u64) -> String {
     const MIB: f64 = 1024.0 * 1024.0;
     let mib = bytes as f64 / MIB;
@@ -214,7 +214,7 @@ fn heap_color(used: u64, max: u64) -> Color {
     }
 }
 
-/// The memory command output, the Rust line being what the process holds beyond the JVM.
+/// The memory command output.
 pub fn memory(r: &MemoryReport) -> Component {
     let mut out = Component::text("");
     let mut line = |c: Component| {

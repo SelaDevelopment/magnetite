@@ -1,4 +1,4 @@
-// Registry and tag snapshots for plugins, see jvm-abi.md.
+// Registry and tag snapshots for plugins.
 
 use magnetite_data::registry::Registry;
 use magnetite_data::{blocks, items, network, registries};
@@ -28,10 +28,10 @@ fn builtin(name: &str) -> Option<&'static Registry> {
     all.into_iter().find(|r| r.key == name)
 }
 
-/// Registry name of the block property snapshot, ABI 4.
+/// Registry name of the block property snapshot.
 pub(crate) const BLOCK_PROPERTIES: &str = "magnetite:block_properties";
 
-// Per block in registry order, the key then each property with its values in state id order.
+// Per block in registry order.
 fn block_properties(mut w: WireWriter) -> Vec<u8> {
     for key in registries::BLOCK.names.iter() {
         w.str(key);
@@ -64,7 +64,7 @@ fn block_flags(state: u32) -> i32 {
     flags
 }
 
-/// One registry in network id order with its facts, none when unknown.
+/// One registry in network id order with its facts.
 pub(crate) fn registry(name: &str) -> Option<Vec<u8>> {
     let mut w = WireWriter::new();
     if name == BLOCK_PROPERTIES {
@@ -107,7 +107,7 @@ pub(crate) fn registry(name: &str) -> Option<Vec<u8>> {
     Some(w.finish())
 }
 
-/// Every tag of a registry with member ids, none when the registry has no tags.
+/// Every tag of a registry with member ids.
 pub(crate) fn tags(name: &str) -> Option<Vec<u8>> {
     let tags = network::tags().get(name)?;
     let mut w = WireWriter::new();
@@ -136,7 +136,7 @@ mod tests {
         let mut r = WireReader::new(&bytes);
         assert_eq!(r.str(), Some("minecraft:air"));
         assert_eq!(r.int(), Some(3));
-        // Stack sizes and durability come from the extracted item data, new 26.4 items included.
+        // Stack sizes and durability come from the extracted item data.
         let mut facts = std::collections::HashMap::new();
         let mut r = WireReader::new(&bytes);
         while let Some(key) = r.str() {

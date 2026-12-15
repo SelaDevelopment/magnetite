@@ -32,14 +32,14 @@ public final class EntityBytes {
     private EntityBytes() {
     }
 
-    /** Serializes an entity, with its passengers when asked, stamped with the data version. */
+    /** Serializes an entity. */
     public static byte[] serialize(Entity entity, EntitySerializationFlag[] flags, int dataVersion) {
         Preconditions.checkNotNull(entity, "null cannot be serialized");
         Set<EntitySerializationFlag> set = Set.of(flags);
         boolean force = set.contains(EntitySerializationFlag.FORCE);
         Map<String, Object> unspawned = GenEntity.dataOf(entity);
         if (unspawned != null) {
-            // An entity no world holds is not valid, so only the force flag lets it through.
+            // An entity no world holds is not valid.
             Preconditions.checkArgument(force, "Cannot serialize invalid or non-persistent entity %s(%s) without the FORCE flag",
                     entity.getType().getKey().getKey(), entity.getUniqueId());
             if (!set.contains(EntitySerializationFlag.PASSENGERS)) {
@@ -81,7 +81,7 @@ public final class EntityBytes {
         return NbtFiles.compress(Nbt.encode(tag));
     }
 
-    /** Makes an entity from serialized bytes, in no world until a plugin spawns it. */
+    /** Makes an entity from serialized bytes. */
     public static Entity deserialize(byte[] data, World world, boolean preserveUuid, boolean preservePassengers) {
         Preconditions.checkNotNull(data, "null cannot be deserialized");
         Preconditions.checkArgument(data.length > 0, "cannot deserialize nothing");
@@ -122,7 +122,7 @@ public final class EntityBytes {
         }
     }
 
-    // Drops the uuids of the entity and every passenger, so a copy gets its own.
+    // Drops the uuids of the entity and every passenger.
     private static void forget(Map<String, Object> tag) {
         tag.remove("UUID");
         if (tag.get("Passengers") instanceof List<?> riders) {

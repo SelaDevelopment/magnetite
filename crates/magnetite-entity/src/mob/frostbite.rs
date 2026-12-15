@@ -1,4 +1,4 @@
-// The frostbite, a zombie that throws ice balls and chills what it hits.
+// The frostbite.
 
 use crate::entity::{Effect, Entity, Level, NearPlayer};
 use crate::math::{Vec3, mth};
@@ -16,7 +16,7 @@ pub const FREEZING_ON_MELEE: i32 = 60;
 pub const MELEE_INTERVAL: i32 = 30;
 // Speed of a thrown ice ball.
 const THROW_POWER: f32 = 1.6;
-// Gravity of a thrown item, the aim lifts by four times it per block.
+// Gravity of a thrown item.
 const THROWN_GRAVITY: f64 = 0.03;
 
 /// Shortest and longest ticks between throws by difficulty.
@@ -54,7 +54,7 @@ pub fn melee_freeze(attacker: i32, target: i32) -> Option<Effect> {
 }
 
 impl<P> Entity<P> {
-    /// True when the main hand holds an ice ball, the weapon a frostbite throws.
+    /// True when the main hand holds an ice ball.
     pub fn holds_ice_ball(&self) -> bool {
         crate::item_info::item_name(self.equipment(super::equip::MAINHAND).item) == "ice_ball"
     }
@@ -84,7 +84,7 @@ impl<P> Entity<P> {
         if super::goals::within_reach(self, t) {
             return false;
         }
-        // Close but out of reach, it throws only when no path gets there.
+        // Close but out of reach.
         let goal = [
             mth::floor(t.pos.x),
             mth::floor(t.pos.y),

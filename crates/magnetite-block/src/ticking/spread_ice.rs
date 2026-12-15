@@ -1,4 +1,4 @@
-// Ice, frosted ice and brittle ice, the melting and cracking ice blocks.
+// Ice, frosted ice and brittle ice.
 
 use super::{block_light, evaporates, remove_block};
 use crate::behaviour::Behaviour;
@@ -86,7 +86,7 @@ pub fn ice_player_destroy(level: &mut dyn Level, state: u32, pos: Pos, tool: &It
     }
 }
 
-// Frosted ice and brittle ice, the ice that cracks through four ages.
+// Frosted ice and brittle ice.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Cracking {
     Frosted,
@@ -101,7 +101,7 @@ impl Cracking {
         }
     }
 
-    // Frosted ice melts into water, brittle ice breaks without drops.
+    // Frosted ice melts into water.
     fn melt(self, level: &mut dyn Level, state: u32, pos: Pos) {
         match self {
             Cracking::Frosted => melt(level, state, pos),
@@ -118,7 +118,7 @@ impl Cracking {
         }
     }
 
-    // Ages the ice one step or melts it at the last age, true when it melted.
+    // Ages the ice one step or melts it at the last age.
     fn slightly_melt(self, level: &mut dyn Level, state: u32, pos: Pos) -> bool {
         let age = int(state, "age");
         if age >= 3 {
@@ -136,7 +136,7 @@ impl Cracking {
         false
     }
 
-    // Ages the neighbours of the same ice, waking those that did not melt.
+    // Ages the neighbours of the same ice.
     fn propagate(self, level: &mut dyn Level, pos: Pos) {
         let id = self.id();
         for dir in Dir::ALL {
@@ -211,7 +211,7 @@ impl Behaviour for Frosted {
     }
 }
 
-/// True for brittle ice, which entities standing on it crack.
+/// True for brittle ice.
 pub fn is_brittle_ice(state: u32) -> bool {
     bid(state) == Cracking::Brittle.id()
 }
@@ -234,7 +234,7 @@ fn cracks_brittle_ice(level: &dyn Level, by: &EntityRef, protected: Option<bool>
     }
 }
 
-/// An entity stood on brittle ice, protected is set for players only.
+/// An entity stood on brittle ice.
 pub fn brittle_ice_step_on(
     level: &mut dyn Level,
     pos: Pos,

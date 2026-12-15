@@ -1,4 +1,4 @@
-// Bukkit and Paper state of non living entities by property name, for host ops 129 and 130.
+// Bukkit and Paper state of non living entities by property name.
 
 use crate::game::{Game, GameEntity};
 use crate::host_ops::Pending;
@@ -32,7 +32,7 @@ pub(crate) const BOAT_DAMAGE: u8 = 10;
 pub(crate) const CLOUD_RADIUS: u8 = 8;
 pub(crate) const CLOUD_PARTICLE: u8 = 10;
 
-/// One property value on the wire, a kind number then the value.
+/// One property value on the wire.
 #[derive(Debug, Clone)]
 pub(crate) enum Prop {
     None,
@@ -141,7 +141,7 @@ pub(crate) fn uuid_of(v: &Prop) -> Option<Option<Uuid>> {
     Uuid::parse_str(s).ok().map(Some)
 }
 
-// Numbers of a comma separated text, all finite.
+// Numbers of a comma separated text.
 pub(crate) fn numbers(s: &str) -> Option<Vec<f64>> {
     let v: Vec<f64> = s
         .split(',')
@@ -231,7 +231,7 @@ pub(crate) fn potion_table(name: &str) -> Vec<EffectSpec> {
         .collect()
 }
 
-/// The base potion an item carries, by full name.
+/// The base potion an item carries.
 pub(crate) fn potion_of(item: &ItemStack) -> Option<String> {
     use magnetite_protocol::types::ComponentValue;
     match magnetite_entity::item_info::patched(item, "potion_contents") {
@@ -260,7 +260,7 @@ pub(crate) fn custom_effects(pc: &magnetite_protocol::types::PotionContents) -> 
         .collect()
 }
 
-/// Lets the entity crate read the base potion table, once per process.
+/// Lets the entity crate read the base potion table.
 pub(crate) fn install() {
     magnetite_entity::set_potion_table(potion_table);
 }
@@ -296,7 +296,7 @@ fn effect_of(s: &str) -> Option<EffectSpec> {
     })
 }
 
-/// Another entity a write names, read before the write lands.
+/// Another entity a write names.
 #[derive(Clone, Copy)]
 pub(crate) struct Other {
     pub(crate) id: i32,
@@ -337,7 +337,7 @@ fn names_other(key: &str) -> bool {
     )
 }
 
-/// One property of an entity, none when missing. The argument carries what a read needs.
+/// One property of an entity. The argument carries what a read needs.
 pub(crate) fn read(game: &Game, e: &GameEntity, key: &str, arg: &Prop) -> Option<Prop> {
     match &e.body {
         Body::Item(i) => Some(match key {
@@ -633,7 +633,7 @@ fn read_static(e: &GameEntity, key: &str) -> Option<Prop> {
     })
 }
 
-// The player and time of an interaction action as uuid and tick, none before any.
+// The player and time of an interaction action as uuid and tick.
 fn interaction_action(e: &GameEntity, key: &str) -> Option<String> {
     use magnetite_nbt::Tag;
     let c = e.nbt_rest.as_ref()?.get(key)?.as_compound()?;
@@ -721,7 +721,7 @@ impl Ctx {
     }
 }
 
-/// Writes one property of an entity, none when missing or unfit. Runs in the main window.
+/// Writes one property of an entity. Runs in the main window.
 pub(crate) fn apply(game: &mut Game, id: i32, key: &str, v: &Prop) -> Option<Prop> {
     if let Some(done) = crate::plugin_entity_ext::act(game, id, key, v) {
         return done;
@@ -1366,7 +1366,7 @@ fn read_now(host: &crate::host::GameHost, id: i32, key: &str, arg: &Prop) -> Res
 }
 
 impl crate::host::GameHost {
-    /// Op 129, reads or writes one property of a non living entity, see jvm-abi.md.
+    /// Reads or writes one property of a non living entity.
     pub(crate) fn thing_state(
         &self,
         r: &mut WireReader<'_>,
@@ -1419,7 +1419,7 @@ impl crate::host::GameHost {
         }
     }
 
-    // Rolls the loot of a container entity first, also of one that still waits to spawn.
+    // Rolls the loot of a container entity first.
     fn open_thing(&self, id: i32) {
         use crate::plugin_entity_ext::{sealed, unpack};
         let queued = {
@@ -1430,7 +1430,7 @@ impl crate::host::GameHost {
                 .position(|p| matches!(p, Pending::Spawn(_, e) if e.id == id && sealed(e)));
             at.map(|at| (at, ops.pending.remove(at)))
         };
-        // The loot event may call back into the queue, so it runs without the lock.
+        // The loot event may call back into the queue.
         if let Some((at, mut p)) = queued {
             if let Pending::Spawn(_, e) = &mut p {
                 unpack(e, None);
@@ -1447,7 +1447,7 @@ impl crate::host::GameHost {
         });
     }
 
-    /// Op 130, the slots of a minecart or boat with a chest, read as stored, set one at a time or read after the loot rolled.
+    /// The slots of a minecart or boat with a chest.
     pub(crate) fn thing_items(
         &self,
         r: &mut WireReader<'_>,
@@ -1512,7 +1512,7 @@ pub(crate) fn apply_pending(game: &mut Game, id: i32, key: &str, v: &Prop) {
     let _ = apply(game, id, key, v);
 }
 
-/// Effects of a list of effect texts, for a cloud the plugin edits.
+/// Effects of a list of effect texts.
 pub(crate) fn effects_of_text(s: &str) -> Option<Vec<EffectSpec>> {
     if s.is_empty() {
         return Some(Vec::new());
@@ -1525,7 +1525,7 @@ pub(crate) fn text_of_effects(list: &[EffectSpec]) -> String {
     list.iter().map(effect_text).collect::<Vec<_>>().join(";")
 }
 
-/// A cloud particle with its options from the plugin text, the kind name then the options.
+/// A cloud particle with its options from the plugin text.
 pub(crate) fn particle_of(s: &str, color: i32) -> Option<Particle> {
     let mut parts = s.split(',');
     let name = parts.next()?;

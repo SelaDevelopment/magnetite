@@ -1,4 +1,4 @@
-// Read only passes over entities on the worker threads, with the results in id order.
+// Read only passes over entities on the worker threads.
 
 use crate::game::GameEntity;
 use magnetite_entity::Store;
@@ -6,7 +6,7 @@ use magnetite_lattice::ChunkMap;
 use magnetite_world::ChunkPos;
 use rayon::prelude::*;
 
-/// The entities and chunks of the active world, read while no stage runs.
+/// The entities and chunks of the active world.
 #[derive(Clone, Copy)]
 pub(crate) struct World<'a> {
     entities: &'a Store<GameEntity>,
@@ -14,12 +14,12 @@ pub(crate) struct World<'a> {
 }
 
 impl<'a> World<'a> {
-    /// Only for the tick thread between stages, when nothing writes entities or chunks.
+    /// Only for the tick thread between stages.
     pub fn new(entities: &'a Store<GameEntity>, chunks: &'a ChunkMap) -> Self {
         Self { entities, chunks }
     }
 
-    /// Block state at a position, air where no chunk is loaded.
+    /// Block state at a position.
     pub fn state(&self, p: [i32; 3]) -> u32 {
         match self.chunks.get(&ChunkPos::new(p[0] >> 4, p[2] >> 4)) {
             // Safe because nothing writes chunks while a scan runs.
@@ -39,7 +39,7 @@ impl<'a> World<'a> {
         unsafe { self.entities.get_shared(id) }
     }
 
-    /// The entity store, for published state.
+    /// The entity store.
     pub fn entities(&self) -> &'a Store<GameEntity> {
         self.entities
     }

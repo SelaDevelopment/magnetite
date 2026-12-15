@@ -5,9 +5,9 @@ use magnetite_protocol::write_varint;
 pub enum Kind {
     /// 4096 block states.
     Blocks,
-    /// 4096 biomes, one per block.
+    /// 4096 biomes.
     Biomes,
-    /// 64 noise biomes, one per four blocks along each axis.
+    /// 64 noise biomes.
     NoiseBiomes,
 }
 
@@ -27,7 +27,7 @@ impl Kind {
         (usize::BITS - (n - 1).leading_zeros()) as u8
     }
 
-    /// Storage bits for a requested bit count, matching vanilla strategies.
+    /// Storage bits for a requested bit count.
     fn storage_bits(self, requested: u8) -> u8 {
         match (self, requested) {
             (_, 0) => 0,
@@ -46,7 +46,7 @@ impl Kind {
     }
 }
 
-/// Palette plus packed indices, encoded.
+/// Palette plus packed indices.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PalettedContainer {
     kind: Kind,
@@ -90,12 +90,12 @@ impl PalettedContainer {
         self.kind
     }
 
-    /// Distinct values the palette lists, or none for a global container.
+    /// Distinct values the palette lists.
     pub fn palette(&self) -> Option<&[u32]> {
         (!self.kind.is_global(self.bits)).then_some(&self.palette[..])
     }
 
-    /// Sets every entry in a box of x, y and z ranges, indexed by y, then z, then x on the given axis size.
+    /// Sets every entry in a box of x, y and z ranges.
     pub fn fill_box(&mut self, axis: usize, from: [usize; 3], to: [usize; 3], value: u32) {
         let idx = self.index_for(value);
         let shift = axis.trailing_zeros() as usize;
@@ -111,7 +111,7 @@ impl PalettedContainer {
         }
     }
 
-    /// Container from every entry in index order, used when loading saved data.
+    /// Container from every entry in index order.
     pub fn from_values(kind: Kind, values: &[u32]) -> Self {
         let mut palette: Vec<u32> = Vec::new();
         let mut at: std::collections::HashMap<u32, u32> = std::collections::HashMap::new();
@@ -181,7 +181,7 @@ impl PalettedContainer {
         }
     }
 
-    /// False when no stored value can match, true when one might.
+    /// False when no stored value can match.
     pub fn maybe_has(&self, f: impl Fn(u32) -> bool) -> bool {
         self.kind.is_global(self.bits) || self.palette.iter().any(|&v| f(v))
     }
@@ -253,7 +253,7 @@ impl PalettedContainer {
         self.index_for(value)
     }
 
-    // Rebuilds storage, adding palette entries in storage order.
+    // Rebuilds storage.
     fn resize(&mut self, requested: u8) {
         let bits = self.kind.storage_bits(requested);
         let values: Vec<u32> = (0..self.kind.entries()).map(|i| self.get(i)).collect();

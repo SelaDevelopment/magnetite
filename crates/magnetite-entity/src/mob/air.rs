@@ -1,4 +1,4 @@
-// Air supply of mobs, drowning with respiration and drying out on land.
+// Air supply of mobs.
 
 use crate::damage_source::hit_cause;
 use crate::entity::{DamageSource, Effect, Entity, Level};
@@ -106,7 +106,7 @@ impl<P> Entity<P> {
         })
     }
 
-    /// True when the eyes are in water outside a bubble column, where living entities lose air.
+    /// True when the eyes are in water outside a bubble column.
     pub fn under_water(&self, view: &impl BlockView) -> bool {
         if !self.in_water || !self.eyes_in_water(view) {
             return false;
@@ -133,7 +133,7 @@ impl<P> Entity<P> {
         (air + 4).min(self.max_air_supply())
     }
 
-    /// One tick of the air supply, then water creature air.
+    /// One tick of the air supply.
     pub(crate) fn tick_air(&mut self, level: &impl Level, fx: &mut Vec<Effect>) {
         if !self.is_alive() {
             return;

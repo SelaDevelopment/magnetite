@@ -1,4 +1,4 @@
-// Template files in the vanilla format, names and the shared cache.
+// Template files in the vanilla format.
 
 use super::*;
 
@@ -49,7 +49,7 @@ fn sample() -> Template {
 fn blocks_sort_like_vanilla() {
     let t = sample();
     let order: Vec<Pos> = t.palettes[0].iter().map(|b| b.pos).collect();
-    // Full blocks by y then x then z, then other blocks, then block entities.
+    // Full blocks by y then x then z.
     assert_eq!(order, vec![(0, 0, 0), (1, 0, 0), (0, 1, 0), (1, 1, 0)]);
     assert_eq!(t.author, "Steve");
 }
@@ -112,7 +112,7 @@ fn saved_form_matches_the_vanilla_layout() {
         e.get("blockPos"),
         Some(&Tag::List(vec![Tag::Int(0), Tag::Int(1), Tag::Int(0)]))
     );
-    // Reading the saved form gives the same blocks back, the author stays in memory only.
+    // Reading the saved form gives the same blocks back.
     let back = Template::from_nbt(&root);
     assert_eq!(back.size, (2, 2, 1));
     assert_eq!(back.author, "?");

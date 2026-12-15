@@ -13,7 +13,7 @@ import org.bukkit.Sound;
 import org.bukkit.damage.DamageType;
 import org.jspecify.annotations.Nullable;
 
-/** Registry entry built as a dynamic proxy, where default methods run and others throw. */
+/** Registry entry built as a dynamic proxy. */
 final class KeyedProxy implements InvocationHandler {
 
     private final Class<?> type;
@@ -30,7 +30,7 @@ final class KeyedProxy implements InvocationHandler {
 
     /** Creates an entry for an API interface. */
     static <T> T create(Class<T> type, NamespacedKey key, int ordinal, String translationPrefix) {
-        // Constants may be declared with a narrower interface, such as MenuType.Typed.
+        // Constants may be declared with a narrower interface.
         Class<?> declared = ApiConstants.fieldType(type, enumName(key));
         Class<?> shape = declared != null && declared.isInterface() && type.isAssignableFrom(declared) ? declared : type;
         Object proxy = Proxy.newProxyInstance(type.getClassLoader(), new Class<?>[] {shape},
@@ -38,7 +38,7 @@ final class KeyedProxy implements InvocationHandler {
         return type.cast(proxy);
     }
 
-    /** Returns the order of a proxy entry, or minus one for other objects. */
+    /** Returns the order of a proxy entry. */
     static int ordinalOf(@Nullable Object entry) {
         if (entry != null && Proxy.isProxyClass(entry.getClass())
                 && Proxy.getInvocationHandler(entry) instanceof KeyedProxy handler) {
@@ -47,7 +47,7 @@ final class KeyedProxy implements InvocationHandler {
         return -1;
     }
 
-    /** Builds the enum style name of a key, upper case with dots turned into underscores. */
+    /** Builds the enum style name of a key. */
     static String enumName(NamespacedKey key) {
         return key.getKey().toUpperCase(Locale.ROOT).replace('.', '_').replace('/', '_');
     }
@@ -83,7 +83,7 @@ final class KeyedProxy implements InvocationHandler {
                     // Falls through to defaults and the not implemented error.
                 }
             }
-            // A registered sound plays the sound of its own key, with the range of its volume.
+            // A registered sound plays the sound of its own key.
             if (method.getDeclaringClass() == Sound.class) {
                 if (name.equals("location")) {
                     return key;

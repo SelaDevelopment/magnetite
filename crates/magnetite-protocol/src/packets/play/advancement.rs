@@ -31,7 +31,7 @@ packet!(
 /// Selects an advancement tab.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct SelectAdvancementsTab {
-    /// Tab id, none to close.
+    /// Tab id.
     pub tab: Option<String>,
 }
 packet!(

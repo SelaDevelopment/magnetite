@@ -21,34 +21,34 @@ public final class NativeTable {
     /** Oldest table ABI version this bridge still accepts. */
     public static final int MIN_ABI_VERSION = 1;
 
-    /** Version 5 table size in bytes, header included. */
+    /** Header included. */
     public static final int TABLE_SIZE = 464;
 
-    /** Version 4 table size in bytes, header included. */
+    /** Header included. */
     public static final int V4_TABLE_SIZE = 432;
 
-    /** Version 3 table size in bytes, header included. */
+    /** Header included. */
     public static final int V3_TABLE_SIZE = 424;
 
-    /** Event flag bytes a version 5 table carries at least, one past the last game event id. */
+    /** Event flag bytes a version 5 table carries at least. */
     public static final int V5_KINDS = 145;
 
     /** Event flag bytes a version 4 table carries. */
     public static final int V4_KINDS = 64;
 
-    /** Version 2 table size in bytes, header included. */
+    /** Header included. */
     public static final int V2_TABLE_SIZE = 408;
 
     /** Event flag bytes a version 3 table carries. */
     public static final int V3_KINDS = 48;
 
-    /** Version 1 table size in bytes, header included. */
+    /** Header included. */
     public static final int V1_TABLE_SIZE = 176;
 
-    /** Header size in bytes, holding the version and the size. */
+    /** Header size in bytes. */
     public static final long HEADER_SIZE = 8;
 
-    /** Doubles per entry in the move batch, from position and rotation then to. */
+    /** Doubles per entry in the move batch. */
     public static final int MOVE_STRIDE = 10;
 
     /** System property that turns off the critical linker option. */
@@ -66,7 +66,7 @@ public final class NativeTable {
         DATA
     }
 
-    /** Every slot of the table, in slot order. */
+    /** Every slot of the table. */
     public enum Slot {
         /** Logs one line at a level from 0 trace to 4 error. */
         LOG(Kind.DOWNCALL, FunctionDescriptor.ofVoid(JAVA_INT, ADDRESS, JAVA_INT), false, null),
@@ -78,7 +78,7 @@ public final class NativeTable {
         PLAYER_NAME(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), true, null),
         /** Writes the most then least significant UUID bits. */
         PLAYER_UUID(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), true, null),
-        /** Writes position and rotation, pending teleports included. */
+        /** Writes position and rotation. */
         PLAYER_LOCATION(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS), true, null),
         /** Sends a JSON component to one player. */
         PLAYER_SEND_MESSAGE(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false, null),
@@ -98,9 +98,9 @@ public final class NativeTable {
         UP_PLAYER_QUIT(Kind.UPCALL, FunctionDescriptor.ofVoid(JAVA_INT), false, "playerQuit"),
         /** A batch of moves with one cancel byte each. */
         UP_PLAYER_MOVES(Kind.UPCALL, FunctionDescriptor.ofVoid(JAVA_INT, ADDRESS, ADDRESS, ADDRESS), false, "playerMoves"),
-        /** A chat line, returns 1 when Java handled or cancelled it. */
+        /** A chat line. */
         UP_PLAYER_CHAT(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false, "playerChat"),
-        /** A command line, returns 1 when Java handled or cancelled it. */
+        /** A command line. */
         UP_PLAYER_COMMAND(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false, "playerCommand"),
         /** Disables plugins. */
         UP_SHUTDOWN(Kind.UPCALL, FunctionDescriptor.ofVoid(), false, "shutdown"),
@@ -110,12 +110,12 @@ public final class NativeTable {
         EVENT_KINDS(Kind.DATA, null, false, null),
         /** Empty upcall for benchmarks. */
         UP_NOOP(Kind.UPCALL, FunctionDescriptor.ofVoid(), false, "noop"),
-        /** Plugin command labels a player may see, joined by newlines. */
+        /** Plugin command labels a player may see. */
         UP_COMMANDS(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false, "commands", 2),
         /** Completions for the last argument of a command line. */
         UP_TAB_COMPLETE(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT),
                 false, "tabComplete", 2),
-        /** A console line, returns 1 when Java handled or cancelled it. */
+        /** A console line. */
         UP_CONSOLE_COMMAND(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), false, "consoleCommand", 2),
         /** Operator level of a player. */
         PLAYER_OP_LEVEL(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT), true, null, 2),
@@ -171,7 +171,7 @@ public final class NativeTable {
         TAG_SNAPSHOT(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), true, null, 2),
         /** Reserves an entity id. */
         NEXT_ENTITY_ID(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT), true, null, 2),
-        /** Last tick durations, newest first. */
+        /** Last tick durations. */
         TICK_TIMES(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, ADDRESS, JAVA_INT), true, null, 2),
         /** Starts an orderly stop. */
         REQUEST_SHUTDOWN(Kind.DOWNCALL, FunctionDescriptor.ofVoid(ADDRESS, JAVA_INT), false, null, 2),
@@ -180,19 +180,19 @@ public final class NativeTable {
         /** Adds or removes one account list record. */
         ACCOUNT_LIST_EDIT(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false,
                 null, 2),
-        /** A game event with a binary payload, returns the result length under the buffer rule. */
+        /** A game event with a binary payload. */
         UP_EVENT(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT), false,
                 "event", 3),
         /** Opens a plugin menu, closes the open one or sets one slot of it. */
         PLAYER_MENU(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT), false, null,
                 3),
-        /** The multiplexed version 4 call, see HostCall. */
+        /** The multiplexed version 4 call. */
         HOST_CALL(Kind.DOWNCALL, FunctionDescriptor.of(JAVA_INT, JAVA_INT, JAVA_INT, ADDRESS, JAVA_INT, ADDRESS,
                 JAVA_INT), false, null, 4),
-        /** Offers a new connection to channel initialize listeners, returns 1 when a verdict follows. */
+        /** Offers a new connection to channel initialize listeners. */
         UP_CHANNEL_OPEN(Kind.UPCALL, FunctionDescriptor.of(JAVA_INT, JAVA_LONG, ADDRESS, JAVA_INT, ADDRESS, JAVA_INT),
                 false, "channelOpen", 5),
-        /** Packed frames of a hooked connection, from or for the client. */
+        /** Packed frames of a hooked connection. */
         UP_CHANNEL_FRAMES(Kind.UPCALL, FunctionDescriptor.ofVoid(JAVA_LONG, JAVA_INT, ADDRESS, JAVA_INT), false,
                 "channelFrames", 5),
         /** Close, compression or encryption of a hooked connection. */
@@ -357,7 +357,7 @@ public final class NativeTable {
         return h;
     }
 
-    /** Returns the handle of a downcall slot, or null when this table version lacks it. */
+    /** Returns the handle of a downcall slot. */
     public @Nullable MethodHandle downcallOrNull(Slot slot) {
         return downcalls[slot.index()];
     }

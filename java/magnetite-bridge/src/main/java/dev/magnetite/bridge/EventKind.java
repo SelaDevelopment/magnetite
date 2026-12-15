@@ -12,7 +12,7 @@ import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.jspecify.annotations.Nullable;
 
-/** Event kinds that have a flag byte in the table, in flag index order. */
+/** Event kinds that have a flag byte in the table. */
 @SuppressWarnings({"deprecation", "removal"})
 public enum EventKind {
     /** Player join. */
@@ -25,13 +25,13 @@ public enum EventKind {
     CHAT(AsyncPlayerChatEvent.class),
     /** Player command. */
     COMMAND(PlayerCommandPreprocessEvent.class),
-    /** Async pre login, version 2. */
+    /** Async pre login. */
     PRE_LOGIN(AsyncPlayerPreLoginEvent.class),
-    /** Login before spawn, version 2. */
+    /** Login before spawn. */
     LOGIN(PlayerLoginEvent.class),
-    /** Tab completion, version 2. Plugin tab completers also set it. */
+    /** Tab completion. Plugin tab completers also set it. */
     TAB_COMPLETE(AsyncTabCompleteEvent.class),
-    /** Incoming plugin messages, version 2. Registered incoming channels set it. */
+    /** Incoming plugin messages. Registered incoming channels set it. */
     PLUGIN_MESSAGE(Event.class);
 
     /** Number of kinds a version 1 table carries. */
@@ -53,7 +53,7 @@ public enum EventKind {
         return eventClass;
     }
 
-    /** Returns the handler list of the event, or null for plugin messages, which have none. */
+    /** Returns the handler list of the event. */
     public @Nullable HandlerList handlers() {
         return switch (this) {
             case JOIN -> PlayerJoinEvent.getHandlerList();

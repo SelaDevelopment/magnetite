@@ -7,7 +7,7 @@ use magnetite_entity::{Aabb, Rng, Vec3, mth};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-/// Why a mob spawns, the reasons the spawn rules tell apart.
+/// Why a mob spawns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Reason {
     /// The natural spawner near players.
@@ -29,17 +29,17 @@ pub(crate) struct Facts {
     pub sea: i32,
     /// World seed.
     pub seed: i64,
-    /// Difficulty, zero for peaceful.
+    /// Difficulty.
     pub difficulty: u8,
     /// A thunderstorm runs.
     pub thundering: bool,
     /// Time of the overworld clock.
     pub day_time: i64,
-    /// World border center and side length, a length of zero or less for none.
+    /// World border center and side length.
     pub border: ([f64; 2], f64),
 }
 
-/// What the spawn rules read of a level, the natural spawner and the chunk spawn step.
+/// What the spawn rules read of a level.
 pub(crate) trait SpawnLevel {
     /// Block state at a block.
     fn state(&self, p: [i32; 3]) -> u32;
@@ -112,7 +112,7 @@ pub(crate) fn short(kind: &EntityTypeInfo) -> &'static str {
     kind.name.strip_prefix("minecraft:").unwrap_or(kind.name)
 }
 
-// The placement and predicate of a registered type, none for the others.
+// The placement and predicate of a registered type.
 fn data(kind: &EntityTypeInfo) -> Option<(Placement, Rule)> {
     use Placement::{Anywhere, Ground, Lava, Water};
     use Rule::*;
@@ -164,12 +164,12 @@ fn data(kind: &EntityTypeInfo) -> Option<(Placement, Rule)> {
     })
 }
 
-/// Where a type spawns, no restrictions for unregistered types.
+/// Where a type spawns.
 pub(crate) fn placement(kind: &EntityTypeInfo) -> Placement {
     data(kind).map_or(Placement::Anywhere, |d| d.0)
 }
 
-/// True when the type finds its spawn height on leaves too, the motion blocking heightmap.
+/// True when the type finds its spawn height on leaves too.
 pub(crate) fn leaves_heightmap(kind: &EntityTypeInfo) -> bool {
     matches!(short(kind), "ocelot" | "parrot")
 }
@@ -422,7 +422,7 @@ pub(crate) fn position_ok(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3
     }
 }
 
-/// Monster light rules of a dimension type, the block light limit and the light test.
+/// Monster light rules of a dimension type.
 fn monster_light(dim: u8) -> (i32, Count) {
     let ty = &magnetite_data::dims::type_of(dim).json;
     let limit = ty["monster_spawn_block_light_limit"].as_i64().unwrap_or(0) as i32;
@@ -516,7 +516,7 @@ pub(crate) fn timelines(v: &serde_json::Value, out: &mut Vec<String>, depth: u32
     }
 }
 
-// Keyframes of one track of a timeline with its period, constant eased.
+// Keyframes of one track of a timeline with its period.
 fn track(timeline: &str, name: &str) -> Option<(i64, Vec<(i64, serde_json::Value)>)> {
     let path = timeline.strip_prefix("minecraft:").unwrap_or(timeline);
     let t = magnetite_data::files::data_json(&format!("timeline/{path}.json"))?;
@@ -529,7 +529,7 @@ fn track(timeline: &str, name: &str) -> Option<(i64, Vec<(i64, serde_json::Value
     Some((period, keys))
 }
 
-// Value of a constant track at a time, the last keyframe at or before it.
+// Value of a constant track at a time.
 fn sample(track: &(i64, Vec<(i64, serde_json::Value)>), time: i64) -> Option<&serde_json::Value> {
     let t = time.rem_euclid(track.0);
     track
@@ -557,7 +557,7 @@ fn moon_tracks() -> &'static MoonTracks {
     })
 }
 
-// The moon timeline runs in the dimension, cached by dimension type.
+// The moon timeline runs in the dimension.
 fn has_moon(dim: u8) -> bool {
     static CACHE: OnceLock<parking_lot::RwLock<HashMap<&'static str, bool>>> = OnceLock::new();
     let ty = magnetite_data::dims::type_of(dim);
@@ -572,7 +572,7 @@ fn has_moon(dim: u8) -> bool {
     moon
 }
 
-/// Moon phase index of a dimension, full moon where no moon timeline runs.
+/// Moon phase index of a dimension.
 pub(crate) fn moon_phase(dim: u8, day_time: i64) -> usize {
     const NAMES: [&str; 8] = [
         "full_moon",
@@ -656,7 +656,7 @@ pub(crate) fn rules_ok(
     rules_ok_as(l, kind, p, rng, false)
 }
 
-/// The spawn predicate with the spawner reason or not, a mob spawner skips floor and sky checks.
+/// The spawn predicate with the spawner reason or not.
 pub(crate) fn rules_ok_as(
     l: &impl SpawnLevel,
     kind: &EntityTypeInfo,
@@ -805,7 +805,7 @@ fn slime_rule(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3], rng: &mut
     false
 }
 
-/// Types the Animal class covers, their walk target prefers grass.
+/// Types the Animal class covers.
 pub(crate) fn animal_class(kind: &EntityTypeInfo) -> bool {
     kind.category == "creature"
         || matches!(
@@ -821,7 +821,7 @@ pub(crate) fn animal_class(kind: &EntityTypeInfo) -> bool {
         )
 }
 
-// Types the Monster class covers, their walk target prefers the dark.
+// Types the Monster class covers.
 fn monster_class(kind: &EntityTypeInfo) -> bool {
     kind.category == "monster"
         && !matches!(
@@ -850,7 +850,7 @@ fn light_value(l: &impl SpawnLevel, p: [i32; 3]) -> f32 {
     curved + ambient * (1.0 - curved)
 }
 
-// Walk target value at a block, none for mobs that never path.
+// Walk target value at a block.
 fn walk_target(l: &impl SpawnLevel, kind: &EntityTypeInfo, p: [i32; 3]) -> Option<f32> {
     let under = block_name(l.state(below(p)));
     let cost = || light_value(l, p) - 0.5;
@@ -929,7 +929,7 @@ pub(crate) fn obstruction_ok(l: &impl SpawnLevel, kind: &EntityTypeInfo, at: Vec
     }
 }
 
-/// Spawn box of a type, scaled for cube mobs.
+/// Spawn box of a type.
 pub(crate) fn spawn_box(kind: &EntityTypeInfo, at: Vec3) -> Aabb {
     let scale = match short(kind) {
         "slime" | "magma_cube" => 4.0,

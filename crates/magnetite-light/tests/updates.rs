@@ -111,7 +111,7 @@ fn arriving_chunk_is_repaired_next_to_edits() {
     chunks_added(&mut map, &[east], |p| Some(g.generate(p)));
     assert_eq!(block_light(&mut map, 16, y, 5), 13);
     assert_eq!(block_light(&mut map, 28, y, 5), 1);
-    // The torch goes while the east chunk is away, so it comes back with stale light.
+    // The torch goes while the east chunk is away.
     let away = map.remove(&east).unwrap();
     set_blocks(&mut map, &[([15, y, 5], 0)]);
     map.insert(east, away);

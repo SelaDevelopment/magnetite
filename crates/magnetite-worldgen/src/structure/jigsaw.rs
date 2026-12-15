@@ -31,7 +31,7 @@ pub struct SingleElement {
     /// Processor list reference or inline definition.
     pub processors: Value,
     pub projection: Projection,
-    /// Liquid override, true means apply waterlogging.
+    /// Liquid override.
     pub liquid: Option<bool>,
 }
 
@@ -220,7 +220,7 @@ pub(super) fn parse_element(v: &Value, inherited: Option<Projection>) -> Option<
 /// Loads a pool by id.
 pub fn load_pool(id: &str) -> Option<Arc<Pool>> {
     thread_local! {
-        // Per thread copy of the shared cache, so a lookup takes no lock.
+        // Per thread copy of the shared cache.
         static LOCAL: std::cell::RefCell<HashMap<String, Option<Arc<Pool>>>> = Default::default();
     }
     if let Some(p) = LOCAL.with(|l| l.borrow().get(id).cloned()) {
@@ -422,7 +422,7 @@ struct Work {
     junctions: Vec<Junction>,
 }
 
-// Free space as a box minus boxes, all in cell coordinates with exclusive max.
+// Free space as a box minus boxes.
 #[derive(Clone)]
 struct Shape {
     base: [i32; 6],

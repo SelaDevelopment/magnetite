@@ -1,4 +1,4 @@
-// Pointed dripstone, sulfur spikes and icicles, the speleothem blocks.
+// Pointed dripstone, sulfur spikes and icicles.
 
 use super::{evaporates, inside_height, is_water_source};
 use crate::behaviour::{Behaviour, PlaceContext};
@@ -90,7 +90,7 @@ fn outside(level: &dyn Level, y: i32) -> bool {
     !inside_height(level, y)
 }
 
-// Walks up or down from a position, giving the first target block while the path holds.
+// Walks up or down from a position.
 fn find_vertical(
     level: &dyn Level,
     pos: Pos,
@@ -387,7 +387,7 @@ impl Speleothem {
         };
         let ts = level.block(tip);
         if free_hanging(ts) && self.can_tip_grow(level, ts, tip) {
-            // The roll picks a natural growth direction, icicles only have down.
+            // The roll picks a natural growth direction.
             let down = if self.kind == Kind::Icicle {
                 level.next_int(1) == 0
             } else {

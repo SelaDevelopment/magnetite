@@ -6,7 +6,7 @@ use magnetite_command::score::Scoreboard;
 use std::collections::HashMap;
 use std::sync::Arc;
 
-// Criteria that mirror a value of the player, in the order of a reading.
+// Criteria that mirror a value of the player.
 const VALUES: [&str; 6] = ["health", "food", "air", "armor", "xp", "level"];
 
 /// What the objectives of the server follow.
@@ -18,11 +18,11 @@ pub(crate) struct Watch {
     values: [bool; 6],
 }
 
-/// The criteria of the objectives and what they follow, kept between ticks.
+/// The criteria of the objectives and what they follow.
 #[derive(Default)]
 pub(crate) struct Following {
     criteria: Vec<String>,
-    /// What they follow, none while no objective follows players.
+    /// What they follow.
     pub watch: Option<Arc<Watch>>,
     teams: u64,
 }
@@ -37,10 +37,10 @@ enum Change {
 // The values of a player as of its last tick.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 enum Seen {
-    /// A new or respawned player, whose values all count as changed.
+    /// A new or respawned player.
     #[default]
     Fresh,
-    /// Nobody looked, so the next reading only counts as a start.
+    /// Nobody looked.
     Unwatched,
     Read([i32; 6]),
 }
@@ -48,7 +48,7 @@ enum Seen {
 /// What a player did that objectives still have to see.
 #[derive(Debug, Default)]
 pub(crate) struct Tally {
-    /// What the objectives follow, none while they follow nothing.
+    /// What the objectives follow.
     pub watch: Option<Arc<Watch>>,
     seen: Seen,
     stats: Vec<((i32, i32), Change)>,
@@ -80,7 +80,7 @@ impl Tally {
     }
 }
 
-// The statistic a criteria name stands for, such as minecraft.mined and minecraft.stone.
+// The statistic a criteria name stands for.
 fn stat_of(criteria: &str) -> Option<(i32, i32)> {
     let (kind, value) = criteria.split_once(':')?;
     let kind = crate::stats::kind_named(&kind.replacen('.', ":", 1))?;
@@ -102,7 +102,7 @@ impl Watch {
     }
 }
 
-/// Reads the values of a player that objectives mirror, once per tick.
+/// Reads the values of a player that objectives mirror.
 pub(crate) fn read_values(e: &mut GameEntity) {
     let Some(p) = e.player_mut() else {
         return;
@@ -206,7 +206,7 @@ impl Game {
     }
 }
 
-// The look of a player by name, none without a team.
+// The look of a player by name.
 fn look_of(board: &Scoreboard, name: &str) -> Option<Arc<Look>> {
     board.team_of(name).map(|t| Arc::new(Look::of(t)))
 }

@@ -275,7 +275,7 @@ pub struct ContainerClick {
     /// Click input id.
     #[mc(varint)]
     pub input: i32,
-    /// Slots the client changed, at most 128.
+    /// Slots the client changed.
     pub changed_slots: Vec<(i16, HashedStack)>,
     /// Cursor stack.
     pub carried: HashedStack,
@@ -291,7 +291,7 @@ pub struct ContainerCloseIn {
 }
 packet!(ContainerCloseIn, Play, Serverbound, sb::CONTAINER_CLOSE);
 
-/// A slot toggle changed, such as in the crafter.
+/// A slot toggle changed.
 #[derive(Debug, Clone, PartialEq, Encode, Decode)]
 pub struct ContainerSlotStateChanged {
     #[mc(varint)]
@@ -473,7 +473,7 @@ fn ids(r: &magnetite_data::registry::Registry, names: &[&str]) -> HolderIdSet {
     HolderIdSet::Ids(names.iter().map(|n| reg(r, n)).collect())
 }
 
-/// One valid value for every network synchronized data component, in registry order of the list below.
+/// One valid value for every network synchronized data component.
 pub(crate) fn one_of_each_component() -> Vec<TypedComponent> {
     use ComponentValue as V;
     let reg_item = &magnetite_data::registries::ITEM;

@@ -12,7 +12,7 @@ use uuid::Uuid;
 /// A function or tag scheduled for later.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scheduled {
-    /// Event id, the function id or the tag id with a hash sign.
+    /// The function id or the tag id with a hash sign.
     pub id: String,
     /// Game time to run at.
     pub time: i64,
@@ -31,7 +31,7 @@ pub struct CommandState {
     pub bossbars: BossBars,
     /// The world border of the dimension commands act on.
     pub border: WorldBorder,
-    /// Dimension id of that border, empty for the overworld.
+    /// Dimension id of that border.
     pub border_dim: String,
     /// World borders of the other dimensions by dimension id.
     pub other_borders: BTreeMap<String, WorldBorder>,
@@ -61,20 +61,20 @@ pub struct CommandState {
     pub post_effects: HashMap<Uuid, Vec<String>>,
     /// Waypoint color and style set by commands by UUID.
     pub waypoint_icons: HashMap<Uuid, (Option<i32>, Option<String>)>,
-    /// Enabled data pack ids in order, none means every pack of the folder.
+    /// Enabled data pack ids in order.
     pub packs_enabled: Option<Vec<String>>,
     /// Whether data packs were loaded.
     pub loaded: bool,
     /// Whether the load tag functions should run.
     pub pending_load: bool,
-    /// Named random sequences of the random command and loot tables, shared with loot rolls.
+    /// Named random sequences of the random command and loot tables.
     pub sequences: std::sync::Arc<std::sync::Mutex<crate::sequences::RandomSequences>>,
     /// Tick profiler of the debug and perf commands.
     pub profiler: crate::profile::Profiler,
 }
 
 impl CommandState {
-    /// Command storage of an id, empty when unset.
+    /// Command storage of an id.
     pub fn storage_get(&self, id: &str) -> Compound {
         self.storage
             .get(&normalize(id))
@@ -155,7 +155,7 @@ impl CommandState {
         due
     }
 
-    /// Saved data files as name and content, named like the files under data/minecraft.
+    /// Saved data files as name and content.
     pub fn saved(&self) -> Vec<(String, Compound)> {
         let mut v = vec![
             ("game_rules".to_owned(), self.rules.to_nbt()),
@@ -193,7 +193,7 @@ impl CommandState {
         v
     }
 
-    /// Loads one saved data file by name, ignoring unknown names.
+    /// Loads one saved data file by name.
     pub fn load_saved(&mut self, name: &str, data: &Compound) {
         match name {
             "game_rules" => self.rules.load_nbt(data),
@@ -275,7 +275,7 @@ impl CommandState {
         self.dirty = false;
     }
 
-    /// The random sequences, locked.
+    /// The random sequences.
     pub fn seq(&self) -> std::sync::MutexGuard<'_, crate::sequences::RandomSequences> {
         self.sequences.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -301,7 +301,7 @@ impl CommandState {
         self.border_dim = dim.to_owned();
     }
 
-    /// Border of a dimension, none when it was never used.
+    /// Border of a dimension.
     pub fn border_of(&self, dim: &str) -> Option<&WorldBorder> {
         if dim == self.active_border_dim() {
             Some(&self.border)
@@ -310,7 +310,7 @@ impl CommandState {
         }
     }
 
-    /// Border of a dimension, made with the defaults when missing.
+    /// Border of a dimension.
     pub fn border_of_mut(&mut self, dim: &str) -> &mut WorldBorder {
         if dim == self.active_border_dim() {
             &mut self.border
@@ -319,7 +319,7 @@ impl CommandState {
         }
     }
 
-    /// Every border with its dimension id, the active one first.
+    /// Every border with its dimension id.
     pub fn borders(&self) -> Vec<(&str, &WorldBorder)> {
         let mut v = vec![(self.active_border_dim(), &self.border)];
         v.extend(self.other_borders.iter().map(|(d, b)| (d.as_str(), b)));
@@ -334,7 +334,7 @@ impl CommandState {
         }
     }
 
-    /// Takes the queued border packets, each with the dimension whose players get it.
+    /// Takes the queued border packets.
     pub fn border_packets(&mut self) -> Vec<(String, Vec<u8>)> {
         let mut v: Vec<(String, Vec<u8>)> = std::mem::take(&mut self.border.out.all)
             .into_iter()
@@ -360,7 +360,7 @@ impl CommandState {
         all
     }
 
-    /// Packets that bring a joining player up to date, with the border of the active dimension.
+    /// Packets that bring a joining player up to date.
     pub fn join_packets(&self) -> Vec<Vec<u8>> {
         use magnetite_protocol::Packet;
         let mut v = vec![

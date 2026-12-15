@@ -25,9 +25,9 @@ final class ComponentStore {
     private static final int STACKS_TO_NBT = 13;
     private static final int NBT_TO_STACKS = 14;
 
-    /** Sets a value, a value equal to the item default only clears the patch entry. */
+    /** Sets a value. */
     static final int SET = 0;
-    /** Removes a component, marking an item default removed. */
+    /** Removes a component. */
     static final int UNSET = 1;
     /** Drops the patch entry so the item default shows again. */
     static final int RESET = 2;
@@ -41,7 +41,7 @@ final class ComponentStore {
     record Snapshot(Map<String, Object> shown, Set<String> patched, Set<String> removed) {
         static final Snapshot EMPTY = new Snapshot(Map.of(), Set.of(), Set.of());
 
-        /** Tells whether the patch has an entry for a type, set or removed. */
+        /** Tells whether the patch has an entry for a type. */
         boolean overridden(String name) {
             return patched.contains(name) || removed.contains(name);
         }
@@ -122,7 +122,7 @@ final class ComponentStore {
         return call(w).bytes();
     }
 
-    /** The default components of an item type, read once. */
+    /** The default components of an item type. */
     static Map<String, Object> prototype(String item) {
         if (!available()) {
             return Map.of();
@@ -139,7 +139,7 @@ final class ComponentStore {
         });
     }
 
-    /** The saved forms of stacks, with id, count and components. */
+    /** The saved forms of stacks. */
     static List<@Nullable Object> toNbt(List<? extends @Nullable ItemStack> stacks) {
         List<@Nullable Object> out = new ArrayList<>(stacks.size());
         if (stacks.isEmpty()) {
@@ -158,7 +158,7 @@ final class ComponentStore {
         return out;
     }
 
-    /** Stacks from their saved forms, a bare item id counting as one item. */
+    /** Stacks from their saved forms. */
     static List<@Nullable ItemStack> fromNbt(List<?> tags) {
         List<@Nullable ItemStack> out = new ArrayList<>(tags.size());
         if (tags.isEmpty()) {

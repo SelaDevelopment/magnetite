@@ -4,7 +4,7 @@ use crate::level::{Level, Pos};
 use magnetite_nbt::Compound;
 use magnetite_protocol::types::{ItemStack, Particle, ParticleOptions};
 
-// True when an enchantment of the tool keeps the silverfish in, via prevents_infested_spawns.
+// True when an enchantment of the tool keeps the silverfish in.
 fn keeps_silverfish_in(tool: &ItemStack) -> bool {
     crate::items::stack::has_enchant_tag(tool, "minecraft:prevents_infested_spawns")
 }

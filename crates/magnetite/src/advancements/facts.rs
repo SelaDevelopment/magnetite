@@ -1,4 +1,4 @@
-// Snapshots of what happened, taken at the hook and judged later with the world in hand.
+// Snapshots of what happened.
 
 use crate::game::GameEntity;
 use magnetite_entity::item_to_nbt;

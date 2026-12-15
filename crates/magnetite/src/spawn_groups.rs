@@ -71,7 +71,7 @@ pub(crate) enum Group {
     Tropical(i32),
     /// Zombie babies and jockeys.
     Zombie(Zombies),
-    /// One effect a spider group carries, by mob effect id.
+    /// One effect a spider group carries.
     Spider(Option<i32>),
 }
 
@@ -90,7 +90,7 @@ impl Group {
     }
 }
 
-/// What finalizing needs besides the mob, the level, the reason and the randoms.
+/// What finalizing needs besides the mob.
 pub(crate) struct Ctx<'a, L: SpawnLevel> {
     /// The level the mob joins.
     pub level: &'a L,
@@ -100,7 +100,7 @@ pub(crate) struct Ctx<'a, L: SpawnLevel> {
     pub rng: &'a mut Rng,
     /// Reserves an entity id.
     pub reserve: &'a dyn Fn() -> i32,
-    /// Spawns, mounts and effects that follow the mob, in order.
+    /// Spawns, mounts and effects that follow the mob.
     pub out: Vec<Effect>,
 }
 
@@ -129,7 +129,7 @@ fn ensure_id<L: SpawnLevel>(mob: &mut NewMob, cx: &Ctx<'_, L>) -> i32 {
     mob.id
 }
 
-/// Types of the AgeableMob class, which a group may make babies of.
+/// Types of the AgeableMob class.
 pub(crate) fn ageable(kind: &EntityTypeInfo) -> bool {
     rules::animal_class(kind)
         || matches!(
@@ -247,7 +247,7 @@ enum Cond {
     Moon(Option<f64>, Option<f64>),
 }
 
-// Ids of a holder set, a tag kept with its hash.
+// Ids of a holder set.
 fn holders(v: &serde_json::Value) -> Vec<String> {
     match v {
         serde_json::Value::String(s) => vec![s.clone()],
@@ -259,7 +259,7 @@ fn holders(v: &serde_json::Value) -> Vec<String> {
     }
 }
 
-// Structure ids of a structure tag, nested tags resolved.
+// Structure ids of a structure tag.
 fn structure_tag(tag: &str, out: &mut Vec<String>, depth: u32) {
     let path = tag.strip_prefix("minecraft:").unwrap_or(tag);
     let Some(t) = magnetite_data::files::data_json(&format!("tags/worldgen/structure/{path}.json"))
@@ -300,10 +300,10 @@ fn cond_of(v: &serde_json::Value) -> Cond {
     }
 }
 
-/// Selectors of a variant registry, entry id, priority and condition.
+/// Selectors of a variant registry.
 type Selectors = Arc<Vec<(u32, i32, Cond)>>;
 
-// Selectors of every entry of a variant registry in id order, parsed once.
+// Selectors of every entry of a variant registry in id order.
 fn selectors(registry: &str) -> Selectors {
     static CACHE: OnceLock<RwLock<HashMap<String, Selectors>>> = OnceLock::new();
     let cache = CACHE.get_or_init(Default::default);
@@ -467,7 +467,7 @@ fn pack_tropical(pattern: i32, base: i32, color: i32) -> i32 {
     (pattern & 0xffff) | (base & 0xff) << 16 | (color & 0xff) << 24
 }
 
-// A rider made for a jockey, finalized with its own group.
+// A rider made for a jockey.
 fn rider<L: SpawnLevel>(name: &str, at: Vec3, yaw: f32, cx: &mut Ctx<'_, L>) -> Option<NewMob> {
     let mut m = new_mob(0, kind(name)?, at, magnetite_entity::entity_rng())?;
     m.yaw = yaw;
@@ -512,7 +512,7 @@ fn zombie_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
     if z.baby {
         mob.meta
             .set(data::zombie::DATA_BABY_ID.index, MetaValue::Boolean(true));
-        // An existing chicken nearby is not searched, a new one may still come.
+        // An existing chicken nearby is not searched.
         if z.jockey && cx.rng.next_float() >= 0.05 && cx.rng.next_float() < 0.05 {
             let id = ensure_id(mob, cx);
             if let Some(chicken) = rider("minecraft:chicken", mob.pos, mob.yaw, cx) {
@@ -535,7 +535,7 @@ fn zombie_step<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<
     cx.rng.next_float();
 }
 
-/// Finalizes a new mob of a spawn group, and updates the group data.
+/// Finalizes a new mob of a spawn group.
 pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &mut Ctx<'_, L>) {
     let p = block_pos(mob.pos);
     let name = short(mob.kind);
@@ -693,7 +693,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             if let Some(v) = select_variant(cx.level, reg, p, cx.rng) {
                 mob.meta.set(index, make(v as i32));
             }
-            // The sound variant stays the one the new mob picked, its sounds follow it.
+            // The sound variant stays the one the new mob picked.
             random_entry(sounds, cx.rng);
         }
         "frog" => {
@@ -812,7 +812,7 @@ pub(crate) fn finalize<L: SpawnLevel>(mob: &mut NewMob, group: &mut Group, cx: &
             mob.set_cube_size(1 << scale);
         }
         "piglin" => {
-            // Babies carry no gear, adults get theirs when they join the world.
+            // Babies carry no gear.
             if cx.reason == Reason::Structure {
                 mob.finalize_bastion_piglin();
             } else if cx.rng.next_float() < 0.2 {

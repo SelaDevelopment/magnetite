@@ -1,4 +1,4 @@
-// Block, item and text displays and interaction entities, between saved data and synched data.
+// Block, item and text displays and interaction entities.
 
 use crate::entity::Entity;
 use crate::item_nbt::{item_from_nbt, item_to_nbt, text_from_tag};
@@ -153,7 +153,7 @@ fn length(v: [f64; 3]) -> f64 {
     (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
 }
 
-// Eigen vectors of a symmetric matrix by Jacobi rotations, with the eigen values.
+// Eigen vectors of a symmetric matrix by Jacobi rotations.
 fn eigen(mut a: Mat3) -> (Mat3, [f64; 3]) {
     let mut v = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
     for _ in 0..64 {
@@ -221,7 +221,7 @@ fn quat_of(r: &Mat3) -> Quat {
     normalize(q)
 }
 
-/// The translation, left rotation, scale and right rotation of a row major four by four matrix.
+/// The translation.
 pub fn decompose(m: &[f64; 16]) -> ([f64; 3], Quat, [f64; 3], Quat) {
     let w = if m[15].abs() < 1.0e-12 { 1.0 } else { m[15] };
     let t = [m[3] / w, m[7] / w, m[11] / w];
@@ -230,7 +230,7 @@ pub fn decompose(m: &[f64; 16]) -> ([f64; 3], Quat, [f64; 3], Quat) {
         [m[4] / w, m[5] / w, m[6] / w],
         [m[8] / w, m[9] / w, m[10] / w],
     ];
-    // The matrix is U times the scale times V transposed, U and V rotations.
+    // The matrix is U times the scale times V transposed.
     let (mut v, _) = eigen(mul(&transpose(&a), &a));
     if det(&v) < 0.0 {
         let c = column(&v, 2);

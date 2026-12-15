@@ -1,4 +1,4 @@
-/** Paper's connection hooks, written from scratch with the same names. */
+/** Paper's connection hooks. */
 @NullMarked
 package io.papermc.paper.network;
 

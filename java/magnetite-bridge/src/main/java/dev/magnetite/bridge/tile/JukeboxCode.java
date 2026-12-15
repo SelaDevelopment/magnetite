@@ -9,7 +9,7 @@ import org.jspecify.annotations.Nullable;
 /** The Jukebox methods over the saved record and the song that plays. */
 final class JukeboxCode implements TileCode {
 
-    /** Puts the saved record in again, so its song starts or the old one stops. */
+    /** Puts the saved record in again. */
     static final int RELOAD = 3;
 
     private static final int START = 0;

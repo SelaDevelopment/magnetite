@@ -1,4 +1,4 @@
-// Bone meal, the BonemealableBlock behaviour of every block that grows.
+// Bone meal.
 
 use super::capture::Capture;
 use crate::level::{Fertilize, Level, Pos, flags};
@@ -19,11 +19,11 @@ pub enum Fertilized {
     No,
     /// The bone meal was used.
     Grew,
-    /// A plugin cancelled the fertilize event, nothing changed.
+    /// A plugin cancelled the fertilize event.
     Cancelled,
 }
 
-/// Bone meal of a player, or minus one for a dispenser, offered to the fertilize event.
+/// Bone meal of a player.
 pub fn fertilize(
     level: &mut dyn Level,
     pos: Pos,
@@ -41,7 +41,7 @@ pub fn fertilize(
     let mut capture = Capture::new(level);
     let ok = with_grower(by, || grow(&mut capture));
     let (changes, features) = capture.finish();
-    // Features grow later where the host places them, so a capable host asks the event once.
+    // Features grow later where the host places them.
     if !features.is_empty() {
         let back = match level.place_fertilized(pos, by, Fertilize { changes, features }) {
             Ok(()) => return done(ok),
@@ -63,7 +63,7 @@ pub fn fertilize(
     done(ok)
 }
 
-// Sets the blocks of a bone meal use after the fertilize event, false when it was cancelled.
+// Sets the blocks of a bone meal use after the fertilize event.
 fn set_fertilized(level: &mut dyn Level, pos: Pos, player: i32, changes: Vec<(Pos, u32)>) -> bool {
     if changes.is_empty() {
         return true;

@@ -1,4 +1,4 @@
-// Extracted per block redstone data, note block instruments and piston push reactions.
+// Extracted per block redstone data.
 
 use crate::state;
 use std::collections::HashMap;
@@ -37,7 +37,7 @@ pub fn push_reaction(s: u32) -> Push {
     }
 }
 
-/// Note block instrument name of a state, harp when unknown.
+/// Note block instrument name of a state.
 pub fn instrument(s: u32) -> &'static str {
     table().get(state::name(s)).map_or("harp", |e| e.0)
 }

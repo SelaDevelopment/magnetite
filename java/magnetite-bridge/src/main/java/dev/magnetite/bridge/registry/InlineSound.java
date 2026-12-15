@@ -8,7 +8,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Sound;
 import org.jspecify.annotations.Nullable;
 
-/** A sound event defined in place outside the registry, by the sound it plays and an optional fixed range. */
+/** A sound event defined in place outside the registry. */
 @SuppressWarnings({"deprecation", "removal"})
 public record InlineSound(Key location, @Nullable Float fixedRange) implements Sound {
 

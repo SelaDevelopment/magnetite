@@ -20,11 +20,11 @@ const SUN_ANGLE: usize = 12;
 pub(crate) struct Moment {
     /// Total ticks of the world clock.
     pub(crate) ticks: i64,
-    /// Rain level and the thunder level weighed by it, none where the world has no weather.
+    /// Rain level and the thunder level weighed by it.
     pub(crate) weather: Option<(f32, f32)>,
 }
 
-/// Biome network id at a block position, none where no biome is known.
+/// Biome network id at a block position.
 pub(crate) type BiomeAt<'a> = &'a dyn Fn([i32; 3]) -> Option<u32>;
 
 /// Sky light lost to time and weather. Rain and thunder if weather exists.
@@ -40,7 +40,7 @@ pub(crate) fn sky_darken(dim: u8, day_time: i64, rain_level: f32, thunder_level:
     }
 }
 
-/// The sun angle in radians, zero at noon.
+/// The sun angle in radians.
 pub(crate) fn sun_angle(dim: u8, day_time: i64) -> f32 {
     let at = Moment {
         ticks: day_time,
@@ -52,7 +52,7 @@ pub(crate) fn sun_angle(dim: u8, day_time: i64) -> f32 {
     }
 }
 
-/// Index of an attribute by id, the minecraft namespace assumed when missing.
+/// Index of an attribute by id.
 pub(crate) fn attribute_index(id: &str) -> Option<usize> {
     values::index_of(id)
 }
@@ -108,7 +108,7 @@ fn value_at(dim: u8, attr: usize, pos: [f64; 3], at: Moment, biome_at: BiomeAt<'
     values::sanitize(attr, v)
 }
 
-/// Tests an environment attribute check, with the default value where no place is known.
+/// Tests an environment attribute check.
 pub(crate) fn check_holds(
     check: &Value,
     pos: Option<[f64; 3]>,
@@ -132,11 +132,11 @@ pub(crate) fn check_holds(
 /// One layer of an attribute value.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LayerValue {
-    /// Position among the layers, none for the base value.
+    /// Position among the layers.
     pub(crate) index: Option<usize>,
     /// Kind of layer the way vanilla names it.
     pub(crate) kind: &'static str,
-    /// The modifier with its argument, when the layer describes one.
+    /// The modifier with its argument.
     pub(crate) modifier: Option<String>,
     /// The value once this layer applied.
     pub(crate) value: Val,
@@ -145,14 +145,14 @@ pub(crate) struct LayerValue {
 /// Every layer of an attribute and the value they make.
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct LayerValues {
-    /// The base value first, then each layer in order.
+    /// The base value first.
     pub(crate) layers: Vec<LayerValue>,
     /// The final value inside the attribute range.
     pub(crate) value: Val,
 }
 
 impl LayerValues {
-    /// Debug text of every layer, what the environmentattribute command prints.
+    /// Debug text of every layer.
     pub(crate) fn describe(&self) -> AttributeLayers {
         AttributeLayers {
             value: values::describe(&self.value),
@@ -236,7 +236,7 @@ pub(crate) fn value_per_layer(
     }
 }
 
-// The layers a dimension type gives every attribute, read once.
+// The layers a dimension type gives every attribute.
 struct DimLayers {
     // Defaults with the dimension entries applied.
     base: Vec<Val>,
@@ -286,11 +286,11 @@ fn dim_layers(dim: u8) -> Arc<DimLayers> {
     t
 }
 
-// Attribute entries of every biome, read again when biomes change.
+// Attribute entries of every biome.
 struct BiomeLayers {
-    // Entries of each biome by network id, then by attribute.
+    // Entries of each biome by network id.
     biomes: Vec<Vec<Option<Entry>>>,
-    // Whether any biome sets each attribute, so the biome layer exists.
+    // Whether any biome sets each attribute.
     provided: Vec<bool>,
 }
 
@@ -465,7 +465,7 @@ fn weather(attr: usize, mut v: Val, rain: f32, thunder: f32) -> Val {
     v
 }
 
-// One track of a timeline, sampled.
+// One track of a timeline.
 struct Track {
     op: Op,
     period: Option<i64>,
@@ -606,7 +606,7 @@ fn gradient(c: [f32; 3], t: f32) -> f32 {
     (3.0 * c[0] * t + 2.0 * c[1]) * t + c[2]
 }
 
-// Newton steps first, then bisection.
+// Newton steps first.
 fn solve_t(c: [f32; 3], x: f32) -> f32 {
     let mut t = x;
     for _ in 0..4 {
@@ -809,13 +809,13 @@ mod tests {
 
     #[test]
     fn overworld_darkens_at_night_and_in_storms_like_vanilla() {
-        // Noon is full daylight, midnight drops the level to four.
+        // Noon is full daylight.
         assert_eq!(sky_darken(0, 6000, 0.0, 0.0), 0);
         assert_eq!(sky_darken(0, 18000, 0.0, 0.0), 11);
-        // Rain blends toward four by 0.3125, thunder by 0.52734375.
+        // Rain blends toward four by 0.3125.
         assert_eq!(sky_darken(0, 6000, 1.0, 0.0), 3);
         assert_eq!(sky_darken(0, 6000, 1.0, 1.0), 5);
-        // Levels on their way blend part of it, thunder counts only with rain.
+        // Levels on their way blend part of it.
         assert_eq!(sky_darken(0, 6000, 0.5, 0.0), 1);
         assert_eq!(sky_darken(0, 6000, 0.0, 1.0), 0);
         assert_eq!(sky_darken(0, 6000, 1.0, 0.5), 4);
@@ -834,7 +834,7 @@ mod tests {
 
     #[test]
     fn the_sun_angle_follows_the_day_curve() {
-        // Zero at noon, half a turn at midnight, a quarter turn near sunset.
+        // Zero at noon.
         assert!(sun_angle(0, 6000).abs() < 1.0e-4);
         let midnight = sun_angle(0, 18000);
         assert!(
@@ -885,7 +885,7 @@ mod tests {
                 "  1. Time-based -> 4.0000",
             ]
         );
-        // Without weather the layer is gone, and the nether folds its own level into the base.
+        // Without weather the layer is gone.
         let still = Moment {
             ticks: 6000,
             weather: None,

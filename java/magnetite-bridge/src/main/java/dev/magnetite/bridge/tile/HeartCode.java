@@ -10,7 +10,7 @@ import org.bukkit.World;
 import org.bukkit.entity.Creaking;
 import org.jspecify.annotations.Nullable;
 
-/** The CreakingHeart methods, which act on the placed heart at once. */
+/** The CreakingHeart methods. */
 final class HeartCode implements TileCode {
 
     @Override

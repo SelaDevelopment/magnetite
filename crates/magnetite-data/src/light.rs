@@ -57,7 +57,7 @@ pub fn empty_shape(state: u32) -> bool {
     !can_occlude(state) || !uses_shape(state)
 }
 
-/// Light face ids of a state in vanilla direction order, down, up, north, south, west and east.
+/// Light face ids of a state in vanilla direction order.
 pub fn faces(state: u32) -> [u16; 6] {
     STATE_LIGHT_FACESET
         .get(state as usize)

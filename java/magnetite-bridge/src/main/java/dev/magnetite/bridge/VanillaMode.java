@@ -23,7 +23,7 @@ public final class VanillaMode {
     private VanillaMode() {
     }
 
-    /** Starts the Minecraft classes for the plugin jars of some folders, when Rust put them on the class path. */
+    /** Starts the Minecraft classes for the plugin jars of some folders. */
     public static void start(Logger logger, @Nullable File... folders) {
         if (!Boolean.getBoolean("magnetite.vanilla")) {
             return;

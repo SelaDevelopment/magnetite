@@ -6,7 +6,7 @@ import java.lang.classfile.ClassTransform;
 import java.lang.constant.ClassDesc;
 import java.lang.constant.MethodTypeDesc;
 
-/** Adds the Bukkit world field and its getter to Minecraft's level class, where plugins look for them. */
+/** Adds the Bukkit world field and its getter to Minecraft's level class. */
 final class WorldField {
 
     /** The name of the field. */

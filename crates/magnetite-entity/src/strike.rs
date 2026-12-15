@@ -1,4 +1,4 @@
-// Arrows and tridents that hit an entity, and what a shooter gives its arrow.
+// Arrows and tridents that hit an entity.
 
 use crate::entity::{DamageSource, Effect, Entity, Level, NearEntity};
 use crate::item_info::{self, enchantment_level, item_name};
@@ -8,7 +8,7 @@ use crate::potion::{EffectApply, EffectSpec};
 use crate::thing::{Pickup, Thing, ThingKind};
 use magnetite_protocol::types::{EffectDetails, ItemStack, MetaValue, StatusEffectInstance};
 
-/// An arrow or trident that met an entity, settled in the commit phase where both can be reached.
+/// An arrow or trident that met an entity.
 pub struct Strike {
     /// The arrow or trident.
     pub arrow: i32,
@@ -16,9 +16,9 @@ pub struct Strike {
     pub target: i32,
     /// Damage with the shooter as attacker.
     pub src: DamageSource,
-    /// Damage for each unit of speed, before enchantments.
+    /// Damage for each unit of speed.
     pub base: f64,
-    /// Speed of the arrow, one for a trident.
+    /// Speed of the arrow.
     pub speed: f64,
     /// Adds random damage.
     pub crit: bool,
@@ -61,7 +61,7 @@ impl Thing {
         *weapon = Some(Box::new(held.clone()));
     }
 
-    /// Keeps the item an arrow was shot from, which it gives back and takes its effects from.
+    /// Keeps the item an arrow was shot from.
     pub fn shot_as(&mut self, ammo: &ItemStack) {
         let mut one = ammo.clone();
         one.count = 1;
@@ -70,7 +70,7 @@ impl Thing {
 }
 
 impl<P> Entity<P> {
-    /// An arrow or trident meets an entity, which takes the hit or turns it back.
+    /// An arrow or trident meets an entity.
     pub(crate) fn strikes(&mut self, n: &NearEntity, fx: &mut Vec<Effect>) {
         let Some(t) = self.thing() else {
             return;
@@ -154,7 +154,7 @@ impl<P> Entity<P> {
         fx.push(Effect::Strike(Box::new(strike)));
     }
 
-    /// Ends the hit of an arrow or trident, which breaks, goes on through or bounces off.
+    /// Ends the hit of an arrow or trident.
     pub fn arrow_struck(&mut self, target: i32, hurt: bool, fx: &mut Vec<Effect>) {
         let Some(t) = self.thing_mut() else {
             return;
@@ -211,7 +211,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // The arrow a mob holds in its other hand, else a plain one.
+    // The arrow a mob holds in its other hand.
     fn arrow_ammo(&self) -> ItemStack {
         let held = self.equipment(OFFHAND);
         let arrows = ["arrow", "tipped_arrow", "spectral_arrow"];

@@ -1,4 +1,4 @@
-// Saddles and harnesses on mounts, getting on them, and horses tamed by riding.
+// Saddles and harnesses on mounts.
 
 use crate::advancements::{Arg, EntF};
 use crate::game::{Game, GameEntity};
@@ -16,7 +16,7 @@ pub(crate) fn in_entity_tag(kind: u32, tag: &str) -> bool {
         .is_some_and(|v| v.contains(&(kind as i32)))
 }
 
-// Saddle or body slot an item goes in on this mob, only equip on interact items when asked.
+// Saddle or body slot an item goes in on this mob.
 fn interact_slot(item: &ItemStack, e: &GameEntity, on_interact: bool) -> Option<usize> {
     let v = item_info::default_component(item, "equippable")?;
     if on_interact && v.get("equip_on_interact").and_then(Value::as_bool) != Some(true) {
@@ -143,7 +143,7 @@ fn put_on(e: &mut GameEntity, slot: usize, held: &ItemStack, fx: &mut Vec<Effect
     }
 }
 
-/// The items a player holds in both hands, for steering checks.
+/// The items a player holds in both hands.
 pub(crate) fn held_items(p: &GameEntity) -> Vec<ItemStack> {
     p.player().map_or_else(Vec::new, |s| {
         vec![

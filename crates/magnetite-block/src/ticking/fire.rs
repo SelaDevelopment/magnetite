@@ -27,7 +27,7 @@ const TREES: [&str; 10] = [
     "mangrove",
 ];
 
-// Wood part of a name like oak_planks, the rest after the wood name.
+// Wood part of a name like oak_planks.
 fn wood_rest(short: &str) -> Option<&str> {
     let s = short.strip_prefix("stripped_").unwrap_or(short);
     TREES
@@ -208,12 +208,12 @@ fn wet(state: u32) -> bool {
     has(state, "waterlogged") && flag(state, "waterlogged")
 }
 
-/// Chance of a block to catch fire from a neighbour, zero when waterlogged.
+/// Chance of a block to catch fire from a neighbour.
 pub fn ignite_odds(state: u32) -> i32 {
     if wet(state) { 0 } else { entry(state).0 }
 }
 
-/// Chance of a block to burn away, zero when waterlogged.
+/// Chance of a block to burn away.
 pub(crate) fn burn_odds(state: u32) -> i32 {
     if wet(state) { 0 } else { entry(state).1 }
 }
@@ -244,7 +244,7 @@ fn remove(level: &mut dyn Level, pos: Pos) {
     crate::update::set_block(level, pos, air(), 3);
 }
 
-// A fire going out by itself, which plugins may stop.
+// A fire going out by itself.
 fn extinguish(level: &mut dyn Level, pos: Pos) {
     if crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, air()).is_some() {
         remove(level, pos);
@@ -301,7 +301,7 @@ fn fire_placement(level: &dyn Level, pos: Pos) -> u32 {
     result
 }
 
-/// State of a new fire at a position, soul fire on soul fire base blocks.
+/// State of a new fire at a position.
 pub fn fire_state(level: &dyn Level, pos: Pos) -> u32 {
     if soul_base(level.block(below(pos))) {
         dflt!("minecraft:soul_fire")
@@ -328,7 +328,7 @@ fn survives(level: &dyn Level, state: u32, pos: Pos) -> bool {
     }
 }
 
-/// True when a fire may be placed in the air block at a position, portals not considered.
+/// True when a fire may be placed in the air block at a position.
 pub fn can_be_placed_at(level: &dyn Level, pos: Pos) -> bool {
     is_air(level.block(pos)) && survives(level, fire_state(level, pos), pos)
 }
@@ -347,7 +347,7 @@ fn ignite_odds_at(level: &dyn Level, pos: Pos) -> i32 {
 fn check_burn_out(level: &mut dyn Level, pos: Pos, chance: i32, age: i32, source: Pos) {
     let old = level.block(pos);
     if level.next_int(chance) < burn_odds(old) {
-        // Paper asks before either outcome, so a cancel leaves the block and any tnt alone.
+        // Paper asks before either outcome.
         if level.plugin_event(45, pos, source) {
             return;
         }
@@ -390,7 +390,7 @@ impl Behaviour for Fire {
         if survives(level, state, pos) {
             return state_with_age(level, pos, int(state, "age"));
         }
-        // Paper keeps the fire when a fade listener cancels, else sets the state it chose.
+        // Paper keeps the fire when a fade listener cancels.
         crate::plugin::change(crate::plugin::kinds::BLOCK_FADE, pos, air())
             .unwrap_or_else(|| state_with_age(level, pos, int(state, "age")))
     }
@@ -551,7 +551,7 @@ fn lava_flammable(level: &dyn Level, pos: Pos) -> bool {
     level.is_loaded(pos) && ignited_by_lava(level.block(pos))
 }
 
-/// Random tick of a lava block, may set fire above.
+/// Random tick of a lava block.
 pub(crate) fn lava_random_tick(level: &mut dyn Level, pos: Pos) {
     if !spread_allowed(level) {
         return;

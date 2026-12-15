@@ -1,4 +1,4 @@
-// Feature decoration, the last world generation stage.
+// Feature decoration.
 
 // The ports keep the shape of the vanilla code so these style lints stay off.
 #![allow(

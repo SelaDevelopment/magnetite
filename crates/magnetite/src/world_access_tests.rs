@@ -1,4 +1,4 @@
-// Plugin code that runs from a tile stage, with a test closure in place of the bridge.
+// Plugin code that runs from a tile stage.
 
 use crate::game::test_server::TestServer;
 use crate::game::{Game, run_tiles};

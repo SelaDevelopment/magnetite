@@ -10,7 +10,7 @@ import org.bukkit.entity.LivingEntity;
 import org.bukkit.entity.Player;
 import org.jspecify.annotations.Nullable;
 
-/** A damage source built by plugins that only carries data, since Rust applies damage. */
+/** A damage source built by plugins that only carries data. */
 public record MagnetiteDamageSource(DamageType type, @Nullable Entity causing, @Nullable Entity direct,
         @Nullable Location location, Pointers context) implements DamageSource {
 

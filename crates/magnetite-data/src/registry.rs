@@ -20,7 +20,7 @@ impl Registry {
         }
     }
 
-    /// Protocol id of a name, with or without the namespace.
+    /// Protocol id of a name.
     pub fn id(&self, name: &str) -> Option<u32> {
         let map = self.index.get_or_init(|| {
             self.names

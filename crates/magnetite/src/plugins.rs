@@ -44,7 +44,7 @@ pub(crate) struct ChatOut {
 }
 
 impl crate::host::GameHost {
-    // Links of the players in a world within range of a point, every player of it when None.
+    // Links of the players in a world within range of a point.
     pub(crate) fn links_near(&self, dim: u8, at: [f64; 3], range: Option<f64>) -> Vec<Arc<Link>> {
         let dims = self.player_dims.read();
         let positions = self.positions.read();
@@ -64,7 +64,7 @@ impl crate::host::GameHost {
             .collect()
     }
 
-    // One player, or every player of the world in range when the target is minus one.
+    // One player.
     fn targets(&self, target: i32, dim: u8, at: [f64; 3], range: Option<f64>) -> Vec<Arc<Link>> {
         if target >= 0 {
             return self
@@ -76,7 +76,7 @@ impl crate::host::GameHost {
         self.links_near(dim, at, range)
     }
 
-    /// Plays, follows or stops a sound. Mode 0 plays at a position, 1 follows, 2 stops.
+    /// Plays, follows or stops a sound. Mode 0 plays at a position.
     pub(crate) fn plugin_sound(
         &self,
         dim: u8,
@@ -107,7 +107,7 @@ impl crate::host::GameHost {
         let volume = r.float().ok_or(-1)?;
         let pitch = r.float().ok_or(-1)?;
         let seed = r.long().ok_or(-1)?;
-        // Registry sounds go by id, others such as resource pack sounds inline.
+        // Registry sounds go by id.
         let sound = match magnetite_entity::sound_id(name) {
             Some(id) => Holder::Reference(id),
             None => Holder::Direct(SoundDef {
@@ -239,7 +239,7 @@ impl crate::host::GameHost {
         Ok(())
     }
 
-    /// Connection calls of one player. Sub 0 reads transferred, 1 transfers, 2 to 4 are cookies.
+    /// Connection calls of one player. Sub 0 reads transferred.
     pub(crate) fn plugin_connection(
         &self,
         r: &mut magnetite_jvm::wire::WireReader<'_>,
@@ -339,7 +339,7 @@ impl crate::host::GameHost {
         if !known && tree.literal(tree.root, label).is_none() {
             return Err(-1);
         }
-        // The remote console, minus two, replies into the running RCON command, else as the console.
+        // The remote console.
         if sender == REMOTE_CONSOLE && crate::admin::rcon_defer(line) {
             return Ok(());
         }
@@ -388,10 +388,10 @@ const USABLE: char = '\u{2}';
 const DECIDED: char = '\u{3}';
 /// What Java answers when no plugin handled a completion.
 const PASS: &str = "\u{3}";
-/// Leads a completion request that only asks the plugin command, without the async event.
+/// Leads a completion request that only asks the plugin command.
 const PLUGIN_ONLY: char = '\u{1}';
 
-// The vanilla commands with a mark, none when Java did not decide them.
+// The vanilla commands with a mark.
 fn root_set(
     dispatcher: &magnetite_command::Dispatcher,
     marks: &[String],
@@ -460,7 +460,7 @@ fn float(v: i64) -> f32 {
 }
 
 impl Game {
-    /// Encoded command tree for a player, with Java deciding the vanilla commands.
+    /// Encoded command tree for a player.
     pub(crate) fn command_tree(&self, id: i32, level: u8) -> Arc<Vec<u8>> {
         let raw = self
             .bridge
@@ -520,7 +520,7 @@ impl Game {
         bytes
     }
 
-    /// Java labels of a player and the vanilla commands Java lets it run, none without plugins.
+    /// Java labels of a player and the vanilla commands Java lets it run.
     fn player_commands(&self, id: i32) -> (Vec<String>, Option<magnetite_command::RootSet>) {
         let Some(p) = self.host.player(id) else {
             return (Vec::new(), None);
@@ -534,7 +534,7 @@ impl Game {
         (labels, root_set(&self.dispatcher, &all, USABLE))
     }
 
-    /// Java command labels the console may use, which Java lists for sender minus one.
+    /// Java command labels the console may use.
     pub(crate) fn console_labels(&self) -> Vec<String> {
         let raw = self
             .bridge
@@ -552,7 +552,7 @@ impl Game {
         labels
     }
 
-    /// Tree a player runs vanilla commands with, none when the operator level alone decides.
+    /// Tree a player runs vanilla commands with.
     pub(crate) fn exec_tree(&self, id: i32, level: u8) -> Option<Arc<magnetite_command::Tree>> {
         self.bridge.as_ref()?;
         let (_, usable) = self.player_commands(id);
@@ -560,7 +560,7 @@ impl Game {
         Some(self.dispatcher.player_tree(level, Some(&usable)))
     }
 
-    /// Tree that completes a player line, plugin labels as greedy commands that Java answers.
+    /// Tree that completes a player line.
     pub(crate) fn suggestion_tree(&self, id: i32, level: u8) -> Arc<magnetite_command::Tree> {
         let (labels, usable) = self.player_commands(id);
         let usable = usable.filter(|_| self.bridge.is_some());
@@ -583,7 +583,7 @@ impl Game {
         }
     }
 
-    /// Runs a console line, Java first. Only one leading slash goes.
+    /// Runs a console line. Only one leading slash goes.
     pub(crate) fn console_line(&mut self, line: &str) {
         let line = console_text(line);
         if line.is_empty() {
@@ -639,7 +639,7 @@ impl Game {
         );
     }
 
-    /// Sends the chat lines Java finished, signed, with unsigned content where plugins changed it.
+    /// Sends the chat lines Java finished.
     fn deliver_plugin_chat(&mut self) {
         let outs = std::mem::take(&mut *self.host.chat_out.lock());
         for out in outs {
@@ -660,7 +660,7 @@ impl Game {
         }
     }
 
-    /// Fires PlayerTeleportEvent. None when cancelled, else the destination and rotation.
+    /// Fires PlayerTeleportEvent. None when cancelled.
     pub(crate) fn teleport_event(
         &self,
         id: i32,
@@ -730,7 +730,7 @@ impl Game {
         }
     }
 
-    /// Applies a teleport effect. Ender pearls fire the teleport event, spectator cameras do not.
+    /// Applies a teleport effect. Ender pearls fire the teleport event.
     pub(crate) fn effect_teleport(&mut self, target: i32, pos: magnetite_entity::Vec3) {
         let spectating = self
             .entities
@@ -805,7 +805,7 @@ impl Game {
             }
         }
         let mut refresh = std::mem::take(&mut *self.host.refresh.lock());
-        // Permission changes ask once per player and tick, however often Java recalculated.
+        // Permission changes ask once per player and tick.
         refresh.sort_unstable();
         refresh.dedup();
         for id in refresh {
@@ -930,7 +930,7 @@ impl Game {
                 last = Some(c);
             }
         }
-        // One batch, so light runs once for all writes.
+        // One batch.
         self.apply_bulk_blocks(&writes);
         // A newer pending write for the same block keeps its overlay entry.
         let mut overlay = self.host.block_overlay[0].lock();
@@ -993,7 +993,7 @@ impl Game {
         *self.host.world.lock() = r;
     }
 
-    /// Publishes world info, loaded chunks when they change and tick times.
+    /// Publishes world info.
     pub(crate) fn publish_for_plugins(&self) {
         self.publish_world();
         self.refresh_entity_mirrors();

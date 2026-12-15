@@ -114,7 +114,7 @@ pub enum Species {
 }
 
 impl Species {
-    /// Species of an entity type, if supported.
+    /// Species of an entity type.
     pub fn of(kind: &EntityTypeInfo) -> Option<Self> {
         state::species_of(kind.name.strip_prefix("minecraft:").unwrap_or(kind.name))
     }
@@ -179,10 +179,10 @@ pub struct Mob {
     /// Ticks since death.
     pub death_time: i32,
     pub(crate) last_damage: Option<(DamageSource, u64)>,
-    /// Living entity that hurt this mob last with the tick, the vanilla last hurt by mob.
+    /// Living entity that hurt this mob last with the tick.
     pub last_hurt_by: Option<(i32, u64)>,
     hurt_by_player_time: i32,
-    /// The player that hurt this mob last, its killer while the hurt by player time runs.
+    /// The player that hurt this mob last.
     pub last_hurt_by_player: Option<i32>,
     pub(crate) no_action_time: i32,
     ambient_sound_time: i32,
@@ -194,16 +194,16 @@ pub struct Mob {
     sounds: Sounds,
     /// Per mob state shared by every species.
     pub x: state::MobState,
-    /// Attribute list, built once a base value or modifier changes.
+    /// Attribute list.
     pub(crate) attrs: Option<Box<crate::Attributes>>,
-    /// Vehicle and raid seen on the last tick, for the loot of its death.
+    /// Vehicle and raid seen on the last tick.
     pub(crate) world_facts: crate::loot_entity::WorldFacts,
-    /// The player that hurt it last as seen on the last tick, for the loot of its death.
+    /// The player that hurt it last as seen on the last tick.
     pub(crate) last_player: Option<Box<crate::loot::KillerGear>>,
 }
 
 impl Mob {
-    /// Goals of the goal selector, see GoalSelector debug_goals.
+    /// Goals of the goal selector.
     pub fn debug_goals(&self) -> Vec<(i32, bool, &'static str)> {
         self.goals.debug_goals()
     }
@@ -213,7 +213,7 @@ impl Mob {
         self.goals.infos(self.x.name)
     }
 
-    /// Adds a goal a plugin runs from Java, returns its number.
+    /// Adds a goal a plugin runs from Java.
     pub fn add_plugin_goal(&mut self, id: i32, priority: i32, flags: u8) -> u32 {
         self.goals.add_plugin(id, priority, flags)
     }
@@ -223,12 +223,12 @@ impl Mob {
         self.goals.ram(victim)
     }
 
-    /// Removes goals by number, running ones stop on the next selector tick.
+    /// Removes goals by number.
     pub fn remove_goals(&mut self, uids: &[u32]) -> usize {
         self.goals.remove(uids)
     }
 
-    /// Adds a removed vanilla goal back with a new priority, false when it is unknown.
+    /// Adds a removed vanilla goal back with a new priority.
     pub fn restore_goal(&mut self, uid: u32, priority: i32) -> bool {
         self.goals.restore(uid, priority)
     }
@@ -313,7 +313,7 @@ fn sounds_of(species: Species, name: &str, variant: Option<&str>) -> Sounds {
     }
 }
 
-// Random sound variant, with its registry id.
+// Random sound variant.
 fn pick_sound_variant(registry: &str, rng: &mut Rng) -> Option<(u32, String)> {
     let reg = magnetite_data::network::registry(registry)?;
     if reg.entries.is_empty() {
@@ -370,7 +370,7 @@ pub(crate) const DYE_NAMES: [&str; 16] = [
     "black",
 ];
 
-/// New mob of a supported type, finalized like a summoned vanilla mob.
+/// New mob of a supported type.
 pub fn new_mob(
     id: i32,
     kind: &'static EntityTypeInfo,
@@ -545,7 +545,7 @@ fn encode<T: Packet>(p: &T) -> Arc<Vec<u8>> {
 }
 
 impl<P> Entity<P> {
-    /// Mob data, if this is a mob.
+    /// Mob data.
     pub fn mob(&self) -> Option<&Mob> {
         match &self.body {
             Body::Mob(m) => Some(m),
@@ -553,7 +553,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Mutable mob data, if this is a mob.
+    /// Mutable mob data.
     pub fn mob_mut(&mut self) -> Option<&mut Mob> {
         match &mut self.body {
             Body::Mob(m) => Some(m),
@@ -621,7 +621,7 @@ impl<P> Entity<P> {
         self.meta.set(idx, MetaValue::Byte(new));
     }
 
-    /// Creeper fuse direction, one swells and minus one cools down.
+    /// Creeper fuse direction.
     pub(crate) fn set_swell_dir(&mut self, dir: i32) {
         self.m().x.swell_dir = dir;
         self.meta
@@ -714,7 +714,7 @@ impl<P> Entity<P> {
         out
     }
 
-    /// True when peaceful removes this mob, from the Paper override or else its type.
+    /// True when peaceful removes this mob.
     pub fn despawns_in_peaceful(&self) -> bool {
         match self
             .kept(PEACEFUL_OVERRIDE)
@@ -725,7 +725,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// Throws a trident at a target, a new one when it holds none.
+    /// Throws a trident at a target.
     pub(crate) fn throw_trident_at(
         &mut self,
         t: &crate::entity::NearPlayer,
@@ -949,7 +949,7 @@ impl<P> Entity<P> {
             self.server_ai_step(level, fx);
         }
         if self.vehicle.is_some() {
-            // A rider is carried by its vehicle, which positions it.
+            // A rider is carried by its vehicle.
             self.vel = Vec3::ZERO;
             return;
         }

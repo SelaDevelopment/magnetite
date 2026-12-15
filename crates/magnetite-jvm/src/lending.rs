@@ -14,7 +14,7 @@ struct Job {
 
 struct JobPtr(*const Job);
 
-// Safe because the job outlives its queue entry, the worker waits until it is done.
+// Safe because the job outlives its queue entry.
 unsafe impl Send for JobPtr {}
 
 /// Longest wait for the other tiles to stand still.
@@ -59,7 +59,7 @@ impl Drop for TileGuard<'_> {
 }
 
 impl Lending {
-    /// Starts a tile on this thread, which first waits while the tiles stand still.
+    /// Starts a tile on this thread.
     pub fn tile(&self) -> TileGuard<'_> {
         // A thread that took a second tile while it waits in the first counts once.
         if IN_TILE.with(|t| t.replace(true)) {

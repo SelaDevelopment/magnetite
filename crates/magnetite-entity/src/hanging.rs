@@ -1,4 +1,4 @@
-// Item frames, paintings and leash knots, the entities that hang on a block face.
+// Item frames, paintings and leash knots.
 
 use crate::entity::{DamageSource, Effect, Entity, Level};
 use crate::ext::{Ext, make};
@@ -15,7 +15,7 @@ const FRAME_ROTATION: u8 = 10;
 const PAINTING_VARIANT: u8 = 9;
 const CHECK_INTERVAL: i32 = 100;
 
-/// Unit steps of the six directions by their network id, down up north south west east.
+/// Unit steps of the six directions by their network id.
 pub const STEPS: [[i32; 3]; 6] = [
     [0, -1, 0],
     [0, 1, 0],
@@ -34,7 +34,7 @@ pub struct FrameData {
     pub block: [i32; 3],
     /// Direction the frame faces.
     pub dir: u8,
-    /// Held item, one at most.
+    /// Held item.
     pub item: ItemStack,
     /// Item rotation in eighths of a turn.
     pub rotation: i32,
@@ -87,7 +87,7 @@ fn set_facing<P>(e: &mut Entity<P>, dir: u8) {
         }
         _ => {
             e.pitch = 0.0;
-            // North south west east to south zero, west ninety, north one eighty, east two seventy.
+            // North south west east to south zero.
             e.yaw = match dir {
                 3 => 0.0,
                 4 => 90.0,
@@ -100,7 +100,7 @@ fn set_facing<P>(e: &mut Entity<P>, dir: u8) {
     e.spawn_data = dir as i32;
 }
 
-/// Box of an item frame, a map fills the whole block face.
+/// Box of an item frame.
 pub fn frame_box(block: [i32; 3], dir: u8, map: bool) -> Aabb {
     let c = attach_center(block, dir);
     let w = if map { 1.0 } else { 0.75 };
@@ -113,7 +113,7 @@ pub fn frame_box(block: [i32; 3], dir: u8, map: bool) -> Aabb {
     Aabb::new(c - size * 0.5, c + size * 0.5)
 }
 
-// Counter clockwise horizontal step, the side a painting grows towards.
+// Counter clockwise horizontal step.
 fn left_of(dir: u8) -> [i32; 3] {
     match dir {
         2 => STEPS[4],
@@ -142,7 +142,7 @@ pub fn painting_box(block: [i32; 3], dir: u8, w: i32, h: i32) -> Aabb {
     Aabb::new(center - size * 0.5, center + size * 0.5)
 }
 
-/// An item frame on the face of a block, `block` is the cell the frame occupies.
+/// An item frame on the face of a block.
 pub fn new_frame(id: i32, glow: bool, block: [i32; 3], dir: u8, rng: Rng) -> Entity<Infallible> {
     let name = if glow {
         "minecraft:glow_item_frame"
@@ -234,7 +234,7 @@ fn supports(state: u32) -> bool {
 }
 
 impl<P> Entity<P> {
-    /// Hanging data of frames and paintings, the block and facing, box and kind.
+    /// Hanging data of frames and paintings.
     pub fn hanging(&self) -> Option<([i32; 3], u8, Aabb)> {
         match self.ext()? {
             Ext::Frame(f) => Some((f.block, f.dir, frame_box(f.block, f.dir, has_map(&f.item)))),
@@ -247,7 +247,7 @@ impl<P> Entity<P> {
         }
     }
 
-    /// True when a painting or frame of this size could hang at a spot, ignoring other entities.
+    /// True when a painting or frame of this size could hang at a spot.
     pub fn can_hang(
         view: &impl BlockView,
         block: [i32; 3],
@@ -388,7 +388,7 @@ impl<P> Entity<P> {
     }
 
     pub(crate) fn tick_knot(&mut self, view: &impl Level, fx: &mut Vec<Effect>) {
-        // A knot lives while a fence or wall is at its position, checked every hundred ticks.
+        // A knot lives while a fence or wall is at its position.
         if self.age % 100 != 99 {
             return;
         }
@@ -410,7 +410,7 @@ impl<P> Entity<P> {
         }
     }
 
-    // Removes the frame, dropping the frame and its item unless the player is in creative.
+    // Removes the frame.
     fn break_frame(&mut self, f: &mut FrameData, with_frame: bool, fx: &mut Vec<Effect>) {
         let item = std::mem::replace(&mut f.item, ItemStack::empty());
         if with_frame {
@@ -488,7 +488,7 @@ impl<P> Entity<P> {
         true
     }
 
-    /// Puts one of an item in a frame, with the add sound when asked.
+    /// Puts one of an item in a frame.
     pub fn set_frame_item(&mut self, item: ItemStack, sound: bool, fx: &mut Vec<Effect>) -> bool {
         self.with_ext(|e, x| {
             let Ext::Frame(f) = x else {
@@ -637,7 +637,7 @@ impl<P> Entity<P> {
         .flatten()
     }
 
-    /// Comparator signal of an item frame, zero when empty.
+    /// Comparator signal of an item frame.
     pub fn frame_signal(&self) -> Option<i32> {
         match self.ext()? {
             Ext::Frame(f) => Some(if f.item.is_empty() {
@@ -662,7 +662,7 @@ fn has_map(item: &ItemStack) -> bool {
     crate::item_info::patched(item, "map_id").is_some()
 }
 
-/// Largest painting variants that fit, from variants with their size and registry id.
+/// Largest painting variants that fit.
 pub fn pick_painting(fits: &[(i32, [i32; 2])], rng: &mut Rng) -> Option<(i32, [i32; 2])> {
     let best = fits.iter().map(|f| f.1[0] * f.1[1]).max()?;
     let top: Vec<_> = fits.iter().filter(|f| f.1[0] * f.1[1] == best).collect();

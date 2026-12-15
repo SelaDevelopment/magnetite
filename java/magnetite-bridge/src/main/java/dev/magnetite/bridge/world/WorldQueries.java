@@ -17,7 +17,7 @@ import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.util.BoundingBox;
 import org.jspecify.annotations.Nullable;
 
-/** World settings and queries over HostCall.WORLD_QUERIES, covering void damage, distances, structures and shapes. */
+/** World settings and queries over HostCall.WORLD_QUERIES. */
 public final class WorldQueries {
 
     private static final int VOID = 0;
@@ -29,18 +29,18 @@ public final class WorldQueries {
     private static final int LEGACY = 6;
     private static final int SHAPE = 7;
 
-    /** Void field, the void hurts. */
+    /** The void hurts. */
     static final int VOID_ENABLED = 0;
-    /** Void field, the damage per tick. */
+    /** The damage per tick. */
     static final int VOID_AMOUNT = 1;
-    /** Void field, the offset from the bottom of the world. */
+    /** The offset from the bottom of the world. */
     static final int VOID_OFFSET = 2;
 
-    /** Distance field, the view distance. */
+    /** The view distance. */
     static final int VIEW = 0;
-    /** Distance field, the simulation distance. */
+    /** The simulation distance. */
     static final int SIMULATION = 1;
-    /** Distance field, the send distance. */
+    /** The send distance. */
     static final int SEND = 2;
 
     /** Shape mode of the collision boxes. */
@@ -83,7 +83,7 @@ public final class WorldQueries {
         return new int[] {in.i32(), in.i32(), in.i32()};
     }
 
-    /** Sets one distance of a world, the players there get it at once. */
+    /** Sets one distance of a world. */
     static void setDistance(MagnetiteWorld world, int field, int value) {
         HostCall.call(HostCall.WORLD_QUERIES, world.rustId(),
                 new Wire.Writer().i32(SET_DISTANCE).i32(field).i32(value).toBytes());
@@ -132,7 +132,7 @@ public final class WorldQueries {
         return r.ok() && r.reader().i32() != 0;
     }
 
-    /** Reads the legacy table, block keys with their states and items with their names. */
+    /** Reads the legacy table. */
     static Wire.@Nullable Reader legacyTable() {
         HostCall.Result r = HostCall.call(HostCall.WORLD_QUERIES, 0, new Wire.Writer().i32(LEGACY).toBytes());
         return r.ok() ? r.reader() : null;
@@ -163,7 +163,7 @@ public final class WorldQueries {
         return new Shape(moves, List.copyOf(boxes));
     }
 
-    // A block box of vanilla, both corners inclusive.
+    // A block box of vanilla.
     private static BoundingBox box(int[] b) {
         return new BoundingBox(b[0], b[1], b[2], b[3] + 1, b[4] + 1, b[5] + 1);
     }

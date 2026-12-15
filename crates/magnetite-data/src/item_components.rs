@@ -9,14 +9,14 @@ fn table() -> &'static HashMap<String, Value> {
     T.get_or_init(|| serde_json::from_str(RAW).expect("embedded item components"))
 }
 
-/// All default components of an item as a JSON object, by name with or without the namespace.
+/// All default components of an item as a JSON object.
 pub fn of(item: &str) -> Option<&'static Value> {
     let t = table();
     t.get(item)
         .or_else(|| t.get(format!("minecraft:{item}").as_str()))
 }
 
-/// One default component of an item, such as minecraft:food, in vanilla codec JSON.
+/// One default component of an item.
 pub fn get(item: &str, component: &str) -> Option<&'static Value> {
     of(item)?.get(component)
 }
@@ -29,7 +29,7 @@ pub fn by_id(item: i32, component: &str) -> Option<&'static Value> {
     get(name, component)
 }
 
-/// Default max damage of an item by registry id, zero when it has no durability.
+/// Default max damage of an item by registry id.
 pub fn max_damage(item: i32) -> i32 {
     by_id(item, "minecraft:max_damage")
         .and_then(Value::as_i64)
@@ -50,7 +50,7 @@ pub struct ItemInfo {
     /// Wall block of a standing and wall block item.
     #[serde(default)]
     pub wall_block: Option<String>,
-    /// Attachment direction of the standing block, down or up.
+    /// Attachment direction of the standing block.
     #[serde(default)]
     pub attachment: Option<String>,
 }
@@ -81,7 +81,7 @@ pub fn info(item: i32) -> Option<&'static ItemInfo> {
 
 static XP_RAW: &str = include_str!(concat!(env!("OUT_DIR"), "/block_xp.json"));
 
-/// Experience range of a block mined by hand, from the vanilla ore classes.
+/// Experience range of a block mined by hand.
 pub fn block_xp(block: &str) -> Option<(i32, i32)> {
     static T: OnceLock<HashMap<String, (i32, i32)>> = OnceLock::new();
     let t = T.get_or_init(|| {

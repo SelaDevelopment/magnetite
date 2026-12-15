@@ -28,7 +28,7 @@ import net.kyori.adventure.text.event.ClickEvent;
 import org.bukkit.inventory.ItemStack;
 import org.jspecify.annotations.Nullable;
 
-/** The DialogInstancesProvider service paper-api loads, which makes the parts of dialogs. */
+/** The DialogInstancesProvider service paper-api loads. */
 public final class MagnetiteDialogs implements DialogInstancesProvider {
 
     // The button of a notice that names none.

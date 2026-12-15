@@ -1,4 +1,4 @@
-// Fish, axolotls and tadpoles scooped up with a water bucket on the game side.
+// Fish.
 
 use crate::game::GameEntity;
 use magnetite_entity::mob::fish_bucket::{fish_bucket, pickup_sound};
@@ -19,7 +19,7 @@ pub(crate) fn click(
         return None;
     }
     let bucket = fish_bucket(e)?;
-    // Paper asks before the sound, and a cancel sends the hand again.
+    // Paper asks before the sound.
     let Some(bucket) = magnetite_entity::player_hooks::bucket_entity(p.id, e.id, held, &bucket, 0)
     else {
         crate::player_events::resync_hands(p);

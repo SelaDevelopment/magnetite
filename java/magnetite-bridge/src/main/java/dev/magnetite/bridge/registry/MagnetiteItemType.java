@@ -31,7 +31,7 @@ import org.bukkit.inventory.ItemType;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.jspecify.annotations.Nullable;
 
-/** Item registry entry, with stack size and durability from the Rust item data. */
+/** Item registry entry. */
 @SuppressWarnings({"deprecation", "removal", "unchecked"})
 final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed<ItemMeta> {
 
@@ -149,7 +149,7 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
         return (short) Math.max(0, GameData.get().maxDamage(key));
     }
 
-    /** Default component facts of the item, read once from the Rust item data. */
+    /** Default component facts of the item. */
     private record Facts(int nutrition, double saturation, boolean alwaysEdible, int burnTicks, String rarity,
             int compostChance) {
     }
@@ -238,7 +238,7 @@ final class MagnetiteItemType extends AbstractItemType implements ItemType.Typed
         return defaultModifiers(slot);
     }
 
-    // The default attribute modifiers component, for one slot or for all of them.
+    // The default attribute modifiers component.
     private Multimap<Attribute, AttributeModifier> defaultModifiers(@Nullable EquipmentSlot slot) {
         ItemAttributeModifiers modifiers = ItemDefaults
                 .get(this, DataComponentTypes.ATTRIBUTE_MODIFIERS);

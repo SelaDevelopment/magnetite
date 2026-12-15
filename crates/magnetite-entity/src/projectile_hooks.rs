@@ -1,4 +1,4 @@
-// Plugin events of projectiles and potions, costing one load when no plugin listens.
+// Plugin events of projectiles and potions.
 
 use crate::entity::Entity;
 use crate::math::Vec3;
@@ -13,10 +13,10 @@ const LINGERING: i32 = 1;
 /// Sub kind of the splash event for an area effect cloud.
 const CLOUD: i32 = 2;
 
-/// An entity an event names, its id, type and position.
+/// An entity an event names.
 #[derive(Debug, Clone, Copy)]
 pub struct Named<'a> {
-    /// Network id, minus one before the entity has one.
+    /// Network id.
     pub id: i32,
     /// Entity type name.
     pub kind: &'a str,
@@ -71,7 +71,7 @@ pub fn shoot_bow_listening() -> bool {
     hooks::listening(ids::SHOOT_BOW)
 }
 
-/// A shooter about to fire from a bow or crossbow. None when cancelled, else the ammo flag.
+/// A shooter about to fire from a bow or crossbow. None when cancelled.
 pub fn shoot_bow(
     shooter: Named<'_>,
     bow: &ItemStack,
@@ -110,7 +110,7 @@ pub fn launch(projectile: Named<'_>, shooter: Option<i32>) -> bool {
     })
 }
 
-/// Bukkit face index of a hit face normal, down, up, north, south, west and east.
+/// Bukkit face index of a hit face normal.
 pub fn face_id(normal: Vec3) -> i32 {
     if normal.y < -0.5 {
         0
@@ -146,7 +146,7 @@ pub fn hit_listening() -> bool {
     hooks::listening(ids::PROJECTILE_HIT)
 }
 
-/// A projectile hit an entity or a block. True when cancelled, which it ignores.
+/// A projectile hit an entity or a block. True when cancelled.
 pub fn hit<P>(
     e: &Entity<P>,
     victim: Option<i32>,
@@ -160,12 +160,12 @@ pub fn hit<P>(
     })
 }
 
-/// True when a plugin listens to splash, lingering or cloud events here.
+/// True when a plugin listens to splash.
 pub fn splash_listening() -> bool {
     hooks::listening(ids::POTION_SPLASH)
 }
 
-/// A splash potion broke with the entities it reaches. None when cancelled, else those kept.
+/// A splash potion broke with the entities it reaches. None when cancelled.
 pub fn splash(
     potion: Named<'_>,
     item: &ItemStack,
@@ -220,7 +220,7 @@ pub fn lingering(
     })
 }
 
-/// An area effect cloud about to apply its effects. None when cancelled, else the kept entities.
+/// An area effect cloud about to apply its effects. None when cancelled.
 pub fn cloud_apply(cloud: Named<'_>, affected: &[Named<'_>]) -> Option<Vec<i32>> {
     let keep = || affected.iter().map(|n| n.id).collect();
     let Some(mut a) = hooks::fire(ids::POTION_SPLASH, |p| {
@@ -251,7 +251,7 @@ pub fn mob_item_listening() -> bool {
     hooks::listening(ids::MOB_ITEM)
 }
 
-/// An item entity about to be added to the world. None when cancelled, else a replacement stack.
+/// An item entity about to be added to the world. None when cancelled.
 pub fn item_spawn(item: Named<'_>, stack: &ItemStack) -> Option<Option<ItemStack>> {
     let Some(mut a) = hooks::fire(ids::ITEM_SPAWN, |p| {
         item.write(p);

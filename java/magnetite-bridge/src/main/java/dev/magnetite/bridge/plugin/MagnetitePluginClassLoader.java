@@ -121,7 +121,7 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
         return dataFolder;
     }
 
-    // Reads the class from the jar, rewrites calls to API types that became interfaces, defines it.
+    // Reads the class from the jar.
     @Override
     protected Class<?> findClass(String name) throws ClassNotFoundException {
         String path = name.replace('.', '/') + ".class";
@@ -167,7 +167,7 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
     @Override
     public Class<?> loadClass(String name, boolean resolve, boolean checkGlobal, boolean checkLibraries)
             throws ClassNotFoundException {
-        // This class speaks Minecraft classes, so plugins do not find it while those are absent.
+        // This class speaks Minecraft classes.
         if (name.equals(STACK_CLASS) && !VanillaMode.ready()) {
             throw new ClassNotFoundException(name);
         }
@@ -197,7 +197,7 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
         throw new ClassNotFoundException(name);
     }
 
-    // A lookup made on behalf of another plugin, own jar and libraries only.
+    // A lookup made on behalf of another plugin.
     private @Nullable Class<?> lookup(String name, boolean resolve) {
         try {
             return loadClass(name, resolve, false, true);
@@ -206,7 +206,7 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
         }
     }
 
-    // Spigot rules, declared dependencies first, then any plugin.yml or open plugin with a warning.
+    // Spigot rules.
     private @Nullable Class<?> fromAny(String name, boolean resolve) {
         for (MagnetitePluginClassLoader dependency : dependencies) {
             Class<?> found = dependency.lookup(name, resolve);
@@ -230,7 +230,7 @@ public final class MagnetitePluginClassLoader extends URLClassLoader implements 
         return null;
     }
 
-    // Paper rules, only plugins reached through join-classpath dependencies, or all for open ones.
+    // Paper rules.
     private @Nullable Class<?> fromAccessible(String name, boolean resolve) {
         for (MagnetitePluginClassLoader other : accessible()) {
             Class<?> found = other.lookup(name, resolve);

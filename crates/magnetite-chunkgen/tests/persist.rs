@@ -119,7 +119,7 @@ fn restart_in_the_middle_of_generation_decorates_each_chunk_once() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// Writes Nether chunks around a fortress for vanilla to load, into MAGNETITE_NETHER_INTO.
+// Writes Nether chunks around a fortress for vanilla to load.
 #[test]
 fn nether_chunks_for_vanilla() {
     let Ok(into) = std::env::var("MAGNETITE_NETHER_INTO") else {

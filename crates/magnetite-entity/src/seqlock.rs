@@ -46,7 +46,7 @@ impl PubState {
 
 const WORDS: usize = 11;
 
-/// Sequence locked public state. One writer, many readers, readers never block.
+/// Sequence locked public state.
 #[derive(Default)]
 pub struct EntityPub {
     seq: AtomicU32,

@@ -1,4 +1,4 @@
-// In process checks of mob swings, burning time, air supply and thrown harming potions, no bots.
+// In process checks of mob swings.
 
 use super::tests::{health, mob, player, world};
 use crate::game::GameEntity;
@@ -133,7 +133,7 @@ fn burning_time_scales_how_long_a_mob_burns() {
     let e = s.game.entities.get_mut(z).expect("zombie");
     e.mob_mut().expect("mob").x.fire_ticks = 0;
     assert!(e.set_mob_attribute_base("burning_time", 0.5));
-    // Fire aspect one sets four seconds, halved by the attribute.
+    // Fire aspect one sets four seconds.
     super::effects::ignite(&mut s.game, z, 4.0);
     assert_eq!(fire(&mut s), 40);
     // A mob that never burns stays out.
@@ -156,7 +156,7 @@ fn burning_time_scales_how_long_a_player_burns() {
     assert_eq!(crate::survival::state(p).expect("state").fire_ticks, 24);
 }
 
-// Water up to a level with stone below, around the origin.
+// Water up to a level with stone below.
 struct Pool {
     top: i32,
     floor: i32,
@@ -178,7 +178,7 @@ fn air(e: &mut GameEntity) -> i32 {
     crate::survival::state(e).expect("state").air
 }
 
-// One environment tick of a player in the pool, with the effects it made.
+// One environment tick of a player in the pool.
 fn breathe(e: &mut GameEntity, pool: &Pool, tick: u64) -> Vec<Effect> {
     let mut fx = Vec::new();
     crate::survival::hazards::environment(e, pool, tick, false, &mut fx);
@@ -215,7 +215,7 @@ fn respiration_and_water_breathing_spare_the_air() {
     let pool = Pool { top: 70, floor: 60 };
     let p = player(&mut s, pid);
     p.pos = Vec3::new(0.5, 62.0, 0.5);
-    // Respiration three gives an oxygen bonus of three, one tick in four loses air.
+    // Respiration three gives an oxygen bonus of three.
     crate::survival::state(p)
         .expect("state")
         .attrs
@@ -264,12 +264,12 @@ fn creative_players_never_lose_air() {
     assert_eq!(air(p), 300);
 }
 
-// Air of a mob, from its synced data.
+// Air of a mob.
 fn mob_air(s: &mut TestServer, id: i32) -> i32 {
     s.game.entities.get_mut(id).expect("mob").air_supply()
 }
 
-// A walled pool of still water four deep at the origin, on the ground.
+// A walled pool of still water four deep at the origin.
 fn pool(s: &mut TestServer, y: i32) {
     let (stone, water) = (state("stone"), state("water"));
     s.game.with_level(|l| {
@@ -362,13 +362,13 @@ fn an_axolotl_dries_out_on_land_unless_it_has_no_ai() {
     for _ in 0..5 {
         s.tick();
     }
-    // Clear skies, so no rain keeps it wet.
+    // Clear skies.
     assert_eq!(mob_air(&mut s, a), start - 5, "dries one a tick");
     assert!(start < 6000);
     assert_eq!(mob_air(&mut s, b), 6000, "no ai keeps it wet");
 }
 
-// Splashes a potion of a kind on a spot, thrown by an entity.
+// Splashes a potion of a kind on a spot.
 fn splash(s: &mut TestServer, potion: &str, at: Vec3, owner: Option<i32>) {
     let mut item = stack("splash_potion");
     let pid = magnetite_data::registries::POTION
@@ -424,7 +424,7 @@ fn a_thrown_harming_potion_respects_teams_and_heals_undead() {
     let before = health(&mut s, b);
     splash(&mut s, "harming", spot, Some(a));
     assert_eq!(health(&mut s, b), before, "a teammate is spared");
-    // Thrown by nobody, the same potion hurts.
+    // Thrown by nobody.
     splash(&mut s, "harming", spot, None);
     assert_eq!(before - health(&mut s, b), 6.0, "six at the centre");
     // A zombie heals from harming and hurts from healing.
@@ -437,7 +437,7 @@ fn a_thrown_harming_potion_respects_teams_and_heals_undead() {
     assert!(health(&mut s, z) > hurt, "harming heals them");
 }
 
-// Powder snow below a level, air above.
+// Powder snow below a level.
 struct Snow {
     top: i32,
 }

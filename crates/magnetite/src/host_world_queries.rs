@@ -1,4 +1,4 @@
-// Ops 136 to 139 of the ABI 4 host call, the rest of the World, Chunk, Server and Player API.
+// Ops 136 to 139 of the ABI 4 host call.
 
 use crate::game::Game;
 use crate::host::GameHost;
@@ -36,12 +36,12 @@ mod kind {
     pub const SHAPE: i32 = 7;
 }
 
-// Distances plugins set per world, zero for the server value.
+// Distances plugins set per world.
 static VIEW: [AtomicI32; 256] = [const { AtomicI32::new(0) }; 256];
 static SIM: [AtomicI32; 256] = [const { AtomicI32::new(0) }; 256];
 static SEND: [AtomicI32; 256] = [const { AtomicI32::new(0) }; 256];
 
-// A distance a plugin set for a world, the server one when it set none.
+// A distance a plugin set for a world.
 fn distance_of(table: &[AtomicI32; 256], dim: u8, server: i32) -> i32 {
     match table[dim as usize].load(Ordering::Relaxed) {
         0 => server,
@@ -49,17 +49,17 @@ fn distance_of(table: &[AtomicI32; 256], dim: u8, server: i32) -> i32 {
     }
 }
 
-/// The view distance of a world, the server one unless a plugin set its own.
+/// The view distance of a world.
 pub(crate) fn view_of(dim: u8, server: i32) -> i32 {
     distance_of(&VIEW, dim, server)
 }
 
-/// The simulation distance of a world, the server one unless a plugin set its own.
+/// The simulation distance of a world.
 pub(crate) fn sim_of(dim: u8, server: i32) -> i32 {
     distance_of(&SIM, dim, server)
 }
 
-/// The distance chunks are sent to players of a world, never beyond its view distance.
+/// The distance chunks are sent to players of a world.
 pub(crate) fn send_of(dim: u8, server_view: i32) -> i32 {
     let view = view_of(dim, server_view);
     match SEND[dim as usize].load(Ordering::Relaxed) {
@@ -214,7 +214,7 @@ impl GameHost {
     }
 }
 
-/// Work of this module that waits for the main window, and what plugins read without the game.
+/// Work of this module that waits for the main window.
 pub(crate) struct WorldQueries {
     /// Worlds whose distances changed.
     distances: Vec<u8>,
@@ -272,7 +272,7 @@ fn bbox_of(t: Option<&Tag>) -> Option<[i32; 6]> {
     }
 }
 
-// The saved structure data of a chunk, loading it first.
+// The saved structure data of a chunk.
 fn chunk_structures(g: &mut Game, at: ChunkPos) -> Option<Compound> {
     g.ensure_chunk(at);
     let cell = g.chunks.get(&at)?;
@@ -280,7 +280,7 @@ fn chunk_structures(g: &mut Game, at: ChunkPos) -> Option<Compound> {
     Some(unsafe { cell.get() }.meta.structures.clone())
 }
 
-/// The valid starts that reach a chunk, of one structure or all for an empty name.
+/// The valid starts that reach a chunk.
 pub(crate) fn starts_reaching(g: &mut Game, at: ChunkPos, wanted: &str) -> Vec<FoundStart> {
     let Some(here) = chunk_structures(g, at) else {
         return Vec::new();
@@ -314,7 +314,7 @@ pub(crate) fn starts_reaching(g: &mut Game, at: ChunkPos, wanted: &str) -> Vec<F
     out
 }
 
-// A saved start with its pieces, none for an invalid one without pieces.
+// A saved start with its pieces.
 fn read_start(name: &str, s: &Compound) -> Option<FoundStart> {
     if s.get("id").and_then(Tag::as_str) == Some("INVALID") {
         return None;

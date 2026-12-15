@@ -1,4 +1,4 @@
-// A level that keeps block writes apart, so an event sees all changes.
+// A level that keeps block writes apart.
 
 use crate::level::{
     Dir, EntityRef, EntityUse, Gear, Level, PistonPush, PlayerFacts, Pos, TrackedEntity,
@@ -6,10 +6,10 @@ use crate::level::{
 use magnetite_protocol::types::ItemStack;
 use magnetite_world::BlockEntity;
 
-/// Changed blocks with their states, and features by name and origin.
+/// Changed blocks with their states.
 pub(crate) type Captured = (Vec<(Pos, u32)>, Vec<(String, Pos)>);
 
-/// Block writes and features held back from the world, reads see the writes.
+/// Block writes and features held back from the world.
 pub(crate) struct Capture<'a> {
     inner: &'a mut dyn Level,
     changes: Vec<(Pos, u32)>,
@@ -26,7 +26,7 @@ impl<'a> Capture<'a> {
         }
     }
 
-    /// The changed blocks in the order they first changed, and the features asked for.
+    /// The changed blocks in the order they first changed.
     pub(crate) fn finish(self) -> Captured {
         (self.changes, self.features)
     }

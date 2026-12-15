@@ -57,7 +57,7 @@ impl Game {
         }
     }
 
-    // A lodestone point of interest, true while its chunk is not loaded since it cannot be checked.
+    // A lodestone point of interest.
     fn lodestone_at(&self, dim: u8, pos: [i32; 3]) -> bool {
         if !crate::dimension::in_build_height(dim, pos[1]) {
             return false;

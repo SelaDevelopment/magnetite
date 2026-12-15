@@ -110,7 +110,7 @@ class CommandTreeTest {
         assertEquals(0, w.props().length);
         assertEquals(CommandTree.ASK_SERVER, w.suggestions());
 
-        // With no source every node goes out, and nodes nobody may use are restricted.
+        // With no source every node goes out.
         Node hidden = child(nodes, top, "hidden");
         assertTrue((hidden.flags() & 32) != 0, "restricted");
         assertEquals(0, n.flags() & 32);
@@ -153,7 +153,7 @@ class CommandTreeTest {
                         .properties());
     }
 
-    // A sender with a name and nothing else, for the requirement checks.
+    // A sender with a name and nothing else.
     private static CommandSender sender() {
         return (CommandSender) Proxy.newProxyInstance(
                 CommandTreeTest.class.getClassLoader(), new Class<?>[] {CommandSender.class},

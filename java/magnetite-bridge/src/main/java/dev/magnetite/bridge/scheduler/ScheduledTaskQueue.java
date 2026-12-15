@@ -9,7 +9,7 @@ import org.bukkit.plugin.IllegalPluginAccessException;
 import org.bukkit.plugin.Plugin;
 import org.jspecify.annotations.Nullable;
 
-/** Tick driven queue behind the global, region and entity schedulers, all on the Server thread. */
+/** Tick driven queue behind the global, region and entity schedulers. */
 public final class ScheduledTaskQueue {
 
     private final TickQueue<ScheduledTaskImpl> queue = new TickQueue<>();
@@ -21,7 +21,7 @@ public final class ScheduledTaskQueue {
         this.currentTick = startTick;
     }
 
-    /** Schedules a task from any thread, failing on a delay below 1 or a disabled plugin. */
+    /** Schedules a task from any thread. */
     public ScheduledTask schedule(Plugin plugin, Consumer<ScheduledTask> body, @Nullable Runnable retired,
             long delay, long period) {
         Objects.requireNonNull(plugin, "Plugin may not be null");

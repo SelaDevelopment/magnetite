@@ -1,4 +1,4 @@
-// Nautilus and zombie nautilus food, taming, dashing and the rider's breath.
+// Nautilus and zombie nautilus food.
 
 use super::equip::SADDLE;
 use super::sulfur::item_in_tag;
@@ -11,7 +11,7 @@ use magnetite_protocol::types::{ItemStack, MetaValue};
 
 /// Ticks between two dashes.
 const DASH_COOLDOWN: i32 = 40;
-/// The dash flag drops once the cooldown falls below this, five ticks after the dash.
+/// The dash flag drops once the cooldown falls below this.
 const DASH_SHOWN: i32 = 35;
 /// Ticks of the breath effect a rider gets.
 const BREATH_TICKS: i32 = 60;
@@ -21,7 +21,7 @@ const BREATH_REFRESH: i64 = 40;
 /// Radius of the home of a leashed mob.
 const LEASH_HOME: i32 = 5;
 
-/// Dash cooldown and home of a nautilus, the dash flag itself lives in its synched data.
+/// Dash cooldown and home of a nautilus.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct NautilusState {
     /// Ticks until the nautilus may dash again.
@@ -64,7 +64,7 @@ impl<P> Entity<P> {
         self.mob().is_some_and(|m| m.x.age < 0)
     }
 
-    /// True when an item feeds the nautilus, taming items while it is wild and grown.
+    /// True when an item feeds the nautilus.
     pub fn nautilus_food(&self, item: &ItemStack) -> bool {
         if item.is_empty() {
             return false;
@@ -96,7 +96,7 @@ impl<P> Entity<P> {
         self.in_water && self.water_height > self.eye_height() - 0.11111111
     }
 
-    /// Sound of a saddle put on, another one under water.
+    /// Sound of a saddle put on.
     pub fn nautilus_saddle_sound(&self) -> &'static str {
         if self.nautilus_under_water() {
             "minecraft:item.nautilus_saddle_underwater_equip"
@@ -111,7 +111,7 @@ impl<P> Entity<P> {
         (self.rng.next_float() - self.rng.next_float()) * 0.2 + base
     }
 
-    // A dash sound, the land variant when the eyes are dry.
+    // A dash sound.
     fn nautilus_sound(&mut self, what: &str, fx: &mut Vec<Effect>) {
         let land = if self.nautilus_under_water() {
             ""
@@ -126,7 +126,7 @@ impl<P> Entity<P> {
         self.play_sound(&name, 1.0, pitch, fx);
     }
 
-    /// Eating sound of a nautilus, the baby and zombie ones differ.
+    /// Eating sound of a nautilus.
     pub fn nautilus_eat_sound(&mut self, fx: &mut Vec<Effect>) {
         let name = if self.kind.name == "minecraft:zombie_nautilus" {
             "minecraft:entity.zombie_nautilus.eat"
@@ -167,7 +167,7 @@ impl<P> Entity<P> {
             .map_or(0, |s| s.dash_cooldown)
     }
 
-    /// The rider started a jump, which a saddled nautilus turns into a dash.
+    /// The rider started a jump.
     pub fn nautilus_start_dash(&mut self, data: i32, fx: &mut Vec<Effect>) -> bool {
         if !self.is_nautilus() || !self.nautilus_saddled() || data <= 0 {
             return false;
@@ -206,7 +206,7 @@ impl<P> Entity<P> {
         })
     }
 
-    // Radius of the home a tamed nautilus keeps, smaller once saddled.
+    // Radius of the home a tamed nautilus keeps.
     fn nautilus_restriction_radius(&self) -> i32 {
         if !self.nautilus_baby() && !self.nautilus_saddled() {
             32

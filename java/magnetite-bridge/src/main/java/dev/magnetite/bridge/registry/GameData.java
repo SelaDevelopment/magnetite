@@ -22,20 +22,20 @@ public final class GameData {
     /** Item registry key. */
     public static final String ITEM = "minecraft:item";
 
-    /** Block flag, the default state is solid. */
+    /** The default state is solid. */
     public static final int SOLID = 1;
-    /** Block flag, air. */
+    /** Air. */
     public static final int AIR = 2;
-    /** Block flag, replaceable. */
+    /** Replaceable. */
     public static final int REPLACEABLE = 4;
-    /** Block flag, a fluid. */
+    /** A fluid. */
     public static final int FLUID = 8;
 
     private static final Logger LOGGER = Logger.getLogger("Magnetite");
     private static final Object LOCK = new Object();
     private static volatile @Nullable GameData instance;
 
-    /** One registry entry, its key and its facts. */
+    /** One registry entry. */
     private record Entry(NamespacedKey key, int[] facts, @Nullable Material material) {
         int fact(int index) {
             return index < facts.length ? facts[index] : -1;
@@ -44,7 +44,7 @@ public final class GameData {
 
     private final List<Entry> blocks;
     private final List<Entry> items;
-    // First state id of each block, ascending, for the state lookup.
+    // First state id of each block.
     private final int[] firstStates;
     private final Map<NamespacedKey, Integer> blockIds = new HashMap<>();
     private final Map<NamespacedKey, Integer> itemIds = new HashMap<>();
@@ -75,7 +75,7 @@ public final class GameData {
         tags.put(ITEM, readTags(itemTags, items));
     }
 
-    /** Returns the data, reading the snapshots on first use. */
+    /** Returns the data. */
     public static GameData get() {
         GameData data = instance;
         if (data != null) {
@@ -210,7 +210,7 @@ public final class GameData {
         return blocks.get(index).key();
     }
 
-    /** Returns a fact of a block by registry index, 0 first state, 1 state count, 2 default. */
+    /** Returns a fact of a block by registry index. */
     public int blockFact(int index, int fact) {
         return blocks.get(index).fact(fact);
     }
@@ -238,13 +238,13 @@ public final class GameData {
         return id == null ? -1 : id;
     }
 
-    /** Returns the max stack size of an item, -1 for an unknown key. */
+    /** Returns the max stack size of an item. */
     public int maxStackSize(NamespacedKey key) {
         Integer id = itemIds.get(key);
         return id == null ? -1 : items.get(id).fact(0);
     }
 
-    /** Returns the max damage of an item, -1 for an unknown key. */
+    /** Returns the max damage of an item. */
     public int maxDamage(NamespacedKey key) {
         Integer id = itemIds.get(key);
         return id == null ? -1 : items.get(id).fact(1);

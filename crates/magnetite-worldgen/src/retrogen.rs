@@ -5,14 +5,14 @@ use std::sync::OnceLock;
 /// Lowest y and one past the highest y that retrogen generates and writes.
 pub const UPGRADE_HEIGHT: (i32, i32) = (-64, 0);
 
-// Biomes the noise may place below zero, the rest keep the old biome at y zero.
+// Biomes the noise may place below zero.
 fn kept(id: u32) -> bool {
     static K: OnceLock<Vec<u32>> = OnceLock::new();
     K.get_or_init(|| crate::biome::tag_ids("minecraft:generated_in_below_zero_retrogen"))
         .contains(&id)
 }
 
-/// Noise biomes of an upgrading chunk by quart y, then z, then x from min_y, fresh below zero only where vanilla allows it.
+/// Noise biomes of an upgrading chunk by quart y.
 pub fn noise_biomes(saved: &[u32], fresh: &[u32], min_y: i32) -> Vec<u32> {
     let zero = ((0 - min_y) >> 2) as usize;
     let (lo, hi) = (
@@ -34,7 +34,7 @@ pub fn noise_biomes(saved: &[u32], fresh: &[u32], min_y: i32) -> Vec<u32> {
     out
 }
 
-/// Turns the old bedrock floor from y zero to four into deepslate, states by y, then z, then x from min_y.
+/// Turns the old bedrock floor from y zero to four into deepslate.
 pub fn replace_old_bedrock(states: &mut [u32], min_y: i32) {
     let bedrock = magnetite_data::blocks::by_name("minecraft:bedrock");
     let Some(deepslate) = magnetite_data::blocks::default_state("minecraft:deepslate") else {
@@ -50,7 +50,7 @@ pub fn replace_old_bedrock(states: &mut [u32], min_y: i32) {
     }
 }
 
-/// Clears the ground below zero in the columns whose old floor had a hole, a set bit by z times sixteen plus x.
+/// Clears the ground below zero in the columns whose old floor had a hole.
 pub fn bedrock_mask(states: &mut [u32], min_y: i32, holes: &[u64]) {
     for col in 0..256usize {
         if holes.get(col >> 6).is_none_or(|w| w >> (col & 63) & 1 == 0) {

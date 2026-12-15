@@ -15,7 +15,7 @@ public final class CraftChatMessage {
     private CraftChatMessage() {
     }
 
-    /** Parses legacy section sign text, one component per line. */
+    /** Parses legacy section sign text. */
     public static Component[] fromString(@Nullable String message) {
         return fromString(message, false);
     }
@@ -67,12 +67,12 @@ public final class CraftChatMessage {
         }
     }
 
-    /** Parses JSON text, or legacy text when it is not JSON. */
+    /** Parses JSON text. */
     public static @Nullable Component fromJSONOrString(@Nullable String message) {
         return fromJSONOrString(message, false);
     }
 
-    /** Parses JSON text, or legacy text when it is not JSON. */
+    /** Parses JSON text. */
     public static @Nullable Component fromJSONOrString(@Nullable String message, boolean keepNewlines) {
         if (message == null) {
             return null;

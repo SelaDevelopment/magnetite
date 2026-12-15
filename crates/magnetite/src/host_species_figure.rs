@@ -1,4 +1,4 @@
-// Mannequin properties, the wither boss bar and the armor stand move switch, for Paper methods.
+// Mannequin properties.
 
 use super::Val;
 use crate::game::GameEntity;
@@ -52,7 +52,7 @@ pub(crate) fn profile_json(p: &ResolvableProfile) -> Value {
     Value::Object(out)
 }
 
-/// A profile from its JSON form, full when it has a name, an id and properties.
+/// A profile from its JSON form.
 pub(crate) fn profile_of(text: &str) -> Option<ResolvableProfile> {
     let v: Value = serde_json::from_str(text).ok()?;
     let o = v.as_object()?;
@@ -112,12 +112,12 @@ fn bar_mut(e: &mut GameEntity) -> Option<&mut BossBar> {
     e.mob_mut()?.x.boss.as_deref_mut().map(|b| &mut b.bar)
 }
 
-/// True for the boss bar properties, which the bar sync sends on at once.
+/// True for the boss bar properties.
 pub(crate) fn is_bar(key: &str) -> bool {
     key.starts_with("bar_")
 }
 
-/// Reads a mannequin or wither bar property, none when the entity has no such property.
+/// Reads a mannequin or wither bar property.
 pub(super) fn read(e: &GameEntity, key: &str) -> Option<Val> {
     if is_bar(key) {
         let b = bar(e)?;
@@ -164,7 +164,7 @@ pub(super) fn read(e: &GameEntity, key: &str) -> Option<Val> {
     })
 }
 
-/// Writes a mannequin or wither bar property, none when it has none or the value does not fit.
+/// Writes a mannequin or wither bar property.
 pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val) -> Option<()> {
     if is_bar(key) {
         let b = bar_mut(e)?;
@@ -190,7 +190,7 @@ pub(super) fn write(e: &mut GameEntity, key: &str, v: &Val) -> Option<()> {
         return Some(());
     }
     if key == "can_move" && kind(e) == "armor_stand" {
-        // Paper keeps the move switch out of the save, so a reload lets the stand move again.
+        // Paper keeps the move switch out of the save.
         return e.set_stand_moves(v.flag()?).then_some(());
     }
     if kind(e) != "mannequin" {

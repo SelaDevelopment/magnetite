@@ -105,7 +105,7 @@ pub struct SessionData {
     pub key_signature: Vec<u8>,
 }
 
-/// Timestamp, salt and seen messages shared by every signature of one signed command.
+/// Timestamp.
 #[derive(Debug, Clone, Copy)]
 pub struct SignedStamp<'a> {
     /// Timestamp in epoch milliseconds.
@@ -115,7 +115,7 @@ pub struct SignedStamp<'a> {
     pub last_seen: &'a [Sig],
 }
 
-/// A chat message after validation, or an unsigned one.
+/// A chat message after validation.
 #[derive(Debug, Clone)]
 pub struct Verified {
     /// Message text.
@@ -123,7 +123,7 @@ pub struct Verified {
     /// Timestamp in epoch milliseconds.
     pub timestamp: i64,
     pub salt: i64,
-    /// Signature, none for unsigned messages.
+    /// Signature.
     pub signature: Option<Box<Sig>>,
     /// Index in the sender chain.
     pub index: i32,
@@ -131,9 +131,9 @@ pub struct Verified {
     pub last_seen: Vec<Sig>,
 }
 
-/// The parts of a chat packet that are the same for every receiver, encoded once.
+/// The parts of a chat packet that are the same for every receiver.
 pub struct SharedChat {
-    // The sender, the signature and the signed body up to the last seen messages.
+    // The sender.
     start: Vec<u8>,
     chat_type: Vec<u8>,
 }
@@ -359,7 +359,7 @@ pub struct ChatState {
     command_spam: (f64, Option<std::time::Instant>),
     /// Signed arguments of the last command unpacked.
     unpacked: Vec<(String, Verified)>,
-    /// Signed commands waiting to run, with their verified arguments by name.
+    /// Signed commands waiting to run.
     commands: VecDeque<(String, Vec<(String, Verified)>)>,
 }
 
@@ -402,7 +402,7 @@ impl ChatState {
         }
     }
 
-    /// The accepted session, if any.
+    /// The accepted session.
     pub fn session(&self) -> Option<&SessionData> {
         self.session.as_ref().map(|s| &s.data)
     }
@@ -412,7 +412,7 @@ impl ChatState {
         self.forwarded = Some(key);
     }
 
-    /// The chat key the proxy forwarded, if any.
+    /// The chat key the proxy forwarded.
     pub fn forwarded_key(&self) -> Option<&crate::proxy::ForwardedKey> {
         self.forwarded.as_ref()
     }
@@ -427,7 +427,7 @@ impl ChatState {
                 return SessionChange::Kick("multiplayer.disconnect.expired_public_key");
             }
         }
-        // The forwarded key is checked for the account the proxy named, which may differ.
+        // The forwarded key is checked for the account the proxy named.
         let holder = match &self.forwarded {
             Some(f)
                 if !f.legacy
@@ -581,14 +581,14 @@ impl ChatState {
         if args.is_empty() {
             return;
         }
-        // A client that floods commands loses the oldest signatures, the commands still run.
+        // A client that floods commands loses the oldest signatures.
         if self.commands.len() >= 16 {
             self.commands.pop_front();
         }
         self.commands.push_back((command.to_owned(), args));
     }
 
-    /// Drops the signed arguments of commands queued before this one, which already ran.
+    /// Drops the signed arguments of commands queued before this one.
     pub fn begin_command(&mut self, command: &str) {
         while self
             .commands
@@ -639,7 +639,7 @@ impl ChatState {
         self.verified.push_back(v);
     }
 
-    /// Takes the validated message that belongs to this chat line, if there is one.
+    /// Takes the validated message that belongs to this chat line.
     pub fn take_verified(&mut self, content: &str) -> Option<Verified> {
         if self.verified.front().is_some_and(|v| v.content == content) {
             self.verified.pop_front()
@@ -929,7 +929,7 @@ mod tests {
             )
             .is_ok()
         );
-        // The chain moved on, so a chat line with index one verifies.
+        // The chain moved on.
         let bytes = message_bytes(profile, data.id, 1, "next", now + 1, 6, &[]);
         let sig: Sig = sign(&key, &bytes, false).try_into().unwrap();
         assert!(st.unpack("next", now + 1, 6, Some(&sig), &[], now).is_ok());
@@ -1009,7 +1009,7 @@ mod tests {
             assert!(!st.spam(false, t0, 10));
         }
         assert!(st.spam(false, t0, 10));
-        // Two seconds later 40 points have decayed, so one message is fine again.
+        // Two seconds later 40 points have decayed.
         let later = t0 + std::time::Duration::from_secs(2);
         assert!(!st.spam(false, later, 10));
         // Commands count separately and zero disables the check.
@@ -1035,7 +1035,7 @@ mod tests {
         v.add_pending(a);
         v.add_pending(b);
         assert_eq!(v.tracked.len(), 22);
-        // The window shifts by two, then acknowledges the last two of twenty.
+        // The window shifts by two.
         let update = LastSeenUpdate {
             offset: 2,
             acknowledged: 0b11 << 18,

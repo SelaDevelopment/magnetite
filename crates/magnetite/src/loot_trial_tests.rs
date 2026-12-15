@@ -1,4 +1,4 @@
-// In process checks of the loot command kill context and trial spawner mob tracking, no bots.
+// In process checks of the loot command kill context and trial spawner mob tracking.
 
 use crate::game::test_server::TestServer;
 use magnetite_block::Level;
@@ -100,7 +100,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
     });
     assert!(got, "the skeleton source makes a disc drop");
 
-    // A player killer brings its weapon, fire aspect cooks the beef.
+    // A player killer brings its weapon.
     let cow = summon(&mut s, "cow", [2.5, y, 6.5]);
     hold(&mut s, pid, "iron_sword", &[("fire_aspect", 1)]);
     let cow_kill = LootReq::Entity {
@@ -115,7 +115,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
         names(&drops)
     );
 
-    // Looting on the main hand of the source raises the counts, the console has none.
+    // Looting on the main hand of the source raises the counts.
     let blaze = summon(&mut s, "blaze", [2.5, y, 8.5]);
     hold(&mut s, pid, "diamond_sword", &[("looting", 3)]);
     let (mut most, mut rods) = (0, 0);
@@ -154,7 +154,7 @@ fn loot_kill_takes_the_source_entity_as_the_killer() {
         rods > 0 && most > 1,
         "looting three gives more rods, at most {most}"
     );
-    // Blaze rods need a player killer, the last damage player of the command.
+    // Blaze rods need a player killer.
     assert_eq!(most_console, 0);
     assert_eq!(rods_by_mob, 0);
 }

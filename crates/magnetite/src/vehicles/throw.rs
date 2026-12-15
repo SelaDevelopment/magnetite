@@ -1,4 +1,4 @@
-// Items used in the air, boats, thrown potions and fireworks.
+// Items used in the air.
 
 use super::interact::{consume_one, use_boat};
 use crate::packets::PlayerCtx;

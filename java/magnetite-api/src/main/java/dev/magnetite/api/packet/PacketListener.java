@@ -1,6 +1,6 @@
 package dev.magnetite.api.packet;
 
-/** Receives packets on network threads, so it must be thread safe, fast and non blocking. */
+/** Receives packets on network threads. */
 @FunctionalInterface
 public interface PacketListener {
 

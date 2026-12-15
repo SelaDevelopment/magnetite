@@ -24,7 +24,7 @@ import org.bukkit.scoreboard.Score;
 import org.bukkit.scoreboard.Team;
 import org.jspecify.annotations.Nullable;
 
-/** A scoreboard held in Java, with one lock keeping all operations in order. */
+/** A scoreboard held in Java. */
 @SuppressWarnings({"deprecation", "removal"})
 public final class MagnetiteScoreboard extends AbstractScoreboard {
 
@@ -65,7 +65,7 @@ public final class MagnetiteScoreboard extends AbstractScoreboard {
         }
     }
 
-    /** Stops showing this board to a player, optionally clearing its objectives and teams. */
+    /** Stops showing this board to a player. */
     public void hide(int player, boolean clear) {
         synchronized (lock) {
             if (!viewers.remove(player) || !clear) {
@@ -97,7 +97,7 @@ public final class MagnetiteScoreboard extends AbstractScoreboard {
         }
     }
 
-    // Slot ids follow the DisplaySlot order, list, sidebar, below name, then team sidebars.
+    // Slot ids follow the DisplaySlot order.
     static void writeDisplay(Wire.Writer ops, DisplaySlot slot, String objective) {
         ops.i32(Abi.SB_DISPLAY).i32(slot.ordinal()).text(objective);
     }

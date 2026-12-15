@@ -13,7 +13,7 @@ import org.bukkit.potion.PotionEffect;
 import org.bukkit.potion.PotionEffectType;
 import org.bukkit.potion.PotionEffectTypeCategory;
 
-/** Mob effect registry entry. Identity and creation work, the rest needs registry facts the ABI does not carry yet. */
+/** Mob effect registry entry. Identity and creation work. */
 @SuppressWarnings({"deprecation", "removal"})
 final class KeyedPotionEffectType extends PotionEffectType {
 

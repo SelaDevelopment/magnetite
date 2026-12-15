@@ -43,7 +43,7 @@ fn address(f: extern "C" fn(i32, i32) -> i64) -> i64 {
     f as usize as i64
 }
 
-/// The optional parts of a request, the rest goes out as absent.
+/// The optional parts of a request.
 #[derive(Default)]
 struct Ask<'a> {
     random: i64,

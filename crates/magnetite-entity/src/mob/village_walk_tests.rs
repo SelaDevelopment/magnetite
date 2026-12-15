@@ -198,7 +198,7 @@ fn a_door_falls_on_hard_when_the_zombie_may_break_it() {
     let mut e = zombie(8);
     e.set_breaks_doors(true);
     assert_eq!(broken(&bang(&v, &mut e, ticks)), None);
-    // Without the switch there is no such goal, and taking the switch away removes it.
+    // Without the switch there is no such goal.
     v.hard = true;
     let mut e = zombie(8);
     assert_eq!(broken(&bang(&v, &mut e, ticks)), None);

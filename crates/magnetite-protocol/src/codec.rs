@@ -41,7 +41,7 @@ pub trait Encode {
     fn encode(&self, w: &mut Vec<u8>);
 }
 
-/// Reads a value from a byte slice, advancing it.
+/// Reads a value from a byte slice.
 pub trait Decode: Sized {
     /// Decodes one value.
     fn decode(r: &mut &[u8]) -> DecodeResult<Self>;

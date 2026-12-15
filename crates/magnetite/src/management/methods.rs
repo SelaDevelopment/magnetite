@@ -1,4 +1,4 @@
-// The vanilla incoming methods with their schemas, run on the game thread.
+// The vanilla incoming methods with their schemas.
 
 use super::dto::{self, PlayerRef, R};
 use super::rpc::RpcError;
@@ -27,7 +27,7 @@ pub(crate) enum Schema {
 }
 
 impl Schema {
-    /// The schema as JSON, a single type is written bare.
+    /// The schema as JSON.
     pub fn json(&self) -> Value {
         match self {
             Schema::Bool => json!({"type": "boolean"}),
@@ -152,7 +152,7 @@ pub(crate) const COMPONENTS: &[(&str, Schema)] = &[
 /// One outgoing notification, its name below notification, description and parameter.
 pub(crate) type Notification = (&'static str, &'static str, Option<(&'static str, Schema)>);
 
-/// Outgoing notifications by name below notification, with description and parameter.
+/// Outgoing notifications by name below notification.
 pub(crate) const NOTIFICATIONS: &[Notification] = &[
     ("server/started", "Server started", None),
     ("server/stopping", "Server shutting down", None),
@@ -730,7 +730,7 @@ pub(crate) const METHODS: &[Method] = &[
     ),
 ];
 
-/// The players a call names, which vanilla resolves with getUser before changing anything.
+/// The players a call names.
 pub(crate) fn player_refs(
     m: &Method,
     param: Option<&Value>,
@@ -752,7 +752,7 @@ pub(crate) fn player_refs(
     refs.into_iter().map(|r| (r.id, r.name)).collect()
 }
 
-/// Runs a method with its parameter, if it has one.
+/// Runs a method with its parameter.
 pub(crate) fn run(game: &mut Game, m: &Method, param: Option<&Value>, caller: u32) -> Out {
     match (m.run, param) {
         (Run::Get(f), _) => f(game, caller),
@@ -770,7 +770,7 @@ fn decode<T>(r: R<T>) -> Result<T, RpcError> {
     r.map_err(RpcError::params)
 }
 
-// The record text of a vanilla NameAndId, used in the logs.
+// The record text of a vanilla NameAndId.
 fn name_and_id(p: &Profile) -> String {
     format!("NameAndId[id={}, name={}]", p.uuid, p.name)
 }
@@ -799,7 +799,7 @@ fn by_name(game: &Game, name: &str) -> Option<(i32, Arc<Link>)> {
         .find(|(_, l)| l.profile.name.eq_ignore_ascii_case(name))
 }
 
-// An online player by id, or by name when there is no id.
+// An online player by id.
 fn find_online(game: &Game, p: &PlayerRef) -> Option<(i32, Arc<Link>)> {
     match (&p.id, &p.name) {
         (Some(id), _) => by_uuid(game, *id),
@@ -808,7 +808,7 @@ fn find_online(game: &Game, p: &PlayerRef) -> Option<(i32, Arc<Link>)> {
     }
 }
 
-/// Resolves a player, an id or a name, from the cache or the services.
+/// Resolves a player.
 fn resolve(game: &Game, p: &PlayerRef) -> Option<Profile> {
     match (p.id, &p.name) {
         (Some(id), _) => game.user_by_id(id),
@@ -833,7 +833,7 @@ pub(crate) fn version_json() -> Value {
     })
 }
 
-/// The server state, players are left out when there are none.
+/// The server state.
 pub(crate) fn status_json(started: bool, players: Vec<Value>) -> Value {
     let mut m = serde_json::Map::new();
     m.insert("started".into(), json!(started));
@@ -969,7 +969,7 @@ fn bans(game: &mut Game, _: u32) -> Out {
     Ok(players_json(l.bans.iter().filter_map(dto::user_ban_json)))
 }
 
-// A user ban to store, reason and source filled in.
+// A user ban to store.
 fn user_ban(p: Profile, b: &dto::UserBanIn) -> Ban {
     Ban {
         profile: Some(p),
@@ -981,7 +981,7 @@ fn user_ban(p: Profile, b: &dto::UserBanIn) -> Ban {
     }
 }
 
-// Whether two bans are the same in what vanilla compares, everything but the creation time.
+// Whether two bans are the same in what vanilla compares.
 fn same_ban(a: &Ban, b: &Ban) -> bool {
     a.profile == b.profile
         && a.ip == b.ip
@@ -1306,7 +1306,7 @@ fn deop(game: &Game, p: &Profile, caller: u32) {
 
 fn operators_set(game: &mut Game, p: &Value, caller: u32) -> Out {
     let wanted = decode(dto::list_of(p, dto::operator_of))?;
-    // Vanilla compares the optional level and limit bypass, so an entry without them is made again.
+    // Vanilla compares the optional level and limit bypass.
     let mut finals: Vec<(Profile, Option<u8>, Option<bool>)> = Vec::new();
     for w in &wanted {
         if let Some(profile) = resolve(game, &w.player) {

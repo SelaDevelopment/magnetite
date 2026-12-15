@@ -1,4 +1,4 @@
-// Unit tests of the conversion counters, saved counters, converted mobs and lightning reactions.
+// Unit tests of the conversion counters.
 
 use super::Conversion;
 use crate::entity::{Effect, Entity, GameOp, NearEntity, spawned};
@@ -23,7 +23,7 @@ fn asked(fx: &[Effect]) -> Option<Conversion> {
     })
 }
 
-// Ticks the counters until the mob asks to convert, the tick it asked on.
+// Ticks the counters until the mob asks to convert.
 fn ticks_to_convert(e: &mut Entity<()>, w: &TestWorld, max: u32) -> Option<u32> {
     (1..=max).find(|_| {
         let mut fx = Vec::new();
@@ -32,7 +32,7 @@ fn ticks_to_convert(e: &mut Entity<()>, w: &TestWorld, max: u32) -> Option<u32> 
     })
 }
 
-// A column of a block at the origin, from the floor up.
+// A column of a block at the origin.
 fn column(name: &str, height: i32) -> TestWorld {
     let mut w = TestWorld::default();
     let s = magnetite_data::blocks::default_state(name).unwrap();
@@ -73,7 +73,7 @@ fn a_skeleton_in_powder_snow_freezes_after_four_hundred_and_forty_one_ticks() {
     let w = column("powder_snow", 2);
     let mut s = mob("skeleton");
     assert_eq!(ticks_to_convert(&mut s, &w, 1000), Some(441));
-    // No AI, no conversion.
+    // No AI.
     let mut s = mob("skeleton");
     s.m().x.no_ai = true;
     assert_eq!(ticks_to_convert(&mut s, &w, 1000), None);
@@ -289,7 +289,7 @@ fn a_converted_mob_keeps_what_vanilla_keeps() {
     assert!(m.x.persistent && m.x.equip.done);
     assert!((m.x.equip.drop[0] - 2.0).abs() < 1e-6);
     assert!(d.is_young() && (d.yaw - 33.0).abs() < 1e-6);
-    // A sheared mooshroom keeps its age but not its health, a hoglin wakes as a nauseous zoglin.
+    // A sheared mooshroom keeps its age but not its health.
     let mut cow = mob("mooshroom");
     cow.apply_age(-100);
     cow.m().health = 1.0;
@@ -320,7 +320,7 @@ fn lightning_changes_mooshrooms_once_per_bolt_and_charges_creepers() {
     let mut creeper = mob("creeper");
     creeper.charge_creeper();
     assert!(creeper.mob().unwrap().x.powered);
-    // The bolt asks the game for the reactions, pigs only outside peaceful.
+    // The bolt asks the game for the reactions.
     let bolt =
         crate::thing::new_static(5, "minecraft:lightning_bolt", Vec3::ZERO, Rng::new(1)).unwrap();
     let near = |name: &str| NearEntity {
