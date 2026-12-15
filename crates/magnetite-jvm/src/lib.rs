@@ -6,6 +6,7 @@ pub mod events;
 mod jvm;
 mod leaf;
 mod lending;
+mod stack;
 mod table;
 pub mod wire;
 
@@ -80,6 +81,7 @@ impl Bridge {
         if STARTED.set(()).is_err() {
             anyhow::bail!("the JVM can only be started once per process");
         }
+        stack::ready();
         table::set_host(host);
         let (table, flags) = table::new_table();
         jvm::start(config, table)?;
@@ -132,15 +134,13 @@ impl Bridge {
 
     /// Fires the chat pipeline. Zero leaves the line to Rust, one means Java handled it.
     pub fn player_chat(&self, id: i32, message: &str) -> i32 {
-        self.table
-            .up_player_chat
+        leaf::gate(self.table.up_player_chat)
             .map_or(0, |f| f(id, message.as_ptr(), message.len() as i32))
     }
 
     /// Runs a plugin command. True when a plugin handled it.
     pub fn player_command(&self, id: i32, command: &str) -> bool {
-        self.table
-            .up_player_command
+        leaf::gate(self.table.up_player_command)
             .is_some_and(|f| f(id, command.as_ptr(), command.len() as i32) == 1)
     }
 
@@ -158,8 +158,7 @@ impl Bridge {
 
     /// Runs a console line in Java. True when Java handled or cancelled it.
     pub fn console_command(&self, line: &str) -> bool {
-        self.table
-            .up_console_command
+        leaf::gate(self.table.up_console_command)
             .is_some_and(|f| f(line.as_ptr(), line.len() as i32) == 1)
     }
 

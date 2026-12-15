@@ -23,9 +23,10 @@ impl Drop for Leaf {
     }
 }
 
-/// The upcall, or none inside a leaf downcall where calling Java would crash the JVM.
+/// The upcall with the stack ready for it, or none inside a leaf downcall where calling Java would crash the JVM.
 pub(crate) fn gate<F>(upcall: Option<F>) -> Option<F> {
     if DEPTH.with(Cell::get) == 0 {
+        crate::stack::ready();
         return upcall;
     }
     static WARNED: AtomicBool = AtomicBool::new(false);
